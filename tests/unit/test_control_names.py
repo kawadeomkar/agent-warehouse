@@ -3,10 +3,12 @@
 Every account, group, unit, socket, directory, file, peer role and job kind the add-on gives a controller is a constant
 of names.py, and no other file under lib/claude_vm/control/ or roles/controller/ spells one, in its text or its own
 name: not whole, not in the form a unit's line takes (a directory relative to /run, /var/lib or /var/cache, a socket
-after %t), not as a socket's or a file's own name joined to a constant, not as anything that begins with aw-, and not
-built from names.PREFIX or names.DIRECTORY. A later card that needs a name takes it from there, so that the unit files,
-the controller's role and the code can never name two sockets for one. names.py imports the standard library alone,
-since the bridge's programs and the updater read it where no package of the release is installed.
+after %t), not as anything that begins with aw-, and not from names.PREFIX or names.DIRECTORY. And a string of names.py
+is used only whole: nothing that holds a letter, and no other of its strings, is joined to one, by +, /, %, format, an
+f-string or a path's join in code, or by ~, +, a joining filter or text against {{ }} in a template or a unit file. A
+later card that needs a name takes it from there, so that the unit files, the controller's role and the code can never
+name two sockets for one. names.py imports the standard library alone, since the bridge's programs and the updater
+read it where no package of the release is installed.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ import ast
 import json
 import os
 import re
+import string
 import subprocess
 import sys
 from pathlib import Path
@@ -46,11 +49,32 @@ AW = re.compile(r"\baw-")
 BASES = ("/run/", "/var/lib/", "/var/cache/", "/etc/", "/opt/", "/usr/lib/")
 # A name with one of these in it is found anywhere in a file's text; one without, a word, as a whole Python string.
 DISTINCT = frozenset("/-._")
-# A socket's or file's own name that is a word, found after a / as well, but these two, which other paths end in
-# (Proxmox's status/current, which a status read asks for; any socket of another program's).
-COMMON = {"current", "socket"}
-# A name glued to a template's variable, as {{ controller_prefix }}api.
-GLUED = re.compile(r"\}\}[\w-]")
+# A socket's or file's own name that other programs' paths end in too, looked for only in its whole path: Proxmox's
+# status/current, which a status read asks for; any program's socket; a machine's ~/.ssh/authorized_keys.
+COMMON = {"current", "socket", "authorized_keys"}
+# §16.11: a string of names.py is used only whole. What is glued to it, up to one of these, may hold no letter and no
+# other name: names.STATE + "/jobs" and {{ controller_directory }}/jobs build a name again; f"{names.JOBS_RUN}/{job}",
+# "cannot reach " + names.API_SOCKET and User={{ controller_job }} do not.
+GLUE_ENDS = re.compile(r"[\s=\"',;()\[\]<>]")
+LETTER = re.compile(r"[^\W\d_]")
+# systemd's specifiers (%i, %t, %S) are the unit's own, not a name spelled.
+SPECIFIER = re.compile(r"%[A-Za-z%]")
+NAME, OTHER = "\0", "\1"
+# Calls that take a name whole (a path made of it, its bytes), and those that join their arguments with a /.
+WHOLE_CALLS = {"Path", "PurePath", "PosixPath", "PurePosixPath", "str", "fspath", "fsencode"}
+PATH_JOINS = {"join", "joinpath"}
+# What takes a piece of a name or rewrites it: a string's methods, a path's parts, and os.path's.
+CUTS = {
+    *("replace", "removeprefix", "removesuffix", "split", "rsplit", "partition", "rpartition", "strip", "lstrip"),
+    *("rstrip", "upper", "lower", "title", "capitalize", "casefold", "translate", "joinpath", "relative_to"),
+    *("with_name", "with_stem", "with_suffix", "parent", "parents", "name", "stem", "suffix", "suffixes", "parts"),
+}
+CUT_CALLS = {"basename", "dirname", "splitext", "relpath", "commonpath"}
+PERCENT = re.compile(r"%(?:\((\w+)\))?[-#0 +]*(?:\d+|\*)?(?:\.\d+)?([a-zA-Z%])")
+JINJA = re.compile(r"\{\{(.*?)\}\}|\{%(.*?)%\}", re.DOTALL)
+QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"")
+# Jinja's ways to join: ~, +, %, and the filters that join or rewrite a string.
+JINJA_JOIN = re.compile(r"~|\+|%|\|\s*(?:join|format|path_join|replace|regex_replace)\b")
 
 
 def _constants() -> dict[str, str]:
@@ -66,7 +90,7 @@ def _spellings() -> tuple[set[str], set[str], set[str]]:
     a file's path, found after a / too."""
     texts, words = set(), set()
     for key, value in _constants().items():
-        if key in ROOTS:
+        if key in ROOTS or value in COMMON:
             continue
         (texts if DISTINCT & set(value) else words).add(value)
         for base in BASES:
@@ -74,6 +98,200 @@ def _spellings() -> tuple[set[str], set[str], set[str]]:
                 texts.add(value.removeprefix(base))
     leaves = {path.rsplit("/", 1)[1] for path in (*names.SOCKETS, *names.FILES)}
     return texts, words, {leaf for leaf in leaves if not DISTINCT & set(leaf)} - COMMON
+
+
+def _glued(rendered: str, *, names_apart: bool) -> list[str]:
+    """Each run of rendered (a name marked NAME, any other value OTHER) in which a name has a letter glued to it, or,
+    where names_apart, another name."""
+    runs = []
+    for run in GLUE_ENDS.split(rendered):
+        if NAME in run and (LETTER.search(SPECIFIER.sub("", run)) or (names_apart and run.count(NAME) > 1)):
+            runs.append(run)
+    return runs
+
+
+def _dotted(node: ast.expr) -> str | None:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute) and (base := _dotted(node.value)):
+        return f"{base}.{node.attr}"
+    return None
+
+
+class _Names:
+    """What a Python file reads of names.py: the module by whatever it is imported as, a constant imported from it, and
+    a variable assigned one whole."""
+
+    def __init__(self, tree: ast.Module) -> None:
+        self.modules: set[str] = set()
+        self.bound: dict[str, str] = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                self.modules |= {alias.asname or alias.name for alias in node.names if alias.name.endswith(".names")}
+            elif isinstance(node, ast.ImportFrom):
+                module = node.module or ""
+                for alias in node.names:
+                    if alias.name == "names" and (module.endswith("control") or (node.level and not module)):
+                        self.modules.add(alias.asname or alias.name)
+                    elif module.rsplit(".", 1)[-1] == "names":
+                        self.bound[alias.asname or alias.name] = f"names.{alias.name}"
+        assigned = [node for node in ast.walk(tree) if isinstance(node, ast.Assign | ast.AnnAssign | ast.NamedExpr)]
+        for _ in range(len(assigned)):
+            before = dict(self.bound)
+            for node in assigned:
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                if node.value is not None and (label := self.label(node.value)):
+                    self.bound |= {target.id: label for target in targets if isinstance(target, ast.Name)}
+            if self.bound == before:
+                break
+
+    def label(self, node: ast.expr | None) -> str | None:
+        """names.X where node is a string of names.py, whole or wrapped whole (Path(names.RUN)); else None."""
+        if isinstance(node, ast.Call) and len(node.args) == 1 and not node.keywords:
+            if (_dotted(node.func) or "").rsplit(".", 1)[-1] in WHOLE_CALLS:
+                return self.label(node.args[0])
+        dotted = _dotted(node) if node is not None else None
+        if dotted is None:
+            return None
+        head, _, rest = dotted.partition(".")
+        if head in self.bound:
+            path = self.bound[head].removeprefix("names.") + (f".{rest}" if rest else "")
+        elif module := next((name for name in self.modules if dotted.startswith(f"{name}.")), None):
+            path = dotted.removeprefix(f"{module}.")
+        else:
+            return None
+        value = names
+        for attribute in path.split("."):
+            value = getattr(value, attribute, None)
+        return f"names.{path}" if isinstance(value, str) else None
+
+    def render(self, parts: list[ast.expr], separator: str = "") -> tuple[str, list[str]]:
+        """parts joined by separator, each a name (NAME), a literal (itself) or another value (OTHER)."""
+        rendered, labels = [], []
+        for part in parts:
+            if label := self.label(part):
+                rendered.append(NAME)
+                labels.append(label)
+            elif isinstance(part, ast.Constant) and isinstance(part.value, str):
+                rendered.append(part.value)
+            else:
+                rendered.append(OTHER)
+        return separator.join(rendered), labels
+
+    def joined(self, node: ast.AST) -> list[str]:
+        """The names node joins to what it may not (as _glued), or cuts (a slice, a piece of a path, a rewrite)."""
+        if isinstance(node, ast.Subscript) and (label := self.label(node.value)):
+            return [f"{label}[]"]
+        if isinstance(node, ast.Attribute) and node.attr in CUTS and not self.label(node):
+            if label := self.label(node.value):
+                return [f"{label}.{node.attr}"]
+        if isinstance(node, ast.Call) and (_dotted(node.func) or "").rsplit(".", 1)[-1] in CUT_CALLS:
+            return [f"{label} cut" for label in map(self.label, node.args) if label]
+        rendered, labels = self.pieces(node)
+        return [f"{label} joined" for label in labels] if _glued(rendered, names_apart=True) else []
+
+    def pieces(self, node: ast.AST) -> tuple[str, list[str]]:
+        if isinstance(node, ast.JoinedStr):
+            parts = [value.value if isinstance(value, ast.FormattedValue) else value for value in node.values]
+            return self.render(parts)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add | ast.Div):
+            return self.render(_chain(node, type(node.op)), "/" if isinstance(node.op, ast.Div) else "")
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod) and _is_str(node.left):
+            arguments = node.right.elts if isinstance(node.right, ast.Tuple) else [node.right]
+            keyed = (
+                dict(zip(node.right.keys, node.right.values, strict=True)) if isinstance(node.right, ast.Dict) else {}
+            )
+            return self.template(node.left.value, arguments, {_key(key): value for key, value in keyed.items()})
+        if not isinstance(node, ast.Call):
+            return "", []
+        function = _dotted(node.func) or (node.func.attr if isinstance(node.func, ast.Attribute) else "")
+        last = function.rsplit(".", 1)[-1]
+        if isinstance(node.func, ast.Attribute) and _is_str(node.func.value):
+            separator = node.func.value.value
+            if last == "format":
+                keywords = {keyword.arg: keyword.value for keyword in node.keywords}
+                return self.template(separator, node.args, keywords, braces=True)
+            if last == "join" and node.args and isinstance(node.args[0], ast.List | ast.Tuple | ast.Set):
+                return self.render(node.args[0].elts, separator)
+            return "", []
+        if last in PATH_JOINS or (last in WHOLE_CALLS and len(node.args) > 1):
+            receiver = [node.func.value] if last == "joinpath" and isinstance(node.func, ast.Attribute) else []
+            return self.render([*receiver, *node.args], "/")
+        if node.args and _is_str(node.args[0]) and PERCENT.search(node.args[0].value):
+            return self.template(node.args[0].value, node.args[1:], {})
+        return "", []
+
+    def template(
+        self, template: str, arguments: list[ast.expr], keywords: dict, *, braces: bool = False
+    ) -> tuple[str, list[str]]:
+        """A %- or {}-template filled with its arguments: each field the argument's mark."""
+        rendered, labels, position = [], [], iter(arguments)
+        fields = []
+        if braces:
+            for literal, field, _, _ in string.Formatter().parse(template):
+                rendered.append(literal)
+                if field is not None:
+                    fields.append(field.split(".")[0].split("[")[0])
+                    rendered.append(None)
+        else:
+            last = 0
+            for match in PERCENT.finditer(template):
+                rendered.append(template[last : match.start()])
+                last = match.end()
+                if match.group(2) == "%":
+                    rendered.append("%")
+                else:
+                    fields.append(match.group(1) or "")
+                    rendered.append(None)
+            rendered.append(template[last:])
+        filled = []
+        for piece in rendered:
+            if piece is not None:
+                filled.append(piece)
+                continue
+            field = fields.pop(0)
+            argument = keywords.get(field) if field and not field.isdigit() else None
+            if field.isdigit():
+                argument = arguments[int(field)] if int(field) < len(arguments) else None
+            elif not field:
+                argument = next(position, None)
+            piece, label = self.render([argument]) if argument is not None else (OTHER, [])
+            filled.append(piece)
+            labels += label
+        return "".join(filled), labels
+
+
+def _chain(node: ast.expr, operator: type) -> list[ast.expr]:
+    if isinstance(node, ast.BinOp) and isinstance(node.op, operator):
+        return [*_chain(node.left, operator), *_chain(node.right, operator)]
+    return [node]
+
+
+def _is_str(node: ast.AST) -> bool:
+    return isinstance(node, ast.Constant) and isinstance(node.value, str)
+
+
+def _key(node: ast.expr | None) -> str:
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else ""
+
+
+def _joined_in_python(tree: ast.Module) -> set[str]:
+    read = _Names(tree)
+    return {joined for node in ast.walk(tree) for joined in read.joined(node)}
+
+
+def _joined_in_text(text: str) -> set[str]:
+    """A template's or unit file's joins: a Jinja expression that joins a literal holding a letter (~, +, a filter), and
+    text with a letter glued against an expression, which might hold a name."""
+    found = set()
+    for match in JINJA.finditer(text):
+        expression = match.group(1) if match.group(1) is not None else match.group(2)
+        literals = [literal[1:-1] for literal in QUOTED.findall(expression)]
+        if any(LETTER.search(literal) for literal in literals) and JINJA_JOIN.search(QUOTED.sub("''", expression)):
+            found.add(f"{{{{{expression.strip()}}}}} joined")
+    rendered = JINJA.sub(lambda match: NAME if match.group(1) is not None else "\n", text)
+    found |= {f"{run.replace(NAME, '{{ }}')} glued" for run in _glued(rendered, names_apart=False)}
+    return found
 
 
 def _text(path: Path) -> str | None:
@@ -86,7 +304,7 @@ def _text(path: Path) -> str | None:
 
 def _spelled_in(name: str, text: str | None) -> set[str]:
     """What a scanned file spells of names.py, by its path from the checkout's top and its text (None where it is no
-    UTF-8 text): each name, or the form it was found in."""
+    UTF-8 text): each name, the form it was found in, or the join that builds one."""
     texts, words, leaves = _spellings()
     found = set()
     for where in (name, text or ""):
@@ -102,8 +320,9 @@ def _spelled_in(name: str, text: str | None) -> set[str]:
         }
         imported = [alias.name for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names]
         found |= {f"names.{alias}" for alias in imported if alias in ROOTS}
+        found |= _joined_in_python(tree)
     elif text is not None:
-        found |= {match.group() for match in GLUED.finditer(text)}
+        found |= _joined_in_text(text)
     return found
 
 
@@ -124,7 +343,8 @@ SPELLED = [
     # Review 321's probes: a unit file in systemd's own forms, named by its unit.
     (
         "roles/controller/files/aw-job@.service",
-        "RuntimeDirectory=agent-warehouse/jobs/%i\nStateDirectory=agent-warehouse/jobs\nCacheDirectory=agent-warehouse/uv\n",
+        "RuntimeDirectory=agent-warehouse/jobs/%i\nStateDirectory=agent-warehouse/jobs\n"
+        "CacheDirectory=agent-warehouse/uv\n",
         {"aw-", names.JOBS_RUNTIME, names.UV_CACHE_DIRECTORY},
     ),
     ("roles/controller/files/aw-broker.socket", "ListenStream=%t/agent-warehouse/api.sock\n", {"aw-", "api.sock"}),
@@ -140,7 +360,7 @@ SPELLED = [
     (
         "roles/controller/templates/web.socket.j2",
         "ListenStream={{ controller_run }}/page.sock\nSocketGroup={{ controller_prefix }}api\n",
-        {"page.sock", "}}a"},
+        {"page.sock", "{{ }}api glued"},
     ),
     # A unit or an account by the prefix or a glob, in code and in a task.
     (
@@ -160,6 +380,57 @@ SPELLED = [
     ),
     ("roles/controller/files/one.conf", "ForceCommand {{ controller_programs }}/bridge\n", {"/bridge"}),
     ("lib/claude_vm/control/probe.py", f"KIND = '{names.READ_STATUS}'\n", {names.READ_STATUS}),
+    # Review 323's probes: a directory's own name joined to a constant, and two constants joined.
+    (
+        "lib/claude_vm/control/r323_probe.py",
+        "import os\nfrom pathlib import Path\nfrom claude_vm.control import names\nJOBS = names.STATE + '/jobs'\n"
+        "AGENT = Path(names.RUN) / 'ssh-agent'\nRELEASES = os.path.join(names.INSTALL, 'releases')\n"
+        "KEYS = f'{names.STATE}/keys'\nUV = f'{names.CACHE}/uv'\n",
+        {"names.STATE joined", "names.RUN joined", "names.INSTALL joined", "names.CACHE joined"},
+    ),
+    (
+        "lib/claude_vm/control/r323_probe.py",
+        "from claude_vm.control import names\nUNIT = f'{names.JOB}@{job_id}.service'\nSOCKET = f'{names.JOB}.socket'\n"
+        "AGAIN = f'{names.RUN}/{names.JOB_SOCKET_NAME}'\n",
+        {"names.JOB joined", "names.RUN joined", "names.JOB_SOCKET_NAME joined"},
+    ),
+    # ...and a directory's own name, or the prefix, joined in a template.
+    (
+        "roles/controller/templates/aw-job@.service.j2",
+        "RuntimeDirectory={{ controller_directory }}/jobs/%i\nStateDirectory={{ controller_directory }}/jobs\n"
+        "ReadWritePaths=%S/{{ controller_directory }}/keys\nEnvironment=UV_CACHE_DIR=%C/{{ controller_directory }}/uv\n"
+        "User={{ controller_prefix ~ 'job' }}\nGroup={{ controller_prefix + 'keyclients' }}\n",
+        {
+            "{{ }}/jobs/%i glued",
+            "{{ }}/jobs glued",
+            "%S/{{ }}/keys glued",
+            "%C/{{ }}/uv glued",
+            "{{controller_prefix ~ 'job'}} joined",
+            "{{controller_prefix + 'keyclients'}} joined",
+        },
+    ),
+    # Two the scan before review 323 passed: a name kept in a variable and joined later, or filled into a template;
+    # and Ansible's path_join.
+    (
+        "lib/claude_vm/control/probe.py",
+        "from pathlib import Path\nfrom claude_vm.control import names as n\n"
+        "from claude_vm.control.names import STATE as state\nbase = Path(state)\nJOBS = base.joinpath('jobs')\n"
+        "KEYS = '{}/{}'.format(state, 'keys')\nUV = '%s/uv' % (n.CACHE,)\n",
+        {"names.STATE.joinpath", "names.STATE joined", "names.CACHE joined"},
+    ),
+    (
+        "roles/controller/tasks/main.yml",
+        "- file:\n    path: \"{{ [controller_state, 'keys'] | path_join }}\"\n",
+        {"{{[controller_state, 'keys'] | path_join}} joined"},
+    ),
+    # A piece of a name taken: a slice, a path's part, a rewrite.
+    (
+        "lib/claude_vm/control/probe.py",
+        "import os\nfrom pathlib import Path\nfrom claude_vm.control import names\nP = names.PREFIX[:-1]\n"
+        "L = Path(names.API_SOCKET).name\nD = os.path.dirname(names.JOB_SOCKET)\n"
+        "U = names.JOB_UNIT.replace('@', '@1')\n",
+        {"names.PREFIX[]", "names.API_SOCKET.name", "names.JOB_SOCKET cut", "names.JOB_UNIT.replace"},
+    ),
 ]
 NOT_SPELLED = [
     # Words inside prose or other names, a package named like a program, Proxmox's status/current, and names read.
@@ -169,6 +440,21 @@ NOT_SPELLED = [
         "from claude_vm.control import names\nREAD = 'nodes/n/qemu/1/status/current'\nSOCKET = names.API_SOCKET\n",
     ),
     ("roles/controller/tasks/main.yml", "- name: the service's jobs\n  vars:\n    role: job\n"),
+    # A name used whole: beside a value that is no name, in a message, as a path asked of, and in a template.
+    (
+        "lib/claude_vm/control/probe.py",
+        "import logging\nfrom pathlib import Path\nfrom claude_vm.control import names\n"
+        "RUN = f'{names.JOBS_RUN}/{job_id}'\nWHY = 'cannot reach ' + names.API_SOCKET\n"
+        "logging.warning('no socket at %s: %s', names.API_SOCKET, error)\nUP = Path(names.API_SOCKET).exists()\n"
+        "RAW = names.API_SOCKET.encode()\nSAID = f'no socket at {names.API_SOCKET}: {error}'\n",
+    ),
+    (
+        "roles/controller/templates/one.service.j2",
+        "User={{ controller_job }}\nExecStart={{ controller_programs_bridge }} --to {{ controller_run }}\n"
+        "# {{ item | default('none') }} unit {{ unit }} failed\nRuntimeDirectory={{ controller_jobs_runtime }}\n",
+    ),
+    # A machine's own key file, which is no controller's.
+    ("lib/claude_vm/control/probe.py", "KEYS = '~/.ssh/authorized_keys'\n"),
     ("roles/controller/.DS_Store", None),
 ]
 
@@ -219,7 +505,10 @@ def test_a_directory_a_unit_makes_has_the_form_its_line_takes_and_a_socket_or_fi
     own = {value for key, value in vars(names).items() if key.endswith("_NAME") and isinstance(value, str)}
     assert own == {path.rsplit("/", 1)[1] for path in (*names.SOCKETS, *names.FILES) if path != names.JOURNAL_SOCKET}
     assert names.in_unit(names.API_SOCKET) == "%t/" + names.API_SOCKET.removeprefix("/run/")
-    assert names.in_unit(names.JOBS_STATE) == f"%S/{names.JOBS_STATE_DIRECTORY}"
+    assert names.in_unit(names.KEYS_STATE) == f"%S/{names.KEYS_STATE_DIRECTORY}"
+    # The jobs' state folder is the service's and the job's both (L17 makes it): no unit's StateDirectory= takes it.
+    assert names.JOBS_STATE in names.INSTALLED_DIRECTORIES
+    assert names.JOBS_STATE.removeprefix("/var/lib/") not in names.STATE_DIRECTORIES
     assert names.in_unit(names.UV_CACHE) == f"%C/{names.UV_CACHE_DIRECTORY}"
     assert names.in_unit(names.SIGNERS) == names.SIGNERS
 

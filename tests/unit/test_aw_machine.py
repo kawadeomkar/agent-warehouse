@@ -25,9 +25,9 @@ configuration; a hop answers its control commands from its socket's file, opens 
 forwards in its forward's; and a machine behind a ProxyCommand is reached only where the proxy reaches its sshd. A
 machine's home and system files are made as today's stand-in VMs make theirs (tests/unit/test_status_vms.py's `_vms`,
 case by case); planted makes the Proxmox fake's VM report the machine's address and identity; and a play of one task
-over the local connection touches only its machine's directory. The rules with a test of their own: no test_aw_*.py file
-writes an ssh stand-in of its own, or hands the runner an ssh of its own, but the SSH layer's own tests and the guard's,
-each named with why.
+over the local connection touches only its machine's directory. The rules with a test of their own: no test_aw_*.py or
+test_control_*.py file writes an ssh stand-in of its own, or hands the runner an ssh of its own, but the SSH layer's own
+tests and the guard's, each named with why.
 """
 
 from __future__ import annotations

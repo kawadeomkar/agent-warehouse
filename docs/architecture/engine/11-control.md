@@ -19,5 +19,7 @@ and read the machines' status. A directory a unit makes is there also in the for
 specifier. Every account, group and unit begins with `aw-`, the prefix needrestart's override for the product's units is
 to match. The module imports the standard library alone, so that the bridge's programs and the updater read it with no
 package of a release installed. No other file of `control/`, and none of the controller's role, spells a name of it,
-whole, in a unit's form, by its own name joined to another, by its prefix, or in a file's own name
-(`tests/unit/test_control_names.py`).
+whole, in a unit's form, by its prefix, or in a file's own name. And a name of it is used only whole: nothing that holds
+a letter, and no other of its names, is joined to one, by `+`, `/`, `%`, `format`, an f-string or a path's join in code,
+or by `~`, `+`, a joining filter or text against `{{ }}` in a template or a unit file; every piece a caller needs is a
+name of its own (`tests/unit/test_control_names.py`).
