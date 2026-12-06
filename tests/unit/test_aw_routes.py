@@ -652,6 +652,28 @@ def test_only_a_proxmox_vm_takes_the_hop(made_fleet, short, run, stand_ins):
     assert f"HostKeyAlias={machine.identity}" in words and machine.address not in " ".join(words)
 
 
+def test_a_listed_machine_takes_its_own_options_alone_and_a_vm_never_takes_them(made_fleet, short, run, stand_ins):
+    # Review 326's high 1: client.yml's options for every VM, a jump onto their network above all, never reach a
+    # machine machines.yml lists; its own entry, machines/<its name>, does, and never reaches a VM.
+    _set(ROUTE, "direct")
+    _set("vm_ssh_options", {"ProxyJump": "lab-jump.invalid"})
+    (paths.fleet_dir(paths.home(REPO)) / "machines.yml").write_text(
+        f"pi:\n  address: {stand_ins.alpha.address}\n  user: {stand_ins.alpha.account}\n"
+    )
+    (pi,) = fleet.listed(paths.home(REPO), ["pi"])
+
+    async def body() -> list[runner.Target]:
+        found = await _settled(run, short)
+        bare = await found.targets([pi, _vm(stand_ins.beta)])
+        _set("vm_ssh_options", {"ServerAliveInterval": "9"}, host=fleet.LISTED, machine_name="pi")
+        return [*bare, *await found.targets([pi, _vm(stand_ins.beta)])]
+
+    bare, vm, own, vm_again = asyncio.run(body())
+    assert bare.given == () and "lab-jump.invalid" not in " ".join(runner.options(bare))
+    assert own.given == (("ServerAliveInterval", "9"),)
+    assert vm.given == vm_again.given == (("ProxyJump", "lab-jump.invalid"),)
+
+
 # ---------------------------------------------------------------- the shared connection ----
 
 

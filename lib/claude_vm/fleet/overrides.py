@@ -919,6 +919,8 @@ def _from_files(row: Row, layers: Layers, host: str | None, machine: str | None)
     if row.home == CLIENT:
         if row.scope == "host":
             found = {} if host is None else layers.client.hosts.get(host, {})
+        elif row.scope == "machine" and host == ADOPTED:
+            found = {} if key is None else layers.client.machines.get(key, {})
         elif row.scope == "machine" and key is not None and row.name in layers.client.machines.get(key, {}):
             found = layers.client.machines[key]
         else:

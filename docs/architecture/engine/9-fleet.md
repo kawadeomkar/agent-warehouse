@@ -170,7 +170,9 @@ that map by `machines/<machine>` (`ADOPTED`), which a run against that machine, 
 machine=...)`, reads before the top level's, and `listed_own` names, so that its profile leaves it to the person: card
 J3, 16.10), each host's `fleet/hosts/<name>/settings.yml`, which no other
 host reads, and this computer's `client.yml` (a row of scope `host` in its map `hosts`, by the host's name, never at its
-top level; `vm_ssh_options` at its top level for every machine and in its map `machines` for one, which outranks it). A
+top level; `vm_ssh_options` at its top level for every VM and in its map `machines` for one, which outranks it; a
+machine `machines.yml` lists takes its own entry, `machines/<machine>`, alone, never the top level's, so that a jump
+onto the VMs' network never reaches it: review 326). A
 setting in a file that is not its home is refused by name, with its line and where it belongs; a row of home `run` is in no file.
 `client.yml` also keeps `fleet_home`, read by YAML and held equal to what `paths.pointer_in` reads, so the file and the
 fleet's home never read it apart, and `current_host`, a host's name, which `set_current` alone writes; every other write
