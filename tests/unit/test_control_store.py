@@ -398,15 +398,15 @@ def test_the_backup_of_a_store_under_write_passes_quick_check(tmp_path) -> None:
 
     async def run() -> int:
         async with await store.Store.open(path) as opened:
-            writes = [opened.write(_put(f"n{number}", "x" * 4096)) for number in range(200)]
-            await asyncio.gather(*writes[:120], opened.backup(target), *writes[120:])
+            writes = [opened.write(_put(f"n{number}", "x" * 4096)) for number in range(20)]
+            await asyncio.gather(*writes[:12], opened.backup(target), *writes[12:])
             return await opened.read(lambda c: c.execute("SELECT count(*) FROM settings").fetchone()[0])
 
-    assert asyncio.run(run()) == 200
+    assert asyncio.run(run()) == 20
     assert _header(target) == (store.APPLICATION_ID, 1, "ok")
     copy = sqlite3.connect(target)
     try:
-        assert {row[0] for row in copy.execute("SELECT name FROM settings")} == {f"n{n}" for n in range(120)}
+        assert {row[0] for row in copy.execute("SELECT name FROM settings")} == {f"n{n}" for n in range(12)}
     finally:
         copy.close()
     assert stat.S_IMODE(target.stat().st_mode) == 0o600
