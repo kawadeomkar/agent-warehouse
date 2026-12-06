@@ -161,6 +161,10 @@ if apt fails to resolve a mirror, that is the machine, not the change.
     - Its build VM is the one VM this project makes without the ownership tag: it carries `<tag>-build`, so no fleet
       command can reach it or sign it in, with an interlock of its own (named for a build, never a template, read from
       its own config).
+    - Its address is its guest agent's word, which a running VM of the person's may share: `tasks/golden_identity.yml`
+      holds the machine there to the build VM's SMBIOS UUID, read afresh, before the first task that changes it and
+      before the scrub deletes. Each command of the scrub that cannot be undone tests it again itself: only a container
+      is let past, never an empty UUID (`tests/unit/test_golden_play.py`, `test_golden.py`).
     - A golden carries only `common`, `dev_tools` and `claude_code`. The VPN's and the editors' roles have no `image`
       entry point and the digest reads none of their files, so they stay independent of it.
     - No `image` entry point reads `inventory_hostname`, a vault name, a `no_log` variable or any lookup but a file of the
@@ -461,8 +465,10 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       and run as `bash <helper>`; anything variable reaches one as an argument, and no task file carries script
       text. `claude-start.sh` (`code_shared_helpers`), every editor's, starts a fresh `claude` where Claude
       Code's registry names a running `claude` of a terminal in the folder - counted as the modules count one,
-      by a copy of `playbooks/module_utils/`'s test held equal to it - else `claude --continue`, its Python
-      isolated (`python3 -I`). Its path is in a task of the user's own, so it stays (`test_persisted_names.py`).
+      by a copy of `playbooks/module_utils/`'s test held equal to it - else `claude --continue` where Claude Code
+      holds a transcript of the folder, else a fresh `claude` (never `--continue` on the chance: in a folder not yet
+      trusted it asks the trust question before it finds nothing, too late for the fallback), its Python isolated
+      (`python3 -I`). Its path is in a task of the user's own, so it stays (`test_persisted_names.py`).
     - Every name `code.yml` sets starts with `code_`, a prefix no role uses: a role's fact or register outranks
       a play var in the same `just deploy`. In `just deploy` (`code_in_deploy`) every task of the window step is
       in one `block` whose `rescue` says any failure with the `just code` line and ends the play.
@@ -1123,7 +1129,10 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   quietly became plain load, rebuilding every module-scoped fixture test by test (37.5 minutes against 9.8). It
   groups the tests that reach one fixture's run, not whole modules, and keeps a module whole only where a test asks
   for a fixture by name other than through a `fixture` parameter; `EACH_WORKER` names a module's cheap fixtures,
-  made on each worker, and `test_shards.py` holds it to real ones. A test that sends Ctrl-C starts its child through `harness._default_signals`, since
+  made on each worker, and `test_shards.py` holds it to real ones. pytest 9.2's `nodeid` no longer reads the
+  `_nodeid` that xdist 3.8.0 writes its `@<group>` onto, so loadgroup again quietly became plain load: pytest is held
+  at 9.1.1 (Dependabot's `ignore`), and `test_shards.py`'s
+  `test_xdist_puts_each_group_in_its_tests_ids_and_on_one_worker` fails if it happens again. A test that sends Ctrl-C starts its child through `harness._default_signals`, since
   a suite started with `&` or under nohup has SIGINT, SIGQUIT and SIGHUP ignored in every child
   ([§11.1](docs/architecture/testing.md#111-unit--just-test-unit)).
 - **ansible-core's task worker detaches: a SIGKILL or SIGHUP to a playbook's group leaves the task in flight.**

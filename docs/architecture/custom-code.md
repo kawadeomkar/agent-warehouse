@@ -72,7 +72,7 @@ resolves VM names (`claude_ssh_host_domain`), else the address its guest agent r
 check that the user's ssh config reaches the managed file, and `just code`'s own connection all read it, so the
 editor and Ansible connect to the same place.
 **`ssh_host_key_alias(config)`** — the name a VM's SSH host key is filed under, `agent-warehouse-<its SMBIOS
-UUID>`, from its config (`smbios_uuid`), which Proxmox holds and makes anew for every VM and clone; `""` for a
+UUID>`, from its config (`smbios_uuid`, which a golden template's build VM is known by too), which Proxmox holds and makes anew for every VM and clone; `""` for a
 config without one. `guest_addresses` adds it to each row as `key_alias`, provision's publish reads it from the
 role's registers, and `just status`'s model from each VM's config; and two VMs that report one address are each
 given none there, with `shared_address`, since nothing can tell which is telling the truth. **`vm_ssh_args(alias,

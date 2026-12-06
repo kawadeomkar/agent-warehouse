@@ -889,7 +889,8 @@ sessions copied to the VM on the way (**The session handoff**, below). In order:
    marker on its first line, then a **Claude (just code)** task of fixed text, `bash <helper>`, a new terminal
    for every spawn and no tag. A `tasks.json` there without the marker is someone else's, left as it is, and
    said. The helper starts a fresh `claude` where Claude Code's registry names a running `claude` of a terminal
-   in the folder, and otherwise `claude --continue`, and a fresh `claude` where that fails at once. Zed lists the
+   in the folder, and otherwise `claude --continue` where Claude Code holds a conversation of the folder, and a
+   fresh `claude` where it holds none or the `--continue` fails at once. Zed lists the
    task in a window whose folder holds the directory. Then it runs `zed ssh://<alias><folder>`, one path (Zed
    1.26.2 refuses a second, so the notes are not opened with it), Zed reading the alias from `~/.ssh/config`;
    Zed runs no task when a window opens, so its report says to run that task where the window lists it, or
@@ -932,7 +933,7 @@ shells non-login, and on a VM configured before `common`'s sshd PATH drop-in `cl
 `claude auth status` fails (a failed one says how to retry), signs gh in by the device flow when
 `gh auth status --hostname github.com --active` fails (Ctrl-C skips it: `trap ':' INT`), and then,
 given `--session`, `claude --resume <id>` and nothing after it, or else
-`claude --continue` - the folder's latest conversation; where there is none, Claude Code 2.1 exits 1 at once ("No conversation found to continue"), and a `--continue` that fails within five seconds starts a fresh `claude` instead, the script ending `exit 0` either way - because a task terminal
+`claude --continue` - the folder's latest conversation - where Claude Code holds one (a transcript under the folder's path with every character but a letter or a digit made a dash; or a folder it may file otherwise, a path with a character outside ASCII or a name past 200 characters), and a fresh `claude` where it holds none: in a folder not yet trusted, `--continue` asks the trust question first and says "No conversation found to continue" only after the answer, so it is never run on the chance. A `--continue` that fails within five seconds (Claude Code 2.1 exits 1 at once with nothing to continue) still starts a fresh `claude`, the script ending `exit 0` either way - because a task terminal
 does not survive a window reload, after which the task runs again; its messages arrive as arguments,
 never as script text, and
 `tests/unit/test_code_session.py` runs it against a stand-in `claude`. **The helpers** - that script,
@@ -1515,7 +1516,7 @@ no part in it.
 | `golden.yml`: Read what the new VMs could clone | localhost | the image options every VM shares and their digest; `golden_read`, once for the run; each name added to `claude_vm_golden_pending` |
 | `golden.yml`: Choose each VM's template | those hosts | whether its own options are those; `golden_select`: its key, and a fresh golden of it, or that one is wanted; says which golden it clones, or why the base |
 | `golden_build.yml`: Build the golden template | localhost | `golden_collect`, always; `golden_build` for the key the VMs that want a golden share; adds the build VM as a host, which a role never does |
-| `golden_build.yml`: Set up the build VM | `claude_vm_build` | configure's first steps, the three `image` entry points, `tasks/golden_generalize.yml` |
+| `golden_build.yml`: Set up the build VM | `claude_vm_build` | `tasks/golden_identity.yml`, configure's first steps, the three `image` entry points, `tasks/golden_generalize.yml` |
 | `golden_build.yml`: Make it a template | localhost | `golden_template`, or `golden_discard` for a build that failed |
 
 The two plays on the hosts added take them as `groups['claude_vm_golden_pending']` and `groups['claude_vm_build']`, an
@@ -1543,6 +1544,14 @@ that tag, with an interlock of its own (named for a build, never a template, and
 clone's `meta: ctime` is its template's. It gets no password, its become password is empty (cloud-init's own rule
 covers the build, and the vault's is never sent to it), and its host key goes into `.cache/golden/`, never
 `~/.ssh/known_hosts`.
+
+**Which machine it is** (`tasks/golden_identity.yml`). The build VM is reached at the address its guest agent reports,
+which a running VM of yours may have too, and the image and its scrub would be that VM's end. So the machine's SMBIOS
+UUID, read as root, must be the one Proxmox gave the build VM (`smbios1` in its config, anew for each clone), before
+anything changes it and again in the scrub straight before it deletes, since a connection made again in between may
+reach another machine. The scrub's commands that cannot be undone - the identities, `cloud-init clean`, the host keys -
+test it themselves too. Another UUID, or none on either side, is the image failed: the build VM is deleted and the
+deploy goes on. The scrub is in the digest, so the release that brought this rebuilds each golden once.
 
 **The scrub** (`tasks/golden_generalize.yml`, in the digest) first runs what a clone's first boot will, so a baked
 change that breaks it - as masked snapd units did - fails the build and not every deploy from the golden. It stops

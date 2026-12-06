@@ -30,6 +30,7 @@ PROXMOX = (
     "proxmox_tags_moved",
     "proxmox_notes_repos",
     "ssh_host_key_alias",
+    "smbios_uuid",
     "provisioned_vms",
     "proxmox_notes_with_repos",
     "golden_record",
