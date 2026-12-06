@@ -551,15 +551,28 @@ SPELLED = [
         "from claude_vm.control import names\nUNIT = f'[Socket]\\nListenStream=%t/{names.API_SOCKET_NAME}\\n'\n",
         {"names.API_SOCKET_NAME joined"},
     ),
-    # ...and a name through a parameter's default, a class's field, and names.py's own collections.
+    # ...and a name through a parameter's default, a class's field, a loop over names.py's collections, and an item of
+    # one, each a row of its own.
     (
         "lib/claude_vm/control/probe.py",
-        "from dataclasses import dataclass\nfrom claude_vm.control import names\n"
-        "def jobs(base=names.STATE):\n    return base + '/jobs'\n"
-        "@dataclass\nclass Paths:\n    state: str = names.STATE\n"
-        "    def keys(self):\n        return self.state + '/keys'\n"
-        "UNITS = [f'{account}.service' for account in names.ACCOUNTS]\nSOCKET = names.ACCOUNTS[1] + '.socket'\n",
-        {"names.STATE joined", "names.ACCOUNTS[] joined"},
+        "from claude_vm.control import names\ndef jobs(base=names.STATE):\n    return base + '/jobs'\n",
+        {"names.STATE joined"},
+    ),
+    (
+        "lib/claude_vm/control/probe.py",
+        "from dataclasses import dataclass\nfrom claude_vm.control import names\n@dataclass\nclass Paths:\n"
+        "    state: str = names.STATE\n    def keys(self):\n        return self.state + '/keys'\n",
+        {"names.STATE joined"},
+    ),
+    (
+        "lib/claude_vm/control/probe.py",
+        "from claude_vm.control import names\nUNITS = [f'{account}.service' for account in names.ACCOUNTS]\n",
+        {"names.ACCOUNTS[] joined"},
+    ),
+    (
+        "lib/claude_vm/control/probe.py",
+        "from claude_vm.control import names\nSOCKET = names.ACCOUNTS[1] + '.socket'\n",
+        {"names.ACCOUNTS[] joined"},
     ),
     # A piece of a name taken: a slice, a path's part, a rewrite.
     (
