@@ -176,7 +176,8 @@ Without names, step 3 keeps every tagged VM, so `just deploy --only configure`, 
 ```yaml
 import_playbook: discover.yml   when: claude_vm_discovery | default(true) | bool
 hosts: claude_vms, become: true, gather_facts: false
-  pre_tasks: wait_for_connection (300s), the base check (raw), setup, cloud-init status --wait (rc 0 or 2)
+  pre_tasks: wait_for_connection (300s) unless configure_wait_for_connection is false, the base check (raw), setup,
+             cloud-init status --wait (rc 0 or 2)
   roles: common → vscode_server → dev_tools → claude_code → github_projects   (each tagged)
   tasks: block (tagged tailscale): import_role tailscale
          rescue: append the failure to claude_vm_configure_failures, say it
@@ -412,7 +413,9 @@ given `StrictHostKeyChecking=yes`, `UpdateHostKeys=no`, `BatchMode=yes` and `Log
 taken; with more than one host each host's child makes its own. A hop that cannot be used is one line under PROXMOX,
 the reason first, with where to look by what ssh said - the host's key, which any run that configures or `ssh` to it by
 hand takes, or the login, tried with the hop's own port and key - and the VMs that take it are each not read for its
-sake, never with a VM's own words. Each VM's options are status's own, `vm_ssh_args`, the hop, then what the VM is
+sake, never with a VM's own words. Where ssh found no key of the host under the address it looks up, `aw status` says
+that address in place of ssh's words, with the same two ways to file the key.
+Each VM's options are status's own, `vm_ssh_args`, the hop, then what the VM is
 given, as a run has them, its socket named with the hop; one whose own options hold another proxy is not read, and
 before each probe its ssh is asked (`ssh -G -F /dev/null` and the probe's whole line) whether it takes the hop's
 command word for word, or, for a VM given a jump, some proxy: one it would not, or a line ssh refuses, is not read,
@@ -427,7 +430,9 @@ connection, and stops none. Otherwise what the hop said is each one's line (refu
 closed without a word, a login to the host for the forward that never finished, or forbidden for that address), and
 the rest are said as not having answered through it. Lines that say `ssh` to a VM gain its `-J`. The hop's line is in
 the report however late its login fails: the fleet is landed again once the probes are joined. A VM whose options
-cannot be split into words is that VM's line alone, and a Ctrl-C ends the hop's login with every other ssh.
+cannot be split into words is that VM's line alone, and a Ctrl-C ends the hop's login with every other ssh: none is
+started on the main thread, which Python raises the Ctrl-C in, and each is recorded as it starts, so that none is left
+to run on by itself once the run has ended.
 
 **The order of a run.**
 
@@ -451,19 +456,19 @@ cannot be split into words is that VM's line alone, and a Ctrl-C ends the hop's 
 (`lib/claude_vm/status/hosts.py`): the engine is not safe to run twice in one process - `reach` ends every probe at
 one host's refusal, and Ansible's `GlobalCLIArgs` is one per process - so each host is read by a child of
 `tools/status`'s own, run with `--emit`, today's engine with that host's sources as `-i`, its vaults and its own
-folder of `.cache/status/<host>/`, which draws nothing and writes what it lands as JSON lines. The parent holds what
-each host found, builds each host's report with the same `status_report`, and draws them through the one live
-region, a block a host, each titled with its host's name and `▸` for the current one; a host that does not answer is
-its block alone, the others drawn meanwhile. Once every child has ended it adds what only the whole checkout shows:
-an alias recorded for a host whose listing has no VM of that name (`todo`, with the prune that clears it), and a VM
-name two hosts each have (`problem`). The JSON keeps every key 1.0 promised, the single objects (`proxmox`,
-`template`, `others`, `goldens`) the current host's, and adds `hosts` - each host's name, whether it is the current
-one, its exit, why it failed, its report - and `host` on every row of `vms`, `storages`, `capacity` and `attention`.
-The exit is the highest of the hosts', a host that did not answer counting only where it is the current one.
-A host that cannot be read - not set up, a token in the wrong vault - is said in its block, never the others'
-refusal. With `--host`, or names, which route to their host, it is one host's run as before, its settings kept in
-that host's folder. `just deploy` asks the other hosts through the same children (`--taken`, the listing only)
-before it may make a VM no alias records, and refuses a name one of them has.
+folder of `.cache/status/<host>/`, which draws nothing and writes what it lands, then its finished report, as JSON
+lines. The parent draws each host's report as it fills in, by the same `status_report`, through the one live region, a
+block a host, each titled with its host's name and `▸` for the current one; a host that does not answer is its block
+alone, the others drawn meanwhile. Once every child has ended it adds what only the whole checkout shows: an alias
+recorded for a host whose listing has no VM of that name (`todo`, with the prune that clears it), and a VM name two
+hosts each have (`problem`). The JSON keeps every key 1.0 promised, the single objects (`proxmox`, `template`, `others`,
+`goldens`) the current host's, and adds `hosts` - each host's name, whether it is the current one, its exit, why it
+failed, its report - and `host` on every row of `vms`, `storages`, `capacity` and `attention`. The exit is the highest
+of the hosts', a host that did not answer counting only where it is the current one. A host that cannot be read - not
+set up, a token in the wrong vault - is said in its block, never the others' refusal. With `--host`, or names, which
+route to their host, it is one host's run as before, its settings kept in that host's folder. `just deploy` asks the
+other hosts through the same children (`--taken`, the listing only) before it may make a VM no alias records, and
+refuses a name one of them has.
 
 **The fleet.** A refused token is told from a host that did not answer by the listing's own status, and each says
 what to check; a token refused a VM's config or address names the privileges it lacks, and no VM is read over SSH
@@ -562,8 +567,8 @@ deleted at any time:
   from, the vault's password files, and the
   environment's `ANSIBLE_*`, `HOME`, `PATH` and `REQUESTS_CA_BUNDLE`. It holds no secret: the API token is a mark
   there, read from the vault at each run, and every other secret-derived setting is kept only as whether it is set.
-  A snapshot that would hold anything else the vault holds - looked for as JSON writes it, but for the GitHub
-  username and an OAuth client's ID, which `just settings` does not look for either - is not kept, and the run's log
+  A snapshot that would hold anything else the vault holds - looked for as JSON writes it, but for a value that
+  only identifies, which `just settings` does not look for either (a GitHub username someone keeps there) - is not kept, and the run's log
   names what held it back. A run given extra vars by hand (`-e`, through `ANSIBLE_ARGS`) neither reads nor writes
   one: it asks Ansible.
 - **`upgrades.json`.** apt's simulation takes one to two seconds, the slowest read of a VM, and its answer depends
@@ -1333,7 +1338,9 @@ it runs has `ANSIBLE_VERBOSITY` and `ANSIBLE_DEBUG` at 0 (`init_ansible_vault_en
 or `ansible.cfg` says: either adds lines to the stdout the vault's text is read from. Then the questions,
 each through `tasks/init_ask.yml` and only while its value is still the example's - the person's accounts
 first, then every Proxmox question together, so that only the offer below comes between the token's ID and
-its secret: the GitHub username; Tailscale (below); the host's address (written at once, by one
+its secret: the GitHub username, while `local.yml` sets none, the example's `your-github-username` or `""`
+(the answer is written over that line, by `tasks/init_local_setting.yml`, which writes over no other value);
+Tailscale (below); the host's address (written at once, by one
 `lineinfile` on the example's `ansible_host: 192.0.2.10` line, comment kept, validated as YAML and read
 back); the token's ID, while there is no secret and `local.yml` names no token (only the parts that differ
 from `ansible@pve!ansible` are written, by `tasks/init_local_setting.yml`, in place of their commented
@@ -1583,9 +1590,12 @@ covers the build, and the vault's is never sent to it), and its host key goes in
 which a running VM of yours may have too, and the image and its scrub would be that VM's end. So the machine's SMBIOS
 UUID, read as root, must be the one Proxmox gave the build VM (`smbios1` in its config, anew for each clone), before
 anything changes it and again in the scrub straight before it deletes, since a connection made again in between may
-reach another machine. The scrub's commands that cannot be undone - the identities, `cloud-init clean`, the host keys -
-test it themselves too. Another UUID, or none on either side, is the image failed: the build VM is deleted and the
-deploy goes on. The scrub is in the digest, so the release that brought this rebuilds each golden once.
+reach another machine. The scrub's commands that cannot be undone - the identities, the journal, the logs,
+`cloud-init clean`, the host keys - test it themselves too. Another UUID, or none on either side, is the image failed:
+the build VM is deleted and the deploy goes on. The UUID wanted is the one this play recorded, handed to the shared
+tasks by its imports as `claude_vm_golden_held_to`; that name set anywhere else - an inventory or extra var, a fact -
+fails the image too, since it would say which machine may be scrubbed. The scrub is in the digest, so the release
+that brought this rebuilds each golden once.
 
 **The scrub** (`tasks/golden_generalize.yml`, in the digest) first runs what a clone's first boot will, so a baked
 change that breaks it - as masked snapd units did - fails the build and not every deploy from the golden. It stops
@@ -1622,7 +1632,8 @@ for the Proxmox host - its `ansible_host` as `ssh -G` shows it, a `HostName` of 
 addresses here, at run time - is a tailnet one (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`), `direct` otherwise. By
 address, never by spelling: what `auto` makes of it is never kept in `just status`'s snapshot. The setting is read
 from `local.yml`, never a hosts file, where `tools/check settings` refuses it by name, anywhere in one and in a
-`hosts.yaml` beside the `hosts.yml` too. A VPN that reaches only the host (WireGuard to
+`hosts.yaml` beside the `hosts.yml` too; it is never inherited by another host, and the MCP server's `settings_set`
+refuses it. A VPN that reaches only the host (WireGuard to
 it alone) is not recognised: set `host`. VMs of the inventory's own, which no publisher adds, get no hop.
 
 **The hop** is the Proxmox host as the inventory reaches it - address, user, port, key, each as Ansible resolves an
@@ -1728,3 +1739,9 @@ own SSH server answers port 22 itself, and its policy decides. A run started wit
 its VMs not answering once (`just destroy` keeps such a VM rather than delete it unsaved). `tailscale_accept_routes`
 on for VMs whose own network the host advertises makes a VM route that network through Tailscale, which breaks a
 connection from the host's address on it.
+
+**Tests.** Every harness and scenario that brings a Proxmox host pins `vm_ssh_route: direct` - `_pve_vars`,
+`test_init_check.py`'s inventory, the two hosts' checkouts of `test_status_hosts.py` and `test_hosts.py`, the
+scenarios' vars and the Vagrantfile - since `auto` would ask this machine's ssh, through the developer's own config,
+where it dials a test's host; `test_vm_route.py` reads back what each writes and fails if one stops, and a test of the
+route sets its own, its sockets in a directory of the test's.

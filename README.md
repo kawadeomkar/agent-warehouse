@@ -85,7 +85,7 @@ just init            # installs the tools, asks for your GitHub username, a VPN 
 
 `just init` first makes the project's Python environment with uv - a Python uv downloads, and the locked
 tools - in a folder of this checkout's own outside it (`~/.local/share/agent-warehouse/`), with the
-Galaxy collections beside it. To use a virtualenv of your own instead (Python 3.12 or later), activate it,
+Galaxy collections beside it. To use a virtualenv of your own instead (Python 3.13 or later), activate it,
 or name its Python with `PYTHON=`, before `just init`.
 
 Enter at a question leaves it for the next `just init`. What you answer goes into three git-ignored files,
@@ -94,8 +94,8 @@ the vault encrypted, with its password in `.vault_pass`: keep that file.
 | File | Contents |
 |------|----------|
 | `inventory/hosts.yml` | The address of your Proxmox host, which `just init` asks for. VMs are **not** listed here |
-| `inventory/group_vars/all/vault.yml` | Encrypted: your GitHub username, which `just init` asks for, and the token's secret, which it writes when it makes the token and asks for otherwise; a Tailscale auth key, which it asks for once you choose `tailscale`. Optionally `vault_github_token`, `vault_anthropic_api_key`, and a Tailscale API token or OAuth client, with which `just destroy` takes the VM off your tailnet - with `just vault` |
-| `inventory/group_vars/all/local.yml` | Only your preferences - VM size, which repositories to clone - and what `just init` writes there: `vpn` from your answer, a token not named `ansible@pve!ansible`, and the node, storage and bridge when the defaults (`pve`, `local-lvm`, `vmbr0`) do not fit your host |
+| `inventory/group_vars/all/vault.yml` | Encrypted, and secrets alone: the token's secret, which `just init` writes when it makes the token and asks for otherwise; a Tailscale auth key, which it asks for once you choose `tailscale`. Optionally `vault_github_token`, `vault_anthropic_api_key`, and a Tailscale API token or an OAuth client's secret, with which `just destroy` takes the VM off your tailnet - with `just vault` |
+| `inventory/group_vars/all/local.yml` | Only your preferences - VM size, which repositories to clone - and what `just init` writes there: your GitHub username and `vpn` from your answers, a token not named `ansible@pve!ansible`, and the node, storage and bridge when the defaults (`pve`, `local-lvm`, `vmbr0`) do not fit your host |
 | `inventory/proxmox-trust.pem` | The certificate the Proxmox API is checked against, which `just init` writes and nothing else: delete it to have `just init` trust a new one |
 
 Every setting the two files take, with its default, is in the [settings reference](docs/reference/settings.md);

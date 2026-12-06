@@ -8,25 +8,40 @@
   DELETE /api/v2/device/<id>     and the device deleted. 200 with a token this
                                  knows for a device it has, 404 for one it has
                                  not (never given, or deleted already), 403 for
-                                 tskey-api-denied-0000, 401 for any other
+                                 tskey-api-denied-0000, 401 for any other;
+                                 given --delete, a DELETE answered so: 503
+                                 (deleted, then 503), 503-kept (503 alone),
+                                 lost (deleted, then the connection closed
+                                 with no answer) or lost-kept (closed alone)
   GET    /fake/deleted           what was deleted, for the tests
   GET    /fake/exchanged         the client ID of every exchange asked for
   GET    /fake/asked             the path of every request made of the API
 
-It never reaches Tailscale: there is no network code but the listener.
+It never reaches Tailscale: there is no network code but the listener. Plain HTTP, as today's tailscale role's
+tests reach it; given --tls with a certificate's file and its key's, it serves HTTPS with that certificate alone, as
+the new engine's one transport, which takes an https:// address only, reaches it
+(tests/unit/test_aw_tailscale_api.py).
 
-Usage: fake_tailscale_api.py <port> [<node id>=<machine name>]...
+Usage: fake_tailscale_api.py <port> [--tls <certfile> <keyfile>] [--delete <answer>] [<node id>=<machine name>]...
 """
 
 import json
+import ssl
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 PORT = int(sys.argv[1])
+ARGS = sys.argv[2:]
+TLS = ARGS[1:3] if ARGS[:1] == ["--tls"] else None
+if TLS is not None:
+    ARGS = ARGS[3:]
+DELETE_ANSWER = ARGS[1] if ARGS[:1] == ["--delete"] else ""
+if DELETE_ANSWER:
+    ARGS = ARGS[2:]
 TOKENS = {"tskey-api-good-0000", "tskey-api-oauth-0000"}
 FORBIDDEN = "tskey-api-denied-0000"
-DEVICES = dict(arg.split("=", 1) for arg in sys.argv[2:])
+DEVICES = dict(arg.split("=", 1) for arg in ARGS)
 DELETED: list = []
 EXCHANGED: list = []
 ASKED: list = []
@@ -81,8 +96,15 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, {"message": "not found"})
             return
         device = self._device()
-        if device:
+        if not device:
+            return
+        if not DELETE_ANSWER.endswith("-kept"):
             DELETED.append(device)
+        if DELETE_ANSWER.startswith("503"):
+            self._send(503, {"message": "service unavailable"})
+        elif DELETE_ANSWER.startswith("lost"):
+            self.close_connection = True
+        else:
             self._send(200, {})
 
     def do_GET(self):  # http.server API name
@@ -105,6 +127,10 @@ class Handler(BaseHTTPRequestHandler):
 
 
 server = HTTPServer(("127.0.0.1", PORT), Handler)
+if TLS is not None:
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(TLS[0], TLS[1])
+    server.socket = context.wrap_socket(server.socket, server_side=True)
 # Given port 0 the system picks a free one, said on stdout: tests/unit/harness.py starts fakes so,
 # never on a port it probed and freed, which another xdist worker's fake could take first.
 if PORT == 0:

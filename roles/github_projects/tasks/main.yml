@@ -3,7 +3,7 @@
   ansible.builtin.assert:
     that:
       - github_projects_username | length > 0
-    fail_msg: "github_projects_username must be set (vault_github_username in vault.yml)."
+    fail_msg: "github_projects_username must be set (github_username in local.yml)."
     quiet: true
 
 # Before the listing, which is made with whatever token the VM holds after

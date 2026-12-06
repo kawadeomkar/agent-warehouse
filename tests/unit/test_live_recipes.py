@@ -22,8 +22,8 @@ SET_FACT = {"set_fact", "ansible.builtin.set_fact", "ansible.legacy.set_fact"}
 IMPORTS = {f"{prefix}import_{kind}" for prefix in ("", "ansible.builtin.") for kind in ("tasks", "role", "playbook")}
 
 
-from claude_vm.ansible.engine import FILE_PREFIX  # noqa: E402
-from claude_vm.run import recipes  # noqa: E402
+from claude_vm.ansible.engine import FILE_PREFIX
+from claude_vm.run import recipes
 
 RECIPES = sorted(recipes.RECIPES)
 
@@ -279,6 +279,16 @@ def test_every_part_test_runs_is_a_stage_of_its_declaration_listed_in_its_order(
     assert ["lint", *listed.split(), "molecule"] == declared, (listed, declared)
 
 
+def test_lint_s_parts_are_its_declared_steps_in_their_order():
+    # A part the recipe runs with no step of the declaration's would be drawn as no row; its pattern takes each part.
+    text = (REPO / "justfile").read_text()
+    found = re.search(r"\[arg\('PARTS', pattern='([a-z|]+)'[^\n]*\n(?:\[[^\n]*\n)*lint ALL_HOOKS", text)
+    assert found, "the justfile has no lint recipe with its PARTS"
+    (listed,) = re.findall(r"for part in ([a-z \\\n]+?); do\n\s*if \[ \"\$part\" = just \]", text)
+    declared = [step.label for step in recipes.RECIPES["lint"].stages[0].steps]
+    assert found[1].split("|") == list(recipes.LINT) == listed.replace("\\", " ").split() == declared
+
+
 # Each live test, and what it must name to run a real playbook as that playbook's own tests run it: the runner, or
 # every path they pin. A live test that runs only stand-ins - deploy's, playbooks named as the real ones in a
 # directory of its own - takes nothing from the repository's playbooks/. Each pin is read from the test's code
@@ -286,6 +296,8 @@ def test_every_part_test_runs_is_a_stage_of_its_declaration_listed_in_its_order(
 # as a dict's key or a call's argument (`"key"`), or a key given a constant (`"key": False`).
 LIVE_TESTS = {
     "test_deploy_live.py": (),
+    # The new engine's live view, which runs no playbook: its runs are the engine's own, of canned events.
+    "test_aw_live.py": (),
     # login.yml as test_sign_in_plays.py runs it: its stand-in VMs and extra vars, which keep every sign-in off this
     # machine's browser, clipboard and terminal.
     "test_login_live.py": ("from test_sign_in_plays import", "_extra(", "_hosts("),
@@ -315,6 +327,9 @@ LIVE_TESTS = {
         '"claude_ssh_user_config"',
     ),
     "test_status_live.py": ("status_root",),
+    # aw status against the fake, on a fleet folder of the test's own, and tools/status beside it as test_status.py runs
+    # it: no playbook.
+    "test_aw_status_live.py": ("status_root",),
 }
 
 

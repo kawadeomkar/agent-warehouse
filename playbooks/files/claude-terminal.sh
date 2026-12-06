@@ -1,15 +1,16 @@
-# The Claude terminal of the window just code opens (playbooks/code.yml): fixed
-# text, copied to the VM unchanged into the helpers' directory of just code's
+# The Claude terminal of the window code opens (playbooks/code.yml): fixed
+# text, copied to the VM unchanged into the helpers' directory of code's
 # own directory there, and run by the editor's task as
-# `bash -l <this file> <$1> ... <$13>`. Anything variable is an argument, never
+# `bash -l <this file> <$1> ... <$13>`, or with the program as one more. Anything variable is an argument, never
 # script text. The arguments, in order: what to say without claude; the line a
 # sign-in here ends with where the claude_code role's path unit watches for the
 # login, and so starts Remote Control, and the line where nothing does; that
 # unit's file; GitHub's line, empty to leave GitHub alone; the git protocol and
 # the scopes for gh, empty for gh's own alone; the VM's name; the session notes' helper, their path, the
 # Remote Control unit and the time zone, the helper empty without notes -
-# reached by shift; and --session, empty without one, read first as the last
-# argument.
+# reached by shift; the program GitHub's retry line names, where 14 are given
+# (the new engine's task gives it, today's code.yml does not); and --session,
+# empty without one, read first as the last argument.
 #
 # A login shell, because tasks start non-login shells and claude is on the
 # login PATH only. `claude auth status` exits non-zero until the VM is signed
@@ -28,7 +29,7 @@
 # word. Ctrl-C skips it: the trap keeps bash alive while gh and the read loop
 # end, and claude starts as after a sign-in that failed. Then gh is made git's
 # credential helper, so a push from this terminal works at once; the private
-# repositories still take the just deploy that $5 names, and a sign-in that
+# repositories still take the deploy that $5 names, and a sign-in that
 # fails does not keep Claude from starting. pipefail, so that gh's exit status
 # survives the read loop.
 #
@@ -65,6 +66,12 @@
 # with a for loop, which leaves its variable at the last word.
 set -o pipefail
 for resume; do :; done
+program=just
+n=0
+for word; do
+  n=$((n + 1))
+  if [ "$#" -ge 14 ] && [ "$n" -eq 13 ] && [ "$word" = aw ]; then program=aw; fi
+done
 if ! command -v claude >/dev/null 2>&1; then
   printf '%s\n' "$1"
   exit 0
@@ -103,7 +110,7 @@ if [ -n "$5" ] && command -v gh >/dev/null 2>&1 && ! gh auth status --hostname g
     printf '%s\n' "$5"
     refresh=1
   else
-    printf '%s\n' "Not signed in to GitHub. From your machine: just login $8 --only github"
+    printf '%s\n' "Not signed in to GitHub. From your machine: $program login $8 --only github"
   fi
 fi
 trap - INT

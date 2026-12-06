@@ -1,0 +1,326 @@
+"""The computer's own record of a fleet, `fleet/fleet.json`: the fleet's ID and the format number of every store
+(docs/architecture/engine.md §16.9).
+
+`FleetRecord(format, fleet, stores)` is the record: `format`, the format of `fleet.json` itself; `fleet`, the fleet's
+ID, a UUID in its lowercase canonical form held to `schema/patterns.py`'s `fleet_id`, the one pattern the pool's mark
+and an adopted machine's marker share; and `stores`, the format number of each store this computer keeps of the fleet
+(`STORES`: the vault, the settings, the hosts, and the jobs, whose `job.json` carries no number of its own). `KNOWN`
+is the format of each that this program reads and writes, and `FORMAT` that of `fleet.json`. The record holds nothing
+more: no controller, since the pool's mark says that (mark.py), and nothing of an export, which is the add-on's.
+
+**A newer format is refused by name.** An older program reads no store whose number is above what it reads:
+`refuse_newer(record, known)` returns the one sentence it says, naming each such store, for the stores a caller reads
+with the number it reads of each, and None where every one is one it reads. `read` refuses a `fleet.json` whose own
+format is newer (`Newer`), so a field a later release adds, with a raise of `FORMAT`, is never read as something else.
+That is how the add-on adds what it needs later: every store has its number from the start.
+
+`read(where)` returns the record of the fleet whose home is `where` (a `paths.Home`), or None where `fleet.json` is not
+there yet, before `init`; anything there that is no record is `Unreadable`, said by its path and what is wrong, never by
+what it holds. `write(where, record)` writes it through `files.write` under its short lock, and reads what is there
+under the same lock first, so that of two writers neither undoes the other: it is refused where `fleet.json` names
+another fleet, since a fleet's ID never changes; where it cannot be read, or is newer, since nothing is written over
+what this program cannot read; and where the record would lower or drop the number of a store `fleet.json` holds, since
+an older program never undoes a newer one's. `new_id()` makes a fleet's ID, `uuid.uuid4()` in its canonical form, and
+`first(fleet)` is the record a new fleet starts with. `raised(where)` writes this program's numbers over a lower record
+of a fleet that exists, under the same lock, and nothing where any number is above them: the dispatch's, before every
+verb but help, --version and install, so a newer program's first run against a fleet locks every older form out of it;
+a raise that cannot be written is Refused, naming `fleet.json`. `held(where, store)` is each writer's look again, under
+its own short lock, at the one store it writes, refused in `refuse_newer`'s sentence where a raise came in between.
+
+Standard library only, with `files`, `paths`, the patterns, runs/locks.py's short lock, and the printer of a command
+for the refusal's way out. Nothing here reads
+Proxmox: the pool's mark is mark.py's, and no record ever takes a copy of it.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from types import MappingProxyType
+
+from claude_vm.fleet import files, paths
+from claude_vm.schema import patterns
+from claude_vm.schema.printer import said
+from claude_vm.schema.words import PLACEHOLDER, Line
+from claude_vm.text import plain_text
+
+# The record's file, in the fleet's folder, which a person copies to a second computer.
+FILE = "fleet.json"
+# The format of fleet.json that this program reads and writes.
+FORMAT = 1
+# The stores this computer keeps of a fleet, each with a format number in the record, in the order a sentence names
+# them: the vault (vault.age), the settings (settings.yml and each host's), the hosts (hosts/<name>/), and the jobs
+# (the state folder's jobs/, whose job.json carries no number of its own).
+STORES = ("vault", "settings", "hosts", "jobs")
+# A release that changes a store raises its number; the vault's needs sealed._contents to read the older shape too.
+KNOWN: Mapping[str, int] = MappingProxyType({"vault": 2, "settings": 1, "hosts": 1, "jobs": 1})
+# A store's name, as the record keeps it: a later release's store, which this program reads nothing of, among them.
+STORE_NAME = r"[a-z][a-z0-9_]{0,31}"
+# The most of fleet.json that is read: a record is a few lines.
+MOST = 64 * 1024
+BACK = "; restore it from your copy of the fleet's folder"
+UNRAISED = (
+    "error: {file} numbers this fleet's stores below this program's, and could not be raised to them ({why}), so"
+    " this program runs nothing here: what it wrote would sit under the older numbers, which an older program reads"
+    " as its own; let this user write {folder}, then run it again, or run the release of agent-warehouse that wrote"
+    " the record"
+)
+UNREAD = (
+    "error: {file} cannot be read ({why}): let this user read it, or restore it from your copy of the fleet's folder"
+)
+# §16.9
+PROGRAM_ROOT = Path(__file__).resolve().parents[3]
+
+
+class Refused(ValueError):
+    """The record cannot be read or written as asked: the sentence says why, and never what the file holds."""
+
+
+class Unreadable(Refused):
+    """fleet.json is there and is no record this program can read: nothing is written over it."""
+
+
+class Newer(Unreadable):
+    """fleet.json, or a store it numbers, is in a format newer than this program reads."""
+
+
+def _number(value: object) -> bool:
+    """Whether value is a format number: a whole number from 1, never a bool."""
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+
+
+@dataclass(frozen=True)
+class FleetRecord:
+    """The record of one fleet: the format of fleet.json, the fleet's ID, and each store's format number. Every field
+    is held as it is made: a ValueError says which."""
+
+    format: int
+    fleet: str
+    stores: Mapping[str, int]
+
+    def __post_init__(self) -> None:
+        if not _number(self.format):
+            raise ValueError("a fleet's record has a format number: a whole number from 1")
+        if not isinstance(self.fleet, str) or not patterns.full("fleet_id", self.fleet):
+            raise ValueError("a fleet's ID is a UUID in its lowercase canonical form")
+        if not isinstance(self.stores, Mapping):
+            raise ValueError("a fleet's record maps each store to its format number")
+        stores = dict(self.stores)
+        lacking = [name for name in STORES if name not in stores]
+        if lacking:
+            raise ValueError(f"a fleet's record numbers every store: it lacks {', '.join(lacking)}")
+        for name, number in stores.items():
+            if not isinstance(name, str) or not _store_name(name) or not _number(number):
+                raise ValueError("a fleet's record numbers a store by its name, with a whole number from 1")
+        object.__setattr__(self, "stores", MappingProxyType(stores))
+
+
+def _store_name(name: str) -> bool:
+    return re.fullmatch(STORE_NAME, name) is not None
+
+
+def new_id() -> str:
+    """A new fleet's ID: a random UUID in its lowercase canonical form, held to the pattern fleet_id."""
+    import uuid
+
+    made = str(uuid.uuid4())
+    if not patterns.full("fleet_id", made):
+        raise RuntimeError("uuid made an ID that is not in its lowercase canonical form")
+    return made
+
+
+def first(fleet: str) -> FleetRecord:
+    """The record a new fleet starts with: its ID, fleet.json's format, and this program's format of every store."""
+    return FleetRecord(FORMAT, fleet, KNOWN)
+
+
+def path(where: paths.Home) -> Path:
+    """fleet.json's place: the top of the fleet's folder."""
+    return paths.fleet_dir(where) / FILE
+
+
+def _newer(found: list[tuple[str, int, int]]) -> str:
+    """The sentence of an older program: each (what, its number, the most this program reads), and the way out of the
+    program that runs (paths.kind): a checkout's pull, the installed program's install, else the release's."""
+    each = [f"{what} in format {number}, where this program reads {most} at most" for what, number, most in found]
+    them = "it" if len(each) == 1 else "them"
+    return f"error: this fleet keeps {_joined(each)}: {way_out(them)}"
+
+
+def way_out(them: str) -> str:
+    """What an older program's reader can do, by what the program running is."""
+    found = paths.kind(PROGRAM_ROOT)
+    if found == "checkout":
+        return f"pull this checkout (git pull) to the commit that wrote {them}, or a later one"
+    if found != "installed":
+        return f"run the release of agent-warehouse that wrote {them}, or a newer one"
+    filled = {"install": Line("install", {}), "version": Line("install", {"version": PLACEHOLDER}), "them": them}
+    return said("run {install} for the newest release, or {version} for the one that wrote {them}", filled)
+
+
+def _joined(each: list[str]) -> str:
+    """Parts of a sentence joined as a person writes a list: a, b and c."""
+    return each[0] if len(each) == 1 else ", ".join(each[:-1]) + " and " + each[-1]
+
+
+def refuse_newer(record: FleetRecord, known: Mapping[str, int]) -> str | None:
+    """The sentence an older program says where a store it reads is in a format newer than it reads, naming each such
+    store; None where every store known names is one it reads. known maps each store the caller reads, a name of
+    STORES, to the most it reads of it (KNOWN, or the part of it the caller reads)."""
+    found = []
+    for name, most in known.items():
+        if name not in STORES or not _number(most):
+            raise ValueError(f"{name!r} is no store of a fleet's record, with the most a program reads of it")
+        if record.stores[name] > most:
+            found.append((f"its {name}", record.stores[name], most))
+    return _newer(found) if found else None
+
+
+def _parsed(where: Path, text: str) -> FleetRecord:
+    """text, fleet.json's, as a record; Unreadable or Newer where it is none this program reads."""
+    said = plain_text(str(where))
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError):
+        raise Unreadable(f"error: {said} is not a fleet's record: it does not read as JSON{BACK}") from None
+    if not isinstance(data, dict):
+        raise Unreadable(f"error: {said} is not a fleet's record: it is not a mapping{BACK}")
+    if not _number(data.get("format")):
+        raise Unreadable(f"error: {said} is not a fleet's record: it has no format number{BACK}")
+    if data["format"] > FORMAT:
+        raise Newer(_newer([(f"its record ({FILE})", data["format"], FORMAT)]))
+    extra = sorted(set(data) - {"format", "fleet", "stores"})
+    if extra:
+        raise Unreadable(
+            f"error: {said} is not a fleet's record of format {FORMAT}: it holds a field that one has not{BACK}"
+        )
+    fleet, stores = data.get("fleet"), data.get("stores")
+    if not isinstance(fleet, str) or not patterns.full("fleet_id", fleet):
+        raise Unreadable(f"error: {said} is not a fleet's record: its fleet is no fleet's ID, a lowercase UUID{BACK}")
+    if not isinstance(stores, dict):
+        raise Unreadable(f"error: {said} is not a fleet's record: it numbers no store{BACK}")
+    try:
+        return FleetRecord(data["format"], fleet, stores)
+    except ValueError as error:
+        raise Unreadable(f"error: {said} is not a fleet's record: {error}{BACK}") from None
+
+
+def _unfollowed(found: str, flags: int) -> int:
+    return os.open(found, flags | os.O_NOFOLLOW)
+
+
+def read(where: paths.Home) -> FleetRecord | None:
+    """The record of the fleet whose home is where; None where fleet.json is not there. Unreadable where what is there
+    is no record or is a link, never followed, or cannot be read at all; Newer where its format is newer than this
+    program reads."""
+    found = path(where)
+    try:
+        with open(found, encoding="utf-8", opener=_unfollowed) as stream:
+            text = stream.read(MOST + 1)
+    except FileNotFoundError:
+        return None
+    except (IsADirectoryError, UnicodeDecodeError) as error:
+        why = "it is a folder" if isinstance(error, IsADirectoryError) else "it is not text"
+        raise Unreadable(f"error: {plain_text(str(found))} is not a fleet's record: {why}{BACK}") from None
+    except OSError as error:
+        if not os.path.islink(found):
+            why = plain_text(error.strerror or type(error).__name__)
+            raise Unreadable(UNREAD.format_map({"file": plain_text(str(found)), "why": why})) from None
+        raise Unreadable(
+            f"error: {plain_text(str(found))} is a link, which is never followed: put the fleet's record itself there"
+        ) from None
+    if len(text) > MOST:
+        raise Unreadable(f"error: {plain_text(str(found))} is not a fleet's record: it is larger than one is{BACK}")
+    return _parsed(found, text)
+
+
+def _text(record: FleetRecord) -> str:
+    return json.dumps({"format": record.format, "fleet": record.fleet, "stores": dict(record.stores)}, indent=2) + "\n"
+
+
+def _lowered(there: FleetRecord, record: FleetRecord) -> list[str]:
+    """Each store there numbers that record would lower or drop, as write's refusal names it."""
+    return [
+        f"its {name} in format {number}" for name, number in there.stores.items() if record.stores.get(name, 0) < number
+    ]
+
+
+def write(where: paths.Home, record: FleetRecord) -> None:
+    """record written as fleet.json, under its short lock, read there first: refused where what is there names
+    another fleet, cannot be read or is newer, or numbers a store that record would lower or drop. The folder is made
+    at DIR_MODE where it is missing, the file at FILE_MODE (files.py)."""
+    if not isinstance(record, FleetRecord):
+        raise TypeError(f"a fleet's record is a FleetRecord, not a {type(record).__name__}")
+    found = path(where)
+    files.folder(found.parent)
+    from claude_vm.runs import locks
+
+    with locks.short(paths.state(where), found):
+        there = read(where)
+        if there is not None:
+            if there.fleet != record.fleet:
+                raise Refused(
+                    f"error: {plain_text(str(found))} is the record of the fleet {there.fleet}, and a fleet's ID never"
+                    f" changes: the record of {record.fleet} is not written over it"
+                )
+            # test: tests/unit/test_aw_back_edges.py::test_no_back_edge_out_of_the_exception_table_skips_a_cleanup
+            lowered = _lowered(there, record)
+            if lowered:
+                raise Refused(
+                    f"error: {plain_text(str(found))} keeps {_joined(lowered)}, which the record to be written would"
+                    " lower or drop: nothing is written, since no program undoes the format a newer one wrote"
+                )
+        files.write(found, _text(record))
+
+
+def raised(where: paths.Home, known: Mapping[str, int] | None = None) -> FleetRecord | None:
+    """The record of the fleet at where raised to this program's numbers (known, KNOWN where None, and FORMAT) and
+    written, read again under fleet.json's short lock; None, with nothing written or locked, where there is no
+    fleet.json, nothing is lower, or any number is above them. Unreadable or Newer as read says them; Refused, naming
+    fleet.json and why, where the raise cannot be written."""
+    most = KNOWN if known is None else known
+    if _raising(read(where), most) is None:
+        return None
+    found = path(where)
+    from claude_vm.runs import locks
+
+    folder = paths.state(where)
+    try:
+        with locks.short(paths.state(where), found):
+            folder = found.parent
+            record = _raising(read(where), most)
+            if record is not None:
+                files.write(found, _text(record))
+            return record
+    except (OSError, files.Unsafe) as error:
+        named = getattr(error, "filename", None)
+        folder = Path(os.fsdecode(named)).parent if isinstance(named, (str, bytes)) and named else folder
+        why = plain_text(getattr(error, "strerror", None) or str(error).removeprefix("error: "))
+        filled = {"file": plain_text(str(found)), "why": why, "folder": plain_text(str(folder))}
+        raise Refused(UNRAISED.format_map(filled)) from None
+
+
+def held(where: paths.Home, store: str) -> None:
+    """Newer, in refuse_newer's sentence, where fleet.json, read now, numbers store above what this program reads;
+    Unreadable as read says it. Each writer of a store calls it under its own short lock, since a newer program may
+    have raised the record after the dispatch's check: the write is refused, and a run under way ends as it
+    started for every other store (§16.9)."""
+    found = read(where)
+    refusal = None if found is None else refuse_newer(found, {store: KNOWN[store]})
+    if refusal is not None:
+        raise Newer(refusal)
+
+
+def _raising(there: FleetRecord | None, most: Mapping[str, int]) -> FleetRecord | None:
+    """there with each store most names at its number there or most's, the higher, and fleet.json's at FORMAT; None
+    where there is none, it is all that already, or a store is above most's number. A later release's store is kept."""
+    if there is None or any(there.stores[name] > number for name, number in most.items()):
+        return None
+    stores = {**there.stores, **{name: max(there.stores[name], number) for name, number in most.items()}}
+    if there.format == FORMAT and stores == dict(there.stores):
+        return None
+    return FleetRecord(FORMAT, there.fleet, stores)

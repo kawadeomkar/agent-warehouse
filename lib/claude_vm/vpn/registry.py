@@ -35,7 +35,8 @@ def checked(vpn: Vpn, inputs: MemberInputs, plan: MemberPlan) -> MemberPlan:
 
     def member_of(vm: object) -> None:
         # By name and VM ID: Proxmox's, as the inputs carry them.
-        if getattr(vm, "name", None) not in members or members[vm.name].vm != vm:
+        name = getattr(vm, "name", None)
+        if name not in members or members[name].vm != vm:
             raise ValueError(f"{vpn.key}'s plan names {vm!r}, which is no VM it was given")
 
     seen = set()

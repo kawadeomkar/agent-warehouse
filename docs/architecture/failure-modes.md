@@ -19,7 +19,21 @@ because `present.yml` is included per batch of hosts and `throttle` only counts 
 same task object. A VMID taken by something outside the run between play 1 and the clone still fails
 that clone: `proxmox_kvm` checks, and the role asserts the clone changed something. A token that
 cannot see every guest could be handed a VMID in use by one it cannot see; that clone fails too,
-and provisioning one VM at a time avoids it.
+and provisioning one VM at a time avoids it. On a Proxmox VE 9.2 host (experiment 6), a clone onto a VMID this
+node's VM already holds is refused at the call, `config file already exists`, whether the token sees that VM or not;
+of two clones onto one VMID that both passed the call, the loser's task fails on the new VM's file lock after a
+second, `can't lock file '/var/lock/qemu-server/lock-<vmid>.conf' - got timeout`, never `already exists`.
+
+## A power task sent seconds after a start
+
+A task on a VM waits for the VM's file lock while another holds it: on a Proxmox VE 9.2 host (experiment 6) a power
+task sent seconds after a start waits up to ten seconds on it, and where the lock is still held then fails in its
+task with `can't lock file '/var/lock/qemu-server/lock-<vmid>.conf' - got timeout`, the call itself taken. The client
+reads it as `Locked`, its lock `file`, and never sends a write twice
+([§16.5](engine/5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)); the workflow that sent
+such a task sends it once more ([§16.4](engine/4-engine.md#164-engine--the-workflows-one-module-a-verb)). A clone's new
+VM waits one second on the same lock, which is how the loser of two clones racing for one VMID fails. The fake does not
+hold a lock across requests, so a test plants that failure with `PUT /api2/json/fake/task-fail`.
 
 ## A VMID collision reports success
 
@@ -179,6 +193,20 @@ in full, so only a clone made by hand holds one.
 It reaches configure and never the build, which cannot see that group. A VM cloned from a golden is held to the digest
 it was published with, and fails by name when its own differs, since a golden keeps what such an option would leave
 out. Set the option in `local.yml`, or as the VM's host var, which clones the base instead.
+
+## A stopped run's step goes on on the machine
+
+`sshd` sends a command no signal when the `ssh` here ends, since a session has no terminal (`RequestTTY=no`): a run
+stopped by Ctrl-C, a closed window, a kill or `kill -9` ends everything it started on this computer, and the command an
+`ssh` step was running goes on on the machine, under the shared master's session or, once the connection has gone,
+under init; so does the Ansible task in flight, though no later task begins (experiment 37, on Linux and on macOS). The
+runner bounds each command at its far end by its own limit, `timeout <seconds>`, as a forward's far end is a `cat` on a
+pipe the run holds, bounded by its deadline ([§16.6](engine/6-ssh.md#166-ssh--the-runner-over-openssh)), and the line a stopped run says names a step
+under way on a machine as one that may still finish there
+([§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)). After `kill -9` the play itself
+runs on to the end of its task in flight while the run's locks are already free, so a second run may take the machine
+meanwhile (some 18 seconds in C16's trials): no ladder can close that, since nothing of the killed run is left to act;
+only a lock the play holds itself, for as long as it lives, would.
 
 ## There is deliberately no `LIMIT`
 

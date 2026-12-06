@@ -24,3 +24,17 @@ paths = [
   '''(^|/)__pycache__/''',
   '''(^|/)node_modules/''',
 ]
+
+# A Claude Code session is never named in this repository: no link to one in a file or a commit message, and no
+# Claude-Session trailer (CLAUDE.md, "No secrets in git"). The link's prefix alone, as a page names the rule, is none.
+[[rules]]
+id = "claude-code-session-link"
+description = "A link to a Claude Code session"
+regex = '''(?i)claude\.ai/code/session_[0-9a-z]'''
+keywords = ["claude.ai/code/session_"]
+
+[[rules]]
+id = "claude-session-trailer"
+description = "A Claude-Session trailer, which names a Claude Code session"
+regex = '''(?im)^[ \t]*claude-session[ \t]*:'''
+keywords = ["claude-session"]

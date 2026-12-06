@@ -23,6 +23,8 @@ import shutil
 import subprocess
 import sys
 from html.parser import HTMLParser
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
 
 import pytest
@@ -39,9 +41,9 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 CODE_SPAN = re.compile(r"(`+)(.+?)\1", re.S)
 # A repository path as the wiki names one in a code span: no space, no placeholder, no glob.
 REPO_PATH = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_./-]*")
-# A section cited by page and number: "docs/architecture/roles.md §5.5", the path in backticks or a
-# link, or the § on the next comment line.
-CITATION = re.compile(r"docs/architecture/([\w-]+\.md)`?\)?(?:\s|#)*§\s?(\d+(?:\.\d+)*)")
+# A section cited by page and number: "docs/architecture/roles.md §5.5", or a page of §16's by its own path or by
+# engine.md, the path in backticks or a link, or the § on the next comment line.
+CITATION = re.compile(r"docs/architecture/((?:[\w-]+/)?[\w-]+\.md)`?\)?(?:\s|#)*§\s?(\d+(?:\.\d+)*)")
 
 
 def _files(*paths: str) -> list[Path]:
@@ -359,6 +361,33 @@ def test_every_page_is_in_the_nav_and_every_nav_entry_is_a_page():
     assert len(nav) == len(set(nav)), "a page is in the nav twice"
 
 
+def test_no_file_of_docs_is_past_the_large_files_hook_s_limit_or_passed_over():
+    """pre-commit's check-added-large-files refuses a file past its limit, 500 KB unless --maxkb says another, and
+    reads only what its files and types take and its exclude leaves, the config's own and the hook's: §16 grew to one
+    page of 517 KB, exempted until it became a page a section (docs/development/docs.md). Every file of docs/ is
+    within the limit, and the hook reads each."""
+    from identify.identify import tags_from_path
+
+    config = yaml.safe_load((REPO / ".pre-commit-config.yaml").read_text())
+    hook = next(h for repo in config["repos"] for h in repo["hooks"] if h["id"] == "check-added-large-files")
+    args = hook.get("args", [])
+    given = [a.split("=", 1)[1] for a in args if a.startswith("--maxkb=")]
+    given += [args[i + 1] for i, a in enumerate(args[:-1]) if a == "--maxkb"]
+    limit = int(given[-1]) if given else 500
+    takes = [re.compile(f) for f in (config.get("files"), hook.get("files")) if f]
+    excludes = [re.compile(e) for e in (config.get("exclude"), hook.get("exclude")) if e]
+    types, types_or, not_types = (set(hook.get(k, [])) for k in ("types", "types_or", "exclude_types"))
+
+    def read(path: str) -> bool:
+        tags = tags_from_path(str(REPO / path))
+        named = all(f.search(path) for f in takes) and not any(e.search(path) for e in excludes)
+        return named and types <= tags and (not types_or or bool(types_or & tags)) and not not_types & tags
+
+    files = [str(path.relative_to(REPO)) for path in _files("docs")]
+    assert [f for f in files if not read(f)] == [], "the large-files hook passes over these"
+    assert [f for f in files if -(-(REPO / f).stat().st_size // 1024) > limit] == [], f"past {limit} KB: split it"
+
+
 # ---------------------------------------------------------------- links and citations ----
 
 
@@ -433,13 +462,16 @@ def test_every_repository_path_in_a_code_span_is_a_file_or_one_git_ignores():
 
 
 # The folders docs/architecture/file-map.md names file by file, the checkout's own top among them. Each role's page
-# lists its task files, generated, and §11.1 the unit tests, so the map gives roles/ and tests/unit/ as a whole.
+# lists its task files, generated, and §11.1 the unit tests, so the map gives roles/ and tests/unit/ as a whole. §16's
+# pages are the new engine's sections, one a page, named with it.
 FILE_MAP_FOLDERS = {
     ".",
+    ".claude",
     ".config/ansible-lint-rules",
     ".config/molecule",
     ".github",
     "callback_plugins",
+    "docs/architecture/engine",
     "filter_plugins",
     "inventory",
     "inventory/group_vars/all",
@@ -482,14 +514,47 @@ def test_the_file_map_names_every_file_of_the_folders_it_lists():
 
 
 def _sections() -> dict[str, Path]:
-    """Every numbered architecture section, by number, and the page that holds it."""
-    out = {}
-    for page in sorted((DOCS / "architecture").glob("*.md")):
+    """Every numbered architecture section, by number, and the page that holds it: §16's on their pages of
+    docs/architecture/engine/. tools/comments' map, the one place that says it, which its § pointers read too."""
+    loader = SourceFileLoader("comments_tool", str(REPO / "tools" / "comments"))
+    module = module_from_spec(spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module.sections(REPO)
+
+
+def _holds(cited: Path, section: str, sections: dict[str, Path]) -> bool:
+    """Whether a page cited holds a section: its own, or one on a page of the folder of its name, as engine.md
+    stands for §16's pages in engine/."""
+    page = sections.get(section)
+    return page is not None and (page == cited or page.parent == cited.with_suffix(""))
+
+
+def test_each_section_of_16_is_the_one_heading_of_its_page_and_engine_md_lists_the_pages():
+    """§16 is a page a section (docs/development/docs.md). A rebase that kept a section's old copy on engine.md,
+    wrote a new one there or left a page out of its table would show a section twice or off its page, and the code's
+    citations of engine.md would find the stale copy: every numbered heading is on one page, each 16.x the one
+    heading of engine/<x>-*.md, engine.md's one heading is # 16., and its table's rows are the pages, in order."""
+    architecture = DOCS / "architecture"
+    where: dict[str, list[str]] = {}
+    for page in sorted([*architecture.glob("*.md"), *architecture.glob("*/*.md")]):
         for heading in _headings(page):
             m = re.match(r"(\d+(?:\.\d+)*)\.?\s", heading)
             if m:
-                out[m.group(1)] = page
-    return out
+                where.setdefault(m.group(1), []).append(str(page.relative_to(DOCS)))
+    assert {n: pages for n, pages in where.items() if len(pages) > 1} == {}, "a section on two pages"
+    pages = sorted((architecture / "engine").glob("*.md"), key=lambda page: int(page.name.split("-")[0]))
+    titles = []
+    for page in pages:
+        number = page.name.split("-")[0]
+        first = page.read_text().split("\n", 1)[0]
+        assert re.fullmatch(rf"# 16\.{number} .+", first) and len(_headings(page)) == 1, page.name
+        titles.append((f"16.{number}", page.name, first.split(" ", 2)[2]))
+    assert sorted(n for n in where if n.startswith("16.")) == sorted(n for n, _, _ in titles), "a section with no page"
+    text = (architecture / "engine.md").read_text()
+    assert [line for line in text.splitlines() if re.match(r"#{1,6} ", line)] == [text.split("\n", 1)[0]]
+    assert text.startswith("# 16. ")
+    rows = [line for line in text.splitlines() if line.startswith("| [")]
+    assert rows == [f"| [{n}](engine/{name}) | {title} |" for n, name, title in titles], "engine.md's table"
 
 
 def test_every_architecture_section_cited_exists():
@@ -498,7 +563,7 @@ def test_every_architecture_section_cited_exists():
     missing = []
     for path, text in _texts("."):
         for page, section in CITATION.findall(text):
-            if sections.get(section) != DOCS / "architecture" / page:
+            if not _holds(DOCS / "architecture" / page, section, sections):
                 missing.append(f"{path.relative_to(REPO)}: {page} §{section}")
     assert missing == []
 

@@ -9,6 +9,8 @@ import ipaddress
 import json
 import re
 import shlex
+from collections.abc import Iterable, Mapping
+from typing import TypedDict
 
 # A name ssh could read as an IPv4 address, by its spelling alone: one to four
 # parts between dots, each decimal, octal or 0x-hex, of any size, and anything
@@ -18,7 +20,7 @@ import shlex
 ADDRESS_LIKE_RE = re.compile(r"(?:0x[0-9a-f]*|[0-9]+)(?:\.(?:0x[0-9a-f]*|[0-9]+)){0,3}(?:\s.*)?", re.I | re.S)
 
 
-def guest_ipv4(interfaces, mac=None):
+def guest_ipv4(interfaces: object, mac: str | None = None) -> str | None:
     """Return the guest's IPv4 address from ``network-get-interfaces`` output.
 
     ``interfaces`` is what the QEMU guest agent reports. When ``mac`` is given,
@@ -61,7 +63,7 @@ def guest_ipv4(interfaces, mac=None):
     return None
 
 
-def _ipv4(text):
+def _ipv4(text: object) -> ipaddress.IPv4Address | None:
     """The IPv4 address ``text`` is, or None for anything else (a newline, a space, a leading "-", a non-string)."""
     if not isinstance(text, str):
         return None
@@ -71,7 +73,15 @@ def _ipv4(text):
         return None
 
 
-def _alias_refusal(name, hosts, chosen):
+class AliasRefusal(TypedDict):
+    """An entry ssh_alias_refusals leaves out: its name, why, and whether only its dot stops it."""
+
+    name: str
+    why: str
+    unnamed: bool
+
+
+def _alias_refusal(name: object, hosts: Iterable[object] | None, chosen: Iterable[object] | None) -> tuple[str, bool]:
     """``(why, unnamed)``: why ``name`` cannot be an alias, ``""`` when it can, and whether only a dot stops it."""
     name = str(name)
     if ADDRESS_LIKE_RE.fullmatch(name):
@@ -83,7 +93,9 @@ def _alias_refusal(name, hosts, chosen):
     return "", False
 
 
-def ssh_alias_refusal(name, hosts=None, chosen=None):
+def ssh_alias_refusal(
+    name: object, hosts: Iterable[object] | None = None, chosen: Iterable[object] | None = None
+) -> str:
     """Why ``name`` cannot be the alias of a VM in this machine's ssh config, or ``""`` when it can.
 
     The managed file is included at the top of ``~/.ssh/config``, so an alias wins
@@ -98,7 +110,9 @@ def ssh_alias_refusal(name, hosts=None, chosen=None):
     return _alias_refusal(name, hosts, chosen)[0]
 
 
-def ssh_alias_refusals(vms, hosts=None, chosen=None):
+def ssh_alias_refusals(
+    vms: Iterable[object], hosts: Iterable[object] | None = None, chosen: Iterable[object] | None = None
+) -> list[AliasRefusal]:
     """The entries of ``vms`` (``{name, ...}``) whose name cannot be an alias, in order.
 
     Each as ``{name, why, unnamed}``, ``unnamed`` true where only its dot stops it:
@@ -106,7 +120,7 @@ def ssh_alias_refusals(vms, hosts=None, chosen=None):
     """
     if isinstance(vms, (str, dict)) or not hasattr(vms, "__iter__"):
         raise ValueError(f"ssh_alias_refusals expects a list, got {type(vms).__name__}")
-    refused = []
+    refused: list[AliasRefusal] = []
     for vm in vms:
         name = vm.get("name", "") if isinstance(vm, dict) else ""
         why, unnamed = _alias_refusal(name, hosts, chosen)
@@ -120,7 +134,7 @@ def ssh_alias_refusals(vms, hosts=None, chosen=None):
 HOST_KEY_ALIAS_RE = re.compile(r"agent-warehouse-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 
-def vm_ssh_word(path):
+def vm_ssh_word(path: object) -> str:
     """``path`` as one word of an ssh option's value: in double quotes, which ssh takes as one file where it would take
     a space as the end of one (UserKnownHostsFile lists files). A path with a double quote, a newline or a NUL in it is
     no path ssh could be given, and is refused."""
@@ -130,7 +144,7 @@ def vm_ssh_word(path):
     return f'"{path}"'
 
 
-def vm_ssh_args(alias, known_hosts, forward_agent=False):
+def vm_ssh_args(alias: object, known_hosts: object, forward_agent: object = False) -> str:
     """The ssh options every connection to a VM is made with, as ssh_common_args takes them - for ssh, sftp and scp
     alike: its host key looked up, and a new one filed, in the project's own known_hosts file, under ``alias`` - the
     VM's identity, never the address it is reached at, which the VM reports - and agent forwarding off unless
@@ -146,7 +160,7 @@ def vm_ssh_args(alias, known_hosts, forward_agent=False):
     return " ".join(f"-o {shlex.quote(option)}" for option in options)
 
 
-def vm_control_name(alias, address, hop=""):
+def vm_control_name(alias: object, address: object, hop: object = "") -> str:
     """What names a VM's shared-connection socket, before ssh's own -%r-%p (its user and port, which a session over an
     open master never asks again): a digest of its identity and the address it is reached at, so that a VM reporting
     another's address never rides that one's open connection, on which no host key is checked again - and of the hop
@@ -160,17 +174,19 @@ def vm_control_name(alias, address, hop=""):
     return f"aw-{hashlib.sha256(named.encode()).hexdigest()[:12]}"
 
 
-def vm_ssh_unheld(vms, hostvars, known_hosts):
+def vm_ssh_unheld(
+    vms: Iterable[object] | None, hostvars: Mapping[str, Mapping[str, object]] | None, known_hosts: object
+) -> list[str]:
     """The names of ``vms`` (records with a name, or names) whose connection, as ``hostvars`` has it, would not hold
     the host key to the project's file: no ``UserKnownHostsFile`` of it among their ssh_common_args, or another
     identity than their own. A host var or an extra var of the same name outranks the publisher's."""
     wanted = f"UserKnownHostsFile={vm_ssh_word(known_hosts)}"
-    unheld = []
+    unheld: list[str] = []
     for vm in vms or []:
         name = str(vm.get("name") if isinstance(vm, dict) else vm)
-        host = (hostvars or {}).get(name) or {}
+        host: Mapping[str, object] = (hostvars or {}).get(name) or {}
         try:
-            words = shlex.split(str(host.get("ansible_ssh_common_args") or ""))
+            words: list[str] = shlex.split(str(host.get("ansible_ssh_common_args") or ""))
         except ValueError:
             words = []
         options = [words[at + 1] for at, word in enumerate(words[:-1]) if word == "-o"]
@@ -181,7 +197,9 @@ def vm_ssh_unheld(vms, hostvars, known_hosts):
     return unheld
 
 
-def known_hosts_due(vms, lines, kept):
+def known_hosts_due(
+    vms: Iterable[object] | None, lines: Iterable[str] | None, kept: Iterable[object] | None
+) -> list[dict[object, object]]:
     """Of ``vms`` ({name, address, key_alias, created}), each whose host keys are still to be carried over: an identity
     and an address, no key under that identity in the project's file (``kept``, ``ssh-keygen -F`` of it, looped over
     the same records), and no mark that its carry-over was made among the file's ``lines``."""
@@ -191,7 +209,7 @@ def known_hosts_due(vms, lines, kept):
         for result in kept or []
         if isinstance(result, dict) and result.get("rc") == 0 and isinstance(result.get("claude_host_keys_vm"), dict)
     }
-    due = []
+    due: list[dict[object, object]] = []
     for vm in vms or []:
         if not isinstance(vm, dict):
             continue
@@ -216,18 +234,18 @@ KNOWN_KEY_TYPES = frozenset(
 KNOWN_KEY_RE = re.compile(r"[A-Za-z0-9+/]+={0,2}")
 
 
-def ssh_args_split(text):
+def ssh_args_split(text: object) -> list[str]:
     """ssh arguments as Ansible splits ssh_common_args and ssh_extra_args, for an ssh the project runs itself: the
     forward of Claude's sign-in reaches the VM as every run does (vm_ssh_args among them)."""
     return shlex.split(str(text or ""))
 
 
-def known_hosts_keys(results, loop_var):
+def known_hosts_keys(results: Iterable[object] | None, loop_var: object) -> list[dict[str, object]]:
     """The keys ``ssh-keygen -F`` found in each looped result, as [{name, key_alias, key}]: the VM the result's
     ``loop_var`` holds ({name, key_alias}), and ``key`` the line's "<type> <base64>" with its host field left off, so
     that it can be filed under the VM's identity. Only a plain key line is taken: a comment, a @cert-authority or
     @revoked marker, an unknown type or a key that is not base64 is left out."""
-    keys = []
+    keys: list[dict[str, object]] = []
     for result in results or []:
         if not isinstance(result, dict) or result.get("rc") != 0 or result.get("skipped"):
             continue
@@ -245,7 +263,7 @@ def known_hosts_keys(results, loop_var):
     return keys
 
 
-def ssh_hostname(vm, domain=""):
+def ssh_hostname(vm: object, domain: object = "") -> str:
     """Where a VM's alias points, its ``HostName``: ``<name>.<domain>`` where the network resolves VM names
     (``domain``, claude_ssh_host_domain), else the address its guest agent reported, ``""`` for none.
 
@@ -259,7 +277,7 @@ def ssh_hostname(vm, domain=""):
     return str(vm.get("address") or "")
 
 
-def sshd_match_spec(ssh_connection, user):
+def sshd_match_spec(ssh_connection: object, user: object) -> str:
     """What ``sshd -T -C`` evaluates its Match blocks for: ``user``'s sessions, coming from where the connection
     Ansible made comes from. ``ssh_connection`` is its ``SSH_CONNECTION`` (client address, client port, local address,
     local port); a container or a local run has none, and the loopback address stands in."""
@@ -277,27 +295,29 @@ _LABEL = re.compile(r"(?!-)[A-Za-z0-9-]{1,63}(?<!-)")
 # init writes such a name into local.yml, which every later run reads as a
 # template: a name the API or root SSH reported is held to these first, so
 # one that holds anything else - {{ ... }} above all - is never offered or
-# written, whoever answered for the host.
+# written, whoever answered for the host. Each is ASCII, written out rather than
+# folded by (?i), under which [a-z] also takes the Kelvin sign and the long s,
+# and of at most 64 characters.
 PROXMOX_NAMES = {
     "node": _LABEL,
-    "storage": re.compile(r"(?i)[a-z][a-z0-9_.-]*[a-z0-9]"),
+    "storage": re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,62}[A-Za-z0-9]"),
     "bridge": re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,63}"),
     "pool": re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}"),
 }
 
 
-def proxmox_name(value, kind):
+def proxmox_name(value: object, kind: str) -> str:
     """Return ``value`` when it is a name Proxmox gives a ``kind`` (node, storage, bridge, pool), else ``""``."""
     if kind not in PROXMOX_NAMES:
         raise ValueError(f"proxmox_name: no kind {kind!r}; one of {', '.join(PROXMOX_NAMES)}")
     return value if isinstance(value, str) and PROXMOX_NAMES[kind].fullmatch(value) else ""
 
 
-def proxmox_names(values, kind):
+def proxmox_names(values: Iterable[object] | None, kind: str) -> list[str]:
     """The items of ``values`` that are names Proxmox gives a ``kind``, in their order."""
-    return [value for value in values or [] if proxmox_name(value, kind)]
+    return [value for value in values or [] if isinstance(value, str) and proxmox_name(value, kind)]
 
 
-def proxmox_names_refused(values, kind):
+def proxmox_names_refused(values: Iterable[object] | None, kind: str) -> list[str]:
     """The items of ``values`` that are not, each as JSON, so whatever it holds is shown and never acted on."""
     return [json.dumps(str(value)) for value in values or [] if not proxmox_name(value, kind)]

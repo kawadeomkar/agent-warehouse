@@ -5,6 +5,11 @@
 # would be that VM's end. Proxmox gives every clone a SMBIOS UUID
 # of its own, where two clones of one template may share an address, a host key
 # and a machine ID.
+# The UUID it is held to is claude_vm_golden_held_to, which only the play's import
+# sets, as its task vars: golden_build.yml from the one it recorded on localhost,
+# playbooks/generalize.yml from its own extra var. Set anywhere the host's vars
+# show - an inventory var, an extra var, a fact - it is refused, since it would
+# say which machine may be scrubbed.
 # Read afresh at each import, never from the facts, since a connection made again
 # may reach the other machine. Only reads, and fails where either side gives no
 # UUID. Linux shows it in the case its kernel writes, so compared without regard
@@ -20,9 +25,10 @@
 # A read lost to a dropped connection fails here too: the play ignores an unreachable VM.
 - name: golden_identity | Refuse a machine that is not the build VM
   vars:
-    claude_vm_golden_uuid: "{{ (hostvars['localhost'].proxmox_template_build_vm | default({})).uuid | default('') }}"
+    claude_vm_golden_uuid: "{{ claude_vm_golden_held_to | default('') }}"
   ansible.builtin.assert:
     that:
+      - hostvars[inventory_hostname].claude_vm_golden_held_to is not defined
       - claude_vm_golden_uuid | length > 0
       - claude_vm_golden_machine.stdout | default('') | trim | lower == claude_vm_golden_uuid | lower
     fail_msg: >-

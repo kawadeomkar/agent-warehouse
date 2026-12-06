@@ -529,8 +529,8 @@ said, with `git fetch --unshallow` there as the way to have it. From the agent-w
 `just code <vm> --project agent-warehouse` is started from a checkout of that project too.
 
 ```bash
-alias aw='just --justfile ~/agent-warehouse/justfile'
-cd ~/code/my-app && aw code app --project my-app
+alias warehouse='just --justfile ~/agent-warehouse/justfile'
+cd ~/code/my-app && warehouse code app --project my-app
 ```
 
 The files git ignores - plan files, working documents - go too, each file to the VM only where it has no file of its

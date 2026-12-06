@@ -8,6 +8,10 @@ Each recipe runs as `just` would at a terminal, but with stdin /dev/null, an env
 (environment.py), every justfile setting on the command line (recipes.py), and a session of its own with the signals
 at their defaults. One that only reads runs within the call; one that changes something is a job that outlives it
 (jobs.py), which the call follows (runs.py).
+
+A read's command line, its environment, its name in a sentence, the vault's refusal and each tool's schema are the
+backend's (Recipes, today's, by default): the new engine's entry builds the same Server with the program's in its
+place (docs/architecture/engine.md §16.3), and nothing here imports it.
 """
 
 # No `from __future__ import annotations` here: the SDK reads each tool's annotations, and a Resolve(...) names a
@@ -34,7 +38,7 @@ from pydantic import BaseModel, Field
 from claude_vm.mcp import cancels, checkout, confirm, jobs, recipes, runs
 from claude_vm.mcp.config import Config, parse
 from claude_vm.mcp.environment import run_env
-from claude_vm.mcp.results import json_result, text_result
+from claude_vm.mcp.results import error_result, json_result, text_result
 
 NAME = "agent-warehouse"
 # Every session on the machine carries these, so they stay short: what the tools are for, where to start, and the two
@@ -70,19 +74,47 @@ SESSION_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 READ_TIMEOUT = 600
 
 
+class Recipes:
+    """Today's backend, the justfile's recipes: what a Server asks of the backend it is given - a run's environment,
+    a read's command line, how a read is named, the vault's refusal, and a tool's schema - so that the program's, which
+    the new engine's entry gives, can stand in its place. Nothing here imports it."""
+
+    def env(self, config: Config, environ: dict[str, str]) -> dict[str, str]:
+        return run_env(config, environ)
+
+    def command(self, server: "Server", tool: str, arguments: dict[str, Any]) -> list[str]:
+        assert server.config is not None
+        return recipes.command(server.config, recipes.recipe_of(server.dumped(), tool), tool, arguments)
+
+    def said(self, tool: str) -> str:
+        return f"just {tool_recipe(tool)}"
+
+    def vault_refusal(self, config: Config) -> str:
+        return checkout.vault_refusal(config)
+
+    def parameters(self, server: "Server", tool: str, extra: str) -> tuple[recipes.Json, str] | None:
+        """tool's schema and description, from its recipe in just --dump; None where the justfile cannot be read."""
+        try:
+            recipe = recipes.recipe_of(server.dumped(), tool)
+        except ToolError:
+            return None
+        return recipes.schema(recipe, tool), recipes.describe(recipe, extra)
+
+
 class Server:
-    def __init__(self, config: Config | None, refusal: str, environ: dict[str, str]):
+    def __init__(self, config: Config | None, refusal: str, environ: dict[str, str], backend: Any = None):
         self.config = config
         self.refusal = refusal
         self.environ = environ
+        self.backend = Recipes() if backend is None else backend
         self.code = checkout.code(config.checkout) if config else ""
-        self._dumped: dict | None = None
+        self._dumped: recipes.Json | None = None
 
     def env(self) -> dict[str, str]:
         assert self.config is not None
-        return run_env(self.config, self.environ)
+        return self.backend.env(self.config, self.environ)
 
-    def dumped(self) -> dict:
+    def dumped(self) -> recipes.Json:
         """The justfile as just --dump gives it, read once."""
         assert self.config is not None
         if self._dumped is None:
@@ -102,7 +134,7 @@ class Server:
             raise ToolError(self.refusal)
         for refusal in (
             checkout.changed_refusal(self.config, self.code) if changed else "",
-            checkout.vault_refusal(self.config) if vault else "",
+            self.backend.vault_refusal(self.config) if vault else "",
         ):
             if refusal:
                 raise ToolError(refusal)
@@ -118,7 +150,7 @@ class Server:
         config = self.config
         assert config is not None
         try:
-            argv = recipes.command(config, recipes.recipe_of(self.dumped(), tool), tool, arguments)
+            argv = self.backend.command(self, tool, arguments)
         except ValueError as error:
             raise ToolError(str(error)) from error
         began = time.monotonic()
@@ -138,12 +170,12 @@ class Server:
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(process.pid, signal.SIGTERM)
             if isinstance(error, TimeoutError):
-                raise ToolError(f"just {tool_recipe(tool)} took over {READ_TIMEOUT} s, and was stopped") from error
+                raise ToolError(f"{self.backend.said(tool)} took over {READ_TIMEOUT} s, and was stopped") from error
             raise
         seconds = time.monotonic() - began
         return process.returncode or 0, out.decode(errors="replace"), err.decode(errors="replace"), seconds
 
-    async def report(self, tool: str, arguments: dict[str, Any], ok: set[int]) -> tuple[dict, str]:
+    async def report(self, tool: str, arguments: dict[str, Any], ok: set[int]) -> tuple[recipes.Json, str]:
         """A recipe's JSON report on standard output and what it said on standard error, for an exit status in ok;
         otherwise what the run said, as the error."""
         rc, out, err, seconds = await self.just(tool, arguments)
@@ -152,11 +184,11 @@ class Server:
         except ValueError:
             report = None
         if not isinstance(report, dict):
-            first = f"{self.head()} · just {recipes.TOOLS[tool].recipe}: exit {rc} in {seconds:.0f} s, no report"
-            raise ToolError(text_result(first, err + out))
+            first = f"{self.head()} · {self.backend.said(tool)}: exit {rc} in {seconds:.0f} s, no report"
+            raise ToolError(error_result(first, err + out))
         return report, err
 
-    async def hosts_read(self, host: str = "", names: list[str] | None = None) -> dict:
+    async def hosts_read(self, host: str = "", names: list[str] | None = None) -> recipes.Json:
         """just host --json, asked which host a run given these names and --host would reach - the command line's own
         answer, the one a UI asks: this server imports nothing of the hosts, whose code a pull may change under it.
         {} where it cannot be read: a word in a title or a dialog, never a run's decision, which the run makes for
@@ -265,7 +297,7 @@ class Server:
         text, _ = job.text(since)
         if followed.state == "ok":
             return text_result(first, text)
-        raise ToolError(text_result(first, text))
+        raise ToolError(error_result(first, text))
 
 
 def tool_recipe(tool: str) -> str:
@@ -300,12 +332,12 @@ def deploy_refusal(names: list[str] | None, only: str, check: bool, host: str = 
 HOSTS_KEEP = ("current_host", "hosts")
 
 
-def many_hosts(listed: dict) -> bool:
+def many_hosts(listed: recipes.Json) -> bool:
     """Whether just host --json lists more than one host: a host in hosts/ beside the first, or without one."""
     return any(not row.get("first") for row in listed.get("hosts") or [])
 
 
-def run_host(listed: dict) -> str:
+def run_host(listed: recipes.Json) -> str:
     """The host a run is against, from just host --json asked about it (--for, --host), where the checkout has more
     than one: the host given, else the one the VMs named are on, as their aliases record, else the current one. "" with
     one host, which nothing names, and for a run the hosts refuse, which refuses itself, saying why."""
@@ -406,7 +438,7 @@ def tools(server: Server) -> list[Tool]:
 
     async def settings(
         name: str = "",
-        all: bool = False,  # noqa: A002
+        all: bool = False,
         changed: bool = False,
         host: str = "",
     ) -> CallToolResult:
@@ -434,7 +466,7 @@ def tools(server: Server) -> list[Tool]:
         rc, out, err, _ = await server.just("logs", {})
         first = f"{server.head()} · the run logs, newest first: read one with log"
         if rc:
-            raise ToolError(text_result(first, err + out))
+            raise ToolError(error_result(first, err + out))
         return text_result(first, out)
 
     async def log(file: str, lines: int = 200, start: int = 0) -> str:
@@ -519,14 +551,14 @@ def tools(server: Server) -> list[Tool]:
             lines.append(f"{job.id}  {job.state():8}  {began}  just {record.get('title', '')}")
         return text_result(f"{server.head()} · the jobs, newest first", "\n".join(lines) or "No jobs.")
 
-    async def job(ctx: Context, id: str, since: int = 0, wait_seconds: int | None = None) -> str:  # noqa: A002
+    async def job(ctx: Context, id: str, since: int = 0, wait_seconds: int | None = None) -> str:
         config = server.check(vault=False, changed=False)
         found = jobs.find(config.checkout, id)
         if found is None:
             raise ToolError(f"{id!r} is no job of this checkout's: jobs lists them")
         return await server.follow(found, max(since, 0), wait_seconds, ctx)
 
-    async def cancel(ctx: Context, id: str) -> str:  # noqa: A002
+    async def cancel(ctx: Context, id: str) -> str:
         config = server.check(vault=False, changed=False)
         found = jobs.find(config.checkout, id)
         if found is None:
@@ -539,7 +571,7 @@ def tools(server: Server) -> list[Tool]:
         jobs.stop(found, "cancel")
         return await server.follow(found, end, 45, ctx)
 
-    async def ask_destroy(ctx: Context, names: list[str] | None = None, host: str = "") -> Elicit:
+    async def ask_destroy(ctx: Context, names: list[str] | None = None, host: str = "") -> Elicit[Typed]:
         """Before the person is asked: the client, the names, the lock, then what each VM holds."""
         config = server.check(vault=True)
         hyphenated = [name.replace("_", "-") for name in names or []]
@@ -577,7 +609,9 @@ def tools(server: Server) -> list[Tool]:
         arguments = {"names": hyphenated, "confirm": ",".join(hyphenated), "host": where or host}
         return await server.run("destroy", arguments, wait_seconds, ctx)
 
-    async def ask_setting(ctx: Context, name: str = "", value: str = "", reset: bool = False, host: str = "") -> Elicit:
+    async def ask_setting(
+        ctx: Context, name: str = "", value: str = "", reset: bool = False, host: str = ""
+    ) -> Elicit[Typed]:
         """Before the person is asked: the client, the allow list, the value, then what the setting is now."""
         server.check(vault=True)
         terminal = f"just settings {name} --value=<value>"
@@ -726,13 +760,10 @@ def tools(server: Server) -> list[Tool]:
         meta = GATED if name in ("install", "destroy", "settings_set", "init") else None
         tool = Tool.from_function(fn, name=name, annotations=annotations, meta=meta, structured_output=structured)
         if server.config is not None:
-            try:
-                recipe = recipes.recipe_of(server.dumped(), name)
-            except ToolError:
-                recipe = None
-            if recipe is not None:
-                description = recipes.describe(recipe, description)
-                tool = tool.model_copy(update={"parameters": recipes.schema(recipe, name)})
+            made = server.backend.parameters(server, name, description)
+            if made is not None:
+                parameters, description = made
+                tool = tool.model_copy(update={"parameters": parameters})
         built.append(tool.model_copy(update={"description": description}))
     built.append(
         Tool.from_function(
@@ -767,7 +798,7 @@ def build(argv: list[str], environ: dict[str, str]) -> MCPServer:
     server = Server(config, refusal, environ)
     try:
         built = tools(server)
-    except Exception as error:  # noqa: BLE001 - a checkout's code that cannot make its tools is said, never an exit
+    except Exception as error:  # a checkout's code that cannot make its tools is said, never an exit
         said = f"This checkout's MCP server could not make its tools ({type(error).__name__}: {error})."
 
         async def status() -> str:
