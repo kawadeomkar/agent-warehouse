@@ -221,7 +221,8 @@ ROWS: tuple[Row, ...] = (
         id="run_dir",
         path="a run's own short-lived directory, `aw-run-<job>-<random>`, in the per-user temporary directory",
         what=(
-            "what one run hands its children: layer 1's configuration and variables, a first connection's scratch"
+            "what one run hands its children: layer 1's configuration and variables, the helper the system play"
+            " installs (card F9), a first connection's scratch"
             " known-hosts file, and the aliases' text while ssh validates it; and layer 1's password socket, in a"
             " folder of its own in /tmp, `aw-secrets-<job>-<random>`, where its path in the run's directory would be"
             " too long for a socket"
@@ -233,6 +234,7 @@ ROWS: tuple[Row, ...] = (
             f"{RUNS}rundir.py",
             f"{GUEST}layer1.py",
             f"{GUEST}variables.py",
+            f"{GUEST}system.py",
             f"{SSH}hostkeys.py",
             f"{ENGINE}aliases.py",
         ),

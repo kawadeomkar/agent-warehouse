@@ -1013,6 +1013,127 @@ def test_the_parts_are_the_probe_s(tmp_path, engine_guard, job) -> None:
     assert alpha.calls() == []
 
 
+# ---------------------------------------------------------------- the installed helper (card F9) ----
+
+
+def _installed(made: Machine, content: str | None = None) -> remote.Installed:
+    """made's helper installed as configure installs it, content or this release's, in a folder of made's own; the
+    test's account standing for root, whose alone the file and its folder are."""
+    folder = made.directory / "installed"
+    folder.mkdir()
+    folder.chmod(0o755)
+    helper = folder / "helper"
+    if content is not None:
+        helper.write_text(content)
+        helper.chmod(0o755)
+    return remote.Installed(str(helper), owner=os.getuid())
+
+
+def _ran_installed(made: Machine) -> list[bool | None]:
+    """Whether each call on made ran its installed helper, None for the installed helper's read."""
+    path = str(made.directory / "installed" / "helper")
+    found: list[bool | None] = []
+    for call in made.calls():
+        line = unbounded(call["argv"][-1])
+        found.append(None if remote.READ_INSTALLED[:20] in line else path in line)
+    return found
+
+
+def test_a_read_of_the_states_on_a_configured_machine_runs_its_installed_helper_asked_for_once_a_run(
+    tmp_path, engine_guard, job
+) -> None:
+    alpha = _reached(tmp_path, engine_guard)
+    installed = _installed(alpha, bundle.installed())
+    parts = frozenset({"system", "claude", "github", "work"})
+
+    def read(**given: object) -> dict:
+        given = {"python": "python3", **given}
+        at, env = target(alpha), dict(os.environ)
+        return asyncio.run(states.read(job, at, parts, settings=_settings(alpha), name="alpha", env=env, **given))
+
+    heard: list[jobs.Event] = []
+    job.listen(heard.append)
+    records = [read(installed=installed), read(installed=installed)]
+    # The installed form's read is the sent form's, through sudo too.
+    root = _helper(job, alpha, as_root=True, asked=_asked(alpha), installed=installed)
+    assert records == [read()] * 2
+    assert isinstance(root, remote.Answer) and root.status == 0 and set(root.lines[-1]) == {"user", "root"}, root
+    assert _ran_installed(alpha) == [None, True, True, True, False]
+    assert [entry["n"] for entry in alpha.sudo_calls()] == [True] and heard == []
+
+
+@pytest.mark.parametrize("found", ["older", "missing", "open"])
+def test_a_helper_not_this_release_s_or_not_root_s_alone_is_not_run_and_an_event_says_why(
+    tmp_path, engine_guard, job, found
+) -> None:
+    alpha = _reached(tmp_path, engine_guard)
+    content = {"older": bundle.installed() + "# older\n", "missing": None, "open": bundle.installed()}[found]
+    installed = _installed(alpha, content)
+    if found == "open":
+        Path(installed.path).parent.chmod(0o775)
+    heard: list[jobs.Event] = []
+    job.listen(heard.append)
+    answer = _helper(job, alpha, asked=_asked(alpha), installed=installed)
+    assert isinstance(answer, remote.Answer) and answer.status == 0 and set(answer.lines[-1]) == {"user", "root"}
+    assert _ran_installed(alpha) == [None, False]
+    why = {
+        "older": "is not this release's",
+        "missing": "is not there",
+        "open": "is not a file root alone may change, in a folder root alone may change",
+    }[found]
+    said = f"the helper installed at {installed.path} {why}: it is sent on standard input"
+    assert [(event.kind, event.machine, event.text, event.data) for event in heard] == [
+        ("step", alpha.identity, said, {"helper": "sent"})
+    ]
+
+
+def test_the_installed_helper_s_read_says_its_digest_only_of_a_file_and_folder_root_alone_may_change(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    folder = tmp_path / "installed"
+    folder.mkdir()
+    folder.chmod(0o755)
+    helper = folder / "helper"
+    helper.write_bytes(b"held\n")
+    me = os.getuid()
+
+    def read(path: Path, owner: int = me) -> str:
+        monkeypatch.setattr(sys, "argv", ["-c", str(path), str(owner)])
+        exec(remote.READ_INSTALLED, {})
+        return capsys.readouterr().out
+
+    for mode in (0o755, 0o700, 0o555):
+        helper.chmod(mode)
+        assert read(helper) == hashlib.sha256(b"held\n").hexdigest() + "\n", oct(mode)
+    assert read(helper, me + 1) == "not held\n"
+    helper.chmod(0o775)
+    assert read(helper) == "not held\n"
+    helper.chmod(0o757)
+    assert read(helper) == "not held\n"
+    helper.chmod(0o755)
+    folder.chmod(0o775)
+    assert read(helper) == "not held\n"
+    folder.chmod(0o755)
+    (folder / "link").symlink_to(helper)
+    assert read(folder / "link") == "not held\n"
+    (folder / "inner").mkdir(mode=0o755)
+    assert read(folder / "inner") == "not held\n"
+    assert read(folder / "gone") == "missing\n"
+    digest = hashlib.sha256(b"held\n").hexdigest()
+    rows = [
+        (runner.Done(0, (digest,), ""), ""),
+        (runner.Done(0, (f"{digest}\n",), ""), ""),
+        (runner.Done(0, ("0" * 64,), ""), "is not this release's"),
+        (runner.Done(0, ("missing",), ""), "is not there"),
+        (runner.Done(0, ("not held",), ""), "is not a file root alone may change, in a folder root alone may change"),
+        (runner.Done(0, (digest.upper(),), ""), "could not be read"),
+        (runner.Done(0, (digest, digest), ""), "could not be read"),
+        (runner.Done(1, (digest,), "Traceback"), "could not be read"),
+        (runner.Unreachable("gone", ()), "could not be read"),
+    ]
+    assert [remote.unusable(result, digest) for result, _ in rows] == [why for _, why in rows]
+
+
 # A layer-2 step, in a Python of its own: is Claude signed in on the machine? What it found, and what of Ansible it
 # loaded.
 LAYER_2 = """

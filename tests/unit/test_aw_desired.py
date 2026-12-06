@@ -161,8 +161,17 @@ def test_the_version_is_every_file_layer_1_runs_and_nothing_beside(tmp_path, mon
     monkeypatch.setattr(desired, "_ansible", lambda: "ansible_core-0.0.dist-info")
     assert version(tmp_path) != desired.version()
     monkeypatch.undo()
-    for changed in ("roles/common/templates/sudoers.j2", "playbooks/system.yml", "lib/claude_vm/guest/ansible"):
-        copy = tmp_path / f"copy-{len(changed)}"
+    # The helper the play installs (card F9): its sources and the module that makes it.
+    assert set(bundle.installed_from()) <= set(desired.CODE)
+    for changed in (
+        "roles/common/templates/sudoers.j2",
+        "playbooks/system.yml",
+        "lib/claude_vm/guest/ansible",
+        "lib/claude_vm/guest/helper/main.py",
+        "playbooks/module_utils/status_probe.py",
+        "lib/claude_vm/guest/bundle.py",
+    ):
+        copy = tmp_path / f"copy-{changed.replace('/', '-')}"
         _copy(copy)
         path = copy / changed
         if path.is_dir():
@@ -217,6 +226,8 @@ def test_the_ask_reads_what_the_options_name_and_leaves_to_the_child_what_it_can
     assert "/var/lib/snapd/snaps/*.snap" in common["paths"]
     # Card F22's drop-in, and the folder whose being there has the play write it.
     assert {"/etc/cloud/cloud.cfg.d", "/etc/cloud/cloud.cfg.d/99-agent-warehouse-instance.cfg"} <= set(common["paths"])
+    # Card F9's helper and its folder, by the path the play installs it at.
+    assert {"/usr/local/lib/agent-warehouse", bundle.INSTALLED} <= set(common["paths"])
     assert "/usr/local/bin/uv" in tools["needs"] and "nodejs" in tools["packages"] and "gh" in tools["packages"]
     assert asked.due == {"cloud_init": False, "lists": 3600, "upgrades": True, "downloads": True}
     assert desired.ask(_document(where), wait=True).due["cloud_init"] is True

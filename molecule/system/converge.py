@@ -16,11 +16,12 @@ scenario's own Ansible was given (ANSIBLE_COLLECTIONS_PATH), the first of it tha
 address and starts no ssh. The machine's identity is made from the container's name, and a key is filed under it in a
 known-hosts file of the scenario's own, since layer 1 refuses a machine with none; no ssh ever reads it.
 
-Each event of the play is printed as it comes, a line each, and last one line of JSON: the child's exit status and its
-counts, which `CONVERGED` in the scenario's own folder keeps too, a line for each converge. It exits 0 only where the
-play ran whole and no task failed or was unreachable; converge.yml reads the line's `changed`, so that Molecule's
-idempotence stage holds the second converge to none, and verify.yml reads the record, so that the first converge is
-held to have changed something: an idempotence over a count that is always 0 would hold nothing.
+Each event of the play is printed as it comes, a line each, and last one line of JSON: the child's exit status, its
+counts and the digest of the helper the play installs, which `CONVERGED` in the scenario's own folder keeps too, a line
+for each converge. It exits 0 only where the play ran whole and no task failed or was unreachable; converge.yml reads
+the line's `changed`, so that Molecule's idempotence stage holds the second converge to none, and verify.yml reads the
+record, so that the first converge is held to have changed something (an idempotence over a count that is always 0
+would hold nothing) and the helper on the container to be the one it installs.
 """
 
 from __future__ import annotations
@@ -39,7 +40,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "lib"))
 
 from claude_vm.fleet import overrides, paths
-from claude_vm.guest import layer1, system, wiring
+from claude_vm.guest import bundle, layer1, system, wiring
 from claude_vm.runs import job as jobs
 from claude_vm.runs import rundir
 from claude_vm.ssh import hostkeys, runner
@@ -151,7 +152,13 @@ def main(container: str, kind: str = wiring.KIND_VM) -> int:
     if ended.status != 0:
         print(ended.said, file=sys.stderr)
     said = json.dumps(
-        {"status": ended.status, "failed": counts.failed, "unreachable": counts.unreachable, "changed": counts.changed}
+        {
+            "status": ended.status,
+            "failed": counts.failed,
+            "unreachable": counts.unreachable,
+            "changed": counts.changed,
+            "helper": bundle.installed_digest(),
+        }
     )
     with open(scenario / CONVERGED, "a") as record:
         record.write(said + "\n")

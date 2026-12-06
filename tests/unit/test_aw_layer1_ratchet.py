@@ -481,6 +481,11 @@ LOOKUPS = {
     ): "the run's answer, asked of the run over its own socket where the inventory names the lookup, for the check of"
     " the connection (F24)",
     (
+        "playbooks/system.yml",
+        "{{ lookup('ansible.builtin.file', system_helper, rstrip=false) }}",
+    ): "the helper the engine wrote beside the play's variables (guest/system.py's variables), its text whole, for the"
+    " copy that installs it (F9): never its text in the variables, whose writer refuses one a secret is a word of",
+    (
         "playbooks/tasks/remote_tmp.yml",
         "{{ lookup('ansible.builtin.config', 'remote_tmp', plugin_type='shell', plugin_name='sh') }}",
     ): "Ansible's own setting of root's temporary folder on the machine",

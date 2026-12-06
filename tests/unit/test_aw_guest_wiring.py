@@ -242,13 +242,14 @@ def test_the_names_the_play_s_variables_may_hold_are_its_own_and_each_role_varia
     assert len(every) == len(set(every))
     assert not wiring.NAMES & set(INTERNALS)
     assert type(wiring.NAMES) is frozenset and wiring.NAMES == set(every)
-    # The one list, which the play's writer and layer 1's hold read: guest/system.py names it beside the play.
-    assert system.NAMES is wiring.NAMES
+    # The one list, which the play's writer and layer 1's hold read: guest/system.py names it beside the play, with the
+    # helper's file the writer adds (card F9).
+    assert system.NAMES == wiring.NAMES | {system.HELPER} and system.HELPER not in wiring.NAMES
     # Each of a role variable's shape, none the connection's and none Ansible gives the play itself: the writer's own
     # rules, which hold whatever the list says, never refuse one of them.
-    for name in wiring.NAMES:
+    for name in system.NAMES:
         assert play_variables.NAME.fullmatch(name) and not name.startswith(play_variables.CONNECTION), name
-    assert not wiring.NAMES & play_variables.FIXED
+    assert not system.NAMES & play_variables.FIXED
 
 
 # ---------------------------------------------------------------- the function ----
@@ -572,7 +573,9 @@ def _new(work: Path, where: paths.Home, fleet: dict[str, object], run: tuple[str
     target = dataclasses.replace(made, routed_as="direct", routed_from=runner.decided_from(made))
     inventory = work / f"{layer1.INVENTORY_PREFIX}{identity}{layer1.INVENTORY_SUFFIX}"
     inventory.write_text(json.dumps(layer1.inventory_document(target, NAME), indent=2) + "\n")
-    assert sorted(path.name for path in work.iterdir()) == sorted(["vars.json", inventory.name]), "nothing beside it"
+    # The helper the play installs is written beside its variables (card F9).
+    beside = ["vars.json", "vars.helper", inventory.name]
+    assert sorted(path.name for path in work.iterdir()) == sorted(beside), "nothing beside it"
     return _asked(work, "new", [str(inventory)], identity, [f"@{written}"])
 
 

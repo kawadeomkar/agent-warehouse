@@ -326,6 +326,28 @@
         mode: "0755"
       tags: [common]
 
+    # The helper, installed where configure runs common's part: root's, this release's, read from the file the engine
+    # wrote beside the play's variables (system_helper), replaced where it differs; never shown as a difference
+    # (docs/architecture/engine.md §16.10).
+    - name: Make the helper's folder on the machine
+      ansible.builtin.file:
+        path: /usr/local/lib/agent-warehouse
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      tags: [common]
+
+    - name: Put this release's helper on the machine
+      ansible.builtin.copy:
+        content: "{{ lookup('ansible.builtin.file', system_helper, rstrip=false) }}"
+        dest: /usr/local/lib/agent-warehouse/helper
+        owner: root
+        group: root
+        mode: "0755"
+      diff: false
+      tags: [common]
+
     # An image's part of the system layer (engine.md §16.10, "An image"), run under the tag image alone and never in a
     # converge (never): the image entries of common and dev_tools as they stand, each imported so that the tag reaches
     # every task it includes. Claude Code's install is layer 2's; the VPN and the editors' needs are in no image.

@@ -1,8 +1,10 @@
 """The helper as one script for a machine's standard input: its sources packed after a mark, each defined in memory
 under the name it is imported by, then its dispatcher handed a verb (docs/architecture/engine.md §16.10).
 
-The helper is one program for the machine's own `python3`, held to Python 3.10 and to the standard library, and never
-installed: each use sends it whole on standard input, where `BOOTSTRAP`, the one word on the command line, reads it.
+The helper is one program for the machine's own `python3`, held to Python 3.10 and to the standard library, sent
+whole on standard input at each use, where `BOOTSTRAP`, the one word on the command line, reads it; `installed()` is the
+same sources as one program configure installs at `INSTALLED`, which reads `entry()`'s frame and runs the verb its
+command line names (card F9; §16.10).
 The script has a marked end (`frame`): a line of its own, `MARK` and the script's length in bytes, after a newline,
 then that many bytes. The bootstrap first prints `STARTED`, a line of its own, so that its caller knows the machine's
 Python ran (and so that `sudo` let it); then it reads standard input a line at a time up to the mark's line, reads
@@ -12,7 +14,8 @@ and a line in front of it holds a newline only at its end. What comes after the 
 input, read on from where the bootstrap stopped (`sys.stdin.buffer`), never compiled with the script. The verb, its
 words and what it is asked travel inside the script as JSON, never on a command line.
 
-Its sources are read by `sources()` alone, the one function of the new engine that names where the probe's are: they
+Its sources are read by `sources()` and `installed()` alone, through `_files()`, the one function of the new engine
+that names where the probe's are: they
 stay in `playbooks/module_utils/`, which today's Ansible modules import as `ansible.module_utils`, until the cutover
 moves them into `guest/helper/` (card K28), and `sources()` finds them from this package's own place, never the working
 directory. A release is a checkout of a signed tag, so it holds the same files. A script packs its own verb's sources
@@ -30,6 +33,7 @@ Standard library only; nothing is read when this module is imported.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Sequence
 from pathlib import Path
@@ -87,6 +91,41 @@ MODULES = {
     "git_checkouts_info": ("agent_warehouse", "git_checkouts"),
 }
 BASIC = "ansible.module_utils.basic"
+# §16.10
+VERBS = (*MODULES, "probe", *OWN)
+INSTALLED = "/usr/local/lib/agent-warehouse/helper"
+INSTALLED_RUN = (
+    "import json, re, sys, types\n"
+    f"sys.stdout.write({STARTED!r} + chr(10)); sys.stdout.flush()\n"
+    "b = sys.stdin.buffer\n"
+    f"m = next(filter(None, map(re.compile({LINE!r}).fullmatch, iter(b.readline, b''))), None)\n"
+    "s = b.read(int(m[1])) if m else b''\n"
+    "try:\n"
+    "    words, asked = json.loads(s) if m and len(s) == int(m[1]) and len(sys.argv) == 2 else 0\n"
+    "except (TypeError, ValueError):\n"
+    "    words = None\n"
+    "if not isinstance(words, list):\n"
+    "    sys.stderr.write('helper: no verb, or no whole entry on standard input' + chr(10))\n"
+    "    sys.exit(2)\n"
+)
+
+
+def _files(verb: str) -> dict[str, Path]:
+    utils = CHECKOUT / "playbooks" / "module_utils"
+    probe = {f"ansible.module_utils.{name}": utils / f"{name}.py" for name in PROBE}
+    if verb in OWN:
+        file, name = OWN[verb]
+        packed = {**probe} if verb in WITH_PROBE else {}
+        packed[name] = HELPER / file
+    elif verb in MODULES:
+        packed = {BASIC: HELPER / "basic.py"}
+        for name in MODULES[verb]:
+            packed[f"ansible.module_utils.{name}"] = utils / f"{name}.py"
+        packed[verb] = CHECKOUT / "playbooks" / "library" / f"{verb}.py"
+    else:
+        packed = probe
+    packed[DISPATCHER] = HELPER / "main.py"
+    return packed
 
 
 def sources(verb: str = "probe") -> dict[str, str]:
@@ -94,24 +133,21 @@ def sources(verb: str = "probe") -> dict[str, str]:
     of OWN's, its file, the probe's three before it for one of WITH_PROBE; of MODULES', helper/basic.py, its
     module_utils and today's module; any other, the probe's three; each read where it is in this checkout, then the
     dispatcher. OSError where one cannot be read."""
-    utils = CHECKOUT / "playbooks" / "module_utils"
-    if verb in OWN:
-        file, name = OWN[verb]
-        packed = _probe(utils) if verb in WITH_PROBE else {}
-        packed[name] = (HELPER / file).read_text(encoding="utf-8")
-    elif verb in MODULES:
-        packed = {BASIC: (HELPER / "basic.py").read_text(encoding="utf-8")}
-        for name in MODULES[verb]:
-            packed[f"ansible.module_utils.{name}"] = (utils / f"{name}.py").read_text(encoding="utf-8")
-        packed[verb] = (CHECKOUT / "playbooks" / "library" / f"{verb}.py").read_text(encoding="utf-8")
-    else:
-        packed = _probe(utils)
-    packed[DISPATCHER] = (HELPER / "main.py").read_text(encoding="utf-8")
+    return {name: path.read_text(encoding="utf-8") for name, path in _files(verb).items()}
+
+
+def _every() -> dict[str, Path]:
+    packed: dict[str, Path] = {}
+    for verb in VERBS:
+        packed.update(_files(verb))
+    packed[DISPATCHER] = packed.pop(DISPATCHER)
     return packed
 
 
-def _probe(utils: Path) -> dict[str, str]:
-    return {f"ansible.module_utils.{name}": (utils / f"{name}.py").read_text(encoding="utf-8") for name in PROBE}
+def installed_from() -> tuple[str, ...]:
+    """Each file the installed program is made from, from the checkout's top: this module and every verb's sources."""
+    every = (Path(__file__).resolve(), *_every().values())
+    return tuple(path.relative_to(CHECKOUT).as_posix() for path in every)
 
 
 def _literal(value: object) -> str:
@@ -143,21 +179,52 @@ def script(entry: Sequence[str], asked: object) -> str:
         words, given = _literal(list(entry)), _literal(asked)
     except (TypeError, ValueError) as error:
         raise ValueError(f"what the helper is asked is JSON: {error}") from None
-    packed = _literal(list(sources(entry[0]).items()))
-    return frame(
-        "import json, sys, types\n"
+    called = _called(f"json.loads({words})", f"json.loads({given})")
+    return frame(f"import json, sys, types\n{_defined(sources(entry[0]))}{called}")
+
+
+def _defined(packed: dict[str, str]) -> str:
+    listed = _literal(list(packed.items()))
+    return (
         "def _module(name, source):\n"
         "    module = types.ModuleType(name); sys.modules[name] = module\n"
         "    exec(compile(source, name, 'exec'), module.__dict__); return module\n"
         f"for _name in {PACKAGES!r}:\n"
         "    _module(_name, '')\n"
-        f"for _name, _source in json.loads({packed}):\n"
+        f"for _name, _source in json.loads({listed}):\n"
         "    _module(_name, _source)\n"
-        f"sys.exit(sys.modules[{DISPATCHER!r}].main(json.loads({words}), json.loads({given})))\n"
     )
 
 
-def command(python: str = PYTHON) -> list[str]:
+def _called(entry: str, asked: str) -> str:
+    return f"sys.exit(sys.modules[{DISPATCHER!r}].main({entry}, {asked}))\n"
+
+
+def installed() -> str:
+    """The helper as one program to install at INSTALLED, every verb's sources in it: run as `python3 -I -B <it>
+    <verb>`, it prints STARTED, reads `entry(words, asked)`'s frame as BOOTSTRAP reads a script, and runs the verb.
+    OSError where a source cannot be read."""
+    every = {name: path.read_text(encoding="utf-8") for name, path in _every().items()}
+    return f"#!{PYTHON} -IB\n{INSTALLED_RUN}{_defined(every)}{_called('sys.argv[1:] + words', 'asked')}"
+
+
+def installed_digest() -> str:
+    """The SHA-256 of installed(), as hexadecimal."""
+    return hashlib.sha256(installed().encode("utf-8")).hexdigest()
+
+
+def entry(words: Sequence[str], asked: object) -> str:
+    """What the installed program reads on standard input for a verb: words and asked as one JSON document, framed.
+    ValueError where they are not JSON."""
+    try:
+        return frame(json.dumps([list(words), asked], allow_nan=False))
+    except (TypeError, ValueError) as error:
+        raise ValueError(f"what the helper is asked is JSON: {error}") from None
+
+
+def command(python: str = PYTHON, installed: str | None = None, verb: str = "") -> list[str]:
     """What runs the script on a machine, its text on standard input: python, isolated and writing no bytecode, given
-    BOOTSTRAP."""
+    BOOTSTRAP; or, with installed, the program installed there, given verb."""
+    if installed is not None:
+        return [python, "-I", "-B", installed, verb]
     return [python, "-I", "-B", "-c", BOOTSTRAP]

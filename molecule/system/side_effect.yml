@@ -38,6 +38,39 @@
         that: (system_side_effect_child.stdout_lines | last | from_json).changed > 0
         quiet: true
 
+# The helper (card F9), after the idempotence stage: a helper of another release in its place, which the next converge
+# replaces with this release's, a change; verify.yml holds the file to this release's digest, root's, mode 0755.
+- name: Put another release's helper in the helper's place
+  hosts: all
+  become: true
+  tasks:
+    - name: Write a helper of another release
+      ansible.builtin.copy:
+        content: "#!/usr/bin/python3 -IB\n# another release's helper\n"
+        dest: /usr/local/lib/agent-warehouse/helper
+        owner: root
+        group: root
+        mode: "0755"
+
+- name: Converge the system play over another release's helper
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Run the system play on the container through layer 1's child
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/converge.py"
+          - "{{ groups['claude_vms'] | first }}"
+      register: system_side_effect_helper
+      changed_when: true
+
+    - name: Assert the converge replaced it
+      ansible.builtin.assert:
+        that: (system_side_effect_helper.stdout_lines | last | from_json).changed > 0
+        quiet: true
+
 # A machine of the person's own (lib/claude_vm/guest/wiring.py's profile): the system play converged under the machine's
 # profile, with the play's cloud-init drop-in taken off first, leaves sshd_config.d with common's PATH drop-in and the
 # editor's alone, no hardening, and writes no cloud-init drop-in; converged so a second time, it changes nothing. Then

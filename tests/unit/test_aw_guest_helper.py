@@ -434,7 +434,8 @@ def test_sources_is_the_one_function_outside_status_that_names_playbooks_module_
         and "module_utils" in node.value.replace(os.sep, "/").split("/")
     ]
     assert keys == ["module_utils"]
-    assert naming == {"lib/claude_vm/guest/bundle.py": {"sources"}, "lib/claude_vm/guest/layer1.py": {""}}
+    # sources() and installed() read them through _files (card F9).
+    assert naming == {"lib/claude_vm/guest/bundle.py": {"_files"}, "lib/claude_vm/guest/layer1.py": {""}}
     # status/ is today's: reach.py's bundler, which this one stands beside until the cutover.
     assert _module_utils_named((LIB / "status" / "reach.py").read_text()) == [""]
 
@@ -564,6 +565,27 @@ def test_no_whole_script_is_one_line_and_exit_2_with_nothing_executed(given: byt
 def test_a_verb_it_does_not_take_is_one_line_and_exit_2_with_nothing_run(entry, asked, said) -> None:
     ran = _ran(bundle.command(sys.executable), bundle.script(entry, asked))
     assert (ran.returncode, ran.stdout, ran.stderr.decode()) == (2, STARTED, f"{said}\n")
+
+
+def test_the_installed_program_is_python_3_10_holds_every_verb_and_reads_its_entry_as_the_bootstrap_reads_a_script(
+    tmp_path,
+) -> None:
+    program = bundle.installed()
+    ast.parse(program, feature_version=FLOOR)
+    assert program.startswith(f"#!{bundle.PYTHON} -IB\n")
+    assert bundle.INSTALLED == "/usr/local/lib/agent-warehouse/helper"
+    for verb in bundle.VERBS:
+        for name, source in bundle.sources(verb).items():
+            assert json.dumps(json.dumps(source))[1:-1] in program, (verb, name)
+    path = tmp_path / "helper"
+    path.write_text(program)
+    # No verb on its command line; then one it does not take, after a password's line, as sudo -S leaves one.
+    alone = _ran([sys.executable, "-I", "-B", str(path)], bundle.entry([], {}))
+    assert (alone.returncode, alone.stdout) == (2, STARTED), alone
+    assert alone.stderr.decode() == "helper: no verb, or no whole entry on standard input\n"
+    ran = _ran(bundle.command(sys.executable, str(path), "nosuch"), "a password\n" + bundle.entry([], {}))
+    said = f'helper: no verb "nosuch": {VERBS_SAID}\n'
+    assert (ran.returncode, ran.stdout, ran.stderr.decode()) == (2, STARTED, said), ran
 
 
 @pytest.mark.parametrize(

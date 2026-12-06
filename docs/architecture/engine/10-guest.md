@@ -1,7 +1,7 @@
 # 16.10 `guest/` — the helper, the system layer's inputs, layer 2
 
 `lib/claude_vm/guest/` is where what the engine does inside a machine goes: the helper, which is sent to the machine
-and never installed there, and the inputs of the system layer, which Ansible converges as a child with built-in modules
+at each use, and the inputs of the system layer, which Ansible converges as a child with built-in modules
 only, and layer 2, the rest of the work, in plain code. It imports `ssh/`, `schema/`, `fleet/` and `runs/` (the one
 starter of a child, and the run's directory), and of `vendors/` the verified downloads, the vendored keys, the proxy's
 choice and the trust's refusal, which layer 2's install of Claude Code reads its release by, and the one transport,
@@ -10,7 +10,8 @@ of that Ansible child is the one code of the new engine that imports `ansible`. 
 the child's own configuration names it.
 
 **The helper, sent on standard input.** The helper is one Python program for a machine's own `python3`, held to Python
-3.10 and to the standard library, and never installed: each use sends it whole on the machine's standard input.
+3.10 and to the standard library: each use sends it whole on the machine's standard input (an installed copy is the
+add-on's, below).
 `lib/claude_vm/guest/bundle.py`'s `script(entry, asked)` packs its sources into one text, each defined in memory under
 the module name it is imported by, and ends with a call of the dispatcher, `lib/claude_vm/guest/helper/main.py` (`helper
 <verb> [words]`), handed the verb, its words and what it is asked, as JSON inside the text and never on a command line.
@@ -40,7 +41,7 @@ its own verb's sources alone (`sources(verb)`, `OWN` naming a verb of the helper
 modules with the module_utils it imports), so that the probe's,
 which `just status`'s rule holds to reads, carries no writer, and a verb whose module the script does not carry is
 refused. A verb it does not know, a word too many or an ask that is not a JSON object is one line on standard error and
-exit status 2, nothing run. The sources are read by `sources()` alone, the one function of `lib/claude_vm/` outside `status/` that
+exit status 2, nothing run. The sources are read by `sources()` and `installed()` alone, through `_files()`, the one function of `lib/claude_vm/` outside `status/` that
 names `playbooks/module_utils/`: the probe's three files stay there until the cutover, since today's Ansible modules
 import them as `module_utils`, and `sources()` finds them from the package's own place, two folders below the checkout's
 top, never the working directory. A release is a checkout of a signed tag, so it holds the same files; the cutover moves
@@ -69,6 +70,32 @@ user for the user's reads (`setgroups`, `setgid`, `setuid`) - never runs under i
 rule alone, which names `probe` as starting no program but that fork. The same file holds the script against today's
 stand-in VMs and through the SSH runner to a stand-in machine, with the sources' syntax and imports and the scan of what
 names the folder.
+
+**The helper installed** (card F9, the add-on's: its one use is the reader's key pinned to `probe`, L14).
+`lib/claude_vm/guest/bundle.py`'s `installed()` is every verb's sources as one program (`VERBS`), a shebang of the
+machine's `python3 -IB` before them: run as `python3 -I -B /usr/local/lib/agent-warehouse/helper <verb>` (`INSTALLED`;
+`command(python, installed, verb)`), it prints `STARTED`, reads the frame `entry(words, asked)` makes - the words and the
+ask as one JSON document - as `BOOTSTRAP` reads a script, a password's line before it dropped, and hands the verb on its
+command line and that document to the dispatcher; it executes nothing it reads, so a key forced to `sudo -n <it> probe`
+runs `probe` alone. No verb, a second word on the command line or no whole entry is one line on standard error and exit
+status 2. The system play installs it under common's part: the folder `/usr/local/lib/agent-warehouse` and the file,
+root's, mode 0755, its content the text of the file `lib/claude_vm/guest/system.py`'s `variables` writes beside the
+play's variables, read whole by the play's one lookup of it (`system_helper`, its path, in `NAMES` beside
+`lib/claude_vm/guest/wiring.py`'s; a `LOOKUPS` entry), never the text itself in the variables, whose writer would
+refuse it wherever a secret of the run is a word of it, and never shown by `--diff`; `guest/desired.py`'s
+`version()` holds the files it is made from (`bundle.installed_from()`) and its row of the play reads the file and the
+folder, so a release whose helper differs, or a file changed on the machine, runs layer 1, which replaces it.
+`remote.helper` and `states.read` take the run's `Installed` (path, digest, owner: `remote.Installed()`, the release's
+own), made once for the run like its `Password`: on the first call for a machine it reads, as the machine's user,
+`READ_INSTALLED`'s line - the file's SHA-256 where it and its folder are root's and no group or other may write them,
+`missing` or `not held` - and runs the installed program where that is this release's digest, under `sudo -n` as
+before for a root read, within the call's one `limits.seconds`; anywhere else it sends the script, said once by a
+`step` event (`helper: sent`, why: not there, not this release's, not root's alone, not read). No workflow of 3.0 hands
+an `Installed`: the base sends the helper as it always does, and the add-on's reader is its caller. A machine
+configured by 3.0 has no file, and is sent the script until base-next's first configure installs it; an adopted machine
+never gets it (J2's profile leaves the part out), so it is always sent. `tests/unit/test_aw_guest_remote.py` holds the
+read on a configured stand-in, once a run, and each refusal; `tests/unit/test_aw_guest_helper.py` the program;
+`molecule/system/` its owner, mode, digest and replacement.
 
 **A helper verb run on a machine.** `lib/claude_vm/guest/remote.py`'s `helper(job, target, verb, words, ...)` is the one
 way the engine sends a program to a machine: it sends the script, always, then `stdin`, the verb's own input, after its
@@ -378,9 +405,10 @@ role's defaults and vars, a fact (a templated name refused), a register, a loop'
 computer: no `delegate_to`, `local_action` or `connection` on a play, role entry, block, task or `apply`, no `fetch`,
 no `group_by` or `add_host` (a group joined after the play's check, whose variables the check never saw), no play over
 any host but `all`, no `with_` loop and no private field of ansible-core's task, handler or block, read from its
-`fattributes` (`loop_with` runs a `with_` loop's lookup over `loop`, review 67), and no lookup but the five `LOOKUPS`
+`fattributes` (`loop_with` runs a `with_` loop's lookup over `loop`, review 67), and no lookup but those `LOOKUPS`
 lists by its file and whole
-string (the check's read of the inventory, `remote_tmp.yml`'s setting, and the three vendors' keys), found as `lookup`,
+string (the check's read of the inventory, `remote_tmp.yml`'s setting, the vendors' keys, and the helper the engine
+wrote beside the play's variables, card F9), found as `lookup`,
 `query` or `q` as a word (Jinja calls one wherever it is named: `(q)(...)`, or a name set to it) in every string of
 every file the walk read (the roles' argument specs among them) and in the templates. Nor does it ask this computer of
 its paths, which tells a name's existence, kind, real name, home or environment where the play is rendered, or open a

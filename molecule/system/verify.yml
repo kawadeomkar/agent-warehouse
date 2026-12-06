@@ -62,6 +62,16 @@
         path: /etc/cloud/cloud.cfg.d/99-agent-warehouse-instance.cfg
       register: system_verify_drop_in_stat
 
+    # Card F9: the helper the play installs, this release's (converge.py's record, read above), root's alone.
+    - name: Stat the helper and its folder
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        checksum_algorithm: sha256
+      loop:
+        - /usr/local/lib/agent-warehouse
+        - /usr/local/lib/agent-warehouse/helper
+      register: system_verify_helper
+
     - name: Run the tools the user would use
       ansible.builtin.command:
         argv: "{{ item }}"
@@ -85,8 +95,14 @@
           - (system_verify_drop_in.content | b64decode | from_yaml) == system_verify_drop_in_wanted
           - system_verify_drop_in_stat.stat.mode == '0644'
           - system_verify_drop_in_stat.stat.pw_name == 'root'
+          - system_verify_helper.results | map(attribute='stat.pw_name') | list == ['root', 'root']
+          - system_verify_helper.results | map(attribute='stat.mode') | list == ['0755', '0755']
+          - system_verify_helper.results[1].stat.checksum == system_verify_helper_wanted
         quiet: true
       vars:
+        system_verify_helper_wanted: >-
+          {{ ((hostvars['localhost'].system_verify_converged.content | b64decode).splitlines() | last
+             | from_json).helper }}
         system_verify_drop_in_wanted:
           ssh_deletekeys: false
           system_info:

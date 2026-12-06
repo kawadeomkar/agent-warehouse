@@ -17,7 +17,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from claude_vm.guest import system, wiring
+from claude_vm.guest import bundle, system, wiring
 from claude_vm.secret import Secret
 
 if TYPE_CHECKING:
@@ -37,6 +37,7 @@ CODE = (
     "lib/claude_vm/plugin.py",
     "lib/claude_vm/text.py",
     "lib/claude_vm/checks.py",
+    *bundle.installed_from(),
 )
 ANSIBLE = "ansible_core-*.dist-info"
 SKIPPED_FOLDERS = frozenset({"molecule", "__pycache__"})
@@ -77,9 +78,11 @@ class Read:
 TABLE: Mapping[str, Read] = MappingProxyType(
     {
         "playbooks/system.yml": Read(
-            sha256="75fe5a64cc567d3adaebe031a746e6ddbd31fed61ad19c64a0cc940f260070e6",
+            sha256="59a8cac0536d0e1bae5e6a5fcd47fe70c84b84792008bcc62180f0c7ad9e73bc",
             paths=(
                 "{aw_page_writer}",
+                "/usr/local/lib/agent-warehouse",
+                "{aw_helper}",
                 "/etc/cloud/cloud.cfg.d",
                 "/etc/cloud/cloud.cfg.d/99-agent-warehouse-instance.cfg",
             ),
@@ -225,7 +228,8 @@ TABLE: Mapping[str, Read] = MappingProxyType(
 HELD: Mapping[str, str] = MappingProxyType(
     {
         "settings": "wiring.role_variables of every part of the play, the play's own wait left out",
-        "code": "version(): every file of the play's roles, the play, its tasks, the plugins, ansible-core's version",
+        "code": "version(): every file of the play's roles, the play, its tasks, the plugins, the helper it installs,"
+        " ansible-core's version",
         "choices": "the machine's name, and the VMs' password keyed by the host's token where sudo asks for it",
     }
 )
@@ -442,7 +446,7 @@ def ask(document: Mapping[str, object], *, wait: bool, repo: Path = REPO) -> Ask
     the play runs has no row."""
     from claude_vm.guest.signin import claude
 
-    given = {**options(document, repo), "aw_page_writer": claude.PAGE_WRITER_PATH}
+    given = {**options(document, repo), "aw_page_writer": claude.PAGE_WRITER_PATH, "aw_helper": bundle.INSTALLED}
     due: dict[str, object] = {"cloud_init": wait}
     parts: dict[str, Mapping[str, object]] = {}
     play = [path for path in TABLE if path.startswith("playbooks/")]
