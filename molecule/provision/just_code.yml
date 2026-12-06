@@ -794,8 +794,8 @@
           - verify_code_synced_head.stdout_lines[1] is search('HEAD -> never-pushed')
           - lookup('ansible.builtin.file', verify_there ~ '/README') == 'changed'
           - lookup('ansible.builtin.file', verify_there ~ '/plans/a.md') == 'plan'
-          - verify_first.stdout is search('repo_write \| Bring the VM.s checkout to what was sent\] \*+\nchanged:')
-          - verify_second.stdout is not search('TASK \[repo_write[^]]*\] \*+\nchanged:')
+          - verify_first.stdout is search('repo_write \\| Bring the VM.s checkout to what was sent\\] \\*+\nchanged:')
+          - verify_second.stdout is not search('TASK \\[repo_write[^]]*\\] \\*+\nchanged:')
         fail_msg: >-
           The syncs exited {{ verify_code_synced.results | map(attribute='rc') | list }}, alpha's checkout is at
           {{ verify_code_synced_head.stdout_lines }}:
