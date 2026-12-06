@@ -41,7 +41,7 @@ from harness import REPO
 from claude_vm import runs
 from claude_vm.cli import parse
 from claude_vm.fleet import paths, registry
-from claude_vm.runs import children, detached
+from claude_vm.runs import attached, children, detached
 from claude_vm.runs import job as jobs
 from claude_vm.schema import check as checks
 from claude_vm.schema import printer
@@ -112,6 +112,42 @@ for each in list(words.VERBS):
     words.VERBS[each] = dataclasses.replace(words.VERBS[each], handler=f"standin:{{each}}")
 dispatch._load = lambda named: handler(named.partition(":")[2])
 sys.exit(main.main([__file__, *sys.argv[1:]]))
+"""
+# A run through attached.run, its limit 3 s, in a Python of its own whose clocks a sleep moves on are moved ten hours on
+# as its body begins (THROUGH_SLEEP, and the wall clock), never really slept: it says `woke` after a second awake, and
+# only then is the monotonic clock, which stops while the computer sleeps, moved on by the limit. Its job's ID first.
+ASLEEP = r"""
+import asyncio, sys, time
+sys.path.insert(0, sys.argv[1])
+from pathlib import Path
+from claude_vm.runs import attached
+from claude_vm.runs import job as jobs
+
+attached.STOP_GRACE = 1
+NAMES = ("CLOCK_REALTIME", "CLOCK_MONOTONIC", "CLOCK_MONOTONIC_RAW") if sys.platform == "darwin" else (
+    "CLOCK_REALTIME", "CLOCK_BOOTTIME")
+THROUGH_SLEEP = {getattr(time, name) for name in NAMES if hasattr(time, name)}
+slept, awake = [0.0], [0.0]
+wall, wall_ns, monotonic, clock = time.time, time.time_ns, time.monotonic, time.clock_gettime
+time.time = lambda: wall() + slept[0]
+time.time_ns = lambda: wall_ns() + int(slept[0] * 1e9)
+time.clock_gettime = lambda which: clock(which) + (slept[0] if which in THROUGH_SLEEP else 0.0)
+time.monotonic = lambda: monotonic() + awake[0]
+
+
+async def body(ctx):
+    slept[0] = 36000.0
+    for _ in range(20):
+        await asyncio.sleep(0.05)
+    print("woke", flush=True)
+    awake[0] = 3.0
+    while True:
+        await asyncio.sleep(0.05)
+
+
+made = jobs.create(Path(sys.argv[2]), "deploy", "aw deploy alpha", None, [], {"kind": "detach"}, False)
+print(made.id, flush=True)
+sys.exit(attached.run(made, body, limit=3))
 """
 # The words each verb the table marks changes is started detached with.
 CHANGING = {
@@ -355,6 +391,64 @@ def test_a_limit_of_two_seconds_ends_a_run_that_sleeps_failed_with_the_deadline_
     assert record["deadline"] == pytest.approx(record["started"] + 2, abs=20)
     assert record["machine_outcomes"][IDENTITY]["outcome"] == "failed"
     assert "the run's limit of 2 s (run_detached_limit) came" in _log(record)
+
+
+def test_the_limit_counts_time_awake_only(tmp_path) -> None:
+    # Experiment 61: the limit is the loop's, on the monotonic clock, which stops while the computer sleeps on both
+    # systems; ten hours on every clock a sleep moves on do not bring it.
+    implementation = time.get_clock_info("monotonic").implementation
+    asleep_stops = ("mach_absolute_time()", "clock_gettime(CLOCK_UPTIME_RAW)")
+    assert implementation in (asleep_stops if sys.platform == "darwin" else ("clock_gettime(CLOCK_MONOTONIC)",))
+    (tmp_path / "jobs").mkdir()
+    argv = [sys.executable, "-I", "-c", ASLEEP, str(REPO / "lib"), str(tmp_path / "jobs")]
+    began = time.monotonic()
+    ran = subprocess.run(argv, capture_output=True, text=True, timeout=60, preexec_fn=harness._default_signals)
+    job_id, *said = ran.stdout.splitlines()
+    assert (ran.returncode, said) == (EXITS["failed"], ["woke"]), ran
+    record = jobs.Job(tmp_path / "jobs" / job_id).read()
+    assert (record["outcome"], record["why"]) == ("failed", attached.BY_LIMIT.format(limit="3 s")), record
+    assert time.monotonic() - began < 20
+
+
+def test_a_detached_run_ended_from_outside_says_so_in_words(standin) -> None:
+    # Experiment 58's (2), with experiment 63's W6: an agents' server's run, its program started by its path, its
+    # session's SIGHUP said as one from outside, and aw its program, as a terminal's run says it.
+    server = "0123456789abcdef"
+    given = {detached.SERVER: server, "AGENT_WAREHOUSE_STARTED_AS": str(standin.program)}
+    _, job = standin.detached("deploy", "alpha", STANDIN_SLEEP="60", **given)
+    os.kill(job.read()["pid"], signal.SIGHUP)
+    record = _ended(job)
+    why = attached.FROM_OUTSIDE.format(signal="SIGHUP")
+    said = (record["outcome"], record["exit"], record["why"], record["starter"])
+    assert said == ("cancelled", 129, why, {"kind": "mcp", "server": server}), record
+    log = _log(record)
+    assert f" end: {why} · " in log and " report alpha: program aw proxy " in log, log
+
+
+def test_the_line_on_a_session_s_end_is_said_only_where_logind_ends_a_session_s_processes(
+    tmp_path, monkeypatch
+) -> None:
+    # Experiment 58's (1): logind's answer and /proc/self/cgroup through their seams; never on another system.
+    cgroup = tmp_path / "cgroup"
+    monkeypatch.setattr(detached, "CGROUP", str(cgroup))
+    scope = "0::/user.slice/user-1000.slice/session-4.scope\n"
+    service = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/run.scope\n"
+    ended = detached.AT_THE_SESSION_S_END
+    cases = [
+        (scope, "b true\n", ended),
+        ("12:pids:/user.slice/session-c2.scope\n1:name=systemd:/user.slice/session-c2.scope\n", "b true", ended),
+        (scope, "b false\n", None),
+        (scope, "", None),
+        (service, "b true\n", None),
+    ]
+    for text, answer, line in cases:
+        cgroup.write_text(text)
+        monkeypatch.setattr(detached, "_logind", lambda answer=answer: answer)
+        assert detached.at_the_session_s_end("linux") == line, (text, answer)
+    cgroup.write_text(scope)
+    assert detached.at_the_session_s_end("darwin") is None
+    cgroup.unlink()
+    assert detached.at_the_session_s_end("linux") is None
 
 
 def test_a_limit_that_comes_once_the_work_is_done_leaves_the_run_as_its_work_ended(standin) -> None:

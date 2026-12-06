@@ -15,7 +15,9 @@ of today's MCP server (lib/claude_vm/mcp/environment.py) stays that server's own
 says, within STARTING seconds: each line it says before it is under way is said again on the starter's standard
 error, as it came (a refusal, a lock another run holds among them, which leaves no job, or a line the printer would not
 write); the line `started <job id>` ends the read, and the starter prints the job's ID and the two lines that follow it
-and stop it, each a whole line of the printer's, and exits 0. A run that ends before it is under way ends the starter
+and stop it, each a whole line of the printer's, then, on Linux where logind ends a session's processes at its end and
+the starter is in a session's scope, a line that says the run ends with the session (`at_the_session_s_end`), and exits
+0. A run that ends before it is under way ends the starter
 with its status, 1 where it said nothing and ended otherwise. With no `started` in time, or at a Ctrl-C of the
 starter's, the run is ended with everything under it (claude_vm.proc, never a signal to its group alone), and the
 starter says so and exits 1, or 130 for the Ctrl-C.
@@ -73,6 +75,23 @@ MOST = 65536
 LATE = "error: the detached run was not under way within {within:g} s of its start, and was ended with what it started"
 SILENT = "error: the detached run ended before it was under way ({how}), and said nothing"
 STOPPED = "aw: the detached run was ended before it was under way: Ctrl-C"
+# §16.8
+AT_THE_SESSION_S_END = (
+    "aw: this computer ends a session's processes when the session ends (logind's KillUserProcesses), so this run"
+    " ends when you log out or this SSH session closes"
+)
+CGROUP = "/proc/self/cgroup"
+SESSION_SCOPE = re.compile(r"session-[^/]+\.scope")
+LOGIND = (
+    "busctl",
+    "get-property",
+    "org.freedesktop.login1",
+    "/org/freedesktop/login1",
+    "org.freedesktop.login1.Manager",
+    "KillUserProcesses",
+)
+ASKED_WITHIN = 5
+ANSWERS = {"b true": True, "b false": False}
 
 
 class _Started(Protocol):
@@ -121,11 +140,15 @@ def handing(env: Mapping[str, str]) -> int | None:
 def begin() -> None:
     """This process is a detached run: runs.run makes its job detached and says when it is under way. The agents'
     server's ID, where SERVER gives one, and the descriptor it handed, where CODE names one (handing), are taken out of
-    the environment and kept for `starter` and `handed`, the descriptor closed to every child."""
+    the environment and kept for `starter` and `handed`, the descriptor closed to every child; a run a server started
+    names the program as the printer's own word, aw, in every line and its record's command."""
     global _RUNNING, _SERVER, _HANDED
     _RUNNING = True
     given = os.environ.pop(SERVER, None)
     _SERVER = given if given is not None and patterns.full("job_id", given) else None
+    if _SERVER is not None:
+        # test: tests/unit/test_aw_detached.py::test_a_detached_run_ended_from_outside_says_so_in_words
+        printer.started_as(None)
     _HANDED = handing({SERVER: _SERVER or "", CODE: os.environ.pop(CODE, "")})
     if _HANDED is not None:
         os.set_inheritable(_HANDED, False)
@@ -267,6 +290,9 @@ def _answered(process: _Started, reading: int, within: float, out: TextIO, err: 
             job_id = _started(line)
             if job_id is not None:
                 _under_way_said(job_id, out)
+                ending = at_the_session_s_end(sys.platform)
+                if ending is not None:
+                    _say(err, ending)
                 return EXITS["done"]
             _say(err, _decoded(line))
             said = True
@@ -293,6 +319,49 @@ def _under_way_said(job_id: str, out: TextIO) -> None:
     print(job_id, file=out)
     print(printer.line("logs", {"job": job_id, "follow": True}, refused=False), file=out)
     print(printer.line("cancel", {"job": job_id}, refused=False), file=out, flush=True)
+
+
+def in_a_session_scope(cgroup: str) -> bool:
+    """Whether the text of /proc/self/cgroup puts this process in a session's scope: a line whose path ends in
+    session-<id>.scope, as logind names one."""
+    return any(SESSION_SCOPE.fullmatch(line.split(":", 2)[-1].rsplit("/", 1)[-1]) for line in cgroup.splitlines())
+
+
+def at_the_session_s_end(platform: str) -> str | None:
+    """The line --detach adds on Linux where logind ends a session's processes at its end (KillUserProcesses) and this
+    process is in a session's scope, which its run is then too; None where either is not so, logind does not answer,
+    or on another system."""
+    if not platform.startswith("linux"):
+        return None
+    try:
+        with open(CGROUP, encoding="utf-8", errors="replace") as found:
+            cgroup = found.read()
+    except OSError:
+        return None
+    if not in_a_session_scope(cgroup):
+        return None
+    return AT_THE_SESSION_S_END if ANSWERS.get(_logind().strip()) is True else None
+
+
+def _logind() -> str:
+    """logind's answer to whether it ends a session's processes at its end (busctl's `b true` or `b false`), "" where
+    it gives none within ASKED_WITHIN seconds; asked as a read no run starts (children.start_read)."""
+    import subprocess
+
+    from claude_vm import proc
+
+    try:
+        process = children.start_read(LOGIND, os.environ, "/")
+    except OSError:
+        return ""
+    with process:
+        try:
+            out, _ = process.communicate(timeout=ASKED_WITHIN)
+        except subprocess.TimeoutExpired:
+            proc.end(process.pid)
+            process.wait()
+            return ""
+    return out.decode("ascii", "replace") if process.returncode == 0 else ""
 
 
 def _ended(process: _Started, *, said: bool, err: TextIO) -> int:

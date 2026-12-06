@@ -132,7 +132,8 @@ names today's), the verb a row of the table whose run is a job, and the part one
 machine's (deploy's `--only`, login's `--only`) or `check`, so that no word a person typed as a name becomes a file's
 (`name`). The folder is made where it is missing and kept at mode 0700; the file is made new at 0600, never through a
 link, and a second run of a verb in the same second takes the next free name (`-2.log`). Its first line names the job
-and its command; then each event is one line a line of its text, with its time, its kind, its machine by its name (the
+and its command; then each event is one line a line of its text (none for a NEXT STEPS line taken away, a `next` with
+no text), with its time, its kind, its machine by its name (the
 record's `names` and `making`, a first event's `name`, a join's: never a stand-in where a name is known; a join says the
 identity it joins) and what it carries; and a line of the program's own for what the ladder keeps off the terminal (the
 loop's own reports: `attached.py`'s `_unsaid`). Each line is written whole with one `os.write`, so it is on disk through
@@ -182,7 +183,11 @@ engine's.
 **`logs`: `listing.py`.** The handler of `logs`, which loads no pydantic, Ansible, asyncio, workflow or MCP module
 (`tests/unit/test_aw_cli_imports.py`). With no job, every job newest first (`listed`): its ID, its state (`state`), its
 start, how long it ran or has run, its command and its log's path; a lost job is said so, its record never written.
-With a job, its text log as written, each line made plain; `--save` says where it is already, since a run's log is
+At a terminal the command is cut to what the other columns leave it, the table its width, its whole form the log's first
+line; through a pipe, which the agents' server reads, nothing is cut. With a job, its text log as written, each line
+made plain, and for a lost job after it the one sentence a lost job is said in, wherever it is read (`job.py`'s `LOST`,
+which `cancel`, the follow's end and the agents' server say too): its run ended without saying how, nothing is left to
+stop, and its machines may have been changed after it was lost. `--save` says where it is already, since a run's log is
 written as it goes. With `--follow`, the log and then each line added, read as the file grows, until the job's lock is
 free, and then whatever the file gained, since a run writes its end before its lock goes; then its outcome, and each
 machine's by its name (`names`, and `making` for one not yet made). Ctrl-C ends the follow, says the job goes on and
@@ -193,9 +198,13 @@ refused by name (`record.refuse_newer`). `tests/unit/test_aw_logs.py` holds the 
 
 **`cancel`: `stop.py`.** The handler of `cancel`, which takes no lock and loads no pydantic, Ansible, asyncio, workflow
 or MCP module (`tests/unit/test_aw_cli_imports.py`). With a job's ID it stops that job; with none, the one job that runs
-(`running` or `cancelling`), where several run a refusal that lists each with the line that stops it, and where none
-runs a sentence that says so, exit 0. A job that has ended and one that is lost are said so, exit 0, their records left
-as they were (no sweep: C5 is not built). An ID of no job, and a job dropped between its find and its stop (`Gone`, its
+(`running` or `cancelling`), its line naming the job's command and what started it (`started at a terminal`, `started
+detached`, `started by an agents' server`), since it may be another's than the person's; where several run a refusal
+that lists each with the line that stops it, and where none runs a sentence that says so, exit 0. A word that is no
+job's ID is refused before any job is read, in a job's own words (`check.py`'s `NO_JOB`, `logs`'s too): the ID's form,
+an example, and `aw logs`, never the word. A job that has ended is said so, and one that is lost in `LOST`, exit 0,
+their records left as they were (no sweep: C5 is not built). An ID of no job, and a job dropped between its find and its
+stop (`Gone`, its
 record gone), are no such job; a `Gone` of a living run whose record is damaged is said as a record that cannot be read,
 never as no such job; an error of the lock's is said as itself. A job is stopped only while its run lives, which is what
 says its recorded `pid` is its run's (`CREATED`), and whether it is stopped is decided inside the change of the record
@@ -562,10 +571,10 @@ stays ignored. The ladder:
 
 | The end | What happens | The record | The process |
 |---|---|---|---|
-| Ctrl-C, once | `cancelled` and `stopping` set; the tree under the run remembered with `proc.snapshot`, the interrupts held off while the table is read; the stop recorded, `{"by": "terminal", "at": …}`, so the job reads `cancelling` through its grace (one a `cancel` recorded is kept); SIGINT to each Ansible child's group, but one started inside a shield still up, which gets it once that shield is done, since the line says the phase finishes first; a line on standard error that the run is stopping, or that it stops once the shielded phase is finished, and that a step under way on a machine may still finish there; a question up ended there. Where an Ansible child ran at the Ctrl-C, once none lives and no shield is up, the rest of the tree (an `ssh` step, a forward, a held child) is ended, since none holds anything a graceful end would save, and the body goes on to its own end (a run with no Ansible child, such as `install`'s `uv`, is left to its body's own stop of what it started); once the body and every child it started have ended, what is left is ended at once; 30 seconds after the Ctrl-C (`STOP_GRACE`, today's MCP jobs' grace) whatever still runs is ended and the body cancelled, but a shielded phase is waited for | `cancelled`, `Ctrl-C` | exits 130 |
+| Ctrl-C, once | `cancelled` and `stopping` set; the tree under the run remembered with `proc.snapshot`, the interrupts held off while the table is read; the stop recorded, `{"by": "terminal", "at": …}`, so the job reads `cancelling` through its grace (one a `cancel` recorded is kept); SIGINT to each Ansible child's group, but one started inside a shield still up, which gets it once that shield is done, since the line says the phase finishes first; a line on standard error that the run is stopping, or that it stops once the shielded phase is finished, and that a step under way on a machine may still finish there, begun, where the record's stop is a cancel's, by who stopped it, `stopped by aw cancel from <its terminal>` (its pid where it had none), and ended by what ends it now, Ctrl-C again at a terminal and `aw cancel <id>` again for a detached run, which has none; a question up ended there. Where an Ansible child ran at the Ctrl-C, once none lives and no shield is up, the rest of the tree (an `ssh` step, a forward, a held child) is ended, since none holds anything a graceful end would save, and the body goes on to its own end (a run with no Ansible child, such as `install`'s `uv`, is left to its body's own stop of what it started); once the body and every child it started have ended, what is left is ended at once; 30 seconds after the Ctrl-C (`STOP_GRACE`, today's MCP jobs' grace) whatever still runs is ended and the body cancelled, but a shielded phase is waited for | `cancelled`, `Ctrl-C` | exits 130 |
 | Ctrl-C, twice | the tree ended at once from the signal's handler itself, then `Abandoned`, a `KeyboardInterrupt`, raised there while the loop runs, so that a step stuck in it cannot hold the end. One that comes once the body has ended, as a person's second soon after the first finds it at a wait the stop ends at once and sends nothing for (the guest agent's, `tests/unit/test_aw_create.py`), ends what is left of the tree and nothing more: the run's end is the first Ctrl-C's, each machine's its own | `cancelled`, `Ctrl-C twice`; `Ctrl-C` where the body had ended first | exits 130 |
-| SIGHUP or SIGTERM | the tree ended with that signal from the handler, as above; what ignores it is killed after five seconds (`SETTLE`), after a Ctrl-C too, never at the Ctrl-C's grace | `cancelled`, the signal's name, exit 128 and its number, over a Ctrl-C that came first | its handler put back to the default, and dies of it |
-| SIGQUIT (a `Ctrl-\`) | as SIGTERM, what was typed and not read thrown away first, as at a Ctrl-C; the tree ended with SIGTERM, never SIGQUIT, whose default writes a core | `cancelled`, `SIGQUIT`, exit 131 | dies of it, its core limit set to none first (`RLIMIT_CORE`) |
+| SIGHUP or SIGTERM | the tree ended with that signal from the handler, as above; what ignores it is killed after five seconds (`SETTLE`), after a Ctrl-C too, never at the Ctrl-C's grace | `cancelled`, the signal's name, exit 128 and its number, over a Ctrl-C that came first; for a detached run (`away`), `ended by <signal> from outside (the session it was started in ended, or a kill)`, in its log too | its handler put back to the default, and dies of it |
+| SIGQUIT (a `Ctrl-\`) | as SIGTERM, what was typed and not read thrown away first, as at a Ctrl-C; the tree ended with SIGTERM, never SIGQUIT, whose default writes a core | `cancelled`, `SIGQUIT`, exit 131, said from outside for a detached run as above | dies of it, its core limit set to none first (`RLIMIT_CORE`) |
 | An error the body did not handle | the tree ended | `failed`, the error | the error raised again |
 | The body returns | what it still holds of its children ended | `succeeded` for 0, `cancelled` for 130, else `failed` with the status, or `declined` with the status and why where the body said so by `decline(why)` (destroy's no): an exit status alone never makes it | exits with the status |
 | The body's own end at the loop's close, once it has returned: a KeyboardInterrupt or SystemExit out of an asynchronous generator's `finally` or a task it left behind | the close's other step still run | where the body returned 0 or nothing, the first such end read as the body's own raise of it is: `cancelled`, `Ctrl-C`, exit 130 for a KeyboardInterrupt; for a SystemExit, its code as the status the body returns. Where it returned any other status, that status's end, as the row above, the late end dropped | exits with the record's exit, a call's thread still running or not |
@@ -831,7 +840,15 @@ own limit.
   before it is under way is said again on the starter's standard error as it came, made plain, so that a refusal at its
   locks (which leaves no job), a refusal of its handler's and a line the printer would not write are all said; the line
   `started <job id>` ends the read, and the starter prints the job's ID, then `aw logs <id> --follow` and
-  `aw cancel <id>`, each a whole line of the printer's printed by itself, and exits 0. The run is started by
+  `aw cancel <id>`, each a whole line of the printer's printed by itself, and exits 0. On Linux, where logind ends a
+  session's processes when the session ends (its `KillUserProcesses`, asked with `busctl` as a read no run starts,
+  `ASKED_WITHIN` 5 seconds at most) and `/proc/self/cgroup` puts the starter in a session's scope
+  (`session-<id>.scope`),
+  which the run, its child, is in too, it says one line more on its standard error (`at_the_session_s_end`): this
+  computer ends a session's processes when the session ends, so this run ends when you log out or this SSH session
+  closes. Where logind does not, does not answer, or the starter is in no session's scope, and on macOS, nothing is
+  added. That is all of it (experiment 58, the owner's choice (a)): no systemd scope, no linger, no second way to start
+  a run. The run is started by
   `sys.executable`, the environment's `bin/python`, which names uv's minor link of 3.14, so it runs on the patch the
   link names then and keeps it for its life; a Python child it starts later takes the patch the link names then, so
   after `uv python upgrade 3.14` (16.3, `install`'s step 6) one run may span two patches of 3.14, which is safe, one set
@@ -841,9 +858,15 @@ own limit.
   alone), and the starter says so and exits 1, or 130.
 - **The run.** `--detached-run` has the dispatch call `begin()` before the handler, and the handler's run goes through
   `runs.run` as any run does, which reads `running()`: the job is made with the starter `starter()` gives and
-  `attached` false, whatever the verb gave: `detach`, or `{"kind": "mcp", "server": <id>}` where the agents' server
+  `attached` false, whatever the verb gave, once what the verb gives `runs.Draft` as `ready` holds: the vault's key's
+  place and mode (`engine/fleet.py`'s `key_ready`, `vaultkey.usable`: the place `open` would take, refused where there
+  is none, or its file is no file or is open to another account, nothing of it read and no command run), so that the
+  starter says such a refusal, exit 1, and no job is made (experiment 44's P1); the starter: `detach`, or
+  `{"kind": "mcp", "server": <id>}` where the agents' server
   named itself in `AGENT_WAREHOUSE_MCP_SERVER`, a job's ID's sixteen hex digits, which `begin()` takes out of the
-  environment, so that no child of the run carries it and a value of another form is no server's; where that server
+  environment, so that no child of the run carries it and a value of another form is no server's, and then names the
+  program `aw` (`printer.started_as(None)`), so that the record's command and each line the run prints are the
+  printer's own form, as a terminal's are, never the program's path; where that server
   also named `AGENT_WAREHOUSE_MCP_CODE`, the write end of a pipe it holds the read end of, which the starter hands on
   where it is one (`handing`: a pipe's write end open past the standard streams, with a server named) and drops from
   the run's environment otherwise, `begin()` takes it out too, closes it to every child and makes it non-blocking, and
@@ -858,21 +881,27 @@ else, but under `login_desktop` to the clipboard (card I8); its locks are taken 
   starter that has gone is no reason to stop. The live view it draws writes to that log as to any stream that is no
   terminal. From there it runs with no terminal: it asks nothing and takes each question's safe answer (`ask.py`), it
   never changes a terminal's settings, so the echo of a shell it was started from stays the shell's, and it signs in and
-  opens pages only where `--attended 1` was given (16.3). It outlives its starter, the terminal its starter ran at, and
-  an MCP server; `cancel` stops it as Ctrl-C stops a run at a terminal; a SIGKILL leaves no exit record, and the job
-  reads `lost` once its lock is free.
+  opens pages only where `--attended 1` was given (16.3). It outlives its starter, the terminal its starter ran at, an
+  MCP server and an SSH session, but on Linux where logind ends a session's processes, as its starter said; no logout
+  is promised. `cancel` stops it as Ctrl-C stops a run at a terminal; a SIGHUP, SIGTERM or SIGQUIT is said as one from
+  outside, its record's why and its log's `ended by SIGHUP from outside (the session it was started in ended, or a
+  kill)`; a SIGKILL leaves no exit record, and the job reads `lost` once its lock is free.
 - **The limit.** The setting `run_detached_limit`, in minutes, 120 by the owner's decision and 0 for none, which a
   verb gives `runs.Draft` as seconds (`limit_of`; `detached_limit` defaults to the setting's default, so a verb that
   gives none is held to 120 minutes): the record's `deadline` says when by the computer's clock, and the run counts it
-  itself on the loop's monotonic clock from its ladder's start (`attached.run(..., limit=)`), which leaves out a time
-  the computer slept where the system's monotonic clock does (experiment 61 tries it across a closed lid). At it the
+  itself on the loop's monotonic clock from its ladder's start (`attached.run(..., limit=)`):
+  `clock_gettime(CLOCK_MONOTONIC)` on Linux and `mach_absolute_time()` on macOS, neither of which counts a time the
+  computer slept, so the limit counts time awake only, as experiment 61's interim found across a closed lid. At it the
   run stops as at a SIGTERM and its record says `failed`, the deadline as why (the ladder's table above). A run at a
   terminal has no limit, as today.
 
 **A run over several machines: `fleet_run.py`.** `each(context, machines, body, most, names=...)` starts `body(machine)`
 for each machine, by the key its events name it by (its identity, or a VM's stand-in until its join), never more than
 `most` at once: the setting `run_forks`, 20 by default as today's `forks` (`ansible.cfg`), which `--set run_forks=30`
-changes for one run, and which the verb passes. The machines begin in the order given, each as soon as another ends. A
+changes for one run, and which the verb passes. Experiment 62 kept 20 for a laptop driving a fleet, layer 1's form A
+unchanged, with two behaviours to weigh, not faults: a machine whose remote task hangs holds its turn until layer 1's
+quiet limit of 3,600 s, and after a Ctrl-C that machine's ssh master stays until its remote task ends. The machines
+begin in the order given, each as soon as another ends. A
 machine's failure, an `Exception` its body raised, is caught and recorded, and ends no other machine; a body that raises
 `asyncio.CancelledError` by itself, as a section's wait the run's stop ended does, is that machine cancelled. Once the
 run is cancelled (`context.cancelled`), no machine begins: each left is recorded cancelled, "not begun", and those under
@@ -1055,7 +1084,9 @@ draws, standard error said above the region too, a whole line at a time, so that
 Ctrl-C, or a warning, never lands inside the region (`live.py`'s `_Above`, whose encoding is the real stream's, read
 when asked: a property where typeshed's `TextIOBase` declares an attribute, so the type gate's finding on it is
 ignored). Where the stream is no terminal, what is said above and a line as
-each step and stage ends (`View.ended_lines`). With any `-v` (`RunWords.verbosity`), each event as one line, its kind,
+each step and stage ends (`View.ended_lines`); where it is the run's own text log, as a detached run's standard output
+is, what is said above is not, nor each event under `-v`, since the log holds each as its line already. With any `-v`
+(`RunWords.verbosity`), each event as one line, its kind,
 machine, text and data (`streamed`), and nothing drawn, as today any `-v` gives the stream. At the run's own end (the
 `end` event with no machine, which `attached.py` emits last, before it puts the terminal back as the run found it, so
 that a question that ended with the settings changed leaves them so only until then) the region goes and the echo

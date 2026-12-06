@@ -78,6 +78,11 @@ STAND_IN = re.compile(r"making:[0-9a-f]{16}")
 # The outcomes a run or a machine ends with, written; and every state a reader tells, derived. `declined`: the person's
 # answer ended it (runs/attached.py's Context.decline), never a failure.
 OUTCOMES = ("succeeded", "failed", "cancelled", "declined")
+# §16.8
+LOST = (
+    "Job {id} is lost: its run ended without saying how, and nothing is left to stop; its machines may have been"
+    " changed after it was lost."
+)
 STATES = ("running", "cancelling", *OUTCOMES, "lost")
 # What started a run: a terminal, `--detach`, or an MCP server, named by that server's own ID.
 STARTERS = ("terminal", "detach", "mcp")

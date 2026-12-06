@@ -1194,3 +1194,21 @@ def test_a_run_of_one_stage_is_drawn_as_its_steps_off_a_terminal_too(home, monke
     assert re.search(r"^✓ configure / common +3\.0 s$", said.out, re.M), said.out
     assert "agent-warehouse  deploy alpha · done in 3 s" in said.out
     assert re.search(r"^ ✓ common +3\.0 s$", said.out, re.M), said.out
+
+
+def test_a_view_that_writes_into_its_run_s_own_text_log_says_no_event_the_log_holds(home, tmp_path) -> None:
+    # Experiment 63's W8: a detached run's standard output is its text log, where each event is its line already.
+    from claude_vm.runs import textlog
+
+    with _job() as made:
+        log = textlog.start(made, textlog.Logs(tmp_path / "logs"), "deploy", True)
+        assert log is not None
+        try:
+            assert not live._the_log(made, io.StringIO())
+            with open(log.path, "a", encoding="utf-8") as into:
+                assert live.Live(made, DEPLOY, into).into_log
+                made.emit("stage", "alpha", "provision")
+                made.emit("report", "alpha", "said once")
+            assert log.path.read_text().count("said once") == 1, log.path.read_text()
+        finally:
+            textlog.finish(made)

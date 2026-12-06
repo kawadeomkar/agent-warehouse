@@ -39,7 +39,7 @@ from test_aw_install_checkout import NO_GIT_CONFIG, _checkout, _uv
 
 from claude_vm import runs
 from claude_vm.fleet import files, paths
-from claude_vm.runs import attached, prune, textlog
+from claude_vm.runs import attached, listing, prune, textlog
 from claude_vm.runs import job as jobs
 from claude_vm.schema.patterns import PATTERNS
 from claude_vm.schema.words import EXITS, VERBS
@@ -209,6 +209,8 @@ def test_a_canned_run_s_log_is_written_line_for_line_each_machine_by_its_name(jo
             made.emit("join", OTHER, stand_in),
             made.emit("end", OTHER, "made", outcome="succeeded"),
             made.emit("end", IDENTITY, "provisioned", outcome="succeeded"),
+            made.emit("next", IDENTITY, "", matter="vm"),
+            made.emit("next", None, "aw status", matter="fleet"),
             made.emit("end", None, "deployed", outcome="succeeded", exit=0),
         ]
         at = [textlog._clock(event.time) for event in events]
@@ -224,7 +226,9 @@ def test_a_canned_run_s_log_is_written_line_for_line_each_machine_by_its_name(jo
             f"{at[5]} join beta: {OTHER}",
             f"{at[6]} end beta: made · outcome=succeeded",
             f"{at[7]} end alpha: provisioned · outcome=succeeded",
-            f"{at[8]} end: deployed · outcome=succeeded · exit=0",
+            # Experiment 63's W8: a NEXT STEPS line taken away (its text empty) writes no line.
+            f"{at[9]} next: aw status · matter=fleet",
+            f"{at[10]} end: deployed · outcome=succeeded · exit=0",
         ]
         assert stand_in not in log.path.read_text()
     finally:
@@ -671,6 +675,11 @@ def test_logs_lists_the_jobs_newest_first_and_says_a_lost_one_without_changing_i
     for row, job_id in zip(rows, (lost_id, ended_id, live_id), strict=True):
         assert "aw deploy alpha" in row and row.endswith(jobs.Job(jobs_dir / job_id).read()["log"]), row
     assert lost.record.read_bytes() == kept and jobs.state(lost) == "lost"
+    # Experiment 63's W2: its log, then the one sentence a lost job is said in wherever it is read.
+    shown = run_aw("logs", lost_id, home=home)
+    said = Path(lost.read()["log"]).read_text() + jobs.LOST.format(id=lost_id) + "\n"
+    assert (shown.returncode, shown.stdout, shown.stderr) == (EXITS["done"], said, ""), shown
+    assert lost.record.read_bytes() == kept
     _tell(process, "end")
     assert process.wait(timeout=60) == 0
 
@@ -765,8 +774,12 @@ def test_logs_refuses_an_id_that_is_not_sixteen_hex_digits(home, word) -> None:
         ran = run_aw(*words, home=home)
         assert ran.returncode == EXITS["refused"] and ran.stdout == "", ran
         assert ran.stderr.startswith("error: ") and len(ran.stderr.splitlines()) == 1, ran.stderr
-        # Refused by the ID's pattern, as the line is read: never looked for among the jobs.
-        assert PATTERNS["job_id"].words in ran.stderr and "there is no job" not in ran.stderr, ran.stderr
+        # Refused by the ID's pattern, as the line is read, in a job's own words (experiment 63's W7): never looked for
+        # among the jobs, and the word never said.
+        example = PATTERNS["job_id"].examples[0]
+        form = f"a job's ID, sixteen lower-case hex digits such as {example}"
+        said = f"error: aw logs takes {form}: aw logs lists the jobs"
+        assert ran.stderr == said + "\n", ran.stderr
 
 
 def test_logs_refuses_a_job_there_is_not_and_follow_or_save_without_one(home, jobs_dir) -> None:
@@ -829,3 +842,19 @@ def test_the_loop_s_own_report_goes_to_the_run_s_text_log(jobs_dir, log_dir) -> 
     finally:
         textlog.finish(made)
         jobs.drop(made)
+
+
+def test_at_a_terminal_the_list_cuts_each_command_to_what_the_other_columns_leave_it() -> None:
+    # Experiment 63's W1: the table fits the terminal's width, the LOG column whole; the command's whole form is its
+    # log's first line. Never cut through a pipe, which the agents' server reads (cli/mcp_serve.py's job_of_log).
+    command = "aw deploy " + " ".join(f"vm{each}" for each in range(30))
+    row = ("3f9a0c1e7b2d4a58", "succeeded", "2026-12-05 10:00:00", "1m 2s", command, "/home/a/logs/20261205-deploy.log")
+    rows = [listing.COLUMNS, row]
+    whole = listing._table(rows)
+    assert command in whole[1] and whole == listing._table(rows, None)
+    for columns in (100, 140):
+        cut = listing._table(rows, columns)
+        assert max(len(line) for line in cut) <= columns < len(whole[1]), cut
+        assert cut[1].endswith(row[-1]) and "…" in cut[1] and cut[0].split() == whole[0].split(), cut
+    narrow = listing._table(rows, 20)
+    assert narrow[0].index("LOG") - narrow[0].index("COMMAND") == len("COMMAND") + 2, narrow
