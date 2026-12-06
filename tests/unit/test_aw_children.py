@@ -1394,6 +1394,10 @@ STARTERS = {
     " the run's terminal in a group of its own made its foreground, the signals at their defaults, every descriptor"
     " but its standard streams closed, and ended with everything it started at its limit"
     " (tests/unit/test_aw_fleet_vaultkey.py)",
+    "lib/claude_vm/fleet/export.py": "init --export's one git, in _work_tree alone, which no run starts: rev-parse"
+    " --show-toplevel from the target's folder, as engine/mcp.py reads a project's, an argument list on /dev/null"
+    " with no GIT_ variable, every descriptor but its standard streams closed (the fleet's lock among them), and"
+    " waited for (tests/unit/test_aw_fleet_export.py)",
 }
 # What starts a child process, by the name it is imported under: each of subprocess's and asyncio's ways, the os
 # module's and posix's under it, pty's spawn, the fork and exec under subprocess, a browser's opener, a pool of
