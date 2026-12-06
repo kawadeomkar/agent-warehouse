@@ -232,10 +232,12 @@ async def generalize(
     container switch set where container, else the SMBIOS UUID it must show, uuid, which the scrub holds it to (§16.10).
     Failed where the play did not run whole, said by the last failing task's own words as the job heard them, of target
     or, where it is apart (Job.apart), of no machine, else by the last line the child printed; layer1.run's refusals as
-    they are."""
+    they are. An empty uuid beside no container is a ValueError: never the container's switch, which holds nothing."""
     from claude_vm.guest import layer1
     from claude_vm.runs import rundir
 
+    if not container and not uuid:
+        raise ValueError(f"no SMBIOS UUID to hold {name}'s scrub to, and no container: nothing is scrubbed")
     failing: list[str] = []
     hearing = True
 

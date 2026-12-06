@@ -387,8 +387,16 @@ def _scrub_command(name: str) -> str:
 THIS = "0b5f5bbc-4a1f-4c1e-9d6b-6f1c2d3e4f50"
 
 
+# The journal's command holds itself too, but names no path to put under the root: the play's test runs it held
+# (test_golden_play.py::test_the_generalise_play_holds_the_machine_to_the_uuid_it_is_given).
 @pytest.mark.parametrize(
-    "name", ["Delete each identity and trace", "Make cloud-init run afresh on each clone", "Delete the host keys"]
+    "name",
+    [
+        "Delete each identity and trace",
+        "Empty the logs",
+        "Make cloud-init run afresh on each clone",
+        "Delete the host keys",
+    ],
 )
 @pytest.mark.parametrize(
     ("shown", "expected", "inside", "runs"),
@@ -416,6 +424,9 @@ def test_what_the_scrub_cannot_undo_runs_on_the_build_vm_alone(tmp_path, name, s
     for each in files:
         (root / each).parent.mkdir(parents=True, exist_ok=True)
         (root / each).write_text("x")
+    log = root / "var/log/syslog.log"
+    log.parent.mkdir(parents=True)
+    log.write_text("x")
     if shown is not None:
         (root / "sys/class/dmi/id").mkdir(parents=True)
         (root / "sys/class/dmi/id/product_uuid").write_text(f"{shown}\n")
@@ -428,15 +439,24 @@ def test_what_the_scrub_cannot_undo_runs_on_the_build_vm_alone(tmp_path, name, s
     )
     left = [each for each in files if (root / each).exists()]
     if not runs:
-        assert (ran.returncode, left) == (75, files)
+        assert (ran.returncode, left, log.read_text()) == (75, files, "x")
         return
+    assert log.read_text() == ("" if name == "Empty the logs" else "x")
     assert ran.returncode == 0, ran.stderr
     gone = {
         "Delete each identity and trace": files[:-1],
+        "Empty the logs": [],
         "Make cloud-init run afresh on each clone": ["var/lib/dbus/machine-id"],
         "Delete the host keys": files[-1:],
     }
     assert left == [each for each in files if each not in gone[name]]
+
+
+def test_the_scrub_reads_its_container_switch_as_a_boolean_everywhere():
+    # A switch given as false is a VM's scrub, every check of it held, in each place it is read.
+    text = (REPO / "playbooks" / "tasks" / "golden_generalize.yml").read_text()
+    assert text.count("claude_vm_golden_container") == text.count("claude_vm_golden_container | default(false) | bool")
+    assert text.count("claude_vm_golden_container") == 7
 
 
 def test_the_scrub_puts_back_a_machine_id_cloud_init_deleted_and_never_replaces_one():
