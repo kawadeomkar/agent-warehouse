@@ -322,7 +322,6 @@ def test_the_record_holds_what_the_run_is(jobs_dir) -> None:
             "attached": False,
             "pid": os.getpid(),
             "started": record["started"],
-            "deadline": None,
             "stop": None,
             "directory": None,
             "log": None,
@@ -332,14 +331,17 @@ def test_the_record_holds_what_the_run_is(jobs_dir) -> None:
             "machine_outcomes": {},
         }
         assert before <= record["started"] <= time.time()
-        # What later cards write: the locks held, the run's directory and log, a deadline, a stop.
-        job.update(locks=["fleet", "machine-pve@alpha"], directory=jobs_dir / "x", log=Path("/l/run.log"), deadline=9.5)
-        assert {name: job.read()[name] for name in ("locks", "directory", "log", "deadline")} == {
+        # What later cards write: the locks held, the run's directory and log, a stop. No time a run ends by: a
+        # detached run's limit counts time awake, which no clock of the record's says (C58, X61's night leg).
+        stop = {"by": "cancel", "at": 9.5}
+        job.update(locks=["fleet", "machine-pve@alpha"], directory=jobs_dir / "x", log=Path("/l/run.log"), stop=stop)
+        assert {name: job.read()[name] for name in ("locks", "directory", "log", "stop")} == {
             "locks": ["fleet", "machine-pve@alpha"],
             "directory": str(jobs_dir / "x"),
             "log": "/l/run.log",
-            "deadline": 9.5,
+            "stop": stop,
         }
+        assert "deadline" not in jobs.FIELDS and "deadline" not in job.read()
         with pytest.raises(ValueError, match="no field"):
             job.update(outcomes="x")
         # The pid is what cancel signals while the job's lock is held: only create writes it, and the start with it.
@@ -381,7 +383,7 @@ def test_two_writers_of_one_record_lose_neither_change(jobs_dir, home) -> None:
         "from claude_vm.runs import job as jobs\n"
         "found = jobs.find(sys.argv[1], sys.argv[2])\n"
         "sys.stdin.readline()\n"
-        "for i in range(100):\n    found.update(deadline=i)\n"
+        "for i in range(100):\n    found.update(stop={'by': 'cancel', 'at': i})\n"
     )
     with _run(jobs_dir, "next", home) as (run, (job_id,)):
         other = subprocess.Popen(
@@ -399,7 +401,7 @@ def test_two_writers_of_one_record_lose_neither_change(jobs_dir, home) -> None:
             if other.poll() is None:
                 harness._end(other)
     record = jobs.find(jobs_dir, job_id).read()
-    assert record["deadline"] == 99
+    assert record["stop"] == {"by": "cancel", "at": 99}
     assert record["next"] == [{"machine": "alpha", "matter": f"m{i}", "line": f"line {i}"} for i in range(100)]
 
 
@@ -1121,11 +1123,11 @@ def test_a_change_is_refused_as_gone_only_where_the_record_is_gone(made, monkeyp
     monkeypatch.setattr(jobs, "open", refused, raising=False)
     if said is None:
         with pytest.raises(OSError) as raised:
-            made.update(deadline=1.0)
+            made.update(stop=None)
         assert raised.value is error
     else:
         with pytest.raises(jobs.Gone, match=said):
-            made.update(deadline=1.0)
+            made.update(stop=None)
     assert made.read() == {} and jobs.state(made) == ("running" if said is None else None)
     monkeypatch.undo()
     assert _folder(made) == before
@@ -1140,7 +1142,7 @@ def test_a_record_that_is_no_record_is_refused_to_a_writer_as_one_that_cannot_be
     # Damaged by an outside hand, since a record is replaced whole: refused, and left as it is; a reader reads it as {}.
     made.record.write_bytes(written)
     with pytest.raises(jobs.Gone, match="cannot be read"):
-        made.update(deadline=1.0)
+        made.update(stop=None)
     assert made.record.read_bytes() == written and made.read() == {} and jobs.state(made) == "running"
 
 
@@ -1161,7 +1163,7 @@ def test_a_directory_where_the_record_goes_is_no_record(made) -> None:
     made.record.mkdir()
     try:
         with pytest.raises(jobs.Gone, match="cannot be read"):
-            made.update(deadline=1.0)
+            made.update(stop=None)
         assert made.read() == {} and jobs.state(made) == "running" and made.record.is_dir()
     finally:
         made.record.rmdir()

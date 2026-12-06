@@ -29,7 +29,7 @@ and a kill (docs/architecture/engine.md §16.8).
 - SIGKILL: nothing is written, and the job reads `lost` once its lock is free (runs/job.py).
 - A detached run's limit (runs/detached.py: `limit`, seconds on the loop's monotonic clock from the ladder's start):
   the run stops as at a SIGTERM - the tree ended with SIGTERM, what ignores it killed SETTLE seconds after, the body
-  cancelled - but the process lives on to its end, the record says `failed` with the deadline as why, and it exits as
+  cancelled - but the process lives on to its end, the record says `failed` with the limit as why, and it exits as
   a failed run does. A stop asked before it (a Ctrl-C's, a cancel's) has its grace cut short there instead, and stays
   the run's end.
 - Once the body said its work is done, by `Context.done`, the record says what that status is at a Ctrl-C, a SIGHUP

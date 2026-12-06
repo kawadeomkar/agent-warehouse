@@ -2,19 +2,20 @@
 own record and keeps its own limit (docs/architecture/engine.md §16.8, runs/detached.py).
 
 What is held, against a stand-in of the program (STANDIN: tools/aw's own main, every verb's handler a stand-in run that
-prints, emits and ends, through runs.run) started as a person starts aw: the record, the text log and the exit record
-of a detached run; the starter returning only once the run has said it is under way, with what the run said before
-said again; a refusal at the locks said by the starter, exit 1, no job's folder left, and the run proceeding once the
-holder has ended; a run that ends before it is under way ending the starter with its status; a SIGKILL reading lost; a
-limit of two seconds ending a run that sleeps, failed with the deadline as why, and a stop asked first staying its end;
-the run outliving its starter and a closed pseudo-terminal; its log followed with logs <id> --follow; the two lines the
-starter prints the printer's, parsed back to the same values; each of the seven verbs the table marks changes started
-detached, and --detach on every other verb an unknown option, refused before anything runs; the caller's environment,
-a proxy among it, and the program as started reaching the run; no word in time, or a Ctrl-C of the starter's, ending
-the run with what it started, a process that left its group among it; start_detached's child unmarked, in a session of
-its own, on /dev/null, its standard output and error the one pipe, and never handed a lock; and the limit's default
-the setting's. Every child a test starts has its interrupts at their defaults (harness._default_signals), and every
-run a test leaves is ended with its tree (claude_vm.proc) when the test ends.
+prints, emits and ends, through runs.run) started as a person starts aw: the record, the text log and the exit record of
+a detached run; the starter returning only once the run has said it is under way, with what the run said before said
+again; a refusal at the locks said by the starter, exit 1, no job's folder left, and the run proceeding once the holder
+has ended; a run that ends before it is under way ending the starter with its status; a SIGKILL reading lost; a limit of
+two seconds ending a run that sleeps, failed with the deadline as why, and a stop asked first staying its end; the run
+outliving its starter and a closed pseudo-terminal; a step whose connection was lost once its command began saying so in
+its record, attached and detached, and in logs <id>; its log followed with logs <id> --follow; the two lines the starter
+prints the printer's, parsed back to the same values; each of the seven verbs the table marks changes started detached,
+and --detach on every other verb an unknown option, refused before anything runs; the caller's environment, a proxy
+among it, and the program as started reaching the run; no word in time, or a Ctrl-C of the starter's, ending the run
+with what it started, a process that left its group among it; start_detached's child unmarked, in a session of its own,
+on /dev/null, its standard output and error the one pipe, and never handed a lock; and the limit's default the
+setting's. Every child a test starts has its interrupts at their defaults (harness._default_signals), and every run a
+test leaves is ended with its tree (claude_vm.proc) when the test ends.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import aw_machine
 import harness
 import pytest
 from aw_kit import environment, run_aw
@@ -48,6 +50,7 @@ from claude_vm.runs import job as jobs
 from claude_vm.schema import check as checks
 from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS, VERBS
+from claude_vm.ssh import runner
 
 # The machine every stand-in run names, by its identity, and its name.
 IDENTITY = "agent-warehouse-4c4c4544-0042-3510-8051-b4c04f4e4b33"
@@ -95,6 +98,19 @@ def handler(verb):
             if env.get("STANDIN_DONE"):
                 ctx.job.emit("end", IDENTITY, "provisioned", outcome="succeeded")
                 ctx.done(int(env["STANDIN_DONE"]))
+            if env.get("STANDIN_LOST"):
+                import json
+                from claude_vm.ssh import runner
+
+                at = json.loads(env["STANDIN_LOST"])
+                made = runner.machine(
+                    at["identity"], at["address"], at["account"], Path(at["control"]), known_hosts=Path(at["known"])
+                )
+                target = dataclasses.replace(made, routed_as="direct", routed_from=runner.decided_from(made))
+                step = ["sh", "-c", "echo began; exit 255"]
+                result = await runner.run(ctx.job, target, step, None, runner.LIMITS, dict(env))
+                ctx.job.emit("end", IDENTITY, result.said, outcome="failed")
+                return 1
             if env.get("STANDIN_SLEEP"):
                 await asyncio.sleep(float(env["STANDIN_SLEEP"]))
             ctx.job.emit("end", IDENTITY, "provisioned", outcome="succeeded")
@@ -252,9 +268,10 @@ class Standin:
     jobs_dir: Path
     pids: Path
     started: list[subprocess.Popen] = field(default_factory=list)
+    first_on_path: tuple[Path, ...] = ()
 
     def env(self, **given: str) -> dict[str, str]:
-        return environment(self.home, {"STANDIN_PIDS": str(self.pids), **given})
+        return environment(self.home, {"STANDIN_PIDS": str(self.pids), **given}, self.first_on_path)
 
     def start(self, *words: str, **given: str) -> subprocess.Popen:
         """The program started with words, as a person starts aw, in a process group of its own."""
@@ -370,8 +387,8 @@ def test_a_detached_run_writes_its_record_its_text_log_and_its_exit_record(stand
     assert record["starter"] == {"kind": "detach"} and record["attached"] is False
     assert record["outcome"] == "succeeded" and record["exit"] == 0 and record["why"] == "done"
     assert record["machine_outcomes"][IDENTITY]["outcome"] == "succeeded"
-    # Its own limit, the setting's default, by the computer's clock.
-    assert record["deadline"] == pytest.approx(record["started"] + runs.DETACHED_LIMIT, abs=60)
+    # No time it ends by: its limit counts time awake, and a clock of the day runs on through a sleep (X61's night leg).
+    assert "deadline" not in record
     log = _log(record)
     assert Path(record["log"]).parent == paths.logs_dir(paths.home(REPO))
     # What the run printed, and what it emitted, are in its log: its output was pointed there once it was under way.
@@ -430,6 +447,31 @@ def test_a_run_that_ends_before_it_is_under_way_ends_the_starter_with_its_status
     assert _listed(standin) == []
 
 
+def test_a_step_whose_connection_was_lost_says_so_attached_and_detached_and_logs_says_it(standin) -> None:
+    # A step on a stand-in machine whose command printed a line, then ended 255 with nothing said, as ssh ends where the
+    # connection was lost across X61's sleeps.
+    root = standin.home.parent
+    machine = aw_machine.machine(root / "machines", "alpha")
+    aw_machine.filed(machine)
+    standin.first_on_path = (aw_machine.ssh_stand_in(root, [machine]),)
+    at = {"identity": machine.identity, "address": machine.address, "account": machine.account}
+    at.update(control=str(aw_machine.CONTROL), known=str(aw_machine.known_hosts(machine)))
+
+    def lost(job_id: str) -> str:
+        return runner.LOST.format(logs=printer.line("logs", {"job": job_id}, refused=True))
+
+    at_a_terminal = standin.run("deploy", "alpha", STANDIN_LOST=json.dumps(at))
+    assert at_a_terminal.returncode == 1, at_a_terminal
+    (attached_id,) = _listed(standin)
+    record = jobs.find(standin.jobs_dir, attached_id).read()
+    assert record["machine_outcomes"].get(IDENTITY, {}).get("why") == lost(attached_id), (record, at_a_terminal)
+    _, job = standin.detached("deploy", "alpha", STANDIN_LOST=json.dumps(at))
+    record = _ended(job)
+    assert record["machine_outcomes"][IDENTITY]["why"] == lost(job.id), record
+    logs = run_aw("logs", job.id, home=standin.home, timeout=120)
+    assert logs.returncode == 0 and lost(job.id) in logs.stdout, logs
+
+
 def test_a_run_killed_with_sigkill_reads_lost(standin) -> None:
     _, job = standin.detached("deploy", "alpha", STANDIN_SLEEP="60")
     os.kill(job.read()["pid"], signal.SIGKILL)
@@ -444,7 +486,6 @@ def test_a_limit_of_two_seconds_ends_a_run_that_sleeps_failed_with_the_deadline_
     assert time.monotonic() - began < 30
     assert jobs.state(job) == "failed" and record["exit"] == EXITS["failed"], record
     assert record["why"] == "the deadline: run_detached_limit's 2 s came", record
-    assert record["deadline"] == pytest.approx(record["started"] + 2, abs=20)
     assert record["machine_outcomes"][IDENTITY]["outcome"] == "failed"
     assert "the run's limit of 2 s (run_detached_limit) came" in _log(record)
 

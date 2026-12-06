@@ -467,6 +467,8 @@ def _failure(result: object) -> str:
     if isinstance(result, runner.Done):
         said = text.one_line(result.said or "", 300)
         return f"exit {result.status}" + (f": {said}" if said else "")
+    if isinstance(result, runner.Lost):
+        return result.said
     if isinstance(result, runner.Unreachable):
         return "the machine was not reached (ssh's exit 255)"
     if isinstance(result, runner.TimedOut):
