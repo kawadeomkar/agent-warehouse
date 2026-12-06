@@ -116,6 +116,16 @@ def next_line(plan: Mapping[str, Any], opening: Any, project: str, applied: Mapp
     return repo_sync.repo_sync_next(plan, str(opening.asked.name), project, applied, again=again)
 
 
+def _names(there: Mapping[str, Any], key: str, folder: str, vm: str) -> list[str]:
+    """there's key, a list of strings, or none where it is missing; anything else Stopped, in a sentence."""
+    found = there.get(key)
+    if found is None:
+        return []
+    if isinstance(found, list) and all(isinstance(each, str) for each in found):
+        return found
+    raise handoff.Stopped(f"The read of {folder} on {vm} answered its {key} as no list of names", refused=False)
+
+
 def _repo(document: Mapping[str, Any]) -> dict[str, Any]:
     found = document.get("repo")
     return dict(found) if isinstance(found, Mapping) else {}
@@ -156,6 +166,7 @@ class Sync:
         if here.get("git"):
             manifest = f"{settled['files_dir']}/{SUBDIR}/{project}/manifest.json"
             there = _repo(await helper.helper_there(VERB, {"path": folder, "manifest": manifest}, handoff.READING))
+            there.update({key: _names(there, key, folder, vm) for key in ("carried", "tips")})
         match = repo_sync.repo_sync_match(here, there, project, vm, folder, elsewhere(opening.asked))
         if not match["sync"]:
             return str(match["said"])
@@ -167,13 +178,13 @@ class Sync:
             "select": True,
             "ignored": values.get("repo_sync_ignored") is not False,
             "exclude": [str(each) for each in values.get("repo_sync_exclude") or ()],
-            "previous": [str(each) for each in there.get("carried") or []],
+            "previous": list(there.get("carried") or []),
         }
         selected = _repo(await helper.helper_here(VERB, asked))
         refs = repo_sync.repo_sync_sources(selected)
         size: dict[str, Any] = {}
         if refs:
-            estimate = {"refs": refs, "known": [str(each) for each in there.get("tips") or []]}
+            estimate = {"refs": refs, "known": list(there.get("tips") or [])}
             size = _repo(await helper.helper_here(VERB, {"path": match["source"], "estimate": estimate}))
         session = (helper.plan.get("session") or {}).get("branch", "") if opening.asked.session else ""
         cap = sessions.claude_sessions_cap(values.get("repo_sync_max_size", SIZE))

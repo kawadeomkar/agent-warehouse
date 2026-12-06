@@ -442,6 +442,24 @@ def test_with_session_its_branch_is_handed_to_the_plan_and_the_tree_is_left_to_i
     assert "not committed" not in said and not opening.sync.plan["tree"].get("bring")
 
 
+@pytest.mark.parametrize("key", ["carried", "tips"])
+@pytest.mark.parametrize("answer", [7, "notes/plan.md", ["notes/plan.md", 7]], ids=["a number", "a string", "a mix"])
+def test_a_vm_answer_whose_names_are_no_list_of_names_is_said_never_a_traceback(tmp_path, key, answer) -> None:
+    here, there = _pair(tmp_path)
+    opening = _opening({}, here)
+    helper_there = opening.handoff.helper_there
+
+    async def answered(verb, asked, limits, written=""):
+        found = await helper_there(verb, asked, limits, written)
+        return {**found, "repo": {**found["repo"], key: answer}}
+
+    opening.handoff.helper_there = answered
+    assert _said(_read(opening, tmp_path)) == (
+        f"The read of {there} on delta answered its {key} as no list of names, so nothing of {here} was carried to"
+        " demo there (repo_sync)."
+    )
+
+
 def test_a_directory_no_sync_could_be_kept_in_is_said_once_the_two_match(tmp_path) -> None:
     here, _ = _pair(tmp_path)
     opening = _opening({}, here)
