@@ -460,6 +460,17 @@ def test_a_vm_answer_whose_names_are_no_list_of_names_is_said_never_a_traceback(
     )
 
 
+def test_what_the_vm_s_manifest_says_was_carried_is_the_select_read_s_previous(tmp_path) -> None:
+    here, there = _pair(tmp_path)
+    manifest = tmp_path / "vm" / "projects" / ".agent-warehouse" / "repo-sync" / "demo" / "manifest.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(json.dumps({"ignored": {"notes/old.md": {}, "notes/plan.md": {}}}))
+    opening = _opening({}, here)
+    _said(_read(opening, tmp_path))
+    assert opening.handoff.asked[2][1]["previous"] == ["notes/old.md", "notes/plan.md"]
+    assert opening.sync.plan["gone"] == ["notes/old.md"]
+
+
 def test_a_directory_no_sync_could_be_kept_in_is_said_once_the_two_match(tmp_path) -> None:
     here, _ = _pair(tmp_path)
     opening = _opening({}, here)
