@@ -767,17 +767,36 @@ class Configuring:
         own = overrides.listed_own(self.host.home, self.target.name, environ=self.host.environ)
         return wiring.profile(wiring.KIND_MACHINE, self.target.user, own)
 
+    def _settings(self) -> Mapping[str, overrides.Value]:
+        """The settings the machine's variables are made from, its profile laid over them: the host's for a VM; a
+        listed machine's resolved for it, the run's values and its own under machines/<its name> among them (§16.10)."""
+        if self.target.kind != fleet.MACHINE:
+            return self.host.values
+        given = {name: value.value for name, value in self.host.values.items() if value.layer == overrides.RUN}
+        return overrides.resolve(
+            self.host.home, overrides.ADOPTED, given, machine=self.target.name, environ=self.host.environ
+        )
+
+    def _variables(self, parts: Sequence[str], *, wait: bool = True) -> dict[str, object]:
+        """The play's variables for parts on the machine (wiring.role_variables of _settings under _profile); with
+        wait false, the play's wait for cloud-init left out."""
+        values = self._settings()
+        if not wait:
+            values = {**values, CLOUD_INIT_WAIT: overrides.Value(CLOUD_INIT_WAIT, False, overrides.RUN)}
+        return wiring.role_variables(values, self.name, parts, self._profile())
+
     def _wanted(self) -> str:
         from ..guest import desired
 
         key = self.host.tokens.get(self.host.name)
-        chosen = desired.choices(self.name, self.host.values, password=self.host.password, key=key)
-        return desired.digest(self.host.values, chosen, desired.version(), self._profile())
+        values = self._settings()
+        chosen = desired.choices(self.name, values, password=self.host.password, key=key)
+        return desired.digest(values, chosen, desired.version(), self._profile())
 
     def _ask(self) -> desired.Ask:
         from ..guest import desired
 
-        document = wiring.role_variables(self.host.values, self.name, system.PARTS, self._profile())
+        document = self._variables(system.PARTS)
         return desired.ask(document, wait=document.get(CLOUD_INIT_WAIT) is not False)
 
     async def _read(self, reached: runner.Target, ask: desired.Ask, *, due: bool) -> desired.Found | None:
@@ -848,10 +867,7 @@ class Configuring:
         sure of first; with wait false, the play's wait for cloud-init left out."""
         from ..runs import rundir
 
-        values = self.host.values
-        if not wait:
-            values = {**values, CLOUD_INIT_WAIT: overrides.Value(CLOUD_INIT_WAIT, False, overrides.RUN)}
-        document = wiring.role_variables(values, self.name, parts, self._profile())
+        document = self._variables(parts, wait=wait)
         path = rundir.path_for(self.ctx.job, f"variables-{self.key}-{key}.json")
         become = self.host.password
         written = system.variables(path, document, secrets=self.secrets, become=become is not None)

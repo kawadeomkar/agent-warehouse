@@ -41,6 +41,7 @@ from claude_vm.secret import Secret
 NAME = "alpha"
 THIS_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF7DesiredTestKeyDoNotUse0000000000000000000 person@computer"
 WANTED = "a" * 64
+CLOUD_WAIT = "configure_wait_for_cloud_init"
 READ = desired.Found({"common": {"paths": {}}}, ())
 
 
@@ -256,6 +257,25 @@ def test_a_machine_converged_once_under_its_profile_is_found_current(where) -> N
     assert desired.decide(converged, desired.seen(READ.found), converged, asked, READ) == ""
     # As a VM's, its digest is another, and apt is asked of again: the child would run at every configure.
     assert _digest(settings, "pi") != converged and desired.ask(_document(where), wait=False).due["upgrades"] is True
+
+
+def test_configure_lays_a_listed_machine_s_profile_over_its_own_settings_never_the_host_s(where) -> None:
+    # Review 326's medium 3: an option set for one listed machine, under machines/<its name>, is the person's on that
+    # machine, though the fleet sets another for every VM; the run's own value outranks both.
+    from claude_vm.engine import configure, fleet
+
+    paths.fleet_dir(where).mkdir(parents=True, exist_ok=True)
+    (paths.fleet_dir(where) / "settings.yml").write_text(
+        f"common_harden_ssh: true\nmachines:\n  {fleet.LISTED}/pi:\n    common_harden_ssh: false\n"
+    )
+    pi = fleet.Target(kind=fleet.MACHINE, name="pi", identity="", host=fleet.LISTED, node="", vmid=0, user="pi")
+    made = object.__new__(configure.Configuring)
+    object.__setattr__(made, "target", pi)
+    for values in (_settings(where), _settings(where, "common_timezone=Asia/Tokyo")):
+        object.__setattr__(made, "host", SimpleNamespace(home=where, environ=os.environ, values=values))
+        laid = made._variables(system.PARTS)
+        assert laid["common_harden_ssh"] is False and made._variables(system.PARTS, wait=False)[CLOUD_WAIT] is False
+    assert laid["common_timezone"] == "Asia/Tokyo"
 
 
 def _read_against(path: str, row: desired.Read) -> str:
