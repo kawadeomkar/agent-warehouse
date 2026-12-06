@@ -74,33 +74,32 @@ names the folder.
 **The helper installed** (card F9, the add-on's: its one use is the reader's key pinned to `probe`, L14).
 `lib/claude_vm/guest/bundle.py`'s `installed()` is every verb's sources as one program (`VERBS`), a shebang of the
 machine's `python3 -IB` before them: run as `python3 -I -B /usr/local/lib/agent-warehouse/helper <verb>` (`INSTALLED`;
-`command(python, installed, verb)`), it prints `STARTED`, reads the frame `entry(words, asked)` makes - the words and the
-ask as one JSON document - as `BOOTSTRAP` reads a script, a password's line before it dropped, and hands the verb on its
-command line and that document to the dispatcher; it executes nothing it reads, so a key forced to `sudo -n <it> probe`
-runs `probe` alone. No verb, a second word on the command line or no whole entry is one line on standard error and exit
-status 2. The system play installs it under common's part: the folder `/usr/local/lib/agent-warehouse` and the file,
-root's, mode 0755, its content the text of the file `lib/claude_vm/guest/system.py`'s `variables` writes beside the
-play's variables, read whole by the play's one lookup of it (`system_helper`, its path, in `NAMES` beside
-`lib/claude_vm/guest/wiring.py`'s; a `LOOKUPS` entry), never the text itself in the variables, whose writer would
-refuse it wherever a secret of the run is a word of it, and never shown by `--diff`; `guest/desired.py`'s
-`version()` holds the files it is made from (`bundle.installed_from()`) and its row of the play reads the file and the
-folder, so a release whose helper differs, or a file changed on the machine, runs layer 1, which replaces it.
-`remote.helper` and `states.read` take the run's `Installed` (path, digest, owner: `remote.Installed()`, the release's
-own), made once for the run like its `Password`: on the first call for a machine it reads, as the machine's user,
-`READ_INSTALLED`'s line - the file's SHA-256 where it and its folder are root's and no group or other may write them,
-and every folder above up to `/` is root's and no group or other may write it but under the sticky bit, each by
-`lstat`, so no link is followed and none but root may swap a folder after the read; `missing` or `not held` - and
-runs the installed program where that is this release's digest, under `sudo -n` as before for a root read, within
-the call's one `limits.seconds`; anywhere else it sends the script, said once by a
-`step` event (`helper: sent`, why: not there, not this release's, not root's alone, not read). No workflow of 3.0 hands
-an `Installed`: the base sends the helper as it always does, and the add-on's reader is its caller. The read is a
-session of its own, so an `Installed` never serves a key with a forced command, whose command replaces whatever the
-session asks: L14's key forced to the installed program runs that program and no read (L14's Note). A machine
-configured by 3.0 has no file, and is sent the script until base-next's first configure installs it; an adopted machine
-is owed J2's profile leaving the two tasks out (decision 8): they carry no switch a profile could set yet, and J2
-adds one; until then a configure there installs it. `tests/unit/test_aw_guest_remote.py` holds the
-read on a configured stand-in, once a run, and each refusal; `tests/unit/test_aw_guest_helper.py` the program;
-`molecule/system/` its owner, mode, digest and replacement.
+`command(python, installed, verb)`), it prints `STARTED`, reads the frame `entry(words, asked)` makes - the words and
+the ask as one JSON document - as `BOOTSTRAP` reads a script, a password's line before it dropped, and hands the verb on
+its command line and that document to the dispatcher; it executes nothing it reads, so a key forced to `sudo -n <it>
+probe` runs `probe` alone. No verb, a second word on the command line or no whole entry is one line on standard error
+and exit status 2. The system play installs it under common's part: the folder `/usr/local/lib/agent-warehouse` and the
+file, root's, mode 0755, its content the text of the file `lib/claude_vm/guest/system.py`'s `variables` writes beside
+the play's variables, read whole by the play's one lookup of it (`system_helper`, its path, in `NAMES` beside
+`lib/claude_vm/guest/wiring.py`'s; a `LOOKUPS` entry), never the text itself in the variables, whose writer would refuse
+it wherever a secret of the run is a word of it, and never shown by `--diff`; `guest/desired.py`'s `version()` holds the
+files it is made from (`bundle.installed_from()`) and its row of the play reads the file and the folder, so a release
+whose helper differs, or a file changed on the machine, runs layer 1, which replaces it. `remote.helper` and
+`states.read` take the run's `Installed` (path, digest, owner: `remote.Installed()`, the release's own), made once for
+the run like its `Password`: on the first call for a machine it reads, as the machine's user, `READ_INSTALLED`'s line -
+the file's SHA-256 where it and its folder are root's and no group or other may write them, and every folder above up to
+`/` is root's and no group or other may write it but under the sticky bit, each by `lstat`, so no link is followed and
+none but root may swap a folder after the read; `missing` or `not held` - and runs the installed program where that is
+this release's digest, under `sudo -n` as before for a root read, within the call's one `limits.seconds`; anywhere else
+it sends the script, said once by a `step` event (`helper: sent`, why: not there, not this release's, not root's alone,
+not read). No workflow of 3.0 hands an `Installed`: the base sends the helper as it always does, and the add-on's reader
+is its caller. The read is a session of its own, so an `Installed` never serves a key with a forced command, whose
+command replaces whatever the session asks: L14's key forced to the installed program runs that program and no read
+(L14's Note). A machine configured by 3.0 has no file, and is sent the script until base-next's first configure installs
+it; an adopted machine never has it (decision 8): its profile sets the play's own option `system_install_helper` false,
+which leaves both tasks out, so it is sent the script. `tests/unit/test_aw_guest_remote.py` holds the read on a
+configured stand-in, once a run, and each refusal; `tests/unit/test_aw_guest_helper.py` the program; `molecule/system/`
+its owner, mode, digest and replacement.
 
 **A helper verb run on a machine.** `lib/claude_vm/guest/remote.py`'s `helper(job, target, verb, words, ...)` is the one
 way the engine sends a program to a machine: it sends the script, or, where the run's `Installed` is usable, runs
@@ -531,22 +530,23 @@ and given with `--set`, with no `group_vars` or `host_vars` beside the play or t
 below is handed the play, and each stands at its role default, today's behaviour. A machine of the person's own (card
 J2; adopted, never owned) keeps what its owner set, so its profile is the machines plan's, with its own account as
 `vm_user` (none is made): no wait for cloud-init (`configure_wait_for_cloud_init`), no cloud-init drop-in of the play's
-(`system_cloud_init_drop_in`, the play's own option, which a profile alone lays and no setting holds), and `common`'s
-hostname, account (`common_manage_user`: the shell and groups, an account made where missing), sudo rule
-(`common_manage_sudo`), timezone (`common_manage_timezone`), guest agent (`common_guest_agent`: its package and unit),
-sshd hardening, wholesale upgrade, apt's download policy and cache (`common_apt_keep_downloads` on: the role writes no
-policy file and empties no cache) and masked units each off; `dev_tools` leaves a Docker or Node.js whose program is
-there with no repository file of the role's (`dev_tools_keep_existing`, which says which it left: `docker-ce` conflicts
-with `docker.io`, and replacing it stops the machine's containers) and neither adds the account to the docker group nor,
-where Docker is off, takes it out (`dev_tools_docker_group`). The person's keys still reach the account, by the list
-(`common_user_ssh_public_keys`), and the profile never lays `vm_ssh_public_keys` (`NEVER_LAID`), whose default is this
-computer's key. Each value is one a person's hold takes, a row's or an option's, and a person's own value, in the
-fleet's file or for the run, outranks the profile's: options are passed through at scope `global` alone, so a value set
-in the fleet's file reaches every machine and every VM, never one machine. The golden image reads `common_guest_agent`,
-`dev_tools_keep_existing` and `dev_tools_docker_group`, which its `image_options` record.
-`tests/unit/test_aw_guest_wiring.py` holds both profiles, the roles' scenarios (`roles/common/molecule/default/`,
-`roles/dev_tools/molecule/default/`) run each role under the machine's switches, and the `system` scenario converges its
-container under the machine's profile, leaving `sshd_config.d` with the `15-` and `20-` drop-ins alone.
+(`system_cloud_init_drop_in`, the play's own option, which a profile alone lays and no setting holds), no helper
+installed (`system_install_helper`, the play's other such option), and `common`'s hostname, account
+(`common_manage_user`: the shell and groups, an account made where missing), sudo rule (`common_manage_sudo`), timezone
+(`common_manage_timezone`), guest agent (`common_guest_agent`: its package and unit), sshd hardening, wholesale upgrade,
+apt's download policy and cache (`common_apt_keep_downloads` on: the role writes no policy file and empties no cache)
+and masked units each off; `dev_tools` leaves a Docker or Node.js whose program is there with no repository file of the
+role's (`dev_tools_keep_existing`, which says which it left: `docker-ce` conflicts with `docker.io`, and replacing it
+stops the machine's containers) and neither adds the account to the docker group nor, where Docker is off, takes it out
+(`dev_tools_docker_group`). The person's keys still reach the account, by the list (`common_user_ssh_public_keys`), and
+the profile never lays `vm_ssh_public_keys` (`NEVER_LAID`), whose default is this computer's key. Each value is one a
+person's hold takes, a row's or an option's, and a person's own value, in the fleet's file or for the run, outranks the
+profile's: options are passed through at scope `global` alone, so a value set in the fleet's file reaches every machine
+and every VM, never one machine. The golden image reads `common_guest_agent`, `dev_tools_keep_existing` and
+`dev_tools_docker_group`, which its `image_options` record. `tests/unit/test_aw_guest_wiring.py` holds both profiles,
+the roles' scenarios (`roles/common/molecule/default/`, `roles/dev_tools/molecule/default/`) run each role under the
+machine's switches, and the `system` scenario converges its container under the machine's profile, leaving
+`sshd_config.d` with the `15-` and `20-` drop-ins alone.
 
 **Layer 1's events.** The product's stdout callback (`guest/ansible/callback_plugins/aw_events.py`) writes each event
 of the play as one line of JSON on the events pipe, whose descriptor `AGENT_WAREHOUSE_EVENTS` names and which it makes

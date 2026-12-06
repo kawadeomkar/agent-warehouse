@@ -182,7 +182,8 @@ def test_the_play_runs_the_three_system_roles_under_today_s_tags_then_tailscale_
 
 
 # Card F9: the helper, this release's, read from the file the engine wrote beside the play's variables, its text whole,
-# root's, mode 0755, never shown as a difference, under common's part.
+# root's, mode 0755, never shown as a difference, under common's part; a VM's alone, since a machine's profile (J2)
+# turns the play's own option off.
 HELPER_FOLDER = {
     "name": "Make the helper's folder on the machine",
     "ansible.builtin.file": {
@@ -192,6 +193,7 @@ HELPER_FOLDER = {
         "group": "root",
         "mode": "0755",
     },
+    "when": "system_install_helper | default(true) | bool",
     "tags": ["common"],
 }
 HELPER = {
@@ -204,6 +206,7 @@ HELPER = {
         "mode": "0755",
     },
     "diff": False,
+    "when": "system_install_helper | default(true) | bool",
     "tags": ["common"],
 }
 

@@ -72,17 +72,21 @@
         quiet: true
 
 # A machine of the person's own (lib/claude_vm/guest/wiring.py's profile): the system play converged under the machine's
-# profile, with the play's cloud-init drop-in taken off first, leaves sshd_config.d with common's PATH drop-in and the
-# editor's alone, no hardening, and writes no cloud-init drop-in; converged so a second time, it changes nothing. Then
-# the container is converged as a VM again, which puts both back, so that what follows finds it as converge left it.
-- name: Take the play's cloud-init drop-in off
+# profile, with the play's cloud-init drop-in and the helper's folder taken off first, leaves sshd_config.d with
+# common's PATH drop-in and the editor's alone, no hardening, and writes no cloud-init drop-in and no helper (F9,
+# decision 8); converged so a second time, it changes nothing. Then the container is converged as a VM again, which
+# puts each back, so that what follows finds it as converge left it.
+- name: Take the play's cloud-init drop-in and the helper off
   hosts: all
   become: true
   tasks:
-    - name: Remove the play's cloud-init drop-in
+    - name: Remove the play's cloud-init drop-in and the helper's folder
       ansible.builtin.file:
-        path: /etc/cloud/cloud.cfg.d/99-agent-warehouse-instance.cfg
+        path: "{{ item }}"
         state: absent
+      loop:
+        - /etc/cloud/cloud.cfg.d/99-agent-warehouse-instance.cfg
+        - /usr/local/lib/agent-warehouse
 
 - name: Converge the container under a machine's profile
   hosts: localhost
@@ -127,10 +131,16 @@
         patterns: ["*"]
       register: system_side_effect_machine_files
 
-    - name: Assert sshd_config.d holds common's PATH drop-in and the editor's alone, and no cloud-init drop-in was written
+    - name: Look for the helper's folder
+      ansible.builtin.stat:
+        path: /usr/local/lib/agent-warehouse
+      register: system_side_effect_machine_helper
+
+    - name: Assert sshd_config.d holds common's PATH drop-in and the editor's alone, no cloud-init drop-in, no helper
       ansible.builtin.assert:
         that:
           - (hostvars['localhost'].system_side_effect_machine.stdout_lines | last | from_json).status == 0
+          - not system_side_effect_machine_helper.stat.exists
           - >-
             system_side_effect_machine_files.files | map(attribute='path') | sort
             == ['/etc/ssh/sshd_config.d/15-agent-warehouse-path.conf', '/etc/ssh/sshd_config.d/20-vscode-server.conf']
@@ -150,7 +160,7 @@
       register: system_side_effect_vm
       changed_when: true
 
-    - name: Assert the VM's converge put the hardening and the drop-in back
+    - name: Assert the VM's converge put the hardening, the drop-in and the helper back
       ansible.builtin.assert:
         that: (system_side_effect_vm.stdout_lines | last | from_json).changed > 0
         quiet: true

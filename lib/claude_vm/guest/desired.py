@@ -78,7 +78,7 @@ class Read:
 TABLE: Mapping[str, Read] = MappingProxyType(
     {
         "playbooks/system.yml": Read(
-            sha256="59a8cac0536d0e1bae5e6a5fcd47fe70c84b84792008bcc62180f0c7ad9e73bc",
+            sha256="c51cd2c2da0515e193108b7708f9bf4c16618f54cdbb3fcb1f3633513a74f044",
             paths=(
                 "{aw_page_writer}",
                 "/usr/local/lib/agent-warehouse",

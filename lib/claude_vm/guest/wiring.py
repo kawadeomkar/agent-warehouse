@@ -25,7 +25,8 @@ today's play's, its entry `system`'s alone: `ENTRY`), with where its value comes
 inventory as the run's own lookup beside `ansible_become_password` where the run holds one (guest/layer1.py's `ASKED`),
 so that no secret is ever in the variables file (guest/variables.py) and the role's default, empty, stands where it
 holds none. `PLAY` is the play's own variables: `configure_wait_for_cloud_init`, its row's value, which its opening
-tasks read under any part, and `system_cloud_init_drop_in`, its own option, which a profile alone lays. `NAMES` is
+tasks read under any part, and `system_cloud_init_drop_in` and `system_install_helper`, its own options, which a
+profile alone lays. `NAMES` is
 every name of the play's own and the table's, the one list of the names the system play's variables may hold:
 guest/system.py's `variables` writes no other and layer1.run's hold of the file takes no other, since an extra variable
 would outrank the play's own check, a register, a role's internal or the inventory's lookup of any other name for every
@@ -196,7 +197,11 @@ INTERNALS: Mapping[str, Internal] = MappingProxyType(
 
 # §16.10
 PLAY: Mapping[str, Source] = MappingProxyType(
-    {"configure_wait_for_cloud_init": _row("configure_wait_for_cloud_init"), "system_cloud_init_drop_in": OWN}
+    {
+        "configure_wait_for_cloud_init": _row("configure_wait_for_cloud_init"),
+        "system_cloud_init_drop_in": OWN,
+        "system_install_helper": OWN,
+    }
 )
 
 # Every name the system play's variables may hold, and no other: the play's own and each role variable of the table,
@@ -216,6 +221,7 @@ PROFILES: Mapping[str, Mapping[str, object]] = MappingProxyType(
             {
                 "configure_wait_for_cloud_init": False,
                 "system_cloud_init_drop_in": False,
+                "system_install_helper": False,
                 "common_manage_hostname": False,
                 "common_manage_user": False,
                 "common_manage_sudo": False,

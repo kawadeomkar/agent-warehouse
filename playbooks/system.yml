@@ -328,7 +328,8 @@
 
     # The helper, installed where configure runs common's part: root's, this release's, read from the file the engine
     # wrote beside the play's variables (system_helper), replaced where it differs; never shown as a difference
-    # (docs/architecture/engine.md §16.10).
+    # (docs/architecture/engine.md §16.10). A VM's alone: a machine of the person's own, whose profile sets
+    # system_install_helper false, has nothing installed (decision 8), and is sent the helper.
     - name: Make the helper's folder on the machine
       ansible.builtin.file:
         path: /usr/local/lib/agent-warehouse
@@ -336,6 +337,7 @@
         owner: root
         group: root
         mode: "0755"
+      when: system_install_helper | default(true) | bool
       tags: [common]
 
     - name: Put this release's helper on the machine
@@ -346,6 +348,7 @@
         group: root
         mode: "0755"
       diff: false
+      when: system_install_helper | default(true) | bool
       tags: [common]
 
     # An image's part of the system layer (engine.md §16.10, "An image"), run under the tag image alone and never in a
