@@ -206,10 +206,10 @@ def test_help_of_a_verb_shows_every_row_today_s_page_shows_for_it() -> None:
             assert line.endswith(f"  {_plain(_aw(text))}"), key
 
 
-def test_help_of_deploy_shows_the_eleven_rows_of_today_s_page() -> None:
-    # The card's Done when, read on a lane as ./aw help deploy: the usage and doc, nine options and the words.
+def test_help_of_deploy_shows_the_twelve_rows_of_today_s_page() -> None:
+    # The card's Done when, read on a lane as ./aw help deploy: the usage and doc, ten options and the words.
     (usage, doc), *rows = _today_s_rows()["deploy"]
-    assert len(rows) + 1 == 11
+    assert len(rows) + 1 == 12
     ours = helps.of("deploy")
     assert f"{helps.USAGE} {_aw(usage)}" in ours and _plain(doc) in ours
     assert all(code in ours and _plain(_aw(text)) in ours for code, text in rows)

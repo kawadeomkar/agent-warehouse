@@ -44,6 +44,7 @@ CHANGED: dict[str, str] = {
     "vault --host: help": WORD_1,
     "deploy --host: help": WORD_1,
     "deploy --tags: help": WORD_1,
+    "deploy --project: help": WORD_1,
     "code --host: help": WORD_1,
     "login --host: help": WORD_1,
     "status --host: help": WORD_1,

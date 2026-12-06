@@ -45,6 +45,7 @@ TODAY = {
     ("deploy", "MEMORY"): "memory",
     ("deploy", "DISK"): "disk",
     ("deploy", "REPOS"): "repos",
+    ("deploy", "PROJECT"): "project",
     ("code", "NAME"): "vm_name",
     ("code", "ON"): "host_name",
     ("code", "PROJECT"): "project",

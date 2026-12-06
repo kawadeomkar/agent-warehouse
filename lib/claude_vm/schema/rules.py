@@ -166,6 +166,19 @@ def _repos_given(values: Values) -> Filled | None:
     return {} if _on(values, "repos") and _creates_nothing(values) else None
 
 
+def _project_no_window(values: Values) -> Filled | None:
+    # The window --project names opens only at a whole deploy's end: --only, --check and --tags open none.
+    project = _text(values, "project")
+    narrowed = any(_on(values, field) for field in ("only", "check", "tags"))
+    return {"project": project} if project and narrowed else None
+
+
+def _project_many(values: Values) -> Filled | None:
+    # A deploy for several VMs opens no window, as today's says of the names joined by commas.
+    project = _text(values, "project")
+    return {"project": project} if project and "," in ",".join(_words(values, "names")) else None
+
+
 # ---------------------------------------------------------------- the other verbs ----
 
 
@@ -340,6 +353,20 @@ _ALL: tuple[Rule, ...] = (
         "do",
         _repos_given,
     ),
+    Rule(
+        "deploy.15",
+        ("deploy",),
+        "error: --project is the folder the editor's window opens, which only a whole aw deploy opens, not beside "
+        "--only, --check or --tags: aw deploy <name> --project {project}",
+        _project_no_window,
+    ),
+    Rule(
+        "deploy.16",
+        ("deploy",),
+        "error: --project is the folder the editor's window opens, and a deploy for several VMs opens none: name one "
+        "VM, aw deploy <name> --project {project}",
+        _project_many,
+    ),
     Rule("code.1", ("code",), "error: code opens one VM: aw code <name>", _code_none),
     Rule("code.2", ("code",), "error: code opens one VM at a time, not [{words}]", _code_many),
     Rule(
@@ -413,7 +440,12 @@ _ALL: tuple[Rule, ...] = (
         _a_name,
     ),
     Rule("check.repos.2", ("deploy",), "error: --repos is longer than the 2000 characters it may be", _repos_long),
-    Rule("check.project.2", ("code",), "error: --project names one project folder, not [{value}]", _project_folder),
+    Rule(
+        "check.project.2",
+        ("code", "deploy"),
+        "error: --project names one project folder, not [{value}]",
+        _project_folder,
+    ),
 )
 
 # Every rule, by its code.

@@ -493,6 +493,13 @@ _VERBS: tuple[Verb, ...] = (
                 "Only these of your GitHub repositories on each VM named, comma-separated, in place of the "
                 "github_projects setting: kept for that VM, and added to by a later --repos",
             ),
+            _value(
+                "project",
+                "project",
+                "PROJECT",
+                "Open one project folder of the one VM in the editor rather than the whole projects directory, as aw "
+                "code --project does",
+            ),
             _flag(
                 "adopt",
                 "Adopt each machine named that this fleet has not adopted, with nobody there to answer the question",
@@ -517,6 +524,7 @@ _VERBS: tuple[Verb, ...] = (
         ),
         rules=(
             "check.repos.2",
+            "check.project.2",
             "deploy.4",
             "deploy.5",
             "deploy.6",
@@ -526,6 +534,8 @@ _VERBS: tuple[Verb, ...] = (
             "deploy.10",
             "deploy.11",
             "deploy.12",
+            "deploy.15",
+            "deploy.16",
         ),
         handler=None,
         card="G3",
