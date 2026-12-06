@@ -159,6 +159,12 @@ def _problems(text: str, allowed: set[str], files: Path, where: str, env: jinja2
             problems.append(f"{where}: reads {name}, which is no option of the entry point")
     for key in sorted(_fact_keys(tree) - FACTS):
         problems.append(f"{where}: reads the fact {key}")
+    return problems + _lookups(tree, files, where)
+
+
+def _lookups(tree: jinja2.nodes.Node, files: Path, where: str) -> list[str]:
+    """Each lookup an expression makes of anything but a file of the role's own files/."""
+    problems = []
     for name, args in _calls(tree):
         if name in ("lookup", "query", "q"):
             plugin = args[0] if args else None
@@ -202,7 +208,7 @@ def _guard(role: str) -> list[str]:
                     continue
                 if each in FORBIDDEN or each.startswith("vault_") or not allowed_internal(each, seen | {name}):
                     return False
-            if _fact_keys(tree) - FACTS:
+            if _fact_keys(tree) - FACTS or _lookups(tree, root / "files", name):
                 return False
         return True
 

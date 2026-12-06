@@ -337,10 +337,11 @@
 # A machine of the person's own, as the machines profile runs the role: its
 # account, sudo, clock, hardening, units and guest agent are its owner's. Over
 # an account of the machine's, the role leaves the account's shell and groups,
-# writes no sudo rule and no hardening drop-in, leaves the timezone, and puts
-# back no guest agent the owner took away, though the VM's port is there. Then
-# what that run changed is put back as converge and the agent's play left it,
-# for verify.yml: the hardening, the PATH drop-in for dev's sessions, the agent.
+# writes no sudo rule and no hardening drop-in, leaves the timezone, writes no
+# apt policy file, and puts back no guest agent the owner took away, though the
+# VM's port is there. Then what that run changed is put back as converge and
+# the agent's play left it, for verify.yml: the hardening, the PATH drop-in for
+# dev's sessions, the agent, and the policy file converge wrote.
 # Never the whole role a second time in one run: apt.yml registers
 # common_apt_downloads over the path vars/main.yml names.
 - name: Run the role as a machine's profile runs it
@@ -371,6 +372,11 @@
         name: qemu-guest-agent
         state: absent
 
+    - name: Take the apt policy file converge wrote aside
+      ansible.builtin.command:
+        argv: [mv, /etc/apt/apt.conf.d/90agent-warehouse-downloads, /etc/apt/90agent-warehouse-downloads.aside]
+        creates: /etc/apt/90agent-warehouse-downloads.aside
+
     - name: Run the role under the machine's profile
       ansible.builtin.include_role:
         name: common
@@ -387,6 +393,7 @@
         common_guest_agent: false
         common_harden_ssh: false
         common_apt_upgrade: false
+        common_apt_keep_downloads: true
         common_masked_units: []
 
     - name: Read the accounts and the account's groups after
@@ -407,16 +414,17 @@
         database: passwd
         key: "{{ common_side_effect_account }}"
 
-    - name: Look for a sudo rule, the hardening drop-in and the timezone
+    - name: Look for a sudo rule, the hardening drop-in, the timezone and apt's policy file
       ansible.builtin.stat:
         path: "{{ item }}"
       loop:
         - /etc/sudoers.d/90-{{ common_side_effect_account }}
         - /etc/ssh/sshd_config.d/10-agent-warehouse.conf
         - /etc/localtime
+        - /etc/apt/apt.conf.d/90agent-warehouse-downloads
       register: common_side_effect_machine
 
-    - name: Assert the accounts, the account's shell and groups kept, no sudo rule, no hardening, the clock kept, no agent
+    - name: Assert the accounts, the account's shell and groups kept, no sudo rule, no hardening, the clock kept, no agent, no apt policy
       ansible.builtin.assert:
         that:
           - common_side_effect_accounts_after.stdout == common_side_effect_accounts_before.stdout
@@ -426,6 +434,7 @@
           - not common_side_effect_machine.results[0].stat.exists
           - not common_side_effect_machine.results[1].stat.exists
           - common_side_effect_machine.results[2].stat.lnk_source is search('Europe/Amsterdam')
+          - not common_side_effect_machine.results[3].stat.exists
         quiet: true
 
     - name: Take the machine's account away
@@ -443,6 +452,11 @@
       ansible.builtin.include_role:
         name: common
         tasks_from: ssh_path
+
+    - name: Put the apt policy file back
+      ansible.builtin.command:
+        argv: [mv, /etc/apt/90agent-warehouse-downloads.aside, /etc/apt/apt.conf.d/90agent-warehouse-downloads]
+        removes: /etc/apt/90agent-warehouse-downloads.aside
 
     - name: Put the guest agent's package back
       ansible.builtin.apt:

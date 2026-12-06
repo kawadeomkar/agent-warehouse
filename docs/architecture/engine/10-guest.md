@@ -497,23 +497,22 @@ and given with `--set`, with no `group_vars` or `host_vars` beside the play or t
 below is handed the play, and each stands at its role default, today's behaviour. A machine of the person's own (card
 J2; adopted, never owned) keeps what its owner set, so its profile is the machines plan's, with its own account as
 `vm_user` (none is made): no wait for cloud-init (`configure_wait_for_cloud_init`), no cloud-init drop-in of the play's
-(`system_cloud_init_drop_in`, the play's own option, which a profile alone lays and no setting holds), and
-`common`'s hostname, account (`common_manage_user`: the shell and groups, an account made where missing), sudo rule
+(`system_cloud_init_drop_in`, the play's own option, which a profile alone lays and no setting holds), and `common`'s
+hostname, account (`common_manage_user`: the shell and groups, an account made where missing), sudo rule
 (`common_manage_sudo`), timezone (`common_manage_timezone`), guest agent (`common_guest_agent`: its package and unit),
-sshd hardening, wholesale upgrade, apt's download policy and cache (`common_apt_keep_downloads` on: the role writes
-no policy file and empties no cache) and masked units each off; `dev_tools` leaves a Docker or Node.js whose program is
+sshd hardening, wholesale upgrade, apt's download policy and cache (`common_apt_keep_downloads` on: the role writes no
+policy file and empties no cache) and masked units each off; `dev_tools` leaves a Docker or Node.js whose program is
 there with no repository file of the role's (`dev_tools_keep_existing`, which says which it left: `docker-ce` conflicts
-with `docker.io`, and replacing it stops the machine's containers) and neither adds the account to the docker group
-nor, where Docker is off, takes it out (`dev_tools_docker_group`). The person's keys still reach the account, by the
-list (`common_user_ssh_public_keys`), and
-the profile never lays `vm_ssh_public_keys` (`NEVER_LAID`), whose default is this computer's key. Each value is one a
-person's hold takes, a row's or an option's, and a person's own value, in the fleet's file or for the run, outranks the
-profile's: options are passed through at scope `global` alone, so a value set in the fleet's file reaches every machine
-and every VM, never one machine. The golden image reads `common_guest_agent`, `dev_tools_keep_existing` and
-`dev_tools_docker_group`, which its `image_options` record. `tests/unit/test_aw_guest_wiring.py` holds both profiles,
-the roles' scenarios (`roles/common/molecule/default/`, `roles/dev_tools/molecule/default/`) run each role under the
-machine's switches, and the `system` scenario converges its container under the machine's profile, leaving
-`sshd_config.d` with the `15-` and `20-` drop-ins alone.
+with `docker.io`, and replacing it stops the machine's containers) and neither adds the account to the docker group nor,
+where Docker is off, takes it out (`dev_tools_docker_group`). The person's keys still reach the account, by the list
+(`common_user_ssh_public_keys`), and the profile never lays `vm_ssh_public_keys` (`NEVER_LAID`), whose default is this
+computer's key. Each value is one a person's hold takes, a row's or an option's, and a person's own value, in the
+fleet's file or for the run, outranks the profile's: options are passed through at scope `global` alone, so a value set
+in the fleet's file reaches every machine and every VM, never one machine. The golden image reads `common_guest_agent`,
+`dev_tools_keep_existing` and `dev_tools_docker_group`, which its `image_options` record.
+`tests/unit/test_aw_guest_wiring.py` holds both profiles, the roles' scenarios (`roles/common/molecule/default/`,
+`roles/dev_tools/molecule/default/`) run each role under the machine's switches, and the `system` scenario converges its
+container under the machine's profile, leaving `sshd_config.d` with the `15-` and `20-` drop-ins alone.
 
 **Layer 1's events.** The product's stdout callback (`guest/ansible/callback_plugins/aw_events.py`) writes each event
 of the play as one line of JSON on the events pipe, whose descriptor `AGENT_WAREHOUSE_EVENTS` names and which it makes
