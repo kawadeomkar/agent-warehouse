@@ -43,7 +43,7 @@ task's vars, a fact (a templated name refused), a register, a loop's variable, a
 include of variables (the play's own check sees every source of a host's variables but these, which it cannot). And
 nothing the play reaches runs or writes on this computer: no delegate_to, local_action or connection keyword on a play,
 a role entry, a block, a task or an include's apply, no fetch, no play over any host but all, no with_ loop, no
-group_by or add_host (a group joined after the play's check of the connection), and no lookup but the five LOOKUPS
+group_by or add_host (a group joined after the play's check of the connection), and no lookup but those LOOKUPS
 lists (lookup, query or q as a word, which Jinja calls wherever it is named), read in every string of every file the
 walk read (a role's argument specs among them, which Ansible templates here as its check's arguments) and in the
 templates.

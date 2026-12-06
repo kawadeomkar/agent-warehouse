@@ -40,6 +40,7 @@ import shlex
 import subprocess
 import sys
 import time
+import types
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -1018,10 +1019,12 @@ def test_the_parts_are_the_probe_s(tmp_path, engine_guard, job) -> None:
 
 def _installed(made: Machine, content: str | None = None) -> remote.Installed:
     """made's helper installed as configure installs it, content or this release's, in a folder of made's own; the
-    test's account standing for root, whose alone the file and its folder are."""
+    test's account standing for root, whose alone the file and every folder above it are, as on a machine."""
     folder = made.directory / "installed"
     folder.mkdir()
     folder.chmod(0o755)
+    for above in (up for up in folder.parents if up.stat().st_uid == os.getuid()):
+        above.chmod(above.stat().st_mode & ~0o022)
     helper = folder / "helper"
     if content is not None:
         helper.write_text(content)
@@ -1087,6 +1090,50 @@ def test_a_helper_not_this_release_s_or_not_root_s_alone_is_not_run_and_an_event
     ]
 
 
+def test_calls_side_by_side_read_it_once_and_each_runs_it_in_its_time_and_through_sudo_s_password(
+    tmp_path, engine_guard, job, monkeypatch
+) -> None:
+    alpha = _reached(tmp_path, engine_guard, sudo_password=RIGHT)
+    path = _installed(alpha, bundle.installed()).path
+    later = [0.0]
+    clock = time.monotonic
+    monkeypatch.setattr(remote, "time", types.SimpleNamespace(monotonic=lambda: clock() + later[0]))
+
+    class Slow(remote.Installed):
+        async def _read(self, *args) -> bool:
+            found = await super()._read(*args)
+            later[0] += 5
+            return found
+
+    given: list[tuple[bool | None, float]] = []
+    run = runner.run
+
+    async def timed(*args, **kwargs) -> runner.Result:
+        given.append((None if remote.READ_INSTALLED in args[2] else path in args[2], args[4].seconds))
+        return await run(*args, **kwargs)
+
+    monkeypatch.setattr(runner, "run", timed)
+    installed = Slow(path, owner=os.getuid())
+    common = {"as_root": False, "python": "python3", "become_exe": "sudo", "env": dict(os.environ)}
+    common["installed"] = installed
+
+    async def side_by_side() -> list[remote.Outcome]:
+        calls = (remote.helper(job, target(alpha), "probe", asked=_asked(alpha), **common) for _ in range(3))
+        return list(await asyncio.gather(*calls))
+
+    answers = asyncio.run(side_by_side())
+    password = remote.Password(lambda: Secret(RIGHT))
+    root = _helper(job, alpha, as_root=True, asked=_asked(alpha), password=password, installed=installed)
+    for answer in (*answers, root):
+        assert isinstance(answer, remote.Answer) and answer.status == 0, answer
+    assert _ran_installed(alpha) == [None, True, True, True, True, True]
+    assert [(entry["n"], entry["S"]) for entry in alpha.sudo_calls()] == [(True, False), (False, True)]
+    # Read once, taking 5 s of the clock: each call side by side then given its time less the read's.
+    seconds = runner.Limits().seconds
+    assert [ran for ran, _ in given] == [None, True, True, True, True]
+    assert given[0][1] == seconds and all(left <= seconds - 5 for _, left in given[1:4]), given
+
+
 def test_the_installed_helper_s_read_says_its_digest_only_of_a_file_and_folder_root_alone_may_change(
     tmp_path, monkeypatch, capsys
 ) -> None:
@@ -1119,6 +1166,21 @@ def test_the_installed_helper_s_read_says_its_digest_only_of_a_file_and_folder_r
     (folder / "inner").mkdir(mode=0o755)
     assert read(folder / "inner") == "not held\n"
     assert read(folder / "gone") == "missing\n"
+    # Every folder above, up to /, root's alone too, each by lstat: open to all but under the sticky bit, it is not.
+    above = tmp_path / "above"
+    (above / "installed").mkdir(parents=True)
+    (above / "installed").chmod(0o755)
+    (above / "installed" / "helper").write_bytes(b"held\n")
+    (above / "installed" / "helper").chmod(0o755)
+    above.chmod(0o777)
+    assert read(above / "installed" / "helper") == "not held\n"
+    above.chmod(0o1777)
+    assert read(above / "installed" / "helper") == hashlib.sha256(b"held\n").hexdigest() + "\n"
+    above.chmod(0o755)
+    (tmp_path / "linked").symlink_to(folder)
+    (tmp_path / "via").symlink_to(tmp_path)
+    assert read(tmp_path / "linked" / "helper") == "not held\n"
+    assert read(tmp_path / "via" / "installed" / "helper") == "not held\n"
     digest = hashlib.sha256(b"held\n").hexdigest()
     rows = [
         (runner.Done(0, (digest,), ""), ""),

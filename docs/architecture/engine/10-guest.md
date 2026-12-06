@@ -88,17 +88,23 @@ folder, so a release whose helper differs, or a file changed on the machine, run
 `remote.helper` and `states.read` take the run's `Installed` (path, digest, owner: `remote.Installed()`, the release's
 own), made once for the run like its `Password`: on the first call for a machine it reads, as the machine's user,
 `READ_INSTALLED`'s line - the file's SHA-256 where it and its folder are root's and no group or other may write them,
-`missing` or `not held` - and runs the installed program where that is this release's digest, under `sudo -n` as
-before for a root read, within the call's one `limits.seconds`; anywhere else it sends the script, said once by a
+and every folder above up to `/` is root's and no group or other may write it but under the sticky bit, each by
+`lstat`, so no link is followed and none but root may swap a folder after the read; `missing` or `not held` - and
+runs the installed program where that is this release's digest, under `sudo -n` as before for a root read, within
+the call's one `limits.seconds`; anywhere else it sends the script, said once by a
 `step` event (`helper: sent`, why: not there, not this release's, not root's alone, not read). No workflow of 3.0 hands
-an `Installed`: the base sends the helper as it always does, and the add-on's reader is its caller. A machine
+an `Installed`: the base sends the helper as it always does, and the add-on's reader is its caller. The read is a
+session of its own, so an `Installed` never serves a key with a forced command, whose command replaces whatever the
+session asks: L14's key forced to the installed program runs that program and no read (L14's Note). A machine
 configured by 3.0 has no file, and is sent the script until base-next's first configure installs it; an adopted machine
-never gets it (J2's profile leaves the part out), so it is always sent. `tests/unit/test_aw_guest_remote.py` holds the
+is owed J2's profile leaving the two tasks out (decision 8): they carry no switch a profile could set yet, and J2
+adds one; until then a configure there installs it. `tests/unit/test_aw_guest_remote.py` holds the
 read on a configured stand-in, once a run, and each refusal; `tests/unit/test_aw_guest_helper.py` the program;
 `molecule/system/` its owner, mode, digest and replacement.
 
 **A helper verb run on a machine.** `lib/claude_vm/guest/remote.py`'s `helper(job, target, verb, words, ...)` is the one
-way the engine sends a program to a machine: it sends the script, always, then `stdin`, the verb's own input, after its
+way the engine sends a program to a machine: it sends the script, or, where the run's `Installed` is usable, runs
+the installed program given the verb and sends its entry; then `stdin`, the verb's own input, after its
 marked end, over the SSH runner ([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)), under the runner's limits, today's (`limits.seconds` the call's whole time, a
 second session's and the parse of the answer included), and at most `LINES` (4096) lines where the limits set no bound
 on them; so no word of the verb's, nothing it is asked and nothing of its input is ever on the argument list of the

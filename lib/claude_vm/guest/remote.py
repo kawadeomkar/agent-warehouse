@@ -113,17 +113,20 @@ REFUSAL_GRACE = 2.0
 # may have cut it partway through the password: an end of it that begins one of the password's forms is struck too.
 # What the runner keeps of a cut is the bound's bytes, less the control characters and the spaces at the ends it drops.
 CUT_NEAR = 1024
-# The characters bash's printf %q puts a backslash before in printable text (its sh_backslash_quote's table), beside
-# a hash first, and a tilde first or after a colon or an equals sign; and the two a C string's escape does.
 # §16.10
 READ_INSTALLED = (
-    "import hashlib, os, stat, sys; p, o = sys.argv[1], int(sys.argv[2]); "
-    "h = lambda i, k: i is not None and k(i.st_mode) and i.st_uid == o and not i.st_mode & 0o022; "
-    "f = lambda x: os.lstat(x) if os.path.lexists(x) else None; d, i = f(os.path.dirname(p)), f(p); "
-    "print('missing' if i is None else hashlib.sha256(open(p, 'rb').read(1 << 24)).hexdigest() "
-    "if h(d, stat.S_ISDIR) and h(i, stat.S_ISREG) else 'not held')"
+    "import hashlib, os, pathlib, stat, sys; p, o = sys.argv[1], int(sys.argv[2]); "
+    "f = lambda x: os.lstat(x) if os.path.lexists(x) else None; "
+    "h = lambda x, k, u=(): (i := f(x)) is not None and k(i.st_mode) and i.st_uid in (o, *u) "
+    "and (not i.st_mode & 0o022 or bool(u) and bool(i.st_mode & stat.S_ISVTX)); "
+    "d = list(pathlib.PurePosixPath(p).parents); "
+    "print('missing' if f(p) is None else hashlib.sha256(open(p, 'rb').read(1 << 24)).hexdigest() "
+    "if os.path.isabs(p) and h(p, stat.S_ISREG) and h(str(d[0]), stat.S_ISDIR) "
+    "and all(h(str(x), stat.S_ISDIR, (0,)) for x in d[1:]) else 'not held')"
 )
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
+# The characters bash's printf %q puts a backslash before in printable text (its sh_backslash_quote's table), beside
+# a hash first, and a tilde first or after a colon or an equals sign; and the two a C string's escape does.
 SHELL_QUOTED = frozenset(" \t\n!\"$&'()*,;<>?[\\]^`{|}")
 C_QUOTED = frozenset('\\"')
 
@@ -540,7 +543,7 @@ async def _with_password(
 
 def unusable(result: runner.Result, digest: str) -> str:
     """Why READ_INSTALLED's result says the installed program is not one to run, "" where it is: this release's
-    (digest), a file root alone may write in a folder root alone may write."""
+    (digest), a file root alone may write in folders root alone may write, up to /."""
     if not isinstance(result, runner.Done) or result.status != 0 or len(result.lines) != 1:
         return "could not be read"
     found = result.lines[0].strip()
