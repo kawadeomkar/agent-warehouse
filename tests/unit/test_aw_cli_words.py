@@ -242,6 +242,7 @@ PATTERN_OF: dict[str, dict[str, str]] = {
         "--memory": "memory",
         "--disk": "disk",
         "--repos": "repos",
+        "--project": "project",
         "--remove-key": "ssh_fingerprint",
         "--set": "assignment",
     },

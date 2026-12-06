@@ -112,6 +112,18 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
         "error: --repos gives a VM its list as it is provisioned, which only aw deploy and aw deploy --only provision"
         " do",
     ),
+    "deploy.15-1": (
+        ["deploy", "alpha", "--only=configure", "--project=repo"],
+        1,
+        "error: --project is the folder the editor's window opens, which only a whole aw deploy opens, not beside"
+        " --only, --check or --tags: aw deploy <name>... --project repo",
+    ),
+    "deploy.16-1": (
+        ["deploy", "alpha,beta", "--project=repo"],
+        1,
+        "error: --project is the folder the editor's window opens, and a deploy for several VMs opens none: name one"
+        " VM, aw deploy <name>... --project repo",
+    ),
     "code.1-1": (["code"], 1, "error: code opens one VM: aw code <name>"),
     "code.2-1": (["code", "alpha", "beta"], 1, "error: code opens one VM at a time, not [alpha beta]"),
     "settings.1-1": (
@@ -834,7 +846,7 @@ def test_deploy_passes_a_project_as_its_own_json_extra_var() -> None:
 )
 def test_deploy_refuses_a_project_where_no_window_opens(args: list[str], error: str) -> None:
     sentence = _refused("deploy", *args, "--project", "repo")
-    assert error in sentence and sentence.endswith("aw deploy <name> --project repo"), sentence
+    assert error in sentence and sentence.endswith("aw deploy <name>... --project repo"), sentence
 
 
 @pytest.mark.parametrize("value", ["../etc", "org/repo", "a b", "a" * 101])
