@@ -27,3 +27,19 @@ filter or text against `{{ }}` in a role's file, a loop's variable aside. The sc
 import, a variable assigned it whole, a parameter's default, a class's field and a loop over the module's collections;
 not through a dict or other container, a function's return or an argument, nor two variables glued in a template or
 Ansible's bare Jinja (`that:`, `when:`) (`tests/unit/test_control_names.py`).
+
+The service's API is `lib/claude_vm/control/service/api.py`: newline-delimited JSON-RPC 2.0 on the socket the service
+is handed, at most 262,144 bytes a line, a longer line answered and its connection closed, and the socket's path never
+removed, since systemd's socket unit holds it. A request's arguments are decoded strictly against its operation: an
+operation of the registry names the verb of the table of verbs and options ([§16.2](2-schema.md)) whose options and words are its
+arguments, and the one check holds them, with exact JSON types and no coercion; a member the operation does not take is
+refused even as null, and a VM's names are held to their pattern piece by piece, since the check takes `alpha,-b` whole.
+The base's table and check are used as they are; the registry, its coded refusals and the table of errors are the API's
+(pydantic is not used: the check on JSON is the one decode). `Api.dispatch` is the one way a request is served: the
+socket's server calls it for each line, and the page, in the same process, calls it for a form's request, so both meet
+one decode and one refusal. An error is a code of the API's one table, in the classes of JSON-RPC and the service's own
+(not JSON, not a request or a line too long, no such method or one not admitted, arguments refused by
+`operation.field:kind` or by a rule's code, refused from live state, locked with the holder, an approval required with
+its ID, the store sealed, the service's own fault), and its message is the table's for that code: the input is never
+copied into an error, so no refusal says back a value that may be a secret (`tests/unit/test_control_api.py`). `hello`
+answers with the release, the schema's version and the extensions, and is the one operation the API adds itself.

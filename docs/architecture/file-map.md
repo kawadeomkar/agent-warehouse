@@ -392,7 +392,8 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   modules run by their own main
 lib/claude_vm/control/            the add-on's, with a control VM only: nothing of the base writes here; names.py,
                                   every name it gives a controller (its accounts, units, sockets, directories, a
-                                  peer's roles), spelled there once
+                                  peer's roles), spelled there once; service/api.py, the service's API, one JSON-RPC
+                                  request a line, its one dispatch, which the page calls too, and its table of errors
 lib/claude_vm/secret.py           the new engine's Secret: a value shown as a mark wherever it is shown, never pickled
                                   or turned into JSON, read only by reveal() in the modules a test names (§16.1)
 filter_plugins/proxmox.py         the adapter of lib/claude_vm/proxmox.py and checks.py, reading guest agent output:

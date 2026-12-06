@@ -1,0 +1,363 @@
+"""The service's API: one JSON-RPC 2.0 request a line on the socket it is handed, each decoded strictly against its
+operation's arguments, a verb's of the table of verbs and options held by the one check, and served by the one
+`Api.dispatch` the page's handlers call too. An error is a code of the API's one table, said by the table's message for
+that code and never by the input (docs/architecture/engine.md §16.11)."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Final
+
+from claude_vm.schema import check, rules
+from claude_vm.schema.patterns import full
+from claude_vm.schema.words import VERBOSITY_MOST, VERBS, Option, Verb, Words
+
+if TYPE_CHECKING:
+    import asyncio
+    import socket
+
+LINE_MOST: Final = 262_144
+SCHEMA: Final = 1
+EXTENSIONS: Final[tuple[str, ...]] = ()
+JSONRPC: Final = "2.0"
+HELLO: Final = "hello"
+
+PARSE: Final = -32700
+INVALID: Final = -32600
+NO_METHOD: Final = -32601
+ARGUMENTS: Final = -32602
+INTERNAL: Final = -32603
+LIVE: Final = -32001
+LOCKED: Final = -32002
+APPROVAL: Final = -32003
+SEALED: Final = -32004
+
+_METHOD = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*")
+_ID = re.compile(r"[A-Za-z0-9._:-]{1,64}")
+_ID_MOST = 2**53
+_MEMBERS = frozenset({"jsonrpc", "id", "method", "params"})
+_NEEDED = frozenset({"jsonrpc", "id", "method"})
+_TYPES = {"value": "a string", "flag": "true or false", "repeatable": "a list of strings", "counted": "a whole number"}
+
+
+@dataclass(frozen=True)
+class Error:
+    """An error of the table: its JSON-RPC number, its one message, and the names of the facts its data carries beside
+    the code, each a value of the service's own (a lock's holder, an approval's ID), never the input's."""
+
+    number: int
+    message: str
+    facts: tuple[str, ...] = ()
+
+
+ERRORS: Final[Mapping[str, Error]] = {
+    "parse": Error(PARSE, "a line is not JSON"),
+    "request.invalid": Error(INVALID, "a message is not a JSON-RPC 2.0 request the service takes"),
+    "request.too_long": Error(INVALID, f"a line is longer than {LINE_MOST} bytes"),
+    "method.unknown": Error(NO_METHOD, "no such method"),
+    "method.not_admitted": Error(NO_METHOD, "a method this caller is not admitted to"),
+    "lock.held": Error(LOCKED, "a lock the request takes is held by another run", ("holder",)),
+    "approval.required": Error(APPROVAL, "the request waits for a person's approval", ("approval",)),
+    "store.sealed": Error(SEALED, "the store is sealed"),
+    "internal": Error(INTERNAL, "the service failed to answer"),
+}
+
+
+class Refused(Exception):
+    """A request refused: a code of the table, with the facts its error names, each a string of the service's own."""
+
+    def __init__(self, code: str, **facts: str) -> None:
+        super().__init__(code)
+        self.code = code
+        self.facts = facts
+
+
+@dataclass(frozen=True)
+class Caller:
+    """Who sent a request, as admission states it: the methods it is admitted to."""
+
+    methods: frozenset[str]
+
+
+@dataclass(frozen=True)
+class Request:
+    """A request, the socket's or a form's: its method, and its arguments as JSON gives them."""
+
+    method: str
+    params: object
+
+
+Handler = Callable[[Mapping[str, object], Caller], Awaitable[object]]
+
+
+@dataclass(frozen=True)
+class Operation:
+    """An operation of the registry: its method; the verb of the table whose options and words are its arguments, or
+    None for none; its handler, given the arguments decoded and the caller; and the codes it refuses with from live
+    state, each with its error."""
+
+    method: str
+    verb: str | None
+    handler: Handler
+    refusals: Mapping[str, Error] = field(default_factory=dict[str, Error])
+
+
+class Api:
+    """The registry of operations, hello among them, and the table of errors made from it. Raises ValueError for a
+    method out of its form or given twice, a verb the table has not got, or a refusal of a code already in the table or
+    of a class but live state's."""
+
+    def __init__(
+        self,
+        release: str,
+        operations: tuple[Operation, ...] = (),
+        fault: Callable[[str, Exception], None] | None = None,
+    ) -> None:
+        self.release = release
+        self.fault = fault
+        self.operations: dict[str, Operation] = {}
+        self.errors: dict[str, Error] = dict(ERRORS)
+        for operation in (Operation(HELLO, None, self._hello), *operations):
+            if not _METHOD.fullmatch(operation.method) or operation.method in self.operations:
+                raise ValueError(f"no method of its own: {operation.method!r}")
+            if operation.verb is not None and operation.verb not in VERBS:
+                raise ValueError(f"no verb of the table: {operation.verb!r}")
+            if any(error.number != LIVE for error in operation.refusals.values()):
+                raise ValueError(f"a refusal of {operation.method} is not live state's")
+            own = {**_arguments(operation), **operation.refusals}
+            if own.keys() & self.errors.keys():
+                raise ValueError(f"a code of {operation.method} is in the table already")
+            self.operations[operation.method] = operation
+            self.errors.update(own)
+
+    async def _hello(self, arguments: Mapping[str, object], caller: Caller) -> object:
+        return {"release": self.release, "schema": SCHEMA, "extensions": list(EXTENSIONS)}
+
+    def error(self, code: str, facts: Mapping[str, str] | None = None) -> dict[str, object]:
+        """The error object of a code of the table: its number, its message and its data, the code and facts."""
+        known = self.errors[code]
+        return {"code": known.number, "message": known.message, "data": {"code": code, **(facts or {})}}
+
+    async def dispatch(self, request: Request, caller: Caller) -> dict[str, object]:
+        """The one way a request is served, the socket's and a form's alike: {"result": ...}, or {"error": ...} with a
+        code of the table; a refusal by a code or facts the table has not got, or any other exception, is internal."""
+        operation = self.operations.get(request.method)
+        if operation is None:
+            return {"error": self.error("method.unknown")}
+        if operation.method not in caller.methods:
+            return {"error": self.error("method.not_admitted")}
+        try:
+            return {"result": await operation.handler(_decode(operation, request.params), caller)}
+        except Refused as refused:
+            known = self.errors.get(refused.code)
+            if known is not None and set(refused.facts) == set(known.facts):
+                return {"error": self.error(refused.code, refused.facts)}
+            failed: Exception = refused
+        except Exception as error:
+            failed = error
+        if self.fault is not None:
+            self.fault(operation.method, failed)
+        return {"error": self.error("internal")}
+
+    async def answer(self, line: bytes, caller: Caller) -> bytes:
+        """The line that answers one line read off the socket: its reply, with the request's ID where it has one of
+        its form, else null."""
+        ident: int | str | None = None
+        try:
+            message = _parse(line)
+            ident = _ident(message)
+            request = _request(message)
+        except Refused as refused:
+            return _line(ident, {"error": self.error(refused.code)})
+        reply = await self.dispatch(request, caller)
+        try:
+            return _line(ident, reply)
+        except (TypeError, ValueError, RecursionError) as error:
+            if self.fault is not None:
+                self.fault(request.method, error)
+            return _line(ident, {"error": self.error("internal")})
+
+
+async def serve(sock: socket.socket, api: Api, admit: Callable[[socket.socket], Caller]) -> asyncio.Server:
+    """Serves api on sock, a listening Unix socket, each connection's caller as admit states it from the connection's
+    socket. The socket's path is never removed; a line past LINE_MOST bytes is answered request.too_long and its
+    connection closed."""
+    import asyncio
+
+    async def connected(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            caller = admit(writer.get_extra_info("socket"))
+            while True:
+                try:
+                    line = await reader.readuntil(b"\n")
+                except asyncio.LimitOverrunError:
+                    writer.write(_line(None, {"error": api.error("request.too_long")}))
+                    await writer.drain()
+                    return
+                except asyncio.IncompleteReadError:
+                    return
+                writer.write(await api.answer(line, caller))
+                await writer.drain()
+        except ConnectionError:
+            return
+        finally:
+            writer.close()
+
+    return await asyncio.start_unix_server(connected, sock=sock, limit=LINE_MOST, cleanup_socket=False)
+
+
+class _Twice(ValueError):
+    pass
+
+
+def _pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    members = dict(pairs)
+    if len(members) != len(pairs):
+        raise _Twice
+    return members
+
+
+def _constant(name: str) -> object:
+    raise ValueError
+
+
+def _parse(line: bytes) -> object:
+    try:
+        return json.loads(line.decode(), object_pairs_hook=_pairs, parse_constant=_constant)
+    except _Twice:
+        raise Refused("request.invalid") from None
+    except (ValueError, RecursionError):
+        raise Refused("parse") from None
+
+
+def _members(value: object) -> dict[str, object] | None:
+    if not isinstance(value, dict):
+        return None
+    members: dict[str, object] = {}
+    for key, item in value.items():
+        if not isinstance(key, str):
+            return None
+        members[key] = item
+    return members
+
+
+def _ident(message: object) -> int | str | None:
+    members = _members(message)
+    ident = None if members is None else members.get("id")
+    if type(ident) is int and -_ID_MOST < ident < _ID_MOST:
+        return ident
+    if isinstance(ident, str) and _ID.fullmatch(ident):
+        return ident
+    return None
+
+
+def _request(message: object) -> Request:
+    members = _members(message)
+    if members is None or not _NEEDED <= members.keys() <= _MEMBERS:
+        raise Refused("request.invalid")
+    method = members["method"]
+    if members["jsonrpc"] != JSONRPC or _ident(members) is None or not isinstance(method, str):
+        raise Refused("request.invalid")
+    return Request(method, members.get("params", {}))
+
+
+def _line(ident: int | str | None, reply: Mapping[str, object]) -> bytes:
+    said = json.dumps({"jsonrpc": JSONRPC, "id": ident, **reply}, allow_nan=False, separators=(",", ":"))
+    return f"{said}\n".encode()
+
+
+def _fields(row: Verb) -> dict[str, Option | Words]:
+    fields: dict[str, Option | Words] = {option.field: option for option in check.options_of(row)}
+    if row.words is not None:
+        fields[row.words.field] = row.words
+    return fields
+
+
+def _kind(item: Option | Words) -> str:
+    if isinstance(item, Option):
+        return item.kind
+    return "repeatable" if item.plural else "value"
+
+
+def _typed(kind: str, value: object) -> bool:
+    if kind == "flag":
+        return type(value) is bool
+    if kind == "counted":
+        return type(value) is int
+    if kind == "repeatable":
+        return isinstance(value, list) and all(isinstance(item, str) for item in value)
+    return isinstance(value, str)
+
+
+def _form(item: Option | Words) -> str:
+    if _kind(item) == "counted":
+        return f": a whole number from 0 to {VERBOSITY_MOST}"
+    if item.pattern is None or (isinstance(item, Words) and item.refused):
+        return ""
+    return f": {check.form_of(item)}"
+
+
+def _pieces_held(item: Option | Words, value: object) -> bool:
+    if not isinstance(item, Words) or item.pattern != rules.VM_NAME:
+        return True
+    words = value if isinstance(value, list) else [value]
+    return all(isinstance(word, str) and all(full(rules.VM_NAME, piece) for piece in word.split(",")) for word in words)
+
+
+def _arguments(operation: Operation) -> dict[str, Error]:
+    method = operation.method
+    codes = {
+        f"{method}:object": Error(ARGUMENTS, "the arguments are not a JSON object"),
+        f"{method}:unknown": Error(ARGUMENTS, "an argument the method does not take"),
+    }
+    if operation.verb is None:
+        return codes
+    row = VERBS[operation.verb]
+    for name, item in _fields(row).items():
+        kind = _kind(item)
+        codes[f"{method}.{name}:type"] = Error(ARGUMENTS, f"{name} is to be {_TYPES[kind]}")
+        if kind != "flag":
+            codes[f"{method}.{name}:value"] = Error(ARGUMENTS, f"{name} is not a value {method} takes{_form(item)}")
+    if row.words is not None:
+        words = row.words.field
+        codes[f"{method}.{words}:number"] = Error(ARGUMENTS, f"{words} holds more than {method} takes")
+    for code in row.rules:
+        codes[f"{method}:{code}"] = Error(ARGUMENTS, f"the arguments break {method}'s rule {code}")
+    return codes
+
+
+def _decode(operation: Operation, params: object) -> dict[str, object]:
+    method = operation.method
+    members = _members(params)
+    if members is None:
+        raise Refused(f"{method}:object")
+    if operation.verb is None:
+        if members:
+            raise Refused(f"{method}:unknown")
+        return members
+    row = VERBS[operation.verb]
+    fields = _fields(row)
+    if any(name not in fields for name in members):
+        raise Refused(f"{method}:unknown")
+    given = {name: value for name, value in members.items() if value is not None}
+    if check.check(row.name, given) is None and all(_pieces_held(fields[name], given[name]) for name in given):
+        return given
+    raise Refused(_why(method, row, fields, given))
+
+
+def _why(method: str, row: Verb, fields: Mapping[str, Option | Words], given: Mapping[str, object]) -> str:
+    for name, value in given.items():
+        item = fields[name]
+        if not _typed(_kind(item), value):
+            return f"{method}.{name}:type"
+        if check.formed(row.name, {name: value}) is not None or not _pieces_held(item, value):
+            return f"{method}.{name}:value"
+    for code in row.rules:
+        if rules.RULES[code].breaks(given) is not None:
+            return f"{method}:{code}"
+    if row.words is None or row.words.field not in given:
+        raise RuntimeError(f"the check refused arguments of {method} that no code of the table names")
+    return f"{method}.{row.words.field}:number"
