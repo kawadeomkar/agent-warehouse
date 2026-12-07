@@ -65,7 +65,8 @@ from where `aw` was started (below).
 which the launcher keeps through its `exec`, and never from the environment: an exported `STARTED_IN` changes nothing.
 `main.py` loads `started.py` only where `--project` or `--session` is given, so that no other run asks git anything or
 reads the folder: there a folder that is gone, or cannot be entered, refuses the run in one sentence, exit 1
-(`UNREAD`, or `GONE` where no folder is known), and every other run, `aw help` among them, runs as it would anywhere,
+(`GONE` where it is gone; else `UNREAD`, or `UNNAMED` where no folder can be named: where `getcwd` is refused, as
+macOS's is in a folder of mode 0, `PWD` names it only where it is that folder by `stat`), and every other run, `aw help` among them, runs as it would anywhere,
 but `aw install`: its handler, which imports `started.py` itself, refuses such a folder before its run, since its step
 starts there (below). Its word is
 `tools/check started`'s, with the environment as it has it, `GIT_` variables and all, one of four (`word`): `none` for a folder in no repository, `this` in the checkout's own repository,

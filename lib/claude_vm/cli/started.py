@@ -5,6 +5,7 @@ imported to ask git, and runs/detached.py's SERVER, imported to tell the agents'
 
 from __future__ import annotations
 
+import errno
 import os
 from collections.abc import Mapping
 from pathlib import Path
@@ -18,10 +19,16 @@ GIT_WITHIN = 10.0
 CARRIED = ("this", "elsewhere")
 UNREAD = "error: aw was started in {folder}, which cannot be read"
 GONE = "error: aw was started in a folder that is gone, which cannot be read"
+UNNAMED = "error: aw was started in a folder that cannot be read"
 
 
 class Unread(Exception):
-    """A start that cannot be read: its folder is gone, or cannot be entered. Its folder, "" where none is known."""
+    """A start that cannot be read: its folder cannot be entered, or is gone (Gone). Its folder, "" where none is
+    known."""
+
+
+class Gone(Unread):
+    """A start whose folder is gone."""
 
 
 class Source(NamedTuple):
@@ -33,23 +40,36 @@ class Source(NamedTuple):
 
 def said(unread: Unread) -> str:
     """unread's sentence, its folder as a shell reads it back, or as Python writes it where a terminal would not show
-    it as it is; GONE where no folder is known."""
+    it as it is; GONE where it is gone, UNNAMED where no folder is known."""
     name = str(unread)
-    if not name:
+    if isinstance(unread, Gone):
         return GONE
+    if not name:
+        return UNNAMED
     return UNREAD.format(folder=printer.quoted(name) if printer.shown(name) else ascii(name))
 
 
 def here(environ: Mapping[str, str]) -> str:
-    """The process's working folder, by its physical path; Unread where it is gone, naming the folder PWD says, or
-    where it cannot be entered."""
+    """The process's working folder, by its physical path; Gone where it is gone, Unread where it cannot be entered or
+    getcwd is refused (macOS's, in a folder of mode 0), naming it where PWD names the same folder (_named)."""
     try:
         folder = os.getcwd()
-    except OSError:
-        raise Unread(environ.get("PWD") or "") from None
+    except OSError as error:
+        if error.errno == errno.ENOENT:
+            raise Gone("") from None
+        raise Unread(_named(environ.get("PWD", ""))) from None
     if not os.access(folder, os.X_OK):
         raise Unread(folder)
     return folder
+
+
+def _named(given: str) -> str:
+    """given, where it is an absolute path to the working folder itself by stat, else "": never taken on its word."""
+    try:
+        same = os.path.isabs(given) and os.path.samestat(os.stat(given), os.stat("."))
+    except OSError:
+        return ""
+    return given if same else ""
 
 
 def _top(folder: str, environ: Mapping[str, str]) -> str:
