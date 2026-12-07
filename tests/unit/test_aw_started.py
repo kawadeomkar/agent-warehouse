@@ -11,20 +11,24 @@ that holds a template's braces is carried as any other; an exported STARTED_IN c
 to the run's own words, --project's and --session's alike, and refuses, in one sentence, a start that is gone where
 the run asks its word, and no other run; install refuses a start that cannot be entered before its run. code's and
 deploy's handlers keep the source in what they ask. One run through tools/aw from another repository reaches its
-handler.
+handler. A run the agents' server started carries from the session's folder it names alone, held again, and the
+launcher started as the server starts it runs on the server's python3.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import shlex
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from aw_kit import run_aw
+from aw_kit import run_aw, run_launcher
 from harness import GIT_ENV, REPO
+from test_aw_install_checkout import _checkout
 
 from claude_vm.cli import dispatch, install, main, started
 from claude_vm.engine import code
@@ -38,6 +42,22 @@ SESSION = "0a608ad8-1b2c-4d3e-8f90-123456789abc"
 JOB = "0123456789abcdef"
 # A folder of mode 0 is read and entered by root as by its owner: such a test, or the word table's row, is left out.
 NOT_AS_ROOT = pytest.mark.skipif(os.geteuid() == 0, reason="root enters what a folder's mode forbids")
+# A tools/aw that is the program's own main, with the run's begin and its dispatch said in place of its handler.
+LAUNCHED = """import json, os, sys
+sys.path.insert(0, {lib!r})
+from claude_vm.cli import dispatch, main
+from claude_vm.runs import detached
+
+
+def handed(root, verb, run, values):
+    detached.begin()
+    print(json.dumps({{"prefix": sys.prefix, "source": run.source, "folder": os.environ.get({folder!r})}}))
+    return 0
+
+
+dispatch.dispatch = handed
+sys.exit(main.main(sys.argv))
+"""
 # A repository sync's source as cli/started.py hands it: the folder and its word.
 SOURCE = ("/src/app", "elsewhere")
 
@@ -224,9 +244,10 @@ def test_a_run_the_agents_server_started_carries_nothing(monkeypatch, tmp_path) 
     assert started.source("code", {"project": "demo"}, str(world.outer), world.outer, served) is None
 
 
-def test_a_server_s_run_started_in_the_folder_it_named_carries_from_there_alone(monkeypatch, tmp_path) -> None:
-    # G57: the server starts deploy's and code's child in the session's folder and names it in FOLDER, by identity, so
-    # a link to it is it; a detached run's begin takes FOLDER out with SERVER.
+def test_a_server_s_run_carries_from_the_folder_it_named_alone_held_again(monkeypatch, capsys, tmp_path) -> None:
+    # G57, review 356's H1: the server starts every child in the checkout and names the session's folder in FOLDER,
+    # which a run takes as its start where SERVER names a server and held holds it, a link to it as it; begin takes
+    # FOLDER out with SERVER. A folder that cannot be entered is said, as any start that cannot be read.
     world = _world(tmp_path)
     handed: list = []
     for name in ("_RUNNING", "_SERVER", "_HANDED"):
@@ -240,17 +261,65 @@ def test_a_server_s_run_started_in_the_folder_it_named_carries_from_there_alone(
 
     monkeypatch.setattr(dispatch, "dispatch", begun)
     other = world.other.resolve()
-    monkeypatch.chdir(other)
-    for named in (str(world.top / "to-other"), str(world.plain)):
+    (tmp_path / "linked\x1bname").symlink_to(other, target_is_directory=True)
+    (tmp_path / "odd\x1bname").mkdir()
+    (tmp_path / "to-odd").symlink_to(tmp_path / "odd\x1bname", target_is_directory=True)
+    monkeypatch.chdir(REPO)
+    named = ["to-other", "plain", "gone", "linked\x1bname", "to-odd"]
+    for folder in [str(world.top / name) for name in named] + ["other"]:
         monkeypatch.setenv(SERVER, JOB)
-        monkeypatch.setenv(FOLDER, named)
-        assert main.main([AW, "code", "alpha", "--project", "demo"]) == 0
-    assert handed == [((str(other), "elsewhere"), None, None), (None, None, None)]
-    served = {**os.environ, SERVER: JOB, FOLDER: "other"}
-    assert started.source("code", {"project": "demo"}, str(other), world.top, served) is None
-    served[FOLDER] = str(other)
-    assert started.source("login", {"project": "demo"}, str(other), world.outer, served) is None
-    assert started.source("deploy", {"project": "demo"}, str(other), world.outer, served) == (str(other), "elsewhere")
+        monkeypatch.setenv(FOLDER, folder)
+        assert main.main([AW, "code", "alpha", "--project", "demo"]) == 0, folder
+    assert handed == [((str(other), "elsewhere"), None, None)] + [(None, None, None)] * 5
+    monkeypatch.delenv(SERVER, raising=False)
+    monkeypatch.setenv(FOLDER, str(world.plain))
+    monkeypatch.chdir(other / "deep")
+    assert main.main([AW, "deploy", "alpha", "--project", "demo"]) == 0
+    assert handed[-1] == ((str(other / "deep"), "elsewhere"), None, None)
+    served = {**os.environ, SERVER: JOB, FOLDER: str(other)}
+    assert started.source("login", {"project": "demo"}, str(REPO), REPO, served) is None
+    assert started.source("deploy", {"project": "demo"}, str(REPO), REPO, served) == (str(other), "elsewhere")
+    locked = world.top / "locked"
+    capsys.readouterr()
+    if os.geteuid() != 0:
+        locked.chmod(0)
+        try:
+            monkeypatch.setenv(SERVER, JOB)
+            monkeypatch.setenv(FOLDER, str(locked))
+            assert main.main([AW, "code", "alpha", "--project", "demo"]) != 0
+        finally:
+            locked.chmod(0o755)
+        error = capsys.readouterr().err
+        assert error == f"error: aw was started in {shlex.quote(str(locked))}, which cannot be read\n", error
+
+
+def test_through_the_launcher_a_server_s_deploy_and_code_run_on_its_python3_and_carry_the_session_s_folder(
+    home, tmp_path
+) -> None:
+    # Review 356's H1, as its P1 ran it: python3 on the PATH a virtualenv's, the checkout with no environment of its
+    # own, the session's folder another repository. Started in the checkout as the server starts it, the launcher takes
+    # that python3 (told), and the run carries the folder FOLDER names.
+    checkout = _checkout(home.parent, "checkout", program="stand-in")
+    (checkout / "tools" / "aw").write_text(LAUNCHED.format(lib=str(REPO / "lib"), folder=FOLDER))
+    venv = home.parent / "theirs"
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(venv)], check=True, timeout=120)
+    (site,) = venv.glob("lib/python3*/site-packages")
+    (site / "suite.pth").write_text("".join(f"{entry}\n" for entry in sys.path if entry.endswith("site-packages")))
+    session = home.parent / "session"
+    session.mkdir()
+    _git("init", "-q", str(session))
+    env = {**GIT_ENV, "PYTHON": "", SERVER: JOB, FOLDER: str(session)}
+    for verb in ("code", "deploy"):
+        result = run_launcher(
+            verb, "alpha", "--project", "demo", home=home, launcher=checkout / "aw", cwd=checkout, env=env,
+            first_on_path=(venv / "bin",),
+        )  # fmt: skip
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout) == {
+            "prefix": str(venv),
+            "source": [os.path.realpath(session), "elsewhere"],
+            "folder": None,
+        }, result.stdout
 
 
 def test_a_run_from_another_repository_given_a_project_reaches_its_handler(home, tmp_path) -> None:

@@ -1619,8 +1619,17 @@ def test_a_session_the_sync_carries_needs_no_push_and_continues_with_its_changes
         raise AssertionError("--session's own fetch and fast-forward ran")
 
     monkeypatch.setattr(handoff.Handoff, "forward", never)
+    reads: list[str] = []
+    helper_here = handoff.Handoff.helper_here
+
+    async def counted(self, verb, asked):
+        reads.append(verb if set(asked) != {"path"} else "the match's")
+        return await helper_here(self, verb, asked)
+
+    monkeypatch.setattr(handoff.Handoff, "helper_here", counted)
     ran = _code(world, world.demo, session=ID)
     assert ran.failed is None, ran.failed.sentence
+    assert reads.count("the match's") == 1, reads
     assert _git(world.checkout, "symbolic-ref", "--short", "HEAD") == "feat/x"
     assert _git(world.checkout, "rev-parse", "HEAD") == unpushed
     assert (world.checkout / "README").read_text() == "changed\n"
@@ -1637,3 +1646,41 @@ def test_a_session_the_sync_carries_needs_no_push_and_continues_with_its_changes
     assert ("carry-repo", "done") not in stopped.steps
     assert [each for each in world.editors.started() if each[1:] != ["--version"]] == opened
     assert _git(world.checkout, "rev-parse", "HEAD") == unpushed
+
+
+def test_a_session_the_sync_carries_leaves_a_detached_head_the_last_sync_made_to_its_apply(world) -> None:
+    # Review 356's L1: --session's refusal of a detached HEAD no ref holds is lifted where the sync carries the
+    # session, as main's session_read.yml has it, and the apply moves one the last sync left (git_sync_apply's
+    # RECORD_DETACHED) to the session's branch.
+    world.session()
+    _git(world.demo, "switch", "--quiet", "--detach")
+    loose = _commit(world.demo, "loose")
+    first = _code(world, world.demo)
+    assert first.failed is None, first.failed.sentence
+    assert _git(world.checkout, "rev-parse", "HEAD") == loose
+    assert _git(world.checkout, "branch", "--show-current") == ""
+    _git(world.demo, "switch", "--quiet", "feat/x")
+    ran = _code(world, world.demo, session=ID)
+    assert ran.failed is None, ran.failed.sentence
+    assert _git(world.checkout, "symbolic-ref", "--short", "HEAD") == "feat/x"
+    assert _git(world.checkout, "rev-parse", "HEAD") == _git(world.demo, "rev-parse", "HEAD")
+
+
+COMMIT = "c0ffee" * 6 + "abcd"
+UNMOVED = [
+    ("nothing applied", True, None, "the sync did not move it"),
+    ("brought at another commit", True, {"tree": {"brought": True, "head": "f" * 40}}, "the sync did not move it"),
+    ("left, and why", True, {"tree": {"brought": False, "why": "its own changes."}}, "its own changes"),
+    ("brought at the commit", True, {"tree": {"brought": True, "head": COMMIT}}, ""),
+    ("not the session's", False, None, ""),
+]
+
+
+@pytest.mark.parametrize(("carried", "applied", "why"), [row[1:] for row in UNMOVED], ids=[row[0] for row in UNMOVED])
+def test_a_carried_session_s_checkout_not_brought_to_its_commit_is_said(tmp_path, carried, applied, why) -> None:
+    # Review 356's M1: main's repo_write.yml asserts both the tree brought and its head at the session's commit.
+    sync = _Local(_opening({}, tmp_path, session=ID))
+    sync.session_carried, sync.applied, sync.folder = carried, applied, "/vm/projects/demo"
+    said = sync.unmoved(ID, "feat/x", COMMIT)
+    wanted = f"/vm/projects/demo on delta was not brought to feat/x at {COMMIT[:12]}, where session {ID} is here: "
+    assert said == (f"{wanted}{why}." if why else ""), said
