@@ -239,7 +239,7 @@ def test_no_verb_of_the_table_is_one_the_add_on_took() -> None:
 # Which pattern of schema/patterns.py each option's value and each verb's words are held to, by the verb ("" for the
 # words before any verb) and the option as a person types it, or the words as help names them (<name>): written here by
 # hand, so that a slip in the table's hand-written names fails, as deploy --disk held to memory's pattern would. For the
-# agents' server and the add-on's broker, which run the one check on JSON, the pattern is the only gate on a value. An
+# agents' server and the add-on's service, which run the one check on JSON, the pattern is the only gate on a value. An
 # option that takes no value names none, nor do init's words, which init refuses whatever they are: neither is here.
 PATTERN_OF: dict[str, dict[str, str]] = {
     "": {"--attended": "attended"},
