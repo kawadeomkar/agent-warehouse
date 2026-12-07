@@ -137,8 +137,12 @@ if "-N" in argv and first("ControlMaster=") == "yes":
     if os.path.exists(os.path.join(here, "hold-open")):
         # The open's ProxyCommand, as ssh starts one, in the open's process group: the master the open leaves keeps it.
         proxy = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], stdin=subprocess.DEVNULL)
-        with open(os.path.join(here, "proxy.pid"), "w") as kept:
-            kept.write(str(proxy.pid))
+        # Written beside and renamed into place, so that the test, which reads it as soon as it is there, reads it
+        # whole or not at all.
+        kept = os.path.join(here, "proxy.pid")
+        with open(kept + ".part", "w") as part:
+            part.write(str(proxy.pid))
+        os.rename(kept + ".part", kept)
     hold("open")
     if os.path.exists(socket):
         # A master never takes a path over: beside one, live or dead, ssh goes on as a connection of its own.
@@ -387,7 +391,7 @@ def test_direct_settles_with_no_hop_and_asks_nothing(short_dir, stand_in) -> Non
 def test_host_settles_the_hop_in_the_shared_directory_and_asks_nothing(short_dir, stand_in) -> None:
     settled = _settle(short_dir, "host", name="pve")
     # The host's own Target's: its ssh, account, address and port, as root SSH to it rides the same master; pinned, so
-    # that every line of its own ssh pins ForwardX11=no and PermitLocalCommand=no first.
+    # that every line of its own ssh pins ForwardX11=no, PermitLocalCommand=no and ClearAllForwardings=yes first.
     hop = route.hop_settings(
         ssh="ssh", user="root", host=HOST, port=22, control_dir=str(short_dir), name="pve", pinned=True
     )
@@ -445,17 +449,18 @@ def test_every_line_of_the_hop_s_own_ssh_pins_the_display_and_local_commands_off
     home, tmp_path, short_dir, stand_in, made
 ) -> None:
     # The hop's own ssh reads the person's own config: a Host * of ForwardX11 yes, or PermitLocalCommand yes with a
-    # LocalCommand, would reach the open's master, and a ProxyCommand's ssh that finds none live and becomes one.
+    # LocalCommand, would reach the open's master, and a ProxyCommand's ssh that finds none live and becomes one; and a
+    # ClearAllForwardings no there would have the -W lines open the person's forwards and tunnel.
     conns = connections.Connections(short_dir, dict(os.environ))
     settled = _route(conns, "host", _host(short_dir))
     assert settled["hop"]["pinned"] is True
-    pins = ["-o", "ForwardX11=no", "-o", "PermitLocalCommand=no"]
+    pins = ["-o", "ForwardX11=no", "-o", "PermitLocalCommand=no", "-o", "ClearAllForwardings=yes"]
     assert _ensure_hop(conns, settled) == connections.Master(ok=True, opened=True, said="")
     assert _kinds(stand_in) == ["-O check", "open", "-O check"]
-    assert all(call["argv"][:4] == pins for call in _calls(stand_in))
+    assert all(call["argv"][: len(pins)] == pins for call in _calls(stand_in))
     # A machine's ProxyCommand is the same line, and its own ssh shows that line, which held takes.
     target = _target(conns, made, _machine(tmp_path, short_dir), settled)
-    assert target.hop is not None and target.hop.proxy_command.split(" ")[1:5] == pins
+    assert target.hop is not None and target.hop.proxy_command.split(" ")[1 : 1 + len(pins)] == pins
     _held(conns, target, settled)
 
 
@@ -933,6 +938,7 @@ def test_a_run_remembers_nothing_of_the_hop_s_open_while_it_runs(short_dir, stan
         # Another child of the run's, which is remembered.
         other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], stdin=subprocess.DEVNULL)
         try:
+            # The stand-in renames proxy.pid into place, so that here and in the finally below it is read whole.
             await asyncio.to_thread(_until, lambda: (stand_in / "proxy.pid").exists(), "the open's ProxyCommand")
             [opened] = [call["pid"] for call in _calls(stand_in) if "-N" in call["argv"]]
             tree = {opened, int((stand_in / "proxy.pid").read_text())}
@@ -995,27 +1001,29 @@ def test_a_first_use_is_decided_by_the_key_filed_and_takes_its_key_in_the_run_s_
         rundir.remove(made)
 
 
-# ---------------------------------------------------------------- until G7: direct only ----
+# ---------------------------------------------------------------- the forward through the hop ----
 
 
-def test_direct_only_refuses_every_settled_route_but_direct_and_starts_nothing(home, short_dir, stand_in, addresses):
-    assert connections.Connections.direct_only is connections.direct_only
-    connections.direct_only(_settle(short_dir, "direct"))
-    _config(home, f"Host {HOST}\n  HostName {LAN}\n")
-    connections.direct_only(_settle(short_dir, "auto"))
-    for setting, dialled in (("host", LAN), ("auto", TAILNET)):
-        _config(home, f"Host {HOST}\n  HostName {dialled}\n")
-        settled = _settle(short_dir, setting, name="pve")
-        assert settled["route"] == "host"
-        with pytest.raises(connections.NotBuilt) as refused:
-            connections.direct_only(settled)
-        said = str(refused.value)
-        assert f"vm_ssh_route: {setting}" in said and "Set vm_ssh_route: direct" in said
-        assert "through the Proxmox host yet" in said and f"pve (root@{HOST})" in said
-    # Only the ssh -G of each auto's settling: no connection, no master, no control command.
-    assert set(_kinds(stand_in)) == {"-G"}
-    with pytest.raises(runner.Refused, match="a settled route"):
-        connections.direct_only({"route": "tailnet"})
+def test_a_forward_is_route_py_s_of_its_own_in_a_group_of_its_own_and_only_for_a_machine_that_takes_the_hop(
+    tmp_path, short_dir, stand_in, made
+) -> None:
+    # B8's refusal of every route but direct is gone (card G7): host settles a hop, and the one forward through it a run
+    # makes is route.hop_forward's, a connection of its own to the machine's own port, its ssh leading a group of its
+    # own; the stand-in forwards nothing, so ssh fails to use the host, which is what the verdict says.
+    conns = connections.Connections(short_dir, dict(os.environ))
+    direct = _route(conns, "direct", _host(short_dir))
+    settled = _route(conns, "host", _host(short_dir))
+    alone = _target(conns, made, _machine(tmp_path, short_dir), direct)
+    through = _target(conns, made, _machine(tmp_path, short_dir, port=2222), settled)
+    for target, route_ in ((alone, settled), (through, direct), (_host(short_dir), settled)):
+        with pytest.raises(runner.Refused, match="a forward through the hop is made"):
+            asyncio.run(conns.forward(target, route_))
+    assert _kinds(stand_in) == ["-G"]
+    verdict = asyncio.run(conns.forward(through, settled))
+    assert (verdict["why"], verdict["usable"]) == ("failed", False)
+    [*_, call] = _calls(stand_in)
+    assert call["argv"][-3:] == ["-W", f"{ADDRESS}:2222", f"root@{HOST}"] and "ControlPath=none" in call["argv"]
+    assert "LogLevel=VERBOSE" in call["argv"] and call["group"] == call["pid"]
 
 
 # ---------------------------------------------------------------- the rules ----

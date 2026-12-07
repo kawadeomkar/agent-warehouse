@@ -556,7 +556,7 @@ node's own certificate, byte for byte, or one the host's CA signed, and nothing 
 own, held to its fingerprint and not to a name, which the client then reaches at any address. The node's file is read
 for its first certificate alone: a custom certificate is served with its chain, and an intermediate of it taken for an
 anchor would pass whatever it issued, for any name, for the host's own. Where what it presents is none of the host's, or
-nothing, a refusal with `token_held`. Where root SSH does not answer, is not tried or reads no certificate, nothing on
+nothing, a refusal marked `impostor`. Where root SSH does not answer, is not tried or reads no certificate, nothing on
 the host vouches for what the address presents: its fingerprint is shown, and it is kept, as the node's own, only on the
 person's yes or where it is `--certificate`'s; with nobody there (`ask` None) and none given, a refusal that names
 `--certificate`. An anchor that no longer verifies is put in place of the one kept only on a yes that shows both
@@ -565,11 +565,127 @@ fingerprints, or where the new one was given. No sentence says to check less. Wh
 `trust.py`'s, and its probe that checks no name (`check_hostname=False`), which carries no credential, is handed only an
 anchor held to a fingerprint, the certificate the address presents, or, inside `proxmox_trust_presented`, the host's CA
 as root SSH read it: never the node's file, whose chain would make an anchor of each intermediate. A yes is the person's
-answer `True` and nothing else. The caller writes what is kept through `fleet/hosts.py`'s `write`, the anchor with its
-kind and fingerprint. `tests/unit/test_aw_engine_certificate.py` holds it against local TLS servers made as Proxmox
+answer `True` and nothing else. A `Kept` carries the `Pin` made of what it keeps (`pinned`), the one connection its
+caller sends the token through, so that no caller makes it again from what it wrote or read back; a `Refusal` carries
+none, and its `impostor` says only why. The caller writes what is kept through `fleet/hosts.py`'s `write`, the anchor
+with its kind and fingerprint. `tests/unit/test_aw_engine_certificate.py` holds it against local TLS servers made as Proxmox
 makes its certificates, each case of today's `init_check.yml` carried, the host's files read over root SSH from a
 stand-in machine (`tests/unit/aw_machine.py`, 16.10), and the rules that nothing in `engine/` builds a TLS context but
 through `pin` and nothing of the new engine reads `trust.py`'s `_store_files`.
+
+**`init` with nobody there: `init.py`.** `aw init --no-prompt`, or `aw init` with no terminal, asks nothing and makes
+nothing on Proxmox. It takes one typed mapping, `Given`: each value held to its kind by today's `init.init_answer` and
+Proxmox's own format of a name, and the token's secret from `--token-secret-file`, made absolute from the folder `init`
+was started in, or from `AGENT_WAREHOUSE_TOKEN_SECRET`, never from the command line and never both; a word after the
+options is the one check's refusal, never said. The variable is taken out of the process's own environment into a
+`Secret` at the very start of `init` (`taken`), as today's engine takes its own such variable out at once, so that
+nothing the run starts holds it: not root SSH's child, nor any other the runner or `runs/children.py` starts. A home
+whose root or `fleet/` is a link is refused before the run's job is made, and again by `unattended` before anything is
+sent or written, so that nothing is written through it, and the same command finishes once the folder itself is in its
+place. As its run, under the fleet's lock, `unattended` reads what is set (the host's folder, the three files of
+overrides, `fleet.json` and the vault, opened as `vaultkey.py` finds its key: a fleet
+with no key file yet has its key made once every check has passed, and a key named elsewhere for a fleet with no vault
+yet is `NoVaultYet`'s refusal); refuses a value given that differs from the one set, naming both, the secret unsaid,
+with nothing written; works out the API's certificate with `certificate.py`'s `work_out` and nobody to ask, the host's
+own certificates read over root SSH where nothing else vouches for them; and, where the secret was given, reads the
+pool with it through the `Pin` the `Kept` carries. Holding a token Proxmox takes for a pool whose comment carries a mark
+with `controller=none` is the authority: `fleet.json` takes the mark's fleet ID. A mark that names a control VM, another
+fleet than `fleet.json`'s, none or none that reads, and a pool or a token Proxmox refuses, are refusals with nothing
+written; with no secret given the fleet keeps its ID, or a new one gets one. Then each file through its one writer,
+none of whose locks is held around another's, each only where nothing is set: the key (`vaultkey.make_key` at
+`vault_key_file`'s place), `fleet.json`, the vault (`sealed.create`, then the secret as the host's `token`), `host.yml`
+and its anchor (`hosts.write`), with `made` recording by ID the pool, the user and the token the administrator made by
+hand where the secret was given, the host's storage, bridge and pool (`aw-fleet` where none is given or set), the
+fleet's `github_username` and `vpn`, and `client.yml`'s current host. The names written where none is given are the
+engine's own: the user `agent-warehouse@pve`, the token `aw`, the pool `aw-fleet`, and the first host `pve`. A run
+stopped after any write goes on from what it wrote, and the same run again writes nothing. The modes other cards build
+(`--check`, `--print-commands`, `--machines`) and the questions at a terminal are refused by name until each lands.
+`tests/unit/test_aw_engine_init.py` holds it against the fake Proxmox, through `tools/aw` with a refusing `ssh` first on
+`PATH` and in this process with root SSH a reader of the test's own; its runs through `tools/aw` from a home short
+enough for the host's shared socket, so that root SSH starts its child with that socket, as from a person's home, and
+a recording `ssh` holds that the child's
+environment has neither the variable nor the secret; with the invariant that no file under the fleet's home holds the
+secret in clear and the vault on disk is sealed. `tests/unit/fleet_fixture.py` gives any other test a
+whole fleet folder in one call, made by this run.
+
+**The fleet as the engine reads it: `fleet.py`.** `connect(home, reached)` opens the host a run is against: `fleet.json`'s
+record, the vault opened with its key as `vaultkey.py` finds it, the host's token from it, and one client pinned as the
+host keeps its anchor, through the proxy `network_proxy` gives; it sends nothing. A `Target` is a machine a run is
+against: its kind (`vm`), name, identity (`agent-warehouse-<its SMBIOS UUID>`), host, node, VMID, the account a run logs
+in as, its address, its record and whether it runs. What is the fleet's is its pool's members with a valid record,
+never a label: `refusal(target)` is the one check, which `owned(target)` raises, and every target a change is made on
+passes `owned`. It refuses a member with no record of this engine's, whatever tags it carries; a record that names
+another VM's UUID, or is a template's, a golden's or a build's on a VM that is no template (a copy: a clone sent without
+a description carries its source's notes); a record still in its clone's first form; a member whose configuration or
+record cannot be read, one the token holds `NoAccess` on among them; two members with one UUID, both; and a template.
+
+- `requested(host, names, create=..., change=...)` holds each name before Proxmox is asked anything: the pattern of a
+  VM's name, no host's name of the fleet's nor `localhost`, with the aliases on no name `ssh` would take for another
+  host, and for a deploy that would create no name another host's alias records. A changing run then reads the pool's
+  mark by `mark.py`'s rule before anything else. Named, each is the one member of its name: a name two members carry is
+  refused, one none carries is `Missing`, or for a deploy that would create, a name to create; with none, a creating
+  deploy asks for the default VM and every other run for every member, a member named after a host, one whose name
+  another carries and, changing, one it may not change each left out and said. A deploy that would create refuses a VM
+  of a new name outside the pool wherever the token may read `/vms` (`VM.Audit`), with today's sentence, a clone in flight
+  there said as one, and says where it may not; and asks each other host whether the name is a VM of its pool, refusing
+  one found there with today's sentence, which names the line that deploys it on that host, and saying and passing a
+  host that does not answer.
+- Whether a VM runs is read from its own endpoint, never the listing's status, which lags a run's own change. Its address
+  is its guest agent's alone, on its own network card, through `pve/agent.py`'s `address`; two targets of one read that
+  report one address are both left without one, said; a token refused the agent's call ends the read at once.
+- `members(host)` gives every VM of the pool as a target, `address(host, target)` one VM's address, asked once, and
+  `count_made_by_agent(host)` how many of the fleet's own an agent's run made.
+
+`tests/unit/test_aw_fleet.py` holds it on a whole fleet folder against the fake Proxmox under enforcement, carrying
+`tests/unit/test_vm_names.py`'s cases and the guest addresses' of `tests/unit/test_filters.py`, with scans that nothing
+here reads a label or the listing's status and that `requested` returns a target for a change through `owned`.
+
+**The route to the machines: `routes.py`.** A run settles how it reaches its host's machines once, and every
+connection it makes holds to that: `settle(run, host)` is today's rule, `route.py` as it stands, called through
+`ssh/connections.py` (16.6). The setting `vm_ssh_route` is this computer's own for the run's host, read from
+`client.yml`'s map `hosts` under the host's name and never another host's; `direct` and `host` say what they say, and
+`auto` is `host` where every address `ssh` dials for the host is a tailnet one - the host as its own `ssh -G` resolves
+it, a `HostName` of the person's among it, then that name's addresses here - worked out at each run and never kept. The
+hop is the Proxmox host as `ssh` reaches it, its own `Target` made by `host_target`, which root SSH's read of the host's
+certificates takes too: `host.yml`'s address, `ssh_user` (or `jump`, another account there) and `ssh_port`, this
+computer's `ssh_identity_file` and `ssh_executable` for it. Where the route goes through the host and `vm_ssh_options`
+for every machine names no jump, the hop's login is made there, before anything else of the run; otherwise the first
+machine that takes the hop makes it, and a run where none does makes none. A route that cannot be settled - an `ssh -G`
+under `auto` that gave no answer, the route through the host from a home too long for its socket - and a hop whose
+login fails stop the run (`Unusable`, a `Refused`) with the sentence that names `vm_ssh_route`, and nothing dials a
+machine: there is no fallback either way.
+
+`Route.targets(machines)` is the one function that makes a machine's SSH arguments: a `runner.Target` of its identity,
+its one address, the account a run logs in as, `ssh_executable`, and the person's `vm_ssh_options` for it (the run's,
+else `client.yml`'s for that machine, else for every machine); where the route goes through the host and the machine
+brings no jump of its own - a `ProxyJump`, a `-J` or a `ProxyCommand` other than `none` among those options, or in what
+`ssh -G` resolves for its address from the person's own `~/.ssh/config` - the hop's `ProxyCommand` to its own address,
+after the product's options, which `ssh` keeps since they come first (`target_for`). Only a Proxmox VM takes the hop.
+Before anything connects, each machine's own `ssh` is asked with its whole line and no configuration file which proxy
+it takes, and any other than the route's is refused (`held`). Where any takes the hop, its login is made, once a run,
+then one forward of its own to the first of them by name (`Connections.forward`): a host that refuses to forward
+there, or an `ssh` that cannot use it as a hop, stops the run, its sentence naming the account `host.yml`'s `jump`
+gives; a machine that says nothing to the forward, or a login for it that does not finish, is said once and stops
+nothing, the machine failing alone when it is first reached. `Route.ready()` makes sure of the shared connection again
+wherever its login was made, before a step that reaches many machines at once and after a wait on a person, and fails
+no machine: a hop that is gone shows as each machine not answering. The run says once, as its report, how the machines
+are reached through the host (with `aw status`, the printer's), each machine reached by a jump of its own, and each of
+the connections' notes. `Route.proxy_jump` is the hop as an alias's `ProxyJump` names it, only once its login was made,
+so an alias gains it only through a hop that was checked. Every `ssh` for the hop itself is `route.py`'s, under its hard
+limits; never `-O exit`.
+
+`tests/unit/test_aw_routes.py` holds it on a whole fleet folder, the host's VMs and the host itself stand-ins
+(`tests/unit/aw_machine.py`, 16.10), the host the hop at the fake's own address, carrying
+`tests/unit/test_vm_route.py`'s cases: each VM through the host after the product's options, its socket named with the
+hop, the login once at the run's start and one forward to the first VM by name; `auto` both ways, worked out at each run;
+a login refused, forwarding prohibited and `ssh` failing to use the host each stopping the run before any VM is
+reached; a VM that says nothing said and stopping nothing; a jump of a VM's own, from its options or the person's
+configuration, and one every VM is given, which puts the login off for good; a line that would lose the product's
+options refused before anything connects; a stale shared connection made again. And a configure through the stand-in
+hop, layer 1's own `ssh` riding it, which with the hop refused stops before any connection to the VM; the route this
+computer's own for each host; only a VM taking the hop; the notes said once; and two rules, every fleet a test makes
+pinning `vm_ssh_route: direct` (`tests/unit/fleet_fixture.py`), and no module of `engine/` but `routes.py` making a
+`Target`, by a scan.
 
 ## 16.5 `pve/` — the typed Proxmox client and the one table of privileges
 
@@ -1024,10 +1140,13 @@ authenticates by public key alone, the Proxmox host's too: today's Ansible conne
 authentication, and those are added only if someone asks. `ControlMaster=no` means a child rides a master the engine
 opened in the shared directory (`connections.py`'s `ensure`), or connects alone where none lives, and is never a master
 itself. The hop's own `ssh`
-keeps `LogLevel=INFO`, which route.py pins because it reads `ssh`'s words, and the new engine's pins `ForwardX11=no` and
-`PermitLocalCommand=no` first on every line it is run with, the `ProxyCommand` a machine is given among them
-(`route.hop_settings`' `pinned`, which today's callers do not pass): a master the hop's open makes, or a `ProxyCommand`'s
-`ssh` that finds none live and becomes one, would otherwise run a person's `LocalCommand` here. `ansible_vars(target)` gives layer 1's
+keeps `LogLevel=INFO`, which route.py pins because it reads `ssh`'s words, and the new engine's pins `ForwardX11=no`,
+`PermitLocalCommand=no` and `ClearAllForwardings=yes` first on every line it is run with, the `ProxyCommand` a machine
+is given among them (`route.hop_settings`' `pinned`, which today's callers do not pass): a master the hop's open makes,
+or a `ProxyCommand`'s `ssh` that finds none live and becomes one, would otherwise run a person's `LocalCommand` here,
+and `-W` clears forwards only where a person's configuration says nothing of it, so their `ClearAllForwardings no`
+would have the `ProxyCommand` and the forward check open each `LocalForward`, `RemoteForward`, `DynamicForward` and
+`Tunnel` they give the host. `ansible_vars(target)` gives layer 1's
 Ansible child the address, the port, the account, the program and `ansible_ssh_common_args` holding exactly the same
 options in the same order, so that its `ssh`, `sftp` and `scp` ride the same master and a jump of the person's reaches
 the file transfers too.
@@ -1101,22 +1220,29 @@ group of their own (`process_group=0`, which today's callers do not pass), so th
 run takes as "finish the step", never kills one and has its silence read as an answer, and `route`, `ensure_hop` and
 `held` are coroutines that run it off the event loop, so that the run takes the Ctrl-C at once and its other tasks go on
 while one of them waits on its `ssh`. Each `ssh` route.py
-starts, the `ssh -G` of `route_settle` and `ssh_shown` too, is started and recorded in one step under the lock
-`route.end_all` takes, and ended by the thread that waits for it, at its limit or when its caller ends; a run that is
-stopped ends them with the rest of its tree, and `end_all`, which ends every one still running and starts none after, so that no
-`ssh -G` goes on to run a person's `Match exec`, is for a caller about to end at once: today's one, `status`, starts
-none of them on its main thread, where Python raises a Ctrl-C and could raise it between a start and its record, and
-starts and records its own probes (`status/reach.py`) in one step under the lock of its own `end_all`, which a run's end
-calls before `route.end_all`. Each of those ends ends the `ssh`
-with its process group, which it leads, so that the program a person's `Match exec` started, or a `ProxyCommand`'s,
-ends with it; today's callers' `ssh`, in their own process's group, is ended by its pid alone. A run watches each for a
-stop at the terminal as it watches its own children (`route.leading`, §16.8). `route(setting, host)`
+starts, the `ssh -G` of `route_settle` and `ssh_shown` too, is checked against the door, started and recorded in one
+step under the lock `route.end_all` takes, and ended by the thread that waits for it, at its limit or when its caller
+ends; a run that is stopped ends them with the rest of its tree, and `end_all`, which shuts the door under the same lock,
+ends every one still running and starts none after, so that no `ssh -G` goes on to run a person's `Match exec`, is for
+a caller about to end at once. Each of route.py's ends ends the `ssh` with its process group, which it leads, so that
+the program a person's `Match exec` started, or a `ProxyCommand`'s, ends with it: one the `Match exec` put in the
+background too, which outlives an `ssh -G` that has exited, since a leader not yet reaped is still ended with its group
+(`route._kill` decides by `returncode`, set once it is reaped, never by `poll()`, which would reap it and leave the
+group running); today's callers' `ssh`, in their own process's group, is ended by its pid alone. An `ssh -G`'s
+standard error is read from a file, as the hop's own `ssh`'s is, so that a program its `Match exec` left holding it
+never holds the answer back to the limit; one left by an `ssh -G` that exited by itself is the person's, as their own
+`ssh` leaves it. Today's one caller of `end_all`, `status`, starts none of them on its main thread, where Python raises
+a Ctrl-C and could raise it between a start and its record, and starts and records its own probes (`status/reach.py`)
+in one step under the lock of its own `end_all`, which a run's end calls before `route.end_all` and which ends a probe by
+its pid. A run watches each of route.py's for a stop at the terminal as it watches its own children (`route.leading`,
+§16.8). `route(setting, host)`
 settles it for the Proxmox host's own `Target` - its account, or `vm_ssh_jump`'s, its port, key and `ssh` - by
 `route.hop_settings` and `route.route_settle`, as `{route, setting, hop, policy, addresses}`, and raises
 `route.HopRefused` as it is, which names `vm_ssh_route: direct`; under `auto` only where the rule would go through the
-host, and where the `ssh -G` that says where `ssh` dials for the host gave no answer - ended by a signal, or out of its
-time, whose kill is a signal too - which settles nothing (`signalled_settles=False`, where today's callers settle from
-the address as written). Where the route goes through the host and the hop's socket would pass `route.SOCKET_MOST` (a
+host, and where the `ssh -G` that says where `ssh` dials for the host gave no answer - ended by a signal, out of its
+time, whose kill is a signal too, not started, since the run is ending, or not run at all, the `ssh` program or the
+temporary file its errors are read from not made, said with what could not be - which settles nothing
+(`signalled_settles=False`, where today's callers settle from the address as written). Where the route goes through the host and the hop's socket would pass `route.SOCKET_MOST` (a
 long home), `route` refuses it in this engine's words (`LONG_HOP`), naming `vm_ssh_route: direct` or a shorter home: the
 hop is one shared connection, and none can be bound there. `target_for(job, machine,
 settled, given)` gives a machine's `Target` the person's own options for it and, where the route goes through the host,
@@ -1138,10 +1264,12 @@ made sure of: a machine that takes no shared connection, and the hop where the r
 a master opened before the key is filed would carry later runs with no key checked. `first_use(job, target)`
 makes a machine's `Target` one where the product's file holds no key under its identity (`hostkeys.kept`), its scratch
 file fresh in the run's own directory (`rundir.made`): a changing verb's first connection to a machine calls it, files
-the key it took, and only then asks `ensure`; `status`, which takes no key, never calls it. Nothing in `ssh/` tries a
-connection again. Until the engine settles its route once a run and holds every connection to it, `direct_only(settled)`
-refuses every settled route but `direct`, by name, with the sentence that names `vm_ssh_route: direct`: the workflows
-call it before their first connection to a machine, and it never dials one the rule would take through the host.
+the key it took, and only then asks `ensure`; `status`, which takes no key, never calls it. `forward(target, settled)`
+is the one forward of its own through the hop to a machine that takes it (`route.hop_forward`: a connection of its own,
+`ControlPath=none`, at `LogLevel=VERBOSE`, under its hard limit), its `ssh` in a process group of its own and off the
+loop, and answers `route.forward_verdict`'s verdict; it refuses a machine with no hop and a route that is direct. Nothing
+in `ssh/` tries a connection again. The engine settles its route once a run, and gives every machine its `Target`,
+through `engine/routes.py` alone (16.4).
 
 `tests/unit/test_aw_ssh_runner.py` holds it against a stand-in `ssh` that records its words, its environment and its
 standard input: the options and their order, word for word, for every form; the values they hold as this machine's own
@@ -1168,12 +1296,13 @@ be used stopping the run with nothing dialled, a control directory that is a lin
 refused, a long one connecting alone, said once for the machines and the host together, a first Ctrl-C sent to the
 run's group while `ssh -G` settles the route killing no `ssh` (its stand-in waiting for a file the test writes after
 the Ctrl-C, never for a time), `route`, `ensure_hop` and `held` each waiting on an `ssh` held until a task on the same
-loop lets it go, an `ssh -G` ended by a signal or out of its time settling nothing, the hop's lines holding the two pins
-first, the route through the host refused from a long home while `direct` settles there, a master's open, a machine's
-and the hop's, left out of what a run remembers, and `direct_only`; and three rules by scans: no control command but
-`-O check` in the new subpackages, never `-O exit`;
-nothing in `ssh/` tries a connection again; and only `ensure` opens a master, with the kind that carries no marker,
-an f-string's `ControlMaster` and ssh's flags run together (`-NM`) read too.
+loop lets it go, an `ssh -G` ended by a signal or out of its time settling nothing, the hop's lines holding the three
+pins first, the route through the host refused from a long home while `direct` settles there, a master's open, a
+machine's and the hop's, left out of what a run remembers, and the forward, `route.hop_forward`'s, in a group of its
+own and only for a machine that takes the hop; and three rules by scans: no control
+command but `-O check` in the new subpackages, never `-O exit`; nothing in `ssh/` tries a connection again; and only
+`ensure` opens a master, with the kind that carries no marker, an f-string's `ControlMaster` and ssh's flags run
+together (`-NM`) read too.
 
 ## 16.7 `vendors/` — one HTTPS transport, Tailscale's calls, verified downloads
 
@@ -1498,7 +1627,8 @@ and one rule: of the new engine, only `downloads.py` reaches `openpgp` - by an i
 ## 16.8 `runs/` — a run's record and text log, the locks, a detached run
 
 `lib/claude_vm/runs/` is where a run goes: its one record and its text log, the kernel's file locks the run holds, the
-run's end on a signal, and a run detached as the same program in a session of its own. It imports
+run's end on a signal, a run detached as the same program in a session of its own, and the run as a person reads it,
+from the stages its verb declares and the events it emits, drawn as today's runs are. It imports
 `schema/`, the printer of a command among it for the line that cancels a run, and `fleet/`, and nothing of `cli/`,
 `engine/` or `control/`, and no pydantic.
 
@@ -1919,6 +2049,152 @@ first as `readpassphrase` does (SIGTTOU), and `route.py`'s `ssh`; and a run at a
 controlling one, whose child of kind `ssh`, in a group of its own in the run's session, asks nothing for three seconds
 starts no `ps`, counted by a stand-in first on its `PATH`.
 
+**A run as a person reads it: `stages.py` and `model.py`.** A verb declares what its run is made of, and its workstream
+writes the declaration: `Declared(title, stages)`, each `Stage` with a key, which the run's events name, the label a
+person reads, its `Step`s (each a key and a label), whether its work is each machine's (its rows mark each machine; the
+template's and the golden template's are the host's and mark none), and whether it is quiet (counted, and drawn only
+once something in it failed). Keys are lower-case words joined by hyphens; a stage declares every step its events may
+name, or none. Pure data. `stages.DEPLOY` is `deploy`'s, with today's labels (`lib/claude_vm/run/recipes.py`): template,
+provision, configure, SSH aliases, sign in (Claude, GitHub, Tailscale), editor (today's window's ten steps), a quiet
+finish, golden template.
+
+`model.Run(declared, now, machines)` takes each event of the run in its own process, `feed(event, now)`, the time given
+by its caller, so nothing in it reads a clock, a file or the terminal, and nothing is kept between two processes; it
+imports nothing of `tui/`, which draws it. A machine is keyed by its identity (`agent-warehouse-<SMBIOS UUID>`), as
+`job.json`'s `machines`, a machine's `end` and layer 1's step events name it: one key for every event of a machine. The
+name a person chose rides beside it, as an event's `name` (layer 1's steps carry it) or as the run's machines given as a
+mapping of identity to name; the model keeps each identity's name (`names`, `name(machine)`), and a drawer says the name
+wherever it says a machine. Every emitter passes the identity: an event whose machine is the name the run keeps for
+another key, or whose `name` is another key of the run's, is refused, so one machine is never two rows drawn under one
+name. The events it reads, their text plain as `emit` makes it (a tab, a line break and Unicode's format characters
+stay, and a drawer makes them visible):
+
+| Event | What the model makes of it |
+|---|---|
+| `stage`, its text a stage's key | No `outcome`: the stage begins. `outcome` done, skipped or failed (with `why`): it ends, and so does whatever of its steps is still open for it |
+| `step`, its text a step's key, `stage` its stage | Begins or ends that step as a stage does; its start begins its stage where that had not begun for its machine, never one that has ended for it (its failure and its time kept) |
+| `step` that names no stage | A line of a machine's work (each of layer 1's events): kept as that machine's latest line, beginning and ending nothing |
+| `report` | Kept whole, in order, to be printed above the region |
+| `waiting` | Opens the wait of its machine and its `section`, in place of one open; an empty text ends that wait alone |
+| `next` | A line of NEXT STEPS for its machine and `matter`; an empty line removes it |
+| `end` | With a machine: its outcome, the stage it reached (`stage`, else its own last `stage` event, as the job's record keeps it), why, and what of it is open ends (done, failed, stopped). With none: the run's end; everything open ends, done where the run succeeded and stopped where it failed or was cancelled, and no event is taken after it |
+
+A `stage` or a `step` is for one machine, or with no machine for every machine of the run: a machine with no part of its
+own in a stage or a step reads every machine's part where that began before the machine's own end, by the order the
+events came in, so a machine that has ended takes no part in a stage begun after it; its own begin while that part runs
+takes the part's start, so its time in the stage goes on. A stage that ended reads failed for a machine where a step of
+it failed for that machine, and for the run where one did for any: the failure wins, as today's. A wait for the person
+is one with no section (a short section's wait, `locks.section`'s, is for another run); a wait also ends when its
+machine ends, at the cancel (`cancel(now)`, when a person stops the run: nobody is asked any more) and at the run's end.
+So a clear of one machine's wait, or of a wait with no section, never ends another machine's or a section's, where the
+job's record keeps one wait for the whole run. No count of tasks is guessed: a stage or a step is done when its event
+says so, and one still open at the run's end is done where the run succeeded and stopped where it failed or was
+cancelled: cut short, never failed, since what failed said so itself. An event of a stage the declaration lacks, of a
+step its stage does not declare, of a kind the job lacks, an ending other than done, skipped or failed, a NEXT STEPS
+line with no matter, a name that is no str, a machine named by the name the run keeps for another key or a name that is
+another key, and anything after the run's end are refused before anything is kept.
+
+What a drawer reads: `state(stage, step)` (to come, running, waiting, done, skipped, failed, stopped), `mark(machine,
+stage, step)` and `marks(stage, step)` (each machine's, none for a stage that is not each machine's), `running()` and
+`running_stage()`, `seconds(now, stage, step, machine)`, the waits (`waiting()`, `waiting_for_you()`, `waited(now, ...)`
+for the person's time), `reports`, `failures` (each said once: a step that ended failed; a stage that ended failed for a
+machine with no failure of it said for that machine, or for every machine where none of it was said or where it cut
+short a part still open; a machine that ended failed with nothing of it failed before, or where its end cut short a
+step still open or a stage in which no failure was said for it; and the run's own `why`, where it ended failed with
+nothing failed before or where it cut short a part still open; so a machine that ends failed only because of a failure
+already said, a step's of the stage it is in among them, says nothing twice, nor does a run that fails only because its
+machines did, with nothing left open), `outcomes` (each machine's), the run's `outcome`, `exit` and `why`, `latest`,
+`names` and `name(machine)`, and `next_steps()`: NEXT STEPS by machine, by the name a person chose as today's orders by
+VM name, the run's own first, then by matter in today's order, each line once, through
+`lib/claude_vm/run/next_steps.py` as it stands.
+`tests/unit/test_aw_run_model.py` holds it with canned runs (one machine, three, one failing in configure, one waiting for
+a sign-in, one cancelled), each event's effect, every refusal leaving the model as it was, a run fed by a job's own
+`emit`, and each rule above with a test of its own.
+
+**The run drawn: `view.py`.** `View(run, started_at=..., title, log, host, check)` draws the model as today's runs are
+drawn, with `tui/screen.py`'s lines, palette and cut and `tui/run.py`'s module-level functions (its marks, a report's and
+a failure's lines, a report's first sentence) and its two helpers for a summary's lines, as they stand: `tui/run.py`
+draws today's model of Ansible's tasks, whose counts, bars and windows of tasks the new model has not, so no base class
+is shared and today's file is unchanged. It gives `frame(now, cols, rows, glyph, color)`: the header (the run's title,
+its host beside a second, the clock it started, a dry run), every stage drawn but a quiet one where nothing failed, each
+row its mark, its label and its time at the right edge and, where the run has two machines or more and the work is each
+machine's, each machine's mark (`alpha ✓ · beta ⠴ · gamma ○`, or their count where they do not fit; a machine that has
+ended is to come, `○`, in a stage begun after its end); under the running
+stage its steps, and under the stage or step under way each machine's latest line of work (`latest`, where today's
+window of tasks stood) and each wait for another run's section, with the time since; a wait for you on the stage's row,
+with what the run waits for, whose and since when; folded to the height as today's (the steps to come, then the stages to
+come, on a line each); a run of one stage drawn as its steps; and a footer (the run's clock, the stage or step it is at,
+waiting for you, stopping once a person stopped it, the log). `title_text(now)` says where the run is, waiting for you, or
+how it ended (done, failed, stopped), with no percentage, since nothing counts tasks. `ended_lines(now)` gives a line as
+each step and stage ends, and as each wait begins, for output that is no terminal, in today's columns and the order they
+happened: a stage of each machine's work is said once every machine of the run is through it or ended (or the run is
+over), so a fleet whose machines reach a stage one after another says it once; a wait is said once, with its stage and
+step, whose and what it waits for, a wait for you said so (`⏸ sign in / Claude ... waiting for you · alpha: Approve the
+sign-in in your browser`), a short section's in its own words. `above(cols, color)` gives what is said above the region
+since its last call, in the order said: each report whole, under its machine, wrapped and never cut, and each failure
+with where, whose, why and the log, the run's own among them. `summary(now, cols, color, next_steps)` gives how the run
+ended (done; done with the machines that failed; failed, and where, with the run's own why in place of the clock where
+it failed of its own error; stopped, and where), each stage's mark and time with each machine's mark and its steps' times and your time in
+them, what it never reached, each machine's reports a line each (the run's own under THIS MACHINE) but what NEXT STEPS
+says whole, and the totals; NEXT STEPS itself is the caller's to print after it, as today's run prints it. No line of a
+frame or a summary is wider than `cols - 1`. A machine is said by the name a person chose (the model's `name`), never by
+its identity, wherever a machine is said: the title, the marks, a line of work, a wait, a report's head, a failure's
+whose and the summary's headings. What the events said is made visible before it is drawn, as today's engine makes every
+report: a wait's words, a line of work and a name one line (`text.one_line`: no line break, tab, control or format
+character), and each line of a report or a failure visible (`text.visible_text`), its tabs expanded and its blank first
+and last lines dropped. Nothing in it prints, reads a clock, a file or the terminal: the caller, the live view, prints
+what it gets. Provision's row says no VM ID or address: nothing declared carries them, and the
+run's report that the machine is up says its address above and under the machine in the summary.
+`tests/unit/test_aw_run_view.py` holds it with canned runs, each timed as the matching run of today's
+`tests/unit/test_run_view.py` and compared with it row for row where the two have the same stages, at every width and
+with `tests/unit/vt.py`, which counts no line wrapped at 80 or 100 columns, and each rule above with a test of its own.
+
+**The live view: `live.py`.** A run draws itself, in its own process, from the events it emits: no event file, and no
+other process redraws it (following a run from another terminal reads its text log). `Live(job, declared, stream)`, made
+in the run's thread once its job exists, listens to the job's events, feeds each to the model at its own clock
+(`time.monotonic()`, never the event's wall-clock time) and says the run in one of three ways, decided at its start.
+Where the stream is a terminal that can take the region (`live_region.can_draw`), the view's frame is drawn on the
+stream through the one live region every live output shares (`tui/live_region.py`'s `LiveRegion`, given a small
+`Display` of its own, as the status engine gives it one: a lock, `display()` and the two prompt methods, which refuse,
+since a run's questions are asked by a module of their own that steps the region aside): redrawn after each event and
+ten times a second for the spinner, the terminal's title saying where the run is, the echo off while it draws; what is
+said above (`View.above`: each report whole, each failure) printed above the region after each event; and while it
+draws, standard error said above the region too, a whole line at a time, so that the ladder's `stopping` line at a
+Ctrl-C, or a warning, never lands inside the region. Where the stream is no terminal, what is said above and a line as
+each step and stage ends (`View.ended_lines`). With any `-v` (`RunWords.verbosity`), each event as one line, its kind,
+machine, text and data (`streamed`), and nothing drawn, as today any `-v` gives the stream. At the run's own end (the
+`end` event with no machine, which `attached.py` emits last, after the terminal is put back) the region goes and the
+echo comes back, standard error is the run's own again, and the summary is printed with NEXT STEPS after it, whole, in
+the `#` block every run ends with (`text.banner`, in the palette's yellow); with `-v`, NEXT STEPS alone. A wait for you
+that begins rings the bell, and so does the end. A person's stop (the run's `Context.cancelled`, which the first Ctrl-C
+sets and no event carries) reaches the model at the next event or frame (`Run.cancel`), so the footer says the run is
+stopping. An event the model refuses (an undeclared step, a malformed end) is said in one line on standard error and
+left out: the run goes on, and every listener after the view still hears it. Nothing in `runs/` writes an escape
+sequence or reads the terminal itself: the region, the palette, the title and the echo are `tui/`'s. The model's
+machines are the job's own, `job.json`'s `machines`, by identity, the key every event of a machine names, each with the
+name a person chose where the caller gives it (`names`): the record keeps identities alone, and the view says a machine
+by its name. A job has one view: a second is refused (`RuntimeError`), the first keeping it. What the view says in the
+run's thread, each event's lines and standard error's lines above the region, is said whole, a Ctrl-C, a SIGTERM and a
+SIGHUP held off meanwhile and each delivered once it is said (`live_region.uninterrupted`, which also holds each of the
+region's writes and its count of the lines drawn): the ladder raises from its handler wherever the run's thread is, and
+a frame drawn but not counted would be left above the summary, an erase not counted would wipe lines said above it, and
+a line counted as said but not written would be lost. Once a write to the stream fails nothing more is written there,
+and a stream whose pipe is broken (`aw … | head -1`) is pointed at `/dev/null`, so that Python's flush at the exit
+succeeds and the run ends with its own status. A question at the run's terminal finds the run's view by the job its
+`Context` carries, `Live.of(context.job)` (None for a run with no view), and asks inside `with view.aside():`, which
+steps the region aside as it does for a prompt: erased and paused, the echo on; after, the echo off again and the region
+drawn once the run has worked half a second more. `tests/unit/test_aw_live.py` holds it at a pseudo-terminal, a run made
+by `runs.run` in a child process emitting a canned run: each redraw one write, no line wrapped at 80 or 100 columns, the
+echo off while it draws and back after a return, a Ctrl-C, a SIGTERM and a SIGHUP, a report and a failure said above
+and left there, the stopping line above the region and the footer saying so, the summary and then NEXT STEPS once; a
+SIGTERM or a SIGHUP at a random moment while events flow, no frame's remains left and no line said above lost; a
+question asked aside; piped, a line as each step ends, and into a reader that leaves after the first line, the run's
+own status; with `-v`, each event a line; in its own process, with a clock of its own, that what a run says off a
+terminal is exactly what the view gives after each event, a refused event said once with the run going on, a person's
+stop reaching the model, what an event says and standard error's lines said whole with a signal meanwhile delivered
+after, a second view refused, a stream gone written no more, and nothing said after the end; and by a scan, that no
+module of `runs/` names an escape sequence or `/dev/tty`.
+
 ## 16.9 `fleet/` — the fleet's files, the settings, the secrets and the fleet's mark
 
 `lib/claude_vm/fleet/` is where a fleet's files and its state go. `paths.py`, below, says where they are; the hosts as
@@ -2133,7 +2409,7 @@ the template's ID has the table's default, and a host may set its own), taken al
 reader there. It returns the host, its fields and anchor, and with several hosts the others' names and
 addresses a run keeps apart from its machines. What a host's files say is that host's problem, said in its place, and a
 run against another goes on. `make_current` writes `current_host` through `overrides.set_current`, held to a host of the
-fleet that can be used. `write(layout, name, expect, change=..., anchor=...)` is `host.yml`'s one writer, and the
+fleet that can be used; `init` writes it there too, for the host it sets up where none is current. `write(layout, name, expect, change=..., anchor=...)` is `host.yml`'s one writer, and the
 anchor's: a compare-and-swap on the digest of what `Layout.state` read (the host's `host.yml` and its anchor, read under
 the lock a write takes), under `store.locked` on the host's folder, every field held to what the reader takes before
 anything is written, then read back through `fields` and `anchor`; never through a link, its folders made and held
@@ -2145,8 +2421,11 @@ stopped after any step leaves readable: a first anchor is staged beside the host
 the staged one is it, and where it gives none, the staged one is no anchor; one taken out goes the other way; and one
 put in the place of another leaves the old beside the new kind or the new beside the old, the fingerprint the new one
 records written first and the one it drops last, each holding the host to no more than one of the two. The next write
-puts right what a stopped one left. `tests/unit/test_aw_fleet_host_writer.py` holds it, a run stopped after each step of
-each kind of change among its cases. A `Host`'s `local_file`, `vault_file`, `hosts_file` and `sources` name today's
+puts right what a stopped one left. A `host.yml` that gives a kind beside no anchor and none staged, whose anchor a hand
+took out, every reader refuses, naming `init` as the way back; `Layout.state` gives it as a host that keeps none, so
+that a write that keeps an anchor, or none, mends it, and a write that leaves the anchor as it is is refused.
+`tests/unit/test_aw_fleet_host_writer.py` holds it, a run stopped after each step of each kind of change among its
+cases. A `Host`'s `local_file`, `vault_file`, `hosts_file` and `sources` name today's
 inventory and are read by no module of the new engine. `tests/unit/test_aw_fleet_hosts.py` holds it: today's cases of
 the layout and the choice on the new folders, each field's rule with no value said, the anchor beside its kind, the one
 writer of the current host, the literal list of `host.yml`'s fields, and the scan for today's files.
@@ -2273,27 +2552,71 @@ of that Ansible child is the one code of the new engine that imports `ansible`. 
 the child's own configuration names it.
 
 **The helper, sent on standard input.** The helper is one Python program for a machine's own `python3`, held to Python
-3.9's syntax and to the standard library, and never installed: each use sends it whole on the machine's standard
-input. `lib/claude_vm/guest/bundle.py`'s `script(entry, asked)` packs its sources into one text after a mark on a line
-of its own (`MARK`), each defined in memory under the module name it is imported by, and ends with a call of the
-dispatcher, `lib/claude_vm/guest/helper/main.py` (`helper <verb> [words]`), handed the verb, its words and what it is
-asked, as JSON inside the text and never on a command line. The command line holds the bootstrap alone (`command()`:
-`/usr/bin/python3 -I -B -c` and `BOOTSTRAP`), which reads standard input whole and executes it from the mark: what comes
-before it, a password's line that `sudo -S` was handed and left there, is dropped unread, and since the mark is looked
-for after a newline, which such a line holds only at its end, no part of one is ever executed or said back. Its one verb
-is `probe`, today's status probe unchanged, with its fixed list of reads; a verb it does not know, a word too many or an
-ask that is not a JSON object is one line on standard error and exit status 2, nothing run. The sources are read by
-`sources()` alone, the one function of `lib/claude_vm/` outside `status/` that names `playbooks/module_utils/`: the
-probe's three files stay there until the cutover, since today's Ansible modules import them as `module_utils`, and
-`sources()` finds them from the package's own place, two folders below the checkout's top, never the working directory.
-A release is a checkout of a signed tag, so it holds the same files; the cutover moves them into `guest/helper/` (card
-K28), and `sources()` then reads the package's own files alone. The script defines `ansible` and `ansible.module_utils`
-as empty packages, so that the probe's own imports resolve on a machine with no Ansible. Today's `just status` bundles
+3.10 and to the standard library, and never installed: each use sends it whole on the machine's standard input.
+`lib/claude_vm/guest/bundle.py`'s `script(entry, asked)` packs its sources into one text, each defined in memory under
+the module name it is imported by, and ends with a call of the dispatcher, `lib/claude_vm/guest/helper/main.py`
+(`helper <verb> [words]`), handed the verb, its words and what it is asked, as JSON inside the text and never on a
+command line. The text has a marked end (`frame`): a newline, then a line of its own, `MARK` and the script's length in
+bytes, then that many bytes. The command line holds the bootstrap alone (`command()`: `/usr/bin/python3 -I -B -c` and
+`BOOTSTRAP`), which first prints `STARTED`, a line of its own, so that its caller knows the machine's Python ran (and
+that `sudo` let it); then reads standard input a line at a time up to the mark's line, reads exactly the length it says,
+and executes that. What comes before the mark's line, a password's line that `sudo -S` was handed and left there, is
+read and dropped, never executed or said back: the mark's line is the whole of a line, and such a line holds a newline
+only at its end. What comes after the script is the verb's own standard input, which it reads on from where the
+bootstrap stopped (`sys.stdin.buffer`), never compiled with the script; no whole script is one line on standard error
+and exit status 2, nothing executed. Its one verb is `probe`, today's status probe unchanged, with its fixed list of
+reads; a verb it does not know, a word too many or an ask that is not a JSON object is one line on standard error and
+exit status 2, nothing run. The sources are read by `sources()` alone, the one function of `lib/claude_vm/` outside
+`status/` that names `playbooks/module_utils/`: the probe's three files stay there until the cutover, since today's
+Ansible modules import them as `module_utils`, and `sources()` finds them from the package's own place, two folders
+below the checkout's top, never the working directory. A release is a checkout of a signed tag, so it holds the same
+files; the cutover moves them into `guest/helper/` (card K28), and `sources()` then reads the package's own files alone.
+The script defines `ansible` and `ansible.module_utils` as empty modules, each source put in `sys.modules` before the
+one that imports it, so that the probe's own imports resolve on a machine with no Ansible. Today's `just status` bundles
 the same three files with `lib/claude_vm/status/reach.py`'s `probe_script`, which this module neither changes nor
-imports, since today's product never imports the new engine: the two print the same document for the same ask.
-`tests/unit/test_aw_guest_helper.py` holds that against today's stand-in VMs and through the SSH runner to a stand-in
-machine, with the sources' syntax and imports, the scan of what names the folder, and `ALLOWED` bounding every program
-the bundled probe runs.
+imports, since today's product never imports the new engine: the two print the same document for the same ask. The floor
+is held by a run, not a parser's flag: `tests/unit/test_aw_guest_helper.py` runs the script on a Python 3.10
+(`python:3.10-slim` under docker where it is pulled, as on a lane, or a `python3.10` of the computer's, the test skipped
+where neither is), which compiles every carried file with its own parser, finds each import in its own standard library,
+runs the probe and hands a verb what follows the script; and ruff's rules that would write past 3.10 (UP017, B905) are
+kept off the helper's folder, which `lib/**`'s `py313` would otherwise reach. The rule `just status` rests on is held
+over the whole bundle at run time: the script started by a test-only bootstrap that first sets an audit hook (PEP 578),
+every program its Python starts one of `ALLOWED`'s reads or `git_checkouts.py`'s, every file opened without a flag that
+writes, no file-system write; beside it, statically, each carried file starts a program only in the functions named with
+what each starts, those the probe never reaches among them (`process_argv`, `running_claude`, `overwrites`). The same
+file holds the script against today's stand-in VMs and through the SSH runner to a stand-in machine, with the sources'
+syntax and imports and the scan of what names the folder.
+
+**A helper verb run on a machine.** `lib/claude_vm/guest/remote.py`'s `helper(job, target, verb, words, ...)` is the one
+way the engine sends a program to a machine: it sends the script, always, then `stdin`, the verb's own input, after its
+marked end, over the SSH runner (§16.6), under the runner's limits, today's (`limits.seconds` the call's whole time); so
+no word of the verb's, nothing it is asked and nothing of its input is ever on the argument list of the `ssh` child. As
+root (the default) it goes through `/usr/bin/sudo` by its path, under `/usr/bin/env LC_ALL=C` so that sudo's words are
+its own: `sudo -n` first, and only where that is refused for want of a password (sudo's `a password is required`) and
+the caller's `password()` gives one, a `Secret`, the same input once more with `sudo -S -p ''` and the password's line
+in front. One `-S`, never a second: a wrong password costs sudo's three attempts, the lines after it read as the next
+two, and may lock an account where PAM counts them; and where sudo asks nothing, no password is sent. The password is
+read from its `Secret` by the runner alone; nothing else secret follows the helper, so `stdin` is bytes and never a
+`Secret`. What comes back is an `Answer` - the verb ran and ended by itself: its exit status, each line after the
+bootstrap's parsed as JSON, NaN, Infinity, a number past a float and a nesting past 64 levels refused, every string in
+it, keys too, made one plain line (`text.one_line`), and what it said on its standard error as one plain line - a
+`NotRun` - it never started: sudo refused it, or the machine's interpreter could not be run - or a `NotAnswered`: not
+reached (ssh's 255, or nothing said within its time), or out of its time, ended with what the run started for it, the
+lines it sent before kept where every one parses; or more than it may send, a line that is no JSON, or no first line of
+the bootstrap's, refused whole. `lib/claude_vm/guest/states.py`'s `read(job, target, parts, settings=...)` runs `probe`
+for the parts asked (`system`, `claude`, `github`, `work`, `tailscale`) and returns today's
+`lib/claude_vm/status/found.py`'s records of its answer (`ssh_found`), the parts not asked left out, so that a layer-2
+step and status say each state by one definition, today's, which `tests/unit/test_status_vms.py` holds to the roles' own
+tasks; `settings` is one machine's in the shape status keeps, the probe's ask under `asked`. It runs as root only where
+a part root reads is asked (Tailscale's), and where sudo refuses, as the machine's user once more, root's part said not
+read, as today's `just status` does; every other read is the user's, with no `sudo` at all. found.py is reused as it
+stands, one name taken from it, so `states.py` is one of the modules `tests/unit/test_aw_vendor_trust.py`'s `CONTEXTS`
+names (today's `status` makes a TLS context elsewhere), and no module of Ansible is loaded.
+`tests/unit/test_aw_guest_remote.py` holds it on F30's stand-in machines: each bound, each refusal and each answer
+above, the tree of a verb out of its time ended (`claude_vm.proc`'s), the command line held to the bootstrap with every
+canary of a verb's words, its ask, its input and the password in no word of `ssh`'s and no file of the machine's,
+`sudo`'s rule call by call, the states equal to `found.py`'s records of today's probe on the same machine, and a layer-2
+step that asks whether Claude is signed in, in a Python of its own, with no Ansible loaded.
 
 **Layer 1's child.** `lib/claude_vm/guest/layer1.py`'s `run` converges one machine with one `ansible-playbook`, started
 through `children.start` as an `ansible` child of the run, in a session of its own: it has no terminal, a terminal's
@@ -2303,9 +2626,26 @@ read end the run reads while the child runs; what it prints goes to a file of it
 64 KiB come back, plain, with its exit status. Two files go into the run's directory: `layer1.cfg`, one for the run, and
 an inventory of one host for each machine, `inventory-<identity>.yml`. The configuration names one stdout callback and
 no other, one fork, facts kept under `ansible_facts`, pipelining, the `yaml` inventory plugin alone, this checkout's
-`roles/`, Ansible's local temporary files in the run's directory, and `ssh_args` set empty, since Ansible's default
-would put `ControlMaster=auto` ahead of the host's options and make the child a connection's master; no collections path,
-since layer 1 calls `ansible.builtin` alone. The one callback named is the product's, `aw_events`, in
+`roles/`, Ansible's local temporary files in the run's directory, and every folder Ansible searches for a plugin or a
+collection: the product's own (the callback's, and today's `filter_plugins/`, whose `plain_text` and `sshd_match_spec`
+the roles call) and, for every other kind, an empty folder of the run's directory, Python's path not scanned for
+collections, so that nothing under the caller's home or `/usr/share/ansible` is searched (a vars plugin in
+`~/.ansible/plugins/vars` runs without being enabled), but for one folder, for now. **Until F6a** (the owner's answer
+of 2026-11-23), the collections' path is the checkout's own folder of Galaxy collections, the one today's product's
+runs read and `just install` fills from `requirements.yml`, under the caller's data folder: three tasks of the system
+play's roles call a collection's module, which ansible-core resolves as the play loads, so with no folder of
+collections named the product's own child cannot load the play at all. `checkout_collections` asks `tools/env-run
+--collections` for it, a `program` child of the run given only the run's `PATH`, `HOME` and `XDG_DATA_HOME`, so that
+it is found as every recipe finds it and never worked out a second way; an answer that is not one absolute path, or
+none within 30 s, is refused before anything is written. For that time this folder is the one place under the caller's
+home that Ansible searches: it holds the collections pinned there, and a collection's vars plugin runs only where it
+is enabled, which the configuration enables none of. F6a, once built-in modules replace those three, takes the folder
+out, and the collections' path is the run's empty folder again. Ansible still adds the play's own folders beside it
+(`playbooks/library/`, `action_plugins/` and `module_utils/`, today's) and each role's. `ssh_args`, the one place ahead
+of Ansible's own words to `ssh`, holds `-o PreferredAuthentications=publickey -o GSSAPIAuthentication=no -o
+HostbasedAuthentication=no`, a key and no other way to log in, as the SSH runner offers, and never Ansible's default,
+which would put `ControlMaster=auto` ahead of the host's options and make the child a connection's master. The one
+callback named is the product's, `aw_events`, in
 `lib/claude_vm/guest/ansible/callback_plugins/`, which only this configuration names. The one host is named by the
 machine's identity, never the name a person
 chose, which is the variable `aw_name`; its variables are the address and the account, `/usr/bin/python3` and
@@ -2313,24 +2653,60 @@ chose, which is the variable `aw_name`; its variables are the address and the ac
 options first, `StrictHostKeyChecking=yes` against the product's own known-hosts file under the identity, the shared
 socket with `ControlMaster=no`, so that the child rides the master the run opened, and the hop only where the target
 carries one. Ansible's ssh connection puts words of its own ahead of them, none of them the host key's: the port, the
-account, a connect timeout of 10 s, keyboard-interactive and password authentication off, and `PreferredAuthentications`
-with GSSAPI and host-based ahead of public keys, which outranks the runner's public keys alone.
+account, a connect timeout of 10 s, keyboard-interactive and password authentication off, and a
+`PreferredAuthentications` with GSSAPI and host-based ahead of public keys, which the configuration's `ssh_args`, ahead
+of it, outrank.
 The child never takes a key: a target whose identity has no key filed is refused by name before anything is written,
 naming the line that files it, and so is a first use's target, the Proxmox host, an identity that does not start
 `agent-warehouse-`, and an inventory value that would open a template, since Ansible templates an inventory's values.
 The environment is an allow list: `PATH`, `HOME`, `LANG` and `SSH_AUTH_SOCK` of the caller's, then `ANSIBLE_CONFIG`
-naming the configuration, the untrusted-template switch at `error`, the events pipe's descriptor
+naming the configuration, the untrusted-template switch at `ignore`, Ansible's own default pinned (an untrusted template
+is handed back as its text and never rendered; `error` would fail every task that reads a machine's output holding `{{`,
+for no protection more), the events pipe's descriptor
 (`AGENT_WAREHOUSE_EVENTS`), `ANSIBLE_VERBOSITY` only for a run given `-v`, and the job's marker; no other `ANSIBLE_*`,
 `PYTHON*` or exported stdout callback reaches it. The command line gives the variables only as `-e @<file>`, never
 `key=value`, `--tags` with the parts asked for, and `--check` and `--diff` where asked. A call that ends while its child
 runs (cancelled) ends the child with its tree (`claude_vm.proc`), its detached task worker among it. Only a test passes
 `test_connection`, the host variables of a test-only connection: `local` for a play of one task on a stand-in machine,
-`community.docker.docker` for a Molecule container. `tests/unit/test_aw_layer1.py` holds it: the configuration read back
-by `ansible-config dump --only-changed`, a play of one ping on a stand-in with its child in the run's registry, the
-environment as a task's module sees it, each refusal before anything is written, SIGINT to the child's group and a
-cancelled call each leaving nothing, the words Ansible's own ssh connection gave the stand-in `ssh` held by this
-computer's `ssh -G` over a `Host *` that loosens them, and scans that the argument list never holds `key=value` after
-`-e` and that no product code passes the test-only connection.
+`community.docker.docker` for a Molecule container, with the folder of collections that connection is found in beside it
+(`test_collections`), named in place of the checkout's. `tests/unit/test_aw_layer1.py` holds it: the configuration read
+back by `ansible-config dump --only-changed`, every folder ansible-core's own definitions search under its home named,
+a run's folder of collections the one `tools/env-run --collections` names for the run's environment, which is given
+only what it reads, and an answer of it that is no folder refused, a vars plugin under the caller's home never run, a
+play of one ping on a stand-in with its child in the run's registry, the environment as a task's module sees it, each
+refusal before anything is written, SIGINT to the child's group and a cancelled call each leaving nothing, the words
+Ansible's own ssh connection gave the stand-in `ssh` held by this computer's `ssh -G` over a `Host *` that loosens
+them, a key alone among them, and scans that the argument list never holds `key=value` after `-e` and that no product
+code passes the test-only connection or its folder of collections.
+
+**The system play.** `playbooks/system.yml` is layer 1's one play: one play over the one host of the inventory the
+engine writes, which runs today's three system roles, `common`, `vscode_server` and `dev_tools`, as they stand and under
+today's tags (`lib/claude_vm/guest/system.py`'s `PARTS`: a part asked for is a `--tags`, and Ansible checks every role's
+arguments against its spec under any tag), after the opening tasks of today's guest play in `playbooks/configure.yml` -
+the wait, the base's check by `raw`, the facts, cloud-init's wait and root's temporary directory - copied as they stand.
+Its first task is today's check of the options in effect (`playbooks/tasks/host_keys.yml`'s), made whole: each variable
+of the connection - every variable of Ansible's ssh connection and of `sudo`, the connection's name, the interpreter and
+become's own, held to ansible-core's own documentation - is the inventory's the engine wrote, as written, or set
+nowhere. It is read as the host's own variables are, so that an extra variable, a variables file beside the play or a
+vars plugin that would loosen the host key's checking or replace the program fails it by name before anything
+connects; the play's own vars and its roles' are none of those, and the ratchet holds every file the play reaches to
+setting no `ansible_` variable. `system.variables(path, document, secrets=...)` writes the play's variables through
+`variables.write` alone, after refusing by its name a setting the engine cannot serve yet: `common_user_passwordless_sudo`
+other than true, which needs a become password that no play is handed before F24. Layer 1 is held to state modules:
+`tests/unit/test_aw_layer1_ratchet.py` walks every task file the play reaches (`golden.reached`'s walker, the roles'
+handlers with them) and fails on a `command`, `shell`, `raw`, `script` or `expect` its list gives no reason, on a module
+outside `ansible.builtin` but the three F6a replaces with built-in ones (`ansible.posix.authorized_key`,
+`ansible.posix.sysctl`, `community.general.npm`), and on any file that sets an `ansible_` variable. Until F6a those three
+need their collections, from the checkout's own folder that layer 1's configuration names for now (above), or a
+test's in its place, the scenario's. The `system` scenario
+(`molecule/system/`, [§11.3](testing.md#113-playbook-scenarios--just-test-integration-and-provision)) converges a
+container through `layer1.run` with the test-only `community.docker.docker` connection, twice, the second changing
+nothing. `tests/unit/test_aw_layer1_play.py` holds the opening tasks equal to the guest play's, a part asked for running
+that role alone, the check passing the inventory the engine wrote and failing a fact or a variables file beside the play
+by the variable's name, a machine's output holding `{{` read as its text by a message, a fact, a condition and an
+assert, the refusal, and the product's own child, started as the engine starts it, loading the play from the checkout's
+folder of collections: with none there it exits 4 at the load, unable to resolve `ansible.posix.authorized_key` (F6's
+finding), and with it the play starts.
 
 **A play's variables.** ansible-core loads an extra-variables file as a trusted source, so a string in it that holds
 `{{`, `{%` or `{#` would be rendered as a template: a setting would be code. `lib/claude_vm/guest/variables.py`'s
@@ -2425,7 +2801,16 @@ checks unless given another. The stand-in records every call in that machine's `
 its variables, never their values), and runs the command with `/bin/sh -c` in the machine's home, with no terminal (so
 `/dev/tty` fails at once, as under `sshd`), with that home, its `bin/` first on `PATH` and the test's own failing
 stand-ins next, and nothing else of the test's environment, its standard input passed through untouched; `-O check`
-and `-O stop` answer as a live master would, and a forward is recorded and never opened. `planted()` makes a VM of the
+and `-O stop` answer as a live master would, and a forward is recorded and never opened. A `ProxyCommand` other than
+`none`, the first given, is run as `ssh` runs one before the key is checked, its tokens expanded, and the connection goes
+on only where it answers as an SSH server first does; `ssh -G`, which dials nothing, is answered by this computer's own
+`ssh` by its path, given the test's own configuration (`-F` with `HOME`'s `.ssh/config`, or `/dev/null`, where the line
+gives none), since OpenSSH finds `~` in the account database and would read the developer's. `hop()` makes a stand-in
+Proxmox host the hop to the machines (16.4's routes), at one of RFC 5737's addresses or the fake Proxmox's own: its
+`-O check` and `-O stop` answered from a file at the socket's path (live, or stale for a socket nothing listens at), its
+master's open writing that file or refused as a login is, and a forward through it (`-W`) meeting, in the mode
+`hop_modes()` sets, the host refusing to forward, `ssh` failing to use it, a machine that says nothing, a login that
+never ends, or the machine's `sshd`'s first words. `planted()` makes a VM of the
 Proxmox fake that machine: its guest agent reports the machine's address on the VM's own card, and its SMBIOS UUID is
 the identity's. An adopted machine is a stand-in made without it. Layer 1 meets a stand-in only in a play of one task
 over its test-only `local` connection (`layer1_host()`), which touches only the machine's directory, since the real

@@ -801,11 +801,15 @@ good, and runs at exit, Ctrl-C included.
   exactly the lines drawn and nothing else, so no line may wrap: a frame taller than the screen keeps its
   top and its last line, with `more` saying how many it leaves out. A screen under 4 rows or 20 columns
   gets no region, since one as tall as the screen would scroll each redraw. The cursor is never hidden.
-  Each write and its count of the lines it drew hold a Ctrl-C off between them, by a SIGINT handler of their
-  own that hands the signal to the one in place right after: a `KeyboardInterrupt` in that gap left the count
-  stale, so the erase that followed missed the region, which stayed on the screen above the run's last words.
-  A signal mask would not do: it holds the signal in one thread, the kernel hands it to another, and Python
-  raises it in the main thread all the same.
+  Each write and its count of the lines it drew hold a Ctrl-C, a SIGTERM and a SIGHUP off between them
+  (`uninterrupted`), by handlers of their own that take note of each and, once the count is right and the
+  handlers in place before are back, raise each again in the order it came, so a default still ends the process
+  there: a `KeyboardInterrupt` in that gap left the count stale, so the erase that followed missed the region,
+  which stayed on the screen above the run's last words, and a program that raises from its own SIGTERM or SIGHUP
+  handler (the new engine's run, [§16.8](engine.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run))
+  left a frame's remains there, or wiped lines said above it. A signal ignored, as `nohup` leaves SIGHUP, stays
+  ignored. A signal mask would not do: it holds the signal in one thread, the kernel hands it to another, and
+  Python raises it in the main thread all the same.
 - **Everything else above it.** It wraps `Display.display`: each call erases the region, prints, and draws
   it again, under `Display`'s lock, so every write to the log takes the locks in one order. A route, given
   the call's keyword arguments, may send it to the log alone (`log_only`), which a live run does with the
@@ -815,7 +819,8 @@ good, and runs at exit, Ctrl-C included.
   `Display`'s lock to read the keys (ansible-core 2.21), and a `vars_prompt` reads with `input()`
   (`Display.do_var_prompt`). Both are wrapped: the region erases and pauses itself before the prompt and draws
   again once it returns and the run has worked half a second more (`SETTLE_SECONDS`), so questions one after
-  another - `just init`'s - show no frame between them; the spinner draws nothing meanwhile.
+  another - `just init`'s - show no frame between them; the spinner draws nothing meanwhile. A program's own
+  question steps it aside the same way, inside `aside()`, which the wrappers use too.
 - **The terminal.** Its echo is off while the region is up, and on for a prompt and at the end: an Enter
   typed during a run would move the cursor under the region, and the next redraw would leave a copy of it
   behind. A resize (`SIGWINCH`) pushes the screen into the scrollback and draws afresh, since no count of
@@ -1650,15 +1655,20 @@ that takes, and runs nothing of Ansible's.
   where ssh says `Authenticated to` once its login is done). Each reads ssh's exit status and standard error, and of
   the forward's standard output only whether its first bytes are an SSH banner, read as it comes and dropped, kept as a
   yes or no: what a forward carries is the far end's to write. A caller ended meanwhile ends that ssh and waits for it,
-  and `end_all` ends every one still running, the `ssh -G` of `route_settle` and `ssh_shown` among them, one being
-  started too, and starts none after, for a caller about to end at once (`just status`'s Ctrl-C), so that no `ssh -G`
-  is left to run a person's `Match exec`: each is started and recorded in one step, under the lock `end_all` takes. Each
-  of those ends, and the kill at a limit, ends today's callers' ssh by its pid alone, since it shares their own process
-  group, and one the new engine starts in a process group of its own (`process_group=0`) with that group, the program a
-  `Match exec` started with it (`leading` lists those, which the new engine's run watches for a stop at the terminal,
-  [§16.8](engine.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)); a failure to
-  make the control directory is said, never raised. `forward_verdict` says the hop unusable only for `administratively
-  prohibited` or ssh's own failure; a far end that refused or said nothing once the login was done is the far end's
+  and `end_all` ends every one still running - among them the `ssh -G` of `route_settle`, which reads the person's
+  configuration and runs its `Match exec`, and of `ssh_shown`, which reads none - one being started too, and starts none
+  after, for a caller about to end at once (`just status`'s Ctrl-C), so that no `ssh -G` is left to run a person's
+  `Match exec`: each is checked against the door, started and recorded in one step under the lock `end_all` takes, which
+  shuts the door under it. Each of those ends, and the kill at a limit, ends today's callers' ssh by its pid alone,
+  since it shares their own process group, and one the new engine starts in a process group of its own
+  (`process_group=0`) with that group, the program a `Match exec` started with it - one it put in the background too,
+  which outlives an `ssh -G` that has exited, since a leader not yet reaped is still ended with its group (`_kill`
+  decides by `returncode`, never by `poll()`, which would reap it) (`leading` lists those, which the new engine's run
+  watches for a stop at the terminal, [§16.8](engine.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)).
+  An `ssh -G`'s standard error is read from a file, as the hop's own ssh's is, so that a program a `Match exec` left
+  holding it never holds the answer back to the limit; a failure to make the control directory is said, never raised.
+  `forward_verdict` says the hop unusable only for `administratively prohibited` or ssh's own failure; a far end that
+  refused or said nothing once the login was done is the far end's
   doing, and a forward ended before it, `stalled`, the login's: a second login that waits (a key touched once) beside a
   shared connection that works stops no run, and is never read as the VM's silence. What `VERBOSE` adds is taken out
   of the words (`VERBOSE_ONLY`), so they read as at `INFO`. `hop_unanswered` reads ssh's words for a VM reached
