@@ -1,8 +1,8 @@
-"""`code`'s repository sync (cards G53 to G55; §16.4): what it carries from the folder `aw` was started in
+"""`code`'s repository sync (cards G53 to G56; §16.4): what it carries from the folder `aw` was started in
 (cli/started.py's source) to the VM's checkout of the same repository. The decisions are repo_sync.py's; the reads are
-today's git_sync_info, run by the helper here and on the VM; the refs go by git send-pack, the ignored files by rsync
-into the sync's mirror there, and today's git_sync_apply, run there, alone writes in the checkout. Nothing it meets
-fails the run: it is said, and the window opens."""
+today's git_sync_info, run by the helper here and on the VM; the refs go by git send-pack, the files of the changes not
+committed and the ignored ones by rsync into the sync's mirror there, and today's git_sync_apply, run there, alone
+writes in the checkout. Nothing it meets fails the run: it is said, and the window opens."""
 
 from __future__ import annotations
 
@@ -196,25 +196,30 @@ def as_read(source: str, files: Sequence[str], stamps: Mapping[str, Any]) -> tup
     return kept, changed
 
 
-def changed_said(changed: Sequence[str]) -> str:
-    if not changed:
-        return ""
-    names = sorted(changed)
-    shown = ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
-    return (
-        f" {plural(len(names), 'ignored file')} changed here after the read, so"
-        f" {'it was not carried and goes' if len(names) == 1 else 'they were not carried and go'} on the next run:"
-        f" {shown}."
-    )
+def changed_said(changed: Sequence[str], ignored: Sequence[str]) -> str:
+    """What is said of the files changed here after the read (changed), the ignored ones among them first."""
+    said = ""
+    for names, what, of in (
+        (sorted(path for path in changed if path in ignored), "ignored file", ""),
+        (sorted(path for path in changed if path not in ignored), "file", " of the changes not committed"),
+    ):
+        if not names:
+            continue
+        shown = ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
+        went = "it was not carried and goes" if len(names) == 1 else "they were not carried and go"
+        said += f" {plural(len(names), what)}{of} changed here after the read, so {went} on the next run: {shown}."
+    return said
 
 
 def applied_asked(plan: Mapping[str, Any], folder: str, directory: str) -> dict[str, object]:
     """What git_sync_apply is given for plan, directory the sync's own there: its branches, tags, head, session_branch
-    and upstreams; of its tree whether it may be brought and why not; the ignored files, each in the mirror with the
-    size and time the read saw, and those gone or no longer ignored here. The changes stay empty (card G56)."""
+    and upstreams; its tree, whether it may be brought, why not, and its changes; its files (plan's files), each in the
+    mirror with the size and time the read saw, the ignored ones among them, and those gone or no longer ignored."""
     tree = plan.get("tree") or {}
     ignored = [str(path) for path in plan.get("ignored") or []]
+    files = [str(path) for path in plan.get("files") or []]
     stamps = plan.get("stamps") or {}
+    links = [{"path": str(link["path"]), "target": str(link["target"])} for link in tree.get("links") or []]
     return {
         "checkout": folder,
         "manifest": f"{directory}/manifest.json",
@@ -223,10 +228,15 @@ def applied_asked(plan: Mapping[str, Any], folder: str, directory: str) -> dict[
         "tags": dict(plan.get("tags") or {}),
         "head": dict(plan.get("head") or {}),
         "session_branch": str(plan.get("session_branch") or ""),
-        "tree": {"bring": bool(tree.get("bring")), "why": str(tree.get("why") or "")},
+        "tree": {
+            "bring": bool(tree.get("bring")),
+            "why": str(tree.get("why") or ""),
+            **{key: [str(path) for path in tree.get(key) or []] for key in ("modified", "deleted", "new")},
+            "links": links,
+        },
         "upstreams": dict(plan.get("upstreams") or {}),
         "mirror": f"{directory}/{MIRROR}",
-        "stamps": {path: list(stamps[path]) for path in ignored if path in stamps},
+        "stamps": {path: list(stamps[path]) for path in files if path in stamps},
         "ignored": ignored,
         "gone": [str(path) for path in plan.get("gone") or []],
         "unignored": [str(path) for path in plan.get("unignored") or []],
@@ -404,15 +414,16 @@ class Sync:
             report.say(opening.ctx, opening.machine, MATTER, sending(plan, vm), "")
             status, words = await self.send(plan["refs"])
             sent = {"rc": status, "words": words}
-        stamps = plan.get("stamps") or {}
-        ignored, changed = as_read(source, [str(path) for path in plan.get("ignored") or []], stamps)
+        stamps, ignored = plan.get("stamps") or {}, [str(path) for path in plan.get("ignored") or []]
+        kept, changed = as_read(source, [str(path) for path in plan.get("files") or []], stamps)
         files: dict[str, object] = {}
-        if ignored:
-            status, words = await self.send_files(ignored, f"{directory}/{MIRROR}")
+        if kept:
+            status, words = await self.send_files(kept, f"{directory}/{MIRROR}")
             files = {"files_rc": status, "files_words": words}
-            ignored, late = as_read(source, ignored, stamps)
+            kept, late = as_read(source, kept, stamps)
             changed = [*changed, *late]
-        asked = applied_asked({**plan, "ignored": ignored}, self.folder, directory)
+        carried = {**plan, "files": kept, "ignored": [path for path in ignored if path in kept]}
+        asked = applied_asked(carried, self.folder, directory)
         try:
             applied = await opening.handoff.helper_there(APPLY, asked, handoff.READING)
         except handoff.Stopped as stopped:
@@ -424,7 +435,7 @@ class Sync:
                 None,
             )
         said = repo_sync.repo_sync_said(plan, vm, project, applied, {**sent, **files})
-        return said + changed_said(changed), applied
+        return said + changed_said(changed, ignored), applied
 
     async def on_machine(self, name: str, words: Sequence[str]) -> runner.Result:
         """The script COMMANDS names, given words, run on the VM as its account."""

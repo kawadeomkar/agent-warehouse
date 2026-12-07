@@ -1424,7 +1424,7 @@ of its part, a file changed on the VM left, a link where the carry goes or where
 VM keeping its new prompts here, a writer's answer it cannot read said, and a missing Claude Code directory here
 carrying and removing nothing.
 
-**The repository sync: `repository.py`.** `aw code` (cards G53 to G55), with `repo_sync` on, the folder it was
+**The repository sync: `repository.py`.** `aw code` (cards G53 to G56), with `repo_sync` on, the folder it was
 started in (`cli/started.py`'s source, `Asked.source`) and `--project` or `--session`, reads after the alias what a
 repository sync would carry from that folder to the VM's checkout of the project, in the step `read-repo` ("read the
 repo"), and writes nothing at either end: today's `git_sync_info` run by the helper here and on the VM (`helper_here`,
@@ -1448,16 +1448,24 @@ branches and tags, each named in full and none named by the VM, by `git send-pac
 no pre-push hook, no `pushInsteadOf`) into the checkout's `refs/agent-warehouse/sent/`, a child of the run in a group
 of its own as the session copy's rsync is, over the run's own ssh line (the hop among its options), every word quoted
 for the shell git runs `GIT_SSH_COMMAND` through, with `GIT_SSH_VARIANT=ssh`, `GIT_TERMINAL_PROMPT=0` and `LC_ALL=C`,
-to `/usr/bin/git-receive-pack` at the checkout's path, held to one plain form; then the ignored files the read chose,
+to `/usr/bin/git-receive-pack` at the checkout's path, held to one plain form; then the files the read chose, those of
+the changes not committed and the ignored ones,
 by the handoff's `rsync -az -r --files-from=- --itemize-changes` over the same line into the mirror, each list line
 `./<path>` (rsync takes a line that starts with `#` or `;` for a comment), never into the checkout, each still the
 plain file of the size and time the read saw, asked just before rsync and again after it, a file changed since left
 out of the apply's list, so its copy is taken out of the mirror, and said to go on the next run; then today's
 `git_sync_apply`, run there as the account, the one writer in the checkout, with its fixed list of git verbs: given
-the branches, tags, head, `--session`'s branch and upstreams, of the tree only whether it may be brought (the changes
-are card G56's), and the mirror with the ignored files, each one's size and time as the read saw them (`stamps`), and
-those gone or no longer ignored here. A branch moves only while the VM added nothing to it, the checked-out one only
-with its tree by `merge --ff-only` or `reset --keep`, one a worktree has never, a tag that differs is left; an ignored
+the branches, tags, head, `--session`'s branch and upstreams, the tree (whether it may be brought, why not, and the
+changes not committed: the files modified, deleted and new and each link by its target's text), and the mirror with
+the files, each one's size and time as the read saw them (`stamps`), the ignored ones among them, and those gone or no
+longer ignored here. The changes go all or none, read against HEAD so that they arrive unstaged and `git diff HEAD`
+says the same at both ends, a file staged and never committed a new one there; none go where they hold more than
+`repo_sync_max_size`, and a new file the selection leaves stays here, said. A branch moves only while the VM added
+nothing to it, the checked-out one only with its tree by `merge --ff-only` or `reset --keep`, and only while its
+`git status` shows nothing but what the last sync wrote and still holds (the manifest's tree): a change the VM made or
+staged, even to a file the sync wrote, keeps the tree as it is, said, and NEXT STEPS' line names it; then the last
+sync's changes are taken back out first, and this computer's written over it from the mirror, never over a file the
+VM's git ignores that is not the sync's; one a worktree has never, a tag that differs is left; an ignored
 file is taken from the mirror only as the plain file the read saw, never a copy an earlier run left, and put in place
 only where the VM has no file at its path or still the sync's own (the manifest, written before any file and after),
 never at a path git tracks there or through a link, and a copy is removed only once the folder it came from says it is
@@ -1470,8 +1478,10 @@ that run no `git_sync_apply`, and the apply's of the branches, the tags and the 
 modules as the helper's scripts define them; each refusal and each thing left said on checkouts of the test's own,
 with rsync to a folder, an ignored file's every road (made, edited or tracked there, a link on its way, gone here,
 left out of a run, a list line that starts with `#` or `;`, a failed rsync, the key and age files, a fleet's home in
-the source); send-pack's line through a recording ssh; and through `code.window` on F30's stand-in machine a branch
-never pushed carried and checked out and an ignored document arrived, with
+the source) and a change's (a file changed, new, deleted, a link, staged and never committed, each unstaged there; a
+file the sync wrote that the VM changed or staged, an ignored file of the VM's at its path, the bound passed, a file
+changed after the read); send-pack's line through a recording ssh; and through `code.window` on F30's stand-in machine
+a branch never pushed carried and checked out, an ignored document and a change not committed arrived, with
 send-pack the one git command here that is no read, a second run that changes nothing, the VM's own commit left and
 kept for NEXT STEPS, another repository's one line with nothing written, and a VM that cannot run the read.
 
