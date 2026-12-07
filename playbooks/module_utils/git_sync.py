@@ -55,6 +55,8 @@ NEVER = (
     ".logs/",
     ".cache/",
     ".aw/",
+    "vault-key",
+    "*.age",
     "/tests/unit/pve_schema.json",
 )
 # Tier 1, left file by file unless the repository's .worktreeinclude names it - the file Claude Code reads to decide
@@ -102,6 +104,10 @@ INCLUDE_FILE = ".worktreeinclude"
 # What a file starts with when it is an Ansible vault or a private key, whatever its name.
 VAULT_START = b"$ANSIBLE_VAULT;"
 KEY_START = b"-----BEGIN "
+# What an age file starts with, binary or armored, and what begins a line of an age identity, which age-keygen writes
+# after two lines of comments: the new engine's vault.age and its key, the classic identity and the post-quantum one.
+AGE_STARTS = (b"age-encryption.org/v1", b"-----BEGIN AGE ENCRYPTED FILE-----")
+AGE_KEY_START = b"AGE-SECRET-KEY-"
 # What each reason a file is left is said as; the report names each.
 WHY = {
     "never": "this project's own secrets and records, never carried",
@@ -189,13 +195,19 @@ def matching(module, top, patterns, which="--others", paths=None):
 
 
 def secret_by_its_start(path):
-    """Whether a file starts as an Ansible vault or a private key does, whatever its name."""
+    """Whether a file starts as an Ansible vault, a private key or an age file does, or holds a line of an age identity
+    in its first bytes, whatever its name."""
     try:
         with open(path, "rb") as handle:
-            first = handle.read(256).split(b"\n", 1)[0]
+            lines = handle.read(256).split(b"\n")
     except OSError:
         return False
-    return first.startswith(VAULT_START) or (first.startswith(KEY_START) and b"PRIVATE KEY" in first)
+    first = lines[0]
+    return (
+        first.startswith((VAULT_START, *AGE_STARTS))
+        or (first.startswith(KEY_START) and b"PRIVATE KEY" in first)
+        or any(line.lstrip().startswith(AGE_KEY_START) for line in lines)
+    )
 
 
 # A path a sync writes at, or names to the other end: relative, of plain components, never into .git.

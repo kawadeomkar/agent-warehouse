@@ -1,12 +1,13 @@
 """`aw code`'s repository sync: lib/claude_vm/engine/repository.py, the helper's verbs that run today's git_sync_info
-and git_sync_apply, git send-pack, and the four settings (cards G53 and G54; docs/architecture/engine/4-engine.md,
-§16.4).
+and git_sync_apply, git send-pack, the ignored files' rsync, and the four settings (cards G53 to G55;
+docs/architecture/engine/4-engine.md, §16.4).
 
-test_repo_sync.py's cases that run no git_sync_apply, and its apply's cases of the branches and tags, re-collected
-from that file by its path and run against the modules as the helper's scripts define them (`PACKED`, `APPLIED`):
-they move into this file before K24 deletes it; the apply's cases of the files are G55's and G56's. The sync's own
-decisions, table by table, in this process: the match by origin, what each refusal and each "left and said" says, with
-the helpers run here on repositories of the test's own and send-pack to a path (`_Local`). Then through `code.window`
+test_repo_sync.py's cases that run no git_sync_apply, and its apply's cases of the branches, the tags and the ignored
+files, re-collected from that file by its path and run against the modules as the helper's scripts define them
+(`PACKED`, `APPLIED`): they move into this file before K24 deletes it; the apply's cases of the changes not committed
+are G56's. The sync's own decisions, table by table, in this process: the match by origin, what each refusal and each
+"left and said" says, with the helpers run here on repositories of the test's own, send-pack to a path and rsync to a
+folder (`_Local`, `_Helpers`). Then through `code.window`
 in this process against the fake, the VM reached at F30's stand-in machine: this computer's Claude Code directory and
 the checkouts, and the VM's home, each in the test's own directory, a stand-in claude beside the VM's, git under
 GIT_CONFIG_GLOBAL=/dev/null and GIT_CONFIG_NOSYSTEM=1.
@@ -87,8 +88,8 @@ PACKED = _packed(repository.VERB)
 INFO, BASIC = PACKED[repository.VERB], PACKED[bundle.BASIC]
 APPLIED = _packed(repository.APPLY, PACKED)
 APPLY = APPLIED[repository.APPLY]
-# test_repo_sync.py's sections whose apply cases are the files', cards G55's and G56's.
-FILES_SECTIONS = ("the ignored files", "the changes not committed")
+# test_repo_sync.py's section whose apply cases are the changes not committed', card G56's.
+CHANGES_SECTION = "the changes not committed"
 
 
 def _ended(main, args) -> tuple[int, dict]:
@@ -126,14 +127,13 @@ def _uses(cases: types.ModuleType) -> dict[str, tuple[int, set[str]]]:
     return {name: (node.lineno, used(name, set())) for name, node in functions.items() if name.startswith("test_")}
 
 
-def _of_the_files(cases: types.ModuleType, uses: dict[str, tuple[int, set[str]]]) -> set[str]:
-    """The cases that reach git_sync_apply for the files: in FILES_SECTIONS, or carrying them (_carry)."""
+def _of_the_changes(cases: types.ModuleType, uses: dict[str, tuple[int, set[str]]]) -> set[str]:
+    """The cases that reach git_sync_apply in CHANGES_SECTION."""
     lines = Path(cases.__file__).read_text().splitlines()
     heads = [number for number, line in enumerate(lines, 1) if line.startswith("# ---")] + [len(lines) + 1]
-    spans = [(start, end) for start, end in zip(heads, heads[1:], strict=False)
-             if any(title in lines[start - 1] for title in FILES_SECTIONS)]  # fmt: skip
+    spans = [(start, end) for start, end in zip(heads, heads[1:], strict=False) if CHANGES_SECTION in lines[start - 1]]
     return {name for name, (line, used) in uses.items()
-            if "apply" in used and ("_carry" in used or any(start < line < end for start, end in spans))}  # fmt: skip
+            if "apply" in used and any(start < line < end for start, end in spans)}  # fmt: skip
 
 
 def _carried() -> types.ModuleType:
@@ -146,9 +146,9 @@ def _carried() -> types.ModuleType:
 CARRIED = _carried()
 USES = _uses(CARRIED)
 APPLYING = {name for name, (_, used) in USES.items() if "apply" in used}
-FILES = _of_the_files(CARRIED, USES)
+CHANGES = _of_the_changes(CARRIED, USES)
 globals().update({name: case for name, case in vars(CARRIED).items()
-                  if name.startswith("test_") and name not in FILES})  # fmt: skip
+                  if name.startswith("test_") and name not in CHANGES})  # fmt: skip
 
 
 @pytest.fixture(autouse=True)
@@ -166,8 +166,8 @@ def test_the_carried_cases_run_on_the_modules_the_helper_packs() -> None:
         APPLY.__dict__["__name__"] == repository.APPLY
         and bundle.MODULES[repository.APPLY] == bundle.MODULES[repository.VERB]
     )
-    carried = [name for name in vars(CARRIED) if name.startswith("test_") and name not in FILES]
-    assert len(carried) == 64 and len(APPLYING - FILES) == 19 and len(FILES) == 25 and FILES < APPLYING
+    carried = [name for name in vars(CARRIED) if name.startswith("test_") and name not in CHANGES]
+    assert len(carried) == 82 and len(APPLYING - CHANGES) == 35 and len(CHANGES) == 9 and CHANGES < APPLYING
     assert all(globals()[name] is getattr(CARRIED, name) for name in carried)
 
 
@@ -257,13 +257,25 @@ def test_next_steps_line_is_code_s_own_with_the_editor_and_the_host_and_none_bef
 class _Helpers:
     """The handoff's two helpers, each today's git_sync_info or git_sync_apply as the helper packs it, run in this
     process; each ask recorded; the VM's a Stopped where stop is given, the apply's answer answer where one is given;
-    a module's failure a Stopped, as handoff.Handoff's helpers make one."""
+    a module's failure a Stopped, as handoff.Handoff's helpers make one. Its rsync is rsync to a folder here, or
+    failed's exit status and words where failed is set."""
 
     def __init__(self, stop: str = "", answer: object = None) -> None:
         self.asked: list[tuple[str, dict]] = []
         self.stop = stop
         self.answer = answer
         self.plan: dict = {}
+        self.failed: tuple[int, str] | None = None
+        self.lines: list[list[str]] = []
+
+    async def rsync(self, files, source: str = "", mirror: str = "", lines: bool = False) -> tuple[int, str]:
+        assert lines
+        self.lines.append(list(files))
+        if self.failed:
+            return self.failed
+        done = subprocess.run(["rsync", "-az", "-r", "--files-from=-", "--itemize-changes", f"{source}/", f"{mirror}/"],
+                              input="\n".join(files), capture_output=True, text=True, check=False)  # fmt: skip
+        return done.returncode, done.stderr.strip()
 
     async def helper_here(self, verb: str, asked: dict) -> dict:
         self.asked.append(("here", dict(asked)))
@@ -345,12 +357,22 @@ def _opening(
     session: str = "",
     answer: object = None,
 ) -> SimpleNamespace:
+    """The Opening a sync is given, its fleet's home NOWHERE's but where a test sets another."""
     heard: list[tuple[str, str, dict]] = []
     ctx = SimpleNamespace(emit=lambda kind, machine, text, **data: heard.append((kind, text, data)))
     given = None if source is None else Source(str(source), word)
     asked = code.Asked("delta", "" if session else "demo", "zed", session, source=given)
-    return SimpleNamespace(ctx=ctx, machine="delta", settings=settings, asked=asked, key="zed", heard=heard,
-                           host=SimpleNamespace(host_flag=""), handoff=_Helpers(stop, answer))  # fmt: skip
+    host = SimpleNamespace(host_flag="", home=_home(NOWHERE))
+    return SimpleNamespace(ctx=ctx, machine="delta", settings=settings, asked=asked, key="zed", heard=heard, host=host,
+                           handoff=_Helpers(stop, answer))  # fmt: skip
+
+
+NOWHERE = Path("/nonexistent/agent-warehouse")
+
+
+def _home(root: Path, state: Path | None = None, key: Path | None = None) -> paths.Home:
+    """A fleet's home at root, its state folder and its key file in it but where state or key is given."""
+    return paths.Home(root=root, state=state or root / "state", key_file=key or root / "key", how="variable")
 
 
 def _said(heard: list[tuple[str, str, dict]]) -> str:
@@ -390,22 +412,28 @@ def test_the_carry_says_what_the_apply_did_in_today_s_words(tmp_path) -> None:
     assert heard[0][1].startswith(f"Sending 2 of {here}'s branches and tags to delta, ")
     assert heard[0][1].endswith(" of git objects it lacks: repo_sync: false sends none, repo_sync_max_size bounds it.")
     assert said == (
-        f"demo on delta has {here}'s 2 branches (1 new there) and 0 tags, its checkout on main at {commit[:8]}. Left"
-        " here: .vault_pass (this project's own secrets and records, never carried). repo_sync: false turns this off."
+        f"demo on delta has {here}'s 2 branches (1 new there) and 0 tags and 1 ignored file (notes/plan.md), its"
+        f" checkout on main at {commit[:8]}. Left here: .vault_pass (this project's own secrets and records, never"
+        " carried). repo_sync: false turns this off."
     )
     assert _next(heard) == ""
     folder = tmp_path / "vm" / "projects" / ".agent-warehouse" / "repo-sync" / "demo"
     assert (folder.stat().st_mode & 0o777) == 0o700 and (folder / "manifest.json").is_file()
     assert _git(there, "rev-parse", "feat/x") == commit and _git(there, "status", "--porcelain") == ""
-    # The files' parameters (mirror, ignored, stamps, gone, unignored) and the tree's changes are G55's and G56's.
-    given = opening.handoff.asked[-1][1]
+    assert (there / "notes" / "plan.md").read_text() == (folder / "tree" / "notes" / "plan.md").read_text() == "plan\n"
+    # The tree's changes are G56's.
+    given, plan = opening.handoff.asked[-1][1], opening.sync.plan
     assert set(given) == {"checkout", "manifest", "source", "branches", "tags", "head", "session_branch", "tree",
-                          "upstreams"}  # fmt: skip
-    assert (given["checkout"], given["manifest"], given["tree"]) == (
+                          "upstreams", "mirror", "stamps", "ignored", "gone", "unignored"}  # fmt: skip
+    assert (given["checkout"], given["manifest"], given["tree"], given["mirror"]) == (
         str(there),
         str(folder / "manifest.json"),
         {"bring": True, "why": ""},
+        str(folder / "tree"),
     )
+    assert (given["ignored"], given["gone"], given["unignored"]) == (["notes/plan.md"], [], [])
+    assert given["stamps"] == {"notes/plan.md": plan["stamps"]["notes/plan.md"]} and "README" in plan["stamps"]
+    assert opening.handoff.lines == [["./notes/plan.md"]]
 
 
 def _origin(url: str):
@@ -690,6 +718,168 @@ def test_what_the_carry_meets_is_said_and_the_run_goes_on(tmp_path, monkeypatch,
     assert not (tmp_path / "elsewhere" / "demo").exists()
 
 
+def _exclude(here: Path, *patterns: str) -> None:
+    (here / ".git" / "info" / "exclude").write_text("".join(f"{pattern}\n" for pattern in patterns))
+
+
+def _later(path: Path, text: str) -> None:
+    """path written with text, its time moved on: a change rsync's comparison of sizes and times always sees."""
+    path.write_text(text)
+    stamp = path.stat().st_mtime + 5
+    os.utime(path, (stamp, stamp))
+
+
+def _vm_made(here: Path, there: Path, root: Path, opening: SimpleNamespace) -> None:
+    (there / "notes").mkdir()
+    (there / "notes" / "plan.md").write_text("the VM's\n")
+
+
+def _vm_edited(here: Path, there: Path, root: Path, opening: SimpleNamespace) -> None:
+    (there / "notes" / "plan.md").write_text("the VM's\n")
+    _later(here / "notes" / "plan.md", "plan 2\n")
+
+
+def _vm_tracks(here: Path, there: Path, root: Path, opening: SimpleNamespace) -> None:
+    _vm_made(here, there, root, opening)
+    _git(there, "add", "--force", "notes/plan.md")
+    _git(there, "-c", "user.name=Dev", "-c", "user.email=dev@example.com", "commit", "--quiet", "-m", "vm")
+
+
+def _vm_link(here: Path, there: Path, root: Path, opening: SimpleNamespace) -> None:
+    (root / "elsewhere").mkdir()
+    (there / "notes").symlink_to(root / "elsewhere")
+
+
+def _gone_here(here: Path, there: Path, root: Path, opening: SimpleNamespace) -> None:
+    (here / "notes" / "plan.md").unlink()
+
+
+def _nothing(here: Path, there: Path, root: Path, opening: SimpleNamespace) -> None:
+    pass
+
+
+def _comment_lines(here: Path, there: Path, root: Path, opening: SimpleNamespace) -> None:
+    _exclude(here, "\\#a.md", ";b.md")
+    (here / "#a.md").write_text("a\n")
+    (here / ";b.md").write_text("b\n")
+
+
+def _rsync_failed(here: Path, there: Path, root: Path, opening: SimpleNamespace) -> None:
+    _later(here / "notes" / "plan.md", "plan 2\n")
+    opening.handoff.failed = (23, "rsync: [sender] change_dir failed\nrsync error: some files/attrs were not"
+                                  " transferred (see previous errors) (code 23)")  # fmt: skip
+
+
+def _age_files(here: Path, there: Path, root: Path, opening: SimpleNamespace) -> None:
+    _exclude(here, "/vault-key", "/vault.age", "/keys.txt")
+    (here / "vault-key").write_text("key\n")
+    (here / "vault.age").write_text("sealed\n")
+    (here / "keys.txt").write_text(f"# created: 2026-12-06T10:00:00-08:00\n{'AGE-SECRET-' + 'KEY-1' + 'Q' * 58}\n")
+
+
+def _fleet_inside(here: Path, there: Path, root: Path, opening: SimpleNamespace) -> None:
+    _exclude(here, "/fleet-home/", "/host.yml", "/machines.yml")
+    for name in ("fleet-home/client.yml", "fleet-home/fleet/machines.yml", "fleet-home/fleet/hosts/nuc/host.yml",
+                 "host.yml", "machines.yml"):  # fmt: skip
+        (here / name).parent.mkdir(parents=True, exist_ok=True)
+        (here / name).write_text(f"{name}\n")
+    (root / "spelled").symlink_to(here / "fleet-home")
+    opening.host.home = _home(root / "spelled")
+
+
+def _source_in_home(here: Path, there: Path, root: Path, opening: SimpleNamespace) -> None:
+    opening.host.home = _home(root / "src", key=root / "data" / "key")
+
+
+def _kept(text: str):
+    def held(here: Path, there: Path, root: Path) -> None:
+        assert (there / "notes" / "plan.md").read_text() == text
+
+    return held
+
+
+def _not_through_the_link(here: Path, there: Path, root: Path) -> None:
+    assert list((root / "elsewhere").iterdir()) == []
+
+
+def _taken_away(here: Path, there: Path, root: Path) -> None:
+    assert not (there / "notes" / "plan.md").exists()
+
+
+def _both_arrived(here: Path, there: Path, root: Path) -> None:
+    assert ((there / "#a.md").read_text(), (there / ";b.md").read_text()) == ("a\n", "b\n")
+
+
+def _none_of_them(here: Path, there: Path, root: Path) -> None:
+    assert not any((there / name).exists() for name in ("vault-key", "vault.age", "keys.txt"))
+
+
+def _the_project_s_own(here: Path, there: Path, root: Path) -> None:
+    assert ((there / "host.yml").read_text(), (there / "machines.yml").read_text()) == ("host.yml\n", "machines.yml\n")
+    assert not (there / "fleet-home").exists()
+
+
+def _nothing_there(here: Path, there: Path, root: Path) -> None:
+    assert not (there / "notes").exists() and not (root / "vm" / "projects" / ".agent-warehouse").exists()
+
+
+LEFT_THERE = " Left there as it is: notes/plan.md (the VM's own there)."
+# What becomes of an ignored file: what is done before the first sync, then where given between it and a second (each
+# sync's Opening given), the settings of the last, what the last says, and what holds there. Past the first three,
+# each row alone catches a fault of its own: the link, a write through one (_within dropped); gone here, a copy never
+# taken away (gone not given); the two left out of a run, a copy taken away because it was not sent (gone made of what
+# was not sent); the # and ; lines, a list line without its ./; the failed rsync, its words or an earlier run's copy
+# taken (stamps not given); the key and age files, the never list or the first bytes without M3's names; the fleet's
+# home, a home in the source compared by its name or its spelling; the source in the home, a read of it.
+IGNORED = [
+    ("a file the VM made there", _vm_made, None, {}, [LEFT_THERE], _kept("the VM's\n")),
+    ("a file the VM edited", None, _vm_edited, {}, [LEFT_THERE], _kept("the VM's\n")),
+    ("a path git tracks there", _vm_tracks, None, {}, ["notes/plan.md (the VM's own there)"], _kept("the VM's\n")),
+    ("a link on its way there", _vm_link, None, {}, ["notes/plan.md (the VM's own there)"], _not_through_the_link),
+    ("gone here", None, _gone_here, {}, [" Taken away there, as they are gone here: notes/plan.md."], _taken_away),
+    ("left out of a run: repo_sync_ignored off", None, _nothing, {"repo_sync_ignored": False}, [], _kept("plan\n")),
+    ("left out of a run: past repo_sync_max_size", None, _nothing, {"repo_sync_max_size": "1B"},
+     [" notes/ (1 file, 5 B) (past repo_sync_max_size)"], _kept("plan\n")),
+    ("a list line that starts with # or ;", _comment_lines, None, {},
+     ["3 ignored files (#a.md, ;b.md and notes/plan.md)"], _both_arrived),
+    ("a failed rsync", None, _rsync_failed, {},
+     [" rsync could not send every file (exit 23): rsync error: some files/attrs were not transferred (see previous"
+      " errors) (code 23).", " Not there, as they did not arrive as sent: notes/plan.md."], _kept("plan\n")),
+    ("the key and age files", _age_files, None, {},
+     ["keys.txt (it starts as a vault or a private key does)",
+      "vault-key (this project's own secrets and records, never carried)",
+      "vault.age (this project's own secrets and records, never carried)"], _none_of_them),
+    ("a fleet's home in the source", _fleet_inside, None, {},
+     [" Left here: fleet-home/ (3 files) (aw's fleet home, never carried).", "3 ignored files (host.yml, machines.yml"
+      " and notes/plan.md)"], _the_project_s_own),
+    ("the source in a fleet's home", _source_in_home, None, {},
+     ["{here} lies in the folders of aw's fleet, whose files never go to a VM, so nothing of it was carried to demo"
+      " there (repo_sync)."], _nothing_there),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("first", "between", "settings", "wanted", "held"), [row[1:] for row in IGNORED], ids=[row[0] for row in IGNORED]
+)
+def test_an_ignored_file_goes_by_the_mirror_and_what_the_vm_made_or_the_fleet_keeps_stays(
+    tmp_path, first, between, settings, wanted, held
+) -> None:
+    here, there = _pair(tmp_path)
+    opening = _opening({} if between else settings, here)
+    if first:
+        first(here, there, tmp_path, opening)
+    said = _said(_sync(opening, tmp_path))
+    if between:
+        opening = _opening(settings, here)
+        between(here, there, tmp_path, opening)
+        said = _said(_sync(opening, tmp_path))
+    for each in wanted:
+        assert each.format(here=here) in said, said
+    held(here, there, tmp_path)
+    if settings.get("repo_sync_ignored") is False:
+        assert "ignored file" not in said and "notes/plan.md" not in said, said
+
+
 def _whole() -> dict:
     """An answer of git_sync_apply's whole shape, as its main starts it."""
     return {
@@ -748,7 +938,7 @@ def test_an_apply_answer_of_its_whole_shape_is_read_and_said() -> None:
 
 
 # What the sync's directory script finds there, and its answer: each link or other thing where the directory, its
-# folder or its manifest go is refused, and nothing is written where it leads.
+# folder, its manifest or its mirror go is refused, and nothing is written where it leads.
 LAYOUTS = [
     ("nothing yet", {}, "ok"),
     ("a link at repo-sync", {"repo-sync": "->elsewhere"}, "refused"),
@@ -758,6 +948,9 @@ LAYOUTS = [
     ("a link at the manifest", {"repo-sync/demo/manifest.json": "->elsewhere/kept"}, "refused"),
     ("a link at the manifest's temporary", {"repo-sync/demo/manifest.json.tmp": "->elsewhere/kept"}, "refused"),
     ("a folder at the manifest", {"repo-sync/demo/manifest.json": "folder"}, "refused"),
+    ("a link at the mirror", {"repo-sync/demo/tree": "->elsewhere"}, "refused"),
+    ("a file at the mirror", {"repo-sync/demo/tree": "file"}, "refused"),
+    ("a mirror already there", {"repo-sync/demo/tree": "folder"}, "ok"),
 ]
 
 
@@ -1028,7 +1221,8 @@ def test_a_branch_never_pushed_arrives_checked_out_then_nothing_changes_and_the_
     calls = [line.split("\x1f")[:-1] for line in gits.read_text().splitlines()]
     assert ran.failed is None, ran.failed.sentence
     assert (
-        f"demo on delta has {world.demo}'s 3 branches (2 new there) and 0 tags, its checkout on spike at {spike[:8]}."
+        f"demo on delta has {world.demo}'s 3 branches (2 new there) and 0 tags and 1 ignored file (docs/plan-a.md), its"
+        f" checkout on spike at {spike[:8]}."
     ) in ran.said, ran.said
     assert " Left here: .vault_pass (this project's own secrets and records, never carried)." in ran.said
     assert ran.nexts == ["", ""]
@@ -1041,6 +1235,10 @@ def test_a_branch_never_pushed_arrives_checked_out_then_nothing_changes_and_the_
     assert [verb for verb, _ in asked if verb == repository.APPLY] == [repository.APPLY]
     folder = world.ours / repository.SUBDIR / "demo"
     assert (folder.stat().st_mode & 0o777) == 0o700 and (folder / "manifest.json").is_file()
+    # The ignored document, by rsync over the run's own line into the mirror, put in place, out of git status there.
+    assert (world.checkout / "docs" / "plan-a.md").read_text() == "a plan\n"
+    assert (folder / repository.MIRROR / "docs" / "plan-a.md").read_text() == "a plan\n"
+    assert not (world.checkout / ".vault_pass").exists()
     # The one git command the run made here that is no read is send-pack: never push. git's own children name no -C.
     ours = [words for words in calls if words[:1] == ["--no-optional-locks"]]
     sends = [words for words in ours if words[3:4] == ["send-pack"]]
@@ -1054,7 +1252,10 @@ def test_a_branch_never_pushed_arrives_checked_out_then_nothing_changes_and_the_
     before = _tree(world.checkout, folder)
     again = _code(world, world.demo)
     assert again.failed is None, again.failed.sentence
-    assert f"{world.demo}'s 3 branches and 0 tags, its checkout on spike at {spike[:8]}." in again.said, again.said
+    assert (
+        f"{world.demo}'s 3 branches and 0 tags and 1 ignored file (docs/plan-a.md), its checkout on spike at"
+        f" {spike[:8]}."
+    ) in again.said, again.said
     assert _tree(world.checkout, folder) == before
     # A commit made on the VM, on the branch it is on, and more work here: the VM's is left, and said.
     vm_work = _commit(world.checkout, "vm-work")
