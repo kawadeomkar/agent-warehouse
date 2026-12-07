@@ -172,22 +172,28 @@ def _repos_given(values: Values) -> Filled | None:
     return {} if _on(values, "repos") and _creates_nothing(values) else None
 
 
-def _window(project: str) -> Line:
-    """deploy of a VM named, opening project's folder in the editor's window."""
-    return Line("deploy", {"names": PLACEHOLDER, "project": project}, host_flag="")
+def _window(values: Values, names: list[str]) -> Line:
+    """The whole deploy of names that opens --project's folder, on the host given; with no names, its form, which a
+    shell never runs as a whole deploy of the default VM: pasted, its < and > are redirections, and what is left,
+    deploy --project, is refused for want of a value."""
+    host = {"host": _text(values, "host")} if _on(values, "host") else {}
+    if not names:
+        return Line("deploy", {"names": PLACEHOLDER, "project": PLACEHOLDER, **host}, host_flag="")
+    return Line("deploy", {"names": names, "project": _text(values, "project"), **host}, host_flag="")
 
 
 def _project_no_window(values: Values) -> Filled | None:
     # The window --project names opens only at a whole deploy's end: --only, --check and --tags open none.
     project = _text(values, "project")
     narrowed = any(_on(values, field) for field in ("only", "check", "tags"))
-    return {"one": _window(project)} if project and narrowed else None
+    return {"one": _window(values, _words(values, "names"))} if project and narrowed else None
 
 
 def _project_many(values: Values) -> Filled | None:
-    # A deploy for several VMs opens no window, as today's says of the names joined by commas.
+    # A deploy for several VMs opens no window, as today's says of the names joined by commas: the line names the first.
     project = _text(values, "project")
-    return {"one": _window(project)} if project and "," in ",".join(_words(values, "names")) else None
+    names = ",".join(_words(values, "names")).split(",")
+    return {"one": _window(values, names[:1])} if project and len(names) > 1 else None
 
 
 # ---------------------------------------------------------------- the other verbs ----

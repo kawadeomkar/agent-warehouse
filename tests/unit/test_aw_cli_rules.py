@@ -120,13 +120,19 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
         ["deploy", "alpha", "--only=configure", "--project=repo"],
         1,
         "error: --project is the folder the editor's window opens, which only a whole aw deploy opens, not beside"
-        " --only, --check or --tags: aw deploy <name>... --project repo",
+        " --only, --check or --tags: aw deploy alpha --project repo",
+    ),
+    "deploy.15-2": (
+        ["deploy", "--only=configure", "--project=repo"],
+        1,
+        "error: --project is the folder the editor's window opens, which only a whole aw deploy opens, not beside"
+        " --only, --check or --tags: aw deploy <name>... --project <project>",
     ),
     "deploy.16-1": (
         ["deploy", "alpha,beta", "--project=repo"],
         1,
         "error: --project is the folder the editor's window opens, and a deploy for several VMs opens none: name one"
-        " VM, aw deploy <name>... --project repo",
+        " VM, aw deploy alpha --project repo",
     ),
     "code.1-1": (["code"], 1, "error: code opens one VM: aw code <name>"),
     "code.2-1": (["code", "alpha", "beta"], 1, "error: code opens one VM at a time, not [alpha beta]"),
@@ -903,20 +909,33 @@ def test_deploy_passes_a_project_as_its_own_json_extra_var() -> None:
     assert "project" not in _values("deploy", "alpha")
 
 
+# deploy --project's line where no window opens: the whole deploy of alpha, or with no VM named, its form.
+ALPHA = "aw deploy alpha --project repo"
+FORM = "aw deploy <name>... --project <project>"
+
+
 @pytest.mark.parametrize(
-    ("args", "error"),
+    ("args", "error", "line"),
     [
-        pytest.param(["alpha,beta"], "a deploy for several VMs opens none", id="several"),
-        pytest.param(["alpha", "beta"], "a deploy for several VMs opens none", id="several-words"),
-        pytest.param(["alpha", "--only", "configure"], "not beside --only, --check or --tags", id="only"),
-        pytest.param(["--only", "provision"], "not beside --only, --check or --tags", id="only-provision"),
-        pytest.param(["alpha", "--check"], "not beside --only, --check or --tags", id="check"),
-        pytest.param(["alpha", "--tags", "claude_code"], "not beside --only, --check or --tags", id="tags"),
+        pytest.param(["alpha,beta"], "a deploy for several VMs opens none", ALPHA, id="several"),
+        pytest.param(["alpha", "beta"], "a deploy for several VMs opens none", ALPHA, id="several-words"),
+        pytest.param(["alpha", "--only", "configure"], "not beside --only, --check or --tags", ALPHA, id="only"),
+        pytest.param(["--only", "provision"], "not beside --only, --check or --tags", FORM, id="only-provision"),
+        pytest.param(["alpha", "--check"], "not beside --only, --check or --tags", ALPHA, id="check"),
+        pytest.param(["alpha", "--tags", "claude_code"], "not beside --only, --check or --tags", ALPHA, id="tags"),
+        pytest.param(
+            ["alpha,beta", "--host", "lab2"],
+            "a deploy for several VMs opens none",
+            "aw deploy alpha --host lab2 --project repo",
+            id="host",
+        ),
     ],
 )
-def test_deploy_refuses_a_project_where_no_window_opens(args: list[str], error: str) -> None:
+def test_deploy_refuses_a_project_where_no_window_opens(args: list[str], error: str, line: str) -> None:
+    # The line is the whole deploy of the first VM named, on the host given; with no names, its form, which names the
+    # project as a placeholder too, so that pasted at a shell it runs no deploy of the default VM.
     sentence = _refused("deploy", *args, "--project", "repo")
-    assert error in sentence and sentence.endswith("aw deploy <name>... --project repo"), sentence
+    assert error in sentence and sentence.endswith(line), sentence
 
 
 @pytest.mark.parametrize("value", ["../etc", "org/repo", "a b", "a" * 101])
