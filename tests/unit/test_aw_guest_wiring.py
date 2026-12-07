@@ -413,6 +413,13 @@ def test_a_machine_s_profile_is_the_branch_s_with_its_own_account_and_each_value
         wiring.role_variables(_settings(where), NAME, ROLES, keys)
 
 
+# Review 370's L3: the way out of the sudo-off refusal for every VM, the setting unset first.
+SUDO_OFF_WAY = (
+    'Set vm_automation_user to "", and make again a VM that was made with the account; or keep the account and set'
+    " common_user_passwordless_sudo true"
+)
+
+
 def test_the_automation_account_is_its_row_s_on_a_vm_none_on_a_machine_and_never_vm_user(where) -> None:
     """Card F23: common_automation_user is vm_automation_user's, "" by default, which is no second account; a machine
     has none whatever a layer says, since layer 1 makes no account there (J2); one named as vm_user is refused, and so
@@ -429,11 +436,11 @@ def test_the_automation_account_is_its_row_s_on_a_vm_none_on_a_machine_and_never
         wiring.role_variables(off, NAME, ROLES)
     assert wiring.automation("", "dev", False) == "" and wiring.moved(NAME, "aw", "aw") == ""
     # Review 367's H-1: an account the image has for itself, whatever road the name came by.
-    for name in ("nobody", "daemon", "www-data", "sshd", "_apt", "systemd-network", "root", "ALL"):
+    for name in ("nobody", "daemon", "www-data", "sshd", "gnats", "lxd", "_apt", "systemd-network", "root", "ALL"):
         with pytest.raises(wiring.Refused) as refused:
             wiring.automation(name, "dev", True)
         assert str(refused.value) == wiring.SYSTEM.format(account=name)
-    assert wiring.automation("aw", "dev", True) == "aw" and "set vm_automation_user to" in wiring.SUDO_OFF
+    assert wiring.automation("aw", "dev", True) == "aw" and wiring.SUDO_OFF.endswith(SUDO_OFF_WAY)
     assert wiring.moved(NAME, "", "aw").startswith(f"{NAME} was made with no automation account, and")
     back = wiring.moved(NAME, "aw", "")
     assert "names none" in back and "vm_automation_user to aw for it" in back

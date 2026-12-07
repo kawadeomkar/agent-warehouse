@@ -387,9 +387,8 @@ SYSTEM = (
 )
 SUDO_OFF = (
     "vm_automation_user is refused while common_user_passwordless_sudo is false: the automation account is root without"
-    " a password and holds the person's keys, which would undo it. For a VM yet to be made, set vm_automation_user to"
-    ' ""; for one made with the account, set common_user_passwordless_sudo true, or make it again with'
-    ' vm_automation_user ""'
+    ' a password and holds the person\'s keys, which would undo it. Set vm_automation_user to "", and make again a VM'
+    " that was made with the account; or keep the account and set common_user_passwordless_sudo true"
 )
 MOVED = (
     "{name} was made with {had}, and vm_automation_user names {now}: a VM keeps the account it was made with, so set"

@@ -17,6 +17,11 @@ carry; `date`, the day a marker says its machine was adopted on; `account`, an a
 holds a value to it here, so that the readers never differ (2.x's route.py keeps its own copy of `account` until the
 cutover).
 
+Beside `PATTERNS` and outside `full`: `SYSTEM_ACCOUNTS`, a list of names, not a pattern, the accounts the Debian
+family's cloud images have for themselves; and `AUTOMATION`, the inner text of the automation account's name, no
+option's, which refuses those and a name starting with `_` or `systemd-` (§16.10). The settings table's form, a VM's
+record and the play's variables each hold a name whole to it, with their own anchor.
+
 `form(name)` is how help and a refusal say what a value may be, after the option's or the words' help: its words and
 an example, `[a whole number from 1 to 999 with no leading 0, e.g. 8]`, or its words alone where they list the values,
 where an example would be too long to print or where it would say nothing, so a person learns it from aw help <verb>
@@ -265,7 +270,7 @@ SYSTEM_ACCOUNTS = frozenset(
     {
         *("root", "daemon", "bin", "sys", "sync", "games", "man", "lp", "mail", "news", "uucp", "proxy", "www-data"),
         *("backup", "list", "irc", "nobody", "dhcpcd", "dnsmasq", "fwupd-refresh", "landscape", "messagebus"),
-        *("pollinate", "polkitd", "sshd", "syslog", "tcpdump", "tss", "usbmux", "uuidd"),
+        *("pollinate", "polkitd", "sshd", "syslog", "tcpdump", "tss", "usbmux", "uuidd", "gnats", "lxd"),
     }
 )
 # §16.10

@@ -391,7 +391,11 @@ def test_the_automation_account_is_an_account_s_name_never_root_or_none() -> Non
     for name in ("root", "ALL", "AW", "Root", "ci.bot", "1000", "-aw", "a b", "aw\n", "r" * 33, "aw@x", "_x"):
         assert not rule.allows(name) and not block.AUTOMATION.match(name), name
     # Review 367's H-1: an account the image has for itself, which cloud-init would make root without a password.
-    image = ("nobody", "daemon", "www-data", "sshd", "messagebus", "_apt", "_chrony", "systemd-network", "systemd-x")
+    # Review 370's L2 and H-1: the images' own, named here so that every computer holds them, not a lane of the image.
+    image = (
+        *("nobody", "daemon", "www-data", "sshd", "messagebus", "dhcpcd", "dnsmasq", "pollinate", "gnats", "lxd"),
+        *("syslog", "polkitd", "_apt", "_chrony", "systemd-network", "systemd-timesync", "systemd-x"),
+    )
     assert patterns.SYSTEM_ACCOUNTS >= {name for name in image if name[0] != "_" and not name.startswith("systemd-")}
     for name in (*patterns.SYSTEM_ACCOUNTS, *image):
         assert not rule.allows(name) and not block.AUTOMATION.match(name), name
