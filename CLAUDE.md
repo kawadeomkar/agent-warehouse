@@ -132,9 +132,9 @@ checked only, never from a VM name.
 Scenarios are slow and disk-hungry. Run the ones your change touches, one at a time, rather than
 `just test`, until you are ready to finish; `--jobs N` runs them N at a time on a machine with the room.
 
-`common`, `vscode_server`, `dev_tools`, `claude_code`, `github_projects`, `tailscale` and the `configure`
-scenario install packages inside the container and need working Docker DNS. `proxmox_vm`, `proxmox_template` and
-the `provision` scenario talk only to local fakes, so they still run when the network is down —
+`common`, `vscode_server`, `dev_tools`, `claude_code`, `github_projects`, `tailscale` and the `configure` and
+`system` scenarios install packages inside the container and need working Docker DNS. `proxmox_vm`,
+`proxmox_template` and the `provision` scenario talk only to local fakes, so they still run when the network is down —
 if apt fails to resolve a mirror, that is the machine, not the change.
 
 ## Invariants — do not break these
@@ -556,8 +556,8 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       `ssh` is ended by its pid alone, since it shares their own group; an `ssh -G`'s standard error is read from a
       file, so a program its `Match exec` left holding it costs no answer; `route` settles nothing where its `ssh -G`
       gave no answer, ended by a signal, out of its time, not started since the run is ending, or not run at all, the
-      `ssh` program or the temporary file its errors are read from not made (`signalled_settles=False`), and refuses
-      the route through the host where the hop's socket would pass
+      `ssh` program or the temporary file its errors are read from not made, or exited with an error, said in `ssh`'s
+      own words (`signalled_settles=False`), and refuses the route through the host where the hop's socket would pass
       `route.SOCKET_MOST`, naming `vm_ssh_route: direct` or a shorter home; every line of the hop's own `ssh` pins
       `ForwardX11=no`, `PermitLocalCommand=no` and `ClearAllForwardings=yes` first (`route.hop_settings`' `pinned`),
       so none takes a person's forwards or tunnel, which `-W` clears only by default. It keeps every
@@ -581,17 +581,26 @@ if apt fails to resolve a mirror, that is the machine, not the change.
     - A run of the new engine settles its route once, through `lib/claude_vm/engine/routes.py` alone (`settle`):
       `vm_ssh_route` as client.yml keeps it for the run's host (its map `hosts`, never another host's), `auto` worked
       out at each run from where `ssh -G` dials the host, the hop the host's own `Target` (`host_target`, root SSH's
-      too: host.yml's address, `ssh_user`, `ssh_port` and `jump`, this computer's `ssh_identity_file` and
-      `ssh_executable`), its login made at the run's start where `vm_ssh_options` for every machine names no jump, else
-      by the first machine that takes the hop. `Route.targets` is the one function that makes a machine's `Target`:
-      the person's `vm_ssh_options` for it, the hop where it brings no jump of its own and is a Proxmox VM, each held
-      (`held`) before anything connects, then one forward of its own to the first by name through the hop
-      (`Connections.forward`, `route.hop_forward`): a host that refuses to forward or that `ssh` cannot use stops the
-      run (`routes.Unusable`), and nothing dials a machine. `Route.ready()` makes sure of the shared connection again
-      before a step that reaches many machines and after a wait on a person, failing none. No module of `engine/` but
-      `routes.py` makes a `Target`; every fleet a test makes pins `vm_ssh_route: direct`
-      (`tests/unit/fleet_fixture.py`). `tests/unit/test_aw_routes.py` holds it, on stand-in machines and a stand-in
-      hop.
+      too: host.yml's address, `ssh_user` and `ssh_port`, this computer's `ssh_identity_file` and `ssh_executable`; the
+      hop logs in as host.yml's `jump` in place of `ssh_user` where it names one, `Connections.route`'s doing), its
+      login made at the run's start where `vm_ssh_options` for every machine names no jump, else by the first machine
+      that takes the hop. `Route.targets` is the one function that makes a machine's `Target`: the person's
+      `vm_ssh_options` for it, the hop where it brings no jump of its own and is a Proxmox VM, marked with the route it
+      was given (`routed_as`: `direct`, `hop` or `own`, by `connections.target_for` alone), every one held (`held`)
+      before anything connects, then the hop's login, then one forward of its own to the first by name through the
+      hop (`Connections.forward`, `route.hop_forward`): a host that refuses to forward or that `ssh` cannot use stops
+      the run (`routes.Unusable`), raised again by every later `targets` and by one that waited on it, and nothing
+      dials a machine. The runner makes no command line of a machine's `Target` unmarked, nor of one marked `hop`
+      without its hop, nor of one whose address, account, port, `ssh` program, options or hop changed since it was
+      marked (`routed_from`: a `dataclasses.replace` is refused as it is made, any other change at every line); a step
+      that needs another takes it again from `targets`. `Route.ready()` makes sure of the shared
+      connection again before a step that reaches many machines and after a wait on a person, failing none. No module
+      of the new engine but `routes.py` and `ssh/`'s own makes a `Target` or changes one's route after it was made (a
+      scan sees the runner under any name, a `replace` of a `Target`'s route and the mark, and the runner refuses what
+      it cannot see); every fleet a test makes
+      pins `vm_ssh_route: direct` before anything reads it (`tests/unit/fleet_fixture.py`'s `pinned`).
+      `tests/unit/test_aw_routes.py` holds it, on stand-in machines and a stand-in hop, each maker of a test's fleet
+      read back.
 - **`just code` writes in one directory of its own on the VM, the session copies, the rest of Claude Code it
   carries, the repository sync and one fast-forward aside, and never answers VS Code's, Zed's or Claude Code's security
   questions.** Read
@@ -827,8 +836,8 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       and a nested recipe joins its parent's run through the `live_run` setting, never the environment.
     - The region draws one write per redraw in synchronized output, up exactly the lines drawn, so no line may
       wrap (`tests/unit/vt.py` counts them); steps aside for every prompt (`prompt_until`, and a `vars_prompt`'s
-      `do_var_prompt`), back only half a second after it; keeps the echo off while it is up; and never hides the
-      cursor.
+      `do_var_prompt`), back only half a second after it; keeps the echo off while it is up, and at a Ctrl-C what
+      the terminal has not read (`NOFLSH`), the settings put back exactly as found; and never hides the cursor.
     - A question with a few answers - `just init`'s yes or no, a storage, a bridge - is a menu picked with the
       arrow keys (`lib/claude_vm/tui/choose.py`), drawn with `screen.py` while the region steps aside, never a second
       way of drawing. Its answers ride in `prompt_until`'s `complete_input` as built-in bytes (Enter's two and
@@ -836,6 +845,15 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       cannot import it kills Ansible's results thread on the prompt and hangs the run. The engine's hook
       (`engine.choosing`) asks it under `Display`'s lock, reads stdin, never `/dev/tty`, and hands anything else to
       Ansible's own prompt; a hidden question never carries its answers.
+    - The new engine asks every question through `lib/claude_vm/runs/ask.py`: each has a default, its safe answer,
+      taken with a line said wherever standard input is no terminal whose foreground the run is (`--attended` changes
+      nothing); at one, one question at a time (a second waits till the first has ended, never nests), the run's view,
+      `Live.of(context.job)`, steps aside (`aside()`, back half a second after the answer) and keeps its own lines and
+      standard error's till the question ends, each change of the terminal's settings is `TCSAFLUSH`'s (the keys typed
+      before flushed, the rest of a paste never left for the shell) and a Ctrl-C keeps what was typed on its line
+      (`NOFLSH`), every read is the run's `Context.typed` - never
+      `/dev/tty`, `getpass` or a thread - the menu is `choose.asked`, a choice's words and note are made one line of
+      plain text, and a hidden answer is a `Secret`, in no event. `tests/unit/test_aw_ask.py` holds it.
     - What the callbacks, engines and tools share is one package, `claude_vm` in `lib/`, imported, never loaded
       by path ([§7.10](docs/architecture/custom-code.md#710-libclaude_vm--the-controllers-python-as-one-package)),
       and every test that runs something at a terminal opens it through `harness._at_a_pseudo_terminal`.
@@ -1075,52 +1093,138 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   `lib/claude_vm/` only the modules `REUSED` names, each with its reason, and what those import in turn, all the way
   down, is in `REUSED` or `REACHED`, with the reason it is brought in; never Ansible. `tests/unit/test_aw_layout.py`
   holds both.
-- **Layer 1 is held to state modules.** Read
-  [§16.10](docs/architecture/engine.md#1610-guest--the-helper-the-system-layers-inputs-layer-2) first. Every task the
-  new engine's system play (`playbooks/system.yml`) reaches, the three roles' it runs with it, is a module of
-  `ansible.builtin` that converges a state, or a `command`, `shell`, `raw`, `script` or `expect` listed with its reason;
-  a module outside `ansible.builtin` fails but the three F6a replaces, and so does any file the play reaches that sets an
-  `ansible_` variable, which would outrank the connection the engine wrote. `tests/unit/test_aw_layer1_ratchet.py`
-  holds all three, by file and task. The play's opening tasks are `playbooks/configure.yml`'s, copied as they stand,
-  and `tests/unit/test_aw_layer1_play.py` holds them equal: a change to one is made to both. Until F6a takes them out,
-  those three load only from a folder of collections, so layer 1's configuration names the checkout's own, asked of
-  `tools/env-run --collections` for the run's environment and never worked out a second way; the same test file holds
-  that the product's child loads the play from it.
+- **Layer 1 is held to state modules, and reaches nothing of this computer.** Read
+  [§16.10](docs/architecture/engine.md#1610-guest--the-helper-the-system-layers-inputs-layer-2) first. What the new
+  engine's system play (`playbooks/system.yml`) reaches, the three roles it runs with it, is held by
+  `tests/unit/test_aw_layer1_ratchet.py`, through a walk of its own that reads what Ansible reads.
+    - The walk follows every road to a task: the play's task lists and handlers; an include or import in any spelling
+      (short, `ansible.builtin.`, `ansible.legacy.`); a role the play names, one included or imported from anywhere, and
+      one a role's `meta/main.yml` names among its dependencies; each role's files in every spelling Ansible takes
+      (`main.yaml`, `main.json`, a `main/` folder of defaults or vars, a file an include's `_from` names); the play's
+      `vars_files`; the roles' templates and argument specs; and each file of a role's `files/` that a `copy`,
+      `unarchive`, `assemble` or `uri` sends from this computer. A road it does not follow - a playbook imported, an
+      include in a handler, a name only a run can say, a name Ansible reads otherwise than the walk (one that starts
+      with `~`, which Ansible takes from the person's home, holds a `$`, which it expands, or is quoted), a collection's
+      role or a `collections` keyword (an include's `apply` too, which Ansible loads as a block), a role in the play's
+      own roles folder, a template outside a role - raises `Unfollowed` and fails every test: follow it in the walk,
+      never pass it over.
+    - So does what Ansible renders that the walk would read as text: a template, or any string of any file the walk
+      read, that names another template (`include`, `import`, `from` or `extends`, with `{%-` and `{%+` too: in a
+      task's string Ansible looks for it beside the play) or sets its own delimiters (a `#jinja2:` line, or one of the
+      template task's six delimiter arguments), under which such a statement reads as text. And so do arguments the
+      walk does not read, which ansible-core merges into a task's once its parser has read them: `module_defaults` on a
+      play, a role entry, a block, a task or an include's `apply`; an `args:` given as one template; and a module given
+      one template as its whole value, but for a command, whose words `REASONS` holds.
+    - So does a task file Ansible looks for elsewhere before the walk's: an `import_tasks` in a role's file that an
+      include or import brought in (looked for first under that file's own folder's `tasks/`, then the working
+      folder's), and any include or import two files below the play (looked for beside the play first). A file sent
+      from this computer outside a role, or that is no regular file of its own role's `files/` as the checkout holds
+      it (a name under `files/`, a folder, a link out), is refused alike; so is a role, or one of its own folders
+      (`tasks/`, `files/`, `templates/` and the rest), that is a link, and any file the play reaches that is a link out
+      of the checkout: through a link Ansible reads a folder the test never saw, on the computer the play runs on.
+    - So does what Ansible takes from the play's folder and a role's that the walk does not read: `group_vars/` or
+      `host_vars/` beside the play, read whenever the host joins a group; `collections/` beside it, searched whatever
+      the configuration names; a folder of any kind of plugin but the three `BESIDE_THE_PLAY` lists with its reason
+      (`library`, `action_plugins`, `module_utils`), whose names are held off Ansible's own - Ansible looks for its
+      own module, action or module_utils there first, and a local `normal.py` runs here for every module with no
+      action of its own; and any folder of plugins in a role. The kinds and Ansible's names are read from Ansible.
+    - Every task it reaches is a module of `ansible.builtin` that converges a state, or a `command`, `shell`, `raw`,
+      `script` or `expect` that `REASONS` lists with its reason and with its module and arguments as Ansible's own
+      parser reads them: a changed command changes its entry in the same commit, and two such tasks of one file and
+      name fail as one key. A module of `ansible.builtin` is one written so that ansible-core's own routing table
+      (`ansible_builtin_runtime.yml`, read from the installed package) keeps within `ansible.builtin`, for its action
+      and its module, and that names one of ansible-core's own there: the table sends `ansible.builtin.synchronize`
+      (whose rsync starts here), `ansible.builtin.patch` and hundreds more to a collection. A module outside
+      `ansible.builtin` fails but the three F6a replaces.
+    - Nothing it reaches sets a variable whose name begins `ansible_`, which would outrank the connection the engine
+      wrote: no vars of a play, block, task, role entry or dependency, no `vars_files`, `vars_prompt`, role default or
+      var, fact (a templated name refused), register, loop variable, include's `apply` or `add_host`, and no
+      `include_vars` at all.
+    - Nothing it reaches runs or writes on this computer: no `delegate_to`, `local_action` or `connection` keyword, no
+      `fetch`, no `group_by` or `add_host` (a group joined after the play's check), no play over any host but `all`,
+      no `with_` loop and no private field of ansible-core's task, read from it (`loop_with` runs a `with_` loop's
+      lookup over `loop`), and no lookup but the five `LOOKUPS` lists by its file and whole string (`lookup`, `query` or
+      `q` as a word, which Jinja calls wherever it is named), read in every file the walk read (the roles' argument
+      specs, which Ansible templates here, among them) and in the templates. Nor does it ask this computer of its paths
+      (whether one is there, its kind, its real name, its home or its environment) or open a file there: no test of
+      ansible-core's `files` tests but `abs` (`exists`, `file`, `link` and the rest, read from it) and no
+      `vaulted_file`; no `fileglob`, `realpath`, `relpath`, `expanduser` or `expandvars` filter, written or named to
+      `select`, `reject`, `selectattr`, `rejectattr` or `map`, or to one of those five named to another
+      (`map('select', 'exists')`); and none of the five given a name only a run can say, or its arguments by `*` or
+      `**`. Each is read as Jinja's own parser reads a string Ansible renders: a template and a string that opens one;
+      and, as an expression, the way Ansible evaluates it, a `when`, `changed_when`, `failed_when`, `until`, a loop's
+      `break_when`, a debug's `var` and an assert's `that` (`var=` and `that=` too), with a template a string in it
+      holds. One made of one template, whose result Ansible evaluates, and a string the parser cannot read are refused.
+    - Each road review 61 ran, and review 67's `loop_with` and linked `files/`, is run as Ansible runs it too: planted
+      under the test's own folder, found by the four tests, then run by `layer1.run` over the test-only local
+      connection on a stand-in machine, where its decoy writes a mark in the test's own folder: each is shown to be a
+      road Ansible takes.
+    - The child runs in the run's own directory (`children.start`'s `cwd`), never the caller's folder, where Ansible
+      looks for a task file too; and its configuration names the engine's own filter folder,
+      `lib/claude_vm/guest/ansible/filter_plugins/`, whose one adapter gives `plain_text` and `sshd_match_spec`, the
+      two the roles call, never today's `filter_plugins/`, whose `proxmox_trust_holds` opens a connection from here.
+      A role that calls another filter adds it there, with the core's function of its name.
+    - The play's opening tasks are `playbooks/configure.yml`'s, copied as they stand, and
+      `tests/unit/test_aw_layer1_play.py` holds them equal: a change to one is made to both. Its first check reads the
+      inventory back by `ansible_inventory_sources`, never by `inventory_file`, a host's variable that a file beside the
+      play could point at a forged copy.
+    - Until F6a takes them out, those three load only from a folder of collections, so layer 1's configuration names the
+      checkout's own, asked of `tools/env-run --collections` for the run's environment and never worked out a second
+      way, and held to `requirements.yml`'s pins before the child starts, each collection's own `MANIFEST.json` at its
+      pin, with today's `tools/check collections`'s verdict (`tests/unit/test_aw_layer1.py` holds the two equal): a
+      folder not there, a collection at another version or not there, and a `tools/env-run` not there to run are each
+      refused in one sentence that names `just install`. The play's test file holds that the product's child loads the
+      play from it, and from no folder that only passes the check.
 - **Every command line the new engine prints, and every command a sentence of it names, is the printer's.** Read
   [§16.2](docs/architecture/engine.md#162-schema--the-command-lines-patterns-and-its-table-of-verbs-and-options) and
   [§16.3](docs/architecture/engine.md#163-cli--the-aw-program) first.
     - `lib/claude_vm/schema/printer.py`'s `line` and `argv` write it from the one table: the program as it was started
       (`aw` where `aw` on `PATH` is the checkout's launcher, else what was typed, from `AGENT_WAREHOUSE_STARTED_AS`,
       which the launcher sets and `main.py` takes out of the environment at once), the verb, its words, its options
-      (`--long value`, and `--long=value` only for a value that starts with `-` or is empty), the host's flag last;
-      each word quoted by `quoted` for a POSIX shell and zsh (`shlex.quote`, and a word that starts with `=`), the
-      program too; a value, a word or a program word with a character of the categories Cc, Cf, Cs, Zl or Zp refused,
-      the program then `aw`.
+      (`--long value`, and `--long=value` only for a value that starts with `-` or is empty), the host's flag, and a
+      form's placeholders last; each word quoted by `quoted` for a POSIX shell and zsh (`shlex.quote`, and a word that
+      starts with `=`), the program too; a value, a word or a program word with a character of the categories Cc, Cf,
+      Cs, Zl or Zp refused, the program then `aw`.
     - A sentence names a command as a `Line`, said through the printer's `said`, never as text; the field `program`,
       which `said` fills with the program quoted, is named only by the printer and `schema/check.py`'s `command`. The
       printer is `schema/`'s, imported at the top of a file by every module that uses it, `pve/` and `vendors/` among
       them; it, the check and the rules import one another as modules, never a name from one, so any may come first.
     - The check's `command`, the program and a verb, is used only by the modules that refuse and by help's usage lines
       and closing paragraph, each named with why (`COMMAND_USERS`): never with words of a module's own joined after it
-      into a line. What no scan sees is a string the printer made with words joined to it
-      (`printer.line(...) + ' ' + job`, a sentence's words after a line's field), a name reached through `getattr`, and
-      pieces joined that name no command: a line to run is the printer's whole line.
+      into a line. A line the printer made is never extended: never an operand of `+` or `%`, added to, in what a
+      `join` or `format` takes, or an argument of `print` but the last, never edited by its `replace`, and in an
+      f-string followed by its end, punctuation or prose, never a field; nor is an f-string that holds one, a `said`
+      whose sentence ends in a `Line`'s field, or what hands one on (`str`, a slice, `strip`, `textwrap`) extended.
+      Lines each on a line of its own are whole: a `"\n".join` whose every item is a line, `out.write(line + "\n")`. A
+      sentence `said` says is never built at its call, and a `Line`'s field in it is followed the same way. What no scan
+      sees is a line carried where that scan does not follow it (a parameter of a helper it is handed to, an attribute,
+      a container, another module's function), a form followed by a word of prose, which a person who copies the word
+      too hands the command as a value, a name reached through `getattr`, and pieces joined that name no command: a
+      line to run is the printer's whole line.
     - A placeholder is `<name>`, from `lib/claude_vm/schema/words.py`'s `placeholder`, in a line's form, a masked
       value and help's rows alike (`--cores <cores>`, `--set <name>=<value>`); a line with one is a form, never offered
-      as the command to run, and the one check refuses a placeholder given back as a word or as JSON. Pasted at a
-      shell, a form runs nothing, or, in a folder holding a file named as each placeholder, leaves words `aw` refuses,
-      but `host --remove`'s, which leaves `aw host`, a read: a form that would leave a whole command
-      (`aw deploy <name>...` alone, the default VM's) is never written.
+      as the command to run, and the one check refuses a placeholder given back as a word or as JSON. A form writes
+      its placeholders last, after every part with a real value (`aw host --remove <name>`), so pasted at a shell it is
+      no line a shell reads, or, where its one placeholder is a verb's names (`<name>...`), leaves its real values,
+      which the printer writes only where the one check refuses them (its `takes`): `aw deploy <name>...` alone, the
+      default VM's, is its `Unwritten`, as are `deploy --detach`'s, `login`'s, `status`'s and `destroy`'s names alone
+      (the printer's docstring lists them); a sentence names a real VM there, or another placeholder beside it. Only
+      the code asks for a line, so `cli/main.py` says an `Unwritten` as the program's own fault, in one sentence, exit
+      1, never a traceback, and so does a run that ends the process at once with a call still in a thread
+      (`runs/attached.py`'s `_end_now`), where it never reaches `main`: both through the printer's `own_fault`. No
+      form leaves a whole command, with no exception.
     - `host_flag` is given by every caller of a verb whose row has the shared `--host` and whose values give none
-      (`None` is a `ValueError` there), and taken only by a verb whose `--host` runs it against a host; `refused` is
+      (`None` is `Unwritten` there), and taken only by a verb whose `--host` runs it against a host; `refused` is
       keyword-only with no default, so every caller says whether a value of free text may be said back.
     - `tests/unit/test_aw_cli_printer.py` holds it: a syntax-tree scan of every string of the new subpackages for a
       command named anywhere in it (today's `just` only where it reads as a command), `dispatch.py`'s `not_built`
       (today's `just <verb>`, until the flip) its one exception; the program, as started or as `PROGRAM`, named only by
       the printer, by any name a module gives it; the field `program` only by the printer and the check; the check's
       `command`, by any name, only by `COMMAND_USERS`; every use of `line` or `argv`, through any name or a
-      `functools.partial`, saying `refused`; each form the rules, the table, help and `deploy`'s question write, pasted
-      into `/bin/sh` and `bash`; each module of `schema/` imported alone, first.
+      `functools.partial`, saying `refused`; no printer's line extended, by a scan of its own; every form of the
+      printer's whole domain (each verb, each placeholder beside the rest, masked and not) and help's usage lines,
+      pasted into `/bin/sh` and `bash`, a refused one said in one line by `aw`, before a run and in one, with a call in
+      a thread or none; each module of `schema/` imported alone, first.
 - **One transport sends every HTTPS request of the engine, follows no redirect, reads no certificate variable, and
   takes a proxy only as an argument.** Read
   [§16.7](docs/architecture/engine.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads) first.
@@ -1325,14 +1429,15 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       `ssh-keygen` for a name as `ssh` reads and hashes one.
     - A secret reaches a child only on its standard input, revealed in `_bytes` alone (`REVEALS`). Every child is
       started through `children.start` in a group of its own, its output read under bounds for a line, the whole, a
-      deadline and a silence, its group killed on a breach, and every string it gave made plain. Ending the local
-      `ssh` never ends the command on the machine. A 255 is `ssh`'s or the command's own, and nothing tells which:
-      `Unreachable` keeps the command's lines and never says a command did not run, so a caller whose command changes
-      something - one that must run once above all, as Tailscale's key - reads the machine's state again before it
-      tries it again, never deciding a retry from `Unreachable` alone. A held child (a sign-in's) and a forward
-      (`ControlPath=none`) are ended by their deadline, their caller or the run; a forward's deadline is required, and
-      its far end is `sleep <deadline>`, so after a run killed outright it ends by itself once its deadline has passed
-      and the connections through it have closed, nothing recorded on the machine.
+      deadline and a silence, and its lines where the caller bounds them, its group killed on a breach, and every
+      string it gave made plain. Ending the local `ssh` never ends the command on the machine. A 255 is `ssh`'s or the
+      command's own, and nothing tells which: `Unreachable` keeps the command's lines and never says a command did not
+      run, so a caller whose command changes something - one that must run once above all, as Tailscale's key - reads
+      the machine's state again before it tries it again, never deciding a retry from `Unreachable` alone. A held child
+      (a sign-in's, or a helper call's while `sudo` takes a password) and a forward (`ControlPath=none`) are ended by
+      their deadline, their caller or the run; a forward's deadline is required, and its far end is `sleep <deadline>`,
+      so after a run killed outright it ends by itself once its deadline has passed and the connections through it have
+      closed, nothing recorded on the machine.
       `ansible_vars` gives layer 1's Ansible child the same options in the same order.
     - `tests/unit/test_aw_ssh_runner.py` holds it against a stand-in `ssh` that records its words, environment and
       standard input, with this machine's `ssh -G -F /dev/null` for the values the options hold, and scans: a child

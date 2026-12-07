@@ -2,8 +2,8 @@
 with `--set` for one run above them (docs/architecture/engine.md §16.9).
 
 A file is a YAML mapping of setting names to literals and nothing else: no comment of an example's, no expression, no
-anchor or alias, no key twice, no line break inside a value. Each row of the table (fleet/registry.py) has one home,
-and is read from that file alone:
+anchor or alias, no key twice, no line break inside a value but a text's. Each row of the table (fleet/registry.py) has
+one home, and is read from that file alone:
 
 - the fleet's `fleet/settings.yml`: a row of home `fleet`, at its top level, and one of scope `machine` in its map
   `machines`, by `<host>/<machine>`, never at its top level, which would give every machine one value;
@@ -17,7 +17,11 @@ and is read from that file alone:
 A row of home `run` is in no file: it is given with `--set` alone. A setting in a file that is not its home is refused
 by name, with the line it is on and where it belongs. A role's option passed through (fleet/passthrough.py) is taken
 where a row's name is, at home `fleet` and scope `global`: at the top of the fleet's `settings.yml`, or with `--set`,
-held to its role's own spec; one of the roles' options that is no setting is refused by name with why.
+held to its role's own spec; one of the roles' options that is no setting is refused by name with why. A row of type
+text (an option whose value is several lines by what it is, passthrough's TEXT: an armored key, a whole CLAUDE.md) is
+kept in the fleet's file alone, where a person writes it as YAML's block holds it (name: |, then its lines indented),
+and may hold line breaks but no other control character and no expression: it is never typed, so `--set` refuses it,
+naming the file it is written in.
 
 `read(home, host)` returns the three files of a host; `resolve(home, host, run)` the value of every row with the
 layer that set it, one of `LAYERS`: the table's default, then the file of the row's home, then the run's; and after
@@ -80,6 +84,8 @@ MOST = 1 << 20
 # break, which no setting of one line holds (YAML reads NEL and the two Unicode separators as line breaks too).
 TEMPLATE = re.compile(r"\{\{|\{%|\{#")
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+# What a text of several lines may never hold: every control character CONTROL refuses but the line's end, \n.
+TEXT_CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029]")
 EXPRESSION = "takes a value, never an expression ({{ }}, {% %} or {# #})"
 # Typed text for a boolean, in either case, as today's settings take it.
 TRUE = ("true", "yes", "on", "y", "t", "1")
@@ -87,8 +93,6 @@ FALSE = ("false", "no", "off", "n", "f", "0")
 # A whole number typed: at most 18 digits, more than any setting takes, so that int() never meets Python's limit of
 # digits, whose error says the value.
 WHOLE = re.compile(r"[+-]?[0-9]{1,18}")
-# A size with its unit, as deploy's --disk reads one, the unit in either case: a whole number that starts with no 0.
-SIZE = re.compile(r"(?P<number>[1-9][0-9]{0,5})(?P<unit>[GTgt])")
 # One machine's name in a map's key, after its host's and a /.
 MACHINE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 # What each type takes, as a refusal says it.
@@ -100,7 +104,13 @@ TAKES = {
     "list[str]": "a list of strings: comma-separated (a,b) or as YAML ([a, b])",
     "dict": "a mapping, as YAML ({key: value}) or key=value,key=value",
     "size": "a whole number with G or T after it, capital or small (128G)",
+    "text": "text of one line or several, with no control character but the line's end",
 }
+# Why a text is never typed, as a refusal says it after the setting's name: it is written in the fleet's file.
+TEXT_TYPED = (
+    f"is text of several lines, which is never typed: write it in the fleet's {SETTINGS}, at its top, as a block"
+    " (name: |, then its lines indented)"
+)
 
 
 class Refused(ValueError):
@@ -240,14 +250,20 @@ def _held(row: Row, value: object, environ: Mapping[str, str]) -> object:
         return _literal(value)
     if not isinstance(value, str):
         raise takes
+    if kind == "text":
+        if TEXT_CONTROL.search(value):
+            raise _Off("takes text whose one control character is the line's end")
+        if TEMPLATE.search(value):
+            raise _Off(EXPRESSION)
+        return value
     _one_line(value)
     if kind == "path":
         return _expanded(value, environ)
     if kind == "size":
-        size = SIZE.fullmatch(value)
-        if size is None:
-            raise takes
-        return size["number"] + size["unit"].upper()
+        try:
+            return capital("disk", value)
+        except ValueError:
+            raise takes from None
     if row.choices and value not in row.choices:
         raise takes
     if row.form is not None and not row.form.allows(value):
@@ -255,6 +271,33 @@ def _held(row: Row, value: object, environ: Mapping[str, str]) -> object:
     if row.name == NETWORK_PROXY:
         _proxy_held(value)
     return value
+
+
+# The kinds of size one reader reads, each by the table's own pattern (schema/patterns.py's): deploy's --memory, and
+# --disk and a size setting's value.
+SIZES = ("memory", "disk")
+# MiB in each unit a memory size may carry: none (MiB), M and G.
+MIB = {"": 1, "M": 1, "G": 1024}
+
+
+def capital(kind: str, text: str) -> str:
+    """A size as aw reads one, deploy's --memory and --disk and a size setting's value alike (the owner's answer of
+    2026-11-22): text held to the table's own pattern of kind, one of SIZES (schema/patterns.py's, a whole number that
+    starts with no 0 and its unit, capital or small), and given back with its unit capital - 16g and 16G are 16G - which
+    is all that comes after it: what Proxmox is sent, what a VM's record keeps of its size, and what status compares
+    with the settings. ValueError, which says the pattern's words and never the text, for one it does not take."""
+    if kind not in SIZES:
+        raise ValueError(f"{kind!r} is no kind of size: one of {', '.join(SIZES)}")
+    if not isinstance(text, str) or not text or not patterns.full(kind, text):
+        raise ValueError(f"a {kind} size is {patterns.PATTERNS[kind].words}")
+    return text[:-1] + text[-1].upper() if text[-1].isalpha() else text
+
+
+def mebibytes(memory: str) -> int:
+    """A memory size, as capital reads it, in MiB: 16G (or 16g) is 16384, 512M and 512 are 512."""
+    held = capital("memory", memory)
+    unit = held[-1] if held[-1].isalpha() else ""
+    return int(held.removesuffix(unit)) * MIB[unit]
 
 
 def _proxy_held(value: str) -> None:
@@ -279,13 +322,16 @@ def _takes(row: Row) -> str:
 def typed(row: Row, text: str, *, environ: Mapping[str, str] | None = None) -> object:
     """text, as a person typed it (after --value or --set), as the value row takes, in the form it is kept; or Refused,
     with a sentence that names the setting and never says the value. An expression and a control character are refused
-    in the text, and again in the value it parses to, where YAML's escapes could make one."""
+    in the text, and again in the value it parses to, where YAML's escapes could make one. A text of several lines is
+    never typed: it is refused, naming the file it is written in (TEXT_TYPED)."""
     if not isinstance(text, str):
         raise TypeError(f"typed text is a str, not a {type(text).__name__}")
     env = os.environ if environ is None else environ
     try:
-        _one_line(text)
         kind = row.type
+        if kind == "text":
+            raise _Off(TEXT_TYPED, ends=True)
+        _one_line(text)
         if kind == "bool":
             if text.lower() not in TRUE + FALSE:
                 raise _Off(f"takes {_takes(row)}")
@@ -814,6 +860,8 @@ def resolve(
         row = _row(name)
         if row.secret:
             raise Refused(f"{name} may hold a secret, which the run's record would keep: it is never given for one run")
+        if row.type == "text":
+            raise Refused(f"{name} {TEXT_TYPED}")
         try:
             given[name] = _held(row, value, env)
         except _Off as off:

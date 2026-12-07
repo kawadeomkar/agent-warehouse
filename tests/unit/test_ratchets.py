@@ -65,6 +65,9 @@ VSCODE_ELSEWHERE = {
     "inventory/group_vars/all/defaults.yml": 7,
     "inventory/group_vars/all/local.yml.example": 7,
     "justfile": 2,
+    # aw status's settings carry the editors' rows today's inventory defaults hold (claude_editors), for the probe's
+    # windows and the line under ACCESS, held equal to those by test_aw_status_inputs.py: data, by design (card G15).
+    "lib/claude_vm/cli/status_inputs.py": 4,
     "lib/claude_vm/editors/model.py": 1,
     "lib/claude_vm/editors/registry.py": 5,
     "lib/claude_vm/editors/zed.py": 1,
@@ -123,8 +126,11 @@ PROXMOX_ELSEWHERE = {
     # The new engine's one writer of a VM's record, which reaches a VM by its node and its VMID, as every workflow will.
     "lib/claude_vm/engine/record.py": 3,
     # The fleet as the new engine reads it: each member of the pool a target by its node and its VMID, and each read of
-    # it, its configuration, its state and its guest agent, made by its VMID.
-    "lib/claude_vm/engine/fleet.py": 27,
+    # it, its configuration, its state and its guest agent, made by its VMID. The one check is pve/ownership.py's.
+    "lib/claude_vm/engine/fleet.py": 26,
+    # A VM made: the next VMID asked and cloned onto, the new member found at its task's VMID, and the sentences that
+    # name a VM or the template by it, as today's role's do, the clone whose answer was lost among them.
+    "lib/claude_vm/engine/create.py": 24,
     "lib/claude_vm/mcp/confirm.py": 4,
     "lib/claude_vm/refs.py": 3,
     "lib/claude_vm/run/model.py": 4,
@@ -183,6 +189,8 @@ ZED_ELSEWHERE = {
     "inventory/group_vars/all/defaults.yml": 9,
     "inventory/group_vars/all/local.yml.example": 3,
     "justfile": 1,
+    # aw status's settings carry the editors' rows, as VS Code's table says (card G15).
+    "lib/claude_vm/cli/status_inputs.py": 6,
     "lib/claude_vm/editors/model.py": 1,
     "lib/claude_vm/editors/registry.py": 4,
     # The new engine's settings table names the editors as data, by design: editor's choices and its sentences.

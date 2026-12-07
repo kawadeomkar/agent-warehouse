@@ -57,7 +57,8 @@ read, so that a reader reads a configuration only where it is judged: a qemu gue
 - `custom`: `proxmox_template_custom` names a template of the person's own, which is only read and cloned, never
   compared or rebuilt, and held by today's `custom_template_problems` to what a clone needs: `why` holds each thing it
   lacks, with what fixes it, and then nothing is made from it. Where the token may not read the guests outside its
-  pool and none of that name is listed, it is `unseen` too.
+  pool and none of that name is listed, it is `unseen` too, said with the `init` line: init grants the token `VM.Audit`
+  and `VM.Clone` on that template's own path (card E1), never on the pool, whose role would reach it.
 
 A template is this engine's only where its notes hold engine/record.py's record of kind `template`, written for that
 template (its own UUID, which a template's record names from its first write: only a VM's first form names none), and
@@ -65,11 +66,18 @@ it is a member of the pool: anything else at the ID is refused and left, so that
 template it may not rebuild, and a person's own template at the ID is never destroyed. A person's own template is
 cloned only where `proxmox_template_custom` names it. The image's digest the record keeps is said nowhere and never
 compared, as today.
+
+The judgement does not read the cloud-init drive (card E12's L4): `cloud_init(config)` says whether a configuration has
+one, which `deploy` reads before it clones (card G3) and before it calls its template the same (card E13), and
+`Compared.without_drive` says the template that lacks it. `Compared.unbuilt` is the one sentence a run with no terminal
+says where the template is to be built and the run has no standing way to build it (card E13), which NEXT STEPS and
+`status` say as it is.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import re
 from collections.abc import Mapping
 
 from .. import proxmox
@@ -86,6 +94,7 @@ __all__ = [
     "Base",
     "Compared",
     "at",
+    "cloud_init",
     "custom",
     "custom_id",
     "judge",
@@ -120,6 +129,15 @@ OPTIONS: Mapping[str, object] = {
     "proxmox_template_customize_packages": ("qemu-guest-agent",),
     # The boot disk a VM is resized as, and a template of the person's own is held to having.
     "proxmox_vm_disk": "scsi0",
+    # What a build reads besides (card E12): the image's checksum, Ubuntu's signed list beside the default image; the
+    # template's cores and memory, which every clone is given unless it is sized; and whether the build installs the
+    # image tool on the host.
+    "proxmox_template_image_checksum": (
+        "sha256:https://cloud-images.ubuntu.com/minimal/releases/noble/release/SHA256SUMS"
+    ),
+    "proxmox_template_cores": 2,
+    "proxmox_template_memory_mb": 2048,
+    "proxmox_template_manage_libguestfs": True,
 }
 # The options that fall back to a row of the table, by the row.
 FROM_ROWS = {"proxmox_template_bridge": "proxmox_bridge", "proxmox_template_storage": "proxmox_storage"}
@@ -141,6 +159,10 @@ GUESTS = "/vms"
 # The most characters of a name Proxmox gave that a sentence says, and of a line of a difference.
 NAME_MOST = 100
 LINE_MOST = 300
+# A drive of a VM's configuration, by its key: what a cloud-init drive is among (today's custom template check).
+DRIVE = re.compile(r"(ide|scsi|sata|virtio)\d+")
+# The outcomes a build is for: nothing at the ID, an ID the token may not read, and this engine's template that differs.
+BUILT_FOR = (MISSING, UNSEEN, DIFFERENT)
 
 
 def _plain(text: str, most: int = NAME_MOST) -> str:
@@ -189,8 +211,10 @@ class Compared:
     """What the judgement found: its outcome (one of OUTCOMES); the template's name and its ID (a custom template's
     where one was found, else None); the node VMs are cloned on and the fleet's pool; for different, a line for each
     difference and whether rebuilding is on; for refused, and custom where it lacks something, why, each a sentence;
-    the line deploy --only template is said with where a difference is kept; and whether the template is one of the
-    person's own, which proxmox_template_custom names."""
+    the line deploy --only template is said with where a difference is kept, or for a template of the person's own
+    that the token may not read, the init line that grants it; whether the template is one of the person's own,
+    which proxmox_template_custom names; and the identity of the guest judged, the SMBIOS UUID its configuration gave
+    ("" where none was read), which a build holds the guest to before it acts on it (card E12)."""
 
     outcome: str
     name: str
@@ -202,10 +226,13 @@ class Compared:
     rebuild: bool = True
     line: Line | None = None
     custom: bool = False
+    identity: str = ""
 
     def __post_init__(self) -> None:
         if self.outcome not in OUTCOMES:
             raise ValueError(f"a comparison's outcome is one of {', '.join(OUTCOMES)}")
+        if self.outcome == UNSEEN and self.custom and (self.line is None or self.line.verb != "init"):
+            raise ValueError("a template of the person's own that the token may not read is said with the init line")
 
     @property
     def usable(self) -> bool:
@@ -240,10 +267,12 @@ class Compared:
             kept = "It is kept as it is, since proxmox_template_rebuild is false: with it true,"
             return f"{differs} {kept} {line} rebuilds it."
         if self.outcome == UNSEEN and self.custom:
+            # The line said apart, as above; init grants the template's own path, since the pool's role would reach it.
+            line = said("{line}", {"line": self.line})
             return (
                 f'The template "{self.name}" (proxmox_template_custom) is not among the guests the engine\'s token may '
-                f"read, which are its pool {self.pool}'s alone (proxmox_audit_scope: pool): place it in the pool, "
-                "where the token may read it."
+                f"read, which are its pool {self.pool}'s alone (proxmox_audit_scope: pool): {line} grants the token "
+                "VM.Audit and VM.Clone on that template alone, which stays out of the pool."
             )
         if self.outcome == UNSEEN:
             return (
@@ -260,6 +289,32 @@ class Compared:
                 "Nothing is made from it (docs/guides/base-image.md)."
             )
         return " ".join(self.why)
+
+    def unbuilt(self, host: str, why: str) -> str:
+        """What a run with no terminal says where this base template is to be built (missing, unseen, or differing
+        under proxmox_template_rebuild: true) and root SSH to host gives the run no standing way to build it (why, in
+        plain words): what it has and what is wanted, as said; that this run cannot build it, and why; and the deploy
+        --only template line to run at a terminal. NEXT STEPS and status say it as it is (card E13)."""
+        if self.custom or self.outcome not in BUILT_FOR or (self.outcome == DIFFERENT and not self.rebuild):
+            raise ValueError("only a base template that is missing, unseen or to be rebuilt is built")
+        line = said("{line}", {"line": self.line})
+        return (
+            f"{self.said()} This run cannot build it on {_plain(host)}: root SSH to the host does not answer with "
+            f"nobody asked ({_plain(why, LINE_MOST)}), and there is no terminal here to ask at. Run {line} at a "
+            "terminal."
+        )
+
+    def without_drive(self, storage: str) -> str:
+        """What is said of this engine's base template, judged as its settings would build it or its difference kept,
+        whose configuration has no cloud-init drive (cloud_init): it is not called the same, and nothing is cloned from
+        it, since a VM's user and keys reach it by that drive; the way on (card E13)."""
+        line = said("{line}", {"line": self.line})
+        return (
+            f'The base template "{self.name}" ({self.template_id}) has no cloud-init drive, which a VM\'s user and '
+            "keys reach it by, so it is not as its settings would build it and no VM is cloned from it: give it one "
+            f"(qm set {self.template_id} --ide2 {_plain(storage)}:cloudinit), or remove it in Proxmox (qm destroy "
+            f"{self.template_id}) and run {line}, which builds it again."
+        )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -298,8 +353,8 @@ class Base:
             outcome, self.name, self.template_id, self.node, self.pool, rebuild=self.rebuild, line=self.line, **more
         )
 
-    def refused(self, why: str) -> Compared:
-        return self.compared(REFUSED, why=(why,))
+    def refused(self, why: str, identity: str = "") -> Compared:
+        return self.compared(REFUSED, why=(why,), identity=identity)
 
 
 def at(listing: tuple[Resource, ...], template_id: int) -> Resource | None:
@@ -389,7 +444,8 @@ def judge(
         what = f'a template named "{_plain(config.name)}"' if config.template else "a VM"
         return base.refused(
             f'ID {base.template_id} holds {what}, not the finished template "{base.name}": remove it (qm destroy '
-            f"{base.template_id}) or choose another proxmox_template_vmid."
+            f"{base.template_id}) or choose another proxmox_template_vmid.",
+            config.identity,
         )
     named = f'The template "{base.name}" ({base.template_id})'
     # Whichever reader made the record, it is this guest's only where it names the guest's own UUID: one that names
@@ -400,21 +456,28 @@ def judge(
     elif isinstance(found, Mapping) and copied(found, config.identity):
         found = Copy(whose)
     if isinstance(found, Unreadable):
-        return base.refused(f"{named} is never rebuilt or cloned: {found}.")
+        return base.refused(f"{named} is never rebuilt or cloned: {found}.", config.identity)
     if found is None:
         return base.refused(
             f"{named} keeps no record of this engine's build, so it is never rebuilt, which would destroy it, nor "
             "cloned: if it is yours, name it in proxmox_template_custom to clone it as it is; otherwise choose another "
-            "proxmox_template_vmid and proxmox_template_name."
+            "proxmox_template_vmid and proxmox_template_name.",
+            config.identity,
         )
     kind = found.get("kind")
     if kind != "template":
         return base.refused(
             f"{named} holds the record of a {_plain(str(kind))} of this engine's, not of its base template: it is left "
-            "as it is; choose another proxmox_template_vmid for the base template."
+            "as it is; choose another proxmox_template_vmid for the base template.",
+            config.identity,
         )
     differences = _differences(config, found, want)
-    return base.compared(DIFFERENT if differences else SAME, differences=differences)
+    return base.compared(DIFFERENT if differences else SAME, differences=differences, identity=config.identity)
+
+
+def cloud_init(config: VmConfig) -> bool:
+    """Whether a guest's configuration has a cloud-init drive, which a clone's user and keys reach it by."""
+    return any("cloudinit" in str(value) for key, value in config.values.items() if DRIVE.fullmatch(key))
 
 
 def named(listing: tuple[Resource, ...], name: str) -> tuple[Resource, ...]:
@@ -441,13 +504,15 @@ def custom(
     disk: str,
     nic: str,
     readable: bool,
+    host_flag: str,
 ) -> Compared:
     """A template of the person's own, named name, which proxmox_template_custom names: held by today's
     custom_template_problems to what a clone needs, from the listing and the configuration of the template custom_id
     names (config, needed only where it names one); disk and nic are the boot disk and network card a VM is resized and
-    addressed by. Unseen where none of that name is listed and the token may not read every guest (readable)."""
+    addressed by. Unseen where none of that name is listed and the token may not read every guest (readable), said
+    with the init line that grants it, for the host a line names (host_flag, as the printer of a command takes it)."""
     if not named(listing, name) and not readable:
-        return Compared(UNSEEN, name, None, node, pool, custom=True)
+        return Compared(UNSEEN, name, None, node, pool, line=Line("init", {}, host_flag=host_flag), custom=True)
     template_id = custom_id(listing, name, node)
     if template_id is not None and config is None:
         raise ValueError("a template of the person's own is held by its configuration")

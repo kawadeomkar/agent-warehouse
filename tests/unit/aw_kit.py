@@ -8,7 +8,9 @@ which `just test engine` runs alone, and registers this kit, so that its fixture
   and the XDG folders in the test's own home (conftest.py's `aw_home`, AGENT_WAREHOUSE_HOME), failing stand-ins first
   on PATH and BROWSER one of them, every variable gone but harness.PASSED_ON's and the kit's own, and no connection
   over IP but to loopback; once the test ends, a stand-in that was reached or a connection that was refused fails it;
-- `home`: that home, made.
+- `home`: that home, made;
+- `installed`: until F6a, the folder of Galaxy collections tools/env-run names for that home, planted at
+  requirements.yml's pins (`plant_collections`), which layer 1 holds the checkout's folder to before its child starts.
 
 A test reaches the program through this kit and no other way (tests/unit/test_aw_guards.py reads every test file's
 syntax tree for one):
@@ -20,6 +22,8 @@ syntax tree for one):
   `first_on_path`; stdin /dev/null unless a test gives one, a process group of its own, ended whole on a timeout; and a
   test that fails if the run reached a stand-in;
 - `aw_at_a_terminal(*words, home=...)`: the same at a pseudo-terminal of its own (`harness._at_a_pseudo_terminal`);
+  with `background=True`, in a process group of its own that is never the terminal's foreground, as a shell's `aw init
+  &` starts it, under a session leader of the kit's own that ends it, and fails the test, where the terminal stops it;
 - `run_launcher(*words, home=...)`: the launcher at the checkout's top, aw, which runs tools/aw, run by its path as a
   person runs it, in run_aw's environment and with the suite's own Python as PYTHON unless a test names another: this
   checkout's, a link to it, or a copy of it in a checkout a test made, and never this checkout's asked to install;
@@ -27,7 +31,10 @@ syntax tree for one):
   PATH is that launcher and every line it prints says aw, as a person who linked it there reads them;
 - `imports_of(*words, home=...)`: the modules a run loaded, from python's `-X importtime`; and with `module=`, what
   importing that one module of this checkout's lib/ loaded;
-- `searched_for(secrets, *paths)`: which files hold one of the secrets, failing a search that read nothing.
+- `searched_for(secrets, *paths)`: which files hold one of the secrets, failing a search that read nothing;
+- `owned_as_recorded(config)`: the Owned of a VM whose configuration a test read, as though its notes held its own
+  record, for the tests of what a write sends: the one place outside pve/ownership.py's Member.read that marks a
+  Member read (tests/unit/test_aw_ownership.py's scan names it); every other test owns through a read.
 
 `STOP_UNSEEN` (strict) and `STOP_GONE` mark, on macOS with Python 3.14 alone, the tests of a stop at the terminal that
 fail there for a cause card C28 finds.
@@ -40,6 +47,7 @@ from __future__ import annotations
 import dataclasses
 import errno
 import ipaddress
+import json
 import os
 import re
 import shutil
@@ -294,6 +302,56 @@ def home(aw_home: Path) -> Path:
     return aw_home
 
 
+# ---------------------------------------------------------------- the checkout's Galaxy collections, until F6a ----
+
+
+def collections_folder(env: Mapping[str, str]) -> Path:
+    """The folder of Galaxy collections this checkout's tools/env-run --collections names for env's HOME and
+    XDG_DATA_HOME, asked as layer 1 asks it (given PATH, HOME and XDG_DATA_HOME alone)."""
+    found = subprocess.run(
+        [str(harness.REPO / "tools" / "env-run"), "--collections"],
+        env={name: env[name] for name in ("PATH", "HOME", "XDG_DATA_HOME") if name in env},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    return Path(found.stdout.removesuffix("\n"))
+
+
+def requirements_pins() -> dict[str, str]:
+    """Each Galaxy collection this checkout's requirements.yml pins, by its name, at its version: read here, by the kit
+    itself, never through the code a test holds."""
+    import yaml
+
+    listed = yaml.safe_load((harness.REPO / "requirements.yml").read_text())["collections"]
+    return {entry["name"]: entry["version"] for entry in listed}
+
+
+def plant_collections(folder: Path, pins: Mapping[str, str] | None = None) -> Path:
+    """folder made a folder of Galaxy collections that holds, for each collection of pins (requirements.yml's, by
+    default) at its version, its MANIFEST.json alone, as ansible-galaxy writes and reads an installed one's: what layer
+    1 holds the checkout's folder to until F6a, and what today's tools/check collections passes too. It holds no
+    module: the system play does not load from it."""
+    for name, version in (requirements_pins() if pins is None else pins).items():
+        namespace, short = name.split(".")
+        where = folder / "ansible_collections" / namespace / short
+        where.mkdir(parents=True, exist_ok=True)
+        info = {"namespace": namespace, "name": short, "version": version, "dependencies": {}}
+        (where / "MANIFEST.json").write_text(json.dumps({"collection_info": info, "format": 1}))
+    return folder
+
+
+@pytest.fixture
+def installed(home: Path) -> Path:
+    """The folder of Galaxy collections tools/env-run names for this test's home, planted at requirements.yml's pins
+    (plant_collections): until F6a layer 1 holds the checkout's folder to them before its child starts, so a test that
+    runs layer1.run with no folder of collections of its own asks for this one (pytest.mark.usefixtures). F6a takes it
+    out with the check."""
+    return plant_collections(collections_folder(os.environ))
+
+
 # ---------------------------------------------------------------- tools/aw run as a person runs it ----
 
 
@@ -451,22 +509,61 @@ def on_path(home: Path, launcher: Path = LAUNCHER) -> Path:
     return folder
 
 
+# A session leader of the kit's own at the pseudo-terminal, for aw_at_a_terminal's background: the program and its words
+# in a process group of their own, never the terminal's foreground, as a shell's `aw init &` starts them; waited for to
+# their end or to a stop (WUNTRACED), which the leader says on one line (STOPPED) and ends, the group killed, since a
+# stopped run would wait there till a person brought it to the foreground. Its status is the run's.
+BACKGROUND = r"""
+import os, signal, sys
+child = os.fork()
+if child == 0:
+    try:
+        os.setpgid(0, 0)
+        os.execv(sys.argv[1], sys.argv[1:])
+    finally:
+        os._exit(127)
+try:
+    os.setpgid(child, child)
+except OSError:
+    pass
+_, status = os.waitpid(child, os.WUNTRACED)
+if os.WIFSTOPPED(status):
+    print(f"aw_kit: the run in the background was stopped by signal {os.WSTOPSIG(status)}", flush=True)
+    os.killpg(child, signal.SIGKILL)
+    os.waitpid(child, 0)
+    sys.exit(125)
+code = os.waitstatus_to_exitcode(status)
+sys.exit(code if code >= 0 else 128 - code)
+"""
+STOPPED = re.compile(rb"aw_kit: the run in the background was stopped by signal (\d+)")
+
+
 def aw_at_a_terminal(
     *words: str,
     home: Path,
     env: Mapping[str, str] | None = None,
     cwd: Path | None = None,
     first_on_path: Iterable[str | Path] = (),
+    background: bool = False,
     **terminal,
 ) -> tuple[int, bytes]:
     """Run tools/aw with words at a pseudo-terminal of its own, from cwd (home unless given), in run_aw's environment
     (env and first_on_path as run_aw takes them); its status and every byte it wrote. terminal goes to
     harness._at_a_pseudo_terminal: the window's size, what to type (act), the timeout, the poll and what to explain of a
-    run that hung. One that reached a stand-in fails the test."""
+    run that hung. With background, the run is in a process group of its own, never the terminal's foreground, under a
+    session leader of the kit's own (BACKGROUND): one the terminal stops (SIGTTOU, SIGTTIN) is ended, and fails the
+    test. One that reached a stand-in fails the test."""
     where = Path(cwd) if cwd is not None else home
     built = environment(home, env, first_on_path)
-    rc, output = harness._at_a_pseudo_terminal(_argv(words, AW, where), where, built, **terminal)
+    argv = _argv(words, AW, where)
+    if background:
+        argv = [sys.executable, "-I", "-c", BACKGROUND, *argv]
+    rc, output = harness._at_a_pseudo_terminal(argv, where, built, **terminal)
     harness._fail_if_the_desktop_was_reached(stand_ins(home))
+    stopped = STOPPED.search(output) if background else None
+    if stopped is not None:
+        said = output.decode(errors="replace")
+        pytest.fail(f"the run in the background was stopped by the terminal, signal {int(stopped.group(1))}:\n{said}")
     return rc, output
 
 
@@ -549,3 +646,28 @@ def searched_for(secrets: Iterable[str | bytes | Secret], *paths: Path) -> list[
         if not read:
             pytest.fail(f"searched nothing: no byte to read at {path}")
     return found
+
+
+def owned_as_recorded(config):
+    """The Owned of the VM whose configuration a test read (an answers.VmConfig, as the client's read or answers.config
+    of the root token's gives it), as though its notes held its own record of this engine's - kind vm, its own UUID,
+    finished - whatever they hold: for the tests of what the client's writes and the record's writer send, whose VMs
+    hold no record. Whether a member is the fleet's is the one check's (tests/unit/test_aw_ownership.py,
+    test_aw_fleet.py), which reads the record a reader read. The one place outside pve/ownership.py's Member.read that
+    marks a Member read, which test_aw_ownership.py's scan allows by its name: every other test owns through a read."""
+    from claude_vm.pve import answers, ownership
+
+    if not isinstance(config, answers.VmConfig):
+        raise TypeError("owned_as_recorded takes a VM's configuration as read, an answers.VmConfig")
+    member = ownership.Member(
+        config.name,
+        config.node,
+        config.vmid,
+        uuid=config.identity,
+        digest=config.digest,
+        recorded="vm",
+        record_uuid=config.identity,
+        stage="finished",
+    )
+    object.__setattr__(member, "_read", True)
+    return ownership.owned(member)

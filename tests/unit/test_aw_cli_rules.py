@@ -37,6 +37,9 @@ from claude_vm.schema.printer import said
 from claude_vm.schema.words import VERBS
 
 DEPLOY = VERBS["deploy"]
+# How the dispatch refuses deploy, a verb that changes something, in a home with no fleet: the end of its line (the
+# folder before it is the test's own).
+NO_FLEET = " missing. Run: aw init"
 # A value a person may have typed where it does not belong: no sentence that need not say a value may say it.
 TYPED = "swordfish"
 # A --repos value of 21 names, 2079 characters: each name its pattern takes, the whole past check.repos.2's 2000.
@@ -86,7 +89,7 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
     "deploy.7-1": (
         ["deploy", "--tags=claude_code"],
         1,
-        "error: --tags on its own configures the VMs named beside it: aw deploy <name>... --tags claude_code, or every"
+        "error: --tags on its own configures the VMs named beside it: aw deploy --tags claude_code <name>..., or every"
         " VM this project created with aw deploy --only configure --tags claude_code",
     ),
     "deploy.8-1": (
@@ -178,7 +181,7 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
     "host.4-1": (
         ["host", "--remove"],
         1,
-        "error: --remove deletes the host named beside it: aw host <name> --remove",
+        "error: --remove deletes the host named beside it: aw host --remove <name>",
     ),
     "mcp.1-1": (["mcp", "extra"], 1, "error: aw mcp takes only its options (aw help mcp), and nothing after them"),
     "mcp.2-1": (
@@ -455,8 +458,9 @@ def test_the_question_names_each_answer_s_command_line_as_the_printer_writes_it(
         "s or v, or Enter to run nothing: ",
     ]
     masked = "<name>=<value>"
-    assert stage == f"aw deploy alpha --only configure --tags claude_code --set {masked} -v"
-    assert vms == f"aw deploy alpha configure --tags claude_code --set {masked} -v"
+    # The masked value is a placeholder, written last (review/code/H31.md 1).
+    assert stage == f"aw deploy alpha --only configure --tags claude_code -v --set {masked}"
+    assert vms == f"aw deploy alpha configure --tags claude_code -v --set {masked}"
     assert TYPED not in said
     # And with no --set: each answer's command line in full.
     _, said = _typed(["deploy", "alpha", "configure", "--tags", "claude_code"], "v\n")
@@ -540,8 +544,8 @@ def test_deploy_asks_and_takes_a_stage_word_for_a_vm_name_when_that_was_meant(ho
     assert "configure is a stage of aw deploy and also a name a VM could have. Did you mean" in said
     assert "s  the stage: aw deploy alpha --only configure" in said
     assert "v  a VM named configure, created if there is none: aw deploy alpha configure" in said
-    # The names as given reach the dispatch, which says deploy is not built yet.
-    assert rc == 1 and said.rstrip("\n").endswith(dispatch.not_built(DEPLOY)), said
+    # The names as given reach the dispatch, which refuses deploy here for want of a fleet.
+    assert rc == 1 and said.rstrip("\n").endswith(NO_FLEET), said
     values = {"names": ["alpha", "configure"]}
     assert habits.answered(DEPLOY, values, "v") == values
 
@@ -562,7 +566,7 @@ def test_deploy_runs_the_stage_when_that_was_meant(words, taken) -> None:
 def test_the_stage_chosen_from_the_menu_reaches_the_dispatch(home) -> None:
     rc, said = _at_the_question(home, ["deploy", "alpha", "configure"], b"s\r")
     assert "  s  the stage: aw deploy alpha --only configure" in said
-    assert rc == 1 and said.rstrip("\n").endswith(dispatch.not_built(DEPLOY)), said
+    assert rc == 1 and said.rstrip("\n").endswith(NO_FLEET), said
 
 
 def test_check_meant_as_the_stage_is_the_dry_run() -> None:
@@ -583,7 +587,7 @@ def test_deploy_runs_nothing_unless_the_question_is_answered(home, answer: str) 
 
 def test_ctrl_c_at_the_question_ends_it_and_runs_nothing(home) -> None:
     rc, said = _at_the_question(home, ["deploy", "configure"], b"\x03")
-    assert rc == 130 and habits.NOTHING_RUN not in said and dispatch.not_built(DEPLOY) not in said, said
+    assert rc == 130 and habits.NOTHING_RUN not in said and NO_FLEET not in said, said
 
 
 def test_two_stage_words_are_vm_names_or_nothing(home) -> None:
@@ -592,7 +596,7 @@ def test_two_stage_words_are_vm_names_or_nothing(home) -> None:
     assert _typed(["deploy", "configure", "check"], "v\n")[0] == {"names": ["configure", "check"]}
     rc, said = _at_the_question(home, ["deploy", "configure", "check"], b"v\r")
     assert "s  the stage" not in said and "v  VMs so named, each created if there is none" in said
-    assert rc == 1 and said.rstrip("\n").endswith(dispatch.not_built(DEPLOY)), said
+    assert rc == 1 and said.rstrip("\n").endswith(NO_FLEET), said
 
 
 def test_the_stage_meant_still_meets_the_rules(home) -> None:
@@ -701,7 +705,9 @@ def test_a_token_file_relative_to_a_folder_whose_path_has_a_space_is_taken(home)
     (spaced / "secret").write_text("01234567-89ab-cdef-0123-456789abcdef\n")
     result = run_launcher("init", "--token-secret-file=secret", home=home, cwd=spaced, first_on_path=(on_path(home),))
     assert result.returncode == 1 and result.stdout == "", result
-    assert result.stderr.startswith(drives + "error: the host pve has no address yet: give it, as aw init --address")
+    # Its form writes the placeholder last, after every real value (review/code/H31.md 1).
+    said = "error: the host pve has no address yet: give it, as aw init --no-prompt --address <address>; nothing"
+    assert result.stderr.startswith(drives + said), result.stderr
     assert not paths.fleet_dir(paths.home(REPO)).exists()
 
 
@@ -862,7 +868,7 @@ def test_tags_beside_names_means_only_configure() -> None:
 
 def test_tags_without_names_is_refused_and_the_fleet_takes_only_configure() -> None:
     sentence = _refused("deploy", "--tags", "claude_code")
-    assert "--tags on its own configures the VMs named beside it: aw deploy <name>... --tags claude_code" in sentence
+    assert "--tags on its own configures the VMs named beside it: aw deploy --tags claude_code <name>..." in sentence
     assert "aw deploy --only configure --tags claude_code" in sentence
     fleet = _values("deploy", "--only", "configure", "--tags", "claude_code")
     assert fleet == {"only": "configure", "tags": "claude_code", "default_vm": False}
@@ -1122,7 +1128,9 @@ def test_a_run_at_a_terminal_reaches_the_dispatch_unasked(home, args) -> None:
         # outcome alone is card C28's, and any other still fails here. Not strict, since it passed in the other run.
         pytest.xfail("card C28: on macOS the run's pseudo-terminal gave none of what it wrote, once in two runs")
     said = output.decode(errors="replace")
-    assert rc == 1 and dispatch.not_built(VERBS[args[0]]) in said and "Did you mean" not in said, said
+    # deploy is built (card G3), and refused here for want of a fleet; login is not built yet.
+    reached = NO_FLEET if VERBS[args[0]].handler else dispatch.not_built(VERBS[args[0]])
+    assert rc == 1 and reached in said and "Did you mean" not in said, said
 
 
 def test_destroy_confirm_answers_the_question_for_exactly_the_vms_named() -> None:

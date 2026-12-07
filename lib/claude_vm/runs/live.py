@@ -24,10 +24,15 @@ what it keeps of it, and the listeners after this one still hear it (review C8.m
 Nothing here writes an escape sequence or reads the terminal itself: the region, the palette and the title are tui/'s,
 the terminal's echo the region's (tests/unit/test_aw_live.py holds every module of runs/ to that by a scan). The model's
 machines are the job's own (`job.json`'s `machines`), by identity, the key every event of a machine names, each with the
-name a person chose where the caller gives it (`names`): `job.json` keeps identities alone, and the view says a machine
-by its name, which an event's `name` also tells the model. A Live is made in the run's thread, which alone may take
-SIGWINCH for the region, and once a job: a second view of it is refused (RuntimeError), the first keeping it, and the
-job hands the one view every event from then on.
+name a person chose where the caller gives it (`names`, and for a VM the run made and joined, `job.json`'s `names`):
+the view says a machine by its name, which an event's `name` also tells the model, in the frame, in the line of an
+event it refused and in each line under -v alike, never by its key, a stand-in or an identity, where a name is known
+(the model's for the key, a join's by the stand-in it joins, else the event's own), nor says a join's text, the
+stand-in it joins. A machine the run is making, which has no identity yet, is keyed by its stand-in, drawn by its name
+from its first event (or from `job.json`'s `making`, where the view is made after it), and its join to its identity
+changes nothing drawn: one row, before and after. A Live is made in the run's
+thread, which alone may take SIGWINCH for the region, and once a job: a second view of it is refused (RuntimeError), the
+first keeping it, and the job hands the one view every event from then on.
 
 What the view says in the run's thread - each event's lines, standard error's lines above the region - is said whole,
 with a Ctrl-C, a SIGTERM and a SIGHUP held off meanwhile and delivered once it is said (tui/live_region.py's
@@ -37,9 +42,14 @@ would leave a frame's remains above the summary, wipe lines said above it, or lo
 (`aw … | head -1`) is written no more; one whose pipe is broken is pointed at /dev/null, so that Python's flush at
 the process's exit writes what it still holds there and the run ends with its own status, never Python's 120.
 
-A question at the run's terminal finds the run's view by the job its Context carries, `Live.of(context.job)` (None for
-a run with no view), and asks inside `with view.aside():`, which steps the region aside as it does for a prompt (erased
-and paused, the echo on; after, the echo off and the region back half a second later).
+A question at the run's terminal (runs/ask.py) finds the run's view by the job its Context carries,
+`Live.of(context.job)` (None for a run with no view), and asks inside `with view.aside():`, which steps the region aside
+as it does for a prompt (erased and paused, the echo on; after, the echo off and the region back half a second later,
+so questions one after another show no frame between them). What the view would say meanwhile - its lines above the
+region, standard error's lines it says above the region, and the line of an event it refused - is kept, each with its
+stream, and said once the question ends, however it ends, in the order it came, so that nothing lands inside the
+question; while it is up the terminal's title says the run waits for you, and the wait it opens rings the bell only
+where the person has had nothing to answer for QUIET_SECONDS, as today's prompt does.
 """
 
 from __future__ import annotations
@@ -52,7 +62,7 @@ import sys
 import threading
 import time
 import weakref
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from typing import IO, Protocol
 
 from claude_vm.runs import job as jobs
@@ -74,6 +84,9 @@ NEXT_STEPS_STYLE = "y"
 REFUSED = "aw: the live view left out an event it could not take ({event}): {error}"
 # What a second view of a job is refused with.
 TWICE = "job {job} has its live view already: a run is drawn by one view, made once"
+# A question's wait rings the bell only where the person has had nothing to answer for this long, since the view began
+# or the last bell or answer: they may have looked away (today's claude_vm.ansible.engine's QUIET_SECONDS).
+QUIET_SECONDS = 10.0
 
 # The view of each job of this process's that has one, by the job's folder (as runs/job.py keys the jobs it holds), for
 # as long as the job hands it its events.
@@ -140,15 +153,17 @@ class Display:
 
 
 class _Above(io.TextIOBase):
-    """Standard error while the region is drawn: each whole line written is said above the region, through the display
-    the region wraps, which erases the region, writes the line to standard error as the run found it, and draws the
-    region again, the interrupts held off till it is said (live_region.uninterrupted); a part of a line waits for its
-    end, or for the region's (rest)."""
+    """Standard error while the region is drawn: each whole line written is said above the region by the view (said),
+    as the view says its own lines: kept while a question is up and said once it ends, and otherwise through the
+    display the region wraps, which erases the region, writes the line to standard error as the run found it, and draws
+    the region again, the interrupts held off till it is said (live_region.uninterrupted); a part of a line waits for
+    its end, or for the region's (rest)."""
 
-    def __init__(self, display: Display, real: IO[str]) -> None:
+    def __init__(self, display: Display, real: IO[str], said: Callable[[list[tuple[str, str]]], None]) -> None:
         super().__init__()
         self._display = display
         self._real = real
+        self._said = said
         self._partial = ""
 
     @property
@@ -168,8 +183,8 @@ class _Above(io.TextIOBase):
         with live_region.uninterrupted(), self._display._lock:
             lines = (self._partial + text).split("\n")
             self._partial = lines.pop()
-            for line in lines:
-                self._display.display(line, stderr=True)
+            if lines:
+                self._said([(line, line) for line in lines])
         return len(text)
 
     def flush(self) -> None:
@@ -187,14 +202,21 @@ def _color_on() -> bool:
     return not os.environ.get("NO_COLOR")
 
 
-def streamed(event: jobs.Event) -> str:
-    """An event as one line, for a run with any -v: its kind and machine, its text, and what it carries, each value on
-    the same line (text.one_line, never cut)."""
-    head = event.kind if event.machine is None else f"{event.kind} {event.machine}"
-    said = [f"{head}: {one_line(event.text, None)}" if event.text else head]
-    for name, value in event.data.items():
+def _text(event: jobs.Event) -> str:
+    """What is said of an event's text: none of a join's, which is a key (the stand-in it joins), never a person's."""
+    return "" if event.kind == "join" else event.text
+
+
+def streamed(event: jobs.Event, name: str | None = None) -> str:
+    """An event as one line, for a run with any -v: its kind and its machine, said by name (the view gives the name it
+    keeps for the event's key; else the key), its text, and what it carries, each value on the same line
+    (text.one_line, never cut)."""
+    head = event.kind if event.machine is None else f"{event.kind} {name or event.machine}"
+    text = _text(event)
+    said = [f"{head}: {one_line(text, None)}" if text else head]
+    for field, value in event.data.items():
         shown = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
-        said.append(f"{name}={one_line(shown, None)}")
+        said.append(f"{field}={one_line(shown, None)}")
     return " · ".join(said)
 
 
@@ -236,6 +258,7 @@ class Live:
             raise RuntimeError(TWICE.format(job=job.id))
         record = job.read()
         machines = record.get("machines") or []
+        making = record.get("making") or {}
         started = record.get("started")
         self.job = job
         self._stream = stream if stream is not None else sys.stdout
@@ -243,7 +266,12 @@ class Live:
         self._clock = clock
         self._cancelled = cancelled
         named = dict(names or {})
-        self.run = model.Run(declared, clock(), {str(machine): named.get(str(machine)) for machine in machines})
+        # A machine made by an earlier part of the run, joined, by its identity with its name (job.json's `names`).
+        named = {**{str(key): str(name) for key, name in dict(record.get("names") or {}).items()}, **named}
+        given = {str(machine): named.get(str(machine)) for machine in machines}
+        # A machine the run is making with no identity yet, by its stand-in, with its name (job.json's `making`).
+        given.update({str(stand): str(name) for stand, name in dict(making).items()})
+        self.run = model.Run(declared, clock(), given)
         self.view = View(
             self.run,
             started_at=float(started) if isinstance(started, (int, float)) else time.time(),
@@ -261,12 +289,18 @@ class Live:
         self.region = live_region.LiveRegion(self.display, frame=self._frame if drawn else None, stream=self._stream)
         self.ended = False
         self._above: _Above | None = None
+        # A question up (aside), what this view would have said meanwhile, each line as (coloured, plain, whether to
+        # standard error) in the order it came, and when the person last had something to answer: the start, a bell,
+        # an answer.
+        self._asking = False
+        self._held: list[tuple[str, str, bool]] = []
+        self._attended = clock()
         job.listen(self._heard)
         # The job's view from the moment it listens: one that fails before has taken nothing, and may be made again.
         _VIEWS[key] = self
         self.region.start()
         if drawn:
-            self._above = _Above(self.display, self._errors)
+            self._above = _Above(self.display, self._errors, self._complained)
             sys.stderr = self._above
             self.region.redraw()
             self.region.spin()
@@ -293,13 +327,40 @@ class Live:
         self.region.title(self.view.title_text(now))
         return self.view.frame(now, cols, rows, glyph, self.color)
 
-    def _print(self, lines: list[tuple[str, str]]) -> None:
-        """Lines of the run's own, (coloured, plain) each, above the region where it is drawn: coloured where the
-        palette is on."""
+    def _print(self, lines: list[tuple[str, str]], *, stderr: bool = False) -> None:
+        """Lines of the run's own, (coloured, plain) each, above the region where it is drawn, on the stream or on
+        standard error: coloured where the palette is on; kept while a question is up, with the stream each goes to, and
+        said once it ends, in the order they came (aside), so that nothing lands on the question's line."""
+        if self._asking:
+            self._held.extend((coloured, plain, stderr) for coloured, plain in lines)
+            return
         for coloured, plain in lines:
-            self.display.display(coloured if self.color else plain)
+            self.display.display(coloured if self.color else plain, stderr=stderr)
+
+    def _complained(self, lines: list[tuple[str, str]]) -> None:
+        """Standard error's whole lines while the region is drawn (_Above), said as the view's own are."""
+        self._print(lines, stderr=True)
+
+    def _said_held(self) -> None:
+        """What was kept while a question was up, said now, each line to its stream, in the order it came."""
+        held, self._held = self._held, []
+        for coloured, plain, stderr in held:
+            self._print([(coloured, plain)], stderr=stderr)
 
     # --- each event ---------------------------------------------------------------------------------------------
+    def _name(self, event: jobs.Event) -> str | None:
+        """The name the view says event's machine by, as the frame says it, read before the model is fed it: the
+        model's for its key (a join's, by the stand-in it joins, whose name the identity takes), else the `name` the
+        event carries (a machine's first event), else the key where no name is known; None for the whole run."""
+        machine = event.machine
+        if machine is None:
+            return None
+        for key in (machine, event.text) if event.kind == "join" else (machine,):
+            if key in self.run.names:
+                return self.run.names[key]
+        name = event.data.get("name")
+        return name if isinstance(name, str) and name else machine
+
     def _heard(self, event: jobs.Event) -> None:
         """One event of the run, as the job hands it: fed to the model, and said as this view says a run, whole: a
         signal that comes meanwhile is delivered once it is said (live_region.uninterrupted), so that no line the view
@@ -309,15 +370,17 @@ class Live:
         with live_region.uninterrupted(), self.display._lock:
             now = self._clock()
             self._look(now)
+            name = self._name(event)
             if self.mode == STREAM:
-                self._print([(streamed(event), streamed(event))])
+                line = streamed(event, name)
+                self._print([(line, line)])
             waited = self.run.waiting_for_you()
             try:
                 self.run.feed(event, now)
             except (ValueError, TypeError) as error:
-                said = f"{event.kind} {event.machine or 'the run'}: {event.text}"
+                said = f"{event.kind} {name or 'the run'}: {_text(event)}"
                 refused = REFUSED.format(event=one_line(said, None), error=one_line(str(error), None))
-                self.display.display(refused, stderr=True)
+                self._print([(refused, refused)], stderr=True)
             if self.mode != STREAM:
                 self._print(self.view.above(self._width(), self.color))
             ending = event.kind == "end" and event.machine is None
@@ -325,18 +388,44 @@ class Live:
                 self._print([(line, line) for line in self.view.ended_lines(now)])
             elif self.mode == LIVE and not ending:
                 self.region.redraw()
-            if not waited and self.run.waiting_for_you():
+                if self._asking:
+                    # No frame while a question is up: the title alone says the run waits for you.
+                    self.region.title(self.view.title_text(now))
+            if not waited and self.run.waiting_for_you() and (not self._asking or self._looked_away(now)):
+                self._attended = now
                 self.region.bell()
             if ending:
                 self._end(now)
 
+    def _looked_away(self, now: float) -> bool:
+        """Whether the person has had nothing to answer for QUIET_SECONDS: since the view began, the last bell or the
+        last answer."""
+        return now - self._attended >= QUIET_SECONDS
+
     # --- a question -------------------------------------------------------------------------------------------
-    def aside(self) -> contextlib.AbstractContextManager[None]:
+    @contextlib.contextmanager
+    def aside(self) -> Iterator[None]:
         """The region out of the way of a question asked inside, as the region steps aside for a prompt
         (tui/live_region.py's LiveRegion.aside): erased and paused, the echo on; after, the echo off again and the
-        region drawn once the run has worked half a second more. Where the run is not drawn, nothing moves. A question
-        finds the view by its Context's job: Live.of(context.job)."""
-        return self.region.aside()
+        region drawn once the run has worked half a second more. What this view would say meanwhile, standard error's
+        lines and a refused event's among it, is kept, so that nothing lands inside the question, and said once it ends,
+        however it ends, each line to its stream in the order it came; the answer is the person's time
+        (QUIET_SECONDS). Where the run is not drawn, the region does not move, and lines are kept all the same. Nothing
+        once the run has ended, and nothing more for a question asked inside another. A question finds the view by its
+        Context's job: Live.of(context.job)."""
+        if self.ended or self._asking:
+            yield
+            return
+        with self.display._lock:
+            self._asking = True
+        try:
+            with self.region.aside():
+                yield
+        finally:
+            with live_region.uninterrupted(), self.display._lock:
+                self._asking = False
+                self._attended = self._clock()
+                self._said_held()
 
     # --- the end ------------------------------------------------------------------------------------------------
     def close(self) -> None:
@@ -357,6 +446,10 @@ class Live:
         """The run's end: the title, the region gone, the summary and NEXT STEPS after it, and the bell; with -v, NEXT
         STEPS alone."""
         self.ended = True
+        # A question the run's end cut short (a second Ctrl-C ends the run where the question still waits): what it
+        # kept is said now, before the summary, which is never kept.
+        self._asking = False
+        self._said_held()
         if self.mode == LIVE:
             self.region.title(self.view.title_text(now))
         self.close()

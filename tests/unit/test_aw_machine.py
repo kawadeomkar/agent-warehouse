@@ -8,8 +8,9 @@ machine's identity at another's address is refused as ssh refuses it, as is one 
 files the key as ssh does, a machine's under its identity in its scratch file and the Proxmox host's under its address
 in the test's own known-hosts file; words whose first StrictHostKeyChecking is neither yes nor accept-new, or whose
 first BatchMode is not yes, another account, a known-hosts file of this computer's own ~/.ssh and a sudo named by its
-path are refused, and nothing runs; standard input arrives whole, and a held child reads a line sent later; a
-machine's command has no terminal, its own HOME, its bin/ first on PATH (its python3 the test's own Python) and the
+path are refused, and nothing runs; standard input arrives whole, and a held child reads a line sent later; the home's
+.bashrc, where it has one, is read before the command, as bash run by sshd reads it; a machine's command has no
+terminal, its own HOME, its bin/ first on PATH (its python3 the test's own Python) and the
 test's own failing stand-ins next, and nothing else of the test's environment, and calls.log keeps the names of the
 variables it was started with, never their values; a sudo that asks receives the password only after -n was refused
 for want of one, takes each line after a wrong one as a further attempt, up to sudo's three, and keeps it nowhere but
@@ -30,6 +31,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import base64
+import dataclasses
 import hmac
 import json
 import os
@@ -113,6 +115,12 @@ def _run(job: jobs.Job, at: runner.Target, command: list[str], stdin=None) -> ru
     return asyncio.run(runner.run(job, at, command, stdin, runner.LIMITS, dict(os.environ)))
 
 
+def _direct(at: runner.Target) -> runner.Target:
+    """at marked as a route settled straight at it marks one (connections.target_for), which a test of the stand-ins
+    reaches without a route: a Target made for an address no target() gives, with what the mark was decided from."""
+    return dataclasses.replace(at, routed_as="direct", routed_from=runner.decided_from(at))
+
+
 def _stand_in(folder: Path, words: list[str]) -> subprocess.CompletedProcess[str]:
     """The stand-in ssh in folder run by its path with words, as a run's ssh is given them."""
     return subprocess.run(
@@ -179,7 +187,9 @@ def test_after_a_run_only_the_machine_s_own_directory_has_changed(two, made, tmp
 
 def test_an_address_no_machine_has_comes_back_as_the_runner_s_unreachable(two, made, tmp_path) -> None:
     alpha, beta, folder = two
-    stranger = runner.machine(alpha.identity, "203.0.113.250", alpha.account, CONTROL, known_hosts=tmp_path / "kh")
+    stranger = _direct(
+        runner.machine(alpha.identity, "203.0.113.250", alpha.account, CONTROL, known_hosts=tmp_path / "kh")
+    )
     got = _run(made, stranger, ["touch", "landed"])
     assert isinstance(got, runner.Unreachable) and got.lines == (), got
     assert "203.0.113.250 port 22: No route to host" in got.said
@@ -357,7 +367,9 @@ def test_a_connection_naming_one_machine_s_identity_at_another_s_address_is_refu
     alpha, beta, _ = two
     # alpha's identity at beta's address: beta answers there, with its own key, where the file holds alpha's under
     # that name.
-    sibling = runner.machine(alpha.identity, beta.address, beta.account, CONTROL, known_hosts=known_hosts(alpha))
+    sibling = _direct(
+        runner.machine(alpha.identity, beta.address, beta.account, CONTROL, known_hosts=known_hosts(alpha))
+    )
     got = _run(made, sibling, ["touch", "landed"])
     assert isinstance(got, runner.Unreachable), got
     assert "WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!" in got.said
@@ -406,7 +418,9 @@ def test_a_first_use_files_the_machine_s_key_under_its_identity_as_ssh_does(two,
     # key is read where something vouches for it before a first use, never from the first use alone.
     (tmp_path / "elsewhere").mkdir()
     elsewhere = hostkeys.fresh(tmp_path / "elsewhere", alpha.identity)
-    wrong = runner.machine(alpha.identity, beta.address, beta.account, CONTROL, known_hosts=elsewhere, first_use=True)
+    wrong = _direct(
+        runner.machine(alpha.identity, beta.address, beta.account, CONTROL, known_hosts=elsewhere, first_use=True)
+    )
     assert _run(made, wrong, ["true"]) == runner.Done(0, (), "")
     assert hostkeys.taken(elsewhere, alpha.identity) == hostkeys.parse(beta.key)
     # Another key under the identity in the scratch file is refused at a first use too, as ssh refuses a changed key.
@@ -489,6 +503,15 @@ def test_standard_input_arrives_whole_and_a_held_child_reads_a_line_sent_later(t
         return first, await child.result()
 
     assert asyncio.run(held()) == ("ready", runner.Done(0, ("ready", "got a line sent once the child spoke"), ""))
+
+
+def test_the_home_s_bashrc_is_read_before_the_command_as_bash_run_by_sshd_reads_it(two, made) -> None:
+    alpha, beta, *_ = two
+    (alpha.home / ".bashrc").write_text('echo "Welcome, dev"\necho "a word at login" >&2\n')
+    command = ["sh", "-c", "echo the command"]
+    assert _run(made, target(alpha), command) == runner.Done(0, ("Welcome, dev", "the command"), "a word at login")
+    # A home with none: the command alone.
+    assert _run(made, target(beta), command) == runner.Done(0, ("the command",), "")
 
 
 def test_a_machine_s_command_has_its_own_environment_and_meets_the_stand_ins_first(two, made, engine_guard) -> None:
