@@ -356,7 +356,13 @@ def test_every_molecule_scenario_the_justfile_orders_is_a_job_of_ci_s():
     roles = JOBS["molecule"]["strategy"]["matrix"]["role"]
     runs = [step["run"] for step in JOBS["molecule"]["steps"] if "run" in step]
     assert runs == ["just test --role ${{ matrix.role }}"]
-    parts = {"configure": "integration", "image": "integration", "provision": "provision", "system": "system"}
+    parts = {
+        "configure": "integration",
+        "image": "integration",
+        "provision": "provision",
+        "system": "system",
+        "marker": "marker",
+    }
     assert sorted(order) == sorted([*roles, *parts])
     assert {entry["type"] for entry in JOBS["playbooks"]["strategy"]["matrix"]["include"]} == set(parts.values())
     runs = [step["run"] for step in JOBS["playbooks"]["steps"] if "run" in step]

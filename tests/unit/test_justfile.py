@@ -3133,6 +3133,7 @@ def _molecule(tmp_path: Path) -> dict[str, list]:
         "integration": [run for run in runs if run in (["test", "-s", "configure"], ["test", "-s", "image"])],
         "provision": [run for run in runs if run == ["test", "-s", "provision"]],
         "system": [run for run in runs if run == ["test", "-s", "system"]],
+        "marker": [run for run in runs if run == ["test", "-s", "marker"]],
     }
 
 
@@ -3183,6 +3184,18 @@ def test_a_part_that_fails_fails_test(tmp_path: Path, args: list[str], tool: str
     assert len(_runs(tmp_path, tool)) == 1, _runs(tmp_path, tool)
 
 
+# The marker scenario (card J5): in every Molecule scenario's run, never in another part's, and alone by its own (the
+# gate's run lists it among its stages: test_test_live.py).
+@pytest.mark.parametrize(("args", "marker"), [(["molecule"], True), (["system"], False), (["marker"], True)])
+def test_test_runs_the_marker_scenario_in_molecule_and_alone(tmp_path: Path, args: list[str], marker: bool) -> None:
+    result = _just("test", *args, settings=_testing(tmp_path))
+    assert result.returncode == 0, _output(result)
+    molecule = _molecule(tmp_path)
+    assert bool(molecule["marker"]) == marker, molecule
+    if args == ["marker"]:
+        assert [part for part, runs in molecule.items() if runs] == ["marker"], molecule
+
+
 def test_every_role_scenario_runs_one_after_another(tmp_path: Path) -> None:
     result = _just("test", "role", settings=_testing(tmp_path))
     assert result.returncode == 0, _output(result)
@@ -3229,7 +3242,7 @@ def _lanes_ran(tmp_path: Path) -> dict[str, str]:
 def test_molecule_order_names_every_scenario_once() -> None:
     order = _evaluate("molecule_order").split()
     assert sorted(order) == sorted(
-        [*_evaluate("scenario_roles").split(), "configure", "image", "provision", "system"]
+        [*_evaluate("scenario_roles").split(), "configure", "image", "provision", "system", "marker"]
     ), order
     assert order[:2] == ["provision", "configure"], order
 
@@ -3237,7 +3250,7 @@ def test_molecule_order_names_every_scenario_once() -> None:
 def test_jobs_runs_the_scenarios_side_by_side_each_in_a_log_of_its_own(tmp_path: Path) -> None:
     result = _just("test", "molecule", "--jobs", "3", settings=[*_lanes(tmp_path), "stamp=20261106-120000"])
     assert result.returncode == 0, _output(result)
-    scenarios = [*_evaluate("scenario_roles").split(), "configure", "image", "provision", "system"]
+    scenarios = [*_evaluate("scenario_roles").split(), "configure", "image", "provision", "system", "marker"]
     ran = _lanes_ran(tmp_path)
     assert sorted(ran) == sorted(scenarios), ran
     # Each with neither the run's log nor colour: every scenario's Ansible would write into that one file.
@@ -3248,7 +3261,7 @@ def test_jobs_runs_the_scenarios_side_by_side_each_in_a_log_of_its_own(tmp_path:
     for scenario in scenarios:
         assert re.search(rf"^{scenario} passed in \d+ s$", said, flags=re.M), (scenario, said)
         log = tmp_path / "logs" / f"20261106-120000-test-{scenario}.log"
-        folder = scenario if scenario not in ("configure", "image", "provision", "system") else REPO.name
+        folder = scenario if scenario not in ("configure", "image", "provision", "system", "marker") else REPO.name
         assert log.read_text() == f"molecule ran in {folder}\n", scenario
     # Never one after another as well.
     assert "===== molecule:" not in said

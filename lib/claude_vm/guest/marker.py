@@ -1,0 +1,303 @@
+"""The adoption marker of a machine: its three lines (`render`, `parse`), and its read, write and remove there by the
+helper's verbs marker-read, marker-write and marker-remove, sent by guest/remote.py's helper alone
+(docs/architecture/engine.md §16.10). A read is Absent, Fields, Unreadable or NotReached; a write or a remove Done,
+Refused, SudoRefused or NotReached: an ID held to its pattern, a fixed word, sudo's words or remote.py's sentence.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import dataclasses
+import datetime
+import errno
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING
+
+from claude_vm.guest import bundle, remote
+from claude_vm.schema import patterns
+from claude_vm.ssh import runner
+
+if TYPE_CHECKING:
+    from asyncio.subprocess import Process
+
+    from claude_vm.runs.job import Job
+
+PATH = "/var/lib/agent-warehouse/adopted"
+MOST = 4096
+NONE = "none"
+LIMITS = runner.Limits(seconds=20)
+READ, WRITE, REMOVE = "marker-read", "marker-write", "marker-remove"
+REASONS = frozenset(
+    {
+        "link",
+        "fifo",
+        "directory",
+        "char-device",
+        "block-device",
+        "socket",
+        "not-a-regular-file",
+        "not-root-only",
+        "permission",
+        "too-big",
+        "changed",
+        "io-error",
+    }
+)
+CONTENT = "content"
+IN_THE_WAY = frozenset(
+    {"directory", "link", "not-a-directory", "fifo", "char-device", "block-device", "socket", "not-a-regular-file"}
+)
+FAILURES = frozenset(errno.errorcode.values())
+BAD_REQUEST = "bad-request"
+WRITE_FAILED = "write-failed"
+TIMEOUT = "timeout"
+LATE = 9
+BAD_ANSWER = "it answered as the marker's verb never does"
+PRINTABLE = frozenset(b"\n" + bytes(range(0x20, 0x7F)))
+
+
+@dataclasses.dataclass(frozen=True)
+class Absent:
+    """No marker: none at the name, or no folder for it."""
+
+
+@dataclasses.dataclass(frozen=True)
+class Fields:
+    """A well-formed marker's two fields, each held to its pattern: the fleet's ID, and none or a controller's ID."""
+
+    fleet: str
+    controller: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Unreadable:
+    """Something stands at the name that is no well-formed marker: why, one of REASONS or CONTENT."""
+
+    reason: str
+
+
+@dataclasses.dataclass(frozen=True)
+class NotReached:
+    """The machine gave no answer to take: why, TIMEOUT for the verb's own, or F2's sentence."""
+
+    why: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Done:
+    """The verb wrote or removed the marker (changed), or found it so already."""
+
+    changed: bool
+
+
+@dataclasses.dataclass(frozen=True)
+class Refused:
+    """The verb ran and changed nothing: its status (4, 5 or 6) and why, from its fixed words or an errno's name."""
+
+    status: int
+    reason: str
+
+
+@dataclasses.dataclass(frozen=True)
+class SudoRefused:
+    """sudo did not run the verb as root: what it said, one plain line."""
+
+    said: str
+
+
+Read = Absent | Fields | Unreadable | NotReached
+Changed = Done | Refused | SudoRefused | NotReached
+
+
+def render(name: str, date: datetime.date, fleet: str) -> bytes:
+    """The marker's bytes for a machine adopted as name on date into fleet, controller=none. ValueError where a value
+    is not its pattern's, or the whole is past MOST."""
+    day = date.isoformat() if isinstance(date, datetime.date) else None
+    if not isinstance(name, str) or not patterns.full("vm_name", name) or day is None or not patterns.full("date", day):
+        raise ValueError("a marker carries a machine's name and the day it was adopted on")
+    if not isinstance(fleet, str) or not patterns.full("fleet_id", fleet):
+        raise ValueError("a marker carries a fleet's ID")
+    data = f"adopted as {name} on {day}\nfleet={fleet}\ncontroller={NONE}\n".encode("ascii")
+    if len(data) > MOST:
+        raise ValueError(f"a marker is at most {MOST} bytes")
+    return data
+
+
+def parse(data: bytes) -> Fields | Unreadable:
+    """data as a marker: its Fields where it is exactly the three lines render writes (any controller's ID too),
+    otherwise Unreadable(CONTENT). TypeError where data is not bytes."""
+    if not isinstance(data, bytes):
+        raise TypeError("a marker is bytes")
+    if len(data) > MOST or not data.endswith(b"\n") or not set(data) <= PRINTABLE:
+        return Unreadable(CONTENT)
+    lines = data.decode("ascii")[:-1].split("\n")
+    if len(lines) != 3:
+        return Unreadable(CONTENT)
+    first, fleet, controller = lines
+    words = first.split(" ")
+    if len(words) != 5 or words[:2] != ["adopted", "as"] or words[3] != "on":
+        return Unreadable(CONTENT)
+    if not (patterns.full("vm_name", words[2]) and patterns.full("date", words[4])):
+        return Unreadable(CONTENT)
+    fleet_id, controller_id = fleet.removeprefix("fleet="), controller.removeprefix("controller=")
+    if fleet_id == fleet or not patterns.full("fleet_id", fleet_id):
+        return Unreadable(CONTENT)
+    if controller_id == controller or not (controller_id == NONE or patterns.full("fleet_id", controller_id)):
+        return Unreadable(CONTENT)
+    return Fields(fleet_id, controller_id)
+
+
+def _one(outcome: remote.Outcome) -> tuple[int, dict[str, object]] | NotReached:
+    """The verb's status and its one line, a JSON object; NotReached for every other outcome."""
+    if isinstance(outcome, remote.NotAnswered):
+        return NotReached(outcome.why)
+    if isinstance(outcome, remote.NotRun):
+        return NotReached(outcome.said or BAD_ANSWER)
+    if outcome.status == LATE and not outcome.lines:
+        return NotReached(TIMEOUT)
+    line = outcome.lines[0] if len(outcome.lines) == 1 else None
+    if not isinstance(line, dict):
+        return NotReached(BAD_ANSWER)
+    return outcome.status, {str(key): value for key, value in line.items()}
+
+
+def read_outcome(outcome: remote.Outcome) -> Read:
+    """What marker-read's outcome says of the marker: its four outcomes, held to its fixed words and parse."""
+    one = _one(outcome)
+    if isinstance(one, NotReached):
+        return one
+    status, line = one
+    if status != 0:
+        return NotReached(BAD_ANSWER)
+    if line == {"state": "absent"}:
+        return Absent()
+    reason = line.get("reason") if set(line) == {"state", "reason"} else None
+    if line.get("state") == "unreadable" and isinstance(reason, str) and reason in REASONS:
+        return Unreadable(reason)
+    encoded = line.get("data") if set(line) == {"state", "data"} and line.get("state") == "present" else None
+    if not isinstance(encoded, str):
+        return NotReached(BAD_ANSWER)
+    try:
+        data = base64.b64decode(encoded.encode("ascii"), validate=True)
+    except (UnicodeEncodeError, binascii.Error):
+        return NotReached(BAD_ANSWER)
+    if len(data) > MOST:
+        return NotReached(BAD_ANSWER)
+    return parse(data)
+
+
+def changed_outcome(outcome: remote.Outcome) -> Changed:
+    """What marker-write's or marker-remove's outcome says: sudo's refusal in its own words, or its status held to
+    its fixed words."""
+    if isinstance(outcome, remote.NotRun) and outcome.sudo:
+        return SudoRefused(outcome.said)
+    one = _one(outcome)
+    if isinstance(one, NotReached):
+        return one
+    status, line = one
+    changed = line.get("changed") if set(line) == {"changed"} else None
+    if status == 0 and isinstance(changed, bool):
+        return Done(changed)
+    reason = line.get("error") if set(line) == {"error"} else None
+    if not isinstance(reason, str):
+        return NotReached(BAD_ANSWER)
+    if status == 4 and reason in IN_THE_WAY:
+        return Refused(status, reason)
+    if status == 5:
+        return Refused(status, reason if reason in FAILURES else WRITE_FAILED)
+    if status == 6 and reason == BAD_REQUEST:
+        return Refused(status, reason)
+    return NotReached(BAD_ANSWER)
+
+
+def _asked(stand_in: tuple[str, int, int] | None) -> dict[str, object]:
+    if stand_in is None:
+        return {}
+    root, uid, gid = stand_in
+    return {"root": root, "owner": [uid, gid]}
+
+
+async def read(
+    job: Job,
+    target: runner.Target,
+    *,
+    env: Mapping[str, str],
+    python: str = bundle.PYTHON,
+    limits: runner.Limits = LIMITS,
+    started: Callable[[Process], None] | None = None,
+    stand_in: tuple[str, int, int] | None = None,
+) -> Read:
+    """The marker on target, read by marker-read as its account, no sudo, within limits. stand_in, a test's alone: the
+    folder that stands for / and the owner's uid and gid."""
+    outcome = await remote.helper(
+        job, target, READ, asked=_asked(stand_in), as_root=False, limits=limits, env=env, python=python, started=started
+    )
+    return read_outcome(outcome)
+
+
+async def _changed(
+    verb: str,
+    job: Job,
+    target: runner.Target,
+    stdin: bytes,
+    env: Mapping[str, str],
+    password: remote.Password | None,
+    python: str,
+    become_exe: str,
+    limits: runner.Limits,
+    started: Callable[[Process], None] | None,
+    stand_in: tuple[str, int, int] | None,
+) -> Changed:
+    outcome = await remote.helper(
+        job,
+        target,
+        verb,
+        asked=_asked(stand_in),
+        stdin=stdin,
+        as_root=True,
+        password=password,
+        limits=limits,
+        env=env,
+        python=python,
+        become_exe=become_exe,
+        started=started,
+    )
+    return changed_outcome(outcome)
+
+
+async def write(
+    job: Job,
+    target: runner.Target,
+    data: bytes,
+    *,
+    env: Mapping[str, str],
+    password: remote.Password | None,
+    python: str = bundle.PYTHON,
+    become_exe: str = remote.SUDO,
+    limits: runner.Limits = LIMITS,
+    started: Callable[[Process], None] | None = None,
+    stand_in: tuple[str, int, int] | None = None,
+) -> Changed:
+    """data, a marker render made, written on target by marker-write as root, password the run's for sudo. Refused
+    (runner's) before anything starts where data is not a well-formed marker that names no controller."""
+    parsed = parse(data) if isinstance(data, bytes) else None
+    if not isinstance(parsed, Fields) or parsed.controller != NONE:
+        raise runner.Refused("a marker written is one render made: three lines, controller=none")
+    return await _changed(WRITE, job, target, data, env, password, python, become_exe, limits, started, stand_in)
+
+
+async def remove(
+    job: Job,
+    target: runner.Target,
+    *,
+    env: Mapping[str, str],
+    password: remote.Password | None,
+    python: str = bundle.PYTHON,
+    become_exe: str = remote.SUDO,
+    limits: runner.Limits = LIMITS,
+    started: Callable[[Process], None] | None = None,
+    stand_in: tuple[str, int, int] | None = None,
+) -> Changed:
+    """The marker on target removed by marker-remove as root where it is a regular file, password the run's."""
+    return await _changed(REMOVE, job, target, b"", env, password, python, become_exe, limits, started, stand_in)

@@ -20,9 +20,9 @@ stay in `playbooks/module_utils/`, which today's Ansible modules import as `ansi
 moves them into `guest/helper/` (card K28), and `sources()` finds them from this package's own place, never the working
 directory. A release is a checkout of a signed tag, so it holds the same files. A script packs its own verb's sources
 alone: the probe's three for `probe`, and for a verb of the helper's own files (`OWN`: `clones`, the checkouts' writer,
-and `export`, a save's list), that file, so that the probe's script, held to reads, carries no writer. The script
-defines `ansible` and `ansible.module_utils` as empty modules, each source put in `sys.modules` before the one that
-imports it, so the probe's own imports resolve on a machine with no Ansible.
+`export`, a save's list, and the adoption marker's three), that file, so that the probe's script, held to reads,
+carries no writer. The script defines `ansible` and `ansible.module_utils` as empty modules, each source put in
+`sys.modules` before the one that imports it, so the probe's own imports resolve on a machine with no Ansible.
 
 `reach.probe_script`, today's bundler of the probe for `just status`, is not this module's: today's product never
 imports the new engine, so the two live side by side until the cutover, held to the same document by
@@ -91,6 +91,9 @@ OWN = {
     "clones": ("clones.py", "clones"),
     "export": ("export.py", "export"),
     "present": ("present.py", "present"),
+    "marker-read": ("marker.py", "marker"),
+    "marker-write": ("marker.py", "marker"),
+    "marker-remove": ("marker.py", "marker"),
 }
 # §16.10
 WITH_PROBE = frozenset({"present"})

@@ -319,6 +319,20 @@ CASES: dict[str, tuple[list[str], list[str]]] = {
             "none",
         ],
     ),
+    # The day an adopted machine's marker names (card J5): four digits, two and two, whole.
+    "date": (
+        ["2026-12-06", "0000-00-00", "9999-99-99"],
+        [
+            "",
+            "2026-12-6",
+            "26-12-06",
+            "2026/12/06",
+            "2026-12-06\n",
+            " 2026-12-06",
+            "2026-12-06T00:00",
+            "\uff12\uff10\uff12\uff16-12-06",
+        ],
+    ),
     "account": (
         ["pi", "_x", "Pi.X-1", "a" * 64],
         ["", "-pi", ".pi", "pi x", "pi{{ x }}", "pi\x85x", "a" * 65, "pi\n", "pi/x", "pi@x"],
@@ -457,6 +471,7 @@ NEAR_MISSES: dict[str, dict[str, str]] = {
     "dependency_group": {"mcp": "dev"},
     "release_tree": {".": "..", "~/agent-warehouse": "agent-warehouse"},
     "fleet_id": {FLEET_ID: FLEET_ID.replace("-", "_")},
+    "date": {"2026-12-06": "2026-12-6"},
     "account": {"pi": "-pi"},
     "machine_address": {"build.example.net": "build.example..net"},
 }

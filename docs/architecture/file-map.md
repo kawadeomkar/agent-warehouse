@@ -393,7 +393,8 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   and the person's part at this computer; signin/forward.py, its callback forwarded
                                   from this computer;
                                   helper/basic.py, the helper's stand-in of Ansible's AnsibleModule, by which today's session
-                                  modules run by their own main
+                                  modules run by their own main; marker.py, a machine's adoption marker: its three
+                                  lines, and its read, write and remove by the helper's verbs in helper/marker.py
 lib/claude_vm/control/            the add-on's, with a control VM only: nothing of the base writes here; names.py,
                                   every name it gives a controller (its accounts, units, sockets, directories, a
                                   peer's roles), spelled there once; service/api.py, the service's API, one JSON-RPC
@@ -487,6 +488,8 @@ molecule/
                                   side effect whether a configure leaves layer 1 out, by skip.py, then a key kept
                                   and one taken off by remove_key.py, through guest/keys.py;
                                   last, an image's system layer and the generalise play by image_build.py
+  marker/                         the new engine's adoption marker as root in a container: driver.py, the helper's
+                                  marker verbs run there through docker exec, and race.py, readers racing two writers
 .config/molecule/config.yml       driver, shared provisioner settings, the dependency step off
 .config/ansible-lint-rules/       agent_warehouse_module_utils.py, no rule: puts playbooks/module_utils/ on the
                                   path in ansible-lint's own process, where its args rule imports the modules in

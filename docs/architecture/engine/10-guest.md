@@ -169,6 +169,44 @@ end among them, and cut by the bound five bytes in, in no field of an outcome, o
 folder, a `.bashrc` that prints, the states equal to `found.py`'s records of today's probe on the same machine, and a
 layer-2 step that asks whether Claude is signed in, in a Python of its own, with no Ansible loaded.
 
+**An adopted machine's marker** (card J5). A machine the person lists is adopted, never owned, and says so in one
+file, `/var/lib/agent-warehouse/adopted`: exactly three lines, each ending in a newline, `adopted as <name> on
+<YYYY-MM-DD>`, `fleet=<id>` and `controller=none` or `controller=<id>`, printable ASCII, at most 4096 bytes.
+`lib/claude_vm/guest/marker.py`'s `render(name, date, fleet)` makes it, `controller=none` always (the base's; the add-on
+writes a controller's ID); `parse(data)` reads it with `fullmatch` and `lib/claude_vm/schema/patterns.py`'s patterns -
+the name as a VM's (`vm_name`), the day (`date`), each ID a UUID in its lowercase canonical form (`fleet_id`) - and gives
+its two fields, `Fields(fleet, controller)`, the first line being information alone, or `Unreadable("content")` for any
+other bytes: the one line the branch `feat/machines` wrote, and a newer release's marker this one cannot parse, among
+them. It is read, written and removed by three verbs of the helper, `lib/claude_vm/guest/helper/marker.py`, sent by
+`remote.py`'s `helper` alone, with its bounds and its `sudo` rule, under a wall clock of 20 seconds (`LIMITS`); the
+marker's bytes to write are the verb's standard input, and nothing variable is on a command line. `marker-read` runs as
+the machine's account, no `sudo`: it `lstat`s the name alone, never walking the folders above it, since under
+`/var/lib` only root makes or replaces them and root can make its own marker say anything; a missing folder or name is
+absent; anything but a regular file of root's that root alone may write, at most 4096 bytes, is unreadable, the name
+never opened; otherwise it opens it with `O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY`, confirms with `fstat` that it
+is the same file (else `changed`), and reads at most 4097 bytes. Its one line is absent, unreadable and why - `link`,
+`fifo`, `directory`, `char-device`, `block-device`, `socket`, `not-a-regular-file`, `not-root-only`, `permission`,
+`too-big`, `changed`, `io-error`, and no other - or present, with the bytes in base64. `marker-write` and
+`marker-remove` run as root (`as_root`): the write makes `/var/lib/agent-warehouse` root:root 0755 where it is missing,
+its mode set explicitly whatever umask `sudo` hands over (a missing `/var/lib` is refused, `ENOENT`), opens it with
+`O_NOFOLLOW` (a link or a file there is refused), writes the marker to a temporary file beside the name (`O_CREAT |
+O_EXCL | O_NOFOLLOW`, `fchown 0:0`, `fchmod 0644`, `fsync`), renames it over the name and `fsync`s the folder: a link or
+a FIFO at the name is replaced, never written through, a directory there refused, and the same bytes already there,
+root's at 0644, are `changed: false`; of two writers, the last rename wins and neither leaves half a file. The remove
+unlinks a regular file and nothing else; neither deletes anything but its own temporary file. Their exit statuses: 0
+done, 4 a directory or a link where it may not be, 5 the write failed (an errno's name), 6 a bad request; and each
+verb ends itself after 5 seconds with 9 and no line. On this computer a read is `Absent`, `Fields`, `Unreadable(reason)`
+or `NotReached(why)` - the session failed, timed out (the wall clock, or the verb's own 9: `"timeout"`), broke a bound,
+or answered anything but its one well-formed line - which is never taken for absent; a write or a remove is
+`Done(changed)`, `Refused(status, reason)`, `SudoRefused(said)`, sudo's own words as `remote.py` gives them, or
+`NotReached`. What reaches a person is an ID held to its pattern, a reason of the fixed lists, sudo's words or
+`remote.py`'s sentence, never a byte of the marker. `write` refuses before anything starts bytes that are not three
+lines naming no controller. A test names a folder that stands for `/` and the owner's uid and gid (`stand_in`), which no
+code of the product passes. The walk from `/` a folder at a time, the compare-and-write with its token and its lock are
+the add-on's (card L20); the decision made from the outcomes is card J6's. `tests/unit/test_aw_marker.py` holds it on
+F30's stand-in machines and in its own process; the `marker` scenario holds root's half
+([§11.3](../testing.md#113-playbook-scenarios--just-test-integration-and-provision)).
+
 **A save of a machine's sessions.** `lib/claude_vm/guest/export.py`'s `save(job, target, folder, vm=, manifest=, ...)`
 saves what of a machine's Claude Code sessions exists only there, as today's `playbooks/tasks/session_save.yml` does for
 `just destroy`; when and around what it runs is the destroy's (`engine/destroy.py`'s save, [§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)). It is run as the machine's account, never

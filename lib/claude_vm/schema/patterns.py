@@ -11,10 +11,11 @@ value the pattern takes and a rule refuses (--project's . and ..), a list of nam
 (--tags).
 
 A pattern of the developer's recipes (lint, test, docs, vagrant, clean) is not the command line's, and stays the
-justfile's. Three patterns here no option takes: `fleet_id`, the ID the pool's mark and an adopted machine's marker
-carry; `account`, an account as ssh logs in with one; and `machine_address`, a host name a machine listed in
-machines.yml is reached at: every reader of one in the new engine holds a value to it here, so that the readers never
-differ (2.x's route.py keeps its own copy of `account` until the cutover).
+justfile's. Four patterns here no option takes: `fleet_id`, the ID the pool's mark and an adopted machine's marker
+carry; `date`, the day a marker says its machine was adopted on; `account`, an account as ssh logs in with one; and
+`machine_address`, a host name a machine listed in machines.yml is reached at: every reader of one in the new engine
+holds a value to it here, so that the readers never differ (2.x's route.py keeps its own copy of `account` until the
+cutover).
 
 `form(name)` is how help and a refusal say what a value may be, after the option's or the words' help: its words and
 an example, `[a whole number from 1 to 999 with no leading 0, e.g. 8]`, or its words alone where they list the values,
@@ -236,6 +237,12 @@ PATTERNS: dict[str, Pattern] = {
         "a fleet's ID, or a control VM's: lower-case hex digits in groups of 8, 4, 4, 4 and 12, joined by hyphens",
         ("6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",),
         shown=False,
+    ),
+    # §16.10
+    "date": Pattern(
+        "[0-9]{4}-[0-9]{2}-[0-9]{2}",
+        "a day: its year in four digits, its month and its day in two each, joined by hyphens",
+        ("2026-12-06",),
     ),
     # §16.2
     "account": Pattern(

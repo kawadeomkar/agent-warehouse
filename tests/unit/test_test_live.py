@@ -174,6 +174,7 @@ def test_the_gate_is_one_run_lint_its_first_stage_and_every_stage_to_come_listed
         "integration",
         "provision",
         "system",
+        "marker",
     ], table
     assert passed.screen.titles[-1] == "test · done" and passed.state == []
 

@@ -948,6 +948,7 @@ that no build started.
 | `image` | a golden template's image and scrub in a container, then the real `configure.yml` over it: configure has nothing left to install but Tailscale, which is never baked, and a sign-in left in the image fails the build. Run with `configure`, under `just test integration` |
 | `configure` | `configure.yml` end to end against a container standing in for a provisioned VM; then the sign-ins, `just code`'s session handoff with the real `claude` against a stand-in Messages API - copies resumed as the VM's own, `--continue` never picking one up, the records of requests sent left unsent, a saved copy resumed by its path - and `just destroy`'s pause of Remote Control around its save, with the real systemd |
 | `system` | the new engine's system play, `playbooks/system.yml`, against a container standing in for a machine, converged by its layer-1 child as the engine starts one, never by Molecule's own Ansible: `just test system` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)) |
+| `marker` | the new engine's adoption marker as root: the helper's `marker-read`, `marker-write` and `marker-remove` run on a container standing in for a machine through the helper's script, as the engine sends it: `just test marker` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "An adopted machine's marker") |
 
 The `provision` and `configure` scenarios symlink the **real** `inventory/group_vars/all/defaults.yml` into the
 scenario inventory, so the actual variable wiring is exercised rather than a copy. Test overrides live in
@@ -979,6 +980,19 @@ login of each kind the scrub deletes (a gh login it refuses, as `molecule/image/
 `molecule/system/image_build.py` runs the system play under the tag `image` and then `image.generalize` whole, told the
 machine is a container and its run given the test-only docker connection as `remove_key.py` gives `keys.remove`'s, and
 no host key, no login and no identity is left.
+
+The `marker` scenario runs no play on its container either: `molecule/marker/driver.py`, run here with Molecule's
+Python, runs the helper's script for each of the marker's verbs in the container through `docker exec`, as root or as
+the account `nobody`, and reads each answer as the engine reads one (`lib/claude_vm/guest/marker.py`'s `read_outcome`
+and `changed_outcome`). Its converge writes the marker, the task changed exactly when the verb says it changed it, so
+that the idempotence stage holds a second write of the same bytes to none. `verify.yml` runs root's half of
+`tests/unit/test_aw_marker.py`, which a test's own account cannot make: the folder made root's at 0755 and the marker
+root's at 0644 under a umask of 0077, read back as the account; a link at the name replaced, its target's bytes and
+time kept; a FIFO replaced; a directory refused, written or removed; a link's remove refused; a character device, a
+block device and root's 0600 marker unreadable to the account; and `molecule/marker/race.py`, the helper's own
+`marker.py` copied in, two writers replacing the marker as fast as they can while the account reads it, no read
+seeing anything but one marker whole or the name replaced between its look and its open, and no temporary file left.
+It runs on the one image of every scenario; `MOLECULE_IMAGE` runs it on Ubuntu 22.04's or Debian 12's.
 
 The `provision` scenario's checks are four files `verify.yml` imports in turn: `seeds.yml`, the fixtures
 below; `fleet.yml`, discovery, `just status`, the playbooks where they must refuse or report, `destroy.yml` and
