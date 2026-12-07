@@ -249,26 +249,63 @@ def test_a_start_that_is_gone_refuses_a_run_that_asks_its_word_and_no_other(monk
     assert main.main([AW, "deploy", "alpha", "--project", "demo"]) == EXITS["refused"]
     out, err = capsys.readouterr()
     assert (out, len(handed)) == ("", 2)
-    assert err.splitlines() == [
-        "error: aw was started in '/a folder/that is gone', which cannot be read",
-        "error: aw was started in a folder that is gone, which cannot be read",
-    ]
+    # Gone, PWD or no PWD: a folder of that name, were there one, would be another.
+    assert err.splitlines() == ["error: aw was started in a folder that is gone, which cannot be read"] * 2
+
+
+def test_a_start_getcwd_is_refused_in_is_said_as_one_that_cannot_be_read(monkeypatch, tmp_path) -> None:
+    # macOS's getcwd refuses a folder of mode 0, or one under a folder it cannot read, where Linux's answers: never
+    # said as gone, and named only where PWD is that folder by stat.
+    def refused() -> str:
+        raise PermissionError(13, "Permission denied")
+
+    here, other = tmp_path / "here", tmp_path / "other"
+    here.mkdir()
+    other.mkdir()
+    (tmp_path / "to-here").symlink_to(here)
+    monkeypatch.chdir(here)
+    monkeypatch.setattr(os, "getcwd", refused)
+    said = []
+    for pwd in (str(tmp_path / "to-here"), str(other), "to-here", "", str(tmp_path / "missing")):
+        with pytest.raises(started.Unread) as unread:
+            started.here({"PWD": pwd} if pwd else {})
+        assert not isinstance(unread.value, started.Gone)
+        said.append(started.said(unread.value))
+    unnamed = "error: aw was started in a folder that cannot be read"
+    named = f"error: aw was started in {shlex.quote(str(tmp_path / 'to-here'))}, which cannot be read"
+    assert said == [named, unnamed, unnamed, unnamed, unnamed]
 
 
 @NOT_AS_ROOT
 def test_install_started_in_a_folder_that_cannot_be_entered_is_refused_before_its_run(
     monkeypatch, capsys, home, tmp_path
 ) -> None:
+    # Linux's getcwd answers there, and names it; macOS's refuses, and nothing names it, since "." cannot be looked up
+    # there to hold PWD to it: either is the same refusal, never a folder that is gone.
     locked = tmp_path / "locked"
     locked.mkdir()
     monkeypatch.chdir(locked)
+    monkeypatch.setenv("PWD", str(locked.resolve()))
     locked.chmod(0)
     try:
         assert install.install(SimpleNamespace(set=())) == EXITS["refused"]
+        try:
+            folder = os.getcwd()
+        except PermissionError:
+            folder = str(locked.resolve()) if _looked_up(".") else ""
     finally:
         locked.chmod(0o755)
-    folder = shlex.quote(str(locked.resolve()))
-    assert capsys.readouterr() == ("", f"error: aw was started in {folder}, which cannot be read\n")
+    named = f"error: aw was started in {shlex.quote(folder)}, which cannot be read\n"
+    unnamed = "error: aw was started in a folder that cannot be read\n"
+    assert capsys.readouterr() == ("", named if folder else unnamed)
+
+
+def _looked_up(path: str) -> bool:
+    try:
+        os.stat(path)
+    except PermissionError:
+        return False
+    return True
 
 
 def test_code_keeps_the_folder_in_what_it_asks(monkeypatch) -> None:
