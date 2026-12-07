@@ -199,6 +199,21 @@ def test_the_four_exit_statuses_are_entries_of_h2_s_table_and_a_run_s_is_its_wor
     ] == [0, 0, 4, 3, 2, 2]
 
 
+def test_a_run_with_no_names_leaves_out_only_a_machine_with_no_marker_and_refuses_the_rest() -> None:
+    # Another fleet's marker, a controller's and an unreadable one are refused (3) to a run with no names as to a named
+    # run, in the same words; only a machine with no marker is left out (4), and this fleet's changes.
+    for (name, read), asked in product(CLASSES.items(), (Asked.PLAIN, Asked.AGENT)):
+        found = adoption.decide(F, read, asked, machine=M, named=False)
+        named = adoption.decide(F, read, asked, machine=M)
+        if read == ABSENT:
+            assert (found.outcome, found.exit) == (R, LEFT) and "Left out of this run" in found.sentence, name
+        elif read == THIS:
+            assert (found.outcome, found.exit) == (CH, DONE), name
+        else:
+            assert found == named and (found.outcome, found.exit) == (R, REFUSED), (name, asked)
+            assert "Left out" not in found.sentence and NOT in f"{found.sentence} ", (name, asked)
+
+
 def test_status_says_the_refusal_s_sentence_up_to_its_way_out_and_nothing_of_this_fleet_s() -> None:
     assert adoption.status_line(F, THIS, machine=M) is None
     for name, read in CLASSES.items():
