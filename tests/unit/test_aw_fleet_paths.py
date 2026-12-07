@@ -405,6 +405,13 @@ def test_the_fleet_s_own_files_are_told_by_their_place_in_its_home_state_or_key_
     assert not any(paths.holds(where, path) for path in beside)
     assert paths.lies_in(where, tmp_path) and paths.lies_in(where, data) and paths.lies_in(where, config)
     assert not paths.lies_in(where, config / "fleet") and not paths.lies_in(where, tmp_path / "project")
+    # Each by its path from the folder, for git; a key's hard link is held, and lies in no folder by a path.
+    assert paths.paths_in(where, tmp_path) == ["config", "state", "data/key"] and paths.paths_in(where, config) == ["."]
+    assert paths.paths_in(where, tmp_path / "project") == []
+    (data / "key").write_text("key\n")
+    (tmp_path / "other").mkdir()
+    os.link(data / "key", tmp_path / "other" / "k2")
+    assert paths.holds(where, tmp_path / "other" / "k2") and not paths.lies_in(where, tmp_path / "other")
 
 
 def test_the_installed_home_spelled_in_another_case_keeps_its_state_and_key(tmp_path) -> None:
