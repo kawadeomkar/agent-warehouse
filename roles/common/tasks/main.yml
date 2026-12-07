@@ -8,7 +8,7 @@
     - name: Refuse an automation account by its name, or beside sudo that asks a password
       ansible.builtin.assert:
         that:
-          - common_automation_user is match('(?!root\Z)[a-z_][a-z0-9_-]{0,31}\Z')
+          - common_automation_user is match('(?!root\\Z)[a-z_][a-z0-9_-]{0,31}\\Z')
           - common_automation_user != common_user
           - common_user_passwordless_sudo | bool
         fail_msg: >-

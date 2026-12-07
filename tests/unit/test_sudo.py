@@ -174,7 +174,8 @@ def test_the_automation_account_has_a_rule_of_its_own_and_is_refused_first_where
     named, read, system = refusals["block"]
     pattern = r"(?!root\Z)[a-z_][a-z0-9_-]{0,31}\Z"
     assert named["ansible.builtin.assert"]["that"] == [
-        f"common_automation_user is match('{pattern}')",
+        # Each backslash written twice in a conditional (tests/unit/test_anchors.py).
+        f"common_automation_user is match('{pattern.replace(chr(92), chr(92) * 2)}')",
         "common_automation_user != common_user",
         "common_user_passwordless_sudo | bool",
     ]

@@ -92,7 +92,7 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             sha256="07abdbdac4ab97662c7054ebecb143db82849a5f3cb4072efe499e5a72e8dc8c"
         ),
         "roles/common/tasks/main.yml": Read(
-            sha256="9425e2587b7095c5540b4e4f0cbe86178d306bcaf6224bddbb3f29e7d4d2a98c",
+            sha256="8c4330ba59dfdc6c00fff580f0eb436b04906ae99a7f71909e06278bca2311d6",
             paths=("/etc/hostname",),
             account=True,
         ),
