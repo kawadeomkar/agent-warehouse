@@ -1,0 +1,778 @@
+# 16.10 `guest/` — the helper, the system layer's inputs, layer 2
+
+`lib/claude_vm/guest/` is where what the engine does inside a machine goes: the helper, which is sent to the machine
+and never installed there, and the inputs of the system layer, which Ansible converges as a child with built-in modules
+only, and layer 2, the rest of the work, in plain code. It imports `ssh/`, `schema/`, `fleet/` and `runs/` (the one
+starter of a child, and the run's directory), and of `vendors/` the verified downloads, the vendored keys, the proxy's
+choice and the trust's refusal, which layer 2's install of Claude Code reads its release by, and the one transport,
+which layer 2's clones read GitHub's published SSH host keys by; nothing of `engine/`, `cli/` or `control/`, and no pydantic. A plugin
+of that Ansible child is the one code of the new engine that imports `ansible`. It lives under `guest/ansible/`, where
+the child's own configuration names it.
+
+**The helper, sent on standard input.** The helper is one Python program for a machine's own `python3`, held to Python
+3.10 and to the standard library, and never installed: each use sends it whole on the machine's standard input.
+`lib/claude_vm/guest/bundle.py`'s `script(entry, asked)` packs its sources into one text, each defined in memory under
+the module name it is imported by, and ends with a call of the dispatcher, `lib/claude_vm/guest/helper/main.py` (`helper
+<verb> [words]`), handed the verb, its words and what it is asked, as JSON inside the text and never on a command line.
+The text has a marked end (`frame`): a newline, then a line of its own, `MARK` and the script's length in bytes, then
+that many bytes. The command line holds the bootstrap alone (`command()`: `/usr/bin/python3 -I -B -c` and `BOOTSTRAP`),
+which first prints `STARTED`, a line of its own, so that its caller knows the machine's Python ran (and that `sudo` let
+it); then reads standard input a line at a time up to the mark's line, reads exactly the length it says, and executes
+that. What comes before the mark's line, a password's line that `sudo -S` was handed and left there, is read and
+dropped, never executed or said back: the mark's line is the whole of a line, and such a line holds a newline only at
+its end. What comes after the script is the verb's own standard input, which it reads on from where the bootstrap
+stopped (`sys.stdin.buffer`), never compiled with the script; no whole script is one line on standard error and exit
+status 2, nothing executed. Its verbs are `probe`, today's status probe unchanged, with its fixed list of reads, and
+`clones` (`lib/claude_vm/guest/helper/clones.py`), the checkouts' writer of layer 2's clones, and `export`
+(`lib/claude_vm/guest/helper/export.py`), a save's list of the account's Claude Code sessions, both below; and
+`claude_sessions_info`, `claude_sessions_copy` and `git_checkouts_info`, today's modules of `playbooks/library/` by
+those names, unchanged, each run by its own `main` against `lib/claude_vm/guest/helper/basic.py`, a stand-in of
+Ansible's `AnsibleModule` packed as `ansible.module_utils.basic` (its parameters from what the verb was asked, at the
+spec's defaults, refused as Ansible refuses an unknown, a missing or two exclusive ones; `run_command`; `warn`; and
+`exit_json` or `fail_json`, one JSON document, exit 0 or 1; an exception `main` raises is one document naming its
+type alone, never its text, exit 1), for `aw code`'s handoff
+([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)); each script packs
+its own verb's sources alone (`sources(verb)`, `OWN` naming a verb of the helper's own files, `MODULES` one of today's
+modules with the module_utils it imports), so that the probe's,
+which `just status`'s rule holds to reads, carries no writer, and a verb whose module the script does not carry is
+refused. A verb it does not know, a word too many or an ask that is not a JSON object is one line on standard error and
+exit status 2, nothing run. The sources are read by `sources()` alone, the one function of `lib/claude_vm/` outside `status/` that
+names `playbooks/module_utils/`: the probe's three files stay there until the cutover, since today's Ansible modules
+import them as `module_utils`, and `sources()` finds them from the package's own place, two folders below the checkout's
+top, never the working directory. A release is a checkout of a signed tag, so it holds the same files; the cutover moves
+them into `guest/helper/` (card K28), and `sources()` then reads the package's own files alone. The script defines
+`ansible` and `ansible.module_utils` as empty modules, each source put in `sys.modules` before the one that imports it,
+so that the probe's own imports resolve on a machine with no Ansible. Today's `just status` bundles the same three files
+with `lib/claude_vm/status/reach.py`'s `probe_script`, which this module neither changes nor imports, since today's
+product never imports the new engine: the two print the same document for the same ask. The floor is held by a run, not
+a parser's flag: `tests/unit/test_aw_guest_helper.py` runs the script on a Python 3.10 (`python:3.10-slim` under docker
+where it is pulled, as on a lane, or a `python3.10` of the computer's, the test skipped where neither is), which
+compiles every carried file with its own parser, finds each import in its own standard library, runs the probe and hands
+a verb what follows the script; and ruff's rules that would write past 3.10 (UP017, B905) are kept off the helper's
+folder, which `lib/**`'s `py313` would otherwise reach. The rule `just status` rests on is held over the whole bundle at
+run time: the script started by a test-only bootstrap that first sets an audit hook (PEP 578), every program its Python
+starts one of `ALLOWED`'s reads or `git_checkouts.py`'s, every file opened without a flag that writes, no file-system
+write, no socket made, connected or looked up through, no signal sent and no library loaded (`ctypes`); beside it,
+statically, each carried file starts a program only in the functions named with what each starts, those the probe never
+reaches among them (`process_argv`, `running_claude`, `overwrites`), and reaches past the machine's files and programs
+(a socket, a signal, `ctypes`, by module or `os.kill`) only in the functions named likewise: `alive`'s `os.kill(pid, 0)`
+alone, called by `running_claude` alone. Each call is read as it is spelt and as what a name an import bound stands for,
+so `from os import kill as k` then `k(pid, 0)` is `os.kill`'s, and no import names a module of them or a name from one.
+The audit runs as the test's user, so the probe's root branch - a fork of itself, as root, that becomes the machine's
+user for the user's reads (`setgroups`, `setgid`, `setuid`) - never runs under it: that branch is held by the static
+rule alone, which names `probe` as starting no program but that fork. The same file holds the script against today's
+stand-in VMs and through the SSH runner to a stand-in machine, with the sources' syntax and imports and the scan of what
+names the folder.
+
+**A helper verb run on a machine.** `lib/claude_vm/guest/remote.py`'s `helper(job, target, verb, words, ...)` is the one
+way the engine sends a program to a machine: it sends the script, always, then `stdin`, the verb's own input, after its
+marked end, over the SSH runner ([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)), under the runner's limits, today's (`limits.seconds` the call's whole time, a
+second session's and the parse of the answer included), and at most `LINES` (4096) lines where the limits set no bound
+on them; so no word of the verb's, nothing it is asked and nothing of its input is ever on the argument list of the
+`ssh` child. As root (the default) it goes through `/usr/bin/sudo` by its path, under `/usr/bin/env LC_ALL=C` so that
+sudo's words are its own: `sudo -n` first, and only where that is refused for want of a password - a line of its
+standard error that is sudo's `sudo: a password is required` or sudo-rs's `interactive authentication is required`,
+Ubuntu's sudo from 25.10, under either name it says itself by - and the run's `Password` gives one, a `Secret`, a second
+session with `sudo -S -p ''`, held ([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)'s `hold`): the password's line alone, then nothing until the bootstrap's line
+says the program runs, within the time to say anything and two seconds (`REFUSAL_GRACE`) before the call's end, where
+standard input is closed so that sudo says its own refusal in time, and only then the script and the verb's input. So a
+wrong password costs one of sudo's attempts, never three, and no line of the script is ever read by sudo as a password;
+and where it was sent and the bootstrap's line never came, however the session ended (by itself, by the call's time, cut
+or not reached), the run's `Password` is marked refused, and the run sends it to no machine again: that call's outcome
+says so, once, and every later one takes `sudo -n`'s refusal as it is, since a password sent on every read could lock
+the account where PAM counts the failures. A right password that sudo is slow to take is so withheld too: it costs a
+read, never the account. The run's first send settles it: calls side by side wait for that send, within their own time,
+and then send it only where sudo took it. `Password(source)` is made once by a run and handed to each call: its source
+is asked at the first call that needs it, and never again. Where sudo asks nothing, no password is sent. The password is
+read from its `Secret` by the runner alone, to send it, and by `remote.py`'s `_forms` alone, once a run at its first ask
+(`REVEALS`), to make the forms a machine may say it back in, each a `Secret`: as sent; as the runner reads it, plain
+(`text.plain_text`) and stripped; one plain line; JSON's escapes, in ASCII and not; and a C string's and a shell's
+backslashes (`printf %q` of printable text). Each is put as its mark (`secret.struck_all`) wherever a machine says it
+back: in what it said on its standard error, and where that came within 1 KiB of its bound (`CUT_NEAR`), an end of it
+that begins a form (`secret.struck_end`), where the runner's cut may fall partway through the password; in every line
+before it is parsed (a number said back is then no JSON, and the answer refused whole), in every string and key after,
+and in why the call was cut. Not struck: a number a machine spells another way, a password split across lines or written
+in another escape (`printf %q`'s `$'...'` of a control character, a URL's); nothing else secret follows the helper, so
+`stdin` is bytes and never a `Secret`. What comes back is an `Answer` - the verb ran (its line of the bootstrap's came:
+what a shell printed at login before it is dropped, as the bootstrap drops what comes before its mark) and ended by
+itself: its exit status, each line after the bootstrap's parsed as JSON, NaN, Infinity, a number past a float and a
+nesting past 64 levels refused, every string in it, keys too, made one plain line (`text.one_line`), and what it said on
+its standard error as one plain line - a `NotRun` - it never started, no line of the bootstrap's: sudo refused it, or
+the machine's interpreter could not be run - or a `NotAnswered`: not reached (ssh's 255, or nothing said within its
+time), or out of its time, its answer's parse too, ended with what the run started for it, the lines it sent before kept
+where every one parses within a second; or more than it may send, in bytes or in lines, or a line that is no JSON,
+refused whole. `lib/claude_vm/guest/states.py`'s `read(job, target, parts, settings=...)` runs `probe` for the parts
+asked (`system`, `claude`, `github`, `work`, `tailscale`) and returns today's `lib/claude_vm/status/found.py`'s records
+of its answer (`ssh_found`), the parts not asked left out, so that a layer-2 step and status say each state by one
+definition, today's, which `tests/unit/test_status_vms.py` holds to the roles' own tasks; `settings` is one machine's in
+the shape status keeps, the probe's ask under `asked`. It runs as root only where a part root reads is asked
+(Tailscale's), and where sudo refuses, as the machine's user once more, within what is left of `limits.seconds`, root's
+part said not read, as today's `just status` does; every other read is the user's, with no `sudo` at all. found.py is
+reused as it stands, one name taken from it, so `states.py` is one of the modules `tests/unit/test_aw_vendor_trust.py`'s
+`CONTEXTS` names (today's `status` makes a TLS context elsewhere), and no module of Ansible is loaded.
+`tests/unit/test_aw_guest_remote.py` holds it on F30's stand-in machines: each bound, each refusal and each answer
+above, the tree of a verb out of its time ended (`claude_vm.proc`'s), the command line held to the bootstrap with every
+canary of a verb's words, its ask, its input and the password in no word of `ssh`'s and no file of the machine's,
+`sudo`'s rule call by call, a wrong password sent once however its session ended and however many calls were under way
+side by side, a password a stand-in `sudo` says back in each form above, a quote, a control character and a space at its
+end among them, and cut by the bound five bytes in, in no field of an outcome, of the states' record or of the job's
+folder, a `.bashrc` that prints, the states equal to `found.py`'s records of today's probe on the same machine, and a
+layer-2 step that asks whether Claude is signed in, in a Python of its own, with no Ansible loaded.
+
+**A save of a machine's sessions.** `lib/claude_vm/guest/export.py`'s `save(job, target, folder, vm=, manifest=, ...)`
+saves what of a machine's Claude Code sessions exists only there, as today's `playbooks/tasks/session_save.yml` does for
+`just destroy`; when and around what it runs is the destroy's (`engine/destroy.py`'s save, [§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)). It is run as the machine's account, never
+through `sudo`, so a machine whose sudo asks a password is still saved. First the helper's verb `export`, asked
+`manifest`, the path of just code's manifest there (`manifest(projects, editor_files)`, `sessions.py`'s folders under
+`~`), prints each transcript of `~/.claude/projects/` with what a save reads of it (its first directory, its newest
+Claude Code, its branch, whether it holds a message, whether the manifest records it and it is still as written) and
+each auto memory folder: today's `playbooks/library/claude_sessions_info.py`'s read, in one process (that module reads
+a large set in forked parts, the same values), its utilities copied from `playbooks/module_utils/agent_warehouse.py`
+and held equal to it, so the export's script carries nothing that starts a program. `sessions.claude_sessions_saved`,
+today's, chooses from it; nothing chosen, nothing is made. Then the machine's own `tar` sends exactly those names
+(`TAR`: `tar -cf - -C .claude/projects --null -T -`, in the account's home, where `sshd` starts a command, the names
+on its standard input, each `./` first and ended by a NUL), a held `ssh` child ([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)) whose output is read as bytes,
+and `receive` unpacks it into `<folder>/projects/`, 0700, beside which `sessions.json` is written, 0600, as today's:
+the machine, its host, the note, the newest version, each session with the `claude --resume` that continues it here,
+and the memory folders. The machines are the Debian family, whose GNU tar is what today's save meets; whatever sends,
+the receiver's bounds are what keep the computer safe. `unpack` is `playbooks/library/claude_sessions_fetch.py`'s,
+copied out of its module shell, its bounds and words unchanged: plain files and folders alone, at the names asked for
+or inside a folder among them, never through a link (`O_NOFOLLOW`, a folder that is there must be one), never outside
+the folder; no part of a name that starts with a dot (a `.git` planted in a memory folder would be read by a git run
+inside it), holds a control character, passes 255 bytes or is `HEAD` in any case (a bare repository to git, whose
+config a git run there reads), and no path deeper than 16; `destroy_sessions_max_size` of files, twice that and 64
+MiB of stream, 200000 entries, kept by no list (`tarfile` keeps every entry it reads, and `members` is cleared), a
+header that is no entry's own (a pax header, a GNU long name) of 1 MiB at most, refused in `tarfile`'s own
+`_proc_member` before it is read whole into memory, and no such header after another but GNU tar's one long name and
+one long link (`tarfile` reads a chain of them by recursion, each level holding its header: 300 pax headers of 1 MiB
+held about 1 GiB before their `RecursionError`), no global header (its records go on every entry after it, a copy each)
+and no sparse file (its map is as long as the sender makes it). A name past what this computer's file
+system takes is left out, not the save failed; at most 50 entries left out are named, each by its first 200
+characters, plain. What follows the archive's end is read to the stream's end, 1 MiB at most, so that `ssh` never
+writes to a pipe already closed, and a stream that stops part way through a block is no whole archive. The stream is
+read by a thread (`asyncio.to_thread`), since `tarfile` reads as a file is read, each read the loop's own (`_Pulled`),
+within 300 seconds of silence and 3600 in all, so a machine that sends a block and stops ends the save and never holds
+the run. Past any bound the save fails whole, what arrived before kept and said; so do an entry asked for that did not
+arrive (GNU tar exits 2 for a name it cannot find and sends the rest), an exit of tar's but 0 and 1 (1, a file that
+changed as it was read, still sent), and ssh's own 255 ("its ssh exited 255"). `save` answers `Saved` (what was
+saved, the files and the entries left out, the list's own refused among them) or `NotSaved` (why, and whether the
+machine was reached for its list), and the receiver's own error is `Failed`, never one of `tarfile`'s, some of which
+its reader takes for the archive's end, nor any other error of reading the stream: a pax header's sparse number that
+is no number is `tarfile`'s `ValueError`, said as "what came back is not a whole archive (unread: ValueError)", the
+error's own words, which hold the machine's text, left out. `tests/unit/test_aw_export.py` holds it on F30's stand-in homes, with the machine's own `tar` and with
+a stand-in `tar` that sends what a machine could make up, and gives today's module and the copy the same streams.
+
+**Layer 1's child.** `lib/claude_vm/guest/layer1.py`'s `run` converges one machine with one `ansible-playbook`, started
+through `children.start` as an `ansible` child of the run, in a session of its own and in the run's directory (`start`'s
+`cwd`), never the caller's working folder, where Ansible looks for a task file too: it has no terminal, a terminal's
+Ctrl-C reaches the run alone, and the run's ladder hands it on as SIGINT to the child's group ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)). Its standard
+input is `/dev/null` and its one pipe is the events', whose write end goes over through `start`'s descriptors and whose
+read end the run reads while the child runs; what it prints goes to a file of its own, never the terminal, and its last
+64 KiB come back, plain, with its exit status. Two files go into the run's directory: `layer1.cfg`, one for the run, and
+an inventory of one host for each machine, `inventory-<identity>.yml`. The configuration names one stdout callback and
+no other, one fork, facts kept under `ansible_facts`, pipelining, the `yaml` inventory plugin alone, this checkout's
+`roles/`, Ansible's local temporary files in the run's directory, and every folder Ansible searches for a plugin or a
+collection: the product's own (the callback's, and the engine's filter folder,
+`lib/claude_vm/guest/ansible/filter_plugins/`, whose one adapter, `aw_filters.py`, gives `plain_text` and
+`sshd_match_spec`, the two the roles call, each the core's function of its name - never today's `filter_plugins/`, whose
+filters run on this computer as a play calls them, `proxmox_trust_holds` opening a connection to the address it is
+given; a role that calls another filter adds it to the adapter) and, for every other kind and for the collections, an
+empty folder of the run's directory, Python's path not scanned for collections, so that nothing under the caller's home
+or `/usr/share/ansible` is searched (a vars plugin in `~/.ansible/plugins/vars` runs without being enabled): every
+module the system play's roles call is `ansible.builtin`'s (the ratchet, below), so the play needs no Galaxy
+collection. Ansible still adds the play's own folders beside it
+(`playbooks/library/`, `action_plugins/` and `module_utils/`, today's) and each role's, and searches a `collections/`
+beside the play whatever the configuration names: the ratchet (below) holds the play's folder to those three, none
+holding a name of Ansible's own, and the roles to none. `ssh_args`, the one place ahead
+of Ansible's own words to `ssh`, holds `-o PreferredAuthentications=publickey -o GSSAPIAuthentication=no -o
+HostbasedAuthentication=no`, a key and no other way to log in, as the SSH runner offers, and never Ansible's default,
+which would put `ControlMaster=auto` ahead of the host's options and make the child a connection's master. The one
+callback named is the product's, `aw_events`, in
+`lib/claude_vm/guest/ansible/callback_plugins/`, which only this configuration names. The one host is named by the
+machine's identity, never the name a person
+chose, which is the variable `aw_name`; its variables are the address and the account, `/usr/bin/python3` and
+`/usr/bin/sudo` by their paths, and the connection as the SSH runner makes it (`runner.ansible_vars`, [§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)): its
+options first, `StrictHostKeyChecking=yes` against the product's own known-hosts file under the identity, the shared
+socket with `ControlMaster=no`, so that the child rides the master the run opened, and the hop only where the target
+carries one. Ansible's ssh connection puts words of its own ahead of them, none of them the host key's: the port, the
+account, a connect timeout of 10 s, keyboard-interactive and password authentication off, and a
+`PreferredAuthentications` with GSSAPI and host-based ahead of public keys, which the configuration's `ssh_args`, ahead
+of it, outrank.
+The child never takes a key: a target whose identity has no key filed is refused by name before anything is written,
+naming the line that files it, and so is a first use's target, the Proxmox host, an identity that does not start
+`agent-warehouse-`, and an inventory value that would open a template, since Ansible templates an inventory's values.
+The environment is an allow list: `PATH`, `HOME`, `LANG` and `SSH_AUTH_SOCK` of the caller's, then `ANSIBLE_CONFIG`
+naming the configuration, the untrusted-template switch at `ignore`, Ansible's own default pinned (an untrusted template
+is handed back as its text and never rendered; `error` would fail every task that reads a machine's output holding `{{`,
+for no protection more), the events pipe's descriptor
+(`AGENT_WAREHOUSE_EVENTS`), `ANSIBLE_VERBOSITY` only for a run given `-v`, and the job's marker; no other `ANSIBLE_*`,
+`PYTHON*` or exported stdout callback reaches it. The command line gives the variables only as `-e @<file>`, never
+`key=value`, `--tags` with the parts asked for, and `--check` and `--diff` where asked. A call that ends while its child
+runs (cancelled) ends the child with its tree (`claude_vm.proc`), its detached task worker among it. Only a test passes
+`test_connection`, the host variables of a test-only connection: `local` for a play of one task on a stand-in machine,
+`community.docker.docker` for a Molecule container, with the folder of collections that connection is found in beside it
+(`test_collections`), named in place of the empty folder. `tests/unit/test_aw_layer1.py` holds it: the configuration
+read back by `ansible-config dump --only-changed`, every folder ansible-core's own definitions search under its home
+named, a run's collections' path its empty folder whatever the caller's environment names, a vars plugin under the
+caller's home never run, a
+play of one ping on a stand-in with its child in the run's registry, the environment as a task's module sees it, each
+refusal before anything is written, SIGINT to the child's group and a cancelled call each leaving nothing, the words
+Ansible's own ssh connection gave the stand-in `ssh` held by this computer's `ssh -G` over a `Host *` that loosens
+them, a key alone among them, and scans that the argument list never holds `key=value` after `-e` and that no product
+code passes the test-only connection or its folder of collections.
+
+**The system play.** `playbooks/system.yml` is layer 1's system play: one play over the one host of the inventory the
+engine writes, which runs today's three system roles, `common`, `vscode_server` and `dev_tools`, as they stand and under
+today's tags (`lib/claude_vm/guest/system.py`'s `PARTS`: a part asked for is a `--tags`, and Ansible checks every role's
+arguments against its spec under any tag), after the opening tasks of today's guest play in `playbooks/configure.yml` -
+the wait, the base's check by `raw`, the facts, cloud-init's wait and root's temporary directory - copied as they stand.
+Its first task is today's check of the options in effect (`playbooks/tasks/host_keys.yml`'s), made whole: each variable
+of the connection - every variable of Ansible's ssh connection and of `sudo`, the connection's name, the interpreter and
+become's own, held to ansible-core's own documentation - is the inventory's the engine wrote, as written, or set
+nowhere, the inventory read back by its own source, `ansible_inventory_sources`, which no source of a host's variables
+outranks, never by `inventory_file`, a host's variable that a file beside the play could point at a forged copy. It is
+read as the host's own variables are, so that an extra variable, a variables file beside the play or a
+vars plugin that would loosen the host key's checking or replace the program fails it by name before anything
+connects; the play's own vars and its roles' are none of those, and the ratchet holds every file the play reaches to
+setting no `ansible_` variable. `system.variables(path, document, secrets=...)` writes the play's variables through
+`variables.write` alone, given `system.NAMES` (guest/wiring.py's `NAMES`) as the names the play takes, after refusing by
+its name a setting the engine cannot serve yet: `common_user_passwordless_sudo` other than true, which needs a become
+password that no play is handed before F24.
+
+Layer 1 is held to state modules, and reaches nothing of this computer: `tests/unit/test_aw_layer1_ratchet.py` holds
+what the play reaches through a walk of its own that reads what Ansible reads. It follows the play's pre-tasks, tasks,
+post-tasks and handlers, a block's three parts among them; an include or import of tasks in any spelling (short,
+`ansible.builtin.`, `ansible.legacy.`), from the including file's folder or a role's `tasks/`; a role the play names,
+one included or imported from anywhere, and one a role's `meta/main.yml` names among its dependencies, found in the
+roles' folder; each role's tasks, handlers, defaults, vars and meta in every spelling Ansible's own `_load_role_yaml`
+takes (`main.yml`, `main.yaml`, `main.json`, `main`, a `main/` folder of defaults or vars, the file an include's
+`_from` names), read through Ansible's own `find_vars_files`, and its argument specs, which Ansible templates here as
+its check's arguments; the play's `vars_files`; each template a role's template task renders; and each file of a role's
+`files/` that a `copy`, `unarchive`, `assemble` or `uri` sends from this computer (`src`, and `uri`'s multipart
+`filename`s, unless `remote_src` is true as written, as it is for `assemble` unless said). What it does not follow it
+never passes over: a playbook imported, an include in a handler
+(Ansible resolves those otherwise), a file or role named by a template, a name Ansible reads otherwise than the walk
+(one that starts with `~`, which `DataLoader` takes from the person's home, holds a `$`, which it expands, or is quoted,
+which it takes off: the walk follows a relative name each part of which starts with a letter, a digit or `_`), a
+collection's role, a `collections` keyword (under which a short name can stand for a collection's module or role),
+an include's `apply` among them, which Ansible loads as a block (review 67), a role in the play's own roles folder
+(searched before `roles_path`), and a template outside a role each raise `Unfollowed`, which fails every test (review
+61). So do what Ansible renders that the walk would read as text - a template, or any string
+of any file the walk read, that names another template (`include`, `import`, `from` or `extends`, `{%-` and `{%+` too:
+Ansible renders a task's string with the play's folder to load from), or that sets its own delimiters, under which such
+a statement reads as text (a `#jinja2:` line, ansible-core's `JINJA2_OVERRIDE`, or one of the template action's six
+delimiter arguments) - and arguments the walk does not read, which ansible-core merges into a task's once its parser
+has read them: `module_defaults` on a play, a role entry, a block, a task or an include's `apply`; an `args:` given as
+one template (the parser's `_variable_params`); and a module given one template as its whole value, but a command's,
+whose words `REASONS` holds. So do a task file Ansible looks for elsewhere before the walk's (review 50): an
+`import_tasks` in a role's
+file that an include or import brought in, which Ansible looks for first under that file's own folder's `tasks/` and
+then the working folder's, and any include or import two files below the play, looked for beside the play first (one
+file below, the walk's file is Ansible's first); a file sent from this computer outside a role, or one that is no
+regular file of its role's `files/` as the checkout holds it (a name under `files/`, a folder, a link out); a role, or
+one of its own folders (`tasks/`, `files/` and the rest), that is a link, and any file the play reaches that is a link
+out of the checkout,
+through which Ansible would read a folder the test never saw, on the computer the play runs on (review 67); and what
+Ansible takes from the
+play's folder that the walk does not read - `group_vars/` or `host_vars/`, whose variables reach the host whenever it
+joins a group, `collections/`, a folder of any kind of plugin but the three `BESIDE_THE_PLAY` lists with its reason
+(`library`, `action_plugins`, `module_utils`), and in those three a name of Ansible's own module, action or
+module_utils, which Ansible looks for there first under `ansible.legacy` (a local `normal.py` runs here for every module
+that has no action of its own) - and any folder of plugins in a role, each kind and name read from Ansible itself.
+Four tests read what it found. A `command`, `shell`, `raw`, `script` or `expect` is listed in `REASONS` with its reason
+and with its module and arguments as Ansible's `ModuleArgsParser` reads them, so that a reason is held to what runs: a
+new one, one no longer reached and one whose words changed under its name each fail, and two such tasks of one file and
+name fail as one key. A module of `ansible.builtin` is one written so that ansible-core's own routing table
+(`ansible_builtin_runtime.yml`, read from the installed package) keeps within `ansible.builtin` for its action and its
+module, neither removed, and that names one of ansible-core's own actions or modules there: the table sends
+`ansible.builtin.synchronize` (whose rsync starts here), `ansible.builtin.patch` and hundreds more to a collection, and
+a test holds that no name it keeps within `ansible.builtin` comes to one of those the scans read by name. A module
+outside `ansible.builtin` fails, and none is allowed, so that the product needs no Galaxy collection: the person's keys
+are `file` and `lineinfile`, the watch limit `copy` and a `sysctl -p` of its file, the global npm packages a read of
+`npm ls -g` and an `npm install -g` of each it lacks, its three commands in `REASONS` with the rest. Nothing it reaches sets a variable
+whose name begins `ansible_` - the vars of a play, block, task, role entry or dependency, `vars_files`, `vars_prompt`, a
+role's defaults and vars, a fact (a templated name refused), a register, a loop's variable, an include's `apply`,
+`add_host` - nor includes variables at all, which the play's first check cannot see. And nothing runs or writes on this
+computer: no `delegate_to`, `local_action` or `connection` on a play, role entry, block, task or `apply`, no `fetch`,
+no `group_by` or `add_host` (a group joined after the play's check, whose variables the check never saw), no play over
+any host but `all`, no `with_` loop and no private field of ansible-core's task, handler or block, read from its
+`fattributes` (`loop_with` runs a `with_` loop's lookup over `loop`, review 67), and no lookup but the five `LOOKUPS`
+lists by its file and whole
+string (the check's read of the inventory, `remote_tmp.yml`'s setting, and the three vendors' keys), found as `lookup`,
+`query` or `q` as a word (Jinja calls one wherever it is named: `(q)(...)`, or a name set to it) in every string of
+every file the walk read (the roles' argument specs among them) and in the templates. Nor does it ask this computer of
+its paths, which tells a name's existence, kind, real name, home or environment where the play is rendered, or open a
+file there (review 67): no test of ansible-core's `files` test plugin but `abs` (`exists`, `file`, `link` and the
+rest, read from the plugin) and no `vaulted_file` (core's, which opens the file to see whether it is a vault); no
+`fileglob`, `realpath`, `relpath`, `expanduser` or `expandvars` filter, whether written or named to `select`,
+`reject`, `selectattr`, `rejectattr` or `map`, or to one of those five that another is given by name
+(`map('select', 'exists')`); and none of the five given a name only a run can say, or its arguments by `*` or `**`.
+They are read as Jinja's own parser reads each string Ansible renders, not as words, which would take the same names
+in the roles' prose and paths: a template and a string that opens one; and, as an expression, the way Ansible's
+`_normalize_and_evaluate_conditional` and its debug and assert actions evaluate one, the value of a `when`,
+`changed_when`, `failed_when`, `until` and a loop's `break_when`, a debug's `var` and an assert's `that` (read from the
+arguments as the parser reads them, `var=` and `that=` among them), with the template a string in it holds, which
+Ansible renders as it evaluates it. An expression made of one template, whose result Ansible evaluates as an
+expression the walk never sees (the roles have none), and a string the parser cannot read are refused (review 67's
+second reading). Each road review 61 ran is run as Ansible runs it too: planted under the test's own folder, found by
+the four tests, then run by `layer1.run` over the test-only local connection on a stand-in machine, where its decoy
+writes a mark in the test's own folder - a copy given its `src` by `module_defaults` or by `args:`, a fact of the
+interpreter so given, `ansible.builtin.synchronize`'s rsync, a copy, template or include of a name that starts with `~`,
+`q` named apart from its call, a template's own delimiters and its `#jinja2:` line, an include in a task's string, and
+an import two files below the play; and review 67's `loop_with: pipe` and a role's `files/` linked to a folder
+elsewhere. The `system` scenario
+(`molecule/system/`, [§11.3](../testing.md#113-playbook-scenarios--just-test-integration-and-provision)) converges a
+container through `layer1.run` with the test-only `community.docker.docker` connection, twice, the second changing
+nothing. `tests/unit/test_aw_layer1_play.py` holds the opening tasks equal to the guest play's, a part asked for running
+that role alone, the check passing the inventory the engine wrote and failing a fact or a variables file beside the play
+by the variable's name, a machine's output holding `{{` read as its text by a message, a fact, a condition and an
+assert, a file beside the play that points `inventory_file` at a forged copy failing the check, the refusal, and the
+product's own child, started as the engine starts it, loading the play and starting it with no folder of collections
+at all (ansible-core resolves a role's modules as the play loads, and a collection's would fail the load).
+
+**A play's variables.** ansible-core loads an extra-variables file as a trusted source, so a string in it that holds
+`{{`, `{%` or `{#` would be rendered as a template: a setting would be code. `lib/claude_vm/guest/variables.py`'s
+`write(path, document, secrets=..., names=...)` writes the play's variables as one JSON file, `vars.json` in the run's
+directory,
+in which every string is `{"__ansible_unsafe": <the string>}` (`wrap`): Ansible's loader reads the file as JSON first,
+and its decoder hands such a string on as text, without the trusted mark. The standard library writes it, at 0600,
+whole, beside the path and then put in its place, never through a link. Nothing is written where a variable's name is
+not one a role variable's is (held first, so that a refusal never says a name with a control character), where a
+variable names the play's connection (any `ansible_` name: an extra variable outranks the inventory, where the SSH
+runner's options are, so no variable of the file names a connection's option), where a variable is named as one of
+`FIXED`, which an extra variable would outrank for every task of the play - the inventory's own name of the machine
+(`aw_name`), Ansible's magic variables (`inventory_hostname`, `group_names`, `inventory_file`, `hostvars`, ...) and
+every name ansible-core reserves (`get_reserved_names()`: `omit`, whose value would make every `default(omit)` of the
+roles pass one, the keywords of a play, a block and a task, and the templates' globals, such as `lookup` and `range`),
+where a key anywhere begins `__ansible`, which the decoder reads as its own, or anything else would fail Ansible's JSON decoding (an integer past 64 bits, a float that is not finite, a
+nesting past 32 levels), since its loader then reads the very same text as YAML, where a wrapped string is a plain
+mapping and its string a trusted template; where a string is no text UTF-8 holds, which fails the YAML too; where a
+value is of a type no variable holds, a `Secret` above all; where the document holds a secret the run opened, in a
+name, a string or the file's text, which the refusal never says back: no secret is ever in this file; or, those first,
+whatever it lists, where a variable is none of `names`, the names the play takes, which its caller gives and never leaves
+out. An extra variable outranks a play's vars, a task's vars, a `set_fact` and a `register` too, so a name of the play's
+own logic would turn it off for every task: the system play's check that the connection is the engine's
+(`system_not_written`, `system_connection_variables`), a register of its opening tasks (`configure_base`), a role's
+internal or register (`common_names_1x`, a list of files moved as root; `common_sshd_hardening`;
+`common_user_password_salt`), a loop's `item`. For the system play the names are `guest/wiring.py`'s `NAMES`, the one
+list, made from its `PLAY`, `TABLE` and `INTERNALS` and written once, which `guest/system.py` names beside the play
+(`system.NAMES`); a later variable of the play is added there. `layer1.run` holds the file it is given to the same rules
+(`held(path, names)`) and to the names of its own list of each play's (`PLAY_NAMES`, the system play to `system.NAMES`),
+never a caller's: it takes no names, so a caller cannot widen the list by handing the file's own names or the play's
+with more, and a variables file beside a play it lists none for is refused, a copy of the system play elsewhere among
+them, before anything is written or started. The decoder is under `ansible._internal`, so the tests, not Ansible's
+documentation, hold this across releases:
+`tests/unit/test_aw_variables.py` holds each rule, a name outside `names` among them, by `write`, by `held` and by
+`layer1.run`, and `tests/unit/test_aw_layer1_play.py` each name above refused by `system.variables` and by layer 1's hold
+beside the system play, and a caller's own list refused (the file's names, a set made from them, `NAMES` and two
+more); `test_aw_variables.py` holds `FIXED` equal to what a child of the locked ansible-core gives a host, a play
+and a role's task beside an inventory's and a play's own, and its reserved names; it loads a written file through
+Ansible's own loader, in a Python of its own, and finds no string trusted (the same document unwrapped, every string trusted), and through a real child on a stand-in machine a
+wrapped `{{ 7 * 7 }}` reaches a task as that text, an unwrapped one is templated, with the untrusted-template switch at
+`error` the wrapped one used as a template fails its task, and every kind of value comes back as it went; a walk of
+every file written finds no bare string leaf. They are among the tests that must pass before the ansible-core pin moves
+([§13](../toolchain.md)).
+
+**The play's variables from the settings.** Layer 1 hands the system play one variables file and an inventory of one
+host, and nothing else: no `group_vars` or `host_vars`, and none of today's wiring in
+`inventory/group_vars/all/defaults.yml`, is read. `lib/claude_vm/guest/wiring.py`'s
+`role_variables(settings, target, parts, profile={})` makes that file's document as a pure function of the settings:
+`settings` is `overrides.resolve`'s for the machine's run, `target` the machine's name, one VM name as layer 1 holds it,
+`parts` the play's parts asked for, whose roles' variables it gives after the play's own
+(`configure_wait_for_cloud_init`, its row's value), and `profile` what a kind of machine lays under a person's settings
+(empty for a VM), by a setting's or an option's name, each laid only where the person set nothing: a row at its default,
+an option set nowhere. Its `TABLE`, written by hand as plain data and evaluating no template, gives each variable of the
+three roles' specs, every entry point's, its source: a row of the settings table (`common_user`, `vscode_server_user`
+and `dev_tools_user` are `vm_user`'s value, `common_user_ssh_public_keys` `vm_ssh_public_keys`', `common_extra_packages`
+`vm_extra_packages`', `vscode_server_enabled` `vscode_remote`'s, and the six of `dev_tools` that are rows of their own
+name those rows'); the machine's name (`common_hostname`, whose role default reads `inventory_hostname`, the identity in
+layer 1's inventory); or the role's own option of the same name, passed through (`passthrough.py`), handed only where
+the settings hold it, so that set nowhere the role's own default applies, those worked out from the machine's facts
+among them. `INTERNALS` gives `common_user_password` the empty string, with its reason: it matters only with
+passwordless sudo off, which `system.variables` refuses until F24 hands the password to Ansible's own become-password
+file on a pipe, so no secret is ever in the file. A name of the settings that is a variable made here and no row of its
+own name - `common_user`, `common_hostname`, `common_user_password` - is refused by name, as `--set` and the fleet's
+file refuse `common_user_password` as the vault's; so are a part that is none of the play's, a target that is no VM name
+and a profile's name that is no setting or option of the table. Every value is a copy. `NAMES` is every name of `PLAY`,
+`TABLE` and `INTERNALS`, the names the play's variables may hold, and with every option set the function makes each of
+them. `tests/unit/test_aw_guest_wiring.py` holds the table to the roles' specs, every variable in it or among the
+internals once; each setting to the row today's wiring reaches the variable from, both ways; each option to
+`passthrough.py`'s, both ways; `NAMES` to the table, every name the function makes among them and taken by the writer
+and by layer 1's hold, with layer 1's own list; and the output, for the registry's defaults and four sets of overrides
+(the rows the play reads, twice, with their switches set apart; every option of its roles; values given for one run),
+equal variable by variable, in type and value (`true` is not `1`), to what a child of the locked ansible-core gives the
+same roles, with a machine's facts set, from today's example inventory with the same values in `local.yml`, against the
+one host's inventory layer 1 writes and the file the play's own writer made, loaded as extra variables. No two rows the
+play reads carry one value in every case, which the test holds too, so a row read in another's place is a difference.
+The
+`system` scenario converges its container from `role_variables` alone, its settings written into a fleet home of its own
+and given with `--set`, with no `group_vars` or `host_vars` beside the play or the inventory.
+
+**Layer 1's events.** The product's stdout callback (`guest/ansible/callback_plugins/aw_events.py`) writes each event
+of the play as one line of JSON on the events pipe, whose descriptor `AGENT_WAREHOUSE_EVENTS` names and which it makes
+non-inheritable at once, and nothing on the terminal; a child started without the pipe refuses to start. The events are
+a play's start, a task's, each result (`ok`, `changed`, `failed`, `skipped`, `unreachable`, a loop's item with `item`),
+a retry, a diff and the recap, each with its task's name and its part, the role it is in. A result says its message,
+and where it failed, was unreachable or the run was given `-v`, its output, return code and exception: never more of a
+result than those, and of a result Ansible censored for `no_log` only its kind and its task, since ansible-core 2.21
+keeps a censored result's `exception` and `warnings` and hands a callback them whole. A diff is written only in a run
+given `--diff`, never for a task's own `diff: true` alone and never for a censored task. A fault of one of its hooks is
+an event of its own (`fault`, the hook and the error's type), never Ansible's warning alone, under which a result would
+vanish in a run that exits 0. A result's message, its item and its output are written as the values they are, a
+mapping or a list as one, never as JSON text inside a string, whose escaping would hide a secret holding a quote, a
+backslash, a line break or a character outside ASCII from the strike by its exact text. Every string, a mapping's keys
+among them, passes through one function, `masked`, the identity until ansible-core 2.22's `mask_secrets()` goes there
+(F5a); a string past 256 KiB keeps its end from a line break, never a part of a line. A pipe whose reader has gone ends
+the writing, and the play goes on, without a traceback. `lib/claude_vm/guest/events.py`'s `Heard` reads the pipe in the
+run's process, a line at most 4 MiB, and hands each event, as it comes, to the job's `emit` ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)) as a `step` event of
+the machine, keyed by its identity, the one key of a machine in every event of a run, as `job.json`'s `machines` and a
+machine's `end` have it, with the name a person chose beside it (`name`) for what is drawn: its text the task's or the
+play's name, its data a fixed set of fields each held to its type (`status`, `part`, `task`, and where there is one the
+item, the message, the output, the return code, the exception, the warnings, the diff, the attempts, and whether the
+result was censored or its failure ignored). Every string is struck of every secret of the run's redaction list
+(the job's, `Job.redacted`: every `Secret` the run opened, which the run adds with `redact`), the longest first (`secret.struck_all`), so
+that of two where one holds the other the longer is struck whole; made plain (`text.plain_text`); and struck again, so
+that a secret an escape sequence split is struck once whole; then cut to its field's bound, after the strike. A
+message, an item or an output written as a structure stays one until each of its strings is so made, and is then made
+one text, JSON's form of it, struck once more, then cut. The strike meets a secret in the forms Ansible itself quotes
+one in too (`secret.struck_all`): JSON's escape of it, with and without ASCII's, as a mapping's diff is written, and
+`repr`'s, as an exception's text quotes a value or a key that is a tuple is made text. What it does not promise: a
+secret in base64 or a URL's escapes, one split across two strings, or one split by a character `plain_text` keeps (a
+zero-width space). A line that is no event, or
+too long, is said as one that could not be read; a line the child did not finish at the pipe's end is none.
+`layer1.run` returns, with the exit status, the counts a caller needs (`events.Counts`: the failed, the unreachable, the
+changed), from Ansible's own recap or, where the child ended before it, counted from the results heard; and the end of
+what the child printed, from a line's start, struck and plain the same way, which a person sees line by line, never
+whole. A listener that fails while the child runs ends the child with its tree, and its error is raised. Nothing is
+drawn here, and NEXT STEPS are not derived. `tests/unit/test_aw_layer1_events.py` holds it on the pinned ansible-core,
+with a listener of its own standing for the job's text log: a ping's events, in order, handed to `emit`, written in the
+log and nothing printed on the terminal; a `no_log` task that fails, with a message, an output, an exception and a
+loop's item, absent from the pipe, from `emit` and from the log, where the same failure without `no_log` says both; a
+secret of the redaction list printed by tasks, in a task's name, an output, an item and split by an escape sequence,
+absent from every event, the log and the record; a secret holding a quote, a backslash, a line break and characters
+outside ASCII in a `debug` and a `fail` whose message is a mapping or a list and in a loop over mappings, absent in every
+form, raw and escaped; of two secrets one inside the other, the longer struck whole in either order; one machine's steps
+and its end keyed by the one identity the record names; a control sequence reaching the log as plain text; the diff's
+two rules; the pipe closed by its reader before and in the play; a listener's failure; and the reader's own rules on
+lines of its own.
+
+**The deep diff (`deploy --check`, card F21).** `layer1.check` runs the same child as `layer1.run` with `--check
+--diff`, so nothing on the machine changes, and returns `layer1.Checked`: how the child ended, and each task as check
+mode makes it (`events.Checked`, from `Heard.checked`), in the order the tasks started. A task is "would change" where
+a result said changed, with every diff heard of it; "would not change" where every result said ok or was skipped by a
+false condition; and "not evaluated" where check mode skipped it unrun, and where it failed, was unreachable or had no
+result. Which skip is which the callback says, a yes or no alone (`condition`): Ansible marks a skip of a false `when`
+(`false_condition`, `skip_reason`), of the task or of every item of its loop, and any other skip is check mode's own,
+of a module that does not support it (`tempfile`, `expect`) or a `command`, `shell`, `script` or `raw` it would have
+run, so no module is named here. A diff is written only in this mode and never for a task censored for `no_log`, and
+is struck as every event's text. Layer 2 has no check mode: `step.check_steps(ctx, steps)` answers each step from its
+`probe` and its `difference`, applies nothing and emits nothing: "would change" with the difference, "would not
+change" where there is none, "would apply" for a step with no read of its own (its `reads` False), never probed, and
+"not evaluated" where its probe could not go on, with why, struck of the run's secrets. Each step reads the machine as
+it is, so a later step never sees what an earlier one would write. `tests/unit/test_aw_layer1_check.py` holds both on
+the pinned ansible-core against the stand-in machine.
+
+**Layer 2's steps.** `lib/claude_vm/guest/layer2/step.py` is the one shape of a step: a `name` (its events' key, as a
+stage's step is keyed), a `part` (one of a configure's six), `probe(ctx)`, which reads the machine and changes nothing,
+`apply(ctx, state)`, which brings it from that state to its settings and says whether it changed anything (nothing
+where the state is what the settings name, so a second run applies nothing), and `difference(state)`, what `apply`
+would change, what it is about, as it is and as it would be, or none: what F21's `--check --diff` says, with no
+`apply`. A step that cannot go on raises `Failed` with its sentence. The `Context` is one machine's in one run: the job,
+the route's `Target`, the key its events name it by, the settings by name, the environment of its children and the
+cancel flag; `run` is the SSH runner's one bounded call on the machine, as its account or as root through its sudo by
+its path under `sudo -n` (where sudo wants a password the call fails, since a VM the engine makes has a passwordless
+sudo and no secret follows a step's command), and `emit` one event about the machine. `run_steps(ctx, steps)` runs a
+machine's steps in order, each between two `step` events, its part and the run's stage on each, the end `done` with
+whether it changed anything or `failed` with why; the first that fails stops the machine, and a run that is stopping
+starts no next step. It returns the machine's outcome, each step's change and why it failed.
+
+**Claude Code's install.** `lib/claude_vm/guest/layer2/claude_install.py`'s step `claude-install` is every way Claude
+Code is installed, today's `install_native.yml` and `install_npm.yml` in plain code, which nothing of layer 1 does:
+it reads `claude_code_install_method` and `claude_code_download_url`, the role's options passed through by their own
+names (the role's own defaults where none is set, held equal to them), `claude_code_version`, held to stable, latest or
+a release's version before anything runs, and `tls_ca_file` and `network_proxy` for this computer's reads. Natively, the
+default, the probe reads as the machine's account what `~/.local/bin/claude` resolves to and that file's SHA-256, and
+runs nothing of it: an install counts only where the launcher resolves to a release's file under
+`~/.local/share/claude/versions/` (the layout the binary's own `install` keeps, which the helper's probe reads the
+version from) and that file is the binary the signed manifest of its version gives, and anything else is installed
+over; a channel installs only where no such install is and an exact version where another is; the release is settled here by `vendors/downloads.py`'s
+`claude_release` ([§16.7](7-vendors.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads)), which returns the version and the digests only once Anthropic's signature of its manifest
+verified by the vendored key, so this module verifies nothing itself. The machine's platform is read (`uname -m`,
+today's map) and a release with no binary for it refused; then, as the account, three calls: the binary downloaded by
+the machine's `curl` (https alone, bounded) into `~/.claude/downloads` and its SHA-256 said back and held here to the
+manifest's; its digest checked again on the machine and only then its own `install` of that exact release run, never a
+channel's name, bounded there by `timeout`, and what `~/.local/bin/claude` resolves to held to that release's file
+under `~/.local/share/claude/versions/` and to the same digest, the launcher removed where it is not; and the download
+removed, whatever happened. The installer script is never used. Under `npm`, as root:
+`npm --version` must answer, `npm ls -g --depth=0 --json` is read, and `@anthropic-ai/claude-code` is installed with
+`npm install -g` where it is absent, with its version only where an exact one is wanted, so a channel installs once and
+an exact version moves it, and what npm lists after is held to it (`guest/npm.py` reads the list; `guest/states.py`
+reads it too, as the account, for a machine whose method is npm, since the probe reads the native launcher alone). The difference names the release installed and the
+one wanted. `tests/unit/test_aw_claude_install.py` carries `test_signed_downloads.py`'s cases against the step, on F30's
+stand-in machines and the fake download server over TLS with keys of the test's own: each method installing once, a
+second run applying nothing, an exact version moving it, a manifest that does not verify, of another release or past
+its cap, a binary not the manifest's never run (on this computer, and on the machine where the download changes between
+the two calls), a launcher that resolves elsewhere refused and removed on every run, a launcher the step did not verify
+installed over, the download gone whatever happened, `stable` never npm's version, npm not answering and a sudo that wants a password each a named failure, the
+version `guest.states` reads after it by each method, the steps' runner, and a scan of the step's source: no channel's name in an
+`install` argument and no URL of the installer script.
+
+**Claude Code's settings and Remote Control.** Two steps follow it, today's `settings.yml`, `main.yml` and
+`remote_control.yml` in plain code. `claude_settings.py`'s `claude-settings` merges the managed settings
+(`claude_code_settings`, the vault's `anthropic_api_key` in its `env` block, natively the update channel where
+`claude_code_version` is one) into `~/.claude/settings.json` as Ansible's recursive `combine` does, read and written as
+the machine's account, its content on the call's standard input and renamed into place, mode 0600; an empty file is
+`{}`, one that is no JSON object fails naming it, and a key an earlier run wrote that no setting manages now is
+removed, with an `env` block it leaves empty. `claude_code_global_instructions` is `~/.claude/CLAUDE.md` as it is. The
+key is on the run's redaction list before the file is read, and no value is an argument, an event or a difference: the
+difference names the settings that change by name. `remote_control.py`'s `remote-control` decides once whether Remote
+Control is wanted (`remote_control_wanted`, today's rule: `claude_code_remote_control` and no key, since a key outranks
+the claude.ai login), the one definition `aw status` reads too. Not wanted, each unit installed is stopped, disabled
+and removed, the path unit first, and a key that turned it off is said. Wanted, it reads the binary, `claude auth
+status`, settings.json's blockers, `~/.claude.json`'s answers and both units, and is eligible only where the login is
+claude.ai's with no `apiKeySource` of any kind and nothing in settings.json in the way. It answers the three prompts
+where one is unanswered, installs the service rendered here from today's template with jinja2 alone (held byte for
+byte to Ansible's template module, since a unit whose text changed is restarted), removes the path unit unless the
+login is the one thing missing, and then starts the service and holds it to have stayed up, or installs and starts the
+path unit (`PathChanged=` on the credentials file, never `PathExists=`), or leaves the service stopped; each outcome
+emits its report and its NEXT STEPS records, and none starts a sign-in. systemctl runs as root through the machine's
+sudo, and a value of the settings that is no single line is refused before a unit is made. The units' folder is a
+test's own on a stand-in, whose systemctl keeps each unit's state where `guest.states` reads it and does what systemd's
+path watch does on a tick of its own. `tests/unit/test_aw_claude_settings.py` carries the cases of
+`test_remote_control_playbooks.py` and `test_remote_control_unit.py` against the steps: both directions converging, a
+login landing starting the service through the path unit, a stopped service left stopped, and the path unit's
+`PathChanged=` with a test of its own.
+
+**gh's sign-in.** `lib/claude_vm/guest/layer2/github.py`'s step `github-auth` is today's `auth.yml` and
+`auth_status.yml` in plain code, over the rows `github_auth`, `github_auth_method` and `github_login_scopes` and the
+store's `github_token`; a method other than auto, web and token is refused before the machine is read, a GitHub App's
+hourly token named, since nothing standalone renews one. Its probe reads, as the machine's account: whether gh is
+there, `gh auth status --json` (a gh too old for it, before 2.81.0, a named failure where the run manages gh, never
+"signed out"), the active account, and, wherever gh holds one, its check passed or not (state `error`), the token
+gh holds piped on the machine into its own `python3`,
+which prints its digest and the kind its prefix tells and never the token, so that the token never leaves the machine;
+the marker `~/.config/agent-warehouse/gh-login`, the digest of a login the product made, `github_token`'s alone (a
+device-flow login's marker is `gh-device-login`, which the step never reads or signs out by); and git's helpers for
+github.com. `decide(found, wanted)` is auth.yml's decisions in one function, by digests alone, never by a token's
+prefix: the token signs gh in where gh is signed out, signed in by the product, or the method is token, and a login
+made by hand stays, the token only listing there; with the method taking no token, only the marked login is signed out,
+by account, and the marker goes once gh holds no login; a login whose check failed is a login all the same, decided
+by its digest and said as unchecked or refused, never "not signed in"; the marker is written wherever the login is the token's; gh is
+made git's helper where git has no entry of gh's. The acts are fixed commands of the runner: `gh auth login
+--with-token --insecure-storage` with the token on its standard input alone (a refusal fails quoting gh, but one for a
+missing scope under auto, which keeps listing and leaves gh signed out, the scopes named), the logout, the marker
+written on its command's standard input or removed, `gh auth setup-git`; the state is read again after a sign-in or a
+sign-out, and nothing is ever revoked. The report is `status/lines.py`'s line with its NEXT STEPS record, but for a
+token short of a scope, a token beside a login of the person's own and a sign-in that follows, auth.yml's own
+sentences. The token joins the run's redaction list before anything is read, and no message, event, argument or
+difference carries it. `tests/unit/test_aw_github_credential.py` carries `test_github_auth.py`'s cases of the sign-in
+against `tests/molecule/fake_gh.sh` on stand-in machines, greps every event, file of the run and call of the stand-in
+`ssh` for every canned token, and holds that no sign-out is decided from a token's prefix.
+
+**The listing and the clones.** `lib/claude_vm/guest/layer2/clones.py`'s step `clones` is today's
+`roles/github_projects/tasks/clone.yml` and the two modules it runs, `github_repos.py` and `git_clone_many.py`, in plain
+code; the modules stay in the role until the cutover. The listing runs on the machine, where the token is: `LISTING`, a
+program for the machine's `python3` of the standard library alone, started with the store's token on its standard input
+where one is held, else with the token gh stored there, which `gh auth token` pipes into it on the machine, so that gh's
+token never leaves the machine and this computer makes no call to GitHub with one. It asks GitHub's API as
+`github_repos.py` did (the token's own account first; the account's every repository where the token is its, else its
+public ones; a next link followed only to the API's own scheme and host; no redirect followed; a token over plain http to
+loopback alone), and prints a line a repository, then the count, the account and whether a token listed. The selection
+is in the engine: `filter_repos`, `github_repos.py`'s copied whole (a test hands both the same listings), then
+`select`, the role's `vars/main.yml`: forks and archived ones out but where the machine's own list names them, empty
+ones out, a name with a leading dot never cloned and named, the exclude list out, and in, the machine's own list where
+its record keeps one (it replaces `github_projects`, and a name is only compared with the listing), else
+`github_projects`, else every one. A private repository is cloned only where git has a credential for it, over ssh,
+or over https with gh signed in and gh git's helper (made so by this run under `github_auth`, or by hand), never keyed
+off `github_auth` alone; otherwise it is skipped and named. The git identity is read first, each key on its own, and
+only under `github_auth`: a value of `git_user_name` or `git_user_email` is written; else the account's name and
+GitHub's noreply address, where the key is unset, so one set by hand stays; an organisation gives none, which NEXT
+STEPS' `github_identity` says. The checkouts are the helper's verb `clones`, run as the account: asked first to change
+nothing, the probe's and the check's read, then to make each missing clone in a partial folder renamed into place once
+whole, and under `github_projects_update_existing` to pull a checkout that was there by a fast-forward alone: only a
+folder that is no link, is its own work tree's top, has the repository as its origin in its config (host and
+owner/name compared in lower case, `.git` and the scheme's spelling aside, never as an `insteadOf` rewrites it), and is
+on the default branch with no local change, fetched with no depth; any other is left as it is and said in the report.
+Nothing removes a checkout.
+Over ssh, GitHub's published SSH host keys (the API's `/meta`, which takes no token) are read on this computer by the
+one transport, and the verb puts them in the account's `known_hosts`, replacing a stale line of github.com's. A
+repository not cloned or a checkout git failed to pull fails the step, each named with git's last line, the rest
+cloned. The
+token joins the run's redaction list before anything is read (`github.wanted`). `tests/unit/test_aw_clones.py`
+carries the cases of `test_github_repos.py`, `test_git_clone_many.py` and `test_vm_repos.py` against
+`tests/molecule/fake_github_api.py`, local bare repositories and stand-in machines, holds that the copy chooses what
+today's module chooses, and that a redirect is never followed with the token.
+
+**Tailscale's install and join.** Layer 1 installs the package, layer 2 joins it. The system play's part `tailscale`
+is the role's entry `system` (`roles/tailscale/tasks/system.yml`, imported by `playbooks/system.yml` under the tag
+`tailscale`, never in an image): `ownership.yml`, then `install.yml` where `tailscale_wanted` and the Tailscale is the
+role's (none there, or the one its marker marks), the log switch's drop-in before the package; nothing else of the
+role, no 1.x move. Its variables are the four of that entry alone (`wiring.ENTRY`), `tailscale_wanted` a `chosen`
+source, whether `vpn` is `tailscale`, as today's wiring makes it. A configure runs the part last, apart from
+`configure.SYSTEM_PARTS`, just before the join ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)). `lib/claude_vm/guest/layer2/tailscale.py`'s step `vpn-join` is `state.yml`,
+`connect.yml`, `settings.yml` and `report.yml` in plain code. Its probe reads as root what dpkg says, the role's
+markers `tailscale-installed` and `tailscale-joined` (the node key of the login it made) and a Tailscale outside dpkg,
+then `tailscale status --json` a second apart until it is neither `NoState` nor `Starting`, for 30 seconds at most, and
+`tailscale debug prefs` where it runs. `decide(found, wanted)` holds the rules: the key is sent only from a settled
+`NeedsLogin` with no `HaveNodeKey`, on a VM whose record says it never had a login (G1's `joined`, which configure hands the
+step as `tailscale_joined_before`, a setting it requires: a run that hands none fails by name before the machine is
+read), under a method that takes it and never an OAuth client's secret with no tags; under
+the method key, a VM that had a login and has none fails, naming why; a Tailscale or a login the role did not make is
+reported and left; a node that has a login is never handed the key, since one Tailscale no longer accepts logs it out
+(tailscale#19501); a sign-in of the role's that ended after its run (the marker `pending`, a login now) is recorded as
+the role's; only the role's own running login is held to the rows, by one `tailscale set` naming only the settings
+that differ, its tags compared and never set. The join is `tailscale up --auth-key=file:/dev/stdin` with the key on
+its standard input alone, sent once; the state is read again, settled, and the marker made to say what the join left
+(the node key, `pending` for a join whose `--timeout` ran out, which `tailscaled` goes on with, none after a refusal,
+which is a report), each marker written from its command's standard input into a file beside it and then renamed.
+After an `up` that ends `Unreachable` the key is never sent again in the run: a login read again is recorded, none fails the step, and the next run decides from a settled state. The step's `seen` says, by the
+machine, whether its Tailscale has had a login, which configure writes into the VM's record ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)). Off, `vpn` not `tailscale`, is
+left as it is: the markers alone are read, nothing is logged out and no package removed. The key joins the run's
+redaction list before anything is read, since a machine's words may echo it, and is read in `_key` alone. The step's
+report is `lib/claude_vm/status/lines.py`'s `tailscale_report` line, what `aw status` says of the VPN too; it imports
+`lib/claude_vm/engine/report.py` inside `_say` alone, as the other steps of layer 2 do, since `guest/` is imported
+where the engine is not. `tests/unit/test_aw_tailscale.py` carries
+`test_tailscale.py`'s cases against `tests/molecule/fake_tailscale.sh` on stand-in machines and greps every event,
+file and call for every canned key.
+
+**Tailscale's web login.** `lib/claude_vm/guest/signin/tailscale.py`'s `attend(ctx)` is one attempt at today's
+`web_login.yml` on one machine, for a run that signs machines in one after another to call. It reads the settings by
+the join's `wanted` with `keyless`, so the store's key is never read on this path and the method `key`
+is refused nothing for want of one, and the machine as the join's step does (`layer2/tailscale.py`'s `read`), and starts a sign-in only where `possible(found, wanted)` holds,
+today's `tailscale_login_possible`: Tailscale chosen, the package and the role's marker there, a settled `NeedsLogin`,
+a method that is not `key`, and no expired login made by hand (`Found.expired_elsewhere`: a node key that is not the
+marker's, with no sign-in of the role's pending), over which `up --reset` would put the role's settings and take the
+login for its own. A machine it does not sign in gets one line, the join's report or why there is nothing to sign in,
+and no `up`. Otherwise it runs one keyless `tailscale up --timeout=5s` with the join's flags, since each keyless `up`
+mints a new page and the one on screen would stop working, and fails in tailscale's words where `up` ends neither
+well nor at its own timeout. The page is read once, from `tailscale status --json` a second apart for 30 seconds at
+most, until it holds an `AuthURL` or the node is `Running` or `NeedsMachineAuth`; the marker `tailscale-joined` says
+`pending` before the page is said, so a page approved after the run is the role's login, which the next configure
+records. The page is said as what the run waits for (a `waiting` event that carries it), and opened here only with
+`login_desktop` and where it is Tailscale's own sign-in page (`https://login.tailscale.com/a/<hex>`) or a path under
+`tailscale_login_server`, by `lib/claude_vm/desktop.py`'s `page_opener` and a child meant to outlive the run
+([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)); a page the machine chose
+elsewhere is said with a warning and never opened. Then only the state is read, every 5 seconds for
+`tailscale_login_timeout`, to `Running` or `NeedsMachineAuth`, and a stop of the run ends the wait at its next read; a stop
+before the `up` starts none, and one during it or the page's read says no page and opens nothing, the page still
+marked `pending`.
+A login is recorded, the node key in the marker, only once the settled state is `Running` or `NeedsMachineAuth`,
+never from `HaveNodeKey` alone, which an expired node keeps while its page waits; a wait that runs out is the join's
+report, the page still pending. `attend` returns whether the machine's Tailscale has had a login or has a sign-in
+under way, the join's `seen`, for the record. `tests/unit/test_aw_signin_tailscale.py` carries `test_tailscale.py`'s
+web-login cases against `tests/molecule/fake_tailscale.sh` on stand-in machines, and opens no page of the person's.
+
+**A person's keys.** The keys a machine accepts are the person's own, `vm_ssh_public_keys`, and layer 1 alone adds them:
+`common`'s keys tasks (`roles/common/tasks/keys.yml`) put each listed key on the account, every line of it made the
+listed form, and leave every other line, so the list only adds and a key that is on a machine and not in the list stays.
+They find a listed key where `sshd` reads a line's key, at its start or after one word of options
+(`common_ssh_key_options`, a backslash escaping a double quote alone), so a line of another key whose comment or forced
+command names a listed key is not its line. No task the system play reaches takes a key off `authorized_keys` or writes
+the file whole: each task that names the file or `~/.ssh`, or a variable that does, in any of its keys (its arguments,
+`vars`, `loop` and `with_` values, `when`), is a read, `~/.ssh` made a folder, a `lineinfile` that adds its line with no
+pattern, or a `lineinfile` or `replace` whose pattern, its task's and its role's variables put in and each value a
+template gives escaped, matches within one line, and which, rendered for a listed key as Ansible renders it, writes the
+listed line and finds no line `sshd` reads as another key's (`tests/unit/test_aw_keys.py`, through the ratchet's walk).
+And nothing of the engine sends Proxmox's `sshkeys` but the create's settings call (`create.settings_call`), since a
+changed `sshkeys` makes a living VM's next start a new cloud-init instance; the same test holds it by a scan. Taking a
+key off is an act of its own, never the side effect of two lists that differ: `aw deploy --only configure --remove-key
+<fingerprint>`, whose `lib/claude_vm/guest/keys.py` `remove(job, target, fingerprint, ...)` reads the account's
+`~/.ssh/authorized_keys` through the runner, finds each line whose key has that SHA256 fingerprint (read as `sshd` reads
+it: options in front skipped, a quoted one whole, a backslash escaping a quote alone, an RSA key under `rsa-sha2-256` or
+`rsa-sha2-512` its key, a line commented out no key's), and takes those lines off with `ansible.builtin.lineinfile`,
+`state: absent`, in a one-task play of its own, `lib/claude_vm/guest/plays/remove_key.yml`, which layer 1's child runs
+as the account, never as root (`layer1.PLAY_NAMES` holds its one variable, the key's pattern, given in the play's
+variables file, which no template reads). The pattern is the key's type and base64 at the place `sshd` reads a key,
+within one line, so a line of another key whose option or comment names this one is kept; `lineinfile` writes through a
+linked `~/.ssh` and keeps the file's mode. The file is read again after, and must be what it was less those lines.
+Refused with nothing changed: a key the list names, which the next configure would put back; a key this computer's ssh
+offers the machine, which the run may be using; and a fingerprint on no line. What ssh offers is asked of ssh for each
+machine (`runner.shown`, `ssh -G` with the machine's whole line: the product's options, `vm_ssh_options`, the person's
+own `~/.ssh/config`): the agent its `identityagent` names (a path, `${VAR}` or ssh's older `$VAR`, else the run's
+`SSH_AUTH_SOCK`), asked for its keys, and each `identityfile`'s public half; an identity file that is there whose public
+half cannot be read, one named with a token `keys.py` does not expand, or a `pkcs11provider`, whose token's keys it
+cannot list, refuses the key too. `deploy` refuses a listed key, and one the run's own environment offers, before the
+run. A computer that is lost has the one procedure: its key out of `vm_ssh_public_keys`, then `--remove-key` from
+another computer.
+
+**An image.** What a golden image carries is declared once, in `lib/claude_vm/guest/image.py`. `build_steps()` names
+what runs against a build machine, in its order: the system play under the tag `image` (`image.TAG`), which imports the
+`image` entries of `common` and `dev_tools` as they stand (`roles/common/tasks/image.yml`,
+`roles/dev_tools/tasks/image.yml`), each tagged `[image, never]` so that no converge runs either and the tag reaches
+every task they include, after the play's opening tasks, which run under any tag; then layer 2's `claude-install`, the
+one way Claude Code is installed. Nothing else is in an image: not the VPN (Tailscale's part is its own tag), not the
+editors' needs (`vscode_server`'s role runs under its own), not a login, a `ciuser` or anything read from one machine.
+Its play variables are written by `image.variables(path, settings, secrets=...)`: `wiring.role_variables` of the two
+roles, made with a fixed name in place of a machine's and every variable made from that name left out, so the variables
+file holds no machine's name, through `system.variables`, whose refusals hold. `generalize(job, target, ...)` makes the
+machine one of no one by today's scrub, `playbooks/tasks/golden_generalize.yml`, as it stands, imported after root's
+temporary directory by a play of its own, `playbooks/generalize.yml`, run through `layer1.run` once the steps have run,
+so that the image play's handlers have run before the host keys go: its variables are the account whose home it scrubs
+(`vm_user`, the route's account) and, where the caller says the machine is a container (`container=True`, the system
+scenario's), the scrub's switch for one; its commands are on the ratchet's list with their reasons, as the system play's
+are, and it fails (`image.Failed`) unless it ran whole, said by the last failing task's own words as the job heard them
+(its message, else what it printed), since the child's own output is its events and may be empty. The key an image is
+selected by, `key(settings, secrets=...)`, hashes what the steps run (`image.files()`): every file the parts' image
+entries reach, by `golden.reached`, and the scrub, `golden.py`'s own walk with `lib/claude_vm/golden.py` unchanged; the
+generalise play and each tasks file it or the image mode imports; the system play's image mode as parsed
+(`image_mode()`: its variables, its opening tasks and the tasks tagged `image`, so that a change to the converge alone
+leaves the key); and the source of every layer-2 step `build_steps` names. No file of today's `claude_code` role is read
+but its argument specs' `image_options` names, since no step of an image runs one: `golden.toolchain_digest`, which
+walks it, is today's alone. The options are each baked role's `image_options` names, as the steps are given them
+(`common` and `dev_tools` from the image's variables, an option set nowhere given its role's default, so an option set
+to its default gives the image left alone and its key; `claude_code`'s from the settings, else the install step's
+defaults, its user `vm_user`), so two builds of the same settings give one key and a changed option, role file, scrub or
+install step another. A secret the run opened, held in an option, refuses the key by the option's name
+(`image.Refused`), struck and never revealed: an image is every clone's. Card E18's build runs the steps on a build VM
+and makes the golden's key with `golden.golden_key` from this digest, its build and its base; a clone of a golden is
+configured in full, and nothing skips on an image's say-so. `tests/unit/test_aw_image.py` holds it, and the system
+scenario builds an image's layer 1 and generalises a container last
+([§11.3](../testing.md#113-playbook-scenarios--just-test-integration-and-provision)).
+
+**How the engine's tests reach a machine.** A test of the new engine reaches no real machine: it reaches a stand-in,
+a directory of the test's own that `tests/unit/aw_machine.py` makes, through the SSH runner ([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)) as it reaches a
+VM. `machine()` gives each an identity made for the test (`agent-warehouse-<a UUID>`), a made-up ed25519 host key, an
+address from RFC 5737's documentation ranges, never a real network's, and a directory that holds its home, made for a
+state as today's stand-in VMs make theirs (`tests/unit/test_status_vms.py`), the files the probe reads, `root/`, the
+home a command run under its `sudo` is given, and a `bin/` of stand-ins found first on its `PATH`: today's
+`systemctl`, `dpkg-query` and `getent`, the fakes' `gh`, `tailscale` and `claude`, a `python3` that is the test's own
+Python, on every system (macOS's own is 3.9), and a `sudo` of its own. That `sudo` runs as the same user, with sudo's
+`env_reset` and `secure_path` (`root/` its `HOME`, the machine's `PATH` whatever the caller's), takes `-l`, `-v`, `-k`,
+`-K` and the long options and refuses a shell, records each call's `-n` and `-S`, and, made with a password, refuses
+`-n` for want of one and on `-S` reads a line an attempt, each to its newline or carriage return: a wrong one is
+followed by the next line, up to sudo's three, as experiment M-2 saw sudo do, so a caller that sends anything after the
+password's line before sudo has answered loses it as an attempt. `ssh_stand_in()` gives the folder of an `ssh` that a
+test puts first on its own `PATH` (`first_on_path`): it reads the runner's words as `ssh` reads them, refuses with 255
+an address no machine has and words whose first `StrictHostKeyChecking` is neither `yes` nor `accept-new` or whose
+first `BatchMode` is not `yes`, and checks the key of the machine at the address as `ssh` checks it, under the first
+`HostKeyAlias` (or the address) in the files of the first `UserKnownHostsFile` (or `~/.ssh`'s two, `~` the test's own
+home), never in this computer's own `~/.ssh`: the machine's key filed there passes; none filed is refused under `yes`
+and filed under `accept-new`, as a first use files it; another filed is refused; each refusal in `ssh`'s words. So a
+connection that names one machine's identity at another's address is refused, as the rule that a VM reporting a
+sibling's address is refused rests on. `filed()` files a machine's key under its identity, in the file `target()`
+checks unless given another. The stand-in records every call in that machine's `calls.log` (its words and the names of
+its variables, never their values), and runs the command with `/bin/sh -c` in the machine's home, with no terminal (so
+`/dev/tty` fails at once, as under `sshd`), with that home, its `bin/` first on `PATH` and the test's own failing
+stand-ins next, and nothing else of the test's environment, its standard input passed through untouched; `-O check`
+and `-O stop` answer as a live master would, and a forward is recorded and never opened. A `ProxyCommand` other than
+`none`, the first given, is run as `ssh` runs one before the key is checked, its tokens expanded, and the connection goes
+on only where it answers as an SSH server first does; `ssh -G`, which dials nothing, is answered by this computer's own
+`ssh` by its path, given the test's own configuration (`-F` with `HOME`'s `.ssh/config`, or `/dev/null`, where the line
+gives none), since OpenSSH finds `~` in the account database and would read the developer's. `hop()` makes a stand-in
+Proxmox host the hop to the machines (16.4's routes), at one of RFC 5737's addresses or the fake Proxmox's own: its
+`-O check` and `-O stop` answered from a file at the socket's path (live, or stale for a socket nothing listens at), its
+master's open writing that file or refused as a login is, and a forward through it (`-W`) meeting, in the mode
+`hop_modes()` sets, the host refusing to forward, `ssh` failing to use it, a machine that says nothing, a login that
+never ends, or the machine's `sshd`'s first words. `planted()` makes a VM of the
+Proxmox fake that machine: its guest agent reports the machine's address on the VM's own card, and its SMBIOS UUID is
+the identity's. An adopted machine is a stand-in made without it. Layer 1 meets a stand-in only in a play of one task
+over its test-only `local` connection (`layer1_host()`), which touches only the machine's directory, since the real
+roles would run as root on the computer running the tests: they converge in a Molecule container.
+
+What the module's own code writes is under the test's directory, but a machine is a directory, not a confinement: a
+command on one can still write the computer's `/tmp`, reach a file by its absolute path and read its ancestors'
+environment, and finds the system's programs past its `bin/` (on macOS BSD `tar`, and no `timeout`, `sha256sum` or
+`flock`). So each card points the absolute paths and URLs of its steps at the machine's directory or at a fake, and a
+command that needs GNU's tools brings a stand-in for each into the machine's `bin/`, or marks its macOS case with why.
+No test of the engine writes an `ssh` stand-in of its own, or hands the runner one, but the SSH layer's own tests, the
+guard's, and one that tests a child named `ssh`, which `tests/unit/test_aw_machine.py` names with why.

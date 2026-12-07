@@ -82,6 +82,9 @@ VSCODE_ELSEWHERE = {
     # The list of what the new engine writes on the computer carries today's row of VS Code's extension, data a person
     # reads, as playbooks/vars/controller_writes.yml does (card G8).
     "lib/claude_vm/engine/controller_writes.py": 6,
+    # aw code, the engine's code.yml (card G17): the family whose extension it installs and whose settings it reads,
+    # where they are, and the helpers of the family's terminal, imported from its module.
+    "lib/claude_vm/engine/code.py": 6,
     "playbooks/code.yml": 14,
     "playbooks/configure.yml": 1,
     "playbooks/destroy.yml": 1,
@@ -135,14 +138,17 @@ PROXMOX_ELSEWHERE = {
     # A VM made: the next VMID asked and cloned onto, the new member found at its task's VMID, and the sentences that
     # name a VM or the template by it, as today's role's do, the clone whose answer was lost among them.
     "lib/claude_vm/engine/create.py": 24,
-    # A VM deleted: its state read at its node and VMID, held to the VMID confirmed when owned again after its stop,
-    # and looked for at its VMID in the cluster's listing once its deletion's task has ended.
-    "lib/claude_vm/engine/destroy.py": 9,
-    # A VM configured: a stopped VM's sentence names it by its VMID, and its start waits for its address by it.
-    "lib/claude_vm/engine/configure.py": 3,
+    # A VM deleted: read, owned again and looked for in the listing at its VMID; one started for its save waits for its
+    # address by it, and is read at it before it is stopped again (G13).
+    "lib/claude_vm/engine/destroy.py": 11,
+    # A VM configured: a stopped VM's sentence names it by its VMID, and its start waits for its address by it; and the
+    # VPNs' plan of members names each member by its reference, its name and its VMID (card G9).
+    "lib/claude_vm/engine/configure.py": 4,
     # The aliases' prune: the host's VMs listed by VMID as proxmox.ssh_config_prune reads a cluster's listing, and the
     # sentence that names a member of the pool listed with no name by its VMID.
     "lib/claude_vm/engine/aliases.py": 5,
+    # aw code's window (card G17): the VM by name and VMID, as the editor's plan takes it.
+    "lib/claude_vm/engine/code.py": 1,
     "lib/claude_vm/mcp/confirm.py": 4,
     "lib/claude_vm/refs.py": 3,
     "lib/claude_vm/run/model.py": 4,
@@ -208,6 +214,8 @@ ZED_ELSEWHERE = {
     "lib/claude_vm/cli/status_inputs.py": 6,
     "lib/claude_vm/editors/model.py": 1,
     "lib/claude_vm/editors/registry.py": 4,
+    # aw code, the engine's code.yml (card G17): Zed's task file's place, imported from its module.
+    "lib/claude_vm/engine/code.py": 1,
     # The new engine's settings table names the editors as data, by design: editor's choices and its sentences.
     "lib/claude_vm/fleet/registry.py": 4,
     "lib/claude_vm/run/recipes.py": 1,

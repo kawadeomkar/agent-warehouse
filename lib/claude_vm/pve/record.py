@@ -59,7 +59,7 @@ from collections.abc import Mapping, Sequence
 from ..schema.patterns import full
 from ..text import one_line
 
-# The format this engine writes, and every format it reads. Until the engine's first release a field added to FIELDS
+# The format this engine writes, and every format it reads. Before the engine's first release a field added to FIELDS
 # is format 1's; after it, a change to what a block holds is a new number, which a program that does not read it
 # refuses and never rewrites.
 FORMAT = 1
@@ -72,17 +72,18 @@ _BEGIN = re.compile(r"agent-warehouse record \(format ([^()]*)\)")
 END = "end of agent-warehouse record"
 # The fields of format 1, in the order render writes them: what the record is of; the SMBIOS UUID of the VM it was
 # written for (none in the first form a clone carries); the name the run asked for; the stage; whether the first start
-# went well (today's removal of the unfinished tag); the VM's own list of repositories; the size it was created with,
-# each part where the run gave one; the version of the build steps a template was built by; the digest of the image it
-# was made from, the URL that image was fetched from and the packages put into it, which a template's configuration
-# cannot show (pve/template.py judges them); the VPNs a login of which was seen on it; the digest it last converged
-# to; the mark that an agent's run made it; and the run on it now, as information.
+# went well (today's removal of the unfinished tag); that its host key was filed (keyed); its own repositories; the
+# size it was created with, each part where the run gave one; the version of the build steps a template was built by;
+# the digest of the image it was made from, the URL that image was fetched from and the packages put into it, which a
+# template's configuration cannot show (pve/template.py judges them); the VPNs a login of which was seen on it; the
+# digest it last converged to; the mark that an agent's run made it; and the run on it now, as information.
 FIELDS = (
     "kind",
     "uuid",
     "name",
     "stage",
     "provisioned",
+    "keyed",
     "repositories",
     "cores",
     "memory",
@@ -99,7 +100,7 @@ FIELDS = (
 # The fields whose value is a list, comma-joined on its line.
 LISTS = frozenset({"repositories", "packages", "joined"})
 # The fields that are a mark: written as YES where set, and left out where not.
-FLAGS = frozenset({"provisioned", "made_by_agent"})
+FLAGS = frozenset({"provisioned", "keyed", "made_by_agent"})
 YES = "yes"
 # What a record is of: a VM of the fleet, a VM a golden image is built in, a golden image, the base template.
 KINDS = ("vm", "build", "golden", "template")

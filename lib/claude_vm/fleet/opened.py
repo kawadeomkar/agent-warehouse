@@ -59,8 +59,9 @@ class Host:
     are on (claude_ssh_config), fleet.json's record, the fleet's hosts (layout), the environment its settings were read
     from, the names a VM may not take (localhost and the fleet's hosts) and those this computer reaches a host by (with
     each host's address), and every host's token's secret the vault holds, by the host's name, which asking another host
-    needs. Beside them, what the route to its machines is settled from (engine/routes.py): the fleet's home, its
-    host.yml as it was read (fields: its address, ssh_user, ssh_port and jump), and every setting's value for the run
+    needs, and each secret the vault holds for the whole fleet, by its name (secrets), which layer 2's steps read.
+    Beside them, what the route to its machines is settled from (engine/routes.py): the fleet's home, its host.yml as it
+    was read (fields: its address, ssh_user, ssh_port and jump), and every setting's value for the run
     against it (values, overrides.resolve's, read-only), vm_ssh_route, ssh_identity_file, ssh_executable and
     vm_ssh_options among them. The environment, the layout that holds it, the run's values (a path among them is
     expanded from HOME, and vm_ssh_options is what a person wrote) and the secrets are kept out of its repr. A context
@@ -85,6 +86,7 @@ class Host:
     # The VMs' console password (the vault's vm_password), None where the vault holds none: sent as cloud-init's
     # cipassword when a VM is created (card G3), never said.
     password: Secret | None = dataclasses.field(default=None, repr=False)
+    secrets: Mapping[str, Secret] = dataclasses.field(default_factory=lambda: MappingProxyType({}), repr=False)
 
     def __enter__(self) -> Host:
         return self
@@ -116,6 +118,19 @@ def _tokens(opened: Mapping[str, Secret]) -> dict[str, Secret]:
             continue
         if row.name == "token" and owner is not None:
             found[owner] = value
+    return found
+
+
+def _fleets(opened: Mapping[str, Secret]) -> dict[str, Secret]:
+    """Of the vault's map, each secret it holds for the whole fleet, by its name."""
+    found = {}
+    for entry, value in opened.items():
+        try:
+            row, owner = secrets.parsed(entry)
+        except secrets.Refused:
+            continue
+        if owner is None and isinstance(value, Secret):
+            found[row.name] = value
     return found
 
 
@@ -193,6 +208,7 @@ def connect(
             )
             vault = sealed.read(home, key) or {}
         tokens = _tokens(vault)
+        kept = _fleets(vault)
         password = vault.get(secrets.entry("vm_password"))
         named, reached_by = _named_hosts(layout)
     except (sealed.Refused, fleet_record.Refused, overrides.Refused, paths.Refused, hosts.Refused) as error:
@@ -223,4 +239,5 @@ def connect(
         values=MappingProxyType(dict(values)),
         tokens=MappingProxyType(tokens),
         password=password if isinstance(password, Secret) else None,
+        secrets=MappingProxyType(kept),
     )

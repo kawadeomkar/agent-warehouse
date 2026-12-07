@@ -1,5 +1,6 @@
 """Layer 1 is held to state modules: every task the system play reaches (playbooks/system.yml; docs/architecture/
-engine.md §16.10) is a module of ansible.builtin that converges a state, or one of the commands below with its reason.
+engine.md §16.10), and an image's generalise play (playbooks/generalize.yml), is a module of ansible.builtin that
+converges a state, or one of the commands below with its reason.
 
 The walk is this file's own, and reads what Ansible reads: the play's pre_tasks, tasks, post_tasks and handlers, a
 block's block, rescue and always among them; the task files they import or include by a literal name, in any spelling
@@ -75,6 +76,10 @@ from claude_vm.runs import job as jobs
 from claude_vm.runs import rundir
 
 PLAY = REPO / "playbooks" / "system.yml"
+# Layer 1's plays the ratchet holds: the system play, and an image's generalise play (guest/image.py), run on a build
+# machine once the image's steps have.
+GENERALIZE = REPO / "playbooks" / "generalize.yml"
+PLAYS = (PLAY, GENERALIZE)
 
 
 def _spelt(*names: str) -> frozenset[str]:
@@ -362,6 +367,20 @@ REASONS: dict[tuple[str, str], tuple[str, str, dict]] = {
             ),
         },
     ),
+    ("roles/tailscale/tasks/ownership.yml", "ownership | Ask dpkg whether Tailscale is installed"): (
+        "a read: dpkg-query --show of the package's status, which package_facts gives only with every package",
+        "ansible.builtin.command",
+        {
+            "argv": ["dpkg-query", "--show", "--showformat=${db:Status-Status}", "tailscale"],
+        },
+    ),
+    ("roles/tailscale/tasks/install.yml", "install | Ask dpkg whether the install got as far as the package"): (
+        "a read, in the install's rescue, which always ends in its fail: dpkg-query --show of the package's status",
+        "ansible.builtin.command",
+        {
+            "argv": ["dpkg-query", "--show", "--showformat=${db:Status-Status}", "tailscale"],
+        },
+    ),
     ("roles/dev_tools/tasks/rust.yml", "rust | Add the components the toolchain is missing"): (
         "rustup component add, only of those missing: rustup has no module",
         "ansible.builtin.command",
@@ -369,6 +388,78 @@ REASONS: dict[tuple[str, str], tuple[str, str, dict]] = {
             "argv": (
                 "{{ ['rustup', 'component', 'add', '--toolchain', dev_tools_rust_toolchain] + dev_tools_rust_missing }}"
             ),
+        },
+    ),
+    ("playbooks/tasks/golden_identity.yml", "golden_identity | Read which machine this is"): (
+        "the machine's SMBIOS UUID read afresh, never from the facts, to hold it to the build VM's: only reads",
+        "ansible.builtin.command",
+        {
+            "cmd": "cat /sys/class/dmi/id/product_uuid",
+        },
+    ),
+    ("playbooks/tasks/golden_generalize.yml", "golden_generalize | Run what a clone's first boot will"): (
+        (
+            "what a clone's first boot runs (cloud-init's package_update_upgrade_install), run once on the build "
+            "machine so that a baked change that breaks it fails the build: cloud-init has no module"
+        ),
+        "ansible.builtin.command",
+        {
+            "argv": ["cloud-init", "single", "--name", "package_update_upgrade_install", "--frequency", "always"],
+        },
+    ),
+    ("playbooks/tasks/golden_generalize.yml", "golden_generalize | Delete each identity and trace"): (
+        (
+            "the scrub's removals of every identity and trace by a shell's globs, not by a module unpacked in "
+            "/tmp, which they would delete under it"
+        ),
+        "ansible.builtin.shell",
+        {
+            "cmd": (
+                "{{ golden_generalize_held }} rm -rf /var/lib/tailscale/* /var/lib/docker/engine-id "
+                '/etc/docker/key.json /var/lib/systemd/random-seed "$HOME_DIR/.claude.json" "$HOME_DIR/.claude" '
+                '"$HOME_DIR/.cache" "$HOME_DIR/.ssh/authorized_keys" "$HOME_DIR/.bash_history" /root/.bash_history '
+                "/root/.ssh/authorized_keys /var/lib/apt/lists/*; find /tmp /var/tmp -mindepth 1 -maxdepth 1 ! -name "
+                "'ansible_*' -exec rm -rf {} +; if [ -f /var/lib/dbus/machine-id ] && [ ! -L "
+                "/var/lib/dbus/machine-id ]; then rm -f /var/lib/dbus/machine-id; fi"
+            ),
+        },
+    ),
+    ("playbooks/tasks/golden_generalize.yml", "golden_generalize | Empty the journal"): (
+        "journalctl --rotate --vacuum-time: the journal has no module",
+        "ansible.builtin.command",
+        {
+            "argv": ["journalctl", "--rotate", "--vacuum-time=1s"],
+        },
+    ),
+    ("playbooks/tasks/golden_generalize.yml", "golden_generalize | Empty the logs"): (
+        "every log truncated to nothing in one find, where a module would take each file by name",
+        "ansible.builtin.command",
+        {
+            "argv": ["find", "/var/log", "-type", "f", "-name", "*.log", "-exec", "truncate", "-s", "0", "{}", "+"],
+        },
+    ),
+    ("playbooks/tasks/golden_generalize.yml", "golden_generalize | Hand the free blocks back"): (
+        "fstrim, so that a full clone copies no unused block: no module trims",
+        "ansible.builtin.command",
+        {
+            "argv": ["fstrim", "-v", "/"],
+        },
+    ),
+    ("playbooks/tasks/golden_generalize.yml", "golden_generalize | Make cloud-init run afresh on each clone"): (
+        "cloud-init clean, with --configs only where its version takes it: cloud-init has no module",
+        "ansible.builtin.shell",
+        {
+            "cmd": (
+                '{{ golden_generalize_held }} case "$(cloud-init clean --help)" in *--configs*) set -- --configs '
+                'network;; esac; cloud-init clean --logs --seed --machine-id "$@"'
+            ),
+        },
+    ),
+    ("playbooks/tasks/golden_generalize.yml", "golden_generalize | Delete the host keys"): (
+        "the host keys removed by a shell's glob, last, after which no new SSH session opens",
+        "ansible.builtin.shell",
+        {
+            "cmd": "{{ golden_generalize_held }} rm -f /etc/ssh/ssh_host_*",
         },
     ),
 }
@@ -393,6 +484,13 @@ LOOKUPS = {
     ("roles/dev_tools/tasks/docker.yml", "{{ lookup('ansible.builtin.file', 'docker.asc') }}"): (
         "Docker's signing key, a file of the role's own"
     ),
+    ("roles/tailscale/tasks/install.yml", "{{ lookup('ansible.builtin.file', 'tailscale.asc') }}"): (
+        "Tailscale's signing key, a file of the role's own"
+    ),
+    # No lookup: the program dpkg-query, an argument of a command run on the machine, whose name the scan reads as a
+    # call of query's (LOOKUP's \bquery\b): listed so that a lookup added beside it is still found.
+    ("roles/tailscale/tasks/ownership.yml", "dpkg-query"): "no lookup: dpkg-query, the program, run on the machine",
+    ("roles/tailscale/tasks/install.yml", "dpkg-query"): "no lookup: dpkg-query, the program, run on the machine",
 }
 
 
@@ -1072,22 +1170,27 @@ def reaching_this_computer(play: Path = PLAY, repo: Path = REPO, lookups: Iterab
 
 
 def test_every_command_shell_or_raw_the_play_reaches_has_its_reason_held_to_what_it_runs() -> None:
-    assert unreasoned(commands(), REASONS) == []
+    # Both plays' commands against the one list: a reason no play reaches any longer is found too.
+    found = {key: value for play in PLAYS for key, value in commands(play).items()}
+    assert unreasoned(found, REASONS) == []
     assert all(reason for reason, _, _ in REASONS.values())
 
 
 def test_every_module_the_play_reaches_is_ansible_builtin() -> None:
     # So the product needs no Galaxy collection: none is listed, and none is allowed.
-    found = outside()
+    found = {key: value for play in PLAYS for key, value in outside(play).items()}
     assert found == {}, f"modules outside ansible.builtin, which a Galaxy collection would have to bring: {found}"
 
 
 def test_nothing_the_play_reaches_sets_an_ansible_variable() -> None:
-    assert setting_connection_variables() == []
+    assert [said for play in PLAYS for said in setting_connection_variables(play)] == []
 
 
 def test_nothing_the_play_reaches_runs_or_writes_on_this_computer_but_the_lookups_listed() -> None:
-    assert reaching_this_computer() == []
+    for play in PLAYS:
+        # Each play against the lookups of the files it reaches, so that one no longer there is found in either.
+        files = {_where(path, REPO) for path in walk(play).files}
+        assert reaching_this_computer(play, lookups=[each for each in LOOKUPS if each[0] in files]) == [], play
     assert all(LOOKUPS.values())
 
 
@@ -1113,15 +1216,17 @@ def test_the_walk_reaches_what_the_play_runs() -> None:
         "roles/dev_tools/tasks/node.yml",
         "roles/dev_tools/tasks/rust.yml",
     } <= files, files
-    # Nothing of the roles the play does not run, nor an image's entry point.
+    # Nothing of the roles the play does not run; of an image, the entries of common and dev_tools its image mode runs.
     assert not [each for each in files if each.startswith(("roles/claude_code/", "roles/github_projects/"))]
-    assert "roles/common/tasks/image.yml" not in files
+    assert {"roles/common/tasks/image.yml", "roles/dev_tools/tasks/image.yml"} <= files
     # The roles' defaults and internals, whose variables the third rule reads, and the templates the fourth reads.
     assert {_where(path, REPO) for path in found.variables} == {
         "roles/common/defaults/main.yml",
         "roles/common/vars/main.yml",
         "roles/vscode_server/defaults/main.yml",
         "roles/dev_tools/defaults/main.yml",
+        "roles/tailscale/defaults/main.yml",
+        "roles/tailscale/vars/main.yml",
     }
     assert {path.name for path in found.templates} == {
         "sudoers.j2",

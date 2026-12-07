@@ -14,7 +14,7 @@ matches `pyproject.toml`: into one of yours `--inexact`, with Python downloads o
 pins go in and nothing else of the environment is removed; into the checkout's own, which the first run
 makes, `--managed-python --python 3.14` (`managed_python`, which the launcher `aw` and CI's setup action name too,
 held to one by `tests/unit/test_justfile.py`), on a Python uv downloads, exactly the lock's. The floor is
-`pyproject.toml`'s `requires-python`, Python 3.13, which the program `aw` and ansible-core 2.22 need: `just install`
+`pyproject.toml`'s `requires-python`, Python 3.13, which the program `aw` needs: `just install`
 refuses a virtualenv of yours below it before uv starts, in one sentence that names the floor and the two ways out -
 a virtualenv of 3.13 or later, or none, so that the checkout's own is made - and ruff checks `lib/` against it
 (`py313`). CI runs every job on 3.14 and one shard of the unit suite on 3.13 too ([§12](ci.md)).
@@ -55,7 +55,7 @@ linters' and tests' the `dev` group, and the wiki's the `docs` group; `just inst
 | pytest | `just test unit` |
 | pre-commit | the hooks run on commit, and the file checks CI runs with them |
 | proxmoxer, requests | the `community.proxmox` collection, on the controller |
-| pyrage | the new engine's vault, one age file of named secrets encrypted whole ([§16.9](engine.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)); a `[project]` dependency, which nothing of today's product imports |
+| pyrage | the new engine's vault, one age file of named secrets encrypted whole ([§16.9](engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)); a `[project]` dependency, which nothing of today's product imports |
 | docsible | `just docs`: each role's reference page - its variables, internal values, tasks and a flowchart of each task file |
 | Zensical | the wiki in `docs/` built as a site (`just docs serve`, `just docs build`) |
 | Markdown, pymdown-extensions | the site's rendering and its heading anchors, kept the ones GitHub makes |
@@ -82,7 +82,7 @@ VM's follows, its digests taken from the release's `.sha256` files.
 **Before the ansible-core pin moves**, these tests pass on the new version, each holding something of Ansible's that
 no documentation promises: `tests/unit/test_aw_variables.py`, the new engine's play's variables file, every string
 marked unsafe, read by Ansible's own loader - whose decoder is `ansible._internal`'s - and by a real `ansible-playbook`
-([§16.10](engine.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)).
+([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)).
 
 Collections: `community.proxmox`, `community.general`, `community.docker` and `ansible.posix`, pinned
 to exact versions in `requirements.yml`, with `community.library_inventory_filtering_v1`, which

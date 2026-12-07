@@ -65,6 +65,16 @@ a fixed message that never says it (an unknown recipe or a pattern refusal would
 scripted `just init` reads it from `--token-secret-file`'s file or from `AGENT_WAREHOUSE_TOKEN_SECRET`
 in the environment, inside the playbook, so it is on no command line at all.
 
+`aw vault` with no name, the new engine's editor of its vault
+([§16.9](engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)), writes
+the secrets in the clear to one document, at 0600 in a folder of its own at 0700 in the per-user temporary
+directory, and deletes the folder once the editor ends; a folder an `aw` killed by SIGKILL left is deleted by
+the next `aw vault`. Where the editor is vim or neovim, by its name or by the file it resolves to, it is run
+with `-i NONE -n -c 'setlocal noundofile nobackup'`, so that it keeps no viminfo or ShaDa history, swap, undo
+or backup file of the secrets in the person's home. Another editor's own history, backup or recovery files
+(emacs's backups, VS Code's hot exit) are the person's to turn off before they set it as `VISUAL` or `EDITOR`.
+On a disk that is not encrypted the document can outlive its deletion.
+
 ### The credentials a run handles
 
 Every task that hands the GitHub token on is `no_log`, which also keeps it out of the VM's journal: a module

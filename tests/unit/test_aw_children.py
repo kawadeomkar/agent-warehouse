@@ -625,7 +625,6 @@ def test_a_run_started_with_another_job_s_marker_carries_none_and_nor_do_childre
 # ---------------------------------------------------------------- a child the terminal stopped ----
 
 
-@pytest.mark.skipif(not hasattr(os, "waitid"), reason="Python before 3.13 on macOS has no waitid")
 @STOP_GONE
 def test_a_child_the_terminal_stopped_is_asking_and_one_stopped_otherwise_is_not(made) -> None:
     def stopped_by(pid: int) -> int | None:
@@ -682,7 +681,6 @@ def test_a_child_the_terminal_stopped_is_asking_and_one_stopped_otherwise_is_not
 SLEEPS = [sys.executable, "-c", "import time; time.sleep(60)"]
 
 
-@pytest.mark.skipif(not hasattr(os, "waitid"), reason="Python before 3.13 on macOS has no waitid")
 def test_route_s_ssh_in_a_group_of_its_own_is_watched_and_said_asking_and_one_in_this_group_is_not(
     made, monkeypatch
 ) -> None:
@@ -723,6 +721,40 @@ def test_route_s_ssh_in_a_group_of_its_own_is_watched_and_said_asking_and_one_in
     assert watched() == [] and leading not in route.leading()
 
 
+def test_a_kill_s_handler_reads_route_s_ssh_without_the_lock_its_own_thread_may_hold(made) -> None:
+    # A Ctrl-Z's handler (the terminal's hold) and a kill's (the ladder's, whose end of the tree reads route.py's ssh:
+    # children.opening, and the watch's children.watched) run in the run's thread wherever it is - inside route.py's
+    # lock too, where the watch read them under it every ASKING_POLL. One that took the lock there waited for itself
+    # for good, its machine's lock held: the shell's kill of a question stopped at a Ctrl-Z, under load (C39). Here a
+    # SIGTERM lands while this thread holds the lock, and its handler reads them. An alarm ends a wait for good, as a
+    # Python handler ends a lock's wait.
+
+    class WaitedForItself(Exception):
+        pass
+
+    def alarm(_signum: int, _frame: object) -> None:
+        raise WaitedForItself
+
+    handled: list[tuple[list[int], list[children.Child]]] = []
+
+    def killed(_signum: int, _frame: object) -> None:
+        handled.append((children.opening(), children.watched(made)))
+
+    taken = ((signal.SIGTERM, killed), (signal.SIGALRM, alarm))
+    found = {signum: signal.signal(signum, handler) for signum, handler in taken}
+    signal.setitimer(signal.ITIMER_REAL, 5)
+    try:
+        with route._LIVE_LOCK:
+            signal.raise_signal(signal.SIGTERM)
+    except WaitedForItself:
+        pytest.fail("the kill's handler waited for route.py's lock, which its own thread held, for good")
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        for signum, handler in found.items():
+            signal.signal(signum, handler)
+    assert handled == [([], [])], handled
+
+
 # ---------------------------------------------------------------- the rules ----
 
 # The modules of the new engine's code that start a child process, each with why: the SSH runner starts its ssh
@@ -730,9 +762,15 @@ def test_route_s_ssh_in_a_group_of_its_own_is_watched_and_said_asking_and_one_in
 # outside it.
 STARTERS = {
     "lib/claude_vm/runs/children.py": "the one way a run starts a child",
-    "lib/claude_vm/fleet/settings_verb.py": "settings edit's editor, the person's own (VISUAL, EDITOR or vi), in the"
-    " foreground at their terminal, in _edited alone: no run's child, so no job's marker, and started while no lock is"
-    " held, every descriptor but its standard streams closed, and waited for before anything is written",
+    "lib/claude_vm/fleet/editor.py": "the person's own editor (VISUAL, EDITOR or vi) for settings edit and vault, in"
+    " the foreground at their terminal, in edited alone: no run's child, so no job's marker, and started while no lock"
+    " is held, every descriptor but its standard streams closed, and waited for before anything is written",
+    "lib/claude_vm/guest/helper/clones.py": "the helper's verb clones, a program for a machine run by the machine's own"
+    " python3 and never imported by a run: its git commands, in git_run alone, each in a process group of its own"
+    " (tests/unit/test_aw_clones.py)",
+    "lib/claude_vm/guest/helper/basic.py": "the helper's stand-in of Ansible's AnsibleModule, a program for a"
+    " machine run by the machine's own python3 (or this computer's, as a run's child, for code's reads here) and"
+    " never imported by a run: a module's commands, in AnsibleModule.run_command alone (tests/unit/test_aw_handoff.py)",
 }
 # What starts a child process, by the name it is imported under: each of subprocess's and asyncio's ways, the os
 # module's and posix's under it, pty's spawn, the fork and exec under subprocess, a browser's opener, the standard
@@ -1034,7 +1072,7 @@ def test_every_module_of_runs_that_takes_a_lock_is_one_holders_reads() -> None:
         (
             "from asyncio import subprocess as s\ns.create_subprocess_shell('x')",
             ["line 2: asyncio.subprocess.create_subprocess_shell"],
-        ),  # noqa: E501
+        ),
         ("loop.subprocess_exec(factory, 'x')", ["line 1: loop.subprocess_exec"]),
         ("import os\nos.system('x')", ["line 2: os.system"]),
         ("import os\nos.posix_spawn('x', ['x'], {})", ["line 2: os.posix_spawn"]),
@@ -1044,7 +1082,7 @@ def test_every_module_of_runs_that_takes_a_lock_is_one_holders_reads() -> None:
         (
             "import concurrent.futures\nconcurrent.futures.ProcessPoolExecutor()",
             ["line 2: concurrent.futures.ProcessPoolExecutor"],
-        ),  # noqa: E501
+        ),
         ("import posix\nposix.system('x')", ["line 2: posix.system"]),
         ("import posix\nposix.posix_spawn('x', ['x'], {})", ["line 2: posix.posix_spawn"]),
         ("import _posixsubprocess\n_posixsubprocess.fork_exec()", ["line 2: _posixsubprocess.fork_exec"]),

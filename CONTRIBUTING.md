@@ -100,6 +100,11 @@ In the new engine a secret is a `Secret` (`lib/claude_vm/secret.py`), shown only
   behaviour it describes. Its reference pages are generated: edit their sources - which
   [docs/development/docs.md](docs/development/docs.md) lists - and run `just docs`, which the commit hook
   runs too.
+- **A comment of the new engine's is a pointer or a directive**: `# §16.6`, `# test: tests/unit/test_x.py::test_y`,
+  `# upstream: owner/repo#N`, or a tool's directive with its rule's code; a docstring says the contract in 5 lines at
+  most. Any other comment is prose, held to `tests/unit/comments.json`'s count, which only goes down; a workaround's
+  comment is refused everywhere. [Comments](docs/development/comments.md) has the kinds and where each content goes;
+  `just lint comments` runs the check.
 - **Idempotence** is not optional. A task that reports `changed` on a second run will fail CI.
 - **A pattern that holds a value to a shape ends at the end of the text**: `\Z`, or Python's `fullmatch`, never `$`,
   which also matches just before a newline that ends the text, so `'^[a-z]+$'` takes `"web\n"`. Ansible's `match`,
@@ -108,15 +113,17 @@ In the new engine a secret is a `Secret` (`lib/claude_vm/secret.py`), shown only
   end with `$`. A pattern that must hold the whole value is anchored at both ends: one with no end anchor holds only
   its start. `tests/unit/test_anchors.py` holds every pattern written in a test, in Python or in a `*_pattern`
   variable.
-- **A conditional's backslash that starts no escape is written twice**: `when: x is match('^[a-z]+\\Z')`, which
-  reads as `^[a-z]+\Z`. Ansible evaluates a conditional (`when`, `changed_when`, `failed_when`, `until`, `assert`'s
-  `that`) as Jinja does, and Jinja decodes a string literal as Python's `unicode-escape` does: a `\Z` written once is
-  kept, with a warning that such sequences will not work in the future, and a known escape becomes its character
-  (`'\1'` is U+0001). So too in a `{% %}` block and in a template file. Inside `{{ }}` of a value, Ansible's own lexer
-  escapes the backslashes first, so a literal there reads as written: `'^[a-z]+\Z'`, and `'\1'` a backreference. Write
-  them as the YAML scalar hands them on: four times, not twice, in a double-quoted one, which reads two as one.
+- **Where Ansible decodes a literal, a backslash meant as one is written twice**: `when: x is match('^[a-z]+\\Z')`,
+  which reads as `^[a-z]+\Z`. Ansible evaluates a conditional (`when`, `changed_when`, `failed_when`, `until`,
+  `assert`'s `that`, `loop_control`'s `break_when`, `debug`'s `var`) as Jinja does, and Jinja decodes a string literal
+  as Python's `unicode-escape` does; so too in a `{% %}` block and in a template file. There a backslash written once
+  is Python's escape: a known one becomes another character with no warning (`'\n'` a newline, `'\1'` U+0001, `'\b'` a
+  backspace, `'\x41'` an `A`), and one Python does not know (`'\Z'`) is kept, with a warning that such sequences will
+  not work in the future. A dot needs none as `[.]`. Inside `{{ }}` of a value, Ansible's own lexer escapes the
+  backslashes first, so a literal there reads as written: `'^[a-z]+\Z'`, and `'\1'` a backreference. Write them as the
+  YAML scalar hands them on: four times, not twice, in a double-quoted one, which reads two as one.
   `tests/unit/test_anchors.py` reads every literal of the files Ansible reads as Ansible decodes it, a rule it holds to
-  Ansible's own templar, and fails on one that warns.
+  Ansible's own templar, and fails a decoded literal whose single backslash is anything but `\n`, `\t` or a quote's.
 - **A moment the run waits for the person is set apart.** A `pause` or `vars_prompt` passes its text
   through the `banner` filter (`'…' | banner('USER INPUT REQUIRED', host=inventory_hostname,
   topic='…') ~ 'Code'`), and a debug task that shows a page to approve, or a retried task that waits on

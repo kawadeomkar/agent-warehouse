@@ -1,12 +1,12 @@
-"""deploy's handler (cards G3, E13, G4 and G8; docs/architecture/engine.md §16.4): four stages so far, `--only
+"""deploy's handler (cards G3, E13, G4, G8 and G9; docs/architecture/engine.md §16.4): four stages so far, `--only
 provision`, which makes or resumes each VM named (engine/create.py), `--only template`, which makes the base template
 what a VM may be cloned from (engine/template.py's ensure) and stops, `--only configure`, which configures each VM
-named, or every VM of the pool this fleet may change where none is (engine/configure.py), and `--only ssh-config`, which
-refreshes the SSH alias of each VM named, or of every VM the fleet owns and then prunes the aliases of VMs that are gone
-(engine/aliases.py's refresh); `--tags` beside VM names, with no `--only`, is `--only configure` (the one check's
-deploy.7 refuses it alone). A bare deploy, the whole chain, is refused with the card that builds it, G10, and so are
-`--check` (G20) and a `--tags` that names a part of the VM's second layer (G9), so that each of those cards adds its own
-branch here and G10 composes them. `--remove-key` (F8) is a configure's alone: its key is taken off each VM's account
+named, or every VM of the pool this fleet may change where none is, both its layers and its alias (engine/configure.py),
+and `--only ssh-config`, which refreshes the SSH alias of each VM named, or of every VM the fleet owns and then prunes
+the aliases of VMs that are gone (engine/aliases.py's refresh); `--tags` beside VM names, with no `--only`, is `--only
+configure` (the one check's deploy.7 refuses it alone). A bare deploy, the whole chain, is refused with the card that
+builds it, G10, and so is `--check` (G20), so that each of those cards adds its own branch here and G10 composes
+them. `--remove-key` (F8) is a configure's alone: its key is taken off each VM's account
 first (guest/keys.py), and refused before the run where `vm_ssh_public_keys` lists it, which the next configure would
 put back, or where this computer's ssh offers it, which the run may be using.
 
@@ -19,9 +19,9 @@ before the run draws (runs/ask.py's terminal). In the run: the live view made fi
 opened once - each `--set` value held to its secrets - and the host, then the stage: create.provision, template.ensure,
 configure.configure or aliases.refresh. Exits 0 where every VM was provisioned or configured (or left stopped), the
 aliases were refreshed, or the template is one a VM may be cloned from, 2 (EXITS' failed) where one failed, the others
-gone on, or the template's build began and did not end well, 1 for a refusal before anything was created or reached,
-and 130 for a run a person cancelled; a lock another run holds is refused by cli/main.py, in runs/locks.py's Held's
-sentence.
+gone on, or a configure's last part, Tailscale's, failed for one, or the template's build began and did not end well,
+1 for a refusal before anything was created or reached, and 130 for a run a person cancelled; a lock another run
+holds is refused by cli/main.py, in runs/locks.py's Held's sentence.
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ STAGE = "provision"
 # The stages built, each --only's value.
 # --only's value for the aliases' refresh.
 ALIASES = "ssh-config"
-BUILT = (STAGE, template.STAGE, ALIASES)
+BUILT = (STAGE, template.STAGE, configure.STAGE, ALIASES)
 
 
 # What each stage's run is declared as, a provision's where none is named here.
@@ -77,8 +77,7 @@ def stage_of(values: Mapping[str, object]) -> str | None:
 
 def not_yet(values: Mapping[str, object]) -> str | None:
     """The sentence that refuses a stage of deploy no card has built yet, naming the card; None for --only provision,
-    --only template, --only configure and --only ssh-config. It says none of the words given but the stage, and a
-    --tags' parts of layer 2."""
+    --only template, --only configure and --only ssh-config. It says none of the words given but the stage."""
     if values.get("check") is True:
         return said(
             "error: {line} is not built yet (card {card} builds it)",
@@ -95,8 +94,6 @@ def not_yet(values: Mapping[str, object]) -> str | None:
             "error: --remove-key takes a key off each VM's account in a configure alone: {configure}",
             {"configure": Line("deploy", {"only": configure.STAGE}, host_flag="")},
         )
-    if only == configure.STAGE:
-        return configure.unbuilt(values.get("tags"))
     if only in BUILT:
         return None
     card = NOT_YET.get(only, "G10")
@@ -169,7 +166,7 @@ def deploy(run: Any, **values: object) -> int:
         return _refused(f"error: {one_line(str(error), None).removeprefix('error: ')}")
 
     from .. import runs
-    from ..runs import ask, locks, textlog
+    from ..runs import ask, detached, locks, textlog
 
     host_name = reached.host.name
     templating = stage == template.STAGE
@@ -183,8 +180,8 @@ def deploy(run: Any, **values: object) -> int:
     else:
         chosen = names or (str(settings["vm_default_name"].value),)
     terminal = templating and ask.terminal() is not None
-    detached = getattr(run, "detached_run", False) is True
-    starter = {"kind": "detach" if detached else "terminal"}
+    away = getattr(run, "detached_run", False) is True
+    starter = {"kind": "detach" if away else "terminal"}
     # The agent's mark is the job's starter's (runs/job.py's STARTERS): mcp, which only card I's server starts.
     plan = create.Plan(
         size=size, repos=repos, start=values.get("start") is True, made_by_agent=starter["kind"] == "mcp"
@@ -216,7 +213,7 @@ def deploy(run: Any, **values: object) -> int:
             try:
                 if stage == configure.STAGE:
                     ended = await configure.configure(ctx, host, chosen, configuring)
-                    done = all(each.ok for each in ended)
+                    done = all(each.ok and not each.late for each in ended)
                 elif stage == ALIASES:
                     done = await aliases.refresh(ctx, host, chosen)
                 else:
@@ -244,6 +241,7 @@ def deploy(run: Any, **values: object) -> int:
         lock_machines=[(host_name, name) for name in chosen],
         lock_policy=locks.policy_of(str(settings["run_lock"].value)),
         logs=textlog.logs(home, run, part=_log_part(values)),
+        detached_limit=detached.limit_of(settings["run_detached_limit"].value),
     )
     return runs.run(draft, body)
 

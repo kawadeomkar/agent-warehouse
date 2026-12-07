@@ -113,7 +113,7 @@ The independent security review of 2026-11-10 brought these; an install made bef
   another host) with `proxmox_validate_certs: true`, which has every run against the host check it. Every recipe
   warns until then, and `just status` says so of each host. The `REQUESTS_CA_BUNDLE` and `proxmox_validate_certs:
   true` set up by hand still work, and where they no longer verify `just init` finds what does, with checking on:
-  with Python 3.13 or later and a CA made before pve-cluster 9.1.2, the file to trust is the node's own certificate,
+  with a CA made before pve-cluster 9.1.2, which has no keyUsage, the file to trust is the node's own certificate,
   not the CA. Every request to the API now follows no redirect
   ([Trusting the Proxmox certificate](../getting-started/proxmox-access.md#trusting-the-proxmox-certificate)).
 - **Claude Code is installed from Anthropic's signed release**, never through the installer script: the VM reads the

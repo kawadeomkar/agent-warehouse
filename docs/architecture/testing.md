@@ -367,14 +367,18 @@ pytest over `tests/unit/`, file by file:
   playbook and its task's worker gone.
 - **`github_repos`** (`test_github_repos.py`) and the **tracked-file guard** (`test_tracked_files.py`), both ways.
 - **The CI gate** (`test_ci.py`): `CI result` needs every job of `ci.yml` but the canary, runs `if:
-  always()`, and no job of the gate may `continue-on-error`; its script, run as GitHub runs it, passes a
-  success or a skip and fails a failure or a cancel. Every Molecule scenario names the one image pinned by
-  digest, the shared configuration none, and the canary runs that image's repository at `:latest`. The
+  always()` joined with the area stack's gate, and no job of the gate may `continue-on-error`; its script, run as
+  GitHub runs it, passes a success or a skip and fails a failure or a cancel. Every job's `if:` is the gate
+  (`!(startsWith(github.head_ref, 'stack/') && startsWith(github.base_ref, 'stack/') && github.event.pull_request.head.repo.full_name == github.repository)`),
+  joined after its own condition where it has one, and each is read as GitHub reads it for a pull request of the
+  repository's own from `stack/` onto `stack/` (no job runs), one from `base-first`, one from `stack/` onto `main`,
+  one from another branch onto `stack/` and a fork's from `stack/` onto `stack/` (every job runs), a push, the
+  weekly run and a manual run ([§12](ci.md)). Every Molecule scenario names the one image pinned by digest, the shared configuration none, and the canary runs that image's repository at `:latest`. The
   `engine` job runs `just test engine` on the other jobs' Ubuntu and on a macOS runner named by its version,
   never `macos-latest`, each on `requires-python`'s floor and the setup action's default Python, held whole: no
-  key but its name, runner, 30 minutes, matrix and three steps, so no job-level `if:` skips it and no `env:`
-  narrows it; and above the jobs, the workflow's own `env:` holds the two colour variables alone, it has no
-  `defaults:`, and its `on:` takes every pull request.
+  key but its name, the gate, runner, 30 minutes, matrix and four steps (the third pulls the guest helper's floor
+  on Linux), so no other `if:` skips it and no `env:` narrows it; and above the jobs, the workflow's own `env:`
+  holds the two colour variables alone, it has no `defaults:`, and its `on:` takes every pull request.
 - **The shards** (`test_shards.py`): `--shard` collected as each CI shard collects it - two, three and six
   shards that between them run every test exactly once, and the tests that share a fixture's run in one; every
   name an `EACH_WORKER` lists a module-scoped fixture of its own module.
@@ -688,9 +692,10 @@ pytest over `tests/unit/`, file by file:
 - **Patterns and units**: `test_anchors.py` (every pattern that holds a value to a shape - in a `match`, `search` or
   `regex` test, in Python, or in a `*_pattern` variable - ends at `\Z`, never a `$` a trailing newline gets past, a `$`
   last in a closing group included; the values a VM or a setting supplies refuse one; and no Jinja string literal of
-  a file Ansible reads holds an escape Python does not know as Ansible decodes it - a conditional's, a `{% %}` block's
-  or a template file's, never one inside `{{ }}`, whose backslashes Ansible's lexer escapes first - the rule held to
-  Ansible's own templar), `test_remote_control_unit.py` (Remote Control's two units, rendered by Ansible's template
+  a file Ansible reads, `deploy.yml` among them, holds a backslash written once but `\n`, `\t` or a quote's where
+  Ansible decodes it - a conditional's, `break_when`'s and `debug`'s `var` among them, a `{% %}` block's or a template
+  file's, never one inside `{{ }}`, whose backslashes Ansible's lexer escapes first - the rule held to Ansible's own
+  templar), `test_remote_control_unit.py` (Remote Control's two units, rendered by Ansible's template
   module beside the ones 2.5 shipped, kept verbatim in `tests/unit/units/`, byte for byte alike for a VM's values,
   since a unit that changed is restarted; a value systemd would split or expand quoted as systemd reads it).
 - **Smaller ones**: `test_configure_tags.py` (`--tags claude_code` still runs discovery and the alias
@@ -772,11 +777,11 @@ pytest over `tests/unit/`, file by file:
 ### A golden template's tests
 
 `test_golden.py` holds each `image` entry point to what it may read (a static walk of every expression it reaches, over
-the real roles), and the digest to what it hashes; `test_golden_proxmox.py` the record, the base's identity and the
-choice of template; `test_golden_play.py` runs `playbooks/golden.yml` and `golden_build.yml` against the fake Proxmox, with
-`claude_vm_golden_image: false` standing in for what reaches the VM, which is the `image` scenario's; the check of which
-machine that is runs there against a stand-in machine, the roles' image entry points emptied. A guard holds
-`proxmox_template_golden` off everywhere else.
+the real roles, each literal read as Ansible reads it), and the digest to what it hashes; `test_golden_proxmox.py` the
+record, the base's identity and the choice of template; `test_golden_play.py` runs `playbooks/golden.yml` and
+`golden_build.yml` against the fake Proxmox, with `claude_vm_golden_image: false` standing in for what reaches the VM,
+which is the `image` scenario's; the check of which machine that is runs there against a stand-in machine, the roles'
+image entry points emptied. A guard holds `proxmox_template_golden` off everywhere else.
 
 ## 11.2 Role scenarios — `just test role`
 
@@ -884,7 +889,7 @@ that no build started.
 | `provision` | `provision.yml`, `discover.yml` and `just status`'s engine end to end against the fake API, for a two-VM fleet, plus `destroy.yml` and `deploy.yml`'s template check as child runs; discovery runs in a stage of its own, finding the VMs by their tag, so a later `just deploy --only configure` needs nothing stored locally |
 | `image` | a golden template's image and scrub in a container, then the real `configure.yml` over it: configure has nothing left to install but Tailscale, which is never baked, and a sign-in left in the image fails the build. Run with `configure`, under `just test integration` |
 | `configure` | `configure.yml` end to end against a container standing in for a provisioned VM; then the sign-ins, `just code`'s session handoff with the real `claude` against a stand-in Messages API - copies resumed as the VM's own, `--continue` never picking one up, the records of requests sent left unsent, a saved copy resumed by its path - and `just destroy`'s pause of Remote Control around its save, with the real systemd |
-| `system` | the new engine's system play, `playbooks/system.yml`, against a container standing in for a machine, converged by its layer-1 child as the engine starts one, never by Molecule's own Ansible: `just test system` ([§16.10](engine.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)) |
+| `system` | the new engine's system play, `playbooks/system.yml`, against a container standing in for a machine, converged by its layer-1 child as the engine starts one, never by Molecule's own Ansible: `just test system` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)) |
 
 The `provision` and `configure` scenarios symlink the **real** `inventory/group_vars/all/defaults.yml` into the
 scenario inventory, so the actual variable wiring is exercised rather than a copy. Test overrides live in
@@ -896,16 +901,21 @@ writes the play's variables through `lib/claude_vm/guest/system.py`, files a mad
 (layer 1 asks for one, and the test-only connection never reads it), and starts layer 1's child through `layer1.run`
 with its test-only connection, `community.docker.docker` to the container, and the folder of collections the
 scenario's own Ansible was given, which the configuration names in place of its empty one (the product's needs none,
-[§16.10](engine.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)). The task is changed exactly
+[§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)). The task is changed exactly
 when the play changed something, so that the idempotence stage holds the second converge to no change; `verify.yml`
 reads the driver's record of each converge, the first having changed the container, then what the three roles left
 there. Between them, `side_effect.yml` holds the person's keys
-([§16.10](engine.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "A person's keys"): two keys the list does
+([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "A person's keys"): two keys the list does
 not name put on the account, one commented out too and two lines of the second whose comment or forced command names the
 listed key, are kept by a third converge that changes nothing; then `molecule/system/remove_key.py` takes the first off
 through `guest/keys.py`'s `remove` whole, its two roads to the machine that need an SSH server swapped for the
 container's (the keys file read by `docker exec` as the account, and layer 1's child given its test-only connection as
-the account), and every other line, the file's mode and the listed key stay.
+the account), and every other line, the file's mode and the listed key stay. Last, `verify.yml` builds an image's system
+layer on the container ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "An image"): a
+login of each kind the scrub deletes (a gh login it refuses, as `molecule/image/` holds) and a host key put there,
+`molecule/system/image_build.py` runs the system play under the tag `image` and then `image.generalize` whole, told the
+machine is a container and its run given the test-only docker connection as `remove_key.py` gives `keys.remove`'s, and
+no host key, no login and no identity is left.
 
 The `provision` scenario's checks are four files `verify.yml` imports in turn: `seeds.yml`, the fixtures
 below; `fleet.yml`, discovery, `just status`, the playbooks where they must refuse or report, `destroy.yml` and

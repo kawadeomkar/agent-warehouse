@@ -213,7 +213,6 @@ LINES: dict[str, Line] = {
     "mcp": Line("mcp"),
     # deploy --tags' help: beside VM names it means --only configure.
     "tags_beside_names": Line("deploy", {"names": ["alpha"], "tags": "claude_code"}, host_flag=""),
-    # deploy --project's help: the folder it opens is the one code --project opens.
     "code_project": Line("code", {"project": PLACEHOLDER}, host_flag=""),
 }
 
@@ -442,7 +441,7 @@ _VERBS: tuple[Verb, ...] = (
     Verb(
         name="install",
         group="use",
-        doc="Install the locked Python packages and the Galaxy collections: into your virtualenv, or this checkout's "
+        doc="Install the locked Python packages and git's pre-commit hook: into your virtualenv, or this checkout's "
         "own",
         words=None,
         options=(
@@ -482,7 +481,7 @@ _VERBS: tuple[Verb, ...] = (
             ),
         ),
         rules=(),
-        handler=None,
+        handler="cli.install:install",
         card="H18",
         locks="fleet",
         changes=True,
@@ -491,7 +490,7 @@ _VERBS: tuple[Verb, ...] = (
     Verb(
         name="vault",
         group="use",
-        doc="Encrypt the vault, or edit it once it is encrypted",
+        doc="List the vault's secrets, put or take out one, or edit them all in your editor",
         words=Words(
             "name",
             False,
@@ -506,7 +505,7 @@ _VERBS: tuple[Verb, ...] = (
                 "host",
                 "host_name",
                 "host",
-                "That host's own vault, which holds its token, rather than the shared one ({hosts} lists them)",
+                "That host's own secret, its token, rather than the fleet's ({hosts} lists the hosts)",
                 refused(NO_TOOL_VAULT),
             ),
             _flag("list", "Each secret's name, and whether it is set, never a value", refused(NO_TOOL_VAULT)),
@@ -524,8 +523,8 @@ _VERBS: tuple[Verb, ...] = (
                 refused(NO_TOOL_VAULT),
             ),
         ),
-        rules=(),
-        handler=None,
+        rules=("vault.2", "vault.3", "vault.4"),
+        handler="fleet.vault_verb:vault",
         card="D11",
         locks="words",
         changes=False,
@@ -659,7 +658,7 @@ _VERBS: tuple[Verb, ...] = (
             VERBOSE,
         ),
         rules=("code.1", "code.2", "check.project.2"),
-        handler=None,
+        handler="engine.code:run",
         card="G17",
         locks="machines",
         changes=True,
@@ -928,7 +927,7 @@ _VERBS: tuple[Verb, ...] = (
         ),
         options=(),
         rules=(),
-        handler=None,
+        handler="runs.stop:cancel",
         card="C14",
         locks="none",
         changes=False,

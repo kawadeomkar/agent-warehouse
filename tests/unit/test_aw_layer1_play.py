@@ -3,6 +3,7 @@
 Its opening tasks are the guest play's of today's configure.yml, copied as they stand and held equal here, after one of
 its own: the check that the connection is the one the engine wrote, which today's product makes of a VM's effective
 ssh options (playbooks/tasks/host_keys.yml), made whole. Its roles are today's three system roles under today's tags,
+and Tailscale's package by its role's entry system under the tag tailscale (card F14),
 so that a part asked for with --tags runs that role alone (ansible-playbook's own --list-tasks says which). The check
 is run here as the play has it, through layer 1's child on a stand-in machine over the test-only local connection: the
 inventory the engine wrote passes it, and every source of the host's variables that outranks the inventory - a fact,
@@ -43,7 +44,7 @@ from aw_machine import Machine, filed, layer1_host, machine, ssh_stand_in, targe
 from harness import REPO
 
 from claude_vm.fleet import paths
-from claude_vm.guest import keys, layer1, system
+from claude_vm.guest import image, keys, layer1, system
 from claude_vm.guest import variables as play_variables
 from claude_vm.runs import children, rundir
 from claude_vm.runs import job as jobs
@@ -135,12 +136,31 @@ def test_the_opening_tasks_are_the_guest_play_s_own_as_they_stand() -> None:
     assert all(task.get("tags") == ["always"] for task in SYSTEM["pre_tasks"])
 
 
-def test_the_play_runs_the_three_system_roles_under_today_s_tags_on_its_one_host() -> None:
+def test_the_play_runs_the_three_system_roles_under_today_s_tags_then_tailscale_s_system_entry() -> None:
     assert (SYSTEM["hosts"], SYSTEM["become"], SYSTEM["gather_facts"]) == ("all", True, False)
-    roles = [{"role": part, "tags": [part]} for part in system.PARTS]
+    assert system.PARTS == ("common", "vscode_server", "dev_tools", "tailscale")
+    roles = [{"role": part, "tags": [part]} for part in system.PARTS[:-1]]
     assert SYSTEM["roles"] == roles == _guest_play()["roles"][: len(roles)]
-    assert system.PARTS == ("common", "vscode_server", "dev_tools")
-    assert not {"tasks", "post_tasks", "handlers"} & set(SYSTEM)
+    # Tailscale's package alone, by its role's entry system, imported so that its tag reaches every task it includes;
+    # never main, which today's play runs (card F14). Then an image's part, under the tag image alone (card F20).
+    assert SYSTEM["tasks"] == [
+        {
+            "name": "Install Tailscale where it is the VPN",
+            "ansible.builtin.import_role": {"name": "tailscale", "tasks_from": "system"},
+            "tags": ["tailscale"],
+        },
+        {
+            "name": "Put common's part of an image on the machine",
+            "ansible.builtin.import_role": {"name": "common", "tasks_from": "image"},
+            "tags": ["image", "never"],
+        },
+        {
+            "name": "Put dev_tools' part of an image on the machine",
+            "ansible.builtin.import_role": {"name": "dev_tools", "tasks_from": "image"},
+            "tags": ["image", "never"],
+        },
+    ]
+    assert not {"post_tasks", "handlers"} & set(SYSTEM)
     assert system.PLAY == REPO.resolve() / "playbooks" / "system.yml"
 
 
@@ -476,7 +496,11 @@ def test_layer_1_s_hold_takes_what_the_play_s_writer_writes(made, tmp_path) -> N
     written = system.variables(rundir.path_for(made, "vars.json"), {"common_user": "dev"}, secrets=())
     said = str(_layer1_holds(made, _alpha(tmp_path), written))
     assert said.startswith("the run's environment is a mapping of names to values"), said
-    assert layer1.PLAY_NAMES == {system.PLAY: system.NAMES, keys.PLAY: keys.NAMES}
+    assert layer1.PLAY_NAMES == {
+        system.PLAY: system.NAMES,
+        keys.PLAY: keys.NAMES,
+        image.GENERALIZE: image.GENERALIZE_NAMES,
+    }
 
 
 # Lists a caller might hand layer 1 for a file that names two of the play's own (its check's fact, the base's register):

@@ -1,0 +1,496 @@
+"""A save of what of a machine's Claude Code sessions exists only there (docs/architecture/engine.md §16.10): `save`
+lists it by the helper's verb export, as the machine's account; the machine's own tar sends those names; `receive`
+unpacks the stream here under hard bounds, plain files and folders alone, 0700 and 0600, with sessions.json beside them.
+`unpack` is claude_sessions_fetch.py's, its bounds kept and a header after a header refused; a failure is a `Failed`.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import errno
+import json
+import os
+import re
+import stat
+import tarfile
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from claude_vm import sessions
+from claude_vm.guest import bundle, remote
+from claude_vm.ssh import runner
+
+if TYPE_CHECKING:
+    from claude_vm.runs.job import Job
+
+SESSION_ID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+NAME = re.compile(rf"[A-Za-z0-9-]+/(?:{SESSION_ID}(?:\.jsonl)?|memory)")
+LISTED = 50
+MOST_BYTES = 4 << 30
+MOST_ENTRIES = 200_000
+MOST_HEADER = 1 << 20
+LONG_HEADERS = (
+    tarfile.XHDTYPE,
+    tarfile.XGLTYPE,
+    tarfile.SOLARIS_XHDTYPE,
+    tarfile.GNUTYPE_LONGNAME,
+    tarfile.GNUTYPE_LONGLINK,
+)
+PAIR = {tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK}
+PART = re.compile(r"[^.\x00-\x1f\x7f][^\x00-\x1f\x7f]*")
+PART_BYTES = 255
+DEPTH = 16
+NAME_SAID = 200
+ROOM = 64 << 20
+AFTER = 1 << 20
+CHUNK = 1 << 16
+IDLE = 300
+WHOLE = 3600
+TAR = ("tar", "-cf", "-", "-C", ".claude/projects", "--null", "-T", "-")
+LISTING = runner.Limits(seconds=600.0)
+NOTE = (
+    "Written on {vm} and saved as it sent them, plain files only: what they say, and what resuming one asks to run, is"
+    " that VM's, never checked here. Each resumes with a Claude Code at least as new as its version."
+)
+
+
+class Refused(Exception):
+    """An entry of the archive that is not written; the run goes on without it."""
+
+
+class Stopped(RuntimeError):
+    """What ends the save: more than one save may hold, or what tar sends only when asked. Never one of tarfile's own
+    errors, some of which its reader takes for the archive's end."""
+
+
+class Failed(Exception):
+    """Why a save failed, one sentence; reached false where the machine could not be reached for its list."""
+
+    def __init__(self, why: str, reached: bool = True) -> None:
+        super().__init__(why)
+        self.reached = reached
+
+
+@dataclasses.dataclass(frozen=True)
+class Received:
+    """What receive wrote: how many files, the first LISTED entries left out with why, and how many were."""
+
+    files: int
+    left_out: tuple[Mapping[str, str], ...]
+    left_out_count: int
+
+
+@dataclasses.dataclass(frozen=True)
+class Saved:
+    """A save that held: its folder (None where nothing of the machine's own was there), sessions.json's sessions and
+    memory folders, how many began there and how many were continued copies, the newest Claude Code that wrote one,
+    the files written, and the entries left out, the list's refused ones with the receiver's."""
+
+    folder: Path | None
+    sessions: tuple[Mapping[str, object], ...]
+    memory: tuple[str, ...]
+    started: int
+    continued: int
+    newest: str
+    files: int
+    left_out: int
+
+
+@dataclasses.dataclass(frozen=True)
+class NotSaved:
+    """A save that failed, nothing of it said to be saved: why, and whether the machine was reached for its list."""
+
+    why: str
+    reached: bool
+
+
+def _size(count: int) -> str:
+    """count bytes as a setting writes a size: 4G, 512M."""
+    for unit, size in (("T", 1 << 40), ("G", 1 << 30), ("M", 1 << 20), ("K", 1 << 10)):
+        if count >= size:
+            return f"{count / size:g}{unit}"
+    return f"{count} bytes"
+
+
+class _Header(tarfile.TarInfo):
+    """An entry's header, refused in _proc_member, where tarfile reads each one, before it reads more of it than a
+    header needs; a long header after another refused there too, but GNU tar's long name and long link, the one pair
+    it writes."""
+
+    def _proc_member(self, tarfile_):
+        if self.type == tarfile.XGLTYPE:
+            raise Stopped("the VM sent a global header, which its tar writes only when asked to")
+        if self.type in LONG_HEADERS and self.size > MOST_HEADER:
+            raise Stopped(f"the VM sent a header of {_size(self.size)}, more than the {_size(MOST_HEADER)} one needs")
+        if self.type == tarfile.GNUTYPE_SPARSE:
+            raise Stopped("the VM sent a sparse file, which its tar makes only when asked to")
+        chain = vars(tarfile_).setdefault("aw_headers", [])
+        if self.type in LONG_HEADERS:
+            if len(chain) > 1 or (chain and {*chain, self.type} != PAIR):
+                raise Stopped("the VM sent a header after a header, which its tar never writes")
+            chain.append(self.type)
+        try:
+            member = super()._proc_member(tarfile_)
+        finally:
+            if self.type in LONG_HEADERS:
+                chain.pop()
+        if member.sparse is not None:
+            raise Stopped("the VM sent a sparse file, which its tar makes only when asked to")
+        return member
+
+    def _proc_gnusparse_10(self, next_, pax_headers, tarfile_):
+        raise Stopped("the VM sent a sparse file, which its tar makes only when asked to")
+
+
+def _relative(name: str) -> list[str]:
+    """The archive name name as a path inside the projects folder, or Refused."""
+    path = name
+    while path.startswith("./"):
+        path = path[2:]
+    path = path.rstrip("/")
+    if not path or path.startswith("/") or "\0" in path:
+        raise Refused("not a path inside the folder")
+    parts = path.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise Refused("not a path inside the folder")
+    if len(parts) > DEPTH:
+        raise Refused("deeper than a session's folder goes")
+    for part in parts:
+        if not PART.fullmatch(part) or len(part.encode("utf-8", "surrogateescape")) > PART_BYTES:
+            raise Refused("not named as Claude Code names its own")
+        if part.upper() == "HEAD":
+            raise Refused("named as git names a repository's own")
+    return parts
+
+
+def _folder(top: str, parts: Sequence[str]) -> str:
+    """Each folder of parts under top made where missing, 0700; one that is there must be a folder."""
+    path = top
+    for part in parts:
+        path = os.path.join(path, part)
+        try:
+            os.mkdir(path, 0o700)
+            os.chmod(path, 0o700)
+        except FileExistsError:
+            if not stat.S_ISDIR(os.lstat(path).st_mode):
+                raise Refused("a file stands where a folder of it is") from None
+    return path
+
+
+def unpack(stream, dest: str, names: Sequence[str], most: int = MOST_BYTES) -> tuple:
+    """The tar stream unpacked into the folder dest (there already, empty), plain files and folders alone, at names or
+    inside a folder among them: (files, left_out, left_out_count, arrived). Past most bytes of files, or a bound
+    above, Stopped."""
+    wanted = {tuple(name.split("/")): name.endswith(".jsonl") for name in names}
+    files, written, entries, left_out, refused, arrived = 0, 0, 0, [], 0, set()
+    with tarfile.open(fileobj=stream, mode="r|", tarinfo=_Header) as archive:
+        for member in archive:
+            archive.members.clear()
+            entries += 1
+            if entries > MOST_ENTRIES:
+                raise Stopped(f"the VM sent more than {MOST_ENTRIES} entries")
+            try:
+                parts = _relative(member.name)
+                top = next((key for key in wanted if tuple(parts[: len(key)]) == key), None)
+                if top is None or (wanted[top] and len(parts) > len(top)):
+                    raise Refused("not asked for")
+                exact = len(parts) == len(top)
+                if member.isdir():
+                    if exact and wanted[top]:
+                        raise Refused("a folder where a transcript is asked for")
+                    _folder(dest, parts)
+                elif member.isreg():
+                    if exact and not wanted[top]:
+                        raise Refused("a file where a folder is asked for")
+                    if written + member.size > most:
+                        raise Stopped(
+                            f"the VM sent more than the {_size(most)} of files destroy_sessions_max_size allows"
+                        )
+                    written += _write(
+                        _folder(dest, parts[:-1]), parts[-1], archive.extractfile(member), member.mtime, most - written
+                    )
+                    files += 1
+                elif member.issym() or member.islnk():
+                    raise Refused("a link")
+                else:
+                    raise Refused("not a plain file or folder")
+                if exact:
+                    arrived.add("/".join(top))
+            except (Refused, OSError) as why:
+                if isinstance(why, OSError):
+                    if why.errno != errno.ENAMETOOLONG:
+                        raise
+                    why = Refused("a path longer than this machine takes")
+                refused += 1
+                if len(left_out) < LISTED:
+                    name = "".join(ch if ch.isprintable() else "?" for ch in member.name[:NAME_SAID])
+                    left_out.append({"name": name, "why": str(why)})
+    return files, left_out, refused, arrived
+
+
+def _write(folder: str, name: str, data, mtime: float, room: int) -> int:
+    """data written to a new file name in folder, 0600, with mtime; never through a link, and never more than room
+    bytes. The bytes written."""
+    try:
+        handle = os.open(os.path.join(folder, name), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    except FileExistsError:
+        raise Refused("named twice, or a folder of that name came first") from None
+    size = 0
+    with os.fdopen(handle, "wb") as out:
+        while block := data.read(1 << 20):
+            size += len(block)
+            if size > room:
+                raise Stopped("the VM sent more of a file than its header said")
+            out.write(block)
+        out.flush()
+        os.fchmod(out.fileno(), 0o600)
+        with contextlib.suppress(OverflowError, ValueError, OSError):
+            os.utime(out.fileno(), (mtime, mtime))
+    return size
+
+
+class _Counted:
+    """A stream that counts what is read from it, and stops at most: what the VM sends of entries left out, and of
+    headers, is read too."""
+
+    def __init__(self, stream, most: int) -> None:
+        self.stream, self.count, self.most = stream, 0, most
+
+    def read(self, size: int = -1) -> bytes:
+        data = self.stream.read(size)
+        self.count += len(data)
+        if self.count > self.most:
+            raise Stopped(f"the VM sent more than {_size(self.most)} in all")
+        return data
+
+
+class _Pulled:
+    """A held child's standard output, read from a thread as a file is: each read at most CHUNK bytes, within idle
+    seconds of silence and by end, the loop's time whole seconds after the save began, Stopped past either."""
+
+    def __init__(self, held: runner.Held, loop, idle: float, whole: float, end: float) -> None:
+        self._held, self._loop, self._idle, self._whole, self._end = held, loop, idle, whole, end
+
+    async def _next(self, size: int) -> bytes:
+        import asyncio
+
+        left = self._end - self._loop.time()
+        if left <= 0:
+            raise Stopped(f"the save took more than {self._whole:g} s")
+        wanted = min(size, CHUNK) if size > 0 else CHUNK
+        try:
+            return await asyncio.wait_for(self._held.read(wanted), min(self._idle, left))
+        except TimeoutError:
+            if self._idle < left:
+                raise Stopped(f"the VM sent nothing for {self._idle:g} s") from None
+            raise Stopped(f"the save took more than {self._whole:g} s") from None
+
+    def read(self, size: int = -1) -> bytes:
+        import asyncio
+
+        return asyncio.run_coroutine_threadsafe(self._next(size), self._loop).result()
+
+
+def _whole(stream: _Counted, dest: str, names: Sequence[str], most: int) -> tuple:
+    """unpack's of stream, then what follows the archive's end read to the stream's end, AFTER bytes at most."""
+    found = unpack(stream, dest, names, most)
+    extra = 0
+    while extra <= AFTER:
+        block = stream.read(CHUNK)
+        if not block:
+            break
+        extra += len(block)
+    if extra > AFTER:
+        raise Failed("the VM sent more than the archive")
+    if stream.count % 512:
+        raise tarfile.ReadError("it stops part way through a block")
+    return found
+
+
+def _said(result: runner.Result) -> str:
+    """What ssh and tar said on standard error, as ": <text>", or ""."""
+    said = getattr(result, "said", "")
+    return f": {said}" if said else ""
+
+
+def _made(dest: Path) -> None:
+    """dest made, 0700, and each folder above it where missing, 0700: Failed where dest is there or cannot be made."""
+    try:
+        for above in reversed([dest.parent, *dest.parent.parents]):
+            if not above.is_dir():
+                above.mkdir(0o700)
+                above.chmod(0o700)
+        dest.mkdir(0o700)
+        dest.chmod(0o700)
+    except OSError as error:
+        raise Failed(f"{dest} could not be made here: {error.strerror or error}") from None
+
+
+async def receive(
+    job: Job,
+    target: runner.Target,
+    dest: Path,
+    names: Sequence[str],
+    *,
+    most: int = MOST_BYTES,
+    env: Mapping[str, str],
+    idle: float = IDLE,
+    whole: float = WHOLE,
+) -> Received:
+    """names of the account's ~/.claude/projects sent by the machine's tar (TAR), as the account, and unpacked into
+    dest, made here: at most most bytes of files, within idle seconds of silence and whole in all. Failed where
+    anything of it fails, what arrived before kept in dest."""
+    import asyncio
+
+    for name in names:
+        if not NAME.fullmatch(name):
+            raise Failed(f"{name!r} is not a Claude Code transcript, a session's folder or a memory folder.")
+    if not isinstance(most, int) or isinstance(most, bool) or most < 1:
+        raise Failed(f"the most a save may hold is a number of bytes above 0, not {most!r}")
+    _made(dest)
+    loop = asyncio.get_running_loop()
+    end = loop.time() + whole
+    held = await runner.hold(job, target, list(TAR), env, deadline=whole)
+    feeding = work = None
+    try:
+
+        async def feed() -> None:
+            with contextlib.suppress(runner.Ended):
+                await held.write(b"".join(f"./{name}".encode() + b"\0" for name in names))
+            await held.close()
+
+        feeding = asyncio.ensure_future(feed())
+        stream = _Counted(_Pulled(held, loop, idle, whole, end), 2 * most + ROOM)
+        work = asyncio.ensure_future(asyncio.to_thread(_whole, stream, str(dest), list(names), most))
+        try:
+            files, left_out, refused, arrived = await asyncio.shield(work)
+        except tarfile.TarError as error:
+            await held.end()
+            ended = await held.result()
+            if isinstance(ended, runner.TimedOut):
+                raise Failed(f"the save took more than {whole:g} s; what arrived before is in {dest}") from None
+            raise Failed(f"what came back is not a whole archive ({error}){_said(ended)}") from None
+        except Stopped as error:
+            raise Failed(f"{error}; what arrived before is in {dest}") from None
+        except OSError as error:
+            raise Failed(f"what came back could not be written in {dest}: {error.strerror or error}") from None
+        except Failed:
+            raise
+        except Exception as error:
+            await held.end()
+            said = _said(await held.result())
+            raise Failed(f"what came back is not a whole archive (unread: {type(error).__name__}){said}") from None
+        result = await held.result()
+    finally:
+        await held.end()
+        for task in (work, feeding):
+            if task is not None:
+                if not task.done():
+                    await asyncio.wait([task])
+                if not task.cancelled():
+                    task.exception()
+    said = _said(result)
+    if isinstance(result, runner.TimedOut):
+        raise Failed(f"the save took more than {whole:g} s; what arrived before is in {dest}")
+    if isinstance(result, runner.Unreachable):
+        raise Failed(f"its ssh exited 255{said}")
+    missing = sorted(set(names) - arrived)
+    if missing:
+        raise Failed(f"{', '.join(missing)} did not arrive{said}")
+    if not isinstance(result, runner.Done) or result.status not in (0, 1):
+        raise Failed(f"tar exited {getattr(result, 'status', '?')}{said}")
+    return Received(files, tuple(left_out), refused)
+
+
+def manifest(projects: str = "", editor_files: str = "") -> str:
+    """Where just code's manifest of its copies is on a machine, from vm_projects_dir and editor_files_dir, as
+    sessions.py names the folders: under ~, which the helper expands there, where neither names one."""
+    return f"{sessions.just_code_dir(sessions.projects_dir(projects, '~'), editor_files)}/claude-sessions/manifest.json"
+
+
+async def listed(
+    job: Job, target: runner.Target, *, manifest: str, env: Mapping[str, str], python: str = bundle.PYTHON
+) -> tuple[list[Mapping[str, object]], list[str]]:
+    """The helper's export run as the account, its sessions and memory folders, the manifest at manifest read there;
+    Failed where it gave none, reached false where the machine could not be reached."""
+    answer = await remote.helper(
+        job, target, "export", asked={"manifest": manifest}, as_root=False, limits=LISTING, env=dict(env), python=python
+    )
+    if isinstance(answer, remote.NotAnswered):
+        raise Failed(f"its sessions could not be read: {answer.why}", answer.reached)
+    if isinstance(answer, remote.NotRun):
+        raise Failed(f"its sessions could not be read: {answer.said}")
+    document = answer.lines[0] if answer.status == 0 and len(answer.lines) == 1 else None
+    if isinstance(document, dict) and isinstance(document.get("error"), str):
+        raise Failed(f"its sessions could not be read: {document['error']}")
+    found = document.get("sessions") if isinstance(document, dict) else None
+    memory = document.get("memory") if isinstance(document, dict) else None
+    if not (isinstance(found, list) and all(isinstance(one, dict) for one in found)):
+        raise Failed(f"its sessions could not be read: the helper's export answered with no list{_said(answer)}")
+    if not (isinstance(memory, list) and all(isinstance(one, str) for one in memory)):
+        raise Failed(f"its sessions could not be read: the helper's export answered with no list{_said(answer)}")
+    return found, memory
+
+
+def _listed_beside(folder: Path, vm: str, host: str | None, chosen: Mapping[str, object]) -> None:
+    """sessions.json written in folder, 0600, a new file: each session saved and what continues it here."""
+    document = {
+        "vm": vm,
+        "host": host or None,
+        "note": NOTE.format(vm=vm),
+        "newest_version": chosen["newest"],
+        "sessions": chosen["sessions"],
+        "memory": [f"{folder}/projects/{name}/memory" for name in chosen["memory"]],
+    }
+    text = json.dumps(document, indent=4, sort_keys=True, ensure_ascii=False)
+    try:
+        handle = os.open(folder / "sessions.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            out.write(text)
+            os.fchmod(out.fileno(), 0o600)
+    except OSError as error:
+        raise Failed(f"sessions.json could not be written in {folder}: {error.strerror or error}") from None
+
+
+async def save(
+    job: Job,
+    target: runner.Target,
+    folder: Path,
+    *,
+    vm: str,
+    host: str | None = None,
+    manifest: str,
+    most: int = MOST_BYTES,
+    env: Mapping[str, str],
+    python: str = bundle.PYTHON,
+    idle: float = IDLE,
+    whole: float = WHOLE,
+) -> Saved | NotSaved:
+    """What of vm's Claude Code sessions exists only there, saved into folder (made here, 0700, only where there is
+    some): each with a message that is not a copy still as just code wrote it, its folder, and every auto memory folder
+    (sessions.claude_sessions_saved), under folder/projects, with sessions.json beside it. host is vm's Proxmox host,
+    for sessions.json; manifest the helper's; most, idle and whole receive's."""
+    folder = Path(folder)
+    try:
+        found, memory = await listed(job, target, manifest=manifest, env=env, python=python)
+        chosen = sessions.claude_sessions_saved(found, memory, str(folder))
+        if not chosen["files"]:
+            return Saved(None, (), (), 0, 0, "", 0, chosen["refused"])
+        received = await receive(
+            job, target, folder / "projects", chosen["files"], most=most, env=env, idle=idle, whole=whole
+        )
+        _listed_beside(folder, vm, host, chosen)
+    except Failed as failed:
+        return NotSaved(str(failed), failed.reached)
+    return Saved(
+        folder,
+        tuple(chosen["sessions"]),
+        tuple(chosen["memory"]),
+        chosen["started"],
+        chosen["continued"],
+        chosen["newest"],
+        received.files,
+        received.left_out_count + chosen["refused"],
+    )

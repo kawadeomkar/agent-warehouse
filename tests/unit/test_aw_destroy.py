@@ -332,26 +332,16 @@ def test_a_stopped_vm_is_deleted_with_no_stop(fake) -> None:
 
 @pytest.mark.parametrize(
     "settings",
-    [
-        (),
-        ("--set", "destroy_save_sessions=false"),
-        ("--set", "destroy_release=false"),
-    ],
-    ids=["both", "release", "save"],
+    [(), ("--set", "destroy_save_sessions=false")],
+    ids=["both", "release"],
 )
-def test_while_either_setting_is_on_the_run_is_refused_naming_both_cards_and_nothing_is_sent(fake, settings) -> None:
+def test_while_destroy_release_is_on_the_run_is_refused_naming_its_card_and_nothing_is_sent(fake, settings) -> None:
     sent = len(fake.calls())
     ran = fake.destroy("alpha", "--confirm=alpha", settings=settings)
     _ok(ran, EXITS["refused"])
-    for word in (
-        "card G13",
-        "card G14",
-        "nothing was deleted",
-        "set destroy_save_sessions and destroy_release to false",
-    ):
+    for word in ("card G14", "and destroy_release is on", "nothing was deleted", "set destroy_release to false"):
         assert word in _flat(ran.stderr), ran.stderr
-    on = [name for name in ("destroy_save_sessions", "destroy_release") if f"{name}=false" not in " ".join(settings)]
-    assert f"and {' and '.join(on)} {'is' if len(on) == 1 else 'are'} on" in _flat(ran.stderr), ran.stderr
+    assert "G13" not in ran.stderr and "destroy_save_sessions" not in ran.stderr
     assert len(fake.calls()) == sent and ALPHA in fake.listed()
 
 
