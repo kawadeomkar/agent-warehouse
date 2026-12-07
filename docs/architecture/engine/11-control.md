@@ -146,3 +146,25 @@ the service's process, with no bounded wait over a socket, and a bridge's connec
 (`job.event`, then `job.ended` however the relay ends), so a client that follows again from the last number it drew
 misses nothing and sees nothing twice. A connection follows a job once and a bounded number at once; a computer follows
 any job, an agent only the jobs its own device admitted (`tests/unit/test_control_jobs.py`).
+
+The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
+connection to the updater's socket (`names.UPDATER_SOCKET`), from which it reads one JSON line, a request of four
+(`update` to a release by its tag, `reboot`, `restart` of the service, `report`), and answers one, its refusals in words
+of its own that never copy the request. It runs on the distribution's `python3 -I -S`, never a release's environment,
+so a broken release cannot break the program that replaces it: it imports the standard library alone and reads
+`names.py` by its path, in the folder above its own. It trusts the service with nothing it can check itself. A release
+is checked as the base's `install` checks one ([§16.3](3-cli.md)): a fresh clone of the tag with no hook run and nothing
+checked out, its HEAD the tag's commit, and the tag an annotated one with an SSH signature, by a key the root-owned
+signers file (`names.SIGNERS`, the updater's own and writable by no other) allows under git's namespace, under the name
+it was signed with, since `git verify-tag` alone passes an older signed tag under a newer name; git's other verifiers
+are pinned to one that refuses. Only then is the tree checked out and renamed into a folder of its own under
+`names.RELEASES`; `uv` is taken from the release's own `uv.lock`, its wheel for the machine fetched over HTTPS and held
+to the lock's SHA-256, and builds the environment from the lock (the group `control`, Python 3.14 under
+`names.PYTHONS`); the release's own Python says where its store is and at which format, and the release's record,
+release.json, is written last, so a folder with no record is no release. Then the unit files the release holds are
+put in place by a rename each, the link `names.CURRENT` is switched by one rename, and the service is restarted. A
+request waits, or is refused, while an instance of `names.JOB_UNIT` is active, and one request runs at a time (a lock on
+the releases' folder). A version older than the one that runs is taken only where it is the release kept: two are kept,
+the one that runs and the one before. Going back to it, where the store has since moved to a format that release does
+not read, stops the service and puts back the store's copy at that format, which the store made before it migrated; with
+no such copy it is refused, since writes made under the new format would be lost (`tests/unit/test_control_updater.py`).
