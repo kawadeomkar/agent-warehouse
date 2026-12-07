@@ -18,7 +18,9 @@ which reads the pool's members and each one's record (docs/architecture/engine.m
 a place where the two part, and each does what this engine did before there was a second. `program` is the name the
 run's own messages give the program: just for tools/status, aw for aw status; the commands a report names are today's
 lines unless the settings give them printed whole under "lines" (aw status's, model.py's printed_line), which the
-drawing is given too.
+drawing is given too. Beside the fleet's VMs, aw's reader may give machines to read over SSH alone (Reader.listed),
+each read by the probe a VM is read by, and the run may read no Proxmox at all (Reader.reads_proxmox): today's gives
+none, and reads it always (docs/architecture/engine.md §16.3).
 """
 
 from __future__ import annotations
@@ -471,6 +473,12 @@ class Reader(Protocol):
 
     def report(self, run: Run, report: Record) -> Record: ...
 
+    def reads_proxmox(self) -> bool: ...
+
+    def listed(self, run: Run) -> Sequence[Part]: ...
+
+    def machines(self, run: Run, fleet: Record) -> Record: ...
+
 
 class Tagged:
     """Today's reader of the fleet, the default of run's: the listing's VMs whose tags hold the project's, each read as
@@ -535,6 +543,19 @@ class Tagged:
         """The finished report: as the model made it."""
         return report
 
+    def reads_proxmox(self) -> bool:
+        """Whether the run reads Proxmox: today's always does."""
+        return True
+
+    def listed(self, run: Run) -> Sequence[Part]:
+        """The machines read over SSH alone, beside the fleet's VMs, each {name, how, vm, key, refused, way} as probe
+        and unread_through take them: none."""
+        return ()
+
+    def machines(self, run: Run, fleet: Record) -> Record:
+        """The fleet as it is landed, with the rows of listed's machines: as it is."""
+        return fleet
+
 
 def _aliases(fleet: Part) -> list[str] | None:
     text = ""
@@ -586,6 +607,10 @@ class Run:
         self.hop_lock = threading.Lock()
         self.hop_ok: bool | None = None
         self.unanswered: dict[str, tuple[Record, Part, bool, str]] = {}
+        # The reader's machines read over SSH alone (Reader.listed): started once, in a pool of their own.
+        self.listed_started = False
+        self.listed_pool: ThreadPoolExecutor | None = None
+        self.listed_jobs: list[Future[None]] = []
 
     # --- a read of one VM -----------------------------------------------------------------------------------------
     def password(self, name: str) -> object:
@@ -787,7 +812,29 @@ class Run:
             unread=unread,
             hosts=self.fleet["hosts"],
         )
-        self.screen.land("localhost", {"fleet": self.clean(fleet)})
+        self.landed(fleet)
+
+    def landed(self, fleet: Record) -> None:
+        """fleet landed as the report's, with the rows of the reader's machines (Reader.machines)."""
+        self.screen.land("localhost", {"fleet": self.clean(self.reader.machines(self, fleet))})
+
+    def start_listed(self) -> None:
+        """The reads of the reader's machines (Reader.listed), started once, where a section is read over SSH."""
+        if self.listed_started:
+            return
+        self.listed_started = True
+        listed = self.reader.listed(self) if self.over_ssh else ()
+        if not listed:
+            return
+        self.listed_pool = self.probes(len(listed))
+        self.listed_jobs = [self.listed_pool.submit(self.read_listed, one) for one in listed]
+
+    def read_listed(self, one: Part) -> None:
+        """One machine of the reader's, read by the probe a VM is read by; or, where the reader refuses it, said."""
+        if one["refused"]:
+            self.unread_through(one["name"], one["how"], one["vm"], False, one["refused"], one["way"])
+            return
+        self.probe(one["name"], one["how"], one["vm"], False, one["key"])
 
     def from_listing(self):
         api = Proxmox(self.fleet, self.reader.sends())
@@ -822,6 +869,7 @@ class Run:
             return
         data = _data(listing)
         tagged = self.reader.members(self, api, data, _waited)
+        self.start_listed()
         if tagged is None:
             return
         requested = [one for one in tagged if "name" in one and one["name"] in self.names] if self.names else tagged
@@ -840,7 +888,7 @@ class Run:
                 [],
             )
         )
-        self.screen.land("localhost", {"fleet": early})
+        self.landed(early)
         lists = [_waited(one) for one in first[1:]]
         template = proxmox_reads.built_template(data, self.fleet["template_name"]) or None
         storages = model.status_storages(lists, self.fleet["storage"])
@@ -1087,7 +1135,7 @@ class Run:
                 results,
             )
         )
-        self.screen.land("localhost", {"fleet": whole})
+        self.landed(whole)
         return whole
 
     def from_inventory(self):
@@ -1112,10 +1160,23 @@ class Run:
             pool.shutdown(wait=False, cancel_futures=True)
 
     def go(self):
-        if self.fleet["settings"]["discovery"]:
-            self.from_listing()
-        else:
-            self.from_inventory()
+        try:
+            if not self.reader.reads_proxmox():
+                self.landed(model.status_fleet([], settings=self.settings, hosts=self.fleet["hosts"]))
+            elif self.fleet["settings"]["discovery"]:
+                self.from_listing()
+            else:
+                self.from_inventory()
+            self.start_listed()
+            for job in self.listed_jobs:
+                _waited(job)
+        except BaseException:
+            if self.listed_jobs:
+                reach.end_all()
+            raise
+        finally:
+            if self.listed_pool is not None:
+                self.listed_pool.shutdown(wait=False, cancel_futures=True)
         if self.kept and self.cache:
             settings.write_json(self.cache / "upgrades.json", {**self.known, **self.kept})
 

@@ -76,6 +76,7 @@ DIFFERENT = {
     "unapplied": "aw's rows alone have it: an unapplied change, not known while the record keeps no digest (F28)",
     "made_by_agent": "aw's rows alone have it: the record's mark that an agent's run made the VM (I5)",
     "tags": "the tags taken off for aw status, which reads none",
+    "kind": "aw's rows alone have it: a VM's, vm, beside a listed machine's (J4; test_aw_status_machines.py)",
     "uptime": "grows between the two runs",
     "created_ago": "grows between the two runs",
     "built_ago": "grows between the two runs",
@@ -784,6 +785,8 @@ def _unread(sends, settings: dict, vms: bool) -> dict:
     refused = [{"item": {"kind": "config", "vmid": 9010}, **sends("nodes/pve/qemu/9010/config")}]
     run.reach_each = lambda *args: (engine._denied(refused), [])
     run.unread = functools.partial(engine.Run.unread, run)
+    run.landed = functools.partial(engine.Run.landed, run)
+    run.start_listed = lambda: None
     listed = {"status": 200, "json": {"data": []}}
     api = engine.Proxmox({}, (lambda path: listed) if vms else sends)
     try:

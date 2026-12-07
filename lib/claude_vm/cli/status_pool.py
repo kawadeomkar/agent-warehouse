@@ -43,10 +43,17 @@ for, and of it only each disk's storage and size are kept, made an entry of that
 counts the storage's figure as it does today. The figure is then a floor: an unused disk names no size, and a volume no
 configuration names (a deleted VM's, a snapshot's state) is never seen. Under pool they are not read at all.
 
+**The listed machines** (`Listed`): the machines machines.yml lists are read beside the fleet's VMs, over SSH alone, by
+the probe a VM is read by, each a row of kind "machine" after the VMs', with none of a VM's Proxmox half (every such key
+null), and each VM's row of kind "vm". One the pool also lists by name is machines.yml's one refusal
+(fleet/machines.py's load, as every verb asks it), said in place of them all. A machine whose host key this computer has
+not filed under its identity is never dialled, and says so with its deploy line. `Hostless` reads them where no
+Proxmox host is read at all: a fleet with none, every name a machine's, or the machines' own read beside every host's.
+
 It writes nothing: the engine writes its cache, the run's log and ssh's sockets. Standard library, pve/, the fleet's
-mark and record, the transport's error, runs/job.py, runs/computer.py's read, schema/, ssh/hostkeys.py and today's
-text.py: none of claude_vm.engine, today's status, pydantic, Ansible or the MCP SDK (card G15's boundary,
-tests/unit/test_aw_cli_imports.py).
+mark, record and machines.yml's reader, the transport's error, runs/job.py, runs/computer.py's read, schema/,
+ssh/hostkeys.py and today's text.py: none of claude_vm.engine, today's status, pydantic, Ansible or the MCP SDK (card
+G15's boundary, tests/unit/test_aw_cli_imports.py).
 """
 
 from __future__ import annotations
@@ -59,6 +66,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
+from claude_vm.fleet import machines as machines_file
 from claude_vm.fleet import mark
 from claude_vm.fleet.record import FleetRecord
 from claude_vm.pve import answers, ownership, template
@@ -69,7 +77,7 @@ from claude_vm.runs import job as jobs
 from claude_vm.schema import printer
 from claude_vm.schema.words import Line
 from claude_vm.ssh import hostkeys
-from claude_vm.text import one_line
+from claude_vm.text import one_line, plural
 from claude_vm.vendors.transport import TransportError
 
 # The levels of an item, worst first, and the exit each gives, as today's model ranks them (status/model.py's LEVELS and
@@ -105,6 +113,12 @@ CHANGED_SINCE: Final = (
 FLOOR: Final = "a floor: the VMs outside the pool are counted by their configurations, so a disk none names is not"
 POOL_ALONE: Final = "its disks' figure counts the pool's guests alone (proxmox_audit_scope: pool)"
 NOTHING: Final[dict[str, object]] = {"count": 0, "vcpus": 0, "mem": 0, "running": 0, "nodes": []}
+# §16.3
+KINDS: Final = ("vm", "machine")
+UNKEYED: Final = (
+    "no host key of {name} is filed here and status takes none, so its SSH sections are not read; the line beside"
+    " this, the first run from here that reaches it, files it"
+)
 
 
 @dataclass
@@ -155,11 +169,149 @@ def _not_templates(entries: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     return [entry for entry in entries if not int(entry.get("template") or 0)]
 
 
-class Pool:
-    """The reader of the fleet aw status hands today's engine: see the module's docstring. given is what
-    cli/status_inputs.py's load gives under "pool"."""
+class Listed:
+    """The machines machines.yml lists, read over SSH alone beside the fleet's VMs: see the module's docstring. given is
+    what cli/status_inputs.py's listed gives."""
 
     def __init__(self, given: Mapping[str, Any]) -> None:
+        self.home = given["home"]
+        self.known_hosts = str(given["known_hosts"])
+        self.machines: list[Mapping[str, Any]] = list(given["machines"])
+        self.refused = str(given["refused"])
+
+    def against(self, vms: Sequence[str]) -> None:
+        """The machines held to the names of the VMs a pool lists: machines.yml's refusal in their place where one
+        carries a VM's name."""
+        if not self.machines:
+            return
+        try:
+            machines_file.load(self.home, vms=tuple(vms))
+        except machines_file.Refused as error:
+            self.machines.clear()
+            self.refused = str(error)
+
+    def listed(self) -> list[dict[str, Any]]:
+        """Each machine as the engine reads it (its Reader.listed): how it is reached, what is known of it, and why it
+        is not dialled, with the way on, where it is not."""
+        found = []
+        for one in self.machines:
+            refused, way = self._unkeyed(one)
+            name = str(one["name"])
+            found.append(
+                {
+                    "name": name,
+                    "how": one["reach"],
+                    "vm": one["vm"],
+                    "key": f"{name}/machine",
+                    "refused": refused,
+                    "way": way,
+                }
+            )
+        return found
+
+    def _unkeyed(self, one: Mapping[str, Any]) -> tuple[str, str]:
+        try:
+            filed = bool(hostkeys.kept(self.known_hosts, str(one["identity"])))
+        except hostkeys.Refused as refused:
+            return f"{one_line(str(refused), None)}, so its SSH sections are not read", ""
+        if filed:
+            return "", ""
+        files = printer.line("deploy", {"names": [str(one["name"])]}, refused=False, host_flag="")
+        return UNKEYED.format(name=_plain(one["name"])), files
+
+    def rows(self, fleet: dict[str, Any]) -> dict[str, Any]:
+        """The fleet with a row for each machine after its VMs' (the engine's Reader.machines), none of them a name the
+        model found no VM of."""
+        if "vms" not in fleet or not self.machines:
+            return fleet
+        names = {str(one["name"]).lower() for one in self.machines}
+        fleet = dict(fleet)
+        fleet["vms"] = [*fleet["vms"], *map(self._row, self.machines)]
+        if fleet.get("unmatched"):
+            fleet["unmatched"] = [one for one in fleet["unmatched"] if str(one).lower() not in names]
+        return fleet
+
+    @staticmethod
+    def _row(one: Mapping[str, Any]) -> dict[str, Any]:
+        unknown = dict.fromkeys(("vmid", "node", "status", "cpu", "vcpus", "mem", "maxmem", "uptime", "maxdisk"))
+        made = dict.fromkeys(("unfinished", "config", "created", "made_by_agent", "unapplied"))
+        return {
+            "name": one["name"],
+            "kind": KINDS[1],
+            **unknown,
+            **made,
+            "address": one["address"],
+            "key_alias": one["identity"],
+            "own_repos": one["repos"],
+            "read": True,
+            "skipped": "",
+        }
+
+    def said(self) -> list[dict[str, str]]:
+        """machines.yml's refusal, where it was refused, as the report's one line for the machines."""
+        return [_item("unread", "machines", _plain(self.refused, 400))] if self.refused else []
+
+
+class Hostless:
+    """The reader of a run that reads no Proxmox host, the listed machines alone (the engine's Reader, its
+    reads_proxmox false): see the module's docstring."""
+
+    def __init__(self, listed: Listed) -> None:
+        self.machines_yml = listed
+
+    def sends(self) -> None:
+        return None
+
+    def members(self, run: Any, api: Any, data: Sequence[Any], waited: Any) -> None:
+        return None
+
+    def ready(self, item: Mapping[str, Any]) -> None:
+        return None
+
+    def later(self, run: Any, requested: Sequence[Mapping[str, Any]]) -> list[dict[str, object]]:
+        return []
+
+    def joined(self, run: Any, entry: Mapping[str, Any]) -> bool:
+        return False
+
+    def unkeyed(self, run: Any, name: str, how: Mapping[str, Any], key_alias: str) -> tuple[str, str]:
+        return "", ""
+
+    def wanted(self, run: Any, vm_settings: Mapping[str, Any], entry: Mapping[str, Any], config: Any) -> dict[str, Any]:
+        return {}
+
+    def contents(
+        self, run: Any, contents: list[dict[str, Any]], results: Sequence[Mapping[str, Any]]
+    ) -> list[dict[str, Any]]:
+        return contents
+
+    def fleet(self, run: Any, fleet: dict[str, Any], results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+        return fleet
+
+    def reads_proxmox(self) -> bool:
+        return False
+
+    def listed(self, run: Any) -> list[dict[str, Any]]:
+        return self.machines_yml.listed()
+
+    def machines(self, run: Any, fleet: dict[str, Any]) -> dict[str, Any]:
+        return self.machines_yml.rows(fleet)
+
+    def report(self, run: Any, report: dict[str, Any]) -> dict[str, Any]:
+        """The finished report of the machines alone: titled by them, machines.yml's refusal said where it was refused,
+        ranked, counted and ended as Pool's."""
+        report = finished(dict(report), self.machines_yml.said())
+        names = ", ".join(map(str, run.names)) or plural(len(report["vms"]), "machine")
+        report["title"] = f"agent-warehouse  {report.get('read_at') or ''} · {names}"
+        return report
+
+
+class Pool:
+    """The reader of the fleet aw status hands today's engine: see the module's docstring. given is what
+    cli/status_inputs.py's load gives under "pool", and listed the machines read beside the pool's VMs."""
+
+    def __init__(self, given: Mapping[str, Any], listed: Listed | None = None) -> None:
+        self.machines_yml = listed or Listed({"home": None, "known_hosts": "", "machines": [], "refused": ""})
         self.client: pve.Proxmox = given["client"]
         self.ours: FleetRecord | None = given["fleet"]
         self.pool = str(given["pool"])
@@ -232,6 +384,7 @@ class Pool:
         self.members_of = set(members)
         by_vmid = {one.get("vmid"): one for one in self.listing}
         entries = {key: {**one, **by_vmid.get(key, {})} for key, one in members.items()}
+        self.machines_yml.against([str(one["name"]) for one in entries.values() if one.get("name")])
         # A member on a node that is down cannot be read, so it is never judged, and is never a VM of the report: one
         # line says so. Every other member's configuration is read, a template's too, so that the twins are found among
         # them all as the engine finds them (pve/ownership.py's twins); a template is never a VM of the report.
@@ -427,7 +580,7 @@ class Pool:
         fleet = dict(fleet)
         rows = []
         for vm in fleet["vms"]:
-            row = dict(vm)
+            row = {**vm, "kind": KINDS[0]}
             fields = self._fields(row)
             if fields:
                 row["unfinished"] = fields.get("stage") != "finished"
@@ -541,7 +694,7 @@ class Pool:
             if text.startswith((f"no VM tagged {tag} ", f"more than one VM tagged {tag} ")):
                 item = {**item, "text": text.replace(f"VM tagged {tag}", f"VM of pool {self.pool}", 1)}
             kept.append(item)
-        more = list(self.said) + self._jobs(report.get("vms") or [])
+        more = list(self.said) + self._jobs(report.get("vms") or []) + self.machines_yml.said()
         if self.scope == "pool" and report.get("proxmox", {}).get("version"):
             more.append(
                 _item(
@@ -551,12 +704,29 @@ class Pool:
                     " (proxmox_audit_scope: pool), so the other VMs and the capacity they hold are not counted",
                 )
             )
-        report["attention"] = ranked(kept + [one for one in more if one not in kept], report.get("vms") or [])
-        report["counts"] = {level: sum(1 for one in report["attention"] if one["level"] == level) for level in LEVELS}
-        worst = next((level for level in LEVELS if report["counts"][level]), "")
-        report["exit"] = EXIT_OF.get(worst, 0)
-        report[KNOWN_AT] = report.get("now")
-        return report
+        report["attention"] = kept
+        return finished(report, more)
+
+    def reads_proxmox(self) -> bool:
+        return True
+
+    def listed(self, run: Any) -> list[dict[str, Any]]:
+        return self.machines_yml.listed()
+
+    def machines(self, run: Any, fleet: dict[str, Any]) -> dict[str, Any]:
+        return self.machines_yml.rows(fleet)
+
+
+def finished(report: dict[str, Any], more: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """report with more beside its own lines, ranked as the model ranks them, counted, its exit, and the document's run
+    time where a control VM gives an age."""
+    kept = list(report.get("attention") or [])
+    report["attention"] = ranked(kept + [one for one in more if one not in kept], report.get("vms") or [])
+    report["counts"] = {level: sum(1 for one in report["attention"] if one["level"] == level) for level in LEVELS}
+    worst = next((level for level in LEVELS if report["counts"][level]), "")
+    report["exit"] = EXIT_OF.get(worst, 0)
+    report[KNOWN_AT] = report.get("now")
+    return report
 
 
 def ranked(items: Sequence[Mapping[str, Any]], vms: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:

@@ -54,12 +54,15 @@ def _vms_lines(model: Part) -> list[Line]:
     vcpus = sum(int(vm.get("vcpus") or 0) for vm in vms)
     mem = sum(int(vm.get("maxmem") or 0) for vm in vms)
     disk = sum(int(vm.get("maxdisk") or 0) for vm in vms)
+    # A machine read over SSH alone (aw status's kind "machine") is counted apart: Proxmox gives it no size.
+    machines = sum(1 for vm in vms if vm.get("kind") == "machine")
+    listed = f", and {plural(machines, 'machine')}" if machines else ""
     lines.append(
         [
             seg("VMS", "h"),
             seg(
-                f"  {nodes} · this project: {plural(len(vms), 'VM')}, {plural(vcpus, 'vCPU')}, {fmt_gib(mem)} GiB,"
-                f" {fmt_gib(disk)} GiB of disk"
+                f"  {nodes} · this project: {plural(len(vms) - machines, 'VM')}, {plural(vcpus, 'vCPU')},"
+                f" {fmt_gib(mem)} GiB, {fmt_gib(disk)} GiB of disk{listed}"
             ),
         ]
     )
@@ -78,7 +81,8 @@ def _vms_lines(model: Part) -> list[Line]:
         dot, style = _dot(state)
         if vm.get("skipped") == "node":
             dot, style = "?", "r"
-        row = [seg(f" {vm.get('vmid', ''):>4}  "), seg(dot, style), seg(f" {name:<{nw}}  ")]
+        vmid = "-" if vm.get("kind") == "machine" else vm.get("vmid", "")
+        row = [seg(f" {vmid:>4}  "), seg(dot, style), seg(f" {name:<{nw}}  ")]
         if state != "running" or vm.get("skipped") == "node":
             word = "stopped" if state == "stopped" else "node down" if vm.get("skipped") == "node" else state
             mem = "— / " + fmt_gib(vm.get("maxmem"))

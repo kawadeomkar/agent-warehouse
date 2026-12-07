@@ -204,6 +204,8 @@ def _new(where: paths.Home, machines: list[str]) -> dict:
     # What aw status's reader of the fleet reads by, which today's has no key of (tests/unit/test_aw_status_pool.py).
     pool = config.pop("pool")
     assert (pool["pool"], pool["host"], pool["host_flag"]) == (ENGINE_POOL, HOST, "")
+    # The machines machines.yml lists, which today's reads none of: E4's fleet lists none (test_aw_status_machines.py).
+    assert config.pop("listed")["machines"] == []
     # Every command the model and its drawing name, printed whole, which today's makes in the model: aw's, with no
     # host's flag where the fleet has one host (tests/unit/test_aw_status_pool.py holds each in a report).
     printed = config["fleet"]["settings"].pop("lines")

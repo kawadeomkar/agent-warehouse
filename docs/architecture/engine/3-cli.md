@@ -558,6 +558,27 @@ and each secret set, and the refusals; `tests/unit/test_aw_status_hosts.py` hold
 its own API, token and settings, and both at once; `tests/unit/test_aw_status_live.py` runs `aw status --json` against
 the fake beside `tools/status --json`, and a Ctrl-C while `read_fleet` waits on a probe and on the API's answers.
 
+**The machines `machines.yml` lists** (card J4). `aw status` reads them beside the pool's VMs, the SSH half of a row
+alone: `status_inputs.listed` makes each one known as a VM is (its own account as `vm_user`, its settings resolved as a
+listed machine's, `resolve(home, ADOPTED, machine=<name>)`, no secret of the vault held against it) and reached at its
+own address, port and account, with status's strict options and its host key checked in the product's known-hosts file
+under its identity (`HostKeyAlias=agent-warehouse-machine-<name>`, never its address); the VMs' password is never handed
+to one. `status_pool.Listed` gives the engine, through two methods of its reader that today's `Tagged` answers with none
+(`listed`, `machines`), each machine to probe once the pool's members are known, or once Proxmox was not read, and its
+row after the VMs': kind `machine`, every key a VM's row has and Proxmox's null (`vmid`, `node`, `drift`, `created`,
+`config`, ...), its memory and uptime from the probe (`mem_source: "guest"`), its VMID drawn `-`; and every VM's row
+gains kind `vm`, the one difference from today's document where none is listed. One the pool lists by name is
+`machines.yml`'s refusal, `fleet/machines.py`'s `load` asked with the members' names as every verb asks it, said as one
+unread line for `machines` in place of them all; one whose key this computer has not filed is never dialled, and says so
+with its `deploy <machine>` line. Where no Proxmox host is read (the reader's `reads_proxmox` false:
+`status_pool.Hostless`, from `status_inputs.hostless`, with no host, no vault and no password) they are read alone: a
+fleet with no host folder, a run whose every name is a listed machine's, and, with several hosts, the machines' own
+read, one child more named as their host is (`machines`, `--emit --host machines`) beside each host's, whose own reads
+list none, so that each is read once. A machine's CPU count and root disk are not read: the probe reads neither, and
+adding them changes today's document. `tests/unit/test_aw_status_machines.py` holds it: G16's comparison with one
+machine added, a machine read under its identity beside one never dialled, two hosts and one machine read once, and no
+request to the fake where no host is read, with today's exits and nothing written but the status cache.
+
 **The agents' tools: `cli/mcp_backend.py`.** The new backend of the agents' server, beside today's
 `lib/claude_vm/mcp/recipes.py` ([§7.12](../custom-code.md#712-libclaude_vmmcp--the-mcp-server)), which stays until the
 cutover: it is no module of `mcp/`, since nothing of today's imports the new side (16.1). `tools()` lists the fifteen

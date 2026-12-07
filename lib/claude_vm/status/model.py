@@ -705,8 +705,11 @@ def _drift_item(vm: Part, drift: Part, settings: Part) -> Record | None:
 
 
 def _vm_items(vm: Part, settings: Part, live: bool) -> list[Record]:
-    """The attention items of one VM, from what was read of it."""
+    """The attention items of one VM, from what was read of it: none of a machine read over SSH alone, which has no
+    Proxmox half."""
     items: list[Record] = []
+    if vm.get("kind") == "machine":
+        return items
     name = vm.get("name") or f"VMID {vm.get('vmid')}"
     # With more than one host, what ends each just line, so that pasted later it reaches this host's VM.
     on = _host_flag(settings)
@@ -1197,6 +1200,34 @@ def _storage_items(storages: Iterable[Part]) -> list[Record]:
     return items
 
 
+def _listed_machine(vm: Record, parts: Part, ssh_wanted: bool, live: bool) -> Record:
+    """A machine aw status reads over SSH alone (its kind "machine"): its row with none of a VM's Proxmox half, up where
+    its probe reached it, its uptime and memory as the probe read them (docs/architecture/engine.md §16.3)."""
+    ssh = parts.get("ssh")
+    system = (ssh or {}).get("system") or {}
+    memory = system.get("memory") or {}
+    counted = isinstance(memory.get("total"), int) and isinstance(memory.get("available"), int) and memory["total"]
+    vm.update(
+        api=None,
+        state="running" if (ssh or {}).get("reached") else "unknown",
+        uptime=system.get("uptime"),
+        root=None,
+        os=None,
+        drift=None,
+        alias=None,
+        created_ago="",
+        min_mem=None,
+        pending_api=False,
+        ssh=ssh,
+        needs_ssh=ssh_wanted,
+        pending_ssh=live and ssh_wanted and ssh is None,
+        mem_used=memory["total"] - memory["available"] if counted else None,
+        mem_total=memory["total"] if counted else None,
+        mem_source="guest",
+    )
+    return vm
+
+
 def status_report(
     found: Json, read_at: object = "", now: float | None = None, live: bool = False, commands: int = FIELD_LIMIT
 ) -> Record:
@@ -1227,6 +1258,9 @@ def status_report(
     vms = []
     for listed in fleet.get("vms") or []:
         vm = dict(listed)
+        if vm.get("kind") == "machine":
+            vms.append(_listed_machine(vm, found.get(vm.get("name")) or {}, ssh_wanted, live))
+            continue
         parts = found.get(vm.get("name"), {}) if vm.get("read") else {}
         api = parts.get("api")
         vm["api"] = api
@@ -1339,12 +1373,13 @@ def status_report(
     elif proxmox.get("unread"):
         title = f"agent-warehouse  {read_at}"
     else:
+        machines = sum(1 for vm in vms if vm.get("kind") == "machine")
         what = (
             ", ".join(settings.get("names"))
             if settings.get("names")
             else "no VMs"
             if not vms
-            else plural(len(vms), "VM")
+            else plural(len(vms) - machines, "VM") + (f", {plural(machines, 'machine')}" if machines else "")
         )
         version = f", Proxmox VE {proxmox['version']}" if proxmox.get("version") else ""
         title = f"agent-warehouse  {read_at} · {', '.join(nodes)}{version} · {what}"

@@ -499,8 +499,10 @@ MADE_ON = {
         ("status/engine.py", "Run.from_inventory"): 1,
         ("status/engine.py", "Run.reach_vm"): 1,
         ("status/engine.py", "Run.recheck"): 1,
+        ("status/engine.py", "Run.read_listed"): 1,
     },
     ("status/engine.py", "Run.reach_vm"): {("status/engine.py", "Run.reach_each"): 1},
+    ("status/engine.py", "Run.read_listed"): {("status/engine.py", "Run.start_listed"): 1},
     ("status/hosts.py", "_started"): {("status/hosts.py", "_ran"): 1},
     ("route.py", "addresses_of"): {
         ("route.py", "route_settle"): 1,

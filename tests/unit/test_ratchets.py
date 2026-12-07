@@ -170,14 +170,16 @@ PROXMOX_ELSEWHERE = {
     # two that say how its certificate is checked among them.
     "lib/claude_vm/hosts/kinds.py": 12,
     # aw status's reader of the pool: the pool's members, each one's configuration and the node's other VMs, read
-    # from Proxmox's API by design, and the VM each answer is of (card G16).
-    "lib/claude_vm/cli/status_pool.py": 30,
+    # from Proxmox's API by design, and the VM each answer is of (card G16); and a listed machine's row, which has
+    # Proxmox's keys, each null (card J4).
+    "lib/claude_vm/cli/status_pool.py": 31,
     "lib/claude_vm/status/engine.py": 16,
     "lib/claude_vm/status/model.py": 18,
     # With whether the API's certificate is checked, which the report says of each host whether or not it reads it.
     "lib/claude_vm/status/settings.py": 7,
     "lib/claude_vm/tui/run.py": 3,
-    "lib/claude_vm/tui/status.py": 3,
+    # With a listed machine's VMID cell, drawn "-" (card J4).
+    "lib/claude_vm/tui/status.py": 4,
     # The certificate just init keeps, tried as the modules and uri verify it.
     "lib/claude_vm/trust.py": 1,
     "lib/claude_vm/wiring.py": 1,
