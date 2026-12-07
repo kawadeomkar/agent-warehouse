@@ -136,12 +136,15 @@ def source(
     """What a run of verb with values carries from: start by its real path and its word, only code's and deploy's,
     given an option of SOURCES, and only from checkout's repository or one outside its folder (CARRIED). None
     otherwise: a folder in no repository, another repository inside checkout's folder, or a run the agents' server
-    started (runs/detached.py's SERVER names it), whose start is the checkout, not a person's (G57)."""
-    from claude_vm.runs.detached import SERVER
+    started (runs/detached.py's SERVER names it) anywhere but in the session's folder it named (FOLDER), as for deploy
+    and code alone it does."""
+    from claude_vm.runs.detached import FOLDER, SERVER
 
     if not any(values.get(option) for option in SOURCES.get(verb, ())):
         return None
     if patterns.full("job_id", environ.get(SERVER, "")):
-        return None
+        named = environ.get(FOLDER, "")
+        if not (named and os.path.isabs(named) and _same(os.path.join(checkout, start), named)):
+            return None
     found = word(start, checkout, environ)
     return Source(os.path.realpath(os.path.join(checkout, start)), found) if found in CARRIED else None

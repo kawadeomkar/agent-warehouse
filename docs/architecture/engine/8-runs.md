@@ -872,7 +872,8 @@ own limit.
   starter says such a refusal, exit 1, and no job is made (experiment 44's P1); the starter: `detach`, or
   `{"kind": "mcp", "server": <id>}` where the agents' server
   named itself in `AGENT_WAREHOUSE_MCP_SERVER`, a job's ID's sixteen hex digits, which `begin()` takes out of the
-  environment, so that no child of the run carries it and a value of another form is no server's, and then names the
+  environment, with the session's folder the server named in `AGENT_WAREHOUSE_MCP_FOLDER` (16.3's `started.py`), so
+  that no child of the run carries either and a value of another form is no server's, and then names the
   program `aw` (`printer.started_as(None)`), so that the record's command and each line the run prints are the
   printer's own form, as a terminal's are, never the program's path; where that server
   also named `AGENT_WAREHOUSE_MCP_CODE`, the write end of a pipe it holds the read end of, which the starter hands on

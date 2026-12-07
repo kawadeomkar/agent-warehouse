@@ -29,7 +29,7 @@ from harness import GIT_ENV, REPO
 from claude_vm.cli import dispatch, install, main, started
 from claude_vm.engine import code
 from claude_vm.runs import detached
-from claude_vm.runs.detached import SERVER
+from claude_vm.runs.detached import FOLDER, SERVER
 from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS
 
@@ -193,8 +193,8 @@ def test_main_hands_the_folder_it_was_started_in_to_the_run_s_own_words(monkeypa
 
 
 def test_a_run_the_agents_server_started_carries_nothing(monkeypatch, tmp_path) -> None:
-    # Its children start in the checkout, which is no person's start: until G57 none of its runs has a source, from
-    # this checkout's repository or any other. Only a job's ID in SERVER marks such a run.
+    # Its children start in the checkout, which is no person's start: none of its runs started there has a source,
+    # from this checkout's repository or any other (G57's folder aside). Only a job's ID in SERVER marks such a run.
     # Nor does it ask git the word; and it is told before a detached run's begin takes SERVER out of the environment.
     world = _world(tmp_path)
     handed: list = []
@@ -222,6 +222,35 @@ def test_a_run_the_agents_server_started_carries_nothing(monkeypatch, tmp_path) 
     assert handed == [(None, None), (None, None), (deep, None)] and asked
     served = {**os.environ, SERVER: JOB}
     assert started.source("code", {"project": "demo"}, str(world.outer), world.outer, served) is None
+
+
+def test_a_server_s_run_started_in_the_folder_it_named_carries_from_there_alone(monkeypatch, tmp_path) -> None:
+    # G57: the server starts deploy's and code's child in the session's folder and names it in FOLDER, by identity, so
+    # a link to it is it; a detached run's begin takes FOLDER out with SERVER.
+    world = _world(tmp_path)
+    handed: list = []
+    for name in ("_RUNNING", "_SERVER", "_HANDED"):
+        monkeypatch.setattr(detached, name, getattr(detached, name))
+    monkeypatch.setattr(printer, "_program", printer._program)
+
+    def begun(root, verb, run, values) -> int:
+        detached.begin()
+        handed.append((run.source, os.environ.get(SERVER), os.environ.get(FOLDER)))
+        return 0
+
+    monkeypatch.setattr(dispatch, "dispatch", begun)
+    other = world.other.resolve()
+    monkeypatch.chdir(other)
+    for named in (str(world.top / "to-other"), str(world.plain)):
+        monkeypatch.setenv(SERVER, JOB)
+        monkeypatch.setenv(FOLDER, named)
+        assert main.main([AW, "code", "alpha", "--project", "demo"]) == 0
+    assert handed == [((str(other), "elsewhere"), None, None), (None, None, None)]
+    served = {**os.environ, SERVER: JOB, FOLDER: "other"}
+    assert started.source("code", {"project": "demo"}, str(other), world.top, served) is None
+    served[FOLDER] = str(other)
+    assert started.source("login", {"project": "demo"}, str(other), world.outer, served) is None
+    assert started.source("deploy", {"project": "demo"}, str(other), world.outer, served) == (str(other), "elsewhere")
 
 
 def test_a_run_from_another_repository_given_a_project_reaches_its_handler(home, tmp_path) -> None:

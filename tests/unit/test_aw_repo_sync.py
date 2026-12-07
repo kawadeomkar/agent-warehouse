@@ -340,11 +340,15 @@ def _pair(root: Path) -> tuple[Path, Path]:
     return here, there
 
 
-def _sync(opening: SimpleNamespace, root: Path, files_dir: str = "", carry: bool = True) -> list[tuple[str, str, dict]]:
-    """The read, then with carry the carry, of opening's sync to root's VM checkout: what they said."""
+def _sync(
+    opening: SimpleNamespace, root: Path, files_dir: str = "", carry: bool = True, carried: bool = False
+) -> list[tuple[str, str, dict]]:
+    """The read, then with carry the carry, of opening's sync to root's VM checkout, carrying --session's repository
+    where carried: what they said."""
     settled = {"target": str(root / "vm" / "projects" / "demo"), "root": str(root / "vm" / "projects"),
                "files_dir": files_dir or str(root / "vm" / "projects" / ".agent-warehouse")}  # fmt: skip
     sync = opening.sync = _Local(opening)
+    sync.session_carried = carried
     sync.receive_pack = getattr(opening, "receive_pack", _Local.receive_pack)
 
     async def both() -> None:
@@ -576,6 +580,48 @@ def test_with_session_its_branch_is_handed_to_the_plan_and_the_tree_is_left_to_i
     said = _said(_sync(opening, tmp_path))
     assert " Its checkout stays as it is there: --session moves it." in said
     assert "not committed" not in said and not opening.sync.plan["tree"].get("bring")
+
+
+def test_with_session_its_repository_carried_the_plan_has_no_session_branch_and_brings_the_tree(tmp_path) -> None:
+    # Review 330's M1: main's code_repo_session_branch is "" where the sync carries the session, whose apply then moves
+    # the checkout.
+    here, _ = _pair(tmp_path)
+    (here / "README").write_text("changed\n")
+    opening = _opening({}, here, session=ID)
+    opening.handoff.plan = {"session": {"branch": "main"}}
+    said = _said(_sync(opening, tmp_path, carried=True))
+    assert opening.sync.plan["session_branch"] == "" and opening.sync.plan["tree"].get("bring"), opening.sync.plan
+    assert "1 change not committed, its checkout on main at" in said, said
+
+
+CARRIES = [
+    ("every condition holds", {}, True),
+    ("another folder here", {"top": "/src/other"}, False),
+    ("another branch here", {"branch": "feat/x"}, False),
+    ("no directory to keep it in", {"files_dir": "projects"}, False),
+    ("another repository there", {"origin": "https://github.com/octo/other.git"}, False),
+    ("a folder of the fleet's", {"home": True}, False),
+]
+
+
+@pytest.mark.parametrize(("change", "wanted"), [row[1:] for row in CARRIES], ids=[row[0] for row in CARRIES])
+def test_the_sync_carries_session_only_where_every_condition_its_writes_run_under_holds(
+    tmp_path, change, wanted
+) -> None:
+    # main's code_repo_carries_session (00496311), and the fleet's folders the engine never carries from.
+    here, there = _pair(tmp_path)
+    if "origin" in change:
+        _git(there, "remote", "set-url", "origin", change["origin"])
+    opening = _opening({}, here, session=ID)
+    if change.get("home"):
+        opening.host.home = _home(here.parent)
+    sync = _Local(opening)
+    root = tmp_path / "vm" / "projects"
+    files_dir = str(root) if change.get("files_dir") else str(root / ".agent-warehouse")
+    asyncio.run(sync.match(str(there), str(root), files_dir))
+    top = change.get("top") or _git(here, "rev-parse", "--show-toplevel")
+    assert sync.carries(top, change.get("branch", "main")) is wanted and sync.session_carried is wanted
+    assert [where for where, _ in opening.handoff.asked] == ["here", "there"]
 
 
 @pytest.mark.parametrize("key", ["carried", "tips"])
@@ -1384,10 +1430,10 @@ QUIET = ("claude_sessions_sync=false", "claude_memory_sync=false", "claude_instr
          "claude_extensions_sync=false")  # fmt: skip
 
 
-def _code(world: World, source: Path, *words: str) -> SimpleNamespace:
-    """code.window in this process for delta --project demo, started in source (held as aw_kit.own_start holds a
-    run's folder), with QUIET and words as its --set: the events it emitted, said whole, and the Failed it ended with,
-    or None."""
+def _code(world: World, source: Path, *words: str, session: str = "") -> SimpleNamespace:
+    """code.window in this process for delta --project demo, or --session session, started in source (held as
+    aw_kit.own_start holds a run's folder), with QUIET and words as its --set: the events it emitted, said whole and
+    each report, and the Failed it ended with, or None."""
     environ = dict(os.environ)
     home = paths.home(REPO, environ)
     made = jobs.create(paths.jobs_dir(home), "code", "code delta", "pve", ["delta"], {"kind": "terminal"}, True)
@@ -1401,7 +1447,8 @@ def _code(world: World, source: Path, *words: str) -> SimpleNamespace:
         reached = hosts.reach(hosts.Layout(home, environ), Request(host="", names=("delta",)))
         with fleet.open_for_run(home, reached, (*QUIET, *words), environ, aside=contextlib.nullcontext) as host:
             try:
-                await code.window(ctx, host, code.Asked("delta", "demo", "zed", "", source=started))
+                asked = code.Asked("delta", "" if session else "demo", "zed", session, source=started)
+                await code.window(ctx, host, asked)
             except code.Failed as failed:
                 return failed
         return None
@@ -1415,7 +1462,8 @@ def _code(world: World, source: Path, *words: str) -> SimpleNamespace:
     assert MARKER not in json.dumps([[event.kind, event.text, event.data] for event in heard])
     steps = [(event.text, event.data.get("outcome")) for event in heard if event.kind == "step"]
     nexts = [event.text for event in heard if event.kind == "next" and event.data.get("matter") == "repository"]
-    return SimpleNamespace(failed=failed, said=said, steps=steps, nexts=nexts)
+    reports = [event.text for event in heard if event.kind == "report"]
+    return SimpleNamespace(failed=failed, said=said, steps=steps, nexts=nexts, reports=reports)
 
 
 @pytest.fixture
@@ -1468,6 +1516,9 @@ def _verb(words: list[str]) -> str:
 def test_a_branch_never_pushed_arrives_checked_out_then_nothing_changes_and_the_vm_s_work_is_left(
     world, asked, gits
 ) -> None:
+    """The provision scenario's twice-sync (main's ada6bbfe), an engine test: two runs of code --project, the branch
+    never pushed, the change not committed and the ignored document arrive, and the second run's events show no
+    write, nor does anything there change."""
     _git(world.demo, "switch", "--quiet", "spike")
     spike = _commit(world.demo, "spike-work")
     gits.write_text("")
@@ -1510,6 +1561,9 @@ def test_a_branch_never_pushed_arrives_checked_out_then_nothing_changes_and_the_
     before = _tree(world.checkout, folder)
     again = _code(world, world.demo)
     assert again.failed is None, again.failed.sentence
+    sent = [text for text in again.reports if text.startswith("Sending ")]
+    assert all(", 0 B of git objects it lacks:" in text for text in sent), sent
+    assert " new there" not in again.said and " moved)" not in again.said and ", 1 moved" not in again.said
     assert (
         f"{world.demo}'s 3 branches and 0 tags, 1 ignored file (docs/plan-a.md) and 1 change not committed, its"
         f" checkout on spike at {spike[:8]}."
@@ -1552,3 +1606,34 @@ def test_a_vm_that_cannot_run_the_read_is_said_and_the_window_opens(world, monke
     assert f", so nothing of {world.demo} was carried to demo there (repo_sync)." in ran.said
     assert ("read-repo", "done") in ran.steps and ran.nexts == [""]
     assert [each[0] for each in world.editors.started() if each[1:] != ["--version"]], "the window opens"
+
+
+def test_a_session_the_sync_carries_needs_no_push_and_continues_with_its_changes(world, monkeypatch) -> None:
+    """main's 00496311 (test_code_session.py), carried: --session from the session's own checkout, its last commit never
+    pushed and a change not committed, needs no push; the sync's apply alone moves the VM's checkout, and a checkout
+    there it could not bring to the session's commit ends the run before claude resumes."""
+    world.session()
+    unpushed = _commit(world.demo, "unpushed")
+
+    async def never(self) -> None:
+        raise AssertionError("--session's own fetch and fast-forward ran")
+
+    monkeypatch.setattr(handoff.Handoff, "forward", never)
+    ran = _code(world, world.demo, session=ID)
+    assert ran.failed is None, ran.failed.sentence
+    assert _git(world.checkout, "symbolic-ref", "--short", "HEAD") == "feat/x"
+    assert _git(world.checkout, "rev-parse", "HEAD") == unpushed
+    assert (world.checkout / "README").read_text() == "changed\n"
+    assert (world.checkout / "docs" / "plan-a.md").read_text() == "a plan\n"
+    assert ("carry-repo", "done") in ran.steps
+    opened = [each for each in world.editors.started() if each[1:] != ["--version"]]
+    (world.checkout / "work").write_text("the VM's own\n")
+    later = _commit(world.demo, "later")
+    stopped = _code(world, world.demo, session=ID)
+    assert stopped.failed is not None and not stopped.failed.refused
+    assert stopped.failed.sentence.startswith(
+        f"{world.checkout} on delta was not brought to feat/x at {later[:12]}, where session {ID} is here: "
+    ), stopped.failed.sentence
+    assert ("carry-repo", "done") not in stopped.steps
+    assert [each for each in world.editors.started() if each[1:] != ["--version"]] == opened
+    assert _git(world.checkout, "rev-parse", "HEAD") == unpushed

@@ -953,9 +953,14 @@ class Opening:
         self.step("copy-sessions", "done")
 
     async def carry_repo(self) -> None:
-        """What the repository sync read carried and said (repository.Sync's carry), never the run's end."""
+        """What the repository sync read carried and said (repository.Sync's carry), never the run's end but where it
+        carries --session's repository and its checkout there is not at the session's commit (Sync.unmoved)."""
         self.step("carry-repo")
         await self.repository.carry()
+        branch = str((self.handoff.plan.get("session") or {}).get("branch") or "")
+        unmoved = self.repository.unmoved(self.asked.session, branch, self.handoff.commit)
+        if unmoved:
+            raise Failed(unmoved, refused=False)
         self.step("carry-repo", "done")
 
     async def notes(

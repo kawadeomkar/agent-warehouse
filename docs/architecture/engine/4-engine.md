@@ -1378,12 +1378,21 @@ refused before any of it. Then, after `code`'s own directory, its writes: `claud
 looked at first and never written through a link, nor a mirror that is one; the files the plan names, sent by `rsync`
 over the run's own `ssh` command line (`runner.options`) into its `mirror/`, said first with their size; and
 `claude_sessions_copy`, which gives each copy its four edits and writes it only while it matches the manifest's digest,
-so that a session continued on the VM is never written over. With `--session`, its checkout here is refused where it
-has changes not committed, is on no branch, or is not where its upstream on `origin` is; the VM's where it has changes
-of its own, a detached HEAD no ref holds, a `claude` running in it, or the session open there; then, after the copy,
-the VM's checkout fetches the branch from `origin` and is brought to the session's commit by fast-forward alone
-(`switch` and `merge --ff-only`, or the branch made there and set to track `origin`'s), refused where that would
-overwrite a file git does not track there or drop the VM's own commits, and the plan's Claude terminal resumes it. Every
+so that a session continued on the VM is never written over. With `--session`, once its checkout here is read, the
+repository sync's match runs (`repository.py`'s `Sync.match`, below), on the session's checkout on the VM: the sync
+carries the session's repository (`Sync.carries`) where it matched, from the session's checkout here (its top), on the
+session's branch, with a directory of `code`'s to keep it in, from no folder of the fleet's, every condition its writes
+run under that the match knows. Where it does not, the checkout here is refused where it has changes not committed, is on
+no branch, or is not where its upstream on `origin` is; the VM's where it has changes of its own, a detached HEAD no ref
+holds, a `claude` running in it, or the session open there; then, after the copy, the VM's checkout fetches the branch
+from `origin` and is brought to the session's commit by fast-forward alone (`switch` and `merge --ff-only`, or the
+branch made there and set to track `origin`'s), refused where that would overwrite a file git does not track there or
+drop the VM's own commits, and the plan's Claude terminal resumes it. Where it does, the work need not be committed or
+pushed: only the branch's being there, a `claude` running in the VM's checkout and the session open there are refused,
+the fetch and fast-forward are skipped, and the sync's apply, given no session branch, is the one thing that moves the
+VM's checkout; after the carry, a checkout there not brought onto the session's branch at its commit here ends the run,
+a failure (exit 2) that says why, before the window opens, so `claude` never resumes on a checkout nothing moved
+(`Sync.unmoved`). Every
 command on the VM is the helper, `rsync`'s server, or one of `COMMANDS`, a fixed command given its values as arguments,
 run by one function (`Handoff.on_machine`). A module that fails after the handoff wrote is a failure (exit 2) that
 says what was written, never a refusal; a helper verb that fails says so and its exit status alone, or the type of the exception
@@ -1424,9 +1433,10 @@ of its part, a file changed on the VM left, a link where the carry goes or where
 VM keeping its new prompts here, a writer's answer it cannot read said, and a missing Claude Code directory here
 carrying and removing nothing.
 
-**The repository sync: `repository.py`.** `aw code` (cards G53 to G56), with `repo_sync` on, the folder it was
+**The repository sync: `repository.py`.** `aw code` (cards G53 to G57), with `repo_sync` on, the folder it was
 started in (`cli/started.py`'s source, `Asked.source`) and `--project` or `--session`, reads after the alias what a
-repository sync would carry from that folder to the VM's checkout of the project, in the step `read-repo` ("read the
+repository sync would carry from that folder to the VM's checkout of the project (with `--session` and no `--project`,
+the session's checkout, whose match the session's read made already, above), in the step `read-repo` ("read the
 repo"), and writes nothing at either end: today's `git_sync_info` run by the helper here and on the VM (`helper_here`,
 `helper_there`, [§16.10](10-guest.md)), and today's decisions, `lib/claude_vm/repo_sync.py`'s, unchanged. The two
 checkouts are matched by their origins, never by a folder's name (here any origin, on the VM a GitHub one), and a

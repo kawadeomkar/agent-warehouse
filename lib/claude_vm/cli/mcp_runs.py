@@ -11,7 +11,7 @@ import re
 import signal
 import threading
 import time
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, TypeGuard
 
@@ -30,6 +30,9 @@ if TYPE_CHECKING:
 JOBS = "jobs"
 SERVER = "AGENT_WAREHOUSE_MCP_SERVER"
 CODE = "AGENT_WAREHOUSE_MCP_CODE"
+FOLDER = "AGENT_WAREHOUSE_MCP_FOLDER"
+SOURCE_TOOLS = ("deploy", "code")
+CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 RUNNING = ("running", "cancelling")
 SUCCEEDED = "succeeded"
 POLL = 0.5
@@ -58,10 +61,13 @@ DESCRIBED = {
     "deploy(names=[name], repos=X, project=X) so that it clones X alone and opens it. Size a new VM with cores, "
     "memory and disk in place of the settings - read status(only='capacity') first - and never ask for one the node "
     "lacks; a VM that exists is never resized. With more than one host, a deploy that may create a VM names one. "
-    f"Past {CAP} VMs on a host that agents' runs made, a deploy that would create one more is refused. {BUSY}",
+    f"Past {CAP} VMs on a host that agents' runs made, a deploy that would create one more is refused. With project, "
+    "a deploy or code also carries the repository of this session's own folder to the VM's checkout of it - its "
+    f"branches, changes not committed and ignored working files - never over work made on the VM. {BUSY}",
     "login": f"Say first that pages will open in the user's browser to approve. {BUSY}",
-    "code": "To move this conversation there: session = the ID `echo $CLAUDE_CODE_SESSION_ID` prints in Bash, then "
-    f"stop working here, where it would diverge. {BUSY}",
+    "code": "With project or session it carries this session's repository there first (deploy says how). To move "
+    "this conversation there: session = the ID `echo $CLAUDE_CODE_SESSION_ID` prints in Bash, then stop working here, "
+    f"where it would diverge; its work need not be pushed where its repository is carried. {BUSY}",
     "install": f"The Python environment every run and this server use, from uv.lock. {BUSY}",
     "init": "With the values given, asking nothing, and never a secret: the vault, the token's secret and the "
     f"Tailscale key stay the user's, at a terminal. {BUSY}",
@@ -301,16 +307,52 @@ def branch_refusal(server: Any) -> str:
     )
 
 
-def _child(server: Any, argv: list[str], env: dict[str, str], out: int, *, pass_fds: tuple[int, ...] = ()) -> Any:
-    """argv started as one of the server's children: in a session of its own, standard input /dev/null, the signals
-    at their defaults, its standard output and error out, and pass_fds, where given, at their numbers."""
+def session_folder(tool: str, environ: Mapping[str, str]) -> str:
+    """Where tool's run starts and carries its repository from: for SOURCE_TOOLS the calling session's folder,
+    CLAUDE_PROJECT_DIR, while it and its real path are absolute paths to a folder with no control character; "" for
+    every other tool and any other folder, whose run starts in the checkout and carries none (§16.3)."""
+    folder = environ.get("CLAUDE_PROJECT_DIR", "") if tool in SOURCE_TOOLS else ""
+    if not os.path.isabs(folder) or CONTROL.search(folder) or not os.path.isdir(folder):
+        return ""
+    return "" if CONTROL.search(os.path.realpath(folder)) else folder
+
+
+def install_refusal(path: str, checkout: Path, python: str) -> str:
+    """Why install is refused: python3 on path, found from checkout as the launcher finds it, is a virtualenv's other
+    than python's, the one this server runs on, and may be another project's (§16.3); "" otherwise."""
+    for entry in path.split(os.pathsep):
+        found = Path(checkout, entry, "python3")
+        if found.is_file() and os.access(found, os.X_OK):
+            break
+    else:
+        return ""
+    venv = found.parent.parent
+    if not (venv / "pyvenv.cfg").is_file():
+        return ""
+    with contextlib.suppress(OSError):
+        if os.path.samefile(venv, Path(python).parent.parent):
+            return ""
+    return printer.said(
+        "error: python3 on the PATH {mcp} recorded is {venv}'s, a virtualenv other than the one this server runs on,"
+        " which may be another project's, so install, which would sync it, is refused: run {install} at a terminal in"
+        " {checkout}, or {mcp} again where python3 is this project's or no virtualenv",
+        {"mcp": Line("mcp"), "venv": str(venv), "install": Line("install"), "checkout": str(checkout)},
+    )
+
+
+def _child(
+    server: Any, argv: list[str], env: dict[str, str], out: int, *, pass_fds: tuple[int, ...] = (), cwd: str = ""
+) -> Any:
+    """argv started as one of the server's children: in cwd, else the checkout, in a session of its own, standard
+    input /dev/null, the signals at their defaults, its standard output and error out, and pass_fds, where given, at
+    their numbers."""
     import subprocess
 
     from claude_vm.mcp.jobs import default_signals
 
     return subprocess.Popen(
         argv,
-        cwd=server.config.checkout,
+        cwd=cwd or server.config.checkout,
         env=env,
         stdin=subprocess.DEVNULL,
         stdout=out,
@@ -398,8 +440,10 @@ async def _started(
 
     from mcp.server.mcpserver.exceptions import ToolError
 
+    folder = session_folder(tool, server.environ)
     given = {**server.env(), SERVER: server.backend.server_id, CODE: str(pass_fds[0])}
-    process = _child(server, argv, given, subprocess.PIPE, pass_fds=pass_fds)
+    given |= {FOLDER: folder} if folder else {}
+    process = _child(server, argv, given, subprocess.PIPE, pass_fds=pass_fds, cwd=folder)
     held = threading.Lock()
     kept: dict[str, Any] = {}
 
@@ -729,7 +773,10 @@ def tools(server: Any) -> "list[Tool]":
         return await run("code", command("code", arguments), wait_seconds, ctx)
 
     async def install(ctx: Context, wait_seconds: int | None = None) -> str:
-        ready("install", ctx)
+        config = ready("install", ctx)
+        refusal = install_refusal(config.path, config.checkout, config.python)
+        if refusal:
+            raise ToolError(refusal)
         return await run("install", command("install", {}), wait_seconds, ctx)
 
     async def init(
