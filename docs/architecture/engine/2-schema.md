@@ -101,7 +101,8 @@ said of the fleet, since `aw` runs from a checkout and as the installed program 
 vault where today's said local.yml and vault.yml, and the jobs and their logs where it said .logs/; one true of a
 checkout alone says so (in a checkout), and `tests/unit/test_aw_cli_help.py` scans the table for it. Beside the table,
 `EXITS` names the exit status of every verb but `status` (0 done, 1 refused before anything ran, 2 a run that
-began and failed, a machine of it or the whole, 130 cancelled)
+began and failed, a machine of it or the whole, a listed machine not reached among them, 130 cancelled, and a listed
+machine's two of 16.4's adoption: 3 a machine its marker refused, 4 one a run with no names left out)
 and `STATUS_EXITS` those of `status` (today's 0, 1, 2 and 3, and 3 for a read a person cancelled, as today's `status`
 gives it, in its run of one host and of several); a refusal of `status` before it reads anything, the parser's or its
 handler's, exits `EXITS`' 1, the number of "a problem" in its report; within each, no meaning has two numbers and no

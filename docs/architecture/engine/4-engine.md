@@ -616,6 +616,42 @@ a deletion of a VM changed since its read is refused and the VM stays, a VM aske
 sibling's address is not given it, a target given a record after its read and a `Member` made by hand are never
 owned, and a first form is owned by the run that cloned it alone, never by the job its record names.
 
+**A listed machine's one decision: `adoption.py`** (card J6). Every changing workflow asks `decide(fleet, read, asked,
+machine=, named=)` of a listed machine before its first change there: `fleet` this fleet's ID (`fleet.json`'s), `read`
+what `guest/marker.py`'s `read` gave (`Absent`, `Fields` or `Unreadable`; a machine `NotReached` is named and skipped
+first, as any machine that does not answer, and is a `TypeError` here), and `asked` how the run was: `typed` (the
+machine's name typed at a terminal), `yes` (a `y` typed there to a first adoption's question), `adopt` (`--adopt` on a
+named run), `plain` (unattended, a run with no names, or Enter at a terminal) or `agent` (an agent's tool). A name or a
+`y` counts only at a terminal, which `runs/ask.py` asks at alone, so one piped in is `plain`. The marker is in one of
+five states (`State`), and the rule is one table, of one party, a computer whose fleet names no control VM:
+
+| The marker | `typed` | `yes` | `adopt` | `plain` | `agent` |
+|---|---|---|---|---|---|
+| Absent (question `y`) | adopt | adopt | adopt | refused named; left out with no names | refused; left out with no names |
+| This fleet's, `controller=none` (none) | change | change | change | change | change |
+| Another fleet's, `controller=none` (the name) | take | refused | take | refused | refused |
+| Any `controller=` but `none` (the name) | take | refused | refused | refused | refused |
+| Unreadable (the name) | take | refused | refused | refused | refused |
+
+A take is an adoption of a machine another fleet's marker held, and `adopt` covers another fleet's with no control VM
+(the owner's decision of 2026-11-19, which lets two scripts take a machine from each other); it never covers an
+unreadable marker, which a newer release may have written, nor one that names a control VM. A directory at the
+marker's name, which the marker's write refuses, is refused whatever was asked, its question `refused`, and named for
+removal by hand. The `Decision` is one frozen value: the state, the outcome, the question a terminal asks (`none`,
+`y`, `name`, `refused`), the sentence (none for a change) and the exit status the machine gives its run; it holds no
+record, and nothing read from a machine is written into `fleet.json` or decides another machine. A sentence says the
+fleet's ID in full, the marker's values only as `Fields` holds them (IDs that matched `fleet_id`), an unreadable
+marker's reason from the reader's fixed words, never a byte of the marker; each refusal ends in its way out, a command
+the printer writes (`aw deploy <machine>`) to run at a terminal and the answer to give there. `status_line` is what
+`status` says of a marker that is not this fleet's: the refusal's sentence up to that way out. `run_exit` gives a run's
+status, `EXITS`' `failed` (2) where a machine was not reached, as any machine that failed; else `machine_refused` (3)
+where its marker refused one; else `left_out` (4) where a run with no names left one with no marker out; else `done`.
+Every machine is decided alone, and a refusal changes nothing on that machine while the run goes on to the others.
+`tests/unit/test_aw_adoption.py` holds the table cell by cell, every class of marker by every way of asking, 20,000
+fuzzed markers, the mutants, and two scans: a workflow of `engine/` that holds a listed machine's target past
+`fleet.listed_refusal`, or writes or removes a marker, calls `decide` before its first change; and no module that
+holds what `guest/marker.py` read writes `fleet.json`.
+
 **The route to the machines: `routes.py`.** A run settles how it reaches its host's machines once, and every
 connection it makes holds to that: `settle(run, host)` is today's rule, `route.py` as it stands, called through
 `ssh/connections.py` (16.6). The setting `vm_ssh_route` is this computer's own for the run's host, read from

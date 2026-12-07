@@ -1041,6 +1041,10 @@ EXITS: dict[str, int] = {
     "failed": 2,
     # A run a person cancelled: Ctrl-C at its terminal, or aw cancel from any other.
     "cancelled": 130,
+    # §16.4
+    "machine_refused": 3,
+    # §16.4
+    "left_out": 4,
 }
 
 # What status exits with, by meaning, as today: its report's code (lib/claude_vm/status/model.py's status_report), the
