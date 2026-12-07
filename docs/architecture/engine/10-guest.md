@@ -23,7 +23,14 @@ that. What comes before the mark's line, a password's line that `sudo -S` was ha
 dropped, never executed or said back: the mark's line is the whole of a line, and such a line holds a newline only at
 its end. What comes after the script is the verb's own standard input, which it reads on from where the bootstrap
 stopped (`sys.stdin.buffer`), never compiled with the script; no whole script is one line on standard error and exit
-status 2, nothing executed. Its verbs are `probe`, today's status probe unchanged, with its fixed list of reads, and
+status 2, nothing executed. A machine's Python older than the helper's floor, 3.10 (`FLOOR`, the Python
+`tests/unit/test_aw_guest_helper.py` runs the script on), is refused by the script's first lines (`FLOOR_REFUSAL`,
+written as every Python 3 parses it), before any source is compiled, since a source of 3.10's syntax fails a 3.9's
+parser and a name it lacks fails only when a verb reaches it: one document, the version as three numbers and nothing
+else (`{"python": [3, 9, 6]}`), and exit status 3 (`BELOW`); the installed program refuses alike. `remote.py`'s
+`helper`, which every caller reaches the machine through, says it as a `NotRun` naming the floor and the version
+("its Python is 3.9.6, older than the helper's floor, Python 3.10"), the version said only where it is three whole
+numbers, each under 1000, below the floor. Its verbs are `probe`, today's status probe unchanged, with its fixed list of reads, and
 `clones` (`lib/claude_vm/guest/helper/clones.py`), the checkouts' writer of layer 2's clones, and `export`
 (`lib/claude_vm/guest/helper/export.py`), a save's list of the account's Claude Code sessions, both below, and
 `present` (`lib/claude_vm/guest/helper/present.py`), layer 1's states read for configure's decision, below; and
@@ -137,7 +144,7 @@ what a shell printed at login before it is dropped, as the bootstrap drops what 
 itself: its exit status, each line after the bootstrap's parsed as JSON, NaN, Infinity, a number past a float and a
 nesting past 64 levels refused, every string in it, keys too, made one plain line (`text.one_line`), and what it said on
 its standard error as one plain line - a `NotRun` - it never started, no line of the bootstrap's: sudo refused it, or
-the machine's interpreter could not be run - or a `NotAnswered`: not reached (ssh's 255, or nothing said within its
+the machine's interpreter could not be run; or its Python is older than the helper's floor, above - or a `NotAnswered`: not reached (ssh's 255, or nothing said within its
 time), or out of its time, its answer's parse too, ended with what the run started for it, the lines it sent before kept
 where every one parses within a second; or more than it may send, in bytes or in lines, or a line that is no JSON,
 refused whole. `lib/claude_vm/guest/states.py`'s `read(job, target, parts, settings=...)` runs `probe` for the parts

@@ -66,6 +66,16 @@ BOOTSTRAP = (
 )
 # The machine's own interpreter, by its path.
 PYTHON = "/usr/bin/python3"
+# §16.10
+FLOOR = (3, 10)
+BELOW = 3
+BELOW_KEY = "python"
+VERSION_PARTS = 3
+FLOOR_REFUSAL = (
+    f"if sys.version_info < {FLOOR!r}:\n"
+    f"    sys.stdout.write(json.dumps({{{BELOW_KEY!r}: list(sys.version_info[:{VERSION_PARTS}])}}) + chr(10))\n"
+    f"    sys.exit({BELOW})\n"
+)
 # The modules the probe's sources are imported from, defined empty: no Ansible is on a machine for them.
 PACKAGES = ("ansible", "ansible.module_utils")
 # The probe's sources, as today's modules name them, in the order the script defines them: each imports only those
@@ -167,10 +177,10 @@ def frame(body: str) -> str:
 
 
 def script(entry: Sequence[str], asked: object) -> str:
-    """The helper as one text for a machine's standard input, run by BOOTSTRAP: its mark's line (frame), each of the
-    verb's sources() defined in memory under its name, then the dispatcher handed entry, the verb and its words, and
-    asked, what the verb is given, both as JSON. ValueError where entry is not a verb and words, or asked is not
-    JSON."""
+    """The helper as one text for a machine's standard input, run by BOOTSTRAP: its mark's line (frame), a Python
+    older than FLOOR refused (FLOOR_REFUSAL), each of the verb's sources() defined in memory under its name, then the
+    dispatcher handed entry, the verb and its words, and asked, what the verb is given, both as JSON. ValueError where
+    entry is not a verb and words, or asked is not JSON."""
     if isinstance(entry, str) or not isinstance(entry, Sequence) or not entry:
         raise ValueError("the helper's entry is a list of words, the verb first")
     if not all(isinstance(word, str) for word in entry):
@@ -180,7 +190,7 @@ def script(entry: Sequence[str], asked: object) -> str:
     except (TypeError, ValueError) as error:
         raise ValueError(f"what the helper is asked is JSON: {error}") from None
     called = _called(f"json.loads({words})", f"json.loads({given})")
-    return frame(f"import json, sys, types\n{_defined(sources(entry[0]))}{called}")
+    return frame(f"import json, sys, types\n{FLOOR_REFUSAL}{_defined(sources(entry[0]))}{called}")
 
 
 def _defined(packed: dict[str, str]) -> str:
@@ -202,10 +212,11 @@ def _called(entry: str, asked: str) -> str:
 
 def installed() -> str:
     """The helper as one program to install at INSTALLED, every verb's sources in it: run as `python3 -I -B <it>
-    <verb>`, it prints STARTED, reads `entry(words, asked)`'s frame as BOOTSTRAP reads a script, and runs the verb.
-    OSError where a source cannot be read."""
+    <verb>`, it prints STARTED, reads `entry(words, asked)`'s frame as BOOTSTRAP reads a script, refuses a Python
+    older than FLOOR as script() does, and runs the verb. OSError where a source cannot be read."""
     every = {name: path.read_text(encoding="utf-8") for name, path in _every().items()}
-    return f"#!{PYTHON} -IB\n{INSTALLED_RUN}{_defined(every)}{_called('sys.argv[1:] + words', 'asked')}"
+    called = _called("sys.argv[1:] + words", "asked")
+    return f"#!{PYTHON} -IB\n{INSTALLED_RUN}{FLOOR_REFUSAL}{_defined(every)}{called}"
 
 
 def installed_digest() -> str:

@@ -14,7 +14,9 @@ docs/architecture/engine.md §16.10).
 - Its floor, Python 3.10 (the owner's answer to review 25): the script run on a Python 3.10 - this computer's
   python3.10, or `python:3.10-slim` under docker where it is pulled (a lane), the test skipped and saying so where
   neither is - which parses every carried file with its own parser and finds every import in its own standard library;
-  and ruff's rules that would write past 3.10 kept off the helper's folder.
+  and ruff's rules that would write past 3.10 kept off the helper's folder. bundle.FLOOR is that floor, refused below
+  by the script's first lines, before any source is compiled, in syntax the oldest parser ast holds takes: one
+  document of the version, exit status 3, and any Python from the floor up runs on (a stand-in sys, in-process).
 - The invariant with a test of its own: the rule `just status` rests on holds over the whole bundle. At run time, the
   script started by a test-only bootstrap that first sets an audit hook (PEP 578) recording every program started,
   every file opened, every file-system write, every socket and every signal sent of the machine's Python: each program
@@ -33,6 +35,7 @@ import ast
 import asyncio
 import base64
 import hashlib
+import io
 import json
 import os
 import pwd
@@ -701,6 +704,43 @@ def test_the_helper_runs_on_python_3_10(tmp_path) -> None:
     refused = _ran(on_floor, bundle.script(["nosuch"], {}).encode() + b"\nnever said = (\n", env)
     assert (refused.returncode, refused.stdout) == (2, STARTED)
     assert refused.stderr.decode() == f'helper: no verb "nosuch": {VERBS_SAID}\n'
+
+
+# The oldest Python ast.parse's feature_version holds: the script's own lines, read before any source is compiled, parse
+# there, and hold no f-string, which no version gate of the parser refuses.
+OLDEST = (3, 7)
+
+
+def test_the_floor_is_the_python_the_helper_runs_on_and_refused_before_any_source_is_compiled() -> None:
+    assert bundle.FLOOR == FLOOR and bundle.VERSION_PARTS == 3
+    for text in (bundle.script(["claude_sessions_info"], {}), bundle.installed()):
+        assert text.index(bundle.FLOOR_REFUSAL) < text.index("def _module("), text[:2000]
+        tree = ast.parse(text, feature_version=OLDEST)
+        assert not [node for node in ast.walk(tree) if isinstance(node, ast.JoinedStr)]
+    assert bundle.script(["probe"], {}).split("\n", 3)[3].startswith(bundle.FLOOR_REFUSAL)
+
+
+@pytest.mark.parametrize(
+    ("version", "said"),
+    [
+        ((3, 9, 6, "final", 0), '{"python": [3, 9, 6]}\n'),
+        ((3, 0, 0, "final", 0), '{"python": [3, 0, 0]}\n'),
+        ((3, 9, 99, "final", 0), '{"python": [3, 9, 99]}\n'),
+        ((3, 10, 0, "alpha", 1), ""),
+        ((3, 14, 2, "final", 0), ""),
+        ((4, 0, 0, "final", 0), ""),
+    ],
+)
+def test_a_python_below_the_floor_is_one_document_of_its_version_and_exit_3_and_any_other_runs_on(version, said):
+    # The refusal's own seam: it reads the sys and json its script imported, here a stand-in sys of that version.
+    machine = types.SimpleNamespace(version_info=version, stdout=io.StringIO(), exit=sys.exit)
+    if not said:
+        exec(bundle.FLOOR_REFUSAL, {"sys": machine, "json": json})
+        assert machine.stdout.getvalue() == ""
+        return
+    with pytest.raises(SystemExit) as ended:
+        exec(bundle.FLOOR_REFUSAL, {"sys": machine, "json": json})
+    assert (ended.value.code, machine.stdout.getvalue()) == (bundle.BELOW, said)
 
 
 def test_ruff_keeps_the_rules_that_write_past_the_floor_off_the_helper_s_folder() -> None:

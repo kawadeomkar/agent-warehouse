@@ -9,8 +9,10 @@ of the test's where a machine's root has put another program in its place.
   parse ended within the call's time; a verb out of its time ended with its tree on the machine and the lines it sent
   before kept; nothing said within its time, and an address no machine has, not reached; a value with a control
   character, a key too, made one plain line; NaN, Infinity, a number past a float and a nesting past the bound refused;
-  a machine whose python3 does not run the bootstrap refused; what a shell prints at login before the bootstrap's line
-  dropped, and the answer read whole.
+  a machine whose python3 does not run the bootstrap refused; one older than the helper's floor said as not run,
+  naming the floor and its version, by the probe's reader and a module's verb alike, the version said only as whole
+  numbers in bounds (a table of what a machine may send, in-process); what a shell prints at login before the
+  bootstrap's line dropped, and the answer read whole.
 - The invariant with a test of its own: no word of the verb's, nothing it is asked, nothing of its standard input and
   no password is ever on the argument list of the ssh child, and none of them is in any file of the machine's.
 - sudo, by N-23 section 13, point 5: -n first; a sudo that asks nothing never receives the password and its source is
@@ -453,6 +455,54 @@ def test_a_python3_that_does_not_run_the_bootstrap_is_refused(tmp_path, engine_g
     ), answer
     answer = _helper(job, alpha, python="no-such-python")
     assert isinstance(answer, remote.NotRun) and not answer.sudo and "no-such-python" in answer.said, answer
+
+
+FLOOR_SAID = "its Python is 3.9.6, older than the helper's floor, Python 3.10"
+FLOOR_ALONE = "its Python is older than the helper's floor, Python 3.10"
+
+
+@pytest.mark.parametrize(
+    ("status", "sent", "said"),
+    [
+        (3, [{"python": [3, 9, 6]}], FLOOR_SAID),
+        (3, [{"python": [3, 0, 0]}], "its Python is 3.0.0, older than the helper's floor, Python 3.10"),
+        (3, [{"python": [3, 9, 999]}], "its Python is 3.9.999, older than the helper's floor, Python 3.10"),
+        (3, [{"python": [3, 9, 1000]}], FLOOR_ALONE),
+        (3, [{"python": [3, 9, -1]}], FLOOR_ALONE),
+        (3, [{"python": [3, 9, True]}], FLOOR_ALONE),
+        (3, [{"python": [3, 9, 6.0]}], FLOOR_ALONE),
+        (3, [{"python": ["3", 9, 6]}], FLOOR_ALONE),
+        (3, [{"python": [3, 9]}], FLOOR_ALONE),
+        (3, [{"python": [3, 9, 6, 0]}], FLOOR_ALONE),
+        (3, [{"python": "3.9.6"}], FLOOR_ALONE),
+        (3, [{"python": [3, 10, 0]}], FLOOR_ALONE),
+        (3, [{"python": [3, 9, "6\nmore"]}], FLOOR_ALONE),
+        (2, [{"python": [3, 9, 6]}], None),
+        (0, [{"python": [3, 9, 6]}], None),
+        (3, [{"python": [3, 9, 6], "more": 1}], None),
+        (3, [{"python": [3, 9, 6]}, {"python": [3, 9, 6]}], None),
+        (3, [[3, 9, 6]], None),
+        (3, [], None),
+    ],
+)
+def test_the_floor_s_refusal_is_not_run_naming_the_floor_and_a_version_of_whole_numbers_alone(status, sent, said):
+    result = runner.Done(status, (STARTED, *(json.dumps(line) for line in sent)), "")
+    outcome = remote._outcome(result, runner.LIMITS, True, time.monotonic() + 60)
+    assert outcome == (remote.Answer(status, tuple(sent), "") if said is None else remote.NotRun(said, sudo=False))
+
+
+def test_a_python3_below_the_floor_is_said_by_helper_before_any_source_is_compiled(tmp_path, engine_guard, job):
+    alpha = _reached(tmp_path, engine_guard)
+    (alpha.bin / "python3").unlink()
+    older = "import sys; sys.version_info = (3, 9, 6, 'final', 0); exec(sys.argv[1])"
+    _executable(alpha.bin / "python3", f'#!/bin/sh\nexec "{sys.executable}" -I -B -c "{older}" "$4"\n')
+    # The probe, as deploy and status read the states, the root's part left out.
+    ask = {key: value for key, value in _asked(alpha).items() if key not in states.AS_ROOT}
+    common = {"env": dict(os.environ), "python": "python3", "become_exe": "sudo"}
+    assert asyncio.run(states.document(job, target(alpha), ask, **common)) == {"failed": True, "msg": FLOOR_SAID}
+    # A verb of today's modules, as the handoff runs it, its input past a pipe's buffer left unread.
+    answer = _helper(job, alpha, "claude_sessions_info", asked={"path": "/nonexistent"}, stdin=b"x" * 262144)
+    assert answer == remote.NotRun(FLOOR_SAID, sudo=False), answer
 
 
 def test_a_verb_it_does_not_take_is_the_dispatcher_s_one_line(tmp_path, engine_guard, job) -> None:

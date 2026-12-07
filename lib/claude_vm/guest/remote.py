@@ -45,11 +45,12 @@ words at login, is dropped, as the bootstrap drops what comes before its mark) a
 status, each line it printed after that parsed as JSON - NaN, Infinity and a nesting past `DEPTH_MOST` refused - and
 every string in it, keys too, made one plain line (`text.one_line`), and what it said on its standard error as one
 plain line. `NotRun`: the verb never started, no line of the bootstrap's: `sudo` refused it (`sudo` true) or the
-machine's interpreter could not be run, with what was said. `NotAnswered`: no answer to take - the machine not reached
-(ssh's own 255, or nothing said within its time: `reached` false), the verb out of its time (its answer's parse too),
-ended with what the run started for it and the lines it printed before kept, parsed, where every one parses within
-`KEPT_SECONDS`; more than it may send, in bytes or in lines, or a line that is not JSON: refused whole, nothing of it
-kept.
+machine's interpreter could not be run, with what was said; or its Python is older than the helper's floor
+(`bundle.FLOOR`), which the script refuses before it compiles a source, said with the version it sent. `NotAnswered`:
+no answer to take - the machine not reached (ssh's own 255, or nothing said within its time: `reached` false), the
+verb out of its time (its answer's parse too), ended with what the run started for it and the lines it printed before
+kept, parsed, where every one parses within `KEPT_SECONDS`; more than it may send, in bytes or in lines, or a line
+that is not JSON: refused whole, nothing of it kept.
 
 Standard library only; asyncio is imported inside the coroutine that runs a verb.
 """
@@ -114,6 +115,8 @@ REFUSAL_GRACE = 2.0
 # What the runner keeps of a cut is the bound's bytes, less the control characters and the spaces at the ends it drops.
 CUT_NEAR = 1024
 # §16.10
+PART_MOST = 1000
+# §16.10
 READ_INSTALLED = (
     "import hashlib, os, pathlib, stat, sys; p, o = sys.argv[1], int(sys.argv[2]); "
     "f = lambda x: os.lstat(x) if os.path.lexists(x) else None; "
@@ -144,8 +147,8 @@ class Answer:
 @dataclasses.dataclass(frozen=True)
 class NotRun:
     """The verb never started: sudo refused it (sudo true: under -n, or with the one password sent); or (sudo false)
-    the machine's interpreter could not be run, or the shell sudo ran was not given its word. What was said, one plain
-    line."""
+    the machine's interpreter could not be run or is older than the helper's floor, or the shell sudo ran was not
+    given its word. What was said, one plain line."""
 
     said: str
     sudo: bool
@@ -422,11 +425,34 @@ def _outcome(
         why = f"it did not answer as the helper does: no line of the bootstrap's (exit {result.status})"
         return NotRun(said or why, sudo=sudo)
     try:
-        return Answer(result.status, _parsed(after, until, forms), said)
+        lines = _parsed(after, until, forms)
     except _Garbled as garbled:
         return NotAnswered(str(garbled), reached=True)
     except _Late:
         return NotAnswered(f"it took longer than {limits.seconds:g} s", reached=True)
+    return _below(result.status, lines) or Answer(result.status, lines, said)
+
+
+def _below(status: int, lines: tuple[object, ...]) -> NotRun | None:
+    """The script's refusal of a Python older than bundle.FLOOR (bundle.FLOOR_REFUSAL) as a NotRun naming the floor,
+    and the version it sent where that is VERSION_PARTS whole numbers, each under PART_MOST, below the floor; None
+    for any other answer."""
+    if status != bundle.BELOW or len(lines) != 1:
+        return None
+    (document,) = lines
+    if not isinstance(document, dict) or set(document) != {bundle.BELOW_KEY}:
+        return None
+    floor = ".".join(map(str, bundle.FLOOR))
+    sent = document[bundle.BELOW_KEY]
+    if (
+        isinstance(sent, list)
+        and len(sent) == bundle.VERSION_PARTS
+        and all(type(part) is int and 0 <= part < PART_MOST for part in sent)
+        and tuple(sent) < bundle.FLOOR
+    ):
+        version = ".".join(map(str, sent))
+        return NotRun(f"its Python is {version}, older than the helper's floor, Python {floor}", sudo=False)
+    return NotRun(f"its Python is older than the helper's floor, Python {floor}", sudo=False)
 
 
 async def _let_in(held: runner.Held, wait: float, started: Callable[[str], bool]) -> bool:
