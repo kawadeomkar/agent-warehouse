@@ -1451,6 +1451,10 @@ host. `hosts/current` names the current host; `hosts/` is git-ignored and refuse
 - **The kinds table** (`kinds.py`): for each kind of host, as literal data, its inventory group, the settings each
   host of that kind always sets for itself, those of one network that are never inherited, its secret's two vault
   names and what `just host` shows. The resolver, `just host` and `just status` read it and name no Proxmox setting.
+  Beside it, `FLEET_KINDS` is the same kinds for the new engine's fleet of host folders
+  ([§16.9](engine.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)), which today's product
+  never reads: each host still sets its node, storage and bridge for itself, and may set its template's ID, which has
+  the table's default; the API's user, token ID, port and certificate checking are no settings there.
 - **What never falls through.** The first host's own settings live in the shared files, so a host in `hosts/` would
   inherit whatever it leaves unset. Its token's secret: `proxmox_api_token_secret` in the inventory defaults reads the
   shared `vault_proxmox_api_token_secret` only while the run's Proxmox host was defined in the shared inventory's own
@@ -1575,6 +1579,11 @@ Never a `GET`: Proxmox holds the 401 of one with no token back three seconds, wh
   sent after the handshake: what answers sees which request carries no token, and could say nothing to this one. So
   where root SSH read the host's certificates and none verified, `just init` holds the token unless what is presented
   is the host's, a certificate read or not.
+- **`proxmox_trust_shown(url)`** reads what the address presents the same way and gives it whole, as PEM with its
+  fingerprint: for the new engine's `init` (`lib/claude_vm/engine/certificate.py`,
+  [§16.4](engine.md#164-engine--the-workflows-one-module-a-verb)), which keeps it as the host's anchor only where a
+  person vouched for it by its fingerprint, or root SSH showed it to be the host's own. Nothing of today's product
+  calls it.
 - **`anchored_context(pem)`** is the one public way to a context of the module's, for the new engine's Proxmox client
   (`lib/claude_vm/pve/pin.py`, [§16.5](engine.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)),
   so that there stays one way to make a context from a certificate the host gave: a client context over the
