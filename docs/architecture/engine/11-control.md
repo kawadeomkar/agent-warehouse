@@ -66,7 +66,8 @@ page, in the service's own process, is admitted by its session's device to the p
 but the four kinds of thing the page may not call (what needs the administrator's credential, the first device's
 enrolment and an export's import, what carries a secret or a code, the computer's own features), written as data beside
 the table and refused by the one dispatch, so that a bug in the page's handling runs in the process that refuses it.
-The page holds no method of no verb but `hello`, and the bridge's computers and agents `hello` and `job.follow`: one
+The page holds no method of no verb but `hello` and `health`, and the bridge's computers and agents those two and
+`job.follow`: one
 that a person sends is put into their sets by the card that adds it, and a job's, root's and an enrolment's never are.
 Each refusal of admission is answered `method.not_admitted` and given to the API's audit. A revoke marks the device,
 closes its open connections, a connection being its device's from before its attach reads the store (an attach whose
@@ -174,6 +175,32 @@ even where the store is gone, and L24 compares those entries alone. A send journ
 (while it restarts) stops no act: it is said to the service's log and tried again, from that row, at the next act's.
 A row written while the trail was closed, or committed in the moment before a crash, is never sent, which the journal
 shows as a gap in `AW_SEQ` (`tests/unit/test_control_audit.py`).
+
+The scheduler is `lib/claude_vm/control/service/schedule.py`. What is due is data: a row of the store's `schedules`
+names an operation of the API with its arguments, when it is due and its period, and the job its last start made, when
+that started and ended and how. One task ticks every minute, compares each row's time with the wall clock, so that a
+restart loses nothing and a suspended machine is late by a minute at most, and starts each row due as the service's own
+request through the one dispatch, then records it: a job by its ID, an operation served in process or refused as ended
+at once with its outcome or code. A row overdue by many periods runs once, and is due next at the first of its periods
+past then; a row whose job is still open is not started again, however many periods pass, and once its job has ended
+its end is recorded and the row starts at the next tick. A start sends a `request_id` made of the row's name and the
+time it was due, so a start made again after a tick that failed is answered with the job the first one made, never a
+second. The tick is held while the store is sealed, or while the seal cannot be read, and a row due meanwhile runs once
+when it is released. `scheduler.kick`, root's alone, which the hourly kick timer (`names.KICK_TIMER`) sends, wakes the
+loop at once, and its connection starts a service that died (`tests/unit/test_control_schedule.py`).
+
+The attention list is `lib/claude_vm/control/service/attention.py`, a view and never text kept: it is derived each time
+it is asked from the newest status read job's documents, each host's report as `status --json` prints it, and from the
+store, which says the controller sealed and each job that ended failed or lost, with the command that shows its log. An
+item of a document is status's own item as it stands, so its line is what `status` prints for the same state; an item
+not of that shape is passed over. An item is known by its kind and its machine, a document's kind a digest of its host,
+its source, its level and its sentence with its numbers taken out, so that a dismissal, a row of `attention_marks`,
+holds through a change of a figure; a mark is forgotten once its item is gone, and a cause that comes back comes back
+undismissed. The health record is `lib/claude_vm/control/service/health.py`, the one method `health`, the page's, a
+computer's and an agent's: the release, the API's schema and the store's version, the interpreter's SQLite, uptime, the
+jobs by state and the oldest open one, the scheduler's held flag and last tick, the last backup's time and check, when
+the newest status read ended, sealed or not (null where the seal cannot be read), free disk in the service's state
+directory, the addresses a socket listens on at `sshd`'s port by the kernel's tables, and whether a restart is pending.
 
 The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
 connection to the updater's socket (`names.UPDATER_SOCKET`), and it answers only a peer the kernel says runs as the

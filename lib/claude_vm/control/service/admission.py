@@ -23,7 +23,9 @@ from claude_vm.control import names
 from claude_vm.control.names import Role
 from claude_vm.control.service import api
 from claude_vm.control.service.api import ATTACH, HELLO, Caller, Operation
+from claude_vm.control.service.health import HEALTH
 from claude_vm.control.service.jobs import FOLLOW
+from claude_vm.control.service.schedule import KICK
 from claude_vm.schema.words import VERBS
 
 if TYPE_CHECKING:
@@ -31,7 +33,6 @@ if TYPE_CHECKING:
 
     from claude_vm.control.service.store import Store
 
-KICK: Final = "scheduler.kick"
 LINUX_UCRED: Final = struct.Struct("=iII")
 DARWIN_SOL_LOCAL: Final = 0
 DARWIN_LOCAL_PEERCRED: Final = 1
@@ -85,17 +86,17 @@ ROLES: Final = MappingProxyType(
     {
         Role.ROOT: Methods(frozenset({HELLO, KICK})),
         Role.JOB: Methods(frozenset({HELLO})),
-        Role.BRIDGE: Methods(frozenset({HELLO, FOLLOW}), persons=True),
+        Role.BRIDGE: Methods(frozenset({HELLO, FOLLOW, HEALTH}), persons=True),
     }
 )
 KINDS: Final = MappingProxyType(
     {
-        Kind.COMPUTER: Methods(frozenset({HELLO, FOLLOW}), persons=True),
-        Kind.AGENT: Methods(frozenset({HELLO, FOLLOW}), persons=True),
+        Kind.COMPUTER: Methods(frozenset({HELLO, FOLLOW, HEALTH}), persons=True),
+        Kind.AGENT: Methods(frozenset({HELLO, FOLLOW, HEALTH}), persons=True),
         Kind.EDITOR: Methods(frozenset({HELLO})),
     }
 )
-PAGE: Final = Methods(frozenset({HELLO}), persons=True)
+PAGE: Final = Methods(frozenset({HELLO, HEALTH}), persons=True)
 
 Seat = tuple[Role, Kind | None]
 

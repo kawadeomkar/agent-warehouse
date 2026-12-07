@@ -28,22 +28,22 @@ import pytest
 
 from claude_vm.control import names
 from claude_vm.control.names import Role
-from claude_vm.control.service import admission, api, store
+from claude_vm.control.service import admission, api, health, store
 from claude_vm.schema.words import VERBS
 
 NOW = 1_000_000
 ME = os.getuid()
 PERSONS = ["cancel", "deploy", "destroy", "hello", "login", "logs", "settings", "status"]
-FOLLOWS = sorted([*PERSONS, "job.follow"])
+FOLLOWS = sorted([*PERSONS, "health", "job.follow"])
 # The whole table, by role and device kind, over a registry of an operation for every verb of the table of verbs (each
-# its method named for its verb) and scheduler.kick. (service, None) is the page.
+# its method named for its verb), scheduler.kick and health. (service, None) is the page.
 TABLE = {
     ("root", None): ["hello", "scheduler.kick"],
     ("job", None): ["hello"],
     ("bridge", "computer"): FOLLOWS,
     ("bridge", "agent"): FOLLOWS,
     ("bridge", "editor"): ["hello"],
-    ("service", None): PERSONS,
+    ("service", None): sorted([*PERSONS, "health"]),
 }
 BARRED = {
     "administrator": ["init"],
@@ -70,6 +70,7 @@ def _api(audits: list[tuple[api.Caller, str, str]]) -> api.Api:
     operations = (
         *(api.Operation(verb, verb, _echo) for verb in VERBS),
         api.Operation(admission.KICK, None, _echo),
+        api.Operation(health.HEALTH, None, _echo),
     )
     return api.Api("3.1.0", operations, audit=audit)
 

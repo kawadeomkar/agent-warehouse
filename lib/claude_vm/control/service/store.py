@@ -98,8 +98,11 @@ CREATE TRIGGER audit_not_replaced BEFORE INSERT ON audit WHEN EXISTS (SELECT 1 F
 BEGIN SELECT RAISE(ABORT, 'the audit trail is append-only'); END;
 CREATE TABLE schedules (
     name TEXT PRIMARY KEY,
-    period INTEGER,
+    operation TEXT NOT NULL,
+    arguments TEXT NOT NULL,
+    period INTEGER CHECK (period > 0),
     due_at INTEGER,
+    job TEXT REFERENCES jobs (id),
     started_at INTEGER,
     ended_at INTEGER,
     outcome TEXT
