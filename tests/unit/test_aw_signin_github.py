@@ -35,7 +35,7 @@ import pytest
 import test_aw_clones
 from aw_machine import Machine, filed, left, machine, ssh_stand_in, target
 from aw_signins import DEVICE_CODE, DEVICE_TOKEN, EXPIRED, REVOKED
-from harness import REPO, _default_signals
+from harness import REPO, _default_signals, _lines
 from test_aw_clones import _settings as clone_settings
 from test_aw_clones import _there
 from test_github_auth import CANNED, FOREIGN_PAGE, TOKENS, USERNAME
@@ -200,7 +200,7 @@ def _gh(made: Machine) -> Path:
 
 def _gh_log(made: Machine) -> list[str]:
     log = _gh(made) / "calls.log"
-    return log.read_text().splitlines() if log.exists() else []
+    return _lines(log)
 
 
 def _logins(made: Machine) -> list[str]:

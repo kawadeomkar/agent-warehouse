@@ -54,6 +54,7 @@ import sys
 import tempfile
 import termios
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import warnings
@@ -182,10 +183,16 @@ exit 1
 REFUSED_TOOLS = ("ssh", "ansible-playbook", "security", "secret-tool")
 
 
-# What the stand-ins record, each in a file of its own: read as it is, empty while the file is missing - nothing
-# called that stand-in yet.
+# What the stand-ins and the fakes record, each in a file of its own, a line an entry: read to its last newline, since
+# the stand-in or the fake may still be writing the line after it (a request's, read torn while a run goes on, failed
+# a test's json.loads); empty while the file is missing - nothing called that stand-in yet. Every reader of such a log
+# reads it here (test_aw_guards.py's test_a_log_still_being_written_is_read_to_its_last_whole_line).
 def _text(path: Path) -> str:
-    return path.read_text() if path.exists() else ""
+    try:
+        written = path.read_bytes()
+    except FileNotFoundError:
+        return ""
+    return written[: written.rfind(b"\n") + 1].decode()
 
 
 def _lines(path: Path) -> list[str]:
@@ -1198,9 +1205,19 @@ def _start(script: Path, *args: str) -> tuple[subprocess.Popen, int]:
     said = server.stdout.readline() if select.select([server.stdout], [], [], 30)[0] else ""
     if not said.strip().isdigit():
         server.kill()
-        server.wait(timeout=10)
-        pytest.fail(f"{script.name} did not start: {said}{server.stderr.read()}")
+        _, err = server.communicate(timeout=10)
+        pytest.fail(f"{script.name} did not start: {said}{err}")
     return server, int(said)
+
+
+def _stop(server: subprocess.Popen) -> None:
+    """End a fake _start started, and close the pipes it was given: left to the collector, each is a ResourceWarning."""
+    server.terminate()
+    try:
+        server.wait(timeout=10)
+    finally:
+        server.stdout.close()
+        server.stderr.close()
 
 
 def _serve(script: Path, *args: str):
@@ -1209,8 +1226,7 @@ def _serve(script: Path, *args: str):
     try:
         yield f"http://127.0.0.1:{port}"
     finally:
-        server.terminate()
-        server.wait(timeout=10)
+        _stop(server)
 
 
 def _certificate(directory: Path) -> tuple[Path, Path]:
@@ -1275,8 +1291,8 @@ def _pve_vm(base: str, vmid: int, name: str, *, running: bool = False, agent_pol
         for _ in range(agent_polls):
             try:
                 _pve(base, "GET", f"nodes/pve/qemu/{vmid}/agent/network-get-interfaces")
-            except Exception:  # the fake refuses the first polls on purpose
-                pass
+            except urllib.error.HTTPError as refused:  # the fake refuses the first polls on purpose
+                refused.close()
 
 
 def _pve_vars(directory: Path, base: str, pinned: dict | None = None) -> Path:

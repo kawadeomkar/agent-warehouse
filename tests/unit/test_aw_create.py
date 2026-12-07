@@ -63,7 +63,7 @@ import yaml
 from aw_kit import aw_at_a_terminal, run_aw
 from aw_machine import SSH_FOLDER, Machine, interfaces, machine, ssh_stand_in
 from fleet_fixture import STORAGE, Template, pinned, whole_fleet
-from harness import ENGINE_POOL, ENGINE_TOKEN, REPO, _pve, engine_grant, fake_fleet
+from harness import ENGINE_POOL, ENGINE_TOKEN, REPO, _pve, _pve_requests, engine_grant, fake_fleet
 from pki import proxmox_pki
 
 from claude_vm import proxmox
@@ -439,10 +439,7 @@ class Made:
     def sent(self) -> list[dict]:
         """Every request the engine's client sent the fake, in order: a line the fake is still writing, read torn while
         a run goes on (card G39), is not one yet."""
-        log = self.directory / "pve" / "calls.log"
-        written = log.read_text().split("\n")[:-1] if log.exists() else []
-        entries = [json.loads(line) for line in written]
-        return [entry for entry in entries if entry["agent"] == pin.USER_AGENT]
+        return [entry for entry in _pve_requests(self.directory) if entry["agent"] == pin.USER_AGENT]
 
     def writes(self, since: int = 0) -> list[dict]:
         return [entry for entry in self.sent()[since:] if entry["method"] != "GET"]

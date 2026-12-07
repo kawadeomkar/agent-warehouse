@@ -124,7 +124,7 @@ def _state(made: Machine) -> Path:
 
 def _calls(made: Machine) -> list[str]:
     log = _state(made) / "calls.log"
-    return log.read_text().splitlines() if log.exists() else []
+    return harness._lines(log)
 
 
 def _credentials(made: Machine) -> Path:

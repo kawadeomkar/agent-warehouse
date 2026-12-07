@@ -26,7 +26,7 @@ import test_aw_login
 from aw_kit import aw_at_a_terminal
 from aw_machine import SSH_FOLDER, Machine, filed, machine, ssh_stand_in, target
 from aw_signins import DEVICE_CODE
-from harness import REPO
+from harness import REPO, _lines
 from test_aw_clones import _settings as clone_settings
 from test_aw_clones import _there
 from test_aw_configure import _provisioned
@@ -411,7 +411,7 @@ class _Claude:
 
 def _flows(made: Machine) -> list[str]:
     log = made.home / ".config" / "gh" / "calls.log"
-    return [line for line in (log.read_text().splitlines() if log.exists() else []) if line.startswith("auth login ")]
+    return [line for line in _lines(log) if line.startswith("auth login ")]
 
 
 def test_github_held_where_claude_was_skipped_clones_after_the_last_flow_a_failure_raised_in_deploy(
