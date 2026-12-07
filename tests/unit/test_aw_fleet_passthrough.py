@@ -10,10 +10,10 @@ setting by its name and why, in a file and for one run, never saying the value.
 
 Until the cutover, today's tools/settings is run as a child, against an inventory made from the example files, with a
 home and a collections path of its own: every name it lets a person set (its change starts with its own command) is
-taken here, as a row or as an option passed through, but the nine of today's settings the table has no row for and the
-three options left out by name, which the test names; every option it writes through another setting is refused here
-through that setting's row; and every name it refuses is no option here, refused for today's reason. After the cutover
-the same test reads the roles' specs alone.
+taken here, as a row or as an option passed through, but the nine of today's settings the table has no row for, the
+three options left out by name and the repository sync's four, which the test names; every option it writes through
+another setting is refused here through that setting's row; and every name it refuses is no option here, refused for
+today's reason. After the cutover the same test reads the roles' specs alone.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ import pytest
 import yaml
 from aw_kit import imports_of
 from harness import REPO
+from test_aw_fleet_registry_today import REPO_SYNC
 
 from claude_vm import wiring
 from claude_vm.fleet import overrides, passthrough, paths, registry
@@ -60,9 +61,10 @@ LEFT = ("proxmox_api_user", "proxmox_api_token_id", "proxmox_api_port", "proxmox
 # The four options those four fed today, left out by name with that reason: today's tool writes the first three as the
 # settings that feed them, and the fourth by its own name.
 LEFT_WITH_THEM = ("proxmox_vm_api_port", "proxmox_vm_api_user", "proxmox_vm_api_token_id", "proxmox_vm_validate_certs")
-# Today's settable names the engine does not take: the nine with no row, and the one of the four options today's tool
-# writes by its own name.
-NOT_TAKEN = (*OLDER, OLDER_VPN, *LEFT, "proxmox_vm_validate_certs")
+# Today's settable names the engine does not take: the nine with no row, the one of the four options today's tool
+# writes by its own name, and the repository sync's (the repo-sync port card's, test_aw_fleet_registry_today.py's
+# REPO_SYNC).
+NOT_TAKEN = (*OLDER, OLDER_VPN, *LEFT, "proxmox_vm_validate_certs", *REPO_SYNC)
 # An option today's tool writes by its own name that a row of another name takes, with today's behaviour (D4).
 TAKEN_AS = {"proxmox_vm_allow_untagged_delete": "destroy_allow_unrecorded"}
 # Today's refused names that are rows: one that may hold a secret, never given for one run and refused a value by the
