@@ -166,8 +166,11 @@ yet sent is sent, in order, as one datagram in journald's native format to its s
 exactly the fields `MESSAGE`, `PRIORITY` (5), `SYSLOG_IDENTIFIER` (`agent-warehouse-audit`), `MESSAGE_ID` (one fixed ID
 for an act admitted, one for a refusal and one for a job's end), `AW_SEQ`, `AW_HASH`, `AW_DEVICE` (the device's name),
 `AW_OPERATION`, `AW_SUBJECT`, `AW_JOB` and `AW_OUTCOME`, an empty value where the row has none. journald adds the
-sender's uid, pid and unit, which no client can set, and neither the service's account nor a job's can remove an entry,
-so `journalctl AW_OPERATION=<method>` answers who did what even where the store is gone. A send journald does not take
+sender's uid, pid and unit, which no client can set, and neither the service's account nor a job's can remove an entry.
+Any local account can send a datagram of the same fields, a job's included, so only the service's own entries are read,
+by the unit journald adds, the service's (`names.SERVICE_UNIT`):
+`journalctl _SYSTEMD_UNIT=<unit> SYSLOG_IDENTIFIER=agent-warehouse-audit AW_OPERATION=<method>` answers who did what
+even where the store is gone, and L24 compares those entries alone. A send journald does not take
 (while it restarts) stops no act: it is said to the service's log and tried again, from that row, at the next act's.
 A row written while the trail was closed, or committed in the moment before a crash, is never sent, which the journal
 shows as a gap in `AW_SEQ` (`tests/unit/test_control_audit.py`).
