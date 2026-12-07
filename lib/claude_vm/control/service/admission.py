@@ -269,15 +269,18 @@ class Admission:
         return None if row is None else Caller(self.table[Role.SERVICE, None], None, Role.SERVICE, row[0])
 
     async def revoke(self, device: str) -> bool:
-        """Marks device revoked, closes its open connections, then gives rewrite the devices left and revoked the
-        device; False, and nothing rewritten, where no device of that name was left to revoke."""
+        """Marks device revoked, closes its open connections, gives revoked the device, then rewrite the devices left,
+        the second whether or not the first raised; False, and neither called, where no device of that name was left
+        to revoke."""
         marked, kept = await self.store.write(functools.partial(_revoke, device, self.clock()))
         for connection in self._open.pop(device, set()):
             connection.close()
         if marked:
-            await self.rewrite(kept)
-            if self.revoked is not None:
-                await self.revoked(device)
+            try:
+                if self.revoked is not None:
+                    await self.revoked(device)
+            finally:
+                await self.rewrite(kept)
         return marked
 
 

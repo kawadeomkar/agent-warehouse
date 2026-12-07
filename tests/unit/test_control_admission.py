@@ -356,6 +356,36 @@ async def test_a_revoke_closes_the_device_s_connections_and_has_its_line_left_ou
     assert service.rewrites == [["agent1", "editor1"]] and revoked == ["laptop1"]
 
 
+class Failed(Exception):
+    pass
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("raising", ["rewrite", "revoked"])
+async def test_a_revoke_tells_the_key_holder_and_rewrites_the_key_file_whichever_of_the_two_raises(
+    tmp_path: Path, raising: str
+) -> None:
+    called: list[str] = []
+
+    async def told(device: str) -> None:
+        called.append(f"revoked {device}")
+        if raising == "revoked":
+            raise Failed
+
+    async def rewrite(devices: Sequence[admission.Device]) -> None:
+        called.append("rewrite " + ",".join(device.name for device in devices))
+        if raising == "rewrite":
+            raise Failed
+
+    async with _service(tmp_path, {ME: Role.BRIDGE}) as service:
+        service.admission.revoked = told
+        service.admission.rewrite = rewrite
+        with pytest.raises(Failed):
+            await service.admission.revoke("laptop1")
+        assert not await service.admission.revoke("laptop1")
+    assert called == ["revoked laptop1", "rewrite agent1,editor1"]
+
+
 BIG = 2**21
 
 

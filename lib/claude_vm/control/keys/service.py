@@ -111,6 +111,7 @@ ATTEMPTS: Final = "attempts.json"
 INPUT: Final = re.compile(r"[a-z][a-z0-9_.]{0,63}")
 ISSUER: Final = re.compile(r"[A-Za-z0-9.]{1,64}")
 SLICE: Final = ".slice"
+INSTANCE: Final = re.compile(r"[A-Za-z0-9:_.\\-]{1,200}\Z")
 DARWIN_LOCAL_PEERPID: Final = 2
 DARWIN_PID: Final = struct.Struct("=i")
 
@@ -225,11 +226,12 @@ def group_of(pid: int, proc: Path = Path("/proc")) -> str | None:
     return None
 
 
-def instance(unit: str, job_id: str) -> bool:
-    """Whether unit is the instance of the job's template unit for job_id."""
+def instance(unit: str) -> bool:
+    """Whether unit is an instance of the job's template unit, named as the system manager names a socket's
+    per-connection instance; which job it runs is the service's to say."""
     head, at, rest = unit.partition("@")
     given, dot, suffix = rest.rpartition(".")
-    return bool(at and dot) and given == job_id and head + at + dot + suffix == names.JOB_UNIT
+    return bool(at and dot) and INSTANCE.match(given) is not None and head + at + dot + suffix == names.JOB_UNIT
 
 
 def in_jobs_slice(group: str | None, unit: str) -> bool:
@@ -339,13 +341,13 @@ class Holder:
         grant; a refusal of a code or facts ERRORS has not got, or any other exception, is internal and given to
         fault."""
         handler = self._handlers.get(request.method)
-        if handler is None:
-            return {"error": self.error("method.unknown")}
         grant = peer.grant
         failed: Exception | None = None
         code: str = "internal"
         facts: Mapping[str, str] = {}
         try:
+            if handler is None:
+                raise Refused("method.unknown")
             if request.method not in self.methods(peer):
                 raise Refused("method.not_admitted")
             return {"result": await handler(_arguments(request.method, request.params), peer)}
@@ -430,6 +432,10 @@ class Holder:
     def _failed(self, method: str, error: BaseException) -> None:
         if self.fault is not None:
             self.fault(method, error)
+
+    def _still(self, method: str, peer: Peer) -> None:
+        if method not in self.methods(peer):
+            raise Refused("method.not_admitted")
 
     def _serial(self) -> asyncio.Lock:
         import asyncio
@@ -538,6 +544,7 @@ class Holder:
 
         slot = given["slot"]
         async with self._serial():
+            self._still(UNLOCK, peer)
             held = self._made()
             if slot not in held.slots:
                 raise Refused("slot.unknown")
@@ -558,6 +565,7 @@ class Holder:
         if peer.grant is not None:
             self._granted(peer.grant, entry, peer.grant.allowed.put)
         async with self._serial():
+            self._still(PUT, peer)
             version = self._made().put(entry, Secret(given["value"]))
         if peer.grant is not None:
             self._log(peer.grant, PUT, entry, version)
@@ -591,7 +599,7 @@ class Holder:
         job_id, kind, target, unit = given["job_id"], given["kind"], given["target"], given["unit"]
         if not (api._ID.fullmatch(job_id) and patterns.full("vm_name", target) and "," not in target):
             raise Refused("arguments")
-        if not instance(unit, job_id):
+        if not instance(unit):
             raise Refused("arguments")
         allowed = self.kinds.get(kind)
         if allowed is None:

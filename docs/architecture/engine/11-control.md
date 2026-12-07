@@ -185,42 +185,46 @@ of the release a crash left running or of the one it was going to, finishes the 
 sweeps a copy a crash left either way. The units, the updater, `names.py` and the signers file are not the updater's to write: L17's
 role installs them, run by the updater after the switch once L17 wires that call (`tests/unit/test_control_updater.py`).
 
-The key holder is `lib/claude_vm/control/keys/service.py`, one process behind the key holder's socket, framed as the
-API is (one JSON-RPC 2.0 request a line, at most 262,144 bytes), with an error table of its own that never says the
-input back. A verb is admitted by the peer's account, read when the connection is accepted: the service may unlock, put
-a secret, put an input, ask the state, lock, give the devices, revoke one, and open a grant for one job (its ID, its
-kind, its target and its unit) or end one; the bridge may unlock, put a secret and put an input; root may add and
-remove a slot and re-key; and none of the service's or the bridge's verbs answers with a value. The bridge's first line
-on the socket is its attach, as on the API, never answered: the device it states must be one the service gave the key
-holder (`devices.set`, at the service's start, and `device.revoke`, from a hook in admission's revoke), known and not
-revoked, or the connection is closed, and nothing is read before it; the device's kind narrows the three verbs (a
-computer all three, an agent an input alone, an editor none), and a revoke, or a device left out, closes its
-connections. A value a person types never passes through the service. A job's account may only redeem a grant, and
-only from the unit `grant.open` named, the instance of the job's template for that job's ID: the peer's control group,
-read from its pid as the connection is accepted, is compared whole with that unit's path under the jobs slice as the
-system manager makes it, so another job's unit, or a user manager's unit of the same name, is refused. A grant is
-redeemed once, on the job's own connection, never a socket the service opens and passes on, since a socket's peer is
-the account that connected; the service ends one never redeemed. On that connection the job gets the names its kind and
-target allow (the status read job's kind: the audit token of any host and the probe key, a table of data in the
-module), takes an input once, and, where its kind allows, puts a secret, has a JWT signed or takes the store's
-ciphertext. The grant ends with the connection, and what is left on the input shelf for its job (held in memory, each
-input with a life of ten minutes) is dropped. Every release, every refusal on a grant and each grant's open, redeem and
-close is a line of the release log, an append-only file of JSON lines in the key holder's state directory, a regular
-file at 0600 opened without following a link (any other is refused, and nothing is released), with the time, a digest
-of the grant (never its ID, which is a capability until redeemed), the job, the kind, the name, the version and the
-verb, never a value. Wrong unlocks are counted per slot in a file, each doubling the wait from one second to fifteen
-minutes, so a restart keeps the wait; unlocks run one at a time, an unlock asked during the wait is refused without
-being tried, and a count of no form is the longest wait. The store is `lib/claude_vm/control/keys/store.py`: one JSON
-document, each secret its own age ciphertext of its name, version and value, sealed to the store's own recipient (the
-public half of a key of its own, never the vault's), kept in clear so a put works while sealed: the one module that
-keeps a public half, on the owner's answer of 2026-12-07 (`tests/unit/test_aw_fleet_sealed.py`'s scan names it and
-counts its uses). The recipient is never printed, logged or sent in an answer, an export sending the document without
-it. A writer of the file, the key holder's account or root, which the key holder already trusts, could while it is
-sealed replace a value, put an older value or slot back (a rollback is a replace), or change the recipient so that the
-puts after are sealed to a key of its own; it reads no value put before, and the next unlock finds a changed recipient
-and says so as the store tampered with, never as a wrong passphrase, and counts nothing. A put that would take the
-document past 1 MiB is refused. A ciphertext moved to another name or version is never released; the identity is
-wrapped by each slot's secret in the same document, so a re-key, which seals every secret again and keeps the
-passphrase's slot alone, is one atomic write. Its names are the vault's closed list and the add-on's own, the audit
-token and the probe key; age, the names' checks and the atomic write are the base's ([§16.9](9-fleet.md))
-(`tests/unit/test_control_keys.py`).
+The key holder is `lib/claude_vm/control/keys/service.py`, one process behind the key holder's socket, framed as the API
+is (one JSON-RPC 2.0 request a line, at most 262,144 bytes), with an error table of its own that never says the input
+back. A verb is admitted by the peer's account, read when the connection is accepted: the service may unlock, put a
+secret, put an input, ask the state, lock, give the devices, revoke one, and open a grant for one job (its ID, its kind,
+its target and its unit) or end one; the bridge may unlock, put a secret and put an input; root may add and remove a
+slot and re-key; and none of the service's or the bridge's verbs answers with a value. The bridge's first line on the
+socket is its attach, as on the API but by the device's name alone (the bridge's account can read the key file, so its
+fingerprint would add nothing), never answered: the device it states must be one the service gave the key holder
+(`devices.set`, at the service's start, and `device.revoke`, from a hook admission's revoke calls before the key file is
+rewritten, the rewrite made whether or not the hook raises), known and not revoked, or the connection is closed, and
+nothing is read before it; the device's kind narrows the three verbs (a computer all three, an agent an input alone, an
+editor none), and a revoke, or a device left out, closes its connections; a put or an unlock waiting on the store checks
+its peer again once it holds it, so nothing lands after a revoke. What a person types on a device, the bridge relays to
+the key holder, never through the service; a value posted to the service's own page reaches it through the service's
+`secret.put` and `input.put`. A job's account may only redeem a grant, and only from the unit `grant.open` named, an
+instance of the job's template as the system manager names a socket's per-connection instance (which instance runs which
+job is the service's to say): the peer's control group, read from its pid as the connection is accepted, is compared
+whole with that unit's path under the jobs slice as the system manager makes it, so another job's unit, or a user
+manager's unit of the same name, is refused. A grant is redeemed once, on the job's own connection, never a socket the
+service opens and passes on, since a socket's peer is the account that connected; the service ends one never redeemed.
+On that connection the job gets the names its kind and target allow (the status read job's kind: the audit token of any
+host and the probe key, a table of data in the module), takes an input once, and, where its kind allows, puts a secret,
+has a JWT signed or takes the store's ciphertext. The grant ends with the connection, and what is left on the input
+shelf for its job (held in memory, each input with a life of ten minutes) is dropped. Every release, every refusal on a
+grant (an unknown verb too) and each grant's open, redeem and close is a line of the release log, an append-only file of
+JSON lines in the key holder's state directory, a regular file at 0600 opened without following a link (any other is
+refused, and nothing is released), with the time, a digest of the grant (never its ID, which is a capability until
+redeemed), the job, the kind, the name, the version and the verb, never a value. Wrong unlocks are counted per slot in a
+file, each doubling the wait from one second to fifteen minutes, so a restart keeps the wait; unlocks run one at a time,
+an unlock asked during the wait is refused without being tried, and a count of no form is the longest wait. The store is
+`lib/claude_vm/control/keys/store.py`: one JSON document, each secret its own age ciphertext of its name, version and
+value, sealed to the store's own recipient (the public half of a key of its own, never the vault's), kept in clear so a
+put works while sealed: the one module that keeps a public half, on the owner's answer of 2026-12-07
+(`tests/unit/test_aw_fleet_sealed.py`'s scan names it and counts its uses). The recipient is never printed, logged or
+sent in an answer, an export sending the document without it. A writer of the file, the key holder's account or root,
+which the key holder already trusts, could while it is sealed replace a value, put an older value or slot back (a
+rollback is a replace), or change the recipient so that the puts after are sealed to a key of its own; it reads no value
+put before, and the next unlock finds a changed recipient and says so as the store tampered with, never as a wrong
+passphrase, and counts nothing. A put that would take the document past 1 MiB is refused. A ciphertext moved to another
+name or version is never released; the identity is wrapped by each slot's secret in the same document, so a re-key,
+which seals every secret again and keeps the passphrase's slot alone, is one atomic write. Its names are the vault's
+closed list and the add-on's own, the audit token and the probe key; age, the names' checks and the atomic write are the
+base's ([§16.9](9-fleet.md)) (`tests/unit/test_control_keys.py`).

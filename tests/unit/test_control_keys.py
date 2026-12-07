@@ -74,6 +74,7 @@ def _group(job_id: str) -> str:
 
 
 UNIT_A = _unit("job-1")
+SOCKET_UNIT = names.JOB_UNIT.replace("@", "@0-4242-990")
 GROUP_A = _group("job-1")
 SERVICE = Peer(101, Role.SERVICE)
 BRIDGE = Peer(102, Role.BRIDGE, device="laptop")
@@ -301,6 +302,7 @@ async def test_a_name_outside_the_grant_s_kind_and_target_is_refused_and_logged(
         ("sign.jwt", {"name": "probe_key", "issuer": "no issuer"}, "arguments"),
         ("secret.get", {"name": 1}, "arguments"),
         ("grant.open", {"job_id": "job-9", "kind": names.READ_STATUS, "target": "lab", "unit": UNIT_A}, ""),
+        ("no.such_verb", {"name": "probe_key"}, "method.unknown"),
     ]
     for method, params, code in refusals:
         assert _code(await _call(holder, reader, method, **params)) == (code or "method.not_admitted"), method
@@ -319,6 +321,7 @@ async def test_a_name_outside_the_grant_s_kind_and_target_is_refused_and_logged(
         ("sign.jwt", "probe_key", "arguments"),
         ("secret.get", None, "arguments"),
         ("grant.open", None, "method.not_admitted"),
+        ("no.such_verb", "probe_key", "method.unknown"),
         ("secret.get", "audit_token@lab2", "grant.refused"),
         ("secret.put", "audit_token@lab", "secret.value"),
     ]
@@ -573,7 +576,9 @@ BAD = [
     (SERVICE, "grant.open", {**OPEN, "target": "lab,lab2"}, "arguments"),
     (SERVICE, "grant.open", {**OPEN, "target": HOST_UUID + "\n"}, "arguments"),
     (SERVICE, "grant.open", {key: value for key, value in OPEN.items() if key != "unit"}, "arguments"),
-    (SERVICE, "grant.open", {**OPEN, "job_id": "job-2"}, "arguments"),
+    (SERVICE, "grant.open", {**OPEN, "unit": names.JOB_UNIT}, "arguments"),
+    (SERVICE, "grant.open", {**OPEN, "unit": names.JOB_UNIT.replace("@", "@" + HOST_UUID + "\n")}, "arguments"),
+    (SERVICE, "grant.open", {**OPEN, "unit": names.JOB_UNIT.replace("@", "@" + HOST_UUID + "/x")}, "arguments"),
     (SERVICE, "grant.open", {**OPEN, "unit": HOST_UUID}, "arguments"),
     (SERVICE, "grant.close", {"grant": HOST_UUID}, "grant.unknown"),
     (SERVICE, "devices.set", {"devices": {"laptop": "computer"}}, "arguments"),
@@ -662,16 +667,23 @@ def test_a_peer_s_control_group_is_its_unified_path_whole(tmp_path: Path, cgroup
     assert service.group_of(77, tmp_path) == group
 
 
-def test_a_job_s_unit_is_the_instance_of_the_job_s_template_for_its_id() -> None:
+def test_a_job_s_unit_is_an_instance_of_the_job_s_template_as_a_socket_names_one() -> None:
     units = {
-        (UNIT_A, "job-1"): True,
-        (UNIT_A, "job-2"): False,
-        (names.JOB_UNIT, "job-1"): False,
-        (names.SERVICE_UNIT, "job-1"): False,
-        (names.JOB_UNIT.replace("@.service", "@job-1.scope"), "job-1"): False,
-        ("x" + UNIT_A, "job-1"): False,
+        UNIT_A: True,
+        SOCKET_UNIT: True,
+        names.JOB_UNIT.replace("@", "@1-127.0.0.1:22-127.0.0.1:4242"): True,
+        names.JOB_UNIT.replace("@", "@a\\x2db"): True,
+        names.JOB_UNIT.replace("@", "@" + "1" * 200): True,
+        names.JOB_UNIT.replace("@", "@" + "1" * 201): False,
+        names.JOB_UNIT: False,
+        names.SERVICE_UNIT: False,
+        names.JOB_UNIT.replace("@.service", "@job-1.scope"): False,
+        names.JOB_UNIT.replace("@", "@1/2"): False,
+        names.JOB_UNIT.replace("@", "@1 2"): False,
+        names.JOB_UNIT.replace("@", "@1\n"): False,
+        "x" + UNIT_A: False,
     }
-    assert {pair: service.instance(*pair) for pair in units} == units
+    assert {unit: service.instance(unit) for unit in units} == units
 
 
 def test_a_redeem_s_control_group_is_the_unit_s_under_the_jobs_slice_as_the_system_manager_makes_it() -> None:
@@ -684,6 +696,7 @@ def test_a_redeem_s_control_group_is_the_unit_s_under_the_jobs_slice_as_the_syst
         f"/user.slice/user-990.slice/user@990.service/aw.slice/{names.JOBS_SLICE}/{UNIT_A}": False,
         f"{GROUP_A}/{UNIT_A}": False,
         f"{GROUP_A}/": False,
+        f"/aw/{names.JOBS_SLICE}/{UNIT_A}": False,
         GROUP_A[1:]: False,
         _group("job-2"): False,
     }
@@ -929,3 +942,47 @@ async def test_no_value_is_released_where_the_release_log_is_a_link_or_open_to_o
     assert PROBE not in json.dumps([linked, shared]) and faults == ["secret.get"] * 4
     log.chmod(0o600)
     assert await _ok(holder, job, "secret.get", name="probe_key") == {"value": PROBE, "version": 1}
+
+
+@pytest.mark.anyio
+async def test_a_grant_opens_for_the_unit_a_socket_named_and_is_redeemed_from_it_alone(tmp_path: Path) -> None:
+    holder = _unsealed(tmp_path / "keys")
+    opened = {"job_id": "job-1", "kind": names.READ_STATUS, "target": "lab", "unit": SOCKET_UNIT}
+    grant = (await _ok(holder, SERVICE, "grant.open", **opened))["grant"]
+    group = f"/aw.slice/{names.JOBS_SLICE}/{SOCKET_UNIT}"
+    assert _code(await _call(holder, _job(GROUP_A), "grant.redeem", grant=grant)) == "grant.unit"
+    assert await _ok(holder, _job(group), "grant.redeem", grant=grant) == {
+        "job_id": "job-1",
+        "kind": names.READ_STATUS,
+        "target": "lab",
+    }
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("ending", ["device.revoke", "devices.set", "grant.close"])
+async def test_a_put_or_an_unlock_waiting_on_the_store_lands_nothing_after_its_peer_is_revoked(
+    tmp_path: Path, ending: str
+) -> None:
+    granted = Allowed(frozenset({store.AUDIT_TOKEN}), put=frozenset({store.AUDIT_TOKEN}))
+    holder = _unsealed(tmp_path / "keys", kinds={**service.GRANTS, "test.put": granted})
+    grant = await _opened(holder, "job-1", "test.put")
+    job = _job(GROUP_A)
+    await _ok(holder, job, "grant.redeem", grant=grant)
+    peer, name = (job, "audit_token@lab") if ending == "grant.close" else (BRIDGE, "probe_key")
+    ends = {
+        "device.revoke": {"device": "laptop"},
+        "devices.set": {"devices": []},
+        "grant.close": {"grant": grant},
+    }
+    async with holder._serial():
+        waiting = [asyncio.ensure_future(_call(holder, peer, "secret.put", name=name, value=AUDIT))]
+        if peer is BRIDGE:
+            unlock = _call(holder, peer, "unlock", slot="passphrase", secret=PASSPHRASE)
+            waiting.append(asyncio.ensure_future(unlock))
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert not any(task.done() for task in waiting)
+        assert await _ok(holder, SERVICE, ending, **ends[ending]) == {}
+    codes = [_code(reply) for reply in await asyncio.gather(*waiting)]
+    assert codes == ["method.not_admitted"] * len(waiting)
+    assert holder.store is not None and holder.store.names() == {}
