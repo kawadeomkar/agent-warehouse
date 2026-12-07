@@ -1,0 +1,386 @@
+"""An account's key lines on a machine: each listed by its fingerprint (`list`), and the lines of some keys taken out
+of every file sshd reads for the account (`remove`), by the helper's verbs keylines-files, keylines-list and
+keylines-remove through guest/remote.py's helper alone (docs/architecture/engine.md §16.10). Never a line's text: a
+fingerprint, an ID held to its pattern, a fixed word, an errno's name, or remote.py's sentence."""
+
+from __future__ import annotations
+
+import builtins
+import dataclasses
+import errno
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING
+
+from claude_vm.guest import bundle, remote
+from claude_vm.guest import keys as ssh_keys
+from claude_vm.schema import patterns
+from claude_vm.ssh import runner
+
+if TYPE_CHECKING:
+    from asyncio.subprocess import Process
+
+    from claude_vm.runs.job import Job
+
+FILES, LIST, REMOVE = "keylines-files", "keylines-list", "keylines-remove"
+DEFAULT = (".ssh/authorized_keys", ".ssh/authorized_keys2")
+SSHD, DEFAULTED = "sshd", "default"
+LIMITS = runner.Limits(seconds=20)
+FILES_MOST = 16
+NAME_MOST = 1024
+NUMBER_MOST = 1 << 20
+LATE = 9
+TIMEOUT = "timeout"
+BAD_ANSWER = "it answered as the key lines' verbs never do"
+NOT_THE_ACCOUNTS = "not-the-account-s"
+FAILURES = frozenset(errno.errorcode.values())
+REASONS = frozenset(
+    {
+        "link",
+        "fifo",
+        "directory",
+        "char-device",
+        "block-device",
+        "socket",
+        "not-a-regular-file",
+        "hard-links",
+        "too-big",
+        "permission",
+        "io-error",
+        "changed",
+        "token",
+        NOT_THE_ACCOUNTS,
+    }
+)
+STILL_OPEN = "a connection that logged in with a removed key before its removal keeps working until it closes"
+
+
+class Refused(ValueError):
+    """A removal not started, nothing changed: the sentence."""
+
+
+@dataclasses.dataclass(frozen=True)
+class KeyLine:
+    """One key line: its file (as AuthorizedKeysFile names it) and number, its key's fingerprint, whether it is in the
+    product's form, the fleet's and the controller's IDs its comment names in that form, and whether its key is one
+    this computer's ssh offers."""
+
+    file: str
+    line: int
+    fingerprint: str
+    form: bool
+    fleet: str | None
+    controller: str | None
+    own: bool
+
+
+@dataclasses.dataclass(frozen=True)
+class File:
+    """One file sshd reads for the account: its state (absent, refused, read; removed, unchanged, failed), why where
+    refused or failed (a word of REASONS or an errno's name), whether it is the account's own (a read), and its count:
+    lines taken out (removed), or left holding a key asked where it was read and not replaced."""
+
+    file: str
+    state: str
+    why: str | None = None
+    account: bool | None = None
+    count: int = 0
+
+
+@dataclasses.dataclass(frozen=True)
+class Listed:
+    """Every key line of the account's files, each file's state, where the files came from (SSHD or DEFAULTED), and
+    each of this computer's identities its ssh offers that this run could not read."""
+
+    files: tuple[File, ...]
+    lines: tuple[KeyLine, ...]
+    source: str
+    unread: tuple[str, ...]
+
+
+@dataclasses.dataclass(frozen=True)
+class Removed:
+    """Each file's state after a removal, and where the files came from (SSHD or DEFAULTED)."""
+
+    files: tuple[File, ...]
+    source: str
+
+    def said(self, name: str) -> tuple[str, ...]:
+        """What a person is told of the removal on the machine called name: each file left as it was where a line of a
+        key asked may still stand, and STILL_OPEN where any line was taken out."""
+        told = [_left(name, each) for each in self.files if each.state in ("refused", "failed")]
+        return (*told, *([STILL_OPEN] if any(each.state == "removed" for each in self.files) else []))
+
+
+@dataclasses.dataclass(frozen=True)
+class NotReached:
+    """The machine gave no answer to take: why, TIMEOUT for the verb's own, or remote.py's sentence."""
+
+    why: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Typed:
+    """Fingerprints a person gave, with the machine's name they typed beside them."""
+
+    name: str
+    fingerprints: tuple[str, ...]
+
+
+def _left(name: str, each: File) -> str:
+    if each.why == NOT_THE_ACCOUNTS:
+        return (
+            f"{each.file} on {name} is not the account's own, so it was not changed: its {each.count} line(s) of the"
+            " key still log in"
+        )
+    return f"{each.file} on {name} was not changed ({each.why}): any line of the key there still logs in"
+
+
+def _one(outcome: remote.Outcome) -> builtins.list[object] | NotReached:
+    """The verb's one line's files, a list; NotReached for every other outcome."""
+    if isinstance(outcome, remote.NotAnswered):
+        return NotReached(outcome.why)
+    if isinstance(outcome, remote.NotRun):
+        return NotReached(outcome.said or BAD_ANSWER)
+    if outcome.status == LATE and not outcome.lines:
+        return NotReached(TIMEOUT)
+    line = outcome.lines[0] if outcome.status == 0 and len(outcome.lines) == 1 else None
+    found = line.get("files") if isinstance(line, dict) and set(line) == {"files"} else None
+    return found if isinstance(found, builtins.list) else NotReached(BAD_ANSWER)
+
+
+def _count(value: object) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < NUMBER_MOST:
+        return value
+    return None
+
+
+def _id(value: object) -> str | None:
+    return value if isinstance(value, str) and patterns.full("fleet_id", value) else None
+
+
+def _key_line(word: str, given: object, own: frozenset[str]) -> KeyLine | None:
+    shape = {"line", "fingerprint", "options", "fleet", "controller"}
+    if not isinstance(given, dict) or set(given) != shape:
+        return None
+    number, printed, options = _count(given["line"]), given["fingerprint"], given["options"]
+    fleet, controller = _id(given["fleet"]), _id(given["controller"])
+    if not number or not isinstance(printed, str) or not ssh_keys.FINGERPRINT.fullmatch(printed):
+        return None
+    named = (given["fleet"], given["controller"]) == (None, None) or (fleet is not None and controller is not None)
+    if not isinstance(options, bool) or not named:
+        return None
+    return KeyLine(word, number, printed, not options and fleet is not None, fleet, controller, printed in own)
+
+
+def _file(word: str, given: object, states: frozenset[str]) -> File | None:
+    """One file's answer held to its shape: its state among states, why from REASONS or an errno's name."""
+    if not isinstance(given, dict) or given.get("file") != word or not isinstance(given.get("state"), str):
+        return None
+    if given["state"] not in states:
+        return None
+    state, rest = str(given["state"]), {key: value for key, value in given.items() if key not in ("file", "state")}
+    left = _count(rest.pop("left", 0))
+    why, error, account = rest.get("why"), rest.get("error"), rest.get("account")
+    if state == "refused" and set(rest) == {"why"} and isinstance(why, str) and why in REASONS and left is not None:
+        return File(word, state, why, count=left)
+    if state == "failed" and set(rest) == {"error"} and left is not None:
+        return File(word, state, error, count=left) if isinstance(error, str) and error in FAILURES else None
+    if state == "removed" and set(rest) == {"removed"} and _count(rest["removed"]):
+        return File(word, state, count=_count(rest["removed"]) or 0)
+    if state in ("absent", "unchanged") and not rest and left == 0:
+        return File(word, state)
+    if state == "read" and set(rest) == {"account", "lines"} and isinstance(account, bool) and left == 0:
+        return File(word, state, account=account)
+    return None
+
+
+def listed_outcome(
+    outcome: remote.Outcome, words: Sequence[str], source: str, own: ssh_keys.Offered
+) -> Listed | NotReached:
+    """What keylines-list's outcome says of the files words name: each key line held to its shape, own where this
+    computer's ssh offers its key; NotReached for anything the verb never answers."""
+    found = _one(outcome)
+    if isinstance(found, NotReached):
+        return found
+    if len(found) != len(words):
+        return NotReached(BAD_ANSWER)
+    files: builtins.list[File] = []
+    lines: builtins.list[KeyLine] = []
+    for word, given in zip(words, found, strict=True):
+        each = _file(word, given, frozenset({"absent", "refused", "read"}))
+        if each is None or (each.state == "refused" and each.why == NOT_THE_ACCOUNTS):
+            return NotReached(BAD_ANSWER)
+        files.append(each)
+        held = given.get("lines", []) if isinstance(given, dict) else None
+        if not isinstance(held, builtins.list):
+            return NotReached(BAD_ANSWER)
+        for line in held:
+            key = _key_line(word, line, own.fingerprints)
+            if key is None:
+                return NotReached(BAD_ANSWER)
+            lines.append(key)
+    return Listed(tuple(files), tuple(lines), source, own.unread)
+
+
+def removed_outcome(outcome: remote.Outcome, words: Sequence[str], source: str) -> Removed | NotReached:
+    """What keylines-remove's outcome says of the files words name, each held to its shape; NotReached for anything
+    the verb never answers."""
+    found = _one(outcome)
+    if isinstance(found, NotReached):
+        return found
+    if len(found) != len(words):
+        return NotReached(BAD_ANSWER)
+    states = frozenset({"absent", "refused", "removed", "unchanged", "failed"})
+    files = [_file(word, given, states) for word, given in zip(words, found, strict=True)]
+    if any(each is None for each in files):
+        return NotReached(BAD_ANSWER)
+    return Removed(tuple(each for each in files if each is not None), source)
+
+
+def files_outcome(outcome: remote.Outcome) -> tuple[tuple[str, ...], str] | NotReached:
+    """The words of AuthorizedKeysFile sshd -T gave keylines-files, and SSHD; DEFAULT and DEFAULTED where sudo did not
+    run it or sshd did not say them; NotReached where the machine gave no answer to take."""
+    if isinstance(outcome, remote.NotRun) and outcome.sudo:
+        return DEFAULT, DEFAULTED
+    if isinstance(outcome, remote.NotAnswered):
+        return NotReached(outcome.why)
+    if isinstance(outcome, remote.NotRun):
+        return NotReached(outcome.said or BAD_ANSWER)
+    if outcome.status == LATE and not outcome.lines:
+        return NotReached(TIMEOUT)
+    line = outcome.lines[0] if outcome.status == 0 and len(outcome.lines) == 1 else None
+    if line == {"error": "sshd"}:
+        return DEFAULT, DEFAULTED
+    words = line.get("files") if isinstance(line, dict) and set(line) == {"files"} else None
+    if not isinstance(words, builtins.list) or len(words) > FILES_MOST:
+        return NotReached(BAD_ANSWER)
+    if not all(isinstance(word, str) and 0 < len(word) <= NAME_MOST and word.isascii() for word in words):
+        return NotReached(BAD_ANSWER)
+    if not all(word.isprintable() and " " not in word for word in words):
+        return NotReached(BAD_ANSWER)
+    return tuple(words), SSHD
+
+
+async def _offered(job: Job, target: runner.Target, env: Mapping[str, str]) -> ssh_keys.Offered:
+    """What this computer's ssh offers target: the run's own environment's keys and those ssh -G names for it."""
+    alone = ssh_keys.offered_by(env, None, target.identity_file)
+    result = await runner.shown(job, target, dict(env))
+    if not (isinstance(result, runner.Done) and result.status == 0):
+        return ssh_keys.Offered(alone.fingerprints, (*alone.unread, "the identities ssh -G names for it"))
+    shown = ssh_keys.offered_by(env, ssh_keys.shown_options(result.lines))
+    unread = tuple(dict.fromkeys((*alone.unread, *shown.unread)))
+    return ssh_keys.Offered(alone.fingerprints | shown.fingerprints, unread)
+
+
+async def _files(
+    job: Job,
+    target: runner.Target,
+    env: Mapping[str, str],
+    password: remote.Password | None,
+    python: str,
+    become_exe: str,
+    limits: runner.Limits,
+    started: Callable[[Process], None] | None,
+    stand_in: str | None,
+) -> tuple[tuple[str, ...], str] | NotReached:
+    asked: dict[str, object] = {"account": target.account}
+    if stand_in is not None:
+        asked["sshd"] = stand_in
+    outcome = await remote.helper(
+        job,
+        target,
+        FILES,
+        asked=asked,
+        password=password,
+        limits=limits,
+        env=env,
+        python=python,
+        become_exe=become_exe,
+        started=started,
+    )
+    return files_outcome(outcome)
+
+
+async def list(
+    job: Job,
+    target: runner.Target,
+    *,
+    env: Mapping[str, str],
+    password: remote.Password | None = None,
+    python: str = bundle.PYTHON,
+    become_exe: str = remote.SUDO,
+    limits: runner.Limits = LIMITS,
+    started: Callable[[Process], None] | None = None,
+    stand_in: str | None = None,
+) -> Listed | NotReached:
+    """Every key line of the files sshd reads for target's account, read by keylines-list as the account; the files
+    asked of sshd -T by keylines-files as root (password the run's), else DEFAULT. stand_in, a test's alone: a stand-in
+    sshd's path."""
+    own = await _offered(job, target, env)
+    found = await _files(job, target, env, password, python, become_exe, limits, started, stand_in)
+    if isinstance(found, NotReached):
+        return found
+    words, source = found
+    asked = {"account": target.account, "files": [*words]}
+    outcome = await remote.helper(
+        job, target, LIST, asked=asked, as_root=False, limits=limits, env=env, python=python, started=started
+    )
+    return listed_outcome(outcome, words, source, own)
+
+
+async def remove(
+    job: Job,
+    target: runner.Target,
+    keys: Iterable[ssh_keys.Key] = (),
+    *,
+    name: str,
+    typed: Typed | None = None,
+    env: Mapping[str, str],
+    password: remote.Password | None = None,
+    python: str = bundle.PYTHON,
+    become_exe: str = remote.SUDO,
+    limits: runner.Limits = LIMITS,
+    started: Callable[[Process], None] | None = None,
+    stand_in: str | None = None,
+) -> Removed | NotReached:
+    """Each line whose key is one of keys, or whose fingerprint typed gives with name typed, taken out of every file
+    sshd reads for target's account (as list finds them) by keylines-remove as the account. Refused before anything
+    changes where the name typed is not name, or a key is one this computer's ssh offers or may offer."""
+    asked = [key.fingerprint if isinstance(key, ssh_keys.Key) else None for key in keys]
+    if None in asked:
+        raise Refused("a key is removed by its type and base64, a Key")
+    if typed is not None:
+        if not isinstance(typed, Typed) or typed.name != name:
+            raise Refused(f"a key is removed by its fingerprint alone with {name}'s name typed beside it")
+        try:
+            asked += [ssh_keys.held(each) for each in typed.fingerprints]
+        except ssh_keys.Refused as refused:
+            raise Refused(str(refused)) from None
+    removing = frozenset(each for each in asked if each is not None)
+    if not removing:
+        raise Refused("no key was given to remove")
+    own = await _offered(job, target, env)
+    if removing & own.fingerprints:
+        raise Refused(
+            f"{', '.join(sorted(removing & own.fingerprints))} is a key this computer's ssh offers {name}: this"
+            " computer's own key is never removed"
+        )
+    if own.unread:
+        raise Refused(
+            f"this computer's ssh offers {name} {'; '.join(own.unread)}, so this run cannot tell that no key to"
+            " remove is its own: nothing was removed"
+        )
+    found = await _files(job, target, env, password, python, become_exe, limits, started, stand_in)
+    if isinstance(found, NotReached):
+        return found
+    words, source = found
+    request = {
+        "account": target.account,
+        "files": [*words],
+        "remove": sorted(removing),
+        "keep": sorted(own.fingerprints),
+    }
+    outcome = await remote.helper(
+        job, target, REMOVE, asked=request, as_root=False, limits=limits, env=env, python=python, started=started
+    )
+    return removed_outcome(outcome, words, source)

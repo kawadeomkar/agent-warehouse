@@ -209,6 +209,46 @@ the add-on's (card L20); the decision made from the outcomes is card J6's. `test
 F30's stand-in machines and in its own process; the `marker` scenario holds root's half
 ([§11.3](../testing.md#113-playbook-scenarios--just-test-integration-and-provision)).
 
+**A machine's key lines** (card J17, the add-on's: built on base-next, and nothing of 3.0 calls it). A controller logs
+in to an adopted machine with a key line on the person's account, which the add-on's hand-over adds (card L20) and a
+take by typed name, `release`, the retire and the take-over remove (cards J13a, J16, L26): each through
+`lib/claude_vm/guest/keylines.py` and three verbs of the helper, `lib/claude_vm/guest/helper/keylines.py`, sent by
+`remote.py`'s `helper` alone under a wall clock of 20 seconds a call (`LIMITS`), each answering one JSON line and
+ending itself after 5 seconds with 9 and no line, as the marker's verbs do. Which files: every file sshd reads for the
+account, which a copy in `.ssh/authorized_keys2` showed (experiment M-5): `keylines-files`, as root through `sudo`
+(`sudo -n`, and the run's password only where it gives one), runs `/usr/sbin/sshd -T -C
+user=<account>,host=127.0.0.1,addr=127.0.0.1` and answers `AuthorizedKeysFile`'s words, so that a `Match` block for the
+account is read, and one for an address is read for the loopback, since `sudo` drops `SSH_CONNECTION`; where `sudo`
+refuses or sshd says nothing, the default, `.ssh/authorized_keys` and `.ssh/authorized_keys2` (`DEFAULT`), and the
+outcome says which (`source`). The other two run as the account, no `sudo`: each word is expanded as sshd expands it
+(`%%`, `%h`, `%u`, `%U`; any other token refuses that file, `token`), joined to the home where it is not absolute, and
+its links followed (`realpath`), so a linked `~/.ssh` or `authorized_keys` keeps its link and its target is what is read
+and replaced. A line's key is read as sshd reads it, and as `lib/claude_vm/guest/keys.py`'s `parsed` does (a test holds
+the two equal): after options a quoted string keeps whole, a line commented out holds no key. `keylines-list` answers,
+for each file, absent, refused and why, or read, whether the account owns it, and each key line by its number, its
+key's SHA256 fingerprint, whether options stand before it and the fleet's and controller's IDs its comment names in the
+product's form, `agent-warehouse:fleet=<F>:controller=<C>`, each a UUID in its lowercase form; never a line's text. On
+this computer a line is in the product's form where it has no options and that comment, and is this computer's own
+where its key is one this computer's ssh offers the machine (`keys.py`'s `offered_by`, the run's environment and `ssh
+-G`'s, as `deploy --remove-key` reads them). `remove(keys, typed=)` takes out each line whose key, by its type and
+base64 alone, is one of `keys`, so a changed comment or options in front are the same line, or whose fingerprint the
+person gave with the machine's name typed beside it (`Typed`), the one way to remove a line whose comment a machine's
+root stripped; the product never takes a fingerprint from one machine to another. It is refused before anything
+changes where the name typed is not the machine's, or a key to remove is one this computer's ssh offers, or may offer
+where an identity of its cannot be read; and the verb keeps every line whose key this computer's ssh offers whatever
+it is asked. `keylines-remove`, for each file, holds an exclusive `flock` on the file's folder from the read to the
+rename, so that two removals, or a removal and the add, lose no line; reads it (a regular file, at most 1 MiB, the one
+`lstat` saw, opened with `O_NOFOLLOW | O_NONBLOCK`, so a FIFO is refused at once); and where a line goes, replaces it
+whole: a temporary file beside it given the old file's mode and group, written, `fsync`ed, renamed over it where it is
+still the file read (else `changed`), and the folder `fsync`ed, every other byte kept, a last line with no newline
+among them. A file another account owns (root's) is not changed, and is named with the lines of a key asked it still
+holds, which still log in (`not-the-account-s`); one with more than one hard link is refused (`hard-links`); where no
+line goes, nothing is written. A removal ends no open connection: the outcome's `said` says so (`STILL_OPEN`), and
+ending the sessions is card L26's. The add's own rules (no options, a commented-out copy taken as the owner's no, a
+missing file made 0600 and `~/.ssh` 0700, a newline given to a last line first) are card L20's, on the writer
+`rewritten` holds the lock and the replace for. `tests/unit/test_aw_keylines.py` holds it in its own process, on a
+Python 3.10, and on F30's stand-in machines.
+
 **A save of a machine's sessions.** `lib/claude_vm/guest/export.py`'s `save(job, target, folder, vm=, manifest=, ...)`
 saves what of a machine's Claude Code sessions exists only there, as today's `playbooks/tasks/session_save.yml` does for
 `just destroy`; when and around what it runs is the destroy's (`engine/destroy.py`'s save, [§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)). It is run as the machine's account, never

@@ -1423,6 +1423,7 @@ def test_the_scan_sees_a_flock_and_the_locks_folder(source, found) -> None:
 # The updater, root's program apart on a control VM, which imports nothing of the engine: one request at a time, by a
 # flock on the releases' folder (tests/unit/test_control_updater.py).
 UPDATER = "lib/claude_vm/control/updater/updater.py"
+KEY_LINES = "lib/claude_vm/guest/helper/keylines.py"
 
 
 def test_only_the_locks_and_the_job_take_a_flock_and_only_the_locks_name_their_folder() -> None:
@@ -1436,7 +1437,7 @@ def test_only_the_locks_and_the_job_take_a_flock_and_only_the_locks_name_their_f
             folders.add(rel)
         if "a POSIX lock" in found:
             posix.add(rel)
-    assert flocks == {"lib/claude_vm/runs/job.py", "lib/claude_vm/runs/locks.py", UPDATER}
+    assert flocks == {"lib/claude_vm/runs/job.py", "lib/claude_vm/runs/locks.py", UPDATER, KEY_LINES}
     assert folders == {"lib/claude_vm/fleet/paths.py", "lib/claude_vm/runs/locks.py"}
     assert posix == set(), "every lock is a flock: a POSIX lock is the process's, and a close of any descriptor ends it"
 

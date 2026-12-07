@@ -1380,6 +1380,9 @@ STARTERS = {
     "lib/claude_vm/guest/helper/clones.py": "the helper's verb clones, a program for a machine run by the machine's own"
     " python3 and never imported by a run: its git commands, in git_run alone, each in a process group of its own"
     " (tests/unit/test_aw_clones.py)",
+    "lib/claude_vm/guest/helper/keylines.py": "the helper's verb keylines-files, a program for a machine run by the"
+    " machine's own python3 as root and never imported by a run: sshd -T, in files alone, on /dev/null with a minimal"
+    " environment and a timeout (tests/unit/test_aw_keylines.py)",
     "lib/claude_vm/guest/helper/basic.py": "the helper's stand-in of Ansible's AnsibleModule, a program for a"
     " machine run by the machine's own python3 (or this computer's, as a run's child, for code's reads here) and"
     " never imported by a run: a module's commands, in AnsibleModule.run_command alone (tests/unit/test_aw_handoff.py)",

@@ -395,7 +395,9 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   from this computer;
                                   helper/basic.py, the helper's stand-in of Ansible's AnsibleModule, by which today's session
                                   modules run by their own main; marker.py, a machine's adoption marker: its three
-                                  lines, and its read, write and remove by the helper's verbs in helper/marker.py
+                                  lines, and its read, write and remove by the helper's verbs in helper/marker.py;
+                                  keylines.py, an account's key lines on a machine, listed by fingerprint and
+                                  removed by key, by the helper's verbs in helper/keylines.py
 lib/claude_vm/control/            the add-on's, with a control VM only: nothing of the base writes here; names.py,
                                   every name it gives a controller (its accounts, units, sockets, directories, a
                                   peer's roles), spelled there once; service/api.py, the service's API, one JSON-RPC

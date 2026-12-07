@@ -14,6 +14,8 @@ it is imported by, so a verb's module is taken from sys.modules, never from the 
 - present: layer 1's states, read as root for guest/desired.py's table (present.py): one JSON document.
 - marker-read, marker-write, marker-remove: the adoption marker read as the machine's account, written from standard
   input and removed as root (marker.py): one JSON line, and the verb's own exit status.
+- keylines-files, keylines-list, keylines-remove: the files sshd reads an account's keys from, asked of sshd -T as root;
+  each key line of them by its fingerprint; and some keys' lines taken out, as the account (keylines.py): one JSON line.
 - claude_sessions_info, claude_sessions_copy, git_checkouts_info, claude_config_info, claude_config_carry,
   git_sync_info, git_sync_apply: today's module of playbooks/library by that name, its own main given what it is
   asked as its parameters (basic.py): one JSON document, as Ansible would have returned.
@@ -42,8 +44,15 @@ MODULES = (
 )
 VERBS = {"probe": "ansible.module_utils.status_probe", "clones": "clones", "export": "export", "present": "present"}
 VERBS.update({name: name for name in MODULES})
-MARKER = {"marker-read": "read", "marker-write": "write", "marker-remove": "remove"}
-VERBS.update(dict.fromkeys(MARKER, "marker"))
+STEPS = {
+    "marker-read": ("marker", "read"),
+    "marker-write": ("marker", "write"),
+    "marker-remove": ("marker", "remove"),
+    "keylines-files": ("keylines", "files"),
+    "keylines-list": ("keylines", "list"),
+    "keylines-remove": ("keylines", "remove"),
+}
+VERBS.update({verb: module for verb, (module, _) in STEPS.items()})
 BASIC = "ansible.module_utils.basic"
 # The exit status of a verb not run: it, its words or what it was asked are not what it takes.
 REFUSED = 2
@@ -69,8 +78,9 @@ def main(entry: object, asked: object) -> int:
         return _refused(f"{verb} is asked for a JSON object")
     if VERBS[verb] not in sys.modules:
         return _refused(f"{verb} is not carried by this script")
-    if verb in MARKER:
-        return sys.modules["marker"].main(MARKER[verb], asked)
+    if verb in STEPS:
+        module, step = STEPS[verb]
+        return sys.modules[module].main(step, asked)
     if verb in MODULES:
         sys.modules[BASIC].run(sys.modules[verb].main, asked)
     else:

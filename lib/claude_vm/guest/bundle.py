@@ -94,6 +94,9 @@ OWN = {
     "marker-read": ("marker.py", "marker"),
     "marker-write": ("marker.py", "marker"),
     "marker-remove": ("marker.py", "marker"),
+    "keylines-files": ("keylines.py", "keylines"),
+    "keylines-list": ("keylines.py", "keylines"),
+    "keylines-remove": ("keylines.py", "keylines"),
 }
 # §16.10
 WITH_PROBE = frozenset({"present"})

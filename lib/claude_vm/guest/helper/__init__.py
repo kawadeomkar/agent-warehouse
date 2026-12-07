@@ -7,7 +7,8 @@ tests/unit/test_claude_vm.py hold the rest. ruff's rules that would write past 3
 zip(strict=)) are kept off this folder in pyproject.toml. main.py is the dispatcher; clones.py is the verb clones, the
 checkouts of a machine's projects folder, which layer 2's clones step sends; export.py is the verb export, a save's
 list of a machine's Claude Code sessions, which guest/export.py sends; marker.py is the verbs marker-read,
-marker-write and marker-remove, a machine's adoption marker, which guest/marker.py sends. The probe's three sources
-move here from playbooks/module_utils/ at the cutover (card K28); until then guest/bundle.py's sources() reads them
-there.
+marker-write and marker-remove, a machine's adoption marker, which guest/marker.py sends; keylines.py is the verbs
+keylines-files, keylines-list and keylines-remove, an account's key lines, which guest/keylines.py sends. The probe's
+three sources move here from playbooks/module_utils/ at the cutover (card K28); until then guest/bundle.py's sources()
+reads them there.
 """
