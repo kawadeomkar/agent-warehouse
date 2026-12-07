@@ -229,7 +229,8 @@ def serve(request: dict[str, Any], place: Place) -> dict[str, Any]:
 
 
 def report(place: Place) -> dict[str, Any]:
-    """The release that runs, the releases kept, how many jobs run, and whether the system asks for a reboot."""
+    """The release that runs, the releases kept, how many jobs run, whether the system asks for a reboot, and whether an
+    update a crash cut short is pending (PENDING), which the next update finishes."""
     running = _record(place.current)
     kept = sorted(each.name for each in _listed(place.releases) if _record(each) is not None)
     return {
@@ -323,7 +324,7 @@ def update(place: Place, version: str, wait: bool = False) -> str:
     _idle(place, wait)
     _marked(place, before, version)
     if restoring or pending is not None:
-        _stopped_through(place, version, running["version"], target if restoring else None)
+        _stopped_through(place, version, target, restoring)
     else:
         switch(place, version)
         _act(place, "restart", names.SERVICE_UNIT)
@@ -336,18 +337,20 @@ def update(place: Place, version: str, wait: bool = False) -> str:
     return f"{version} runs; {before} is kept to go back to."
 
 
-def _stopped_through(place: Place, version: str, ran: str, target: dict[str, Any] | None) -> None:
-    """The service and both its sockets stopped, the store put back at target's format, version switched to, then all
-    started: a crash at any step leaves a release on a store it reads, its own or an older one. Where a step before the
-    start fails, ran is switched back to and started, and the failure raised."""
+def _stopped_through(place: Place, version: str, target: dict[str, Any], restoring: bool) -> None:
+    """The service and both its sockets stopped, the store put back at target's format where restoring (else what a
+    crash left beside it swept), version switched to, then all started: a crash at any step leaves a release on a store
+    it reads, its own or an older one. Where a step before the start fails, all are started, the failure raised."""
     units = (names.API_SOCKET_UNIT, names.PAGE_SOCKET_UNIT, names.SERVICE_UNIT)
+    store = Path(target["store"])
     try:
         _act(place, "stop", *units)
-        if target is not None:
-            _restore(Path(target["store"]), target["format"], place.service)
+        if restoring:
+            _restore(store, target["format"], place.service)
+        else:
+            _left_swept(store)
         switch(place, version)
     except (Refused, OSError):
-        switch(place, ran)
         _act(place, "start", *units)
         (place.releases / PENDING).unlink(missing_ok=True)
         raise
@@ -633,35 +636,43 @@ def _header(handle: int, path: Path) -> int:
 
 def _restore(store: Path, number: int, service: int) -> None:
     """store replaced by its copy at format number within its folder, by descriptors alone and never through a link:
-    what a crash left removed, a new file made 0600, given store's owner and mode, filled and synced, store's journal
-    set aside, then one rename, the journal removed after it and put back where it fails."""
+    refused while store's journal stands, a write cut short; what a crash left removed, a new file made 0600, given
+    store's owner and mode, filled and synced, then one rename."""
     with _folder(store.parent) as folder:
         if folder is None:
             raise Refused(f"{store.parent} is gone: nothing was put back.")
+        journal = f"{store.name}-journal"
+        if _stands(folder, journal):
+            raise Refused(f"{journal} stands beside {store}, a write cut short: nothing was put back.")
         _swept(folder, store.name)
-        staged, journal = f".{store.name}.{os.getpid()}", f"{store.name}-journal"
-        aside_journal, held = f".{journal}.{os.getpid()}", True
+        staged = f".{store.name}.{os.getpid()}"
         _staged(folder, store, number, staged, service)
-        try:
-            os.rename(journal, aside_journal, src_dir_fd=folder, dst_dir_fd=folder)
-        except FileNotFoundError:
-            held = False
         try:
             os.rename(staged, store.name, src_dir_fd=folder, dst_dir_fd=folder)
         except OSError:
-            if held:
-                os.rename(aside_journal, journal, src_dir_fd=folder, dst_dir_fd=folder)
             os.unlink(staged, dir_fd=folder)
             raise
-        if held:
-            os.unlink(aside_journal, dir_fd=folder)
         with contextlib.suppress(OSError):
             os.fsync(folder)
 
 
+def _stands(folder: int, name: str) -> bool:
+    try:
+        os.stat(name, dir_fd=folder, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def _left_swept(store: Path) -> None:
+    with _folder(store.parent) as folder:
+        if folder is not None:
+            _swept(folder, store.name)
+
+
 def _swept(folder: int, name: str) -> None:
-    """The copies and set-aside journals of name a crash left in folder removed, each a regular file of that form."""
-    left = re.compile(rf"\.{re.escape(name)}(-journal)?\.[0-9]+\Z")
+    """The copies of name a crash left in folder removed, each a regular file of that form."""
+    left = re.compile(rf"\.{re.escape(name)}\.[0-9]+\Z")
     for each in os.listdir(folder):
         if left.match(each) and stat.S_ISREG(os.stat(each, dir_fd=folder, follow_symlinks=False).st_mode):
             os.unlink(each, dir_fd=folder)

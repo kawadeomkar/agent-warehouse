@@ -268,7 +268,7 @@ def test_a_release_is_installed_beside_the_last_switched_to_by_its_link_and_gone
 
 
 def test_a_job_that_starts_a_crash_and_a_put_back_that_fails_each_leave_a_release_that_reads_its_store(
-    forge: Forge,
+    forge: Forge, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The windows between steps: a job started during the fetch holds the switch; an update cut short after its switch
     is finished by the next, never "nothing to do"; a stop that fails, and a put-back refused at a link planted where
@@ -315,6 +315,16 @@ def test_a_job_that_starts_a_crash_and_a_put_back_that_fails_each_leave_a_releas
     assert host.calls == [LISTING, LISTING, ("stop", *UNITS), ("start", *UNITS)]
     assert not (releases / updater.PENDING).exists()
 
+    planted.unlink()
+
+    def full(*_: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(updater, "switch", full)
+    host.calls.clear()
+    assert host.ask(request="update", version="v1.0.0")["ok"] is False
+    assert host.calls == [LISTING, LISTING, ("stop", *UNITS), ("start", *UNITS)]
+
 
 class Killed(BaseException):
     """The updater killed at a step: no handler of its runs, as none runs under SIGKILL."""
@@ -325,7 +335,8 @@ def test_a_crash_at_any_step_of_the_way_back_leaves_a_release_on_a_store_it_take
 ) -> None:
     """Killed at each step of going back from v1.1.0 (format 2) to v1.0.0 (format 1): the release current names opens
     the store left, its own or an older one, as its service does at its start; report says an update is pending; and
-    the next update of v1.0.0, which that service can ask for, finishes it."""
+    the next update of v1.0.0, which that service can ask for, finishes it, as one of v1.1.0 does by staying, the copy
+    a crash left swept either way."""
     host, formats = forge.host, {"v1.0.0": 1, "v1.1.0": 2}
     forge.release("v1.0.0", 1)
     forge.release("v1.1.0", 2)
@@ -365,6 +376,14 @@ def test_a_crash_at_any_step_of_the_way_back_leaves_a_release_on_a_store_it_take
         assert updater.report(host.place)["pending"] is False, step
         assert sorted(each.name for each in forge.store.parent.iterdir()) == ["store.sqlite", "store.v1.sqlite"], step
         assert host.ask(request="update", version="v1.1.0")["ok"] is True, step
+
+    _migrated(forge.store, 2)
+    with monkeypatch.context() as patched:
+        after("_staged")(patched)
+        with pytest.raises(Killed):
+            host.ask(request="update", version="v1.0.0")
+    assert host.ask(request="update", version="v1.1.0") == {"ok": True, "said": "v1.1.0 runs."}
+    assert sorted(each.name for each in forge.store.parent.iterdir()) == ["store.sqlite", "store.v1.sqlite"]
 
 
 def _renamed(forge: Forge) -> None:
@@ -547,66 +566,57 @@ def test_the_store_is_put_back_by_descriptor_never_through_a_link(tmp_path: Path
     assert not (outside / "made").exists()
 
 
-def test_the_store_put_back_keeps_its_owner_and_mode_and_loses_its_journal(
+def test_the_store_put_back_keeps_its_owner_and_mode_and_is_refused_while_its_journal_stands(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A journal beside the store is a write cut short, which only the store's own release rolls back: the put-back is
+    refused while it stands, and never sets it aside; then what a crash left is swept, links left alone."""
     store = tmp_path / "state" / "store.sqlite"
     store.parent.mkdir()
     _sqlite(store, 2)
     _sqlite(updater.aside(store, 1), 1)
     store.chmod(0o640)
-    store.with_name(f"{store.name}-journal").write_bytes(b"the later format's journal")
-    for left in (f".{store.name}.12345", f".{store.name}-journal.12345"):
-        store.with_name(left).write_bytes(b"what a crash left")
+    journal = store.with_name(f"{store.name}-journal")
+    journal.write_bytes(b"the later format's journal")
+    store.with_name(f".{store.name}.12345").write_bytes(b"what a crash left")
     store.with_name(f".{store.name}.999").symlink_to(tmp_path / "kept")
     (tmp_path / "kept").write_bytes(b"outside")
+    with pytest.raises(updater.Refused, match="stands beside .*, a write cut short: nothing was put back"):
+        updater._restore(store, 1, os.geteuid())
+    assert updater.store_format(store) == 2 and journal.read_bytes() == b"the later format's journal"
+    assert store.with_name(f".{store.name}.12345").exists()
+    journal.unlink()
     given: list[tuple[int, int]] = []
-    renamed: list[tuple[str, str]] = []
-    fchown, rename = os.fchown, os.rename
+    fchown = os.fchown
 
     def recorded(handle: int, uid: int, gid: int) -> None:
         given.append((uid, gid))
         fchown(handle, uid, gid)
 
-    def moved(source: str, target: str, **folders: int) -> None:
-        renamed.append((source, target))
-        rename(source, target, **folders)
-
     monkeypatch.setattr(updater.os, "fchown", recorded)
-    monkeypatch.setattr(updater.os, "rename", moved)
     updater._restore(store, 1, os.geteuid())
     found = store.stat()
     assert updater.store_format(store) == 1 and stat.S_IMODE(found.st_mode) == 0o640
     assert given == [(found.st_uid, found.st_gid)]
-    held, staged = f".{store.name}-journal.{os.getpid()}", f".{store.name}.{os.getpid()}"
-    assert renamed == [(f"{store.name}-journal", held), (staged, store.name)]
     names_left = sorted(each.name for each in store.parent.iterdir())
     assert names_left == [f".{store.name}.999", store.name, updater.aside(store, 1).name]
     assert (tmp_path / "kept").read_bytes() == b"outside"
 
 
-def test_a_put_back_whose_rename_fails_leaves_the_store_whole_with_its_journal(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_put_back_whose_rename_fails_leaves_the_store_whole(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     store = tmp_path / "state" / "store.sqlite"
     store.parent.mkdir()
     _sqlite(store, 2)
     _sqlite(updater.aside(store, 1), 1)
-    journal = store.with_name(f"{store.name}-journal")
-    journal.write_bytes(b"the later format's journal")
-    rename = os.rename
 
-    def refused(source: str, target: str, **folders: int) -> None:
-        if target == store.name:
-            raise PermissionError(1, "Operation not permitted")
-        rename(source, target, **folders)
+    def refused(*_: object, **__: object) -> None:
+        raise PermissionError(1, "Operation not permitted")
 
     monkeypatch.setattr(updater.os, "rename", refused)
     with pytest.raises(PermissionError):
         updater._restore(store, 1, os.geteuid())
-    assert updater.store_format(store) == 2 and journal.read_bytes() == b"the later format's journal"
-    left = sorted(each.name for each in store.parent.iterdir())
-    assert left == [store.name, journal.name, updater.aside(store, 1).name]
+    assert updater.store_format(store) == 2
+    assert sorted(each.name for each in store.parent.iterdir()) == [store.name, updater.aside(store, 1).name]
 
 
 ONE_FORM = "A request is one JSON object on one line, with no member twice."
