@@ -8,9 +8,7 @@ which `just test engine` runs alone, and registers this kit, so that its fixture
   and the XDG folders in the test's own home (conftest.py's `aw_home`, AGENT_WAREHOUSE_HOME), failing stand-ins first
   on PATH and BROWSER one of them, every variable gone but harness.PASSED_ON's and the kit's own, and no connection
   over IP but to loopback; once the test ends, a stand-in that was reached or a connection that was refused fails it;
-- `home`: that home, made;
-- `installed`: until F6a, the folder of Galaxy collections tools/env-run names for that home, planted at
-  requirements.yml's pins (`plant_collections`), which layer 1 holds the checkout's folder to before its child starts.
+- `home`: that home, made.
 
 A test reaches the program through this kit and no other way (tests/unit/test_aw_guards.py reads every test file's
 syntax tree for one):
@@ -24,6 +22,9 @@ syntax tree for one):
 - `aw_at_a_terminal(*words, home=...)`: the same at a pseudo-terminal of its own (`harness._at_a_pseudo_terminal`);
   with `background=True`, in a process group of its own that is never the terminal's foreground, as a shell's `aw init
   &` starts it, under a session leader of the kit's own that ends it, and fails the test, where the terminal stops it;
+  with `layer1=Layer1(play, connections)`, the run's system play swapped for a play of the test's own and each machine
+  reached over F3's test-only local connection, as test_aw_configure.py's Swapped does in the test's own process, so
+  that a stop of layer 1's child goes through the run's own ladder (`SWAPPED`, the kit's alone to start);
 - `run_launcher(*words, home=...)`: the launcher at the checkout's top, aw, which runs tools/aw, run by its path as a
   person runs it, in run_aw's environment and with the suite's own Python as PYTHON unless a test names another: this
   checkout's, a link to it, or a copy of it in a checkout a test made, and never this checkout's asked to install;
@@ -302,56 +303,6 @@ def home(aw_home: Path) -> Path:
     return aw_home
 
 
-# ---------------------------------------------------------------- the checkout's Galaxy collections, until F6a ----
-
-
-def collections_folder(env: Mapping[str, str]) -> Path:
-    """The folder of Galaxy collections this checkout's tools/env-run --collections names for env's HOME and
-    XDG_DATA_HOME, asked as layer 1 asks it (given PATH, HOME and XDG_DATA_HOME alone)."""
-    found = subprocess.run(
-        [str(harness.REPO / "tools" / "env-run"), "--collections"],
-        env={name: env[name] for name in ("PATH", "HOME", "XDG_DATA_HOME") if name in env},
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=True,
-    )
-    return Path(found.stdout.removesuffix("\n"))
-
-
-def requirements_pins() -> dict[str, str]:
-    """Each Galaxy collection this checkout's requirements.yml pins, by its name, at its version: read here, by the kit
-    itself, never through the code a test holds."""
-    import yaml
-
-    listed = yaml.safe_load((harness.REPO / "requirements.yml").read_text())["collections"]
-    return {entry["name"]: entry["version"] for entry in listed}
-
-
-def plant_collections(folder: Path, pins: Mapping[str, str] | None = None) -> Path:
-    """folder made a folder of Galaxy collections that holds, for each collection of pins (requirements.yml's, by
-    default) at its version, its MANIFEST.json alone, as ansible-galaxy writes and reads an installed one's: what layer
-    1 holds the checkout's folder to until F6a, and what today's tools/check collections passes too. It holds no
-    module: the system play does not load from it."""
-    for name, version in (requirements_pins() if pins is None else pins).items():
-        namespace, short = name.split(".")
-        where = folder / "ansible_collections" / namespace / short
-        where.mkdir(parents=True, exist_ok=True)
-        info = {"namespace": namespace, "name": short, "version": version, "dependencies": {}}
-        (where / "MANIFEST.json").write_text(json.dumps({"collection_info": info, "format": 1}))
-    return folder
-
-
-@pytest.fixture
-def installed(home: Path) -> Path:
-    """The folder of Galaxy collections tools/env-run names for this test's home, planted at requirements.yml's pins
-    (plant_collections): until F6a layer 1 holds the checkout's folder to them before its child starts, so a test that
-    runs layer1.run with no folder of collections of its own asks for this one (pytest.mark.usefixtures). F6a takes it
-    out with the check."""
-    return plant_collections(collections_folder(os.environ))
-
-
 # ---------------------------------------------------------------- tools/aw run as a person runs it ----
 
 
@@ -536,6 +487,46 @@ code = os.waitstatus_to_exitcode(status)
 sys.exit(code if code >= 0 else 128 - code)
 """
 STOPPED = re.compile(rb"aw_kit: the run in the background was stopped by signal (\d+)")
+# tools/aw run with its system play swapped and layer 1 handed F3's test-only local connection (Layer1): the words after
+# the given JSON are tools/aw's path and its own, which it is run with, as itself, once the two are patched in.
+SWAPPED = r"""
+import json, runpy, sys
+from pathlib import Path
+
+given, program = json.loads(sys.argv[1]), sys.argv[2]
+lib = str(Path(program).resolve().parents[1] / "lib")
+sys.path.insert(0, lib)
+from claude_vm import plugin
+
+plugin.own(lib)
+from claude_vm.guest import layer1, system
+
+play = Path(given["play"])
+system.PLAY = play
+layer1.PLAY_NAMES = {**layer1.PLAY_NAMES, play: system.NAMES}
+real = layer1.run
+
+
+async def run(job, target, play, variables_file=None, **more):
+    assert "test_connection" not in more and "test_collections" not in more, more
+    more["test_connection"] = given["connections"][target.identity]
+    return await real(job, target, play, variables_file, **more)
+
+
+layer1.run = run
+sys.argv = sys.argv[2:]
+runpy.run_path(program, run_name="__main__")
+"""
+
+
+@dataclasses.dataclass(frozen=True)
+class Layer1:
+    """Layer 1 as a run of aw_at_a_terminal takes it: play, a play of the test's own in its own folder, in the system
+    play's place, and by each machine's identity the host variables of F3's test-only local connection on it
+    (aw_machine.layer1_host). The real roles converge only in molecule/system/, never here."""
+
+    play: Path
+    connections: Mapping[str, Mapping[str, object]]
 
 
 def aw_at_a_terminal(
@@ -545,6 +536,7 @@ def aw_at_a_terminal(
     cwd: Path | None = None,
     first_on_path: Iterable[str | Path] = (),
     background: bool = False,
+    layer1: Layer1 | None = None,
     **terminal,
 ) -> tuple[int, bytes]:
     """Run tools/aw with words at a pseudo-terminal of its own, from cwd (home unless given), in run_aw's environment
@@ -552,10 +544,17 @@ def aw_at_a_terminal(
     harness._at_a_pseudo_terminal: the window's size, what to type (act), the timeout, the poll and what to explain of a
     run that hung. With background, the run is in a process group of its own, never the terminal's foreground, under a
     session leader of the kit's own (BACKGROUND): one the terminal stops (SIGTTOU, SIGTTIN) is ended, and fails the
-    test. One that reached a stand-in fails the test."""
+    test. With layer1, its system play and layer 1's connection are the test's (Layer1, SWAPPED). One that reached a
+    stand-in fails the test."""
     where = Path(cwd) if cwd is not None else home
     built = environment(home, env, first_on_path)
     argv = _argv(words, AW, where)
+    if layer1 is not None:
+        given = {
+            "play": str(layer1.play),
+            "connections": {key: dict(value) for key, value in layer1.connections.items()},
+        }
+        argv = [sys.executable, "-I", "-c", SWAPPED, json.dumps(given), *argv[2:]]
     if background:
         argv = [sys.executable, "-I", "-c", BACKGROUND, *argv]
     rc, output = harness._at_a_pseudo_terminal(argv, where, built, **terminal)

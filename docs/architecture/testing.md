@@ -116,7 +116,16 @@ again at its teardown, a `PATH` that finds this machine's own programs ahead of 
 test's own programs, a stand-in `ssh` say, goes first in its own process by `engine_guard.first_on_path(dir)`, held to
 the test's own directory as a run's `first_on_path=` is. pytest makes a fixture wider than one test before the guard
 holds and ends it after the guard lets go, so every such fixture of an engine file is named, with why, in
-`test_aw_guards.py`'s `WIDER_THAN_A_TEST`.
+`test_aw_guards.py`'s `WIDER_THAN_A_TEST`. Another autouse fixture of `conftest.py`'s, `drainwatch`, fails any test,
+of either suite, that makes a draining change of a pseudo-terminal's settings (`TCSADRAIN`, `TCSAFLUSH`) in its own
+process while the master it opened holds output nothing reads: macOS waits there until the master has read it all,
+where Linux returns at once, so such a test would hang on macOS alone. It looks on Linux only: on macOS `FIONREAD` on
+a master counts what its slave has not read, never the slave's output. Each master the test opens is watched by its
+terminal's name, and a change that still finds output unread after two seconds, which another thread reading it
+would have taken, is the failure. What macOS writes there and Linux does not is made too: an end of input (Ctrl-D) typed
+at the master while the terminal is canonical and echoes is echoed as `^D` on macOS alone, so on Linux the watch writes
+that echo at the slave, as macOS makes it: decided by the mode the moment it is typed, and written before it. It then gives back the hold of the terminal `tui/live_region.py` keeps for the
+process, which a region a test started and never finished would leave to the next test.
 
 A test reaches `tools/aw` through the kit alone. `run_aw` runs the program under `python -I` in an environment built
 from `harness.PASSED_ON`'s names and the home's, never the test's whole one, with the same stand-ins first on `PATH`,
@@ -126,7 +135,9 @@ sets `PATH`, `HOME`, `BROWSER`, `AGENT_WAREHOUSE_HOME` or an `XDG_` variable, wh
 of the test's own, a stand-in `ssh` say, goes first on `PATH` by `first_on_path=(dir, ...)`, a folder of the test's own
 directory, ahead of the stand-ins, which stay. An `aw` command a test file names, in a NEXT STEPS line say, is held to
 the one table of verbs and options by `test_commands.py`, so a made-up option fails the suite. `aw_at_a_terminal` runs
-it at a pseudo-terminal of its own; `run_launcher` runs the launcher at the checkout's top, `aw`, by its path in the
+it at a pseudo-terminal of its own, and with `layer1=Layer1(play, connections)` with its system play swapped for a play
+of the test's own and each machine reached over F3's test-only local connection, patched in by the kit's own start
+(`SWAPPED`) before the program runs as itself, so that a Ctrl-C reaches layer 1's child through the run's own ladder; `run_launcher` runs the launcher at the checkout's top, `aw`, by its path in the
 same environment: this checkout's with the suite's own Python as `PYTHON` and never asked to install, or a copy of it in
 a checkout the test made; `imports_of` lists the modules a run loaded (`-X importtime`), or with `module=` what
 importing that one module of the checkout's `lib/` loaded, and `searched_for` is the canary search for a canned secret
@@ -256,7 +267,9 @@ pytest over `tests/unit/`, file by file:
 - **What every live output draws with** (`test_live_region.py`, `test_screen.py`, `test_vt.py`): the
   region against a stand-in `Display` - what is printed above it, a frame cut to the screen, a pause and a
   vars prompt each with the screen to themselves, the route, a screen too small, the echo off on a
-  pseudo-terminal of the test's own - whose `display`, `prompt_until`, `do_var_prompt` and lock it holds to
+  pseudo-terminal of the test's own, and from an interactive shell (`harness._in_a_shell`, a bash at a
+  pseudo-terminal with job control, its history in the test's folder) a Ctrl-Z and a `Ctrl-\` leaving nothing
+  typed on the shell's line or in its history - whose `display`, `prompt_until`, `do_var_prompt` and lock it holds to
   ansible-core's; `Output`, the colour and the words printed to the screen and the log; the lines' cut,
   alignment, palette, bars and durations, none under an hour wider than five characters; and `vt.py`, the small
   terminal the live tests read back through, reading status's and deploy's streams the same cut anywhere. Every
@@ -799,9 +812,17 @@ the role's, at the task named where one is, with a message that matches every pa
 runs the role over it, asserts the failure names the setting and the file, and removes the drop-in
 whatever happened: `AllowTcpForwarding no` sorted before the role's drop-in, `DisableForwarding yes`,
 and a `Match User dev` block sorted last that limits forwarding to the remote direction - the case a
-global `sshd -T` cannot see. Then it runs the role switched off and asserts both files are gone, and
+global `sshd -T` cannot see. Where `/proc/sys` is writable (the container is privileged, and the run
+is told that no virtualisation type is a container's) it runs the role with the watch limit one above
+the kernel's: the run writes the file and applies it; the kernel's own put back by hand stays through a
+second run, which writes and applies nothing; and the kernel's own is left whatever happened. Then it
+runs the role switched off and asserts both files are gone, and
 switched on again for verify, which reads the drop-in, the sysctl file and `sshd -T` (forwarding on,
 converge's keepalive values in effect).
+
+`dev_tools`' converge installs one global npm package, `cowsay`, which verify runs, and its
+idempotence run installs nothing again. The side effect runs the node tasks over it named alone and at
+the version npm lists, and asserts npm was asked to install neither.
 
 `tailscale`'s scenario runs two VMs - one that never had Tailscale and one where it was installed and
 signed in by hand - with the real package and daemon, log upload off, and the stand-in `tailscale` in front
@@ -829,10 +850,20 @@ is. Converge starts the first and, with no port in the container, leaves the age
 effect finds it stopped, gives the role a stand-in for the port and runs its services again, and verify
 finds both running.
 
-Last, the side effect puts a line of the user's own into `/etc/tmux.conf` and runs the tmux tasks with
+The side effect then puts a line of the user's own into `/etc/tmux.conf` and runs the tmux tasks with
 `common_tmux_settings: []`, which takes the block out and leaves that line alone, then as converge ran them.
 Verify finds the block back beside the user's line, the file still 0644, and a tmux of its own loading the
 file with no error and each setting in effect, the user's among them.
+
+Last, the side effect adds the person's keys over a keys file that holds more, through a `~/.ssh` that is a link
+to a folder of the user's open to all: both lines of the listed key, the first with options in front and another
+comment, become the listed form, the line of a key not on the list is kept (directly before one of them, which a
+pattern that reached over a line's end would take in) and so is a line of the key commented out, a real key's line
+becomes its listed form, whose options hold a backslash, as written, the folder the link names is made 0700 and the
+file 0600, the user's, and a second run changes nothing. Converge lists that real key too, whose base64 holds `r`,
+`n` and `+`. A
+listed key that is no public key is refused, and so are an item of two lines, one commented out and a key listed
+twice. Then `~/.ssh` is put back as converge left it, for verify to find the listed key there.
 
 `proxmox_vm`'s scenario is the interesting one: it runs against the fake PVE API and asserts the VMID
 came from Proxmox (9001, the next free one) and that the address came from the VM's own NIC —
@@ -864,11 +895,17 @@ The `system` scenario runs no play of Molecule's own on its container. Its `conv
 writes the play's variables through `lib/claude_vm/guest/system.py`, files a made-up key under the machine's identity
 (layer 1 asks for one, and the test-only connection never reads it), and starts layer 1's child through `layer1.run`
 with its test-only connection, `community.docker.docker` to the container, and the folder of collections the
-scenario's own Ansible was given, which the configuration names in place of the checkout's own folder (the product's
-until F6a, [§16.10](engine.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)). The task is changed exactly
+scenario's own Ansible was given, which the configuration names in place of its empty one (the product's needs none,
+[§16.10](engine.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)). The task is changed exactly
 when the play changed something, so that the idempotence stage holds the second converge to no change; `verify.yml`
 reads the driver's record of each converge, the first having changed the container, then what the three roles left
-there.
+there. Between them, `side_effect.yml` holds the person's keys
+([§16.10](engine.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "A person's keys"): two keys the list does
+not name put on the account, one commented out too and two lines of the second whose comment or forced command names the
+listed key, are kept by a third converge that changes nothing; then `molecule/system/remove_key.py` takes the first off
+through `guest/keys.py`'s `remove` whole, its two roads to the machine that need an SSH server swapped for the
+container's (the keys file read by `docker exec` as the account, and layer 1's child given its test-only connection as
+the account), and every other line, the file's mode and the listed key stay.
 
 The `provision` scenario's checks are four files `verify.yml` imports in turn: `seeds.yml`, the fixtures
 below; `fleet.yml`, discovery, `just status`, the playbooks where they must refuse or report, `destroy.yml` and
@@ -1120,6 +1157,13 @@ stdout and stderr for a failure message (Molecule prints task failures to stderr
   success, as Proxmox counts it, its change made: its exit status `WARNINGS: <n>`, its log each as `WARN:` and then
   `TASK WARNINGS: <n>` (`TASK_WARNINGS_STATUS`, `TASK_WARN`, `TASK_WARNINGS`, from Proxmox's source, for experiment 6 to
   confirm). Today's own tests of the fake and the scenarios that run it hold it for today's product.
+- A call whose answer is outstanding, as a slow host's is: `PUT /api2/json/fake/hold?suffix=&methods=&param=` has the
+  next request of those methods (`PUT` by default) to a path ending with `suffix`, carrying `param` where one is given,
+  done as any other and its answer held back: the fake writes `held` in its state directory once the request is done,
+  its method and path in it, and answers when the test makes `release` there (60 s at most), removing both. Holds armed
+  one after another are taken in order, each looked for once the one before has held its request, so that a test lets
+  one call through and holds the read after it. Since the fake answers one request at a time, nothing else is answered
+  meanwhile; a run stopped while the answer is held is what `tests/unit/test_aw_create.py` shows with it.
 - What `just status` reads is shaped by that version, as Proxmox VE's own: from 9 the listing carries
   `memhost` and `rrddata` the `pressure*` fields, and a day is 1440 points; on 8 it is 70. A clone's config
   carries the template's meta `ctime`, as a real one does; its disk's `ctime` in the storage's content is when it

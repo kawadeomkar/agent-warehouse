@@ -262,7 +262,8 @@ lib/claude_vm/cli/                aw, the program: the command line read against
                                   main.py, the entry tools/aw runs; parse.py, the words read with argparse; habits.py,
                                   today's habits, deploy's question among them; before.py, RunWords, the run's own
                                   words; dispatch.py, a verb handed to its handler or refused; help.py, aw help's two
-                                  levels from the table; reference.py, the command reference's tables from it
+                                  levels from the table; reference.py, the command reference's tables from it;
+                                  mcp_backend.py, the agents' tools' schemas and command lines, from the table
 lib/claude_vm/engine/             the workflows, one module a verb, in place of the playbooks; record.py, a VM's record,
                                   typed, read from its notes and written there under Proxmox's digest; certificate.py,
                                   the API's certificate worked out with no credential: an anchor where the computer's
@@ -273,8 +274,12 @@ lib/claude_vm/engine/             the workflows, one module a verb, in place of 
                                   refused, and the Owned of each a changing read may change; access.py, the one list of
                                   what init makes on a host, the check of each against what is there, and the script
                                   that makes them, rendered; create.py, a VM made or resumed: cloned, recorded, set,
-                                  started, its host key filed; deploy.py, deploy's handler, each stage refused but those
-                                  built
+                                  started, its host key filed; configure.py, a VM configured, the frame: reached, its
+                                  system layer run by layer 1, its home read, its stage written; deploy.py, deploy's
+                                  handler, each stage refused but those built; destroy.py, destroy's handler: the names
+                                  confirmed, each VM read again and deleted with its disks; confirm.py, the one validator
+                                  of the names that confirm a deletion; report.py, what a run says of a machine and,
+                                  straight after, its NEXT STEPS record
 lib/claude_vm/pve/                the typed Proxmox VE client, and the one table of each call's privilege; client.py,
                                   Proxmox, the one class that sends the token, and its reads and writes; answers.py,
                                   each answer's frozen record and its parsing function; pin.py, the connection the token
@@ -323,7 +328,9 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   ansible/callback_plugins/aw_events.py, its stdout callback, each event of the
                                   play a line of JSON on that pipe; system.py, the system play (playbooks/system.yml),
                                   its parts, and its variables' writer, which refuses what the engine cannot serve yet;
-                                  wiring.py, the play's variables for one machine, a pure function of the settings
+                                  wiring.py, the play's variables for one machine, a pure function of the settings;
+                                  keys.py, one key taken off a machine's account by its fingerprint, through a
+                                  one-task play of its own, plays/remove_key.yml
 lib/claude_vm/control/            the add-on's, with a control VM only: nothing of the base writes here
 lib/claude_vm/secret.py           the new engine's Secret: a value shown as a mark wherever it is shown, never pickled
                                   or turned into JSON, read only by reveal() in the modules a test names (§16.1)
@@ -407,7 +414,8 @@ molecule/
   configure/                      configure.yml end to end in a container
                                   (in both, group_vars/all/defaults.yml is a symlink to the real one; keep it a git checkout)
   system/                         the new engine's system play in a container, converged by its layer-1 child from
-                                  converge.py, the scenario's driver, over the child's test-only connection
+                                  converge.py, the scenario's driver, over the child's test-only connection; its
+                                  side effect a key kept and one taken off by remove_key.py, through guest/keys.py
 .config/molecule/config.yml       driver, shared provisioner settings, the dependency step off
 .config/ansible-lint-rules/       agent_warehouse_module_utils.py, no rule: puts playbooks/module_utils/ on the
                                   path in ansible-lint's own process, where its args rule imports the modules in

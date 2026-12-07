@@ -116,7 +116,9 @@ order help lists them, today's thirteen and `release` and `cancel`: the base's a
 which adds its row when it is built. Each row is a `Verb`: its group and its sentence; its `Words`, what the usage calls
 one, whether it takes several, the name the handler receives them by, their pattern and help, and side by side whether
 the verb needs its one word (`needed`: `code`'s VM and `release`'s machine, which a usage line shows without brackets)
-and whether the words are no word to give (`refused`: `init`'s and `mcp`'s, which refuse any); its `Option`s; the codes
+and whether the words are no word to give (`refused`: `init`'s and `mcp`'s, which refuse any), and whether an agent's
+tool needs a word the terminal does not, where none would reach what nobody named (`agent_needed`: `destroy`'s names,
+the default VM, and `cancel`'s job, the one job that runs); its `Option`s; the codes
 of the rules between its options (`deploy.4`, `check.names.1`), which the one check runs in that order; its handler, as
 `module:function`, or none while no change has built the verb, and then the card that builds it; the locks a run of it
 takes, one of `machines`, `fleet`, `none` or `words`, where the kind depends on the words given (16.8, `lock_sets.py`);
@@ -290,21 +292,21 @@ that a value, an option or a closing mark follows. Its one exception is `cli/dis
 constant (`program`, `_program`, `PROGRAM`), by any name a module binds to the printer or imports from it; only the
 printer and the check name a sentence's field `program`; the check's `command`, the program and a verb, is used only by
 the modules that refuse (the check, the printer, `cli/parse.py` and `cli/dispatch.py`) and by help, for its usage
-lines and the program its closing paragraph names, each named with why, by any name a module binds to the check, its
-package or the function; every use of `line` or `argv`, through any name or a `functools.partial`, says `refused`;
-and a printer's line is never extended: a call of `line` or `argv`, of `said` whose sentence is one field (`"{line}"`)
-or ends, but for spaces, in a field a `Line` fills (`"run {line}"`: one of `LINES`', or one given at the call in a
-mapping written there), of a function of the module's own that returns one, a name bound to one in the same function,
-an f-string that ends in one, what hands one on (`str` of it, a subscript or a slice of it, its `strip`, `lstrip`,
-`rstrip`, `ljust`, `rjust` or `center`, any function of `textwrap` given it first, by any name), and lines joined by a
-newline, which end in their last, is never an operand of `+` or `%`, an element of what a `%` template takes, added
-to, anywhere in what `join`, `format` or `format_map` takes, or an argument of `print` but the last (`print` joins its
-arguments with a space), is never edited by its `replace`, and in an f-string is followed by the string's end,
-punctuation or a word of prose (letters alone, no verb of the table's, no word that starts with `-` before the next
-punctuation), never by a field; an f-string that holds one anywhere is never an operand of `+` or `%` or an argument of
-`print` but the last, and a sentence that ends in one is a line, words before it or not. Lines each on a line of its
-own are whole: a `join` whose separator is a newline alone, of a list or tuple written there whose every item is a
-line, or of a comprehension of lines, and a line with a newline added, the one argument of a `write`
+lines and the program its closing paragraph names, each named with why (`COMMAND_USERS`), by any name a module binds to
+the check, its package or the function; every use of `line` or `argv`, through any name or a `functools.partial`, says
+`refused`; and a printer's line is never extended: a call of `line` or `argv`, of `said` whose sentence is one field
+(`"{line}"`) or ends, but for spaces, in a field a `Line` fills (`"run {line}"`: one of `LINES`', or one given at the
+call in a mapping written there), of a function of the module's own that returns one, a name bound to one in the same
+function, an f-string that ends in one, what hands one on (`str` of it, a subscript or a slice of it, its `strip`,
+`lstrip`, `rstrip`, `ljust`, `rjust` or `center`, any function of `textwrap` given it first, by any name), and lines
+joined by a newline, which end in their last, is never an operand of `+` or `%`, an element of what a `%` template
+takes, added to, anywhere in what `join`, `format` or `format_map` takes, or an argument of `print` but the last
+(`print` joins its arguments with a space), is never edited by its `replace`, and in an f-string is followed by the
+string's end, punctuation or a word of prose (letters alone, no verb of the table's, no word that starts with `-` before
+the next punctuation), never by a field; an f-string that holds one anywhere is never an operand of `+` or `%` or an
+argument of `print` but the last, and a sentence that ends in one is a line, words before it or not. Lines each on a
+line of its own are whole: a `join` whose separator is a newline alone, of a list or tuple written there whose every
+item is a line, or of a comprehension of lines, and a line with a newline added, the one argument of a `write`
 (`out.write(line + "\n")`). And a sentence `said` says is never built at its call (by `+`, `%`, an f-string, `join` or
 `format`), and in a literal one, or a constant of its module's, each field a `Line` fills (given at the call, from
 `LINES`, or each field, where the call gives its values otherwise than as a mapping written there) is followed as a
@@ -365,15 +367,20 @@ once it is built; that server runs `aw` as a child for every run.
 (`--attended`, the hidden `--detached-run`), then the verb, then its words and options, split by
 `argparse` into the table's slots for the one verb typed only. No verb is `help`, as `just` alone lists the recipes.
 `argparse` is set as the design requires: abbreviations off, so a prefix of an option is an option the verb has not
-got; its own help off; its errors raised rather than printed and exited on; and its colours off from Python 3.14. An
+got; its own help off; its errors raised rather than printed and exited on; its colours off from Python 3.14; and which
+word that starts with `-` and a digit it takes for a negative number, and so for a value, is Python 3.13's rule on every
+Python (`-1`, `-.5`, `-1.5`; any other is given with `=`), read where a word is parsed, each argument group testing an
+option string by its own matcher, as no option of the table looks like a number. An
 option is taken as `--long value` and as `--long=value`, which is how a value that starts with `-` is given, and is
 given once, but for `--set`, given once for each setting, and `-v`, counted. `--`, which elsewhere ends the options, is
 refused wherever it stands, before `argparse` sees it, in a sentence that says how a value that starts with `-` is
 given: no verb takes a word that starts with `-`, and `argparse`'s intermixed parse would drop it and read the words
-after it as options all the same. Every verb whose run is a job gets
-`--detach`, from the table's column, and no other verb has it. The values, only those given, then go through the one
-check (16.2). Anything refused raises `Refused` with one sentence of the project's own, which names the option where
-one was wrong and never a value or a verb typed: no text of `argparse`'s, no usage block, no exit status of its own.
+after it as options all the same. That has `argparse`'s own two exceptions, on every Python: a word with a space in it
+(`--value '-1 x'`) and a lone `-` are taken as a word or a value, and each then meets its pattern. Every verb whose
+run is a job gets `--detach`, from the table's column, and no other verb has it. The values, only those given, then go
+through the one check (16.2). Anything refused raises `Refused` with one sentence of the project's own, which names the
+option where one was wrong and never a value or a verb typed: no text of `argparse`'s, no usage block, no exit status
+of its own.
 
 **Today's habits: `habits.py`.** After the check, as ordinary code, a VM's name with `_` is taken with `-` and said in
 today's words, `alpha,beta` is two names as two words are, an empty one dropped, and a verb that takes one name refuses
@@ -428,18 +435,29 @@ any. A second word is refused by the one check (`help.1`), and a word that is no
 which never says it. The usage lines are help's own, after the check's `command`, the program as it was started and the
 verb as the printer writes them; the closing paragraph names the program the same way, never cut where it is wrapped;
 a whole command line it prints, for a person to paste (the closing paragraph's example, `aw host`, the table's
-sentences' commands), comes from the printer. Help names no part of the program itself. A usage line shows a verb's
-word without brackets only where the table says the verb needs it (`Words.needed`: `code` and `release`), and none for
-the words of a verb that refuses any (`Words.refused`). `reference.py`'s `commands()` writes the tables of the command
-reference from the same functions, in the form `tools/docs.py` writes them from the `justfile` today: a table for each
-group of verbs, `help` aside, with a row for each verb, each of its options and its words, and one of the options given
-before any verb, each cell escaped as `tools/docs.py` escapes one. The cell of a value the table holds to a pattern ends
-as help's row does, with what the value may be in words, and then gives the pattern itself, as its definition, in code:
-a code span, or an HTML code element with `&#124;` for each `|` where the pattern has one, as `tools/docs.py` writes a
-setting's value with one, since a `|` splits a GitHub table's cell and an escaped one inside a code span shows its
-backslash on the site. Nothing calls it before the cutover, which points `tools/docs.py` at it. `help.py` imports the
-standard library and `schema/`, the printer among it; `reference.py` those and `help.py`; and `aw help` loads nothing of
-the engine.
+sentences' commands), comes from the printer. Help names no part of the program itself. Every row is wrapped at one
+width for the whole of help, the terminal's columns (`COLUMNS` first, as `shutil.get_terminal_size` reads them), at
+most `WIDTH` (110, longer lines being hard to read) and at least `NARROWEST` (72, below which the left column leaves
+too little), and `WIDTH` where there is no terminal to ask (a pipe, a file, a test): in `aw help` each verb's row and
+each row of the options before any verb, in `aw help <verb>` its doc, each option's row and the words' row, and the
+closing paragraph's sentences, each by the one function that wraps, the lines after a row's first indented to where
+its text starts. A line breaks only at a space, and never inside a hyphenated word, a command a sentence names (the
+printer's line, the program at its start), an option and the word after it where it takes a value
+(`--only configure`, `--set <name>=<value>`), a word and an option that follows it (`ansible-playbook --check --diff`),
+or a form's example (`e.g. 8`): a line is longer than the width only where one such piece stands alone on it. What a row
+says does not change, only where its lines break. The usage line is not wrapped, a form of the command whole; nor is a
+refusal, one line on standard error that a script and an agent read whole, nor the reference. A usage line shows a
+verb's word without brackets only where the table says the verb needs it (`Words.needed`: `code` and `release`), and
+none for the words of a verb that refuses any (`Words.refused`). `reference.py`'s `commands()` writes the tables of the
+command reference from the same functions, in the form `tools/docs.py` writes them from the `justfile` today: a table
+for each group of verbs, `help` aside, with a row for each verb, each of its options and its words, and one of the
+options given before any verb, each cell escaped as `tools/docs.py` escapes one. The cell of a value the table holds to
+a pattern ends as help's row does, with what the value may be in words, and then gives the pattern itself, as its
+definition, in code: a code span, or an HTML code element with `&#124;` for each `|` where the pattern has one, as
+`tools/docs.py` writes a setting's value with one, since a `|` splits a GitHub table's cell and an escaped one inside a
+code span shows its backslash on the site. Nothing calls it before the cutover, which points `tools/docs.py` at it.
+`help.py` imports the standard library and `schema/`, the printer among it; `reference.py` those and `help.py`; and
+`aw help` loads nothing of the engine.
 
 **The launcher: `aw`.** At the checkout's top, in POSIX `sh`, the launcher finds its checkout from its own path, every
 link to it followed and the folder made by its physical path (`cd -P`), so that a relative link in a folder that is
@@ -476,7 +494,8 @@ being one `PATH` must name (`mkdir -p ~/.local/bin && ln -s <checkout>/aw ~/.loc
 as a shell reads it back), and writes nothing outside the checkout for it.
 
 `tests/unit/test_aw_cli_parse.py` holds all of it: every option of every verb in both spellings, the refusals and that
-none says a value or has a usage block, `--detach`, `default_vm`, `RunWords`, in `run_words` and in the program, the
+none says a value or has a usage block, a negative number by 3.13's rule and `argparse`'s two exceptions each held to
+its pattern, `--detach`, `default_vm`, `RunWords`, in `run_words` and in the program, the
 dispatch's refusals, what a refusal imports, and the launcher run in checkouts the test makes, with a stand-in `uv`,
 through links, from folders whose version manager picks another Python or that hold a planted module, and with a
 `PYTHON` that is no virtualenv's or cannot be run; every line it says that names a path or the program said as it is,
@@ -485,10 +504,13 @@ sentences with the program as the printer quotes it, a path typed that starts wi
 it. `tests/unit/test_aw_cli_rules.py` holds the rules and `deploy`'s
 question: every rule is named by the verbs whose rows run it; each refusal of a rule or a habit, and each of the
 parser's own, is run through the launcher, the words, status and sentence of each written there; each case of a rule is
-refused by the rule its code names, and each of the parser's own is the parser's sentence in the test's process too;
+refused by the rule its code names, each case of a habit says its habit's sentence, and each of the parser's own is the
+parser's sentence in the test's process too;
 `--repos`' 2000 characters taken and 2001 refused; each name the names habit splits a verb's words into held to the
 pattern, through the launcher and with the pattern narrowed, as `host --for`'s are; no rule says back a value that may
-be a secret, and one it says back has met its pattern first; the check answers alike as words and as JSON; the question
+be a secret, over every case of a rule with each value of free text its verb takes (held to `text`, `assignment`,
+`path` or `secret_file`) typed as one, and one it says back
+has met its pattern first; the check answers alike as words and as JSON; the question
 is asked at a pseudo-terminal, typed and with none; and no file of the tree names the recorded command line of v2.7.0,
 which no test holds `aw` or the `justfile` to.
 The printer's own test is 16.2's.
@@ -501,10 +523,14 @@ and of the maps `tests/unit/test_aw_cli_words.py` writes by hand, with the examp
 row and in the refusal of a value outside it alike, `--attended` before any verb among them, and none for the words of a
 verb that refuses any, never the pattern itself, and no empty default; `--set`'s row naming its placeholder, never
 `name=value`; `release`'s rows saying one adopted machine; an option of a later card's left out; `[options]` in the
-listing; through `tools/aw` and the launcher, `control` refused as no verb; what each imports; and that the reference
-gives a row for every verb but `help`, every option but a later card's and the words, each value held to a pattern with
-its words and then its pattern as code, and no row split by a `|` or a code span holding one; and escapes a cell as
-`tools/docs.py` does.
+listing; help as wide as its terminal, `COLUMNS` first, between 72 and `WIDTH`, and `WIDTH` with none; with no terminal
+and at 80 columns, every row of the listing and of every verb joined again equal to the row unwrapped, its lines after
+the first at its text's column, and at every width from 72 to `WIDTH` no line broken inside a piece and none longer
+than the width but one piece, the program as `aw` and from a path with a space; a refusal and the reference unwrapped;
+the tests that read a row's end reading it joined again; through `tools/aw` and the launcher, `control` refused as no
+verb; what each imports; and that the reference gives a row for every verb but `help`, every option but a later card's
+and the words, each value held to a pattern with its words and then its pattern as code, and no row split by a `|` or a
+code span holding one; and escapes a cell as `tools/docs.py` does.
 `tests/unit/test_aw_cli_imports.py` holds the quick commands to what this section says they import: `aw` alone, help,
 `--version`, a refusal of each kind, and the reads `logs`, `cancel`, `host`, `settings` and `status`, each read once its
 verb has a handler and skipped by name until then, run through the launcher of a checkout the test makes with a fleet of
@@ -524,7 +550,8 @@ of the wrong type are each refused first, never said back, and once the vault is
 secrets is refused too. The host is the one `fleet/hosts.py`'s `reach` picks; its token's secret is read from the vault
 at each run and goes into the API's one header, and its certificate is always checked: against the anchor the host
 keeps, else this computer's certificates. That header is the one the new engine writes outside the Proxmox client,
-for today's engine's reader, until G16 moves status's reads to the client. Status's own ssh options open no shared
+for today's engine's reader, whose GETs alone, with no redirect followed, are every read aw status makes. Status's own
+ssh options open no shared
 connection, where today's did: only the SSH runner's `ensure` opens a master, so a probe rides one that is open. Nothing
 of 1.x's is named, and nothing is kept but apt's answers for a VM, in the host's folder of the fleet's state
 (`fleet/paths.py`'s `status_cache`). `cli/status.py`'s `main` is the handler:
@@ -532,13 +559,73 @@ a refusal is said before the engine starts, and the run then ends as a read that
 the loader as a parameter, today's `settings.load` unless given, so `tools/status` passes nothing new; and every wait
 of its main thread on the API's answers and on the probes takes slices, as `_off_main`'s does, so a Ctrl-C lands within
 one even where a signal wakes no wait of a lock (macOS). `status_inputs` imports nothing of today's status, and
-`cli/status.py` takes one name of it, `run`. Until card G16, the table names no handler for `status`, the lines a
-report says name `just`, and one host is read: reading every host at once, a child each as `tools/status` does, needs
-the word that starts the child. `tests/unit/test_aw_status_inputs.py` holds `load` equal to today's `settings.load`,
+`cli/status.py` takes one name of it, `run`. One host is read: reading every host at once, a child each as
+`tools/status` does, needs the table's word that starts the child, and is not built.
+
+The engine takes the reader of the fleet as a parameter beside the loader, today's `Tagged` unless given, and the
+program its own messages name, `just` unless given, so `tools/status` passes nothing new and prints what it prints. aw
+status gives it `cli/status_pool.py`'s `Pool` and `aw`, and its settings give every command the model and the drawing
+name printed whole by the printer, with the host's flag (`status_inputs.lines`, read by `status/model.py`'s
+`printed_line`, each VM's name put in its place), so that no line of aw's is written by hand. The fleet is the pool's
+members, never a tag: each one's configuration is read before a VM is drawn and judged by `pve/ownership.py`'s one rule
+(`Member.read`, `refusal`), with the members that carry its UUID as its twins, templates among them, found by
+`ownership.twins`, the one function the engine's reader calls too, so that status and every verb that changes a VM never
+part; a member on a node that is down cannot be read, so it is never judged and never a VM of the report, only one
+"unread" line; a member the rule refuses is a line of its own (one with no record says it is not this fleet's, never
+changed, and gives the `destroy` line that deletes it under `destroy_allow_unrecorded`), and one whose configuration the
+token may not read is not read. A record's job that is no job's ID is a problem line, never a `logs` line. Its record
+gives what today's tags gave: its stage, its own repositories, whether it joined the tailnet, whether it was made with a
+size of its own; an unapplied change is shown "not known" while the record keeps no digest to compare, and the template
+is judged by `pve/template.py`'s `judge`. A VM this computer has filed no host key for is never dialled (status takes
+none): its SSH sections are one line, naming the run that files its key. A job a VM's record names that this computer
+has no record of is said as another computer's run, and one of this computer's that was lost as lost, each with its `aw
+logs` line. Under `proxmox_audit_scope: node` a storage lists another VM's disk only where the token holds
+`VM.Config.Disk` on it, which the grant on `/vms` does not give: so each VM outside the pool's configuration is read,
+after every read of the fleet's and only where the storage or capacity section is asked for, and only each disk's
+storage and size are kept of it, so the storage's figure is a floor, and says so. Under `pool` they are not read at all,
+the node's other VMs are shown empty and one line says so. Every line a report says names `aw`, each the printer's; the
+JSON document gains `known_at`, the run's own time.
+`tests/unit/test_aw_status_pool.py` holds it against the fake: the same report as `tools/status` on the same VMs, one
+fleet by its tags and the other by its pool and records, but for the commands, `known_at` and `unapplied`; GETs alone;
+each new line; two hosts; both scopes; and nothing of a VM outside the pool but its disks' sizes in the report, the
+JSON or the log.
+
+`tests/unit/test_aw_status_inputs.py` holds `load` equal to today's `settings.load`,
 difference by difference with why, for E4's fleet folder beside the example files and with a setting of each file's
 and each secret set, and the refusals; `tests/unit/test_aw_status_hosts.py` holds a fleet of two hosts, each read with
 its own API, token and settings; `tests/unit/test_aw_status_live.py` runs `aw status --json` against the fake beside
 `tools/status --json`, and a Ctrl-C while `read_fleet` waits on a probe and on the API's answers.
+
+**The agents' tools: `cli/mcp_backend.py`.** The new backend of the agents' server, beside today's
+`lib/claude_vm/mcp/recipes.py` ([§7.12](custom-code.md#712-libclaude_vmmcp--the-mcp-server)), which stays until the
+cutover: it is no module of `mcp/`, since nothing of today's imports the new side (16.1). `tools()` lists the sixteen
+tools: one for each tool the table's column `tools` names (`settings` and `settings_set` both run `settings`, `hosts`
+runs `host`), and the server's own reads of the state folder's jobs, `log`, `jobs` and `job`, which run no verb. A
+tool's schema is a small function of its verb's row (16.2): one flat object, `additionalProperties` false, a property
+for each option and the verb's words whose fate for that tool is `property`, with exact JSON types (a string, a
+boolean, a list of strings for several words), the table's pattern as `^(?:<text>)$`, since a JSON Schema pattern is not
+anchored, and the table's help said through `said` with its form as the description; a word the verb needs (`code`'s,
+`release`'s) or its tool does (`agent_needed`: `destroy`'s names, `cancel`'s job) is required, and refused when none is
+given, so that no default is implied through an agent, and a tool whose verb's run is a job has the server's own `wait_seconds` beside them. The
+module holds no fate, reason or tool's name of its own: a fate the table does not write for a tool raises `Unfated`,
+naming the verb, the word and the tool. `command(tool, arguments, given)` is the command line a call runs, the
+printer's `argv` with `refused` false, so `settings_set`'s value reaches the run: each value one argument word, never
+through a shell; each fixed value the table writes (`--json`, `init --no-prompt`, `--detach` on every verb whose run
+is a job), and in `given` those the server works out for each call (`--confirm`'s names, `--attended`), each a value
+(an empty one is the server's fault, `TypeError`, since `--confirm=` with no names would reach the default VM), the only
+words before the verb, since `aw` reads its settings from the fleet's files. A call is refused with `Refused`, before any
+child starts and in a sentence for the agent: an argument the tool does not take, with the table's reason (`--set`,
+`-v`, `--adopt`, `logs --follow`, which would wait until the job ends, and the rest); a verb's word that starts with
+`-`, which `aw` would read as an option, while an option's value that does is written `--long=value`, one word; then
+what the one check refuses, its rules among them (`settings.5` refuses `settings edit` beside `--json`, which both settings
+tools give, so neither opens an editor on the person's screen), so that the printer's words that the program is at fault are never
+said of an agent's value; and last a line the printer will not write, its `Unwritten` said as the refusal. It imports
+`schema/` and the standard library alone. `tests/unit/test_aw_mcp_tools.py` carries `test_mcp_tools.py`'s holds against
+the table: every verb a tool or a reason, every option and word one fate for each tool that runs it, one added with
+no fate failing by name, every verb whose run is a job started detached; each word a tool does not take tried and
+refused with no child started; a value with a space one word, a word with a leading `-` refused; the schemas valid,
+exactly typed and anchored; the descriptions the table's; the check before the printer; and a scan that no fate is
+written in the module.
 
 ## 16.4 `engine/` — the workflows, one module a verb
 
@@ -689,7 +776,8 @@ Where it answers, `build` runs, at a terminal or with nobody there. Where it doe
 (`runs/ask.py`'s `terminal`, decided before the run draws) the sentence says what would give one (the account's key on
 the host, the agent, `ssh_identity_file`); with no terminal, `Compared.unbuilt`'s: what the template has and what is
 wanted, that this run cannot build it and why, and the `deploy --only template` line to run at a terminal. Every refusal
-of its own is also the run's NEXT STEPS line (matter `template`). It returns only a usable template, or raises, so no
+of its own is said as the stage's failure, and a report after it records the printer's `aw deploy --only template`
+line, with the host's flag, as the run's NEXT STEPS line (matter `template`, through `report.py`'s `say`). It returns only a usable template, or raises, so no
 run clones from a template that is to be built and was not. A refusal exits 1; a build begun that did not end well
 (`Failed`) exits 2. `tests/unit/test_aw_engine_template.py` holds it through `aw deploy --only template` against the fake
 with standard input `/dev/null` and a refusing `ssh`: missing, or differing, with root SSH refused, the sentence, exit 1,
@@ -775,12 +863,18 @@ last, the one line on standard output, everything said to a person going to stan
 every sentence the script says of the list is this module's or `fleet/mark.py`'s, rendered: a value of another form than
 Proxmox makes an object by is refused before any `pveum` and never said back; a pool another fleet marked, one naming a
 control VM and one whose mark cannot be read are refused; a pool with no mark is refused naming `--take-unmarked`, and
-taken only given `--pool <name> --take-unmarked`, the mark added at its comment's end and the rest kept, while
+taken only given `--pool <name> --take-unmarked`, the mark added at its comment's end and the rest kept (a comment
+it would take past `COMMENT_MOST` characters refused by name, Proxmox declaring no length for one: card E8), while
 `--take-unmarked` without `--pool`, or for a marked pool, is refused; a token made without privilege separation is
-refused with its delete line; a role holding more than its own is said and granted, or withheld, as `plan` says; and a
+refused with its delete line, and one whose comment carries a mark that is not this fleet's (another fleet's, a control
+VM's, one that does not read) with `check`'s sentence naming `--token-id`, since two fleets share the user and never a
+token, whose comment carries the fleet's mark as the pool's does, a token whose comment carries none taken as it is; a role holding more than its own is said and granted, or withheld, as `plan` says; and a
 grant of the engine's roles these settings do not make is said with its `pveum acl delete` line and left. The script
 runs only as root, on Proxmox VE 9 or later, and refuses `root@pam` and any option it does not have, today's `--move`
-and `--template` among them. `--no-token` makes no token and changes nothing where the token is not there; a step that
+and `--template` among them. `--regenerate` (card E8's take-over) makes the token's secret again, `pveum user token
+modify <user> <id> --regenerate --output-format json`, whose `value` is printed as a new token's is, only of a token
+whose comment carries this fleet's mark, and makes the token where it is not there; with `--no-token` it is refused.
+`--no-token` makes no token and changes nothing where the token is not there; a step that
 fails after the token was made says that it is there with its secret unsaid, and the line that deletes it, after which a
 run again makes it anew. The dry run prints the commands, one an object, every token ID quoted, the token's own line
 asking for JSON, whose `value` is the secret; `--list` prints the node's storages and bridges.
@@ -800,8 +894,12 @@ removes what it names; and each refusal leaves the stand-in's state byte for byt
 value of the wrong form before any call of the stand-in's, `root@pam`, an option it does not have, a token without
 privilege separation (its init line naming a further host's `--host`), a pool of another fleet's, a pool with no mark
 without `--take-unmarked`, `--take-unmarked` without `--pool` or for a marked pool, and a template that is not the one
-guest of its name on the node or has a network card on a bridge not there. A corpus of comments holds the script's
-reading of the mark to `fleet/mark.py`'s, separators and spaces of every kind among them. The header's lines are the
+guest of its name on the node or has a network card on a bridge not there. Card E8's: a token another mark names is
+refused under every option and one with no mark taken, over the same corpus; `--regenerate` prints the one line and the
+new secret, makes a missing token, and refuses with `--no-token` and for a token no mark names; and two fleets on one
+host share the user, granted on both pools, each token's own entries on its own pool alone, the second fleet's default
+token ID refused naming `--token-id`, and a token without privilege separation refused. A corpus of comments holds the
+script's reading of the mark to `fleet/mark.py`'s, separators and spaces of every kind among them. The header's lines are the
 printer's, a further host's flag in them. The rule of V2-9 has a test of its own: no file of the checkout, tracked or
 untracked and not ignored, holds a rendering, found by its header. The stand-in reads no guest's configuration, so a
 `pvesh` of the test's own, first on `PATH`, answers that one read and hands every other to the stand-in.
@@ -864,15 +962,16 @@ and a pool or a token Proxmox refuses, are refusals with nothing written; with n
 or a new one gets one. Then each file through its one writer, none of whose locks is held around another's, each only
 where nothing is set: the key (`vaultkey.make_key` at `vault_key_file`'s place), `fleet.json`, the vault
 (`sealed.create`, then the secret as the host's `token`), `host.yml` and its anchor (`hosts.write`), with `made`
-recording by ID what the administrator made by hand where the secret was given, the host's storage, bridge and pool
-(`aw-fleet` where none is given or set), the fleet's `github_username` and `vpn`, and `client.yml`'s current host. The
-names written where none is given are the engine's own: the user `agent-warehouse@pve`, the token `aw`, the pool
-`aw-fleet`, and the first host `pve`. `made` records the pool, the user and the token only where each is that default
-(`OWN_NAMES`), never a name the person gave or `host.yml` sets, which may be an object of the person's own that a
+recording by ID what the administrator made by hand where the secret was given, or what the offer made (below), the
+host's storage, bridge and pool (`aw-fleet` where none is given or set), the fleet's `github_username` and `vpn`, and
+`client.yml`'s current host. The names written where none is given are the engine's own: the user
+`agent-warehouse@pve`, the token `aw`, the pool `aw-fleet`, and the first host `pve`. `made` records the pool, the user
+and the token only where each is that default (`OWN_NAMES`), the offer's roles where each is one of `access.ROLES` and
+its grants where the role is, the user or token is the engine's own and the path is of Proxmox's form, never a name the
+person gave or `host.yml` sets, which may be an object of the person's own that a
 cleanup by `made` would then remove; the run's report names the fleet the pool's mark gives wherever the secret was
 given, though `made` may then record nothing. A run stopped after any write goes on from what it wrote, and the same
-run again writes nothing. The modes other cards build (`--check`, `--print-commands`, `--machines`) are refused by name
-until each lands.
+run again writes nothing. The mode another card builds (`--machines`) is refused by name until it lands.
 
 **`init` at a terminal: `attended`.** With standard input a terminal whose foreground the run is, as `runs/ask.py`'s
 `terminal()` decides for each question (16.8), and no `--no-prompt`, the same steps run drawn live (`INIT`, one stage
@@ -898,6 +997,98 @@ written. What was left is said, and NEXT STEPS keeps the line that asks again; o
 with nothing written. A run in the background of its terminal (`aw init &`) is one with nobody there, never drawn: the
 live region's change of the terminal's settings from there would have the terminal stop it (`SIGTTOU`) before its first
 question. `tests/unit/test_aw_engine_init.py` holds it at a pseudo-terminal of its own, against the fake.
+
+**The offer, and `--print-commands`.** At a terminal alone, between the token's ID and its secret and once the
+certificate is settled, `attended` offers to make what is missing on the host: `as_script` rendered for the host's
+values and the fleet's ID (`fleet.json`'s where there is one) is run there as root over root SSH in batch mode, `/bin/sh
+-s` reading it from standard input, no copy left on the host. The node is read first where `settings.yml` names none
+(`hostname -s`); the script's `--list` gives the storages and bridges where none is given or set (the one in effect
+where the node lists it, else a question); then its `--dry-run`, with `--no-token` where the vault holds the token's
+secret or one is given. Where something is missing, the plan (each object of the list with its privileges, and whether
+it is there), the dry run's commands and what the script said are shown with today's question, "Set it up now? y or n",
+no first, and the script runs on a `y` alone. On the `y`, `fleet.json` is written first where there is none, with the
+ID the script marks the pool with, so that a run cut after it finds the same ID; the script, the vault's write, `made`'s
+record and any deletion then run as one shielded phase (a Ctrl-C lets it finish), and where the run is ended inside it
+anyway the token's delete line is said (a token whose secret the dry run said it makes again excepted, card E8: then
+that the next `init` asks again; the rescue itself reads the run's own token line, since the script decides again).
+Its standard output, the token's secret, is held to a UUID and sealed in the
+vault before anything else runs, then read back; where it is not there as printed, where the script printed none, or
+where it failed after it made the token, the token the run made is deleted again and `init` stops, and where the
+connection is lost after the token, the delete line is said. The token is the run's own only where the script said a
+command after its line, finished, or said it made it (in an `error:` line of its own, never a `+` line, which may quote
+a pool's comment): its line is said before the add, so a run that ended by itself on
+that line had its add refused, and nothing is deleted. What it made of the engine's own names, the pool, the user,
+the token, the three roles and their grants for the engine's user or token, is recorded in `host.yml`'s `made` with
+this engine its maker, read from the commands the script said it ran (its `+` lines). No, Esc, Enter, root SSH that
+does not answer, a script that refuses, nothing missing, and a token there whose secret is held nowhere here, in a
+pool nothing shows is this fleet's, leave the host as it was, said, and the secret is then asked. With nobody there
+no offer is made.
+
+**The pool's mark on the offer** (card E8). Before the dry run the pool is read as root reads it (`pvesh get /pools
+--poolid`, `pve/script.py`'s `pool_read`); it decides only what is asked, and the script decides again. A pool whose
+comment carries no mark is taken only where it is named (`--pool`, or the host's `proxmox_pool`), its comment and its
+members shown in the question and the script run on the `y` with `--pool <name> --take-unmarked`; else it is refused
+naming both ways, the by-hand road in that same form, as it is where a secret given reads it with nobody there. Where no
+token's secret is held or given and the comment carries a mark with no control VM, another fleet's, or this fleet's with
+its token there, `init` asks which of two things is meant and does neither unasked: taking the fleet over (where
+`fleet.json` names no fleet or the mark's) runs the script with the mark's ID and `--regenerate`, every other copy of the
+token's secret then failing, and `fleet.json` keeps the mark's ID; using another pool (where `settings.yml` names none)
+asks its name and, where no token was named, the token's full ID, and makes a fleet of this computer's own there. Where
+the mark's ID is `fleet.json`'s, a run of this computer's cut before the secret was kept or another computer of the
+fleet's, the first is asked as making the fleet's own token's secret again, never as a take-over. A token whose secret
+the run said it makes again (`token modify`) is never deleted where the vault cannot be written: the run did not
+make it, and deleting it would leave the fleet with none; the next `init` asks again. One a take-over adds, the token
+gone, is the run's own, and deleted as any token the run made (review 76). Enter or Esc does neither; a mark naming a control VM is the script's
+refusal, nothing asked. `aw init --print-commands` prints the same script on standard output, and on standard error how to
+run it as root, reading `host.yml`, the settings and `fleet.json` alone: no vault, run, lock or request. Its one write
+(card E8): with no `fleet.json`, the fleet's ID it renders is written there and said, so that a second print and the
+offer render the same ID, and a by-hand run again after a partial one is never refused as another fleet's.
+
+**The checks: `init_checks.py`.** Once `init` has written, at a terminal or with nobody there, it checks what a first
+`deploy` needs of the host and says each check as one of today's lines, `ok`, `!!`, `--` or `note` and its text, with
+the fix after a colon; it exits 1 exactly where it said a `!!` line, and `aw init --check` runs the same checks under
+the same lock, takes no value but `--host` (it refuses `--set` too), and writes nothing. The host is opened as every
+workflow opens it (`fleet/opened.py`'s `connect`, lenient as `settings` and `vault` are, from the fleet's files alone,
+but a further host's (below): never a `--set` value of the run), through the anchor `init` kept, so no check runs before
+the certificate is settled. In today's order: the API answers, is Proxmox VE 9 or later and takes the token; the pool is
+there and its mark names this fleet with `controller=none` (`fleet/mark.py`'s sentence for any other); the node, settled
+where the host's own `settings.yml` sets none (the one node online, else the node root SSH's `hostname -s` names); the
+base template, by `template.py`'s `compare`; the permission check, `/access/permissions` read with no `userid` on the
+pool, the storage, each bridge a clone's source has a network card on and the node, each held to what
+`pve/privileges.py`'s `needed` says there and each missing privilege named with its path; `VM.Audit` on `/vms` under
+`proxmox_audit_scope: node` (a `--` line where it is not held) and anything more there, which changes every VM of the
+node (a `!!` line); a template of the person's own held to its clone grant; root SSH, where the template is missing or
+is to be rebuilt; the route, by `routes.py`'s `settle`, and the hop's login where it goes through the host; the storage
+and, before the template is built, the bridge, each as the node lists it; and that the machines get an SSH key. Each
+name the host reports (the nodes, `hostname -s`, the storages and bridges listed, the template's cards' bridges) is held
+to Proxmox's own format (`checks.proxmox_name`) before it is settled, written or put in a path; a name outside it is
+said as JSON alone, and a name the client refuses is a `!!` line. Every call is a read: the client's GETs, which follow
+no redirect, and `true` and `hostname -s` over root SSH. The node, the storage and the bridge settled are written, under
+`init`'s own rule, only where the host's `settings.yml` sets none and only with nobody there, but a further host's
+(below): at a terminal the person's answers are the rule, so what they left for later stays unset, and `--check` writes
+nothing. At a terminal the lines are one report of matter `init_check`, said through `report.py`'s `say` after
+`init_settings`' own, its NEXT STEPS line init's printer's line with what running it again does; with nobody there they
+are printed, a sentence after them saying what is left. `tests/unit/test_aw_engine_init_checks.py` holds them against
+the fake Proxmox and a refusing `ssh`.
+
+**A further host: `aw init --host <name>`** (card E10). Where the fleet holds another host's folder than the one the run
+sets up (`init.py`'s `_further`; `fleet/hosts.py`'s `first` once the host's own folder is there), the run is a further
+host's, with nobody there or at a terminal, by the same road: `--host` held to the host name's pattern and
+`hosts.model.name_refusal`, so that a value with a dot or a colon is refused as any other name outside it, never taken
+for `--address`; its address given or asked; the administrator's authority taken in the same two ways, the offer over
+root SSH and `--print-commands`, each rendered with `fleet.json`'s ID, so that the host's pool carries the fleet's own
+mark, and a mark a secret given reads that names another fleet is refused. Its token's secret is that host's named
+secret in the one vault (`token@<name>`); `AGENT_WAREHOUSE_TOKEN_SECRET` is refused, since it may hold the first host's
+secret, exported for it, and the secret then comes from a file or is typed. Nothing of the fleet's own is taken or
+asked: `--github-user` and `--tailscale` are refused, and at a terminal neither the SSH key, GitHub, the VPN nor
+Tailscale's auth key is asked, nor the node, the storage and the bridge, which its checks settle. What the host sets
+for itself in its own `settings.yml` (the storage, the bridge and the pool given, `aw-fleet` where none is, and the
+node) is not written by the run but staged (`init.py`'s `Further`), and the checks, given it (`init_checks.py`'s
+`staged`, which they read as set, the host opened with it as a run's values), write it with what they settle only once
+every check has passed, no `!!` and no `--` line, each where the file sets none (`_keep`); else none of it, said, and
+runs against the host refuse it until a run of init has passed them all (the node, the storage and the bridge are each
+host's `always`). The first host's files, the fleet's own and `client.yml`'s current host are left as they are.
+`tests/unit/test_aw_engine_init.py` holds it against two fake Proxmox hosts with different secrets.
 
 `tests/unit/test_aw_engine_init.py` holds `init` against the fake Proxmox, through `tools/aw` with a refusing `ssh`
 first on `PATH` and in this process with root SSH a reader of the test's own; its runs through `tools/aw` from a home
@@ -1037,8 +1228,9 @@ see is the runner's to refuse.
 **A VM made: `create.py`, and `deploy`'s handler: `deploy.py`.** `aw deploy --only provision` makes or resumes each VM
 named, the default VM where none is (`vm_default_name`), side by side, under each VM's lock (C7's `machines`); `aw
 deploy --only template` is `template.ensure` and nothing after it (above), under the fleet's lock held exclusively, since
-it names no machine; every other stage of `deploy`, and `--check`, `--adopt`, `--take-over` and `--remove-key`, is
-refused naming the card that builds it. Before anything is created, the run reads the fleet (`fleet.requested`, a changing read, so a VM it may not
+it names no machine; every other stage of `deploy` but `--only configure` (`configure.py`, below), and `--check`,
+`--adopt` and `--take-over`, is refused naming the card that builds it; `--remove-key` is a configure's alone
+(below). Before anything is created, the run reads the fleet (`fleet.requested`, a changing read, so a VM it may not
 change refuses the run), settles the route (`routes.settle`, whose hop that cannot be used stops the run), refuses a VM
 with no key in `vm_ssh_public_keys` and no console password in the vault (`vm_password`), and compares the base template
 (`template.compare`): only one it may clone from is cloned from, any other said with why, and none with no cloud-init
@@ -1069,7 +1261,9 @@ the comparison does not hold it). Then for each VM, each step an event of the ru
   where the vault holds `vm_password`. A repair of a VM created with a size of its own sends no part of it the run
   does not give. The root disk is grown at the VM's create alone, a create resumed included, and only where it is
   smaller than asked; a repair of a provisioned VM given a `--disk` larger than its disk is refused, as another size
-  for a VM that exists is.
+  for a VM that exists is. A stop that came while the settings call's answer was outstanding is looked at once it has
+  answered: nothing more is written, neither the repositories nor the resize, and the next run resumes the VM, not yet
+  `provisioned`, from its settings.
 - **The start and the address.** The VM is started where it does not run, its task followed; its address is waited
   for from its guest agent on its own network card, then held against every running member's; then one record write
   sets `provisioned` and the size the run gave it, its unit in capital (`fleet/overrides.py`'s `capital`, the one
@@ -1080,7 +1274,14 @@ the comparison does not hold it). Then for each VM, each step an event of the ru
   up; the key is read back (`hostkeys.taken`) and filed under the identity (`hostkeys.file`, which refuses a second
   one), and only then is the machine's master made sure of (`Route.ensure`).
 
-A step that fails fails its VM alone, said; the run then exits 2 (`EXITS`' `failed`). One after the record's write
+A step that fails fails its VM alone, said; the run then exits 2 (`EXITS`' `failed`). A step a stop ended ends its VM
+stopped (`cancelled` in the job's record, the stage it reached kept), never failed, and so does a wait of the run's own
+that a stop ends by raising `asyncio.CancelledError` - the guest agent's for the address, a shield not begun - which
+`Making.run` takes as the VM's end; where the run itself is being cancelled (the grace's end, a second Ctrl-C that
+comes while the run waits) the VM's end is written and the cancellation goes on. Where a second Ctrl-C, a SIGTERM or a
+SIGHUP ends the run before the VM's handler runs, the ladder's end writes it, `cancelled` at the stage it reached
+(16.8). Each of the VM's writes, its settings, its resize and its start, is given the run's stop and sends nothing
+once a stop came during its own read (`Unsent`, 16.5). One after the record's write
 leaves the VM a member without `provisioned` that the next run resumes. One before it - a clone whose answer was lost,
 whose follow failed or whose record could not be written - leaves the clone, where it landed, in its first form, which
 no later run may own: each later run is refused, and the refusal (`pve/ownership.py`) says to delete that VMID in
@@ -1089,10 +1290,142 @@ Proxmox, then run it again. A refusal before anything was created exits 1, and a
 against the fake, the VMs stand-in machines (16.10): two VMs made in one run, then a second run that sends nothing but
 reads; a VMID taken before the clone landed; a clone whose answer was lost sent once, under either audit scope; a failed
 start resumed, and a running VM resumed never started again; a Ctrl-C during the clone held until its record is written;
+a Ctrl-C during the agent's wait ending the VM `cancelled` at `provision` in the job's record; a Ctrl-C while the
+settings call's answer is held by the fake (`fake/hold`) sending nothing after it, the next run resizing the VM; a
+Ctrl-C during the resize's own read, and during the read before the start, sending neither; a second Ctrl-C right after
+the first, and a SIGTERM, at the agent's wait still ending the VM `cancelled` at `provision`;
 a stopped VM left stopped, and started with `--start`; a size for a VM the run creates, kept on a repair and refused for
 one that exists, a larger disk on a repair too; `--repos` given, added to and refused; and, without the fake, the keys
 of today's settings call, `need_configuration`'s cases and that it reads no ownership, the one size reader, and each
 stage refused by its card.
+
+**A VM deleted: `destroy.py`, and the names confirmed: `confirm.py`.** `aw destroy` deletes each VM named, the default
+VM where none is (`vm_default_name`), with its disks, under each VM's lock (C7's `machines`). Before any job is made:
+`--confirm=<names>` is held to the VMs given again in the command's own process, by `confirm.names`, the one validator
+of a confirmation by names, which takes both as sets, each name with - for _, and says which name differs (the parse's
+rule destroy.2 refused it first); the run is refused while `destroy_save_sessions` or `destroy_release` is on (both are
+by default), naming cards G13 and G14, which save a VM's sessions and release it, and the two settings, so that no run
+loses what only a VM holds; and with no terminal to ask at (`runs/ask.py`'s `terminal()`) and no `--confirm`, the answer
+is no, said as the person's: the question not asked, then `Nothing was deleted: the deletion was not confirmed.` and the
+line that answers it, exit 1. In the run, the live view made first:
+
+- **The read.** The host is opened by `fleet.open_for_run` (the vault opened once, each `--set` value held to its
+  secrets: deploy's way too), and the VMs read by `fleet.requested`'s deletion read: changing, so a name two members
+  carry, a name no member carries (naming the pool: a VM outside it is out of the token's reach) and a VM the fleet does
+  not own are refused; `whole`, refused while any member of the pool cannot be read, since one unread may carry a
+  target's UUID (a member that the pool, listed once more, no longer names is gone, not unread: a sibling's deletion
+  that ended between the listing and its configuration's read); and `addresses=False`, no guest agent asked.
+  `destroy_allow_unrecorded` is `unrecorded`, which lifts pve/ownership.py's one refusal of a member with no record,
+  said for each such VM before the question, and no other: never a template, a VM whose record names another UUID or is
+  of another kind, one with no SMBIOS UUID, which its deletion is held to, or twins. Only `engine/destroy.py` asks for
+  it in `lib/`.
+- **The question**, today's: a `CONFIRM DELETION` block naming the VMs by the names Proxmox gives them, each made one
+  line, their disks and, where the fleet has more than one host, the host; then `Type yes to continue:`, whose safe
+  answer is "" (no). `yes`, or today's `true`, in any case, takes it; under `destroy_confirm: names` the VMs' names are
+  typed in its place, held by `confirm.names`. Anything else is the person's answer, said in today's words (a report
+  of the run), its check stage done and nothing deleted, and the run ends declined (`Context.decline`), exit 1: its
+  record reads `declined`, and the view's head says `declined`, with no ✗ and no failed count (section 16.8).
+- **Each VM, side by side.** Whether it runs is read from its own endpoint; one that runs is stopped (`stop`, its task
+  followed with the run's stopping event, so that a Ctrl-C leaves it stopped and undeleted; sent once more where
+  Proxmox's file lock refused it, as a stop seconds after a start may meet), then owned again through
+  `fleet.requested`, since a stop may apply pending changes, and held to the VM confirmed, its identity and VMID. Then,
+  in the run's shield (a Ctrl-C lets it finish and says so): the client's `delete` (the configuration read again and
+  held to the Owned's identity and digest, `destroy-unreferenced-disks` alone, no `purge`), its task followed with no
+  stop, and the VM confirmed gone from `resources("vm")` - no VM at its VMID, or another's - never from a refusal's
+  words; a deletion whose answer was lost, or whose task's end could not be read, is decided there too. A task that
+  ended `WARNINGS: <n>` is a success whose lines are said.
+
+Every VM is said in one line, which the view draws under its name: `deleted, with its disks.`, or `not deleted - <why>,
+so it is still there: run aw destroy <name> again once that is fixed.` The run exits 0 where every VM was deleted, 2
+(`EXITS`' `failed`) where one was not, the others gone on, and 130 where a person stopped it. Each report goes
+through `report.py`'s `say`, matter `destroy`: a VM a stopped run left records `aw destroy <name>`, with the host's
+flag, as its NEXT STEPS line; every other report, none. The VM's line in the
+product's known-hosts file stays, the tombstone of its identity; nothing here writes a record, an alias (card G8) or a
+session. `tests/unit/test_aw_destroy.py` holds it on a whole fleet folder against the fake: a VM and its disks deleted
+after its stop, a stopped one with none; the refusal while either setting is on, and the declined deletion with no
+terminal, each before anything is sent; `--confirm` naming another VM refused, in the handler too; an unrecorded member
+refused and deleted under the override, and a template, a VM outside the pool and another's record refused whatever is
+given; a name two VMs carry; a member the token may not read; one VM of two failing, both lines and exit 2; a stop the
+file lock refused sent once more, and one that failed otherwise never; the question at a terminal, yes and no, and the
+names typed; a Ctrl-C during the deletion; a VM owned again after a stop that changed it, held to the VM confirmed; and,
+without the fake, the names' validator, the question's words and what takes it, and the override's rule.
+
+**A VM configured, the frame: `configure.py`.** `aw deploy --only configure` configures each VM named, or every VM of
+the pool this fleet may change where none is (the fleet's lock then held whole); `--tags` beside VM names, with no
+`--only`, is the same run. A configure asks for parts, today's six (`rules.CONFIGURE_ROLES`), every one where `--tags`
+names none. The system play runs the three of layer 1 (`system.PARTS`); `claude_code`, `github_projects` and
+`tailscale` are layer 2's (card G9): until then a `--tags` that names one is refused before anything is read, naming
+G9, and a configure with no `--tags` runs the three and says by name that the other three were not run. The record's
+stage becomes `finished` only where one configure ran all six (`stage_after`), so a VM stays `unfinished` until G9; the
+converged digest stays empty, and so unwritten, until F28. Before anything reaches a VM the run reads the fleet by a
+changing read (`fleet.requested`: a VM it may not change refuses the run where it is named, and is left out and said
+where none is) and settles the route; `Route.ready()` is asked before the machines are reached side by side, under a
+task group. Then for each VM, each step an event of the run, declared as configure's (`DECLARED`: start, reach, key
+taken off, system layer, home), and layer 1's own events lines of that machine's work:
+
+- **Provisioned and running.** A VM whose record is not provisioned fails, naming the provision line. A stopped one is
+  said and left, never waited on, unless the plan starts it (`start`, which only the whole chain, G10, gives: `deploy`
+  refuses `--start` beside `--only configure`), through its Owned, its address then waited for.
+- **Reached.** Its identity's key filed in the product's known-hosts file is held first (`layer1.key_filed`): with none,
+  the VM fails before any connection, with the line that files it. Its `Target` is the route's (`Route.targets`, one VM
+  a call, so that one refused fails it alone), its master made sure of (`Route.ensure`) and `true` run through the
+  runner until its `sshd` answers, for `SSHD` seconds at most.
+- **A key taken off.** Where `--remove-key` names a key (`Plan.remove_key`, its fingerprint held as `ssh-keygen -l`
+  prints one), `keys.remove` takes it off the VM's account before its system layer (§16.10, "A person's keys"): a key
+  `vm_ssh_public_keys` lists, or one this computer's ssh offers, is refused by `deploy` before the run, and again for
+  each VM; one on no line of the VM's fails that VM with why, nothing changed; the lines it took are said.
+- **The system layer.** The play's variables are made for the parts run (`wiring.role_variables`, the same parts as the
+  child's `--tags`) and written in the run's directory through `system.variables`, held to every secret the run holds
+  (each host's token, the console password), which layer 1 also strikes from what it says. A failed task fails the VM
+  with the task named, the machine's name in place of its identity; cloud-init's own failure (`CLOUD_INIT_TASK`) is
+  said in this engine's lines, `aw destroy` and the provision and configure lines with
+  `--set configure_wait_for_cloud_init=false`, never today's `just` and `ANSIBLE_ARGS`; a VM layer 1 could not reach,
+  and a child that ended otherwise before any task failed (a play that did not load among them), fail with its words;
+  and a run that ended well with no recap heard from the product's callback fails too, since a callback of the same
+  name beside the play or in a role was loaded in its place. A child the run's own stop ended (ansible-core's "User
+  interrupted execution", or killed at the grace's end) fails nothing by its exit status alone: where the run is
+  stopping and layer 1 said no task of the VM failed and none could not reach it, the step is not ended failed but left
+  to the VM's `cancelled` end, which the model draws stopped (`runs/model.py`'s `BY_OUTCOME`), so the summary says
+  where it stopped and no failure is drawn. A task that failed, or could not reach the VM, is still that VM's failure:
+  its step ended failed and the VM's end `failed`, the run stopping or not (`Failed`'s `own`). A wait of the run's own a
+  stop ends (the address of a VM it starts) ends the VM stopped, as `create.py`'s does.
+- **The home.** The VM user's real home is read from the password database through the runner (`getent passwd`) and
+  the workspace made from it as every reader makes it (`sessions.projects_dir`): each VM's outcome (`Configured`)
+  carries both only where it succeeded, for G8's alias.
+- **The record**, written through its Owned only where the stage changed; otherwise nothing is sent.
+
+A step that fails fails its VM alone, and the run exits 2; a route that cannot be used stops it. The interpreter and
+`sudo` are named by their paths in what layer 1 generates, and nothing here passes an option that could change them,
+nor a test's connection. `tests/unit/test_aw_configure.py` holds it against the fake and the stand-in machines, each VM
+made first by `--only provision`: a stopped VM left and never reached, a VM with no key filed refused before any
+connection, a part of layer 2 refused naming G9, a VM the fleet may not change refused or left out; then in the test's
+process, the system play swapped for a play of one task a part over F3's test-only local connection, which the test
+alone hands layer 1: the three parts run and the VM left `unfinished` with layer 2's named and nothing written, every
+connection by its identity, strict, with the person's `vm_ssh_options`; `--tags common` alone, and `--tags` with no
+names reaching every VM; a failed task, cloud-init's, a planted callback, the run's secrets struck; a stopped VM
+started where the plan says, a stop during its agent's wait ending it `cancelled` at `configure`, and a task that
+failed as the stop came drawn and ended `failed`, its step with it; through the kit
+at a terminal with the play swapped the same way (`aw_kit.Layer1`), a Ctrl-C in the middle of a task of the child
+ending the run 130 with the system layer drawn stopped and nothing drawn failed; and, over the stand-in's real
+connection, a configure through the stand-in hop, and a hop
+refused that stops before the VM.
+
+**What a run says, and NEXT STEPS: `report.py`.** `say(run, machine, matter, text, line)` is the one way a workflow or a
+layer-2 step tells a person something: it emits the `report`, printed above the region and kept for the summary, and
+straight after it the `next` record of that machine and matter, the line while something is left and `""` once nothing
+is, which takes back a line an earlier report of the same machine and matter left. So NEXT STEPS is recorded by each
+report and never read off what was said, as today's report tasks record theirs
+([§7.5](custom-code.md#75-callback_pluginsagent_warehousepy--the-waits-and-next-steps)). The machine is its identity, or a VM's stand-in key until its join, or none for the
+run's own; the matter is one of `run/next_steps.py`'s `MATTERS`, today's and the engine's own, which no report of today's
+records, each at a named place (`fleet`, `route` and `template` after `init`'s two, `configure` after `vm`), so today's
+NEXT STEPS keeps its lines and their order. The line is the printer's whole line, or a sentence `said` writes, made by
+the caller with the host's flag, so that with more than one host it ends `--host <name>`, and handed on whole: one line,
+never a form. The run's model folds the records in today's order and the run's end prints them after the summary, which
+leaves them out, under NEXT STEPS (§16.8). Where `status/lines.py`'s words name the program, its name is the parameter
+`program`, `just` for today's callers by default and `aw` from this engine. `tests/unit/test_aw_report.py` holds it: a
+syntax-tree scan of `engine/` and `guest/` for a `report` or `next` event emitted any other way; a configure of two of
+the stand-in machines printing a summary line each and the NEXT STEPS block in today's order, each line ending with its
+host where the fleet has two; and the order of the engine's matters beside today's.
 
 ## 16.5 `pve/` — the typed Proxmox client and the one table of privileges
 
@@ -1214,7 +1547,10 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   its SMBIOS UUID to the `Owned`'s; and `delete`, since Proxmox's `DELETE` takes no digest and cannot be undone, holds
   its SMBIOS UUID and its digest: another VM at the VMID now, or before a deletion a configuration changed since the
   read the VM was owned on, a stop that applied pending changes among them, is `Changed`, with nothing sent, and the
-  workflow owns it again from a read made after. A conversion to a template is made on a `Building` alone, a build VM
+  workflow owns it again from a read made after. `edit_config`, `resize` and `start` take the run's `stop` too
+  (`Context.stopping`, as `follow` does), asked once that read is made and before the write is sent: where it is set,
+  a Ctrl-C during the read among them, the call is `Unsent`, with nothing sent but the read (card G31). A conversion to
+  a template is made on a `Building` alone, a build VM
   of the asking run's own (`ownership.py`'s `building`, below), and holds its SMBIOS UUID and digest as a deletion does,
   for the same reasons; nothing else is ever made a template. Each write answers a `Task`
   (its node, UPID, kind and VM; a clone's, the new VM's, with its `source`). A clone whose answer was lost is `Unknown`
@@ -1400,9 +1736,10 @@ carry its UUID. `Member.read(config, unread=, twins=)` makes one from a VM's con
 and `dataclasses.replace` and `copy.replace` leave unset: what `owned` and `building` judge is a member a reader made,
 never one made by hand or changed after its read, which is a `TypeError` to both (a record written into a member's
 fields would be its verdict). The mark says a configuration was read, not the pool beside it, so `twins`, the other
-members its reader read that carry its UUID, is a keyword with no default, and in `lib/` only the reader of the pool
-calls `Member.read`, `engine/fleet.py`'s (and `status`'s, card G16): a workflow owns a VM again through that reader,
-never through `Member.read` of one configuration, which would own one of two twins, or a VM outside the pool.
+members its reader read that carry its UUID, is a keyword with no default, made by `twins(configs)` over every member
+read, templates too (the one rule both readers call), and in `lib/` only the reader of the pool calls
+`Member.read`, `engine/fleet.py`'s (and `status`'s, card G16): a workflow owns a VM again through that reader, never
+through `Member.read` of one configuration, which would own one of two twins, or a VM outside the pool.
 `refusal(member, job="", clone=None)` says why it is not the fleet's to change, "" where it is: a guest that is no
 VM; a template; one that could not be read; one with no record of this engine's, whatever tags it carries; a record
 of a template, a golden or a build on a VM that is no template, or one that names another VM's UUID (`copied`), each a
@@ -1570,11 +1907,13 @@ itself on standard input, so each command it starts reads `/dev/null` or a pipe,
 VE host, never by grep or sed: a role's privileges it lacks and those it holds beyond its own; a pool's state by the
 fleet's mark, read as `fleet/mark.py` reads it, white space being what Python reads as such (Perl's, and the separators
 `\x1c` to `\x1f`); the comment taking an unmarked pool gives it; whether an ACL entry is there, propagating; a token's
-privilege separation; a person's template, the one guest of its name and a template on the node, and the bridges its
+privilege separation and the mark in its comment, read as a pool's is (card E8); a person's template, the one guest of its name and a template on the node, and the bridges its
 network cards are on; a new token's secret, held to the form of one; and a command's words, quoted as Python's
 `shlex.quote` quotes them, for each line the script prints. Its one cut of what the host holds, of the privileges a role
 holds beyond its own, makes each run of characters outside printable ASCII one space where `text.py`'s `one_line` keeps
-what it can print: Proxmox names a privilege in ASCII alone. It imports nothing of the project's.
+what it can print: Proxmox names a privilege in ASCII alone. `pool_read(pool)` is the one read `init`'s offer makes of the pool over root SSH before the
+script's dry run (card E8), `pvesh get /pools --poolid <pool>` as JSON, its comment and members read by
+`pve/answers.py`'s `pool`. It imports nothing of the project's.
 
 ## 16.6 `ssh/` — the runner over OpenSSH
 
@@ -1618,8 +1957,8 @@ runner's carries `ControlMaster=no`, the host's among them.
 - **A person's own options.** `vm_ssh_options` is a mapping of `ssh`'s option names to values, given as `-o Name=value`
   after the product's options: `ssh` keeps the first value it is given, so a person's option changes whatever the
   product leaves, a `ProxyJump` or a `ProxyCommand` among them, and never a value it pins. What the product writes
-  itself is refused by name - `HostKeyAlias`, `UserKnownHostsFile`, `CheckHostIP`, `UpdateHostKeys`, `BatchMode`,
-  `ControlPath`, `ControlMaster`, `ForwardAgent` (`claude_ssh_forward_agent`'s), `IdentityFile`
+  itself is refused by name (`REFUSED_OPTIONS`) - `HostKeyAlias`, `UserKnownHostsFile`, `CheckHostIP`, `UpdateHostKeys`,
+  `BatchMode`, `ControlPath`, `ControlMaster`, `ForwardAgent` (`claude_ssh_forward_agent`'s), `IdentityFile`
   (`claude_ssh_identity_file`'s), and `HostName`, `User` and `Port`, where and as whom it connects - and
   `StrictHostKeyChecking` may be given only as `yes`; with them `IdentityFile2`, `ssh`'s old name for
   `IdentityFile`, and what would hand the strict check a key the product's file does not hold, `GlobalKnownHostsFile`
@@ -1659,30 +1998,31 @@ hash `ssh` wrote. Neither ever reads or writes the person's own `known_hosts`.
 
 **The command line.** `argv(target, command)` is `ssh`, then the product's options, then the hop's, then the person's,
 then `-l <account> -p <port> -- <address>` and the command joined with `shlex.join`; every value is one word and none
-passes a shell. No `-F`: the person's own `~/.ssh/config` is read, as today, where a key, an agent or a jump of theirs
-is named. The product's options, in order: `checks.vm_ssh_args` as it stands (the known-hosts file, `CheckHostIP=no`,
-`UpdateHostKeys=no`, `HostKeyAlias` the identity, `ForwardAgent=no`; for the Proxmox host `UpdateHostKeys=no` and
-`ForwardAgent=no` alone), `ControlPath=<the shared directory>/<checks.vm_control_name>-%r-%p` (`none` for a first use),
-`ControlMaster=no`, `BatchMode=yes`, `ForwardX11=no` and `PermitLocalCommand=no` (pinned, where a person's
-`ForwardX11 yes`, or Ubuntu's own `ForwardX11Trusted yes`, would hand the machine this computer's display),
-`StrictHostKeyChecking=yes` (or `accept-new` for the two forms above), `ConnectTimeout=10`, `ServerAliveInterval=15`,
-`ServerAliveCountMax=3`, `PreferredAuthentications=publickey`, `ClearAllForwardings=yes`, `RequestTTY=no`,
-`LogLevel=ERROR`, and the identity file where there is one. `BatchMode=yes` on every `ssh` the engine starts means a key
-that wants a passphrase fails in one sentence and never waits at a terminal it cannot reach. Every connection
-authenticates by public key alone, the Proxmox host's too: today's Ansible connection also offers GSSAPI and host-based
-authentication, and those are added only if someone asks. `ControlMaster=no` means a child rides a master the engine
-opened in the shared directory (`connections.py`'s `ensure`), or connects alone where none lives, and is never a master
-itself. The hop's own `ssh`
-keeps `LogLevel=INFO`, which route.py pins because it reads `ssh`'s words, and the new engine's pins `ForwardX11=no`,
-`PermitLocalCommand=no` and `ClearAllForwardings=yes` first on every line it is run with, the `ProxyCommand` a machine
-is given among them (`route.hop_settings`' `pinned`, which today's callers do not pass): a master the hop's open makes,
-or a `ProxyCommand`'s `ssh` that finds none live and becomes one, would otherwise run a person's `LocalCommand` here,
-and `-W` clears forwards only where a person's configuration says nothing of it, so their `ClearAllForwardings no`
-would have the `ProxyCommand` and the forward check open each `LocalForward`, `RemoteForward`, `DynamicForward` and
-`Tunnel` they give the host. `ansible_vars(target)` gives layer 1's
-Ansible child the address, the port, the account, the program and `ansible_ssh_common_args` holding exactly the same
-options in the same order, so that its `ssh`, `sftp` and `scp` ride the same master and a jump of the person's reaches
-the file transfers too.
+passes a shell. `shown_argv(target)` is the same line with `-G` and no command, which dials nothing, and `shown` runs it
+as `run` runs a command: what this computer's ssh would use for the machine, which `keys.py` reads its agent and
+identity files from (§16.10). No `-F`: the person's own `~/.ssh/config` is read, as today, where a key, an agent or a
+jump of theirs is named. The product's options, in order: `checks.vm_ssh_args` as it stands (the known-hosts file,
+`CheckHostIP=no`, `UpdateHostKeys=no`, `HostKeyAlias` the identity, `ForwardAgent=no`; for the Proxmox host
+`UpdateHostKeys=no` and `ForwardAgent=no` alone), `ControlPath=<the shared directory>/<checks.vm_control_name>-%r-%p`
+(`none` for a first use), `ControlMaster=no`, `BatchMode=yes`, `ForwardX11=no` and `PermitLocalCommand=no` (pinned,
+where a person's `ForwardX11 yes`, or Ubuntu's own `ForwardX11Trusted yes`, would hand the machine this computer's
+display), `StrictHostKeyChecking=yes` (or `accept-new` for the two forms above), `ConnectTimeout=10`,
+`ServerAliveInterval=15`, `ServerAliveCountMax=3`, `PreferredAuthentications=publickey`, `ClearAllForwardings=yes`,
+`RequestTTY=no`, `LogLevel=ERROR`, and the identity file where there is one. `BatchMode=yes` on every `ssh` the engine
+starts means a key that wants a passphrase fails in one sentence and never waits at a terminal it cannot reach. Every
+connection authenticates by public key alone, the Proxmox host's too: today's Ansible connection also offers GSSAPI and
+host-based authentication, and those are added only if someone asks. `ControlMaster=no` means a child rides a master the
+engine opened in the shared directory (`connections.py`'s `ensure`), or connects alone where none lives, and is never a
+master itself. The hop's own `ssh` keeps `LogLevel=INFO`, which route.py pins because it reads `ssh`'s words, and the
+new engine's pins `ForwardX11=no`, `PermitLocalCommand=no` and `ClearAllForwardings=yes` first on every line it is run
+with, the `ProxyCommand` a machine is given among them (`route.hop_settings`' `pinned`, which today's callers do not
+pass): a master the hop's open makes, or a `ProxyCommand`'s `ssh` that finds none live and becomes one, would otherwise
+run a person's `LocalCommand` here, and `-W` clears forwards only where a person's configuration says nothing of it, so
+their `ClearAllForwardings no` would have the `ProxyCommand` and the forward check open each `LocalForward`,
+`RemoteForward`, `DynamicForward` and `Tunnel` they give the host. `ansible_vars(target)` gives layer 1's Ansible child
+the address, the port, the account, the program and `ansible_ssh_common_args` holding exactly the same options in the
+same order, so that its `ssh`, `sftp` and `scp` ride the same master and a jump of the person's reaches the file
+transfers too.
 
 **A bounded call.** `run(job, target, command, stdin, limits, env, started)` is a coroutine. The child is started
 through `children.start` as an `ssh` child of the job's run, in a process group of its own, with `env` and the job's
@@ -2192,7 +2532,7 @@ fleet's folders (`fleet/files.py`).
 | `starter` | What started it: `{"kind": "terminal"}`, `{"kind": "detach"}`, or `{"kind": "mcp", "server": <id>}`, that server's own ID |
 | `host`, `machines` | The host the run is on, and the machines it names, by identity |
 | `making` | The machines it is making that have no identity yet, each by its stand-in key with the name a person chose, until its join |
-| `names` | The name of each machine joined from `making`, by its identity, `{identity: name}`: the join keeps it there |
+| `names` | The name of each machine, by its identity, `{identity: name}`: given with `machines` at `create`, or joined from `making`, which the join keeps there |
 | `locks` | The names of the locks it holds |
 | `attached` | Whether it runs at a terminal |
 | `pid`, `started` | Its process and when it started: information for a person and for a machine's `job` line, never read to decide a state |
@@ -2201,7 +2541,7 @@ fleet's folders (`fleet/files.py`).
 | `waiting` | What it waits for, such as a page in the browser, or nothing |
 | `next` | NEXT STEPS, records `{machine, matter, line}`, a line removed once nothing is left |
 | `machine_outcomes` | Each machine's outcome, the stage it reached, and why |
-| `outcome`, `exit`, `ended`, `why` | At the end: `succeeded`, `failed` or `cancelled`, the exit status, when, and why |
+| `outcome`, `exit`, `ended`, `why` | At the end: `succeeded`, `failed`, `cancelled` or `declined` (the person's answer ended it, never a failure), the exit status, when, and why |
 
 `update(**fields)` reads the record, merges the fields and replaces it whole with `store.replace` under
 `store.locked`, so the run and another process recording a stop lose neither change. A name `FIELDS` lacks is refused,
@@ -2235,10 +2575,16 @@ a test probes the run's own lock from its own process. No module of `runs/` keep
 process's start or reads the process table for one, which a scan in the test holds.
 
 **Events.** `emit(kind, machine, text, **data)` hands one event, with its time, to each listener the run registered
-with `listen` (the live view and the text log), in order and in the run's own process. The kinds are `stage`, `step`,
+with `listen` (the text log and the live view), in order and in the run's own process: each hears it whatever one
+before it raised, and the first error is raised once the last has heard, so that a view whose terminal has gone never
+keeps the run's end from its log. The kinds are `stage`, `step`,
 `report`, `waiting`, `next`, `join` and `end`; another is refused, `child` among them, since a child the run started is
 its registry's (`children.py`). Every string an event carries goes through
-`text.plain_text`, and a `Secret` anywhere in one is refused before anything is written or heard. What an agent and
+`text.plain_text`, and a `Secret` anywhere in one is refused before anything is written or heard. The job holds the
+run's redaction list: every secret the run opens is added to it (`redact`, a `Secret` alone, each once; `redacted` is
+the list), and every string of an event, its text, its data and their keys, is struck of each of them
+(`secret.struck_all`), before and after it is made plain, so that neither the record nor a listener has one; layer 1's
+child is struck of the same list (§16.10). `tests/unit/test_aw_job.py` holds it. What an agent and
 `logs` read is also kept in the record: a `waiting` (empty text: nothing), a `next` with its `matter` (an empty line
 removes it), a machine's `end` with its outcome and the stage its last `stage` event named, and the run's `end` (no
 machine) with its outcome and exit status. Only the process that made a job emits its events, listens to them or drops
@@ -2276,6 +2622,54 @@ a run that never ran. Only a record already gone is no error of the unlink's, an
 folder's removal. `tests/unit/test_aw_job.py` holds it all, each state made by a run in a child process: a SIGKILL
 reads `lost` with nothing written after it, a child that outlives its killed run holds no lock, and the record is
 unlinked while the drop holds the folder's lock.
+
+**The text log: `textlog.py`.** Each run writes one plain-text log, a listener of its job's events registered before
+the live view: `<LOG_DIR>/<stamp>-<verb>[-<part>].log`, the stamp the run's start (`YYYYMMDD-HHMMSS`, as
+`tools/run-logged` names today's), the verb a row of the table whose run is a job, and the part one of the values of a
+pattern that is no machine's (deploy's `--only`, login's `--only`) or `check`, so that no word a person typed as a name
+becomes a file's (`name`). The folder is made where it is missing and kept at mode 0700; the file is made new at 0600,
+never through a link, and a second run of a verb in the same second takes the next free name (`-2.log`). Its first
+line names the job and its command; then each event is one line a line of its text, with its time, its kind, its
+machine by its name (the record's `names` and `making`, a first event's `name`, a join's: never a stand-in where a
+name is known; a join says the identity it joins) and what it carries; and a line of the program's own for what the
+ladder keeps off the terminal (the loop's own reports: `attached.py`'s `_unsaid`). Each line is written whole with one
+`os.write`, so it is on disk through any end of the process, `os._exit` and a kill among them; the descriptor is no
+child's. A log that cannot be made or written is said once on standard error, and the run goes on without it: the
+listener never raises. The record's `log` names the file. Where it goes (`logs(home, run)`): `LOG_DIR` as the
+environment gives it (`RunWords`), a relative one from the folder the run started in; `LOG_DIR` empty, no text log for
+a run at a terminal and the job's own folder for a detached one, which nobody could follow otherwise; not set, a
+checkout's `.logs/` where the fleet's home is the checkout's own, as today's justfile has it, and the state folder's
+`logs/` for the installed program and for a home `AGENT_WAREHOUSE_HOME` names, a test's among them. `runs.run` opens
+it once the run's locks are taken, after the prune, and closes it once the run has ended; a run whose ladder never
+began, and so left no job, leaves no log either.
+
+**The prune: `prune.py`.** When a run that writes a log starts, `prune(log_dir, jobs_dir, retention)` deletes what is
+older than `LOG_RETENTION_DAYS` (14 where it is not set; a value that is no whole number prunes nothing and says so),
+as `find -mtime +<days>` counts it, and three kinds of thing alone: a file at `LOG_DIR`'s top named as a log is
+(`LOG_NAME`, today's `[0-9]*-*.log`), never a link, and only where `LOG_DIR` is itself a folder: `runs.run` holds it
+to be one (textlog's `_kept`, never a link) before the prune, and a `LOG_DIR` that is a link has nothing in it pruned
+and the run no log; a job's folder, named by a job's ID, a directory and never a link, whose lock is free
+(`lock_held`), aged by its end, else its record's last change (a run killed outright), else the folder's own (a folder
+a drop could not empty, which has no record), the age read first and the lock only of a job old enough, so another
+run's `create`, whose lock is taken without waiting, never meets the prune's; and the short-lived directory that job's run
+left (`rundir.py`'s, which nothing else removes once its run was killed), only where the record names one of its form,
+`aw-run-<that job's ID>-…`, a directory, this account's. A job whose lock is held is a run that lives and is never
+pruned, whatever its age; one whose lock cannot be read is said by its ID and kept, never read as free. A log and a
+job's folder are held, before they go, to be entries of `LOG_DIR` and the jobs folder by their real paths, and a run's
+directory to be of its job's name and this account's, so the vault's key file, `client.yml` and the
+fleet's folder, which lie outside every one of them, are never reached, whatever a record says. Today's MCP server
+prunes its own jobs at a fixed 14 days (`lib/claude_vm/mcp/server.py`); this prune is the new engine's.
+
+**`logs`: `listing.py`.** The handler of `logs`, which loads no pydantic, Ansible, asyncio, workflow or MCP module
+(`tests/unit/test_aw_cli_imports.py`). With no job, every job newest first (`listed`): its ID, its state (`state`), its
+start, how long it ran or has run, its command and its log's path; a lost job is said so, its record never written.
+With a job, its text log as written, each line made plain; `--save` says where it is already, since a run's log is
+written as it goes. With `--follow`, the log and then each line added, read as the file grows, until the job's lock is
+free, and then whatever the file gained, since a run writes its end before its lock goes; then its outcome, and each
+machine's by its name (`names`, and `making` for one not yet made). Ctrl-C ends the follow, says the job goes on and
+exits 130. A job with no log is said so; its follow waits for its end all the same. A job whose lock cannot be read is
+said so, never as `lost`. Before any job is read, a fleet's record whose jobs store is newer than this program reads is
+refused by name (`record.refuse_newer`). `tests/unit/test_aw_logs.py` holds the log, the prune and `logs`.
 
 **A run's children: `children.py`.** Every process a run starts carries the job's marker, `AGENT_WAREHOUSE_JOB`, the
 name today's MCP jobs set, with the job's ID: whatever reads it matches the ID, never the name alone. `start` gives it
@@ -2420,8 +2814,10 @@ let go at once where it is taken; a run whose kind is `none` holds none and is n
 section's lock and, where another run holds it, waits, with a `waiting` event that names the section (and the machine
 it is about, or the whole run), and once the lock is taken clears that wait alone: the clear names the section, and
 the record clears only a wait of that section and that machine, never another machine's or a later one's. The wait ends
-once the run is stopping (`asyncio.CancelledError`), so a section is entered outside any shield: a Ctrl-C sets the
-run's stop inside a shield too, and would end the wait the shield was there to outlast. The lock is let go when the
+once the run is stopping (`asyncio.CancelledError`), and is cleared the same way however it ends, so that no wait of a
+run stopped, or of one machine of several, stays in the record through the stop's grace. Since it ends at the stop, a
+section is entered outside any shield: a Ctrl-C sets the run's stop inside a shield too, and would end the wait the
+shield was there to outlast. The lock is let go when the
 block ends, however it ends, a block that raises among them. **The sections nest one way: `nextid` outside
 `template`** (the next free VMID taken, then the template's section shared around the clone inside it), never the
 other way round: they have no time limit, and two runs that nested them in opposite orders would each wait for the
@@ -2485,36 +2881,47 @@ workflow checks between its steps or waits on; `stopping`, a `threading.Event` s
 end, which a blocking call in a thread is handed to stop on (the Proxmox client's `follow`, §16.5), and a phase in a
 shield is not; `shield(reason)`, for a phase that cannot be cancelled, such as a deletion already sent; `typed(fd)`, a
 question's read; `emit`; `live(kind)`, the children it still holds; and the run's directory. Its handlers take SIGINT,
-SIGTERM and SIGHUP, but one ignored on the way in, as `nohup` or a shell's `&` leaves one, which stays ignored. The
-ladder:
+SIGTERM, SIGHUP and SIGQUIT (a `Ctrl-\`), but one ignored on the way in, as `nohup` or a shell's `&` leaves one, which
+stays ignored. The ladder:
 
 | The end | What happens | The record | The process |
 |---|---|---|---|
 | Ctrl-C, once | `cancelled` and `stopping` set; the tree under the run remembered with `proc.snapshot`, the interrupts held off while the table is read; the stop recorded, `{"by": "terminal", "at": …}`, so the job reads `cancelling` through its grace (one a `cancel` recorded is kept); SIGINT to each Ansible child's group, but one started inside a shield still up, which gets it once that shield is done, since the line says the phase finishes first; a line on standard error that the run is stopping, or that it stops once the shielded phase is finished; a question up ended there. Once the body and every child it started have ended, what is left is ended at once; 30 seconds after the Ctrl-C (`STOP_GRACE`, today's MCP jobs' grace) whatever still runs is ended and the body cancelled, but a shielded phase is waited for | `cancelled`, `Ctrl-C` | exits 130 |
 | Ctrl-C, twice | the tree ended at once from the signal's handler itself, then `Abandoned`, a `KeyboardInterrupt`, raised there while the loop runs, so that a step stuck in it cannot hold the end | `cancelled`, `Ctrl-C twice` | exits 130 |
 | SIGHUP or SIGTERM | the tree ended with that signal from the handler, as above; what ignores it is killed after five seconds (`SETTLE`), after a Ctrl-C too, never at the Ctrl-C's grace | `cancelled`, the signal's name, exit 128 and its number, over a Ctrl-C that came first | its handler put back to the default, and dies of it |
+| SIGQUIT (a `Ctrl-\`) | as SIGTERM, what was typed and not read thrown away first, as at a Ctrl-C; the tree ended with SIGTERM, never SIGQUIT, whose default writes a core | `cancelled`, `SIGQUIT`, exit 131 | dies of it, its core limit set to none first (`RLIMIT_CORE`) |
 | An error the body did not handle | the tree ended | `failed`, the error | the error raised again |
-| The body returns | what it still holds of its children ended | `succeeded` for 0, `cancelled` for 130, else `failed` with the status | exits with the status |
+| The body returns | what it still holds of its children ended | `succeeded` for 0, `cancelled` for 130, else `failed` with the status, or `declined` with the status and why where the body said so by `decline(why)` (destroy's no): an exit status alone never makes it | exits with the status |
 | SIGKILL | nothing | none: the job reads `lost` once its lock is free | killed |
 
-On every path but SIGKILL, the terminal's settings are put back as the run found them, its echo among them (where
-anything changed them, SIGTTOU held off); every child of the registry has ended or been ended before the loop closes,
-since asyncio kills an `ansible-playbook` it still holds when its loop closes and leaves the playbook's detached task
-workers running; the body's asynchronous generators still suspended are closed, for `SETTLE` seconds at most, so that
-one whose `finally` does not return holds the run no longer; the run's directory is removed; and the exit record is
-written last, with the signals held off and then taken as notes only, so that a late one changes nothing but what the
-process dies of. "The tree" is everything under the run's process, ended by `proc.end_under(pid, remembered, signum)`,
-which signals every process under a process and what was remembered of it, by each one's start, with their groups, and
-never the process, its group or the caller's: today's
-`end` signals the root too, which here is the run. A shared SSH master daemonises out of the tree, so no end reaches it,
-and its open, while it runs - a machine's, `ensure`'s, or the hop's, `route.py`'s - is left out of what is remembered
-(`children.opening`), since the master it leaves keeps
-its `ProxyCommand` in the open's group; a second Ctrl-C during an open ends that open, and the master it was making. A
-child meant to outlive the run (`children.outliving`, the editor, a page's opener) is left out of both, of what is
-remembered and of what is ended, with what is under it: no end of the run reaches it. No child subreaper and no systemd
-scope are adopted, since under a subreaper one run's end would cut another run's connection through the host. The ladder
-is built against stand-ins; experiment 37 tries it with real children, and if a foreground run cannot end its tree by
-itself, `runs.run` is where a small watcher would go.
+On every path but SIGKILL, every child of the registry has ended or been ended before the loop closes, since asyncio
+kills an `ansible-playbook` it still holds when its loop closes and leaves the playbook's detached task workers running;
+the body's asynchronous generators still suspended are closed, for `SETTLE` seconds at most, so that one whose `finally`
+does not return holds the run no longer; the run's directory is removed; for a run cancelled, each machine its events
+gave a stage and no end has one, `cancelled` at that stage (`attached.UNENDED`, from `job.unended()`), since Ctrl-C
+twice, a SIGTERM or a SIGHUP raises `Abandoned` wherever the loop's thread is and a machine's own handler may never
+run, and one that has an end, a runner's (`fleet_run.py`) or its body's, is never given a second; the exit record is
+written, which has the live view say the run's last words, with the signals held off and then taken as notes only, so
+that a late one changes nothing but what the process dies of; and last the terminal's settings are put back as the run
+found them, its echo among them: where anything changed them, drained (`TCSADRAIN`), so that the terminal has read those
+words first, and for a run a Ctrl-C or the ladder stopped flushed (`TCSAFLUSH`) whatever they are, so that what was
+typed meanwhile and not read is thrown away, never left for the shell. Each change only while the run is the terminal's
+foreground, SIGTTOU held off, so that a run a shell put in the background leaves the shell's settings and is not stopped
+by its own end; a run started in the background reads none to put back. Each Ctrl-C and `Ctrl-\` the ladder handles
+throws away what was typed and not read yet (`live_region.discard_typed`, SIGTTOU held off, only while the run is the
+terminal's foreground), as the terminal's own key does where `NOFLSH` is off, since the live region and a line keep what
+the terminal has not written at one. A Ctrl-Z is no end of the ladder's: the terminal's hold takes it, below. "The tree"
+is everything under the run's process, ended by `proc.end_under(pid, remembered, signum)`, which signals every process
+under a process and what was remembered of it, by each one's start, with their groups, and never the process, its group
+or the caller's: today's `end` signals the root too, which here is the run. A shared SSH master daemonises out of the
+tree, so no end reaches it, and its open, while it runs - a machine's, `ensure`'s, or the hop's, `route.py`'s - is left
+out of what is remembered (`children.opening`), since the master it leaves keeps its `ProxyCommand` in the open's group;
+a second Ctrl-C during an open ends that open, and the master it was making. A child meant to outlive the run
+(`children.outliving`, the editor, a page's opener) is left out of both, of what is remembered and of what is ended,
+with what is under it: no end of the run reaches it. No child subreaper and no systemd scope are adopted, since under a
+subreaper one run's end would cut another run's connection through the host. The ladder is built against stand-ins;
+experiment 37 tries it with real children, and if a foreground run cannot end its tree by itself, `runs.run` is where a
+small watcher would go.
 
 **A child the terminal stopped.** While the run lives it looks, every 0.2 seconds, for a child the terminal has stopped
 (`children.asking`): one in a group of its own, `route.py`'s `ssh` among them, that asked a question at the terminal,
@@ -2612,6 +3019,39 @@ first as `readpassphrase` does (SIGTTOU), and `route.py`'s `ssh`; and a run at a
 controlling one, whose child of kind `ssh`, in a group of its own in the run's session, asks nothing for three seconds
 starts no `ps`, counted by a stand-in first on its `PATH`.
 
+**A run over several machines: `fleet_run.py`.** `each(context, machines, body, most, names=...)` starts `body(machine)`
+for each machine, by the key its events name it by (its identity, or a VM's stand-in until its join), never more than
+`most` at once: the setting `run_forks`, 20 by default as today's `forks` (`ansible.cfg`), which `--set run_forks=30`
+changes for one run, and which the verb passes. The machines begin in the order given, each as soon as another ends. A
+machine's failure, an `Exception` its body raised, is caught and recorded, and ends no other machine; a body that raises
+`asyncio.CancelledError` by itself, as a section's wait the run's stop ended does, is that machine cancelled. Once the
+run is cancelled (`context.cancelled`), no machine begins: each left is recorded cancelled, "not begun", and those under
+way end by their own steps. Where the runner itself is cancelled, at the stop's grace's end or by an enclosing group's
+or a timeout's cancel with no stop set, or its own record fails, no machine begins after it, every machine still under
+way is cancelled and waited for before it returns or raises, as an `asyncio.TaskGroup` does, so that nothing of the run,
+a question among it, runs on past the loop's end. Each machine's end is one `end` event the runner alone emits, with its
+outcome and its why (what the body returned where it went well, the error's sentence where it failed); its stage is the
+record's rule's, the stage the machine's own last `stage` event named since the job was made, moved to its identity by a
+join (`job.py`): what the record keeps in `machine_outcomes`, and what `each` returns, by the machine's key at its end.
+A body that emits an end of its own is refused as its error, the machine failed and saying so: the listeners hear the
+body's end and then the runner's, and the record keeps the runner's. The body emits its own stages, the first of a
+stand-in with its name and before any section for it, and its join; a stand-in's end carries its name (`names`, refused
+before anything begins where one is missing), so that one cancelled before its body began is still said and kept by
+name. A machine named twice, or a bound under one, is refused before anything begins. `one_at_a_time` is the same with a
+bound of one, for the sign-ins, and `status` gives the run's exit status from the outcomes: 0 only where every machine
+succeeded, 130 where those that did not were all cancelled, else 1, a machine failed or `declined` (C38's outcome, a
+person's answer, which exits 1 as a run declined does) or one it does not know. Whether layer 1 over a fleet is one
+Ansible child a machine or one child over every machine, and the bound's default, are experiment 62's (C18).
+`tests/unit/test_aw_fleet_run.py` holds it: thirty machines never more than twenty at once and every free turn taken,
+and a bound given as five holds five; one that fails leaves twenty-nine done, none of them cut short, and the run
+failed; a cancel lets no machine begin, those under way finishing, at a real Ctrl-C too, the run's record then
+`cancelled` with every machine's outcome; the runner's task cancelled at each turn of the loop with no stop set lets no
+machine begin after it; the runner cancelled, or its own record refused, cancels and waits for every machine before it
+raises, the error as itself; the exit record holds thirty outcomes, each with the stage it reached, one reached before
+the runner ran among them; a body's own end refused, the machine failed; a stand-in's end kept under its identity once
+joined, and by its name where it never began; one at a time never two at once; the exit status from each mix of
+outcomes, `declined` among them; and what is refused before anything begins.
+
 **A run as a person reads it: `stages.py` and `model.py`.** A verb declares what its run is made of, and its workstream
 writes the declaration: `Declared(title, stages)`, each `Stage` with a key, which the run's events name, the label a
 person reads, its `Step`s (each a key and a label), whether its work is each machine's (its rows mark each machine; the
@@ -2649,7 +3089,7 @@ makes it (a tab, a line break and Unicode's format characters stay, and a drawer
 | `waiting` | Opens the wait of its machine and its `section`, in place of one open; an empty text ends that wait alone |
 | `next` | A line of NEXT STEPS for its machine and `matter`; an empty line removes it |
 | `join`, its machine the identity, its text the stand-in | Everything kept under the stand-in is kept under the identity from then on, each in its place (`JOINED`); the stand-in names nothing more |
-| `end` | With a machine: its outcome, the stage it reached (`stage`, else its own last `stage` event, as the job's record keeps it), why, and what of it is open ends (done, failed, stopped). With none: the run's end; everything open ends, done where the run succeeded and stopped where it failed or was cancelled, and no event is taken after it |
+| `end` | With a machine: its outcome, the stage it reached (`stage`, else its own last `stage` event, as the job's record keeps it), why, and what of it is open ends (done, failed, stopped). With none: the run's end; everything open ends, done where the run succeeded and stopped where it failed, was cancelled or declined, and no event is taken after it; a declined end says no failure |
 
 A `stage` or a `step` is for one machine, or with no machine for every machine of the run: a machine with no part of its
 own in a stage or a step reads every machine's part where that began before the machine's own end, by the order the
@@ -2694,10 +3134,12 @@ a sign-in, one cancelled), each event's effect, every refusal leaving the model 
 `emit`, and each rule above with a test of its own.
 
 **The run drawn: `view.py`.** `View(run, started_at=..., title, log, host, check)` draws the model as today's runs are
-drawn, with `tui/screen.py`'s lines, palette and cut and `tui/run.py`'s module-level functions (its marks, a report's and
-a failure's lines, a report's first sentence) and its two helpers for a summary's lines, as they stand: `tui/run.py`
-draws today's model of Ansible's tasks, whose counts, bars and windows of tasks the new model has not, so no base class
-is shared and today's file is unchanged. It gives `frame(now, cols, rows, glyph, color)`: the header (the run's title,
+drawn, with `tui/screen.py` alone: its lines, palette and cut, and the marks, a report's and a failure's lines, a
+report's first sentence and a summary's head and parts (`MARKS`, `report_lines`, `failure_lines`, `first_sentence`,
+`cut_head`, `flow`), which `tui/run.py` draws today's runs with from there too. `tui/run.py` draws today's model of
+Ansible's tasks, whose counts, bars and windows of tasks the new model has not, so no base class is shared, and an
+import of `view.py` loads neither it nor today's model (`run/model.py`, `run/recipes.py`):
+`tests/unit/test_aw_run_view.py` holds it in a fresh interpreter. It gives `frame(now, cols, rows, glyph, color)`: the header (the run's title,
 its host beside a second, the clock it started, a dry run), every stage drawn but a quiet one where nothing failed, each
 row its mark, its label and its time at the right edge and, where the run has two machines or more and the work is each
 machine's, each machine's mark (`alpha ✓ · beta ⠴ · gamma ○`, or their count where they do not fit; a machine that has
@@ -2707,7 +3149,7 @@ window of tasks stood) and each wait for another run's section, with the time si
 with what the run waits for, whose and since when; folded to the height as today's (the steps to come, then the stages to
 come, on a line each); a run of one stage drawn as its steps; and a footer (the run's clock, the stage or step it is at,
 waiting for you, stopping once a person stopped it, the log). `title_text(now)` says where the run is, waiting for you, or
-how it ended (done, failed, stopped), with no percentage, since nothing counts tasks. `ended_lines(now)` gives a line as
+how it ended (done, failed, stopped, declined), with no percentage, since nothing counts tasks. `ended_lines(now)` gives a line as
 each step and stage ends, and as each wait begins, for output that is no terminal, in today's columns and the order they
 happened: a stage of each machine's work is said once every machine of the run is through it or ended (or the run is
 over), so a fleet whose machines reach a stage one after another says it once; a wait is said once, with its stage and
@@ -2716,7 +3158,8 @@ sign-in in your browser`), a short section's in its own words. `above(cols, colo
 since its last call, in the order said: each report whole, under its machine, wrapped and never cut, and each failure
 with where, whose, why and the log, the run's own among them. `summary(now, cols, color, next_steps)` gives how the run
 ended (done; done with the machines that failed; failed, and where, with the run's own why in place of the clock where
-it failed of its own error; stopped, and where), each stage's mark and time with each machine's mark and its steps' times and your time in
+it failed of its own error; stopped, and where; or `declined · <time>`, a run the person declined, its head alone, as
+today's, with no ✗ and no failed count), each stage's mark and time with each machine's mark and its steps' times and your time in
 them, what it never reached, each machine's reports a line each (the run's own under THIS MACHINE) but what NEXT STEPS
 says whole, and the totals; NEXT STEPS itself is the caller's to print after it, as today's run prints it. No line of a
 frame or a summary is wider than `cols - 1`. A machine is said by the name a person chose (the model's `name`), never by
@@ -2741,8 +3184,20 @@ stream through the one live region every live output shares (`tui/live_region.py
 since a run's questions are asked by a module of their own that steps the region aside): redrawn after each event and
 ten times a second for the spinner, the terminal's title saying where the run is, the echo off while it draws and at a
 Ctrl-C what the terminal has not read yet kept (`NOFLSH`), where it would throw away a line said above or part of a
-frame (keys typed unseen before it are then left for the next reader, as keys typed with no Ctrl-C are), and for a
-question and at the end the terminal's settings put back exactly as found; what is
+frame (keys typed unseen before it are thrown away all the same, by the ladder's Ctrl-C), and for a question the
+terminal's settings put back exactly as found; at the run's end `NOFLSH` alone kept on until its summary and NEXT STEPS
+are said, and then the settings exactly as found (`LiveRegion.finish(kept=True)`, then `release()`), so that a Ctrl-C
+the terminal has not read them by throws none of them away. Each change of the settings is made only while the run is
+the terminal's foreground, SIGTTOU held off (`live_region.change` and `put_back`), so that a run a shell put in the
+background leaves the shell's settings and is not stopped again by one; and each change back with the run's signals
+held off till it is made (`live_region.uninterrupted`), so that a second Ctrl-C, a SIGTERM, a SIGHUP, a Ctrl-Z or a
+`Ctrl-\` never leaves it half made. A Ctrl-Z while the region draws (SIGTSTP, at its default) is taken by the
+terminal's hold (`live_region`'s `_Hold`): the region erased and none drawn, the settings put back as found and what was
+typed unseen thrown away with them (`TCSAFLUSH`), and then the stop; once the run goes on (SIGCONT, a shell's `fg`) the
+mode made again and the region drawn below the shell's lines. A `Ctrl-\` while it draws is the ladder's, as SIGTERM;
+where its default is in place instead, the hold does the same as at a Ctrl-Z before the quit. A Ctrl-Z or a `Ctrl-\`
+held off while the settings go back is raised at its default once they are back, what was typed unseen thrown away
+first (`uninterrupted`), as the region's `NOFLSH` kept it from the terminal's own key. What is
 said above (`View.above`: each report whole, each failure) printed above the region after each event; and while it
 draws, standard error said above the region too, a whole line at a time, so that the ladder's `stopping` line at a
 Ctrl-C, or a warning, never lands inside the region. Where the stream is no terminal, what is said above and a line as
@@ -2760,14 +3215,16 @@ machine by its name, as the frame does (the model's name for its key, a join's b
 stand-in, is never said. Nothing in `runs/` writes an escape
 sequence or reads the terminal itself: the region, the palette, the title and the echo are `tui/`'s. The model's
 machines are the job's own, `job.json`'s `machines`, by identity, the key every event of a machine names, each with the
-name a person chose where the caller gives it (`names`): the record keeps identities alone, and the view says a machine
+name a person chose where the caller gives it (`names`): the record's `machines` keeps identities alone, with their
+names in its `names`, and the view says a machine
 by its name. A row is keyed by the machine's identity, or, for a VM the run is making, by its stand-in key until its
 join: drawn by its name from its first event (from `job.json`'s `making` where the view is made after that event, and
 from its `names` where it is made after the join), and
 the join changes nothing drawn, one row before and after, the identity's events going on in it. A job has one view: a
 second is refused (`RuntimeError`), the first keeping it. What the view says in the run's thread, each event's lines and
-standard error's lines above the region, is said whole, a Ctrl-C, a SIGTERM and a SIGHUP held off meanwhile and each
-delivered once it is said (`live_region.uninterrupted`, which also holds each of the region's writes and its count of
+standard error's lines above the region, is said whole, a Ctrl-C, a SIGTERM, a SIGHUP, a Ctrl-Z and a `Ctrl-\` held
+off meanwhile and each delivered once it is said (`live_region.uninterrupted`, which also holds each of the region's
+writes and its count of
 the lines drawn): the ladder raises from its handler wherever the run's thread is, and a frame drawn but not counted
 would be left above the summary, an erase not counted would wipe lines said above it, and
 a line counted as said but not written would be lost. Once a write to the stream fails nothing more is written there,
@@ -2805,9 +3262,10 @@ keys typed before the question was there are flushed, the question is written to
 every read through `Context.typed`, on the loop and never in a thread, so one Ctrl-C there ends the run; never from the
 process's controlling terminal opened by its name, and never through `getpass`. Then an empty `waiting` event ends that
 wait alone, and a `step` event, a line of the machine's work, says what was answered: the line, the choice's words, or
-of a hidden answer only that one was given. A line is read in the terminal's cooked mode with its echo on; a hidden
-answer the same with the echo off; at either, a Ctrl-C keeps what the terminal has not read yet (`NOFLSH`), where the
-terminal would throw away the echo of what was typed and leave the question's line saying `^C` where `192^C` was typed;
+of a hidden answer only that one was given. A line is read in the terminal's cooked mode with its echo on, and at a
+Ctrl-C keeps what the terminal has not read yet (`NOFLSH`), where the terminal would throw away the echo of what was
+typed and leave the question's line saying `^C` where `192^C` was typed; a hidden answer the same with the echo off and
+without `NOFLSH`: with nothing typed on the screen to keep, each signal key throws away what was typed, as it would;
 either question's line is ended wherever the person's Enter did not end it on the
 screen, however its read ends (a hidden answer, the end of the input, a Ctrl-C, a SIGTERM), so that what the view kept
 while it was up is said from a line of its own; a choice is `tui/choose.py`'s menu where the terminal can draw it
@@ -2823,8 +3281,35 @@ as found once each question ends, however it ends, and each change of them, the 
 `TCSAFLUSH`'s, as `getpass` makes it: the keys typed before are flushed by the change that sets the mode, never one
 typed between a flush and the change, and what was typed at the question and not read (the rest of a paste, the line
 after a token, the part of a line a Ctrl-C kept) is discarded by the change back, never left in the terminal's input for
-the shell to run once the run
-has ended. A change that a signal interrupts is made again (`live_region.set_terminal`, which the region's own switch
+the shell to run once the run has ended. The question's line is ended before the change back, in the question's mode,
+whose `NOFLSH` keeps it at a Ctrl-C, and the menu's words above it are written once its raw mode is set, where a Ctrl-C
+is a key (`choose.asked`'s `above`); the change back is made with the run's signals held off till it is made
+(`live_region.put_back`, inside `uninterrupted`), so that a second Ctrl-C, a SIGTERM, a SIGHUP, a Ctrl-Z or a `Ctrl-\`
+ends or stops the run once it is made, never half way, and only while the run is the terminal's foreground, SIGTTOU held
+off, while the question's mode
+is made at once, where a run in the background waits for the terminal (SIGTTOU), as a question needs it. A run the
+ladder stopped puts the settings back once more at its end, what is unread discarded. A Ctrl-Z at a question (SIGTSTP,
+at its default) is taken by the terminal's hold as the region's is: the settings put back as found and what was typed
+and not read thrown away with them (`TCSAFLUSH`), and then the stop, so that nothing typed reaches the shell's line or
+its history; once the run goes on in the foreground (`fg`) the question's mode is made again and its words written again
+below the shell's lines, where the answer is typed afresh (`change`'s `back`); a run the shell goes on with in the
+background (`bg`) stops at the question till it is the foreground: once it goes on, the hold's own Ctrl-Z raises
+SIGTTOU at its default from Python, in a loop (`_once_foreground`), and never leaves the stop to the terminal inside the
+change, whose stop the kernel would make again at each SIGCONT without coming back to Python where another thread took
+the signals; before each stop it waits a moment (`ENDING_GRACE`), for a kill another of the run's threads took to reach
+the ladder, and looks again whether the run is the foreground. A run whose parent is not in its session, its group maybe
+orphaned with its shell gone, is never stopped there, since Linux throws that stop away and the question would loop for
+good: the change fails with `EIO`, as the kernel's own change fails there. The SIGCONT's own handler never stops the
+run: Python runs a handler still due at the first line of another's, so a kill's SIGCONT can come there before its
+SIGTERM's handler has done anything. A run the shell ends while it is stopped, at a Ctrl-Z or after `bg` (`kill %1`:
+SIGTERM, then SIGCONT), ends at once: the kill's handler raises the end through the stop, and the ladder's end tells the
+hold it waits for the terminal no more (`live_region.ending`), so that an end that raises nothing, the run already
+closing, stops the question no more either. A `Ctrl-\` is the ladder's, as SIGTERM, what was typed thrown away first.
+The edges: at the menu, whose raw mode makes them keys, a
+Ctrl-Z and a
+`Ctrl-\` are keys it has no use for, and the menu goes on; a key between two questions, or while the region is aside
+and no question is up yet, is the terminal's own. A change that a signal interrupts is made again
+(`live_region.set_terminal`, which the region's own switch
 of the echo uses too): `TCSAFLUSH` and `TCSADRAIN` wait for the output to drain, and a signal whose handler raises
 nothing, the run's first Ctrl-C or a resize, ends that wait with `EINTR`.
 
@@ -2845,20 +3330,47 @@ screen read back with `tests/unit/vt.py`), two questions asked at once from two 
 first is answered, a report, a line on standard error and an event the view refuses, each said while a question is up,
 shown after it and never on its line, and so when a Ctrl-C or a SIGTERM cuts the question short, the question's line
 ended where it was cut and what was typed on it kept there (`192^C`, the keys and the Ctrl-C in one write too) and never
-left in the terminal's input, however a run ends the terminal's settings those it had before the run, a line, a hidden
-answer whose characters reach neither the screen, the record nor
+left in the terminal's input, however a run ends the terminal's settings those it had before the run; from an
+interactive shell (`harness._in_a_shell`), a line and a hidden answer half typed and then a Ctrl-Z (`fg` bringing the
+question back in its mode, its words written again), a `Ctrl-\` or a Ctrl-C, what was typed never on the shell's line
+or in its history, and a Ctrl-Z there and then `kill %1` or `kill -HUP %1`, or `bg` and then `kill %1`, the run
+ended at once, of the signal, and its lock free for the next; a line, a hidden answer whose characters reach
+neither the screen, the record nor
 the run's events, two lines pasted at a line and at a hidden answer, the second never left in the terminal's input once
 the run has ended, the region gone while a question is up and back after it, Enter taking the default, Ctrl-C at a
-line, a hidden answer and the menu ending the run, and keys typed before the question not taken as its answer; with
+line, a hidden answer and the menu ending the run, keys typed before the question not taken as its answer, the run's
+summary and 150 lines of NEXT STEPS said with nobody reading and then keys typed unseen and a Ctrl-C, every line on the
+screen and the keys never left for the shell, and from an interactive shell keys typed unseen there and a Ctrl-Z in
+place of the Ctrl-C, never on the shell's line or in its history, and keys typed while a stopped run winds down never
+left either; with
 standard input on `/dev/null`, the default at once and the line that says so; and in its own process, every refusal of
 `Question`, a question with no default among them, a choice's words and note made plain, two questions asked at once
 taking turns, how the menu's keys are cut, what is typed at the menu after its answer never left, a question and the
-menu putting the terminal back through an `EINTR`, each change `TCSAFLUSH`'s, a question's mode with `NOFLSH` and the
-settings put back exactly as found, what the view says kept while a question
+menu putting the terminal back through an `EINTR`, each change `TCSAFLUSH`'s, a line's mode with `NOFLSH` and a hidden
+answer's without, and the settings put back exactly as found, a question's own words written while its mode is up, a
+signal landing as a
+question ends delivered once its line is ended and the settings are back, a question a shell puts in the background
+making no change of the settings there, what the view says kept while a question
 is up, a refused event's line among it, or said before the summary where the run's end cuts the question short, and the
 bell rung only after a quiet while. `tests/unit/test_live_region.py` holds the region's own switch of the echo to the
-same through an `EINTR`, `NOFLSH` beside the echo while it draws and the settings back exactly as found, and 300 lines
-said above the region with nobody reading and then a Ctrl-C, none of them lost.
+same through an `EINTR`, `NOFLSH` beside the echo while it draws and the settings back exactly as found, `NOFLSH` kept
+at a run's end till `release()`, a Ctrl-C throwing away what was typed unseen and handing the signal on, no change and
+no settings read in the background, a question going on in the background letting an end another thread took land
+before its change and stopped there by the hold's Ctrl-Z alone, never by the SIGCONT's handler, stopping no more once
+the end came at its first stop, never stopped where its parent is not in its session (`EIO`) nor once it is the
+foreground after the wait, a signal landing as the settings go back delivered once they are, a Ctrl-Z coming back to
+them, a Ctrl-Z and a `Ctrl-\` at their default taken while it draws - the region erased, the settings put back
+as found and what was typed unseen thrown away before the stop or the quit, the mode again after a stop - a handler of
+the program's own left in place, the handlers the hold took put back where it ends with the signals held off (a
+question's end), and from an interactive shell, nothing typed unseen left on its line or in its history at either, and
+300 lines said above the region with nobody reading and then a Ctrl-C, none of them lost;
+`tests/unit/test_aw_attached.py` a run started in the background reading no settings to put back, a `Ctrl-\` ending
+the run as a SIGTERM does, the tree ended with SIGTERM and the run dying of SIGQUIT, and an end that raises nothing, the
+run already closing, still telling the terminal's hold it waits no more. In every in-process test on
+Linux, a draining change of a pseudo-terminal's settings made with output unread at its master and nothing reading it
+fails the test (`tests/unit/conftest.py`'s `drainwatch`), as macOS would wait there for good, an end of input typed in
+a canonical mode echoed as the `^D` macOS echoes for it and Linux does not; off Linux it notes nothing, since
+`FIONREAD` on a master there counts what its slave has not read, never the slave's output.
 
 ## 16.9 `fleet/` — the fleet's files, the settings, the secrets and the fleet's mark
 
@@ -2928,12 +3440,13 @@ fleet's folders but `paths.py`.
 
 **Tests never reach the developer's.** An autouse fixture in `tests/unit/conftest.py`, `aw_home`, sets
 `AGENT_WAREHOUSE_HOME` to a folder in each test's own directory, a directory of the session's own stands in before it
-for a module's run, and `harness.PASSED_ON` passes it to every run. The session reads the names `paths` owns in the
+for a module's run, and `harness.PASSED_ON` passes it to every run. It is never session-scoped: a session-scoped
+autouse fixture would join every test into one xdist group. The session reads the names `paths` owns in the
 developer's fleet folders before the first test and after the last, from their metadata alone, and fails if one was
 made, changed or removed. Those folders (`developers_folders`) are the installed program's three, the checkout's own
 `.aw/` and, where the suite runs from a worktree, the main worktree's (git's common directory), and the
 `AGENT_WAREHOUSE_HOME` the developer exported, read before the session replaces it. In a checkout's `.aw/` only
-`client.yml`, `fleet/` and the key are watched, never `state/`: the developer's own `aw` run from that checkout writes
+`client.yml`, `fleet/` and the key are watched (`CHECKOUT`), never `state/`: the developer's own `aw` run from that checkout writes
 its jobs there while a suite runs, and state can be made again. No file there is opened, so no `fleet_home` is
 followed. `tests/unit/test_aw_fleet_paths.py` holds the homes, the pointer, the key's place, the names,
 the scans for who names the folders and the key, and the guard, a child `pytest` among its tests.
@@ -2977,7 +3490,10 @@ the shared files may never supply, is each host's own, and so is `vm_searchdomai
 are; of them `claude_ssh_host_domain` and `vm_ssh_route`, how this computer finds and reaches a host's VMs, are this
 computer's, in `client.yml`'s map `hosts`, so that another computer that copies the fleet's folder reaches them its own
 way. A setting whose default is made from the machine's name is each machine's own. A list's default is a tuple and a
-mapping's read-only, so no reader changes the table. `rows()`, `row(name)` and `group(name)` read it. Nothing generates
+mapping's read-only, so no reader changes the table: `plain(default)` is the copy a reader hands on or prints, and a row
+is compared by identity alone, so that one whose default is a mapping can be hashed. A description names no Ansible,
+playbook, today's `local.yml` or `hosts.yml`, nor a vault variable: a name with `vault_` before it is a row's. `rows()`,
+`row(name)` and `group(name)` read it. Nothing generates
 it, and nothing is generated from it into a tracked file. `tests/unit/test_aw_fleet_registry.py` holds the table, with
 the place of each of today's settings in two literal sets (this computer's, by scope, and each host's, by home), every
 other one the fleet's; `tests/unit/test_aw_fleet_registry_today.py`, the cutover's check, which goes with today's files,
@@ -3012,9 +3528,16 @@ expression. `run_values(texts, secrets=...)` types the words of `--set`: a name 
 hold a secret is never given for one run, and a value that holds one of the vault's secrets (every caller names them,
 each a `Secret`, struck and never revealed) is refused in the text and in the value; the result is what a run records as
 its inputs and `resolve`'s top layer. `set` and `unset` write one value into the file of its home, under `store.locked`,
-only while the file's digest is the one its caller read (`expect`), whole and in ASCII, read back as meant before
-`store.replace` puts it in place, a new file at `paths.FILE_MODE` in folders made through `files.py` at
-`paths.DIR_MODE`, a link where one goes refused; `set_current` writes
+only while the file's digest is the one its caller read (`expect`), whole and in UTF-8 whatever the locale's
+encoding, read back as meant before `store.replace` puts it in place, a new file at `paths.FILE_MODE` in folders made
+through `files.py` at `paths.DIR_MODE`, a link where one goes refused. A write lays the whole file out anew, so it keeps
+no comment a person wrote in it (the owner's answer of 2026-11-22). A scratch file a write killed part way left beside
+the file, which would travel with `fleet/`, is taken out by the next write of that file, under its lock, before it
+reads (`files.sweep`), by the name `mkstemp` gives a scratch alone, so that a person's own `.settings.yml.<x>.tmp`
+stays; a scratch stays until that file's next write. A file is opened once, with no link followed and no wait on a pipe, and read only where it is a
+regular file: a link or a FIFO there is refused by its path. A file's integer is YAML 1.2's, its digits in decimal, as typed text's
+is (`WHOLE`): `0777` in a file is 777, as typed, where YAML 1.1 reads 511, and `0x10`, `1_000` or `1:30` is text,
+refused for a row of type `int` by its line; `set_current` writes
 `client.yml`'s `current_host` the same way. `literals(path)` is the one reader of a file of literals the fleet keeps, a
 host's `host.yml` too. Every refusal is a `Refused`, whose sentence never says a value back. Nothing else in `fleet/`
 writes a file but `files.py`, for `fleet.json` and `vault.age`, and `hosts.py`'s `write`, a host's `host.yml` and
@@ -3042,9 +3565,11 @@ on a call; the ownership tags, since a VM is the fleet's by its pool and its rec
 the one that names it in the VPN's messages; the template a run chooses and the golden's build VM a role sets for
 itself; a folder of this computer's; each machine's own repositories and whether its Tailscale had a login, which its
 record keeps; the three lines that name a machine's host and the two routes to it, the run's; and one a row of another
-name stands for (`destroy_allow_unrecorded`).
-`refusal(name)` says why of any other option of the roles a row does not have too: one a row's setting reaches is set
-through that row alone, and one whose spec takes any value has no type. Of today's 203 options, 71 are passed through.
+name stands for (`destroy_allow_unrecorded`). `options()` lists too each option a row's setting reaches, refused as set
+through that row alone, with the row's name (`through`), and the one whose spec takes any value, which has no type: so a
+role's every option is there for the settings verb to list beside its rows. `refusal(name)` says the same why by name,
+`default(option)` gives the role's own default, which applies where an option is set nowhere, and `described()` each
+role's short description. Of today's 203 options, 71 are passed through.
 The two whose value is several lines by what it is (`TEXT`: `proxmox_template_image_key`, an armored key, and
 `claude_code_global_instructions`, a whole `CLAUDE.md`) are each read by a row of type `text`.
 `overrides.py` takes the name of one passed through where it takes a row's, at home `fleet` and scope `global`: at the
@@ -3129,7 +3654,9 @@ mode, since the data folder already holds `tools/env-run`'s `checkouts/` at the 
 asked for that is there is the person's and taken as it is, a link among them (a `~/.config` kept in a dotfiles folder,
 macOS's `/var`). `write(path, text)` writes a file whole through `store.replace`, its folder made by `folder`, a new
 file at 0600, one that is there keeping its mode, and through a link the file it names replaced: a file is one a person
-may keep elsewhere on purpose, a folder everything beneath it. `fleet.json`, `vault.age` (`sealed.py`), the overrides'
+may keep elsewhere on purpose, a folder everything beneath it. `sweep(path)` takes out the scratch files
+`store.replace` left beside a file where a write was killed between its scratch file and its rename, its caller holding
+`store.locked(path)`. `fleet.json`, `vault.age` (`sealed.py`), the overrides'
 folders (`overrides.py`), a host's folders (`hosts.py`'s `write`), the jobs folder (`runs/job.py`) and the locks
 folder (`runs/locks.py`) are made through it, and nothing else of `fleet/` or `runs/` makes a folder but a job's own,
 inside the jobs folder, and a run's short-lived directory (16.8).
@@ -3251,12 +3778,74 @@ open a host the one way; `tests/unit/test_aw_ownership.py` holds that it imports
 Ansible, Jinja2 or the MCP SDK, and `tests/unit/test_aw_fleet.py` the refusal on each road, the repr and what the route
 is settled from.
 
+**The settings verb: `settings_verb.py`.** `settings` is the verb's handler, here and not in `engine/` so that a read
+imports no workflow: `--value` is `write`'s, `--reset` `reset`'s, the word `edit` `edit`'s, and anything else a read,
+`show`'s. Alone it says how to use it and lists the groups (`registry.GROUPS` and each role, its spec's
+short description beside it); a group lists its rows and, for a role, every option of its spec no row names
+(`passthrough.options()`), passed through with its value or its role's own default (an expression of the role's shown
+as text, `wiring` and `wiring_in`), or said why it is no setting, with the value of the row it is set through (`via`);
+a name explains one row or option, its file, its default and the line that changes it; `--all` lists every row, each
+option the fleet's file sets and each name of the vault's closed list, set or not set; `--changed` only what the files
+change; `--host` names whose values. The host is the one `hosts.reach` gives a lenient request, or none where the fleet
+has none yet; the values are `overrides.resolve`'s, each row naming its file and its home, the computer's own among
+them (O16 item 17 waits on the owner). A secret is masked by its row's kind alone: a row that may hold one
+(`claude_code_settings`), an option its role marks the vault's, and each of the vault's names are set or not set, never
+a value; the check of every printed value against every decrypted secret that today's `tools/settings` makes goes for
+the reads. `--all` alone opens the vault, with the key `vaultkey.open` finds from `vault_key_file` and
+`vault_key_command`, to read which names it holds, and says in one note where it cannot; no read writes, starts a child
+or imports Ansible. `--json` prints today's keys (`target`, `changed_only`, `settings`, `notes`; each row every key of
+today's, `home` added, and each row of `--all` its `section`, its group).
+
+The writes change one setting in the file that is its home, through `overrides.set` and `overrides.unset`,
+compare-and-swap on the digest `overrides.read` gave at the start, under the file's short lock those take and no lock of
+a run, as today's `just settings` takes none; `--host` names the host whose file a host's row is written in, and a
+fleet's row says that it is the fleet's. What a name can be written as is one function, `settable`: a name the vault
+holds (its closed list, or today's `vault_` names), the host's address and the other fields of its `host.yml` (today's
+`ansible_host` and `vm_ssh_jump` among them), each role option `passthrough.refusal` refuses (a secret, set through a
+row, made from each machine's name, set by a run), an internal value of today's defaults, a row that may hold a secret,
+one given for one run alone (`--set`) and one that is each machine's own are refused with today's sentence, which names
+`aw vault` where today's named `just vault`, and says a name back only where it is one the program knows. A value is
+typed by `overrides.typed`; before that and after it, a value that holds a secret the vault holds is refused, looked for
+by `overrides.holds_a_secret` in the text and in every string `overrides.strings` finds in the value, the vault opened
+with its key (a vault that cannot be opened refuses the write; no vault yet holds nothing), as today but for the
+identifier and a secret of fewer than four characters, whose length `_hunted` alone reads (`REVEALS`). No refusal says the value back. A file the overrides' reader
+refuses (an inline `!vault` among what it refuses) is never written over; the file is written whole, which the
+sentence after a write says, with what applies the value, by the roles of the variables it sets (`wiring`; the roles
+configure runs are `CONFIGURED`, held to `playbooks/configure.yml`), and `--json` today's `wrote`/`reset`, `now` and
+`notes`. `--reset` takes the setting out of its file, and that is all: a file of overrides keeps no example's line to
+put back. `edit` refuses with no terminal; it writes every setting `settable` takes and one line holds, each under its
+description, set or commented out with its value, to a file in a folder of its own, opens `VISUAL`, `EDITOR` or `vi` on
+it (the one child a verb that is no run starts, in the foreground and holding no lock: `STARTERS` in
+`tests/unit/test_aw_children.py`), and on return types each changed line as `--value` does and takes a line that is
+gone as `--reset`: all of them once no line is refused, a line refused said by its number and the document offered
+again. A host's row is refused by its line in a fleet with no host. Before writing it reads the files again, and where
+another write changed one meanwhile it writes nothing and offers the document again, its changes still those made to
+what was first read. Each file is then written once with all its changes (`overrides.set_many`); where a later file's
+write is refused, the files written before it are named. An editor that fails, a document it took away, and a
+`VISUAL` or `EDITOR` no shell would split each refuse with nothing written. A row that may hold a secret is never in
+the document. `tests/unit/test_aw_settings_verb.py` holds it.
+
+**The host verb: `host_verb.py`.** `host` is `host`'s handler. The list and its JSON are today's `hosts/choose.py`'s
+`listing` and `where` over `hosts.py`'s layout, from the files alone, the JSON through `wire.to_wire` with today's keys;
+`--for` and `--host` beside `--json` say which host that run would reach, and `hosts/choose.py`'s warning of a name
+another host's alias records names the runs that would write it as the layout's `writing_runs`, in `aw`'s words. With a
+name it is no run and makes no job: where `runs/lock_sets.py`'s `locks_for` says `fleet`, it holds the fleet's lock
+through `runs/locks.py`'s `exclusive` for its one change, titled with the command as the printer writes it, so it is
+refused naming the run while any run lives, and a run is refused while it holds it. `host <name>` writes
+`client.yml`'s `current_host` through `hosts.make_current`. `host <name> --remove`, with no terminal refused before
+anything is read, refuses the fleet's one host and the current host, asks for the name to be typed holding no lock, so
+that no run is refused while the question waits, then takes the fleet's lock, makes the same checks again and deletes
+the host's folder under the lock its `host.yml`'s writer takes; its VMs and their aliases stay, and so does its token in
+the vault, which the line it prints names (`aw vault --host <name>`; O16 item 18 waits on the owner). The typed
+confirmation is the verb's own, not `engine/confirm.py`'s. `tests/unit/test_aw_host_verb.py` holds it.
+
 ## 16.10 `guest/` — the helper, the system layer's inputs, layer 2
 
 `lib/claude_vm/guest/` is where what the engine does inside a machine goes: the helper, which is sent to the machine
 and never installed there, and the inputs of the system layer, which Ansible converges as a child with built-in modules
 only, and layer 2, the rest of the work, in plain code. It imports `ssh/`, `schema/`, `fleet/` and `runs/` (the one
-starter of a child, and the run's directory), and nothing of `engine/`, `cli/` or `control/`, and no pydantic. A plugin
+starter of a child, and the run's directory), and of `vendors/` the verified downloads, the vendored keys, the proxy's
+choice and the trust's refusal, which layer 2's install of Claude Code reads its release by; nothing of `engine/`, `cli/` or `control/`, and no pydantic. A plugin
 of that Ansible child is the one code of the new engine that imports `ansible`. It lives under `guest/ansible/`, where
 the child's own configuration names it.
 
@@ -3372,27 +3961,11 @@ collection: the product's own (the callback's, and the engine's filter folder,
 `lib/claude_vm/guest/ansible/filter_plugins/`, whose one adapter, `aw_filters.py`, gives `plain_text` and
 `sshd_match_spec`, the two the roles call, each the core's function of its name - never today's `filter_plugins/`, whose
 filters run on this computer as a play calls them, `proxmox_trust_holds` opening a connection to the address it is
-given; a role that calls another filter adds it to the adapter) and, for every other kind, an empty folder of the run's
-directory, Python's path not scanned for
-collections, so that nothing under the caller's home or `/usr/share/ansible` is searched (a vars plugin in
-`~/.ansible/plugins/vars` runs without being enabled), but for one folder, for now. **Until F6a** (the owner's answer
-of 2026-11-23), the collections' path is the checkout's own folder of Galaxy collections, the one today's product's
-runs read and `just install` fills from `requirements.yml`, under the caller's data folder: three tasks of the system
-play's roles call a collection's module, which ansible-core resolves as the play loads, so with no folder of
-collections named the product's own child cannot load the play at all. `checkout_collections` asks `tools/env-run
---collections` for it, a `program` child of the run given only the run's `PATH`, `HOME` and `XDG_DATA_HOME`, so that
-it is found as every recipe finds it and never worked out a second way; an answer that is not one absolute path, or
-none within 30 s, is refused before anything is written. The folder it names is then held to `requirements.yml`'s pins
-before the play's child starts (`held_collections`), as today's `tools/check collections` holds it before every
-recipe's run: each collection pinned there, at its pin, by its own `MANIFEST.json`, where `ansible-galaxy` reads an
-installed collection's version, read by the engine itself rather than by a second child (about 2 s of `ansible-galaxy`
-a run). A folder that is not there, a collection at another version or not there, and a `tools/env-run` that is not
-there to run (no file, none executable, or one the system cannot run) are each refused in one sentence that names `just
-install`, which fills the folder, before anything is written, never Ansible's exit 4 at the load or a bare
-`FileNotFoundError`. For that time this folder is the one place under the caller's
-home that Ansible searches: it holds the collections pinned there, and a collection's vars plugin runs only where it
-is enabled, which the configuration enables none of. F6a, once built-in modules replace those three, takes the folder
-out, and the collections' path is the run's empty folder again. Ansible still adds the play's own folders beside it
+given; a role that calls another filter adds it to the adapter) and, for every other kind and for the collections, an
+empty folder of the run's directory, Python's path not scanned for collections, so that nothing under the caller's home
+or `/usr/share/ansible` is searched (a vars plugin in `~/.ansible/plugins/vars` runs without being enabled): every
+module the system play's roles call is `ansible.builtin`'s (the ratchet, below), so the play needs no Galaxy
+collection. Ansible still adds the play's own folders beside it
 (`playbooks/library/`, `action_plugins/` and `module_utils/`, today's) and each role's, and searches a `collections/`
 beside the play whatever the configuration names: the ratchet (below) holds the play's folder to those three, none
 holding a name of Ansible's own, and the roles to none. `ssh_args`, the one place ahead
@@ -3423,12 +3996,10 @@ for no protection more), the events pipe's descriptor
 runs (cancelled) ends the child with its tree (`claude_vm.proc`), its detached task worker among it. Only a test passes
 `test_connection`, the host variables of a test-only connection: `local` for a play of one task on a stand-in machine,
 `community.docker.docker` for a Molecule container, with the folder of collections that connection is found in beside it
-(`test_collections`), named in place of the checkout's. `tests/unit/test_aw_layer1.py` holds it: the configuration read
-back by `ansible-config dump --only-changed`, every folder ansible-core's own definitions search under its home named,
-a run's folder of collections the one `tools/env-run --collections` names for the run's environment, which is given
-only what it reads, and an answer of it that is no folder refused, the folder held to `requirements.yml`'s pins with
-today's `tools/check collections`'s own verdict over the same folders, each way it is not ready and a `tools/env-run`
-not there to run refused in its sentence, a vars plugin under the caller's home never run, a
+(`test_collections`), named in place of the empty folder. `tests/unit/test_aw_layer1.py` holds it: the configuration
+read back by `ansible-config dump --only-changed`, every folder ansible-core's own definitions search under its home
+named, a run's collections' path its empty folder whatever the caller's environment names, a vars plugin under the
+caller's home never run, a
 play of one ping on a stand-in with its child in the run's registry, the environment as a task's module sees it, each
 refusal before anything is written, SIGINT to the child's group and a cancelled call each leaving nothing, the words
 Ansible's own ssh connection gave the stand-in `ssh` held by this computer's `ssh -G` over a `Host *` that loosens
@@ -3501,8 +4072,9 @@ name fail as one key. A module of `ansible.builtin` is one written so that ansib
 module, neither removed, and that names one of ansible-core's own actions or modules there: the table sends
 `ansible.builtin.synchronize` (whose rsync starts here), `ansible.builtin.patch` and hundreds more to a collection, and
 a test holds that no name it keeps within `ansible.builtin` comes to one of those the scans read by name. A module
-outside `ansible.builtin` fails but the three F6a replaces with built-in ones
-(`ansible.posix.authorized_key`, `ansible.posix.sysctl`, `community.general.npm`). Nothing it reaches sets a variable
+outside `ansible.builtin` fails, and none is allowed, so that the product needs no Galaxy collection: the person's keys
+are `file` and `lineinfile`, the watch limit `copy` and a `sysctl -p` of its file, the global npm packages a read of
+`npm ls -g` and an `npm install -g` of each it lacks, its three commands in `REASONS` with the rest. Nothing it reaches sets a variable
 whose name begins `ansible_` - the vars of a play, block, task, role entry or dependency, `vars_files`, `vars_prompt`, a
 role's defaults and vars, a fact (a templated name refused), a register, a loop's variable, an include's `apply`,
 `add_host` - nor includes variables at all, which the play's first check cannot see. And nothing runs or writes on this
@@ -3533,20 +4105,15 @@ writes a mark in the test's own folder - a copy given its `src` by `module_defau
 interpreter so given, `ansible.builtin.synchronize`'s rsync, a copy, template or include of a name that starts with `~`,
 `q` named apart from its call, a template's own delimiters and its `#jinja2:` line, an include in a task's string, and
 an import two files below the play; and review 67's `loop_with: pipe` and a role's `files/` linked to a folder
-elsewhere. Until F6a those
-three modules need their collections, from
-the checkout's own folder that layer 1's configuration names for now (above), or a test's in its place, the
-scenario's. The `system` scenario
+elsewhere. The `system` scenario
 (`molecule/system/`, [§11.3](testing.md#113-playbook-scenarios--just-test-integration-and-provision)) converges a
 container through `layer1.run` with the test-only `community.docker.docker` connection, twice, the second changing
 nothing. `tests/unit/test_aw_layer1_play.py` holds the opening tasks equal to the guest play's, a part asked for running
 that role alone, the check passing the inventory the engine wrote and failing a fact or a variables file beside the play
 by the variable's name, a machine's output holding `{{` read as its text by a message, a fact, a condition and an
 assert, a file beside the play that points `inventory_file` at a forged copy failing the check, the refusal, and the
-product's own child, started as the engine starts it, loading the play from the checkout's folder of collections: with
-none there the run is refused, naming `just install`, before anything starts; held at its pins with no module in it,
-the child exits 4 at the load, unable to resolve `ansible.posix.authorized_key` (F6's finding), so the play needs what
-is in it; and with the checkout's real folder the play starts.
+product's own child, started as the engine starts it, loading the play and starting it with no folder of collections
+at all (ansible-core resolves a role's modules as the play loads, and a collection's would fail the load).
 
 **A play's variables.** ansible-core loads an extra-variables file as a trusted source, so a string in it that holds
 `{{`, `{%` or `{#` would be rendered as a template: a setting would be code. `lib/claude_vm/guest/variables.py`'s
@@ -3648,7 +4215,7 @@ machine's `end` have it, with the name a person chose beside it (`name`) for wha
 play's name, its data a fixed set of fields each held to its type (`status`, `part`, `task`, and where there is one the
 item, the message, the output, the return code, the exception, the warnings, the diff, the attempts, and whether the
 result was censored or its failure ignored). Every string is struck of every secret of the run's redaction list
-(`redacted`, the `Secret`s the run opened, which `layer1.run` is handed), the longest first (`secret.struck_all`), so
+(the job's, `Job.redacted`: every `Secret` the run opened, which the run adds with `redact`), the longest first (`secret.struck_all`), so
 that of two where one holds the other the longer is struck whole; made plain (`text.plain_text`); and struck again, so
 that a secret an escape sequence split is struck once whole; then cut to its field's bound, after the strike. A
 message, an item or an output written as a structure stays one until each of its strings is so made, and is then made
@@ -3671,6 +4238,84 @@ form, raw and escaped; of two secrets one inside the other, the longer struck wh
 and its end keyed by the one identity the record names; a control sequence reaching the log as plain text; the diff's
 two rules; the pipe closed by its reader before and in the play; a listener's failure; and the reader's own rules on
 lines of its own.
+
+**Layer 2's steps.** `lib/claude_vm/guest/layer2/step.py` is the one shape of a step: a `name` (its events' key, as a
+stage's step is keyed), a `part` (one of a configure's six), `probe(ctx)`, which reads the machine and changes nothing,
+`apply(ctx, state)`, which brings it from that state to its settings and says whether it changed anything (nothing
+where the state is what the settings name, so a second run applies nothing), and `difference(state)`, what `apply`
+would change, what it is about, as it is and as it would be, or none: what F21's `--check --diff` says, with no
+`apply`. A step that cannot go on raises `Failed` with its sentence. The `Context` is one machine's in one run: the job,
+the route's `Target`, the key its events name it by, the settings by name, the environment of its children and the
+cancel flag; `run` is the SSH runner's one bounded call on the machine, as its account or as root through its sudo by
+its path under `sudo -n` (where sudo wants a password the call fails, since a VM the engine makes has a passwordless
+sudo and no secret follows a step's command), and `emit` one event about the machine. `run_steps(ctx, steps)` runs a
+machine's steps in order, each between two `step` events, its part and the run's stage on each, the end `done` with
+whether it changed anything or `failed` with why; the first that fails stops the machine, and a run that is stopping
+starts no next step. It returns the machine's outcome, each step's change and why it failed.
+
+**Claude Code's install.** `lib/claude_vm/guest/layer2/claude_install.py`'s step `claude-install` is every way Claude
+Code is installed, today's `install_native.yml` and `install_npm.yml` in plain code, which nothing of layer 1 does:
+it reads `claude_code_install_method` and `claude_code_download_url`, the role's options passed through by their own
+names (the role's own defaults where none is set, held equal to them), `claude_code_version`, held to stable, latest or
+a release's version before anything runs, and `tls_ca_file` and `network_proxy` for this computer's reads. Natively, the
+default, the probe reads as the machine's account what `~/.local/bin/claude` resolves to and that file's SHA-256, and
+runs nothing of it: an install counts only where the launcher resolves to a release's file under
+`~/.local/share/claude/versions/` (the layout the binary's own `install` keeps, which the helper's probe reads the
+version from) and that file is the binary the signed manifest of its version gives, and anything else is installed
+over; a channel installs only where no such install is and an exact version where another is; the release is settled here by `vendors/downloads.py`'s
+`claude_release` (§16.7), which returns the version and the digests only once Anthropic's signature of its manifest
+verified by the vendored key, so this module verifies nothing itself. The machine's platform is read (`uname -m`,
+today's map) and a release with no binary for it refused; then, as the account, three calls: the binary downloaded by
+the machine's `curl` (https alone, bounded) into `~/.claude/downloads` and its SHA-256 said back and held here to the
+manifest's; its digest checked again on the machine and only then its own `install` of that exact release run, never a
+channel's name, bounded there by `timeout`, and what `~/.local/bin/claude` resolves to held to that release's file
+under `~/.local/share/claude/versions/` and to the same digest, the launcher removed where it is not; and the download
+removed, whatever happened. The installer script is never used. Under `npm`, as root:
+`npm --version` must answer, `npm ls -g --depth=0 --json` is read, and `@anthropic-ai/claude-code` is installed with
+`npm install -g` where it is absent, with its version only where an exact one is wanted, so a channel installs once and
+an exact version moves it, and what npm lists after is held to it (`guest/npm.py` reads the list; `guest/states.py`
+reads it too, as the account, for a machine whose method is npm, since the probe reads the native launcher alone). The difference names the release installed and the
+one wanted. `tests/unit/test_aw_claude_install.py` carries `test_signed_downloads.py`'s cases against the step, on F30's
+stand-in machines and the fake download server over TLS with keys of the test's own: each method installing once, a
+second run applying nothing, an exact version moving it, a manifest that does not verify, of another release or past
+its cap, a binary not the manifest's never run (on this computer, and on the machine where the download changes between
+the two calls), a launcher that resolves elsewhere refused and removed on every run, a launcher the step did not verify
+installed over, the download gone whatever happened, `stable` never npm's version, npm not answering and a sudo that wants a password each a named failure, the
+version `guest.states` reads after it by each method, the steps' runner, and a scan of the step's source: no channel's name in an
+`install` argument and no URL of the installer script.
+
+**A person's keys.** The keys a machine accepts are the person's own, `vm_ssh_public_keys`, and layer 1 alone adds them:
+`common`'s keys tasks (`roles/common/tasks/keys.yml`) put each listed key on the account, every line of it made the
+listed form, and leave every other line, so the list only adds and a key that is on a machine and not in the list stays.
+They find a listed key where `sshd` reads a line's key, at its start or after one word of options
+(`common_ssh_key_options`, a backslash escaping a double quote alone), so a line of another key whose comment or forced
+command names a listed key is not its line. No task the system play reaches takes a key off `authorized_keys` or writes
+the file whole: each task that names the file or `~/.ssh`, or a variable that does, in any of its keys (its arguments,
+`vars`, `loop` and `with_` values, `when`), is a read, `~/.ssh` made a folder, a `lineinfile` that adds its line with no
+pattern, or a `lineinfile` or `replace` whose pattern, its task's and its role's variables put in and each value a
+template gives escaped, matches within one line, and which, rendered for a listed key as Ansible renders it, writes the
+listed line and finds no line `sshd` reads as another key's (`tests/unit/test_aw_keys.py`, through the ratchet's walk).
+And nothing of the engine sends Proxmox's `sshkeys` but the create's settings call (`create.settings_call`), since a
+changed `sshkeys` makes a living VM's next start a new cloud-init instance; the same test holds it by a scan. Taking a
+key off is an act of its own, never the side effect of two lists that differ: `aw deploy --only configure --remove-key
+<fingerprint>`, whose `lib/claude_vm/guest/keys.py` `remove(job, target, fingerprint, ...)` reads the account's
+`~/.ssh/authorized_keys` through the runner, finds each line whose key has that SHA256 fingerprint (read as `sshd` reads
+it: options in front skipped, a quoted one whole, a backslash escaping a quote alone, an RSA key under `rsa-sha2-256` or
+`rsa-sha2-512` its key, a line commented out no key's), and takes those lines off with `ansible.builtin.lineinfile`,
+`state: absent`, in a one-task play of its own, `lib/claude_vm/guest/plays/remove_key.yml`, which layer 1's child runs
+as the account, never as root (`layer1.PLAY_NAMES` holds its one variable, the key's pattern, given in the play's
+variables file, which no template reads). The pattern is the key's type and base64 at the place `sshd` reads a key,
+within one line, so a line of another key whose option or comment names this one is kept; `lineinfile` writes through a
+linked `~/.ssh` and keeps the file's mode. The file is read again after, and must be what it was less those lines.
+Refused with nothing changed: a key the list names, which the next configure would put back; a key this computer's ssh
+offers the machine, which the run may be using; and a fingerprint on no line. What ssh offers is asked of ssh for each
+machine (`runner.shown`, `ssh -G` with the machine's whole line: the product's options, `vm_ssh_options`, the person's
+own `~/.ssh/config`): the agent its `identityagent` names (a path, `${VAR}` or ssh's older `$VAR`, else the run's
+`SSH_AUTH_SOCK`), asked for its keys, and each `identityfile`'s public half; an identity file that is there whose public
+half cannot be read, one named with a token `keys.py` does not expand, or a `pkcs11provider`, whose token's keys it
+cannot list, refuses the key too. `deploy` refuses a listed key, and one the run's own environment offers, before the
+run. A computer that is lost has the one procedure: its key out of `vm_ssh_public_keys`, then `--remove-key` from
+another computer.
 
 **How the engine's tests reach a machine.** A test of the new engine reaches no real machine: it reaches a stand-in,
 a directory of the test's own that `tests/unit/aw_machine.py` makes, through the SSH runner (§16.6) as it reaches a

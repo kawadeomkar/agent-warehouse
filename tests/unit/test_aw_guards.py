@@ -60,6 +60,9 @@ REVEALS: dict[str, str] = {
     " token's secret in the API's one header (_fleet), the VM user's or a machine's own sudo password, read when the"
     " engine asks for one and sent on the probe's standard input alone (password_of), and Tailscale's key read for its"
     " kind alone (_vm), never kept or said",
+    "lib/claude_vm/fleet/settings_verb.py": "each secret the vault holds, read in _hunted alone for its length, so that"
+    " a write looks for none shorter than four characters in a value, as today's tools/settings does: never sent on,"
+    " written or said",
     "lib/claude_vm/guest/remote.py": "the VM user's sudo password, read in _forms alone, once a run at its first ask,"
     " to make the forms a machine may say it back in, each wrapped again at once as a Secret and struck from what the"
     " machine said (card F33): never sent on, written or said",
@@ -93,6 +96,10 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     "test_aw_vendor_trust.py::pki": "a certificate authority made in process with cryptography: it starts nothing and"
     " reaches nothing",
     "test_aw_vendor_trust.py::other_pki": "another such authority, of another subject, made the same way",
+    "test_aw_claude_install.py::pki": "a certificate authority made in process with cryptography, for the fake"
+    " download server and the stand-in machine's curl: it starts nothing and reaches nothing",
+    "test_aw_claude_install.py::signer": "an RSA key made in process with cryptography, the vendor's stand-in that"
+    " signs a release's manifest: it starts nothing and reaches nothing",
     "test_aw_downloads.py::pki": "a certificate authority made in process with cryptography, for the fake download"
     " server's TLS: it starts nothing and reaches nothing",
     "test_aw_downloads.py::other_pki": "another such authority, of another subject, made the same way",
@@ -660,6 +667,7 @@ STARTS = {
     "create_subprocess_shell",
     "run_path",
     "_at_a_pseudo_terminal",
+    "_in_a_shell",
     "_run_at_a_terminal",
     "_start",
     "_serve",
