@@ -21,6 +21,7 @@ import json
 import logging
 import pickle
 import ssl
+import traceback
 import urllib.parse
 from pathlib import Path
 
@@ -535,7 +536,7 @@ def test_a_page_that_links_to_another_address_is_never_followed() -> None:
         "https://[api.github.test]/user/repos?page=2",
         "https://x@[api.github.test]/user/repos?page=2",
         "https://[::1]@api.github.test/user/repos?page=2",
-        # Not printable ASCII, as no header read from the wire is.
+        # Not printable ASCII: never followed.
         "https://api.github.test/user/repos?page=\ud800",
         "https://api.github.test/user/repos?page=\x00",
     ]
@@ -585,6 +586,17 @@ def test_a_listing_is_held_to_its_most_pages(monkeypatch) -> None:
     assert len(answers.asked) == 2
 
 
+def test_a_bot_s_profile_is_an_account() -> None:
+    client, _ = _stand_in(_ok({"login": "dependabot[bot]", "id": 2, "type": "Bot"}))
+    assert client.user("dependabot[bot]") == Account("dependabot[bot]", None, 2, "Bot")
+    for login in ("[bot]", "../[bot]", "x[bot][bot]"):
+        client, _ = _stand_in(_ok({"login": login, "id": 2, "type": "Bot"}))
+        with pytest.raises(Malformed):
+            client.user("x")
+    with pytest.raises(ValueError, match="no lone surrogate"):
+        client.user("dev\ud800")
+
+
 def test_a_redirect_is_an_answer_never_followed() -> None:
     moved = Answer(301, (("Location", "https://elsewhere.test/user"),), b"", "Moved Permanently")
     client, answers = _stand_in(moved)
@@ -630,13 +642,17 @@ def test_a_failure_on_a_value_of_github_s_is_malformed_and_quotes_none_of_it(tmp
         (lambda client: client.rate_limit(), [budget], "GET /rate_limit"),
     ]
     said: list[str] = []
-    for module, name in places:
+    kinds = [
+        lambda: UnicodeEncodeError("utf-8", f"octo/{CANARY}\ud800", 34, 35, "surrogates not allowed"),
+        lambda: KeyError(f"octo/{CANARY}"),
+    ]
+    for (module, name), made in itertools.product(places, kinds):
         original = getattr(module, name)
 
-        def quoting(*args, original=original, **kwargs):
+        def quoting(*args, original=original, made=made, **kwargs):
             if args[:1] == ("dev",):
                 return original(*args, **kwargs)
-            raise UnicodeEncodeError("utf-8", f"octo/{CANARY}\ud800", 34, 35, "surrogates not allowed")
+            raise made()
 
         monkeypatch.setattr(module, name, quoting)
         malformed = []
@@ -649,9 +665,8 @@ def test_a_failure_on_a_value_of_github_s_is_malformed_and_quotes_none_of_it(tmp
             else:
                 continue
             if isinstance(error, Malformed):
-                assert str(error) == (
-                    f"GitHub answered {asked}, or a request after it, with what could not be read (UnicodeEncodeError)"
-                )
+                words = f"GitHub answered {asked}, or a request after it, with what could not be read"
+                assert str(error) == f"{words} ({type(made()).__name__})"
                 assert error.__cause__ is None and error.__context__ is None
                 malformed.append(name)
             said += _said(_below(error), caplog, capsys)
@@ -689,11 +704,20 @@ def test_the_token_appears_in_no_exception_log_line_or_repr(fake, tmp_path, capl
             said += [*_said(_below(refused.value), caplog, capsys), refused.value.reason]
             assert refused.value.__cause__ is None and refused.value.__context__ is None
     echoed = _ok([repo("one")], f'<{API}/user/repos/{CANARY}?page=2>; rel="next"')
-    for after in (Answer(404, (), b'{"message": "Not Found"}', "Not Found"), Answer(401, (), b"", "Unauthorized")):
+    noted = Unreachable("connection refused")
+    noted.add_note(f"while asking {CANARY}")
+    afters = [Answer(404, (), b'{"message": "Not Found"}', "Not Found"), Answer(401, (), b"", "Unauthorized")]
+    # The transport's errors and an interrupt, whose frames below the call would hold the link.
+    afters += [Unreachable("connection refused"), noted, KeyboardInterrupt(), SystemExit(3)]
+    for after in afters:
         client, _ = _stand_in(_ok({"login": "octo", "id": 1}), echoed, after)
-        with pytest.raises((Refused, Denied)) as failed:
+        with pytest.raises((Refused, Denied, Unreachable, KeyboardInterrupt, SystemExit)) as failed:
             client.repositories("octo", Secret(CANARY))
-        assert failed.value.asked == "GET /user/repos"
+        assert getattr(failed.value, "asked", "GET /user/repos") == "GET /user/repos"
+        assert type(failed.value) is type(after) or isinstance(after, Answer)
+        assert failed.value.__cause__ is None and failed.value.__context__ is None
+        below = traceback.extract_tb(failed.value.__traceback__)[1:]
+        assert [frame.name for frame in below] == ["repositories", "_held"]
         said += _said(_below(failed.value), caplog, capsys)
     links = [f"https://[{CANARY}]/user/repos", f"https://x@[{CANARY}]/user/repos", f"https://[::1]@{CANARY}/x"]
     for link in [*links, f"{API}/user/repos/{CANARY}\ud800"]:

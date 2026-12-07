@@ -1,11 +1,12 @@
 """GitHub's REST API on the one transport: the account a token belongs to, an account's profile, its repositories
 with their pages, and the rate limit (docs/architecture/engine.md §16.7). Which repositories are kept and which are
 empty is roles/github_projects/library/github_repos.py's. A token is a Secret that no answer, repr or error says: a
-public call's failure neither GitHub's nor the transport's is Malformed, naming the call's first request, with no
-cause, context or frame below the call. Blocking, and safe to call from several threads, as the transport is."""
+public call's error leaves as a fresh copy, with no frame, chain or note below the call, and any failure but GitHub's,
+the transport's or an interrupt's is Malformed, naming the call's first request. Thread-safe as the transport is."""
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import json
 import os
@@ -154,8 +155,8 @@ def select(
     include_archived: bool,
     no_branch: Callable[[Mapping[str, Any]], bool] = lambda repo: False,
 ) -> list[Repository]:
-    """github_repos.py's filter_repos: forks and archived ones out unless asked for, each kept with whether it is empty
-    (never pushed, or no_branch, asked only of one GitHub sizes at 0), sorted by name in any case."""
+    """github_repos.py's filter_repos, of repositories _repository took: forks and archived ones out unless asked for,
+    each kept with whether it is empty (never pushed, or no_branch, asked only of one GitHub sizes at 0), by name."""
     kept = []
     for repo in found:
         if repo.get("fork") and not include_forks:
@@ -192,9 +193,21 @@ def _token(token: object) -> Secret | None:
 def _login(name: object) -> str:
     if not isinstance(name, str) or not name:
         raise ValueError("an account's name is a str, not empty")
+    if SURROGATE.search(name):
+        raise ValueError("an account's name has no lone surrogate")
     if any(part in DOTS for part in re.split(r"[/\\]", name)):
         raise ValueError("an account's name has no . or .. part")
     return urllib.parse.quote(name, safe="")
+
+
+def _fresh(error: BaseException) -> BaseException:
+    """A copy of error with its words alone, no frame, chain or note; its bare kind where it cannot be copied."""
+    try:
+        fresh = copy.copy(error)
+    except Exception:
+        fresh = type(error).__new__(type(error))
+    vars(fresh).pop("__notes__", None)
+    return fresh
 
 
 def _split(link: str) -> tuple[urllib.parse.SplitResult, int] | None:
@@ -230,7 +243,8 @@ def _name(value: object) -> bool:
 
 
 def _account(found: Any) -> Account | None:
-    if not isinstance(found, dict) or not _name(found.get("login")):
+    login = found.get("login") if isinstance(found, dict) else None
+    if not isinstance(login, str) or not _name(login.removesuffix("[bot]")):
         return None
     if not _count(found.get("id")) or not _text(found.get("name")) or not _text(found.get("type")):
         return None
@@ -352,19 +366,22 @@ class GitHub:
         return answer.status == 200 and _json(answer.body) == []
 
     def _held[T](self, asked: str, call: Callable[[], T]) -> T:
-        """§16.7: call's GitHub and transport errors with no frame below this one; any other failure Malformed."""
-        known: Exception | None = None
+        """§16.7: call's GitHub and transport errors, and an interrupt (a BaseException no Exception), raised afresh
+        with no frame, chain or note below this one; any other failure Malformed."""
+        fresh: BaseException | None = None
         kind = ""
         try:
             return call()
         except (GitHubError, TransportError) as error:
-            known = error
+            fresh = _fresh(error)
         except Exception as error:
             kind = type(error).__name__
-        if known is None:
+        except BaseException as error:
+            fresh = _fresh(error)
+        if fresh is None:
             said = f"GitHub answered {asked}, or a request after it, with what could not be read ({kind})"
             raise Malformed(said) from None
-        raise known.with_traceback(None)
+        raise fresh from None
 
     def _whose(self, token: Secret) -> Account:
         found = _account(_json(self._get("user", None, token).body))
@@ -398,8 +415,8 @@ class GitHub:
 
     def user(self, name: str) -> Account:
         """GET /users/<name>, with no token: the account's public profile. Raises Refused for any answer but a 200, a
-        404 for an account GitHub has none of; Malformed for a 200 that is no account; ValueError for a name that is
-        empty or has a . or .. part."""
+        404 for an account GitHub has none of; Malformed for a 200 that is no account (a bot's, name[bot], is);
+        ValueError for a name empty or with a . or .. part or a lone surrogate. An interrupt leaves as a fresh copy."""
         path = f"users/{_login(name)}"
         return self._held(_asked(path), lambda: self._profile(path))
 
@@ -408,8 +425,8 @@ class GitHub:
     ) -> Listing:
         """name's repositories as github_repos.py lists them: every one, private included, where token is name's own
         (its account read first), else the public ones; forks and archived ones out unless asked for. Raises Denied,
-        Refused, Malformed, Unfollowed for a next page elsewhere, the transport's errors; ValueError for a name that
-        is empty or has a . or .. part."""
+        Refused, Malformed, Unfollowed for a next page elsewhere, the transport's errors; ValueError for a name empty or
+        with a . or .. part or a lone surrogate. Each, and an interrupt, leaves as a fresh copy, no frame below."""
         login, token = _login(name), _token(token)
         asked = _asked("user" if token is not None else f"users/{login}/repos")
         return self._held(asked, lambda: self._listing(name, login, token, include_forks, include_archived))

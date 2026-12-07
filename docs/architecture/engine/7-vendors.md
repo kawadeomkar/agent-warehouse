@@ -283,7 +283,8 @@ given, `Authorization: Bearer` with the token, a `Secret` the transport alone re
   goes with every page; a thousand pages at most (`PAGES`). A repository whose name, or full name's owner and name
   either side of a `/`, is not of GitHub's characters (`[A-Za-z0-9._-]+`), or is `.` or `..`, or whose text holds a
   lone surrogate, is no repository (`Malformed`), so its branches are never asked outside the API's path; so is an
-  account whose login is not. A caller's name with a `.` or `..` part is a `ValueError`. Every error of a listing names
+  account whose login is not, but for a bot's `[bot]` suffix. A caller's name with a `.` or `..` part, or a lone
+  surrogate, is a `ValueError`; any other is escaped whole, as today's module escapes it. Every error of a listing names
   its own first request, never a path or host a `Link` header gave, which is GitHub's words and may echo the token: a
   link not in printable ASCII, or that the standard library cannot split, is `Unfollowed` too. `select` is the module's
   `filter_repos`: forks and archived ones out unless asked for, each kept with the module's fields and whether it is
@@ -297,9 +298,11 @@ with GitHub's words (its JSON's `message`, else its status line's), the token st
 made plain, before they are cut; a 3xx is one, never followed. A 200 that is not the answer asked for, a page with an
 item that is not a repository among them, is `Malformed`, and never quoted. The transport's own errors pass as they
 are, a token with a newline its `NotMade`, nothing sent: the token is never read here to strip it, as the module strips
-it. Each public call is one boundary: GitHub's and the transport's errors leave it with no frame below the call's,
-and any other failure, a standard-library error on a value of GitHub's that would carry the value, is `Malformed`,
-naming the call's first request and the error's kind alone, raised outside the handler with no cause or context.
+it. Each public call is one boundary: GitHub's and the transport's errors, and an interrupt (a `KeyboardInterrupt`,
+`SystemExit` or `GeneratorExit`, whose frames below would hold a `Link`), leave it as fresh copies, their words alone,
+with no frame, cause, context or note below the call's; any other failure, a standard-library error on a value of
+GitHub's that would carry the value, is `Malformed`, naming the call's first request and the error's kind alone,
+raised outside the handler with no cause or context.
 Each error survives a copy and a pickle. The decisions are written three times until the cutover - today's module,
 the machine's listing (`guest/layer2/clones.py`'s `filter_repos`) and `select` - and
 `tests/unit/test_aw_github.py` holds the three equal, and today's module and the client equal on one fake.
