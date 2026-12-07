@@ -314,40 +314,91 @@ class Sync:
         self.on = on(opening.settings, opening.asked)
         self.plan: dict[str, Any] = {}
         self.text = ""
-        self.folder = self.project = self.files_dir = ""
+        self.folder = self.project = self.files_dir = self.root = ""
+        self.found: dict[str, Any] | None = None
+        self.session_carried = False
+        self.applied: dict[str, Any] | None = None
+
+    def _stopped(self, stopped: handoff.Stopped) -> str:
+        source, project = folder_of(self.opening.asked), self.project
+        return f"{stopped.sentence.rstrip('.')}, so nothing of {source} was carried to {project} there (repo_sync)."
+
+    async def match(self, folder: str, root: str, files_dir: str) -> None:
+        """The match, once: the source read here and folder, the VM's checkout under root, read there with the
+        manifest in files_dir, and repo_sync_match's word on them, kept for read; a read that fails kept as what read
+        says. Nothing is written."""
+        if not self.on or self.found is not None:
+            return
+        self.folder, self.project, self.root, self.files_dir = folder, posixpath.basename(folder), root, files_dir
+        self.found = {}
+        opening = self.opening
+        vm, helper = str(opening.asked.name), opening.handoff
+        try:
+            here = _repo(await helper.helper_here(VERB, {"path": folder_of(opening.asked)}))
+            there: dict[str, Any] = {}
+            if here.get("git"):
+                manifest = f"{files_dir}/{SUBDIR}/{self.project}/manifest.json"
+                there = _repo(await helper.helper_there(VERB, {"path": folder, "manifest": manifest}, handoff.READING))
+                there.update({key: _names(there, key, folder, vm) for key in ("carried", "tips")})
+        except handoff.Stopped as stopped:
+            self.text = self._stopped(stopped)
+            return
+        match = repo_sync.repo_sync_match(here, there, self.project, vm, folder, elsewhere(opening.asked))
+        self.found = {"here": here, "there": there, "match": match}
+
+    def carries(self, toplevel: str, branch: str) -> bool:
+        """Whether the sync carries --session's repository, kept as session_carried: matched from toplevel, the
+        session's checkout here, on branch, its branch, with a directory to keep it in and from no folder of aw's fleet,
+        every condition its writes run under that the match knows (§16.4)."""
+        found = self.found or {}
+        match, head = found.get("match") or {}, (found.get("here") or {}).get("head") or {}
+        source = str(match.get("source") or "")
+        self.session_carried = (
+            bool(match.get("sync") and toplevel and branch)
+            and source == toplevel
+            and head.get("branch") == branch
+            and not directory_said(self.files_dir, self.root, self.project)
+            and not paths.holds(self.opening.host.home, source)
+        )
+        return self.session_carried
+
+    def unmoved(self, session: str, branch: str, commit: str) -> str:
+        """Where the sync carries --session's repository: why its checkout there is not on branch at commit after the
+        carry, which ends the run before claude resumes; "" where it is, or the sync does not carry the session."""
+        tree = (self.applied or {}).get("tree") or {}
+        if not self.session_carried or (tree.get("brought") and tree.get("head") == commit):
+            return ""
+        why = plain_text(str(tree.get("why") or "")).rstrip(".") or "the sync did not move it"
+        return (
+            f"{self.folder} on {self.opening.asked.name} was not brought to {branch} at {commit[:12]}, where session"
+            f" {session} is here: {why}."
+        )
 
     async def read(self, settled: Mapping[str, Any]) -> None:
-        """The match, the selection and the estimate, each where the one before allows, kept for the carry; why
-        nothing is carried said under MATTER, a read that fails too, never the run's end. Nothing is written."""
+        """The match, where the session's read did not make it, the selection and the estimate, each where the one
+        before allows, kept for the carry; why nothing is carried said under MATTER, a read that fails too, never the
+        run's end. Nothing is written."""
         if not self.on:
             return
         opening = self.opening
-        folder = str(settled["target"])
-        project = posixpath.basename(folder)
-        source = folder_of(opening.asked)
-        self.folder, self.project, self.files_dir = folder, project, str(settled["files_dir"])
-        try:
-            self.text = await self._read(settled, folder, project, source)
-        except handoff.Stopped as stopped:
-            self.text = (
-                f"{stopped.sentence.rstrip('.')}, so nothing of {source} was carried to {project} there (repo_sync)."
-            )
+        await self.match(str(settled["target"]), str(settled["root"]), str(settled["files_dir"]))
+        if not self.text:
+            try:
+                self.text = await self._read()
+            except handoff.Stopped as stopped:
+                self.text = self._stopped(stopped)
         if self.text:
-            report.say(opening.ctx, opening.machine, MATTER, self.text, next_line(self.plan, opening, project, None))
+            line = next_line(self.plan, opening, self.project, None)
+            report.say(opening.ctx, opening.machine, MATTER, self.text, line)
 
-    async def _read(self, settled: Mapping[str, Any], folder: str, project: str, source: str) -> str:
+    async def _read(self) -> str:
         opening = self.opening
-        values, vm, helper = opening.settings, str(opening.asked.name), opening.handoff
-        here = _repo(await helper.helper_here(VERB, {"path": source}))
-        there: dict[str, Any] = {}
-        if here.get("git"):
-            manifest = f"{settled['files_dir']}/{SUBDIR}/{project}/manifest.json"
-            there = _repo(await helper.helper_there(VERB, {"path": folder, "manifest": manifest}, handoff.READING))
-            there.update({key: _names(there, key, folder, vm) for key in ("carried", "tips")})
-        match = repo_sync.repo_sync_match(here, there, project, vm, folder, elsewhere(opening.asked))
+        values, helper, project = opening.settings, opening.handoff, self.project
+        found = self.found or {}
+        there, match = found["there"], found["match"]
         if not match["sync"]:
             return str(match["said"])
-        unkept = directory_said(str(settled["files_dir"]), str(settled["root"]), project)
+        unkept = directory_said(self.files_dir, self.root, project)
         if unkept:
             return unkept
         if paths.holds(opening.host.home, str(match["source"])):
@@ -375,7 +426,8 @@ class Sync:
         if refs:
             estimate = {"refs": refs, "known": list(there.get("tips") or [])}
             size = _repo(await helper.helper_here(VERB, {"path": match["source"], "estimate": estimate}))
-        session = (helper.plan.get("session") or {}).get("branch", "") if opening.asked.session else ""
+        session = (helper.plan.get("session") or {}).get("branch", "")
+        session = session if opening.asked.session and not self.session_carried else ""
         cap = sessions.claude_sessions_cap(values.get("repo_sync_max_size", SIZE))
         self.plan = repo_sync.repo_sync_plan(selected, match, cap, int(size.get("bytes") or 0), str(session), there)
         return ""
@@ -393,6 +445,7 @@ class Sync:
             text, applied = await self._carry(vm, source)
         except handoff.Stopped as stopped:
             text = f"{stopped.sentence.rstrip('.')}, so nothing of {source} was carried to {project} there (repo_sync)."
+        self.applied = applied
         report.say(opening.ctx, opening.machine, MATTER, text, next_line(plan, opening, project, applied))
 
     async def _carry(self, vm: str, source: str) -> tuple[str, dict[str, Any] | None]:
