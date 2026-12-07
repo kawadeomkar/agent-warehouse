@@ -16,7 +16,7 @@ import secrets
 import sqlite3
 import stat
 import time
-from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
@@ -293,9 +293,7 @@ class Jobs:
     async def _relay(self, job: str, after: int, notices: api.Notices) -> None:
         try:
             async with contextlib.aclosing(self.follow(job, after)) as following:
-                async for notice in following:
-                    if not await notices.send(EVENT, {"id": job, "seq": notice.seq, "event": dict(notice.event)}):
-                        return
+                await _sent(job, following, notices)
         except Exception as error:
             self._said(job, error)
         state = None
@@ -327,6 +325,12 @@ class Jobs:
     def _said(self, job: str, error: BaseException) -> None:
         if self.fault is not None:
             self.fault(job, error)
+
+
+async def _sent(job: str, following: AsyncIterator[Notice], notices: api.Notices) -> None:
+    async for notice in following:
+        if not await notices.send(EVENT, {"id": job, "seq": notice.seq, "event": dict(notice.event)}):
+            return
 
 
 def _made(folder: Path, inputs: bytes) -> None:
