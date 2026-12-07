@@ -175,7 +175,7 @@ only by `aw install`: any other verb is refused, exit 1, naming `PYTHON`, as `to
 names it, since that project's virtualenv may be the one a person meant. A start it cannot read, gone or not to be
 entered, which the launcher finds itself before it asks, may be another repository's, so it is `elsewhere` there too and nothing on `PATH` runs; where the checkout's
 own is not made yet, every verb, `aw install` with them, is refused there, since `aw install`'s step starts in that
-folder. The checkout's own environment named by a relative path (a relative
+folder, but `aw install --lock`, which starts nothing there. The checkout's own environment named by a relative path (a relative
 `XDG_DATA_HOME`) is the checkout's too, never the working folder's. A Python that cannot be run is the launcher's own
 sentence, never the shell's words for a failed `exec`, and so is a copy of the launcher outside its checkout, which
 finds none of its tools: link to it, never copy it. `install`'s one home is its function `install_env`: what `just
@@ -196,9 +196,16 @@ not exist yet, saying so on standard error before it runs the program (where `XD
 away from the one the checkout has, it names both folders, in one sentence, before it makes another); for `aw install --lock`, which writes `uv.lock`
 and needs no environment, handing `uv lock` its Python, never leaving uv to find one, since `uv lock` left to it
 starts each `python3` on `PATH` it meets, another project's virtualenv among them, wherever uv has no Python of its
-own: the one `pick` chose (`--python`), else, where that is the checkout's own and not made yet, one of uv's own
-(`--managed-python`, where `uv python find --managed-python --system` finds one), else refused in one sentence naming
-`aw install` (and a Python of the person's own that cannot be run, in the sentence above); and for its one word of its own, `--install-env`, which `aw install`'s run passes it as a
+own: the one `pick` chose (`--python`; a virtualenv of the person's own below 3.13 refused first in `just install`'s
+sentence, below), else, where that is the checkout's own and not made yet, one of uv's own (`--managed-python`, where
+`uv python find --managed-python --system` finds one), else refused in one sentence: where uv has none of 3.13 or
+later, naming `uv python install 3.14`, which works with a lock a pin edited no longer matches and from any start
+(`aw install`'s `uv sync --locked` does neither), and otherwise in the find's own first line; a Python of the person's
+own that cannot be run in the sentence above. It hands `uv lock` its environment too, `UV_PROJECT_ENVIRONMENT`, the
+one that Python is or the checkout's own, and takes `UV_PYTHON` and `UV_INTERNAL__PARENT_INTERPRETER` out of uv's
+environment: uv reads the project's environment (that variable, else a `.venv` at the checkout's top) and starts it,
+and uses it where it is the Python handed; `UV_PYTHON` names a Python that wins over `--managed-python`, and the other
+a Python uv starts first beside it; so an exported one, another project's, would be started or taken; and for its one word of its own, `--install-env`, which `aw install`'s run passes it as a
 child carrying the job's marker, `AGENT_WAREHOUSE_JOB`, and which is refused, naming `aw install`, without it. It never
 installs into a virtualenv of the person's own unasked: the program names `aw install` where one lacks the packages. It
 tells the program how a person runs it again, in `AGENT_WAREHOUSE_STARTED_AS`: `aw` where `command -v aw` is this

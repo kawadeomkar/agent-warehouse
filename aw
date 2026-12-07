@@ -16,7 +16,8 @@
 # environment does not exist yet, which no run can be under way from (said on standard error, before the program, with
 # the folder it has one in where only XDG_DATA_HOME moved it);
 # for aw install --lock, which writes uv.lock and needs no environment, handing uv lock the Python pick chose, else one
-# of uv's own, so that uv never searches PATH for one; and for --install-env, the one word of the
+# of uv's own, and its environment, so that uv never searches PATH for one nor takes one an exported variable of uv's
+# names; and for --install-env, the one word of the
 # launcher's own, which aw install's run passes it as a child that carries its job's marker (AGENT_WAREHOUSE_JOB). It
 # never installs into a virtualenv of your own unasked: where one lacks the packages, the program names aw install.
 # It writes the bytecode of the environment (uv's UV_COMPILE_BYTECODE) and of the checkout's lib/claude_vm
@@ -177,6 +178,19 @@ pick() {
   fi
 }
 
+# The floor, pyproject.toml's requires-python, before uv starts, as the Python named says its version (the first line:
+# "Python 3.12.7"), in just install's sentence: below 3.13 is 0.x to 3.9.x, 3.10.x, 3.11.x and 3.12.x. Before
+# tools/env-run --bin, which refuses it too, but naming just install where this names the program.
+floor() {
+  version=$("$named" --version 2>&1 | sed -n 1p)
+  case $version in
+  "Python "[0-2].* | "Python 3."[0-9].* | "Python 3.1"[0-2].*)
+    printf '%s\n' "error: [$named] is $version, and this project needs Python 3.13 or later, as its program aw and ansible-core 2.22 do: make a virtualenv of Python 3.13 or later and activate it or name it with PYTHON, or bring none - PYTHON unset and python3 no virtualenv's - and $(program) install makes this checkout's own with uv." >&2
+    exit 1
+    ;;
+  esac
+}
+
 # install's one home, from the checkout's top: with --lock uv.lock written again after a pin is edited, installing
 # nothing; else the locked packages into the environment tools/env-run finds - one of yours --inexact, with no
 # download, after tools/stale_scripts.py names the packages whose commands start another Python; the checkout's own
@@ -190,17 +204,37 @@ install_env() {
     printf '%s\n' "error: no $uv: install uv (https://docs.astral.sh/uv/getting-started/installation/), or name it with UV=" >&2
     exit 1
   }
-  # uv lock is handed its Python, the one pick chose or one of uv's own, since a uv lock left to find one starts each
-  # python3 on PATH it meets, another project's virtualenv among them, wherever uv has none of its own (§16.3).
+  # uv lock is handed its Python, the one pick chose or one of uv's own, and its environment, the one that Python is
+  # or the checkout's own, since a uv lock left to find one starts each python3 on PATH it meets, another project's
+  # virtualenv among them, wherever uv has none of its own, and one of uv's own words for a Python or an environment
+  # (UV_PYTHON, UV_INTERNAL__PARENT_INTERPRETER, UV_PROJECT_ENVIRONMENT, a .venv here) chooses or starts another
+  # (§16.3).
   if [ "${1:-}" = --lock ]; then
     pick
+    unset UV_PYTHON UV_INTERNAL__PARENT_INTERPRETER
     if [ -n "$python" ] && [ -f "$python" ] && [ -x "$python" ]; then
-      UV_PYTHON_DOWNLOADS=never "$uv" lock --python "$python"
-    elif [ "$kind" = managed ] && UV_PYTHON_DOWNLOADS=never "$uv" python find --managed-python --system >/dev/null 2>&1; then
-      UV_PYTHON_DOWNLOADS=never "$uv" lock --managed-python
+      if [ "$kind" = own ]; then
+        floor
+        environment=$("$python" -I -c 'import sys; print(sys.prefix)')
+      else
+        environment=${python%/bin/python}
+      fi
+      UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT="$environment" "$uv" lock --python "$python"
     elif [ "$kind" = managed ]; then
-      printf '%s\n' "error: this checkout has no Python environment yet and uv has no Python of its own, so uv lock has none to run, and it never looks for one on PATH: run $(program) install, which makes this checkout's own, then $(program) install --lock again, or set PYTHON to a virtualenv of this project's" >&2
-      exit 1
+      environment=${python%/bin/python}
+      if said=$(UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT="$environment" "$uv" python find --managed-python --system 2>&1 >/dev/null); then
+        UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT="$environment" "$uv" lock --managed-python
+      else
+        case $said in
+        *"No interpreter found"*)
+          printf '%s\n' "error: this checkout has no Python environment yet and uv has no Python of its own of 3.13 or later, so uv lock has none to run, and it never looks for one on PATH: run $(word "$uv") python install $managed_python, then $(program) install --lock again, or set PYTHON to a virtualenv of this project's" >&2
+          ;;
+        *)
+          printf '%s\n' "error: this checkout has no Python environment yet, and uv python find --managed-python --system, which asks uv for a Python of its own for uv lock, failed: $(printf '%s\n' "$said" | sed -n 1p)" >&2
+          ;;
+        esac
+        exit 1
+      fi
     else
       printf '%s\n' "error: the Python $named cannot be run: set PYTHON to a virtualenv's python, or leave it unset and aw makes this checkout's own" >&2
       exit 1
@@ -210,16 +244,7 @@ install_env() {
   pick
   case $kind in
   own)
-    # The floor, pyproject.toml's requires-python, before uv starts, as the Python named says its version (the first
-    # line: "Python 3.12.7"), in just install's sentence: below 3.13 is 0.x to 3.9.x, 3.10.x, 3.11.x and 3.12.x. Before
-    # tools/env-run --bin, which refuses it too, but naming just install where this names the program.
-    version=$("$named" --version 2>&1 | sed -n 1p)
-    case $version in
-    "Python "[0-2].* | "Python 3."[0-9].* | "Python 3.1"[0-2].*)
-      printf '%s\n' "error: [$named] is $version, and this project needs Python 3.13 or later, as its program aw and ansible-core 2.22 do: make a virtualenv of Python 3.13 or later and activate it or name it with PYTHON, or bring none - PYTHON unset and python3 no virtualenv's - and $(program) install makes this checkout's own with uv." >&2
-      exit 1
-      ;;
-    esac
+    floor
     # Refused, with how to make one, for a Python that is no virtualenv's.
     tools/env-run --bin >/dev/null
     prefix=$("$python" -I -c 'import sys; print(sys.prefix)')

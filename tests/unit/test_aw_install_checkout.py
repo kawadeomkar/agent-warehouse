@@ -6,9 +6,9 @@ variables it is given, and the state folder in the test's own home: aw install r
 that carries its job's marker, with the words today's just install gives uv for each kind of environment, says the
 child's lines and writes them to the run's text log, and leaves a job whose record says succeeded; it is refused, the
 holder named, while another run holds the fleet's lock, and runs nothing; --lock is uv lock alone, handed the Python
-PYTHON names, here detached; each of the installed program's four options is refused in a checkout in one sentence (a
-stray release.json there makes no release), and an installed program's --newer as not built yet; a failing uv fails
-the run with EXITS' failed. A Python
+PYTHON names and its environment, here detached; each of the installed program's four options is refused in a
+checkout in one sentence (a stray release.json there makes no release), and an installed program's --newer as not
+built yet; a failing uv fails the run with EXITS' failed. A Python
 that says it is below 3.13, given as PYTHON or found as python3, is refused by install_env before uv starts, in just
 install's sentence; one that says 3.13 goes on; tools/aw
 refuses a real interpreter below the floor before it imports anything of the checkout's. install writes the bytecode
@@ -339,7 +339,7 @@ def test_install_lock_detached_is_uv_lock_alone_in_a_job(home, tmp_path) -> None
     assert (record["outcome"], record["starter"]) == ("succeeded", {"kind": "detach"})
     assert _uv_runs(tmp_path) == [["lock", "--python", sys.executable]]
     marked = f"AGENT_WAREHOUSE_JOB={made.id}"
-    assert _uv_env(tmp_path)[:3] == ["UV_PROJECT_ENVIRONMENT=", "UV_PYTHON_DOWNLOADS=never", marked]
+    assert _uv_env(tmp_path)[:3] == [f"UV_PROJECT_ENVIRONMENT={sys.prefix}", "UV_PYTHON_DOWNLOADS=never", marked]
     assert not (checkout / ".git" / "hooks" / "pre-commit").exists()
     # Its output is its log alone: each line the child said, once.
     log = Path(record["log"]).read_text()
