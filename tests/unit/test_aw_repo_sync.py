@@ -32,6 +32,7 @@ import uuid
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from aw_kit import own_start
@@ -878,6 +879,36 @@ def test_an_ignored_file_goes_by_the_mirror_and_what_the_vm_made_or_the_fleet_ke
     held(here, there, tmp_path)
     if settings.get("repo_sync_ignored") is False:
         assert "ignored file" not in said and "notes/plan.md" not in said, said
+
+
+def test_the_handoff_s_rsync_keeps_its_words_line_by_line_for_the_sync_and_in_one_line_for_the_sessions(
+    tmp_path, monkeypatch
+) -> None:
+    # The sync says rsync's last line (repo_sync._files_said), which a one-line answer would bury under the first.
+    from claude_vm.runs import children
+
+    words = b"rsync: [sender] change_dir failed\nrsync error: some files/attrs were not transferred (code 23)\n"
+    started: list[list[str]] = []
+
+    async def start(job, argv, *rest):
+        started.append(list(argv))
+
+        async def communicate(given: bytes) -> tuple[bytes, bytes]:
+            return b"", words
+
+        return SimpleNamespace(communicate=communicate, returncode=23)
+
+    monkeypatch.setattr(children, "start", start)
+    made = runner.machine(f"agent-warehouse-{uuid.uuid4()}", "192.0.2.7", "dev", tmp_path / "cp",
+                          known_hosts=tmp_path / "known_hosts")  # fmt: skip
+    target = dataclasses.replace(made, routed_as="direct", routed_from=runner.decided_from(made))
+    opening = SimpleNamespace(reached=target, host=SimpleNamespace(environ={}), ctx=SimpleNamespace(job=None))
+    rsync: Any = handoff.Handoff.rsync
+    lines = asyncio.run(rsync(SimpleNamespace(opening=opening), ["./#a.md"], "/src/demo", "/srv/tree", lines=True))
+    one = asyncio.run(rsync(SimpleNamespace(opening=opening), ["./#a.md"], "/src/demo", "/srv/tree"))
+    assert lines == (23, words.decode().strip()) and one == (23, " ".join(words.decode().split()))
+    assert started[0][:5] == ["rsync", "-az", "-r", "--files-from=-", "--itemize-changes"]
+    assert started[0][-2:] == ["/src/demo/", "192.0.2.7:/srv/tree/"]
 
 
 def _whole() -> dict:
