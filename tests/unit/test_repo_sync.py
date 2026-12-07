@@ -458,6 +458,7 @@ def test_the_new_engine_s_key_and_age_files_are_never_carried_by_name_and_the_gu
 
 # An age identity's line, put together here so that no scanner of this file takes the test for a key.
 AGE_KEY = "AGE-SECRET-" + "KEY-1" + "Q" * 58
+AGE_PQ = "AGE-SECRET-" + "KEY-PQ-1" + "Q" * 70
 
 
 @pytest.mark.parametrize(
@@ -466,11 +467,24 @@ AGE_KEY = "AGE-SECRET-" + "KEY-1" + "Q" * 58
         ("age-encryption.org/v1\n-> X25519 c2FsdA\n", True),
         ("-----BEGIN AGE " + "ENCRYPTED FILE-----\nYWdl\n", True),
         (f"# created: 2026-12-06T10:00:00-08:00\n# public key: age1{'q' * 58}\n{AGE_KEY}\n", True),
-        (AGE_KEY.replace("KEY-1", "KEY-PQ-1") + "\n", True),
+        (f"# created: 2026-12-06T10:00:00-08:00\n# public key: age1pq1{'q' * 1950}\n{AGE_PQ}\n", True),
+        (f"{'x' * 300}\n  {AGE_KEY}\n", True),
+        (f"SOPS_AGE_KEY={AGE_KEY}\n", True),
+        (f"\ufeff{AGE_KEY.lower()}\n", True),
         ("The key is the line that starts AGE-SECRET-KEY-1, never pasted here.\n", False),
         ("-----BEGIN CERTIFICATE-----\nMIIB\n", False),
     ],
-    ids=["an age file", "an armored age file", "age-keygen's identity", "a post-quantum identity", "prose", "a cert"],
+    ids=[
+        "an age file",
+        "an armored age file",
+        "age-keygen's identity",
+        "age-keygen's post-quantum identity",
+        "indented, after a long line",
+        "a variable's value",
+        "lower case after a byte-order mark",
+        "prose",
+        "a cert",
+    ],
 )
 def test_an_age_file_or_an_age_identity_is_told_by_its_first_bytes(tmp_path, text, secret):
     assert shared.secret_by_its_start(_write(tmp_path, "any-name.txt", text)) is secret

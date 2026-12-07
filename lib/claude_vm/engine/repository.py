@@ -6,9 +6,11 @@ fails the run: it is said, and the window opens."""
 
 from __future__ import annotations
 
+import os
 import posixpath
 import re
 import shlex
+import stat
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -16,7 +18,7 @@ from .. import repo_sync, sessions
 from ..fleet import paths
 from ..schema import printer
 from ..ssh import runner
-from ..text import one_line, plain_text
+from ..text import one_line, plain_text, plural
 from . import handoff, report
 
 SIZE = "256M"
@@ -139,7 +141,7 @@ def fleet_s_out(selected: Mapping[str, Any], source: str, home: paths.Home) -> d
     found = dict(selected)
     changes = dict(found.get("changes") or {})
     files, links = list(found.get("files") or []), list(changes.get("links") or [])
-    if not (files or links) or not paths.lies_in(home, source):
+    if not (files or links):
         return found
     known: dict[str, bool] = {}
 
@@ -168,6 +170,42 @@ def fleet_s_out(selected: Mapping[str, Any], source: str, home: paths.Home) -> d
     ]
     found["left"] = [*(found.get("left") or []), *said]
     return found
+
+
+def touch_command(source: str, places: Sequence[str]) -> list[str]:
+    """git rev-list of source, the refs and the VM's tips (^<commit>) on its stdin: the newest commit to be sent that
+    touches one of places, each a literal path from source."""
+    return ["git", "--no-optional-locks", "--literal-pathspecs", "-C", source, "rev-list", "-1", "--ignore-missing",
+            "--stdin", "--", *places]  # fmt: skip
+
+
+def as_read(source: str, files: Sequence[str], stamps: Mapping[str, Any]) -> tuple[list[str], list[str]]:
+    """files of source split by whether each is still the plain file of the size and time the read saw (stamps):
+    those that are, and those changed or gone since, which go on a later run."""
+    kept: list[str] = []
+    changed: list[str] = []
+    for path in files:
+        try:
+            found = os.lstat(posixpath.join(source, path))
+            size, mtime = (int(value) for value in stamps[path])
+        except (OSError, KeyError, TypeError, ValueError):
+            changed.append(path)
+            continue
+        same = stat.S_ISREG(found.st_mode) and found.st_size == size and int(found.st_mtime) == mtime
+        (kept if same else changed).append(path)
+    return kept, changed
+
+
+def changed_said(changed: Sequence[str]) -> str:
+    if not changed:
+        return ""
+    names = sorted(changed)
+    shown = ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
+    return (
+        f" {plural(len(names), 'ignored file')} changed here after the read, so"
+        f" {'it was not carried and goes' if len(names) == 1 else 'they were not carried and go'} on the next run:"
+        f" {shown}."
+    )
 
 
 def applied_asked(plan: Mapping[str, Any], folder: str, directory: str) -> dict[str, object]:
@@ -317,6 +355,12 @@ class Sync:
         selected = _repo(await helper.helper_here(VERB, asked))
         selected = fleet_s_out(selected, str(match["source"]), opening.host.home)
         refs = repo_sync.repo_sync_sources(selected)
+        touched = await self.fleet_s_sent(str(match["source"]), refs, list(there.get("tips") or []))
+        if touched:
+            return (
+                f"{touched}, whose files never go to a VM, so nothing of {match['source']} was carried to {project}"
+                " there (repo_sync)."
+            )
         size: dict[str, Any] = {}
         if refs:
             estimate = {"refs": refs, "known": list(there.get("tips") or [])}
@@ -349,8 +393,9 @@ class Sync:
             raise handoff.Stopped(f"{directory} on {vm} could not be looked at: {_why(look)}.", refused=False)
         if look.lines[-1] == "refused":
             return (
-                f"{directory} on {vm}, or its manifest, is a link or no folder: code writes only in a directory of its"
-                f" own, never where a link leads, so nothing of {source} was carried to {project} there (repo_sync)."
+                f"{directory} on {vm}, its manifest or its mirror ({MIRROR}), is a link or no folder: code writes only"
+                f" in a directory of its own, never where a link leads, so nothing of {source} was carried to {project}"
+                " there (repo_sync)."
                 " Move it away, then run this again.",
                 None,
             )
@@ -359,12 +404,15 @@ class Sync:
             report.say(opening.ctx, opening.machine, MATTER, sending(plan, vm), "")
             status, words = await self.send(plan["refs"])
             sent = {"rc": status, "words": words}
-        ignored = [str(path) for path in plan.get("ignored") or []]
+        stamps = plan.get("stamps") or {}
+        ignored, changed = as_read(source, [str(path) for path in plan.get("ignored") or []], stamps)
         files: dict[str, object] = {}
         if ignored:
             status, words = await self.send_files(ignored, f"{directory}/{MIRROR}")
             files = {"files_rc": status, "files_words": words}
-        asked = applied_asked(plan, self.folder, directory)
+            ignored, late = as_read(source, ignored, stamps)
+            changed = [*changed, *late]
+        asked = applied_asked({**plan, "ignored": ignored}, self.folder, directory)
         try:
             applied = await opening.handoff.helper_there(APPLY, asked, handoff.READING)
         except handoff.Stopped as stopped:
@@ -375,7 +423,8 @@ class Sync:
                 " said (repo_sync).",
                 None,
             )
-        return repo_sync.repo_sync_said(plan, vm, project, applied, {**sent, **files}), applied
+        said = repo_sync.repo_sync_said(plan, vm, project, applied, {**sent, **files})
+        return said + changed_said(changed), applied
 
     async def on_machine(self, name: str, words: Sequence[str]) -> runner.Result:
         """The script COMMANDS names, given words, run on the VM as its account."""
@@ -388,6 +437,49 @@ class Sync:
         rsync takes a line that starts with # or ; for a comment: its exit status and what it said, line by line."""
         lines = [f"./{path}" for path in files]
         return await self.opening.handoff.rsync(lines, str(self.plan["source"]), mirror, lines=True)
+
+    async def fleet_s_sent(self, source: str, refs: Sequence[str], tips: Sequence[str]) -> str:
+        """Why no ref of source may be sent, "" where none may touch the places of the run's fleet home in it
+        (paths.paths_in): a commit to be sent that touches one, or a check that could not be made."""
+        home = self.opening.host.home
+        if not refs or not paths.lies_in(home, source):
+            return ""
+        places = paths.paths_in(home, source)
+        if places is None:
+            return f"aw's fleet home ({home.root}) lies in {source} by another path, so no commit could be checked"
+        lines = [*refs, *(f"^{tip}" for tip in tips if re.fullmatch(r"[0-9a-f]{40,64}", str(tip)))]
+        status, out = await self.git_here(touch_command(source, places), "\n".join(lines))
+        if status != 0:
+            return f"whether {source}'s commits touch aw's fleet home ({home.root}) could not be checked: {out}"
+        if out:
+            return f"a commit of {source} to be sent ({out[:12]}) touches aw's fleet home ({home.root})"
+        return ""
+
+    async def git_here(self, argv: Sequence[str], given: str) -> tuple[int, str]:
+        """argv, a git command of this computer's, a child of the run in its own group, given on its stdin: its exit
+        status and its output, or its last words where it failed."""
+        import asyncio
+
+        from ..runs import children
+
+        environ = {**self.opening.host.environ, "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"}
+        pipe, job, group = asyncio.subprocess.PIPE, self.opening.ctx.job, children.GROUP
+        try:
+            process = await children.start(job, list(argv), group, environ, pipe, pipe, pipe, children.PROGRAM)
+        except OSError as error:
+            return 127, f"git: {error.strerror or error}"
+        try:
+            out, err = await asyncio.wait_for(process.communicate(given.encode()), handoff.QUICK.seconds)
+        except TimeoutError:
+            runner._kill(process)
+            await process.wait()
+            return -1, f"it took longer than {handoff.QUICK.seconds:g} s"
+        except BaseException:
+            runner._kill(process)
+            raise
+        status = int(process.returncode or 0)
+        said = plain_text((err if status else out).decode(errors="replace")).strip()
+        return status, one_line(said, 200) if status else said
 
     async def send(self, refs: Sequence[str]) -> tuple[int, str]:
         """git send-pack of refs (send_command), a child of the run in its own group as handoff's rsync is (C27):

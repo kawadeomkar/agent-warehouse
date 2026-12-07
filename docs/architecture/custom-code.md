@@ -1766,7 +1766,8 @@ Which files git does not track may go, in order:
    tier 1; Claude Code's `.claude/settings.local.json`, which a sync carries, and `.claude/worktrees/`, which it leaves
    as repositories) and with the whole of `.cache/`, the new engine's key (`vault-key`) and age files (`*.age`) among
    them - and any file that starts as an Ansible vault, a private key or an age file does, or holds a line of an age
-   identity (`AGE-SECRET-KEY-`) in its first 256 bytes, where age-keygen writes it after two lines of comments.
+   identity (`AGE-SECRET-KEY-`, in any case, also after an indent, a byte-order mark or `NAME=`) in its first 4 KiB,
+   past age-keygen's comment lines.
    Applied to every repository: a fork or a copy of this project is covered without being recognised. A wholly
    ignored, or wholly new, folder that holds one anywhere inside is left whole. `tests/unit/test_repo_sync.py`
    holds the list to the guard over the same names, and counts the guard's patterns.

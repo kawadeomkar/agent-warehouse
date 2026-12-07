@@ -104,10 +104,15 @@ INCLUDE_FILE = ".worktreeinclude"
 # What a file starts with when it is an Ansible vault or a private key, whatever its name.
 VAULT_START = b"$ANSIBLE_VAULT;"
 KEY_START = b"-----BEGIN "
-# What an age file starts with, binary or armored, and what begins a line of an age identity, which age-keygen writes
-# after two lines of comments: the new engine's vault.age and its key, the classic identity and the post-quantum one.
+# What an age file starts with, binary or armored (the new engine's vault.age), and a line of an age identity in any
+# case, as age reads one: at its start, after a byte-order mark, an indent, a quote or a list's dash, or as a
+# variable's value (SOPS_AGE_KEY=...). Looked for in the first AGE_KEY_BYTES, past age-keygen's comment lines, the
+# post-quantum public key's among them.
 AGE_STARTS = (b"age-encryption.org/v1", b"-----BEGIN AGE ENCRYPTED FILE-----")
-AGE_KEY_START = b"AGE-SECRET-KEY-"
+AGE_KEY_LINE = re.compile(
+    rb"^(?:\xef\xbb\xbf)?[ \t\"'-]*(?:(?:export[ \t]+)?[\w.-]+[ \t]*[=:][ \t]*[\"']?)?age-secret-key-", re.I | re.M
+)
+AGE_KEY_BYTES = 4096
 # What each reason a file is left is said as; the report names each.
 WHY = {
     "never": "this project's own secrets and records, never carried",
@@ -196,17 +201,17 @@ def matching(module, top, patterns, which="--others", paths=None):
 
 def secret_by_its_start(path):
     """Whether a file starts as an Ansible vault, a private key or an age file does, or holds a line of an age identity
-    in its first bytes, whatever its name."""
+    (AGE_KEY_LINE) in its first AGE_KEY_BYTES, whatever its name."""
     try:
         with open(path, "rb") as handle:
-            lines = handle.read(256).split(b"\n")
+            head = handle.read(AGE_KEY_BYTES)
     except OSError:
         return False
-    first = lines[0]
+    first = head.split(b"\n", 1)[0]
     return (
         first.startswith((VAULT_START, *AGE_STARTS))
         or (first.startswith(KEY_START) and b"PRIVATE KEY" in first)
-        or any(line.lstrip().startswith(AGE_KEY_START) for line in lines)
+        or AGE_KEY_LINE.search(head) is not None
     )
 
 

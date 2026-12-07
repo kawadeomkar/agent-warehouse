@@ -268,10 +268,13 @@ class _Helpers:
         self.plan: dict = {}
         self.failed: tuple[int, str] | None = None
         self.lines: list[list[str]] = []
+        self.meanwhile: Any = None
 
     async def rsync(self, files, source: str = "", mirror: str = "", lines: bool = False) -> tuple[int, str]:
         assert lines
         self.lines.append(list(files))
+        if self.meanwhile:
+            self.meanwhile()
         if self.failed:
             return self.failed
         done = subprocess.run(["rsync", "-az", "-r", "--files-from=-", "--itemize-changes", f"{source}/", f"{mirror}/"],
@@ -295,7 +298,7 @@ class _Helpers:
 
 class _Local(repository.Sync):
     """The sync with its two transports to the VM made local: the directory's script run here by sh, and send-pack to
-    the checkout's path, git-receive-pack (receive_pack) found on PATH."""
+    the checkout's path, git-receive-pack (receive_pack) found on PATH; and git here a plain child, as send-pack is."""
 
     receive_pack = "git-receive-pack"
 
@@ -312,6 +315,11 @@ class _Local(repository.Sync):
             env={**os.environ, "LC_ALL": "C", "GIT_TERMINAL_PROMPT": "0"}, check=False,
         )  # fmt: skip
         return process.returncode, process.stderr.strip()
+
+    async def git_here(self, argv, given: str) -> tuple[int, str]:
+        environ = {**os.environ, "LC_ALL": "C", "GIT_TERMINAL_PROMPT": "0"}
+        process = subprocess.run(list(argv), input=given, capture_output=True, text=True, env=environ, check=False)
+        return process.returncode, (process.stderr if process.returncode else process.stdout).strip()
 
 
 def _pair(root: Path) -> tuple[Path, Path]:
@@ -343,6 +351,8 @@ def _sync(opening: SimpleNamespace, root: Path, files_dir: str = "", carry: bool
 
     async def both() -> None:
         await sync.read(settled)
+        if getattr(opening, "after_read", None):
+            opening.after_read()
         if carry:
             await sync.carry()
 
@@ -363,7 +373,7 @@ def _opening(
     ctx = SimpleNamespace(emit=lambda kind, machine, text, **data: heard.append((kind, text, data)))
     given = None if source is None else Source(str(source), word)
     asked = code.Asked("delta", "" if session else "demo", "zed", session, source=given)
-    host = SimpleNamespace(host_flag="", home=_home(NOWHERE))
+    host = SimpleNamespace(host_flag="", home=_home(NOWHERE), environ={})
     return SimpleNamespace(ctx=ctx, machine="delta", settings=settings, asked=asked, key="zed", heard=heard, host=host,
                            handoff=_Helpers(stop, answer))  # fmt: skip
 
@@ -695,9 +705,9 @@ ONCE = [
      ["git branch is not one of the writes a sync makes (on delta), after git send-pack sent its refs, so demo there"
       " was left as the apply left it (repo_sync)."], True),
     ("a link where the sync's directory goes", _linked_dir,
-     ["{root}/vm/projects/.agent-warehouse/repo-sync/demo on delta, or its manifest, is a link or no folder: code"
-      " writes only in a directory of its own, never where a link leads, so nothing of {here} was carried to demo there"
-      " (repo_sync). Move it away, then run this again."], False),
+     ["{root}/vm/projects/.agent-warehouse/repo-sync/demo on delta, its manifest or its mirror (tree), is a link or no"
+      " folder: code writes only in a directory of its own, never where a link leads, so nothing of {here} was carried"
+      " to demo there (repo_sync). Move it away, then run this again."], False),
     ("an answer code does not read", _unread_answer,
      ["What git_sync_apply on delta answered is no answer code reads, so what it carried to demo there is not said"
       " (repo_sync)."], True),
@@ -779,13 +789,49 @@ def _age_files(here: Path, there: Path, root: Path, opening: SimpleNamespace) ->
 
 
 def _fleet_inside(here: Path, there: Path, root: Path, opening: SimpleNamespace) -> None:
-    _exclude(here, "/fleet-home/", "/host.yml", "/machines.yml")
+    _exclude(here, "/fleet-home/*", "!/fleet-home/current", "/host.yml", "/machines.yml", "/.worktreeinclude")
     for name in ("fleet-home/client.yml", "fleet-home/fleet/machines.yml", "fleet-home/fleet/hosts/nuc/host.yml",
-                 "host.yml", "machines.yml"):  # fmt: skip
+                 "fleet-home/.env", "host.yml", "machines.yml"):  # fmt: skip
         (here / name).parent.mkdir(parents=True, exist_ok=True)
         (here / name).write_text(f"{name}\n")
+    (here / "fleet-home" / "current").symlink_to("fleet")
+    (here / ".worktreeinclude").write_text("fleet-home/.env\n")
     (root / "spelled").symlink_to(here / "fleet-home")
     opening.host.home = _home(root / "spelled")
+
+
+def _key_linked(here: Path, there: Path, root: Path, opening: SimpleNamespace) -> None:
+    _exclude(here, "/bak/")
+    (root / "data").mkdir()
+    (root / "data" / "key").write_text("no key's words\n")
+    (here / "bak").mkdir()
+    os.link(root / "data" / "key", here / "bak" / "k2")
+    opening.host.home = _home(root / "fleet", key=root / "data" / "key")
+
+
+def _home_committed(here: Path, there: Path, root: Path, opening: SimpleNamespace) -> None:
+    (here / "fleet-home").mkdir()
+    (here / "fleet-home" / "client.yml").write_text("client\n")
+    _git(here, "add", "--force", "fleet-home/client.yml")
+    _git(here, "-c", "user.name=Dev", "-c", "user.email=dev@example.com", "commit", "--quiet", "-m", "home")
+    opening.host.home = _home(here / "fleet-home")
+
+
+def _a_key_now(here: Path) -> None:
+    _later(here / "notes" / "plan.md", f"{'AGE-SECRET-' + 'KEY-1' + 'Q' * 58}\n")
+
+
+def _no_rsync() -> None:
+    raise AssertionError("rsync was started for a file changed after the read")
+
+
+def _changed_after_read(here: Path, there: Path, root: Path, opening: SimpleNamespace) -> None:
+    opening.after_read = lambda: _a_key_now(here)
+    opening.handoff.meanwhile = _no_rsync
+
+
+def _changed_in_rsync(here: Path, there: Path, root: Path, opening: SimpleNamespace) -> None:
+    opening.handoff.meanwhile = lambda: _a_key_now(here)
 
 
 def _source_in_home(here: Path, there: Path, root: Path, opening: SimpleNamespace) -> None:
@@ -820,6 +866,15 @@ def _the_project_s_own(here: Path, there: Path, root: Path) -> None:
     assert not (there / "fleet-home").exists()
 
 
+def _in_neither(here: Path, there: Path, root: Path) -> None:
+    mirror = root / "vm" / "projects" / ".agent-warehouse" / "repo-sync" / "demo" / "tree"
+    assert not (mirror / "notes").exists() and not (there / "notes").exists()
+
+
+def _not_the_link(here: Path, there: Path, root: Path) -> None:
+    assert not (there / "bak").exists()
+
+
 def _nothing_there(here: Path, there: Path, root: Path) -> None:
     assert not (there / "notes").exists() and not (root / "vm" / "projects" / ".agent-warehouse").exists()
 
@@ -831,7 +886,11 @@ LEFT_THERE = " Left there as it is: notes/plan.md (the VM's own there)."
 # taken away (gone not given); the two left out of a run, a copy taken away because it was not sent (gone made of what
 # was not sent); the # and ; lines, a list line without its ./; the failed rsync, its words or an earlier run's copy
 # taken (stamps not given); the key and age files, the never list or the first bytes without M3's names; the fleet's
-# home, a home in the source compared by its name or its spelling; the source in the home, a read of it.
+# home, a home in the source compared by its name or its spelling, a link or a file .worktreeinclude names kept in;
+# the source in the home, a read of it; the two changed after the read, a changed file sent (no check before rsync) or
+# its copy kept in the mirror (none after); the hard link, a selection asked of only where the home lies in the source;
+# the committed home, refs sent whatever their commits hold.
+CHANGED = " 1 ignored file changed here after the read, so it was not carried and goes on the next run: notes/plan.md."
 IGNORED = [
     ("a file the VM made there", _vm_made, None, {}, [LEFT_THERE], _kept("the VM's\n")),
     ("a file the VM edited", None, _vm_edited, {}, [LEFT_THERE], _kept("the VM's\n")),
@@ -851,11 +910,19 @@ IGNORED = [
       "vault-key (this project's own secrets and records, never carried)",
       "vault.age (this project's own secrets and records, never carried)"], _none_of_them),
     ("a fleet's home in the source", _fleet_inside, None, {},
-     [" Left here: fleet-home/ (3 files) (aw's fleet home, never carried).", "3 ignored files (host.yml, machines.yml"
-      " and notes/plan.md)"], _the_project_s_own),
+     ["fleet-home/ (4 files) (aw's fleet home, never carried)", "fleet-home/current (aw's fleet home, never carried)",
+      "4 ignored files (.worktreeinclude, host.yml, machines.yml and notes/plan.md)", "!fleet-home/.env"],
+     _the_project_s_own),
     ("the source in a fleet's home", _source_in_home, None, {},
      ["{here} lies in the folders of aw's fleet, whose files never go to a VM, so nothing of it was carried to demo"
       " there (repo_sync)."], _nothing_there),
+    ("changed after the read", _changed_after_read, None, {}, [CHANGED], _in_neither),
+    ("changed while rsync runs", _changed_in_rsync, None, {}, [CHANGED], _in_neither),
+    ("a hard link of the fleet's key", _key_linked, None, {}, ["bak/k2 (aw's fleet home, never carried)"],
+     _not_the_link),
+    ("a commit that touches a fleet's home in the source", _home_committed, None, {},
+     ["a commit of {here} to be sent (", ") touches aw's fleet home ({here}/fleet-home), whose files never go to a VM,"
+      " so nothing of {here} was carried to demo there (repo_sync)."], _nothing_there),
 ]  # fmt: skip
 
 
@@ -875,7 +942,7 @@ def test_an_ignored_file_goes_by_the_mirror_and_what_the_vm_made_or_the_fleet_ke
         between(here, there, tmp_path, opening)
         said = _said(_sync(opening, tmp_path))
     for each in wanted:
-        assert each.format(here=here) in said, said
+        assert (each[1:] not in said) if each.startswith("!") else (each.format(here=here) in said), said
     held(here, there, tmp_path)
     if settings.get("repo_sync_ignored") is False:
         assert "ignored file" not in said and "notes/plan.md" not in said, said

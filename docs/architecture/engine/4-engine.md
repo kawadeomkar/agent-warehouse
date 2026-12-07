@@ -1434,11 +1434,14 @@ mismatch is one line, said only where `aw` was started in another folder than th
 are selected - every branch and tag, the changes not committed, with `repo_sync_ignored` the files git ignores, each
 held to the never list (tier 0), `.worktreeinclude`, `repo_sync_exclude` and, with the branches' objects estimated,
 `repo_sync_max_size`, a bound that is no size refused before anything is read. No file of the run's fleet goes: a
-source that lies in its home, its state folder or its key file is one line and nothing is read further, and a file or
-link of the selection in one of them is taken out and said left, by its place (`paths.holds`, every link read and each
-folder by its identity, [§16.9](9-fleet.md)), never by a name, so a project's own `host.yml` or `machines.yml` still
-goes; by name, the never list holds `vault-key` and `*.age`, and a file's first bytes an age file's or an age
-identity's. Then, after the session copies, the step `carry-repo` ("carry the repo") carries it: the sync's directory,
+source that lies in its home, its state folder or its key file is one line and nothing is read further; every file and
+link of the selection is asked whether it is one of them or lies in one, by its place (`paths.holds`, every link read
+and each folder by its identity, [§16.9](9-fleet.md), so a hard link of the key file too), and taken out and said left,
+never by a name, so a project's own `host.yml` or `machines.yml` still goes; and where one of them lies in the source,
+a commit to be sent that touches it (`git rev-list -1` of the refs, not the VM's tips, on their paths from the source)
+stops the sync in one line that names the home, as does a check that cannot be made; by name, the never list holds
+`vault-key` and `*.age`, and a file's first bytes an age file's or a line of an age identity in its first 4 KiB, in
+any case. Then, after the session copies, the step `carry-repo` ("carry the repo") carries it: the sync's directory,
 `repo-sync/<folder>` in `code`'s own (0700), made by a script that refuses a link or anything but a folder there and at
 its mirror `tree/`, and a link at its manifest; then this computer's
 branches and tags, each named in full and none named by the VM, by `git send-pack --force --stdin` (never `git push`:
@@ -1447,7 +1450,9 @@ of its own as the session copy's rsync is, over the run's own ssh line (the hop 
 for the shell git runs `GIT_SSH_COMMAND` through, with `GIT_SSH_VARIANT=ssh`, `GIT_TERMINAL_PROMPT=0` and `LC_ALL=C`,
 to `/usr/bin/git-receive-pack` at the checkout's path, held to one plain form; then the ignored files the read chose,
 by the handoff's `rsync -az -r --files-from=- --itemize-changes` over the same line into the mirror, each list line
-`./<path>` (rsync takes a line that starts with `#` or `;` for a comment), never into the checkout; then today's
+`./<path>` (rsync takes a line that starts with `#` or `;` for a comment), never into the checkout, each still the
+plain file of the size and time the read saw, asked just before rsync and again after it, a file changed since left
+out of the apply's list, so its copy is taken out of the mirror, and said to go on the next run; then today's
 `git_sync_apply`, run there as the account, the one writer in the checkout, with its fixed list of git verbs: given
 the branches, tags, head, `--session`'s branch and upstreams, of the tree only whether it may be brought (the changes
 are card G56's), and the mirror with the ignored files, each one's size and time as the read saw them (`stamps`), and
