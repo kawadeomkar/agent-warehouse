@@ -190,7 +190,18 @@ def _token(token: object) -> Secret | None:
 def _login(name: object) -> str:
     if not isinstance(name, str) or not name:
         raise ValueError("an account's name is a str, not empty")
+    if any(part in DOTS for part in re.split(r"[/\\]", name)):
+        raise ValueError("an account's name has no . or .. part")
     return urllib.parse.quote(name, safe="")
+
+
+def _split(link: str) -> tuple[urllib.parse.SplitResult, int] | None:
+    """link split, and its port; None where the standard library refuses it, whose words would quote it."""
+    try:
+        parts = urllib.parse.urlsplit(link)
+        return parts, parts.port or 443
+    except ValueError:
+        return None
 
 
 def _asked(path: str) -> str:
@@ -227,14 +238,15 @@ def _segment(segment: str) -> bool:
 
 
 def _repository(found: Any) -> bool:
-    """Whether a page's item is a repository: its names a str, no . or .. in its full name, its other fields of their
-    kinds or not given."""
+    """Whether a page's item is a repository: its names a str, its full name an owner and a name each held as a link's
+    segment is, its other fields of their kinds or not given."""
     if not isinstance(found, dict) or not all(isinstance(found.get(name), str) for name in NAMES):
         return False
-    owner, _slash, name = found["full_name"].partition("/")
+    owner, slash, name = found["full_name"].partition("/")
     return (
-        owner not in DOTS
-        and name not in DOTS
+        bool(slash and owner and name)
+        and _segment(owner)
+        and _segment(name)
         and all(_text(found.get(link)) for link in LINKS)
         and all(found.get(flag) is None or isinstance(found[flag], bool) for flag in FLAGS)
         and _text(found.get("pushed_at"))
@@ -294,18 +306,17 @@ class GitHub:
 
     def _following(self, link: str, asked: str) -> tuple[str, list[tuple[str, str]]]:
         """The path under the base address, and the query, of a next page; Unfollowed where it is elsewhere."""
-        parts = urllib.parse.urlsplit(link)
-        try:
-            where = (parts.hostname, parts.port or 443, parts.path)
-        except ValueError:
-            where = None
-        if parts.scheme != "https" or parts.username is not None or parts.fragment or where is None:
+        split = _split(link)
+        if split is None:
             raise Unfollowed(asked)
-        if where[:2] != self._where[:2] or not where[2].startswith(self._where[2]):
+        parts, port = split
+        if parts.scheme != "https" or parts.username is not None or parts.fragment:
             raise Unfollowed(asked)
-        if not all(_segment(segment) for segment in where[2].split("/")):
+        if (parts.hostname, port) != self._where[:2] or not parts.path.startswith(self._where[2]):
             raise Unfollowed(asked)
-        return where[2][len(self._where[2]) :], urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+        if not all(_segment(segment) for segment in parts.path.split("/")):
+            raise Unfollowed(asked)
+        return parts.path[len(self._where[2]) :], urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
 
     def _pages(self, path: str, query: list[tuple[str, Any]], token: Secret | None) -> list[dict[str, Any]]:
         """Every repository of a listing, each page's next link followed to the API's own address alone."""

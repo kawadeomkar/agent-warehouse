@@ -341,6 +341,10 @@ def test_a_listing_that_fails_is_reported() -> None:
         # A full name GitHub never gives, whose branches would be asked outside the API's path.
         (_ok([repo("x", full_name="../..")]), Malformed, "not a page of repositories"),
         (_ok([repo("x", full_name="octo/..")]), Malformed, "not a page of repositories"),
+        (_ok([repo("x", full_name="../octo")]), Malformed, "not a page of repositories"),
+        (_ok([repo("x", full_name="octo/../../login")]), Malformed, "not a page of repositories"),
+        (_ok([repo("x", full_name="octo/..\\..\\login")]), Malformed, "not a page of repositories"),
+        (_ok([repo("x", full_name="octo")]), Malformed, "not a page of repositories"),
         (Unreachable("connection refused"), Unreachable, "connection refused"),
         (_ok(b"<html>captive portal</html>"), Malformed, "not a page of repositories"),
         (Answer(502, (), b"Bad Gateway", "Bad Gateway"), Refused, "with 502: Bad Gateway"),
@@ -351,6 +355,11 @@ def test_a_listing_that_fails_is_reported() -> None:
             client.repositories("octo")
         assert said in str(failed.value)
         assert "GET /users/octo/repos" in str(failed.value) or kind is Unreachable
+    client, _ = _stand_in(_ok([repo("x", full_name="octo/.github")]))
+    assert client.repositories("octo").total == 1
+    for name in ("..", "../../login", "x/../..", "..\\x"):
+        with pytest.raises(ValueError, match=r"no \. or \.\. part"):
+            client.repositories(name)
 
 
 def test_unknown_user_is_reported(fake) -> None:
@@ -509,6 +518,10 @@ def test_a_page_that_links_to_another_address_is_never_followed() -> None:
         "https://api.github.test/user/%2e%2E/repos?page=2",
         "https://api.github.test/./user/repos?page=2",
         "https://api.github.test/user/..%2Fx?page=2",
+        # A bracketed host the standard library cannot read, whose ValueError would say it.
+        "https://[api.github.test]/user/repos?page=2",
+        "https://x@[api.github.test]/user/repos?page=2",
+        "https://[::1]@api.github.test/user/repos?page=2",
     ]
     for link in elsewhere:
         client, answers = _stand_in(_ok({"login": "octo", "id": 1}), _ok([repo("one")], f'<{link}>; rel="next"'))
@@ -598,7 +611,7 @@ def test_the_token_appears_in_no_exception_log_line_or_repr(fake, tmp_path, capl
                 call()
             said += _said(failed.value, caplog, capsys)
     # Where the words are cut, so that a cut before the strike would leave more than ten characters of the canary.
-    cut = ["x" * at + CANARY for at in (170, 175, 180)]
+    cut = ["x" * at + CANARY for at in (175, 180, 185)]
     echoes = [f"Bad token {CANARY}", f"Bearer {CANARY}", *cut, f"{CANARY[:7]}\x07{CANARY[7:]}"]
     for echo in echoes:
         said_in_json = Answer(400, (), json.dumps({"message": echo}).encode(), "Bad Request")
@@ -615,6 +628,12 @@ def test_the_token_appears_in_no_exception_log_line_or_repr(fake, tmp_path, capl
             client.repositories("octo", Secret(CANARY))
         assert failed.value.asked == "GET /user/repos"
         said += _said(failed.value, caplog, capsys, frames=False)
+    for link in (f"https://[{CANARY}]/user/repos", f"https://x@[{CANARY}]/user/repos", f"https://[::1]@{CANARY}/x"):
+        client, _ = _stand_in(_ok({"login": "octo", "id": 1}), _ok([repo("one")], f'<{link}?page=2>; rel="next"'))
+        with pytest.raises(Unfollowed) as unfollowed:
+            client.repositories("octo", Secret(CANARY))
+        assert unfollowed.value.__cause__ is None and unfollowed.value.__context__ is None
+        said += _said(unfollowed.value, caplog, capsys, frames=False)
     said += [caplog.text, *capsys.readouterr()]
     written = tmp_path / "said.txt"
     written.write_text("\n".join(said))

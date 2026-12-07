@@ -280,9 +280,11 @@ given, `Authorization: Bearer` with the token, a `Secret` the transport alone re
   of an unauthenticated address's sixty requests an hour. Each page asks for a hundred, GitHub's most, and the `Link`
   header's next page is followed only to the API's own scheme, host, port and path, held by its segments, none of
   them `.` or `..`, raw or escaped, or an escaped slash: anywhere else is `Unfollowed`, never asked, since the token
-  goes with every page; a thousand pages at most (`PAGES`). A repository whose full name has a `.` or `..` part is
-  no repository (`Malformed`), so its branches are never asked outside the API's path. Every error of a listing names
-  its own first request, never a path a `Link` header gave, which is GitHub's words and may echo the token. `select` is the module's
+  goes with every page; a thousand pages at most (`PAGES`). A repository whose full name is not an owner, a `/` and a
+  name, each held as a link's segment is, is no repository (`Malformed`), so its branches are never asked outside the
+  API's path; a caller's name with a `.` or `..` part is a `ValueError`. Every error of a listing names its own first
+  request, never a path or host a `Link` header gave, which is GitHub's words and may echo the token: a link the
+  standard library cannot split is `Unfollowed` too. `select` is the module's
   `filter_repos`: forks and archived ones out unless asked for, each kept with the module's fields and whether it is
   empty (never pushed to, or, asked only of one GitHub sizes at 0, with no branch: `/repos/<owner>/<name>/branches`),
   sorted by name in any case. An answer of the branches that is not a list of them leaves the repository to clone.
