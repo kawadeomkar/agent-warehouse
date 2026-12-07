@@ -13,6 +13,6 @@
           - -I
           - "{{ playbook_dir }}/driver.py"
           - write
-          - "{{ groups['machines'] | first }}"
+          - "{{ groups['claude_vms'] | first }}"
       register: marker_converged
       changed_when: (marker_converged.stdout_lines | last | from_json).changed

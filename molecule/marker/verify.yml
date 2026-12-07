@@ -15,7 +15,7 @@
           - -I
           - "{{ playbook_dir }}/driver.py"
           - verify
-          - "{{ groups['machines'] | first }}"
+          - "{{ groups['claude_vms'] | first }}"
       register: marker_verified
       changed_when: true
 

@@ -329,6 +329,7 @@ RECIPES = {
             Stage("integration"),
             Stage("provision"),
             Stage("system"),
+            Stage("marker"),
             Stage("molecule"),
         ],
         window=3,
