@@ -19,7 +19,7 @@ from harness import repo_files, repo_texts
 from test_claude_vm import _core_modules
 
 from claude_vm.cli.dispatch import not_built
-from claude_vm.schema.check import NO_SUCH_COMMAND
+from claude_vm.schema.check import no_such_command
 from claude_vm.schema.words import VERBS
 
 REPO = Path(__file__).resolve().parents[2]
@@ -41,7 +41,8 @@ REUSED = {
     "text": "what a machine printed made plain before a message quotes it, or a run's event or record keeps it",
     "trust": "which certificate makes the Proxmox API verify, for init's anchor and the client's pin",
     "proxmox": "a guest agent's output, a VM's tags, a refused token and a settings drift, read as today",
-    "route": "how this machine reaches a host's VMs, and the hop's ssh under hard limits, for the SSH runner",
+    "route": "how this machine reaches a host's VMs, and the hop's ssh under hard limits, for the SSH runner and"
+    " a run's watch of what stops at the terminal",
     "checks": "a guest agent's address, a name ssh would take for another host, a name Proxmox gives",
     "openpgp": "a vendor's detached signature checked here, for the verified downloads",
     "proc": "the processes under a run, and their end, a detached task worker's included",
@@ -52,7 +53,6 @@ REUSED = {
     "wire": "the one JSON form a reused record of today's leaves in",
     "claude_config": "what of this machine's Claude Code the verb code carries beside the sessions",
     "sessions": "which session the verb code carries to a machine, and which destroy saves",
-    "vault": "today's vault read without Ansible, for the migration",
     "desktop": "the sign-ins' steps on this machine: its browser, and the run waiting for a sign-in",
     "run.next_steps": "NEXT STEPS by machine and matter, as today's runs say them",
     "status": "status's engine, its model and its lines, which aw status keeps",
@@ -71,6 +71,7 @@ REACHED = {
     "refs": "a VM's name and reference and a NEXT STEPS line, which editors, status, vpn and run.model take from it",
     "run.model": "the run as a person reads it, which tui.run draws: reused only for the live drawing it serves",
     "run.recipes": "each drawn recipe's declaration, which tui.run and run.model read",
+    "vault": "an ansible-vault file read without Ansible, and its lenient YAML, which hosts and status.settings read",
 }
 
 # Files of today's product that may name the new engine, each with why: empty until the cutover's changes fill it.
@@ -273,7 +274,7 @@ def test_aw_version_names_this_checkout(tmp_path, home) -> None:
     [
         (("status",), not_built(VERBS["status"])),
         (("deploy", "alpha"), not_built(VERBS["deploy"])),
-        (("hunter2",), NO_SUCH_COMMAND),
+        (("hunter2",), no_such_command()),
     ],
 )
 def test_aw_refuses_what_is_not_built_in_one_sentence_that_repeats_nothing(tmp_path, home, words, said) -> None:

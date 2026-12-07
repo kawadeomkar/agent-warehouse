@@ -248,15 +248,17 @@ lib/claude_vm/                    the controller's Python as one package (§7.10
 lib/claude_vm/schema/             the new engine (§16), built beside today's and reached through tools/aw alone until
                                   3.0, one subpackage each below: the command line's patterns and its one table of
                                   verbs and options, literals written by hand; patterns.py, the one home of the
-                                  patterns, and full, which holds a value to one; words.py, the table: each verb's
-                                  words, options, rules, handler, locks and agents' tools, and the exit statuses;
-                                  check.py, the one check every entry runs on a verb's values; rules.py, the rules
-                                  between options, each a function that says today's sentence
+                                  patterns, each with what a value may be in words and its examples, form, which says
+                                  it, and full, which holds a value to one; words.py, the table: each verb's words,
+                                  options, rules, handler, locks and agents' tools, the exit statuses, and each
+                                  value's placeholder; check.py, the one check every entry runs on a verb's values;
+                                  rules.py, the rules between options, each a function that says its sentence;
+                                  printer.py, the printer of a command, the one way a line a person types is written,
+                                  and said, the one way a sentence names a command
 lib/claude_vm/cli/                aw, the program: the command line read against the table, help, the dispatch;
                                   main.py, the entry tools/aw runs; parse.py, the words read with argparse; habits.py,
                                   today's habits, deploy's question among them; before.py, RunWords, the run's own
-                                  words; dispatch.py, a verb handed to its handler or refused; inverse.py, the printer
-                                  of a command, the one way a line a person types is written; help.py, aw help's two
+                                  words; dispatch.py, a verb handed to its handler or refused; help.py, aw help's two
                                   levels from the table; reference.py, the command reference's tables from it
 lib/claude_vm/engine/             the workflows, one module a verb, in place of the playbooks
 lib/claude_vm/pve/                the typed Proxmox VE client, and the one table of each call's privilege; client.py,
@@ -278,7 +280,8 @@ lib/claude_vm/vendors/            one HTTPS transport, Tailscale's calls, downlo
                                   device read and deleted by its node's ID
 lib/claude_vm/runs/               a run's record and text log, the kernel's file locks, a detached run
 lib/claude_vm/fleet/              a fleet's files: where they are, the hosts, the settings table, the secrets, its mark;
-                                  paths.py, the one resolver of a fleet's home, its state folder and its key file
+                                  paths.py, the one resolver of a fleet's home, its state folder and its key file;
+                                  registry.py, the settings table, a typed row written by hand for each setting
 lib/claude_vm/guest/              inside a machine: the helper, the system layer's inputs, layer 2
 lib/claude_vm/control/            the add-on's, with a control VM only: nothing of the base writes here
 lib/claude_vm/secret.py           the new engine's Secret: a value shown as a mark wherever it is shown, never pickled

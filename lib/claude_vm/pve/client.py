@@ -56,6 +56,8 @@ from typing import Any
 
 from ..checks import proxmox_name
 from ..schema.patterns import full
+from ..schema.printer import said
+from ..schema.words import Line
 from ..secret import Secret
 from ..text import one_line
 from ..vendors.transport import (
@@ -197,27 +199,37 @@ LOG_PAGE, LOG_PAGES, LOG_LAST = 500, 20, 10
 
 class Denied(ProxmoxError):
     """Proxmox refused the token: a 401 or a 403, by its status alone. It holds for every VM, so a workflow stops at
-    once rather than wait or skip."""
+    once rather than wait or skip. A copy or a pickle is made again from what it was made of, and says its sentence
+    once."""
 
     def __init__(self, status: int, asked: str) -> None:
         self.status = status
+        self.asked = asked
         what = "did not take the token" if status == 401 else "refused the token the privilege it needs"
         super().__init__(f"Proxmox {what} ({status}) to {asked}")
+
+    def __reduce__(self) -> tuple[type[Denied], tuple[int, str]]:
+        return type(self), (self.status, self.asked)
 
 
 class Refused(ProxmoxError):
     """Any other answer but a 200: status, and Proxmox's reason, made one line of plain text. A 3xx is one, never
     followed: the token goes to the address it was given alone. A read of a VM that is not there is one too, Proxmox's
-    500 naming its configuration's file: a workflow knows a VM is gone from resources("vm"), never from these words."""
+    500 naming its configuration's file: a workflow knows a VM is gone from resources("vm"), never from these words. A
+    copy or a pickle is made again from what it was made of, and says its sentence once."""
 
     def __init__(self, status: int, reason: str, asked: str) -> None:
         self.status = status
         self.reason = one_line(reason, 200)
+        self.asked = asked
         if 300 <= status < 400:
             said = f"Proxmox answered {asked} with a redirect ({status}), which is never followed"
         else:
             said = f"Proxmox answered {asked} with {status}" + (f": {self.reason}" if self.reason else "")
         super().__init__(said)
+
+    def __reduce__(self) -> tuple[type[Refused], tuple[int, str, str]]:
+        return type(self), (self.status, self.reason, self.asked)
 
 
 class DigestMismatch(ProxmoxError):
@@ -347,47 +359,54 @@ class Unverified(ProxmoxError):
         self.reason = one_line(reason, 200)
         self.code = code
         self.anchored = anchored
+        # Each command it names is the printer's (schema/printer.py's said): the program as it was started.
+        filled = {"reason": self.reason, "address": one_line(address, 100), "init": Line("init")}
         renewed = (
-            ", then aw init reads the host's new one and asks before it keeps it in the old one's place"
+            ", then {init} reads the host's new one and asks before it keeps it in the old one's place"
             if anchored
             else ""
         )
         if code in MISNAMED:
-            said = (
-                f"the Proxmox host's certificate does not name the address it was reached at, {one_line(address, 100)},"
-                f" the one the host's record gives ({self.reason}): give the host a name or address its certificate"
-                " holds - on a tailnet, the node's own name, which MagicDNS resolves there - or have aw init keep the"
-                " node's own certificate as the host's anchor, which is held to its fingerprint and not to a name"
+            sentence = said(
+                "the Proxmox host's certificate does not name the address it was reached at, {address}, the one the"
+                " host's record gives ({reason}): give the host a name or address its certificate holds - on a tailnet,"
+                " the node's own name, which MagicDNS resolves there - or have {init} keep the node's own certificate"
+                " as the host's anchor, which is held to its fingerprint and not to a name",
+                filled,
             )
         elif code == EXPIRED:
-            said = (
-                f"the Proxmox host's certificate, or one that issued it, has expired ({self.reason}): renew it on the"
-                " host" + renewed
+            sentence = said(
+                "the Proxmox host's certificate, or one that issued it, has expired ({reason}): renew it on the host"
+                + renewed,
+                filled,
             )
         elif code == NOT_YET_VALID:
             now = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())
-            said = (
-                f"the Proxmox host's certificate, or one that issued it, is not valid yet ({self.reason}), and this"
-                f" computer's clock says {now}: if that is behind, set this computer's clock right; if not, the host's"
-                " clock was ahead when the certificate was made: renew it there" + renewed
+            sentence = said(
+                "the Proxmox host's certificate, or one that issued it, is not valid yet ({reason}), and this"
+                " computer's clock says {now}: if that is behind, set this computer's clock right; if not, the host's"
+                " clock was ahead when the certificate was made: renew it there" + renewed,
+                {**filled, "now": now},
             )
         elif anchored:
-            said = (
-                f"the Proxmox host's certificate is not the one kept for it ({self.reason}): if Proxmox renewed it, or"
-                " the host was reinstalled, aw init reads the host's own and asks before it trusts one in its place; if"
-                " not, something else may answer at that address"
+            sentence = said(
+                "the Proxmox host's certificate is not the one kept for it ({reason}): if Proxmox renewed it, or the"
+                " host was reinstalled, {init} reads the host's own and asks before it trusts one in its place; if"
+                " not, something else may answer at that address",
+                filled,
             )
         else:
-            said = (
-                f"the Proxmox host's certificate does not verify against the computer's certificates ({self.reason}):"
-                " aw init reads the host's own and asks before it keeps it as the host's anchor"
+            sentence = said(
+                "the Proxmox host's certificate does not verify against the computer's certificates ({reason}): {init}"
+                " reads the host's own and asks before it keeps it as the host's anchor",
+                filled,
             )
             if code in UNKNOWN_ISSUER:
-                said += (
+                sentence += (
                     "; or, where your company's root signed it, add that root to the file of PEM certificates the"
                     " setting tls_ca_file names, which is added to certifi's list"
                 )
-        super().__init__(said)
+        super().__init__(sentence)
 
 
 @dataclasses.dataclass(frozen=True)

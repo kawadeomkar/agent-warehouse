@@ -140,7 +140,7 @@ list of branches leaves it to clone, as before),
 and the account as `user` (`login`, `name`, `id`), from `/user` when the token is the user's own and
 `/users/<login>` otherwise, for the git identity the role derives.
 
-Written against the managed VM's Python — `ruff` targets `py310`, not the controller's 3.12+.
+Written against the managed VM's Python — `ruff` targets `py310`, not the controller's 3.13+.
 Covered by 32 unit tests in `tests/unit/test_github_repos.py`.
 
 ---
@@ -734,7 +734,12 @@ not answer (`settle_route`, `hop_login`, `through`, `held_to_route`, `recheck`;
 [§4.6](lifecycle.md#46-toolsstatus--read-only-drawn-live)). The login's line, which a pool thread writes into the
 settings, may land after the fleet first does: the fleet is landed again on the main thread once the probes are
 joined. A VM's options that cannot be split into words are its own line, never the run's end, and a Ctrl-C ends every
-ssh of the hop's (`route.end_all`) before the run ends at once. `Display` is the three things the region asks of Ansible's: a lock, `display()`, and the
+probe (`reach.end_all`) and every ssh of the hop's (`route.end_all`) before the run ends at once. Nothing that starts
+an ssh runs on the main thread, where Python raises a Ctrl-C's `KeyboardInterrupt` and could raise it between an ssh's
+start and its record: the route's settling and `recheck`'s calls of the hop are asked of the pool, the main thread
+waiting a tenth of a second at a time (`_off_main`), since where Python's locks are a mutex and a condition (macOS) a
+signal wakes no wait without a limit.
+`Display` is the three things the region asks of Ansible's: a lock, `display()`, and the
 run's log in Ansible's own format, so `just logs` reads it as any other; a warning Ansible gives while it reads the
 settings goes through it too, or it would land inside the frame. When the run ends the region is erased and the
 finished report printed once - in colour on the screen, plain in the log - or, under `--json`, the JSON alone on
@@ -748,7 +753,9 @@ VM with a file in `inventory/host_vars/` is rendered as itself.
 
 **`status/reach.py`** — one connection per VM: `ssh` with `status_ssh_args` first, then the inventory's own ssh
 options, port and key, BatchMode, the same ControlPersist, or `docker exec` or the local interpreter for a host of the
-inventory that says so. Once a run has ended (`end_all`), every connection still open is killed and none is made. The script sent is
+inventory that says so. Once a run has ended (`end_all`), every connection still open is killed and none is made:
+each is started and recorded in one step under the lock `end_all` takes, as `route.py`'s ssh is, so that one being
+started as the run ends is waited for and killed with the rest. The script sent is
 the probe and the two files of `playbooks/module_utils/` it imports, held in memory under their own names. Root
 through `ansible_become_exe` by its path: `sudo -n`, and only where that is refused the VM user's password on stdin.
 The first line of what is sent after a password is a mark the bootstrap looks for, so a `sudo` that asks for none,
@@ -1133,7 +1140,7 @@ test of a running `claude`, held equal to it by `tests/unit/test_code_session.py
   that import their core module only when one is called: every worker executes every file in `filter_plugins/` at
   its first lookup of any filter. `plugin.own` checks, once per process, that the `claude_vm` imported is the
   adapter's own checkout's, by `os.path.samefile`, since APFS ignores case and a resolved path keeps the case it was
-  given. pytest finds the package through `pythonpath` in `pyproject.toml`; ruff checks `lib/` against Python 3.12.
+  given. pytest finds the package through `pythonpath` in `pyproject.toml`; ruff checks `lib/` against Python 3.13.
 - **The editors' plans** (`editors/`). A window of `just code` is a plan, data: what it refuses, the directories and
   files it writes in just code's directory on the VM (by names relative to it), the helpers it copies (by name), the
   folder or file it opens, and what it says. Each editor family is a module of free functions with one,
@@ -1544,11 +1551,11 @@ stand-in for the download server over TLS.
 `just init` keeps the certificate that makes the API's verify, before the token is sent anywhere
 (`playbooks/init_check.yml`, [§4.13](lifecycle.md#413-playbooksinit_checkyml)), and every request reads it after
 (`proxmox_api_validate` and `proxmox_api_ca_path` in the inventory defaults). Which certificate that is depends on
-this machine's Python as much as on the host, so it is tried, never assumed: Python 3.13 and later verify with
+the host, so it is tried, never assumed: every Python the project runs on (3.13 or later) verifies with
 `VERIFY_X509_STRICT`, which refuses a CA without `keyUsage` - every Proxmox VE 8 host's, and every 9 host's made before
 pve-cluster 9.1.2 and not issued again by 9.1.8 - and with `VERIFY_X509_PARTIAL_CHAIN`, which takes the node's own
-certificate as an anchor; 3.12 does neither. No probe here sends the token: each that asks whether a certificate
-verifies is a `HEAD /version`, which Proxmox answers 501 at once, and any HTTP answer means the certificate verified.
+certificate as an anchor. No probe here sends the token: each that asks whether a certificate verifies is a `HEAD
+/version`, which Proxmox answers 501 at once, and any HTTP answer means the certificate verified.
 Never a `GET`: Proxmox holds the 401 of one with no token back three seconds, which made the certificate's step of
 `just init` take nine.
 
@@ -1560,7 +1567,7 @@ Never a `GET`: Proxmox holds the 401 of one with no token back three seconds, wh
   `REQUESTS_CA_BUNDLE` names, which both are handed), then the host's CA, then the node's own certificate without its
   chain (`pem_first`) - and hands back the first that verifies, with its SHA-256 fingerprint as `openssl x509
   -fingerprint -sha256` prints it, and why each before it did not, which `proxmox_trust_said` makes one line of plain
-  text. `strict` forces Python 3.13's flags on or off, so that the tests run both on either Python.
+  text.
 - **`proxmox_trust_presented(candidates, url)`** reads what the address presents with a context that checks nothing,
   and says whether it is the host's: the node's certificate itself, or one that chains to the host's CA or node
   certificate whatever name it holds. The store proves no host, since any public CA signs anyone's. The step tells a
@@ -1571,10 +1578,11 @@ Never a `GET`: Proxmox holds the 401 of one with no token back three seconds, wh
 - **`anchored_context(pem)`** is the one public way to a context of the module's, for the new engine's Proxmox client
   (`lib/claude_vm/pve/pin.py`, [§16.5](engine.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)),
   so that there stays one way to make a context from a certificate the host gave: a client context over the
-  certificates of `pem` alone, a certificate required and the name checked, with Python 3.13's flags forced on whatever
-  the Python, and a `ValueError` where `pem` holds none. It is made by hand, not by `_context`: the standard library's
-  ready-made context, which `_context` makes, opens the file `SSLKEYLOGFILE` names as it is made, unless Python ignores
-  the environment, and the client that carries the token logs no session's keys. Nothing of today's product calls it.
+  certificates of `pem` alone, a certificate required and the name checked, with the two flags the standard library's
+  ready-made context has set by hand, and a `ValueError` where `pem` holds none. It is made by hand, not by
+  `_context`: the standard library's ready-made context, which `_context` makes, opens the file `SSLKEYLOGFILE` names
+  as it is made, unless Python ignores the environment, and the client that carries the token logs no session's keys.
+  Nothing of today's product calls it.
 
 Only `-----BEGIN CERTIFICATE-----` blocks of what was read from the host are ever kept or tried (`pem_certificates`),
 and a file larger than a certificate file is none. A trust file there turns checking on, whatever
@@ -1633,8 +1641,13 @@ that takes, and runs nothing of Ansible's.
   where ssh says `Authenticated to` once its login is done). Each reads ssh's exit status and standard error, and of
   the forward's standard output only whether its first bytes are an SSH banner, read as it comes and dropped, kept as a
   yes or no: what a forward carries is the far end's to write. A caller ended meanwhile ends that ssh and waits for it,
-  and `end_all` ends every one still running, one being started too, and starts none after, for a caller about to end at
-  once (`just status`'s Ctrl-C): each is started and recorded in one step, under the lock `end_all` takes; a failure to
+  and `end_all` ends every one still running, the `ssh -G` of `route_settle` and `ssh_shown` among them, one being
+  started too, and starts none after, for a caller about to end at once (`just status`'s Ctrl-C), so that no `ssh -G`
+  is left to run a person's `Match exec`: each is started and recorded in one step, under the lock `end_all` takes. Each
+  of those ends, and the kill at a limit, ends today's callers' ssh by its pid alone, since it shares their own process
+  group, and one the new engine starts in a process group of its own (`process_group=0`) with that group, the program a
+  `Match exec` started with it (`leading` lists those, which the new engine's run watches for a stop at the terminal,
+  [§16.8](engine.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)); a failure to
   make the control directory is said, never raised. `forward_verdict` says the hop unusable only for `administratively
   prohibited` or ssh's own failure; a far end that refused or said nothing once the login was done is the far end's
   doing, and a forward ended before it, `stalled`, the login's: a second login that waits (a key touched once) beside a

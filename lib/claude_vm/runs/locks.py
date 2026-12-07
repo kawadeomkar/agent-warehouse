@@ -32,9 +32,9 @@ first and both be refused at their second. A run writes its job's ID into each l
 at offset 0 by one pwrite, never truncated (on NFS a truncate costs about 3 ms a lock): a reader takes the first line,
 and believes it only for a job that still runs by its own lock (job.py's `state`) and names the lock in its record. So a
 refusal names the holder's job, its command, its start and the line that cancels it, printed by the one printer of a
-command; and where it cannot tell (the holder's record unread, its job starting or ending, a start no clock can say), it
-says so and never fails on what it reads. A fleet's lock held shared names no one holder: runs on machines of this fleet
-are under way. The names of the locks a run holds go into its record.
+command; and where it cannot tell (the holder's record unread, its job starting or ending, a start no clock can say,
+an error reading its job's lock), it says so and never fails on what it reads. A fleet's lock held shared names no one
+holder: runs on machines of this fleet are under way. The names of the locks a run holds go into its record.
 
 `exclusive(state, command)` holds the fleet's lock exclusively for one write of a verb that is no run (`host <name>`,
 `vault --rotate`): its command, as typed, is written as the holder's record for a person who reads the file, and the
@@ -53,7 +53,7 @@ sections' shortness makes acceptable. The writes of the managed SSH config, the 
 vault are short sections too, under store.locked, which their owners take.
 
 Standard library only, with job.py, lock_sets.py, fleet/paths.py, the patterns, text.py and the printer of a command
-(cli/inverse.py); asyncio is imported inside `section`.
+(schema/printer.py); asyncio is imported inside `section`.
 """
 
 from __future__ import annotations
@@ -69,11 +69,10 @@ from collections.abc import AsyncIterator, Iterator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from claude_vm.cli import inverse
 from claude_vm.fleet import paths
 from claude_vm.runs import job as jobs
 from claude_vm.runs import lock_sets
-from claude_vm.schema import patterns
+from claude_vm.schema import patterns, printer
 from claude_vm.text import plain_text
 
 if TYPE_CHECKING:
@@ -92,7 +91,7 @@ MACHINE = "machine-"
 # The host of an adopted machine, which no Proxmox host may be named (hosts/model.py's RESERVED).
 ADOPTED = "machines"
 # A short section's lock file: a word lock_sets.py names, a dash and the host's name (lock_sets.section_name).
-SECTION = re.compile(rf"(?:{'|'.join(lock_sets.SECTIONS)})-(?:{patterns.PATTERNS['current_host']})")
+SECTION = re.compile(rf"(?:{'|'.join(lock_sets.SECTIONS)})-(?:{patterns.PATTERNS['current_host'].text})")
 # How each lock is held, as the record names it.
 HOW = {fcntl.LOCK_SH: "shared", fcntl.LOCK_EX: "exclusive"}
 # How often a section that waits tries again.
@@ -252,7 +251,8 @@ def _when(started: float) -> str:
 def _running(state: Path, name: str, record: dict) -> tuple[str, str, str] | None:
     """The job a lock's record names, its command and its start as a sentence says it, where that job still runs by its
     own lock and its record names the lock; None for anything else: no job, one that is starting or ending, a record
-    that vanished while it was read, or a start that is no time a clock can say."""
+    that vanished while it was read, or a start that is no time a clock can say. An error reading the job, its lock
+    above all, is raised as itself (job.py's lock_held), for the refusal to say."""
     job_id = record.get("job")
     if not isinstance(job_id, str) or not patterns.full("job_id", job_id):
         return None
@@ -281,19 +281,25 @@ def _refusal(state: Path, name: str, how: int, who: str) -> Held:
     what = described(name)
     path = state / paths.LOCKS / name
     if name == FLEET and how == fcntl.LOCK_EX and not _held_exclusively(path):
-        listing = inverse.line("logs", {})
+        listing = printer.line("logs", {}, refused=False)
         return Held(
             f"error: runs on machines of this fleet are under way, and {who} needs the whole fleet: `{listing}` lists"
             " them",
             name,
         )
-    running = _running(state, name, _record(path))
+    try:
+        running = _running(state, name, _record(path))
+    except OSError as error:
+        # The holder's job could not be read (a descriptor limit, a folder's mode, a disk's error): said, never a
+        # traceback, and never taken for a holder that has gone.
+        why = _one_line(error.strerror or str(error)) or type(error).__name__
+        return Held(f"error: {what} is held, and the run that holds it could not be read ({why}): try again", name)
     if running is None and name == FLEET:
         return Held(f"error: {what} is held for one write, or by a run that is starting or ending: try again", name)
     if running is None:
         return Held(f"error: {what} is held by a run that is starting or ending: try again", name)
     job_id, command, when = running
-    cancel = inverse.line("cancel", {"job": job_id})
+    cancel = printer.line("cancel", {"job": job_id}, refused=False)
     return Held(
         f"error: {what} is held by job {job_id}, `{_one_line(command)}`, started {when}: `{cancel}` stops it",
         name,
