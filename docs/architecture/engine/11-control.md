@@ -147,6 +147,28 @@ the service's process, with no bounded wait over a socket, and a bridge's connec
 misses nothing and sees nothing twice. A connection follows a job once and a bounded number at once; a computer follows
 any job, an agent only the jobs its own device admitted (`tests/unit/test_control_jobs.py`).
 
+The audit trail is `lib/claude_vm/control/service/audit.py`. Every act the service admits or refuses, from the API or
+from the page, is one row of the store's `audit` table, written in the act's own transaction: a job admitted, refused or
+ended through the jobs' hook, a refusal of admission's in a transaction of its own through the API's. A row holds its
+sequence, its time, the asking device's row, the peer's account (the service's own for its own acts and the page's, a
+peer's uid where its account has no role), the method, what it acted on, the job, the approval, the outcome (admitted, a
+refusal's code, or the state the job ended in) and a detail of the service's own words: never a value of the request,
+text a machine printed, or an address. Three triggers of the store abort an update, a delete and an insert over a row
+that exists (a replace deletes with no delete trigger). Each row's hash is SHA-256 of the row before's hash and its own
+fields as canonical JSON, so whoever can open the file and drop the triggers, the service's own account among them,
+leaves a chain that breaks where a row was removed or changed; `verify` names the first such row, and a row removed from
+the end by the sequence SQLite keeps. The triggers and the chain stop a mistake and give evidence against the service's
+account; they do not stop it. The copy that does is journald's: once an act's transaction has committed, each row not
+yet sent is sent, in order, as one datagram in journald's native format to its socket (`names.JOURNAL_SOCKET`), with
+exactly the fields `MESSAGE`, `PRIORITY` (5), `SYSLOG_IDENTIFIER` (`agent-warehouse-audit`), `MESSAGE_ID` (one fixed ID
+for an act admitted, one for a refusal and one for a job's end), `AW_SEQ`, `AW_HASH`, `AW_DEVICE` (the device's name),
+`AW_OPERATION`, `AW_SUBJECT`, `AW_JOB` and `AW_OUTCOME`, an empty value where the row has none. journald adds the
+sender's uid, pid and unit, which no client can set, and neither the service's account nor a job's can remove an entry,
+so `journalctl AW_OPERATION=<method>` answers who did what even where the store is gone. A send journald does not take
+(while it restarts) stops no act: it is said to the service's log and tried again, from that row, at the next act's.
+A row written while the trail was closed, or committed in the moment before a crash, is never sent, which the journal
+shows as a gap in `AW_SEQ` (`tests/unit/test_control_audit.py`).
+
 The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
 connection to the updater's socket (`names.UPDATER_SOCKET`), and it answers only a peer the kernel says runs as the
 service's account (`SO_PEERCRED`). From that connection it reads one JSON line, a request of four (`update` to a release

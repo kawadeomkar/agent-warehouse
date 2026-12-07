@@ -90,6 +90,12 @@ CREATE TABLE audit (
     prev_hash BLOB NOT NULL,
     hash BLOB NOT NULL
 ) STRICT;
+CREATE TRIGGER audit_not_updated BEFORE UPDATE ON audit
+BEGIN SELECT RAISE(ABORT, 'the audit trail is append-only'); END;
+CREATE TRIGGER audit_not_deleted BEFORE DELETE ON audit
+BEGIN SELECT RAISE(ABORT, 'the audit trail is append-only'); END;
+CREATE TRIGGER audit_not_replaced BEFORE INSERT ON audit WHEN EXISTS (SELECT 1 FROM audit WHERE seq = NEW.seq)
+BEGIN SELECT RAISE(ABORT, 'the audit trail is append-only'); END;
 CREATE TABLE schedules (
     name TEXT PRIMARY KEY,
     period INTEGER,
