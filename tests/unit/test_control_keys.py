@@ -2,15 +2,18 @@
 §16.11).
 
 One process holds the sealed store behind its socket and tells its callers apart by the peer's account. The service and
-the bridge may unlock, put a secret and put an input, and never get a value back; the service alone may ask the state,
-lock, and open a grant for one job, of a kind and a target. A job, under the job's own account and from its own unit
-(the control group read from its pid as the connection is accepted), redeems its grant once on a connection of its own,
-and on it gets only the names its kind and target allow and takes an input once; the grant ends with that connection,
-and what was left on the shelf for its job is dropped. Root adds and removes slots and re-keys. A put seals the value to
-the store's recipient, kept in clear, so it works while sealed. Every release, and every refusal on a grant, is a line
-of the release log, which never holds a value. Wrong unlocks are counted per slot in a file, each doubling the wait from
-one second to a ceiling, so a restart keeps the wait. The peers are given in this process (Peer), and through a real
-socket the test is its own peer, its unit given by a stand-in for the control group.
+the bridge may unlock, put a secret and put an input, and never get a value back; a bridge's connection first attaches a
+device the service gave the key holder, known and not revoked, whose kind narrows those three, and a revoke closes it.
+The service alone may ask the state, lock, give the devices, revoke one, and open a grant for one job, of a kind and a
+target, held to the job's unit, or end one. A job, under the job's own account and from that unit (its control group,
+read whole from its pid as the connection is accepted, under the jobs slice), redeems its grant once on a connection of
+its own, and on it gets only the names its kind and target allow and takes an input once; the grant ends with that
+connection, and what was left on the shelf for its job is dropped. Root adds and removes slots and re-keys. A put seals
+the value to the store's recipient, kept in clear, so it works while sealed; an unlock that finds the recipient changed
+says so, never counting it. Every release, and every refusal on a grant, is a line of the release log, naming the grant
+by a digest and never holding a value. Wrong unlocks are counted per slot in a file, each doubling the wait from one
+second to a ceiling, one tried at a time, so a restart keeps the wait. The peers are given in this process (Peer), and
+through a real socket the test is its own peer, its control group given by a stand-in.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ import json
 import os
 import socket
 import tempfile
+import time
 from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
 from types import MappingProxyType
@@ -33,9 +37,10 @@ import pytest
 
 from claude_vm.control import names
 from claude_vm.control.keys import service, store
-from claude_vm.control.keys.service import Allowed, Holder, Peer
+from claude_vm.control.keys.service import Allowed, Device, Holder, Peer
 from claude_vm.control.names import Role
 from claude_vm.control.service import api
+from claude_vm.control.service.admission import Kind
 from claude_vm.fleet import sealed, vaultkey
 from claude_vm.fleet.registry import ValueRule
 from claude_vm.secret import Secret
@@ -58,19 +63,45 @@ CANNED = (
     OTHER_PASSPHRASE,
     "AGE-SECRET-KEY-",
 )
-UNIT_A = names.JOB_UNIT.replace("@", "@1-4242-990")
-UNIT_B = names.JOB_UNIT.replace("@", "@2-4242-990")
-UNIT_C = names.JOB_UNIT.replace("@", "@3-4242-990")
+
+
+def _unit(job_id: str) -> str:
+    return names.JOB_UNIT.replace("@", f"@{job_id}")
+
+
+def _group(job_id: str) -> str:
+    return f"/aw.slice/{names.JOBS_SLICE}/{_unit(job_id)}"
+
+
+UNIT_A = _unit("job-1")
+GROUP_A = _group("job-1")
 SERVICE = Peer(101, Role.SERVICE)
-BRIDGE = Peer(102, Role.BRIDGE)
+BRIDGE = Peer(102, Role.BRIDGE, device="laptop")
 ROOT = Peer(0, Role.ROOT)
+DEVICES = {
+    "laptop": Device(Kind.COMPUTER, False),
+    "phone": Device(Kind.AGENT, False),
+    "pad": Device(Kind.EDITOR, False),
+    "gone": Device(Kind.COMPUTER, True),
+}
 TABLE = {
-    "service": ["grant.open", "input.put", "lock", "secret.put", "status", "unlock"],
+    "service": [
+        "device.revoke",
+        "devices.set",
+        "grant.close",
+        "grant.open",
+        "input.put",
+        "lock",
+        "secret.put",
+        "status",
+        "unlock",
+    ],
     "bridge": ["input.put", "secret.put", "unlock"],
     "job": ["grant.redeem"],
     "root": ["rekey", "slot.add", "slot.remove"],
     "on a grant": ["input.take", "secret.get", "secret.put", "sign.jwt", "store.export"],
 }
+DEVICE_TABLE = {"computer": ["input.put", "secret.put", "unlock"], "agent": ["input.put"], "editor": []}
 GRANTS = {
     "status.read": {"get": ["audit_token", "probe_key"], "put": [], "sign": [], "export": False, "every_host": True}
 }
@@ -103,8 +134,13 @@ def quick(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(store, "_unwrapped", unwrapped)
 
 
-def _job(unit: str | None = UNIT_A) -> Peer:
-    return Peer(103, Role.JOB, unit)
+def _job(group: str | None = GROUP_A) -> Peer:
+    return Peer(103, Role.JOB, group)
+
+
+def _attach(device: str, channel: str = "input") -> bytes:
+    params = {"device": device, "key": "SHA256:made-up", "from": "192.0.2.7", "channel": channel}
+    return json.dumps({"jsonrpc": "2.0", "method": "bridge.attach", "params": params}).encode() + b"\n"
 
 
 async def _call(holder: Holder, peer: Peer, method: str, **params: object) -> dict[str, object]:
@@ -125,16 +161,30 @@ async def _ok(holder: Holder, peer: Peer, method: str, **params: object) -> dict
     return result
 
 
+def _holder(folder: Path, **given: object) -> Holder:
+    """A holder over the store in folder, given DEVICES as the service gives them."""
+    holder = Holder({}, folder, **given)
+    holder.devices = dict(DEVICES)
+    return holder
+
+
 def _unsealed(folder: Path, **given: object) -> Holder:
     """A holder whose store is made in folder with no slot: unsealed, at no passphrase's cost."""
-    holder = Holder({}, folder, **given)
+    holder = _holder(folder, **given)
     holder.store = store.Store.create(folder, {})
     return holder
 
 
-async def _redeemed(holder: Holder, job_id: str = "job-1", kind: str = names.READ_STATUS, unit: str = UNIT_A) -> Peer:
-    grant = (await _ok(holder, SERVICE, "grant.open", job_id=job_id, kind=kind, target="lab"))["grant"]
-    peer = _job(unit)
+async def _opened(holder: Holder, job_id: str = "job-1", kind: str = names.READ_STATUS) -> str:
+    opened = await _ok(holder, SERVICE, "grant.open", job_id=job_id, kind=kind, target="lab", unit=_unit(job_id))
+    grant = opened["grant"]
+    assert isinstance(grant, str)
+    return grant
+
+
+async def _redeemed(holder: Holder, job_id: str = "job-1", kind: str = names.READ_STATUS) -> Peer:
+    grant = await _opened(holder, job_id, kind)
+    peer = _job(_group(job_id))
     await _ok(holder, peer, "grant.redeem", grant=grant)
     return peer
 
@@ -152,6 +202,8 @@ def test_the_table_of_verbs_by_peer_is_this_literal() -> None:
     flat = {str(role): sorted(methods) for role, methods in service.METHODS.items()}
     flat["on a grant"] = sorted(service.GRANTED)
     assert flat == TABLE
+    assert {str(kind): sorted(methods) for kind, methods in service.DEVICE_METHODS.items()} == DEVICE_TABLE
+    assert set(service.DEVICE_METHODS) == set(Kind)
     assert {kind: _flat(allowed) for kind, allowed in service.GRANTS.items()} == GRANTS
     assert set(service.METHODS) == set(service.KEY_ROLES)
     assert set(service.PARAMS) == set().union(*service.METHODS.values(), service.GRANTED)
@@ -161,7 +213,7 @@ def test_the_table_of_verbs_by_peer_is_this_literal() -> None:
 async def test_a_secret_put_while_sealed_is_got_after_the_unlock(tmp_path: Path) -> None:
     folder = tmp_path / "keys"
     assert await _ok(Holder({}, folder), ROOT, "slot.add", slot="passphrase", secret=PASSPHRASE) == {}
-    holder = Holder({}, folder)
+    holder = _holder(folder)
     sealed = {"made": True, "sealed": True, "secrets": {}, "slots": ["passphrase"], "grants": 0}
     assert await _ok(holder, SERVICE, "status") == sealed
     assert await _ok(holder, BRIDGE, "secret.put", name="audit_token@lab", value=AUDIT) == {"version": 1}
@@ -179,7 +231,7 @@ async def test_a_secret_put_while_sealed_is_got_after_the_unlock(tmp_path: Path)
 async def test_the_service_and_the_bridge_can_neither_get_nor_redeem(tmp_path: Path) -> None:
     holder = _unsealed(tmp_path / "keys")
     await _ok(holder, SERVICE, "secret.put", name="probe_key", value=PROBE)
-    grant = (await _ok(holder, SERVICE, "grant.open", job_id="job-1", kind=names.READ_STATUS, target="lab"))["grant"]
+    grant = await _opened(holder)
     for peer in (SERVICE, BRIDGE, ROOT, Peer(ME, None), _job()):
         for method, params in (("secret.get", {"name": "probe_key"}), ("input.take", {"name": "code"})):
             assert _code(await _call(holder, peer, method, **params)) == "method.not_admitted", (peer, method)
@@ -191,41 +243,49 @@ async def test_the_service_and_the_bridge_can_neither_get_nor_redeem(tmp_path: P
 
 
 @pytest.mark.anyio
-async def test_a_redeem_outside_the_job_s_own_unit_or_a_second_redeem_of_one_grant_is_refused(tmp_path: Path) -> None:
+async def test_a_grant_is_redeemed_once_from_the_unit_it_names_alone_and_the_log_names_it_by_a_digest(
+    tmp_path: Path,
+) -> None:
     folder = tmp_path / "keys"
     holder = _unsealed(folder)
-    one = (await _ok(holder, SERVICE, "grant.open", job_id="job-1", kind=names.READ_STATUS, target="lab"))["grant"]
-    two = (await _ok(holder, SERVICE, "grant.open", job_id="job-2", kind=names.READ_STATUS, target="lab"))["grant"]
-    await _ok(holder, _job(UNIT_B), "grant.redeem", grant=two)
-    assert _code(await _call(holder, _job(UNIT_B), "grant.redeem", grant=one)) == "grant.unit"
-    for unit in (None, "ssh.service", names.JOB_UNIT, names.SERVICE_UNIT, "user@990.service", UNIT_A + ".d"):
-        assert _code(await _call(holder, _job(unit), "grant.redeem", grant=one)) == "grant.unit", unit
-    first = _job(UNIT_A)
+    one, two = await _opened(holder, "job-1"), await _opened(holder, "job-2")
+    user = f"/user.slice/user-990.slice/user@990.service/aw.slice/{names.JOBS_SLICE}/{UNIT_A}"
+    for group in (_group("job-2"), user, f"{GROUP_A}/{UNIT_A}", None):
+        assert _code(await _call(holder, _job(group), "grant.redeem", grant=one)) == "grant.unit", group
+    first = _job(GROUP_A)
     assert await _ok(holder, first, "grant.redeem", grant=one) == {
         "job_id": "job-1",
         "kind": names.READ_STATUS,
         "target": "lab",
     }
-    assert _code(await _call(holder, _job(UNIT_C), "grant.redeem", grant=one)) == "grant.unknown"
+    assert _code(await _call(holder, _job(GROUP_A), "grant.redeem", grant=one)) == "grant.unknown"
     assert _code(await _call(holder, first, "grant.redeem", grant=one)) == "method.not_admitted"
     holder.end(first)
-    assert _code(await _call(holder, _job(UNIT_A), "grant.redeem", grant=one)) == "grant.unknown"
+    assert _code(await _call(holder, _job(GROUP_A), "grant.redeem", grant=one)) == "grant.unknown"
+    assert await _ok(holder, SERVICE, "grant.close", grant=two) == {}
+    assert _code(await _call(holder, _job(_group("job-2")), "grant.redeem", grant=two)) == "grant.unknown"
+    assert _code(await _call(holder, SERVICE, "grant.close", grant=two)) == "grant.unknown"
     lines = [(line["job_id"], line["verb"], line.get("refused")) for line in _log(folder)]
     assert lines == [
         ("job-1", "grant.open", None),
         ("job-2", "grant.open", None),
-        ("job-2", "grant.redeem", None),
-        *[("job-1", "grant.redeem", "grant.unit")] * 7,
+        *[("job-1", "grant.redeem", "grant.unit")] * 4,
         ("job-1", "grant.redeem", None),
         ("job-1", "grant.redeem", "grant.unknown"),
+        ("job-1", "grant.redeem", "method.not_admitted"),
         ("job-1", "grant.close", None),
+        ("job-2", "grant.close", None),
     ]
+    written = (folder / service.LOG).read_text()
+    assert one not in written and two not in written
+    digests = {line["grant"] for line in _log(folder)}
+    assert digests == {hashlib.sha256(grant.encode()).hexdigest()[: service.DIGEST] for grant in (one, two)}
 
 
 @pytest.mark.anyio
 async def test_a_name_outside_the_grant_s_kind_and_target_is_refused_and_logged(tmp_path: Path) -> None:
     folder = tmp_path / "keys"
-    one_host = Allowed(frozenset({store.AUDIT_TOKEN}))
+    one_host = Allowed(frozenset({store.AUDIT_TOKEN}), put=frozenset({store.AUDIT_TOKEN}))
     holder = _unsealed(folder, kinds={**service.GRANTS, "test.one_host": one_host})
     for name, value in (("token@lab", HOST_UUID), ("audit_token@lab", AUDIT), ("audit_token@lab2", OTHER_AUDIT)):
         await _ok(holder, SERVICE, "secret.put", name=name, value=value)
@@ -238,12 +298,16 @@ async def test_a_name_outside_the_grant_s_kind_and_target_is_refused_and_logged(
         ("secret.put", {"name": "probe_key", "value": PROBE}, "grant.refused"),
         ("sign.jwt", {"name": "probe_key", "issuer": "1"}, "grant.refused"),
         ("store.export", {}, "grant.refused"),
+        ("sign.jwt", {"name": "probe_key", "issuer": "no issuer"}, "arguments"),
+        ("secret.get", {"name": 1}, "arguments"),
+        ("grant.open", {"job_id": "job-9", "kind": names.READ_STATUS, "target": "lab", "unit": UNIT_A}, ""),
     ]
     for method, params, code in refusals:
-        assert _code(await _call(holder, reader, method, **params)) == code, method
-    narrow = await _redeemed(holder, "job-2", "test.one_host", UNIT_B)
+        assert _code(await _call(holder, reader, method, **params)) == (code or "method.not_admitted"), method
+    narrow = await _redeemed(holder, "job-2", "test.one_host")
     assert await _ok(holder, narrow, "secret.get", name="audit_token@lab") == {"value": AUDIT, "version": 1}
     assert _code(await _call(holder, narrow, "secret.get", name="audit_token@lab2")) == "grant.refused"
+    assert _code(await _call(holder, narrow, "secret.put", name="audit_token@lab", value=CODE)) == "secret.value"
     refused = [(line["verb"], line["name"], line["refused"]) for line in _log(folder) if "refused" in line]
     assert refused == [
         ("secret.get", "token@lab", "grant.refused"),
@@ -252,8 +316,13 @@ async def test_a_name_outside_the_grant_s_kind_and_target_is_refused_and_logged(
         ("secret.put", "probe_key", "grant.refused"),
         ("sign.jwt", "probe_key", "grant.refused"),
         ("store.export", None, "grant.refused"),
+        ("sign.jwt", "probe_key", "arguments"),
+        ("secret.get", None, "arguments"),
+        ("grant.open", None, "method.not_admitted"),
         ("secret.get", "audit_token@lab2", "grant.refused"),
+        ("secret.put", "audit_token@lab", "secret.value"),
     ]
+    assert CODE not in (folder / service.LOG).read_text()
     assert await _ok(holder, SERVICE, "secret.put", name="probe_key", value=PROBE) == {"version": 1}
 
 
@@ -279,8 +348,13 @@ async def _listening(holder: Holder) -> AsyncIterator[str]:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
             sock.bind(path)
             sock.listen()
-            async with await holder.serve(sock):
+            server = await holder.serve(sock)
+            try:
                 yield path
+            finally:
+                server.close()
+                server.abort_clients()
+                await server.wait_closed()
 
 
 async def _line(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, method: str, **params: object) -> object:
@@ -296,14 +370,14 @@ async def test_a_grant_ends_with_its_connection_and_drops_what_its_job_left_on_t
     folder = tmp_path / "keys"
     pids: list[int] = []
 
-    def unit(pid: int) -> str:
+    def group(pid: int) -> str:
         pids.append(pid)
-        return UNIT_A
+        return GROUP_A
 
-    holder = Holder({ME: Role.JOB}, folder, unit=unit)
+    holder = Holder({ME: Role.JOB}, folder, group=group)
     holder.store = store.Store.create(folder, {})
     await _ok(holder, SERVICE, "secret.put", name="probe_key", value=PROBE)
-    grant = (await _ok(holder, SERVICE, "grant.open", job_id="job-1", kind=names.READ_STATUS, target="lab"))["grant"]
+    grant = await _opened(holder)
     for job_id, name in (("job-1", "a"), ("job-1", "b"), ("job-2", "a")):
         await _ok(holder, SERVICE, "input.put", job_id=job_id, name=name, value=CODE)
     async with _listening(holder) as path:
@@ -323,6 +397,16 @@ async def test_a_grant_ends_with_its_connection_and_drops_what_its_job_left_on_t
                 break
             await asyncio.sleep(0.02)
         assert list(holder.shelf) == [("job-2", "a")]
+        again = await _opened(holder)
+        reader, writer = await asyncio.open_unix_connection(path)
+        assert await _line(reader, writer, "grant.redeem", grant=again) == {
+            "job_id": "job-1",
+            "kind": names.READ_STATUS,
+            "target": "lab",
+        }
+        assert await _ok(holder, SERVICE, "grant.close", grant=again) == {}
+        assert await asyncio.wait_for(reader.read(), 10) == b""
+        writer.close()
         reader, writer = await asyncio.open_unix_connection(path)
         writer.write(b"x" * (api.LINE_MOST + 1) + b"\n")
         await writer.drain()
@@ -331,8 +415,8 @@ async def test_a_grant_ends_with_its_connection_and_drops_what_its_job_left_on_t
         )
         assert await asyncio.wait_for(reader.read(), 10) == b""
         writer.close()
-    assert _code(await _call(holder, _job(UNIT_A), "grant.redeem", grant=grant)) == "grant.unknown"
-    assert [line["verb"] for line in _log(folder)][-1] == "grant.close"
+    assert _code(await _call(holder, _job(GROUP_A), "grant.redeem", grant=grant)) == "grant.unknown"
+    assert [line["verb"] for line in _log(folder)][-2:] == ["grant.redeem", "grant.close"]
 
 
 def test_the_wait_doubles_from_one_second_to_its_ceiling() -> None:
@@ -343,14 +427,14 @@ def test_the_wait_doubles_from_one_second_to_its_ceiling() -> None:
 @pytest.mark.usefixtures("quick")
 async def test_five_wrong_passphrases_wait_longer_each_time_and_a_restart_keeps_the_wait(tmp_path: Path) -> None:
     folder, clock = tmp_path / "keys", Clock()
-    await _ok(Holder({}, folder, clock=clock), ROOT, "slot.add", slot="passphrase", secret=PASSPHRASE)
+    await _ok(_holder(folder, clock=clock), ROOT, "slot.add", slot="passphrase", secret=PASSPHRASE)
     waits = []
     for _ in range(5):
-        holder = Holder({}, folder, clock=clock)
+        holder = _holder(folder, clock=clock)
         assert _code(await _call(holder, BRIDGE, "unlock", slot="passphrase", secret=OTHER_PASSPHRASE)) == (
             "unlock.refused"
         )
-        holder = Holder({}, folder, clock=clock)
+        holder = _holder(folder, clock=clock)
         waiting = await _call(holder, SERVICE, "unlock", slot="passphrase", secret=PASSPHRASE)
         assert _code(waiting) == "unlock.wait"
         error = waiting["error"]
@@ -366,15 +450,19 @@ async def test_five_wrong_passphrases_wait_longer_each_time_and_a_restart_keeps_
 @pytest.mark.usefixtures("quick")
 async def test_no_verb_of_the_service_or_the_bridge_returns_a_value(tmp_path: Path) -> None:
     folder = tmp_path / "keys"
-    holder = Holder({}, folder)
+    holder = _holder(folder)
     await _ok(holder, ROOT, "slot.add", slot="passphrase", secret=PASSPHRASE)
     await _ok(holder, SERVICE, "secret.put", name="token@lab", value=HOST_UUID)
+    closing = await _opened(holder, "job-3")
     calls = {
         "unlock": {"slot": "passphrase", "secret": PASSPHRASE},
         "secret.put": {"name": "audit_token@lab", "value": AUDIT},
         "input.put": {"job_id": "job-1", "name": "code", "value": CODE},
         "status": {},
-        "grant.open": {"job_id": "job-1", "kind": names.READ_STATUS, "target": "lab"},
+        "grant.open": {"job_id": "job-1", "kind": names.READ_STATUS, "target": "lab", "unit": UNIT_A},
+        "grant.close": {"grant": closing},
+        "devices.set": {"devices": [{"device": "laptop", "kind": "computer", "revoked": False}]},
+        "device.revoke": {"device": "pad"},
         "lock": {},
     }
     answered = []
@@ -416,7 +504,7 @@ async def test_no_canned_secret_is_in_the_release_log(tmp_path: Path, monkeypatc
     await _ok(holder, SERVICE, "input.put", job_id="job-2", name="code", value=CODE)
     reader = await _redeemed(holder)
     await _ok(holder, reader, "secret.get", name="audit_token@lab")
-    app = await _redeemed(holder, "job-2", "test.app", UNIT_B)
+    app = await _redeemed(holder, "job-2", "test.app")
     await _ok(holder, app, "input.take", name="code")
     assert await _ok(holder, app, "secret.put", name="probe_key", value=PROBE) == {"version": 1}
     assert await _ok(holder, app, "secret.get", name="probe_key") == {"value": PROBE, "version": 1}
@@ -466,6 +554,8 @@ async def test_root_adds_and_removes_slots_and_a_rekey_keeps_every_secret(tmp_pa
     assert holder.store.get("token@lab")[0].reveal() == HOST_UUID
 
 
+OPEN = {"job_id": "job-1", "kind": names.READ_STATUS, "target": "lab", "unit": UNIT_A}
+LAPTOP = {"device": "laptop", "kind": "computer", "revoked": False}
 BAD = [
     (SERVICE, "unlock", {"slot": "passphrase"}, "arguments"),
     (SERVICE, "unlock", {"slot": "passphrase", "secret": HOST_UUID, "more": HOST_UUID}, "arguments"),
@@ -479,9 +569,20 @@ BAD = [
     (BRIDGE, "secret.put", {"name": "probe_key", "value": HOST_UUID}, "secret.value"),
     (BRIDGE, "input.put", {"job_id": HOST_UUID + " x", "name": "code", "value": CODE}, "arguments"),
     (BRIDGE, "input.put", {"job_id": "job-1", "name": "code", "value": CODE + " x"}, "arguments"),
-    (SERVICE, "grant.open", {"job_id": "job-1", "kind": HOST_UUID, "target": "lab"}, "grant.kind"),
-    (SERVICE, "grant.open", {"job_id": "job-1", "kind": names.READ_STATUS, "target": "lab,lab2"}, "arguments"),
-    (SERVICE, "grant.open", {"job_id": "job-1", "kind": names.READ_STATUS, "target": HOST_UUID + "\n"}, "arguments"),
+    (SERVICE, "grant.open", {**OPEN, "kind": HOST_UUID}, "grant.kind"),
+    (SERVICE, "grant.open", {**OPEN, "target": "lab,lab2"}, "arguments"),
+    (SERVICE, "grant.open", {**OPEN, "target": HOST_UUID + "\n"}, "arguments"),
+    (SERVICE, "grant.open", {key: value for key, value in OPEN.items() if key != "unit"}, "arguments"),
+    (SERVICE, "grant.open", {**OPEN, "job_id": "job-2"}, "arguments"),
+    (SERVICE, "grant.open", {**OPEN, "unit": HOST_UUID}, "arguments"),
+    (SERVICE, "grant.close", {"grant": HOST_UUID}, "grant.unknown"),
+    (SERVICE, "devices.set", {"devices": {"laptop": "computer"}}, "arguments"),
+    (SERVICE, "devices.set", {"devices": [{**LAPTOP, "kind": HOST_UUID}]}, "arguments"),
+    (SERVICE, "devices.set", {"devices": [{**LAPTOP, "revoked": "no"}]}, "arguments"),
+    (SERVICE, "devices.set", {"devices": [{"device": "laptop", "kind": "computer"}]}, "arguments"),
+    (SERVICE, "devices.set", {"devices": [LAPTOP, LAPTOP]}, "arguments"),
+    (SERVICE, "devices.set", {"devices": [{**LAPTOP, "device": HOST_UUID + " x"}]}, "arguments"),
+    (SERVICE, "device.revoke", {"device": HOST_UUID + " x"}, "arguments"),
     (SERVICE, HOST_UUID, {}, "method.unknown"),
     (ROOT, "slot.add", {"slot": "Machine", "secret": HOST_UUID}, "arguments"),
     (ROOT, "rekey", {"secret": "a\nb"}, "arguments"),
@@ -495,7 +596,8 @@ async def test_a_refusal_never_says_the_input_back(tmp_path: Path, peer: Peer, m
     reply = await _call(holder, peer, method, **params)
     assert _code(reply) == code
     assert HOST_UUID not in json.dumps(reply) and CODE not in json.dumps(reply)
-    assert holder.store is not None and holder.store.names() == {} and holder.shelf == {}
+    assert holder.store is not None and holder.store.names() == {} and holder.shelf == {} and holder.grants == {}
+    assert holder.devices == DEVICES
 
 
 @pytest.mark.anyio
@@ -544,35 +646,49 @@ def test_peer_pid_is_the_process_at_the_other_end_of_the_socket() -> None:
 
 
 @pytest.mark.parametrize(
-    ("cgroup", "unit"),
+    ("cgroup", "group"),
     [
-        (f"0::/system.slice/system-x.slice/{UNIT_A}\n", UNIT_A),
-        (f"12:pids:/elsewhere\n0::/{names.JOBS_SLICE}/{UNIT_B}\n", UNIT_B),
-        ("0::/\n", None),
+        (f"0::{GROUP_A}\n", GROUP_A),
+        ("12:pids:/elsewhere\n0::/x.slice/y\n", "/x.slice/y"),
+        ("0::/\n", "/"),
         ("1:name=systemd:/x.service\n", None),
         (None, None),
     ],
 )
-def test_a_peer_s_unit_is_the_last_part_of_its_control_group(tmp_path: Path, cgroup: str | None, unit) -> None:
+def test_a_peer_s_control_group_is_its_unified_path_whole(tmp_path: Path, cgroup: str | None, group) -> None:
     if cgroup is not None:
         (tmp_path / "77").mkdir()
         (tmp_path / "77" / "cgroup").write_text(cgroup)
-    assert service.unit_of(77, tmp_path) == unit
+    assert service.group_of(77, tmp_path) == group
 
 
-@pytest.mark.parametrize(
-    ("unit", "ours"),
-    [
-        (UNIT_A, True),
-        (names.JOB_UNIT, False),
-        (names.SERVICE_UNIT, False),
-        (names.JOB_UNIT.replace("@.service", "@1.scope"), False),
-        ("x" + UNIT_A, False),
-        (None, False),
-    ],
-)
-def test_a_job_s_unit_is_an_instance_of_the_job_s_template(unit: str | None, ours: bool) -> None:
-    assert service.instance(unit) is ours
+def test_a_job_s_unit_is_the_instance_of_the_job_s_template_for_its_id() -> None:
+    units = {
+        (UNIT_A, "job-1"): True,
+        (UNIT_A, "job-2"): False,
+        (names.JOB_UNIT, "job-1"): False,
+        (names.SERVICE_UNIT, "job-1"): False,
+        (names.JOB_UNIT.replace("@.service", "@job-1.scope"), "job-1"): False,
+        ("x" + UNIT_A, "job-1"): False,
+    }
+    assert {pair: service.instance(*pair) for pair in units} == units
+
+
+def test_a_redeem_s_control_group_is_the_unit_s_under_the_jobs_slice_as_the_system_manager_makes_it() -> None:
+    groups = {
+        GROUP_A: True,
+        f"/{names.JOBS_SLICE}/{UNIT_A}": False,
+        f"/x.slice/{names.JOBS_SLICE}/{UNIT_A}": False,
+        f"/aw.slice/aw-x.slice/{names.JOBS_SLICE}/{UNIT_A}": False,
+        f"/user.slice/user-990.slice/user@990.service/app.slice/{UNIT_A}": False,
+        f"/user.slice/user-990.slice/user@990.service/aw.slice/{names.JOBS_SLICE}/{UNIT_A}": False,
+        f"{GROUP_A}/{UNIT_A}": False,
+        f"{GROUP_A}/": False,
+        GROUP_A[1:]: False,
+        _group("job-2"): False,
+    }
+    assert {group: service.in_jobs_slice(group, UNIT_A) for group in groups} == groups
+    assert service.in_jobs_slice(None, UNIT_A) is False
 
 
 def _vault_named(path: str) -> list[str]:
@@ -605,7 +721,7 @@ async def test_the_store_keeps_a_key_of_its_own_never_the_vault_s_and_never_says
     monkeypatch.setenv(vaultkey.VARIABLE, str(tmp_path / "vault.key"))
     folder = tmp_path / "keys"
     kinds = {**service.GRANTS, "test.export": Allowed(frozenset({"probe_key"}), export=True)}
-    holder = Holder({}, folder, kinds=kinds)
+    holder = _holder(folder, kinds=kinds)
     said = [await _call(holder, ROOT, "slot.add", slot="passphrase", secret=PASSPHRASE)]
     held = holder.store
     assert held is not None and held.recipient != str(vault.to_public())
@@ -628,3 +744,188 @@ async def test_the_store_keeps_a_key_of_its_own_never_the_vault_s_and_never_says
     assert [half for half in (held.recipient, str(vault.to_public()), str(vault)) if half in text] == []
     kept = (folder / store.FILE).read_text()
     assert held.recipient in kept and str(vault.to_public()) not in kept and str(vault) not in kept
+
+
+@pytest.mark.anyio
+async def test_a_bridge_s_verbs_are_its_device_s_kind_s_and_none_before_its_attach(tmp_path: Path) -> None:
+    holder = _unsealed(tmp_path / "keys")
+    devices = {name: Peer(102, Role.BRIDGE, device=name) for name in (*DEVICES, "nobody")}
+    admitted = {name: sorted(holder.methods(peer)) for name, peer in devices.items()}
+    assert admitted == {
+        "laptop": ["input.put", "secret.put", "unlock"],
+        "phone": ["input.put"],
+        "pad": [],
+        "gone": [],
+        "nobody": [],
+    }
+    assert holder.methods(Peer(102, Role.BRIDGE)) == frozenset()
+    for name in ("phone", "pad", "gone"):
+        for method, params in (("secret.put", {"name": "probe_key", "value": PROBE}), ("unlock", {})):
+            assert _code(await _call(holder, devices[name], method, **params)) == "method.not_admitted", name
+    assert await _ok(holder, devices["phone"], "input.put", job_id="job-1", name="code", value=CODE) == {}
+    lines = {
+        "laptop": True,
+        "phone": True,
+        "gone": False,
+        "nobody": False,
+    }
+    attached = {}
+    for name in lines:
+        peer = Peer(102, Role.BRIDGE)
+        attached[name] = holder.attach(_attach(name), peer) and peer.device == name
+    assert attached == lines
+    stray = Peer(102, Role.BRIDGE)
+    request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "unlock", "params": {}}).encode() + b"\n"
+    assert [holder.attach(line, stray) for line in (_attach("laptop", "api"), request)] == [False, False]
+    assert stray.device is None
+    revoked = [{"device": "laptop", "kind": "computer", "revoked": True}]
+    assert await _ok(holder, SERVICE, "devices.set", devices=revoked) == {}
+    assert holder.methods(devices["laptop"]) == frozenset()
+    assert holder.devices == {"laptop": Device(Kind.COMPUTER, True)}
+    assert holder.store is not None and holder.store.names() == {}
+
+
+class Closing:
+    def __init__(self) -> None:
+        self.closed = False
+
+    def close(self) -> None:
+        self.closed = True
+
+    def is_closing(self) -> bool:
+        return self.closed
+
+
+@pytest.mark.anyio
+async def test_a_revoke_or_a_device_left_out_closes_its_attached_connections(tmp_path: Path) -> None:
+    holder = _unsealed(tmp_path / "keys")
+    held = [Peer(102, Role.BRIDGE, connection=Closing()) for _ in range(3)]
+    for peer, name in zip(held, ("laptop", "laptop", "phone"), strict=True):
+        assert holder.attach(_attach(name), peer)
+    assert await _ok(holder, SERVICE, "device.revoke", device="laptop") == {}
+    assert [isinstance(peer.connection, Closing) and peer.connection.closed for peer in held] == [True, True, False]
+    assert not holder.attach(_attach("laptop"), Peer(102, Role.BRIDGE))
+    assert await _ok(holder, SERVICE, "devices.set", devices=[]) == {}
+    assert [isinstance(peer.connection, Closing) and peer.connection.closed for peer in held] == [True, True, True]
+    assert holder.attached == {}
+
+
+@pytest.mark.anyio
+async def test_a_bridge_attaches_on_its_first_line_unanswered_and_nothing_is_read_before_it(tmp_path: Path) -> None:
+    holder = Holder({ME: Role.BRIDGE}, tmp_path / "keys")
+    holder.store = store.Store.create(tmp_path / "keys", {})
+    holder.devices = dict(DEVICES)
+    async with _listening(holder) as path:
+        reader, writer = await asyncio.open_unix_connection(path)
+        writer.write(_attach("laptop"))
+        assert await _line(reader, writer, "secret.put", name="probe_key", value=PROBE) == {"version": 1}
+        unattached, stray = await asyncio.open_unix_connection(path)
+        stray.write(json.dumps({"jsonrpc": "2.0", "id": 7, "method": "status", "params": {}}).encode() + b"\n")
+        assert await asyncio.wait_for(unattached.read(), 10) == b""
+        stray.close()
+        assert await _ok(holder, SERVICE, "device.revoke", device="laptop") == {}
+        assert await asyncio.wait_for(reader.read(), 10) == b""
+        assert holder.attached == {}
+        writer.close()
+
+
+@pytest.mark.anyio
+@pytest.mark.usefixtures("quick")
+async def test_an_unlock_that_finds_the_recipient_changed_says_so_and_counts_nothing(tmp_path: Path) -> None:
+    folder, faults = tmp_path / "keys", []
+    await _ok(_holder(folder), ROOT, "slot.add", slot="passphrase", secret=PASSPHRASE)
+    swapper = sealed.age().x25519.Identity.generate()
+    document = json.loads((folder / store.FILE).read_text())
+    (folder / store.FILE).write_text(json.dumps({**document, "recipient": str(swapper.to_public())}))
+    holder = _holder(folder, fault=lambda method, error: faults.append((method, type(error))))
+    assert await _ok(holder, BRIDGE, "secret.put", name="probe_key", value=PROBE) == {"version": 1}
+    assert holder.store is not None
+    opened = json.loads(sealed.age().decrypt(holder.store.kept["probe_key"].age.encode(), [swapper]))
+    assert opened["value"] == PROBE
+    reply = await _call(holder, SERVICE, "unlock", slot="passphrase", secret=PASSPHRASE)
+    assert _code(reply) == "internal" and faults == [("unlock", store.Unreadable)]
+    assert holder.store.sealed and not (folder / service.ATTEMPTS).exists()
+
+
+@pytest.mark.anyio
+async def test_a_put_that_would_take_the_store_past_its_most_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(store, "MOST", 8192)
+    folder = tmp_path / "keys"
+    holder = _unsealed(folder)
+    codes = []
+    for number in range(40):
+        reply = await _call(holder, BRIDGE, "secret.put", name=f"token@lab{number}", value=HOST_UUID)
+        codes.append("ok" if "result" in reply else _code(reply))
+    kept = codes.index("store.full")
+    assert codes == ["ok"] * kept + ["store.full"] * (40 - kept) and kept > 2
+    assert len((folder / store.FILE).read_bytes()) <= 8192
+    loaded = store.Store.load(folder)
+    assert loaded is not None and len(loaded.names()) == kept
+
+
+@pytest.mark.anyio
+@pytest.mark.usefixtures("quick")
+async def test_unlocks_asked_at_once_try_one_and_the_rest_wait(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = tmp_path / "keys"
+    await _ok(_holder(folder), ROOT, "slot.add", slot="passphrase", secret=PASSPHRASE)
+    holder, tried = _holder(folder, clock=Clock()), []
+    stand_in = store._unwrapped
+
+    def slow(wrapped: str, secret: Secret) -> object:
+        tried.append(secret)
+        time.sleep(0.05)
+        return stand_in(wrapped, secret)
+
+    monkeypatch.setattr(store, "_unwrapped", slow)
+    asked = [_call(holder, BRIDGE, "unlock", slot="passphrase", secret=OTHER_PASSPHRASE) for _ in range(5)]
+    codes = sorted(str(_code(reply)) for reply in await asyncio.gather(*asked))
+    assert codes == ["unlock.refused"] + ["unlock.wait"] * 4 and len(tried) == 1
+
+
+@pytest.mark.anyio
+@pytest.mark.usefixtures("quick")
+async def test_a_count_of_wrong_unlocks_of_no_form_is_the_longest_wait(tmp_path: Path) -> None:
+    folder, clock = tmp_path / "keys", Clock()
+    await _ok(_holder(folder, clock=clock), ROOT, "slot.add", slot="passphrase", secret=PASSPHRASE)
+    written = [
+        '{"passphrase": [1, NaN]}',
+        '{"passphrase": [1, "1e99"]}',
+        '{"passphrase": [1, 1e99]}',
+        '{"passphrase": [true, 0]}',
+        '{"passphrase": [1.5, 0]}',
+        "not json",
+    ]
+    waits = []
+    for text in written:
+        (folder / service.ATTEMPTS).write_text(text)
+        reply = await _call(_holder(folder, clock=clock), SERVICE, "unlock", slot="passphrase", secret=PASSPHRASE)
+        error = reply["error"]
+        assert isinstance(error, dict)
+        waits.append(error["data"].get("seconds"))
+    assert waits == [str(service.CEILING)] * len(written)
+    clock.now += service.CEILING
+    assert await _ok(_holder(folder, clock=clock), SERVICE, "unlock", slot="passphrase", secret=PASSPHRASE) == {
+        "sealed": False
+    }
+
+
+@pytest.mark.anyio
+async def test_no_value_is_released_where_the_release_log_is_a_link_or_open_to_others(tmp_path: Path) -> None:
+    folder, faults = tmp_path / "keys", []
+    holder = _unsealed(folder, fault=lambda method, error: faults.append(method))
+    await _ok(holder, SERVICE, "secret.put", name="probe_key", value=PROBE)
+    job = await _redeemed(holder)
+    log = folder / service.LOG
+    log.rename(tmp_path / "elsewhere")
+    log.symlink_to(tmp_path / "elsewhere")
+    linked = await _call(holder, job, "secret.get", name="probe_key")
+    log.unlink()
+    log.write_text("")
+    log.chmod(0o644)
+    shared = await _call(holder, job, "secret.get", name="probe_key")
+    assert [_code(linked), _code(shared)] == ["internal", "internal"]
+    assert PROBE not in json.dumps([linked, shared]) and faults == ["secret.get"] * 4
+    log.chmod(0o600)
+    assert await _ok(holder, job, "secret.get", name="probe_key") == {"value": PROBE, "version": 1}

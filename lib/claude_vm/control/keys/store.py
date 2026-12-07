@@ -1,8 +1,8 @@
 """The key holder's sealed store, one JSON document in its folder: each named secret its own age ciphertext to the
-store's own recipient (never the vault's), kept in clear so that a put needs no passphrase, and the identity that opens
-them wrapped by each slot's secret (docs/architecture/engine.md §16.11). So while sealed the key holder's account or
-root could add or replace a value without a passphrase, and could read none. Its names are the vault's closed list and
-the add-on's own; age, the names' checks and the atomic write are the base's."""
+store's own recipient (never the vault's), kept in clear so a put needs no passphrase, and the identity wrapped by each
+slot's secret (docs/architecture/engine.md §16.11). So while sealed a writer of the file, the key holder's account or
+root, could replace a value or put an older one back, or change the recipient to have later puts sealed to a key of its
+own until an unlock finds it; it reads no value put before. age, the names and the atomic write are the base's."""
 
 from __future__ import annotations
 
@@ -111,14 +111,16 @@ class Store:
         return {entry: kept.version for entry, kept in sorted(self.kept.items())}
 
     def unlock(self, slot: str, secret: Secret) -> bool:
-        """Whether secret opens slot to this store's identity, which is then held; Refused slot.unknown where no such
-        slot is."""
+        """Whether secret opens slot to an identity, which is then held; Refused slot.unknown where no such slot is,
+        Unreadable where the identity's public half is not the recipient the file keeps, the file changed."""
         wrapped = self.slots.get(slot)
         if wrapped is None:
             raise Refused("slot.unknown")
         identity = _unwrapped(wrapped, secret)
-        if identity is None or str(identity.to_public()) != self.recipient:
+        if identity is None:
             return False
+        if str(identity.to_public()) != self.recipient:
+            raise Unreadable("the store's recipient is not its identity's: the file was changed")
         self._identity = identity
         return True
 
@@ -127,7 +129,8 @@ class Store:
 
     def put(self, entry: str, value: Secret) -> int:
         """value kept as entry's next version, sealed to the recipient, whether the store is sealed or not; Refused
-        secret.unknown or secret.value where entry is no name kept or value is not of its kind."""
+        secret.unknown or secret.value where entry is no name kept or value is not of its kind, store.full where the
+        store would pass MOST."""
         plain = value.reveal()
         if not rule(entry).allows(plain):
             raise Refused("secret.value")
@@ -188,7 +191,10 @@ class Store:
         recipient = self.recipient if recipient is None else recipient
         slots = self.slots if slots is None else slots
         kept = self.kept if kept is None else kept
-        files.write(self.path, _document(recipient, slots, kept))
+        text = _document(recipient, slots, kept)
+        if len(text.encode()) > MOST:
+            raise Refused("store.full")
+        files.write(self.path, text)
         self.recipient, self.slots, self.kept = recipient, dict(slots), dict(kept)
 
 

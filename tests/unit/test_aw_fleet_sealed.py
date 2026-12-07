@@ -1126,6 +1126,8 @@ def test_no_module_writes_or_prints_the_key_s_public_half() -> None:
     sealing = _sealing(ast.parse(programs[SEALS]))
     assert len(sealing) == 1, "sealed.py's _seal hands age the public half in one call"
     assert len(_given(ast.parse(programs[EXPORTS]))) == 1, "export.py's _recipient parses a person's key in one call"
+    holding = len(_holding(ast.parse(programs[HOLDS])))
+    assert holding == 5, "keys/store.py's recipient: made at a create and a rekey, checked at an unlock, parsed twice"
 
 
 @pytest.mark.parametrize(

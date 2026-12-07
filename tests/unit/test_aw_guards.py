@@ -134,9 +134,10 @@ REVEALS: dict[str, str] = {
     " set and whether it is an OAuth client's secret, struck from every event of the run before the probe reads"
     " anything and sent on tailscale up's standard input alone, as the runner's Secret, once (card F14): never in a"
     " command's words, a file, an event or said",
-    "lib/claude_vm/control/keys/store.py": "the key holder's secrets, read in put alone to seal each to the store's"
-    " recipient, and each slot's secret, read in _wrapped and _unwrapped alone for age's own call that wraps or opens"
-    " the identity (card L9): never written in the clear or said",
+    "lib/claude_vm/control/keys/store.py": "the key holder's secrets, read in put to seal each to the store's"
+    " recipient and in rekey to seal each again to the new one, and each slot's secret, read in _wrapped and"
+    " _unwrapped alone for age's own call that wraps or opens the identity (card L9): never written in the clear or"
+    " said",
     "lib/claude_vm/control/keys/service.py": "a secret or an input released to the job a grant names, read in _get and"
     " _input_take alone into the answer on that job's own connection, and an App's key, read in _jwt alone to sign"
     " (card L9): never in the release log or said",

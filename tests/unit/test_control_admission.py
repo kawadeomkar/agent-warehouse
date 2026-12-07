@@ -328,7 +328,13 @@ async def test_a_revoke_closes_the_device_s_connections_and_has_its_line_left_ou
     tmp_path: Path,
 ) -> None:
     opened: list[tuple[asyncio.StreamReader, asyncio.StreamWriter]] = []
+    revoked: list[str] = []
+
+    async def told(device: str) -> None:
+        revoked.append(device)
+
     async with _service(tmp_path, {ME: Role.BRIDGE}) as service, _serving(service) as path:
+        service.admission.revoked = told
         try:
             for device in ("laptop1", "laptop1", "agent1"):
                 reader, writer = await asyncio.open_unix_connection(str(path))
@@ -347,7 +353,7 @@ async def test_a_revoke_closes_the_device_s_connections_and_has_its_line_left_ou
     assert ends == [b"", b""]
     assert kept["id"] == 2 and "result" in kept
     assert _outcomes(again) == [(None, "method.not_admitted")]
-    assert service.rewrites == [["agent1", "editor1"]]
+    assert service.rewrites == [["agent1", "editor1"]] and revoked == ["laptop1"]
 
 
 BIG = 2**21

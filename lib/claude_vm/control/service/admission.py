@@ -154,10 +154,10 @@ class Attach:
     channel: str
 
 
-def attachment(line: bytes) -> Attach | None:
+def attachment(line: bytes, channels: frozenset[str] = CHANNELS) -> Attach | None:
     """The bridge's attach in line, a JSON-RPC message of no ID whose method is bridge.attach and whose arguments are
-    exactly ATTACH_PARAMS, each a string, the address an IP address and the channel one of CHANNELS; None for any
-    other line."""
+    exactly ATTACH_PARAMS, each a string, the address an IP address and the channel one of channels (the API's by
+    default); None for any other line."""
     try:
         members = api._members(api._parse(line))
     except api.Refused:
@@ -174,7 +174,7 @@ def attachment(line: bytes) -> Attach | None:
         ipaddress.ip_address(address)
     except ValueError:
         return None
-    return Attach(device, key, address, channel) if channel in CHANNELS else None
+    return Attach(device, key, address, channel) if channel in channels else None
 
 
 @dataclass(frozen=True)
@@ -194,6 +194,7 @@ class Connection(Protocol):
 
 
 Rewrite = Callable[[Sequence[Device]], Awaitable[None]]
+Revoked = Callable[[str], Awaitable[None]]
 
 
 def _now() -> int:
@@ -203,7 +204,8 @@ def _now() -> int:
 class Admission:
     """Admits each connection of api's socket and each request of the page, by the table of api's registry, the
     devices and sessions of store and the roles of accounts (by uid); rewrite, L8's writer of the bridge's key file, is
-    given the devices left after a revoke. A peer of no role is admitted to nothing."""
+    given the devices left after a revoke, and revoked, where given, the device revoked. A peer of no role is admitted
+    to nothing."""
 
     def __init__(
         self,
@@ -212,12 +214,14 @@ class Admission:
         accounts: Mapping[int, Role],
         rewrite: Rewrite,
         clock: Callable[[], int] = _now,
+        revoked: Revoked | None = None,
     ) -> None:
         self.api = served
         self.store = store
         self.accounts = accounts
         self.rewrite = rewrite
         self.clock = clock
+        self.revoked = revoked
         self.table = table(served.operations)
         self._open: dict[str, set[Connection]] = {}
 
@@ -265,13 +269,15 @@ class Admission:
         return None if row is None else Caller(self.table[Role.SERVICE, None], None, Role.SERVICE, row[0])
 
     async def revoke(self, device: str) -> bool:
-        """Marks device revoked, closes its open connections, then gives rewrite the devices left; False, and nothing
-        rewritten, where no device of that name was left to revoke."""
+        """Marks device revoked, closes its open connections, then gives rewrite the devices left and revoked the
+        device; False, and nothing rewritten, where no device of that name was left to revoke."""
         marked, kept = await self.store.write(functools.partial(_revoke, device, self.clock()))
         for connection in self._open.pop(device, set()):
             connection.close()
         if marked:
             await self.rewrite(kept)
+            if self.revoked is not None:
+                await self.revoked(device)
         return marked
 
 

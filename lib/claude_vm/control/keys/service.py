@@ -1,16 +1,18 @@
 """The key holder: the sealed store behind its socket, one JSON-RPC 2.0 request a line as the service's API frames it,
-each verb admitted by the peer's account; a job's grant redeemed on the job's own connection from its own unit, an
-input taken once, and every release a line of a log the key holder's account alone writes
-(docs/architecture/engine.md §16.11)."""
+each verb admitted by the peer's account, a bridge's by the kind of the device it attaches; a grant redeemed on the
+job's own connection from the unit the service named, an input taken once, and every release, and every refusal on a
+grant, a line of a log the key holder's account alone writes (docs/architecture/engine.md §16.11)."""
 
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import math
 import os
 import re
 import socket
+import stat
 import struct
 import sys
 import time
@@ -20,13 +22,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from secrets import token_urlsafe
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, cast
+from typing import TYPE_CHECKING, Any, Final
 
 from claude_vm.control import names
 from claude_vm.control.keys import store
 from claude_vm.control.keys.store import PASSPHRASE, Store
 from claude_vm.control.names import Role
 from claude_vm.control.service import admission, api
+from claude_vm.control.service.admission import Kind
 from claude_vm.control.service.api import ARGUMENTS, LIVE, Error, Refused
 from claude_vm.fleet import files
 from claude_vm.fleet.secrets import AT, KINDS
@@ -42,6 +45,9 @@ INPUT_PUT: Final = "input.put"
 STATUS: Final = "status"
 LOCK: Final = "lock"
 OPEN: Final = "grant.open"
+CLOSE: Final = "grant.close"
+DEVICES_SET: Final = "devices.set"
+DEVICE_REVOKE: Final = "device.revoke"
 REDEEM: Final = "grant.redeem"
 GET: Final = "secret.get"
 INPUT_TAKE: Final = "input.take"
@@ -50,15 +56,21 @@ EXPORT: Final = "store.export"
 SLOT_ADD: Final = "slot.add"
 SLOT_REMOVE: Final = "slot.remove"
 REKEY: Final = "rekey"
-CLOSE: Final = "grant.close"
 
 KEY_ROLES: Final = (Role.SERVICE, Role.JOB, Role.BRIDGE, Role.ROOT)
 METHODS: Final[Mapping[Role, frozenset[str]]] = MappingProxyType(
     {
-        Role.SERVICE: frozenset({UNLOCK, PUT, INPUT_PUT, STATUS, LOCK, OPEN}),
+        Role.SERVICE: frozenset({UNLOCK, PUT, INPUT_PUT, STATUS, LOCK, OPEN, CLOSE, DEVICES_SET, DEVICE_REVOKE}),
         Role.BRIDGE: frozenset({UNLOCK, PUT, INPUT_PUT}),
         Role.JOB: frozenset({REDEEM}),
         Role.ROOT: frozenset({SLOT_ADD, SLOT_REMOVE, REKEY}),
+    }
+)
+DEVICE_METHODS: Final[Mapping[Kind, frozenset[str]]] = MappingProxyType(
+    {
+        Kind.COMPUTER: frozenset({UNLOCK, PUT, INPUT_PUT}),
+        Kind.AGENT: frozenset({INPUT_PUT}),
+        Kind.EDITOR: frozenset(),
     }
 )
 GRANTED: Final = frozenset({GET, PUT, INPUT_TAKE, SIGN, EXPORT})
@@ -69,7 +81,10 @@ PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
         INPUT_PUT: frozenset({"job_id", "name", "value"}),
         STATUS: frozenset(),
         LOCK: frozenset(),
-        OPEN: frozenset({"job_id", "kind", "target"}),
+        OPEN: frozenset({"job_id", "kind", "target", "unit"}),
+        CLOSE: frozenset({"grant"}),
+        DEVICES_SET: frozenset({"devices"}),
+        DEVICE_REVOKE: frozenset({"device"}),
         REDEEM: frozenset({"grant"}),
         GET: frozenset({"name"}),
         INPUT_TAKE: frozenset({"name"}),
@@ -80,15 +95,22 @@ PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
         REKEY: frozenset({"secret"}),
     }
 )
+DEVICE_MEMBERS: Final = frozenset({"device", "kind", "revoked"})
+KEY_CHANNELS: Final = frozenset({"input"})
 
 CEILING: Final = 900
+LONGEST: Final = CEILING.bit_length() + 1
 INPUT_LIFE: Final = 600
 JWT_BACK: Final = 60
 JWT_LIFE: Final = 540
+DEVICES_MOST: Final = 1024
+DIGEST: Final = 16
 LOG: Final = "release.jsonl"
+LOG_MODE: Final = 0o600
 ATTEMPTS: Final = "attempts.json"
 INPUT: Final = re.compile(r"[a-z][a-z0-9_.]{0,63}")
 ISSUER: Final = re.compile(r"[A-Za-z0-9.]{1,64}")
+SLICE: Final = ".slice"
 DARWIN_LOCAL_PEERPID: Final = 2
 DARWIN_PID: Final = struct.Struct("=i")
 
@@ -102,6 +124,7 @@ ERRORS: Final[Mapping[str, Error]] = MappingProxyType(
         "internal": api.ERRORS["internal"],
         "arguments": Error(ARGUMENTS, "the arguments are not the method's"),
         "store.none": Error(LIVE, "the key holder holds no store yet"),
+        "store.full": Error(LIVE, f"the store would be over {store.MOST} bytes"),
         "slot.unknown": Error(LIVE, "the store has no slot of that name"),
         "slot.kept": Error(LIVE, "the passphrase's slot is never taken out"),
         "unlock.refused": Error(LIVE, "that slot does not open with what was given"),
@@ -111,7 +134,7 @@ ERRORS: Final[Mapping[str, Error]] = MappingProxyType(
         "secret.unset": Error(LIVE, "that secret is not set"),
         "grant.kind": Error(LIVE, "no kind of job the key holder grants"),
         "grant.unknown": Error(LIVE, "no grant of that ID waits to be redeemed"),
-        "grant.unit": Error(LIVE, "the peer is in no job's unit of its own"),
+        "grant.unit": Error(LIVE, "the peer is not in the unit the grant names"),
         "grant.refused": Error(LIVE, "the grant's kind and target do not allow that"),
         "input.none": Error(LIVE, "no input of that name waits for this job"),
     }
@@ -135,29 +158,46 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
 )
 
 
+@dataclass(frozen=True)
+class Device:
+    """A device as the service gives it: its kind, and whether it is revoked."""
+
+    kind: Kind
+    revoked: bool
+
+
 @dataclass(eq=False)
 class Grant:
-    """A grant open for one job, of a kind for a target, and the connection that redeemed it once it is."""
+    """A grant open for one job, of a kind for a target, held to the job's unit, and the connection that redeemed it
+    once it is; digest names it in the release log."""
 
     ident: str
     job_id: str
     kind: str
     target: str
+    unit: str
     allowed: Allowed
     peer: Peer | None = None
+    digest: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.digest = hashlib.sha256(self.ident.encode()).hexdigest()[:DIGEST]
 
 
 @dataclass(eq=False)
 class Peer:
-    """A connection's peer: its uid and role, its unit where its role is a job's, and the grant it redeemed."""
+    """A connection's peer: its uid and role, its control group where its role is a job's, the device a bridge's
+    attaches, the grant it redeemed and its connection."""
 
     uid: int | None
     role: Role | None
-    unit: str | None = None
+    group: str | None = None
+    device: str | None = None
     grant: Grant | None = field(default=None, repr=False)
+    connection: admission.Connection | None = field(default=None, repr=False)
 
 
-Handler = Callable[[Mapping[str, str], Peer], Awaitable[dict[str, object]]]
+Handler = Callable[[Mapping[str, Any], Peer], Awaitable[dict[str, object]]]
 
 
 def delay(failures: int) -> int:
@@ -173,48 +213,67 @@ def peer_pid(sock: admission.Peer) -> int:
     return admission.LINUX_UCRED.unpack(ucred)[0]
 
 
-def unit_of(pid: int, proc: Path = Path("/proc")) -> str | None:
-    """The last part of pid's control group, its unit's name for a process of a unit's own; None where it has none."""
+def group_of(pid: int, proc: Path = Path("/proc")) -> str | None:
+    """pid's control group, its path in the unified hierarchy whole; None where it has none."""
     try:
         text = (proc / str(pid) / "cgroup").read_text()
     except OSError:
         return None
     for line in text.splitlines():
         if line.startswith("0::/"):
-            return line.rpartition("/")[2] or None
+            return line[3:]
     return None
 
 
-def instance(unit: str | None) -> bool:
-    """Whether unit is an instance of the job's template unit."""
-    if unit is None:
-        return False
+def instance(unit: str, job_id: str) -> bool:
+    """Whether unit is the instance of the job's template unit for job_id."""
     head, at, rest = unit.partition("@")
     given, dot, suffix = rest.rpartition(".")
-    return bool(at and given and dot) and head + at + dot + suffix == names.JOB_UNIT
+    return bool(at and dot) and given == job_id and head + at + dot + suffix == names.JOB_UNIT
+
+
+def in_jobs_slice(group: str | None, unit: str) -> bool:
+    """Whether group is unit's control group as the system manager makes it: unit under the jobs slice, under each
+    of that slice's parents, one for each dash of its name, from the root."""
+    if group is None:
+        return False
+    parts = group.split("/")
+    slices = parts[1:-1]
+    if parts[0] or parts[-1] != unit or not slices or slices[-1] != names.JOBS_SLICE:
+        return False
+    if not all(part.endswith(SLICE) for part in slices):
+        return False
+    stems = [part.removesuffix(SLICE) for part in slices]
+    return all(
+        stem.count("-") == depth and (depth == 0 or stem.startswith(stems[depth - 1] + "-"))
+        for depth, stem in enumerate(stems)
+    )
 
 
 class Holder:
-    """The key holder over the store in folder: accounts gives each peer's role by uid, unit a peer's unit by pid, and
-    kinds what each kind of job may be granted; fault is given each failure answered internal."""
+    """The key holder over the store in folder: accounts gives each peer's role by uid, group a job's control group by
+    pid, and kinds what each kind of job may be granted; fault is given each failure answered internal. The service
+    gives it the devices the bridge may attach."""
 
     def __init__(
         self,
         accounts: Mapping[int, Role],
         folder: Path = Path(names.KEYS_STATE),
         *,
-        unit: Callable[[int], str | None] = unit_of,
+        group: Callable[[int], str | None] = group_of,
         kinds: Mapping[str, Allowed] = GRANTS,
         clock: Callable[[], float] = time.time,
         fault: Callable[[str, BaseException], None] | None = None,
     ) -> None:
         self.accounts = accounts
         self.folder = folder
-        self.unit = unit
+        self.group = group
         self.kinds = kinds
         self.clock = clock
         self.fault = fault
         self.store = Store.load(folder)
+        self.devices: dict[str, Device] = {}
+        self.attached: dict[str, set[Peer]] = {}
         self.grants: dict[str, Grant] = {}
         self.shelf: dict[tuple[str, str], tuple[Secret, float]] = {}
         self._lock: asyncio.Lock | None = None
@@ -225,6 +284,9 @@ class Holder:
             STATUS: self._status,
             LOCK: self._lock_store,
             OPEN: self._open,
+            CLOSE: self._close,
+            DEVICES_SET: self._devices_set,
+            DEVICE_REVOKE: self._device_revoke,
             REDEEM: self._redeem,
             GET: self._get,
             INPUT_TAKE: self._input_take,
@@ -236,16 +298,36 @@ class Holder:
         }
 
     def peer(self, sock: socket.socket) -> Peer:
-        """A connection's peer, read from the kernel as it is accepted: its unit only where its role is a job's."""
+        """A connection's peer, read from the kernel as it is accepted: its control group only where its role is a
+        job's."""
         uid = admission.peer_uid(sock)
         role = self.accounts.get(uid)
-        return Peer(uid, role, self.unit(peer_pid(sock)) if role is Role.JOB else None)
+        return Peer(uid, role, self.group(peer_pid(sock)) if role is Role.JOB else None)
 
     def methods(self, peer: Peer) -> frozenset[str]:
-        """What peer is admitted to: GRANTED once it redeemed a grant, else its role's METHODS, or nothing."""
+        """What peer is admitted to: GRANTED once it redeemed a grant; a bridge's, its role's narrowed by the kind of
+        the device it attached, while that device is known and not revoked, and nothing before; else its role's."""
         if peer.grant is not None:
             return GRANTED
-        return frozenset() if peer.role is None else METHODS.get(peer.role, frozenset())
+        if peer.role is None:
+            return frozenset()
+        if peer.role is not Role.BRIDGE:
+            return METHODS.get(peer.role, frozenset())
+        device = None if peer.device is None else self.devices.get(peer.device)
+        if device is None or device.revoked:
+            return frozenset()
+        return METHODS[Role.BRIDGE] & DEVICE_METHODS[device.kind]
+
+    def attach(self, line: bytes, peer: Peer) -> bool:
+        """Whether line, a bridge's first, attaches a device of the input channel known and not revoked, which peer
+        is then; the line is never answered."""
+        stated = admission.attachment(line, KEY_CHANNELS)
+        device = None if stated is None else self.devices.get(stated.device)
+        if stated is None or device is None or device.revoked:
+            return False
+        peer.device = stated.device
+        self.attached.setdefault(stated.device, set()).add(peer)
+        return True
 
     def error(self, code: str, facts: Mapping[str, str] | None = None) -> dict[str, object]:
         """The error object of a code of ERRORS: its number, its message and its data, the code and facts."""
@@ -253,25 +335,36 @@ class Holder:
         return {"code": known.number, "message": known.message, "data": {"code": code, **(facts or {})}}
 
     async def dispatch(self, request: api.Request, peer: Peer) -> dict[str, object]:
-        """{"result": ...}, or {"error": ...} with a code of ERRORS; a refusal of a code or facts ERRORS has not got,
-        or any other exception, is internal and given to fault."""
+        """{"result": ...}, or {"error": ...} with a code of ERRORS, a line of the release log where peer holds a
+        grant; a refusal of a code or facts ERRORS has not got, or any other exception, is internal and given to
+        fault."""
         handler = self._handlers.get(request.method)
         if handler is None:
             return {"error": self.error("method.unknown")}
+        grant = peer.grant
+        failed: Exception | None = None
+        code: str = "internal"
+        facts: Mapping[str, str] = {}
         try:
             if request.method not in self.methods(peer):
-                return {"error": self.error("method.not_admitted")}
+                raise Refused("method.not_admitted")
             return {"result": await handler(_arguments(request.method, request.params), peer)}
         except Refused as refused:
             known = ERRORS.get(refused.code)
             if known is not None and set(refused.facts) == set(known.facts):
-                return {"error": self.error(refused.code, refused.facts)}
-            failed: Exception = refused
+                code, facts = refused.code, refused.facts
+            else:
+                failed = refused
         except Exception as error:
             failed = error
-        if self.fault is not None:
-            self.fault(request.method, failed)
-        return {"error": self.error("internal")}
+        if failed is not None:
+            self._failed(request.method, failed)
+        if grant is not None:
+            try:
+                self._log(grant, request.method, _named(request.method, request.params), refused=code)
+            except Exception as error:
+                self._failed(request.method, error)
+        return {"error": self.error(code, facts)}
 
     async def answer(self, line: bytes, peer: Peer) -> bytes:
         """The line that answers one line read off the socket, with the request's ID where it has one of its form."""
@@ -285,22 +378,30 @@ class Holder:
         return api._line(ident, await self.dispatch(request, peer))
 
     def end(self, peer: Peer) -> None:
-        """A connection ended: the grant it redeemed ends, and every input left for that grant's job is dropped."""
-        grant, peer.grant = peer.grant, None
-        if grant is None:
-            return
-        self.grants.pop(grant.ident, None)
-        self.shelf = {key: item for key, item in self.shelf.items() if key[0] != grant.job_id}
-        self._log(grant, CLOSE)
+        """A connection ended: its device's attach and the grant it redeemed end, and every input left for that
+        grant's job is dropped."""
+        if peer.device is not None:
+            self.attached.get(peer.device, set()).discard(peer)
+        if peer.grant is not None:
+            self._ended(peer.grant)
 
     async def serve(self, sock: socket.socket) -> asyncio.Server:
-        """Serves on sock, a listening Unix socket whose path is never removed, a line past api.LINE_MOST bytes answered
-        request.too_long and its connection closed; each connection's end is given to end."""
+        """Serves on sock, a listening Unix socket whose path is never removed: a bridge's first line its attach, its
+        connection closed unanswered where that is none; a line past api.LINE_MOST bytes answered request.too_long and
+        its connection closed; each connection's end given to end."""
         import asyncio
 
         async def connected(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
             peer = self.peer(writer.get_extra_info("socket"))
+            peer.connection = writer.transport
             try:
+                if peer.role is Role.BRIDGE:
+                    try:
+                        line = await reader.readuntil(b"\n")
+                    except (asyncio.LimitOverrunError, asyncio.IncompleteReadError):
+                        return
+                    if not self.attach(line, peer):
+                        return
                 while True:
                     try:
                         line = await reader.readuntil(b"\n")
@@ -317,12 +418,18 @@ class Holder:
             finally:
                 try:
                     self.end(peer)
+                except Exception as error:
+                    self._failed(CLOSE, error)
                 finally:
                     writer.close()
 
         return await asyncio.start_unix_server(
             connected, sock=sock, limit=api.LINE_MOST, backlog=socket.SOMAXCONN, cleanup_socket=False
         )
+
+    def _failed(self, method: str, error: BaseException) -> None:
+        if self.fault is not None:
+            self.fault(method, error)
 
     def _serial(self) -> asyncio.Lock:
         import asyncio
@@ -341,34 +448,63 @@ class Holder:
             raise Refused("method.not_admitted")
         return peer.grant
 
-    def _attempts(self) -> dict[str, tuple[int, float]]:
+    def _ended(self, grant: Grant) -> None:
+        self.grants.pop(grant.ident, None)
+        peer, grant.peer = grant.peer, None
+        self.shelf = {key: item for key, item in self.shelf.items() if key[0] != grant.job_id}
+        if peer is not None:
+            peer.grant = None
+            if peer.connection is not None:
+                peer.connection.close()
+        self._log(grant, CLOSE)
+
+    def _close_unadmitted(self) -> None:
+        for device, peers in list(self.attached.items()):
+            known = self.devices.get(device)
+            if known is None or known.revoked:
+                del self.attached[device]
+                for peer in peers:
+                    if peer.connection is not None:
+                        peer.connection.close()
+
+    def _attempts(self, now: float) -> dict[str, tuple[int, float]]:
         try:
             given = json.loads((self.folder / ATTEMPTS).read_text())
         except FileNotFoundError:
             return {}
+        except ValueError:
+            given = None
+        longest = (LONGEST, now + CEILING)
         if not isinstance(given, dict):
-            raise store.Unreadable("the key holder's count of wrong unlocks is not a mapping")
+            counted = {slot: longest for slot in (self.store.slots if self.store is not None else {})}
+            self._counted(counted)
+            return counted
         counted: dict[str, tuple[int, float]] = {}
         for slot, each in given.items():
-            if not (isinstance(each, list) and len(each) == 2 and type(each[0]) is int):
-                raise store.Unreadable("the key holder's count of wrong unlocks holds a slot in no form")
-            counted[slot] = (each[0], float(each[1]))
+            fits = isinstance(each, list) and len(each) == 2 and type(each[0]) is int and each[0] >= 1
+            fits = fits and type(each[1]) in (int, float) and math.isfinite(each[1]) and each[1] <= now + CEILING
+            counted[slot] = (each[0], float(each[1])) if fits else longest
+        if longest in counted.values():
+            self._counted(counted)
         return counted
 
-    def _count(self, slot: str, counted: tuple[int, float] | None) -> None:
-        attempts = self._attempts()
+    def _counted(self, counted: Mapping[str, tuple[int, float]]) -> None:
+        files.write(self.folder / ATTEMPTS, json.dumps({slot: list(each) for slot, each in counted.items()}) + "\n")
+
+    def _count(self, slot: str, now: float, counted: tuple[int, float] | None) -> None:
+        attempts = self._attempts(now)
         if counted is None:
             attempts.pop(slot, None)
         else:
             attempts[slot] = counted
-        files.write(self.folder / ATTEMPTS, json.dumps({slot: list(each) for slot, each in attempts.items()}) + "\n")
+        self._counted(attempts)
 
     def _log(
         self, grant: Grant, verb: str, name: str | None = None, version: int | None = None, refused: str | None = None
     ) -> None:
         line: dict[str, object] = {
             "time": datetime.fromtimestamp(self.clock(), UTC).isoformat(timespec="milliseconds"),
-            "grant": grant.ident,
+            "grant": grant.digest,
             "job_id": grant.job_id,
             "kind": grant.kind,
             "name": name,
@@ -377,29 +513,21 @@ class Holder:
         }
         if refused is not None:
             line["refused"] = refused
-        written = os.open(self.folder / LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_CLOEXEC, 0o600)
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK
+        written = os.open(self.folder / LOG, flags, LOG_MODE)
         try:
+            held = os.fstat(written)
+            if not stat.S_ISREG(held.st_mode) or stat.S_IMODE(held.st_mode) != LOG_MODE:
+                raise store.Unreadable(f"the release log is not a regular file of mode {LOG_MODE:o}")
             os.write(written, (json.dumps(line, separators=(",", ":")) + "\n").encode())
         finally:
             os.close(written)
 
-    def _granted(self, grant: Grant, verb: str, entry: str, allowed: frozenset[str]) -> None:
-        try:
-            store.rule(entry)
-        except Refused:
-            self._log(grant, verb, refused="secret.unknown")
-            raise
+    def _granted(self, grant: Grant, entry: str, allowed: frozenset[str]) -> None:
+        store.rule(entry)
         name, at, owner = entry.partition(AT)
         if name not in allowed or (at and not grant.allowed.every_host and owner != grant.target):
-            self._log(grant, verb, entry, refused="grant.refused")
             raise Refused("grant.refused")
-
-    def _released(self, grant: Grant, verb: str, entry: str) -> tuple[Secret, int]:
-        try:
-            return self._made().get(entry)
-        except Refused as refused:
-            self._log(grant, verb, entry, refused=refused.code)
-            raise
 
     def _sweep(self) -> None:
         now = self.clock()
@@ -413,21 +541,22 @@ class Holder:
             held = self._made()
             if slot not in held.slots:
                 raise Refused("slot.unknown")
-            failures, until = self._attempts().get(slot, (0, 0.0))
             now = self.clock()
+            failures, until = self._attempts(now).get(slot, (0, 0.0))
             if now < until:
                 raise Refused("unlock.wait", seconds=str(math.ceil(until - now)))
             if await asyncio.to_thread(held.unlock, slot, Secret(given["secret"])):
                 if failures:
-                    self._count(slot, None)
+                    self._count(slot, now, None)
                 return {"sealed": False}
-            self._count(slot, (failures + 1, self.clock() + delay(failures + 1)))
+            now = self.clock()
+            self._count(slot, now, (failures + 1, now + delay(failures + 1)))
             raise Refused("unlock.refused")
 
     async def _put(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         entry = given["name"]
         if peer.grant is not None:
-            self._granted(peer.grant, PUT, entry, peer.grant.allowed.put)
+            self._granted(peer.grant, entry, peer.grant.allowed.put)
         async with self._serial():
             version = self._made().put(entry, Secret(given["value"]))
         if peer.grant is not None:
@@ -459,59 +588,75 @@ class Holder:
         return {"sealed": True}
 
     async def _open(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
-        job_id, kind, target = given["job_id"], given["kind"], given["target"]
+        job_id, kind, target, unit = given["job_id"], given["kind"], given["target"], given["unit"]
         if not (api._ID.fullmatch(job_id) and patterns.full("vm_name", target) and "," not in target):
+            raise Refused("arguments")
+        if not instance(unit, job_id):
             raise Refused("arguments")
         allowed = self.kinds.get(kind)
         if allowed is None:
             raise Refused("grant.kind")
-        grant = Grant(token_urlsafe(24), job_id, kind, target, allowed)
+        grant = Grant(token_urlsafe(24), job_id, kind, target, unit, allowed)
         self.grants[grant.ident] = grant
         self._log(grant, OPEN)
         return {"grant": grant.ident}
 
+    async def _close(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        grant = self.grants.get(given["grant"])
+        if grant is None:
+            raise Refused("grant.unknown")
+        self._ended(grant)
+        return {}
+
+    async def _devices_set(self, given: Mapping[str, Any], peer: Peer) -> dict[str, object]:
+        self.devices = dict(given["devices"])
+        self._close_unadmitted()
+        return {}
+
+    async def _device_revoke(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        device = given["device"]
+        if not api._ID.fullmatch(device):
+            raise Refused("arguments")
+        known = self.devices.get(device)
+        self.devices[device] = Device(Kind.EDITOR if known is None else known.kind, True)
+        self._close_unadmitted()
+        return {}
+
     async def _redeem(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         grant = self.grants.get(given["grant"])
-        refused = None
-        if not instance(peer.unit) or any(
-            other.peer is not None and other.peer.unit == peer.unit for other in self.grants.values()
-        ):
-            refused = "grant.unit"
-        elif grant is None or grant.peer is not None:
-            refused = "grant.unknown"
-        if refused is not None:
+        if grant is None or grant.peer is not None:
             if grant is not None:
-                self._log(grant, REDEEM, refused=refused)
-            raise Refused(refused)
-        grant = cast("Grant", grant)
+                self._log(grant, REDEEM, refused="grant.unknown")
+            raise Refused("grant.unknown")
+        if not in_jobs_slice(peer.group, grant.unit):
+            self._log(grant, REDEEM, refused="grant.unit")
+            raise Refused("grant.unit")
         grant.peer, peer.grant = peer, grant
         self._log(grant, REDEEM)
         return {"job_id": grant.job_id, "kind": grant.kind, "target": grant.target}
 
     async def _get(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         grant, entry = self._grant(peer), given["name"]
-        self._granted(grant, GET, entry, grant.allowed.get)
-        value, version = self._released(grant, GET, entry)
+        self._granted(grant, entry, grant.allowed.get)
+        value, version = self._made().get(entry)
         self._log(grant, GET, entry, version)
         return {"value": value.reveal(), "version": version}
 
     async def _input_take(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         grant, name = self._grant(peer), given["name"]
-        said = name if INPUT.fullmatch(name) else None
         self._sweep()
         held = self.shelf.pop((grant.job_id, name), None)
         if held is None:
-            self._log(grant, INPUT_TAKE, said, refused="input.none")
             raise Refused("input.none")
-        self._log(grant, INPUT_TAKE, said)
+        self._log(grant, INPUT_TAKE, name)
         return {"value": held[0].reveal()}
 
     async def _sign(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         grant, entry, issuer = self._grant(peer), given["name"], given["issuer"]
         if not ISSUER.fullmatch(issuer):
             raise Refused("arguments")
-        self._granted(grant, SIGN, entry, grant.allowed.sign)
-        key, version = self._released(grant, SIGN, entry)
+        self._granted(grant, entry, grant.allowed.sign)
+        key, version = self._made().get(entry)
         signed = _jwt(key, issuer, int(self.clock()))
         self._log(grant, SIGN, entry, version)
         return {"jwt": signed}
@@ -519,7 +664,6 @@ class Holder:
     async def _export(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         grant = self._grant(peer)
         if not grant.allowed.export:
-            self._log(grant, EXPORT, refused="grant.refused")
             raise Refused("grant.refused")
         document = self._made().exported()
         self._log(grant, EXPORT)
@@ -556,16 +700,49 @@ class Holder:
         return {}
 
 
-def _arguments(method: str, params: object) -> dict[str, str]:
+def _arguments(method: str, params: object) -> dict[str, Any]:
     members = api._members(params)
     if members is None or members.keys() != PARAMS[method]:
         raise Refused("arguments")
-    given: dict[str, str] = {}
+    if method == DEVICES_SET:
+        return {"devices": _devices(members["devices"])}
+    given: dict[str, Any] = {}
     for name, value in members.items():
         if not isinstance(value, str):
             raise Refused("arguments")
         given[name] = value
     return given
+
+
+def _devices(given: object) -> dict[str, Device]:
+    if not isinstance(given, list) or len(given) > DEVICES_MOST:
+        raise Refused("arguments")
+    found: dict[str, Device] = {}
+    for each in given:
+        members = api._members(each)
+        if members is None or members.keys() != DEVICE_MEMBERS:
+            raise Refused("arguments")
+        name, kind, revoked = members["device"], members["kind"], members["revoked"]
+        if not (isinstance(name, str) and api._ID.fullmatch(name)) or name in found:
+            raise Refused("arguments")
+        if not isinstance(kind, str) or kind not in frozenset(Kind) or type(revoked) is not bool:
+            raise Refused("arguments")
+        found[name] = Device(Kind(kind), revoked)
+    return found
+
+
+def _named(method: str, params: object) -> str | None:
+    members = api._members(params)
+    name = None if members is None else members.get("name")
+    if not isinstance(name, str):
+        return None
+    if method == INPUT_TAKE:
+        return name if INPUT.fullmatch(name) else None
+    try:
+        store.rule(name)
+    except Refused:
+        return None
+    return name
 
 
 def _b64(data: bytes) -> str:
