@@ -1739,8 +1739,9 @@ VM's checkout of it ([§4.9](lifecycle.md#49-playbookscodeyml)). Who decides wha
 Which files git does not track may go, in order:
 
 1. **Never** (tier 0, `NEVER`): this project's own secrets and this machine's records - the patterns of
-   `tests/check_no_local_files.sh` less three (`docs/`, which is what a sync is for; `.env` and `*.log`, which are
-   tier 1) and with the whole of `.cache/` - and any file that starts as an Ansible vault or a private key does.
+   `tests/check_no_local_files.sh` less five (`docs/`, which is what a sync is for; `.env` and `*.log`, which are
+   tier 1; Claude Code's `.claude/settings.local.json`, which a sync carries, and `.claude/worktrees/`, which it leaves
+   as repositories) and with the whole of `.cache/` - and any file that starts as an Ansible vault or a private key does.
    Applied to every repository: a fork or a copy of this project is covered without being recognised. A wholly
    ignored, or wholly new, folder that holds one anywhere inside is left whole. `tests/unit/test_repo_sync.py`
    holds the list to the guard over the same names, and counts the guard's patterns.
