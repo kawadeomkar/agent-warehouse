@@ -39,7 +39,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from ..schema.patterns import full
-from ..trust import anchored_context
+from ..trust import anchored_context, pem_fingerprints
 from ..vendors import trust as vendors_trust
 from ..vendors.transport import Transport
 
@@ -84,6 +84,14 @@ def context(anchor_pem: str | None, tls_ca_file: str | os.PathLike[str] | None =
     made = anchored_context(anchor_pem) if anchor_pem is not None else vendors_trust.context(tls_ca_file)
     made.keylog_filename = None  # §16.5  # pyrefly: ignore[bad-assignment]
     return made
+
+
+def anchor_fingerprints(anchor_pem: str) -> tuple[str, ...]:
+    """The SHA-256 fingerprint of each certificate the context made from anchor_pem verifies against, parsed by the
+    very step that context's maker takes (trust.pem_fingerprints), as openssl prints one: what init --import shows
+    before its yes. ValueError where the anchor holds no certificate, as context raises it."""
+    context(anchor_pem)
+    return tuple(pem_fingerprints(anchor_pem))
 
 
 def _fingerprint(value: str) -> str:

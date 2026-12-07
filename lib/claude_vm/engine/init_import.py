@@ -40,6 +40,41 @@ def _refused(sentence: str) -> int:
     return EXITS["refused"]
 
 
+class _AsCtrlC:
+    """SIGQUIT, SIGHUP and SIGTERM raised as a KeyboardInterrupt, as a Ctrl-C is, from the block's start until back()
+    or its end, the handlers found put back then: so that the staging folder goes on each of them before the run's own
+    handlers take over. In the main thread alone."""
+
+    SIGNALS = ("SIGQUIT", "SIGHUP", "SIGTERM")
+
+    def __init__(self) -> None:
+        self.found: dict[int, Any] = {}
+
+    def __enter__(self) -> _AsCtrlC:
+        import signal
+        import threading
+
+        if threading.current_thread() is threading.main_thread():
+            for name in self.SIGNALS:
+                number = getattr(signal, name)
+                self.found[number] = signal.signal(number, _interrupted)
+        return self
+
+    def back(self) -> None:
+        import signal
+
+        while self.found:
+            number, handler = self.found.popitem()
+            signal.signal(number, signal.SIG_DFL if handler is None else handler)
+
+    def __exit__(self, *exc: object) -> None:
+        self.back()
+
+
+def _interrupted(_number: int, _frame: object) -> None:
+    raise KeyboardInterrupt
+
+
 def _asked_passphrase(fd: int | None) -> Secret | None:
     from claude_vm.fleet import export, vault_verb
 
@@ -134,9 +169,7 @@ def init_import(run: Any, **values: Any) -> int:
     """init --import's handler: the export opened and staged, its hosts shown, the yes taken (at a terminal, or
     --confirm's fleet ID), then each host read and checked as a run, and the folder written; --list shows and writes
     nothing. The exit status."""
-    import asyncio
-
-    from claude_vm.fleet import editor, vaultkey
+    from claude_vm.fleet import vaultkey
     from claude_vm.hosts import model
     from claude_vm.runs import ask, locks
 
@@ -155,41 +188,10 @@ def init_import(run: Any, **values: Any) -> int:
         home = paths.home(PROGRAM_ROOT, environ)
         data = importing.source(Path(os.path.abspath(os.path.expanduser(given))))
         own, place = importing.own_key(home, environ)
-        with editor.quit_as_ctrl_c():
+        with _AsCtrlC() as signals:
             found = importing.opened(data, [] if own is None else [own], lambda: _asked_passphrase(fd))
-        importing.present(home, found.fleet)
-        with importing.staged(home, found) as where:
-            importing.held(where, found)
-            names = importing.names(where, environ)
-            for line in importing.shown(where, found, environ):
-                print(line)
-            if listing:
-                print(f"fleet {found.fleet}")
-                filled = {"confirm": Line("init", {"import_": given, "confirm": found.fleet})}
-                print(said(LISTED, filled))
-                return EXITS["done"]
-            if not _yes(fd, found, home, confirm):
-                print(NOTHING[0].upper() + NOTHING[1:] + ".", file=sys.stderr)
-                return EXITS["cancelled"]
-
-            with contextlib.ExitStack() as stack:
-                each = _opened(where, names, found.key, environ, stack)
-                refusal = asyncio.run(_every_read(each))
-                if refusal is not None:
-                    return _refused(refusal)
-
-                async def body(running: Any) -> int:
-                    checked = await _checked(where, each, environ, running.job)
-                    try:
-                        wrote = importing.written(home, where, found, own, place, command, environ)
-                    except importing.Refused as refused:
-                        return _refused(str(refused))
-                    key = importing.key_said(home, names[0], environ, several=len(names) > 1)
-                    for line in [*checked, *wrote, key, *importing.aliases(names)]:
-                        print(line)
-                    return EXITS["done"]
-
-                return _ran(where, command, values, body)
+            importing.present(home, found.fleet)
+            return _staged(home, found, given, (fd, confirm, listing), (own, place), command, values, signals)
     except KeyboardInterrupt:
         print(NOTHING[0].upper() + NOTHING[1:] + ".", file=sys.stderr)
         return EXITS["cancelled"]
@@ -199,3 +201,53 @@ def init_import(run: Any, **values: Any) -> int:
         return _refused(f"{importing.sentence(error)}: {NOTHING}")
     except model.Refused as error:
         return _refused(f"error: {error}: {NOTHING}")
+
+
+def _staged(
+    home: paths.Home,
+    found: importing.Export,
+    given: str,
+    asked: tuple[int | None, str, bool],
+    keys: tuple[Secret | None, Path],
+    command: str,
+    values: Mapping[str, object],
+    signals: _AsCtrlC,
+) -> int:
+    """The import from its staging on, with the yes asked: signals' handlers put back as the run begins, whose own
+    take over. The exit status; refusals raised, as init_import catches them."""
+    import asyncio
+
+    (fd, confirm, listing), (own, place), environ = asked, keys, dict(os.environ)
+    with importing.staged(home, found) as where:
+        importing.held(where, found)
+        names = importing.names(where, environ)
+        for line in importing.shown(where, found, environ):
+            print(line)
+        if listing:
+            print(f"fleet {found.fleet}")
+            filled = {"confirm": Line("init", {"import_": given, "confirm": found.fleet})}
+            print(said(LISTED, filled))
+            return EXITS["done"]
+        if not _yes(fd, found, home, confirm):
+            print(NOTHING[0].upper() + NOTHING[1:] + ".", file=sys.stderr)
+            return EXITS["cancelled"]
+
+        with contextlib.ExitStack() as stack:
+            each = _opened(where, names, found.key, environ, stack)
+            refusal = asyncio.run(_every_read(each))
+            if refusal is not None:
+                return _refused(refusal)
+
+            async def body(running: Any) -> int:
+                checked = await _checked(where, each, environ, running.job)
+                try:
+                    wrote = importing.written(home, where, found, own, place, command, environ)
+                except importing.Refused as refused:
+                    return _refused(str(refused))
+                key = importing.key_said(home, names[0], environ, several=len(names) > 1)
+                for line in [*checked, *wrote, key, *importing.aliases(names)]:
+                    print(line)
+                return EXITS["done"]
+
+            signals.back()
+            return _ran(where, command, values, body)

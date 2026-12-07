@@ -5,12 +5,9 @@ Every refusal is a `Refused`, one sentence; a staging that ends unwritten leaves
 
 from __future__ import annotations
 
-import base64
 import contextlib
-import hashlib
 import json
 import os
-import re
 import shutil
 import stat
 import tempfile
@@ -19,13 +16,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from claude_vm.fleet import export, files, hosts, machines, mark, overrides, paths, record, registry, sealed, vaultkey
+from claude_vm.pve import pin
 from claude_vm.schema.printer import said
 from claude_vm.schema.words import PLACEHOLDER, Line
 from claude_vm.secret import Secret
 from claude_vm.text import one_line, plain_text
 
 NOT_STAGED = (export.MANIFEST, export.KEY)
-PEM = re.compile(r"-----BEGIN CERTIFICATE-----\n(?P<body>[A-Za-z0-9+/=\n]+?)\n?-----END CERTIFICATE-----")
 SAID_MOST = 100
 NOTHING = "nothing is imported"
 
@@ -184,14 +181,63 @@ def _members_written(where: paths.Home, members: Mapping[str, bytes]) -> None:
             stream.write(data)
 
 
+def swept(root: Path) -> None:
+    """Each staging folder in root that no live import holds (its lock is free), taken out: what an import killed past
+    its handlers left. Nothing else of root is opened."""
+    import fcntl
+
+    try:
+        entries = list(os.scandir(root))
+    except OSError:
+        return
+    for entry in entries:
+        if not entry.name.startswith(paths.STAGED_PREFIX) or not entry.is_dir(follow_symlinks=False):
+            continue
+        try:
+            handle = os.open(entry.path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except OSError:
+            continue
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            shutil.rmtree(entry.path, ignore_errors=True)
+        except OSError:
+            continue
+        finally:
+            os.close(handle)
+
+
+def _held_folder(root: Path) -> tuple[Path, int]:
+    """A new staging folder in root, locked by this process until its descriptor is closed (swept's lock); made again
+    where a sweep took it between its making and its lock."""
+    import fcntl
+
+    for _ in range(3):
+        folder = Path(tempfile.mkdtemp(prefix=paths.STAGED_PREFIX, dir=root))
+        try:
+            handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except FileNotFoundError:
+            continue
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if os.path.samestat(os.fstat(handle), os.lstat(folder)):
+                return folder, handle
+        except OSError:
+            pass
+        os.close(handle)
+    raise OSError(f"no staging folder of its own could be made in {_said(root)}")
+
+
 @contextlib.contextmanager
 def staged(home: paths.Home, found: Export) -> Iterator[paths.Home]:
-    """found's files written into a new folder in home's root (paths.staging), with this computer's client.yml beside
-    them for the readers, for the block; the folder taken out at its end, and each folder made for it above."""
+    """found's files written into a new folder in home's root (paths.staging), locked as its own, with this computer's
+    client.yml beside them for the readers, for the block; the folder taken out at its end, and each folder made for it
+    above. A staging folder a killed import left is swept first."""
     missing = _missing(home.root)
+    folder, handle = None, None
     try:
         files.folder(home.root)
-        folder = Path(tempfile.mkdtemp(prefix=paths.STAGED_PREFIX, dir=home.root))
+        swept(home.root)
+        folder, handle = _held_folder(home.root)
     except (files.Unsafe, OSError) as error:
         _taken_out(None, missing)
         raise Refused(sentence(error) if isinstance(error, files.Unsafe) else f"error: {error}: {NOTHING}") from None
@@ -207,6 +253,7 @@ def staged(home: paths.Home, found: Export) -> Iterator[paths.Home]:
         raise Refused(f"error: {staging}: {NOTHING}") from None
     finally:
         _taken_out(folder, missing)
+        os.close(handle)
 
 
 def _taken_out(folder: Path | None, missing: Sequence[Path]) -> None:
@@ -238,27 +285,25 @@ def held(where: paths.Home, found: Export) -> record.FleetRecord:
     return kept
 
 
-def fingerprint_of(pem: str) -> str:
-    """The SHA-256 fingerprint of pem's first certificate, as openssl x509 -fingerprint -sha256 says it; "" for none."""
-    found = PEM.search(pem)
-    if found is None:
-        return ""
-    try:
-        der = base64.b64decode(found["body"].replace("\n", ""), validate=True)
-    except ValueError:
-        return ""
-    digest = hashlib.sha256(der).hexdigest().upper()
-    return ":".join(digest[at : at + 2] for at in range(0, len(digest), 2))
-
-
-def pinned(fields: hosts.HostFile, anchor: str | None) -> str:
-    """What a host's files pin its API's certificate to, as the import shows it before the yes."""
+def pinned(name: str, fields: hosts.HostFile, anchor: str | None) -> str:
+    """What a host's files pin its API's certificate to, as the import shows it before the yes: each certificate its
+    anchor's context verifies against (pin.anchor_fingerprints), and the one it must present where one is recorded."""
     if anchor is None:
-        return "no certificate pinned: its API is checked against this computer's own certificates"
-    if fields.trust_kind == "node" and fields.fingerprint:
-        return f"its certificate pinned, SHA-256 {fields.fingerprint.upper()}"
-    fingerprint = fingerprint_of(anchor) or "unreadable"
-    return f"{'its CA' if fields.trust_kind == 'ca' else 'its certificate'} pinned, SHA-256 {fingerprint}"
+        return (
+            "no anchor in the export: its API is checked against this computer's own certificate authorities"
+            " (certifi's and tls_ca_file's), its name checked"
+        )
+    try:
+        loaded = pin.anchor_fingerprints(anchor)
+    except ValueError:
+        raise Refused(f"error: the host {name}'s anchor holds no certificate this program can use: {NOTHING}") from None
+    kind = "its node's certificate" if fields.trust_kind == "node" else "its CA"
+    said_loaded = ", ".join(f"SHA-256 {each}" for each in loaded)
+    count = "1 certificate" if len(loaded) == 1 else f"{len(loaded)} certificates"
+    line = f"its anchor ({kind}) pinned, verified against {count}: {said_loaded}"
+    if fields.fingerprint:
+        line += f"; the certificate it presents must be SHA-256 {fields.fingerprint.upper()}"
+    return line
 
 
 def names(where: paths.Home, environ: Mapping[str, str]) -> list[str]:
@@ -281,7 +326,7 @@ def shown(where: paths.Home, found: Export, environ: Mapping[str, str]) -> list[
         for name in names(where, environ):
             reached = hosts.reach(layout, model.Request(host=name, lenient=True))
             fields = reached.fields
-            lines.append(f"  host {name} at {fields.address}:{fields.api_port}, {pinned(fields, reached.anchor)}")
+            lines.append(f"  host {name} at {fields.address}:{fields.api_port}, {pinned(name, fields, reached.anchor)}")
         for machine in machines.load(where, vms=()):
             lines.append(f"  machine {machine.name} at {machine.address}")
     except (hosts.Refused, machines.Refused, overrides.Refused, paths.Refused) as error:
@@ -312,15 +357,19 @@ def written(
     and the fleet has one host. What was written, as lines say it. Refused, nothing left of it, where it cannot be."""
     from claude_vm.runs import locks
 
+    made, renamed = False, False
     try:
         with locks.exclusive(paths.state(home), command):
             present(home, found.fleet)
-            key = own if own is not None else vaultkey.make_key(place, undone=True)
             try:
+                key = own
+                if key is None:
+                    key, made = vaultkey.make_key(place, undone=True), True
                 sealed.reseal(where, found.key, key, then=lambda: None)
                 os.rename(paths.fleet_dir(where), paths.fleet_dir(home))
+                renamed = True
             except BaseException:
-                if own is None:
+                if made and not renamed:
                     with contextlib.suppress(OSError):
                         os.unlink(place)
                 raise

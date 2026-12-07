@@ -630,8 +630,9 @@ MAKES_A_FOLDER = {
     ("lib/claude_vm/runs/rundir.py", "make"): "a run's short-lived directory, by mkdtemp in the temporary directory",
     ("lib/claude_vm/fleet/vault_verb.py", "_edited_once"): "the editor's document's folder, by mkdtemp in the temporary"
     " directory, deleted once the editor ends",
-    ("lib/claude_vm/fleet/importing.py", "staged"): "init --import's staging folder, by mkdtemp in the home's root"
-    " beside the fleet's folder, a name of its own at 0700, taken out at the staging's end (D15)",
+    ("lib/claude_vm/fleet/importing.py", "_held_folder"): "init --import's staging folder, by mkdtemp in the home's"
+    " root beside the fleet's folder, a name of its own at 0700, locked by its import, taken out at the staging's end"
+    " (D15)",
 }
 FOLDER_MAKERS = {"mkdir", "makedirs", "mkdtemp"}
 

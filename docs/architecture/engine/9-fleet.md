@@ -847,18 +847,26 @@ passphrase asked, hidden, at a terminal. A home whose fleet folder is there is r
 both IDs, the same fleet's in a sentence of its own. The members are staged, each `O_EXCL` by its name, in a folder of
 the home's root (`paths.staging`, prefix `STAGED_PREFIX`), with this computer's `client.yml` beside them, and read there
 by the fleet's own readers: the staged `fleet.json` must name the manifest's fleet in a format this program reads, and
-each host's address and the SHA-256 fingerprint of the certificate it pins (the one `host.yml` records for a node's,
-else that of the anchor's first certificate) and each machine's address are shown. Nothing is sent before the yes: `y`
-at a terminal, or with none `--confirm <fleet ID>`, which `--list` prints with the hosts and writes nothing. Then, as
-`init`'s run (`engine/init_import.py`, since `fleet/` imports nothing of the engine), each host is opened from the staged
-files, over TLS pinned to the export's certificate, and read: its version, a token refused said as the host's
-administrator's to put right (the tokens were made again), then its pool's mark, held to the manifest's fleet with
-`controller=none` (`mark.refusal`); every host is read before any is checked, then each is checked as `init --check`
-checks it, writing nothing. The staged vault is sealed in place to this computer's key, or to one `vaultkey.make_key`
-writes where it has none (taken out again where the write fails), and the fleet folder renamed into its place, under the
-fleet's lock, the home held once more to have none. client.yml's current host is set where none is and the fleet has
-one host. It says whether this computer's public key is in `vm_ssh_public_keys` and prints `deploy --only ssh-config`'s
-line. The staged folder, and each folder made above it, goes on every way out, so a refusal leaves the home byte for
-byte as it was. `init.5` keeps `--confirm` and `--list` beside `--import`, and `init.6` keeps `--import` from init's
-other options and `--detach`. `tests/unit/test_aw_fleet_import.py` holds it, against the fake Proxmox API serving the
-pool's mark over TLS with a certificate of the test's own.
+each host's address and each machine's address are shown, with, for a host whose export carries an anchor, the SHA-256
+fingerprint of every certificate the TLS context made from it verifies against, read back from that context
+(`pve/pin.py`'s `anchor_fingerprints`), and the one it must present where `host.yml` records one. A host whose export
+carries no anchor is one whose certificate verifies against this computer's own authorities (E3): it is said so before
+the yes, and read over them, certifi's list and `tls_ca_file`'s, its name checked, as every run reads it. Nothing is
+sent before the yes: `y` at a terminal, or with none `--confirm <fleet ID>`, which `--list` prints with the hosts and
+writes nothing. Then (`engine/init_import.py`, since `fleet/` imports nothing of the engine) each host is opened from
+the staged files, over TLS pinned to the export's anchor where it carries one, and read: its version, a token refused
+said as the host's administrator's to put right (the tokens were made again), then its pool's mark, held to the
+manifest's fleet with `controller=none` (`mark.refusal`); every host is read before any is checked. Then, as `init`'s
+run, each is checked as `init --check` checks it, writing nothing; the staged vault is sealed in place to this
+computer's key, or to one `vaultkey.make_key` writes where it has none (taken out again where the write fails), and the
+fleet folder renamed into its place, under the fleet's lock, the home held once more to have none. client.yml's current
+host is set where none is and the fleet has one host. It says whether this computer's public key is in
+`vm_ssh_public_keys` and prints `deploy --only ssh-config`'s line. Until the run begins, a SIGQUIT, a SIGHUP or a
+SIGTERM is taken as a Ctrl-C; the staged folder, locked by its import (`flock`), and each folder made above it, goes on
+every way out, and a staged folder no live import holds, which only a kill past every handler leaves, is swept at the
+next import. So a refusal leaves the home byte for byte as it was, but for the home's fleet lock, `state/locks/fleet`
+and the folders that hold it, which a refusal at the write leaves: they are the home's own, which another run may hold
+or wait on, never the import's to take out (the coordinator's ruling, 2026-12-06). `init.5` keeps `--confirm` and
+`--list` beside `--import`, and `init.6` keeps `--import` from init's other options and `--detach`.
+`tests/unit/test_aw_fleet_import.py` holds it, against the fake Proxmox API serving the pool's mark over TLS with a
+certificate of the test's own.

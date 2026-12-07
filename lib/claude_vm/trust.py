@@ -124,6 +124,12 @@ def pem_fingerprint(pem: object) -> str:
     return _fingerprint(ders[0]) if ders else ""
 
 
+def pem_fingerprints(pem: object) -> list[str]:
+    """The SHA-256 fingerprint of each certificate of ``pem`` that a context made from it loads, parsed as
+    anchored_context parses them, in their order, as openssl x509 -fingerprint -sha256 says each."""
+    return [_fingerprint(der) for der in _ders(pem)]
+
+
 def _store_files() -> list[str | None]:
     """What "this machine's trust store" is to the run's clients: the bundle REQUESTS_CA_BUNDLE names, which the
     inventory hands Ansible's uri too; else both the standard library's store, which uri uses, and certifi's, which

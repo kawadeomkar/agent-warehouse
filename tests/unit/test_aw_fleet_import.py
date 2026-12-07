@@ -4,15 +4,19 @@ lib/claude_vm/engine/init_import.py; docs/architecture/engine.md §16.9; card D1
 - The export is opened with this computer's own key, or the passphrase typed at a terminal; its hosts' addresses with
   the SHA-256 fingerprint of the certificate each pins, and its machines' addresses, are shown, and nothing is sent to a
   host before the yes: y at a terminal, or `--confirm <fleet ID>`, which `--list` prints.
-- Each host is read over TLS pinned to the export's certificate, the fake's own of the test: a mark of another fleet, a
-  mark that names a controller, a token the host made again, a --confirm of another fleet, a home holding another
-  fleet, a newer format and a missing yes with no terminal are each refused, and leave the home byte for byte as it
-  was, which is the invariant with its own test.
+- Each host is read over TLS pinned to the export's anchor, the fake's own of the test, every certificate of it shown
+  as its context loads it; a host the export gives no anchor is read over this computer's own authorities, as every
+  run reads it (the coordinator's ruling, 2026-12-06). A mark of another fleet, a mark that names a controller, a
+  token the host made again, a --confirm of another fleet, a home holding another fleet, a newer format, a manifest
+  that names another fleet, a missing yes with no terminal, a reseal that fails on either key road, and a SIGQUIT, a
+  SIGHUP or a SIGTERM at the question are each refused, and leave the home byte for byte as it was but for the home's
+  fleet lock (HOME_S_OWN, the coordinator's ruling): the invariant with its own test. A staging folder no live import
+  holds is swept at the next import.
 - A good import opens its vault with this computer's key and never the exporter's, pins the file's certificates, makes
   client.yml fresh, and says the key and the aliases' lines; at a terminal with no key, one is made.
 
-The card's tests cost about 10 worker-seconds by the lane's load: the fleet copied from the worker's template, two runs
-of tools/aw and one at a pseudo-terminal, and one passphrase sealed and opened (scrypt).
+The card's tests cost about 20 worker-seconds by the lane's load: the fleet copied from the worker's template, two runs
+of tools/aw and four at a pseudo-terminal, and one passphrase sealed and opened (scrypt).
 """
 
 from __future__ import annotations
@@ -20,6 +24,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import signal
 import stat
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -27,6 +32,7 @@ from pathlib import Path
 
 import pyrage
 import pytest
+import yaml
 from aw_kit import aw_at_a_terminal, run_aw
 from fleet_fixture import Fleet, Template, mark_pool, refusing_ssh, whole_fleet
 from harness import ENGINE_POOL, ENGINE_TOKEN, ENGINE_USER, REPO, _pve, _pve_requests, fake_fleet
@@ -36,11 +42,17 @@ from pyrage import x25519
 from claude_vm import trust
 from claude_vm.engine import init_import
 from claude_vm.fleet import export, hosts, importing, paths, record, sealed, vaultkey
+from claude_vm.pve import pin
 from claude_vm.schema.words import EXITS
 from claude_vm.secret import Secret
 
 OTHER = "0d15aaaa-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+ANOTHER = "0d15bbbb-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 PASSPHRASE = "made up passphrase d15"
+# The home's fleet lock and the folders that hold it, which a refusal at the write may leave: the home's own, another
+# run may hold or wait on it (the coordinator's ruling on review 347's finding 4, 2026-12-06).
+HOME_S_OWN = ("state", "state/locks", "state/locks/fleet")
+QUESTION = b"before you answer y [y/N]"
 
 
 @dataclass
@@ -97,11 +109,13 @@ def _key_written(path: Path, text: str) -> None:
 
 
 def _snapshot(home: Path) -> dict[str, tuple[int, bytes | None]]:
-    """Every path under home with its mode, and a file's bytes: what a refused import must leave as it was."""
+    """Every path under home with its mode, and a file's bytes, but the home's fleet lock (HOME_S_OWN): what a refused
+    import must leave as it was."""
     found: dict[str, tuple[int, bytes | None]] = {".": (os.lstat(home).st_mode, None)}
     for path in sorted(home.rglob("*")):
-        mode = os.lstat(path).st_mode
-        found[str(path.relative_to(home))] = (mode, path.read_bytes() if stat.S_ISREG(mode) else None)
+        mode, relative = os.lstat(path).st_mode, str(path.relative_to(home))
+        if relative not in HOME_S_OWN:
+            found[relative] = (mode, path.read_bytes() if stat.S_ISREG(mode) else None)
     return found
 
 
@@ -130,9 +144,10 @@ def test_every_refused_import_leaves_the_home_byte_for_byte_and_none_sends_a_req
     shown = refused(init_import.OTHER_ID.format(given=OTHER, fleet=fleet, nothing=importing.NOTHING), confirm=OTHER)
     assert lab.requests() == sent
     pem = export.read(lab.file.read_bytes(), [Secret(str(lab.mine))], lambda: None)[f"hosts/pve/{hosts.ANCHOR}"]
-    fingerprint = importing.fingerprint_of(pem.decode())
-    assert fingerprint == lab.made.fingerprint.upper()
-    assert f"host pve at 127.0.0.1:{lab.made.port}, its certificate pinned, SHA-256 {fingerprint}" in shown
+    [fingerprint] = pin.anchor_fingerprints(pem.decode())
+    assert fingerprint == lab.made.fingerprint.upper() == trust.pem_fingerprint(pem.decode())
+    assert f"host pve at 127.0.0.1:{lab.made.port}, its anchor (its node's certificate) pinned" in shown
+    assert f"verified against 1 certificate: SHA-256 {fingerprint}; the certificate it presents" in shown
     record.write(paths.home(REPO), record.first(OTHER))
     refused(f"holds the fleet {OTHER} already, and the export is the fleet {fleet}'s", confirm=fleet)
     shutil.rmtree(paths.fleet_dir(paths.home(REPO)))
@@ -157,23 +172,138 @@ def test_list_prints_the_fleet_s_id_and_writes_nothing(lab, capsys, monkeypatch)
     assert (_snapshot(lab.home), lab.requests()) == (before, sent)
 
 
-def test_a_newer_format_is_refused_and_its_staging_leaves_the_home_as_it_was(home) -> None:
+def _found(fleet: str, named: str, stores: dict[str, int] | None = None) -> importing.Export:
+    """An export of fleet whose fleet.json names named, at stores."""
+    document = {"format": record.FORMAT, "fleet": named, "stores": dict(stores or record.first(named).stores)}
+    return importing.Export(fleet, "now", None, {record.FILE: json.dumps(document).encode()}, Secret("unused"))
+
+
+def test_a_newer_format_or_another_fleet_s_record_is_refused_and_its_staging_leaves_the_home_as_it_was(home) -> None:
     where = paths.home(REPO)
     newer = {**record.first(OTHER).stores, "vault": record.KNOWN["vault"] + 1}
-    document = {"format": record.FORMAT, "fleet": OTHER, "stores": newer}
-    found = importing.Export(OTHER, "now", None, {record.FILE: json.dumps(document).encode()}, Secret("unused"))
     home.mkdir(exist_ok=True)
     before = _snapshot(home)
-    with pytest.raises(importing.Refused) as refused, importing.staged(where, found) as staged:
-        importing.held(staged, found)
-    assert f"where this program reads {record.KNOWN['vault']} at most" in str(refused.value)
-    assert _snapshot(home) == before
+    for found, said in (
+        (_found(OTHER, OTHER, newer), f"where this program reads {record.KNOWN['vault']} at most"),
+        (_found(OTHER, ANOTHER), f"names the fleet {OTHER}, and its {record.FILE} the fleet {ANOTHER}"),
+    ):
+        with pytest.raises(importing.Refused) as refused, importing.staged(where, found) as staged:
+            importing.held(staged, found)
+        assert said in str(refused.value)
+        assert _snapshot(home) == before
 
 
-def test_the_fingerprint_shown_is_trust_s_for_the_same_certificate(pki) -> None:
-    pem = Path(pki["cert"]).read_text()
-    assert importing.fingerprint_of(pem) == trust.pem_fingerprint(pem)
-    assert importing.fingerprint_of("no certificate") == ""
+def test_a_staging_folder_no_live_import_holds_is_swept_and_a_held_one_kept(home) -> None:
+    import fcntl
+
+    where = paths.home(REPO)
+    stale, live, other = (home / f"{paths.STAGED_PREFIX}{name}" for name in ("stale", "live", "x"))
+    for folder in (stale / "fleet", live):
+        folder.mkdir(parents=True)
+    (stale / "fleet" / record.FILE).write_text("{}")
+    other.write_text("a file of the prefix is never a staging folder")
+    (home / "kept").mkdir()
+    handle = os.open(live, os.O_RDONLY)
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with importing.staged(where, _found(OTHER, OTHER)) as staged:
+            assert sorted(each.name for each in home.iterdir()) == sorted(
+                [live.name, other.name, "kept", staged.root.name]
+            )
+    finally:
+        os.close(handle)
+    assert sorted(each.name for each in home.iterdir()) == sorted([live.name, other.name, "kept"])
+
+
+def _exported(lab: Lab, target: Path, change=None, passphrase: str | None = None) -> None:
+    """The fleet of lab's file exported again, its members changed by change where given, sealed with passphrase or
+    to this computer's key: written into a folder of the test's own outside the home, then exported from there."""
+    keep = target.with_suffix(".members")
+    keep.mkdir()
+    members = export.read(lab.file.read_bytes(), [Secret(str(lab.mine))], lambda: None)
+    staged = {name: data for name, data in members.items() if name not in importing.NOT_STAGED}
+    if change is not None:
+        change(staged)
+    staging = paths.staging(paths.home(REPO), keep)
+    importing._members_written(staging, staged)
+    key = Secret(members[export.KEY].decode().strip())
+    if passphrase is not None:
+        export.write(staging, key, target, passphrase=Secret(passphrase))
+    else:
+        export.write(staging, key, target, recipient=str(lab.mine.to_public()))
+
+
+def _host(staged: dict[str, bytes], anchor: str | None, **fields: object) -> None:
+    """pve's host.yml given fields (None takes one out), and its anchor replaced, or taken out with None."""
+    host = yaml.safe_load(staged[f"hosts/pve/{hosts.HOST_FILE}"])
+    for name, value in fields.items():
+        host.pop(name, None) if value is None else host.update({name: value})
+    staged[f"hosts/pve/{hosts.HOST_FILE}"] = yaml.safe_dump(host).encode()
+    staged.pop(f"hosts/pve/{hosts.STAGED}", None)
+    staged.pop(f"hosts/pve/{hosts.ANCHOR}")
+    if anchor is not None:
+        staged[f"hosts/pve/{hosts.ANCHOR}"] = anchor.encode()
+
+
+def test_every_certificate_of_an_anchor_is_shown_as_its_context_loads_it(lab, tmp_path, pki, capsys, monkeypatch):
+    # Review 347's probe: a CA of another's before the fake's own in a ca anchor, its line ends CRLF.
+    monkeypatch.setattr(vaultkey, "undumpable", lambda: None)
+    other = proxmox_pki(tmp_path / "other", key_usage=True)
+    both = (other["ca"] + pki["ca"]).replace("\n", "\r\n")
+    target = tmp_path / "two-cas.age"
+    _exported(lab, target, lambda staged: _host(staged, both, trust_kind="ca", fingerprint=None))
+    assert _imported(import_=str(target), list=True) == EXITS["done"]
+    out = capsys.readouterr().out
+    shown = [trust.pem_fingerprint(each) for each in (other["ca"], pki["ca"])]
+    pinned = f"its anchor (its CA) pinned, verified against 2 certificates: SHA-256 {shown[0]}, SHA-256 {shown[1]}"
+    assert pinned + "\n" in out, out
+    assert pin.anchor_fingerprints(both) == tuple(shown)
+
+
+def test_a_host_with_no_anchor_is_read_over_this_computer_s_authorities_its_name_checked(
+    lab, tmp_path, pki, capsys, monkeypatch
+) -> None:
+    monkeypatch.setattr(vaultkey, "undumpable", lambda: None)
+    target, fleet, where = tmp_path / "no-anchor.age", lab.made.fleet, paths.home(REPO)
+    _exported(lab, target, lambda staged: _host(staged, None, trust_kind=None, fingerprint=None))
+    mark_pool(lab.made.base, OTHER)
+    for client, said in (
+        (None, "could not be read"),
+        (pki["ca"], f"the host pve's pool {ENGINE_POOL}: the pool's mark names another fleet, {OTHER}"),
+    ):
+        if client is not None:
+            (tmp_path / "ca.pem").write_text(client)
+            paths.client_file(where).write_text(f"tls_ca_file: {tmp_path / 'ca.pem'}\n")
+        before = _snapshot(lab.home)
+        assert _imported(import_=str(target), confirm=fleet) == EXITS["refused"]
+        out, err = capsys.readouterr()
+        assert said in err and "no anchor in the export" in out, (out, err)
+        assert _snapshot(lab.home) == before
+
+
+def test_a_refused_write_leaves_the_home_but_its_fleet_lock_on_both_key_roads(lab, monkeypatch) -> None:
+    where = paths.home(REPO)
+    members = export.read(lab.file.read_bytes(), [Secret(str(lab.mine))], lambda: None)
+    staged = {name: data for name, data in members.items() if name not in importing.NOT_STAGED}
+    found = importing.Export(lab.made.fleet, "now", None, staged, Secret(members[export.KEY].decode().strip()))
+
+    def fails(*_args: object, **_kwargs: object) -> None:
+        raise sealed.Refused("error: the reseal failed here")
+
+    monkeypatch.setattr(sealed, "reseal", fails)
+    for own in (Secret(str(lab.mine)), None):
+        if own is None:
+            paths.key_file(where).unlink()
+        before = _snapshot(lab.home)
+        with importing.staged(where, found) as staging, pytest.raises(importing.Refused, match="the reseal failed"):
+            importing.written(where, staging, found, own, paths.key_file(where), "aw init --import x", os.environ)
+        assert _snapshot(lab.home) == before
+    # A fleet folder that came while the import was asking: refused again under the lock.
+    record.write(where, record.first(OTHER))
+    before = _snapshot(lab.home)
+    with importing.staged(where, found) as staging, pytest.raises(importing.Refused, match=f"the fleet {OTHER}"):
+        importing.written(where, staging, found, None, paths.key_file(where), "aw init --import x", os.environ)
+    assert _snapshot(lab.home) == before
 
 
 def test_aw_init_import_writes_the_folder_sealed_to_this_computer_s_key_with_the_file_s_certificates(lab) -> None:
@@ -201,7 +331,7 @@ def test_at_a_terminal_the_passphrase_and_the_yes_are_typed_and_a_key_is_made(la
     ask = (export.ASK.encode(), b"before you answer y [y/N]")
     typed: list[int] = []
     sent = lab.requests()
-    _exported_with_passphrase(lab, passphrase_file)
+    _exported(lab, passphrase_file, passphrase=PASSPHRASE)
     paths.key_file(where).unlink()
 
     def act(_chunk: bytes, output: bytes, master: int, _process) -> None:
@@ -220,12 +350,20 @@ def test_at_a_terminal_the_passphrase_and_the_yes_are_typed_and_a_key_is_made(la
     assert stat.S_IMODE(os.stat(paths.key_file(where)).st_mode) == 0o600
 
 
-def _exported_with_passphrase(lab: Lab, target: Path) -> None:
-    """The fleet of lab's file exported again, sealed with the passphrase: its members written into a folder of the
-    test's own outside the home, then exported from there."""
-    keep = lab.home.parent / "first"
-    keep.mkdir()
-    members = export.read(lab.file.read_bytes(), [Secret(str(lab.mine))], lambda: None)
-    staging = paths.staging(paths.home(REPO), keep)
-    importing._members_written(staging, members)
-    export.write(staging, Secret(members[export.KEY].decode().strip()), target, passphrase=Secret(PASSPHRASE))
+@pytest.mark.parametrize("stop", ["ctrl-backslash", "SIGHUP", "SIGTERM"])
+def test_a_quit_a_hang_up_or_a_terminate_at_the_question_is_a_ctrl_c_and_leaves_nothing(lab, stop) -> None:
+    # Review 347's finding 1: each of the three signals before the run, at the [y/N] question.
+    before, sent, stopped = _snapshot(lab.home), lab.requests(), []
+
+    def act(_chunk: bytes, output: bytes, master: int, process) -> None:
+        if not stopped and QUESTION in output:
+            stopped.append(stop)
+            if stop == "ctrl-backslash":
+                os.write(master, b"\x1c")
+            else:
+                process.send_signal(getattr(signal, stop))
+
+    status, output = aw_at_a_terminal("init", "--import", str(lab.file), home=lab.home, act=act, timeout=60)
+    assert (status, stopped) == (EXITS["cancelled"], [stop]), output
+    assert b"Nothing is imported." in output
+    assert (_snapshot(lab.home), lab.requests()) == (before, sent)
