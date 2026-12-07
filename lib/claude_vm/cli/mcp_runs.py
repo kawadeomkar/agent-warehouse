@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, TypeGuard
 
 from claude_vm.cli import mcp_backend
+from claude_vm.cli.started import held as folder_held
 from claude_vm.mcp import cancels
 from claude_vm.mcp.results import ERROR_ROOM, LIMIT, WARNINGS, capped, error_result, text_result
 from claude_vm.runs import job as jobs
@@ -32,7 +33,6 @@ SERVER = "AGENT_WAREHOUSE_MCP_SERVER"
 CODE = "AGENT_WAREHOUSE_MCP_CODE"
 FOLDER = "AGENT_WAREHOUSE_MCP_FOLDER"
 SOURCE_TOOLS = ("deploy", "code")
-CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 RUNNING = ("running", "cancelling")
 SUCCEEDED = "succeeded"
 POLL = 0.5
@@ -308,13 +308,11 @@ def branch_refusal(server: Any) -> str:
 
 
 def session_folder(tool: str, environ: Mapping[str, str]) -> str:
-    """Where tool's run starts and carries its repository from: for SOURCE_TOOLS the calling session's folder,
-    CLAUDE_PROJECT_DIR, while it and its real path are absolute paths to a folder with no control character; "" for
-    every other tool and any other folder, whose run starts in the checkout and carries none (§16.3)."""
+    """The folder tool's run carries its repository from, named to it in FOLDER: for SOURCE_TOOLS the calling
+    session's folder, CLAUDE_PROJECT_DIR, where cli/started.py's held holds it; "" for every other tool and any other
+    folder, whose run carries none (§16.3)."""
     folder = environ.get("CLAUDE_PROJECT_DIR", "") if tool in SOURCE_TOOLS else ""
-    if not os.path.isabs(folder) or CONTROL.search(folder) or not os.path.isdir(folder):
-        return ""
-    return "" if CONTROL.search(os.path.realpath(folder)) else folder
+    return folder if folder_held(folder) else ""
 
 
 def install_refusal(path: str, checkout: Path, python: str) -> str:
@@ -340,19 +338,17 @@ def install_refusal(path: str, checkout: Path, python: str) -> str:
     )
 
 
-def _child(
-    server: Any, argv: list[str], env: dict[str, str], out: int, *, pass_fds: tuple[int, ...] = (), cwd: str = ""
-) -> Any:
-    """argv started as one of the server's children: in cwd, else the checkout, in a session of its own, standard
-    input /dev/null, the signals at their defaults, its standard output and error out, and pass_fds, where given, at
-    their numbers."""
+def _child(server: Any, argv: list[str], env: dict[str, str], out: int, *, pass_fds: tuple[int, ...] = ()) -> Any:
+    """argv started as one of the server's children: in the checkout, in a session of its own, standard input
+    /dev/null, the signals at their defaults, its standard output and error out, and pass_fds, where given, at their
+    numbers."""
     import subprocess
 
     from claude_vm.mcp.jobs import default_signals
 
     return subprocess.Popen(
         argv,
-        cwd=cwd or server.config.checkout,
+        cwd=server.config.checkout,
         env=env,
         stdin=subprocess.DEVNULL,
         stdout=out,
@@ -443,7 +439,7 @@ async def _started(
     folder = session_folder(tool, server.environ)
     given = {**server.env(), SERVER: server.backend.server_id, CODE: str(pass_fds[0])}
     given |= {FOLDER: folder} if folder else {}
-    process = _child(server, argv, given, subprocess.PIPE, pass_fds=pass_fds, cwd=folder)
+    process = _child(server, argv, given, subprocess.PIPE, pass_fds=pass_fds)
     held = threading.Lock()
     kept: dict[str, Any] = {}
 

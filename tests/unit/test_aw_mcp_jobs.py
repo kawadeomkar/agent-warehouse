@@ -783,12 +783,13 @@ def test_code_s_session_is_a_transcript_of_the_calling_project_written_just_now(
     assert world.notes("program") == []
 
 
-def test_deploy_and_code_start_in_the_session_s_folder_and_carry_from_it_and_every_other_tool_in_the_checkout(
+def test_every_child_starts_in_the_checkout_and_deploy_and_code_carry_from_the_session_s_folder_named_to_them(
     world, tmp_path_factory
 ) -> None:
     # main's 428e1a00, carried over the program: the run's source is the session's folder, as at a terminal, and a
-    # folder whose name opens a template is carried as any other (the owner's answer of 2026-12-06). The stand-in's
-    # checkout is the world's folder, so the session's is outside it.
+    # folder whose name opens a template is carried as any other (the owner's answer of 2026-12-06); the child starts
+    # in the checkout, so the launcher takes the server's python3 (review 356's H1). The session's folder is outside
+    # the stand-in's checkout, the world's folder.
     project = tmp_path_factory.mktemp("session") / "{{ 6 * 7 }}"
     project.mkdir()
     subprocess.run(["git", "init", "-q", str(project)], env={**os.environ, **GIT_ENV}, check=True, capture_output=True)
@@ -798,7 +799,7 @@ def test_deploy_and_code_start_in_the_session_s_folder_and_carry_from_it_and_eve
     assert [result.is_error for result in results] == [False] * 3, [_text(result) for result in results]
     real, checkout = os.path.realpath(project), os.path.realpath(world.checkout)
     starters = [(note["cwd"], note["folder"]) for note in world.notes("program") if "--detach" in note["argv"]]
-    assert starters == [(real, str(project))] * 2 + [(checkout, None)], starters
+    assert starters == [(checkout, str(project))] * 2 + [(checkout, None)], starters
     assert [(note["verb"], note["source"]) for note in world.notes("run")] == [
         ("code", [real, "elsewhere"]),
         ("deploy", [real, "elsewhere"]),

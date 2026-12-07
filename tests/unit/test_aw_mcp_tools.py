@@ -9,8 +9,8 @@ a tool does not take is tried as an argument and refused before any child starts
 with a space is one argument word, and a verb's word that starts with - is refused, while an option's value that does
 is one word, --long=value. A schema is valid JSON Schema of exact types, each pattern the table's, anchored whole; its
 descriptions are the table's sentences said; and a call's arguments are held by the one check before the printer.
-Where each run's child starts (cli/mcp_runs.py's session_folder: deploy's and code's in the session's folder, every
-other in the checkout), and install's refusal of a virtualenv on the recorded PATH the server does not run on
+The folder each run carries from (cli/mcp_runs.py's session_folder: deploy's and code's the session's folder, every
+other none), and install's refusal of a virtualenv on the recorded PATH the server does not run on
 (install_refusal), each a table in this process.
 """
 
@@ -509,7 +509,9 @@ def test_deploy_and_code_carry_from_the_session_s_folder_alone(tmp_path: Path) -
     odd = tmp_path / "odd\x1bname"
     odd.mkdir()
     (tmp_path / "to-odd").symlink_to(odd)
-    for given in ("", "relative/my-app", str(tmp_path / "gone"), str(odd), f"{folder}\x7f", str(tmp_path / "to-odd")):
+    (tmp_path / "linked\x1bname").symlink_to(folder)
+    refused = [str(tmp_path / name) for name in ("gone", "odd\x1bname", "to-odd", "linked\x1bname")]
+    for given in ("", "relative/my-app", f"{folder}\x7f", *refused):
         assert mcp_runs.session_folder("code", {"CLAUDE_PROJECT_DIR": given}) == "", repr(given)
     assert mcp_runs.session_folder("code", {}) == ""
     # The owner's answer of 2026-12-06: a folder whose path, or what it resolves to, opens a template is carried as any
