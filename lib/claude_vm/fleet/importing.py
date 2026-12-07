@@ -228,58 +228,97 @@ def _held_folder(root: Path) -> tuple[Path, int]:
     raise OSError(f"no staging folder of its own could be made in {_said(root)}")
 
 
+class Interrupts:
+    """The import's one handler of SIGINT, SIGTERM, SIGHUP and SIGQUIT, set once by taken() in the main thread, the
+    handlers found put back at its end (§16.9): the first is a Ctrl-C (KeyboardInterrupt), those after it none, one
+    ignored on the way in stays ignored. Within held() it only takes note, and the first noted is raised as the
+    outermost hold ends, as the run's ladder holds its own (runs/attached.py's _held)."""
+
+    SIGNALS = ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT")
+
+    def __init__(self) -> None:
+        self.found: dict[int, Any] = {}
+        self.holding = 0
+        self.noted: list[int] = []
+        self.came = False
+
+    @contextlib.contextmanager
+    def taken(self) -> Iterator[Interrupts]:
+        import signal
+        import threading
+
+        self.noted.clear()
+        self.came = False
+        if threading.current_thread() is threading.main_thread():
+            for name in self.SIGNALS:
+                number = getattr(signal, name)
+                if signal.getsignal(number) is not signal.SIG_IGN:
+                    self.found[number] = signal.signal(number, self._handled)
+        try:
+            yield self
+        finally:
+            while self.found:
+                number, handler = self.found.popitem()
+                signal.signal(number, signal.SIG_DFL if handler is None else handler)
+
+    def _handled(self, signum: int, _frame: object) -> None:
+        if self.holding:
+            self.noted.append(signum)
+            return
+        self._raised()
+
+    def _raised(self) -> None:
+        if not self.came:
+            self.came = True
+            raise KeyboardInterrupt
+
+    @contextlib.contextmanager
+    def held(self) -> Iterator[None]:
+        self.holding += 1
+        try:
+            yield
+        finally:
+            self.holding -= 1
+            if not self.holding and self.noted:
+                self.noted.clear()
+                self._raised()
+
+
+INTERRUPTS = Interrupts()
+
+
 @contextlib.contextmanager
 def staged(home: paths.Home, found: Export) -> Iterator[paths.Home]:
     """found's files written into a new folder in home's root (paths.staging), locked as its own, with this computer's
     client.yml beside them for the readers, for the block; the folder taken out at its end, and each folder made for it
-    above, with the signals that end a run held off until it is gone."""
+    above. Its making and its removal are each held whole (INTERRUPTS.held): a signal is raised once either ends."""
     from claude_vm.runs import locks
 
     missing = _missing(home.root)
     folder, handle = None, None
     try:
-        files.folder(home.root)
-        folder, handle = _held_folder(home.root)
-    except (files.Unsafe, OSError) as error:
-        _taken_out(None, missing)
-        raise Refused(sentence(error) if isinstance(error, files.Unsafe) else f"error: {error}: {NOTHING}") from None
-    try:
-        where = paths.staging(home, folder)
-        _members_written(where, found.members)
-        client = paths.client_file(home)
-        if os.path.isfile(client) and not os.path.islink(client):
-            _new(paths.client_file(where), client.read_bytes(), paths.FILE_MODE)
-        yield where
-    except OSError as error:
-        staging = f"the export's files could not be staged in {_said(folder)} ({error})"
-        raise Refused(f"error: {staging}: {NOTHING}") from None
+        with INTERRUPTS.held():
+            try:
+                files.folder(home.root)
+                folder, handle = _held_folder(home.root)
+            except (files.Unsafe, OSError) as error:
+                said_error = sentence(error) if isinstance(error, files.Unsafe) else f"error: {error}: {NOTHING}"
+                raise Refused(said_error) from None
+        try:
+            where = paths.staging(home, folder)
+            _members_written(where, found.members)
+            client = paths.client_file(home)
+            if os.path.isfile(client) and not os.path.islink(client):
+                _new(paths.client_file(where), client.read_bytes(), paths.FILE_MODE)
+            yield where
+        except OSError as error:
+            staging = f"the export's files could not be staged in {_said(folder)} ({error})"
+            raise Refused(f"error: {staging}: {NOTHING}") from None
     finally:
-        with _signals_held():
+        with INTERRUPTS.held():
             _taken_out(folder, missing)
-            locks.folder_let_go(handle)
-
-
-@contextlib.contextmanager
-def _signals_held() -> Iterator[None]:
-    """SIGINT, SIGTERM, SIGHUP and SIGQUIT held off for the block, so that none stops it halfway: the first that came is
-    raised again at its end, to the handler found; one ignored stays ignored. By their handlers, not the thread's mask,
-    since Python runs each handler in the main thread whichever thread the signal reached; there alone."""
-    import signal
-    import threading
-
-    came: list[int] = []
-    found: dict[int, Any] = {}
-    if threading.current_thread() is threading.main_thread():
-        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
-            if signal.getsignal(number) is not signal.SIG_IGN:
-                found[number] = signal.signal(number, lambda number, _frame: came.append(number))
-    try:
-        yield
-    finally:
-        for number, handler in found.items():
-            signal.signal(number, signal.SIG_DFL if handler is None else handler)
-        if came:
-            signal.raise_signal(came[0])
+            if handle is not None:
+                locks.folder_let_go(handle)
 
 
 def _taken_out(folder: Path | None, missing: Sequence[Path]) -> None:
@@ -378,24 +417,27 @@ def written(
     command: str,
     environ: Mapping[str, str],
 ) -> list[str]:
-    """where's fleet folder renamed into home's, its vault sealed first to own, or to a key make_key writes at place,
-    under home's fleet lock, home held to have no fleet folder again; then client.yml's current host, where none is set
-    and the fleet has one host. What was written, as lines say it. Refused, nothing left of it, where it cannot be."""
+    """where's fleet folder renamed into home's, its vault sealed first to own, or to a key make_key writes at place
+    (the key's making and the rename each whole under the run's HOLD), under home's fleet lock, home held to have no
+    fleet folder again; then client.yml's current host, where none is set and the fleet has one host. What was written,
+    as lines say it. Refused, nothing left of it, where it cannot be: a made key goes, but beside a fleet folder."""
     from claude_vm.runs import locks
+    from claude_vm.runs.whole import HOLD
 
-    made, renamed = False, False
+    made = False
     try:
         with locks.exclusive(paths.state(home), command):
             present(home, found.fleet)
             try:
                 key = own
                 if key is None:
-                    key, made = vaultkey.make_key(place, undone=True), True
+                    with HOLD:
+                        key, made = vaultkey.make_key(place, undone=True), True
                 sealed.reseal(where, found.key, key, then=lambda: None)
-                os.rename(paths.fleet_dir(where), paths.fleet_dir(home))
-                renamed = True
+                with HOLD:
+                    os.rename(paths.fleet_dir(where), paths.fleet_dir(home))
             except BaseException:
-                if made and not renamed:
+                if made and not os.path.lexists(paths.fleet_dir(home)):
                     with contextlib.suppress(OSError):
                         os.unlink(place)
                 raise

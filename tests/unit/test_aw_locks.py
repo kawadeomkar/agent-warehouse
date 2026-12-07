@@ -1173,8 +1173,12 @@ def test_a_run_whose_directory_cannot_be_made_says_what_its_drop_left(start, sta
 # ---------------------------------------------------------------- take, as a run's own process asks it ----
 
 
-def test_a_child_is_never_handed_one_of_the_run_s_locks(own_job, state) -> None:
+def test_a_child_is_never_handed_one_of_the_run_s_locks(own_job, state, tmp_path) -> None:
     locks.take(own_job, "machines", [("pve", "alpha")], "machine")
+    # init --import's staging folder, held by its lock file (locks.folder_held).
+    staged = tmp_path / "staged"
+    staged.mkdir()
+    folder = locks.folder_held(staged)
 
     async def handed_each() -> set[str]:
         ctx = SimpleNamespace(job=own_job, emit=own_job.emit, cancelled=asyncio.Event())
@@ -1197,10 +1201,15 @@ def test_a_child_is_never_handed_one_of_the_run_s_locks(own_job, state) -> None:
                 refused.add(name)
         return refused
 
-    assert asyncio.run(handed_each()) == {
+    try:
+        handed = asyncio.run(handed_each())
+    finally:
+        locks.folder_let_go(folder)
+    assert handed == {
         "the lock of the fleet",
         "the lock of alpha on pve",
         "the lock of the section template-pve",
+        f"the lock of the folder {staged}",
     }
     assert locks.locks_held.__module__ in {holder.__module__ for holder in children.HOLDERS}
 

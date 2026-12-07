@@ -858,18 +858,21 @@ the staged files, over TLS pinned to the export's anchor where it carries one, a
 said as the host's administrator's to put right (the tokens were made again), then its pool's mark, held to the
 manifest's fleet with `controller=none` (`mark.refusal`); every host is read before any is checked. Then, as `init`'s
 run, each is checked as `init --check` checks it, writing nothing; the staged vault is sealed in place to this
-computer's key, or to one `vaultkey.make_key` writes where it has none (taken out again where the write fails), and the
-fleet folder renamed into its place, under the fleet's lock, the home held once more to have none. client.yml's current
-host is set where none is and the fleet has one host. It says whether this computer's public key is in
-`vm_ssh_public_keys` and prints `deploy --only ssh-config`'s line. Before the run and after it, the first SIGQUIT,
-SIGHUP or SIGTERM is taken as a Ctrl-C, those after it as none, and one ignored on the way in stays ignored; in the run
-the ladder takes them, and the staged folder is the run's own (`runs.Draft`'s `own_dir`), removed at its end, a signal's
-end included. The staged folder is held by its import (a lock file in it, `runs/locks.py`'s `folder_held`), and it and
-each folder made above it go on every way out, removed with those signals and SIGINT held off. A staged folder no live
+computer's key, or to one `vaultkey.make_key` writes where it has none (taken out again where the write fails and no
+fleet folder is there; its making and the rename each whole under the run's `HOLD`, so that an end at once lands after
+either), and the fleet folder renamed into its place, under the fleet's lock, the home held once more to have none.
+client.yml's current host is set where none is and the fleet has one host. It says whether this computer's public key is
+in `vm_ssh_public_keys` and prints `deploy --only ssh-config`'s line. From the file's opening, one handler takes SIGINT,
+SIGQUIT, SIGHUP and SIGTERM (`importing.INTERRUPTS`): the first as a Ctrl-C, those after it as none, and one ignored on
+the way in stays ignored; while the staged folder is made, and again while it is removed, it only takes note, and raises
+the first noted once that is done, so neither stops halfway. In the run the ladder takes them, and the staged folder is
+the run's own (`runs.Draft`'s `own_dir`), removed at its end, a signal's end included. The staged folder is held by its
+import (a lock file in it, `runs/locks.py`'s `folder_held`), and it and each folder made above it go on every way out. A
+signal once the fleet folder is written says the fleet is imported, never that nothing is. A staged folder no live
 import holds, which only a kill no handler sees leaves (SIGKILL, a crash of the interpreter), is swept at the next
-import, before a fleet folder there refuses it. So a refusal leaves the home byte for byte as it was, but for the home's
-fleet lock, `state/locks/fleet` and the folders that hold it, which a refusal at the write leaves: they are the home's
-own, which another run may hold or wait on, never the import's to take out (the coordinator's ruling, 2026-12-06).
-`init.5` keeps `--confirm` and `--list` beside `--import`, and `init.6` keeps `--import` from init's other options and
-`--detach`. `tests/unit/test_aw_fleet_import.py` holds it, against the fake Proxmox API serving the pool's mark over TLS
-with a certificate of the test's own.
+import, before a fleet folder there refuses it. So a refusal leaves the home byte for byte as it was, but for a stale
+staging folder the sweep took out and the home's fleet lock, `state/locks/fleet` and the folders that hold it, which a
+refusal at the write leaves: they are the home's own, which another run may hold or wait on, never the import's to take
+out (the coordinator's ruling, 2026-12-06). `init.5` keeps `--confirm` and `--list` beside `--import`, and `init.6`
+keeps `--import` from init's other options and `--detach`. `tests/unit/test_aw_fleet_import.py` holds it, against the
+fake Proxmox API serving the pool's mark over TLS with a certificate of the test's own.

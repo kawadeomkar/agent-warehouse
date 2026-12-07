@@ -1,14 +1,16 @@
 """The kernel's file locks a run holds: the fleet's, each machine's by its host and its name, and the short sections it
 waits for (docs/architecture/engine.md §16.8).
 
-Every lock is `fcntl.flock` on a file of the state folder's `locks/` (fleet/paths.py's `locks_dir`), opened here alone
-at mode 0600, never through a link, and kept open for as long as it is held. As Python opens every descriptor, no child
+Every lock is `fcntl.flock` on a file of the state folder's `locks/` (fleet/paths.py's `locks_dir`), but a folder's
+(`FOLDER_LOCK`, in the folder it holds: init --import's staging folder), opened here alone at mode 0600, never through
+a link, and kept open for as long as it is held. As Python opens every descriptor, no child
 inherits one, and the one way a run starts a child refuses one (runs/children.py's HOLDERS reads `locks_held`). The
 kernel lets a lock go when the process that holds it ends, however it ends: nothing is ever released by hand, nothing
 is left to clear, and no pid or process's start is read to decide a lock. That rests on one rule: a lock file is never
 removed, nor `locks/`, nor the state folder that holds it, and every cleanup keeps `locks/` (a few empty files). A
 flock is held on the file, not its name: once a file is unlinked under its holder, the next run makes a new one of the
-same name and takes the same lock beside the first. Nothing here removes one. The files:
+same name and takes the same lock beside the first. Nothing here removes one; a folder's goes with its folder, removed
+by its holder alone (the import's own removal, or the ladder's of the run's `own_dir`). The files of `locks/`:
 
 - `fleet`: shared by a run that names machines, exclusive for one that names none, and for `exclusive`.
 - `machine-<host>@<name>`, one for each machine, exclusive: `<host>` is the Proxmox host's name, or for an adopted
@@ -516,12 +518,18 @@ def folder_held(folder: str | os.PathLike[str]) -> int | None:
     """folder held by a lock file made in it (FOLDER_LOCK: a file's, as a folder's flock holds nothing on macOS's NFS),
     taken exclusively without waiting and kept until folder_let_go: init --import's staging folder, which its sweep
     takes out only where none holds it. The descriptor, None where another, or this process, holds it; never handed to
-    a child. OSError as opening or locking it raises (a folder gone, a link, no locks on its filesystem)."""
-    path = Path(folder) / FOLDER_LOCK
-    if _holding(path) is not None:
-        return None
-    held = _open(path)
+    a child. OSError as opening or locking it raises (a folder gone, a link at the folder or its file, no locks)."""
+    where = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
+        if _holding(Path(folder) / FOLDER_LOCK) is not None:
+            return None
+        made = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC
+        held = os.open(FOLDER_LOCK, made, paths.FILE_MODE, dir_fd=where)
+    finally:
+        os.close(where)
+    try:
+        if stat.S_IMODE(os.fstat(held).st_mode) != paths.FILE_MODE:
+            os.fchmod(held, paths.FILE_MODE)
         if not _try(held, fcntl.LOCK_EX):
             _close(held)
             return None

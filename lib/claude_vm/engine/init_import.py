@@ -1,7 +1,8 @@
 """init --import's handler (§16.9): the export opened and staged by fleet/importing.py, its hosts shown, the yes taken,
 then each host read over TLS pinned to its anchor where the export carries one (its version, then its pool's mark),
 and, as init's run, its checks run as init --check runs them and the fleet's folder renamed into its place. No request
-is sent before the yes, and a refusal leaves the home as it was but for the home's fleet lock."""
+is sent before the yes, and a refusal leaves the home as it was but for the home's fleet lock and a stale staging
+folder swept."""
 
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from claude_vm.schema import printer
 from claude_vm.schema.printer import said
 from claude_vm.schema.words import EXITS, PLACEHOLDER, Line
 from claude_vm.secret import Secret
+from claude_vm.text import plain_text
 
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 NOTHING = importing.NOTHING
@@ -33,46 +35,15 @@ TOKEN = (
 )
 UNREAD = "error: the host {name}'s API at {where} could not be read ({why}): {nothing}"
 CHECKED = "The checks of {name}, as init --check runs them:"
+WRITTEN = (
+    "Interrupted once the fleet was written: it is imported, in {folder}; the lines that follow the write, of this"
+    " computer's key and of the aliases, were not said"
+)
 
 
 def _refused(sentence: str) -> int:
     print(f"error: {sentence.removeprefix('error: ')}", file=sys.stderr)
     return EXITS["refused"]
-
-
-class _AsCtrlC:
-    """The first SIGQUIT, SIGHUP or SIGTERM raised as a KeyboardInterrupt, as a Ctrl-C is, and those after it taken as
-    none, for the block, the handlers found put back at its end; one ignored on the way in stays ignored. The run's
-    ladder takes them for the run and puts these back after it, so the staging folder goes on each. Main thread only."""
-
-    SIGNALS = ("SIGQUIT", "SIGHUP", "SIGTERM")
-
-    def __init__(self) -> None:
-        self.found: dict[int, Any] = {}
-        self.came = False
-
-    def __enter__(self) -> _AsCtrlC:
-        import signal
-        import threading
-
-        if threading.current_thread() is threading.main_thread():
-            for name in self.SIGNALS:
-                number = getattr(signal, name)
-                if signal.getsignal(number) is not signal.SIG_IGN:
-                    self.found[number] = signal.signal(number, self._once)
-        return self
-
-    def _once(self, _number: int, _frame: object) -> None:
-        if not self.came:
-            self.came = True
-            raise KeyboardInterrupt
-
-    def __exit__(self, *exc: object) -> None:
-        import signal
-
-        while self.found:
-            number, handler = self.found.popitem()
-            signal.signal(number, signal.SIG_DFL if handler is None else handler)
 
 
 def _asked_passphrase(fd: int | None) -> Secret | None:
@@ -193,18 +164,24 @@ def init_import(run: Any, **values: Any) -> int:
         return _refused(said(NO_YES, {**filled, "nothing": NOTHING}))
     environ = dict(os.environ)
     command = printer.line("init", {"import_": given}, refused=False)
+    home: paths.Home | None = None
+    absent = False
     try:
         vaultkey.undumpable()
         home = paths.home(PROGRAM_ROOT, environ)
         data = importing.source(Path(os.path.abspath(os.path.expanduser(given))))
         own, place = importing.own_key(home, environ)
-        with _AsCtrlC():
+        with importing.INTERRUPTS.taken():
             found = importing.opened(data, [] if own is None else [own], lambda: _asked_passphrase(fd))
             importing.swept(home.root)
             importing.present(home, found.fleet)
+            absent = True
             return _staged(home, found, given, (fd, confirm, listing), (own, place), command, values)
     except KeyboardInterrupt:
-        print(NOTHING[0].upper() + NOTHING[1:] + ".", file=sys.stderr)
+        if absent and home is not None and os.path.lexists(paths.fleet_dir(home)):
+            print(WRITTEN.format(folder=plain_text(str(paths.fleet_dir(home)))), file=sys.stderr)
+        else:
+            print(NOTHING[0].upper() + NOTHING[1:] + ".", file=sys.stderr)
         return EXITS["cancelled"]
     except (importing.Refused, vaultkey.Failed, locks.Held) as refused:
         return _refused(str(refused))
