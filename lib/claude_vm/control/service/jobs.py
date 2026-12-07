@@ -1,0 +1,383 @@
+"""Jobs in the service's store: a job-starting call admitted in one transaction that checks its locks and writes
+the job, its lock rows and its audit row; a repeat of its request_id answered with that job; a job closed from its
+exit record or its unit, never its row alone; and one follower that relays a job's numbered events from a sequence
+number, as notices on a connection and in the service's own process (docs/architecture/engine.md §16.11)."""
+
+from __future__ import annotations
+
+import enum
+import functools
+import json
+import os
+import secrets
+import sqlite3
+import time
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Final, Protocol
+
+from claude_vm import store
+from claude_vm.control import names
+from claude_vm.control.service import api
+from claude_vm.runs import job as runs
+from claude_vm.schema import patterns
+
+if TYPE_CHECKING:
+    import asyncio
+
+    from claude_vm.control.service.store import Store
+
+FOLLOW: Final = "job.follow"
+EVENT: Final = "job.event"
+END: Final = "job.ended"
+UNKNOWN: Final = "job.unknown"
+REQUEST_ID: Final = "request_id"
+VALIDATE_ONLY: Final = "validate_only"
+EVENTS: Final = "events.jsonl"
+INPUTS: Final = "inputs.json"
+FOLDER_MODE: Final = 0o770
+INPUTS_MODE: Final = 0o640
+STEP: Final = 0.25
+LOST: Final = "lost"
+OPEN: Final = ("admitted", "running", "cancelling")
+ENDED: Final = (*runs.OUTCOMES, LOST)
+STATES: Final = (*OPEN, *ENDED)
+_IN_OPEN: Final = f"state IN ({', '.join('?' * len(OPEN))})"
+
+
+class Mode(enum.StrEnum):
+    """How a job holds a resource: shared with other shared holders, or exclusive of every other."""
+
+    SHARED = "shared"
+    EXCLUSIVE = "exclusive"
+
+
+Locks = Mapping[str, Mode]
+
+
+@dataclass(frozen=True)
+class Plan:
+    """What a job-starting operation's arguments ask for: its lock set, named whole, each resource with its mode, and
+    the stages its job runs."""
+
+    locks: Callable[[Mapping[str, object]], Locks]
+    stages: Callable[[Mapping[str, object]], Sequence[str]]
+
+
+@dataclass(frozen=True)
+class Act:
+    """An act on a job as its audit row records it: the asking device's row and the caller's role (None for the
+    service's own), the method, the job (None where none was made), and the outcome: admitted, a refusal's code, or
+    the state the job ended in."""
+
+    device: int | None
+    role: str | None
+    method: str
+    job: str | None
+    outcome: str
+
+
+Audit = Callable[[sqlite3.Connection, Act], None]
+
+
+class Starter(Protocol):
+    """Starts a job admitted, its inputs in its folder, and says whether its unit still lives."""
+
+    async def start(self, job: str, folder: Path) -> None: ...
+
+    async def alive(self, job: str) -> bool: ...
+
+
+@dataclass(frozen=True)
+class Notice:
+    """One event of a job's event file: its sequence number and the event."""
+
+    seq: int
+    event: Mapping[str, object]
+
+
+@dataclass(frozen=True)
+class _Taken:
+    job: str
+    state: str
+    made: bool
+
+
+@dataclass(frozen=True)
+class _Refusal:
+    code: str
+    facts: Mapping[str, str]
+
+
+def _now() -> int:
+    return int(time.time())
+
+
+class Jobs:
+    """The jobs of store, each with its folder under folder, started by starter; audit writes an act's row in the act's
+    own transaction; step is how long an open job's watch and a follower wait before they look again."""
+
+    def __init__(
+        self,
+        store: Store,
+        starter: Starter,
+        audit: Audit,
+        folder: Path | str = names.JOBS_STATE,
+        step: float = STEP,
+        clock: Callable[[], int] = _now,
+    ) -> None:
+        self.store = store
+        self.starter = starter
+        self.audit = audit
+        self.folder = Path(folder)
+        self.step = step
+        self.clock = clock
+        self._watching: dict[str, asyncio.Task[None]] = {}
+
+    def operation(self, method: str, verb: str | None, plan: Plan) -> api.Operation:
+        """A job-starting operation: its verb's arguments, a request_id and validate_only."""
+        own = {REQUEST_ID: api.Own("value", api._ID.fullmatch), VALIDATE_ONLY: api.Own("flag")}
+        return api.Operation(method, verb, functools.partial(self._asked, method, plan), own=own)
+
+    def follower(self) -> api.Operation:
+        """job.follow: a job's events past after sent as notices on the caller's connection, then its end."""
+        own = {"id": api.Own("value", functools.partial(patterns.full, "job_id"), True), "after": api.Own("counted")}
+        refusals = {UNKNOWN: api.Error(api.LIVE, "no job of that ID")}
+        return api.Operation(FOLLOW, None, self._follow, refusals, own)
+
+    async def state(self, job: str) -> str | None:
+        """The job's state as its row holds it; None where there is no such job."""
+        row = await self.store.read(functools.partial(_state, job))
+        return None if row is None else row[0]
+
+    async def recover(self) -> dict[str, str]:
+        """Each job the service's last run left open settled from its exit record or its unit, and watched while its
+        unit lives: the state of each, by its ID."""
+        states: dict[str, str] = {}
+        for job in await self.store.read(_open):
+            ended = await self.settle(job)
+            if ended is None:
+                await self.store.write(functools.partial(_running, job))
+                self._watch(job)
+            states[job] = ended or "running"
+        return states
+
+    async def settle(self, job: str) -> str | None:
+        """The state the job ended in, closed where its exit record says how it ended or its unit is gone (lost where
+        neither); None while its unit lives and it has no exit record."""
+        ended = _exit(self.folder / job)
+        if ended is None:
+            if await self.starter.alive(job):
+                return None
+            ended = _exit(self.folder / job) or LOST
+        await self.store.write(functools.partial(_close, self.audit, job, ended, self.clock()))
+        return ended
+
+    async def follow(self, job: str, after: int = 0) -> AsyncIterator[Notice]:
+        """Each event of the job numbered past after, in order and once, as its job appends it, until the job has ended
+        and every event written before its end is said; a line is said once its newline is written."""
+        import asyncio
+
+        path = self.folder / job / EVENTS
+        read, torn, last = 0, b"", after
+        while True:
+            ended = await self.state(job) not in OPEN
+            chunk = _tail(path, read)
+            read += len(chunk)
+            *lines, torn = (torn + chunk).split(b"\n")
+            for line in lines:
+                notice = _notice(line)
+                if notice is not None and notice.seq > last:
+                    last = notice.seq
+                    yield notice
+            if ended:
+                return
+            await asyncio.sleep(self.step)
+
+    async def aclose(self) -> None:
+        """Every watch of an open job ended; the jobs stay as they are, for the next start's recover."""
+        import asyncio
+
+        watching = list(self._watching.values())
+        for task in watching:
+            task.cancel()
+        await asyncio.gather(*watching, return_exceptions=True)
+
+    async def _asked(self, method: str, plan: Plan, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        given = {name: value for name, value in arguments.items() if name not in (REQUEST_ID, VALIDATE_ONLY)}
+        locks = dict(plan.locks(given))
+        if arguments.get(VALIDATE_ONLY) is True:
+            return await self._validated(caller, locks, list(plan.stages(given)))
+        request = arguments.get(REQUEST_ID)
+        if not isinstance(request, str):
+            raise api.Refused(f"{method}.{REQUEST_ID}:type")
+        job = secrets.token_hex(runs.ID_HEX // 2)
+        said = json.dumps(given, sort_keys=True, separators=(",", ":"))
+        admit = functools.partial(_admit, self.audit, job, method, said, request, locks, caller, self.clock())
+        taken = await self.store.write(admit)
+        if isinstance(taken, _Refusal):
+            raise api.Refused(taken.code, **taken.facts)
+        if not taken.made:
+            return {"id": taken.job, "state": taken.state}
+        try:
+            folder = self.folder / job
+            os.mkdir(folder, FOLDER_MODE)
+            inputs = json.dumps({"method": method, "arguments": given}, sort_keys=True, indent=2)
+            store.replace(folder / INPUTS, f"{inputs}\n", mode_if_new=INPUTS_MODE)
+            await self.starter.start(job, folder)
+        except Exception:
+            self._watch(job)
+            raise
+        await self.store.write(functools.partial(_running, job))
+        self._watch(job)
+        return {"id": job, "state": "running"}
+
+    async def _validated(self, caller: api.Caller, locks: Locks, stages: list[str]) -> object:
+        checked = await self.store.read(functools.partial(_checked, caller, locks))
+        if isinstance(checked, _Refusal):
+            raise api.Refused(checked.code)
+        said = [{"resource": resource, "mode": str(mode)} for resource, mode in sorted(locks.items())]
+        return {"locks": said, "refusals": checked, "stages": stages}
+
+    async def _follow(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        job, after = arguments["id"], arguments.get("after", 0)
+        if caller.notices is None:
+            raise api.Refused("method.not_admitted")
+        if not isinstance(job, str) or not isinstance(after, int) or await self.state(job) is None:
+            raise api.Refused(UNKNOWN)
+        caller.notices.run(self._relay(job, after, caller.notices))
+        return {"id": job, "after": after}
+
+    async def _relay(self, job: str, after: int, notices: api.Notices) -> None:
+        async for notice in self.follow(job, after):
+            if not await notices.send(EVENT, {"id": job, "seq": notice.seq, "event": dict(notice.event)}):
+                return
+        await notices.send(END, {"id": job, "state": await self.state(job)})
+
+    def _watch(self, job: str) -> None:
+        import asyncio
+
+        if job not in self._watching:
+            task = asyncio.create_task(self._watched(job))
+            self._watching[job] = task
+            task.add_done_callback(lambda _: self._watching.pop(job, None))
+
+    async def _watched(self, job: str) -> None:
+        import asyncio
+
+        while await self.settle(job) is None:
+            await asyncio.sleep(self.step)
+
+
+def _exit(folder: Path) -> str | None:
+    outcome = runs.Job(folder).read().get("outcome")
+    return outcome if isinstance(outcome, str) and outcome in runs.OUTCOMES else None
+
+
+def _tail(path: Path, start: int) -> bytes:
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(start)
+            return handle.read()
+    except FileNotFoundError:
+        return b""
+
+
+def _constant(name: str) -> object:
+    raise ValueError(name)
+
+
+def _notice(line: bytes) -> Notice | None:
+    try:
+        event = json.loads(line, parse_constant=_constant)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(event, dict):
+        return None
+    seq = event.pop("seq", None)
+    if not isinstance(seq, int) or isinstance(seq, bool) or seq < 1:
+        return None
+    return Notice(seq, event)
+
+
+def _state(job: str, connection: sqlite3.Connection) -> tuple[str] | None:
+    return connection.execute("SELECT state FROM jobs WHERE id = ?", (job,)).fetchone()
+
+
+def _open(connection: sqlite3.Connection) -> list[str]:
+    return [row[0] for row in connection.execute(f"SELECT id FROM jobs WHERE {_IN_OPEN} ORDER BY id", OPEN)]
+
+
+def _running(job: str, connection: sqlite3.Connection) -> None:
+    connection.execute("UPDATE jobs SET state = 'running' WHERE id = ? AND state = 'admitted'", (job,))
+
+
+def _asker(caller: api.Caller, connection: sqlite3.Connection) -> tuple[int | None, bool]:
+    if caller.device is None:
+        return None, True
+    row = connection.execute("SELECT id, revoked_at FROM devices WHERE name = ?", (caller.device,)).fetchone()
+    return (None, False) if row is None else (row[0], row[1] is None)
+
+
+def _holders(locks: Locks, connection: sqlite3.Connection) -> list[str]:
+    held: list[str] = []
+    for resource, mode in sorted(locks.items()):
+        query = "SELECT job FROM job_locks WHERE resource = ?"
+        if mode is not Mode.EXCLUSIVE:
+            query += " AND mode = 'exclusive'"
+        held += [row[0] for row in connection.execute(f"{query} ORDER BY job LIMIT 1", (resource,))]
+    return held
+
+
+def _checked(caller: api.Caller, locks: Locks, connection: sqlite3.Connection) -> list[dict[str, str]] | _Refusal:
+    if not _asker(caller, connection)[1]:
+        return _Refusal("method.not_admitted", {})
+    return [{"code": "lock.held", "holder": holder} for holder in dict.fromkeys(_holders(locks, connection))]
+
+
+def _admit(
+    audit: Audit,
+    job: str,
+    method: str,
+    arguments: str,
+    request: str,
+    locks: Locks,
+    caller: api.Caller,
+    now: int,
+    connection: sqlite3.Connection,
+) -> _Taken | _Refusal:
+    device, admitted = _asker(caller, connection)
+    role = None if caller.role is None else str(caller.role)
+
+    def refused(code: str, **facts: str) -> _Refusal:
+        audit(connection, Act(device, role, method, None, code))
+        return _Refusal(code, facts)
+
+    if not admitted:
+        return refused("method.not_admitted")
+    made = connection.execute("SELECT id, kind, arguments, state FROM jobs WHERE request_id = ?", (request,)).fetchone()
+    if made is not None:
+        return _Taken(made[0], made[3], False) if made[1:3] == (method, arguments) else refused("request.reused")
+    held = _holders(locks, connection)
+    if held:
+        return refused("lock.held", holder=held[0])
+    connection.execute(
+        "INSERT INTO jobs (id, kind, state, device, request_id, arguments, created_at) "
+        "VALUES (?, ?, 'admitted', ?, ?, ?, ?)",
+        (job, method, device, request, arguments, now),
+    )
+    connection.executemany(
+        "INSERT INTO job_locks (job, resource, mode) VALUES (?, ?, ?)",
+        [(job, resource, str(mode)) for resource, mode in sorted(locks.items())],
+    )
+    audit(connection, Act(device, role, method, job, "admitted"))
+    return _Taken(job, "admitted", True)
+
+
+def _close(audit: Audit, job: str, state: str, now: int, connection: sqlite3.Connection) -> None:
+    row = connection.execute(f"SELECT kind FROM jobs WHERE id = ? AND {_IN_OPEN}", (job, *OPEN)).fetchone()
+    if row is not None:
+        connection.execute("UPDATE jobs SET state = ?, ended_at = ? WHERE id = ?", (state, now, job))
+        connection.execute("DELETE FROM job_locks WHERE job = ?", (job,))
+        audit(connection, Act(None, None, row[0], job, state))

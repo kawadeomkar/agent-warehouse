@@ -48,6 +48,10 @@ What a client must keep: every request has an ID, an integer within plus or minu
 and `._:-`, which the reply carries back, and a request without one is answered `request.invalid` with a null ID,
 where JSON-RPC 2.0 has a server not reply to a notification (every method of the service answers); a line holds one
 request, never a batch; and a member given twice, in the envelope or the arguments, is refused.
+An operation may take arguments of its own beside its verb's, each a string held to its form, a flag or a count, held as
+strictly and refused by its own codes: a job-starting operation's `request_id` and `validate_only`, and `job.follow`'s
+job and sequence number. The service sends a client a notification, a message of no ID, only on a connection that asked
+to follow a job, each line whole between the replies, and none once that connection ends.
 
 Admission is `lib/claude_vm/control/service/admission.py`. A connection to the API's socket is admitted by the account
 of its peer, which the kernel recorded when it connected (`SO_PEERCRED` on Linux, `LOCAL_PEERCRED` on macOS, where the
@@ -62,8 +66,8 @@ page, in the service's own process, is admitted by its session's device to the p
 but the four kinds of thing the page may not call (what needs the administrator's credential, the first device's
 enrolment and an export's import, what carries a secret or a code, the computer's own features), written as data beside
 the table and refused by the one dispatch, so that a bug in the page's handling runs in the process that refuses it.
-The page and the bridge hold no method of no verb but `hello`: one that a person sends is put into their sets by the
-card that adds it, and a job's, root's and an enrolment's never are.
+The page holds no method of no verb but `hello`, and the bridge's computers and agents `hello` and `job.follow`: one
+that a person sends is put into their sets by the card that adds it, and a job's, root's and an enrolment's never are.
 Each refusal of admission is answered `method.not_admitted` and given to the API's audit. A revoke marks the device,
 closes its open connections, a connection being its device's from before its attach reads the store (an attach whose
 connection closed meanwhile admits nothing), and only then has the bridge's key file rewritten without its line. From
@@ -86,3 +90,20 @@ writes. A backup is the connection's own copy into a scratch file, synced, check
 renamed over the last, its folder synced after; a scratch copy a killed backup left, and its journal, are removed by
 the next. An open that is cancelled closes what it opened on the store's thread, the loop never waiting for it, and a
 close that is cancelled still closes the connection (`tests/unit/test_control_store.py`).
+
+Jobs are `lib/claude_vm/control/service/jobs.py`. A job-starting call names its whole lock set (a machine's identity
+exclusively, a host's template shared by a clone and exclusive for a rebuild), and one transaction of the store reads
+the asking device again and refuses it where it is revoked, answers a repeat of the call's `request_id` with the job
+already made and refuses one with other arguments (`request.reused`), refuses a conflict at once with the holder's job
+(`lock.held`), and writes the job, its lock rows and its audit row, all of them or none: so there is no lock order, no
+queue and no deadlock, and a partial unique index on a resource held exclusively refuses a second holder in the store
+itself. `validate_only` returns the locks, the refusals from live state and the stages, and writes nothing. A job's
+inputs are written into its folder in the jobs' state directory before it is started, through a `Starter` (the job's
+unit). A job ends, its state set and its lock rows deleted in one transaction, from its exit record, the base's
+`job.json` ([§16.8](8-runs.md)), or, where it has none, from its unit, `lost` where the unit is gone too: its outcome
+is never taken from its row alone, and at the service's start each job its last run left open is closed so, or watched
+while its unit lives. One follower reads a job's numbered event file from a sequence number, a line once its newline is
+written, each event once and in order, until the job has ended and every event before its end is said. It serves the
+page's stream in the service's process, with no bounded wait over a socket, and a bridge's connection through
+`job.follow`, as notices (`job.event`, then `job.ended`), so a client that follows again from the last number it drew
+misses nothing and sees nothing twice (`tests/unit/test_control_jobs.py`).

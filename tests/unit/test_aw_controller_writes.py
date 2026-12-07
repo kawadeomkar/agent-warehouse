@@ -46,6 +46,7 @@ WRITES = re.compile(
 # A file of the new engine that writes nothing on this computer though WRITES finds it, and why.
 NOT_HERE: dict[str, str] = {
     "lib/claude_vm/control/service/store.py": "the service's store and its backups, on the control VM alone (L3)",
+    "lib/claude_vm/control/service/jobs.py": "a job's folder and its inputs, on the control VM alone (L5)",
 }
 # The launcher at the checkout's top, which is shell: MADE_BY reads it, WRITES does not.
 LAUNCHER = REPO / "aw"

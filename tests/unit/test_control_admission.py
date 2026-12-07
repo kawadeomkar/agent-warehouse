@@ -34,13 +34,14 @@ from claude_vm.schema.words import VERBS
 NOW = 1_000_000
 ME = os.getuid()
 PERSONS = ["cancel", "deploy", "destroy", "hello", "login", "logs", "settings", "status"]
+FOLLOWS = sorted([*PERSONS, "job.follow"])
 # The whole table, by role and device kind, over a registry of an operation for every verb of the table of verbs (each
 # its method named for its verb) and scheduler.kick. (service, None) is the page.
 TABLE = {
     ("root", None): ["hello", "scheduler.kick"],
     ("job", None): ["hello"],
-    ("bridge", "computer"): PERSONS,
-    ("bridge", "agent"): PERSONS,
+    ("bridge", "computer"): FOLLOWS,
+    ("bridge", "agent"): FOLLOWS,
     ("bridge", "editor"): ["hello"],
     ("service", None): PERSONS,
 }

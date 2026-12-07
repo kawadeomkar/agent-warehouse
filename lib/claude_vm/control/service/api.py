@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control.names import Role
@@ -41,6 +41,8 @@ SEALED: Final = -32004
 _METHOD = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*")
 _ID = re.compile(r"[A-Za-z0-9._:-]{1,64}")
 _ID_MOST = 2**53
+_OWN = re.compile(r"[a-z][a-z0-9_]*")
+_OWN_KINDS = frozenset({"value", "flag", "counted"})
 _MEMBERS = frozenset({"jsonrpc", "id", "method", "params"})
 _NEEDED = frozenset({"jsonrpc", "id", "method"})
 _TYPES = {"value": "a string", "flag": "true or false", "repeatable": "a list of strings", "counted": "a whole number"}
@@ -63,6 +65,7 @@ ERRORS: Final[Mapping[str, Error]] = {
     "method.unknown": Error(NO_METHOD, "no such method"),
     "method.not_admitted": Error(NO_METHOD, "a method this caller is not admitted to"),
     "lock.held": Error(LOCKED, "a lock the request takes is held by another run", ("holder",)),
+    "request.reused": Error(LIVE, "a request_id the service has taken already, with other arguments"),
     "approval.required": Error(APPROVAL, "the request waits for a person's approval", ("approval",)),
     "store.sealed": Error(SEALED, "the store is sealed"),
     "internal": Error(INTERNAL, "the service failed to answer"),
@@ -78,15 +81,50 @@ class Refused(Exception):
         self.facts = facts
 
 
+class Notices:
+    """A connection's notifications to its client, each a JSON-RPC message of no ID written whole between the replies,
+    and the tasks that send them, which end with the connection."""
+
+    def __init__(self, writer: asyncio.StreamWriter) -> None:
+        self._writer = writer
+        self._tasks: set[asyncio.Task[None]] = set()
+
+    async def send(self, method: str, params: Mapping[str, object]) -> bool:
+        """Whether the notification was written whole: False once its connection is closing or lost."""
+        if self._writer.is_closing():
+            return False
+        message = {"jsonrpc": JSONRPC, "method": method, "params": params}
+        said = json.dumps(message, allow_nan=False, separators=(",", ":"))
+        try:
+            self._writer.write(f"{said}\n".encode())
+            await self._writer.drain()
+        except ConnectionError:
+            return False
+        return True
+
+    def run(self, sending: Coroutine[object, object, None]) -> None:
+        """sending run beside the connection's requests, until it returns or the connection ends."""
+        import asyncio
+
+        task = asyncio.create_task(sending)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    def end(self) -> None:
+        for task in self._tasks:
+            task.cancel()
+
+
 @dataclass(frozen=True)
 class Caller:
     """Who sent a request, as admission states it: the methods it is admitted to, the peer's uid and role where it came
-    on the socket, and the device it is where one was stated."""
+    on the socket, the device it is where one was stated, and its connection's notifications where it has one."""
 
     methods: frozenset[str]
     uid: int | None = None
     role: Role | None = None
     device: str | None = None
+    notices: Notices | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -102,15 +140,26 @@ Audit = Callable[[Caller, str, str], Awaitable[None]]
 
 
 @dataclass(frozen=True)
+class Own:
+    """An argument an operation takes of its own, beside its verb's: a "value", a string held passes; a "flag"; or a
+    "counted", a whole number from 0 below 2**53; and whether a request must give it."""
+
+    kind: str
+    held: Callable[[str], object] | None = None
+    needed: bool = False
+
+
+@dataclass(frozen=True)
 class Operation:
     """An operation of the registry: its method; the verb of the table whose options and words are its arguments, or
-    None for none; its handler, given the arguments decoded and the caller; and the codes it refuses with from live
-    state, each with its error."""
+    None for none; its handler, given the arguments decoded and the caller; the codes it refuses with from live state,
+    each with its error; and the arguments it takes of its own, by name."""
 
     method: str
     verb: str | None
     handler: Handler
     refusals: Mapping[str, Error] = field(default_factory=dict[str, Error])
+    own: Mapping[str, Own] = field(default_factory=dict[str, Own])
 
 
 class Api:
@@ -139,6 +188,10 @@ class Api:
                 raise ValueError(f"no method of its own: {operation.method!r}")
             if operation.verb is not None and operation.verb not in VERBS:
                 raise ValueError(f"no verb of the table: {operation.verb!r}")
+            if any(not _OWN.fullmatch(name) or item.kind not in _OWN_KINDS for name, item in operation.own.items()):
+                raise ValueError(f"an argument of {operation.method}'s own is out of its form")
+            if operation.verb is not None and operation.own.keys() & _fields(VERBS[operation.verb]).keys():
+                raise ValueError(f"an argument of {operation.method}'s own is its verb's")
             if any(error.number != LIVE for error in operation.refusals.values()):
                 raise ValueError(f"a refusal of {operation.method} is not live state's")
             arguments = _arguments(operation)
@@ -216,8 +269,11 @@ async def serve(sock: socket.socket, api: Api, admit: Admit) -> asyncio.Server:
     import socket
 
     async def connected(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        notices = Notices(writer)
         try:
             caller = await admit(reader, writer)
+            if caller is not None:
+                caller = replace(caller, notices=notices)
             while caller is not None:
                 try:
                     line = await reader.readuntil(b"\n")
@@ -239,6 +295,7 @@ async def serve(sock: socket.socket, api: Api, admit: Admit) -> asyncio.Server:
         except ConnectionError:
             return
         finally:
+            notices.end()
             writer.close()
 
     return await asyncio.start_unix_server(
@@ -355,6 +412,10 @@ def _arguments(operation: Operation) -> dict[str, Error]:
         f"{method}:object": Error(ARGUMENTS, "the arguments are not a JSON object"),
         f"{method}:unknown": Error(ARGUMENTS, "an argument the method does not take"),
     }
+    for name, own in operation.own.items():
+        codes[f"{method}.{name}:type"] = Error(ARGUMENTS, f"{name} is to be {_TYPES[own.kind]}")
+        if own.kind != "flag":
+            codes[f"{method}.{name}:value"] = Error(ARGUMENTS, f"{name} is not a value {method} takes")
     if operation.verb is None:
         return codes
     row = VERBS[operation.verb]
@@ -373,18 +434,34 @@ def _decode(operation: Operation, params: object) -> dict[str, object]:
     members = _members(params)
     if members is None:
         raise Refused(f"{method}:object")
-    if operation.verb is None:
-        if members:
-            raise Refused(f"{method}:unknown")
-        return members
-    row = VERBS[operation.verb]
-    fields = _fields(row)
-    if any(name not in fields for name in members):
+    fields: dict[str, Option | Words] = {} if operation.verb is None else _fields(VERBS[operation.verb])
+    if any(name not in fields and name not in operation.own for name in members):
         raise Refused(f"{method}:unknown")
-    given = {name: value for name, value in members.items() if value is not None}
+    own = _owned(operation, members)
+    if operation.verb is None:
+        return own
+    row = VERBS[operation.verb]
+    given = {name: value for name, value in members.items() if value is not None and name not in operation.own}
     if check.check(row.name, given) is None and all(_one_name(fields[name], given[name]) for name in given):
-        return given
+        return {**given, **own}
     raise Refused(_why(method, row, fields, given))
+
+
+def _owned(operation: Operation, members: Mapping[str, object]) -> dict[str, object]:
+    method = operation.method
+    for name, item in operation.own.items():
+        if name not in members:
+            if item.needed:
+                raise Refused(f"{method}.{name}:type")
+            continue
+        value = members[name]
+        if not _typed(item.kind, value):
+            raise Refused(f"{method}.{name}:type")
+        if item.kind == "counted" and isinstance(value, int) and not 0 <= value < _ID_MOST:
+            raise Refused(f"{method}.{name}:value")
+        if isinstance(value, str) and item.held is not None and not item.held(value):
+            raise Refused(f"{method}.{name}:value")
+    return {name: members[name] for name in operation.own if name in members}
 
 
 def _why(method: str, row: Verb, fields: Mapping[str, Option | Words], given: Mapping[str, object]) -> str:

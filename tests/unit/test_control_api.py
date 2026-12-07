@@ -329,6 +329,7 @@ CLASSES = {
     "method.unknown": api.NO_METHOD,
     "method.not_admitted": api.NO_METHOD,
     "lock.held": api.LOCKED,
+    "request.reused": api.LIVE,
     "approval.required": api.APPROVAL,
     "store.sealed": api.SEALED,
     "internal": api.INTERNAL,
@@ -354,11 +355,54 @@ def test_the_table_holds_each_class_and_an_operation_s_arguments_are_refused_as_
         pytest.param((api.Operation("x", None, _echo, {"x.taken": api.Error(api.LOCKED, "taken")}),), id="no-live"),
         pytest.param((api.Operation("x", None, _echo, {"internal": api.Error(api.LIVE, "taken")}),), id="code-taken"),
         pytest.param((api.Operation("x", None, _echo, {"x:unknown": api.Error(api.LIVE, "taken")}),), id="own-code"),
+        pytest.param((api.Operation("x", None, _echo, own={"A": api.Own("flag")}),), id="own-out-of-form"),
+        pytest.param((api.Operation("x", None, _echo, own={"a": api.Own("list")}),), id="own-of-no-kind"),
+        pytest.param((api.Operation("deploy", "deploy", _echo, own={"names": api.Own("flag")}),), id="own-the-verb-s"),
     ],
 )
 def test_a_registry_out_of_its_rules_is_refused(operations: tuple[api.Operation, ...]) -> None:
     with pytest.raises(ValueError):
         api.Api(RELEASE, operations)
+
+
+OWN = {
+    "key": api.Own("value", lambda value: value.isalpha(), needed=True),
+    "quick": api.Own("flag"),
+    "after": api.Own("counted"),
+}
+OWNS = [
+    pytest.param({"key": "a"}, {"key": "a"}, id="taken"),
+    pytest.param({"key": "a", "quick": True, "after": 0, "names": ["alpha"]}, None, id="taken-beside-the-verb-s"),
+    pytest.param({"names": ["alpha"]}, "deploy.key:type", id="needed"),
+    pytest.param({"key": None}, "deploy.key:type", id="null"),
+    pytest.param({"key": "a1"}, "deploy.key:value", id="not-held"),
+    pytest.param({"key": "a", "quick": 1}, "deploy.quick:type", id="flag-a-number"),
+    pytest.param({"key": "a", "after": True}, "deploy.after:type", id="counted-a-flag"),
+    pytest.param({"key": "a", "after": -1}, "deploy.after:value", id="counted-below-0"),
+    pytest.param({"key": "a", "after": 2**53}, "deploy.after:value", id="counted-past-its-most"),
+    pytest.param({"key": "a", "other": 1}, "deploy:unknown", id="unknown"),
+    pytest.param({"key": "a", "names": ["alpha,"]}, "deploy.names:value", id="the-verb-s-still-held"),
+]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("params", "said"), OWNS)
+async def test_an_operation_s_own_arguments_are_decoded_strictly_beside_its_verb_s(
+    params: Mapping[str, object], said: object
+) -> None:
+    served = api.Api(RELEASE, (api.Operation("deploy", "deploy", _echo, own=OWN),))
+    reply = await served.dispatch(api.Request("deploy", params), api.Caller(frozenset({"deploy"})))
+    if isinstance(said, str):
+        assert reply == {"error": served.error(said)}
+    else:
+        assert reply == {"result": said or params}
+    assert {code for code in served.errors if code.split(":")[0] in {"deploy.key", "deploy.quick", "deploy.after"}} == {
+        "deploy.key:type",
+        "deploy.key:value",
+        "deploy.quick:type",
+        "deploy.after:type",
+        "deploy.after:value",
+    }
 
 
 def test_an_operation_s_live_refusals_join_the_table() -> None:
