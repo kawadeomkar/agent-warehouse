@@ -45,6 +45,9 @@ FACTS = {
 FORBIDDEN = {"inventory_hostname", "inventory_hostname_short", "hostvars", "groups", "group_names", "vars"}
 FORBIDDEN |= {"play_hosts"}
 TESTED = ("when", "until", "failed_when", "changed_when")
+# The prefixes of the names Ansible makes itself: facts injected as variables, connection, inventory, play and role
+# variables, each a value of the machine or the run, never one the key holds (review 337, Later 1).
+MADE_BY_ANSIBLE = ("ansible_", "inventory_", "play_", "role_")
 # Each name an image option's default may read that is no option of the entry point, by the option whose default reads
 # it, with why. Only an option image_options records (its default reads no fact) is here: the key holds its value as
 # resolved, so a VM whose name differs resolves another value, and clones the base.
@@ -186,6 +189,30 @@ def _lookups(tree: jinja2.nodes.Node, files: Path, where: str) -> list[str]:
 
 
 @cache
+def _no_log() -> frozenset[str]:
+    """Every option of every role's entry points that is no_log."""
+    return frozenset(
+        name
+        for path in (REPO / "roles").glob("*/meta/argument_specs.yml")
+        for entry in (yaml.safe_load(path.read_text()).get("argument_specs") or {}).values()
+        for name, spec in (entry.get("options") or {}).items()
+        if spec.get("no_log")
+    )
+
+
+def _unlettable(name: str) -> str:
+    """Why name may never be let past the options by READ_BY_A_DEFAULT, '' where it may: one Ansible makes, a fact's
+    key, or a secret."""
+    if name.startswith(MADE_BY_ANSIBLE) or name in FORBIDDEN or name in MAGIC:
+        return "a name Ansible makes"
+    if name in FACTS:
+        return "a fact's key"
+    if name.startswith("vault_") or name in _no_log():
+        return "a secret"
+    return ""
+
+
+@cache
 def _guard(role: str) -> list[str]:
     """Every problem the static guard finds in the role's image entry point."""
     root = REPO / "roles" / role
@@ -232,6 +259,9 @@ def _found(role: str, defaults: dict, internals: dict, let: dict = READ_BY_A_DEF
     for name in sorted(options):
         past = {each for option, each in let if option == name}
         where = f"{role}: the default of the image option {name}"
+        refused = {each: why for each in sorted(past) if (why := _unlettable(each))}
+        problems += [f"{where}: {each} may not be let past the options, being {why}" for each, why in refused.items()]
+        past -= set(refused)
         for text, env in _expressions(defaults.get(name)):
             problems += _problems(text, allowed | past, root / "files", where, env)
     for path in paths:
@@ -311,6 +341,30 @@ def test_the_guard_holds_an_image_option_s_default_as_it_holds_the_entry_point(o
     problems = _dev_tools(option, default)
     assert problems and all(f"the default of the image option {option}" in each for each in problems), problems
     assert [each for each in problems if said in each], problems
+
+
+# Review 337, Later 1: a name the table lets through is a fleet's setting, never one of these kinds.
+@pytest.mark.parametrize(
+    "name",
+    [
+        "ansible_hostname",
+        "ansible_host",
+        "inventory_dir",
+        "play_hosts",
+        "role_path",
+        "groups",
+        "hostvars",
+        "architecture",
+        "common_user_password",
+        "vault_vm_password",
+    ],
+)
+def test_the_table_lets_no_name_ansible_makes_no_fact_and_no_secret_through(name):
+    root = REPO / "roles" / "dev_tools"
+    defaults = {**_yaml(root / "defaults" / "main.yml"), "dev_tools_rust_toolchain": "{{ " + name + " }}"}
+    let = {("dev_tools_rust_toolchain", name): "a name let for the test"}
+    problems = _found("dev_tools", defaults, _yaml(root / "vars" / "main.yml"), let=let)
+    assert [each for each in problems if f": {name} may not be let past the options, being " in each], problems
 
 
 def test_the_defaults_that_read_past_an_option_pass_by_the_rule_chosen_for_each():

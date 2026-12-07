@@ -1456,8 +1456,9 @@ trusted, so a mistake in it can leave a VM less ready, never wrong.
   reaches to that entry point's options, the role's internals that read only those, values the entry point makes
   itself (registers, facts it sets, loop variables), and the OS facts. Each `image` option's own default is held the
   same way, since the entry point reads it wherever it reads the option; a name a default reads past those is let
-  through by name alone, in the guard's `READ_BY_A_DEFAULT` with why, and only for an option `image_options` records,
-  whose value as resolved the key holds (`common_extra_packages`' `vm_extra_packages`). It fails on
+  through by name alone, in the guard's `READ_BY_A_DEFAULT` with why, only for an option `image_options` records,
+  whose value as resolved the key holds (`common_extra_packages`' `vm_extra_packages`), and never a name Ansible makes
+  (`ansible_`, `inventory_`, `play_`, `role_`, a magic variable), a fact's key or a secret. It fails on
   `inventory_hostname`, `hostvars`, `groups`, a vault name, a `no_log` option, and any lookup but a literal
   `ansible.builtin.file` of the role's own `files/`, which the digest hashes. No `image` option is `no_log`, and each role's `image_options` records exactly its
   `image` entry point's options, but those that read the VM's facts.

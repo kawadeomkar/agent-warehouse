@@ -459,6 +459,20 @@ def test_a_python3_that_does_not_run_the_bootstrap_is_refused(tmp_path, engine_g
 
 FLOOR_SAID = "its Python is 3.9.6, older than the helper's floor, Python 3.10"
 FLOOR_ALONE = "its Python is older than the helper's floor, Python 3.10"
+OLDER = """import builtins, sys
+sys.version_info = (3, 9, 6, "final", 0)
+parse = builtins.compile
+
+
+def compile(source, name, *rest, **named):
+    if name != "<helper>":
+        raise SyntaxError(name + ": a source of Python 3.10's, parsed by a 3.9")
+    return parse(source, name, *rest, **named)
+
+
+builtins.compile = compile
+exec(sys.argv[1])
+"""
 
 
 @pytest.mark.parametrize(
@@ -494,8 +508,11 @@ def test_the_floor_s_refusal_is_not_run_naming_the_floor_and_a_version_of_whole_
 def test_a_python3_below_the_floor_is_said_by_helper_before_any_source_is_compiled(tmp_path, engine_guard, job):
     alpha = _reached(tmp_path, engine_guard)
     (alpha.bin / "python3").unlink()
-    older = "import sys; sys.version_info = (3, 9, 6, 'final', 0); exec(sys.argv[1])"
-    _executable(alpha.bin / "python3", f'#!/bin/sh\nexec "{sys.executable}" -I -B -c "{older}" "$4"\n')
+    # A 3.9 as the helper meets one: its version, and its parser refusing a source of 3.10's, which compile stands for
+    # here, so that a refusal after the sources are compiled is never reached (review 337, Later 3).
+    older = alpha.directory / "older.py"
+    older.write_text(OLDER)
+    _executable(alpha.bin / "python3", f'#!/bin/sh\nexec "{sys.executable}" -I -B "{older}" "$4"\n')
     # The probe, as deploy and status read the states, the root's part left out.
     ask = {key: value for key, value in _asked(alpha).items() if key not in states.AS_ROOT}
     common = {"env": dict(os.environ), "python": "python3", "become_exe": "sudo"}

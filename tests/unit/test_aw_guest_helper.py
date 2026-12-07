@@ -720,6 +720,23 @@ def test_the_floor_is_the_python_the_helper_runs_on_and_refused_before_any_sourc
     assert bundle.script(["probe"], {}).split("\n", 3)[3].startswith(bundle.FLOOR_REFUSAL)
 
 
+# The first Python with -I and re.fullmatch, which the bootstrap and the installed program read with.
+FIRST_READ = (3, 4)
+
+
+def test_what_runs_before_the_refusal_is_read_by_every_python_from_3_4() -> None:
+    # Review 337, Later 4: a match indexed (3.6), an f-string (3.6) or json.loads of bytes (3.6) before the refusal
+    # would end a 3.4 or 3.5 in a TypeError, never the floor's sentence.
+    for text in (bundle.BOOTSTRAP, bundle.INSTALLED_RUN, bundle.FLOOR_REFUSAL):
+        tree = ast.parse(text, feature_version=FIRST_READ)
+        assert not [node for node in ast.walk(tree) if isinstance(node, ast.JoinedStr)], text
+        assert not [
+            node for node in ast.walk(tree) if isinstance(node, ast.Subscript) and _dotted(node.value) == "m"
+        ], text
+        loads = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and _dotted(node.func) == "json.loads"]
+        assert not [node for node in loads if _dotted(node.args[0]) == "s"], text
+
+
 @pytest.mark.parametrize(
     ("version", "said"),
     [

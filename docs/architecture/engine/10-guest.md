@@ -25,7 +25,8 @@ its end. What comes after the script is the verb's own standard input, which it 
 stopped (`sys.stdin.buffer`), never compiled with the script; no whole script is one line on standard error and exit
 status 2, nothing executed. A machine's Python older than the helper's floor, 3.10 (`FLOOR`, the Python
 `tests/unit/test_aw_guest_helper.py` runs the script on), is refused by the script's first lines (`FLOOR_REFUSAL`,
-written as every Python 3 parses it), before any source is compiled, since a source of 3.10's syntax fails a 3.9's
+written as every Python 3 parses it, and the bootstrap's and the installed program's reads as every Python from 3.4,
+the first to take `-I` and `re.fullmatch`), before any source is compiled, since a source of 3.10's syntax fails a 3.9's
 parser and a name it lacks fails only when a verb reaches it: one document, the version as three numbers and nothing
 else (`{"python": [3, 9, 6]}`), and exit status 3 (`BELOW`); the installed program refuses alike. `remote.py`'s
 `helper`, which every caller reaches the machine through, says it as a `NotRun` naming the floor and the version
