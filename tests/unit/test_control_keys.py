@@ -867,15 +867,17 @@ async def test_a_put_that_would_take_the_store_past_its_most_is_refused(
     monkeypatch.setattr(store, "MOST", 8192)
     folder = tmp_path / "keys"
     holder = _unsealed(folder)
-    codes = []
+    codes, unchanged = [], []
     for number in range(40):
+        before = (folder / store.FILE).read_bytes()
         reply = await _call(holder, BRIDGE, "secret.put", name=f"token@lab{number}", value=HOST_UUID)
         codes.append("ok" if "result" in reply else _code(reply))
-    kept = codes.index("store.full")
-    assert codes == ["ok"] * kept + ["store.full"] * (40 - kept) and kept > 2
-    assert len((folder / store.FILE).read_bytes()) <= 8192
+        unchanged.append((folder / store.FILE).read_bytes() == before)
+        assert len((folder / store.FILE).read_bytes()) <= 8192
+    assert set(codes) == {"ok", "store.full"} and codes[:3] == ["ok"] * 3
+    assert unchanged == [code == "store.full" for code in codes]
     loaded = store.Store.load(folder)
-    assert loaded is not None and len(loaded.names()) == kept
+    assert loaded is not None and len(loaded.names()) == codes.count("ok")
 
 
 @pytest.mark.anyio
