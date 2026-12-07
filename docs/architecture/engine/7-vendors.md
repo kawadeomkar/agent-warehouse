@@ -280,11 +280,12 @@ given, `Authorization: Bearer` with the token, a `Secret` the transport alone re
   of an unauthenticated address's sixty requests an hour. Each page asks for a hundred, GitHub's most, and the `Link`
   header's next page is followed only to the API's own scheme, host, port and path, held by its segments, none of
   them `.` or `..`, raw or escaped, or an escaped slash: anywhere else is `Unfollowed`, never asked, since the token
-  goes with every page; a thousand pages at most (`PAGES`). A repository whose full name is not an owner, a `/` and a
-  name, each held as a link's segment is, is no repository (`Malformed`), so its branches are never asked outside the
-  API's path; a caller's name with a `.` or `..` part is a `ValueError`. Every error of a listing names its own first
-  request, never a path or host a `Link` header gave, which is GitHub's words and may echo the token: a link the
-  standard library cannot split is `Unfollowed` too. `select` is the module's
+  goes with every page; a thousand pages at most (`PAGES`). A repository whose name, or full name's owner and name
+  either side of a `/`, is not of GitHub's characters (`[A-Za-z0-9._-]+`), or is `.` or `..`, or whose text holds a
+  lone surrogate, is no repository (`Malformed`), so its branches are never asked outside the API's path; so is an
+  account whose login is not. A caller's name with a `.` or `..` part is a `ValueError`. Every error of a listing names
+  its own first request, never a path or host a `Link` header gave, which is GitHub's words and may echo the token: a
+  link not in printable ASCII, or that the standard library cannot split, is `Unfollowed` too. `select` is the module's
   `filter_repos`: forks and archived ones out unless asked for, each kept with the module's fields and whether it is
   empty (never pushed to, or, asked only of one GitHub sizes at 0, with no branch: `/repos/<owner>/<name>/branches`),
   sorted by name in any case. An answer of the branches that is not a list of them leaves the repository to clone.
@@ -296,7 +297,10 @@ with GitHub's words (its JSON's `message`, else its status line's), the token st
 made plain, before they are cut; a 3xx is one, never followed. A 200 that is not the answer asked for, a page with an
 item that is not a repository among them, is `Malformed`, and never quoted. The transport's own errors pass as they
 are, a token with a newline its `NotMade`, nothing sent: the token is never read here to strip it, as the module strips
-it. Each error survives a copy and a pickle. The decisions are written three times until the cutover - today's module,
+it. Each public call is one boundary: GitHub's and the transport's errors leave it with no frame below the call's,
+and any other failure, a standard-library error on a value of GitHub's that would carry the value, is `Malformed`,
+naming the call's first request and the error's kind alone, raised outside the handler with no cause or context.
+Each error survives a copy and a pickle. The decisions are written three times until the cutover - today's module,
 the machine's listing (`guest/layer2/clones.py`'s `filter_repos`) and `select` - and
 `tests/unit/test_aw_github.py` holds the three equal, and today's module and the client equal on one fake.
 

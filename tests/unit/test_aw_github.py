@@ -21,6 +21,7 @@ import json
 import logging
 import pickle
 import ssl
+import urllib.parse
 from pathlib import Path
 
 import pytest
@@ -154,6 +155,11 @@ class _Answers:
 
     def close(self) -> None:
         pass
+
+
+def _below(error: BaseException) -> BaseException:
+    """error with its traceback from the call down, the test's own frame left out."""
+    return error.with_traceback(error.__traceback__.tb_next if error.__traceback__ else None)
 
 
 def _ok(body, link: str | None = None) -> Answer:
@@ -345,6 +351,10 @@ def test_a_listing_that_fails_is_reported() -> None:
         (_ok([repo("x", full_name="octo/../../login")]), Malformed, "not a page of repositories"),
         (_ok([repo("x", full_name="octo/..\\..\\login")]), Malformed, "not a page of repositories"),
         (_ok([repo("x", full_name="octo")]), Malformed, "not a page of repositories"),
+        # Of GitHub's characters alone: a lone surrogate's quote would raise an error that says the name.
+        (_ok([repo("x", full_name="octo/\ud800", size=0)]), Malformed, "not a page of repositories"),
+        (_ok([repo("x", full_name="octo/we ird")]), Malformed, "not a page of repositories"),
+        (_ok([repo("x", default_branch="\ud800")]), Malformed, "not a page of repositories"),
         (Unreachable("connection refused"), Unreachable, "connection refused"),
         (_ok(b"<html>captive portal</html>"), Malformed, "not a page of repositories"),
         (Answer(502, (), b"Bad Gateway", "Bad Gateway"), Refused, "with 502: Bad Gateway"),
@@ -355,8 +365,11 @@ def test_a_listing_that_fails_is_reported() -> None:
             client.repositories("octo")
         assert said in str(failed.value)
         assert "GET /users/octo/repos" in str(failed.value) or kind is Unreachable
-    client, _ = _stand_in(_ok([repo("x", full_name="octo/.github")]))
-    assert client.repositories("octo").total == 1
+    kept = ["octo/.github", "octo/.dotfiles", "octo/a..b", "Octo-Org/My.Repo_name-1"]
+    client, _ = _stand_in(_ok([repo("x", full_name=full_name) for full_name in kept]))
+    assert client.repositories("octo").total == 4
+    client, _ = _stand_in(_ok([repo("x", size=0)]), _ok([{"name": "\ud800"}]))
+    assert [found.empty for found in client.repositories("octo").repositories] == [False]
     for name in ("..", "../../login", "x/../..", "..\\x"):
         with pytest.raises(ValueError, match=r"no \. or \.\. part"):
             client.repositories(name)
@@ -522,6 +535,9 @@ def test_a_page_that_links_to_another_address_is_never_followed() -> None:
         "https://[api.github.test]/user/repos?page=2",
         "https://x@[api.github.test]/user/repos?page=2",
         "https://[::1]@api.github.test/user/repos?page=2",
+        # Not printable ASCII, as no header read from the wire is.
+        "https://api.github.test/user/repos?page=\ud800",
+        "https://api.github.test/user/repos?page=\x00",
     ]
     for link in elsewhere:
         client, answers = _stand_in(_ok({"login": "octo", "id": 1}), _ok([repo("one")], f'<{link}>; rel="next"'))
@@ -596,6 +612,57 @@ def test_each_error_survives_a_copy_and_a_pickle_and_says_its_sentence_once(erro
         assert type(again) is type(error) and str(again) == str(error) and again.args == error.args
 
 
+def test_a_failure_on_a_value_of_github_s_is_malformed_and_quotes_none_of_it(tmp_path, monkeypatch, caplog, capsys):
+    """Each place a value of GitHub's is read, made to raise a standard-library error that quotes the canary: every
+    public call that reaches it raises Malformed naming its first request, with no cause, context or frame below the
+    call's that holds it."""
+    places = [(github, name) for name in ("_json", "_next", "_split", "_segment", "_repository", "_account", "_text")]
+    places += [(github, name) for name in ("_name", "_count", "_words", "one_line", "select")]
+    places += [(urllib.parse, "quote"), (urllib.parse, "parse_qsl")]
+    octo = _ok({"login": "octo", "id": 1})
+    budget = _ok({"resources": {"core": {"limit": 60, "remaining": 60, "used": 0, "reset": 1}}})
+    pages = [_ok([repo("one")], f'<{API}/users/dev/repos?page=2>; rel="next"'), _ok([repo("two", size=0)]), _ok([])]
+    calls = [
+        (lambda client: client.repositories("dev", Secret(TOKEN)), [octo, *pages], "GET /user"),
+        (lambda client: client.user("dev"), [octo], "GET /users/dev"),
+        (lambda client: client.user("dev"), [Answer(403, (), b'{"message": "no"}', "Forbidden")], "GET /users/dev"),
+        (lambda client: client.account(Secret(TOKEN)), [octo], "GET /user"),
+        (lambda client: client.rate_limit(), [budget], "GET /rate_limit"),
+    ]
+    said: list[str] = []
+    for module, name in places:
+        original = getattr(module, name)
+
+        def quoting(*args, original=original, **kwargs):
+            if args[:1] == ("dev",):
+                return original(*args, **kwargs)
+            raise UnicodeEncodeError("utf-8", f"octo/{CANARY}\ud800", 34, 35, "surrogates not allowed")
+
+        monkeypatch.setattr(module, name, quoting)
+        malformed = []
+        for call, given, asked in calls:
+            client, _ = _stand_in(*given)
+            try:
+                call(client)
+            except (Malformed, Refused) as failed:
+                error = failed
+            else:
+                continue
+            if isinstance(error, Malformed):
+                assert str(error) == (
+                    f"GitHub answered {asked}, or a request after it, with what could not be read (UnicodeEncodeError)"
+                )
+                assert error.__cause__ is None and error.__context__ is None
+                malformed.append(name)
+            said += _said(_below(error), caplog, capsys)
+        monkeypatch.setattr(module, name, original)
+        assert malformed, name
+    written = tmp_path / "said.txt"
+    written.write_text("\n".join(said), errors="surrogatepass")
+    parts = {CANARY[at : at + 10] for at in range(len(CANARY) - 9)}
+    assert searched_for([CANARY, *parts], written) == []
+
+
 def test_the_token_appears_in_no_exception_log_line_or_repr(fake, tmp_path, caplog, capsys) -> None:
     """Against the fake and where GitHub's words echo it: every error, its traceback and its frames' names (but where
     the frames hold the peer's own words), every log line, what was printed, and the repr of the client and of every
@@ -619,7 +686,7 @@ def test_the_token_appears_in_no_exception_log_line_or_repr(fake, tmp_path, capl
             client, _ = _stand_in(given)
             with pytest.raises(Refused) as refused:
                 client.repositories("octo", Secret(CANARY))
-            said += [*_said(refused.value, caplog, capsys, frames=False), refused.value.reason]
+            said += [*_said(_below(refused.value), caplog, capsys), refused.value.reason]
             assert refused.value.__cause__ is None and refused.value.__context__ is None
     echoed = _ok([repo("one")], f'<{API}/user/repos/{CANARY}?page=2>; rel="next"')
     for after in (Answer(404, (), b'{"message": "Not Found"}', "Not Found"), Answer(401, (), b"", "Unauthorized")):
@@ -627,13 +694,18 @@ def test_the_token_appears_in_no_exception_log_line_or_repr(fake, tmp_path, capl
         with pytest.raises((Refused, Denied)) as failed:
             client.repositories("octo", Secret(CANARY))
         assert failed.value.asked == "GET /user/repos"
-        said += _said(failed.value, caplog, capsys, frames=False)
-    for link in (f"https://[{CANARY}]/user/repos", f"https://x@[{CANARY}]/user/repos", f"https://[::1]@{CANARY}/x"):
+        said += _said(_below(failed.value), caplog, capsys)
+    links = [f"https://[{CANARY}]/user/repos", f"https://x@[{CANARY}]/user/repos", f"https://[::1]@{CANARY}/x"]
+    for link in [*links, f"{API}/user/repos/{CANARY}\ud800"]:
         client, _ = _stand_in(_ok({"login": "octo", "id": 1}), _ok([repo("one")], f'<{link}?page=2>; rel="next"'))
         with pytest.raises(Unfollowed) as unfollowed:
             client.repositories("octo", Secret(CANARY))
         assert unfollowed.value.__cause__ is None and unfollowed.value.__context__ is None
-        said += _said(unfollowed.value, caplog, capsys, frames=False)
+        said += _said(_below(unfollowed.value), caplog, capsys)
+    client, _ = _stand_in(_ok({"login": "octo", "id": 1}), _ok([repo("x", full_name=f"octo/{CANARY}\ud800", size=0)]))
+    with pytest.raises(Malformed) as malformed:
+        client.repositories("octo", Secret(CANARY))
+    said += _said(_below(malformed.value), caplog, capsys)
     said += [caplog.text, *capsys.readouterr()]
     written = tmp_path / "said.txt"
     written.write_text("\n".join(said))
