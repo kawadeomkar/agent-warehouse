@@ -12,36 +12,54 @@ repositories so the role can be tested without network access:
   /repos/<name>/<repo>/branches
                          a repository's branches: main, or none for an empty or fresh one
   /meta                  GitHub's published SSH host keys (a placeholder key)
+  /rate_limit            the caller's core budget, GitHub's shape: 5000 with a token, 60 without,
+                         each request but this one counted as used; 401 for a token refused
   /users/acme-org        an organisation, which owns no repositories here
   POST /credentials/revoke
                          GitHub's credential revocation: 202 for a body of
                          {"credentials": [...]}, 403 for any authenticated call,
                          as GitHub answers; what it was handed is kept
   /fake/revoked          what /credentials/revoke was handed, for the tests
+  /fake/asked            every request made of the API, in order: its method, its path as sent,
+                         its X-GitHub-Api-Version header (null without one) and the login its
+                         token belongs to (null without one it takes)
 
 A token is a stand-in too: "bad-token" is refused, and anything else is
 <name>'s own.
 
-Usage: fake_github_api.py <port> <username> <git_root> <repo-spec>...
+Plain HTTP, as today's role and its tests reach it; given --tls with a certificate's file and
+its key's, HTTPS with that certificate alone, its next links https:// too, as the new engine's
+one transport, which takes an https:// address only, reaches it (tests/unit/test_aw_github.py).
+
+Usage: fake_github_api.py <port> [--tls <certfile> <keyfile>] <username> <git_root> <repo-spec>...
   repo-spec: name[:fork][:archived][:empty][:fresh][:private]
     empty = never pushed (no pushed_at, as GitHub listed new repositories once); fresh = created and given no
     commit, as GitHub lists one now: its creation's push time, size 0, no branch; private = listed only to its owner
 """
 
 import json
+import ssl
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
 
 PORT = int(sys.argv[1])
-USERNAME = sys.argv[2]
-GIT_ROOT = sys.argv[3]
-SPECS = sys.argv[4:]
+ARGS = sys.argv[2:]
+TLS = ARGS[1:3] if ARGS[:1] == ["--tls"] else None
+if TLS is not None:
+    ARGS = ARGS[3:]
+SCHEME = "http" if TLS is None else "https"
+USERNAME = ARGS[0]
+GIT_ROOT = ARGS[1]
+SPECS = ARGS[2:]
 PAGE_SIZE = 2
 ACCOUNT = {"login": USERNAME, "id": 4242, "name": "Molecule Tester", "email": None, "type": "User"}
 ORG = {"login": "acme-org", "id": 99, "name": "Acme", "email": None, "type": "Organization"}
 # The shape of GitHub's /meta, with a key that parses but is nobody's.
 META = {"ssh_keys": ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMoleculeTestKeyDoNotUse0000000000000000000"]}
+# GitHub's core budgets, with a token and without, and a reset time in the future of every test run.
+LIMITS = {True: 5000, False: 60}
+RESET = 4102444800
 
 
 def repos(private_too):
@@ -99,12 +117,31 @@ class Handler(BaseHTTPRequestHandler):
         chunk = items[(page - 1) * PAGE_SIZE : page * PAGE_SIZE]
         headers = []
         if page * PAGE_SIZE < len(items):
-            nxt = f"http://{self.headers['Host']}{url.path}?per_page={PAGE_SIZE}&page={page + 1}"
+            nxt = f"{SCHEME}://{self.headers['Host']}{url.path}?per_page={PAGE_SIZE}&page={page + 1}"
             headers.append(("Link", f'<{nxt}>; rel="next"'))
         self._send(200, chunk, headers)
 
+    def _asked(self, method, url):
+        """Keep the request in ASKED, but one of the fake's own."""
+        if not url.path.startswith("/fake/"):
+            login = (self._account() or {}).get("login")
+            version = self.headers.get("X-GitHub-Api-Version")
+            ASKED.append({"method": method, "path": self.path, "version": version, "account": login})
+
+    def _rate_limit(self):
+        account = self._account()
+        if account is None and self.headers.get("Authorization"):
+            self._send(401, {"message": "Bad credentials"})
+            return
+        login = account and account["login"]
+        used = sum(1 for one in ASKED if one["account"] == login and urlparse(one["path"]).path != "/rate_limit")
+        core = {"limit": LIMITS[login is not None], "used": used, "reset": RESET, "resource": "core"}
+        core["remaining"] = max(core["limit"] - used, 0)
+        self._send(200, {"resources": {"core": core}, "rate": core})
+
     def do_GET(self):  # http.server API name
         url = urlparse(self.path)
+        self._asked("GET", url)
         if url.path == f"/users/{USERNAME}":
             self._send(200, ACCOUNT)
         elif url.path == f"/users/{USERNAME}/repos":
@@ -115,6 +152,10 @@ class Handler(BaseHTTPRequestHandler):
             self._page([], url)
         elif url.path == "/meta":
             self._send(200, META)
+        elif url.path == "/rate_limit":
+            self._rate_limit()
+        elif url.path == "/fake/asked":
+            self._send(200, ASKED)
         elif url.path == "/user":
             account = self._account()
             self._send(200, account) if account else self._send(401, {"message": "Bad credentials"})
@@ -135,6 +176,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):  # http.server API name
         url = urlparse(self.path)
+        self._asked("POST", url)
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
         if url.path != "/credentials/revoke":
@@ -159,7 +201,12 @@ class Handler(BaseHTTPRequestHandler):
 
 
 REVOKED: list = []
+ASKED: list = []
 server = HTTPServer(("127.0.0.1", PORT), Handler)
+if TLS is not None:
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(TLS[0], TLS[1])
+    server.socket = context.wrap_socket(server.socket, server_side=True)
 # Given port 0 the system picks a free one, said on stdout: tests/unit/harness.py starts fakes so,
 # never on a port it probed and freed, which another xdist worker's fake could take first.
 if PORT == 0:

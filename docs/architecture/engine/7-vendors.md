@@ -1,8 +1,8 @@
 # 16.7 `vendors/` — one HTTPS transport, Tailscale's calls, verified downloads
 
 `lib/claude_vm/vendors/` is where the vendors' side goes: one HTTPS transport, which the Proxmox client uses too,
-the computer's certificates, which it uses too where a host keeps no anchor, Tailscale's calls, and downloads held to
-their vendor's signature or digest. It imports `schema/`, `secret.py` and, of today's modules, what `REUSED` names
+the computer's certificates, which it uses too where a host keeps no anchor, Tailscale's and GitHub's calls, and
+downloads held to their vendor's signature or digest. It imports `schema/`, `secret.py` and, of today's modules, what `REUSED` names
 (`text`, to make what a peer said one line, and `openpgp`, to check a vendor's signature, in `downloads.py` alone); of
 other packages, `certifi`, in `trust.py` alone. It imports nothing of `engine/`, `cli/` or `control/`, and no
 pydantic.
@@ -259,6 +259,51 @@ API), that `NODE_ID` is the role's pattern by its text and by its answer for eve
 a redirect, a body that is no answer with no frame holding the token, a long ID cut where it is said and sent whole,
 each error through a copy and a pickle, and Tailscale's words echoing the client secret or a token, which no error
 says.
+
+**GitHub's calls: `github.py`.** `GitHub(base_url="https://api.github.com", tls_ca_file=None, proxy=None)` is the
+client of GitHub's REST API at the address its caller gives, GitHub's or an Enterprise server's with its path
+(`https://ghe.example/api/v3`), on the one transport, with the context `trust.context(tls_ca_file)` makes. Every
+request carries `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2026-03-10` (`VERSION`, pinned: a
+request with none gets `2022-11-28`; the version's list of breaking changes was not read, so the fake is written from
+its reference and a live check belongs on a release's hand list), the transport's `User-Agent`, and, where a token is
+given, `Authorization: Bearer` with the token, a `Secret` the transport alone reveals, so this module adds no entry to
+`REVEALS`. Four calls, each a `GET`:
+
+- `account(token)`: `/user`, the account the token belongs to, an `Account(login, name, id, type)`.
+- `user(name)`: `/users/<name>`, with no token, the account's public profile; the name is escaped whole into the path.
+- `repositories(name, token=None, include_forks=False, include_archived=False)`: the account's repositories as today's
+  `roles/github_projects/library/github_repos.py` lists them, a `Listing(repositories, total, account)`. With a token,
+  its account is read first (and handed back, the account a git identity is derived from), and where it is `name`, in
+  any case, `/user/repos?affiliation=owner` lists every repository, private included; otherwise
+  `/users/<name>/repos?type=owner`, the public ones, and with no token the profile is never asked, which costs one more
+  of an unauthenticated address's sixty requests an hour. Each page asks for a hundred, GitHub's most, and the `Link`
+  header's next page is followed only to the API's own scheme, host, port and path: anywhere else is `Unfollowed`,
+  never asked, since the token goes with every page; a thousand pages at most (`PAGES`). `select` is the module's
+  `filter_repos`: forks and archived ones out unless asked for, each kept with the module's fields and whether it is
+  empty (never pushed to, or, asked only of one GitHub sizes at 0, with no branch: `/repos/<owner>/<name>/branches`),
+  sorted by name in any case. An answer of the branches that is not a list of them leaves the repository to clone.
+- `rate_limit(token=None)`: `/rate_limit`, the core budget of the token, or of the address with none, a
+  `RateLimit(limit, remaining, used, reset)`; the call costs none of it.
+
+A 401 to a token is `Denied`, by its status alone: `bad-token` in the fake. Any other answer but a 200 is `Refused`,
+with GitHub's words (its JSON's `message`, else its status line's), the token struck from them as they came and once
+made plain, before they are cut; a 3xx is one, never followed. A 200 that is not the answer asked for, a page with an
+item that is not a repository among them, is `Malformed`, and never quoted. The transport's own errors pass as they
+are, a token with a newline its `NotMade`, nothing sent: the token is never read here to strip it, as the module strips
+it. Each error survives a copy and a pickle. The decisions are written three times until the cutover - today's module,
+the machine's listing (`guest/layer2/clones.py`'s `filter_repos`) and `select` - and
+`tests/unit/test_aw_github.py` holds the three equal, and today's module and the client equal on one fake.
+
+- **Not here.** The device flow and `gh` on a machine are the sign-ins'; the clones and the listing on a machine
+  (`guest/layer2/clones.py`, which runs where the token is) are layer 2's; where the listing runs from this computer,
+  with which token, is the add-on's brokered GitHub (card L28).
+
+`tests/unit/test_aw_github.py` runs the calls against `tests/molecule/fake_github_api.py` over TLS (`--tls`), its
+certificate's CA given as `tls_ca_file`; the fake keeps every request with its version header and the login its token
+belongs to (`/fake/asked`), and answers `/rate_limit`. It carries `tests/unit/test_github_repos.py`'s cases by name,
+and holds that every request carried the version header, that no exception, log line or `repr` says the token (written
+to a file `aw_kit.searched_for` reads, GitHub's words echoing it included), and that a page linking its next page to
+another host, scheme, port, user or path is not followed.
 
 **Verified downloads: `keys.py` and `downloads.py`.** What a machine installs that its vendor signs is held to the
 signature here, on the computer, before a digest from it goes anywhere, as today's roles hold it

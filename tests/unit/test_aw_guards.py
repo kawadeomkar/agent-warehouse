@@ -181,6 +181,8 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     "test_aw_tailscale_api.py::pki": "a certificate authority made in process with cryptography, for the fake"
     " Tailscale's TLS: it starts nothing and reaches nothing",
     "test_aw_tailscale_api.py::other_pki": "another such authority, of another subject, made the same way",
+    "test_aw_github.py::pki": "a certificate authority made in process with cryptography, for the fake GitHub's TLS:"
+    " it starts nothing and reaches nothing",
     "test_aw_aliases.py::worker_fleet": "a folder of pytest's own for the worker, and nothing in it: the fleet"
     " fleet_fixture.whole_fleet copies into each test's home is made there by the first test that asks, under that"
     " test's guard, its fake ended there (card A47): it starts nothing and reaches nothing",

@@ -1,0 +1,362 @@
+"""GitHub's REST API on the one transport: the account a token belongs to, an account's profile, its repositories
+with their pages, and the rate limit (docs/architecture/engine.md §16.7).
+
+Which repositories are kept and which are empty is roles/github_projects/library/github_repos.py's. A token is a
+Secret that no answer, repr or error says. Blocking, and safe to call from several threads, as the transport is."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import os
+import re
+import urllib.parse
+from collections.abc import Callable, Iterable, Mapping
+from typing import Any
+
+from ..secret import Secret
+from ..text import one_line
+from . import trust
+from .transport import Answer, Transport
+
+__all__ = [
+    "Account",
+    "Denied",
+    "GitHub",
+    "GitHubError",
+    "Listing",
+    "Malformed",
+    "RateLimit",
+    "Refused",
+    "Repository",
+    "Unfollowed",
+    "select",
+]
+
+API = "https://api.github.com"
+VERSION = "2026-03-10"
+ACCEPT = "application/vnd.github+json"
+USER_AGENT = "agent-warehouse"
+DEADLINE = 60.0
+PER_PAGE = 100
+PAGES = 1000
+WORDS = 200
+SHOWN = 200
+NEXT_LINK = re.compile(r'<([^>]+)>;\s*rel="next"')
+NAMES = ("name", "full_name")
+LINKS = ("clone_url", "ssh_url", "default_branch")
+FLAGS = ("fork", "archived", "private")
+FIELDS = NAMES + LINKS + FLAGS
+COUNTS = ("limit", "remaining", "used", "reset")
+
+
+class GitHubError(Exception):
+    """A call to GitHub's API refused, in this module's words, which never say a token."""
+
+
+class Denied(GitHubError):
+    """GitHub did not take the token it was sent (401): by its status alone, never its words."""
+
+    def __init__(self, asked: str) -> None:
+        self.asked = asked
+        super().__init__(f"GitHub did not take the token for {asked} (401)")
+
+    def __reduce__(self) -> tuple[type[Denied], tuple[str]]:
+        return type(self), (self.asked,)
+
+
+class Refused(GitHubError):
+    """Any other answer but the call's own: its status and GitHub's words, the token struck from them, made one line
+    of plain text. A 3xx is one, never followed."""
+
+    def __init__(self, status: int, reason: str, asked: str) -> None:
+        self.status = status
+        self.reason = reason
+        self.asked = asked
+        if 300 <= status < 400:
+            said = f"GitHub answered {asked} with a redirect ({status}), which is never followed"
+        else:
+            said = f"GitHub answered {asked} with {status}" + (f": {reason}" if reason else "")
+        super().__init__(said)
+
+    def __reduce__(self) -> tuple[type[Refused], tuple[int, str, str]]:
+        return type(self), (self.status, self.reason, self.asked)
+
+
+class Unfollowed(GitHubError):
+    """A page linked its next page to another address than the API's, which is never asked."""
+
+    def __init__(self, asked: str) -> None:
+        self.asked = asked
+        super().__init__(f"GitHub linked the next page of {asked} to another address than its own: not following it")
+
+    def __reduce__(self) -> tuple[type[Unfollowed], tuple[str]]:
+        return type(self), (self.asked,)
+
+
+class Malformed(GitHubError):
+    """GitHub answered 200 with something that is not the answer asked for, which is never quoted."""
+
+
+@dataclasses.dataclass(frozen=True)
+class Account:
+    """An account as GitHub gives it: the login in GitHub's spelling, the display name or None, the numeric ID, and
+    the type, User or Organization, or None where GitHub gives none."""
+
+    login: str
+    name: str | None
+    id: int
+    type: str | None
+
+
+@dataclasses.dataclass(frozen=True)
+class Repository:
+    """A repository kept, with github_repos.py's fields, None or False where GitHub gives none, and whether it is
+    empty: no branch to clone."""
+
+    name: str
+    full_name: str
+    clone_url: str | None
+    ssh_url: str | None
+    default_branch: str | None
+    fork: bool
+    archived: bool
+    private: bool
+    empty: bool
+
+
+@dataclasses.dataclass(frozen=True)
+class Listing:
+    """The repositories kept, sorted by name in any case; how many GitHub listed; and the token's own account where a
+    token was given, else None."""
+
+    repositories: tuple[Repository, ...]
+    total: int
+    account: Account | None
+
+
+@dataclasses.dataclass(frozen=True)
+class RateLimit:
+    """The caller's core budget as GitHub saw it: the limit, what remains, what was used, the reset's epoch second."""
+
+    limit: int
+    remaining: int
+    used: int
+    reset: int
+
+
+def select(
+    found: Iterable[Mapping[str, Any]],
+    include_forks: bool,
+    include_archived: bool,
+    no_branch: Callable[[Mapping[str, Any]], bool] = lambda repo: False,
+) -> list[Repository]:
+    """github_repos.py's filter_repos: forks and archived ones out unless asked for, each kept with whether it is empty
+    (never pushed, or no_branch, asked only of one GitHub sizes at 0), sorted by name in any case."""
+    kept = []
+    for repo in found:
+        if repo.get("fork") and not include_forks:
+            continue
+        if repo.get("archived") and not include_archived:
+            continue
+        empty = repo.get("pushed_at") is None or (repo.get("size") == 0 and no_branch(repo))
+        names = (repo["name"], repo["full_name"])
+        links = (repo.get("clone_url"), repo.get("ssh_url"), repo.get("default_branch"))
+        flags = (bool(repo.get("fork")), bool(repo.get("archived")), bool(repo.get("private")))
+        kept.append(Repository(*names, *links, *flags, empty))
+    return sorted(kept, key=lambda repo: repo.name.lower())
+
+
+def _next(link: str | None) -> str | None:
+    """The address a Link header gives as rel="next", or None."""
+    found = NEXT_LINK.search(link) if link else None
+    return found.group(1) if found else None
+
+
+def _headers(token: Secret | None) -> dict[str, str | tuple[str | Secret, ...]]:
+    headers: dict[str, str | tuple[str | Secret, ...]] = {"Accept": ACCEPT, "X-GitHub-Api-Version": VERSION}
+    if token is not None:
+        headers["Authorization"] = ("Bearer ", token)
+    return headers
+
+
+def _token(token: object) -> Secret | None:
+    if token is not None and not isinstance(token, Secret):
+        raise TypeError("a token is a Secret")
+    return token
+
+
+def _login(name: object) -> str:
+    if not isinstance(name, str) or not name:
+        raise ValueError("an account's name is a str, not empty")
+    return urllib.parse.quote(name, safe="")
+
+
+def _asked(path: str) -> str:
+    return f"GET /{path[:SHOWN]}" + ("…" if len(path) > SHOWN else "")
+
+
+def _json(body: bytes) -> Any:
+    try:
+        return json.loads(body, parse_constant=lambda name: None)
+    except (RecursionError, UnicodeDecodeError, ValueError):
+        return None
+
+
+def _count(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _text(value: object) -> bool:
+    return value is None or isinstance(value, str)
+
+
+def _account(found: Any) -> Account | None:
+    if not isinstance(found, dict) or not isinstance(found.get("login"), str) or not found["login"]:
+        return None
+    if not _count(found.get("id")) or not _text(found.get("name")) or not _text(found.get("type")):
+        return None
+    return Account(found["login"], found.get("name"), found["id"], found.get("type"))
+
+
+def _repository(found: Any) -> bool:
+    """Whether a page's item is a repository: its names a str, its other fields of their kinds or not given."""
+    if not isinstance(found, dict) or not all(isinstance(found.get(name), str) for name in NAMES):
+        return False
+    return (
+        all(_text(found.get(link)) for link in LINKS)
+        and all(found.get(flag) is None or isinstance(found[flag], bool) for flag in FLAGS)
+        and _text(found.get("pushed_at"))
+        and (found.get("size") is None or _count(found["size"]))
+    )
+
+
+def _words(answer: Answer, token: Secret | None) -> str:
+    """GitHub's words of a refusal, its JSON's message else its status line's, the token struck from them as they came
+    and once made plain, then cut."""
+    found = _json(answer.body)
+    words = found["message"] if isinstance(found, dict) and isinstance(found.get("message"), str) else answer.reason
+    words = one_line(token.struck(words) if token is not None else words, None)
+    return one_line(token.struck(words) if token is not None else words, WORDS)
+
+
+class GitHub:
+    """The client of GitHub's REST API at base_url (GitHub's, or an Enterprise server's, with its path), verified
+    against the computer's certificates and the file tls_ca_file names, through proxy where there is one. Raises
+    ValueError for an address that is not https://, and trust.Unusable where the certificates cannot be used."""
+
+    def __init__(
+        self, base_url: str = API, tls_ca_file: str | os.PathLike[str] | None = None, proxy: str | None = None
+    ) -> None:
+        if not isinstance(base_url, str):
+            raise TypeError("the API's address is a str")
+        self._base = base_url.rstrip("/")
+        self._transport = Transport(self._base, context=trust.context(tls_ca_file), user_agent=USER_AGENT, proxy=proxy)
+        parts = urllib.parse.urlsplit(self._base)
+        self._where = (parts.hostname, parts.port or 443, parts.path.rstrip("/") + "/")
+
+    def __enter__(self) -> GitHub:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Close every connection kept: for when no request is in flight."""
+        self._transport.close()
+
+    def __repr__(self) -> str:
+        return f"GitHub({self._base!r})"
+
+    def _get(self, path: str, query: list[tuple[str, Any]] | None, token: Secret | None) -> Answer:
+        """The 200 GET path answers; Denied for a 401 to a token, Refused for any other answer."""
+        answer = self._transport.request("GET", path, headers=_headers(token), query=query, deadline=DEADLINE)
+        if answer.status == 200:
+            return answer
+        if answer.status == 401 and token is not None:
+            raise Denied(_asked(path))
+        raise Refused(answer.status, _words(answer, token), _asked(path))
+
+    def _following(self, link: str, asked: str) -> tuple[str, list[tuple[str, str]]]:
+        """The path under the base address, and the query, of a next page; Unfollowed where it is elsewhere."""
+        parts = urllib.parse.urlsplit(link)
+        try:
+            where = (parts.hostname, parts.port or 443, parts.path)
+        except ValueError:
+            where = None
+        if parts.scheme != "https" or parts.username is not None or parts.fragment or where is None:
+            raise Unfollowed(asked)
+        if where[:2] != self._where[:2] or not where[2].startswith(self._where[2]):
+            raise Unfollowed(asked)
+        return where[2][len(self._where[2]) :], urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+
+    def _pages(self, path: str, query: list[tuple[str, Any]], token: Secret | None) -> list[dict[str, Any]]:
+        """Every repository of a listing, each page's next link followed to the API's own address alone."""
+        found: list[dict[str, Any]] = []
+        asked = _asked(path)
+        for _ in range(PAGES):
+            answer = self._get(path, query, token)
+            page = _json(answer.body)
+            if not isinstance(page, list) or not all(_repository(item) for item in page):
+                raise Malformed(f"GitHub answered {asked} with something that is not a page of repositories")
+            found += page
+            link = _next(answer.header("Link"))
+            if link is None:
+                return found
+            path, query = self._following(link, asked)
+        raise Malformed(f"GitHub's listing of {asked} ran past {PAGES} pages")
+
+    def _branchless(self, repo: Mapping[str, Any], token: Secret | None) -> bool:
+        """Whether GitHub lists no branch for repo; an answer that is not a list of branches says nothing."""
+        owner, _slash, name = repo["full_name"].partition("/")
+        if not owner or not name:
+            return False
+        path = f"repos/{urllib.parse.quote(owner, safe='')}/{urllib.parse.quote(name, safe='')}/branches"
+        answer = self._transport.request(
+            "GET", path, headers=_headers(token), query=[("per_page", 1)], deadline=DEADLINE
+        )
+        return answer.status == 200 and _json(answer.body) == []
+
+    def account(self, token: Secret) -> Account:
+        """GET /user: the account token belongs to. Raises Denied where GitHub did not take it, Refused for any other
+        answer but a 200, Malformed for a 200 that is no account."""
+        if _token(token) is None:
+            raise TypeError("a token is a Secret")
+        found = _account(_json(self._get("user", None, token).body))
+        if found is None:
+            raise Malformed(f"GitHub answered {_asked('user')} with something that is not an account")
+        return found
+
+    def user(self, name: str) -> Account:
+        """GET /users/<name>, with no token: the account's public profile. Raises Refused for any answer but a 200, a
+        404 for an account GitHub has none of; Malformed for a 200 that is no account."""
+        path = f"users/{_login(name)}"
+        found = _account(_json(self._get(path, None, None).body))
+        if found is None:
+            raise Malformed(f"GitHub answered {_asked(path)} with something that is not an account")
+        return found
+
+    def repositories(
+        self, name: str, token: Secret | None = None, include_forks: bool = False, include_archived: bool = False
+    ) -> Listing:
+        """name's repositories as github_repos.py lists them: every one, private included, where token is name's own
+        (its account read first), else the public ones; forks and archived ones out unless asked for. Raises Denied,
+        Refused, Malformed, Unfollowed for a next page elsewhere, or the transport's errors as they are."""
+        login, token = _login(name), _token(token)
+        path, query = f"users/{login}/repos", [("type", "owner"), ("per_page", PER_PAGE)]
+        account = self.account(token) if token is not None else None
+        if account is not None and account.login.lower() == name.lower():
+            path, query = "user/repos", [("affiliation", "owner"), ("per_page", PER_PAGE)]
+        found = self._pages(path, query, token)
+        kept = select(found, include_forks, include_archived, lambda repo: self._branchless(repo, token))
+        return Listing(tuple(kept), len(found), account)
+
+    def rate_limit(self, token: Secret | None = None) -> RateLimit:
+        """GET /rate_limit: the core budget of token, or of this address with none, which costs none of it. Raises
+        Denied, Refused, or Malformed for a 200 that holds no budget."""
+        found = _json(self._get("rate_limit", None, _token(token)).body)
+        resources = found.get("resources") if isinstance(found, dict) else None
+        core = resources.get("core") if isinstance(resources, dict) else None
+        if not isinstance(core, dict) or not all(_count(core.get(count)) for count in COUNTS):
+            raise Malformed(f"GitHub answered {_asked('rate_limit')} with something that is not a rate limit")
+        return RateLimit(*(core[count] for count in COUNTS))
