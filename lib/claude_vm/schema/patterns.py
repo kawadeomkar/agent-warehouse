@@ -229,8 +229,8 @@ PATTERNS: dict[str, Pattern] = {
         "an age public key: age1, then 58 lower-case letters and digits of bech32 (no 1, b, i or o)",
         ("age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p",),
     ),
-    # No option takes this one: the one ID that the pool's mark (fleet/mark.py) and an adopted machine's marker carry,
-    # a fleet's and a control VM's alike, a UUID in its lowercase canonical form (fleet/record.py's new_id).
+    # The one ID that the pool's mark (fleet/mark.py) and an adopted machine's marker carry, a fleet's and a control
+    # VM's alike, a UUID in its lowercase canonical form (fleet/record.py's new_id); init --import's --confirm takes it.
     "fleet_id": Pattern(
         "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
         "a fleet's ID, or a control VM's: lower-case hex digits in groups of 8, 4, 4, 4 and 12, joined by hyphens",

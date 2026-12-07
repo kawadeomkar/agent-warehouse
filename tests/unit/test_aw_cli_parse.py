@@ -539,6 +539,7 @@ def test_a_changing_verb_with_no_fleet_names_aw_init_and_says_which_fleet_it_dri
 
 EMPTY_GIVEN = {
     ("init", "export"): "error: aw init --export <file> takes a value, and an empty one names nothing: nothing is run",
+    ("init", "import_"): "error: aw init --import <file> takes a value, and an empty one names nothing: nothing is run",
 }
 
 

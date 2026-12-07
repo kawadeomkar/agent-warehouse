@@ -441,7 +441,7 @@ def test_the_aw_check_catches_what_it_is_for() -> None:
     assert _aw_problem([], VERBS["logs"], ["0123456789abcdef", "--follow"]) is None
     assert _aw_problem([], init, ["--check", "--no-prompt"]) is None
     assert _aw_problem([], init, ["--migrate"]) == "no option --migrate"
-    assert _aw_problem([], init, ["--import=x"]) == "no option --import"
+    assert _aw_problem([], init, ["--rekey=x"]) == "no option --rekey"
     assert _aw_problem([], init, ["--address", "pve.lan", "and", "then"]) is None
     [(_, _, before, verb, words)] = _aw_commands_in("run `aw --attended=1 deploy alpha --only configure` once")
     assert (before, verb, words) == (["--attended=1"], "deploy", ["alpha", "--only", "configure"])

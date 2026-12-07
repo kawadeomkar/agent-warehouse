@@ -322,6 +322,26 @@ def _init_export(values: Values) -> Filled | None:
     return {"given": ", ".join(given)} if given else None
 
 
+def _init_confirm(values: Values) -> Filled | None:
+    given = [f"--{field}" for field in ("confirm", "list") if _given(values, field)]
+    if not given or _given(values, "import_"):
+        return None
+    return {"given": " and ".join(given), "them": "them" if len(given) > 1 else "it"}
+
+
+def _init_import(values: Values) -> Filled | None:
+    if not _given(values, "import_"):
+        return None
+    longs = {option.field: option.long for option in VERBS["init"].options if option.long}
+    alone = ("import_", "confirm", "list", "no_prompt")
+    given = [
+        f"--{longs.get(field, field)}"
+        for field in (*longs, "detach")
+        if field not in alone and (_given(values, field) or _words(values, field))
+    ]
+    return {"given": ", ".join(given)} if given else None
+
+
 # The commands the rules' sentences name whatever the values.
 _DEPLOY = Line("deploy", host_flag="")
 _PROVISION = Line("deploy", {"only": "provision"}, host_flag="")
@@ -361,6 +381,21 @@ _ALL: tuple[Rule, ...] = (
         "error: {export} writes the fleet's export here and now, and nothing else: it takes no {given}",
         _init_export,
         {"export": Line("init", {"export": PLACEHOLDER})},
+    ),
+    Rule(
+        "init.5",
+        ("init",),
+        "error: {import_} is what takes {given}: give --import, or leave {them} out",
+        _init_confirm,
+        {"import_": Line("init", {"import_": PLACEHOLDER})},
+    ),
+    Rule(
+        "init.6",
+        ("init",),
+        "error: {import_} writes this computer's folder of a fleet from its export, and nothing else: it takes no"
+        " {given}",
+        _init_import,
+        {"import_": Line("init", {"import_": PLACEHOLDER})},
     ),
     Rule(
         "deploy.4",

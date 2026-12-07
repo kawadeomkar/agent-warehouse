@@ -84,9 +84,9 @@ which nothing reads before the repository sync. `tests/unit/test_aw_started.py` 
 **The dispatch: `dispatch.py`.** The handler the verb's row names, `module:function` under `claude_vm`, is imported only
 when that verb runs and called with the run's own words and then the verb's values as keyword arguments; what it returns
 is the exit status. An option that is a verb of its own has its handler in `BY_OPTION`, called in the row's place where
-the option is given at all: `init --export`'s, `fleet/export.py`'s
+the option is given at all: `init --export`'s, `fleet/export.py`'s, and `init --import`'s, `engine/init_import.py`'s
 ([§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)), so `engine/init.py`
-never sees it; given empty, it is refused in one sentence (`EMPTY`), and no handler runs. Before it, in this order: a Python that is no virtualenv's (`sys.prefix` is its base's) is refused
+never sees either; given empty, it is refused in one sentence (`EMPTY`), and no handler runs. Before it, in this order: a Python that is no virtualenv's (`sys.prefix` is its base's) is refused
 for every verb, in a sentence that names `PYTHON`, since the project runs only from a virtualenv and the launcher runs
 whatever `PYTHON` names; an environment that lacks the packages the engine needs (`NEEDS`: `ansible`, `pyrage` and
 `certifi`, each found by its spec, never imported) is refused, naming `aw install`, for every verb but `install` and

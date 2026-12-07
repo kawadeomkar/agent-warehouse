@@ -153,12 +153,12 @@ ROWS: tuple[Row, ...] = (
         " vault and the fleet's mark",
         what="the fleet as `init` makes it and the settings, hosts and vault commands change it",
         writer=(
-            "`aw init`, `aw host`, `aw settings` and `aw vault`, and a provision, which keeps a VM's host key in the"
-            " vault"
+            "`aw init`, `aw init --import` (fleet/importing.py, its fleet folder staged beside its place, then renamed"
+            " in), `aw host`, `aw settings` and `aw vault`, and a provision, which keeps a VM's host key in the vault"
         ),
         when="each of those runs",
         removed_by="you: the folder is yours, and the fleet folder the one you copy to a second computer",
-        sources=(f"{FLEET}files.py", f"{FLEET}hosts.py", f"{FLEET}overrides.py"),
+        sources=(f"{FLEET}files.py", f"{FLEET}hosts.py", f"{FLEET}importing.py", f"{FLEET}overrides.py"),
         where=paths.fleet_dir,
     ),
     Row(

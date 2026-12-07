@@ -267,6 +267,10 @@ PRINT_COMMANDS_REFUSED = "it prints the commands the Proxmox host's root runs: t
 EXPORT_REFUSED = (
     "an export holds every secret of the fleet, sealed with a passphrase typed at a terminal: a person's own act"
 )
+IMPORT_REFUSED = (
+    "an import writes this computer's folder of a fleet from an export, once its hosts are shown and a person says yes:"
+    " a person's own act"
+)
 FOLLOW_REFUSED = "it waits until the job ends: an agent follows a job with job, which returns when it waits or ends"
 INSTALLED_REFUSED = "the installed program's, after 3.0: a checkout refuses it, and takes a newer version by git pull"
 FROM_REFUSED = "a first install's, typed by a person in the clone of a release whose tag they checked themselves"
@@ -443,10 +447,31 @@ _VERBS: tuple[Verb, ...] = (
                 "Seal --export's file to this age public key rather than a passphrase: the one way with no terminal",
                 refused(EXPORT_REFUSED),
             ),
+            _value(
+                "import",
+                "secret_file",
+                "file",
+                "Write this computer's folder of a fleet from an export, opened with this computer's key or the "
+                "passphrase asked, once each host's address and pinned certificate is shown and you say yes",
+                refused(IMPORT_REFUSED),
+                example="~/fleet.age",
+            ),
+            _value(
+                "confirm",
+                "fleet_id",
+                "id",
+                "The yes to --import with no terminal: the fleet's ID, which --list prints",
+                refused(IMPORT_REFUSED),
+            ),
+            _flag(
+                "list",
+                "Print what --import's file holds, its fleet's ID with its hosts and machines, and write nothing",
+                refused(IMPORT_REFUSED),
+            ),
             SET,
             VERBOSE,
         ),
-        rules=("init.1", "init.2", "init.3"),
+        rules=("init.1", "init.2", "init.3", "init.5", "init.6"),
         handler="engine.init:init",
         card="E4",
         locks="fleet",

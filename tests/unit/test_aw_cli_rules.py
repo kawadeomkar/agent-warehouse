@@ -101,6 +101,28 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
         1,
         "error: aw init --export <file> writes the fleet's export here and now, and nothing else: it takes no --detach",
     ),
+    "init.5-1": (
+        ["init", "--confirm", "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"],
+        1,
+        "error: aw init --import <file> is what takes --confirm: give --import, or leave it out",
+    ),
+    "init.5-2": (
+        ["init", "--confirm", "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", "--list"],
+        1,
+        "error: aw init --import <file> is what takes --confirm and --list: give --import, or leave them out",
+    ),
+    "init.6-1": (
+        ["init", "--import", "fleet.age", "--address", "pve.lan", "--check"],
+        1,
+        "error: aw init --import <file> writes this computer's folder of a fleet from its export, and nothing else: it"
+        " takes no --address, --check",
+    ),
+    "init.6-2": (
+        ["init", "--import", "fleet.age", "--pool", "dev-vms", "--detach", "--list"],
+        1,
+        "error: aw init --import <file> writes this computer's folder of a fleet from its export, and nothing else: it"
+        " takes no --pool, --detach",
+    ),
     "deploy.1-1": (
         ["deploy", "configure"],
         1,
@@ -441,6 +463,9 @@ def _secrets(verb: str) -> dict[str, object]:
 
 ABSENT = {
     "init.2": {"export": "init.2 refuses --recipient without --export, whose path is free text: given, it is no case"},
+    "init.5": {
+        "import_": "init.5 refuses --confirm and --list without --import, whose path is free text: given, it is no case"
+    },
 }
 
 

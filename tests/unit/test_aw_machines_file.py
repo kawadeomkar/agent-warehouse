@@ -311,6 +311,53 @@ def _holding(tree: ast.Module) -> frozenset[str]:
     )
 
 
+# The one module but the carrier that reads an export's members (export.read): init --import's, which writes each by
+# its name, machines.yml among them, in the functions named here alone (D15).
+IMPORTERS = {
+    "lib/claude_vm/fleet/importing.py": {
+        "_members_written": "writes each member export.read returned, by its name, into the staged fleet folder",
+    },
+}
+
+
+def _reads_members(tree: ast.AST) -> bool:
+    """Whether a module reads an export's members: export.read called, or read imported from export."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and (node.module or "").endswith("export"):
+            if any(alias.name == "read" for alias in node.names):
+                return True
+        if isinstance(node, ast.Call) and ast.unparse(node.func).endswith("export.read"):
+            return True
+    return False
+
+
+def _writes_by_member(function: ast.AST) -> bool:
+    """Whether a function writes a file by a name a loop of its takes from a mapping's items or keys."""
+    for loop in ast.walk(function):
+        if not (isinstance(loop, ast.For) and isinstance(loop.iter, ast.Call)):
+            continue
+        if not (isinstance(loop.iter.func, ast.Attribute) and loop.iter.func.attr in ("items", "keys")):
+            continue
+        names = {each.id for each in ast.walk(loop.target) if isinstance(each, ast.Name)}
+        for node in ast.walk(loop):
+            if isinstance(node, ast.Call) and _writes(ast.Expr(node)):
+                given = [*node.args, *node.keywords]
+                used = {each.id for arg in given for each in ast.walk(arg) if isinstance(each, ast.Name)}
+                if used & names or _named_from(loop, used, names):
+                    return True
+    return False
+
+
+def _named_from(loop: ast.For, used: set[str], names: set[str]) -> bool:
+    """Whether a name used is assigned in loop from one of names: path = folder / name."""
+    return any(
+        isinstance(node, ast.Assign)
+        and {target.id for target in node.targets if isinstance(target, ast.Name)} & used
+        and {each.id for each in ast.walk(node.value) if isinstance(each, ast.Name)} & names
+        for node in ast.walk(loop)
+    )
+
+
 def test_the_product_never_writes_machines_yml():
     """The file is the owner's alone: the reader imports nothing but what it reads by and calls no writer, and no other
     module of the program names the file, by a path or by the reader's FILE, so none reaches it to write, but a carrier
@@ -333,6 +380,17 @@ def test_the_product_never_writes_machines_yml():
         holding = _holding(tree)
         carrying = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and _names_file(node, holding)]
         assert carrying and [function.name for function in carrying if _writes(function)] == [], carrier
+    reading = [
+        str(path.relative_to(REPO)) for path in sorted(lib.rglob("*.py")) if _reads_members(ast.parse(path.read_text()))
+    ]
+    assert reading == sorted(IMPORTERS)
+    for path in sorted(lib.rglob("*.py")):
+        rel = str(path.relative_to(REPO))
+        tree = ast.parse(path.read_text())
+        functions = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)]
+        by_member = [function.name for function in functions if _writes_by_member(function)]
+        if rel in IMPORTERS or _reads_members(tree):
+            assert sorted(by_member) == sorted(IMPORTERS.get(rel, {})), rel
 
 
 @pytest.mark.parametrize(
@@ -351,6 +409,23 @@ def test_the_product_never_writes_machines_yml():
 )
 def test_the_scan_finds_each_way_a_module_names_the_file(source, reaches):
     assert _reaches_the_file(ast.parse(source)) is reaches
+
+
+LOOP = "def f(members):\n    for name, data in members.items():\n"
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        (f"{LOOP}        (folder / name).write_bytes(data)\n", True),
+        (f"{LOOP}        path = folder / name\n        said(path, data)\n", False),
+        (f"{LOOP}        path = folder / name\n        os.open(path, 0)\n", True),
+        ("def f(members):\n    for name in members.keys():\n        shutil.copy(name, there)\n", True),
+        (f"{LOOP}        print(name)\n    os.replace(a, b)\n", False),
+    ],
+)
+def test_the_scan_sees_a_write_by_a_member_s_name(source, found):
+    assert _writes_by_member(ast.parse(source).body[0]) is found
 
 
 def test_the_scan_finds_each_way_the_reader_could_write():
