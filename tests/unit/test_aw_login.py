@@ -31,7 +31,7 @@ from types import SimpleNamespace
 import pytest
 from aw_kit import aw_at_a_terminal, run_aw
 from aw_machine import SSH_FOLDER, Machine, filed, left, machine, ssh_stand_in, target
-from harness import REPO
+from harness import REPO, _lines
 from pki import proxmox_pki
 from test_aw_configure import _provisioned
 from test_aw_create import Made, _making, _ok
@@ -620,7 +620,7 @@ def _said(output: bytes) -> str:
 def _logins(made: Machine) -> list[str]:
     """The stand-in claude's calls on made that began a sign-in."""
     log = made.home / ".claude" / "fake" / "calls.log"
-    return [line for line in (log.read_text().splitlines() if log.exists() else []) if line.startswith("auth login")]
+    return [line for line in _lines(log) if line.startswith("auth login")]
 
 
 def test_aw_login_two_names_only_claude_walks_two_stand_in_machines_through_the_sign_in_each(made) -> None:

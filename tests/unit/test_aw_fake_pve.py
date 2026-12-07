@@ -48,6 +48,8 @@ from harness import (
     ENGINE_USER,
     FAKES,
     PVE_SECRET,
+    _json_lines,
+    _lines,
     _pve,
     _pve_cli,
     _pve_cli_calls,
@@ -1486,7 +1488,7 @@ def test_a_configuration_s_write_is_held_key_by_key_to_the_privilege_proxmox_che
         assert _call(base, "PUT", config, token, **sent) == (SAID["PERMISSION_REFUSED_STATUS"], said), sent
     assert _ok(base, "GET", config)["net0"] == before["net0"]
     log = tmp_path / "pve" / "unmatched.log"
-    assert [json.loads(line) for line in log.read_text().splitlines()] == [
+    assert _json_lines(log) == [
         {"method": "PUT", "path": f"/{config}", "key": "net0"},
         {"method": "PUT", "path": f"/{config}", "key": "startup"},
     ]
@@ -1585,9 +1587,9 @@ def test_decided_log_names_every_row_a_request_was_decided_by_and_no_other(enfor
     log = tmp_path / "pve" / "decided.log"
 
     def decided(method: str, endpoint: str, **params) -> tuple[object, list[tuple]]:
-        seen = len(log.read_text().splitlines()) if log.exists() else 0
+        seen = len(_lines(log))
         answer = _ok(base, method, endpoint, token, **params)
-        lines = log.read_text().splitlines()[seen:] if log.exists() else []
+        lines = _lines(log)[seen:]
         return answer, sorted((e["row"], e["by"], e["method"], e["path"]) for e in map(json.loads, lines))
 
     listed = [(_row("resources", "vm"), "listing"), (_row("resources", "pool"), "listing")]
@@ -1648,9 +1650,7 @@ def test_a_key_sent_with_an_empty_value_is_held_to_its_row_as_any_other(enforced
     assert _call(base, "PUT", config, token, net0="") == (SAID["PERMISSION_REFUSED_STATUS"], said)
     assert _ok(base, "GET", config) == before
     log = tmp_path / "pve" / "unmatched.log"
-    assert [json.loads(line) for line in log.read_text().splitlines()] == [
-        {"method": "PUT", "path": f"/{config}", "key": "net0"}
-    ]
+    assert _json_lines(log) == [{"method": "PUT", "path": f"/{config}", "key": "net0"}]
     # Read here: the fixture's end holds it empty.
     log.unlink()
     engine_grant(base, "/vms/9011", "VM.Config.Options")
@@ -1709,7 +1709,7 @@ def test_a_call_no_row_names_is_refused_and_recorded(enforced, tmp_path: Path) -
         assert _call(base, method, endpoint, token) == (SAID["PERMISSION_REFUSED_STATUS"], said)
     assert _ok(base, "GET", "nodes/pve/qemu/9010/status/current")["status"] == "running"
     log = tmp_path / "pve" / "unmatched.log"
-    assert [json.loads(line) for line in log.read_text().splitlines()] == [
+    assert _json_lines(log) == [
         {"method": "GET", "path": "/nodes/pve/qemu/9010/agent/get-host-name"},
         {"method": "POST", "path": f"/{suspend}"},
     ]

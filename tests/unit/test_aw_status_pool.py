@@ -32,7 +32,18 @@ import pytest
 from aw_kit import run_launcher
 from aw_machine import _made_up_key, filed, machine, planted, ssh_stand_in
 from fleet_fixture import HOST, Template, recorded, refusing_ssh, whole_fleet
-from harness import ENGINE_POOL, ENGINE_TOKEN, ENGINE_USER, REPO, _env, _pve, _pve_requests, _pve_vm, fake_fleet
+from harness import (
+    ENGINE_POOL,
+    ENGINE_TOKEN,
+    ENGINE_USER,
+    REPO,
+    _env,
+    _json_lines,
+    _pve,
+    _pve_requests,
+    _pve_vm,
+    fake_fleet,
+)
 from pki import proxmox_pki
 from test_aw_cli_imports import _checkout
 from test_aw_hostkeys import IDENTITY
@@ -297,7 +308,7 @@ def _agent_reads_decided(directory: Path) -> set[tuple[int, str]]:
     for a token made through the API alone (test_aw_pve_writes.py's _decided)."""
     log = directory / "pve" / "decided.log"
     decided = set()
-    for entry in map(json.loads, log.read_text().splitlines() if log.exists() else ()):
+    for entry in _json_lines(log):
         read = AGENT_READ.match(entry["path"])
         if read:
             assert (entry["by"], privileges.CALLS[entry["row"]].route.rsplit("/", 1)[-1]) == ("path", read[2]), entry

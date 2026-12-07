@@ -80,9 +80,11 @@ from harness import (
     ENGINE_POOL,
     FAKES,
     _executable,
+    _lines,
     _pve,
     _pve_requests,
     _start,
+    _stop,
     engine_grant,
     engine_token,
     fake_fleet,
@@ -976,7 +978,7 @@ class Lab:
     def qm_calls(self) -> list[list[str]]:
         """Every qm call, its words as fake_qm.sh logs them, quoted as bash's %q quotes them."""
         log = self.qm / "calls.log"
-        return [line.split() for line in log.read_text().splitlines()] if log.exists() else []
+        return [line.split() for line in _lines(log)]
 
     def conf(self, guest: int = TEMPLATE) -> list[str]:
         path = self.qm / f"{guest}.conf"
@@ -1047,8 +1049,7 @@ def lab(engine_guard, home, tmp_path, pki, signer):
     finally:
         jobs.drop(job)
         for server in servers:
-            server.terminate()
-            server.wait(timeout=10)
+            _stop(server)
 
 
 def _stopped(lab: Lab, settings: dict[str, object] | None = None) -> str:

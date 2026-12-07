@@ -21,7 +21,7 @@ import pytest
 from aw_kit import searched_for
 from aw_machine import Machine, ssh_stand_in
 from fleet_fixture import Template
-from harness import FAKES, REPO, _executable, _pve, _start
+from harness import FAKES, REPO, _executable, _pve, _start, _stop, _text
 from pki import proxmox_pki
 from test_aw_destroy import ALPHA, GAMMA, Fake, _fleet
 from test_aw_destroy_save import UNITS, Ctx, Stand, _ends, _remote_control_next, _reports, _status, _systemctl
@@ -125,8 +125,7 @@ def api(tmp_path, pki, monkeypatch) -> Iterator[Api]:
     try:
         yield Api(f"https://127.0.0.1:{port}", pki)
     finally:
-        server.terminate()
-        server.wait(timeout=10)
+        _stop(server)
 
 
 def _signed_in(stand: Stand, monkeypatch, node: str = NODE, **given: object) -> Machine:
@@ -210,7 +209,7 @@ def _calls(made: Machine) -> dict[str, str]:
         "gh": made.home / ".config" / "gh" / "calls.log",
         "tailscale": made.home / ".tailscale-fake" / "calls.log",
     }
-    return {tool: (log.read_text() if log.exists() else "") for tool, log in logs.items()}
+    return {tool: _text(log) for tool, log in logs.items()}
 
 
 def _sudo(made: Machine) -> list[tuple[bool, bool, int, str]]:
@@ -341,8 +340,7 @@ def test_a_device_is_deleted_only_under_the_vm_s_name_or_tailscale_s_n_of_it(
         assert why in _reports(heard), _reports(heard)
         assert Api(f"https://127.0.0.1:{port}", pki).deleted() == ([NODE] if deleted else [])
     finally:
-        server.terminate()
-        server.wait(timeout=10)
+        _stop(server)
     assert ALPHA not in fake.listed()
 
 
@@ -377,8 +375,7 @@ def test_a_device_gone_or_a_deletion_with_a_5xx_or_no_answer_is_read_again_befor
         assert fake_api.asked() == [f"/api/v2/device/{NODE}"] * (3 if answer else 1)
         assert fake_api.deleted() == ([NODE] if answer and not answer.endswith("-kept") else [])
     finally:
-        server.terminate()
-        server.wait(timeout=10)
+        _stop(server)
     assert ALPHA not in fake.listed()
 
 

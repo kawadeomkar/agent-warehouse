@@ -48,7 +48,7 @@ import certifi
 import pytest
 import yaml
 from aw_machine import Machine, filed, machine, ssh_stand_in, target
-from harness import FAKES, GIT_ENV, REPO, _bare_repos, _start, load_module
+from harness import FAKES, GIT_ENV, REPO, _bare_repos, _start, _stop, load_module
 from pki import proxmox_pki
 from servers import ThreadingServer
 from test_aw_guest_helper import FLOOR, FLOOR_CHECK, _floor_python, _ran, _starting_functions
@@ -104,8 +104,7 @@ def api(tmp_path):
 
     yield make
     for server in servers:
-        server.terminate()
-        server.wait(timeout=10)
+        _stop(server)
 
 
 @pytest.fixture
@@ -120,8 +119,7 @@ def meta(tmp_path, monkeypatch):
     (served / "meta").write_text(json.dumps({"ssh_keys": [META_KEY]}))
     server, port = _start(FAKES / "fake_downloads.py", str(served), "--tls", str(pki["cert"]), str(pki["key"]))
     yield f"https://127.0.0.1:{port}/meta"
-    server.terminate()
-    server.wait(timeout=10)
+    _stop(server)
 
 
 @pytest.fixture
