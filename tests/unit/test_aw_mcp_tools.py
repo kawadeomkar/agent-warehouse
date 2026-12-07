@@ -511,7 +511,7 @@ def test_deploy_and_code_carry_from_the_session_s_folder_alone(tmp_path: Path) -
     (tmp_path / "to-odd").symlink_to(odd)
     (tmp_path / "linked\x1bname").symlink_to(folder)
     refused = [str(tmp_path / name) for name in ("gone", "odd\x1bname", "to-odd", "linked\x1bname")]
-    for given in ("", "relative/my-app", f"{folder}\x7f", *refused):
+    for given in ("", ".", "relative/my-app", f"{folder}\x7f", *refused):
         assert mcp_runs.session_folder("code", {"CLAUDE_PROJECT_DIR": given}) == "", repr(given)
     assert mcp_runs.session_folder("code", {}) == ""
     # The owner's answer of 2026-12-06: a folder whose path, or what it resolves to, opens a template is carried as any

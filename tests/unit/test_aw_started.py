@@ -17,6 +17,7 @@ launcher started as the server starts it runs on the server's python3.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shlex
@@ -26,14 +27,14 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from aw_kit import run_aw, run_launcher
+from aw_kit import environment, run_aw
 from harness import GIT_ENV, REPO
 from test_aw_install_checkout import _checkout
 
 from claude_vm.cli import dispatch, install, main, started
 from claude_vm.engine import code
 from claude_vm.runs import detached
-from claude_vm.runs.detached import FOLDER, SERVER
+from claude_vm.runs.detached import CODE, FOLDER, SERVER
 from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS
 
@@ -212,10 +213,20 @@ def test_main_hands_the_folder_it_was_started_in_to_the_run_s_own_words(monkeypa
     assert [run.source for run in handed] == [deep, deep, None, None]
 
 
-def test_a_run_the_agents_server_started_carries_nothing(monkeypatch, tmp_path) -> None:
+@pytest.fixture
+def code_fd():
+    """The write end of a pipe this process holds, as the agents' server hands one in CODE: its number, as a word."""
+    reading, writing = os.pipe()
+    yield str(writing)
+    for descriptor in (reading, writing):
+        with contextlib.suppress(OSError):
+            os.close(descriptor)
+
+
+def test_a_run_the_agents_server_started_carries_nothing(monkeypatch, tmp_path, code_fd) -> None:
     # Its children start in the checkout, which is no person's start: none of its runs started there has a source,
-    # from this checkout's repository or any other (G57's folder aside). Only a job's ID in SERVER marks such a run.
-    # Nor does it ask git the word; and it is told before a detached run's begin takes SERVER out of the environment.
+    # from this checkout's repository or any other (G57's folder aside). A job's ID in SERVER and the pipe in CODE
+    # mark such a run (runs/detached.py's handing). Nor does it ask git the word; and it is told before begin.
     world = _world(tmp_path)
     handed: list = []
     for name in ("_RUNNING", "_SERVER", "_HANDED"):
@@ -234,20 +245,24 @@ def test_a_run_the_agents_server_started_carries_nothing(monkeypatch, tmp_path) 
     monkeypatch.chdir(world.other / "deep")
     for argv in (["deploy", "alpha", "--project", "demo"], ["code", "alpha", "--session", SESSION]):
         monkeypatch.setenv(SERVER, JOB)
+        monkeypatch.setenv(CODE, code_fd)
         assert main.main([AW, *argv]) == 0
     assert asked == []
     monkeypatch.setenv(SERVER, "no job")
     assert main.main([AW, "code", "alpha", "--project", "demo"]) == 0
     deep = (str(world.other.resolve() / "deep"), "elsewhere")
     assert handed == [(None, None), (None, None), (deep, None)] and asked
-    served = {**os.environ, SERVER: JOB}
+    served = {**os.environ, SERVER: JOB, CODE: code_fd}
     assert started.source("code", {"project": "demo"}, str(world.outer), world.outer, served) is None
 
 
-def test_a_server_s_run_carries_from_the_folder_it_named_alone_held_again(monkeypatch, capsys, tmp_path) -> None:
+def test_a_server_s_run_carries_from_the_folder_it_named_alone_held_again(
+    monkeypatch, capsys, tmp_path, code_fd
+) -> None:
     # G57, review 356's H1: the server starts every child in the checkout and names the session's folder in FOLDER,
-    # which a run takes as its start where SERVER names a server and held holds it, a link to it as it; begin takes
-    # FOLDER out with SERVER. A folder that cannot be entered is said, as any start that cannot be read.
+    # which a run takes as its start where it holds the server's pipe (review 359's M1: SERVER and FOLDER alone, which
+    # a project's env can set, steer nothing) and held holds it, a link to it as it; begin takes FOLDER out with
+    # SERVER. A folder that cannot be entered is said, as any start that cannot be read.
     world = _world(tmp_path)
     handed: list = []
     for name in ("_RUNNING", "_SERVER", "_HANDED"):
@@ -266,17 +281,21 @@ def test_a_server_s_run_carries_from_the_folder_it_named_alone_held_again(monkey
     (tmp_path / "to-odd").symlink_to(tmp_path / "odd\x1bname", target_is_directory=True)
     monkeypatch.chdir(REPO)
     named = ["to-other", "plain", "gone", "linked\x1bname", "to-odd"]
-    for folder in [str(world.top / name) for name in named] + ["other"]:
+    for folder in [str(world.top / name) for name in named] + ["other", "."]:
         monkeypatch.setenv(SERVER, JOB)
+        monkeypatch.setenv(CODE, code_fd)
         monkeypatch.setenv(FOLDER, folder)
         assert main.main([AW, "code", "alpha", "--project", "demo"]) == 0, folder
-    assert handed == [((str(other), "elsewhere"), None, None)] + [(None, None, None)] * 5
-    monkeypatch.delenv(SERVER, raising=False)
-    monkeypatch.setenv(FOLDER, str(world.plain))
+    assert handed == [((str(other), "elsewhere"), None, None)] + [(None, None, None)] * 6
     monkeypatch.chdir(other / "deep")
-    assert main.main([AW, "deploy", "alpha", "--project", "demo"]) == 0
-    assert handed[-1] == ((str(other / "deep"), "elsewhere"), None, None)
-    served = {**os.environ, SERVER: JOB, FOLDER: str(other)}
+    deep = ((str(other / "deep"), "elsewhere"), None, None)
+    for server in (JOB, None):
+        if server:
+            monkeypatch.setenv(SERVER, server)
+        monkeypatch.setenv(FOLDER, str(world.plain))
+        assert main.main([AW, "deploy", "alpha", "--project", "demo"]) == 0
+        assert handed[-1] == deep, server
+    served = {**os.environ, SERVER: JOB, CODE: code_fd, FOLDER: str(other)}
     assert started.source("login", {"project": "demo"}, str(REPO), REPO, served) is None
     assert started.source("deploy", {"project": "demo"}, str(REPO), REPO, served) == (str(other), "elsewhere")
     locked = world.top / "locked"
@@ -285,6 +304,7 @@ def test_a_server_s_run_carries_from_the_folder_it_named_alone_held_again(monkey
         locked.chmod(0)
         try:
             monkeypatch.setenv(SERVER, JOB)
+            monkeypatch.setenv(CODE, code_fd)
             monkeypatch.setenv(FOLDER, str(locked))
             assert main.main([AW, "code", "alpha", "--project", "demo"]) != 0
         finally:
@@ -308,12 +328,17 @@ def test_through_the_launcher_a_server_s_deploy_and_code_run_on_its_python3_and_
     session = home.parent / "session"
     session.mkdir()
     _git("init", "-q", str(session))
-    env = {**GIT_ENV, "PYTHON": "", SERVER: JOB, FOLDER: str(session)}
-    for verb in ("code", "deploy"):
-        result = run_launcher(
-            verb, "alpha", "--project", "demo", home=home, launcher=checkout / "aw", cwd=checkout, env=env,
-            first_on_path=(venv / "bin",),
-        )  # fmt: skip
+    reading, writing = os.pipe()
+    given = {**GIT_ENV, "PYTHON": "", SERVER: JOB, CODE: str(writing), FOLDER: str(session)}
+    env = environment(home, given, (venv / "bin",))
+    run = {"cwd": checkout, "env": env, "pass_fds": (writing,), "stdin": subprocess.DEVNULL, "timeout": 120}
+    try:
+        argvs = [[str(checkout / "aw"), verb, "alpha", "--project", "demo"] for verb in ("code", "deploy")]
+        results = [subprocess.run(argv, capture_output=True, text=True, check=False, **run) for argv in argvs]
+    finally:
+        os.close(reading)
+        os.close(writing)
+    for result in results:
         assert result.returncode == 0, result.stderr
         assert json.loads(result.stdout) == {
             "prefix": str(venv),
