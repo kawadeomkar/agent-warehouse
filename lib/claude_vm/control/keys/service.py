@@ -521,7 +521,7 @@ class Holder:
         if not grant.allowed.export:
             self._log(grant, EXPORT, refused="grant.refused")
             raise Refused("grant.refused")
-        document = self._made().document()
+        document = self._made().exported()
         self._log(grant, EXPORT)
         return {"store": document}
 

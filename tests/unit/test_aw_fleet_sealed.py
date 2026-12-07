@@ -1070,14 +1070,26 @@ def _given(tree: ast.AST) -> set[int]:
     return allowed
 
 
+# §16.11, the owner's answer of 2026-12-07 (card L9)
+HOLDS = "lib/claude_vm/control/keys/store.py"
+
+
+def _holding(tree: ast.AST) -> set[int]:
+    """The ids of the to_public and Recipient attributes of the key holder's store, which keeps its own store's
+    recipient so that a put works while sealed (the owner's answer of 2026-12-07): a key of its own, never the vault's,
+    and in that module alone; a name, an import or age's tool there is found as anywhere."""
+    return {id(node) for node in ast.walk(tree) if isinstance(node, ast.Attribute) and node.attr in PUBLIC}
+
+
 def _public_half(rel: str, text: str) -> list[str]:
-    """Each place text, the file at rel, makes or names a key's public half but the one sealed.py's _seal is allowed:
-    an attribute, a name, an import or a string of the code. A program of tools/ that is no Python is read as text."""
+    """Each place text, the file at rel, makes or names a key's public half but the one sealed.py's _seal is allowed,
+    and the key holder's store's own (HOLDS): an attribute, a name, an import or a string of the code. A program of
+    tools/ that is no Python is read as text."""
     try:
         tree = ast.parse(text)
     except SyntaxError:
         return [f"{rel}: {word}" for word in PUBLIC if word in text]
-    allowed = _sealing(tree) if rel == SEALS else _given(tree) if rel == EXPORTS else set()
+    allowed = {SEALS: _sealing, EXPORTS: _given, HOLDS: _holding}.get(rel, lambda tree: set())(tree)
     docstrings = _docstrings(tree)
     found = []
     for node in ast.walk(tree):
@@ -1131,6 +1143,8 @@ def test_no_module_writes_or_prints_the_key_s_public_half() -> None:
         (EXPORTS, "def _sealed(text):\n    return pyrage.x25519.Recipient.from_str(text)\n"),
         (EXPORTS, "def _recipient(identity):\n    return identity.to_public()\n"),
         (EXPORTS, "def _recipient(text):\n    return pyrage.x25519.Recipient\n"),
+        (HOLDS, "from pyrage.x25519 import Recipient\n"),
+        (HOLDS, "def f(path):\n    return ['age-keygen', '-y', path]\n"),
     ],
     ids=[
         "printed",
@@ -1145,6 +1159,8 @@ def test_no_module_writes_or_prints_the_key_s_public_half() -> None:
         "export-elsewhere",
         "export-public-half",
         "export-uncalled",
+        "holder-imported",
+        "holder-age-keygen",
     ],
 )
 def test_the_scan_finds_the_public_half_made_or_named_anywhere_but_the_one_call(rel: str, planted: str) -> None:
@@ -1152,3 +1168,5 @@ def test_the_scan_finds_the_public_half_made_or_named_anywhere_but_the_one_call(
     # The one call that seals, alone, is no finding; a docstring that names the words says what code does.
     allowed = "def _seal(identity):\n    '''to_public, Recipient'''\n    pyrage.encrypt(b'', [identity.to_public()])\n"
     assert _public_half(SEALS, allowed) == []
+    holds = "def _sealed(recipient):\n    return pyrage.x25519.Recipient.from_str(recipient)\n"
+    assert _public_half(HOLDS, holds) == [] and _public_half(HOLDS, "half = identity.to_public()\n") == []

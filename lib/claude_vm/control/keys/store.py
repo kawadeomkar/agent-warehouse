@@ -1,7 +1,8 @@
-"""The key holder's sealed store, one JSON document in its folder: each named secret its own age ciphertext to a
-recipient kept in clear, so that a put needs no key, and the identity that opens them wrapped once by each slot's
-secret (docs/architecture/engine.md §16.11). Its names are the vault's closed list and the add-on's own; age, the
-names' checks and the atomic write are the base's."""
+"""The key holder's sealed store, one JSON document in its folder: each named secret its own age ciphertext to the
+store's own recipient (never the vault's), kept in clear so that a put needs no passphrase, and the identity that opens
+them wrapped by each slot's secret (docs/architecture/engine.md §16.11). So while sealed the key holder's account or
+root could add or replace a value without a passphrase, and could read none. Its names are the vault's closed list and
+the add-on's own; age, the names' checks and the atomic write are the base's."""
 
 from __future__ import annotations
 
@@ -168,9 +169,9 @@ class Store:
         self._write(recipient=recipient, slots={PASSPHRASE: _wrapped(identity, secret)}, kept=kept)
         self._identity = identity
 
-    def document(self) -> str:
-        """The store's document as its file holds it: ciphertexts, the recipient and the wrapped slots alone."""
-        return _document(self.recipient, self.slots, self.kept)
+    def exported(self) -> str:
+        """The store's document as its file holds it but its recipient: the ciphertexts and the wrapped slots alone."""
+        return _document(None, self.slots, self.kept)
 
     def _held(self) -> sealed.Identity:
         if self._identity is None:
@@ -191,9 +192,11 @@ class Store:
         self.recipient, self.slots, self.kept = recipient, dict(slots), dict(kept)
 
 
-def _document(recipient: str, slots: Mapping[str, str], kept: Mapping[str, Kept]) -> str:
+def _document(recipient: str | None, slots: Mapping[str, str], kept: Mapping[str, Kept]) -> str:
     secrets_kept = {entry: {"version": each.version, "age": each.age} for entry, each in sorted(kept.items())}
     document = {"format": FORMAT, "recipient": recipient, "slots": dict(sorted(slots.items())), "secrets": secrets_kept}
+    if recipient is None:
+        del document["recipient"]
     return json.dumps(document, indent=1) + "\n"
 
 

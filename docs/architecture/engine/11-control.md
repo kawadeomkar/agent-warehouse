@@ -204,8 +204,12 @@ each doubling the wait from one second to fifteen minutes, so a restart keeps th
 wait is refused without being tried. The service cannot name the job's unit when it opens the grant (systemd names
 the instance, and the job says it once it runs), so a grant is bound to the unit that first redeems it, and a unit
 holds one grant at a time. The store is `lib/claude_vm/control/keys/store.py`: one
-JSON document, each secret its own age ciphertext of its name, version and value, sealed to a recipient kept in clear,
-so a put works while sealed, and a ciphertext moved to another name or version is never released; the identity is
+JSON document, each secret its own age ciphertext of its name, version and value, sealed to the store's own recipient
+(the public half of a key of its own, never the vault's), kept in clear so a put works while sealed: the one module
+that keeps a public half, on the owner's answer of 2026-12-07 (`tests/unit/test_aw_fleet_sealed.py`'s scan names it).
+So while sealed the key holder's account or root could add or replace a value without a passphrase, and the values stay
+unreadable; the recipient is never printed, logged or sent in an answer, an export sending the document without it. A
+ciphertext moved to another name or version is never released; the identity is
 wrapped by each slot's secret in the same document, so a re-key, which seals every secret again and keeps the
 passphrase's slot alone, is one atomic write. Its names are the vault's closed list and the add-on's own, the audit
 token and the probe key; age, the names' checks and the atomic write are the base's ([§16.9](9-fleet.md))

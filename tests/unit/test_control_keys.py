@@ -15,6 +15,7 @@ socket the test is its own peer, its unit given by a stand-in for the control gr
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import base64
 import contextlib
@@ -35,7 +36,7 @@ from claude_vm.control.keys import service, store
 from claude_vm.control.keys.service import Allowed, Holder, Peer
 from claude_vm.control.names import Role
 from claude_vm.control.service import api
-from claude_vm.fleet import sealed
+from claude_vm.fleet import sealed, vaultkey
 from claude_vm.fleet.registry import ValueRule
 from claude_vm.secret import Secret
 
@@ -427,7 +428,8 @@ async def test_no_canned_secret_is_in_the_release_log(tmp_path: Path, monkeypatc
     now = int(clock.now)
     assert json.loads(claims) == {"iat": now - service.JWT_BACK, "exp": now + service.JWT_LIFE, "iss": "12345"}
     exported = (await _ok(holder, app, "store.export"))["store"]
-    assert exported == (folder / store.FILE).read_text()
+    kept = json.loads((folder / store.FILE).read_text())
+    assert json.loads(exported) == {key: value for key, value in kept.items() if key != "recipient"}
     holder.end(app)
     holder.end(reader)
     written = (folder / service.LOG).read_text()
@@ -571,3 +573,58 @@ def test_a_peer_s_unit_is_the_last_part_of_its_control_group(tmp_path: Path, cgr
 )
 def test_a_job_s_unit_is_an_instance_of_the_job_s_template(unit: str | None, ours: bool) -> None:
     assert service.instance(unit) is ours
+
+
+def _vault_named(path: str) -> list[str]:
+    """What of the fleet's vault a module of keys/ names: sealed's attributes, vaultkey, the vault key's variable."""
+    found: set[str] = set()
+    for node in ast.walk(ast.parse((Path(service.__file__).parent / path).read_text())):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "sealed":
+            found.add(f"sealed.{node.attr}")
+        elif isinstance(node, ast.alias) and "vaultkey" in node.name:
+            found.add("vaultkey")
+        elif isinstance(node, ast.Name) and node.id == "vaultkey":
+            found.add("vaultkey")
+        elif isinstance(node, ast.Constant) and node.value == vaultkey.VARIABLE:
+            found.add(vaultkey.VARIABLE)
+    return sorted(found)
+
+
+@pytest.mark.anyio
+@pytest.mark.usefixtures("quick")
+async def test_the_store_keeps_a_key_of_its_own_never_the_vault_s_and_never_says_its_recipient(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    assert [_vault_named("store.py"), _vault_named("service.py")] == [["sealed.Identity", "sealed.age"], []]
+    vault = sealed.age().x25519.Identity.generate()
+    (tmp_path / "vault.key").write_text(f"{vault}\n")
+    (tmp_path / "vault.key").chmod(0o600)
+    monkeypatch.setenv(vaultkey.VARIABLE, str(tmp_path / "vault.key"))
+    folder = tmp_path / "keys"
+    kinds = {**service.GRANTS, "test.export": Allowed(frozenset({"probe_key"}), export=True)}
+    holder = Holder({}, folder, kinds=kinds)
+    said = [await _call(holder, ROOT, "slot.add", slot="passphrase", secret=PASSPHRASE)]
+    held = holder.store
+    assert held is not None and held.recipient != str(vault.to_public())
+    said.append(await _call(holder, BRIDGE, "secret.put", name="probe_key", value=PROBE))
+    said.append(await _call(holder, BRIDGE, "input.put", job_id="job-1", name="code", value=CODE))
+    said += [await _call(holder, SERVICE, method) for method in ("status", "lock")]
+    said.append(await _call(holder, SERVICE, "unlock", slot="passphrase", secret=PASSPHRASE))
+    job = await _redeemed(holder, kind="test.export")
+    asked: list[tuple[str, dict[str, object]]] = [
+        ("store.export", {}),
+        ("secret.get", {"name": "probe_key"}),
+        ("input.take", {"name": "code"}),
+    ]
+    for method, params in asked:
+        said.append(await _call(holder, job, method, **params))
+    holder.end(job)
+    assert [reply.keys() for reply in said] == [{"result"}] * 9
+    printed = capsys.readouterr()
+    text = json.dumps(said) + (folder / service.LOG).read_text() + printed.out + printed.err + caplog.text
+    assert [half for half in (held.recipient, str(vault.to_public()), str(vault)) if half in text] == []
+    kept = (folder / store.FILE).read_text()
+    assert held.recipient in kept and str(vault.to_public()) not in kept and str(vault) not in kept
