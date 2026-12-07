@@ -1,7 +1,7 @@
 """The audit trail: one row for every act the service admits or refuses, written in the act's own transaction into a
-table the store's triggers keep from any update or delete, each row's hash covering the one before; and a copy of each
-committed row sent to journald, which neither the service's account nor a job's can rewrite
-(docs/architecture/engine.md §16.11)."""
+table the store's triggers keep from a bug's update or delete, each row's hash covering the one before, which shows an
+edit made outside the service's code; and a copy of each committed row sent to journald, the one evidence against the
+service's own account, which can rewrite the table and every hash (docs/architecture/engine.md §16.11)."""
 
 from __future__ import annotations
 
@@ -106,7 +106,7 @@ def append(entry: Entry, at: int, connection: sqlite3.Connection) -> int:
 
 def verify(connection: sqlite3.Connection) -> int | None:
     """The first seq where the chain fails: a row missing, removed from the end too, or not the row its hash was made
-    of; None where the trail is whole."""
+    of; None where the file holds no such break, which a writer that rehashes leaves too (§16.11, L24)."""
     previous, expected = GENESIS, 1
     for seq, *rest in connection.execute(f"SELECT {_ROW}, prev_hash, hash FROM audit ORDER BY seq"):
         *values, before, hashed = rest

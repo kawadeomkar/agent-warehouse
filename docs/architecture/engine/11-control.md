@@ -154,11 +154,14 @@ sequence, its time, the asking device's row, the peer's account (the service's o
 peer's uid where its account has no role), the method, what it acted on, the job, the approval, the outcome (admitted, a
 refusal's code, or the state the job ended in) and a detail of the service's own words: never a value of the request,
 text a machine printed, or an address. Three triggers of the store abort an update, a delete and an insert over a row
-that exists (a replace deletes with no delete trigger). Each row's hash is SHA-256 of the row before's hash and its own
-fields as canonical JSON, so whoever can open the file and drop the triggers, the service's own account among them,
-leaves a chain that breaks where a row was removed or changed; `verify` names the first such row, and a row removed from
-the end by the sequence SQLite keeps. The triggers and the chain stop a mistake and give evidence against the service's
-account; they do not stop it. The copy that does is journald's: once an act's transaction has committed, each row not
+that exists (a replace deletes with no delete trigger): they stop a bug of the service's code, not the account that
+owns the file. Each row's hash is SHA-256 of the row before's hash and its own fields as canonical JSON, so a change
+made outside the service's code, a raw edit of the file or a row cut by hand, leaves a chain that breaks where a row
+was removed or changed; `verify` names the first such row, and a row removed from the end by the sequence SQLite keeps.
+The chain is no evidence against the service's own account: the hash has no key, and that account can rewrite the
+table, its sequence and every hash, after which `verify` finds nothing. The one evidence against it is journald's copy,
+its `AW_SEQ` and `AW_HASH`, which L24 compares with the store (a `verify` anchored on the journal's last entry is L24's).
+Once an act's transaction has committed, each row not
 yet sent is sent, in order, as one datagram in journald's native format to its socket (`names.JOURNAL_SOCKET`), with
 exactly the fields `MESSAGE`, `PRIORITY` (5), `SYSLOG_IDENTIFIER` (`agent-warehouse-audit`), `MESSAGE_ID` (one fixed ID
 for an act admitted, one for a refusal and one for a job's end), `AW_SEQ`, `AW_HASH`, `AW_DEVICE` (the device's name),

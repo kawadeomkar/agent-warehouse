@@ -1,9 +1,11 @@
 """The audit trail, lib/claude_vm/control/service/audit.py (docs/architecture/engine.md §16.11).
 
 Every act the service admits or refuses leaves one row, written in the act's own transaction; SQLite itself refuses an
-update, a delete or a replace of a row; each row's hash covers the one before, so a row removed or changed in the file
-breaks the chain where it was; and each committed row, and no other, is sent once to journald as one datagram of the
-documented fields, out of the acting account's reach. No value of a request goes into a row or a datagram.
+update, a delete or a replace of a row by the service's code; each row's hash covers the one before, so a row removed
+or changed outside that code, by a raw edit of the file or a row cut by hand, breaks the chain where it was; and each
+committed row, and no other, is sent once to journald as one datagram of the documented fields, the only copy out of
+the service's own account's reach, since that account can rewrite the table, its sequence and every hash.
+No value of a request goes into a row or a datagram.
 """
 
 from __future__ import annotations
@@ -256,8 +258,9 @@ async def test_a_row_removed_or_changed_in_the_file_breaks_the_chain_and_verify_
     changed: bytes | None,
     where: int | None,
 ) -> None:
-    """The triggers stop a bug, not the store's owner: whoever can open the file can drop them or change its bytes. The
-    chain is the evidence of that, and verify names the first row it does not hold."""
+    """The triggers stop a bug, not the store's owner: whoever can open the file can drop them or change its bytes.
+    The chain shows such an edit where it neither rehashes nor moves the sequence, and verify names the first row it
+    does not hold; against the service's own account only the journal's copy is evidence (§16.11, L24)."""
     path = tmp_path / "store.sqlite"
     async with await store.Store.open(path) as opened:
         for operation in ("op.one", "op.two", "op.three", "op.four", "op.five"):
