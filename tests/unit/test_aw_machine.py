@@ -1406,13 +1406,23 @@ def _ssh_bound(tree: ast.AST) -> tuple[set[str], set[str]]:
                     words.add(target_of.id)
             if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
                 targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-                names = {target.id for target in targets if isinstance(target, ast.Name)}
-                if _ssh_word(node.value, words):
-                    words |= names
-                elif _ssh_path(node.value, words, paths):
-                    paths |= names
-                elif isinstance(node.value, ast.Dict) and _holds_ssh(node.value, words, dicts):
-                    dicts |= names
+                # A tuple of names given a tuple of values of its length binds them pair by pair (review 338 L1).
+                pairs = [(targets, node.value)] + [
+                    ([name], value)
+                    for target in targets
+                    if isinstance(target, ast.Tuple)
+                    and isinstance(node.value, ast.Tuple)
+                    and len(target.elts) == len(node.value.elts)
+                    for name, value in zip(target.elts, node.value.elts, strict=True)
+                ]
+                for bound, value in pairs:
+                    names = {target.id for target in bound if isinstance(target, ast.Name)}
+                    if _ssh_word(value, words):
+                        words |= names
+                    elif _ssh_path(value, words, paths):
+                        paths |= names
+                    elif isinstance(value, ast.Dict) and _holds_ssh(value, words, dicts):
+                        dicts |= names
     return words, paths
 
 
@@ -1507,6 +1517,7 @@ def test_no_engine_test_writes_an_ssh_stand_in_of_its_own_or_hands_the_runner_on
         ('_executable(tmp_path / "bin" / "ssh", "x")', True),
         ('ssh = folder / "ssh"\nssh.write_text("x")', True),
         ('ssh: Path = folder / "ssh"\nssh.write_text("x")', True),
+        ('record, ssh = folder / "r.json", folder / "ssh"\nssh.write_text("x")', True),
         ('for name in ("ps", "ssh"):\n    (folder / name).write_text("x")', True),
         ('for name, text in {"ssh": S}.items():\n    _executable(folder / name, text)', True),
         ('texts = {"ps": P, "ssh": S}\nfor name, text in texts.items():\n    _executable(folder / name, text)', True),
