@@ -62,10 +62,14 @@ page, in the service's own process, is admitted by its session's device to the p
 but the four kinds of thing the page may not call (what needs the administrator's credential, the first device's
 enrolment and an export's import, what carries a secret or a code, the computer's own features), written as data beside
 the table and refused by the one dispatch, so that a bug in the page's handling runs in the process that refuses it.
+The page and the bridge hold no method of no verb but `hello`: one that a person sends is put into their sets by the
+card that adds it, and a job's, root's and an enrolment's never are.
 Each refusal of admission is answered `method.not_admitted` and given to the API's audit. A revoke marks the device,
-closes its open connections at once, a connection being its device's from before its attach reads the store, and only
-then has the bridge's key file rewritten without its line: a revoked device's next login fails at that rewrite, not at
-a look-up by `sshd` (`tests/unit/test_control_admission.py`).
+closes its open connections, a connection being its device's from before its attach reads the store (an attach whose
+connection closed meanwhile admits nothing), and only then has the bridge's key file rewritten without its line. From
+the close on, no line of such a connection reaches a handler, one read before it included; a request already in its
+handler runs on. A revoked device's next login fails at that rewrite, not at a look-up by `sshd`
+(`tests/unit/test_control_admission.py`).
 
 The service's store is `lib/claude_vm/control/service/store.py`: one SQLite file in the service's state directory, on
 one connection that one worker thread owns, which the loop awaits, so every call to it is serial and a commit's fsync

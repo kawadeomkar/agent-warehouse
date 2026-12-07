@@ -115,14 +115,18 @@ async def _service(tmp_path: Path, accounts: Mapping[int, Role]) -> AsyncIterato
 
 
 @contextlib.asynccontextmanager
-async def _serving(service: Service) -> AsyncIterator[Path]:
+async def _listening(served: api.Api, admitted: admission.Admission) -> AsyncIterator[Path]:
     with tempfile.TemporaryDirectory(prefix="adm-", dir="/tmp") as folder:
         path = Path(folder) / "s"
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
             sock.bind(str(path))
             sock.listen()
-            async with await api.serve(sock, service.api, service.admission.admit):
+            async with await api.serve(sock, served, admitted.admit):
                 yield path
+
+
+def _serving(service: Service) -> contextlib.AbstractAsyncContextManager[Path]:
+    return _listening(service.api, service.admission)
 
 
 def _request(method: str, ident: int | None = 1, **params: object) -> bytes:
@@ -345,6 +349,48 @@ async def test_a_revoke_closes_the_device_s_connections_and_has_its_line_left_ou
     assert service.rewrites == [["agent1", "editor1"]]
 
 
+BIG = 2**21
+
+
+def _waiting(connection: admission.Connection) -> bool:
+    return isinstance(connection, asyncio.WriteTransport) and connection.get_write_buffer_size() > 0
+
+
+@pytest.mark.anyio
+async def test_a_request_read_before_a_revoke_never_reaches_its_handler(tmp_path: Path) -> None:
+    """A revoke closes a connection, which stops its reads but leaves the lines the service had already read: a line
+    read before the revoke and taken from the buffer after it reaches no handler. The client reads nothing until the
+    revoke, so the first reply waits in the service's buffer, the close waits for it, and the reply's drain returns."""
+    ran: list[str] = []
+
+    async def big(arguments: Mapping[str, object], caller: api.Caller) -> object:
+        ran.append("logs")
+        return "x" * BIG
+
+    async def record(arguments: Mapping[str, object], caller: api.Caller) -> object:
+        ran.append("status")
+        return None
+
+    async with _service(tmp_path, {ME: Role.BRIDGE}) as service:
+        served = api.Api("3.1.0", (api.Operation("logs", "logs", big), api.Operation("status", "status", record)))
+        admitted = admission.Admission(served, service.store, {ME: Role.BRIDGE}, service.admission.rewrite)
+        async with _listening(served, admitted) as path:
+            reader, writer = await asyncio.open_unix_connection(str(path))
+            try:
+                writer.write(_attach("laptop1") + _request("logs", 1) + _request("status", 2))
+                for _ in range(500):
+                    if any(_waiting(one) for one in admitted._open.get("laptop1", set())):
+                        break
+                    await asyncio.sleep(0.01)
+                assert ran == ["logs"]
+                assert await admitted.revoke("laptop1")
+                said = await asyncio.wait_for(reader.read(), 10)
+            finally:
+                writer.close()
+    assert ran == ["logs"]
+    assert said.count(b"\n") == 1 and len(said) > BIG
+
+
 class _Held:
     """The store, its reads' answers held until the test lets them go."""
 
@@ -374,5 +420,6 @@ async def test_a_revoke_while_an_attach_reads_its_device_closes_that_connection_
             await asyncio.sleep(0.01)
         await service.admission.revoke("laptop1")
         held.gate.set()
-        await attaching
+        caller = await attaching
     assert connection.closed
+    assert caller is None

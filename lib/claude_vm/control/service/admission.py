@@ -239,15 +239,15 @@ class Admission:
 
     async def attach(self, line: bytes, connection: Connection, uid: int | None = None) -> Caller | None:
         """The caller of the bridge's connection whose first line is line: its device's, admitted to the bridge's set
-        narrowed by the device's kind; None, audited, where line is no attach, or its device is unknown, revoked or of
-        another key. The connection is the device's from before the read, so a revoke meanwhile closes it."""
+        narrowed by the device's kind; None, audited, where line is no attach, its device is unknown, revoked or of
+        another key, or its connection closed meanwhile, being the device's from before the read, as a revoke sees."""
         stated = attachment(line)
         if stated is not None:
             device = stated.device
             opened = {other for other in self._open.get(device, ()) if not other.is_closing()}
             self._open[device] = opened | {connection}
             row = await self.store.read(functools.partial(_device, device))
-            if row is not None and row[1] == stated.key and row[2] is None:
+            if row is not None and row[1] == stated.key and row[2] is None and not connection.is_closing():
                 return Caller(self.table[Role.BRIDGE, Kind(row[0])], uid, Role.BRIDGE, device)
             left = self._open.get(device, set()) - {connection}
             if left:

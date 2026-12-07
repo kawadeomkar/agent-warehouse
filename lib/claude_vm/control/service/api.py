@@ -210,8 +210,8 @@ class Api:
 async def serve(sock: socket.socket, api: Api, admit: Admit) -> asyncio.Server:
     """Serves api on sock, a listening Unix socket held to the kernel's most connections waiting, each connection's
     caller as admit states it. A connection admit refuses, or one that names bridge.attach, is answered
-    method.not_admitted and closed; a line past LINE_MOST bytes is answered request.too_long and its connection closed.
-    The socket's path is never removed."""
+    method.not_admitted and closed; a line past LINE_MOST bytes is answered request.too_long and its connection closed;
+    no line is answered once its connection is closing. The socket's path is never removed."""
     import asyncio
     import socket
 
@@ -226,6 +226,8 @@ async def serve(sock: socket.socket, api: Api, admit: Admit) -> asyncio.Server:
                     await writer.drain()
                     return
                 except asyncio.IncompleteReadError:
+                    return
+                if writer.is_closing():
                     return
                 reply = await api.answer(line, caller)
                 if reply is None:
