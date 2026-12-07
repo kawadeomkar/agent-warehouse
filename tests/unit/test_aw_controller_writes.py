@@ -47,6 +47,8 @@ WRITES = re.compile(
 NOT_HERE: dict[str, str] = {
     "lib/claude_vm/control/service/store.py": "the service's store and its backups, on the control VM alone (L3)",
     "lib/claude_vm/control/service/jobs.py": "a job's folder and its inputs, on the control VM alone (L5)",
+    "lib/claude_vm/control/updater/updater.py": "a release's folder, the link to it, the unit files and the store put"
+    " back from its copy, by root on the control VM alone (L15)",
 }
 # The launcher at the checkout's top, which is shell: MADE_BY reads it, WRITES does not.
 LAUNCHER = REPO / "aw"

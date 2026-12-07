@@ -13,7 +13,6 @@ import importlib.util
 import io
 import json
 import os
-import platform
 import re
 import shutil
 import stat
@@ -39,10 +38,9 @@ def _read_names() -> ModuleType:
     return module
 
 
+names = _read_names()
 if TYPE_CHECKING:
     from claude_vm.control import names
-else:
-    names = _read_names()
 
 RELEASE = re.compile(r"v?[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-[0-9a-z]+(\.[0-9a-z]+)*)?\Z")
 REQUESTS = ("update", "reboot", "restart", "report")
@@ -400,7 +398,7 @@ def fetched_uv(folder: Path) -> Path:
         lock = tomllib.loads((folder / "uv.lock").read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
         raise Refused(f"{folder}'s uv.lock cannot be read.") from None
-    url, digest = _wheel(lock, platform.machine())
+    url, digest = _wheel(lock, os.uname().machine)
     if urlsplit(url).scheme not in SCHEMES:
         raise Refused(f"uv.lock names uv at {_plain(url)}, which is not fetched over {' or '.join(SCHEMES)}.")
     import urllib.request
