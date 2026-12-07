@@ -852,7 +852,9 @@ the sign-ins come next, so configure says none of their lines); where `deploy_si
 the `aw login` line said in NEXT STEPS and the deploy still done, and where the fleet refuses the queue's read of them,
 the sign-ins skipped with the `aw login` line (`SKIPPED`) and the deploy going on; with `deploy_code` on, the editor's
 window for a deploy of one VM (`code.window(..., in_deploy=True)`, where any failure, a read that failed among them,
-skips the window with the line that opens it later), and for a deploy of several no window but each VM's `code` line,
+skips the window with the line that opens it later), which opens `--project`'s folder where one is given, said in
+`opening` as `<project> on <name>` and kept by every line that opens the window later (`Opening.again`, and
+`Opening.start` where `deploy_code` is on), and for a deploy of several no window but each VM's `code` line,
 counting every VM named (`FLEET_WINDOWS`); and the finish, where each VM whose work after its configure or its sign-in
 failed (`Configured.late` of a configure that went well, `raised()`) ends failed with every such sentence, and each VM
 a later link began after its end (`job.unended()`) ends succeeded, saying again what the end taken back said (`Kept`, a
@@ -1335,7 +1337,7 @@ directory down to it), wherever anything goes into it, the session copies among 
 handoff's reads (`handoff.py`, below), refused where it refuses, and with `--session` the folder its checkout, and the
 carry's beside them (`carry.py`, below). Then, in this order - every read and refusal before the alias, so that a plan's
 refusal that says the alias is in place holds - the alias (`aliases.one`, written as `refresh` writes, refused where it
-is not), the editor found here (VS Code: `code` on `PATH`, its Remote - SSH extension installed through its own command
+is not), what a repository sync would carry (`repository.py`, below), the editor found here (VS Code: `code` on `PATH`, its Remote - SSH extension installed through its own command
 line where `--list-extensions` lacks it, and its settings read, never written, for what `task.allowAutomaticTasks`
 does, where VS Code itself keeps them (the person's configuration folder, `fleet/paths.py`'s `config_home`, the one
 name of `XDG_CONFIG_HOME`); Zed: each `zeditor`, then `zed`, on `PATH` asked `--version` until one says Zed, which is taken and no command after
@@ -1436,6 +1438,37 @@ part arriving from the test's own Claude Code, a second run writing nothing, eac
 of its part, a file changed on the VM left, a link where the carry goes or where its mirror goes, a session left on the
 VM keeping its new prompts here, a writer's answer it cannot read said, and a missing Claude Code directory here
 carrying and removing nothing.
+
+**The repository sync: `repository.py`.** `aw code` (cards G53 and G54), with `repo_sync` on, the folder it was
+started in (`cli/started.py`'s source, `Asked.source`) and `--project` or `--session`, reads after the alias what a
+repository sync would carry from that folder to the VM's checkout of the project, in the step `read-repo` ("read the
+repo"), and writes nothing at either end: today's `git_sync_info` run by the helper here and on the VM (`helper_here`,
+`helper_there`, [§16.10](10-guest.md)), and today's decisions, `lib/claude_vm/repo_sync.py`'s, unchanged. The two
+checkouts are matched by their origins, never by a folder's name (here any origin, on the VM a GitHub one), and a
+mismatch is one line, said only where `aw` was started in another folder than this checkout; then the files to carry
+are selected - every branch and tag, the changes not committed, with `repo_sync_ignored` the files git ignores, each
+held to the never list (tier 0), `.worktreeinclude`, `repo_sync_exclude` and, with the branches' objects estimated,
+`repo_sync_max_size`, a bound that is no size refused before anything is read. Then, after the session copies, the
+step `carry-repo` ("carry the repo") carries it: the sync's directory, `repo-sync/<folder>` in `code`'s own (0700),
+made by a script that refuses a link or anything but a folder there and a link at its manifest; then this computer's
+branches and tags, each named in full and none named by the VM, by `git send-pack --force --stdin` (never `git push`:
+no pre-push hook, no `pushInsteadOf`) into the checkout's `refs/agent-warehouse/sent/`, a child of the run in a group
+of its own as the session copy's rsync is, over the run's own ssh line (the hop among its options), every word quoted
+for the shell git runs `GIT_SSH_COMMAND` through, with `GIT_SSH_VARIANT=ssh`, `GIT_TERMINAL_PROMPT=0` and `LC_ALL=C`,
+to `/usr/bin/git-receive-pack` at the checkout's path, held to one plain form; then today's `git_sync_apply`, run there
+as the account, the one writer in the checkout, with its fixed list of git verbs: given the branches, tags, head,
+`--session`'s branch and upstreams, and of the tree only whether it may be brought (the changes and the files are
+cards G55's and G56's), a branch moves only while the VM added nothing to it, the checked-out one only with its tree
+by `merge --ff-only` or `reset --keep`, one a worktree has never, a tag that differs is left. What it did is said under
+the report's `repository` matter by `repo_sync_said`, NEXT STEPS' line `repo_sync_next`'s by the apply's `reason`, `aw`
+its program. What either step meets - a helper that cannot run, a directory for the sync's records that is not one
+plain path or is a link, a send-pack that fails (its last words), a write the apply refuses, an answer it cannot
+read - is said and the window opens. `tests/unit/test_aw_repo_sync.py` holds it: `tests/unit/test_repo_sync.py`'s cases
+that run no `git_sync_apply`, and the apply's of the branches and tags, run again on the modules as the helper's
+scripts define them; each refusal and each thing left said on checkouts of the test's own; send-pack's line through a
+recording ssh; and through `code.window` on F30's stand-in machine a branch never pushed carried and checked out, with
+send-pack the one git command here that is no read, a second run that changes nothing, the VM's own commit left and
+kept for NEXT STEPS, another repository's one line with nothing written, and a VM that cannot run the read.
 
 **The sign-in queue: `login.py`, with Claude, GitHub and Tailscale in it: `signin_claude.py`, `signin_github.py`,
 `signin_tailscale.py`** (cards G12, G12a, G12b). `aw login <name>...` reaches

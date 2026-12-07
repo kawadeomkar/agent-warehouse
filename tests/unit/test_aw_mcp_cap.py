@@ -131,10 +131,12 @@ def test_a_sixth_create_is_refused_before_any_job_and_neither_a_person_s_vm_nor_
     (sixth,) = _calls(world, ("deploy", {"names": ["eta"]}))
     assert "eta" in _refused(sixth, DEFAULT, DEFAULT)
     assert len(jobs.listed(world.jobs_dir)) == before and _started(world) == []
-    (existing,) = _calls(world, ("deploy", {"names": ["alpha"]}))
+    (existing,) = _calls(world, ("deploy", {"names": ["alpha"], "project": "demo"}))
     assert not existing.is_error, _text(existing)
     (started,) = _started(world)
     assert "alpha" in started and "eta" not in started, started
+    # The folder the window opens reaches the run (mcp_runs.py's deploy).
+    assert "--project=demo" in started or started[started.index("--project") + 1] == "demo", started
     assert [each["verb"] for each in world.notes("run")] == ["deploy"]
     assert _status_hosts(world) == [None, None]
     assert len(jobs.listed(world.jobs_dir)) == before + 1

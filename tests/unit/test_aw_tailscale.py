@@ -509,8 +509,17 @@ def test_a_state_that_never_settles_sends_nothing(job, reach, monkeypatch):
     assert "Tailscale is still connecting (NoState) after 2 seconds, so nothing was changed." in _said(heard)[0][0]
 
 
-@pytest.mark.parametrize("ran", [True, False], ids=["up-ran", "up-never-ran"])
-def test_an_up_that_ends_unreachable_is_never_sent_again_in_its_run(job, reach, monkeypatch, ran):
+@pytest.mark.parametrize(
+    ("ran", "ended"),
+    [
+        (True, runner.Unreachable("Connection to the machine closed by remote host.")),
+        (False, runner.Unreachable("Connection to the machine closed by remote host.")),
+        # A connection lost once up had begun is an Unreachable: the key is not sent again either.
+        (False, runner.Lost(runner.LOST.format(logs="aw logs 0123456789abcdef"), ("began",))),
+    ],
+    ids=["up-ran", "up-never-ran", "up-lost"],
+)
+def test_an_up_that_ends_unreachable_is_never_sent_again_in_its_run(job, reach, monkeypatch, ran, ended):
     real = tailscale.run
     ups: list[list[str]] = []
 
@@ -519,7 +528,7 @@ def test_an_up_that_ends_unreachable_is_never_sent_again_in_its_run(job, reach, 
             ups.append(list(words))
             if ran:
                 await real(ctx, words, limits, stdin)
-            return runner.Unreachable("Connection to the machine closed by remote host.")
+            return ended
         return await real(ctx, words, limits, stdin)
 
     monkeypatch.setattr(tailscale, "run", lost)

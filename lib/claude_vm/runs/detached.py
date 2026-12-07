@@ -35,9 +35,9 @@ starter hands on (`handing`), `begin` takes it out of the environment too and `h
 the line with a sign-in's code, the one way that code leaves a run the server started (card I8).
 
 The limit is the setting run_detached_limit, in minutes (120 by default, 0 for none), which a verb gives runs.run as
-seconds (`limit_of`), counted by the run itself on the monotonic clock from its ladder's start (runs/attached.py): at
-it the run stops as a SIGTERM stops it, its record `failed` with the deadline as why, and the record's `deadline` says
-when, by the computer's clock. A SIGKILL leaves no exit record: the job reads `lost` once its lock is free.
+seconds (`limit_of`), counted awake by the run itself on the monotonic clock from its ladder's start (runs/attached.py):
+at it the run stops as a SIGTERM stops it, its record `failed` with the limit as why, and the record holds no time of
+day it ends by. A SIGKILL leaves no exit record: the job reads `lost` once its lock is free.
 
 Standard library only; select, subprocess and claude_vm.proc are imported inside the functions that use them.
 """

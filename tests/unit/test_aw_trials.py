@@ -76,6 +76,23 @@ NEEDS_SSH = pytest.mark.skipif(
     not (SSH and KEYGEN and SSHD), reason="this computer has no ssh, ssh-keygen or sshd in its system folders"
 )
 NEEDS_KEYGEN = pytest.mark.skipif(not KEYGEN, reason="this computer has no ssh-keygen in its system folders")
+# The far end's timeout (runner.bounded), found by an sshd session on the system's folders alone. macOS keeps none
+# there, where the ssh step's far end said nothing and T-1 failed (A52's run on macos-26): the sshd then puts BOUNDS
+# first on its sessions' PATH, a stand-in that bounds its command as timeout does, its signals handed on.
+TIMEOUT = shutil.which("timeout", path=SYSTEM)
+BOUNDS = """\
+import signal, subprocess, sys
+child = subprocess.Popen(sys.argv[2:])
+for number in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+    signal.signal(number, lambda signum, frame: child.send_signal(signum))
+try:
+    code = child.wait(float(sys.argv[1]))
+except subprocess.TimeoutExpired:
+    child.terminate()
+    child.wait()
+    sys.exit(124)
+sys.exit(128 - code if code < 0 else code)
+"""
 HOST = "pve"
 # A run's machine's address in its Target: RFC 5737's, which reaches nothing; layer 1's play goes over the local
 # connection.
@@ -541,6 +558,12 @@ def sshd(tmp_path: Path) -> Iterator[Sshd]:
     known = folder / "known_hosts"
     hostkeys.file(known, identity, hostkeys.parse(host), paths.state(paths.home(REPO)))
     account = pwd.getpwuid(os.getuid()).pw_name
+    path = ""
+    if TIMEOUT is None:
+        (folder / "bin").mkdir()
+        (folder / "bin" / "timeout").write_text(f"#!{sys.executable} -I\n{BOUNDS}")
+        (folder / "bin" / "timeout").chmod(0o755)
+        path = f" PATH={folder / 'bin'}{os.pathsep}{SYSTEM}"
     said = ""
     for _ in range(3):
         port = _free_port()
@@ -553,7 +576,7 @@ def sshd(tmp_path: Path) -> Iterator[Sshd]:
                     f"AuthorizedKeysFile {folder / 'authorized_keys'}",
                     f"PidFile {folder / 'sshd.pid'}",
                     f"AllowUsers {account}",
-                    f"SetEnv HOME={folder}",
+                    f"SetEnv HOME={folder}{path}",
                     "PubkeyAuthentication yes",
                     "PasswordAuthentication no",
                     "KbdInteractiveAuthentication no",
@@ -947,8 +970,12 @@ def test_t1_what_each_end_of_an_attached_run_leaves_of_its_real_children(
     assert record is not None, said
     # The ssh step's far end, which no end of the run reaches (experiment 37), ends by its own bound there.
     step = f"timeout {BOUND} "
-    assert any(row["command"].startswith(step) for row in samples["1"]["far end"]), samples["1"]
-    assert not [row for row in samples["30"]["far end"] if row["command"].startswith(step)], samples["30"]
+
+    def bounded(row: dict) -> bool:
+        return row["command"].startswith(step) or f"/{step}" in row["command"]
+
+    assert any(bounded(row) for row in samples["1"]["far end"]), samples["1"]
+    assert not [row for row in samples["30"]["far end"] if bounded(row)], samples["30"]
     # The forward's far end reads the end of the pipe the run held, however the run ended (experiment 26; review 196,
     # finding 3): at the first sample its run is gone, nothing of the forward is left on either side.
     gone = next((str(second) for second in SAMPLES if not samples[str(second)]["run lives"]), str(SAMPLES[-1]))

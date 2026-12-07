@@ -35,15 +35,16 @@ numbers, each under 1000, below the floor. Its verbs are `probe`, today's status
 `clones` (`lib/claude_vm/guest/helper/clones.py`), the checkouts' writer of layer 2's clones, and `export`
 (`lib/claude_vm/guest/helper/export.py`), a save's list of the account's Claude Code sessions, both below, and
 `present` (`lib/claude_vm/guest/helper/present.py`), layer 1's states read for configure's decision, below; and
-`claude_sessions_info`, `claude_sessions_copy`, `git_checkouts_info`, `claude_config_info` and `claude_config_carry`,
-today's modules of `playbooks/library/` by those names, unchanged, each run by its own `main` against `lib/claude_vm/guest/helper/basic.py`, a stand-in of
+`claude_sessions_info`, `claude_sessions_copy`, `git_checkouts_info`, `claude_config_info`, `claude_config_carry`,
+`git_sync_info` and `git_sync_apply`, today's modules of `playbooks/library/` by those names, unchanged, each run by its own `main` against `lib/claude_vm/guest/helper/basic.py`, a stand-in of
 Ansible's `AnsibleModule` packed as `ansible.module_utils.basic` (its parameters from what the verb was asked, at the
 spec's defaults, refused as Ansible refuses an unknown, a missing or two exclusive ones; `run_command`; `warn`; and
 `exit_json` or `fail_json`, one JSON document, exit 0 or 1; an exception `main` raises is one document naming its
 type, and the module and line of the last frame it left in the sources the script packs for the verb (its `module`
 and `line`, never the standard library's frame below), never its text, exit 1, which the handoff's failure says as
 `raising <type> at line <n> of <module>` where the module is a dotted name and the line a whole
-number), for `aw code`'s handoff and its carry
+number; `run_command` given standard input and answering bytes where Ansible's does), for `aw code`'s handoff, its
+carry and its repository sync
 ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)); each script packs
 its own verb's sources alone (`sources(verb)`, `OWN` naming a verb of the helper's own files, `MODULES` one of today's
 modules with the module_utils it imports), so that the probe's,

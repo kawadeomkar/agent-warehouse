@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, TextIO
 from urllib.parse import urlsplit
 
 from claude_vm import text
+from claude_vm.cli import started
 from claude_vm.fleet import paths
 from claude_vm.schema import patterns
 from claude_vm.schema.printer import as_aw, line, said
@@ -191,11 +192,15 @@ def install(run: Any, **values: object) -> int:
     lock = values.get("lock") is True
     away = getattr(run, "detached_run", False) is True
     argv = [SHELL, str(PROGRAM_ROOT / "aw"), INSTALL_ENV, *(["--lock"] if lock else [])]
+    try:
+        here = Path(started.here(environ))
+    except started.Unread as unread:
+        return _refused(started.said(unread))
 
     async def body(ctx: Context) -> int:
         if ctx.cancelled.is_set():
             return EXITS["cancelled"]
-        status = await _relayed(ctx, argv, PROGRAM_ROOT, environ, away)
+        status = await _relayed(ctx, argv, here, environ, away)
         if status is None:
             return EXITS["cancelled"]
         return EXITS["done"] if status == 0 else EXITS["failed"]

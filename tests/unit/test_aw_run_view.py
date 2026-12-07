@@ -410,7 +410,7 @@ def test_no_line_of_a_frame_is_wider_than_the_terminal_and_a_frame_folds_to_its_
 def test_a_folded_frame_says_what_is_to_come_on_one_line_as_todays() -> None:
     lines = _fed(ONE_IN_THE_EDITOR).frame(134.0, 100, 14, "⠋", color=False)
     then = next(line for line in lines if line.startswith("     ○ then "))
-    assert then.startswith("     ○ then read the sessions, the folder, alias, the editor here,") and then.endswith("…")
+    assert then.startswith("     ○ then read the sessions, the folder, alias, read the repo,") and then.endswith("…")
     assert len(then) == 99 and " ○ then golden template" in lines
     folded = todays.Script().to_configure().run.frame(117.0, 100, 14, "⠋", color=False)
     assert "     ○ then dev_tools" in folded and " ○ then sign in, editor" in folded

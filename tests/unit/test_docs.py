@@ -419,12 +419,13 @@ def test_links_from_the_root_files_resolve(name):
 def test_every_docs_page_the_repository_names_exists():
     """Comments and messages point readers at the wiki by path (docs/guides/vscode.md)."""
     named = re.compile(r"\bdocs/[\w./-]+\.md\b")
-    # Paths the guard must refuse, and test IDs that name them; and the repository sync's, which carries the working
-    # documents beside the wiki that the guard refuses.
+    # Paths the guard must refuse, and test IDs that name them; and the repository sync's, today's and the engine's,
+    # which carry the working documents beside the wiki that the guard refuses.
     fixtures = {
         REPO / "tests" / "unit" / "test_tracked_files.py",
         REPO / "tests" / "unit" / "durations.json",
         REPO / "tests" / "unit" / "test_repo_sync.py",
+        REPO / "tests" / "unit" / "test_aw_repo_sync.py",
     }
     missing = []
     for path, text in _texts("."):

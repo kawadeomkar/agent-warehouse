@@ -772,8 +772,8 @@ GIVEN_BACK = _given_back()
 @pytest.mark.parametrize(("verb", "words", "values", "sentence"), GIVEN_BACK, ids=[" ".join(c[1]) for c in GIVEN_BACK])
 def test_a_placeholder_given_back_is_refused_as_a_word_and_as_json(verb, words, values, sentence) -> None:
     # The owner's ruling of 2026-11-22 (review/code/OWNER-9.md 1): a placeholder stands for a value and never runs as
-    # one, through the command line, an agent's tool or the add-on's broker alike, in a sentence that says only aw's own
-    # text; and the printer never prints one as a value.
+    # one, through the command line, an agent's tool or the add-on's service alike, in a sentence that says only aw's
+    # own text; and the printer never prints one as a value.
     with pytest.raises(parse.Refused) as refused:
         parse.read(words)
     assert refused.value.sentence == sentence
