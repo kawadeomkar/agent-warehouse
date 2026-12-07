@@ -277,6 +277,23 @@ async def test_a_row_removed_or_changed_in_the_file_breaks_the_chain_and_verify_
         assert await trail.verify() == where
 
 
+@pytest.mark.anyio
+async def test_a_row_written_after_a_cut_tail_is_numbered_past_the_cut(tmp_path: Path) -> None:
+    """The next act must not erase a cut: its row takes the next number of SQLite's own sequence, never the last row's
+    number and one, so the missing number stays and verify still names it."""
+    path = tmp_path / "store.sqlite"
+    async with await store.Store.open(path) as opened:
+        for operation in ("op.one", "op.two", "op.three"):
+            await opened.write(functools.partial(audit.append, audit.Entry(1, names.BRIDGE, operation, "admitted"), 7))
+    with contextlib.closing(sqlite3.connect(path, autocommit=True)) as connection:
+        _removed(3, connection)
+    async with await store.Store.open(path) as opened:
+        after = audit.Entry(1, names.BRIDGE, "op.four", "admitted")
+        made = await opened.write(functools.partial(audit.append, after, 7))
+        broken = await opened.read(audit.verify)
+    assert (made, broken) == (4, 3)
+
+
 def test_each_row_s_hash_covers_the_row_and_the_one_before() -> None:
     """The chain's one rule, held in this process: a hash is SHA-256 of the previous hash and the row's canonical
     JSON, so a change of either changes it."""
