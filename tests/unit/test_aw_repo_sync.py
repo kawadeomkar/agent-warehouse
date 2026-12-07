@@ -43,7 +43,7 @@ from test_aw_create import FIRST, Made, _making, _ok
 from test_aw_fleet_registry_today import _documented
 from test_aw_handoff import CLAUDE, ID, MARKER, Ctx, World, _commit, _git
 
-from claude_vm import repo_sync
+from claude_vm import repo_sync, route
 from claude_vm.cli.started import Source
 from claude_vm.engine import code, fleet, handoff, repository
 from claude_vm.fleet import hosts, paths, registry
@@ -638,10 +638,25 @@ def _linked_dir(here: Path, there: Path, root: Path, opening: SimpleNamespace, m
 
 
 def _unread_answer(here: Path, there: Path, root: Path, opening: SimpleNamespace, monkeypatch) -> None:
-    opening.handoff.answer = {"branches": [], "tags": {}, "tree": {}, "files": {}, "error": ""}
+    opening.handoff.answer = {**_whole(), "branches": {**_whole()["branches"], "created": 1}}
 
 
-# What one sync says where the carry meets each of these: what it says, and whether the apply ran.
+def _send_failed_and_the_line_lost(here: Path, there: Path, root: Path, opening: SimpleNamespace, monkeypatch) -> None:
+    opening.receive_pack = str(root / "nowhere" / "git-receive-pack")
+    read = opening.handoff.helper_there
+
+    async def lost(verb, asked, limits, written=""):
+        if verb != repository.APPLY:
+            return await read(verb, asked, limits, written)
+        opening.handoff.asked.append(("there", dict(asked)))
+        raise handoff.Stopped("git_sync_apply could not run on delta: the connection was lost.", refused=False)
+
+    opening.handoff.helper_there = lost
+
+
+# What one sync says where the carry meets each of these: what it says, and whether the apply ran. Past the first
+# three, each row alone catches a fault of its own: the link, a directory script that follows one; the answer, an
+# answer read at one level; the lost line, a failed send said as sent.
 ONCE = [
     ("a tag the VM has for another object", _tag_there, [" Left there as it is: tag v1 (another object there)."],
      True),
@@ -657,6 +672,9 @@ ONCE = [
     ("an answer code does not read", _unread_answer,
      ["What git_sync_apply on delta answered is no answer code reads, so what it carried to demo there is not said"
       " (repo_sync)."], True),
+    ("a send that failed, then a lost line", _send_failed_and_the_line_lost,
+     ["git_sync_apply could not run on delta: the connection was lost, after git send-pack failed (",
+      "), so what the apply changed in demo there, if it ran, is not known (repo_sync)."], True),
 ]  # fmt: skip
 
 
@@ -670,6 +688,102 @@ def test_what_the_carry_meets_is_said_and_the_run_goes_on(tmp_path, monkeypatch,
         assert each.format(root=tmp_path, here=here) in said, said
     assert (opening.handoff.asked[-1][1].get("checkout") == str(there)) is applied
     assert not (tmp_path / "elsewhere" / "demo").exists()
+
+
+def _whole() -> dict:
+    """An answer of git_sync_apply's whole shape, as its main starts it."""
+    return {
+        "branches": {key: [] for key in repository.LISTS["branches"]},
+        "tags": {key: [] for key in repository.LISTS["tags"]},
+        "tree": {"brought": False, "why": "", "reason": "", "head": "", "changes": 0, "late": []},
+        "files": {key: [] for key in repository.LISTS["files"]},
+        "excluded": [],
+        "error": "",
+    }
+
+
+def _with(part: str, key: str, value: object) -> dict:
+    whole = _whole()
+    if key:
+        whole[part][key] = value
+    else:
+        whole[part] = value
+    return whole
+
+
+# Answers of the apply that are no answer code reads: review 338's five shapes, then each other part out of shape.
+UNREAD = [
+    ("a count for created", _with("branches", "created", 3)),
+    ("a word for changes", _with("tree", "changes", "many")),
+    ("a count for own", _with("branches", "own", 7)),
+    ("a count for late", _with("tree", "late", 7)),
+    ("a count for differ", _with("tags", "differ", 7)),
+    ("a number among the names", _with("files", "written", ["notes/plan.md", 7])),
+    ("a word for brought", _with("tree", "brought", "yes")),
+    ("a flag for changes", _with("tree", "changes", True)),
+    ("fewer than no changes", _with("tree", "changes", -1)),
+    ("a number for why", _with("tree", "why", 7)),
+    ("a missing list", {**_whole(), "files": {"written": []}}),
+    ("files a list", _with("files", "", [])),
+    ("no error", {key: value for key, value in _whole().items() if key != "error"}),
+    ("a list", []),
+]
+
+
+@pytest.mark.parametrize("answer", [row[1] for row in UNREAD], ids=[row[0] for row in UNREAD])
+def test_an_apply_answer_out_of_shape_anywhere_is_no_answer_code_reads(answer) -> None:
+    assert not repository.answered(answer)
+
+
+def test_an_apply_answer_of_its_whole_shape_is_read_and_said() -> None:
+    whole = _with("branches", "created", ["feat/x"])
+    whole["tree"] |= {"brought": True, "head": "a" * 40, "changes": 2, "late": ["notes/new.md"]}
+    assert repository.answered(whole) and repository.answered(_whole())
+    plan = {"sync": True, "source": "/src/demo", "head": {"branch": "main", "commit": "a" * 40},
+            "branches": {"main": "a" * 40, "feat/x": "a" * 40}, "tags": {}}  # fmt: skip
+    assert repo_sync.repo_sync_said(plan, "delta", "demo", whole, {"rc": 0, "words": ""}).startswith(
+        "demo on delta has /src/demo's 2 branches (1 new there) and 0 tags and 2 changes not committed, its checkout"
+        " on main at aaaaaaaa."
+    )
+
+
+# What the sync's directory script finds there, and its answer: each link or other thing where the directory, its
+# folder or its manifest go is refused, and nothing is written where it leads.
+LAYOUTS = [
+    ("nothing yet", {}, "ok"),
+    ("a link at repo-sync", {"repo-sync": "->elsewhere"}, "refused"),
+    ("a file at repo-sync", {"repo-sync": "file"}, "refused"),
+    ("a link at the project's folder", {"repo-sync/demo": "->elsewhere"}, "refused"),
+    ("a file at the project's folder", {"repo-sync/demo": "file"}, "refused"),
+    ("a link at the manifest", {"repo-sync/demo/manifest.json": "->elsewhere/kept"}, "refused"),
+    ("a link at the manifest's temporary", {"repo-sync/demo/manifest.json.tmp": "->elsewhere/kept"}, "refused"),
+    ("a folder at the manifest", {"repo-sync/demo/manifest.json": "folder"}, "refused"),
+]
+
+
+def test_the_sync_s_directory_is_made_only_where_no_link_or_other_thing_stands(tmp_path) -> None:
+    for name, layout, answer in LAYOUTS:
+        root = tmp_path / name.replace(" ", "-").replace("'", "")
+        (root / "elsewhere").mkdir(parents=True)
+        (root / "elsewhere" / "kept").write_text("kept\n")
+        ours = root / "files"
+        ours.mkdir()
+        for rel, what in layout.items():
+            path = ours / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if what.startswith("->"):
+                path.symlink_to(root / what[2:])
+            elif what == "file":
+                path.write_text("x\n")
+            else:
+                path.mkdir()
+        done = subprocess.run(["sh", "-c", repository.REPO_DIR, "sh", str(ours / repository.SUBDIR), "demo"],
+                              capture_output=True, text=True, check=False)  # fmt: skip
+        assert (done.returncode, done.stdout) == (0, f"{answer}\n"), name
+        assert sorted(each.name for each in (root / "elsewhere").iterdir()) == ["kept"], name
+        assert (root / "elsewhere" / "kept").read_text() == "kept\n", name
+        if answer == "ok":
+            assert ((ours / repository.SUBDIR / "demo").stat().st_mode & 0o777) == 0o700
 
 
 # Each write the apply refuses to make, and its words: its fixed list of git's verbs alone.
@@ -698,9 +812,11 @@ def test_send_pack_goes_over_the_run_s_own_ssh_line_each_word_whole(tmp_path) ->
                    "sys.exit(255)\n")  # fmt: skip
     ssh.chmod(0o755)
     given = (("SetEnv", "AW_WORD=a b$HOME"),)
+    settled = route.hop_settings(user="root", host="198.51.100.4", control_dir="/tmp/aw-hop")
+    hop = runner.Hop(" ".join(route.hop_argv(settled, "192.0.2.7", "accept-new")), os.path.basename(settled["socket"]))
     made = runner.machine(f"agent-warehouse-{uuid.uuid4()}", "192.0.2.7", "dev", tmp_path / "cp",
-                          known_hosts=tmp_path / "known_hosts", given=given, ssh=str(ssh))  # fmt: skip
-    target = dataclasses.replace(made, routed_as="direct", routed_from=runner.decided_from(made))
+                          known_hosts=tmp_path / "known_hosts", hop=hop, given=given, ssh=str(ssh))  # fmt: skip
+    target = dataclasses.replace(made, routed_as="hop", routed_from=runner.decided_from(made))
     source = tmp_path / "src"
     source.mkdir()
     _git(source, "init", "--quiet", "--initial-branch", "main")
@@ -717,7 +833,10 @@ def test_send_pack_goes_over_the_run_s_own_ssh_line_each_word_whole(tmp_path) ->
                           capture_output=True, text=True, check=False)  # fmt: skip
     assert done.returncode != 0
     line = shlex.split(env["GIT_SSH_COMMAND"])
-    assert line[:1] == [str(ssh)] and "SetEnv=AW_WORD=a b$HOME" in line
+    assert line == [str(ssh), *runner.options(target), "-l", "dev", "-p", "22"]
+    # The run's own options, the hop's among them, then the person's: every word whole.
+    for word in ("BatchMode=yes", "ControlPath=", f"ProxyCommand={hop.proxy_command}", "SetEnv=AW_WORD=a b$HOME"):
+        assert any(each == word or each.startswith(word) for each in line), (word, line)
     words = json.loads(record.read_text())
     assert words[: len(line) - 1] == line[1:] and words[-2:] == ["192.0.2.7", f"/usr/bin/git-receive-pack '{folder}'"]
     for bad in ("/home/dev/my projects/demo", "/home/dev/../demo", "projects/demo"):
@@ -884,16 +1003,19 @@ def gits(world, tmp_path, engine_guard) -> Path:
 
 
 # The git commands the reads here run (git_sync_info's): send-pack is the one other.
-READ_VERBS = {"rev-parse", "cat-file", "config", "diff", "for-each-ref", "rev-list", "stash", "status", "symbolic-ref",
-              "worktree", "ls-files", "check-ignore", "merge-base"}  # fmt: skip
+READ_VERBS = {"rev-parse", "cat-file", "diff", "for-each-ref", "rev-list", "status", "symbolic-ref", "ls-files",
+              "check-ignore", "merge-base"}  # fmt: skip
+# The verbs that also write, held to the reads git_sync_info makes of them.
+READ_ONLY_AS = {"config": {"--get", "--get-all"}, "stash": {"list"}, "worktree": {"list"}}
 
 
 def _verb(words: list[str]) -> str:
-    """git's verb among a call's words: the first after -C's folder, every -c's setting and git's own options."""
+    """git's verb among a call's words, the first after -C's folder, every -c's setting and git's own options; for
+    one of READ_ONLY_AS, with the word after it."""
     rest = words[3:]
     while rest[0].startswith("-"):
         rest = rest[2:] if rest[0] == "-c" else rest[1:]
-    return rest[0]
+    return " ".join(rest[:2]) if rest[0] in READ_ONLY_AS else rest[0]
 
 
 def test_a_branch_never_pushed_arrives_checked_out_then_nothing_changes_and_the_vm_s_work_is_left(
@@ -925,7 +1047,8 @@ def test_a_branch_never_pushed_arrives_checked_out_then_nothing_changes_and_the_
     assert sends == [["--no-optional-locks", "-C", str(world.demo), "send-pack", "--force", "--stdin",
                       f"--receive-pack={repository.RECEIVE_PACK}", sends[0][-1]]], sends  # fmt: skip
     assert sends[0][-1].endswith(f":{world.checkout}")
-    assert {_verb(words) for words in ours} - {"send-pack"} <= READ_VERBS, ours
+    reads = READ_VERBS | {f"{verb} {word}" for verb, words in READ_ONLY_AS.items() for word in words}
+    assert {_verb(words) for words in ours} - {"send-pack"} <= reads, ours
     assert {words[0] for words in calls if words[:1] != ["--no-optional-locks"]} <= {"pack-objects"}, calls
     # A second run changes nothing, there or in the sync's own directory.
     before = _tree(world.checkout, folder)

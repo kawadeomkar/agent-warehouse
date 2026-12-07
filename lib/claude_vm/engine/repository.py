@@ -155,13 +155,46 @@ def sending(plan: Mapping[str, Any], vm: str) -> str:
     )
 
 
+LISTS = {
+    "branches": ("created", "moved", "same", "ahead", "own", "upstream", "in_use", "missing"),
+    "tags": ("created", "differ"),
+    "files": ("written", "unchanged", "left", "missing", "removed", "failed"),
+}
+TREE = {"brought": bool, "why": str, "reason": str, "head": str, "changes": int, "late": list}
+
+
+def _names_only(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(each, str) for each in value)
+
+
 def answered(applied: object) -> bool:
-    """Whether what git_sync_apply answered is one repo_sync_said reads: its four parts' mappings and its error."""
-    return (
-        isinstance(applied, Mapping)
-        and all(isinstance(applied.get(key), Mapping) for key in ("branches", "tags", "tree", "files"))
-        and isinstance(applied.get("error"), str)
-    )
+    """Whether what git_sync_apply answered is, whole, one repo_sync_said reads: each list of names in its branches,
+    tags and files, its tree's flag, words, count and late names, and its error."""
+    if not isinstance(applied, Mapping) or not isinstance(applied.get("error"), str):
+        return False
+    if not all(isinstance(applied.get(part), Mapping) for part in (*LISTS, "tree")):
+        return False
+    if not all(_names_only(applied[part].get(key)) for part, keys in LISTS.items() for key in keys):
+        return False
+    tree = applied["tree"]
+    if not all(type(tree.get(key)) is kind for key, kind in TREE.items()):
+        return False
+    return _names_only(tree["late"]) and tree["changes"] >= 0
+
+
+def _stage(sent: Mapping[str, object]) -> str:
+    if not sent:
+        return ""
+    if sent.get("rc") == 0:
+        return "after git send-pack sent its refs, "
+    words = one_line(str(sent.get("words") or ""), 200) or f"exit {sent.get('rc')}"
+    return f"after git send-pack failed ({words.rstrip('.')}), "
+
+
+def _left(stopped: handoff.Stopped, project: str) -> str:
+    if stopped.refused:
+        return f"{project} there was left as the apply left it"
+    return f"what the apply changed in {project} there, if it ran, is not known"
 
 
 def _why(result: runner.Result) -> str:
@@ -275,11 +308,7 @@ class Sync:
         try:
             applied = await opening.handoff.helper_there(APPLY, asked, handoff.READING)
         except handoff.Stopped as stopped:
-            stage = "after git send-pack sent its refs, " if sent else ""
-            return (
-                f"{stopped.sentence.rstrip('.')}, {stage}so {project} there was left as the apply left it (repo_sync).",
-                None,
-            )
+            return f"{stopped.sentence.rstrip('.')}, {_stage(sent)}so {_left(stopped, project)} (repo_sync).", None
         if not answered(applied):
             return (
                 f"What {APPLY} on {vm} answered is no answer code reads, so what it carried to {project} there is not"
