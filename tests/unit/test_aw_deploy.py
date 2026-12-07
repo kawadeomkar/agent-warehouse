@@ -797,8 +797,11 @@ def test_a_project_where_deploy_code_is_off_is_refused_before_the_run_and_kept_w
             raise LookupError("kept")
 
     many = {"lab": False}
-    monkeypatch.setattr(paths, "home", lambda root, environ: tmp_path)
-    monkeypatch.setattr(hosts, "Layout", lambda home, environ: SimpleNamespace(many=lambda: many["lab"]))
+    # A home of the test's own whose machines.yml is not there (fleet.listed: no machine is listed), and the one host.
+    home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
+    monkeypatch.setattr(paths, "home", lambda root, environ: home)
+    layout = SimpleNamespace(many=lambda: many["lab"], folders=lambda: ["lab"])
+    monkeypatch.setattr(hosts, "Layout", lambda home, environ: layout)
     reached = SimpleNamespace(host=SimpleNamespace(name="lab"), notes=())
     monkeypatch.setattr(hosts, "reach", lambda layout, request: reached)
     monkeypatch.setattr(deploy.overrides, "run_values", lambda words, **given: {})
