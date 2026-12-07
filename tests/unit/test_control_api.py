@@ -258,8 +258,12 @@ def _talk(path: Path, *writes: bytes) -> list[dict[str, object]]:
     return [_reply(line + b"\n") for line in read.split(b"\n")[:-1]]
 
 
+async def _every(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> api.Caller:
+    return EVERY
+
+
 async def _serving(sock: socket.socket) -> asyncio.Server:
-    return await api.serve(sock, _api(), lambda _: EVERY)
+    return await api.serve(sock, _api(), _every)
 
 
 HELLO = {"release": RELEASE, "schema": api.SCHEMA, "extensions": []}
@@ -345,6 +349,7 @@ def test_the_table_holds_each_class_and_an_operation_s_arguments_are_refused_as_
     [
         pytest.param((api.Operation("Deploy", None, _echo),), id="method-out-of-form"),
         pytest.param((api.Operation("hello", None, _echo),), id="method-twice"),
+        pytest.param((api.Operation("bridge.attach", None, _echo),), id="attach"),
         pytest.param((api.Operation("x", "nope", _echo),), id="no-verb"),
         pytest.param((api.Operation("x", None, _echo, {"x.taken": api.Error(api.LOCKED, "taken")}),), id="no-live"),
         pytest.param((api.Operation("x", None, _echo, {"internal": api.Error(api.LIVE, "taken")}),), id="code-taken"),

@@ -11,19 +11,22 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
 
+from claude_vm.control.names import Role
 from claude_vm.schema import check, rules
 from claude_vm.schema.words import VERBOSITY_MOST, VERBS, Option, Verb, Words
 
 if TYPE_CHECKING:
     import asyncio
     import socket
-    from asyncio.trsock import TransportSocket
+
+    Admit = Callable[[asyncio.StreamReader, asyncio.StreamWriter], Awaitable["Caller | None"]]
 
 LINE_MOST: Final = 262_144
 SCHEMA: Final = 1
 EXTENSIONS: Final[tuple[str, ...]] = ()
 JSONRPC: Final = "2.0"
 HELLO: Final = "hello"
+ATTACH: Final = "bridge.attach"
 
 PARSE: Final = -32700
 INVALID: Final = -32600
@@ -77,9 +80,13 @@ class Refused(Exception):
 
 @dataclass(frozen=True)
 class Caller:
-    """Who sent a request, as admission states it: the methods it is admitted to."""
+    """Who sent a request, as admission states it: the methods it is admitted to, the peer's uid and role where it came
+    on the socket, and the device it is where one was stated."""
 
     methods: frozenset[str]
+    uid: int | None = None
+    role: Role | None = None
+    device: str | None = None
 
 
 @dataclass(frozen=True)
@@ -91,6 +98,7 @@ class Request:
 
 
 Handler = Callable[[Mapping[str, object], Caller], Awaitable[object]]
+Audit = Callable[[Caller, str, str], Awaitable[None]]
 
 
 @dataclass(frozen=True)
@@ -106,22 +114,28 @@ class Operation:
 
 
 class Api:
-    """The registry of operations, hello among them, and the table of errors made from it. Raises ValueError for a
-    method out of its form or given twice, a verb the table has not got, or a refusal of a code already in the table or
-    of a class but live state's."""
+    """The registry of operations, hello among them, and the table of errors made from it; audit is given each refusal
+    of admission, the caller, the method and the code. Raises ValueError for a method out of its form, given twice or
+    bridge.attach, a verb the table has not got, or a refusal of a code in the table or of a class but live state's."""
 
     def __init__(
         self,
         release: str,
         operations: tuple[Operation, ...] = (),
         fault: Callable[[str, BaseException], None] | None = None,
+        audit: Audit | None = None,
     ) -> None:
         self.release = release
         self.fault = fault
+        self.audit = audit
         self.operations: dict[str, Operation] = {}
         self.errors: dict[str, Error] = dict(ERRORS)
         for operation in (Operation(HELLO, None, self._hello), *operations):
-            if not _METHOD.fullmatch(operation.method) or operation.method in self.operations:
+            if (
+                not _METHOD.fullmatch(operation.method)
+                or operation.method in self.operations
+                or operation.method == ATTACH
+            ):
                 raise ValueError(f"no method of its own: {operation.method!r}")
             if operation.verb is not None and operation.verb not in VERBS:
                 raise ValueError(f"no verb of the table: {operation.verb!r}")
@@ -145,14 +159,15 @@ class Api:
 
     async def dispatch(self, request: Request, caller: Caller) -> dict[str, object]:
         """The one way a request is served, the socket's and a form's alike: {"result": ...}, or {"error": ...} with a
-        code of the table; a refusal by a code or facts the table has not got, or any other exception or a handler's
-        exit, is internal."""
+        code of the table; a method the caller is not admitted to is refused and given to audit; a refusal by a code
+        or facts the table has not got, or any other exception or a handler's exit, is internal."""
         operation = self.operations.get(request.method)
         if operation is None:
             return {"error": self.error("method.unknown")}
-        if operation.method not in caller.methods:
-            return {"error": self.error("method.not_admitted")}
         try:
+            if operation.method not in caller.methods:
+                await self.not_admitted(caller, operation.method)
+                return {"error": self.error("method.not_admitted")}
             return {"result": await operation.handler(_decode(operation, request.params), caller)}
         except Refused as refused:
             known = self.errors.get(refused.code)
@@ -165,12 +180,20 @@ class Api:
             self.fault(operation.method, failed)
         return {"error": self.error("internal")}
 
-    async def answer(self, line: bytes, caller: Caller) -> bytes:
+    async def not_admitted(self, caller: Caller, method: str) -> None:
+        """A refusal of admission's, method.not_admitted, given to audit."""
+        if self.audit is not None:
+            await self.audit(caller, method, "method.not_admitted")
+
+    async def answer(self, line: bytes, caller: Caller) -> bytes | None:
         """The line that answers one line read off the socket: its reply, with the request's ID where it has one of
-        its form, else null."""
+        its form, else null; None, audited, for a line that names bridge.attach, whose connection is to be closed."""
         ident: int | str | None = None
         try:
             message = _parse(line)
+            if _attaches(message):
+                await self.not_admitted(caller, ATTACH)
+                return None
             ident = _ident(message)
             request = _request(message)
         except Refused as refused:
@@ -184,18 +207,18 @@ class Api:
             return _line(ident, {"error": self.error("internal")})
 
 
-async def serve(sock: socket.socket, api: Api, admit: Callable[[TransportSocket], Caller]) -> asyncio.Server:
+async def serve(sock: socket.socket, api: Api, admit: Admit) -> asyncio.Server:
     """Serves api on sock, a listening Unix socket held to the kernel's most connections waiting, each connection's
-    caller as admit states it from asyncio's wrapper of the connection's socket (getsockopt among its methods). The
-    socket's path is never removed; a line past LINE_MOST bytes is answered request.too_long and its connection
-    closed."""
+    caller as admit states it. A connection admit refuses, or one that names bridge.attach, is answered
+    method.not_admitted and closed; a line past LINE_MOST bytes is answered request.too_long and its connection closed.
+    The socket's path is never removed."""
     import asyncio
     import socket
 
     async def connected(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
-            caller = admit(writer.get_extra_info("socket"))
-            while True:
+            caller = await admit(reader, writer)
+            while caller is not None:
                 try:
                     line = await reader.readuntil(b"\n")
                 except asyncio.LimitOverrunError:
@@ -204,8 +227,13 @@ async def serve(sock: socket.socket, api: Api, admit: Callable[[TransportSocket]
                     return
                 except asyncio.IncompleteReadError:
                     return
-                writer.write(await api.answer(line, caller))
+                reply = await api.answer(line, caller)
+                if reply is None:
+                    break
+                writer.write(reply)
                 await writer.drain()
+            writer.write(_line(None, {"error": api.error("method.not_admitted")}))
+            await writer.drain()
         except ConnectionError:
             return
         finally:
@@ -249,6 +277,11 @@ def _members(value: object) -> dict[str, object] | None:
             return None
         members[key] = item
     return members
+
+
+def _attaches(message: object) -> bool:
+    members = _members(message)
+    return members is not None and members.get("method") == ATTACH
 
 
 def _ident(message: object) -> int | str | None:

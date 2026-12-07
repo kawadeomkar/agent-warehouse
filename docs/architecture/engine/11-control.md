@@ -49,6 +49,24 @@ and `._:-`, which the reply carries back, and a request without one is answered 
 where JSON-RPC 2.0 has a server not reply to a notification (every method of the service answers); a line holds one
 request, never a batch; and a member given twice, in the envelope or the arguments, is refused.
 
+Admission is `lib/claude_vm/control/service/admission.py`. A connection to the API's socket is admitted by the account
+of its peer, which the kernel recorded when it connected (`SO_PEERCRED` on Linux, `LOCAL_PEERCRED` on macOS, where the
+service never runs and its tests do), to the frozen set of methods of its role: root's, which is the updater's too,
+since no socket tells the updater from any other root process; a job's, only what a job sends about its own job; and
+the bridge's. A peer of any other account is admitted to nothing. The bridge's peer must first attach a device: its
+connection's first line, `bridge.attach` with no ID and exactly the device, the key's fingerprint, the client's address
+and the channel; the device must exist, not be revoked and own that fingerprint, and its kind (`computer`, `agent`,
+`editor`) narrows the bridge's set again. Any later line that names `bridge.attach`, and one from any other account,
+cuts its connection off with one refusal, and no operation may take that name, so a client cannot state a device. The
+page, in the service's own process, is admitted by its session's device to the page's set: every operation of a verb
+but the four kinds of thing the page may not call (what needs the administrator's credential, the first device's
+enrolment and an export's import, what carries a secret or a code, the computer's own features), written as data beside
+the table and refused by the one dispatch, so that a bug in the page's handling runs in the process that refuses it.
+Each refusal of admission is answered `method.not_admitted` and given to the API's audit. A revoke marks the device,
+closes its open connections at once, a connection being its device's from before its attach reads the store, and only
+then has the bridge's key file rewritten without its line: a revoked device's next login fails at that rewrite, not at
+a look-up by `sshd` (`tests/unit/test_control_admission.py`).
+
 The service's store is `lib/claude_vm/control/service/store.py`: one SQLite file in the service's state directory, on
 one connection that one worker thread owns, which the loop awaits, so every call to it is serial and a commit's fsync
 never stalls the loop. Before any transaction the connection enforces foreign keys, trusts no schema, keeps a rollback
