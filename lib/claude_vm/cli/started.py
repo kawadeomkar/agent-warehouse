@@ -1,7 +1,7 @@
 """Where aw was started, as one word of WORDS, as tools/check started tells it, and the folder a run takes from there as
 a repository sync's source (docs/architecture/engine.md §16.3). Folders are compared by identity, never by name; git
-says each folder's repository. The standard library, the printer and the patterns; runs/children.py's start_read,
-imported to ask git, and runs/detached.py's SERVER, imported to tell the agents' server's runs."""
+says each folder's repository. The standard library and the printer; runs/children.py's start_read,
+imported to ask git, and runs/detached.py's handing, imported to tell the agents' server's runs."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import NamedTuple
 
-from claude_vm.schema import patterns, printer
+from claude_vm.schema import printer
 
 WORDS = ("this", "none", "elsewhere", "inside")
 SOURCES = {"code": ("project", "session"), "deploy": ("project",)}
@@ -145,14 +145,14 @@ def source(
 ) -> Source | None:
     """What a run of verb with values carries from: start by its real path and its word, only code's and deploy's,
     given an option of SOURCES, and only from checkout's repository or one outside its folder (CARRIED); for a run the
-    agents' server started (runs/detached.py's SERVER names it), the session's folder it named in FOLDER, held again
-    (held) in place of start, else nothing. None otherwise: a folder in no repository, another repository inside
-    checkout's folder."""
-    from claude_vm.runs.detached import FOLDER, SERVER
+    agents' server started (runs/detached.py's handing finds the descriptor it hands), the session's folder it named
+    in FOLDER, held again (held) in place of start, else nothing. None otherwise: a folder in no repository, another
+    repository inside checkout's folder."""
+    from claude_vm.runs.detached import FOLDER, handing
 
     if not any(values.get(option) for option in SOURCES.get(verb, ())):
         return None
-    if patterns.full("job_id", environ.get(SERVER, "")):
+    if handing(environ) is not None:
         start = environ.get(FOLDER, "")
         if not held(start):
             return None

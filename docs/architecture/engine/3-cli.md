@@ -62,7 +62,8 @@ at the screen with no terminal; `--detached-run`; `--emit`, a host's read's (bel
 from where `aw` was started (below).
 
 **Where `aw` was started: `started.py`.** Before the dispatch, `main.py` reads the folder it was started in (`here`),
-which the launcher keeps through its `exec`, and never from the environment: an exported `STARTED_IN` changes nothing.
+which the launcher keeps through its `exec`, and never from the environment: an exported `STARTED_IN` changes nothing;
+but a run the agents' server started, whose start is the folder it names (below).
 `main.py` loads `started.py` only where `--project` or `--session` is given, so that no other run asks git anything or
 reads the folder: there a folder that is gone, or cannot be entered, refuses the run in one sentence, exit 1
 (`GONE` where it is gone; else `UNREAD`, or `UNNAMED` where no folder can be named: where `getcwd` is refused, as
@@ -79,8 +80,10 @@ starts). The word is asked only where it decides something: `code` given `--proj
 does, with `vm_repo_elsewhere` false, and a worktree under its folder is never a source; a path that holds `{{`, `{%` or `{#` is carried as any other, since nothing renders it. The agents'
 server starts every child in the checkout, which is no person's start, and names the calling session's folder to
 `deploy`'s and `code`'s in `AGENT_WAREHOUSE_MCP_FOLDER` (`runs/detached.py`'s `FOLDER`; `cli/mcp_runs.py`'s
-`session_folder`, below). So a run the server started, its `AGENT_WAREHOUSE_MCP_SERVER` naming it (`runs/detached.py`'s
-`SERVER`), takes its start from `FOLDER` in place of its own working folder, where `held` holds it again (an absolute
+`session_folder`, below). So a run the server started, known by the pipe it hands every child (`runs/detached.py`'s
+`handing`: `AGENT_WAREHOUSE_MCP_SERVER` and `AGENT_WAREHOUSE_MCP_CODE` naming an open pipe's write end, which no
+environment alone gives, where a project's settings `env` could set both variables in an agent's shell), takes its start from
+`FOLDER` in place of its own working folder, where `held` holds it again (an absolute
 path to a folder, no control character in it or in its real path), and is a run of `code` or `deploy`: there its source
 is the session's folder, as at a terminal, and a folder that cannot be entered is refused in words (`UNREAD`); with no
 such folder it has none and asks no word. A detached run takes `FOLDER` out of its environment with `SERVER`. `code` and `deploy` keep the source in their
