@@ -36,7 +36,14 @@ argument_specs:
       common_user_ssh_public_keys:
         type: list
         elements: str
-        description: Public keys added to common_user's authorized_keys. Keys already there are kept.
+        description: Public keys added to common_user's authorized_keys, and to common_automation_user's where it is set. Keys already there are kept.
+      common_automation_user:
+        type: str
+        description:
+          - An account of the product's own beside common_user, which the playbooks may log in as, or "" (the default) for none. It
+            is never common_user.
+          - Made as common_user is (common_manage_user), with the same shell, groups and keys, and given a passwordless sudo rule
+            of its own (common_manage_sudo), whatever common_user_passwordless_sudo says.
       common_timezone:
         type: str
         description: Timezone name from /usr/share/zoneinfo, such as Europe/Berlin, linked to /etc/localtime.

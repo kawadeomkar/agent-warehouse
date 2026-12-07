@@ -56,6 +56,8 @@
   address on the VM's own network card, and its SMBIOS UUID is the identity's, so that a VM made against the fake is
   reached at the stand-in. An adopted machine is one made without it, reached at the address machine() gave it, under
   the account it was made with.
+- `also_takes(root, machine, *accounts)` makes the machine's ssh take those accounts too, as a VM with an automation
+  account beside the person's does.
 - `layer1_host(machine)` is the host variables of a play of one task over F3's test-only local connection, which
   touches only the machine's own directory. The real roles never run on a stand-in: they would run as root on the
   runner (F6's Molecule scenario converges them).
@@ -701,7 +703,7 @@ if policy not in POLICIES or (first(options, "batchmode") or "").lower() != "yes
          " this one does not", 255)
 control = (valued.get("O") or [None])[0]
 if control is not None:
-    if account != machine["account"]:
+    if account not in (machine["account"], *machine.get("others", ())):
         log(calls, "refused: another account")
         said(f"{account}@{address}: Permission denied (publickey).", 255)
     if hop is not None and control in ("check", "stop"):
@@ -792,7 +794,7 @@ if found == "new" and policy == "yes":
          "Host key verification failed.", 255)
 if found == "new" and files:
     take(files[0], name, kind, body)
-if account != machine["account"]:
+if account not in (machine["account"], *machine.get("others", ())):
     log(calls, "refused: another account")
     said(f"{account}@{address}: Permission denied (publickey).", 255)
 if os.path.exists(os.path.join(machine["directory"], "unsigned")) and (hop is None or master() != "live"):
@@ -1213,6 +1215,7 @@ def ssh_stand_in(root: Path, machines: Iterable[Machine]) -> Path:
             "directory": str(made.directory),
             "home": str(made.home),
             "account": made.account,
+            "others": json.loads((made.directory / "machine.json").read_text()).get("others", []),
             "path": machine_path(made),
             "sessions": str(_test_stand_ins() / SESSIONS),
         }
@@ -1259,6 +1262,19 @@ def hop(
         made = dataclasses.replace(made, address=LOOPBACK)
     hop_modes(made, login=login, forward=forward)
     return made
+
+
+def also_takes(root: Path, made: Machine, *accounts: str) -> None:
+    """made's ssh, the stand-in's under root, takes accounts too from now on, beside the one it was made with, as a VM
+    with an automation account beside the person's (card F23) does; its sudo stays the made account's."""
+    record = json.loads((made.directory / "machine.json").read_text())
+    record["others"] = list(accounts)
+    (made.directory / "machine.json").write_text(json.dumps(record))
+    table = root / SSH_FOLDER / "machines.json"
+    if table.exists():
+        held = json.loads(table.read_text())
+        held[made.address]["others"] = list(accounts)
+        table.write_text(json.dumps(held))
 
 
 def unsigned(made: Machine) -> None:

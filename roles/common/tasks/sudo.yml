@@ -1,4 +1,19 @@
 ---
+# The automation account's rule, whatever common_user_passwordless_sudo says:
+# the playbooks may become root through it. Only its own file, which nothing
+# below takes away.
+- name: sudo | Grant the automation account passwordless sudo
+  ansible.builtin.template:
+    src: sudoers.j2
+    dest: "/etc/sudoers.d/90-{{ common_automation_user }}"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
+  vars:
+    common_account: "{{ common_automation_user }}"
+  when: common_automation_user | length > 0
+
 # Passwordless sudo for common_user, or none at all. The user cloud-init creates
 # from Ubuntu's cloud image comes with a rule of cloud-init's own, NOPASSWD:ALL
 # in /etc/sudoers.d/90-cloud-init-users, and the groups adm, cdrom, dip, lxd and

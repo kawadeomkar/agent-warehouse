@@ -595,23 +595,28 @@ class Configuring:
         if not target.running:
             await self._start()
         keyed = found.keyed
-        reached = await self._reach()
+        automation = self._automation()
+        reached = await self._reach(automation)
+        person = reached if not automation else None
         left = await self._left(reached, found)
-        await self._remove_key(reached)
+        if self.plan.remove_key and person is None:
+            person = await self._reach()
+        await self._remove_key(reached, person)
         ran = [*await self._system(reached, self.plan.system_parts, left=left)]
         whole = not left and stage_after(self.plan.parts) == FINISHED
         if whole and not (TAILSCALE in self.plan.parts and self.values.get("vpn") == TAILSCALE):
             self.after = await self._converged(reached)
+        person = person or await self._reach()
         for part in LAYER_2[:-1]:
             if part in self.plan.parts:
-                await self._layer_2(reached, part)
+                await self._layer_2(person, part)
                 ran.append(part)
         vpns = found.joined
         if TAILSCALE in self.plan.parts:
-            vpns = await self._tailscale(reached, left, read=whole)
+            vpns = await self._tailscale(reached, left, read=whole, person=person)
             ran.append(TAILSCALE)
         try:
-            await self._home(reached)
+            await self._home(person)
             stage = stage_after(ran)
             converged = None
             if stage == FINISHED and not self.late:
@@ -619,7 +624,7 @@ class Configuring:
             changed = converged is not None and converged != self.kept
             if (stage is not None and stage != self.stage) or not keyed or vpns != found.joined or changed:
                 await self._record(stage or self.stage, vpns, converged)
-            await self._alias(reached)
+            await self._alias(person)
         finally:
             self._say_late()
         self.ended_as = f"configured, {self.stage}" if self.stage else "configured"
@@ -699,13 +704,20 @@ class Configuring:
 
     # ------------------------------------------------------------ step 3: reached ----
 
-    async def _reach(self) -> runner.Target:
-        """The VM's Target, from the route, the hop's master and its own made sure of and `true` answered over it."""
+    def _automation(self) -> str:
+        """The account layer 1 logs in as where it is not the machine's own (vm_automation_user, as the play's
+        variables make it, which a machine's profile lays empty): "" for none."""
+        return str(self._variables(("common",)).get("common_automation_user") or "")
+
+    async def _reach(self, account: str = "") -> runner.Target:
+        """The VM's Target as account (the machine's own where ""), from the route, the hop's master and its own made
+        sure of and `true` answered over it."""
         import asyncio
         import time
 
         self.step("reach")
-        [reached] = await self.route.targets([self.target])
+        logs_in = dataclasses.replace(self.target, user=account) if account else self.target
+        [reached] = await self.route.targets([logs_in])
         if reached.hop is not None:
             await self.route.ready()
         end = time.monotonic() + SSHD
@@ -829,24 +841,37 @@ class Configuring:
 
     # ------------------------------------------------------------ step 4: a key taken off ----
 
-    async def _remove_key(self, reached: runner.Target) -> None:
-        """--remove-key's key taken off the VM's account (guest/keys.py), before its system layer: a key of a computer
-        that is lost is the first thing a configure takes away."""
+    async def _remove_key(self, reached: runner.Target, person: runner.Target | None = None) -> None:
+        """--remove-key's key taken off each of the VM's accounts (guest/keys.py), reached as layer 1's and as the
+        person's where they differ, before its system layer: a key of a computer that is lost is the first thing a
+        configure takes away. Refused where no account holds it."""
         if not self.plan.remove_key:
             return
         self.step("key")
         listed = self.values.get("vm_ssh_public_keys") or ()
         assert isinstance(listed, (list, tuple))
-        removed = await keys.remove(
-            self.ctx.job,
-            reached,
-            self.plan.remove_key,
-            name=self.name,
-            host_flag=self.host.host_flag,
-            env=dict(self.host.environ),
-            listed=tuple(listed),
-            redacted=self.secrets,
-        )
+        each: list[keys.Removed] = []
+        missing: keys.NotHeld | None = None
+        for account in [reached] if person is None or person is reached else [person, reached]:
+            try:
+                each.append(
+                    await keys.remove(
+                        self.ctx.job,
+                        account,
+                        self.plan.remove_key,
+                        name=self.name,
+                        host_flag=self.host.host_flag,
+                        env=dict(self.host.environ),
+                        listed=tuple(listed),
+                        redacted=self.secrets,
+                    )
+                )
+            except keys.NotHeld as refused:
+                missing = refused
+        if not each:
+            assert missing is not None
+            raise missing
+        removed = keys.Removed(each[0].fingerprint, sum(one.lines for one in each))
         noun = "line" if removed.lines == 1 else "lines"
         filled = {"name": self.name, "fingerprint": removed.fingerprint, "lines": removed.lines, "noun": noun}
         self.key_removed = True
@@ -999,10 +1024,12 @@ class Configuring:
     async def _layer_2(self, reached: runner.Target, part: str) -> None:
         await self._steps(reached, layer_2(part))
 
-    async def _tailscale(self, reached: runner.Target, left: bool = False, *, read: bool = False) -> tuple[str, ...]:
+    async def _tailscale(
+        self, reached: runner.Target, left: bool = False, *, read: bool = False, person: runner.Target | None = None
+    ) -> tuple[str, ...]:
         """Tailscale, last: the system play's part where vpn is tailscale, the VM read after it where read, then its
-        join. Its failure is the run's to raise at its end (late), never the VM's; a stop is the VM's. The VPNs its
-        record names after (joined)."""
+        join, as the person (reached where None). Its failure is the run's to raise at its end (late), never the VM's;
+        a stop is the VM's. The VPNs its record names after (joined)."""
         join = layer_2(TAILSCALE)
         where = "its package"
         try:
@@ -1011,7 +1038,7 @@ class Configuring:
                 if read:
                     self.after = await self._converged(reached)
             where = ", ".join(each.name for each in join)
-            await self._steps(reached, join)
+            await self._steps(person or reached, join)
         except Failed as failed:
             if self.ctx.cancelled.is_set() and not failed.own:
                 raise

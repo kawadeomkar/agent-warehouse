@@ -91,6 +91,9 @@ def _specs() -> dict[str, dict[str, dict]]:
     }
 
 
+# The road a row the engine adds makes, which today's inventory has none of (card F23): held by its own test, never
+# compared with today's.
+NEW_ROAD = {("common_automation_user", "vm_automation_user")}
 # The rows a person gives for one run alone, never in a file.
 RUN_ROWS = frozenset(row.name for row in registry.rows() if row.home == "run")
 
@@ -155,7 +158,7 @@ def test_each_setting_is_the_row_today_s_wiring_reaches_the_variable_from_and_no
     ours = {
         (name, str(source.setting)) for role in ROLES for name, source in TABLE[role].items() if source.kind == SETTING
     }
-    assert ours == today
+    assert ours == today | NEW_ROAD
     # A choice is made from a row through today's own variable of it, which set_by does not follow: vpn's, through the
     # VPN's key, as today's wiring makes tailscale_wanted.
     chosen = {(name, str(source.setting), source.chosen) for role in ROLES for name, source in TABLE[role].items()}
@@ -361,7 +364,7 @@ def test_a_machine_s_profile_is_the_branch_s_with_its_own_account_and_each_value
     outranks it for the run, and for that one machine in the fleet's settings.yml (card J3), never for every machine;
     and vm_ssh_public_keys, whose default is this computer's key, is never laid."""
     laid = wiring.profile(wiring.KIND_MACHINE, "pi")
-    assert laid == {"vm_user": "pi", **MACHINE_PROFILE, **dict.fromkeys(PLAY_OPTIONS, False)}
+    assert laid == {"vm_user": "pi", "vm_automation_user": "", **MACHINE_PROFILE, **dict.fromkeys(PLAY_OPTIONS, False)}
     made = wiring.role_variables(_settings(where), NAME, ROLES, laid)
     assert (made["common_user"], made["dev_tools_user"], made["vscode_server_user"]) == ("pi", "pi", "pi")
     assert {name: made[name] for name in MACHINE_PROFILE} == MACHINE_PROFILE
@@ -408,6 +411,18 @@ def test_a_machine_s_profile_is_the_branch_s_with_its_own_account_and_each_value
     keys = {**laid, "vm_ssh_public_keys": ["ssh-ed25519 AAAA x@y"]}
     with pytest.raises(wiring.Refused, match="a profile never lays vm_ssh_public_keys, whose default is this"):
         wiring.role_variables(_settings(where), NAME, ROLES, keys)
+
+
+def test_the_automation_account_is_its_row_s_on_a_vm_none_on_a_machine_and_never_vm_user(where) -> None:
+    """Card F23: common_automation_user is vm_automation_user's, "" by default, which is no second account; a machine
+    has none whatever a layer says, since layer 1 makes no account there (J2); and one named as vm_user is refused."""
+    assert wiring.role_variables(_settings(where), NAME, ROLES)["common_automation_user"] == ""
+    given = _settings(where, ("vm_automation_user=aw",))
+    assert wiring.role_variables(given, NAME, ROLES)["common_automation_user"] == "aw"
+    machine = wiring.role_variables(given, NAME, ROLES, wiring.profile(wiring.KIND_MACHINE, "pi"))
+    assert (machine["common_user"], machine["common_automation_user"]) == ("pi", "")
+    with pytest.raises(wiring.Refused, match="vm_automation_user names vm_user's account"):
+        wiring.role_variables(_settings(where, ("vm_automation_user=dev",)), NAME, ROLES)
 
 
 @pytest.mark.parametrize(
@@ -688,7 +703,8 @@ def _case(case: str) -> tuple[dict[str, object], tuple[str, ...]]:
 
 def test_the_cases_set_every_two_rows_the_play_reads_apart(where) -> None:
     sources = [*PLAY.values(), *(source for role in ROLES for source in TABLE[role].values())]
-    rows = sorted({str(source.setting) for source in sources if source.kind in (SETTING, CHOSEN)})
+    new = {row for _, row in NEW_ROAD}
+    rows = sorted({str(source.setting) for source in sources if source.kind in (SETTING, CHOSEN)} - new)
     seen: dict[str, list[str]] = {row: [] for row in rows}
     for case in CASES:
         fleet, run = _case(case)

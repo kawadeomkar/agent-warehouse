@@ -39,9 +39,10 @@ parts the run asks for (guest/system.py's `PARTS`), whose roles' variables it gi
 `profile` what a kind of machine lays over a person's settings (`profile(kind, account, own)`, from `PROFILES`: empty
 for a VM): by a setting's name or an option's, each laid over a value the fleet's files set for every machine, and
 under one given for the run (`--set`) or set for that one machine, which the caller leaves out of it (`own`); the
-machine's account (`FIXED`) is its own whatever any layer says. Every value is a copy. Refused, naming it, before
-anything is made: a part that is none of the play's, or given twice; a target that is no VM name; a profile's name that
-is no setting or option of the table, or one `NEVER_LAID` names; and a name of the settings that is a role variable made
+machine's account, and its having no automation account (`FIXED`), are its own whatever any layer says. Every value is
+a copy. Refused, naming it, before anything is made: a part that is none of the play's, or given twice; a target that is
+no VM name; a profile's name that is no setting or option of the table, or one `NEVER_LAID` names; an automation
+account that is `vm_user`'s; and a name of the settings that is a role variable made
 here and no row of its own name - `common_user`, made from `vm_user`, `common_hostname`, the machine's name, or the
 internal `common_user_password` - which a run whose overrides set it never hands the play.
 tests/unit/test_aw_guest_wiring.py holds the table to the roles' specs and to today's wiring, and its output, setting by
@@ -112,6 +113,7 @@ TABLE: Mapping[str, Mapping[str, Source]] = MappingProxyType(
                 "common_user_passwordless_sudo": OWN,
                 "common_user_groups_revoked": OWN,
                 "common_user_ssh_public_keys": _row("vm_ssh_public_keys"),
+                "common_automation_user": _row("vm_automation_user"),
                 "common_timezone": OWN,
                 "common_manage_hostname": OWN,
                 "common_manage_user": OWN,
@@ -224,6 +226,7 @@ PROFILES: Mapping[str, Mapping[str, object]] = MappingProxyType(
                 "system_cloud_init_drop_in": False,
                 "system_install_helper": False,
                 "common_manage_hostname": False,
+                "vm_automation_user": "",
                 "common_manage_user": False,
                 "common_manage_sudo": False,
                 "common_manage_timezone": False,
@@ -239,7 +242,7 @@ PROFILES: Mapping[str, Mapping[str, object]] = MappingProxyType(
     }
 )
 # §16.10
-FIXED = frozenset({"vm_user"})
+FIXED = frozenset({"vm_user", "vm_automation_user"})
 # §16.10
 NEVER_LAID = MappingProxyType(
     {"vm_ssh_public_keys": "whose default is this computer's key, which a profile would take away without a word"}
@@ -369,6 +372,8 @@ def role_variables(
                 made[variable] = laid[variable]
             elif variable in held:
                 made[variable] = held[variable].value
+    if made.get("common_automation_user") and made.get("common_automation_user") == made.get("common_user"):
+        raise Refused("vm_automation_user names vm_user's account: the automation account is another, or none")
     return copy.deepcopy(made)
 
 

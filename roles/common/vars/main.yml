@@ -10,6 +10,10 @@ common_enabled_services_wanted: >-
   {{ common_enabled_services if common_guest_agent | bool
      else common_enabled_services | reject('match', 'qemu-guest-agent([.]service)?\Z') | list }}
 
+# The account user.yml and keys.yml act on: common_user, or the automation
+# account where main.yml includes them for that one (common_automation_user).
+common_account: "{{ common_user }}"
+
 # Where a VM's guest-agent port appears. Proxmox gives the VM a virtio-serial
 # port of this name while its agent is enabled (proxmox_vm sets agent:
 # enabled=1), and the VM's udev links it here at boot. qemu-guest-agent's unit

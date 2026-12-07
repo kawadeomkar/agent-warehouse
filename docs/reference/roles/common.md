@@ -19,7 +19,8 @@ What those defaults mean for the VM: [What the VM trusts](../../guides/what-the-
 | `common_user_passwordless_sudo` | bool | `true` | Let common_user run sudo without a password, through a sudoers drop-in, which the playbooks' become relies on. false makes sudo ask for common_user_password, which the playbooks then become root with, and needs it set. It removes the role's drop-in and cloud-init's own rule for the user (90-cloud-init-users), keeps a new cloud-init instance from writing that rule again (cloud.cfg.d), takes the user out of common_user_groups_revoked, and fails if sudo still lets the user run anything without a password. |
 | `common_user_password` | str | `""` | The password sudo asks common_user for when common_user_passwordless_sudo is false, set by the role. A secret: never logged. Set through `vault_vm_password` in vault.yml. |
 | `common_user_groups_revoked` | list of `str` | `[adm, cdrom, lxd]` | Groups common_user is taken out of when common_user_passwordless_sudo is false, unless common_user_groups lists one. cloud-init gives the user it creates all three. lxd gets LXD from Ubuntu's lxd-installer on first use, root wherever snapd runs; cdrom reads the cloud-init drive, which holds the password's hash; adm reads every system log. |
-| `common_user_ssh_public_keys` | list of `str` | `[]` | Public keys added to common_user's authorized_keys. Keys already there are kept. Set through `vm_ssh_public_keys` in local.yml. |
+| `common_user_ssh_public_keys` | list of `str` | `[]` | Public keys added to common_user's authorized_keys, and to common_automation_user's where it is set. Keys already there are kept. Set through `vm_ssh_public_keys` in local.yml. |
+| `common_automation_user` | str | `""` | An account of the product's own beside common_user, which the playbooks may log in as, or "" (the default) for none. It is never common_user. Made as common_user is (common_manage_user), with the same shell, groups and keys, and given a passwordless sudo rule of its own (common_manage_sudo), whatever common_user_passwordless_sudo says. |
 | `common_timezone` | str | `Etc/UTC` | Timezone name from /usr/share/zoneinfo, such as Europe/Berlin, linked to /etc/localtime. |
 | `common_manage_hostname` | bool | `true` | Set the hostname to common_hostname. Never done in a container (common_container_virt_types). |
 | `common_manage_user` | bool | `true` | Give common_user its shell and groups, making the account where it is missing. Off on a machine of the person's own, whose account is kept as it is. |
@@ -62,12 +63,13 @@ Also takes, as described under `main`: `common_user`, `common_user_shell`, `comm
 
 ## Internal values
 
-Set in `roles/common/vars/main.yml`. These are not settings: Ansible ranks a role's vars above `local.yml`, so a value set there has no effect. 4 of the 16 are computed during a run, from earlier tasks' results. Each one's purpose is the first sentence of the comment above it, where it has one of its own.
+Set in `roles/common/vars/main.yml`. These are not settings: Ansible ranks a role's vars above `local.yml`, so a value set there has no effect. 5 of the 17 are computed during a run, from earlier tasks' results. Each one's purpose is the first sentence of the comment above it, where it has one of its own.
 
 | Name | Purpose | Value |
 |---|---|---|
 | `common_packages_wanted` | The packages the role installs: the guest agent's only where common_guest_agent is on, as on a VM. | <code>{{ (common_packages if common_guest_agent &#124; bool else common_packages &#124; reject('equalto', 'qemu-guest-agent') &#124; list) + common_extra_packages }}</code> |
 | `common_enabled_services_wanted` | The services the role enables and starts: the guest agent's only where common_guest_agent is on, as on a VM. | <code>{{ common_enabled_services if common_guest_agent &#124; bool else common_enabled_services &#124; reject('match', 'qemu-guest-agent([.]service)?\Z') &#124; list }}</code> |
+| `common_account` | The account user.yml and keys.yml act on: common_user, or the automation account where main.yml includes them for that one (common_automation_user). | `{{ common_user }}` |
 | `common_guest_agent_port` | Where a VM's guest-agent port appears. | `/dev/virtio-ports/org.qemu.guest_agent.0` |
 | `common_ssh_path_system` | The rest of the PATH sshd gives common_user's sessions, after common_ssh_path_dirs: the one /etc/environment sets, as it is now, which PAM gives every other session. | <code>{{ common_environment.content &#124; default('') &#124; b64decode &#124; regex_findall('^PATH="?([^"\n]*)"?[ \t]*$', multiline=True) &#124; first &#124; default('', true) or '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin' }}</code> |
 | `common_ssh_path` | The PATH the drop-in gives common_user's ssh sessions, and the drop-in: whole, since SetEnv takes no variables. | <code>{{ (common_ssh_path_dirs &#124; map('regex_replace', '^', ansible_facts.getent_passwd[common_user][4] ~ '/') &#124; list + [common_ssh_path_system]) &#124; join(':') }}</code> |
@@ -96,9 +98,12 @@ each file. Generated from the task files, so a task added, renamed or removed sh
 | Configure apt, and bring the packages up to date | `ansible.builtin.include_tasks` |  |
 | Set the timezone | `ansible.builtin.include_tasks` | <code>common_manage_timezone &#124; bool</code> |
 | Set hostname | `ansible.builtin.hostname` | <code>common_manage_hostname and ansible_facts['virtualization_type'] not in common_container_virt_types</code> |
+| Refuse an automation account that is common_user | `ansible.builtin.assert` | <code>common_automation_user &#124; length > 0</code> |
 | Create the user | `ansible.builtin.include_tasks` | <code>common_manage_user &#124; bool</code> |
+| Create the automation account | `ansible.builtin.include_tasks` | <code>common_automation_user &#124; length > 0 and common_manage_user &#124; bool</code> |
 | Grant or take away passwordless sudo | `ansible.builtin.include_tasks` | <code>common_manage_sudo &#124; bool</code> |
 | Authorise SSH keys | `ansible.builtin.include_tasks` |  |
+| Authorise the same SSH keys for the automation account | `ansible.builtin.include_tasks` | <code>common_automation_user &#124; length > 0</code> |
 | Harden sshd, or take the hardening away | `ansible.builtin.include_tasks` |  |
 | Put ~/.local/bin on PATH for all users | `ansible.builtin.include_tasks` |  |
 | Put the per-user directories on PATH for ssh commands | `ansible.builtin.include_tasks` |  |
@@ -122,16 +127,19 @@ classDef rescue stroke:#665352,stroke-width:2px;
   Move_this_role_s_files_from_their_1_x_names_names_yml_0-->|Include task| Configure_apt__and_bring_the_packages_up_to_date_apt_yml_1[configure apt  and bring the packages up to date<br>include_task: apt yml]:::includeTasks
   Configure_apt__and_bring_the_packages_up_to_date_apt_yml_1-->|Include task| Set_the_timezone_timezone_yml_2[set the timezone<br>When: **common manage timezone   bool**<br>include_task: timezone yml]:::includeTasks
   Set_the_timezone_timezone_yml_2-->|Task| Set_hostname3[set hostname<br>When: **common manage hostname and ansible facts <br>virtualization type   not in common container virt<br>types**]:::task
-  Set_hostname3-->|Include task| Create_the_user_user_yml_4[create the user<br>When: **common manage user   bool**<br>include_task: user yml]:::includeTasks
-  Create_the_user_user_yml_4-->|Include task| Grant_or_take_away_passwordless_sudo_sudo_yml_5[grant or take away passwordless sudo<br>When: **common manage sudo   bool**<br>include_task: sudo yml]:::includeTasks
-  Grant_or_take_away_passwordless_sudo_sudo_yml_5-->|Include task| Authorise_SSH_keys_keys_yml_6[authorise ssh keys<br>include_task: keys yml]:::includeTasks
-  Authorise_SSH_keys_keys_yml_6-->|Include task| Harden_sshd__or_take_the_hardening_away_sshd_yml_7[harden sshd  or take the hardening away<br>include_task: sshd yml]:::includeTasks
-  Harden_sshd__or_take_the_hardening_away_sshd_yml_7-->|Include task| Put____local_bin_on_PATH_for_all_users_profile_yml_8[put    local bin on path for all users<br>include_task: profile yml]:::includeTasks
-  Put____local_bin_on_PATH_for_all_users_profile_yml_8-->|Include task| Put_the_per_user_directories_on_PATH_for_ssh_commands_ssh_path_yml_9[put the per user directories on path for ssh<br>commands<br>include_task: ssh path yml]:::includeTasks
-  Put_the_per_user_directories_on_PATH_for_ssh_commands_ssh_path_yml_9-->|Include task| Write_the_tmux_settings_tmux_yml_10[write the tmux settings<br>include_task: tmux yml]:::includeTasks
-  Write_the_tmux_settings_tmux_yml_10-->|Include task| Enable_and_start_services_services_yml_11[enable and start services<br>When: **ansible facts  service mgr       systemd**<br>include_task: services yml]:::includeTasks
-  Enable_and_start_services_services_yml_11-->|Include task| Mask_the_services_a_headless_VM_has_no_use_for_masked_units_yml_12[mask the services a headless vm has no use for<br>When: **ansible facts  service mgr       systemd  and<br>common masked units   length   0**<br>include_task: masked units yml]:::includeTasks
-  Mask_the_services_a_headless_VM_has_no_use_for_masked_units_yml_12-->End
+  Set_hostname3-->|Task| Refuse_an_automation_account_that_is_common_user4[refuse an automation account that is common user<br>When: **common automation user   length   0**]:::task
+  Refuse_an_automation_account_that_is_common_user4-->|Include task| Create_the_user_user_yml_5[create the user<br>When: **common manage user   bool**<br>include_task: user yml]:::includeTasks
+  Create_the_user_user_yml_5-->|Include task| Create_the_automation_account_user_yml_6[create the automation account<br>When: **common automation user   length   0 and common<br>manage user   bool**<br>include_task: user yml]:::includeTasks
+  Create_the_automation_account_user_yml_6-->|Include task| Grant_or_take_away_passwordless_sudo_sudo_yml_7[grant or take away passwordless sudo<br>When: **common manage sudo   bool**<br>include_task: sudo yml]:::includeTasks
+  Grant_or_take_away_passwordless_sudo_sudo_yml_7-->|Include task| Authorise_SSH_keys_keys_yml_8[authorise ssh keys<br>include_task: keys yml]:::includeTasks
+  Authorise_SSH_keys_keys_yml_8-->|Include task| Authorise_the_same_SSH_keys_for_the_automation_account_keys_yml_9[authorise the same ssh keys for the automation<br>account<br>When: **common automation user   length   0**<br>include_task: keys yml]:::includeTasks
+  Authorise_the_same_SSH_keys_for_the_automation_account_keys_yml_9-->|Include task| Harden_sshd__or_take_the_hardening_away_sshd_yml_10[harden sshd  or take the hardening away<br>include_task: sshd yml]:::includeTasks
+  Harden_sshd__or_take_the_hardening_away_sshd_yml_10-->|Include task| Put____local_bin_on_PATH_for_all_users_profile_yml_11[put    local bin on path for all users<br>include_task: profile yml]:::includeTasks
+  Put____local_bin_on_PATH_for_all_users_profile_yml_11-->|Include task| Put_the_per_user_directories_on_PATH_for_ssh_commands_ssh_path_yml_12[put the per user directories on path for ssh<br>commands<br>include_task: ssh path yml]:::includeTasks
+  Put_the_per_user_directories_on_PATH_for_ssh_commands_ssh_path_yml_12-->|Include task| Write_the_tmux_settings_tmux_yml_13[write the tmux settings<br>include_task: tmux yml]:::includeTasks
+  Write_the_tmux_settings_tmux_yml_13-->|Include task| Enable_and_start_services_services_yml_14[enable and start services<br>When: **ansible facts  service mgr       systemd**<br>include_task: services yml]:::includeTasks
+  Enable_and_start_services_services_yml_14-->|Include task| Mask_the_services_a_headless_VM_has_no_use_for_masked_units_yml_15[mask the services a headless vm has no use for<br>When: **ansible facts  service mgr       systemd  and<br>common masked units   length   0**<br>include_task: masked units yml]:::includeTasks
+  Mask_the_services_a_headless_VM_has_no_use_for_masked_units_yml_15-->End
 ```
 
 ### `apt.yml`
@@ -430,6 +438,7 @@ classDef rescue stroke:#665352,stroke-width:2px;
 
 | Task | Module | When |
 |---|---|---|
+| Grant the automation account passwordless sudo | `ansible.builtin.template` | <code>common_automation_user &#124; length > 0</code> |
 | Grant passwordless sudo | `ansible.builtin.template` | <code>common_user_passwordless_sudo</code> |
 | Let a new cloud-init instance set the user up as Ubuntu does | `ansible.builtin.file` | <code>common_user_passwordless_sudo</code> |
 | Take passwordless sudo away | block | <code>not common_user_passwordless_sudo</code> |
@@ -459,10 +468,11 @@ classDef importRole stroke:#699ba7,stroke-width:2px;
 classDef includeVars stroke:#8e44ad,stroke-width:2px;
 classDef rescue stroke:#665352,stroke-width:2px;
 
-  Start-->|Task| sudo___Grant_passwordless_sudo0[sudo   grant passwordless sudo<br>When: **common user passwordless sudo**]:::task
-  sudo___Grant_passwordless_sudo0-->|Task| sudo___Let_a_new_cloud_init_instance_set_the_user_up_as_Ubuntu_does1[sudo   let a new cloud init instance set the user<br>up as ubuntu does<br>When: **common user passwordless sudo**]:::task
-  sudo___Let_a_new_cloud_init_instance_set_the_user_up_as_Ubuntu_does1-->|Block Start| sudo___Take_passwordless_sudo_away2_block_start_0[[sudo   take passwordless sudo away<br>When: **not common user passwordless sudo**]]:::block
-  sudo___Take_passwordless_sudo_away2_block_start_0-->|Task| sudo___Refuse_to_take_it_away_with_no_password_to_become_root_by0[sudo   refuse to take it away with no password to<br>become root by]:::task
+  Start-->|Task| sudo___Grant_the_automation_account_passwordless_sudo0[sudo   grant the automation account passwordless<br>sudo<br>When: **common automation user   length   0**]:::task
+  sudo___Grant_the_automation_account_passwordless_sudo0-->|Task| sudo___Grant_passwordless_sudo1[sudo   grant passwordless sudo<br>When: **common user passwordless sudo**]:::task
+  sudo___Grant_passwordless_sudo1-->|Task| sudo___Let_a_new_cloud_init_instance_set_the_user_up_as_Ubuntu_does2[sudo   let a new cloud init instance set the user<br>up as ubuntu does<br>When: **common user passwordless sudo**]:::task
+  sudo___Let_a_new_cloud_init_instance_set_the_user_up_as_Ubuntu_does2-->|Block Start| sudo___Take_passwordless_sudo_away3_block_start_0[[sudo   take passwordless sudo away<br>When: **not common user passwordless sudo**]]:::block
+  sudo___Take_passwordless_sudo_away3_block_start_0-->|Task| sudo___Refuse_to_take_it_away_with_no_password_to_become_root_by0[sudo   refuse to take it away with no password to<br>become root by]:::task
   sudo___Refuse_to_take_it_away_with_no_password_to_become_root_by0-->|Task| sudo___Hash_the_user_s_password1[sudo   hash the user s password]:::task
   sudo___Hash_the_user_s_password1-->|Task| sudo___Give_the_user_the_password_sudo_will_ask_for2[sudo   give the user the password sudo will ask<br>for]:::task
   sudo___Give_the_user_the_password_sudo_will_ask_for2-->|Task| sudo___Read_what_sudo_lets_the_user_run_now3[sudo   read what sudo lets the user run now]:::task
@@ -475,7 +485,7 @@ classDef rescue stroke:#665352,stroke-width:2px;
   sudo___Read_the_groups9-->|Task| sudo___Take_the_user_out_of_the_groups_that_reach_root_or_the_password10[sudo   take the user out of the groups that reach<br>root or the password<br>When: **common user in  ansible facts  getent group  <br>common user group    default               true  <br>2  split**]:::task
   sudo___Take_the_user_out_of_the_groups_that_reach_root_or_the_password10-->|Task| sudo___Read_what_sudo_lets_the_user_run_in_the_end11[sudo   read what sudo lets the user run in the end]:::task
   sudo___Read_what_sudo_lets_the_user_run_in_the_end11-->|Task| sudo___Fail_on_any_rule_that_still_runs_without_a_password12[sudo   fail on any rule that still runs without a<br>password<br>When: **not ansible check mode**]:::task
-  sudo___Fail_on_any_rule_that_still_runs_without_a_password12-.->|End of Block| sudo___Take_passwordless_sudo_away2_block_start_0
+  sudo___Fail_on_any_rule_that_still_runs_without_a_password12-.->|End of Block| sudo___Take_passwordless_sudo_away3_block_start_0
   sudo___Fail_on_any_rule_that_still_runs_without_a_password12-->End
 ```
 
@@ -535,7 +545,7 @@ classDef rescue stroke:#665352,stroke-width:2px;
 
 | Task | Module | When |
 |---|---|---|
-| Create user {{ common_user }} | `ansible.builtin.user` |  |
+| Create user {{ common_account }} | `ansible.builtin.user` |  |
 
 ```mermaid
 flowchart TD
@@ -549,8 +559,8 @@ classDef importRole stroke:#699ba7,stroke-width:2px;
 classDef includeVars stroke:#8e44ad,stroke-width:2px;
 classDef rescue stroke:#665352,stroke-width:2px;
 
-  Start-->|Task| user___Create_user_common_user0[user   create user common user]:::task
-  user___Create_user_common_user0-->End
+  Start-->|Task| user___Create_user_common_account0[user   create user common account]:::task
+  user___Create_user_common_account0-->End
 ```
 
 <!-- END_GENERATED: role -->

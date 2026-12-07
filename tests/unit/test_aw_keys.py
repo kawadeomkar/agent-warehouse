@@ -402,10 +402,12 @@ def test_remove_takes_the_key_s_lines_and_leaves_the_rest_its_mode_and_a_link(ma
 def test_a_key_on_no_line_listed_or_offered_is_refused_with_nothing_changed(made, alpha, tmp_path) -> None:
     path = _keys_file(alpha, False)
     before = path.read_text()
-    with pytest.raises(keys.Refused, match=r"no line of ~/\.ssh/authorized_keys on alpha holds the key"):
+    # NotHeld alone of the refusals: configure takes a key off each account, refused where none holds it (card F23).
+    with pytest.raises(keys.NotHeld, match=r"no line of ~/\.ssh/authorized_keys on alpha holds the key"):
         _remove(made, target(alpha.machine), keys.fingerprint_of(_blob(9)))
-    with pytest.raises(keys.Refused, match="is in vm_ssh_public_keys"):
+    with pytest.raises(keys.Refused, match="is in vm_ssh_public_keys") as listed:
         _remove(made, target(alpha.machine), _fingerprint(A), listed=[TAKEN[0]])
+    assert not isinstance(listed.value, keys.NotHeld)
     # The run's own key: the agent holds it, or the identity file the target names is its.
     with _agent(_blob(A)) as agent, pytest.raises(keys.Refused, match="this computer's ssh offers"):
         _remove(made, target(alpha.machine), _fingerprint(A), _env(SSH_AUTH_SOCK=agent))

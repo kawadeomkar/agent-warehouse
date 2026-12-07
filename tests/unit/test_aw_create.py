@@ -664,7 +664,8 @@ class _FirstUse:
 
 def _first_use(route: _FirstUse) -> create.Making:
     ctx = SimpleNamespace(job=SimpleNamespace(id=JOB), emit=lambda *_, **__: None)
-    host = SimpleNamespace(environ={}, home=SimpleNamespace(state=Path("/nonexistent")), host_flag="", vault_key=None)
+    state = SimpleNamespace(state=Path("/nonexistent"))
+    host = SimpleNamespace(environ={}, home=state, host_flag="", vault_key=None, values={})
     making = create.Making(ctx, host, route, create.Plan(), None, "delta", "stand-in")  # type: ignore[arg-type]
     making.target = SimpleNamespace(record=None, identity="agent-warehouse-b38")  # type: ignore[assignment]
     return making

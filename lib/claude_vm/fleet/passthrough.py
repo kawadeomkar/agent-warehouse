@@ -145,6 +145,7 @@ LEFT_OUT = MappingProxyType(
         "claude_code_ssh_via": SSH_VIA,
         "github_projects_ssh_via": SSH_VIA,
         "proxmox_vm_allow_untagged_delete": THROUGH.format(row="destroy_allow_unrecorded"),
+        "common_automation_user": THROUGH.format(row="vm_automation_user"),
     }
 )
 

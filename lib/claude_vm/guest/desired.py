@@ -57,15 +57,16 @@ MOVED = "a state layer 1 keeps changed since it last converged"
 @dataclasses.dataclass(frozen=True)
 class Read:
     """One row: the globs read (paths), those that must match (needs), the packages and units, whether the account and
-    the hostname, npm's packages by an option; what makes it due (dues, lists' most age); read only where its option
-    (when) is true; the option's value (child) under which only the child does it; and the sha256 of its task file,
-    then of the vars files a literal path of it copies (held), as the row was last read against them."""
+    the hostname, the other accounts by an option (accounts), npm's packages by an option; what makes it due (dues,
+    lists' most age); read only where its option (when) is true; the option's value (child) under which only the child
+    does it; and the sha256 of its task file, then of the vars files a literal path of it copies (held)."""
 
     paths: tuple[str, ...] = ()
     needs: tuple[str, ...] = ()
     packages: tuple[str, ...] = ()
     units: tuple[str, ...] = ()
     account: bool = False
+    accounts: tuple[str, ...] = ()
     npm: str = ""
     dues: tuple[str, ...] = ()
     lists: str | int = 0
@@ -91,12 +92,12 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             sha256="07abdbdac4ab97662c7054ebecb143db82849a5f3cb4072efe499e5a72e8dc8c"
         ),
         "roles/common/tasks/main.yml": Read(
-            sha256="d76b0414764d500d0e29a0c3642d2289330a404d6766bf1722890b524f22a7ee",
+            sha256="46ffba0a55f79a31b9349938c010c1c35998af95f5f8f00010035de99f43819f",
             paths=("/etc/hostname",),
             account=True,
         ),
         "roles/common/tasks/names.yml": Read(
-            sha256="ee381433e57a092bed9dd623397c713cbafb2170cd2364041571f10bfb5c0870",
+            sha256="802e96739793ca41ed2a35773992e71e21d4c34d31ffedad860c91cfdc7bcf3b",
             paths=("/etc/apt/apt.conf.d/90claude-on-proxmox-downloads", "/etc/cloud/cloud.cfg.d/*", *SSHD),
             held=("roles/common/vars/main.yml",),
         ),
@@ -112,16 +113,23 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             paths=("/etc/localtime", "/etc/timezone"),
         ),
         "roles/common/tasks/user.yml": Read(
-            sha256="be5060ec46c7ccc8b3d8e24c1d15e4ddc8268ed41f5faa09c19afa7d1ef0ec43", account=True
+            sha256="c8cfbf44d4eca252aee8a917c264b4904c904c222a45a54eac36ba88a1ef9b54",
+            account=True,
+            accounts=("{common_automation_user}",),
         ),
         "roles/common/tasks/sudo.yml": Read(
-            sha256="771c3f1c4015ada87f5b253e72b3520fa38745e391e42ad5d7e1500364242c21",
+            sha256="4811a60206961e9a2f822f26842d5eed091681ddf50649bafee9d55b641ec0c8",
             paths=("/etc/sudoers", "/etc/sudoers.d/*", "/etc/cloud/cloud.cfg.d/*"),
             child=(PASSWORDLESS, False),
         ),
         "roles/common/tasks/keys.yml": Read(
-            sha256="b4d811352f65b1536f962c511eb371e4015413556da6208c5edf7d60d7a666b2",
-            paths=("~/.ssh", "~/.ssh/authorized_keys"),
+            sha256="aa7e6d735d96edb49a2147e3ac177c46ce3e0293c4cf012791540ef4821e0c82",
+            paths=(
+                "~/.ssh",
+                "~/.ssh/authorized_keys",
+                "~{common_automation_user}/.ssh",
+                "~{common_automation_user}/.ssh/authorized_keys",
+            ),
         ),
         "roles/common/tasks/sshd.yml": Read(
             sha256="f0b845d6cafcca92995acc728d8185b66d1469878671299d517e4b596eb81958", paths=SSHD
@@ -414,6 +422,7 @@ def _part(rows: Sequence[Read], given: Mapping[str, object], due: dict[str, obje
     lists: dict[str, list[str]] = {"paths": [], "needs": [], "packages": [], "units": []}
     npm: list[list[str]] = []
     account = False
+    accounts: list[str] = []
     for row in rows:
         if row.child and given.get(row.child[0]) == row.child[1]:
             return f"{row.child[0]} is {json.dumps(row.child[1])}"
@@ -430,9 +439,17 @@ def _part(rows: Sequence[Read], given: Mapping[str, object], due: dict[str, obje
                 return NOT_READ.format(what=f"what {row.npm} names")
             npm += found
         account = account or row.account
+        others = _all(row.accounts, given)
+        if others is None:
+            return NOT_READ.format(what="the accounts its options name")
+        accounts += [each for each in others if each]
         for word in row.dues:
             _due(word, row, given, due)
-    return {**{field: sorted(set(held)) for field, held in lists.items()}, "npm": npm, "account": account}
+    part: dict[str, object] = {field: sorted(set(held)) for field, held in lists.items()}
+    part.update(npm=npm, account=account)
+    if accounts:
+        part["accounts"] = sorted(set(accounts))
+    return part
 
 
 def _due(word: str, row: Read, given: Mapping[str, object], due: dict[str, object]) -> None:

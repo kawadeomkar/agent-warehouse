@@ -50,7 +50,17 @@ from types import SimpleNamespace
 
 import pytest
 from aw_kit import Layer1, aw_at_a_terminal, run_aw
-from aw_machine import LOOPBACK, SSH_FOLDER, Machine, _made_up_key, hop, hop_modes, layer1_host, ssh_stand_in
+from aw_machine import (
+    LOOPBACK,
+    SSH_FOLDER,
+    Machine,
+    _made_up_key,
+    also_takes,
+    hop,
+    hop_modes,
+    layer1_host,
+    ssh_stand_in,
+)
 from fleet_fixture import ROUTE, Template
 from harness import REPO, _pve
 from live_kit import ESCAPES
@@ -65,7 +75,7 @@ from claude_vm.cli import parse
 from claude_vm.engine import claims, configure, deploy, fleet, routes
 from claude_vm.engine.record import Record
 from claude_vm.fleet import hosts, overrides, paths, sealed, secrets, vaultkey
-from claude_vm.guest import desired, layer1, remote, system
+from claude_vm.guest import desired, keys, layer1, remote, system
 from claude_vm.hosts.model import Request
 from claude_vm.pve import record as block
 from claude_vm.runs import job as jobs
@@ -292,6 +302,10 @@ def test_a_configure_that_names_no_vm_holds_the_fleet_s_lock_whole_and_one_that_
 TOUCHED = "ran-{part}"
 
 
+# A key's fingerprint --remove-key names, which no line of the stand-in holds.
+REMOVED = "SHA256:VuCrzCgeFJdAXFzVbn7iuTlLv6paTsaO8S1mXyLsHQA"
+
+
 def _tasks() -> list[dict]:
     return [
         {
@@ -463,6 +477,51 @@ def test_a_vm_left_by_provision_runs_its_three_parts_and_with_layer_2_s_steps_no
     assert ("delta" in fed.name(machine.identity)) and _ends(heard) == [
         (machine.identity, "configured, finished", "succeeded")
     ]
+
+
+def _logins(machine: Machine, since: int) -> list[tuple[str, str]]:
+    """Each connection the stand-in ssh was asked for since that many calls: the account it named and its words."""
+    found = []
+    for call in machine.calls()[since:]:
+        argv = call["argv"]
+        assert not str(call["outcome"]).startswith("refused"), call
+        if "-l" in argv:
+            found.append((argv[argv.index("-l") + 1], " ".join(argv)))
+    return found
+
+
+def test_an_automation_account_is_cloud_init_s_and_layer_1_s_login_and_the_person_s_the_rest_s(
+    made, job, heard, swapped, monkeypatch
+) -> None:
+    """Card F23: with vm_automation_user set, the create sends it as ciuser and takes the host key logged in as it;
+    configure's layer 1 logs in as it, the home, the alias and layer 2 as vm_user; and --remove-key goes to each
+    account, refused only where none holds the key (keys.NotHeld)."""
+    where = paths.home(REPO)
+    overrides.set(where, "vm_automation_user", "aw", None, overrides.read(where, None).fleet.digest)
+    machine = made.stand_in("m0", FIRST)
+    also_takes(made.root, machine, "aw")
+    _ok(made.deploy("delta"))
+    assert made.config(FIRST)["ciuser"] == "aw"
+    assert {who for who, _ in _logins(machine, 0)} == {"aw"}
+    swapped.machines[machine.identity] = machine
+    taken: list[str] = []
+
+    async def remove(job, target, fingerprint, **given):
+        taken.append(target.account)
+        if target.account == "dev":
+            raise keys.NotHeld("no line holds it")
+        return keys.Removed(fingerprint, 1)
+
+    monkeypatch.setattr(keys, "remove", remove)
+    calls = len(machine.calls())
+    plan = _plan_of(["deploy", "delta", "--only", "configure", "--remove-key", REMOVED])
+    [done] = _configured(("delta",), plan, job)
+    assert done.outcome == "succeeded", _reports(heard)
+    [call] = swapped.calls
+    assert call["target"].account == "aw" and taken == ["dev", "aw"]
+    logins = _logins(machine, calls)
+    assert {who for who, _ in logins} == {"aw", "dev"}
+    assert {who for who, words in logins if "getent passwd dev" in words} == {"dev"}
 
 
 def _vm_password(value: str, name: str = "vm_password") -> None:

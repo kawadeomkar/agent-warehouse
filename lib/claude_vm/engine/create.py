@@ -283,17 +283,17 @@ def settings_call(
     values: Mapping[str, object], size: Size, password: Secret | None, kept: Sequence[str] = ()
 ) -> dict[str, object]:
     """The settings call's changes, every one before the first start (today's "Apply hardware and cloud-init
-    settings"): the cloud-init user and its keys, its network (DHCP unless a person set an address), the nameservers and
-    the search domain where set, the start at boot, the guest agent, the cores, the memory and its minimum (the balloon)
-    but the parts kept, ciupgrade=0 only where vm_first_boot_upgrade is false, and the console password where the vault
-    holds one, never where it does not. values are the run's settings, by name."""
+    settings"): the cloud-init user (vm_automation_user where set, else vm_user) and its keys, its network (DHCP unless
+    a person set an address), the nameservers and the search domain where set, the start at boot, the guest agent, the
+    cores, the memory and its minimum (the balloon) but the parts kept, ciupgrade=0 only where vm_first_boot_upgrade is
+    false, and the console password where the vault holds one, never where it does not. values: the settings."""
     listed = values["vm_ssh_public_keys"] or ()
     assert isinstance(listed, (list, tuple))
     keys = [str(key) for key in listed]
     changes: dict[str, object] = {
         "onboot": 1,
         "agent": "enabled=1",
-        "ciuser": str(values["vm_user"]),
+        "ciuser": str(values.get("vm_automation_user") or values["vm_user"]),
         "ipconfig0": str(values["vm_ipconfig"]),
     }
     if keys:
@@ -835,7 +835,8 @@ class Making:
 
         target = self.target
         assert target is not None
-        [base] = await self.route.targets([target])
+        account = str(self.values.get("vm_automation_user") or "")
+        [base] = await self.route.targets([dataclasses.replace(target, user=account) if account else target])
         keyed, checked = target.record is not None and target.record.keyed, False
         self.step("key")
         if keyed:

@@ -18,6 +18,11 @@ common_user_password: ""
 # system log). cloud-init gives the user it creates all three.
 common_user_groups_revoked: [adm, cdrom, lxd]
 common_user_ssh_public_keys: []
+# An account of the product's own beside common_user, which the playbooks may
+# log in as: made as common_user is, with the same shell, groups and keys, and
+# a passwordless sudo rule whatever common_user_passwordless_sudo says. "" (the
+# default): no second account.
+common_automation_user: ""
 
 common_timezone: Etc/UTC
 common_manage_hostname: true

@@ -17,9 +17,27 @@
     - common_manage_hostname
     - ansible_facts['virtualization_type'] not in common_container_virt_types
 
+# The automation account takes sudo's file of its name: it is never common_user.
+- name: Refuse an automation account that is common_user
+  ansible.builtin.assert:
+    that: common_automation_user != common_user
+    fail_msg: >-
+      common_automation_user names common_user, {{ common_user }}: the automation account is an account of its own
+      beside it, or "" for none. Nothing was changed.
+    quiet: true
+  when: common_automation_user | length > 0
+
 - name: Create the user
   ansible.builtin.include_tasks: user.yml
   when: common_manage_user | bool
+
+- name: Create the automation account
+  ansible.builtin.include_tasks: user.yml
+  vars:
+    common_account: "{{ common_automation_user }}"
+  when:
+    - common_automation_user | length > 0
+    - common_manage_user | bool
 
 - name: Grant or take away passwordless sudo
   ansible.builtin.include_tasks: sudo.yml
@@ -27,6 +45,12 @@
 
 - name: Authorise SSH keys
   ansible.builtin.include_tasks: keys.yml
+
+- name: Authorise the same SSH keys for the automation account
+  ansible.builtin.include_tasks: keys.yml
+  vars:
+    common_account: "{{ common_automation_user }}"
+  when: common_automation_user | length > 0
 
 - name: Harden sshd, or take the hardening away
   ansible.builtin.include_tasks: sshd.yml

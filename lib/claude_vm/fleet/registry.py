@@ -179,6 +179,12 @@ POOL_NAME = ValueRule(
 )
 # proxmox_pool: a pool's name, or none (the fleet's own, which init makes).
 PROXMOX_POOL = ValueRule(f"(?:{POOL_NAME.pattern})?", f"a pool's name: {POOL_NAME.said}")
+# test: tests/unit/test_aw_fleet_registry.py::test_the_automation_account_is_an_account_s_name_never_root_or_none
+AUTOMATION_ACCOUNT = ValueRule(
+    r"(?!root\Z)(?:[A-Za-z0-9_][A-Za-z0-9._-]{0,63})?",
+    "an account's name other than root, letters, digits, dots, hyphens and underscores, starting with a letter, a digit"
+    " or an underscore, at most 64 characters, or none",
+)
 
 
 # ---------------------------------------------------------------- how a row is written ----
@@ -1255,6 +1261,17 @@ ADDED: tuple[Row, ...] = (
         "common",
         "Before configuring a VM, wait for cloud-init's first boot to end, and stop where it ended in an error. false, "
         "for one run, configures a VM repaired by hand after such an error. Kept in no file.",
+    ),
+    _fleet(
+        "vm_automation_user",
+        "str",
+        "",
+        "proxmox_vm",
+        "An account of the product's own beside vm_user on each VM, which the configure's system layer logs in as: "
+        "cloud-init makes it, with vm_ssh_public_keys and a passwordless sudo rule, and the system layer makes vm_user "
+        "beside it. The alias, the editor and the sign-ins stay vm_user's. Set it before the fleet's first VM: a VM "
+        "keeps the accounts it was made with. Empty (the default): one account, vm_user.",
+        form=AUTOMATION_ACCOUNT,
     ),
 )
 

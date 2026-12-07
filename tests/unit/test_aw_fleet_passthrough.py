@@ -117,6 +117,8 @@ HELD_ELSEWHERE = (
 NOT_TAKEN = (*OLDER, OLDER_VPN, *LEFT, "proxmox_vm_validate_certs", *HELD_ELSEWHERE)
 # An option today's tool writes by its own name that a row of another name takes, with today's behaviour (D4).
 TAKEN_AS = {"proxmox_vm_allow_untagged_delete": "destroy_allow_unrecorded"}
+# An option a row the engine adds sets, which today's wiring has no road to (card F23).
+NEW_ROAD = {"common_automation_user": "vm_automation_user"}
 # Today's refused names that are rows: one that may hold a secret, never given for one run and refused a value by the
 # settings verb (D10); and the two whose default is the machine's name, refused today since one setting would give every
 # VM the same, which the table makes each machine's own (scope machine, D4).
@@ -173,8 +175,8 @@ def test_every_option_of_the_roles_is_a_row_s_passed_through_or_refused_and_none
     # What options() lists is every option no row names, each passed or refused, and nothing else.
     listed = {each.name for each in passthrough.options()}
     assert set(passed) <= listed <= set(names) and not listed & rows
-    # 209 options today: 77 passed through, the rest a row's or refused.
-    assert (len(names), len(passed)) == (209, 77)
+    # 210 options today: 77 passed through, the rest a row's or refused.
+    assert (len(names), len(passed)) == (210, 77)
 
 
 def test_an_option_passed_through_carries_its_role_s_spec() -> None:
@@ -291,13 +293,15 @@ def test_a_secret_is_never_passed_through_whatever_reaches_it() -> None:
 def test_the_options_left_out_by_name_are_each_a_role_s_option_refused_for_its_reason() -> None:
     specs = wiring.specs()
     every = {name for role in ROLES for name in specs[role]}
-    assert set(LEFT_OUT) == {*LEFT_WITH_THEM, OLDER_VPN, "tailscale_wanted", *TAKEN_AS, *HELD_ELSEWHERE}
+    assert set(LEFT_OUT) == {*LEFT_WITH_THEM, OLDER_VPN, "tailscale_wanted", *TAKEN_AS, *NEW_ROAD, *HELD_ELSEWHERE}
     assert len(HELD_ELSEWHERE) == len(set(HELD_ELSEWHERE)) == 16
     for name, why in LEFT_OUT.items():
         assert name in every and name not in _row_names(), name
         assert passthrough.refusal(name) == why == passthrough.option(name).refused
     for name, row in TAKEN_AS.items():
         assert LEFT_OUT[name] == THROUGH.format(row=row) and registry.row(row).type == "bool"
+    for name, row in NEW_ROAD.items():
+        assert LEFT_OUT[name] == THROUGH.format(row=row) and registry.row(row) in registry.ADDED
     assert "host.yml" in LEFT_OUT["proxmox_vm_api_port"] and "always checked" in LEFT_OUT["proxmox_vm_validate_certs"]
     assert "host.yml" in LEFT_OUT["proxmox_vm_api_host"] and "anchor" in LEFT_OUT["proxmox_vm_ca_path"]
     assert {name for name, why in LEFT_OUT.items() if why == HOST_FLAG} == {
@@ -1300,9 +1304,9 @@ def test_every_name_today_s_tool_lets_a_person_set_is_taken_and_every_name_it_re
         else:
             refused[each["name"]] = (change, each.get("why") or "")
     # Every name it writes is taken here, as a row or as an option passed through, but those the test names.
-    left = sorted({written for written in writes.values()} - rows - set(passed) - set(NOT_TAKEN) - set(TAKEN_AS))
+    left = sorted(set(writes.values()) - rows - set(passed) - set(NOT_TAKEN) - set(TAKEN_AS) - set(NEW_ROAD))
     assert left == [], f"settable today and taken by no row or option here: {left}"
-    for name in {written for written in writes.values()} & {*NOT_TAKEN, *TAKEN_AS}:
+    for name in {written for written in writes.values()} & {*NOT_TAKEN, *TAKEN_AS, *NEW_ROAD}:
         assert _refused_here(name), name
     for name, row in TAKEN_AS.items():
         assert writes.get(name, name) == name and row in rows
@@ -1320,7 +1324,9 @@ def test_every_name_today_s_tool_lets_a_person_set_is_taken_and_every_name_it_re
     if args[0] == "--":
         role = args[1]
         own = {name for name, written in writes.items() if name == written and name not in rows}
-        assert own - set(NOT_TAKEN) - set(TAKEN_AS) == {name for name, each in passed.items() if each.role == role}
+        assert own - set(NOT_TAKEN) - set(TAKEN_AS) - set(NEW_ROAD) == {
+            name for name, each in passed.items() if each.role == role
+        }
     # Every name it refuses is no option here, and is refused for today's reason, but the rows the test names.
     for name, (change, why) in refused.items():
         assert name not in passed, name

@@ -276,6 +276,7 @@ PLACED = {
     "destroy_allow_unrecorded": ("bool", "global", "fleet", False, ()),
     "proxmox_vm_force_update": ("bool", "global", "run", False, ()),
     "configure_wait_for_cloud_init": ("bool", "global", "run", True, ()),
+    "vm_automation_user": ("str", "global", "fleet", "", ()),
 }
 # The owner's answers to O15: today's behaviour is each one's default, and the stricter form an opt-in.
 TODAY_S_BEHAVIOUR = {
@@ -352,6 +353,7 @@ def test_five_rows_are_held_to_more_than_their_type_by_one_rule_each() -> None:
         "vm_label": registry.PROXMOX_TAG,
         "github_username": registry.GITHUB_USER,
         "proxmox_pool": registry.PROXMOX_POOL,
+        "vm_automation_user": registry.AUTOMATION_ACCOUNT,
     }
     assert registry.PROXMOX_TAG.pattern == pve_client.TAG.pattern
     assert registry.GITHUB_USER.pattern == patterns.PATTERNS["github_user"].text
@@ -374,6 +376,18 @@ def test_five_rows_are_held_to_more_than_their_type_by_one_rule_each() -> None:
         "agents_vm_cap": 0,
     }
     assert registry.row("run_lock").choices == locks.POLICIES
+
+
+def test_the_automation_account_is_an_account_s_name_never_root_or_none() -> None:
+    """Card F23: vm_automation_user names an account as a machine's is named (schema/patterns.py's account), but root,
+    whose shell, groups and keys the role would change; or none, the default, one account."""
+    rule, account = registry.AUTOMATION_ACCOUNT, patterns.PATTERNS["account"].text
+    assert rule.pattern == rf"(?!root\Z)(?:{account})?"
+    for name in ("", "aw", "auto_1", "a.b-c", "_x", "root2", "r" * 64):
+        assert rule.allows(name), name
+    for name in ("root", "-aw", "a b", "aw\n", "r" * 65, "aw@x"):
+        assert not rule.allows(name), name
+    assert registry.row("vm_automation_user").default == ""
 
 
 @pytest.mark.parametrize(

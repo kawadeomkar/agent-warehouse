@@ -146,6 +146,27 @@ def test_off_fails_on_any_rule_that_still_runs_without_a_password() -> None:
     ]
 
 
+def test_the_automation_account_has_a_passwordless_rule_of_its_own_whatever_the_user_s_setting() -> None:
+    # Card F23: the second account, set, gets the role's rule in a file of its own name, checked by visudo, outside
+    # the block that takes the user's away, which names only common_user's file and lines; and it is never common_user.
+    tasks = yaml.safe_load(SUDO.read_text())
+    granted = _named(tasks, "automation account passwordless sudo")
+    assert granted["when"] == "common_automation_user | length > 0" and "block" not in granted
+    rule = granted["ansible.builtin.template"]
+    assert (rule["src"], rule["dest"]) == ("sudoers.j2", "/etc/sudoers.d/90-{{ common_automation_user }}")
+    assert (rule["mode"], rule["validate"]) == ("0440", "/usr/sbin/visudo -cf %s")
+    assert granted["vars"] == {"common_account": "{{ common_automation_user }}"}
+    template = (COMMON / "templates" / "sudoers.j2").read_text().splitlines()[-1]
+    assert jinja2.Template(template).render(common_account="aw") == "aw ALL=(ALL) NOPASSWD:ALL"
+    assert "common_automation_user" not in yaml.safe_dump(_off())
+    assert yaml.safe_load((COMMON / "vars" / "main.yml").read_text())["common_account"] == "{{ common_user }}"
+    main = yaml.safe_load((COMMON / "tasks" / "main.yml").read_text())
+    refusal = _named(main, "automation account that is common_user")["ansible.builtin.assert"]
+    assert refusal["that"] == "common_automation_user != common_user"
+    defaults = yaml.safe_load((COMMON / "defaults" / "main.yml").read_text())
+    assert defaults["common_automation_user"] == ""
+
+
 def test_docker_off_takes_the_user_out_of_the_docker_group() -> None:
     tasks = yaml.safe_load((REPO / "roles" / "dev_tools" / "tasks" / "main.yml").read_text())
     leaving = _named(tasks, "out of the docker group")

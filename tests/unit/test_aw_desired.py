@@ -289,6 +289,16 @@ def _read_against(path: str, row: desired.Read) -> str:
     return digest.hexdigest()
 
 
+def test_a_second_account_is_asked_by_its_entry_and_keys_and_one_account_asks_as_before(where) -> None:
+    """Card F23: an automation account (vm_automation_user) is read beside the machine's, its entry and its ~name/.ssh;
+    with none, the ask is the one account's alone, as before, so a VM's present reads as it did."""
+    one = desired.ask(_document(where), wait=False).parts["common"]
+    two = desired.ask(_document(where, "vm_automation_user=aw"), wait=False).parts["common"]
+    assert "accounts" not in one and two["accounts"] == ["aw"]
+    assert {path for path in one["paths"] if path.startswith("~")} == {"~/.ssh", "~/.ssh/authorized_keys"}
+    assert set(two["paths"]) - set(one["paths"]) == {"~aw/.ssh", "~aw/.ssh/authorized_keys"}
+
+
 def test_each_row_was_read_against_its_task_file_as_it_is() -> None:
     # Reviews 303 and 305's M1: a task file, or a vars file a row copies a path of, changed is read again, its row
     # with it, before its hash moves.
@@ -424,6 +434,18 @@ def test_each_reason_layer_1_is_due_whatever_it_reads_and_its_absence(ran, monke
     ):
         ran.answers["cloud-init"] = answer
         assert present.due({"cloud_init": True}) == said, answer
+
+
+def test_another_account_s_home_and_entry_are_read_by_its_name(ran) -> None:
+    """Card F23: ~name/ is that account's home, and an account named under accounts its entry; one that is not
+    there, no path and None."""
+    me = pwd.getpwuid(os.getuid())
+    found = present.paths([f"~{me.pw_name}", "~no-such-account-here/.ssh"], "")
+    assert list(found[f"~{me.pw_name}"]) == [me.pw_dir] and found["~no-such-account-here/.ssh"] == {}
+    asked = {"user": "no-such-account-here", "parts": {"common": {"accounts": [me.pw_name, "no-such-account-here"]}}}
+    accounts = present.read({**asked, "due": None})["found"]["common"]["accounts"]
+    assert accounts == {me.pw_name: present.account(me.pw_name), "no-such-account-here": None}
+    assert accounts[me.pw_name]["home"] == me.pw_dir
 
 
 def test_a_read_says_what_a_part_needs_and_main_prints_one_document_or_why_not(ran, capsys, tmp_path) -> None:

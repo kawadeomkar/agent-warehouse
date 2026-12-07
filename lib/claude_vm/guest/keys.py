@@ -93,6 +93,10 @@ class Refused(ValueError):
     """A key not taken off, said by why: nothing was changed on the machine."""
 
 
+class NotHeld(Refused):
+    """No line of the account's authorized_keys holds the key: nothing was taken off that account."""
+
+
 class Failed(Exception):
     """The play that takes a key off failed, or the keys file is not what it should be after it: the sentence."""
 
@@ -446,7 +450,7 @@ async def remove(
     keys = [parsed(line) for line in before]
     found = {at for at, key in enumerate(keys) if key is not None and key.fingerprint == fingerprint}
     if not found:
-        raise Refused(f"no line of ~/{AUTHORIZED} on {name} holds the key {fingerprint}, so nothing was taken off")
+        raise NotHeld(f"no line of ~/{AUTHORIZED} on {name} holds the key {fingerprint}, so nothing was taken off")
     path = rundir.path_for(job, f"remove-key-{target.identity}.json")
     regexp = pattern(*(key for at, key in enumerate(keys) if at in found and key is not None))
     written = play_variables.write(path, {PATTERN_VARIABLE: regexp}, secrets=redacted, names=NAMES)

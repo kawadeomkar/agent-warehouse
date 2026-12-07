@@ -122,7 +122,7 @@ Public keys cloud-init installs for that user. Default: this machine's ~/.ssh/id
 
 | Setting | Default | Notes |
 |---|---|---|
-| `vm_ssh_public_keys` | computed | Sets `proxmox_vm_ssh_public_keys` ([`proxmox_vm`](roles/proxmox_vm.md)): Public keys cloud-init authorises for proxmox_vm_user. Sets `common_user_ssh_public_keys` ([`common`](roles/common.md)): Public keys added to common_user's authorized_keys. For example `[ssh-ed25519 AAAA... you@example.com]`. |
+| `vm_ssh_public_keys` | computed | Sets `proxmox_vm_ssh_public_keys` ([`proxmox_vm`](roles/proxmox_vm.md)): Public keys cloud-init authorises for proxmox_vm_user. Sets `common_user_ssh_public_keys` ([`common`](roles/common.md)): Public keys added to common_user's authorized_keys, and to common_automation_user's where it is set. For example `[ssh-ed25519 AAAA... you@example.com]`. |
 
 The VM a recipe acts on when no name is given.
 
