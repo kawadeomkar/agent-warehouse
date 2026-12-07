@@ -179,7 +179,9 @@ def test_the_automation_account_has_a_rule_of_its_own_and_is_refused_first_where
         "common_automation_user != common_user",
         "common_user_passwordless_sudo | bool",
     ]
-    assert registry.AUTOMATION_ACCOUNT.pattern == rf"(?:{pattern[:-2]})?\Z"
+    # The row's form is narrower, refusing the image's own accounts too (review 367's H-1): each it takes, this takes.
+    for name in ("aw", "auto_1", "a-b", "root2", "r" * 32, "nobody", "_x", "root", "ALL", "ci.bot", "r" * 33):
+        assert not registry.AUTOMATION_ACCOUNT.allows(name) or re.match(pattern, name), name
     assert read["ansible.builtin.getent"] == {
         "database": "passwd",
         "key": "{{ common_automation_user }}",

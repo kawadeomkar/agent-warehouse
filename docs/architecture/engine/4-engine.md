@@ -9,8 +9,9 @@ and only when it dispatches a verb that changes something. No client imports it.
 **A VM's record: `record.py`.** What the engine keeps of a VM is one record in its notes in Proxmox, where the VM cannot
 write: what it is of (`vm`, `build`, `golden` or `template`), the SMBIOS UUID it was written for, the name the run asked
 for, its stage (`cloning`, `unfinished` or `finished`), `provisioned` once its first start went well, `keyed` once its
-SSH host key was filed (after which no run takes one at first use again), its own list of
-repositories, the size it was created with, a template's build, the digest of its image, a template's image's URL and
+SSH host key was filed (after which no run takes one at first use again), the automation account it was made with
+(`automation`, none where the field is not there; 16.10), its own list of repositories, the size it was created with,
+a template's build, the digest of its image, a template's image's URL and
 the packages put into that image, a golden's or a build VM's `key` and the time it was `built`, the VPNs a login of which was seen on it (`joined`), the digest it last converged to,
 whether an agent's run made it, and the run on it now (`job`). `Record` is a frozen dataclass over those fields, each
 held as it is made: the kind and the stage to the format's words, the UUID to the form Proxmox gives a VM's, the name,
@@ -778,7 +779,8 @@ seconds, so the judge stays after `nextid` (G11's measure). A VMID taken - at
   a copy and refused, never adopted.
 - **Its record and its label.** The new member is owned by the run's job and its own clone's task (`fleet.owned`), its
   SMBIOS UUID read (a VM with none fails, saying what to set), its record written - stage `unfinished`, its own list of
-  repositories where `--repos` gives one, the agent's mark where the job's starter is an agent's - and then, in a call
+  repositories where `--repos` gives one, the agent's mark where the job's starter is an agent's, the automation
+  account where `vm_automation_user` names one (16.10) - and then, in a call
   of its own, `vm_label`. Its events, named by a stand-in key until then, are joined to its identity.
 - **Needs configuration.** `need_configuration(record, config, force)` decides alone whether the settings call, the
   start and the record write after it are made: a VM with no cloud-init user, a record still the first form or not

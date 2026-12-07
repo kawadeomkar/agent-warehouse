@@ -42,7 +42,8 @@ under one given for the run (`--set`) or set for that one machine, which the cal
 machine's account, and its having no automation account (`FIXED`), are its own whatever any layer says. Every value is
 a copy. Refused, naming it, before anything is made: a part that is none of the play's, or given twice; a target that is
 no VM name; a profile's name that is no setting or option of the table, or one `NEVER_LAID` names; an automation
-account that is `vm_user`'s; and a name of the settings that is a role variable made
+account that is `vm_user`'s (`SAME`), one the base image has for itself (`SYSTEM`), or one beside
+`common_user_passwordless_sudo` false (`SUDO_OFF`); and a name of the settings that is a role variable made
 here and no row of its own name - `common_user`, made from `vm_user`, `common_hostname`, the machine's name, or the
 internal `common_user_password` - which a run whose overrides set it never hands the play.
 tests/unit/test_aw_guest_wiring.py holds the table to the roles' specs and to today's wiring, and its output, setting by
@@ -54,6 +55,7 @@ Standard library and the patterns: the settings are read by their attributes, ne
 from __future__ import annotations
 
 import copy
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -378,10 +380,16 @@ def role_variables(
 
 # §16.10
 SAME = "vm_automation_user names vm_user's account: the automation account is another, or none"
+SYSTEM = (
+    "vm_automation_user names {account}, which is no account the automation account may be: root, an account the"
+    " Ubuntu or Debian image has for itself and a name starting with _ or systemd- are refused, since cloud-init would"
+    ' make it root without a password. Name another, or set vm_automation_user to ""'
+)
 SUDO_OFF = (
     "vm_automation_user is refused while common_user_passwordless_sudo is false: the automation account is root without"
-    " a password and holds the person's keys, which would undo it. Unset vm_automation_user, or set"
-    " common_user_passwordless_sudo true"
+    " a password and holds the person's keys, which would undo it. For a VM yet to be made, set vm_automation_user to"
+    ' ""; for one made with the account, set common_user_passwordless_sudo true, or make it again with'
+    ' vm_automation_user ""'
 )
 MOVED = (
     "{name} was made with {had}, and vm_automation_user names {now}: a VM keeps the account it was made with, so set"
@@ -390,12 +398,14 @@ MOVED = (
 
 
 def automation(account: object, user: object, passwordless: object) -> str:
-    """The automation account vm_automation_user names, "" for none (§16.10); Refused where it is vm_user's, or
-    while common_user_passwordless_sudo is false."""
+    """The automation account vm_automation_user names, "" for none (§16.10); Refused where it is vm_user's, one the
+    base image has for itself, or while common_user_passwordless_sudo is false."""
     if not account:
         return ""
     if account == user:
         raise Refused(SAME)
+    if not re.fullmatch(patterns.AUTOMATION, str(account)):
+        raise Refused(SYSTEM.format(account=account))
     if passwordless is False:
         raise Refused(SUDO_OFF)
     return str(account)

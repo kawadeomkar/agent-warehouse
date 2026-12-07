@@ -25,7 +25,7 @@ the cutover's check (tests/unit/test_aw_fleet_registry_today.py), which goes wit
 settings that have no row; tests/unit/test_aw_fleet_registry.py holds the table itself.
 
 The overrides, the settings verb, the agents' server and what a play is handed are other modules', which read this
-one. Standard library only.
+one. Standard library and schema/patterns.py only.
 """
 
 from __future__ import annotations
@@ -35,6 +35,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
+
+from claude_vm.schema import patterns
 
 # The types a row's value takes: a boolean, an integer, a string, a path on this computer, a list of strings, a
 # mapping of strings to the literals YAML reads, and a size with its unit. A path is read on this computer: `~` at its
@@ -181,9 +183,10 @@ POOL_NAME = ValueRule(
 PROXMOX_POOL = ValueRule(f"(?:{POOL_NAME.pattern})?", f"a pool's name: {POOL_NAME.said}")
 # test: tests/unit/test_aw_fleet_registry.py::test_the_automation_account_is_an_account_s_name_never_root_or_none
 AUTOMATION_ACCOUNT = ValueRule(
-    r"(?:(?!root\Z)[a-z_][a-z0-9_-]{0,31})?\Z",
-    "an account's name other than root: lower-case letters, digits, hyphens and underscores, starting with a letter or"
-    " an underscore, at most 32 characters; or none",
+    rf"(?:{patterns.AUTOMATION})?\Z",
+    "an account's name: lower-case letters, digits, hyphens and underscores, starting with a letter, at most 32"
+    " characters, never root, an account the Ubuntu or Debian image has for itself (daemon, nobody, www-data and the"
+    " like) nor one starting with systemd-; or none",
 )
 
 
@@ -1273,7 +1276,8 @@ ADDED: tuple[Row, ...] = (
         "Cloud-init makes it, and the VM's console password, where the vault holds one, is its own, not vm_user's; the "
         "system layer makes vm_user beside it. The alias, the editor and the sign-ins stay vm_user's. A VM keeps the "
         "account it was made with, in its record: a run under another is refused, naming both. A lower-case name of at "
-        "most 32 characters, never root nor vm_user. Empty (the default): one account, vm_user.",
+        "most 32 characters, never root, vm_user, an account the Ubuntu or Debian image has for itself nor one starting"
+        " with systemd-. Empty (the default): one account, vm_user.",
         form=AUTOMATION_ACCOUNT,
     ),
 )

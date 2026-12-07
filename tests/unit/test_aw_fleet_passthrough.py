@@ -976,6 +976,9 @@ def test_the_module_imports_the_standard_library_the_table_and_today_s_wiring_al
     assert sorted(name for name in added if name.startswith("claude_vm.")) == [
         "claude_vm.fleet.passthrough",
         "claude_vm.fleet.registry",
+        # The table's own, for the automation account's list of the image's accounts (card F23, review 367's H-1).
+        "claude_vm.schema",
+        "claude_vm.schema.patterns",
         "claude_vm.wiring",
     ]
 

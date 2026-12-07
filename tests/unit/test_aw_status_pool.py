@@ -853,6 +853,17 @@ def test_a_disk_smaller_than_the_settings_ask_is_no_drift_where_no_repair_resize
     assert [one["setting"] for one in drift["hardware"]] == ["cores"], drift
 
 
+def test_cloud_init_s_user_is_the_record_s_and_the_setting_s_only_where_there_is_no_record(tmp_path) -> None:
+    """Card F23 (review 367's L4): a VM keeps the account it was made with, so its record's automation account, or
+    vm_user where the record names none, is what cloud-init's user should be, whatever the setting says now."""
+    wanted = {"drift": {"ciuser": "aw"}, "sized_tag": "", "asked": {"user": "dev"}}
+    pool = status_pool.Pool(_given(tmp_path))
+    pool.read[9010] = status_pool._Read({"vmid": 9010, "name": "delta"}, {"stage": "finished", "automation": "bot"})
+    pool.read[9011] = status_pool._Read({"vmid": 9011, "name": "echo"}, {"stage": "finished"})
+    said = {number: pool.wanted(None, wanted, {"vmid": number}, None)["ciuser"] for number in (9010, 9011, 9012)}
+    assert said == {9010: "bot", 9011: "dev", 9012: "aw"}
+
+
 # ------------------------------------------------------------------------------------------ the certificate ----
 
 

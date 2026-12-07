@@ -18,6 +18,7 @@ import dataclasses
 import inspect
 import re
 import sys
+from pathlib import Path
 from types import MappingProxyType
 
 import pytest
@@ -27,6 +28,7 @@ from claude_vm.fleet import registry
 from claude_vm.fleet.registry import ADDED, CONNECTION, GIVEN, HOMES, ROWS, SCOPES, TYPES, Row, ValueRule
 from claude_vm.pve import client as pve_client
 from claude_vm.pve import record as block
+from claude_vm.pve import template
 from claude_vm.runs import locks
 from claude_vm.schema import patterns
 from claude_vm.vendors import proxy
@@ -384,11 +386,47 @@ def test_the_automation_account_is_an_account_s_name_never_root_or_none() -> Non
     at most 32 characters: never ALL or a capital name (sudoers reads either as an alias), never a dot (sudo skips its
     file), never root; or none, the default, one account. The record's field holds the same rule."""
     rule = registry.AUTOMATION_ACCOUNT
-    for name in ("aw", "auto_1", "_x", "a-b", "root2", "r" * 32):
+    for name in ("aw", "auto_1", "a-b", "root2", "nobody2", "ubuntu", "systemd", "r" * 32):
         assert rule.allows(name) and block.AUTOMATION.match(name), name
-    for name in ("root", "ALL", "AW", "Root", "ci.bot", "1000", "-aw", "a b", "aw\n", "r" * 33, "aw@x"):
+    for name in ("root", "ALL", "AW", "Root", "ci.bot", "1000", "-aw", "a b", "aw\n", "r" * 33, "aw@x", "_x"):
+        assert not rule.allows(name) and not block.AUTOMATION.match(name), name
+    # Review 367's H-1: an account the image has for itself, which cloud-init would make root without a password.
+    image = ("nobody", "daemon", "www-data", "sshd", "messagebus", "_apt", "_chrony", "systemd-network", "systemd-x")
+    assert patterns.SYSTEM_ACCOUNTS >= {name for name in image if name[0] != "_" and not name.startswith("systemd-")}
+    for name in (*patterns.SYSTEM_ACCOUNTS, *image):
         assert not rule.allows(name) and not block.AUTOMATION.match(name), name
     assert rule.allows("") and registry.row("vm_automation_user").default == ""
+
+
+# The image a template is built from (pve/template.py), whose own accounts the list holds.
+IMAGE = "https://cloud-images.ubuntu.com/minimal/releases/noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img"
+BASE_PASSWD = Path("/usr/share/base-passwd/passwd.master")
+
+
+def _system(passwd: str) -> list[str]:
+    fields = [line.split(":") for line in passwd.splitlines() if line.count(":") == 6]
+    return sorted(name for name, _, uid, *_ in fields if not 1000 <= int(uid) < 60000)
+
+
+def _of_the_image() -> bool:
+    release = Path("/etc/os-release").read_text() if Path("/etc/os-release").exists() else ""
+    built = Path("/etc/cloud/build.info")
+    minimal = built.exists() and "build_name: minimal" in built.read_text().splitlines()
+    return minimal and f"VERSION_CODENAME={IMAGE.split('/')[-3]}" in release.splitlines()
+
+
+def test_the_image_s_own_accounts_are_each_refused_where_the_computer_running_this_is_one() -> None:
+    """Review 367's H-1: patterns.SYSTEM_ACCOUNTS is read from the image this project builds on; where this runs on a
+    VM of that image (a lane is one), each of its /etc/passwd's accounts below uid 1000 or of 60000 and above is
+    refused, and Debian's fixed set (base-passwd) wherever it is there."""
+    assert IMAGE == template.OPTIONS["proxmox_template_image_url"]
+    held = [(BASE_PASSWD, BASE_PASSWD.exists())]
+    held.append((Path("/etc/passwd"), _of_the_image()))
+    if not any(there for _, there in held):
+        pytest.skip("neither the image's /etc/passwd nor base-passwd's list is on this computer")
+    for path, there in held:
+        for name in _system(path.read_text()) if there else ():
+            assert not registry.AUTOMATION_ACCOUNT.allows(name), (path, name)
 
 
 @pytest.mark.parametrize(
@@ -558,8 +596,13 @@ def test_the_tailnet_name_is_one_dns_label(machine: str, label: str) -> None:
 
 
 def test_the_table_imports_nothing_outside_the_standard_library(home) -> None:
-    # What importing the package alone loads is taken away: what is left is what the module itself brings.
+    """What importing the package alone loads is taken away: what is left is what the module itself brings. Of the
+    package, only schema/patterns.py, itself the standard library's alone, for the automation account's one list of the
+    image's own accounts (card F23, review 367's H-1)."""
     added = imports_of(module=MODULE, home=home) - imports_of(module="claude_vm.fleet", home=home)
     assert MODULE in added, sorted(added)
     assert sorted({name.split(".")[0] for name in added} - set(sys.stdlib_module_names) - {"claude_vm"}) == []
-    assert sorted(name for name in added if name.startswith("claude_vm.") and name != MODULE) == []
+    assert sorted(name for name in added if name.startswith("claude_vm.") and name != MODULE) == [
+        "claude_vm.schema",
+        "claude_vm.schema.patterns",
+    ]

@@ -60,6 +60,7 @@ import socket
 import unicodedata
 from collections.abc import Mapping, Sequence
 
+from ..schema.patterns import AUTOMATION as AUTOMATION_ACCOUNT
 from ..schema.patterns import PATTERNS, full
 from ..text import one_line
 
@@ -120,7 +121,7 @@ WORDS = {"kind": KINDS, "stage": STAGES}
 # each name of the command line's repos pattern (schema/patterns.py), which a test holds both equal to.
 REPOSITORY = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}")
 # §16.10
-AUTOMATION = re.compile(r"(?!root\Z)[a-z_][a-z0-9_-]{0,31}\Z")
+AUTOMATION = re.compile(rf"{AUTOMATION_ACCOUNT}\Z")
 # A VM's identity as Proxmox gives it in smbios1 (proxmox.smbios_uuid): lower case, 8-4-4-4-12.
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 # A SHA-256 digest in lower-case hex: an image's, what a VM last converged to and what was read of it then.
@@ -308,7 +309,7 @@ def _form(field: str, text: str) -> str:
     if field == "name" and text and not (full("vm_name", text) and "," not in text):
         return "the record's name is one VM's name"
     if field == "automation" and text and not AUTOMATION.match(text):
-        return "the record's automation is an account's name other than root, lower case, at most 32 characters"
+        return "the record's automation is an account's name, lower case, never root nor one the image has for itself"
     if field == "cores" and not (text and full("cores", text)):
         return "the record's cores are a whole number from 1 to 999"
     if field == "memory" and text and not full("memory", text):

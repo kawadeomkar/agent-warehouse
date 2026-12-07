@@ -260,6 +260,17 @@ PATTERNS: dict[str, Pattern] = {
     ),
 }
 
+# §16.10
+SYSTEM_ACCOUNTS = frozenset(
+    {
+        *("root", "daemon", "bin", "sys", "sync", "games", "man", "lp", "mail", "news", "uucp", "proxy", "www-data"),
+        *("backup", "list", "irc", "nobody", "dhcpcd", "dnsmasq", "fwupd-refresh", "landscape", "messagebus"),
+        *("pollinate", "polkitd", "sshd", "syslog", "tcpdump", "tss", "usbmux", "uuidd"),
+    }
+)
+# §16.10
+AUTOMATION = rf"(?!(?:{'|'.join(sorted(SYSTEM_ACCOUNTS))})\Z|systemd-)[a-z][a-z0-9_-]{{0,31}}"
+
 # Each pattern compiled, on its first use.
 _COMPILED: dict[str, re.Pattern[str]] = {}
 

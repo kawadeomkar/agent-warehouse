@@ -72,6 +72,7 @@ from claude_vm.cli.main import main
 from claude_vm.engine import create, fleet, routes, template
 from claude_vm.engine.record import Record
 from claude_vm.fleet import hosts, opened, overrides, paths, sealed, secrets, vaultkey
+from claude_vm.guest import wiring
 from claude_vm.hosts.model import Request
 from claude_vm.pve import answers, pin
 from claude_vm.pve import record as block
@@ -1818,6 +1819,35 @@ def test_passwordless_sudo_off_with_no_vm_password_is_refused_before_anything_is
         "common_user_passwordless_sudo is false, so sudo asks the VM user's password, and the fleet's vault holds none"
         " to become root with: set vm_password there" in " ".join(ran.stderr.split())
     )
+    assert made.writes(sent) == [] and not [entry for entry in made.sent()[sent:] if entry["path"].endswith("/clone")]
+
+
+@pytest.mark.parametrize(
+    ("given", "said"),
+    [
+        (("vm_automation_user=aw", "common_user_passwordless_sudo=false"), wiring.SUDO_OFF),
+        (("vm_automation_user=dev",), wiring.SAME),
+    ],
+    ids=["beside-sudo-off", "vm-user-s-own"],
+)
+def test_an_automation_account_the_create_cannot_make_is_refused_before_any_clone(made, given, said) -> None:
+    """Card F23 (review 367's H-2): beside sudo that asks a password, with the vault's password there so that the sudo
+    check itself passes, or named as vm_user, the account is refused by the create's checks before anything is sent:
+    cloud-init would make it root without a password, which only configure would refuse, after."""
+    where = paths.home(REPO)
+    values = overrides.resolve(where, "pve")
+    key = vaultkey.open(
+        where,
+        key_file=values["vault_key_file"].value,
+        key_command=values["vault_key_command"].value,
+        environ=os.environ,
+    )
+    before = dict(sealed.read(where, key) or {})
+    sealed.write(where, key, {**before, secrets.entry("vm_password"): Secret(PASSWORD)}, expect=before)
+    sent = len(made.sent())
+    ran = made.deploy("delta", *(word for value in given for word in ("--set", value)))
+    _ok(ran, 1)
+    assert " ".join(said.split()) in " ".join(ran.stderr.split()), ran.stderr
     assert made.writes(sent) == [] and not [entry for entry in made.sent()[sent:] if entry["path"].endswith("/clone")]
 
 

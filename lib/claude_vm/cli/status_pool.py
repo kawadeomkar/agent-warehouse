@@ -565,11 +565,16 @@ class Pool:
         )
 
     def wanted(self, run: Any, vm_settings: Mapping[str, Any], entry: Mapping[str, Any], config: Any) -> dict[str, Any]:
-        """What the settings ask of the VM, its size its own where its record says it was made with one; never its disk,
-        which no repair resizes (engine/create.py)."""
+        """What the settings ask of the VM, its size its own where its record says it was made with one, and its
+        cloud-init user the record's automation account or vm_user, the settings' only where it has no record; never
+        its disk, which no repair resizes (engine/create.py)."""
         fields = self._fields(entry)
         sized = any(fields.get(part) for part in ("cores", "memory", "disk"))
-        return {**{key: one for key, one in vm_settings["drift"].items() if key != "disk"}, "sized": sized}
+        asked = {key: one for key, one in vm_settings["drift"].items() if key != "disk"}
+        if fields and "ciuser" in asked:
+            # §16.10
+            asked["ciuser"] = fields.get("automation") or vm_settings.get("asked", {}).get("user", asked["ciuser"])
+        return {**asked, "sized": sized}
 
     # --- the fleet and the report --------------------------------------------------------------------------------
     def fleet(self, run: Any, fleet: dict[str, Any], results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:

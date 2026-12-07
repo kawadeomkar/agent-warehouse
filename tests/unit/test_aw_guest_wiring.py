@@ -428,6 +428,12 @@ def test_the_automation_account_is_its_row_s_on_a_vm_none_on_a_machine_and_never
     with pytest.raises(wiring.Refused, match="vm_automation_user is refused while common_user_passwordless_sudo is"):
         wiring.role_variables(off, NAME, ROLES)
     assert wiring.automation("", "dev", False) == "" and wiring.moved(NAME, "aw", "aw") == ""
+    # Review 367's H-1: an account the image has for itself, whatever road the name came by.
+    for name in ("nobody", "daemon", "www-data", "sshd", "_apt", "systemd-network", "root", "ALL"):
+        with pytest.raises(wiring.Refused) as refused:
+            wiring.automation(name, "dev", True)
+        assert str(refused.value) == wiring.SYSTEM.format(account=name)
+    assert wiring.automation("aw", "dev", True) == "aw" and "set vm_automation_user to" in wiring.SUDO_OFF
     assert wiring.moved(NAME, "", "aw").startswith(f"{NAME} was made with no automation account, and")
     back = wiring.moved(NAME, "aw", "")
     assert "names none" in back and "vm_automation_user to aw for it" in back
