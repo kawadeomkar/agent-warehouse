@@ -156,10 +156,8 @@ def _failure(result: runner.Result) -> str:
     if isinstance(result, runner.Done):
         said = _words(result.said)
         return f"exit {result.status}" + (f": {said}" if said else "")
-    if isinstance(result, runner.Lost):
-        return result.said
     if isinstance(result, runner.Unreachable):
-        return "the machine was not reached (ssh's exit 255)" + (f": {_words(result.said)}" if result.said else "")
+        return runner.unreached(result, f"the machine was not reached (ssh's exit 255): {_words(result.said)}")
     if isinstance(result, runner.TimedOut):
         return "it took longer than its time"
     if isinstance(result, runner.Silent):

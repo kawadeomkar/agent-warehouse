@@ -195,10 +195,12 @@ run ends its child's group too.
   `ssh`, at `LogLevel=ERROR`, exited 255 and said nothing, so a run's one sentence could not say why. Where the command
   printed (`_Output.spoke`) and `ssh` said nothing, the result is `Lost`, an `Unreachable` whose `said` is `LOST`: the
   connection ended once the command had begun, lost as across a sleep or a change of network or the command ended
-  there, it may have run or be running still, and `aw logs <id>` (the run's own, by the printer) keeps what the run
-  saw. Every caller that says an `Unreachable`'s words says it, a detached run's record and log alike, and layer 2's
-  steps say it whole in place of "not reached"; `ssh`'s own words, where it said any, and a 255 before the command
-  printed keep what they said before. Being an `Unreachable`, it never tells a caller the command did not run.
+  there, it may have run or be running still, and `aw logs <id>` (the run's own, by the printer) has what the run
+  kept, where it keeps a log. Every caller that says an `Unreachable`'s words says it, a detached run's record and log
+  alike, and layer 2's steps say it whole (`runner.unreached`). A 255 before the command printed, with `ssh` silent,
+  may be a machine never reached or a connection lost before a command that prints only at its end said anything:
+  layer 2's steps say both (`UNSAID`), and `ssh`'s own words, where it said any, keep what they said. Being an
+  `Unreachable`, a `Lost` never tells a caller the command did not run (the tests hold its class).
 - **A login the machine answered and that no wait changes fails at once, a refused key at a first boot after a grace;
   a machine that does not answer is waited for.** `ssh` says `Permission denied (<ways>)` only once the machine's
   `sshd` has answered, its host key checked, and let no key in: no agent, an agent whose socket is gone, a key locked
