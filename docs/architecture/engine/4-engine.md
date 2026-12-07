@@ -648,9 +648,13 @@ status, `EXITS`' `failed` (2) where a machine was not reached, as any machine th
 where its marker refused one; else `left_out` (4) where a run with no names left one with no marker out; else `done`.
 Every machine is decided alone, and a refusal changes nothing on that machine while the run goes on to the others.
 `tests/unit/test_aw_adoption.py` holds the table cell by cell, every class of marker by every way of asking, 20,000
-fuzzed markers, the mutants, and two scans: a workflow of `engine/` that holds a listed machine's target past
-`fleet.listed_refusal`, or writes or removes a marker, calls `decide` before its first change; and no module that
-holds what `guest/marker.py` read writes `fleet.json`.
+fuzzed markers, the mutants, and two scans that resolve every name a function reads through its module's imports and
+count a callable handed to `asyncio.to_thread` or `self.call` as called. A workflow of `engine/` that holds a listed
+machine's target past `fleet.listed_refusal` (and, once `fleet.requested` no longer refuses a changing read of a listed
+machine, a changing read's targets), or writes or removes a marker, calls `decide` before its first change, a target
+handed on directly, by a walrus or through a name included. No function that reads a marker, takes the reader's answer
+or decides from it reaches a write of `fleet.json` through what it calls, in any module, and no module that imports
+`guest/marker.py` or `adoption.py` writes it.
 
 **The route to the machines: `routes.py`.** A run settles how it reaches its host's machines once, and every
 connection it makes holds to that: `settle(run, host)` is today's rule, `route.py` as it stands, called through

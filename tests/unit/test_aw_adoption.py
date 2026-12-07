@@ -8,8 +8,10 @@ fleet names no control VM.
   named and not, and 20,000 fuzzed markers; each property of N-23's point 10 a test of its own.
 - The mutants that apply to one party, each caught by the check meant for it.
 - Three stand-in machines, their markers read by the helper's verb from folders of the test's own, the middle differing.
-- The scans: a workflow of engine/ that holds a listed machine past J3's refusal, or writes a marker, calls decide
-  before its first change; and no module that holds what a marker read gave writes fleet.json.
+- The scans, every name a function reads resolved through its module's imports, a callable handed to a thread counted
+  as called: a workflow of engine/ that holds a listed machine past J3's refusal, or writes a marker, calls decide
+  before its first change; and no function that holds what a marker's read gave reaches a write of fleet.json through
+  what it calls, in any module.
 All in this process: the function is pure, and the reader's verb runs as the test's own account.
 """
 
@@ -522,126 +524,6 @@ def test_three_stand_in_machines_the_middle_one_differing(tmp_path: Path) -> Non
 
 # ---------------------------------------------------------------- the scans ----
 
-CHANGERS = {"marker.write", "marker.remove"}
-DECIDES = {"adoption.decide", "decide"}
-# What a workflow may hand a listed machine's target before its decision: the reads that decision is made from.
-READERS = {
-    "marker.read",
-    "adoption.decide",
-    "decide",
-    "adoption.status_line",
-    "len",
-    "list",
-    "tuple",
-    "sorted",
-    "enumerate",
-    "zip",
-}
-
-
-def _called(node: ast.Call) -> str:
-    return ast.unparse(node.func)
-
-
-def _undecided(tree: ast.AST) -> list[str]:
-    """Each function that holds a listed machine's target past J3's refusal (fleet.listed's targets not handed to
-    fleet.listed_refusal), or writes or removes a marker, and does not call decide before its first change: a call of
-    marker.write or marker.remove, or any call but a read handed a name bound to those targets."""
-    found = []
-    for function in ast.walk(tree):
-        if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        calls = [node for node in ast.walk(function) if isinstance(node, ast.Call)]
-        gated = {
-            id(inner)
-            for node in calls
-            if _called(node) in ("fleet.listed_refusal", "listed_refusal")
-            for inner in ast.walk(node)
-        }
-        listed = [node for node in calls if _called(node) == "fleet.listed" and id(node) not in gated]
-        writes = [node for node in calls if _called(node) in CHANGERS]
-        if not listed and not writes:
-            continue
-        held: set[str] = set()
-        for _ in range(3):
-            for node in ast.walk(function):
-                value = (
-                    node.value
-                    if isinstance(node, (ast.Assign, ast.AnnAssign))
-                    else node.iter
-                    if isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension))
-                    else None
-                )
-                if value is None or not any(
-                    (isinstance(each, ast.Call) and each in listed) or (isinstance(each, ast.Name) and each.id in held)
-                    for each in ast.walk(value)
-                ):
-                    continue
-                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-                held |= {each.id for target in targets for each in ast.walk(target) if isinstance(each, ast.Name)}
-        handed = [
-            node
-            for node in calls
-            if _called(node) not in READERS
-            and node not in listed
-            and any(
-                isinstance(each, ast.Name) and each.id in held
-                for arg in [*node.args, *node.keywords]
-                for each in ast.walk(arg)
-            )
-        ]
-        decided = [node.lineno for node in calls if _called(node) in DECIDES]
-        first = min((node.lineno for node in [*writes, *handed]), default=None)
-        if not decided or (first is not None and first < min(decided)):
-            found.append(f"{function.name}:{function.lineno}")
-    return found
-
-
-def _engine() -> dict[str, ast.AST]:
-    return {
-        str(path.relative_to(REPO)): ast.parse(path.read_text())
-        for path in sorted((LIB / "engine").rglob("*.py"))
-        if path.name != "fleet.py"
-    }
-
-
-def test_every_workflow_that_holds_a_listed_machine_decides_before_its_first_change() -> None:
-    # fleet.py makes a listed machine's target (listed) and refuses a changing read of one (requested), which
-    # tests/unit/test_aw_machine_targets.py holds; every other module of engine/ is scanned here.
-    trees = _engine()
-    assert {path: _undecided(tree) for path, tree in trees.items() if _undecided(tree)} == {}
-    reached = [
-        node
-        for tree in trees.values()
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call) and _called(node) == "fleet.listed"
-    ]
-    assert len(reached) >= 4
-
-
-LISTED = "async def run(home, names):"
-EACH = "    for target in fleet.listed(home, names):"
-CONFIGURED = "        await configured(target)"
-DECIDED = "        found = adoption.decide(F, read, asked, machine=target.name)"
-WRITER = "async def run(job, target, data, env):"
-WRITES = "    await marker.write(job, target, data, env)"
-GATED = "    return fleet.listed_refusal(verb, values, fleet.listed(home, names))"
-SCANNED = [
-    ([LISTED, "    machines = fleet.listed(home, names)", "    for target in machines:", CONFIGURED], True),
-    ([LISTED, EACH, CONFIGURED, DECIDED], True),
-    ([WRITER, WRITES], True),
-    ([WRITER, WRITES, "    adoption.decide(F, read, asked, machine='pi')"], True),
-    ([LISTED, EACH, "        read = await marker.read(job, target, env)", DECIDED, CONFIGURED], False),
-    (["def run(verb, values, home, names):", GATED], False),
-]
-
-
-@pytest.mark.parametrize(("lines", "undecided"), SCANNED)
-def test_the_scan_finds_a_change_before_the_decision(lines: list[str], undecided: bool) -> None:
-    # One case of each road through the scan: no decision, a decision after the change, a marker written with none
-    # and before one, a decision first, and J3's refusal.
-    assert bool(_undecided(ast.parse("\n".join(lines)))) is undecided
-
 
 def _module_of(path: Path) -> str:
     parts = path.relative_to(LIB.parent).with_suffix("").parts
@@ -668,40 +550,409 @@ def _bindings(tree: ast.AST, module: str, package: bool) -> dict[str, str]:
     return found
 
 
-FLEET_JSON = {"claude_vm.fleet.record.write", "claude_vm.fleet.record.raised"}
-MARKER_READ = {"claude_vm.guest.marker", "claude_vm.engine.adoption"}
-
-
 _parsed = functools.cache(ast.parse)
+Function = ast.FunctionDef | ast.AsyncFunctionDef
+
+
+@dataclasses.dataclass(frozen=True)
+class _Module:
+    name: str
+    tree: ast.Module
+    bound: dict[str, str]
+    defined: frozenset[str]
+
+
+def _modules(sources: dict[str, tuple[str, bool]]) -> dict[str, _Module]:
+    found = {}
+    for module, (source, package) in sources.items():
+        tree = _parsed(source)
+        names = frozenset(
+            node.name for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        )
+        found[module] = _Module(module, tree, _bindings(tree, module, package), names)
+    return found
+
+
+def _functions(where: _Module) -> Iterator[tuple[str, Function, str]]:
+    """Each function of a module's top or of a class at its top: its dotted name, its node and its class's name."""
+    for node in where.tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            yield f"{where.name}.{node.name}", node, ""
+        elif isinstance(node, ast.ClassDef):
+            for each in node.body:
+                if isinstance(each, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    yield f"{where.name}.{node.name}.{each.name}", each, node.name
+
+
+def _dotted(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        head = _dotted(node.value)
+        return None if head is None else f"{head}.{node.attr}"
+    return None
+
+
+def _resolved(text: str, where: _Module, cls: str, local: dict[str, str], modules: dict[str, _Module]) -> str:
+    """A dotted name read in a function of where (in class cls) as what it names: through the function's own aliases,
+    self, the module's imports and its own definitions, then a module's imports again where a name is reached through
+    that module."""
+    head, dot, rest = text.partition(".")
+    if head in local:
+        whole = f"{local[head]}{dot}{rest}"
+    elif head in ("self", "cls") and cls:
+        whole = f"{where.name}.{cls}{dot}{rest}"
+    elif head in where.bound:
+        whole = f"{where.bound[head]}{dot}{rest}"
+    elif head in where.defined:
+        whole = f"{where.name}.{text}"
+    else:
+        return text
+    for _ in range(3):
+        parts = whole.split(".")
+        cut = next((cut for cut in range(len(parts) - 1, 0, -1) if ".".join(parts[:cut]) in modules), 0)
+        bound = modules[".".join(parts[:cut])].bound if cut else {}
+        if parts[cut] not in bound:
+            break
+        whole = ".".join([bound[parts[cut]], *parts[cut + 1 :]])
+    return whole
+
+
+def _uses(function: Function, where: _Module, cls: str, modules: dict[str, _Module]) -> list[tuple[ast.AST, str]]:
+    """Each name the function reads, whole with its dots, and what it names; a name assigned one in the function
+    names what that one does."""
+    inner = {id(node.value) for node in ast.walk(function) if isinstance(node, ast.Attribute)}
+    local: dict[str, str] = {}
+    for node in ast.walk(function):
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            text = _dotted(node.value)
+            if text is not None:
+                local[node.targets[0].id] = _resolved(text, where, cls, {}, modules)
+    return [
+        (node, _resolved(text, where, cls, local, modules))
+        for node in ast.walk(function)
+        if isinstance(node, (ast.Name, ast.Attribute))
+        and isinstance(node.ctx, ast.Load)
+        and id(node) not in inner
+        and (text := _dotted(node)) is not None
+    ]
+
+
+def _effective(call: ast.Call, named: dict[int, str]) -> tuple[str, list[ast.expr]]:
+    """What a call calls and what it hands it: the callable handed to asyncio.to_thread, functools.partial, self.call
+    or run_in_executor counted as called, with what is handed after it."""
+    head = named.get(id(call.func), "")
+    text = _dotted(call.func) or ""
+    at = (
+        0
+        if head in ("asyncio.to_thread", "functools.partial") or text == "self.call"
+        else 1
+        if text.endswith(".run_in_executor")
+        else None
+    )
+    if at is not None and len(call.args) > at:
+        return named.get(id(call.args[at]), ""), [*call.args[at + 1 :], *(each.value for each in call.keywords)]
+    return head, [*call.args, *(each.value for each in call.keywords)]
+
+
+def _targets(target: ast.AST) -> set[str]:
+    if isinstance(target, (ast.Tuple, ast.List)):
+        return {name for each in target.elts for name in _targets(each)}
+    if isinstance(target, ast.Starred):
+        return _targets(target.value)
+    text = _dotted(target)
+    return set() if text is None else {text}
+
+
+FLEET = "claude_vm.engine.fleet"
+LISTED, REQUESTED, GATE = f"{FLEET}.listed", f"{FLEET}.requested", f"{FLEET}.listed_refusal"
+CHANGERS = {"claude_vm.guest.marker.write", "claude_vm.guest.marker.remove"}
+DECIDES = {"claude_vm.engine.adoption.decide"}
+# What a workflow may hand a listed machine's target before its decision: the reads that decision is made from.
+READERS = {
+    "claude_vm.guest.marker.read",
+    *DECIDES,
+    "claude_vm.engine.adoption.status_line",
+    "len",
+    "list",
+    "tuple",
+    "sorted",
+    "enumerate",
+    "zip",
+}
+Place = tuple[int, int]
+
+
+def _reads_only(call: ast.AST) -> bool:
+    """A read that changes nothing: fleet.requested asked with change=False."""
+    return isinstance(call, ast.Call) and any(
+        each.arg == "change" and isinstance(each.value, ast.Constant) and each.value.value is False
+        for each in call.keywords
+    )
+
+
+def _undecided_in(function: Function, uses: list[tuple[ast.AST, str]], sources: set[str]) -> bool:
+    """Whether a function holds a listed machine's target past J3's refusal, or writes or removes a marker, and does
+    not call decide before its first change: a marker's writer or remover read, or any call but a read handed one of
+    those targets, directly, by a walrus or through a name bound to one."""
+    named = {id(node): name for node, name in uses}
+    parents = {id(child): node for node in ast.walk(function) for child in ast.iter_child_nodes(node)}
+    calls = [node for node in ast.walk(function) if isinstance(node, ast.Call)]
+    effective = {id(call): _effective(call, named) for call in calls}
+    gated = {id(inner) for call in calls if effective[id(call)][0] == GATE for inner in ast.walk(call)}
+
+    def at(node: ast.AST) -> ast.AST:
+        parent = parents.get(id(node))
+        is_called = isinstance(parent, ast.Call) and (node is parent.func or any(node is each for each in parent.args))
+        return parent if is_called else node
+
+    def place(node: ast.AST) -> Place:
+        return (node.end_lineno or 0, node.end_col_offset or 0)
+
+    listed = {
+        id(at(node))
+        for node, name in uses
+        if name in sources and id(node) not in gated and not (name == REQUESTED and _reads_only(at(node)))
+    }
+    writes = [place(at(node)) for node, name in uses if name in CHANGERS]
+    if not listed and not writes:
+        return False
+    held: set[str] = set()
+
+    def holds(node: ast.AST) -> bool:
+        return any(id(each) in listed or _dotted(each) in held for each in ast.walk(node))
+
+    for _ in range(3):
+        for node in ast.walk(function):
+            if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr)):
+                value, targets = node.value, getattr(node, "targets", None) or [node.target]
+            elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+                value, targets = node.iter, [node.target]
+            elif isinstance(node, ast.withitem) and node.optional_vars is not None:
+                value, targets = node.context_expr, [node.optional_vars]
+            else:
+                continue
+            if value is not None and holds(value):
+                held |= {name for target in targets for name in _targets(target)}
+    handed = [
+        place(call)
+        for call in calls
+        if id(call) not in listed
+        and id(call) not in gated
+        and effective[id(call)][0] not in READERS
+        and (
+            any(holds(each) for each in effective[id(call)][1])
+            or any((_dotted(call.func) or "").startswith(f"{name}.") for name in held)
+        )
+    ]
+    decided = [place(at(node)) for node, name in uses if name in DECIDES]
+    first = min([*writes, *handed], default=None)
+    return not decided or (first is not None and first < min(decided))
+
+
+def _refused(source: str) -> bool:
+    """Whether fleet.requested still refuses a changing read of a listed machine (card J3), the refusal J7 lifts."""
+    return any(
+        isinstance(node, ast.If)
+        and "change" in {each.id for each in ast.walk(node.test) if isinstance(each, ast.Name)}
+        and any(isinstance(each, ast.Raise) and "_not_adopted" in ast.unparse(each) for each in node.body)
+        for function in _parsed(source).body
+        if isinstance(function, ast.FunctionDef) and function.name == "requested"
+        for node in ast.walk(function)
+    )
+
+
+def _undecided(sources: dict[str, tuple[str, bool]]) -> list[str]:
+    """Each function of every module given but fleet.py that holds a listed machine's target past J3's refusal, or
+    writes or removes a marker, and does not decide before its first change. A listed target is what fleet.listed
+    gives, and, once fleet.py no longer refuses a changing read of one, what fleet.requested gives a changing read."""
+    modules = _modules(sources)
+    fleet = sources.get("claude_vm.engine.fleet")
+    taken = {LISTED} | (set() if fleet is not None and _refused(fleet[0]) else {REQUESTED})
+    return [
+        f"{name}:{function.lineno}"
+        for where in modules.values()
+        if where.name != FLEET
+        for name, function, cls in _functions(where)
+        if _undecided_in(function, _uses(function, where, cls, modules), taken)
+    ]
+
+
+def _engine() -> dict[str, tuple[str, bool]]:
+    return {
+        _module_of(path): (path.read_text(), path.name == "__init__.py")
+        for path in sorted((LIB / "engine").rglob("*.py"))
+    }
+
+
+def test_every_workflow_that_holds_a_listed_machine_decides_before_its_first_change() -> None:
+    # Every module of engine/ but fleet.py, which makes a listed machine's target (listed) and refuses a changing read
+    # of one (requested): tests/unit/test_aw_machine_targets.py holds that refusal, and this scan sees each road.
+    sources = _engine()
+    assert _refused(sources[FLEET][0])
+    assert _undecided(sources) == []
+    modules = _modules(sources)
+    reached = [
+        name
+        for where in modules.values()
+        if where.name != FLEET
+        for _, function, cls in _functions(where)
+        for _, name in _uses(function, where, cls, modules)
+        if name in (LISTED, REQUESTED)
+    ]
+    assert reached.count(LISTED) >= 4 and reached.count(REQUESTED) >= 8
+
+
+def test_once_a_changing_read_of_a_listed_machine_is_not_refused_its_targets_are_held_to_a_decision() -> None:
+    # J7 lifts fleet.requested's refusal: from then on each changing read's targets are listed ones, and every workflow
+    # that takes them decides before its first change.
+    sources = _engine()
+    source, package = sources[FLEET]
+    lifted = re.sub(r"\n    if mine and change:\n        raise Refused\(_not_adopted\([^\n]*\)\)", "", source)
+    assert lifted != source and not _refused(lifted)
+    flagged = _undecided({**sources, FLEET: (lifted, package)})
+    for name in ("configure", "create", "deploy", "dry_run", "login"):
+        assert any(each.startswith(f"claude_vm.engine.{name}.") for each in flagged), name
+
+
+TAKER = "claude_vm.engine.taker"
+HEADER = ["import asyncio", "from . import adoption, fleet", "from ..guest import marker"]
+LISTED_RUN = "async def run(home, names):"
+EACH = "    for target in fleet.listed(home, names):"
+CONFIGURED = "        await configured(target)"
+DECIDED = "        found = adoption.decide(F, read, asked, machine=target.name)"
+AFTER = "    adoption.decide(F, read, asked, machine='pi')"
+WRITER = "async def run(job, target, data, env):"
+WRITES = "    await marker.write(job, target, data, env)"
+GATED = "    return fleet.listed_refusal(verb, values, fleet.listed(home, names))"
+THREAD = "    targets = await asyncio.to_thread(fleet.listed, home, names)"
+SCANNED = [
+    ([LISTED_RUN, "    machines = fleet.listed(home, names)", "    for target in machines:", CONFIGURED], True),
+    ([LISTED_RUN, EACH, CONFIGURED, DECIDED], True),
+    ([WRITER, WRITES], True),
+    ([WRITER, WRITES, AFTER], True),
+    ([LISTED_RUN, THREAD, "    for target in targets:", CONFIGURED], True),
+    (
+        ["class Run:", "    async def run(self, home, names):", "        await self.call(fleet.listed, home, names)"],
+        True,
+    ),
+    (
+        [
+            "from .fleet import listed as machines_of",
+            LISTED_RUN,
+            "    for target in machines_of(home, names):",
+            CONFIGURED,
+        ],
+        True,
+    ),
+    (
+        ["from claude_vm import engine", LISTED_RUN, "    for target in engine.fleet.listed(home, names):", CONFIGURED],
+        True,
+    ),
+    ([LISTED_RUN, "    get = fleet.listed", "    for target in get(home, names):", CONFIGURED], True),
+    ([LISTED_RUN, "    await configured(fleet.listed(home, names)[0])", AFTER], True),
+    ([LISTED_RUN, "    if targets := fleet.listed(home, names):", "        await configured(targets)", AFTER], True),
+    (["from ..guest.marker import write as put", WRITER, "    await put(job, target, data, env)"], True),
+    ([WRITER, "    await asyncio.to_thread(marker.write, job, target, data, env)"], True),
+    ([LISTED_RUN, EACH, "        read = await marker.read(job, target, env)", DECIDED, CONFIGURED], False),
+    ([LISTED_RUN, THREAD, "    for target in targets:", DECIDED, CONFIGURED], False),
+    (["def run(verb, values, home, names):", GATED], False),
+]
+
+
+@pytest.mark.parametrize(("lines", "undecided"), SCANNED)
+def test_the_scan_finds_a_change_before_the_decision(lines: list[str], undecided: bool) -> None:
+    # One case of each road through the scan: no decision, a decision after the change, a marker written with none
+    # and before one; the target taken through asyncio.to_thread or self.call, an alias, a module's attribute, a name
+    # of the function's own; a target handed on directly or by a walrus before the decision, a marker's writer under
+    # an alias or handed to a thread; a decision first, and J3's refusal.
+    imports = [line for line in lines if line.startswith("from ")]
+    source = "\n".join([*imports, *HEADER, *(line for line in lines if line not in imports)])
+    assert bool(_undecided({"claude_vm.engine.taker": (source, False)})) is undecided
+
+
+def test_a_changing_read_s_targets_are_listed_ones_once_its_refusal_is_lifted() -> None:
+    # fleet.py given here as a module that still refuses (the refusal) or no longer does; a read that changes nothing
+    # (change=False) is no change.
+    lifted = "def requested(host, names, *, change=True):\n    mine = listed(host.home, names)\n"
+    refusing = lifted + "    if mine and change:\n        raise Refused(_not_adopted(mine))\n"
+    taken = "\n".join(
+        [
+            *HEADER,
+            "class Run:",
+            "    async def run(self, host):",
+            "        requested = await self.call(fleet.requested, host, (self.name,), change=True)",
+            "        await configured(requested.targets)",
+            "    async def look(self, host):",
+            "        found = await asyncio.to_thread(fleet.requested, host, (self.name,), change=False)",
+            "        await shown(found)",
+        ]
+    )
+    for fleet, found in ((refusing, []), (lifted, [f"{TAKER}.Run.run:5"])):
+        sources = {"claude_vm.engine.taker": (taken, False), FLEET: (fleet, False)}
+        assert _undecided(sources) == found
 
 
 def _sources() -> dict[str, tuple[str, bool]]:
     return {_module_of(path): (path.read_text(), path.name == "__init__.py") for path in sorted(LIB.rglob("*.py"))}
 
 
+FLEET_JSON = {"claude_vm.fleet.record.write", "claude_vm.fleet.record.raised"}
+MARKER_READ = {"claude_vm.guest.marker", "claude_vm.engine.adoption"}
+# What a marker's read gives is held where one is read, the reader's answer taken, or a decision made from it.
+READS = {
+    "claude_vm.guest.marker.read",
+    "claude_vm.guest.marker.read_outcome",
+    "claude_vm.engine.adoption.decide",
+    "claude_vm.engine.adoption.state_of",
+    "claude_vm.engine.adoption.status_line",
+}
+
+
 def _scan(sources: dict[str, tuple[str, bool]]) -> tuple[set[str], list[str]]:
-    """The modules that call fleet.json's writer (fleet/record.py's write or raised); and of them each that holds what
-    a marker's read gives (it imports guest/marker.py or engine/adoption.py) or that adoption.py's imports reach."""
-    writes, holds, imports = set(), set(), {}
-    for module, (source, package) in sources.items():
-        tree = _parsed(source)
-        bound = _bindings(tree, module, package)
-        named = {*bound.values(), *(name.rsplit(".", 1)[0] for name in bound.values())}
-        imports[module] = named & set(sources)
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call):
-                head, dot, tail = ast.unparse(node.func).partition(".")
-                if f"{bound.get(head, head)}{dot}{tail}" in FLEET_JSON:
-                    writes.add(module)
-        if MARKER_READ & imports[module]:
-            holds.add(module)
+    """The modules that write fleet.json (a function that reads fleet/record.py's write or raised); and each function
+    that holds what a marker's read gives and reaches such a write through what it calls, in any module, and each
+    module that writes it and imports guest/marker.py or engine/adoption.py or is reached by adoption.py's imports.
+    A function reads what it calls or hands to be called; a class it reads stands for each of its functions."""
+    modules = _modules(sources)
+    uses: dict[str, set[str]] = {}
+    owner: dict[str, str] = {}
+    classes: dict[str, set[str]] = {}
+    for where in modules.values():
+        for name, function, cls in _functions(where):
+            uses[name] = {each for _, each in _uses(function, where, cls, modules)}
+            owner[name] = where.name
+            if cls:
+                classes.setdefault(f"{where.name}.{cls}", set()).add(name)
+    calls = {
+        name: {*read, *(each for one in read for each in classes.get(one, ()))} & set(uses)
+        for name, read in uses.items()
+    }
+    writers = {name for name, read in uses.items() if read & FLEET_JSON}
+    writes = {owner[name] for name in writers}
+    found: set[str] = set()
+    for start in sorted(name for name, read in uses.items() if read & READS):
+        seen: set[str] = set()
+        todo = [start]
+        while todo:
+            each = todo.pop()
+            if each not in seen:
+                seen.add(each)
+                todo += sorted(calls[each])
+        if seen & writers:
+            found.add(start)
+    imports = {
+        module: {*where.bound.values(), *(name.rsplit(".", 1)[0] for name in where.bound.values())} & set(sources)
+        for module, where in modules.items()
+    }
+    holds = {module for module, named in imports.items() if named & MARKER_READ}
     reached, todo = set(), ["claude_vm.engine.adoption"]
     while todo:
         each = todo.pop()
         if each not in reached:
             reached.add(each)
             todo += sorted(imports.get(each, ()))
-    return writes, sorted((holds | reached) & writes)
+    return writes, sorted(found | ((holds | reached) & writes))
 
 
 def test_no_code_path_from_a_marker_s_read_reaches_a_write_of_fleet_json() -> None:
@@ -710,14 +961,37 @@ def test_no_code_path_from_a_marker_s_read_reaches_a_write_of_fleet_json() -> No
     assert {"claude_vm.engine.init", "claude_vm.cli.dispatch"} <= writes
 
 
+READ = "async def take(job, target, env, home):\n    read = await marker.read(job, target, env)\n"
+
+
 def test_a_decision_that_copies_a_marker_s_values_into_fleet_json_is_caught_by_the_scan() -> None:
-    # The mutant: adoption.py with a decide that writes the fields it read into the fleet's record.
+    # The mutants, in one tree, each caught on its own: adoption.py with a decide that writes the fields it read into
+    # the fleet's record; init.py that imports the marker; a function that reads a marker and hands record.write to a
+    # thread; and one that reads a marker and calls a function of another module that writes fleet.json.
     sources = _sources()
     source, package = sources["claude_vm.engine.adoption"]
     copied = source + (
         "\n\nfrom ..fleet import record as fleet_record\n\n\n"
         "def learnt(home, read):\n    fleet_record.write(home, fleet_record.first(read.fleet))\n"
     )
-    assert _scan({**sources, "claude_vm.engine.adoption": (copied, package)})[1] == ["claude_vm.engine.adoption"]
     writer = sources["claude_vm.engine.init"][0] + "\nfrom ..guest import marker\n"
-    assert _scan({**sources, "claude_vm.engine.init": (writer, False)})[1] == ["claude_vm.engine.init"]
+    imports = "import asyncio\nfrom ..guest import marker\nfrom ..fleet import record as fleet_record\n"
+    threaded = (
+        imports + READ + "    await asyncio.to_thread(fleet_record.write, home, fleet_record.first(read.fleet))\n"
+    )
+    kept = "from ..fleet import record\n\n\ndef keep(home, fleet):\n    record.write(home, record.first(fleet))\n"
+    road = "from ..guest import marker\nfrom . import keeper\n" + READ + "    keeper.keep(home, read.fleet)\n"
+    mutants = {
+        "claude_vm.engine.adoption": (copied, package),
+        "claude_vm.engine.init": (writer, False),
+        TAKER: (threaded, False),
+        f"{TAKER}_road": (road, False),
+        "claude_vm.engine.keeper": (kept, False),
+    }
+    assert _scan({**sources, **mutants})[1] == [
+        "claude_vm.engine.adoption",
+        "claude_vm.engine.init",
+        TAKER,
+        f"{TAKER}.take",
+        f"{TAKER}_road.take",
+    ]
