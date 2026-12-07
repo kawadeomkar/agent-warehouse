@@ -131,11 +131,11 @@ def _uid(account: str) -> int:
     return pwd.getpwnam(account).pw_uid
 
 
-def accounts(uid: Callable[[str], int] = _uid) -> Mapping[int, Role]:
-    """The role of each uid a peer of the API's socket can have, its account's read by uid (the account database's);
-    KeyError where an account is missing, ValueError where two roles' accounts share a uid."""
+def accounts(uid: Callable[[str], int] = _uid, roles: Sequence[Role] = API_ROLES) -> Mapping[int, Role]:
+    """The role of each uid a peer of a socket can have, of roles (the API's by default), its account's read by uid
+    (the account database's); KeyError where an account is missing, ValueError where two roles' accounts share a uid."""
     found: dict[int, Role] = {}
-    for role in API_ROLES:
+    for role in roles:
         number = uid(names.ROLE_ACCOUNTS[role])
         if number in found:
             raise ValueError(f"{names.ROLE_ACCOUNTS[role]} shares its uid with {names.ROLE_ACCOUNTS[found[number]]}")

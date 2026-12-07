@@ -1,0 +1,264 @@
+"""The key holder's sealed store, one JSON document in its folder: each named secret its own age ciphertext to a
+recipient kept in clear, so that a put needs no key, and the identity that opens them wrapped once by each slot's
+secret (docs/architecture/engine.md §16.11). Its names are the vault's closed list and the add-on's own; age, the
+names' checks and the atomic write are the base's."""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import json
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from types import MappingProxyType
+from typing import Final
+
+from claude_vm.control.service.api import Refused
+from claude_vm.fleet import files, sealed, secrets
+from claude_vm.fleet.registry import ValueRule
+from claude_vm.schema import patterns
+from claude_vm.secret import Secret
+
+FORMAT: Final = 1
+FILE: Final = "store.json"
+MOST: Final = 1 << 20
+PASSPHRASE: Final = "passphrase"
+SLOT: Final = re.compile(r"[a-z][a-z0-9-]{0,31}")
+MEMBERS: Final = frozenset({"format", "recipient", "slots", "secrets"})
+AUDIT_TOKEN: Final = "audit_token"
+PROBE_KEY: Final = "probe_key"
+ARMOR: Final = "OPENSSH " + "PRIVATE KEY-----"
+OPENSSH_KEY: Final = ValueRule(
+    rf"-----BEGIN {ARMOR}\n[A-Za-z0-9+/=\n]{{1,16384}}-----END {ARMOR}\n?",
+    "an OpenSSH private key as ssh-keygen writes one",
+)
+ADDED: Final[Mapping[str, tuple[str, ValueRule]]] = MappingProxyType(
+    {AUDIT_TOKEN: ("host", secrets.KINDS["uuid"]), PROBE_KEY: ("global", OPENSSH_KEY)}
+)
+
+
+class Unreadable(ValueError):
+    """The store's file, or a value in it, is not what this code wrote: the sentence names no value."""
+
+
+@dataclass(frozen=True)
+class Kept:
+    """A secret as the document keeps it: its version, from 1, and its ciphertext, armored."""
+
+    version: int
+    age: str
+
+
+def rule(entry: object) -> ValueRule:
+    """What a value of entry must be: entry a name of the vault's closed list or of ADDED, with its host where its
+    scope is a host's; Refused secret.unknown for any other."""
+    if not isinstance(entry, str):
+        raise Refused("secret.unknown")
+    name, at, owner = entry.partition(secrets.AT)
+    added = ADDED.get(name)
+    if added is None:
+        try:
+            return secrets.KINDS[secrets.parsed(entry)[0].kind]
+        except secrets.Refused:
+            raise Refused("secret.unknown") from None
+    scope, held = added
+    if (scope == "host") != bool(at) or (at and not patterns.full("current_host", owner)):
+        raise Refused("secret.unknown")
+    return held
+
+
+class Store:
+    """The store whose file is folder's FILE, sealed but where create or unlock gave it its identity, which it holds in
+    memory alone."""
+
+    def __init__(self, folder: Path, recipient: str, slots: Mapping[str, str], kept: Mapping[str, Kept]) -> None:
+        self.path = folder / FILE
+        self.recipient = recipient
+        self.slots = dict(slots)
+        self.kept = dict(kept)
+        self._identity: sealed.Identity | None = None
+
+    @classmethod
+    def load(cls, folder: Path) -> Store | None:
+        """The store in folder, sealed; None where none is made; Unreadable where its file is not one this code
+        wrote."""
+        try:
+            with (folder / FILE).open("rb") as file:
+                data = file.read(MOST + 1)
+        except FileNotFoundError:
+            return None
+        return cls(folder, *_parsed(data))
+
+    @classmethod
+    def create(cls, folder: Path, slots: Mapping[str, Secret]) -> Store:
+        """A new store in folder, holding no secret, its identity made here and wrapped by each of slots' secrets:
+        unsealed."""
+        identity = sealed.age().x25519.Identity.generate()
+        made = cls(folder, str(identity.to_public()), {}, {})
+        made._write(slots={slot: _wrapped(identity, secret) for slot, secret in slots.items()})
+        made._identity = identity
+        return made
+
+    @property
+    def sealed(self) -> bool:
+        return self._identity is None
+
+    def names(self) -> dict[str, int]:
+        """Each secret kept, by its entry, with its version."""
+        return {entry: kept.version for entry, kept in sorted(self.kept.items())}
+
+    def unlock(self, slot: str, secret: Secret) -> bool:
+        """Whether secret opens slot to this store's identity, which is then held; Refused slot.unknown where no such
+        slot is."""
+        wrapped = self.slots.get(slot)
+        if wrapped is None:
+            raise Refused("slot.unknown")
+        identity = _unwrapped(wrapped, secret)
+        if identity is None or str(identity.to_public()) != self.recipient:
+            return False
+        self._identity = identity
+        return True
+
+    def lock(self) -> None:
+        self._identity = None
+
+    def put(self, entry: str, value: Secret) -> int:
+        """value kept as entry's next version, sealed to the recipient, whether the store is sealed or not; Refused
+        secret.unknown or secret.value where entry is no name kept or value is not of its kind."""
+        plain = value.reveal()
+        if not rule(entry).allows(plain):
+            raise Refused("secret.value")
+        version = self.kept[entry].version + 1 if entry in self.kept else 1
+        self._write(kept={**self.kept, entry: Kept(version, _sealed(self.recipient, entry, version, plain))})
+        return version
+
+    def get(self, entry: str) -> tuple[Secret, int]:
+        """entry's value and version; Refused store.sealed or secret.unset; Unreadable where its ciphertext does not
+        open to entry at that version."""
+        identity = self._held()
+        kept = self.kept.get(entry)
+        if kept is None:
+            raise Refused("secret.unset")
+        return _opened(identity, entry, kept), kept.version
+
+    def add_slot(self, slot: str, secret: Secret) -> None:
+        """slot, made or made again, wrapping the identity by secret; Refused store.sealed."""
+        self._write(slots={**self.slots, slot: _wrapped(self._held(), secret)})
+
+    def remove_slot(self, slot: str) -> None:
+        """slot taken out; Refused slot.kept for the passphrase's, slot.unknown where no such slot is."""
+        if slot == PASSPHRASE:
+            raise Refused("slot.kept")
+        if slot not in self.slots:
+            raise Refused("slot.unknown")
+        self._write(slots={name: wrapped for name, wrapped in self.slots.items() if name != slot})
+
+    def rekey(self, secret: Secret) -> None:
+        """A new identity: every secret sealed again to its recipient at its version, the passphrase's slot wrapped by
+        secret and every other slot taken out, in one write; Refused store.sealed."""
+        old = self._held()
+        identity = sealed.age().x25519.Identity.generate()
+        recipient = str(identity.to_public())
+        kept = {
+            entry: Kept(each.version, _sealed(recipient, entry, each.version, _opened(old, entry, each).reveal()))
+            for entry, each in self.kept.items()
+        }
+        self._write(recipient=recipient, slots={PASSPHRASE: _wrapped(identity, secret)}, kept=kept)
+        self._identity = identity
+
+    def document(self) -> str:
+        """The store's document as its file holds it: ciphertexts, the recipient and the wrapped slots alone."""
+        return _document(self.recipient, self.slots, self.kept)
+
+    def _held(self) -> sealed.Identity:
+        if self._identity is None:
+            raise Refused("store.sealed")
+        return self._identity
+
+    def _write(
+        self,
+        *,
+        recipient: str | None = None,
+        slots: Mapping[str, str] | None = None,
+        kept: Mapping[str, Kept] | None = None,
+    ) -> None:
+        recipient = self.recipient if recipient is None else recipient
+        slots = self.slots if slots is None else slots
+        kept = self.kept if kept is None else kept
+        files.write(self.path, _document(recipient, slots, kept))
+        self.recipient, self.slots, self.kept = recipient, dict(slots), dict(kept)
+
+
+def _document(recipient: str, slots: Mapping[str, str], kept: Mapping[str, Kept]) -> str:
+    secrets_kept = {entry: {"version": each.version, "age": each.age} for entry, each in sorted(kept.items())}
+    document = {"format": FORMAT, "recipient": recipient, "slots": dict(sorted(slots.items())), "secrets": secrets_kept}
+    return json.dumps(document, indent=1) + "\n"
+
+
+def _parsed(data: bytes) -> tuple[str, dict[str, str], dict[str, Kept]]:
+    if len(data) > MOST:
+        raise Unreadable(f"the key holder's store is over {MOST} bytes")
+    try:
+        document = json.loads(data)
+    except ValueError:
+        raise Unreadable("the key holder's store is not JSON") from None
+    if not isinstance(document, dict) or document.keys() != MEMBERS or document["format"] != FORMAT:
+        raise Unreadable(f"the key holder's store is not of format {FORMAT}")
+    recipient, slots, kept = document["recipient"], document["slots"], document["secrets"]
+    pyrage = sealed.age()
+    try:
+        pyrage.x25519.Recipient.from_str(recipient if isinstance(recipient, str) else "")
+    except pyrage.RecipientError:
+        raise Unreadable("the key holder's store names no recipient") from None
+    if not isinstance(slots, dict) or not all(
+        isinstance(slot, str) and SLOT.fullmatch(slot) and isinstance(wrapped, str) for slot, wrapped in slots.items()
+    ):
+        raise Unreadable("the key holder's store holds a slot of no form")
+    if not isinstance(kept, dict):
+        raise Unreadable("the key holder's store holds no secrets")
+    found: dict[str, Kept] = {}
+    for entry, each in kept.items():
+        try:
+            rule(entry)
+        except Refused:
+            raise Unreadable("the key holder's store holds a secret of no name it keeps") from None
+        version = each.get("version") if isinstance(each, dict) else None
+        if type(version) is not int or version < 1 or not isinstance(each.get("age"), str) or len(each) != 2:
+            raise Unreadable(f"the key holder's store holds {entry} in no form")
+        found[entry] = Kept(version, each["age"])
+    return recipient, slots, found
+
+
+def _wrapped(identity: sealed.Identity, secret: Secret) -> str:
+    return base64.b64encode(sealed.age().passphrase.encrypt(str(identity).encode(), secret.reveal())).decode()
+
+
+def _unwrapped(wrapped: str, secret: Secret) -> sealed.Identity | None:
+    pyrage = sealed.age()
+    try:
+        text = pyrage.passphrase.decrypt(base64.b64decode(wrapped), secret.reveal())
+        return pyrage.x25519.Identity.from_str(text.decode())
+    except (pyrage.DecryptError, pyrage.IdentityError, UnicodeDecodeError, binascii.Error):
+        return None
+
+
+def _sealed(recipient: str, entry: str, version: int, plain: str) -> str:
+    pyrage = sealed.age()
+    data = json.dumps({"name": entry, "version": version, "value": plain}).encode()
+    return pyrage.encrypt(data, [pyrage.x25519.Recipient.from_str(recipient)], armored=True).decode()
+
+
+def _opened(identity: sealed.Identity, entry: str, kept: Kept) -> Secret:
+    pyrage = sealed.age()
+    try:
+        plain = json.loads(pyrage.decrypt(kept.age.encode(), [identity]))
+    except (pyrage.DecryptError, ValueError):
+        raise Unreadable(f"{entry} does not open with the store's identity") from None
+    if not isinstance(plain, dict) or plain.get("name") != entry or plain.get("version") != kept.version:
+        raise Unreadable(f"{entry}'s ciphertext is not {entry}'s at version {kept.version}")
+    value = plain.get("value")
+    if not isinstance(value, str):
+        raise Unreadable(f"{entry}'s ciphertext holds no value")
+    return Secret(value)

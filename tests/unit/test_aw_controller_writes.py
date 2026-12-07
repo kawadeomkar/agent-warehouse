@@ -49,6 +49,8 @@ NOT_HERE: dict[str, str] = {
     "lib/claude_vm/control/service/jobs.py": "a job's folder and its inputs, on the control VM alone (L5)",
     "lib/claude_vm/control/updater/updater.py": "a release's folder, the link to it, the mark of an update under way"
     " and the store put back from its copy, by root on the control VM alone (L15)",
+    "lib/claude_vm/control/keys/service.py": "the key holder's release log and its count of wrong unlocks, and"
+    " through keys/store.py its store, on the control VM alone (L9)",
 }
 # The launcher at the checkout's top, which is shell: MADE_BY reads it, WRITES does not.
 LAUNCHER = REPO / "aw"

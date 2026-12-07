@@ -184,3 +184,29 @@ nothing of the updater's own does, only a reboot, which starts the sockets, or w
 of the release a crash left running or of the one it was going to, finishes the mark, never "nothing to do", and
 sweeps a copy a crash left either way. The units, the updater, `names.py` and the signers file are not the updater's to write: L17's
 role installs them, run by the updater after the switch once L17 wires that call (`tests/unit/test_control_updater.py`).
+
+The key holder is `lib/claude_vm/control/keys/service.py`, one process behind the key holder's socket, framed as the
+API is (one JSON-RPC 2.0 request a line, at most 262,144 bytes), with an error table of its own that never says the
+input back. A verb is admitted by the peer's account, read when the connection is accepted: the service may unlock, put
+a secret, put an input, ask the state, lock and open a grant for one job (its ID, its kind and its target); the bridge
+may unlock, put a secret and put an input; root may add and remove a slot and re-key; and none of the service's or the
+bridge's verbs answers with a value. A job's account may only redeem a grant, and only from a peer whose control group,
+read from its pid as the connection is accepted, is an instance of the job's template unit that holds no other job's
+grant; a grant is redeemed once, on the job's own connection, never a socket the service opens and passes on, since a
+socket's peer is the account that connected. On that connection the job gets the names its kind and target allow (the
+status read job's kind: the audit token of any host and the probe key, a table of data in the module), takes an input
+once, and, where its kind allows, puts a secret, has a JWT signed or takes the store's ciphertext. The grant ends with
+the connection, and what is left on the input shelf for its job (held in memory, each input with a life of ten
+minutes) is dropped. Every release, every refusal on a grant and each grant's open, redeem and close is a line of the
+release log, an append-only file of JSON lines in the key holder's state directory, at 0600, with the time, the grant,
+the job, the kind, the name, the version and the verb, never a value. Wrong unlocks are counted per slot in a file,
+each doubling the wait from one second to fifteen minutes, so a restart keeps the wait; an unlock asked during the
+wait is refused without being tried. The service cannot name the job's unit when it opens the grant (systemd names
+the instance, and the job says it once it runs), so a grant is bound to the unit that first redeems it, and a unit
+holds one grant at a time. The store is `lib/claude_vm/control/keys/store.py`: one
+JSON document, each secret its own age ciphertext of its name, version and value, sealed to a recipient kept in clear,
+so a put works while sealed, and a ciphertext moved to another name or version is never released; the identity is
+wrapped by each slot's secret in the same document, so a re-key, which seals every secret again and keeps the
+passphrase's slot alone, is one atomic write. Its names are the vault's closed list and the add-on's own, the audit
+token and the probe key; age, the names' checks and the atomic write are the base's ([§16.9](9-fleet.md))
+(`tests/unit/test_control_keys.py`).

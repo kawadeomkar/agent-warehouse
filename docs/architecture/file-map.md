@@ -400,7 +400,9 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   peer's roles), spelled there once; service/api.py, the service's API, one JSON-RPC
                                   request a line, its one dispatch, which the page calls too, and its table of errors;
                                   updater/updater.py, root's one program the service may ask, on the distribution's
-                                  python3 with the standard library alone: a signed release installed beside the last
+                                  python3 with the standard library alone: a signed release installed beside the last;
+                                  keys/, the key holder: its verbs by peer, a job's grant, the input shelf, the
+                                  release log, and its store of secrets each sealed alone
 lib/claude_vm/secret.py           the new engine's Secret: a value shown as a mark wherever it is shown, never pickled
                                   or turned into JSON, read only by reveal() in the modules a test names (§16.1)
 filter_plugins/proxmox.py         the adapter of lib/claude_vm/proxmox.py and checks.py, reading guest agent output:
