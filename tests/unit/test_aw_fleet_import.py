@@ -9,14 +9,15 @@ lib/claude_vm/engine/init_import.py; docs/architecture/engine.md §16.9; card D1
   run reads it (the coordinator's ruling, 2026-12-06). A mark of another fleet, a mark that names a controller, a
   token the host made again, a --confirm of another fleet, a home holding another fleet, a newer format, a manifest
   that names another fleet, a missing yes with no terminal, a reseal that fails on either key road, and a SIGQUIT, a
-  SIGHUP or a SIGTERM at the question are each refused, and leave the home byte for byte as it was but for the home's
-  fleet lock (HOME_S_OWN, the coordinator's ruling): the invariant with its own test. A staging folder no live import
-  holds is swept at the next import.
+  SIGHUP or a SIGTERM at the question are each refused, and leave the home byte for byte as it was, a refusal at the
+  write but for the home's fleet lock (HOME_S_OWN, the coordinator's ruling): the invariant with its own test. A
+  signal in the run, at its checks, its write or after it, leaves no staging folder. A staging folder no live import
+  holds is swept at the next import, before a fleet folder there refuses it; one a live import holds is kept.
 - A good import opens its vault with this computer's key and never the exporter's, pins the file's certificates, makes
   client.yml fresh, and says the key and the aliases' lines; at a terminal with no key, one is made.
 
-The card's tests cost about 20 worker-seconds by the lane's load: the fleet copied from the worker's template, two runs
-of tools/aw and four at a pseudo-terminal, and one passphrase sealed and opened (scrypt).
+The card's tests cost about 25 worker-seconds by the lane's load: the fleet copied from the worker's template, five runs
+of tools/aw and five at a pseudo-terminal, and one passphrase sealed and opened (scrypt).
 """
 
 from __future__ import annotations
@@ -26,6 +27,8 @@ import os
 import shutil
 import signal
 import stat
+import subprocess
+import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,7 +36,7 @@ from pathlib import Path
 import pyrage
 import pytest
 import yaml
-from aw_kit import aw_at_a_terminal, run_aw
+from aw_kit import AW, _argv, _run, aw_at_a_terminal, run_aw
 from fleet_fixture import Fleet, Template, mark_pool, refusing_ssh, whole_fleet
 from harness import ENGINE_POOL, ENGINE_TOKEN, ENGINE_USER, REPO, _pve, _pve_requests, fake_fleet
 from pki import proxmox_pki
@@ -43,6 +46,7 @@ from claude_vm import trust
 from claude_vm.engine import init_import
 from claude_vm.fleet import export, hosts, importing, paths, record, sealed, vaultkey
 from claude_vm.pve import pin
+from claude_vm.runs import locks
 from claude_vm.schema.words import EXITS
 from claude_vm.secret import Secret
 
@@ -53,6 +57,33 @@ PASSPHRASE = "made up passphrase d15"
 # run may hold or wait on it (the coordinator's ruling on review 347's finding 4, 2026-12-06).
 HOME_S_OWN = ("state", "state/locks", "state/locks/fleet")
 QUESTION = b"before you answer y [y/N]"
+# tools/aw with one function of the program wrapped to send its own process a signal as it is called, then go on:
+# argv's first two are the function (module:name) and the signal's name, then tools/aw and its words.
+SIGNALLED = r"""
+import importlib, inspect, os, runpy, signal, sys
+from pathlib import Path
+
+target, name, program = sys.argv[1], sys.argv[2], sys.argv[3]
+lib = str(Path(program).resolve().parents[1] / "lib")
+sys.path.insert(0, lib)
+from claude_vm import plugin
+
+plugin.own(lib)
+module, function = target.split(":")
+held = importlib.import_module(module)
+original = getattr(held, function)
+if inspect.iscoroutinefunction(original):
+    async def wrapped(*args, **kwargs):
+        os.kill(os.getpid(), getattr(signal, name))
+        return await original(*args, **kwargs)
+else:
+    def wrapped(*args, **kwargs):
+        os.kill(os.getpid(), getattr(signal, name))
+        return original(*args, **kwargs)
+setattr(held, function, wrapped)
+sys.argv = sys.argv[3:]
+runpy.run_path(program, run_name="__main__")
+"""
 
 
 @dataclass
@@ -108,13 +139,13 @@ def _key_written(path: Path, text: str) -> None:
         stream.write(text + "\n")
 
 
-def _snapshot(home: Path) -> dict[str, tuple[int, bytes | None]]:
-    """Every path under home with its mode, and a file's bytes, but the home's fleet lock (HOME_S_OWN): what a refused
-    import must leave as it was."""
+def _snapshot(home: Path, but: tuple[str, ...] = ()) -> dict[str, tuple[int, bytes | None]]:
+    """Every path under home with its mode, and a file's bytes, but those of but (HOME_S_OWN for a refusal at the
+    write): what a refused import must leave as it was."""
     found: dict[str, tuple[int, bytes | None]] = {".": (os.lstat(home).st_mode, None)}
     for path in sorted(home.rglob("*")):
         mode, relative = os.lstat(path).st_mode, str(path.relative_to(home))
-        if relative not in HOME_S_OWN:
+        if relative not in but:
             found[relative] = (mode, path.read_bytes() if stat.S_ISREG(mode) else None)
     return found
 
@@ -130,8 +161,8 @@ def test_every_refused_import_leaves_the_home_byte_for_byte_and_none_sends_a_req
     given, fleet = str(lab.file), lab.made.fleet
     base = lab.made.base
 
-    def refused(expected: str, **values: object) -> str:
-        before = _snapshot(lab.home)
+    def refused(expected: str, before: object = None, **values: object) -> str:
+        before = before or _snapshot(lab.home)
         assert _imported(import_=given, **values) == EXITS["refused"]
         out, err = capsys.readouterr()
         assert expected in err, err
@@ -148,8 +179,11 @@ def test_every_refused_import_leaves_the_home_byte_for_byte_and_none_sends_a_req
     assert fingerprint == lab.made.fingerprint.upper() == trust.pem_fingerprint(pem.decode())
     assert f"host pve at 127.0.0.1:{lab.made.port}, its anchor (its node's certificate) pinned" in shown
     assert f"verified against 1 certificate: SHA-256 {fingerprint}; the certificate it presents" in shown
+    # A staging folder a killed import left is swept before the fleet folder there refuses the import.
     record.write(paths.home(REPO), record.first(OTHER))
-    refused(f"holds the fleet {OTHER} already, and the export is the fleet {fleet}'s", confirm=fleet)
+    before = _snapshot(lab.home)
+    (lab.home / f"{paths.STAGED_PREFIX}killed" / "fleet").mkdir(parents=True)
+    refused(f"holds the fleet {OTHER} already, and the export is the fleet {fleet}'s", before, confirm=fleet)
     shutil.rmtree(paths.fleet_dir(paths.home(REPO)))
     assert lab.requests() == sent
     # After the yes, each host's first reads: its mark of another fleet, its mark naming a controller, its token made
@@ -193,7 +227,10 @@ def test_a_newer_format_or_another_fleet_s_record_is_refused_and_its_staging_lea
         assert _snapshot(home) == before
 
 
-def test_a_staging_folder_no_live_import_holds_is_swept_and_a_held_one_kept(home) -> None:
+def test_a_staging_folder_no_live_import_holds_is_swept_a_held_one_kept_and_one_never_locked_never_left(
+    home, monkeypatch
+) -> None:
+    import errno
     import fcntl
 
     where = paths.home(REPO)
@@ -203,16 +240,53 @@ def test_a_staging_folder_no_live_import_holds_is_swept_and_a_held_one_kept(home
     (stale / "fleet" / record.FILE).write_text("{}")
     other.write_text("a file of the prefix is never a staging folder")
     (home / "kept").mkdir()
-    handle = os.open(live, os.O_RDONLY)
+    handle = locks.folder_held(live)
     try:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        with importing.staged(where, _found(OTHER, OTHER)) as staged:
-            assert sorted(each.name for each in home.iterdir()) == sorted(
-                [live.name, other.name, "kept", staged.root.name]
-            )
+        importing.swept(where.root)
+        assert sorted(each.name for each in home.iterdir()) == sorted([live.name, other.name, "kept"])
+
+        def unlockable(*_args: object) -> None:
+            raise OSError(errno.ENOLCK, "no locks here")
+
+        # Review 350's finding 3: where no folder can be locked, none made is left.
+        monkeypatch.setattr(fcntl, "flock", unlockable)
+        with (
+            pytest.raises(importing.Refused, match="could not be locked"),
+            importing.staged(where, _found(OTHER, OTHER)),
+        ):
+            pass
     finally:
-        os.close(handle)
+        locks.folder_let_go(handle)
     assert sorted(each.name for each in home.iterdir()) == sorted([live.name, other.name, "kept"])
+
+
+def _staging(home: Path) -> list[str]:
+    return [each.name for each in home.iterdir() if each.name.startswith(paths.STAGED_PREFIX)]
+
+
+def test_the_first_signal_is_a_ctrl_c_those_after_it_none_an_ignored_one_stays_and_the_removal_ends_whole(home) -> None:
+    # Review 350's findings 1 and 4, in-process: a SIGTERM that comes as the staging folder is being removed is held off
+    # until it is gone; a second is none; a SIGHUP ignored on the way in stays ignored.
+    where, removing = paths.home(REPO), shutil.rmtree
+    home.mkdir(exist_ok=True)
+
+    def signalled(path: object, *args: object, **kwargs: object) -> None:
+        os.kill(os.getpid(), signal.SIGTERM)
+        removing(path, *args, **kwargs)
+
+    found = signal.signal(signal.SIGHUP, signal.SIG_IGN), signal.getsignal(signal.SIGTERM)
+    try:
+        with init_import._AsCtrlC():
+            assert signal.getsignal(signal.SIGHUP) is signal.SIG_IGN
+            with pytest.raises(KeyboardInterrupt), pytest.MonkeyPatch.context() as patch:
+                with importing.staged(where, _found(OTHER, OTHER)):
+                    patch.setattr(shutil, "rmtree", signalled)
+            assert _staging(home) == []
+            os.kill(os.getpid(), signal.SIGTERM)
+            assert _staging(home) == []
+        assert signal.getsignal(signal.SIGTERM) is found[1]
+    finally:
+        signal.signal(signal.SIGHUP, found[0])
 
 
 def _exported(lab: Lab, target: Path, change=None, passphrase: str | None = None) -> None:
@@ -268,7 +342,7 @@ def test_a_host_with_no_anchor_is_read_over_this_computer_s_authorities_its_name
     _exported(lab, target, lambda staged: _host(staged, None, trust_kind=None, fingerprint=None))
     mark_pool(lab.made.base, OTHER)
     for client, said in (
-        (None, "could not be read"),
+        (None, "does not verify against the computer's certificates"),
         (pki["ca"], f"the host pve's pool {ENGINE_POOL}: the pool's mark names another fleet, {OTHER}"),
     ):
         if client is not None:
@@ -294,16 +368,16 @@ def test_a_refused_write_leaves_the_home_but_its_fleet_lock_on_both_key_roads(la
     for own in (Secret(str(lab.mine)), None):
         if own is None:
             paths.key_file(where).unlink()
-        before = _snapshot(lab.home)
+        before = _snapshot(lab.home, HOME_S_OWN)
         with importing.staged(where, found) as staging, pytest.raises(importing.Refused, match="the reseal failed"):
             importing.written(where, staging, found, own, paths.key_file(where), "aw init --import x", os.environ)
-        assert _snapshot(lab.home) == before
+        assert _snapshot(lab.home, HOME_S_OWN) == before
     # A fleet folder that came while the import was asking: refused again under the lock.
     record.write(where, record.first(OTHER))
-    before = _snapshot(lab.home)
+    before = _snapshot(lab.home, HOME_S_OWN)
     with importing.staged(where, found) as staging, pytest.raises(importing.Refused, match=f"the fleet {OTHER}"):
         importing.written(where, staging, found, None, paths.key_file(where), "aw init --import x", os.environ)
-    assert _snapshot(lab.home) == before
+    assert _snapshot(lab.home, HOME_S_OWN) == before
 
 
 def test_aw_init_import_writes_the_folder_sealed_to_this_computer_s_key_with_the_file_s_certificates(lab) -> None:
@@ -367,3 +441,51 @@ def test_a_quit_a_hang_up_or_a_terminate_at_the_question_is_a_ctrl_c_and_leaves_
     assert (status, stopped) == (EXITS["cancelled"], [stop]), output
     assert b"Nothing is imported." in output
     assert (_snapshot(lab.home), lab.requests()) == (before, sent)
+
+
+@pytest.mark.parametrize(
+    ("at", "stop"),
+    [
+        ("claude_vm.engine.init_checks:run", "SIGTERM"),
+        ("claude_vm.fleet.importing:written", "SIGQUIT"),
+        ("claude_vm.fleet.importing:key_said", "SIGHUP"),
+    ],
+)
+def test_a_signal_in_the_run_its_checks_its_write_or_after_it_leaves_no_staging_folder(lab, at, stop) -> None:
+    # Review 350's finding 1: the run's ladder ends the process by the signal, and the staging folder is the run's own.
+    ssh = refusing_ssh(lab.home)
+    words = ("init", "--import", str(lab.file), "--confirm", lab.made.fleet)
+    argv = [sys.executable, "-I", "-c", SIGNALLED, at, stop, *_argv(words, AW, lab.home)[2:]]
+    ran = _run(
+        words,
+        home=lab.home,
+        stdin=subprocess.DEVNULL,
+        env=None,
+        cwd=None,
+        program=AW,
+        timeout=60,
+        argv=argv,
+        first_on_path=[ssh],
+    )
+    assert ran.returncode == -getattr(signal, stop), (ran.returncode, ran.stderr)
+    assert _staging(lab.home) == []
+    if at.endswith("key_said"):
+        assert record.read(paths.home(REPO)).fleet == lab.made.fleet
+
+
+def test_a_second_import_s_sweep_keeps_the_folder_a_live_import_holds(lab, capsys, monkeypatch) -> None:
+    # Review 350's finding 2: an import waiting at its question holds its staging folder against another's sweep.
+    monkeypatch.setattr(vaultkey, "undumpable", lambda: None)
+    seen: list[tuple[list[str], int, list[str]]] = []
+
+    def act(_chunk: bytes, output: bytes, master: int, _process) -> None:
+        if not seen and QUESTION in output:
+            first = _staging(lab.home)
+            listed = _imported(import_=str(lab.file), list=True)
+            seen.append((first, listed, _staging(lab.home)))
+            os.write(master, b"n\n")
+
+    status, output = aw_at_a_terminal("init", "--import", str(lab.file), home=lab.home, act=act, timeout=60)
+    [(first, listed, after)] = seen
+    assert len(first) == 1 and (listed, after) == (EXITS["done"], first), (seen, output)
+    assert status == EXITS["cancelled"] and _staging(lab.home) == []

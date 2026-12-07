@@ -104,6 +104,7 @@ POLICIES = ("machine", "fleet")
 # The fleet's lock file, and the start of a machine's.
 FLEET = "fleet"
 RELEASES_LOCK = ".lock"
+FOLDER_LOCK = ".held"
 MACHINE = "machine-"
 # The host of an adopted machine, which no Proxmox host may be named (hosts/model.py's RESERVED).
 ADOPTED = "machines"
@@ -509,6 +510,33 @@ def releases(folder: str | os.PathLike[str]) -> Iterator[bool]:
     finally:
         del _IN_BLOCKS[held]
         _close(held)
+
+
+def folder_held(folder: str | os.PathLike[str]) -> int | None:
+    """folder held by a lock file made in it (FOLDER_LOCK: a file's, as a folder's flock holds nothing on macOS's NFS),
+    taken exclusively without waiting and kept until folder_let_go: init --import's staging folder, which its sweep
+    takes out only where none holds it. The descriptor, None where another, or this process, holds it; never handed to
+    a child. OSError as opening or locking it raises (a folder gone, a link, no locks on its filesystem)."""
+    path = Path(folder) / FOLDER_LOCK
+    if _holding(path) is not None:
+        return None
+    held = _open(path)
+    try:
+        if not _try(held, fcntl.LOCK_EX):
+            _close(held)
+            return None
+    except BaseException:
+        _close(held)
+        raise
+    _hold(held, fcntl.LOCK_EX)
+    _IN_BLOCKS[held] = f"the folder {plain_text(str(folder))}"
+    return held
+
+
+def folder_let_go(held: int) -> None:
+    """A folder's lock folder_held took, let go."""
+    _IN_BLOCKS.pop(held, None)
+    _close(held)
 
 
 def changing_run_lives(state: str | os.PathLike[str]) -> bool:

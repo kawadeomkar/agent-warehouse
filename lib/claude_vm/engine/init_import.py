@@ -1,7 +1,7 @@
 """init --import's handler (§16.9): the export opened and staged by fleet/importing.py, its hosts shown, the yes taken,
-then each host read over TLS pinned to the certificate the export holds (its version, then its pool's mark), and, as
-init's run, its checks run as init --check runs them and the fleet's folder renamed into its place. No request is sent
-before the yes, and a refusal leaves the home as it was."""
+then each host read over TLS pinned to its anchor where the export carries one (its version, then its pool's mark),
+and, as init's run, its checks run as init --check runs them and the fleet's folder renamed into its place. No request
+is sent before the yes, and a refusal leaves the home as it was but for the home's fleet lock."""
 
 from __future__ import annotations
 
@@ -41,14 +41,15 @@ def _refused(sentence: str) -> int:
 
 
 class _AsCtrlC:
-    """SIGQUIT, SIGHUP and SIGTERM raised as a KeyboardInterrupt, as a Ctrl-C is, from the block's start until back()
-    or its end, the handlers found put back then: so that the staging folder goes on each of them before the run's own
-    handlers take over. In the main thread alone."""
+    """The first SIGQUIT, SIGHUP or SIGTERM raised as a KeyboardInterrupt, as a Ctrl-C is, and those after it taken as
+    none, for the block, the handlers found put back at its end; one ignored on the way in stays ignored. The run's
+    ladder takes them for the run and puts these back after it, so the staging folder goes on each. Main thread only."""
 
     SIGNALS = ("SIGQUIT", "SIGHUP", "SIGTERM")
 
     def __init__(self) -> None:
         self.found: dict[int, Any] = {}
+        self.came = False
 
     def __enter__(self) -> _AsCtrlC:
         import signal
@@ -57,22 +58,21 @@ class _AsCtrlC:
         if threading.current_thread() is threading.main_thread():
             for name in self.SIGNALS:
                 number = getattr(signal, name)
-                self.found[number] = signal.signal(number, _interrupted)
+                if signal.getsignal(number) is not signal.SIG_IGN:
+                    self.found[number] = signal.signal(number, self._once)
         return self
 
-    def back(self) -> None:
+    def _once(self, _number: int, _frame: object) -> None:
+        if not self.came:
+            self.came = True
+            raise KeyboardInterrupt
+
+    def __exit__(self, *exc: object) -> None:
         import signal
 
         while self.found:
             number, handler = self.found.popitem()
             signal.signal(number, signal.SIG_DFL if handler is None else handler)
-
-    def __exit__(self, *exc: object) -> None:
-        self.back()
-
-
-def _interrupted(_number: int, _frame: object) -> None:
-    raise KeyboardInterrupt
 
 
 def _asked_passphrase(fd: int | None) -> Secret | None:
@@ -156,11 +156,21 @@ async def _checked(where: paths.Home, each: Sequence[opened.Host], environ: Mapp
 
 
 def _ran(where: paths.Home, command: str, values: Mapping[str, object], body: Any) -> int:
-    """body as init's run, its job in the staged home's own state folder, which goes with it, and no log."""
+    """body as init's run, its job in the staged home's own state folder, and no log: the staging folder is the run's
+    own (runs.Draft's own_dir), removed at its end, a signal's end included."""
     from claude_vm import runs
 
     draft = runs.Draft(
-        paths.jobs_dir(where), "init", command, None, [], {"kind": "terminal"}, True, values=values, logs=None
+        paths.jobs_dir(where),
+        "init",
+        command,
+        None,
+        [],
+        {"kind": "terminal"},
+        True,
+        values=values,
+        logs=None,
+        own_dir=where.root,
     )
     return runs.run(draft, body)
 
@@ -188,10 +198,11 @@ def init_import(run: Any, **values: Any) -> int:
         home = paths.home(PROGRAM_ROOT, environ)
         data = importing.source(Path(os.path.abspath(os.path.expanduser(given))))
         own, place = importing.own_key(home, environ)
-        with _AsCtrlC() as signals:
+        with _AsCtrlC():
             found = importing.opened(data, [] if own is None else [own], lambda: _asked_passphrase(fd))
+            importing.swept(home.root)
             importing.present(home, found.fleet)
-            return _staged(home, found, given, (fd, confirm, listing), (own, place), command, values, signals)
+            return _staged(home, found, given, (fd, confirm, listing), (own, place), command, values)
     except KeyboardInterrupt:
         print(NOTHING[0].upper() + NOTHING[1:] + ".", file=sys.stderr)
         return EXITS["cancelled"]
@@ -211,10 +222,9 @@ def _staged(
     keys: tuple[Secret | None, Path],
     command: str,
     values: Mapping[str, object],
-    signals: _AsCtrlC,
 ) -> int:
-    """The import from its staging on, with the yes asked: signals' handlers put back as the run begins, whose own
-    take over. The exit status; refusals raised, as init_import catches them."""
+    """The import from its staging on, with the yes asked. The exit status; refusals raised, as init_import catches
+    them."""
     import asyncio
 
     (fd, confirm, listing), (own, place), environ = asked, keys, dict(os.environ)
@@ -249,5 +259,4 @@ def _staged(
                     print(line)
                 return EXITS["done"]
 
-            signals.back()
             return _ran(where, command, values, body)

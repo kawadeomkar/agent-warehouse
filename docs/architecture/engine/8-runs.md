@@ -397,7 +397,10 @@ ever released by hand and nothing is left to clear; no pid and no process's star
 on one rule: **a lock file is never removed**, nor `locks/`, nor the state folder that holds it, and every cleanup keeps
 `locks/`, a few empty files. A `flock` is held on the file, not on its name: once a file is unlinked under its holder,
 the next run makes a new one of the same name and takes the same lock beside the first, so two runs would act on one
-machine. Nothing in `runs/` removes one.
+machine. Nothing in `runs/` removes one. The one lock file outside `locks/` is a folder's (`folder_held`, its
+`FOLDER_LOCK` made in the folder, for init --import's staging folder, which a sweep of the next import takes out only
+where none holds it): it goes with its folder, whose name `mkdtemp` never makes again while it is there, so no run
+takes a lock beside its holder's.
 
 | Lock file | Taken |
 |---|---|

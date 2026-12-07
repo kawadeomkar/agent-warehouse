@@ -861,12 +861,15 @@ run, each is checked as `init --check` checks it, writing nothing; the staged va
 computer's key, or to one `vaultkey.make_key` writes where it has none (taken out again where the write fails), and the
 fleet folder renamed into its place, under the fleet's lock, the home held once more to have none. client.yml's current
 host is set where none is and the fleet has one host. It says whether this computer's public key is in
-`vm_ssh_public_keys` and prints `deploy --only ssh-config`'s line. Until the run begins, a SIGQUIT, a SIGHUP or a
-SIGTERM is taken as a Ctrl-C; the staged folder, locked by its import (`flock`), and each folder made above it, goes on
-every way out, and a staged folder no live import holds, which only a kill past every handler leaves, is swept at the
-next import. So a refusal leaves the home byte for byte as it was, but for the home's fleet lock, `state/locks/fleet`
-and the folders that hold it, which a refusal at the write leaves: they are the home's own, which another run may hold
-or wait on, never the import's to take out (the coordinator's ruling, 2026-12-06). `init.5` keeps `--confirm` and
-`--list` beside `--import`, and `init.6` keeps `--import` from init's other options and `--detach`.
-`tests/unit/test_aw_fleet_import.py` holds it, against the fake Proxmox API serving the pool's mark over TLS with a
-certificate of the test's own.
+`vm_ssh_public_keys` and prints `deploy --only ssh-config`'s line. Before the run and after it, the first SIGQUIT,
+SIGHUP or SIGTERM is taken as a Ctrl-C, those after it as none, and one ignored on the way in stays ignored; in the run
+the ladder takes them, and the staged folder is the run's own (`runs.Draft`'s `own_dir`), removed at its end, a signal's
+end included. The staged folder is held by its import (a lock file in it, `runs/locks.py`'s `folder_held`), and it and
+each folder made above it go on every way out, removed with those signals and SIGINT held off. A staged folder no live
+import holds, which only a kill no handler sees leaves (SIGKILL, a crash of the interpreter), is swept at the next
+import, before a fleet folder there refuses it. So a refusal leaves the home byte for byte as it was, but for the home's
+fleet lock, `state/locks/fleet` and the folders that hold it, which a refusal at the write leaves: they are the home's
+own, which another run may hold or wait on, never the import's to take out (the coordinator's ruling, 2026-12-06).
+`init.5` keeps `--confirm` and `--list` beside `--import`, and `init.6` keeps `--import` from init's other options and
+`--detach`. `tests/unit/test_aw_fleet_import.py` holds it, against the fake Proxmox API serving the pool's mark over TLS
+with a certificate of the test's own.

@@ -14,6 +14,7 @@ import tempfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from claude_vm.fleet import export, files, hosts, machines, mark, overrides, paths, record, registry, sealed, vaultkey
 from claude_vm.pve import pin
@@ -182,9 +183,9 @@ def _members_written(where: paths.Home, members: Mapping[str, bytes]) -> None:
 
 
 def swept(root: Path) -> None:
-    """Each staging folder in root that no live import holds (its lock is free), taken out: what an import killed past
-    its handlers left. Nothing else of root is opened."""
-    import fcntl
+    """Each staging folder in root that no live import holds (its lock is free, runs/locks.py's folder_held), taken
+    out: what an import killed past its handlers left. Nothing else of root is opened."""
+    from claude_vm.runs import locks
 
     try:
         entries = list(os.scandir(root))
@@ -194,36 +195,36 @@ def swept(root: Path) -> None:
         if not entry.name.startswith(paths.STAGED_PREFIX) or not entry.is_dir(follow_symlinks=False):
             continue
         try:
-            handle = os.open(entry.path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            handle = locks.folder_held(entry.path)
         except OSError:
             continue
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            shutil.rmtree(entry.path, ignore_errors=True)
-        except OSError:
-            continue
-        finally:
-            os.close(handle)
+        if handle is not None:
+            try:
+                shutil.rmtree(entry.path, ignore_errors=True)
+            finally:
+                locks.folder_let_go(handle)
 
 
 def _held_folder(root: Path) -> tuple[Path, int]:
-    """A new staging folder in root, locked by this process until its descriptor is closed (swept's lock); made again
-    where a sweep took it between its making and its lock."""
-    import fcntl
+    """A new staging folder in root, locked by this process until locks.folder_let_go (swept's lock); made again where a
+    sweep took it between its making and its lock, and taken out where it cannot be locked."""
+    from claude_vm.runs import locks
 
     for _ in range(3):
         folder = Path(tempfile.mkdtemp(prefix=paths.STAGED_PREFIX, dir=root))
         try:
-            handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            handle = locks.folder_held(folder)
         except FileNotFoundError:
             continue
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            if os.path.samestat(os.fstat(handle), os.lstat(folder)):
+        except OSError as error:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise OSError(f"the staging folder {_said(folder)} could not be locked ({error})") from None
+        if handle is None:
+            continue
+        with contextlib.suppress(FileNotFoundError):
+            if os.path.samestat(os.fstat(handle), os.lstat(folder / locks.FOLDER_LOCK)):
                 return folder, handle
-        except OSError:
-            pass
-        os.close(handle)
+        locks.folder_let_go(handle)
     raise OSError(f"no staging folder of its own could be made in {_said(root)}")
 
 
@@ -231,12 +232,13 @@ def _held_folder(root: Path) -> tuple[Path, int]:
 def staged(home: paths.Home, found: Export) -> Iterator[paths.Home]:
     """found's files written into a new folder in home's root (paths.staging), locked as its own, with this computer's
     client.yml beside them for the readers, for the block; the folder taken out at its end, and each folder made for it
-    above. A staging folder a killed import left is swept first."""
+    above, with the signals that end a run held off until it is gone."""
+    from claude_vm.runs import locks
+
     missing = _missing(home.root)
     folder, handle = None, None
     try:
         files.folder(home.root)
-        swept(home.root)
         folder, handle = _held_folder(home.root)
     except (files.Unsafe, OSError) as error:
         _taken_out(None, missing)
@@ -252,8 +254,32 @@ def staged(home: paths.Home, found: Export) -> Iterator[paths.Home]:
         staging = f"the export's files could not be staged in {_said(folder)} ({error})"
         raise Refused(f"error: {staging}: {NOTHING}") from None
     finally:
-        _taken_out(folder, missing)
-        os.close(handle)
+        with _signals_held():
+            _taken_out(folder, missing)
+            locks.folder_let_go(handle)
+
+
+@contextlib.contextmanager
+def _signals_held() -> Iterator[None]:
+    """SIGINT, SIGTERM, SIGHUP and SIGQUIT held off for the block, so that none stops it halfway: the first that came is
+    raised again at its end, to the handler found; one ignored stays ignored. By their handlers, not the thread's mask,
+    since Python runs each handler in the main thread whichever thread the signal reached; there alone."""
+    import signal
+    import threading
+
+    came: list[int] = []
+    found: dict[int, Any] = {}
+    if threading.current_thread() is threading.main_thread():
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
+            if signal.getsignal(number) is not signal.SIG_IGN:
+                found[number] = signal.signal(number, lambda number, _frame: came.append(number))
+    try:
+        yield
+    finally:
+        for number, handler in found.items():
+            signal.signal(number, signal.SIG_DFL if handler is None else handler)
+        if came:
+            signal.raise_signal(came[0])
 
 
 def _taken_out(folder: Path | None, missing: Sequence[Path]) -> None:
