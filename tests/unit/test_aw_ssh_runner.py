@@ -1230,16 +1230,22 @@ def test_a_255_after_output_keeps_its_lines_and_says_no_more(tmp_path, stand_in,
     assert isinstance(ran, runner.Unreachable) and isinstance(never, runner.Unreachable) and ran.lines == never.lines
 
 
-def test_a_255_with_nothing_said_once_the_command_began_says_the_connection_was_lost(tmp_path, stand_in, made) -> None:
+def test_a_255_with_nothing_said_once_the_command_began_says_the_connection_was_lost(
+    tmp_path, stand_in, made, monkeypatch
+) -> None:
     """X61's night leg: a step whose far side had printed lost its connection across a sleep, and ssh exited 255 saying
     nothing at LogLevel=ERROR. Lost says so in one sentence, that the command may have run or still run, and the run's
-    log by its job; ssh's own words keep their place (ran255, above), and a 255 before the command printed anything is
-    Unreachable with nothing said, as before, a call and a held child alike."""
+    log by its job's line through the printer, as the program was started; ssh's own words keep their place (ran255),
+    and a 255 before the command printed anything is Unreachable with nothing said, a call and a held child alike."""
     target = _machine(tmp_path)
+    monkeypatch.setattr(printer, "_program", printer.PROGRAM)
+    printer.started_as("./aw")
     sentence = runner.LOST.format(logs=printer.line("logs", {"job": made.id}, refused=True))
-    assert _run(made, target, ["lost", "began"]) == runner.Lost(sentence, ("began",))
+    lost = _run(made, target, ["lost", "began"])
+    # Every branch of a 255 keeps a Lost as it keeps an Unreachable: it never says the command did not run.
+    assert lost == runner.Lost(sentence, ("began",)) and isinstance(lost, runner.Unreachable)
     assert sentence.startswith("the connection to the machine ended once its command had begun, and ssh said nothing")
-    assert "it may have run there, or be running still" in sentence and f"logs {made.id} keeps" in sentence
+    assert "it may have run there, or be running still" in sentence and f"(./aw logs {made.id} has what" in sentence
     assert _run(made, target, ["lost"]) == runner.Unreachable("", ())
 
     async def held() -> runner.Result:
@@ -1267,12 +1273,20 @@ def test_a_held_child_its_caller_ended_is_never_lost(tmp_path, stand_in, made) -
 
 
 def test_a_lost_connection_s_sentence_is_what_each_step_of_layer_2_says_and_a_password_struck_keeps_it_lost() -> None:
-    lost = runner.Lost("the connection to the machine ended: aw logs 0123456789abcdef", ("began",))
-    for failure in (claude_install._failure, claude_settings._failure, clones._failure, github._failure):
+    logs = printer.line("logs", {"job": "0123456789abcdef"}, refused=True)
+    lost = runner.Lost(runner.LOST.format(logs=logs), ("began",))
+    silent, worded = runner.Unreachable("", ()), runner.Unreachable("Connection closed by remote host.", ())
+    for failure in (
+        claude_install._failure,
+        claude_settings._failure,
+        clones._failure,
+        github._failure,
+        tailscale.failure,
+    ):
         assert failure(lost) == lost.said, failure
-    assert tailscale.failure(lost) == lost.said
-    # An Unreachable that is no Lost keeps each step's own words.
-    assert tailscale.failure(runner.Unreachable("", ())) == "the machine was not reached (ssh's exit 255)"
+        # A silent 255 may have ended a command that printed nothing yet; ssh's own words keep the step's.
+        assert failure(silent) == runner.UNSAID, failure
+        assert failure(worded).startswith("the machine was not reached (ssh's exit 255)"), failure
     struck = remote._struck(lost, (Secret(CANARY),), runner.LIMITS.said)
     assert struck == lost and type(struck) is runner.Lost
 

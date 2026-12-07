@@ -826,10 +826,22 @@ Result = Done | Cut | Silent | TimedOut | Unreachable
 
 # §16.6
 LOST = (
-    "the connection to the machine ended once its command had begun, and ssh said nothing: lost, as across a sleep of"
-    " this computer's or a change of network, or the command was ended there; it may have run there, or be running"
-    " still: {logs} keeps what this run saw of it"
+    "the connection to the machine ended once its command had begun, and ssh said nothing: lost, as across a sleep or"
+    " a change of network, or the command ended there; it may have run there, or be running still ({logs} has what"
+    " this run kept, where it keeps a log)"
 )
+# §16.6
+UNSAID = (
+    "the machine was not reached, or its connection ended before the command printed anything, and ssh said nothing"
+    " (exit 255): it may have run there"
+)
+
+
+def unreached(result: Unreachable, words: str) -> str:
+    """What an Unreachable says: a Lost's sentence, UNSAID where ssh said nothing, else words, the caller's own for
+    ssh's words."""
+    return result.said if isinstance(result, Lost) else words if result.said else UNSAID
+
 
 # §16.6
 OPEN = 45.0

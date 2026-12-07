@@ -98,7 +98,10 @@ def _say(ctx: Context, said: str, left: str) -> None:
 async def _state(ctx: Context, want: tailscale.Wanted) -> tuple[Mapping[str, object] | None, str]:
     result = await tailscale.run(ctx, tailscale.STATUS)
     if isinstance(result, runner.Unreachable):
-        raise Failed(f"{want.name} was not reached while its Tailscale sign-in was read: {tailscale.failure(result)}")
+        raise Failed(
+            f"{want.name} was not reached, or its connection was lost, while its Tailscale sign-in was read:"
+            f" {tailscale.failure(result)}"
+        )
     if isinstance(result, runner.Done) and result.status == 0:
         with contextlib.suppress(ValueError):
             state = json.loads("\n".join(result.lines))

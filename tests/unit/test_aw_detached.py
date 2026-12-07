@@ -485,7 +485,7 @@ def test_a_limit_of_two_seconds_ends_a_run_that_sleeps_failed_with_the_deadline_
     record = _ended(job)
     assert time.monotonic() - began < 30
     assert jobs.state(job) == "failed" and record["exit"] == EXITS["failed"], record
-    assert record["why"] == "the deadline: run_detached_limit's 2 s came", record
+    assert record["why"] == "the limit: run_detached_limit's 2 s came", record
     assert record["machine_outcomes"][IDENTITY]["outcome"] == "failed"
     assert "the run's limit of 2 s (run_detached_limit) came" in _log(record)
 
