@@ -349,7 +349,7 @@ LONG = b'{"request": "update", "version": "' + b"9" * 5000 + b'"}\n'
         (b'{"request": "reboot", "wait": "hunter2"}\n', "wait is true or false."),
         (b'{"request": "update", "version": "hunter2"}\n', NAMED),
         (b'{"request": "update", "version": "v1.0.0\\n"}\n', NAMED),
-        (LONG, "A request is one line of 4096 bytes at most."),
+        pytest.param(LONG, "A request is one line of 4096 bytes at most.", id="a-line-past-4096-bytes"),
     ],
 )
 def test_a_request_is_held_to_its_one_form_and_never_said_back(line: bytes, said: str) -> None:
