@@ -55,6 +55,7 @@ linters' and tests' the `dev` group, and the wiki's the `docs` group; `just inst
 | pytest | `just test unit` |
 | pre-commit | the hooks run on commit, and the file checks CI runs with them |
 | proxmoxer, requests | the `community.proxmox` collection, on the controller |
+| pyrage | the new engine's vault, one age file of named secrets encrypted whole ([§16.9](engine.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)); a `[project]` dependency, which nothing of today's product imports |
 | docsible | `just docs`: each role's reference page - its variables, internal values, tasks and a flowchart of each task file |
 | Zensical | the wiki in `docs/` built as a site (`just docs serve`, `just docs build`) |
 | Markdown, pymdown-extensions | the site's rendering and its heading anchors, kept the ones GitHub makes |
@@ -77,6 +78,11 @@ The uv every VM gets is the `dev_tools` role's own pin (`dev_tools_uv_version`, 
 SHA-256), which Dependabot does not read. It moves with the `uv` pin in `pyproject.toml`: never older than it,
 which `tests/unit/test_pins.py` holds, so a Dependabot bump of the controller's uv fails that test until the
 VM's follows, its digests taken from the release's `.sha256` files.
+
+**Before the ansible-core pin moves**, these tests pass on the new version, each holding something of Ansible's that
+no documentation promises: `tests/unit/test_aw_variables.py`, the new engine's play's variables file, every string
+marked unsafe, read by Ansible's own loader - whose decoder is `ansible._internal`'s - and by a real `ansible-playbook`
+([§16.10](engine.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)).
 
 Collections: `community.proxmox`, `community.general`, `community.docker` and `ansible.posix`, pinned
 to exact versions in `requirements.yml`, with `community.library_inventory_filtering_v1`, which

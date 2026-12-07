@@ -23,8 +23,9 @@ are the pattern's alone here, and no rule repeats a value's own pattern. What is
 (lib/claude_vm/cli/habits.py); a check that reads the fleet's files, the environment, the file system or a terminal is
 its verb's own, made where the verb is built.
 
-Standard library only, words.py and the printer, imported as a module, since the printer holds a line to the check that
-runs these rules (schema/__init__.py): every command reads it, a refusal among them.
+Standard library only, words.py, patterns.py's `full`, the one way to hold a value to a pattern, and the printer,
+imported as a module, since the printer holds a line to the check that runs these rules (schema/__init__.py): every
+command reads it, a refusal among them.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from claude_vm.schema import printer
+from claude_vm.schema.patterns import full
 from claude_vm.schema.words import PLACEHOLDER, Line
 
 # A verb's values, by the field the handler receives each by.
@@ -43,9 +45,8 @@ Filled = Mapping[str, object]
 # The roles configuration can be narrowed to (deploy --tags), as today's configure.yml tags them: with the guest's
 # second layer out of Ansible they stay these six, as the parts of a configure.
 CONFIGURE_ROLES = ("common", "vscode_server", "dev_tools", "claude_code", "github_projects", "tailscale")
-# The characters the checks spell out, as tools/check does, so no locale can widen them.
-_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-_DIGITS = "0123456789"
+# The pattern a VM's name is held to, patterns.py's: host --for's names, each, as a verb's words are.
+VM_NAME = "vm_name"
 
 
 @dataclass(frozen=True)
@@ -85,23 +86,14 @@ def _words(values: Values, field: str) -> list[str]:
     return [value] if isinstance(value, str) else []
 
 
-def _only(value: str, allowed: str) -> bool:
-    return all(character in allowed for character in value)
-
-
-def _vm_name(name: str) -> bool:
-    """tools/check names: from a letter or a digit, then letters, digits and . _ - , only."""
-    return name != "" and name[0] in _LETTERS + _DIGITS and _only(name, _LETTERS + _DIGITS + "._,-")
-
-
 # ---------------------------------------------------------------- tools/check's argument checks ----
 
 
 def _a_name(values: Values) -> Filled | None:
     # host --for's names, split at its commas as just host splits them before the check, an empty one dropped as the
-    # shell's word splitting drops it: its pattern takes alpha,-b whole, and this refuses -b. Every other VM name a verb
-    # is given is held whole by its pattern, which this check would only repeat.
-    bad = next((name for name in _text(values, "for_").split(",") if name and not _vm_name(name)), None)
+    # shell's word splitting drops it, each held to a VM name's pattern with full: the pattern takes alpha,-b whole, and
+    # this refuses -b. A verb's words that name VMs are split and held the same way by the names habit (habits.py).
+    bad = next((name for name in _text(values, "for_").split(",") if name and not full(VM_NAME, name)), None)
     return None if bad is None else {"name": bad}
 
 
@@ -180,22 +172,28 @@ def _repos_given(values: Values) -> Filled | None:
     return {} if _on(values, "repos") and _creates_nothing(values) else None
 
 
-def _window(project: str) -> Line:
-    """deploy of a VM named, opening project's folder in the editor's window."""
-    return Line("deploy", {"names": PLACEHOLDER, "project": project}, host_flag="")
+def _window(values: Values, names: list[str]) -> Line:
+    """The whole deploy of names that opens --project's folder, on the host given; with no names, its form, which a
+    shell never runs as a whole deploy of the default VM: pasted, its < and > are redirections, and what is left,
+    deploy --project, is refused for want of a value."""
+    host = {"host": _text(values, "host")} if _on(values, "host") else {}
+    if not names:
+        return Line("deploy", {"names": PLACEHOLDER, "project": PLACEHOLDER, **host}, host_flag="")
+    return Line("deploy", {"names": names, "project": _text(values, "project"), **host}, host_flag="")
 
 
 def _project_no_window(values: Values) -> Filled | None:
     # The window --project names opens only at a whole deploy's end: --only, --check and --tags open none.
     project = _text(values, "project")
     narrowed = any(_on(values, field) for field in ("only", "check", "tags"))
-    return {"one": _window(project)} if project and narrowed else None
+    return {"one": _window(values, _words(values, "names"))} if project and narrowed else None
 
 
 def _project_many(values: Values) -> Filled | None:
-    # A deploy for several VMs opens no window, as today's says of the names joined by commas.
+    # A deploy for several VMs opens no window, as today's says of the names joined by commas: the line names the first.
     project = _text(values, "project")
-    return {"one": _window(project)} if project and "," in ",".join(_words(values, "names")) else None
+    names = ",".join(_words(values, "names")).split(",")
+    return {"one": _window(values, names[:1])} if project and len(names) > 1 else None
 
 
 # ---------------------------------------------------------------- the other verbs ----
@@ -284,8 +282,8 @@ _ALL: tuple[Rule, ...] = (
     Rule(
         "help.1",
         ("help",),
-        "error: {help} shows one recipe's options at a time (got: [{words}])",
-        _count("recipe", 1),
+        "error: {help} shows one command's options at a time (got: [{words}])",
+        _count("command", 1),
         {"help": Line("help")},
     ),
     Rule(
@@ -298,7 +296,7 @@ _ALL: tuple[Rule, ...] = (
         _any_word("extra"),
         {
             "init": Line("init"),
-            "help_init": Line("help", {"recipe": "init"}),
+            "help_init": Line("help", {"command": "init"}),
             "secret_file": Line("init", {"token_secret_file": PLACEHOLDER}),
         },
     ),
@@ -446,7 +444,7 @@ _ALL: tuple[Rule, ...] = (
         ("mcp",),
         "error: {mcp} takes only its options ({help_mcp}), and nothing after them",
         _any_word("extra"),
-        {"mcp": Line("mcp"), "help_mcp": Line("help", {"recipe": "mcp"})},
+        {"mcp": Line("mcp"), "help_mcp": Line("help", {"command": "mcp"})},
     ),
     Rule(
         "mcp.2",
