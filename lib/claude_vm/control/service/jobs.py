@@ -53,6 +53,7 @@ OPEN: Final = ("admitted", "running", "cancelling")
 ENDED: Final = (*runs.OUTCOMES, LOST)
 STATES: Final = (*OPEN, *ENDED)
 _IN_OPEN: Final = f"state IN ({', '.join('?' * len(OPEN))})"
+_REPEAT: Final = "SELECT id, kind, arguments, state FROM jobs WHERE coalesce(device, 0) = ? AND request_id = ?"
 
 
 class Mode(enum.StrEnum):
@@ -129,7 +130,7 @@ def _now() -> int:
 class Jobs:
     """The jobs of store, each with its folder under folder, started by starter; audit writes an act's row in the act's
     own transaction; step is how long an open job's watch and a follower wait before they look again; fault is given
-    each exception a watch or a follower goes on past, with its job."""
+    each exception a watch or a follower goes on past, with its job, and one fault raises is passed over."""
 
     def __init__(
         self,
@@ -207,11 +208,11 @@ class Jobs:
 
         if not patterns.full("job_id", job):
             raise ValueError("no job's ID")
-        path = self.folder / job / EVENTS
+        folder = self.folder / job
         read, torn, over, last = 0, b"", False, after
         while True:
             ended = await self.state(job) not in OPEN
-            chunk = await asyncio.to_thread(_tail, path, read, READ_MOST)
+            chunk = await asyncio.to_thread(_tail, folder, read, READ_MOST)
             read += len(chunk)
             *lines, torn = (torn + chunk).split(b"\n")
             if over and lines:
@@ -324,7 +325,8 @@ class Jobs:
 
     def _said(self, job: str, error: BaseException) -> None:
         if self.fault is not None:
-            self.fault(job, error)
+            with contextlib.suppress(Exception):
+                self.fault(job, error)
 
 
 async def _sent(job: str, following: AsyncIterator[Notice], notices: api.Notices) -> None:
@@ -355,21 +357,36 @@ def _new(folder: int, name: str, said: bytes, mode: int) -> None:
         os.close(handle)
 
 
-def _read(path: Path, start: int, most: int) -> bytes:
+def _opened(path: Path | str, flags: int, folder: int | None = None) -> int | None:
     try:
-        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        return os.open(path, flags | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=folder)
     except OSError as error:
         if error.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
-            return b""
+            return None
         raise
+
+
+def _read(folder: Path, name: str, start: int, most: int) -> bytes:
+    where = _opened(folder, os.O_RDONLY | os.O_DIRECTORY)
+    if where is None:
+        return b""
     try:
-        return os.pread(handle, most, start) if stat.S_ISREG(os.fstat(handle).st_mode) else b""
+        handle = _opened(name, os.O_RDONLY | os.O_NONBLOCK, where)
+        if handle is None:
+            return b""
+        try:
+            return os.pread(handle, most, start) if stat.S_ISREG(os.fstat(handle).st_mode) else b""
+        finally:
+            os.close(handle)
     finally:
-        os.close(handle)
+        os.close(where)
 
 
 def _exit(folder: Path) -> str | None:
-    said = _read(folder / runs.RECORD, 0, RECORD_MOST + 1)
+    try:
+        said = _read(folder, runs.RECORD, 0, RECORD_MOST + 1)
+    except OSError:
+        return None
     try:
         record = json.loads(said, parse_constant=_constant, parse_float=_finite) if len(said) <= RECORD_MOST else None
     except (ValueError, RecursionError):
@@ -378,8 +395,8 @@ def _exit(folder: Path) -> str | None:
     return outcome if isinstance(outcome, str) and outcome in runs.OUTCOMES else None
 
 
-def _tail(path: Path, start: int, most: int) -> bytes:
-    return _read(path, start, most)
+def _tail(folder: Path, start: int, most: int) -> bytes:
+    return _read(folder, EVENTS, start, most)
 
 
 def _constant(name: str) -> object:
@@ -472,8 +489,7 @@ def _admit(
 
     if not admitted:
         return refused("method.not_admitted")
-    query = "SELECT id, kind, arguments, state FROM jobs WHERE request_id = ? AND device IS ?"
-    made = connection.execute(query, (request, device)).fetchone()
+    made = connection.execute(_REPEAT, (device or 0, request)).fetchone()
     if made is not None:
         return _Taken(made[0], made[3], False) if made[1:3] == (method, arguments) else refused("request.reused")
     held = _holders(locks, connection)

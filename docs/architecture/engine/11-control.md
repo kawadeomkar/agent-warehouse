@@ -97,18 +97,21 @@ the asking device again and refuses it where it is revoked, answers the device's
 the job already made and refuses one with other arguments (`request.reused`), refuses a conflict at once with the
 holder's job (`lock.held`), and writes the job, its lock rows and its audit row, all of them or none: so there is no
 lock order, no queue and no deadlock, and a partial unique index on a resource held exclusively refuses a second holder
-in the store itself. `validate_only` returns the locks, the refusals from live state and the stages, and writes
-nothing. A job's folder in the jobs' state directory is made its group's whatever the umask, and its inputs are written
-into it as a new file, never through a link, before it is started through a `Starter` (the job's unit). A job ends,
-its state set and its lock rows deleted in one transaction, only once its unit is gone, the program its stop runs
-included: from its exit record, the base's `job.json` ([§16.8](8-runs.md)), `lost` where it has none. Its outcome is
-never taken from its row alone, nor from a record while its unit lives, and at the service's start each job its last
-run left open is closed so, or watched while its unit lives; a look that fails is said and taken again, one job's
-apart from another's. What a job writes is read as a regular file alone, never through a link, never waited on, and at
-a bounded size, off the service's loop. One follower reads a job's numbered event file from a sequence number, the
-job's row before the file, a line once its newline is written and passed over past its most, each event once and in
-order, until the job has ended and every event before its end is said. It serves the page's stream in the service's
-process, with no bounded wait over a socket, and a bridge's connection through `job.follow`, as notices (`job.event`,
-then `job.ended` however the relay ends), so a client that follows again from the last number it drew misses nothing
-and sees nothing twice. A connection follows a job once and a bounded number at once; a computer follows any job, an
-agent only the jobs its own device admitted (`tests/unit/test_control_jobs.py`).
+in the store itself. `validate_only` returns the locks, the refusals from live state and the stages, and writes nothing.
+A job's folder in the jobs' state directory is made its group's whatever the umask, and its inputs are written into it
+as a new file, never through a link, before it is started through a `Starter` (the job's unit). A job ends, its state
+set and its lock rows deleted in one transaction, only once its unit is gone, the program its stop runs included: from
+its exit record, the base's `job.json` ([§16.8](8-runs.md)), `lost` where it has none. Its outcome is never taken from
+its row alone, nor from a record while its unit lives, and at the service's start each job its last run left open is
+closed so, or watched while its unit lives; a look whose unit's check, store or audit fails is said and taken again, one
+job's apart from another's, and a hook that says it and fails is passed over. What a job writes is read through its
+folder's own descriptor, as a regular file alone, never through a link, the folder's or the file's, never waited on, and
+at a bounded size, off the service's loop. The record's answer is `Job.read`'s, but that one past its bound (1 MiB) or
+holding a number past a float's range is none: a record that cannot be opened, is no regular file or is a link is none,
+and a job whose unit is gone and whose record is none is `lost`. One follower reads a job's numbered event file from a
+sequence number, the job's row before the file, a line once its newline is written and passed over past its most, each
+event once and in order, until the job has ended and every event before its end is said. It serves the page's stream in
+the service's process, with no bounded wait over a socket, and a bridge's connection through `job.follow`, as notices
+(`job.event`, then `job.ended` however the relay ends), so a client that follows again from the last number it drew
+misses nothing and sees nothing twice. A connection follows a job once and a bounded number at once; a computer follows
+any job, an agent only the jobs its own device admitted (`tests/unit/test_control_jobs.py`).
