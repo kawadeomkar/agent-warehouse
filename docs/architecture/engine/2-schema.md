@@ -126,7 +126,7 @@ a person cancelled read from today's `lib/claude_vm/status/engine.py` and `lib/c
 module's imports.
 
 **The one check: `check.py`.** `check(verb, values)` is the check every entry runs on a verb's values: the parser of the
-command line, the agents' server through `aw`, and the add-on's broker on JSON. It holds each value to its kind and to
+command line, the agents' server through `aw`, and the add-on's service on JSON. It holds each value to its kind and to
 the pattern the table names, with `full`; then runs the rules between options the verb's row names, in that order; then
 holds the verb's words to their number. It returns nothing or the one sentence of the first refusal: an option the verb
 has not got, a value of the wrong type, the placeholder a line that shows a command's form writes for it, one outside

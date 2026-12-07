@@ -1164,7 +1164,7 @@ def test_code_refuses_a_bad_session(value: str) -> None:
 @pytest.mark.parametrize("value", BAD_SESSIONS)
 def test_the_session_check_holds_the_json_whatever_reaches_it(value: str) -> None:
     # The session's pattern, which every entry's values meet first in the one check, as tools/check session was behind
-    # just's: the words of aw's line, and the JSON of the agents' server and the add-on's broker alike.
+    # just's: the words of aw's line, and the JSON of the agents' server and the add-on's service alike.
     assert not full("session", value), value
     assert checks.check("code", {"name": "alpha", "session": value}) == _outside("code", "session")
 
