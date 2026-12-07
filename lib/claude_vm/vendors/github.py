@@ -48,6 +48,7 @@ LINKS = ("clone_url", "ssh_url", "default_branch")
 FLAGS = ("fork", "archived", "private")
 FIELDS = NAMES + LINKS + FLAGS
 COUNTS = ("limit", "remaining", "used", "reset")
+DOTS = (".", "..")
 
 
 class GitHubError(Exception):
@@ -219,12 +220,22 @@ def _account(found: Any) -> Account | None:
     return Account(found["login"], found.get("name"), found["id"], found.get("type"))
 
 
+def _segment(segment: str) -> bool:
+    """Whether a path's segment stays where it is: no . or .., and no slash, once its escapes are read."""
+    plain = urllib.parse.unquote(segment)
+    return plain not in DOTS and "/" not in plain and "\\" not in plain
+
+
 def _repository(found: Any) -> bool:
-    """Whether a page's item is a repository: its names a str, its other fields of their kinds or not given."""
+    """Whether a page's item is a repository: its names a str, no . or .. in its full name, its other fields of their
+    kinds or not given."""
     if not isinstance(found, dict) or not all(isinstance(found.get(name), str) for name in NAMES):
         return False
+    owner, _slash, name = found["full_name"].partition("/")
     return (
-        all(_text(found.get(link)) for link in LINKS)
+        owner not in DOTS
+        and name not in DOTS
+        and all(_text(found.get(link)) for link in LINKS)
         and all(found.get(flag) is None or isinstance(found[flag], bool) for flag in FLAGS)
         and _text(found.get("pushed_at"))
         and (found.get("size") is None or _count(found["size"]))
@@ -268,14 +279,18 @@ class GitHub:
     def __repr__(self) -> str:
         return f"GitHub({self._base!r})"
 
-    def _get(self, path: str, query: list[tuple[str, Any]] | None, token: Secret | None) -> Answer:
-        """The 200 GET path answers; Denied for a 401 to a token, Refused for any other answer."""
+    def _get(
+        self, path: str, query: list[tuple[str, Any]] | None, token: Secret | None, asked: str | None = None
+    ) -> Answer:
+        """The 200 GET path answers; Denied for a 401 to a token, Refused for any other answer, each saying asked,
+        the call as its caller wrote it (path where None), never a path GitHub gave."""
         answer = self._transport.request("GET", path, headers=_headers(token), query=query, deadline=DEADLINE)
         if answer.status == 200:
             return answer
+        said = _asked(path) if asked is None else asked
         if answer.status == 401 and token is not None:
-            raise Denied(_asked(path))
-        raise Refused(answer.status, _words(answer, token), _asked(path))
+            raise Denied(said)
+        raise Refused(answer.status, _words(answer, token), said)
 
     def _following(self, link: str, asked: str) -> tuple[str, list[tuple[str, str]]]:
         """The path under the base address, and the query, of a next page; Unfollowed where it is elsewhere."""
@@ -288,6 +303,8 @@ class GitHub:
             raise Unfollowed(asked)
         if where[:2] != self._where[:2] or not where[2].startswith(self._where[2]):
             raise Unfollowed(asked)
+        if not all(_segment(segment) for segment in where[2].split("/")):
+            raise Unfollowed(asked)
         return where[2][len(self._where[2]) :], urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
 
     def _pages(self, path: str, query: list[tuple[str, Any]], token: Secret | None) -> list[dict[str, Any]]:
@@ -295,7 +312,7 @@ class GitHub:
         found: list[dict[str, Any]] = []
         asked = _asked(path)
         for _ in range(PAGES):
-            answer = self._get(path, query, token)
+            answer = self._get(path, query, token, asked)
             page = _json(answer.body)
             if not isinstance(page, list) or not all(_repository(item) for item in page):
                 raise Malformed(f"GitHub answered {asked} with something that is not a page of repositories")
@@ -345,7 +362,7 @@ class GitHub:
         login, token = _login(name), _token(token)
         path, query = f"users/{login}/repos", [("type", "owner"), ("per_page", PER_PAGE)]
         account = self.account(token) if token is not None else None
-        if account is not None and account.login.lower() == name.lower():
+        if account is not None and name.isascii() and account.login.lower() == name.lower():
             path, query = "user/repos", [("affiliation", "owner"), ("per_page", PER_PAGE)]
         found = self._pages(path, query, token)
         kept = select(found, include_forks, include_archived, lambda repo: self._branchless(repo, token))

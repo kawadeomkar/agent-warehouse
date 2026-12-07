@@ -48,7 +48,13 @@ from claude_vm.vendors.github import (
 )
 from claude_vm.vendors.transport import Answer, NotMade, Transport, Unreachable
 
-github_repos = load_module("roles/github_projects/library/github_repos.py", "github_repos_b10", register=False)
+
+@functools.cache
+def todays():
+    """Today's roles/github_projects/library/github_repos.py, loaded where a test compares with it, never when this file
+    is imported: the cutover removes the role (K28), and these tests' others stay."""
+    return load_module("roles/github_projects/library/github_repos.py", "github_repos_b10", register=False)
+
 
 # The module's certificate authority, cheap enough to make again on each worker (tests/unit/conftest.py).
 EACH_WORKER = {"pki"}
@@ -190,7 +196,7 @@ def test_filter_repos_returns_only_known_fields_sorted_case_insensitively() -> N
     result = select([repo("Zeta"), repo("alpha")], False, False)
     assert [r.name for r in result] == ["alpha", "Zeta"]
     assert tuple(field.name for field in dataclasses.fields(Repository)) == github.FIELDS + ("empty",)
-    assert github.FIELDS == github_repos.FIELDS
+    assert github.FIELDS == todays().FIELDS
 
 
 def test_filter_repos_flags_never_pushed_repositories_as_empty() -> None:
@@ -235,7 +241,7 @@ def test_the_selection_is_github_repos_py_s_and_the_machine_s_listing_s() -> Non
 
     for forks, archived in itertools.product((False, True), repeat=2):
         ours = [dataclasses.asdict(r) for r in select(repos, forks, archived, no_branch)]
-        assert ours == github_repos.filter_repos(repos, forks, archived, no_branch)
+        assert ours == todays().filter_repos(repos, forks, archived, no_branch)
         assert ours == clones.filter_repos(repos, forks, archived, no_branch)
 
 
@@ -332,6 +338,9 @@ def test_a_listing_that_fails_is_reported() -> None:
         (Answer(403, (), b'{"message": "rate limit exceeded"}', "Forbidden"), Refused, "with 403: rate limit exceeded"),
         (_ok({"oops": True}), Malformed, "not a page of repositories"),
         (_ok([{"name": 1}]), Malformed, "not a page of repositories"),
+        # A full name GitHub never gives, whose branches would be asked outside the API's path.
+        (_ok([repo("x", full_name="../..")]), Malformed, "not a page of repositories"),
+        (_ok([repo("x", full_name="octo/..")]), Malformed, "not a page of repositories"),
         (Unreachable("connection refused"), Unreachable, "connection refused"),
         (_ok(b"<html>captive portal</html>"), Malformed, "not a page of repositories"),
         (Answer(502, (), b"Bad Gateway", "Bad Gateway"), Refused, "with 502: Bad Gateway"),
@@ -444,9 +453,9 @@ def test_invalid_scheme_is_refused() -> None:
     ids=["no token", "a token", "a token, every kind"],
 )
 def test_today_s_module_and_the_client_list_the_same_fake_alike(fake, patch_module, monkeypatch, given) -> None:
-    real = github_repos.fetch_url
-    monkeypatch.setattr(github_repos, "fetch_url", functools.partial(real, ca_path=str(fake.ca)))
-    today = run_main(github_repos.main, {"username": USERNAME, "api_url": fake.base, **given})
+    module = todays()
+    monkeypatch.setattr(module, "fetch_url", functools.partial(module.fetch_url, ca_path=str(fake.ca)))
+    today = run_main(module.main, {"username": USERNAME, "api_url": fake.base, **given})
     token = Secret(given["token"]) if "token" in given else None
     flags = {key: value for key, value in given.items() if key.startswith("include_")}
     with fake.client() as client:
@@ -495,6 +504,11 @@ def test_a_page_that_links_to_another_address_is_never_followed() -> None:
         "https://api.github.test:x/repos?page=2",
         "//api.github.test/repos?page=2",
         "/repos?page=2",
+        # Dot segments, raw or escaped, and an escaped slash, which a server may read as climbing out of the path.
+        "https://api.github.test/user/../login/oauth?page=2",
+        "https://api.github.test/user/%2e%2E/repos?page=2",
+        "https://api.github.test/./user/repos?page=2",
+        "https://api.github.test/user/..%2Fx?page=2",
     ]
     for link in elsewhere:
         client, answers = _stand_in(_ok({"login": "octo", "id": 1}), _ok([repo("one")], f'<{link}>; rel="next"'))
@@ -506,7 +520,11 @@ def test_a_page_that_links_to_another_address_is_never_followed() -> None:
         assert [path for _, path, _, _ in answers.asked] == ["user", "user/repos"]
     under = "https://ghe.example.test/api/v3"
     octo = _ok({"login": "octo", "id": 1})
-    for link in ("https://ghe.example.test/api/v4/user/repos?page=2", "https://ghe.example.test/user/repos?page=2"):
+    for link in (
+        "https://ghe.example.test/api/v4/user/repos?page=2",
+        "https://ghe.example.test/user/repos?page=2",
+        "https://ghe.example.test/api/v3/../../login/oauth?page=2",
+    ):
         client, _ = _stand_in(octo, _ok([repo("one")], f'<{link}>; rel="next"'), base=under)
         with pytest.raises(Unfollowed):
             client.repositories("octo", Secret(TOKEN))
@@ -518,6 +536,15 @@ def test_a_page_that_links_to_another_address_is_never_followed() -> None:
     )
     assert client.repositories("octo", Secret(TOKEN)).total == 2
     assert answers.asked[-1][1:3] == ("user/repos", [("per_page", "100"), ("page", "2"), ("x", "")])
+
+
+def test_a_login_is_compared_as_github_compares_one() -> None:
+    """In ASCII: a name with the Kelvin sign, which Unicode's lower case folds to k, is not the token's own account, and
+    its public repositories alone are asked."""
+    client, answers = _stand_in(_ok({"login": "kate", "id": 1}), _ok([]))
+    listing = client.repositories("\u212aate", Secret(TOKEN))
+    assert listing.account == Account("kate", None, 1, None)
+    assert [path for _, path, _, _ in answers.asked] == ["user", "users/%E2%84%AAate/repos"]
 
 
 def test_a_listing_is_held_to_its_most_pages(monkeypatch) -> None:
@@ -570,7 +597,9 @@ def test_the_token_appears_in_no_exception_log_line_or_repr(fake, tmp_path, capl
             with pytest.raises((Denied, NotMade)) as failed:
                 call()
             said += _said(failed.value, caplog, capsys)
-    echoes = [f"Bad token {CANARY}", f"Bearer {CANARY}", "x" * 190 + CANARY, f"{CANARY[:7]}\x07{CANARY[7:]}"]
+    # Where the words are cut, so that a cut before the strike would leave more than ten characters of the canary.
+    cut = ["x" * at + CANARY for at in (170, 175, 180)]
+    echoes = [f"Bad token {CANARY}", f"Bearer {CANARY}", *cut, f"{CANARY[:7]}\x07{CANARY[7:]}"]
     for echo in echoes:
         said_in_json = Answer(400, (), json.dumps({"message": echo}).encode(), "Bad Request")
         for given in (said_in_json, Answer(500, (), b"", echo)):
@@ -579,6 +608,13 @@ def test_the_token_appears_in_no_exception_log_line_or_repr(fake, tmp_path, capl
                 client.repositories("octo", Secret(CANARY))
             said += [*_said(refused.value, caplog, capsys, frames=False), refused.value.reason]
             assert refused.value.__cause__ is None and refused.value.__context__ is None
+    echoed = _ok([repo("one")], f'<{API}/user/repos/{CANARY}?page=2>; rel="next"')
+    for after in (Answer(404, (), b'{"message": "Not Found"}', "Not Found"), Answer(401, (), b"", "Unauthorized")):
+        client, _ = _stand_in(_ok({"login": "octo", "id": 1}), echoed, after)
+        with pytest.raises((Refused, Denied)) as failed:
+            client.repositories("octo", Secret(CANARY))
+        assert failed.value.asked == "GET /user/repos"
+        said += _said(failed.value, caplog, capsys, frames=False)
     said += [caplog.text, *capsys.readouterr()]
     written = tmp_path / "said.txt"
     written.write_text("\n".join(said))

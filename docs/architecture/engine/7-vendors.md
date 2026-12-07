@@ -274,11 +274,15 @@ given, `Authorization: Bearer` with the token, a `Secret` the transport alone re
 - `repositories(name, token=None, include_forks=False, include_archived=False)`: the account's repositories as today's
   `roles/github_projects/library/github_repos.py` lists them, a `Listing(repositories, total, account)`. With a token,
   its account is read first (and handed back, the account a git identity is derived from), and where it is `name`, in
-  any case, `/user/repos?affiliation=owner` lists every repository, private included; otherwise
+  ASCII's case as GitHub compares logins (a name outside ASCII is never the token's own),
+  `/user/repos?affiliation=owner` lists every repository, private included; otherwise
   `/users/<name>/repos?type=owner`, the public ones, and with no token the profile is never asked, which costs one more
   of an unauthenticated address's sixty requests an hour. Each page asks for a hundred, GitHub's most, and the `Link`
-  header's next page is followed only to the API's own scheme, host, port and path: anywhere else is `Unfollowed`,
-  never asked, since the token goes with every page; a thousand pages at most (`PAGES`). `select` is the module's
+  header's next page is followed only to the API's own scheme, host, port and path, held by its segments, none of
+  them `.` or `..`, raw or escaped, or an escaped slash: anywhere else is `Unfollowed`, never asked, since the token
+  goes with every page; a thousand pages at most (`PAGES`). A repository whose full name has a `.` or `..` part is
+  no repository (`Malformed`), so its branches are never asked outside the API's path. Every error of a listing names
+  its own first request, never a path a `Link` header gave, which is GitHub's words and may echo the token. `select` is the module's
   `filter_repos`: forks and archived ones out unless asked for, each kept with the module's fields and whether it is
   empty (never pushed to, or, asked only of one GitHub sizes at 0, with no branch: `/repos/<owner>/<name>/branches`),
   sorted by name in any case. An answer of the branches that is not a list of them leaves the repository to clone.
