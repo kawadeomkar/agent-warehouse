@@ -1,8 +1,7 @@
-"""The adoption marker of a machine: its three lines (`render`, `parse`), and its read, write and remove there by the
-helper's verbs marker-read, marker-write and marker-remove, sent by guest/remote.py's helper alone
-(docs/architecture/engine.md §16.10). A read is Absent, Fields, Unreadable or NotReached; a write or a remove Done,
-Refused, SudoRefused or NotReached: an ID held to its pattern, a fixed word, sudo's words or remote.py's sentence.
-"""
+"""A machine's adoption marker: its three lines (`render`, `parse`), read, written and removed by the helper's verbs
+marker-read, marker-write and marker-remove, through guest/remote.py's helper alone (docs/architecture/engine.md
+§16.10). A read is Absent, Fields, Unreadable or NotReached; a change Done, Refused, SudoRefused or NotReached: an ID
+held to its pattern, a fixed word, sudo's words, remote.py's sentence, or ssh's or the machine's words in one line."""
 
 from __future__ import annotations
 

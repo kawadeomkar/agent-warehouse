@@ -39,6 +39,8 @@ MARKER_MODE = 0o644
 FOLDER_MODE = 0o755
 STAND_IN = ("root", "owner")
 ROOT = ("/", (0, 0))
+# §16.10
+PENDING: list[tuple[int, str]] = []
 
 
 def _unreadable(reason: str) -> dict[str, str]:
@@ -182,6 +184,7 @@ def write(content: bytes, root: str = "/", owner: tuple[int, int] = (0, 0)) -> t
         if seen is not None and _same(folder, content, owner):
             return DONE, {"changed": False}
         temporary = f".{NAME}.{os.getpid()}.{os.urandom(8).hex()}"
+        PENDING.append((folder, temporary))
         descriptor = os.open(temporary, WRITING, 0o600, dir_fd=folder)
         try:
             os.fchown(descriptor, *owner)
@@ -194,6 +197,7 @@ def write(content: bytes, root: str = "/", owner: tuple[int, int] = (0, 0)) -> t
             os.close(descriptor)
         os.rename(temporary, NAME, src_dir_fd=folder, dst_dir_fd=folder)
         temporary = None
+        PENDING.clear()
         os.fsync(folder)
         return DONE, {"changed": True}
     except OSError as error:
@@ -204,6 +208,7 @@ def write(content: bytes, root: str = "/", owner: tuple[int, int] = (0, 0)) -> t
                 os.unlink(temporary, dir_fd=folder)
             except OSError:
                 pass
+        PENDING.clear()
         os.close(folder)
 
 
@@ -244,6 +249,12 @@ def where(asked: object) -> tuple[str, tuple[int, int]] | None:
 
 
 def _late(signum: int, frame: object) -> None:
+    """The verb ended at once, its temporary file, where one may stand (PENDING), unlinked first."""
+    for folder, temporary in PENDING:
+        try:
+            os.unlink(temporary, dir_fd=folder)
+        except OSError:
+            pass
     os._exit(LATE)
 
 

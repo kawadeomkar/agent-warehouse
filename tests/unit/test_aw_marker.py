@@ -14,7 +14,8 @@ is the `marker` Molecule scenario's (molecule/marker/, docs/architecture/testing
   (`not-root-only`); the name replaced between the look and the open (`changed`); every content case `content`.
 - Writing: written whole and read back; again, `changed: false`; the folder made at 0755 under a umask of 0077; over a
   link (the link replaced, its target unchanged) and a FIFO; over a directory, refused; the disk full, the old marker
-  whole and no temporary file left; a remove of a link refused; the verb's own time, exit 9 and no line.
+  whole and no temporary file left; a remove of a link refused; the verb's own time, exit 9 and no line, and no
+  temporary file left where it ends a write; a folder already there keeps its mode and owner.
 - The person's side: each outcome held to its fixed words, whatever a machine answers; with a stand-in python3, endless
   output, one byte a second, endless standard error, a child that keeps the channel open, nesting past the bound, each
   not reached at its bound, and the verb's own exit 9 `NotReached("timeout")`.
@@ -397,6 +398,54 @@ sys.exit(verb.main("write", {{}}))
         status = waiting.wait(timeout=30)
         out, err = waiting.stdout.read(), waiting.stderr.read()  # type: ignore[union-attr]
     assert (status, out, err) == (verb.LATE, b"", b"") and time.monotonic() - began < 20
+
+
+@pytest.mark.parametrize("slow", ["fsync", "fchown"])
+def test_the_verb_s_own_time_ending_a_write_leaves_no_temporary_file(tmp_path, slow) -> None:
+    """The deadline ends the process with os._exit, past the write's finally: the temporary file, opened and then held
+    up in fsync (written, 0644) or in fchown (empty, 0600), is unlinked by the signal's handler, and the old marker
+    stands whole beside nothing."""
+    root, name = _slash(tmp_path)
+    _marker(name)
+    asked = json.dumps({"root": str(root), "owner": list(OWNER)})
+    program = f"""
+import importlib.util, json, os, sys, time
+spec = importlib.util.spec_from_file_location("marker", {str(VERB_FILE)!r})
+verb = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(verb)
+verb.DEADLINE = 0.3
+os.{slow} = lambda *given: time.sleep(10)
+sys.exit(verb.main("write", json.loads({asked!r})))
+"""
+    began = time.monotonic()
+    ran = subprocess.run([sys.executable, "-I", "-c", program], input=NEWER, capture_output=True, timeout=30)
+    assert (ran.returncode, ran.stdout, ran.stderr) == (verb.LATE, b"", b"") and time.monotonic() - began < 5
+    assert name.read_bytes() == MARKER and _left(name) == ["adopted"]
+
+
+def test_a_folder_that_stands_already_keeps_its_mode_and_owner(tmp_path, monkeypatch) -> None:
+    """The folder is made the owner's at FOLDER_MODE only where the write made it: one found at 0700 or 0777 keeps
+    its mode, and no fchown or fchmod reaches a folder."""
+    root, name = _slash(tmp_path)
+    reached = []
+
+    def recorded(call: str):
+        real = getattr(os, call)
+
+        def change(descriptor, *rest):
+            if stat.S_ISDIR(os.fstat(descriptor).st_mode):
+                reached.append(call)
+            return real(descriptor, *rest)
+
+        return change
+
+    for call in ("fchown", "fchmod"):
+        monkeypatch.setattr(os, call, recorded(call))
+    for mode, content in ((0o700, MARKER), (0o777, NEWER)):
+        name.parent.chmod(mode)
+        assert verb.write(content, str(root), OWNER) == (verb.DONE, {"changed": True})
+        assert stat.S_IMODE(name.parent.stat().st_mode) == mode and name.read_bytes() == content
+    assert reached == []
 
 
 def test_the_verbs_run_on_python_3_10(tmp_path) -> None:

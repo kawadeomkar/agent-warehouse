@@ -194,13 +194,15 @@ O_EXCL | O_NOFOLLOW`, `fchown 0:0`, `fchmod 0644`, `fsync`), renames it over the
 a FIFO at the name is replaced, never written through, a directory there refused, and the same bytes already there,
 root's at 0644, are `changed: false`; of two writers, the last rename wins and neither leaves half a file. The remove
 unlinks a regular file and nothing else; neither deletes anything but its own temporary file. Their exit statuses: 0
-done, 4 a directory or a link where it may not be, 5 the write failed (an errno's name), 6 a bad request; and each
-verb ends itself after 5 seconds with 9 and no line. On this computer a read is `Absent`, `Fields`, `Unreadable(reason)`
+done, 4 something at the name or the folder's place that may not be there (a directory, a link, a file, a FIFO, a
+device, a socket), 5 the write failed (an errno's name), 6 a bad request; and each verb ends itself after 5 seconds
+with 9 and no line, its signal's handler first unlinking the write's temporary file where one may stand (`PENDING`, the
+folder's descriptor and the name), since `os._exit` runs no `finally`. On this computer a read is `Absent`, `Fields`, `Unreadable(reason)`
 or `NotReached(why)` - the session failed, timed out (the wall clock, or the verb's own 9: `"timeout"`), broke a bound,
 or answered anything but its one well-formed line - which is never taken for absent; a write or a remove is
 `Done(changed)`, `Refused(status, reason)`, `SudoRefused(said)`, sudo's own words as `remote.py` gives them, or
-`NotReached`. What reaches a person is an ID held to its pattern, a reason of the fixed lists, sudo's words or
-`remote.py`'s sentence, never a byte of the marker. `write` refuses before anything starts bytes that are not three
+`NotReached`. What reaches a person is an ID held to its pattern, a reason of the fixed lists, sudo's words, or
+`remote.py`'s sentence or ssh's or the machine's words made one plain line, never a byte of the marker. `write` refuses before anything starts bytes that are not three
 lines naming no controller. A test names a folder that stands for `/` and the owner's uid and gid (`stand_in`), which no
 code of the product passes. The walk from `/` a folder at a time, the compare-and-write with its token and its lock are
 the add-on's (card L20); the decision made from the outcomes is card J6's. `tests/unit/test_aw_marker.py` holds it on

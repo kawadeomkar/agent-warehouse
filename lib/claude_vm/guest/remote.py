@@ -122,8 +122,8 @@ READ_INSTALLED = (
     "f = lambda x: os.lstat(x) if os.path.lexists(x) else None; "
     "h = lambda x, k, u=(): (i := f(x)) is not None and k(i.st_mode) and i.st_uid in (o, *u) "
     "and (not i.st_mode & 0o022 or bool(u) and bool(i.st_mode & stat.S_ISVTX)); "
-    "d = list(pathlib.PurePosixPath(p).parents); "
-    "print('missing' if f(p) is None else hashlib.sha256(open(p, 'rb').read(1 << 24)).hexdigest() "
+    "d = list(pathlib.PurePosixPath(p).parents); r = lambda x: (x.read(1 << 24), x.close())[0]; "
+    "print('missing' if f(p) is None else hashlib.sha256(r(open(p, 'rb'))).hexdigest() "
     "if os.path.isabs(p) and h(p, stat.S_ISREG) and h(str(d[0]), stat.S_ISDIR) "
     "and all(h(str(x), stat.S_ISDIR, (0,)) for x in d[1:]) else 'not held')"
 )
