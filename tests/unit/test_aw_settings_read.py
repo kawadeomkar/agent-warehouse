@@ -50,7 +50,7 @@ OTHER = {
         " the rows",
     ),
     ("cli/status_pool.py", "vm_settings"): (
-        {"drift"},
+        {"drift", "asked"},
         "status's settings of one VM, in the shape today's status gives them",
     ),
     ("guest/variables.py", "value"): (
