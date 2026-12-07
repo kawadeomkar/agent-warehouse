@@ -152,8 +152,8 @@ from the page, is one row of the store's `audit` table, written in the act's own
 ended through the jobs' hook, a refusal of admission's in a transaction of its own through the API's. A row holds its
 sequence, its time, the asking device's row, the peer's account (the service's own for its own acts and the page's, a
 peer's uid where its account has no role), the method, what it acted on, the job, the approval, the outcome (admitted, a
-refusal's code, or the state the job ended in) and a detail of the service's own words: never a value of the request,
-text a machine printed, or an address. Three triggers of the store abort an update, a delete and an insert over a row
+refusal's code, or the state the job ended in) and a detail of the service's own words: never a secret a request
+carries, text a machine printed, or an address. Three triggers of the store abort an update, a delete and an insert over a row
 that exists (a replace deletes with no delete trigger): they stop a bug of the service's code, not the account that
 owns the file. Each row's hash is SHA-256 of the row before's hash and its own fields as canonical JSON, so a change
 made outside the service's code, a raw edit of the file or a row cut by hand, leaves a chain that breaks where a row

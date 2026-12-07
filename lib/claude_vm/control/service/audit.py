@@ -67,7 +67,7 @@ Sent = tuple[int, bytes, str | None, str, str | None, str | None, str]
 class Entry:
     """An act as its row records it: the asking device's row, the peer's account, the method, its outcome (admitted, a
     refusal's code or the state its job ended in), what it acted on, its job and approval, and a detail in the service's
-    own words, never a value a request or a machine gave."""
+    own words, never a secret a request carries, a machine's text or an address."""
 
     device: int | None
     account: str

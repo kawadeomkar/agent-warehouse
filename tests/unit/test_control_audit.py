@@ -5,7 +5,7 @@ update, a delete or a replace of a row by the service's code; each row's hash co
 or changed outside that code, by a raw edit of the file or a row cut by hand, breaks the chain where it was; and each
 committed row, and no other, is sent once to journald as one datagram of the documented fields, the only copy out of
 the service's own account's reach, since that account can rewrite the table, its sequence and every hash.
-No value of a request goes into a row or a datagram.
+No secret, no text a machine printed and no address goes into a row or a datagram.
 """
 
 from __future__ import annotations
@@ -30,7 +30,8 @@ from claude_vm.control.names import Role
 from claude_vm.control.service import api, audit, jobs, store
 from claude_vm.runs import job as runs
 
-SECRET = "zqcannedsecret"
+SECRET = "zq:canned:secret"
+KEY = "SHA256:" + ("zqCannedSecret+/" * 3)[:43]
 METHODS = frozenset({"hello", "deploy"})
 LAPTOP = api.Caller(METHODS, 1000, Role.BRIDGE, "laptop1")
 AGENT = api.Caller(METHODS, 1000, Role.BRIDGE, "agent1")
@@ -360,22 +361,23 @@ def test_a_value_holding_a_newline_is_framed_by_its_length() -> None:
 
 @pytest.mark.anyio
 async def test_a_canned_secret_in_an_operation_s_arguments_is_in_no_row_and_no_datagram(tmp_path: Path) -> None:
-    """A row says who did what, never with what: the request's values stay in the job's own row, so a secret given as
-    an argument, to an act admitted, repeated, refused by a lock or refused admission, reaches neither the table nor
-    journald."""
+    """A row says who did what to which machine, never with what: the request's other values stay in the job's own
+    row, so a secret given as the request's ID and as an argument that is never a subject (a key's fingerprint), to an
+    act admitted, repeated, refused by a lock or refused admission, reaches neither the table nor journald."""
+    given = {"only": "configure", "remove_key": KEY}
     async with _service(tmp_path) as service:
-        await _admitted(service, names=[SECRET], request_id=SECRET)
-        await service.ask(LAPTOP, names=["beta"], request_id=SECRET)
-        await service.ask(AGENT, names=[SECRET], request_id="r2")
-        await service.ask(STRANGER, names=[SECRET], request_id=SECRET)
-        await service.ask(PAGE, names=[SECRET], request_id=SECRET)
+        await _admitted(service, names=["alpha"], request_id=SECRET, **given)
+        await service.ask(LAPTOP, names=["beta"], request_id=SECRET, **given)
+        await service.ask(AGENT, names=["alpha"], request_id="r2", **given)
+        await service.ask(STRANGER, names=["alpha"], request_id=SECRET, **given)
+        await service.ask(PAGE, names=["alpha"], request_id=SECRET, **given)
         rows = await service.rows("SELECT * FROM audit")
         made = await service.rows("SELECT request_id, arguments FROM jobs")
         received = await service.received()
     assert len(rows) == len(received) == 5
-    assert SECRET in repr(made)
-    assert SECRET not in repr(rows)
-    assert SECRET not in repr(received)
+    assert SECRET in repr(made) and KEY in repr(made)
+    assert SECRET not in repr(rows) and KEY not in repr(rows)
+    assert SECRET not in repr(received) and KEY not in repr(received)
 
 
 @pytest.mark.anyio
