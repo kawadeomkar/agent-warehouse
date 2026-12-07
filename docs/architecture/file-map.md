@@ -394,7 +394,8 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   key; signin/tailscale.py, Tailscale's web login, one up an attempt, its page read once;
                                   signin/claude.py, Claude Code's, claude auth login held as the run's ssh child,
                                   and the person's part at this computer; signin/forward.py, its callback forwarded
-                                  from this computer;
+                                  from this computer; signin/keeper.py, the add-on's: Claude's sign-in kept waiting
+                                  on the machine past the run, by the helper's signin (helper/signin.py);
                                   helper/basic.py, the helper's stand-in of Ansible's AnsibleModule, by which today's session
                                   modules run by their own main; marker.py, a machine's adoption marker: its three
                                   lines, and its read, write and remove by the helper's verbs in helper/marker.py;

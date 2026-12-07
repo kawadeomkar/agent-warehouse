@@ -1,0 +1,320 @@
+"""Claude Code's sign-in kept waiting on a machine, lib/claude_vm/guest/signin/keeper.py and the helper's verb signin,
+lib/claude_vm/guest/helper/signin.py (card F16a, the add-on's; docs/architecture/engine.md §16.10).
+
+Every machine is F30's stand-in (tests/unit/aw_machine.py), reached through B3's runner and the stand-in ssh; its claude
+is F38's stand-in (tests/unit/aw_signins.py), whose every call but the sign-in is tests/molecule/fake_claude.sh's. It
+carries test_claude_login.py's keeper cases, which stays as it is: the page read and a code accepted, the whole code
+asked again, an attempt nobody completes ended by its recorded pid, a waiting attempt of a live run refused, one of a
+dead run ended, and a plain file at the pipe's path refused, the code never written into it. And the keeper's own: the
+code in no argument, environment, file, event or log; the files of an earlier attempt unlinked, never truncated, and a
+recorded pid that is not claude's never signalled; an attempt past its deadline ended by its reaper; a stale attempt's
+code never handed to the one waiting; and the refusal's words, decided by controller_run_state's rule alone.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import signal
+import subprocess
+import threading
+import urllib.parse
+from pathlib import Path
+
+import pytest
+from aw_machine import Machine, filed, machine, ssh_stand_in, target
+from harness import REPO
+from test_aw_signin_claude import (
+    CANARY,
+    NOT_WHOLE,
+    SHORT,
+    _calls,
+    _credentials,
+    _files_saying,
+    _processes_saying,
+    _settings,
+)
+from test_processes import _until
+
+from claude_vm import desktop
+from claude_vm.fleet import paths
+from claude_vm.guest.helper import main as dispatcher
+from claude_vm.guest.helper import signin as helper
+from claude_vm.guest.layer2 import step
+from claude_vm.guest.signin import claude, keeper
+from claude_vm.runs import job as jobs
+from claude_vm.secret import Secret
+
+PYTHON = "python3"
+WAITS = 20.0
+
+
+@pytest.fixture
+def job(home: Path):
+    """A job of this process's own, as a run that holds the runner's children has; dropped after the test."""
+    made = jobs.create(
+        paths.jobs_dir(paths.home(REPO)), "login", "login alpha", None, ["alpha"], {"kind": "terminal"}, True
+    )
+    yield made
+    jobs.drop(made)
+
+
+@pytest.fixture
+def alpha(tmp_path: Path, engine_guard, monkeypatch):
+    """A stand-in machine, its key filed, reached through the stand-in ssh first on this test's PATH, with a second's
+    wait for the full page; what an attempt left there ended once the test ends, its reaper being of its own session."""
+    root = tmp_path / "machines"
+    made = machine(root, "alpha")
+    filed(made)
+    engine_guard.first_on_path(ssh_stand_in(root, [made]))
+    monkeypatch.setattr(claude, "FULL_SECONDS", 1.0)
+    yield made
+    pid = _pid(made)
+    if pid is not None and _claude(pid):
+        os.kill(pid, signal.SIGKILL)
+
+
+def _ctx(job: jobs.Job, made: Machine) -> step.Context:
+    return step.Context(job, target(made), made.identity, _settings(), dict(os.environ), threading.Event())
+
+
+def _file(made: Machine, name: str) -> Path:
+    return made.home / keeper.FILES[name].removeprefix("~/")
+
+
+def _pid(made: Machine) -> int | None:
+    try:
+        return int(_file(made, "pid").read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def _claude(pid: int) -> bool:
+    found = subprocess.run(["ps", "-ww", "-o", "args=", "-p", str(pid)], capture_output=True, text=True, check=False)
+    return "auth login" in found.stdout
+
+
+def _left(made: Machine) -> list[str]:
+    folder = _file(made, "out").parent
+    return sorted(path.name for path in folder.iterdir()) if folder.exists() else []
+
+
+def _dead_run() -> dict[str, object]:
+    """The record of a run of this computer that has ended, as desktop.controller_run records one."""
+    ended = subprocess.Popen(["sleep", "30"])
+    try:
+        return desktop._record(ended.pid)
+    finally:
+        ended.kill()
+        ended.wait()
+
+
+# ------------------------------------------------------------------ an attempt ----
+
+
+def test_a_canned_code_goes_starting_waiting_signed_in_and_leaves_no_file(job, alpha) -> None:
+    seen: list[claude.Signin] = []
+
+    async def go() -> None:
+        ctx = _ctx(job, alpha)
+        signin = await keeper.start(ctx, told=seen.append, python=PYTHON)
+        await keeper.complete(ctx, signin, Secret("canned#code"), told=seen.append, python=PYTHON)
+
+    asyncio.run(go())
+    assert [signin.state for signin in seen] == ["starting", "waiting", "signed_in"], seen
+    waiting = seen[1]
+    assert (waiting.identity, waiting.said, waiting.again) == (alpha.identity, "", False), waiting
+    assert SHORT.fullmatch(waiting.page), waiting.page
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(waiting.full_page).query)
+    assert query["redirect_uri"] == [f"http://localhost:{waiting.port}/callback"], waiting.full_page
+    assert _credentials(alpha).exists() and "accepted" in _calls(alpha), _calls(alpha)
+    assert _left(alpha) == []
+
+
+def test_the_whole_code_asked_again_signs_in_and_no_code_reaches_an_argument_environment_file_event_or_log(
+    job, alpha, home
+) -> None:
+    heard: list[jobs.Event] = []
+    job.listen(heard.append)
+    seen: list[claude.Signin] = []
+    found: list[str] = []
+
+    async def go() -> None:
+        ctx = _ctx(job, alpha)
+        signin = await keeper.start(ctx, told=seen.append, python=PYTHON)
+        signin = await keeper.complete(ctx, signin, Secret(CANARY), told=seen.append, python=PYTHON)
+        found.extend(_processes_saying(CANARY))
+        await keeper.complete(ctx, signin, Secret(f"{CANARY}#whole"), told=seen.append, python=PYTHON)
+
+    asyncio.run(go())
+    assert [signin.state for signin in seen] == ["starting", "waiting", "waiting", "signed_in"], seen
+    assert (seen[2].again, seen[2].said) == (True, NOT_WHOLE["2.1.333"]), seen[2]
+    assert found == []
+    assert not [event for event in heard if CANARY in json.dumps([event.text, event.data], default=str)]
+    assert CANARY not in json.dumps([vars(signin) for signin in seen])
+    assert [path for folder in (alpha.directory, home) for path in _files_saying(folder, CANARY)] == []
+
+
+def test_end_ends_an_attempt_nobody_completes_by_its_recorded_pid(job, alpha) -> None:
+    seen: list[claude.Signin] = []
+    pids: list[int | None] = []
+
+    async def go() -> None:
+        ctx = _ctx(job, alpha)
+        signin = await keeper.start(ctx, told=seen.append, python=PYTHON)
+        pids.append(_pid(alpha))
+        await keeper.end(ctx, signin, told=seen.append, python=PYTHON)
+
+    asyncio.run(go())
+    assert [signin.state for signin in seen] == ["starting", "waiting", "cancelled"], seen
+    pid = pids[0]
+    assert pid is not None and not _claude(pid)
+    assert "TERM" in _calls(alpha) and _left(alpha) == [], (_calls(alpha), _left(alpha))
+
+
+def test_an_attempt_past_its_deadline_is_ended_by_its_reaper(job, alpha, monkeypatch) -> None:
+    monkeypatch.setattr(claude.Bounds, "deadline", property(lambda _: 4.0))
+
+    async def go() -> claude.Signin:
+        ctx = _ctx(job, alpha)
+        signin = await keeper.start(ctx, python=PYTHON)
+        assert signin.state == "waiting", signin
+        await asyncio.to_thread(_until, lambda: _file(alpha, "status").exists(), "the reaper's record", timeout=WAITS)
+        return await keeper.end(ctx, signin, python=PYTHON)
+
+    assert asyncio.run(go()).state == "cancelled"
+    assert "TERM" in _calls(alpha) and _left(alpha) == [], (_calls(alpha), _left(alpha))
+
+
+# ------------------------------------------------------------------ an earlier attempt ----
+
+
+def test_a_waiting_attempt_of_a_run_still_under_way_is_refused_and_left_waiting(job, alpha) -> None:
+    async def go() -> tuple[claude.Signin, claude.Signin, int | None, bool]:
+        ctx = _ctx(job, alpha)
+        first = await keeper.start(ctx, python=PYTHON)
+        second = await keeper.start(ctx, python=PYTHON)
+        pid = _pid(alpha)
+        waits = pid is not None and _claude(pid)
+        await keeper.end(ctx, first, python=PYTHON)
+        return first, second, pid, waits
+
+    first, second, pid, waits = asyncio.run(go())
+    assert (first.state, second.state, waits) == ("waiting", "failed", True), (first, second)
+    whence = keeper.RUNNING.format(by=os.getpid())
+    assert second.said == keeper.WAITING.format(machine=alpha.identity, pid=pid, whence=whence)
+
+
+def test_a_waiting_attempt_of_a_dead_run_is_ended_and_its_stale_code_never_reaches_the_next(job, alpha) -> None:
+    async def go() -> tuple[claude.Signin, ...]:
+        ctx = _ctx(job, alpha)
+        earlier = await keeper.start(ctx, python=PYTHON, record=_dead_run())
+        pid = _pid(alpha)
+        later = await keeper.start(ctx, python=PYTHON)
+        assert pid is not None and not _claude(pid) and _pid(alpha) != pid
+        stale = await keeper.complete(ctx, earlier, Secret("stale#code"), python=PYTHON)
+        ended = await keeper.end(ctx, later, python=PYTHON)
+        return earlier, later, stale, ended
+
+    earlier, later, stale, ended = asyncio.run(go())
+    assert (earlier.state, later.state, ended.state) == ("waiting", "waiting", "cancelled"), (earlier, later, ended)
+    assert (stale.state, stale.said) == ("failed", keeper.NOT_THIS_ONE.format(machine=alpha.identity)), stale
+    calls = _calls(alpha)
+    assert calls.count("TERM") == 2 and "accepted" not in calls and "invalid" not in calls, calls
+
+
+def test_the_files_of_an_earlier_attempt_are_unlinked_never_truncated_and_a_pid_not_claude_s_never_signalled(
+    job, alpha
+) -> None:
+    folder = _file(alpha, "out").parent
+    folder.mkdir(parents=True)
+    _file(alpha, "out").write_text("what the earlier attempt printed\n")
+    os.link(_file(alpha, "out"), alpha.directory / "earlier.out")
+    other = subprocess.Popen(["sleep", "60"])
+    try:
+        _file(alpha, "pid").write_text(f"{other.pid}\n")
+        _file(alpha, "run").write_text(json.dumps({**desktop.controller_run(), "id": "0" * 32}) + "\n")
+
+        async def go() -> claude.Signin:
+            ctx = _ctx(job, alpha)
+            signin = await keeper.start(ctx, python=PYTHON)
+            assert other.poll() is None and signin.state == "waiting", signin
+            assert os.stat(_file(alpha, "out")).st_ino != os.stat(alpha.directory / "earlier.out").st_ino
+            return await keeper.end(ctx, signin, python=PYTHON)
+
+        assert asyncio.run(go()).state == "cancelled"
+        assert other.poll() is None
+    finally:
+        other.kill()
+        other.wait()
+    assert (alpha.directory / "earlier.out").read_text() == "what the earlier attempt printed\n"
+
+
+def test_a_plain_file_at_the_pipe_s_path_is_refused_and_never_written(job, alpha) -> None:
+    held = alpha.directory / "held"
+
+    async def go() -> claude.Signin:
+        ctx = _ctx(job, alpha)
+        signin = await keeper.start(ctx, python=PYTHON)
+        _file(alpha, "pipe").unlink()
+        _file(alpha, "pipe").write_bytes(b"")
+        os.link(_file(alpha, "pipe"), held)
+        return await keeper.complete(ctx, signin, Secret("plain#file"), python=PYTHON)
+
+    done = asyncio.run(go())
+    assert (done.state, done.said) == ("failed", keeper.NOT_A_PIPE_SAID.format(machine=alpha.identity)), done
+    assert held.read_bytes() == b""
+    assert "accepted" not in _calls(alpha) and "TERM" in _calls(alpha) and _left(alpha) == [], _calls(alpha)
+
+
+# ------------------------------------------------------------------ in this process ----
+
+
+def test_whether_an_earlier_attempt_is_refused_is_controller_run_state_s_rule_alone() -> None:
+    running = json.dumps({**desktop.controller_run(), "id": "a" * 32})
+    elsewhere = json.dumps({"host": "another-computer", "boot": "x", "pid": 4242, "start": "1", "id": "a" * 32})
+    gone = json.dumps({**_dead_run(), "id": "a" * 32})
+    lasts = 2075
+    cannot = {
+        "elsewhere": keeper.ELSEWHERE.format(host="another-computer"),
+        "unknown": keeper.NONE_RECORDED,
+    }
+    rows = {
+        running: keeper.RUNNING.format(by=os.getpid()),
+        elsewhere: keeper.CANNOT.format(why=cannot["elsewhere"], pid=77, minutes=34),
+        "not a record": keeper.CANNOT.format(why=cannot["unknown"], pid=77, minutes=34),
+        "": keeper.CANNOT.format(why=cannot["unknown"], pid=77, minutes=34),
+    }
+    for run, whence in rows.items():
+        assert keeper.refused("alpha", 77, run, lasts) == keeper.WAITING.format(machine="alpha", pid=77, whence=whence)
+    assert keeper.refused("alpha", 77, gone, lasts) == ""
+
+
+@pytest.mark.parametrize(
+    ("entry", "said"),
+    [
+        (["signin"], "helper: signin takes one word of start, complete, end\n"),
+        (["signin", "begin"], "helper: signin takes one word of start, complete, end\n"),
+        (["signin", "start", "more"], "helper: signin takes one word of start, complete, end\n"),
+        (["probe", "start"], "helper: probe takes no words\n"),
+    ],
+)
+def test_signin_alone_takes_a_word_one_of_its_steps(entry, said, capsys) -> None:
+    assert dispatcher.main(entry, {}) == dispatcher.REFUSED
+    assert capsys.readouterr().err == said
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {},
+        {"id": "a" * 32},
+        {"id": "A" * 32, "files": keeper.FILES},
+        {"id": "a" * 32, "files": {**keeper.FILES, "page": "/elsewhere/claude-login.page"}},
+        {"id": "a" * 32, "files": {**keeper.FILES, "page": "claude-login.page"}},
+    ],
+)
+def test_a_step_not_given_its_attempt_s_id_and_files_in_one_folder_does_nothing(asked, capsys) -> None:
+    helper.main("start", asked)
+    assert json.loads(capsys.readouterr().out) == {"error": "signin is asked for its attempt's id and files"}

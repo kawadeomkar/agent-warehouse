@@ -20,7 +20,8 @@ stay in `playbooks/module_utils/`, which today's Ansible modules import as `ansi
 moves them into `guest/helper/` (card K28), and `sources()` finds them from this package's own place, never the working
 directory. A release is a checkout of a signed tag, so it holds the same files. A script packs its own verb's sources
 alone: the probe's three for `probe`, and for a verb of the helper's own files (`OWN`: `clones`, the checkouts' writer,
-`export`, a save's list, and the adoption marker's three), that file, so that the probe's script, held to reads,
+`export`, a save's list, the adoption marker's three, and `signin`, Claude's sign-in kept on the
+machine, the add-on's), that file, so that the probe's script, held to reads,
 carries no writer. The script defines `ansible` and `ansible.module_utils` as empty modules, each source put in
 `sys.modules` before the one that imports it, so the probe's own imports resolve on a machine with no Ansible.
 
@@ -98,6 +99,7 @@ OWN = {
     "keylines-files": ("keylines.py", "keylines"),
     "keylines-list": ("keylines.py", "keylines"),
     "keylines-remove": ("keylines.py", "keylines"),
+    "signin": ("signin.py", "signin"),
 }
 # §16.10
 WITH_PROBE = frozenset({"present"})

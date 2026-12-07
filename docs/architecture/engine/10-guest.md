@@ -34,7 +34,9 @@ else (`{"python": [3, 9, 6]}`), and exit status 3 (`BELOW`); the installed progr
 numbers, each under 1000, below the floor. Its verbs are `probe`, today's status probe unchanged, with its fixed list of reads, and
 `clones` (`lib/claude_vm/guest/helper/clones.py`), the checkouts' writer of layer 2's clones, and `export`
 (`lib/claude_vm/guest/helper/export.py`), a save's list of the account's Claude Code sessions, both below, and
-`present` (`lib/claude_vm/guest/helper/present.py`), layer 1's states read for configure's decision, below; and
+`present` (`lib/claude_vm/guest/helper/present.py`), layer 1's states read for configure's decision, below, and the
+add-on's `signin` (`lib/claude_vm/guest/helper/signin.py`), Claude's sign-in kept waiting on the machine, below, the one
+verb that takes a word, `start`, `complete` or `end`; and
 `claude_sessions_info`, `claude_sessions_copy`, `git_checkouts_info`, `claude_config_info`, `claude_config_carry`,
 `git_sync_info` and `git_sync_apply`, today's modules of `playbooks/library/` by those names, unchanged, each run by its own `main` against `lib/claude_vm/guest/helper/basic.py`, a stand-in of
 Ansible's `AnsibleModule` packed as `ansible.module_utils.basic` (its parameters from what the verb was asked, at the
@@ -1156,6 +1158,38 @@ by it; the marker is written with the vault's key and removed with the product's
 `fleet/paths.py`'s `RESERVED_ON_A_MACHINE`. `tests/unit/test_aw_machine_signins.py` holds the three markers after the
 three sign-ins on a listed stand-in machine, the claude marker's mode, the key never revealed in the run nor sent to it,
 and an owner's API key left in place.
+
+**Claude's sign-in kept on the machine** (card F16a, the add-on's: L27's sign-in from any device, which needs an
+attempt that outlives the run that started it). `lib/claude_vm/guest/signin/keeper.py` is today's keeper
+(`roles/claude_code/tasks/browser_login.yml`) behind the helper's verb `signin`, run as the machine's account; no
+workflow of 3.0 calls it, and the base's sign-in above is unchanged. Its files are today's, in the machine's
+`~/.config/agent-warehouse` (`FILES`, each a name `paths.RESERVED_ON_A_MACHINE` reserves), and one more,
+`claude-login.status`. `start(ctx, told=, record=)` finds `claude` as `claude.py` does, then `signin start` looks for
+an earlier attempt: a pid in the pidfile whose process is still a `claude auth login` (`ps -ww`) and whose reaper has
+recorded no end. One is refused, with today's words, while the run its record names is under way or cannot be asked
+about (`refused`, by `desktop.controller_run_state`'s rule alone: only a run of this computer, since it last started,
+with no process of that start at its pid, is gone), and the person is told how to end it by hand; one of a run that is
+gone is ended first (`signin end`, below) and the start made again. Otherwise every file of an earlier attempt is
+unlinked, never truncated; the browser that hands its page over is written (0700), the pipe made (`mkfifo`, 0600), and
+the record `claude-login.run` written before claude's pid: the run that waits for it (`desktop.controller_run`,
+this computer's name and start, the run's pid and its start) and the attempt's ID. A reaper of its own session, forked
+twice so it outlives the verb, as Ansible's async wrapper outlives a task, opens the pipe read-write as claude's
+standard input, the output file new (`O_EXCL`) as its output and error, starts `claude auth login` itself, so the pid
+it records is claude's, waits for it to the attempt's deadline (`claude.Bounds.deadline`, today's half hour and the
+answers), ends it there, still its own unreaped child, and records its exit status with the attempt's ID; the verb
+waits for the page and the full one and answers what claude printed, which reaches a `Signin` only through
+`plain_text` and `claude.pages`. `complete(ctx, signin, code)` puts the code on the run's redaction list and hands it
+to `WRITER`, a plain program on the machine's `python3` that takes it on its standard input alone, since a helper
+verb's input is never a secret (`remote.helper`): only where the record's ID is the attempt's and claude has not
+ended, it opens the pipe's path read-write, without following a link and never creating a file, refuses anything
+there but a pipe, and writes the pasted line alone; `signin complete` then reads claude's answer after it, as
+`claude.py`'s `complete` decides one (the whole code asked once more, the probe's read of the login). `end(ctx,
+signin)` ends claude by its recorded pid only while that is still the attempt's claude with no end recorded, a TERM
+and a KILL a second later, asked again before each, then removes the attempt's files; an attempt whose record names
+another ID is never touched. Each returns the attempt's `Signin` (ID, the machine's identity, state, pages, port, why;
+never the code) and hands `told` each state it enters. What is L27's: who holds the `Signin` between runs, the page
+and the phone that complete it, and F26's unit behind the same verb. `tests/unit/test_aw_signin_keeper.py` holds it on
+stand-in machines.
 
 **Claude's sign-in at this computer.** `claude.py`'s `attend(attempt, run, attended=)` is the person's part of a waiting
 attempt, today's `browser_login.yml` from the page read to the wait, with the run's own Context (`run`) for its one
