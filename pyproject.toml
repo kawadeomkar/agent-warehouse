@@ -20,7 +20,7 @@ dependencies = [
     "pyrage==1.4.0",
     # The vendors' certificates: certifi's list, named by its path (lib/claude_vm/vendors/trust.py), at the version
     # the lock held through requests.
-    "certifi==2026.10.19",
+    "certifi==2026.11.20",
 ]
 
 [dependency-groups]

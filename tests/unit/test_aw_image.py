@@ -162,7 +162,8 @@ def test_the_generalise_play_is_today_s_scrub_as_it_stands_after_root_s_temporar
     tasks = _listed(tmp_path, image.GENERALIZE)
     shown = [line for line in tasks if line.startswith(("golden_generalize | ", "golden_identity | "))]
     assert shown == list(_named(REPO / golden.SCRUB[0])), tasks
-    assert layer1.PLAY_NAMES[image.GENERALIZE] == image.GENERALIZE_NAMES == {"vm_user", "claude_vm_golden_container"}
+    names = {"vm_user", "claude_vm_golden_container", "claude_vm_golden_build_uuid"}
+    assert layer1.PLAY_NAMES[image.GENERALIZE] == image.GENERALIZE_NAMES == names
 
 
 def _named(path: Path):
@@ -439,9 +440,11 @@ def _unwrapped(document: dict) -> dict:
 
 
 def test_the_generalise_play_scrubs_the_account_s_home_through_layer_1(monkeypatch, made, tmp_path) -> None:
-    ended, [ran] = _generalised(monkeypatch, made, tmp_path, _ended())
+    uuid = "0b5f5bbc-4a1f-4c1e-9d6b-6f1c2d3e4f50"
+    ended, [ran] = _generalised(monkeypatch, made, tmp_path, _ended(), uuid=uuid)
     assert ended.status == 0 and ran["play"] == image.GENERALIZE
-    assert ran["variables"] == {"vm_user": ran["account"]}
+    # The machine's SMBIOS UUID, which the scrub holds it to before each deletion (tasks/golden_identity.yml).
+    assert ran["variables"] == {"vm_user": ran["account"], "claude_vm_golden_build_uuid": uuid}
     assert ran["name"] == "alpha" and "test_connection" not in ran and "test_collections" not in ran
 
 

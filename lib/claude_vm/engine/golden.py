@@ -558,8 +558,9 @@ async def build(ctx: Any, host: Any, route: Route | None, want: Wanted, *, at: C
 
 async def bake(ctx: Any, host: Any, route: Route | None, machine: fleet.Target, key: str) -> None:
     """The image baked on the started build VM machine and made a machine of no one: guest/image.py's build steps, layer
-    1's under the tag image and layer 2's, then its generalise play, over route, its host key taken into the run's own
-    scratch file alone. Failed where a step did not go well."""
+    1's under the tag image and layer 2's, then its generalise play, each deletion held to the SMBIOS UUID machine is
+    known by, over route, its host key taken into the run's own scratch file alone. Failed where a step did not go
+    well."""
     import asyncio
     import time
 
@@ -594,8 +595,9 @@ async def bake(ctx: Any, host: Any, route: Route | None, machine: fleet.Target, 
     done = await layer.run_steps(context, steps.layer2)
     if done.outcome != "succeeded":
         raise Failed(f"its install did not go well: {one_line(getattr(done, 'why', '') or done.outcome, 300)}")
+    uuid = str(first.identity or "").removeprefix(fleet.IDENTITY)
     try:
-        await image.generalize(ctx.job, first, name=machine.name, host_flag=host.host_flag, env=env)
+        await image.generalize(ctx.job, first, name=machine.name, host_flag=host.host_flag, env=env, uuid=uuid)
     except image.Failed as failed:
         raise Failed(str(failed)) from None
 

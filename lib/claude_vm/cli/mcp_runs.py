@@ -402,12 +402,13 @@ def tools(server: Any) -> list:
         memory: str = "",
         disk: str = "",
         repos: str = "",
+        project: str = "",
         host: str = "",
         wait_seconds: int | None = None,
     ) -> str:
         ready("deploy", ctx)
         arguments = {"names": names or [], "only": only, "check": check, "tags": tags, "start": start}
-        arguments |= {"cores": cores, "memory": memory, "disk": disk, "repos": repos, "host": host}
+        arguments |= {"cores": cores, "memory": memory, "disk": disk, "repos": repos, "project": project, "host": host}
         argv = command("deploy", arguments)
         unplaced = False
         if names and not host and not check and only in ("", "provision"):

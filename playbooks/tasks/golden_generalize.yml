@@ -56,7 +56,9 @@
   environment:
     HOME_DIR: "{{ ansible_facts.getent_passwd[vm_user][4] }}"
     <<: &golden_generalize_machine
-      GOLDEN_UUID: "{{ (hostvars['localhost'].proxmox_template_build_vm | default({})).uuid | default('') }}"
+      GOLDEN_UUID: >-
+        {{ claude_vm_golden_build_uuid | default((hostvars['localhost'].proxmox_template_build_vm
+           | default({})).uuid | default('')) }}
       GOLDEN_IN: "{{ 'container' if claude_vm_golden_container is defined else 'a VM' }}"
   changed_when: true
 
