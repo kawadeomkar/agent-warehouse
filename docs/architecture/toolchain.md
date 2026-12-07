@@ -5,7 +5,7 @@ Everything is pinned in `pyproject.toml`, locked with every package it pulls in 
 you bring one (`PYTHON=`, or `python3` as the shell finds it in the checkout when that is a virtualenv), and
 otherwise the checkout's own. The launcher `aw` tells the same answer itself for an activated virtualenv, starting no
 Python for it ([16.3](engine/3-cli.md#163-cli--the-aw-program)). Where just was started in another repository - through an alias such as `alias
-aw='just --justfile ~/agent-warehouse/justfile'`, from a project's own folder - `python3` on `PATH` is never
+warehouse='just --justfile ~/agent-warehouse/justfile'`, from a project's own folder - `python3` on `PATH` is never
 looked at: with that project's virtualenv active it is that project's, and `just install` would put Ansible into it.
 The environment is then `PYTHON`'s, which such an alias can name (`... justfile PYTHON=<yours>/bin/python`), or the
 checkout's own. Where just was started is `STARTED_IN` (the folder it was started in, unless the command line names

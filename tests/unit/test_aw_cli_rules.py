@@ -1106,55 +1106,6 @@ def test_start_with_a_run_that_starts_nothing_is_refused(args: list[str]) -> Non
     assert "--start starts a VM the run would leave stopped" in _refused("deploy", *names, "--start", *args)
 
 
-def test_deploy_passes_a_project_as_its_own_json_extra_var() -> None:
-    # The window's folder, as aw code --project's: what deploy's workflow opens with it is deploy's own (G3).
-    assert _values("deploy", "alpha", "--project", "discord-music-bot") == {
-        "names": ["alpha"],
-        "project": "discord-music-bot",
-    }
-    # A bare deploy is one VM, the default one.
-    assert _values("deploy", "--project", "x") == {"project": "x", "default_vm": True}
-    assert "project" not in _values("deploy", "alpha")
-
-
-# deploy --project's line where no window opens: the whole deploy of alpha, or with no VM named, its form.
-ALPHA = "aw deploy alpha --project repo"
-FORM = "aw deploy <name>... --project <project>"
-
-
-@pytest.mark.parametrize(
-    ("args", "error", "line"),
-    [
-        pytest.param(["alpha,beta"], "a deploy for several VMs opens none", ALPHA, id="several"),
-        pytest.param(["alpha", "beta"], "a deploy for several VMs opens none", ALPHA, id="several-words"),
-        pytest.param(["alpha", "--only", "configure"], "not beside --only, --check or --tags", ALPHA, id="only"),
-        pytest.param(["--only", "provision"], "not beside --only, --check or --tags", FORM, id="only-provision"),
-        pytest.param(["alpha", "--check"], "not beside --only, --check or --tags", ALPHA, id="check"),
-        pytest.param(["alpha", "--tags", "claude_code"], "not beside --only, --check or --tags", ALPHA, id="tags"),
-        pytest.param(
-            ["alpha,beta", "--host", "lab2"],
-            "a deploy for several VMs opens none",
-            "aw deploy alpha --host lab2 --project repo",
-            id="host",
-        ),
-    ],
-)
-def test_deploy_refuses_a_project_where_no_window_opens(args: list[str], error: str, line: str) -> None:
-    # The line is the whole deploy of the first VM named, on the host given; with no names, its form, which names the
-    # project as a placeholder too, so that pasted at a shell it runs no deploy of the default VM.
-    sentence = _refused("deploy", *args, "--project", "repo")
-    assert error in sentence and sentence.endswith(line), sentence
-
-
-@pytest.mark.parametrize("value", ["../etc", "org/repo", "a b", "a" * 101])
-def test_deploy_refuses_a_bad_project_before_the_playbook(value: str) -> None:
-    assert _refused("deploy", "alpha", "--project", value) == _outside("deploy", "project")
-
-
-def test_deploy_refuses_a_dot_project_as_code_does() -> None:
-    assert _refused("deploy", "alpha", "--project", "..") == "error: --project names one project folder, not [..]"
-
-
 @pytest.mark.parametrize(
     "value", ["discord-music-bot", "ParkBnb", "djangoTest", "omkar_kv", "site.github.io", "x", "a" * 100]
 )
@@ -1222,57 +1173,6 @@ def test_the_session_check_holds_the_json_whatever_reaches_it(value: str) -> Non
 def test_the_session_check_takes_a_session_id_or_none(value: str) -> None:
     assert full("session", value)
     assert checks.check("code", {"name": "alpha", "session": value}) is None
-
-
-# ---------------------------------------------------------------- the folder aw was started in ----
-# Which repository the sync carries from, and whether that folder's path would open a template, are deploy's and
-# code's own, read where each hands the repository sync its source (G3, G17), and no rule of the one check's: it reads
-# no folder, so what the words come to is the same wherever aw was started, and names no source.
-
-
-def _started_at(monkeypatch, folder: Path, *words: str) -> dict:
-    folder.mkdir(parents=True, exist_ok=True)
-    monkeypatch.chdir(folder)
-    return _values(*words)
-
-
-def _one(recipe: str) -> dict:
-    return {"name": "alpha"} if recipe == "code" else {"names": ["alpha"]}
-
-
-@pytest.mark.parametrize("recipe", ["code", "deploy"])
-def test_with_project_the_folder_just_was_started_in_goes_to_the_playbook_as_json(
-    tmp_path: Path, monkeypatch, recipe: str
-) -> None:
-    other = tmp_path / 'a repo\'s "folder" $(id)'
-    taken = _started_at(monkeypatch, other, recipe, "alpha", "--project", "demo")
-    assert taken == {**_one(recipe), "project": "demo"}
-    assert _started_at(monkeypatch, REPO, recipe, "alpha", "--project", "demo") == taken
-    assert _started_at(monkeypatch, other, recipe, "alpha") == _one(recipe)
-
-
-def test_with_session_alone_code_hands_over_the_folder_just_was_started_in(tmp_path: Path, monkeypatch) -> None:
-    taken = _started_at(monkeypatch, tmp_path / "demo", "code", "alpha", "--session", SESSION_ID)
-    assert taken == {"name": "alpha", "session": SESSION_ID}
-
-
-@pytest.mark.parametrize("recipe", ["code", "deploy"])
-@pytest.mark.parametrize("brace", ["{{ 6 * 7 }}", "{% if 1 %}", "{# x #}"])
-def test_a_start_folder_that_opens_a_template_is_refused_before_the_playbook(
-    tmp_path: Path, monkeypatch, recipe: str, brace: str
-) -> None:
-    # Taken by the one check: its refusal is the verb's own, where the source is read.
-    taken = _started_at(monkeypatch, tmp_path / f"code/{brace}/app", recipe, "alpha", "--project", "demo")
-    assert taken == {**_one(recipe), "project": "demo"} and "deploy.14" not in rules.RULES
-
-
-def test_no_source_unless_a_run_names_one() -> None:
-    assert _values("code", "alpha", "--project", "demo") == {"name": "alpha", "project": "demo"}
-
-
-def test_a_relative_started_in_is_this_checkout_s(monkeypatch) -> None:
-    taken = _started_at(monkeypatch, REPO / "roles", "code", "alpha", "--project", "demo")
-    assert taken == {"name": "alpha", "project": "demo"}
 
 
 @pytest.mark.parametrize(

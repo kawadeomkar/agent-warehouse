@@ -3,17 +3,16 @@ registry.py; docs/architecture/engine.md §16.9).
 
 Every setting today's example documents (inventory/group_vars/all/local.yml.example, read by its own rule,
 lib/claude_vm/wiring.py's parse_example) has exactly one row, but the five older names and the five the engine keeps
-elsewhere or has no use for, which have none, each named with where it went, and today's repository sync's four, which
-have none yet (REPO_SYNC): a setting added to the example without a row fails here by its name. Each row's type and
-choices are the argument spec's of the role variable it feeds (lib/claude_vm/wiring.py's set_by), or, for a setting that
-feeds none, its literal default's type and the choices today's checks hold it to (lib/claude_vm/catalogue.py's CHOICES);
-every literal default equals today's, and each default that is an expression today is the literal or the function this
-file names for it; each row's group is the role today's just settings gives it; and a setting each host sets for itself
-today (lib/claude_vm/hosts/kinds.py) is each host's own. A row names a secret where the role variable it feeds is no_log
-today, and is made from the machine's name where today's default is; the rows an agent may change are today's server's
-ALLOWED, with VALUES' rule, and every name of ALLOWED and REFUSED is a row but the ten and REPO_SYNC's four
-(lib/claude_vm/mcp/confirm.py); and the settings the engine adds that stand for today's variables keep their types,
-defaults and groups, run_forks ansible.cfg's forks.
+elsewhere or has no use for, which have none, each named with where it went: a setting added to the example without a
+row fails here by its name. Each row's type and choices are the argument spec's of the role variable it feeds
+(lib/claude_vm/wiring.py's set_by), or, for a setting that feeds none, its literal default's type and the choices
+today's checks hold it to (lib/claude_vm/catalogue.py's CHOICES); every literal default equals today's, and each
+default that is an expression today is the literal or the function this file names for it; each row's group is the
+role today's just settings gives it; and a setting each host sets for itself today (lib/claude_vm/hosts/kinds.py) is
+each host's own. A row names a secret where the role variable it feeds is no_log today, and is made from the machine's
+name where today's default is; the rows an agent may change are today's server's ALLOWED, with VALUES' rule, and every
+name of ALLOWED and REFUSED is a row but the ten (lib/claude_vm/mcp/confirm.py); and the settings the engine adds
+that stand for today's variables keep their types, defaults and groups, run_forks ansible.cfg's forks.
 """
 
 from __future__ import annotations

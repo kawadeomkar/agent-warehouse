@@ -6,10 +6,10 @@ it sets for itself and a value of its own; a value of the fleet's (vm_cores 4, t
 computer's, and a row that may hold a secret holding a made-up one; and a vault, with its key, that holds each host's
 token and a made-up GitHub token. Each form: the usage and its JSON; every role's group, holding every option its spec
 lists, as today's settings <role> does; a name, its value, its file and the line that changes it; --all, every row,
-each name of today's documented settings with a row (but the repository sync's four, which have none yet) and each of
-the vault's, set or not set, and every key today's JSON promises; --changed; --host. No made-up secret is in anything
-any form prints. The vault is opened by --all alone, and once, and a vault it cannot open is one note. A run of tools/aw
-for each form starts no child, with stand-ins that refuse for ansible-playbook and ssh first on PATH.
+each name of today's documented settings with a row and each of the vault's, set or not set, and every key today's
+JSON promises; --changed; --host. No made-up secret is in anything any form prints. The vault is opened by --all alone,
+and once, and a vault it cannot open is one note. A run of tools/aw for each form starts no child, with stand-ins that
+refuse for ansible-playbook and ssh first on PATH.
 
 The writes, each of the tests of test_settings.py that holds today's --value and --reset run against the new verb: a
 value takes its place in the file of its home and the same again changes nothing; a write waits while another writer

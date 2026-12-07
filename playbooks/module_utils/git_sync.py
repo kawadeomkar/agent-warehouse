@@ -22,9 +22,9 @@ from ansible.module_utils.git_checkouts import COMMIT, GIT_ENV, USERINFO
 # Tier 0, never, and nothing overrides it: what would hand a VM this project's own secrets or this machine's records,
 # in .gitignore syntax. The patterns of tests/check_no_local_files.sh, less five - docs/, which is what a sync is
 # asked for; .env and *.log, which are tier 1; and Claude Code's .claude/settings.local.json, which a sync carries,
-# and .claude/worktrees/, which it leaves as repositories - and with all of .cache/, where the guard names six paths,
-# and the new engine's .aw/. Applied to every repository: the names are specific, and a fork or a copy of this project
-# is covered without being recognised. tests/unit/test_repo_sync.py holds the two lists together over the same names.
+# and .claude/worktrees/, which it leaves as repositories - and with all of .cache/, where the guard names six paths.
+# Applied to every repository: the names are specific, and a fork or a copy of this project is covered without being
+# recognised. tests/unit/test_repo_sync.py holds the two lists together over the same names.
 NEVER = (
     ".vault_pass*",
     "**/group_vars/**/local*",

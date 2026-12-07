@@ -20,10 +20,10 @@ character but the line's end and no expression, and never typed, the refusal nam
 
 Until the cutover, today's tools/settings is run as a child, against an inventory made from the example files, with a
 home and a collections path of its own: every name it lets a person set (its change starts with its own command) is
-taken here, as a row or as an option passed through, but the ten of today's settings the table has no row for, the
-options left out by name and the repository sync's four, which the test names; every option it writes through another
-setting is refused here through that setting's row; and every name it refuses is no option here, refused for today's
-reason. After the cutover the same test reads the roles' specs alone.
+taken here, as a row or as an option passed through, but the ten of today's settings the table has no row for and the
+options left out by name, which the test names; every option it writes through another setting is refused here
+through that setting's row; and every name it refuses is no option here, refused for today's reason. After the cutover
+the same test reads the roles' specs alone.
 """
 
 from __future__ import annotations
