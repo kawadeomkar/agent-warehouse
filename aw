@@ -15,7 +15,8 @@
 # hook, as just init puts it. It runs in three cases and no other: by itself, once, where the checkout's own
 # environment does not exist yet, which no run can be under way from (said on standard error, before the program, with
 # the folder it has one in where only XDG_DATA_HOME moved it);
-# for aw install --lock, which writes uv.lock and needs no environment; and for --install-env, the one word of the
+# for aw install --lock, which writes uv.lock and needs no environment, handing uv lock the Python pick chose, else one
+# of uv's own, so that uv never searches PATH for one; and for --install-env, the one word of the
 # launcher's own, which aw install's run passes it as a child that carries its job's marker (AGENT_WAREHOUSE_JOB). It
 # never installs into a virtualenv of your own unasked: where one lacks the packages, the program names aw install.
 # It writes the bytecode of the environment (uv's UV_COMPILE_BYTECODE) and of the checkout's lib/claude_vm
@@ -182,13 +183,28 @@ pick() {
 # exactly the lock's, on a Python uv downloads - each with its bytecode; then git's pre-commit hook, and
 # last lib/claude_vm compiled.
 install_env() {
+  # Where aw was started, asked before it goes to the checkout's top, which would answer this.
+  elsewhere || :
   cd "$checkout"
   command -v "$uv" >/dev/null 2>&1 || {
     printf '%s\n' "error: no $uv: install uv (https://docs.astral.sh/uv/getting-started/installation/), or name it with UV=" >&2
     exit 1
   }
+  # uv lock is handed its Python, the one pick chose or one of uv's own, since a uv lock left to find one starts each
+  # python3 on PATH it meets, another project's virtualenv among them, wherever uv has none of its own (§16.3).
   if [ "${1:-}" = --lock ]; then
-    UV_PYTHON_DOWNLOADS=never "$uv" lock
+    pick
+    if [ -n "$python" ] && [ -f "$python" ] && [ -x "$python" ]; then
+      UV_PYTHON_DOWNLOADS=never "$uv" lock --python "$python"
+    elif [ "$kind" = managed ] && UV_PYTHON_DOWNLOADS=never "$uv" python find --managed-python --system >/dev/null 2>&1; then
+      UV_PYTHON_DOWNLOADS=never "$uv" lock --managed-python
+    elif [ "$kind" = managed ]; then
+      printf '%s\n' "error: this checkout has no Python environment yet and uv has no Python of its own, so uv lock has none to run, and it never looks for one on PATH: run $(program) install, which makes this checkout's own, then $(program) install --lock again, or set PYTHON to a virtualenv of this project's" >&2
+      exit 1
+    else
+      printf '%s\n' "error: the Python $named cannot be run: set PYTHON to a virtualenv's python, or leave it unset and aw makes this checkout's own" >&2
+      exit 1
+    fi
     return
   fi
   pick
@@ -273,8 +289,6 @@ if [ "${1:-}" = --install-env ]; then
     exit 1
   fi
   shift
-  # Where aw install was started, which its run starts this step in, asked before install_env goes to the checkout.
-  elsewhere || :
   (install_env "$@")
   exit 0
 fi
