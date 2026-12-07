@@ -251,16 +251,23 @@ class Interrupts:
         self.came = False
         try:
             if threading.current_thread() is threading.main_thread():
-                for name in self.SIGNALS:
-                    number = getattr(signal, name)
-                    if (previous := signal.getsignal(number)) is not signal.SIG_IGN:
-                        self.found[number] = previous
-                        signal.signal(number, self._handled)
+                self._set()
             yield self
         finally:
             while self.found:
                 number, handler = self.found.popitem()
                 signal.signal(number, signal.SIG_DFL if handler is None else handler)
+
+    def _set(self) -> None:
+        """The handler set for each of SIGNALS not ignored, the one found kept first: a function of its own, so a raise
+        at its loop's back edge comes out at taken()'s call, which its try covers (engine.md §16.8)."""
+        import signal
+
+        for name in self.SIGNALS:
+            number = getattr(signal, name)
+            if (previous := signal.getsignal(number)) is not signal.SIG_IGN:
+                self.found[number] = previous
+                signal.signal(number, self._handled)
 
     def _handled(self, signum: int, _frame: object) -> None:
         if self.holding:
@@ -279,9 +286,9 @@ class Interrupts:
         try:
             yield
         finally:
-            self.let_go()
+            self.ended()
 
-    def let_go(self) -> None:
+    def ended(self) -> None:
         """A hold ended: the first signal noted under it raised, where no hold is left."""
         self.holding -= 1
         if not self.holding and self.noted:
@@ -327,7 +334,7 @@ def staged(home: paths.Home, found: Export) -> Iterator[paths.Home]:
             if handle is not None:
                 locks.folder_let_go(handle)
         finally:
-            INTERRUPTS.let_go()
+            INTERRUPTS.ended()
 
 
 def _taken_out(folder: Path | None, missing: Sequence[Path]) -> None:
