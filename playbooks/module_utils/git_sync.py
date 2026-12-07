@@ -21,9 +21,9 @@ from ansible.module_utils.git_checkouts import COMMIT, GIT_ENV, USERINFO
 
 # Tier 0, never, and nothing overrides it: what would hand a VM this project's own secrets or this machine's records,
 # in .gitignore syntax. The patterns of tests/check_no_local_files.sh, less three - docs/, which is what a sync is
-# asked for, and .env and *.log, which are tier 1 - and with all of .cache/, where the guard names six paths. Applied
-# to every repository: the names are specific, and a fork or a copy of this project is covered without being
-# recognised. tests/unit/test_repo_sync.py holds the two lists together over the same names.
+# asked for, and .env and *.log, which are tier 1 - and with all of .cache/, where the guard names six paths, and the
+# new engine's .aw/. Applied to every repository: the names are specific, and a fork or a copy of this project is
+# covered without being recognised. tests/unit/test_repo_sync.py holds the two lists together over the same names.
 NEVER = (
     ".vault_pass*",
     "**/group_vars/**/local*",
@@ -53,6 +53,7 @@ NEVER = (
     ".sessions/",
     ".logs/",
     ".cache/",
+    ".aw/",
 )
 # Tier 1, left file by file unless the repository's .worktreeinclude names it - the file Claude Code reads to decide
 # which ignored files a new worktree gets: credentials by their names, and derived trees, which are large and, built
