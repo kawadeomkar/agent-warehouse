@@ -125,8 +125,8 @@ def test_xdist_puts_each_group_in_its_tests_ids_and_on_one_worker(tmp_path) -> N
     (tmp_path / "test_grouped.py").write_text(GROUPED)
     env = {name: value for name, value in os.environ.items() if not name.startswith("PYTEST")}
     result = subprocess.run(
-        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-o", "addopts=", "-n", "2", "--dist", "loadgroup"]
-        + ["--basetemp", str(tmp_path / "basetemp"), "--color=no", "-v", "test_grouped.py"],
+        pytest_command(tmp_path, "-o", "addopts=", "-n", "2", "--dist", "loadgroup")
+        + ["--color=no", "-v", "test_grouped.py"],
         cwd=tmp_path,
         env=env,
         capture_output=True,

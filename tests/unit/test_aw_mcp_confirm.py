@@ -23,6 +23,7 @@ from pathlib import Path
 
 import pytest
 from harness import REPO
+from test_aw_fleet_registry_today import REPO_SYNC
 from test_aw_mcp_jobs import CLAUDE_CODE, SERVER, STANDIN, World, made_world
 
 from claude_vm.cli import mcp_runs
@@ -309,7 +310,8 @@ def test_the_rows_an_agent_may_ask_for_are_today_s_allowed_and_no_other_name(hom
     paths.fleet_dir(paths.home(REPO)).mkdir(parents=True)
     read = _read()
     allowed = {each.name for each in registry.rows() if read.agent(each.name)["may"]}
-    assert allowed == set(confirm.ALLOWED)
+    # But today's repository sync's three, which have no row yet (test_aw_fleet_registry_today.py's REPO_SYNC).
+    assert allowed == set(confirm.ALLOWED) - set(REPO_SYNC)
     rule = read.agent("claude_code_version")["values"]
     pattern, said = confirm.VALUES["claude_code_version"]
     assert rule == {"pattern": pattern.pattern, "said": said}
