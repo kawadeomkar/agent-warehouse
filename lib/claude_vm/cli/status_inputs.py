@@ -342,7 +342,7 @@ def _vm(
             "balloon": _count(value["vm_memory_min_mb"]),
             "onboot": True,
             "disk": value["vm_disk_size"],
-            "ciuser": user,
+            "ciuser": value.get("vm_automation_user") or user,
             "ipconfig0": value["vm_ipconfig"],
             "nameserver": _listed(value["vm_nameservers"]),
             "searchdomain": value["vm_searchdomain"],

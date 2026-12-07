@@ -493,34 +493,61 @@ def _logins(machine: Machine, since: int) -> list[tuple[str, str]]:
 def test_an_automation_account_is_cloud_init_s_and_layer_1_s_login_and_the_person_s_the_rest_s(
     made, job, heard, swapped, monkeypatch
 ) -> None:
-    """Card F23: with vm_automation_user set, the create sends it as ciuser and takes the host key logged in as it;
-    configure's layer 1 logs in as it, the home, the alias and layer 2 as vm_user; and --remove-key goes to each
-    account, refused only where none holds the key (keys.NotHeld)."""
+    """Card F23: with vm_automation_user set, the create sends it as ciuser, takes the host key logged in as it, and
+    records it; a run whose setting names another account than the record is refused, naming both (review 357's H2);
+    configure's layer 1 logs in as it, and layer 2's steps, the VPN's join, the home and the alias as vm_user (H5); and
+    --remove-key goes to each account, refused where none holds the key (keys.NotHeld)."""
     where = paths.home(REPO)
-    overrides.set(where, "vm_automation_user", "aw", None, overrides.read(where, None).fleet.digest)
+    digest = overrides.set(where, "vm_automation_user", "aw", None, overrides.read(where, None).fleet.digest)
     machine = made.stand_in("m0", FIRST)
     also_takes(made.root, machine, "aw")
     _ok(made.deploy("delta"))
-    assert made.config(FIRST)["ciuser"] == "aw"
+    assert (made.config(FIRST)["ciuser"], made.record(FIRST).automation) == ("aw", "aw")
     assert {who for who, _ in _logins(machine, 0)} == {"aw"}
     swapped.machines[machine.identity] = machine
+    ran: list[tuple[str, tuple[str, ...]]] = []
+    aliased: list[str] = []
+    holding: set[str] = set()
     taken: list[str] = []
+
+    async def steps(self, reached, done) -> None:
+        ran.append((reached.account, tuple(each.name for each in done)))
+
+    async def alias(self, reached) -> None:
+        aliased.append(reached.account)
 
     async def remove(job, target, fingerprint, **given):
         taken.append(target.account)
-        if target.account == "dev":
-            raise keys.NotHeld("no line holds it")
+        if target.account not in holding:
+            raise keys.NotHeld(f"no line of ~/.ssh/authorized_keys on delta holds the key {fingerprint}")
         return keys.Removed(fingerprint, 1)
 
+    monkeypatch.setattr(configure.Configuring, "_steps", steps)
+    monkeypatch.setattr(configure.Configuring, "_alias", alias)
     monkeypatch.setattr(keys, "remove", remove)
-    calls = len(machine.calls())
     plan = _plan_of(["deploy", "delta", "--only", "configure", "--remove-key", REMOVED])
+    # The setting unset after the VM was made with aw: the create and configure refuse it, reaching nothing.
+    digest = overrides.unset(where, "vm_automation_user", None, digest)
+    calls = len(machine.calls())
+    moved = "delta was made with the automation account aw, and vm_automation_user names none"
+    again = made.deploy("delta")
+    assert again.returncode != 0 and moved in " ".join(again.stdout.split()), again.stdout
+    [done] = _configured(("delta",), plan, job)
+    assert done.outcome == "failed" and moved in _ends(heard)[-1][1] and len(machine.calls()) == calls
+    overrides.set(where, "vm_automation_user", "aw", None, digest)
+    # Neither account holds the key: refused, after both were asked.
+    [done] = _configured(("delta",), plan, job)
+    assert done.outcome == "failed" and f"holds the key {REMOVED}" in _ends(heard)[-1][1] and taken == ["dev", "aw"]
+    assert not swapped.calls
+    holding.add("aw")
+    calls = len(machine.calls())
     [done] = _configured(("delta",), plan, job)
     assert done.outcome == "succeeded", _reports(heard)
     [call] = swapped.calls
-    assert call["target"].account == "aw" and taken == ["dev", "aw"]
+    assert call["target"].account == "aw" and taken == ["dev", "aw", "dev", "aw"]
+    # Layer 2's two parts, then the VPN's join, each as the person; and the alias.
+    assert [who for who, _ in ran] == ["dev", "dev", "dev"] and aliased == ["dev"]
     logins = _logins(machine, calls)
-    assert {who for who, _ in logins} == {"aw", "dev"}
     assert {who for who, words in logins if "getent passwd dev" in words} == {"dev"}
 
 

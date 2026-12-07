@@ -61,12 +61,13 @@ __all__ = ["IMAGES", "Copy", "Record", "TooLong", "Unreadable", "image", "label"
 @dataclasses.dataclass(frozen=True)
 class Record:
     """A VM's record: what it is of (kind), the SMBIOS UUID it was written for, the name the run asked for, the stage,
-    whether its first start went well (provisioned), whether its SSH host key was filed (keyed), its own list of
-    repositories (None where it follows the fleet's setting, () where its list names none), the size it was created with
-    (cores, memory, disk, each where the run gave one), a template's build, the digest of the image it was made from, a
-    template's image's URL and the packages put into it, a golden's or a build VM's key and when it was built, the VPNs
-    a login of which was seen on it (joined), the digests it last converged to and of what was read then (present), an
-    agent's run's mark, and the run on it now (job). A text left "", a build left None and a list () go unwritten."""
+    whether its first start went well (provisioned), whether its SSH host key was filed (keyed), the automation account
+    it was made with ("" for none), its own list of repositories (None where it follows the fleet's setting, () where
+    its list names none), the size it was created with (cores, memory, disk, each where the run gave one), a template's
+    build, the digest of the image it was made from, a template's image's URL and the packages put into it, a golden's
+    or a build VM's key and when it was built, the VPNs a login of which was seen on it (joined), the digests it last
+    converged to and of what was read then (present), an agent's run's mark, and the run on it now (job). A text left
+    "", a build left None and a list () go unwritten."""
 
     kind: str
     uuid: str = ""
@@ -74,6 +75,7 @@ class Record:
     stage: str = ""
     provisioned: bool = False
     keyed: bool = False
+    automation: str = ""
     repositories: tuple[str, ...] | None = None
     cores: int | None = None
     memory: str = ""
@@ -128,6 +130,7 @@ class Record:
             "stage": self.stage or None,
             "provisioned": block.YES if self.provisioned else None,
             "keyed": block.YES if self.keyed else None,
+            "automation": self.automation or None,
             "repositories": self.repositories,
             "cores": None if self.cores is None else str(self.cores),
             "memory": self.memory or None,
@@ -161,6 +164,7 @@ class Record:
             stage=str(fields.get("stage", "")),
             provisioned=fields.get("provisioned") == block.YES,
             keyed=fields.get("keyed") == block.YES,
+            automation=str(fields.get("automation", "")),
             repositories=_names(fields.get("repositories")),
             cores=None if cores is None else int(cores),
             memory=str(fields.get("memory", "")),

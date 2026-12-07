@@ -63,6 +63,7 @@ WHOLE = Record(
     stage="finished",
     provisioned=True,
     keyed=True,
+    automation="aw",
     repositories=("my-app", "my_lib.2"),
     cores=8,
     memory="16G",
@@ -342,6 +343,10 @@ def test_writing_the_list_changes_that_line_alone() -> None:
         ({"job": "a‮b"}, "job"),
         ({"job": "3f9a0c1e7b2d4a58 pid 4242 on laptop"}, "job is a job's ID, with the run's computer"),
         ({"repositories": ("../x",)}, "repositories"),
+        # Card F23: the automation account, as vm_automation_user's rule takes one.
+        ({"automation": "root"}, "automation is an account's name"),
+        ({"automation": "ALL"}, "automation is an account's name"),
+        ({"automation": "ci.bot"}, "automation is an account's name"),
     ],
 )
 def test_a_record_holds_each_field_to_what_it_may_be(changes: dict, said: str) -> None:
@@ -434,6 +439,8 @@ REFUSED_LINES = [
     "packages: vim,vim",
     "joined: wireguard",
     "joined: tailscale,tailscale",
+    "automation: root",
+    "automation: AW",
 ]
 
 

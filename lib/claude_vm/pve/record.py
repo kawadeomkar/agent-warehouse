@@ -76,11 +76,11 @@ _BEGIN = re.compile(r"agent-warehouse record \(format ([^()]*)\)")
 END = "end of agent-warehouse record"
 # The fields of format 1, in the order render writes them: what the record is of; the SMBIOS UUID of the VM it was
 # written for (none in the first form a clone carries); the name the run asked for; the stage; whether the first start
-# went well (today's removal of the unfinished tag); that its host key was filed (keyed); its own repositories; the
-# size it was created with, each part where the run gave one; the version of the build steps a template was built by;
-# the digest of the image it was made from, the URL that image was fetched from and the packages put into it, which a
-# template's configuration cannot show (pve/template.py judges them); the VPNs a login of which was seen on it; the
-# digests it last converged to and of what was read then (present); an agent's run's mark; and the run on it, as info.
+# went well (today's removal of the unfinished tag); that its host key was filed (keyed); its automation account; its
+# own repositories; the size it was created with, each part where the run gave one; the version of the build steps a
+# template was built by; the digest of the image it was made from, the URL that image was fetched from and the packages
+# put into it, which a template's configuration cannot show; the VPNs a login of which was seen on it; the digests it
+# last converged to and of what was read then (present); an agent's run's mark; and the run on it, as info.
 FIELDS = (
     "kind",
     "uuid",
@@ -88,6 +88,7 @@ FIELDS = (
     "stage",
     "provisioned",
     "keyed",
+    "automation",
     "repositories",
     "cores",
     "memory",
@@ -118,6 +119,8 @@ WORDS = {"kind": KINDS, "stage": STAGES}
 # A repository's name on a VM's own list: today's rule, as lib/claude_vm/proxmox.py's _REPO_NAME_RE holds one, and
 # each name of the command line's repos pattern (schema/patterns.py), which a test holds both equal to.
 REPOSITORY = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}")
+# §16.10
+AUTOMATION = re.compile(r"(?!root\Z)[a-z_][a-z0-9_-]{0,31}\Z")
 # A VM's identity as Proxmox gives it in smbios1 (proxmox.smbios_uuid): lower case, 8-4-4-4-12.
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 # A SHA-256 digest in lower-case hex: an image's, what a VM last converged to and what was read of it then.
@@ -304,6 +307,8 @@ def _form(field: str, text: str) -> str:
         return "the record's uuid is a VM's SMBIOS UUID, in lower case"
     if field == "name" and text and not (full("vm_name", text) and "," not in text):
         return "the record's name is one VM's name"
+    if field == "automation" and text and not AUTOMATION.match(text):
+        return "the record's automation is an account's name other than root, lower case, at most 32 characters"
     if field == "cores" and not (text and full("cores", text)):
         return "the record's cores are a whole number from 1 to 999"
     if field == "memory" and text and not full("memory", text):

@@ -92,7 +92,7 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             sha256="07abdbdac4ab97662c7054ebecb143db82849a5f3cb4072efe499e5a72e8dc8c"
         ),
         "roles/common/tasks/main.yml": Read(
-            sha256="46ffba0a55f79a31b9349938c010c1c35998af95f5f8f00010035de99f43819f",
+            sha256="9425e2587b7095c5540b4e4f0cbe86178d306bcaf6224bddbb3f29e7d4d2a98c",
             paths=("/etc/hostname",),
             account=True,
         ),
@@ -118,7 +118,7 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             accounts=("{common_automation_user}",),
         ),
         "roles/common/tasks/sudo.yml": Read(
-            sha256="4811a60206961e9a2f822f26842d5eed091681ddf50649bafee9d55b641ec0c8",
+            sha256="c18260a35932da2774dc1cb04996cf2278a255ee3b39baa8c1a48b2cd0fa2abe",
             paths=("/etc/sudoers", "/etc/sudoers.d/*", "/etc/cloud/cloud.cfg.d/*"),
             child=(PASSWORDLESS, False),
         ),

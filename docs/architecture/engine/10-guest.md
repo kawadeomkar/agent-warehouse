@@ -603,24 +603,33 @@ machine's switches, and the `system` scenario converges its container under the 
 `sshd_config.d` with the `15-` and `20-` drop-ins alone.
 
 **The automation account** (card F23, the add-on's: its one use is L19's, the fleet key on it alone). The setting
-`vm_automation_user` (16.9; empty by default, an account's name but `root` where set) names an account of the
-product's own beside the person's, `vm_user`. Where it is set, the create's settings call sends it as cloud-init's user
-(`ciuser`), with `vm_ssh_public_keys`, and takes the VM's host key at first use logged in as it; configure reaches the
-VM as it for layer 1 (the generated inventory's `ansible_user`), for the probe of what a machine should be, and for a
-key taken off; and as `vm_user` for the rest: layer 2's steps and the VPN's join, the home and the alias, after layer 1
-has made `vm_user`'s account. The editor and the sign-ins log in as `vm_user`, as they always do. `--remove-key` takes
-the key off each account (the person's first), refused only where neither holds it (`keys.NotHeld`). In the play,
-`wiring` makes `common_automation_user` of the setting and refuses one that is `vm_user`; `common` makes the account as
-it makes `common_user` (`user.yml` and `keys.yml` act on `common_account`, `common_user` unless an include names the
-automation account), with the same shell, groups and key list, under the same switches (`common_manage_user`), and
-gives it a passwordless rule of its own (`/etc/sudoers.d/90-<it>`, under `common_manage_sudo`) whatever
-`common_user_passwordless_sudo` says, which takes away only `common_user`'s. With the role's default, `""`, every task
-does what it did. A machine's profile lays none and holds that whatever a layer says (`FIXED`): layer 1 makes no
-account on a machine (J2), and its keys would have no account to go to. The probe reads the second account's entry
-(`desired.Read`'s `accounts`, the helper's `present` given `accounts`) and its `~<name>/.ssh` beside the person's;
-with none, it is asked what it was. The account is set before the fleet's first VM: a VM keeps the accounts it was made
-with, as it keeps `vm_user`. `tests/unit/test_aw_guest_wiring.py`, `test_aw_configure.py`, `test_aw_desired.py` and
-`test_sudo.py` hold it, and the `system` scenario converges its container with both accounts and logs in as each.
+`vm_automation_user` (16.9; empty by default, else a lower-case name of at most 32 characters, `[a-z_][a-z0-9_-]{0,31}`,
+never `root`, so never `ALL`, an alias or a name with a dot, which sudoers reads otherwise) names an account of the
+product's own beside the person's, `vm_user`. It is root without a password and holds the person's keys: whoever holds
+one of `vm_ssh_public_keys` is root on the VM through it, whatever `common_user_passwordless_sudo` says, so the setting
+is refused while that is false (`wiring.automation`, in the create's checks and the play's variables alike), until L19
+puts the fleet's own key there. Where it is set, the create's settings call sends it as cloud-init's user (`ciuser`),
+with `vm_ssh_public_keys` and the console password where the vault holds one, which is then its password and not
+`vm_user`'s; it takes the VM's host key at first use logged in as it; and it writes it into the VM's record
+(`automation`; no field is none). Status expects it as cloud-init's user. Configure takes the account from the record,
+never the setting, and refuses a VM whose record names another than the setting does, naming both (`wiring.moved`): a VM
+keeps the account it was made with. It reaches the VM as that account for layer 1 (the generated inventory's
+`ansible_user`), for the probe of what a machine should be, and for a key taken off; and as `vm_user` for the rest:
+layer 2's steps and the VPN's join, the home and the alias, after layer 1 has made `vm_user`'s account. The editor and
+the sign-ins log in as `vm_user`, as they always do. `--remove-key` takes the key off each account (the person's first),
+refused only where neither holds it (`keys.NotHeld`). In the play, `wiring` makes `common_automation_user` of the
+setting; `common` refuses, first of all its tasks, a name outside that rule, `common_user`'s, one beside sudo that asks
+a password, and an account the system has for itself (a uid below 1000, or 60000 and above, nobody's among them); it
+makes the account as it makes `common_user` (`user.yml` and `keys.yml` act on `common_account`, `common_user` unless an
+include names the automation account), with the same shell, groups and key list, under the same switches
+(`common_manage_user`), and gives it a passwordless rule of its own (`/etc/sudoers.d/90-<it>`, under
+`common_manage_sudo`). With the role's default, `""`, every task does what it did. A machine's profile lays none and
+holds that whatever a layer says (`FIXED`): layer 1 makes no account on a machine (J2), and its keys would have no
+account to go to. The probe reads the second account's entry (`desired.Read`'s `accounts`, the helper's `present` given
+`accounts`) and its `~<name>/.ssh` beside the person's; with none, it is asked what it was.
+`tests/unit/test_aw_guest_wiring.py`, `test_aw_configure.py`, `test_aw_create.py`, `test_aw_desired.py`,
+`test_aw_status_inputs.py` and `test_sudo.py` hold it, and the `system` scenario converges its container with both
+accounts and logs in as each.
 
 **Layer 1's events.** The product's stdout callback (`guest/ansible/callback_plugins/aw_events.py`) writes each event
 of the play as one line of JSON on the events pipe, whose descriptor `AGENT_WAREHOUSE_EVENTS` names and which it makes

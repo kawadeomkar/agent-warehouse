@@ -29,6 +29,7 @@ import pytest
 import yaml
 from harness import REPO, _every_task, _run
 
+from claude_vm.fleet import registry
 from claude_vm.guest import layer1, system
 
 COMMON = REPO / "roles" / "common"
@@ -146,9 +147,15 @@ def test_off_fails_on_any_rule_that_still_runs_without_a_password() -> None:
     ]
 
 
-def test_the_automation_account_has_a_passwordless_rule_of_its_own_whatever_the_user_s_setting() -> None:
+# The uids an account may have: none, the system's own, a person's, and above Debian's UID_MAX (nobody's 65534).
+UIDS = (None, 0, 33, 999, 1000, 1001, 59999, 60000, 65534)
+
+
+def test_the_automation_account_has_a_rule_of_its_own_and_is_refused_first_where_the_role_cannot_make_it() -> None:
     # Card F23: the second account, set, gets the role's rule in a file of its own name, checked by visudo, outside
-    # the block that takes the user's away, which names only common_user's file and lines; and it is never common_user.
+    # the block that takes the user's away, which names only common_user's file and lines. Before any other task
+    # (review 357's H1, H3, L3), the role refuses a name sudoers or useradd would read otherwise (ALL, an alias, a dot),
+    # root, common_user, one beside sudo that asks a password, and an account the system has for itself.
     tasks = yaml.safe_load(SUDO.read_text())
     granted = _named(tasks, "automation account passwordless sudo")
     assert granted["when"] == "common_automation_user | length > 0" and "block" not in granted
@@ -160,11 +167,30 @@ def test_the_automation_account_has_a_passwordless_rule_of_its_own_whatever_the_
     assert jinja2.Template(template).render(common_account="aw") == "aw ALL=(ALL) NOPASSWD:ALL"
     assert "common_automation_user" not in yaml.safe_dump(_off())
     assert yaml.safe_load((COMMON / "vars" / "main.yml").read_text())["common_account"] == "{{ common_user }}"
-    main = yaml.safe_load((COMMON / "tasks" / "main.yml").read_text())
-    refusal = _named(main, "automation account that is common_user")["ansible.builtin.assert"]
-    assert refusal["that"] == "common_automation_user != common_user"
     defaults = yaml.safe_load((COMMON / "defaults" / "main.yml").read_text())
     assert defaults["common_automation_user"] == ""
+    [refusals, *_] = yaml.safe_load((COMMON / "tasks" / "main.yml").read_text())
+    assert refusals["when"] == "common_automation_user | length > 0"
+    named, read, system = refusals["block"]
+    pattern = r"(?!root\Z)[a-z_][a-z0-9_-]{0,31}\Z"
+    assert named["ansible.builtin.assert"]["that"] == [
+        f"common_automation_user is match('{pattern}')",
+        "common_automation_user != common_user",
+        "common_user_passwordless_sudo | bool",
+    ]
+    assert registry.AUTOMATION_ACCOUNT.pattern == rf"(?:{pattern[:-2]})?\Z"
+    assert read["ansible.builtin.getent"] == {
+        "database": "passwd",
+        "key": "{{ common_automation_user }}",
+        "fail_key": False,
+    }
+    shown = system["ansible.builtin.assert"]["that"]
+    held = jinja2.Environment().compile_expression(shown)
+    found = {uid: {"getent_passwd": {"aw": None if uid is None else ["x", str(uid)]}} for uid in UIDS}
+    taken = {uid: held(ansible_facts=facts, common_automation_user="aw") for uid, facts in found.items()}
+    assert [uid for uid, made in taken.items() if made] == [None, 1000, 1001, 59999]
+    drop_in = _named(_off(), "cloud-init instance from giving the rule back")["ansible.builtin.copy"]["content"]
+    assert drop_in.splitlines()[1] == "# for the person's account (common_user), the default user, its password"
 
 
 def test_docker_off_takes_the_user_out_of_the_docker_group() -> None:

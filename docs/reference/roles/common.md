@@ -20,7 +20,7 @@ What those defaults mean for the VM: [What the VM trusts](../../guides/what-the-
 | `common_user_password` | str | `""` | The password sudo asks common_user for when common_user_passwordless_sudo is false, set by the role. A secret: never logged. Set through `vault_vm_password` in vault.yml. |
 | `common_user_groups_revoked` | list of `str` | `[adm, cdrom, lxd]` | Groups common_user is taken out of when common_user_passwordless_sudo is false, unless common_user_groups lists one. cloud-init gives the user it creates all three. lxd gets LXD from Ubuntu's lxd-installer on first use, root wherever snapd runs; cdrom reads the cloud-init drive, which holds the password's hash; adm reads every system log. |
 | `common_user_ssh_public_keys` | list of `str` | `[]` | Public keys added to common_user's authorized_keys, and to common_automation_user's where it is set. Keys already there are kept. Set through `vm_ssh_public_keys` in local.yml. |
-| `common_automation_user` | str | `""` | An account of the product's own beside common_user, which the playbooks may log in as, or "" (the default) for none. It is never common_user. Made as common_user is (common_manage_user), with the same shell, groups and keys, and given a passwordless sudo rule of its own (common_manage_sudo), whatever common_user_passwordless_sudo says. |
+| `common_automation_user` | str | `""` | An account of the product's own beside common_user, which the playbooks may log in as, or "" (the default) for none. A lower-case name of at most 32 characters, never root, common_user or an account the system has for itself. Made as common_user is (common_manage_user), with the same shell, groups and keys, and given a passwordless sudo rule of its own (common_manage_sudo), so it is root without a password to whoever holds those keys. Refused while common_user_passwordless_sudo is false. |
 | `common_timezone` | str | `Etc/UTC` | Timezone name from /usr/share/zoneinfo, such as Europe/Berlin, linked to /etc/localtime. |
 | `common_manage_hostname` | bool | `true` | Set the hostname to common_hostname. Never done in a container (common_container_virt_types). |
 | `common_manage_user` | bool | `true` | Give common_user its shell and groups, making the account where it is missing. Off on a machine of the person's own, whose account is kept as it is. |
@@ -94,11 +94,14 @@ each file. Generated from the task files, so a task added, renamed or removed sh
 
 | Task | Module | When |
 |---|---|---|
+| Refuse an automation account the role cannot make | block | <code>common_automation_user &#124; length > 0</code> |
+| &emsp;Refuse an automation account by its name, or beside sudo that asks a password | `ansible.builtin.assert` |  |
+| &emsp;Read the automation account, where it is there | `ansible.builtin.getent` |  |
+| &emsp;Refuse an automation account the system has for itself | `ansible.builtin.assert` |  |
 | Move this role's files from their 1.x names | `ansible.builtin.include_tasks` |  |
 | Configure apt, and bring the packages up to date | `ansible.builtin.include_tasks` |  |
 | Set the timezone | `ansible.builtin.include_tasks` | <code>common_manage_timezone &#124; bool</code> |
 | Set hostname | `ansible.builtin.hostname` | <code>common_manage_hostname and ansible_facts['virtualization_type'] not in common_container_virt_types</code> |
-| Refuse an automation account that is common_user | `ansible.builtin.assert` | <code>common_automation_user &#124; length > 0</code> |
 | Create the user | `ansible.builtin.include_tasks` | <code>common_manage_user &#124; bool</code> |
 | Create the automation account | `ansible.builtin.include_tasks` | <code>common_automation_user &#124; length > 0 and common_manage_user &#124; bool</code> |
 | Grant or take away passwordless sudo | `ansible.builtin.include_tasks` | <code>common_manage_sudo &#124; bool</code> |
@@ -123,12 +126,16 @@ classDef importRole stroke:#699ba7,stroke-width:2px;
 classDef includeVars stroke:#8e44ad,stroke-width:2px;
 classDef rescue stroke:#665352,stroke-width:2px;
 
-  Start-->|Include task| Move_this_role_s_files_from_their_1_x_names_names_yml_0[move this role s files from their 1 x names<br>include_task: names yml]:::includeTasks
-  Move_this_role_s_files_from_their_1_x_names_names_yml_0-->|Include task| Configure_apt__and_bring_the_packages_up_to_date_apt_yml_1[configure apt  and bring the packages up to date<br>include_task: apt yml]:::includeTasks
-  Configure_apt__and_bring_the_packages_up_to_date_apt_yml_1-->|Include task| Set_the_timezone_timezone_yml_2[set the timezone<br>When: **common manage timezone   bool**<br>include_task: timezone yml]:::includeTasks
-  Set_the_timezone_timezone_yml_2-->|Task| Set_hostname3[set hostname<br>When: **common manage hostname and ansible facts <br>virtualization type   not in common container virt<br>types**]:::task
-  Set_hostname3-->|Task| Refuse_an_automation_account_that_is_common_user4[refuse an automation account that is common user<br>When: **common automation user   length   0**]:::task
-  Refuse_an_automation_account_that_is_common_user4-->|Include task| Create_the_user_user_yml_5[create the user<br>When: **common manage user   bool**<br>include_task: user yml]:::includeTasks
+  Start-->|Block Start| Refuse_an_automation_account_the_role_cannot_make0_block_start_0[[refuse an automation account the role cannot make<br>When: **common automation user   length   0**]]:::block
+  Refuse_an_automation_account_the_role_cannot_make0_block_start_0-->|Task| Refuse_an_automation_account_by_its_name__or_beside_sudo_that_asks_a_password0[refuse an automation account by its name  or<br>beside sudo that asks a password]:::task
+  Refuse_an_automation_account_by_its_name__or_beside_sudo_that_asks_a_password0-->|Task| Read_the_automation_account__where_it_is_there1[read the automation account  where it is there]:::task
+  Read_the_automation_account__where_it_is_there1-->|Task| Refuse_an_automation_account_the_system_has_for_itself2[refuse an automation account the system has for<br>itself]:::task
+  Refuse_an_automation_account_the_system_has_for_itself2-.->|End of Block| Refuse_an_automation_account_the_role_cannot_make0_block_start_0
+  Refuse_an_automation_account_the_system_has_for_itself2-->|Include task| Move_this_role_s_files_from_their_1_x_names_names_yml_1[move this role s files from their 1 x names<br>include_task: names yml]:::includeTasks
+  Move_this_role_s_files_from_their_1_x_names_names_yml_1-->|Include task| Configure_apt__and_bring_the_packages_up_to_date_apt_yml_2[configure apt  and bring the packages up to date<br>include_task: apt yml]:::includeTasks
+  Configure_apt__and_bring_the_packages_up_to_date_apt_yml_2-->|Include task| Set_the_timezone_timezone_yml_3[set the timezone<br>When: **common manage timezone   bool**<br>include_task: timezone yml]:::includeTasks
+  Set_the_timezone_timezone_yml_3-->|Task| Set_hostname4[set hostname<br>When: **common manage hostname and ansible facts <br>virtualization type   not in common container virt<br>types**]:::task
+  Set_hostname4-->|Include task| Create_the_user_user_yml_5[create the user<br>When: **common manage user   bool**<br>include_task: user yml]:::includeTasks
   Create_the_user_user_yml_5-->|Include task| Create_the_automation_account_user_yml_6[create the automation account<br>When: **common automation user   length   0 and common<br>manage user   bool**<br>include_task: user yml]:::includeTasks
   Create_the_automation_account_user_yml_6-->|Include task| Grant_or_take_away_passwordless_sudo_sudo_yml_7[grant or take away passwordless sudo<br>When: **common manage sudo   bool**<br>include_task: sudo yml]:::includeTasks
   Grant_or_take_away_passwordless_sudo_sudo_yml_7-->|Include task| Authorise_SSH_keys_keys_yml_8[authorise ssh keys<br>include_task: keys yml]:::includeTasks

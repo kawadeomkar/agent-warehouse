@@ -68,7 +68,7 @@ from typing import TYPE_CHECKING
 
 from .. import proxmox
 from ..fleet import overrides, paths
-from ..guest import system
+from ..guest import system, wiring
 from ..pve import agent
 from ..pve import record as block
 from ..pve.answers import Task, VmConfig
@@ -283,10 +283,10 @@ def settings_call(
     values: Mapping[str, object], size: Size, password: Secret | None, kept: Sequence[str] = ()
 ) -> dict[str, object]:
     """The settings call's changes, every one before the first start (today's "Apply hardware and cloud-init
-    settings"): the cloud-init user (vm_automation_user where set, else vm_user) and its keys, its network (DHCP unless
-    a person set an address), the nameservers and the search domain where set, the start at boot, the guest agent, the
-    cores, the memory and its minimum (the balloon) but the parts kept, ciupgrade=0 only where vm_first_boot_upgrade is
-    false, and the console password where the vault holds one, never where it does not. values: the settings."""
+    settings"): the cloud-init user (vm_automation_user where set, else vm_user), its keys and its console password
+    where the vault holds one (the automation account's, then), its network (DHCP unless a person set an address), the
+    nameservers and the search domain where set, the start at boot, the guest agent, the cores, the memory and its
+    minimum (the balloon) but the parts kept, and ciupgrade=0 only where vm_first_boot_upgrade is false."""
     listed = values["vm_ssh_public_keys"] or ()
     assert isinstance(listed, (list, tuple))
     keys = [str(key) for key in listed]
@@ -679,6 +679,10 @@ class Making:
         self.owned, self.created = owned, True
         self.target = await self._read()
 
+    def _automation(self) -> str:
+        """The automation account the VM is made with, as vm_automation_user names it: "" for none."""
+        return str(self.values.get("vm_automation_user") or "")
+
     async def _recorded(self, owned: fleet.Owned) -> None:
         """Step 4's writes on owned: its record at the stage unfinished, then its label."""
         mine = self.mine
@@ -688,6 +692,7 @@ class Making:
             uuid=owned.uuid,
             name=self.name,
             stage="unfinished",
+            automation=self._automation(),
             repositories=self.plan.repos or None,
             made_by_agent=self.plan.made_by_agent,
             job=mine.line(),
@@ -710,6 +715,9 @@ class Making:
         client = self.host.client
         config = await self.call(client.config, target.node, target.vmid, self.host.nic)
         found = target.record
+        moved = wiring.moved(self.name, found.automation, self._automation()) if found is not None else ""
+        if moved:
+            raise Failed(moved)
         force = self.values["proxmox_vm_force_update"] is True
         needs = need_configuration(found, config, force)
         size = self.plan.size
@@ -835,7 +843,7 @@ class Making:
 
         target = self.target
         assert target is not None
-        account = str(self.values.get("vm_automation_user") or "")
+        account = self._automation()
         [base] = await self.route.targets([dataclasses.replace(target, user=account) if account else target])
         keyed, checked = target.record is not None and target.record.keyed, False
         self.step("key")
@@ -1045,6 +1053,13 @@ def reachable(host: fleet.Host) -> None:
     passwordless = host.values.get(system.PASSWORDLESS)
     if passwordless is not None and passwordless.value is False and host.password is None:
         raise fleet.Refused("; ".join(system.unserved({system.PASSWORDLESS: False})))
+    account = host.values.get("vm_automation_user")
+    if account is not None and account.value:
+        sudo = passwordless.value if passwordless is not None else None
+        try:
+            wiring.automation(account.value, host.values["vm_user"].value, sudo)
+        except wiring.Refused as refused:
+            raise fleet.Refused(str(refused)) from None
 
 
 def source_of(host: fleet.Host) -> template.Compared:

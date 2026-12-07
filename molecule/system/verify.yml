@@ -220,6 +220,15 @@
         argv: [pkill, -F, /run/system_verify_sshd.pid]
       changed_when: true
 
+    - name: Take the key to log in with off each account
+      ansible.builtin.lineinfile:
+        path: "{{ ansible_facts.getent_passwd[item][4] }}/.ssh/authorized_keys"
+        line: "{{ system_verify_login_key.content | b64decode | trim }}"
+        state: absent
+      become: true
+      become_user: "{{ item }}"
+      loop: [dev, aw]
+
     - name: Take the key to log in with away
       ansible.builtin.file:
         path: "{{ item }}"

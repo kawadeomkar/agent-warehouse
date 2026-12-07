@@ -413,6 +413,15 @@ def test_a_value_given_for_one_run_outranks_every_file(made) -> None:
     assert status_inputs.load(where, None, status_inputs.Opts(), environ=os.environ)["vm"]["drift"]["cores"] == 4
 
 
+def test_cloud_init_s_user_is_the_automation_account_where_one_is_set(made) -> None:
+    """Card F23: the create sends vm_automation_user, where set, as cloud-init's user (create.settings_call), so status
+    expects it there, and vm_user where none is set."""
+    where = paths.home(REPO)
+    assert status_inputs.load(where, None, status_inputs.Opts(), environ=os.environ)["vm"]["drift"]["ciuser"] == "dev"
+    given = status_inputs.Opts(set=("vm_automation_user=aw",))
+    assert status_inputs.load(where, None, given, environ=os.environ)["vm"]["drift"]["ciuser"] == "aw"
+
+
 @pytest.mark.parametrize(
     ("word", "said"),
     [

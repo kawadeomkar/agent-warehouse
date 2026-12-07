@@ -592,10 +592,10 @@ class Configuring:
 
     async def _change(self, found: record.Record) -> None:
         target = self.target
+        automation = self._automation(found)
         if not target.running:
             await self._start()
         keyed = found.keyed
-        automation = self._automation()
         reached = await self._reach(automation)
         person = reached if not automation else None
         left = await self._left(reached, found)
@@ -704,10 +704,15 @@ class Configuring:
 
     # ------------------------------------------------------------ step 3: reached ----
 
-    def _automation(self) -> str:
-        """The account layer 1 logs in as where it is not the machine's own (vm_automation_user, as the play's
-        variables make it, which a machine's profile lays empty): "" for none."""
-        return str(self._variables(("common",)).get("common_automation_user") or "")
+    def _automation(self, found: record.Record) -> str:
+        """The account layer 1 logs in as where it is not the machine's own: the one the VM's record says it was made
+        with, "" for none; wiring.Refused where the play's variables (vm_automation_user, which a machine's profile
+        lays empty) name another."""
+        named = str(self._variables(("common",))["common_automation_user"])
+        moved = wiring.moved(self.name, found.automation, named)
+        if moved:
+            raise wiring.Refused(moved)
+        return found.automation
 
     async def _reach(self, account: str = "") -> runner.Target:
         """The VM's Target as account (the machine's own where ""), from the route, the hop's master and its own made

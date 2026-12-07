@@ -181,9 +181,9 @@ POOL_NAME = ValueRule(
 PROXMOX_POOL = ValueRule(f"(?:{POOL_NAME.pattern})?", f"a pool's name: {POOL_NAME.said}")
 # test: tests/unit/test_aw_fleet_registry.py::test_the_automation_account_is_an_account_s_name_never_root_or_none
 AUTOMATION_ACCOUNT = ValueRule(
-    r"(?!root\Z)(?:[A-Za-z0-9_][A-Za-z0-9._-]{0,63})?",
-    "an account's name other than root, letters, digits, dots, hyphens and underscores, starting with a letter, a digit"
-    " or an underscore, at most 64 characters, or none",
+    r"(?:(?!root\Z)[a-z_][a-z0-9_-]{0,31})?\Z",
+    "an account's name other than root: lower-case letters, digits, hyphens and underscores, starting with a letter or"
+    " an underscore, at most 32 characters; or none",
 )
 
 
@@ -1267,10 +1267,13 @@ ADDED: tuple[Row, ...] = (
         "str",
         "",
         "proxmox_vm",
-        "An account of the product's own beside vm_user on each VM, which the configure's system layer logs in as: "
-        "cloud-init makes it, with vm_ssh_public_keys and a passwordless sudo rule, and the system layer makes vm_user "
-        "beside it. The alias, the editor and the sign-ins stay vm_user's. Set it before the fleet's first VM: a VM "
-        "keeps the accounts it was made with. Empty (the default): one account, vm_user.",
+        "An account of the product's own beside vm_user on each VM, which the configure's system layer logs in as. It "
+        "is root without a password and holds the person's keys (vm_ssh_public_keys): whoever holds one of them is root"
+        " on the VM through it, whatever common_user_passwordless_sudo says, so it is refused while that is false. "
+        "Cloud-init makes it, and the VM's console password, where the vault holds one, is its own, not vm_user's; the "
+        "system layer makes vm_user beside it. The alias, the editor and the sign-ins stay vm_user's. A VM keeps the "
+        "account it was made with, in its record: a run under another is refused, naming both. A lower-case name of at "
+        "most 32 characters, never root nor vm_user. Empty (the default): one account, vm_user.",
         form=AUTOMATION_ACCOUNT,
     ),
 )

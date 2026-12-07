@@ -40,10 +40,11 @@ argument_specs:
       common_automation_user:
         type: str
         description:
-          - An account of the product's own beside common_user, which the playbooks may log in as, or "" (the default) for none. It
-            is never common_user.
+          - An account of the product's own beside common_user, which the playbooks may log in as, or "" (the default) for none. A
+            lower-case name of at most 32 characters, never root, common_user or an account the system has for itself.
           - Made as common_user is (common_manage_user), with the same shell, groups and keys, and given a passwordless sudo rule
-            of its own (common_manage_sudo), whatever common_user_passwordless_sudo says.
+            of its own (common_manage_sudo), so it is root without a password to whoever holds those keys. Refused while
+            common_user_passwordless_sudo is false.
       common_timezone:
         type: str
         description: Timezone name from /usr/share/zoneinfo, such as Europe/Berlin, linked to /etc/localtime.

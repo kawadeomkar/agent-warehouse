@@ -1,7 +1,7 @@
 ---
-# The automation account's rule, whatever common_user_passwordless_sudo says:
-# the playbooks may become root through it. Only its own file, which nothing
-# below takes away.
+# The automation account's rule: the playbooks become root through it. Only its
+# own file, which nothing below takes away; main.yml refuses the account while
+# common_user_passwordless_sudo is false.
 - name: sudo | Grant the automation account passwordless sudo
   ansible.builtin.template:
     src: sudoers.j2
@@ -123,8 +123,8 @@
       ansible.builtin.copy:
         content: |
           # agent-warehouse (common_user_passwordless_sudo: false): no sudo rule
-          # for the default user, its password never locked, and only the groups
-          # the common role gives it.
+          # for the person's account (common_user), the default user, its password
+          # never locked, and only the groups the common role gives it.
           system_info:
             default_user:
               sudo: null

@@ -91,8 +91,8 @@ def _specs() -> dict[str, dict[str, dict]]:
     }
 
 
-# The road a row the engine adds makes, which today's inventory has none of (card F23): held by its own test, never
-# compared with today's.
+# The road a row the engine adds makes, which today's inventory has none of (card F23): where a case sets its row,
+# the one value that differs from today's.
 NEW_ROAD = {("common_automation_user", "vm_automation_user")}
 # The rows a person gives for one run alone, never in a file.
 RUN_ROWS = frozenset(row.name for row in registry.rows() if row.home == "run")
@@ -415,7 +415,8 @@ def test_a_machine_s_profile_is_the_branch_s_with_its_own_account_and_each_value
 
 def test_the_automation_account_is_its_row_s_on_a_vm_none_on_a_machine_and_never_vm_user(where) -> None:
     """Card F23: common_automation_user is vm_automation_user's, "" by default, which is no second account; a machine
-    has none whatever a layer says, since layer 1 makes no account there (J2); and one named as vm_user is refused."""
+    has none whatever a layer says, since layer 1 makes no account there (J2); one named as vm_user is refused, and so
+    is one while common_user_passwordless_sudo is false (review 357's H3); and a VM's record outranks the setting."""
     assert wiring.role_variables(_settings(where), NAME, ROLES)["common_automation_user"] == ""
     given = _settings(where, ("vm_automation_user=aw",))
     assert wiring.role_variables(given, NAME, ROLES)["common_automation_user"] == "aw"
@@ -423,6 +424,13 @@ def test_the_automation_account_is_its_row_s_on_a_vm_none_on_a_machine_and_never
     assert (machine["common_user"], machine["common_automation_user"]) == ("pi", "")
     with pytest.raises(wiring.Refused, match="vm_automation_user names vm_user's account"):
         wiring.role_variables(_settings(where, ("vm_automation_user=dev",)), NAME, ROLES)
+    off = _settings(where, ("vm_automation_user=aw", "common_user_passwordless_sudo=false"))
+    with pytest.raises(wiring.Refused, match="vm_automation_user is refused while common_user_passwordless_sudo is"):
+        wiring.role_variables(off, NAME, ROLES)
+    assert wiring.automation("", "dev", False) == "" and wiring.moved(NAME, "aw", "aw") == ""
+    assert wiring.moved(NAME, "", "aw").startswith(f"{NAME} was made with no automation account, and")
+    back = wiring.moved(NAME, "aw", "")
+    assert "names none" in back and "vm_automation_user to aw for it" in back
 
 
 @pytest.mark.parametrize(
@@ -665,6 +673,7 @@ ROWS_APART = {
     "dev_tools_install_docker": False,
     "dev_tools_install_gh": False,
     "tailscale_upload_logs": False,
+    "vm_automation_user": "aw",
 }
 # The values for one run, over the fleet's file: a row of the fleet's and the play's own, an option, a fact-made one,
 # and two switches.
@@ -703,8 +712,7 @@ def _case(case: str) -> tuple[dict[str, object], tuple[str, ...]]:
 
 def test_the_cases_set_every_two_rows_the_play_reads_apart(where) -> None:
     sources = [*PLAY.values(), *(source for role in ROLES for source in TABLE[role].values())]
-    new = {row for _, row in NEW_ROAD}
-    rows = sorted({str(source.setting) for source in sources if source.kind in (SETTING, CHOSEN)} - new)
+    rows = sorted({str(source.setting) for source in sources if source.kind in (SETTING, CHOSEN)})
     seen: dict[str, list[str]] = {row: [] for row in rows}
     for case in CASES:
         fleet, run = _case(case)
@@ -730,10 +738,13 @@ def test_the_variables_are_what_ansible_gives_the_roles_from_today_s_inventory(t
     today = _today(tmp_path / "today", local)
     new = _new(tmp_path / "new", where, fleet, run)
     specs = _specs()
+    # The new road alone differs where a case sets its row: today's inventory leaves its variable at the role default.
+    apart = {variable: ("", local[row]) for variable, row in NEW_ROAD if local.get(row)}
     for role in ROLES:
         names = [*PLAY_ROWS, *specs[role]]
         assert sorted(today[role]) == sorted(new[role]) == sorted(names), role
-        assert _differ(today[role], new[role], names) == {}, role
+        assert _differ(today[role], new[role], names) == {name: apart[name] for name in names if name in apart}, role
+    assert case != "rows apart" or apart == {"common_automation_user": ("", "aw")}
     # What was set reached the roles, not their defaults: every value set, and the machine's name.
     given = {name: value for role in ROLES for name, value in new[role].items()}
     assert given["common_hostname"] == NAME

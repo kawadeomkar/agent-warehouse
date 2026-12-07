@@ -1,4 +1,40 @@
 ---
+# The automation account, before anything is changed: a name sudoers and useradd read as one account (no ALL, no
+# alias, no dot), never root nor common_user, never beside sudo that asks a password, which its rule would undo, and
+# never an account the system has for itself (a uid below 1000, or nobody's).
+- name: Refuse an automation account the role cannot make
+  when: common_automation_user | length > 0
+  block:
+    - name: Refuse an automation account by its name, or beside sudo that asks a password
+      ansible.builtin.assert:
+        that:
+          - common_automation_user is match('(?!root\Z)[a-z_][a-z0-9_-]{0,31}\Z')
+          - common_automation_user != common_user
+          - common_user_passwordless_sudo | bool
+        fail_msg: >-
+          common_automation_user is an account's name other than root and common_user ({{ common_user }}): lower-case
+          letters, digits, hyphens and underscores, starting with a letter or an underscore, at most 32 characters;
+          and it is never set while common_user_passwordless_sudo is false, since the account is root without a
+          password and holds the same keys. Nothing was changed.
+        quiet: true
+
+    - name: Read the automation account, where it is there
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ common_automation_user }}"
+        fail_key: false
+
+    - name: Refuse an automation account the system has for itself
+      ansible.builtin.assert:
+        that: >-
+          ansible_facts['getent_passwd'].get(common_automation_user) is none
+          or (ansible_facts['getent_passwd'][common_automation_user][1] | int >= 1000
+              and ansible_facts['getent_passwd'][common_automation_user][1] | int < 60000)
+        fail_msg: >-
+          common_automation_user names {{ common_automation_user }}, an account the system has for itself: the role
+          would give it a login, the keys and passwordless sudo. Name another. Nothing was changed.
+        quiet: true
+
 # Before anything writes them, the files this role keeps by their 1.x names.
 - name: Move this role's files from their 1.x names
   ansible.builtin.include_tasks: names.yml
@@ -16,16 +52,6 @@
   when:
     - common_manage_hostname
     - ansible_facts['virtualization_type'] not in common_container_virt_types
-
-# The automation account takes sudo's file of its name: it is never common_user.
-- name: Refuse an automation account that is common_user
-  ansible.builtin.assert:
-    that: common_automation_user != common_user
-    fail_msg: >-
-      common_automation_user names common_user, {{ common_user }}: the automation account is an account of its own
-      beside it, or "" for none. Nothing was changed.
-    quiet: true
-  when: common_automation_user | length > 0
 
 - name: Create the user
   ansible.builtin.include_tasks: user.yml

@@ -372,9 +372,46 @@ def role_variables(
                 made[variable] = laid[variable]
             elif variable in held:
                 made[variable] = held[variable].value
-    if made.get("common_automation_user") and made.get("common_automation_user") == made.get("common_user"):
-        raise Refused("vm_automation_user names vm_user's account: the automation account is another, or none")
+    automation(made.get("common_automation_user"), made.get("common_user"), made.get("common_user_passwordless_sudo"))
     return copy.deepcopy(made)
+
+
+# §16.10
+SAME = "vm_automation_user names vm_user's account: the automation account is another, or none"
+SUDO_OFF = (
+    "vm_automation_user is refused while common_user_passwordless_sudo is false: the automation account is root without"
+    " a password and holds the person's keys, which would undo it. Unset vm_automation_user, or set"
+    " common_user_passwordless_sudo true"
+)
+MOVED = (
+    "{name} was made with {had}, and vm_automation_user names {now}: a VM keeps the account it was made with, so set"
+    " vm_automation_user to {keep} for it, or make {name} again"
+)
+
+
+def automation(account: object, user: object, passwordless: object) -> str:
+    """The automation account vm_automation_user names, "" for none (§16.10); Refused where it is vm_user's, or
+    while common_user_passwordless_sudo is false."""
+    if not account:
+        return ""
+    if account == user:
+        raise Refused(SAME)
+    if passwordless is False:
+        raise Refused(SUDO_OFF)
+    return str(account)
+
+
+def moved(name: str, had: str, now: str) -> str:
+    """Why a run on the VM name is refused where its record's automation account (had) is not the setting's (now):
+    "" where they are one."""
+    if had == now:
+        return ""
+    return MOVED.format(
+        name=name,
+        had=f"the automation account {had}" if had else "no automation account",
+        now=now or "none",
+        keep=had or '""',
+    )
 
 
 def profile(kind: str, account: str | None = None, own: frozenset[str] = frozenset()) -> dict[str, object]:
