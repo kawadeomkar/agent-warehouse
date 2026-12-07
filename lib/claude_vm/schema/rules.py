@@ -183,14 +183,12 @@ def _window(values: Values, names: list[str]) -> Line:
 
 
 def _project_no_window(values: Values) -> Filled | None:
-    # The window --project names opens only at a whole deploy's end: --only, --check and --tags open none.
     project = _text(values, "project")
     narrowed = any(_on(values, field) for field in ("only", "check", "tags"))
     return {"one": _window(values, _words(values, "names"))} if project and narrowed else None
 
 
 def _project_many(values: Values) -> Filled | None:
-    # A deploy for several VMs opens no window, as today's says of the names joined by commas: the line names the first.
     project = _text(values, "project")
     names = ",".join(_words(values, "names")).split(",")
     return {"one": _window(values, names[:1])} if project and len(names) > 1 else None

@@ -213,7 +213,6 @@ LINES: dict[str, Line] = {
     "mcp": Line("mcp"),
     # deploy --tags' help: beside VM names it means --only configure.
     "tags_beside_names": Line("deploy", {"names": ["alpha"], "tags": "claude_code"}, host_flag=""),
-    # deploy --project's help: the folder it opens is the one code --project opens.
     "code_project": Line("code", {"project": PLACEHOLDER}, host_flag=""),
 }
 
