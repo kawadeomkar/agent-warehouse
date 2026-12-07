@@ -168,6 +168,66 @@ async def test_a_revoke_sends_both_files_without_its_device_while_another_row_is
     assert said == SAID * 2
 
 
+UNREAD = KeyError("editor2")
+
+
+def _raising(name: str) -> Sequence[object]:
+    if name == "editor2":
+        raise UNREAD
+    return _machines(name)
+
+
+@pytest.mark.parametrize(
+    ("machines", "given"),
+    [
+        pytest.param(_raising, UNREAD, id="raises"),
+        pytest.param(lambda name: None if name == "editor2" else _machines(name), None, id="none"),
+        pytest.param(
+            lambda name: "198.51.100.30" if name == "editor2" else _machines(name), "198.51.100.30", id="a-string"
+        ),
+    ],
+)
+@pytest.mark.anyio
+async def test_a_revoke_sends_both_files_without_its_device_while_an_editor_s_machines_cannot_be_read(
+    tmp_path: Path, machines: keyfiles.Machines, given: object
+) -> None:
+    """Review 365's M1: another editor's machines raise, or give no list or tuple. Its jump line is left out and said,
+    as a bad address is, and the revoke still sends both files without the revoked device."""
+    sent: list[dict[str, tuple[str, ...]]] = []
+    said: list[Left] = []
+
+    async def send(files: keyfiles.Files) -> None:
+        sent.append(dict(files))
+
+    async def left(part: Left) -> None:
+        said.append(part)
+
+    async with _store(tmp_path) as opened:
+        served = admission.Admission(api.Api("3.1.0"), opened, {}, keyfiles.Keyfiles(opened, send, machines, left))
+        assert await served.revoke("editor1")
+    assert sent == [{BRIDGE: _bridge("editor1"), JUMP: ()}]
+    assert said == [Left("editor2", ADDRESS, given)]
+
+
+@pytest.mark.anyio
+async def test_a_report_that_fails_never_keeps_the_old_files(tmp_path: Path) -> None:
+    """Review 365's M2: the writer sends the files first and gives each part left out to its report after, so a report
+    that raises (the audit row's write) still leaves both files sent without the revoked device."""
+    sent: list[dict[str, tuple[str, ...]]] = []
+
+    async def send(files: keyfiles.Files) -> None:
+        sent.append(dict(files))
+
+    async def left(part: Left) -> None:
+        raise RuntimeError(part)
+
+    async with _store(tmp_path, [PASTED]) as opened:
+        writer = keyfiles.Keyfiles(opened, send, lambda name: OUT_OF_FORM.get(name, ()), left)
+        with pytest.raises(RuntimeError):
+            await admission.Admission(api.Api("3.1.0"), opened, {}, writer).revoke("laptop1")
+    assert sent == [{BRIDGE: _bridge("laptop1"), JUMP: LINES[JUMP]}]
+
+
 @pytest.mark.anyio
 async def test_a_later_rewrite_never_sends_older_files(tmp_path: Path) -> None:
     """Review 352's L5 and review 362's P2c: the first revoke's send is held until the second revoke has marked its

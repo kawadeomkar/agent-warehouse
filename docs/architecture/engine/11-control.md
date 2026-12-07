@@ -93,11 +93,12 @@ each editor device, with a forward to port 22 of each of that device's own machi
 takes the first line whose key matches, so an editor's machines are all on its one line, and an editor with no machine
 has none, since a line with no `permitopen` would forward anywhere. A machine's address is one IPv4 address, a string,
 that a machine can have: never a loopback, unspecified, broadcast, multicast, link-local or reserved one. A device
-whose name or key is outside its form, and an address outside it, is left out of the files and given to the writer's
-report, never the whole kept: an allow list fails closed by leaving a line out, so one bad row cannot keep a revoked
-device's lines. The writer makes both files whole from the store's devices at send time, under one lock, so a later
-rewrite never sends older files, and hands them to the updater, which writes them as root, since `sshd`'s
-`StrictModes` refuses a key file the service's account owns. The check that holds a line to its one form is in the
+whose name or key is outside its form, an address outside it, and an editor's jump line where its machines raise or
+give no list or tuple, are left out of the files and given to the writer's report, never the whole kept: an allow list
+fails closed by leaving a line out, so one bad row cannot keep a revoked device's lines. The writer makes both files
+whole from the store's devices at send time, under one lock, so a later rewrite never sends older files, and hands
+them to the updater, which writes them as root, since `sshd`'s `StrictModes` refuses a key file the service's account
+owns; only then does it give the report the parts left out, so a report that fails never keeps the old files. The check that holds a line to its one form is in the
 same module, which imports the standard library and `names.py` alone, so the updater reads it by its path and runs it
 again before it writes (`tests/unit/test_control_keyfiles.py`). A revoke calls the writer today; the cards to come do
 the rest: the enrolment refuses a name or key out of form where it enters and holds which machines each editor device

@@ -49,11 +49,10 @@ OPENED: Final = re.compile(rf'permitopen="([^"]*):{PORT}",')
 NAME: Final = "a device's name"
 KEY: Final = "a device's key"
 ADDRESS: Final = "a machine's address"
-BROADCAST: Final = ipaddress.IPv4Address("255.255.255.255")
 
 Files = Mapping[str, tuple[str, ...]]
 Send = Callable[[Files], Awaitable[None]]
-Machines = Callable[[str], Iterable[object]]
+Machines = Callable[[str], Sequence[object]]
 
 
 class Refused(ValueError):
@@ -61,7 +60,8 @@ class Refused(ValueError):
 
 
 class Left(NamedTuple):
-    """A part left out of the files: the device whose line it was, which part (NAME, KEY or ADDRESS), and the part."""
+    """A part left out of the files: the device whose line it was, which part (NAME, KEY or ADDRESS), and the part, or,
+    for an editor's machines that cannot be read, what machines gave or raised."""
 
     device: str
     part: str
@@ -115,7 +115,7 @@ def _address(address: object) -> ipaddress.IPv4Address:
     except ValueError:
         raise Refused(ADDRESS) from None
     unreachable = held.is_loopback or held.is_unspecified or held.is_multicast or held.is_link_local
-    if unreachable or held.is_reserved or held == BROADCAST or str(held) != address:
+    if unreachable or held.is_reserved:
         raise Refused(ADDRESS)
     return held
 
@@ -143,7 +143,16 @@ def _machines(addresses: Iterable[object]) -> list[str]:
     return [str(held) for held in sorted({_address(address) for address in addresses})]
 
 
-def _opened(device: str, addresses: Iterable[object], left: list[Left]) -> list[str]:
+def _opened(device: str, machines: Machines, left: list[Left]) -> list[str]:
+    try:
+        found = machines(device)
+        addresses = tuple(found) if isinstance(found, (list, tuple)) else None
+    except Exception as error:
+        left.append(Left(device, ADDRESS, error))
+        return []
+    if addresses is None:
+        left.append(Left(device, ADDRESS, found))
+        return []
     held: set[ipaddress.IPv4Address] = set()
     for address in addresses:
         try:
@@ -155,8 +164,9 @@ def _opened(device: str, addresses: Iterable[object], left: list[Left]) -> list[
 
 def files(devices: Iterable[Enrolled], machines: Machines) -> Made:
     """Both files' lines, by path: a bridge line for each device, and a jump line for each editor device with a machine
-    (machines(name), its addresses), devices by name and addresses in order, each once; a device whose name or key is
-    outside its form, and an address outside it, left out of both and named in left."""
+    (machines(name), a list or tuple of its addresses), devices by name and addresses in order, each once; a device
+    whose name or key is outside its form, an address outside it, and an editor's machines that raise or give no list
+    or tuple, left out and named in left."""
     bridge: list[str] = []
     jump: list[str] = []
     left: list[Left] = []
@@ -167,7 +177,7 @@ def files(devices: Iterable[Enrolled], machines: Machines) -> Made:
             part = refused.args[0]
             left.append(Left(device.name, part, device.name if part == NAME else device.public_key))
             continue
-        opened = _opened(device.name, machines(device.name), left) if device.kind == EDITOR else []
+        opened = _opened(device.name, machines, left) if device.kind == EDITOR else []
         if opened:
             jump.append(jump_line(device.public_key, opened))
     held = MappingProxyType({names.AUTHORIZED_KEYS: tuple(bridge), names.JUMP_AUTHORIZED_KEYS: tuple(jump)})

@@ -42,12 +42,17 @@ WAIT = 30
 class Standin:
     """A stand-in for a service's socket at path: it takes each connection, records what it reads to the end and then
     answers REPLY, or, echoing, sends back each chunk as it reads it; answering, it reads the first line alone, answers
-    REPLY and closes; held, it reads nothing until released is set."""
+    REPLY, or flood where given, counting in flooded what it has sent, and closes; held, it reads nothing until released
+    is set."""
 
-    def __init__(self, path: Path, echo: bool = False, answering: bool = False, held: bool = False) -> None:
+    def __init__(
+        self, path: Path, echo: bool = False, answering: bool = False, held: bool = False, flood: bytes = b""
+    ) -> None:
         self.received: list[bytes] = []
         self.echo = echo
-        self.answering = answering
+        self.answering = answering or bool(flood)
+        self.flood = flood or REPLY
+        self.flooded = 0
         self.released = threading.Event()
         if not held:
             self.released.set()
@@ -85,7 +90,9 @@ class Standin:
         while b"\n" not in read and (chunk := connection.recv(65536)):
             read += chunk
         self.received.append(bytes(read).partition(b"\n")[0] + b"\n")
-        connection.sendall(REPLY)
+        for start in range(0, len(self.flood), 1 << 16):
+            connection.sendall(self.flood[start : start + (1 << 16)])
+            self.flooded = min(start + (1 << 16), len(self.flood))
 
     def close(self) -> None:
         self.stopped.set()
@@ -94,10 +101,10 @@ class Standin:
 
 
 @contextlib.contextmanager
-def _sockets(**mode: bool) -> Iterator[tuple[dict[str, str], dict[str, Standin]]]:
+def _sockets(flood: bytes = b"", **mode: bool) -> Iterator[tuple[dict[str, str], dict[str, Standin]]]:
     with tempfile.TemporaryDirectory(prefix="brg-", dir="/tmp") as folder:
         paths = {forced.API: f"{folder}/api.sock", forced.INPUT: f"{folder}/keys.sock"}
-        standins = {name: Standin(Path(path), **mode) for name, path in paths.items()}
+        standins = {name: Standin(Path(path), flood=flood, **mode) for name, path in paths.items()}
         try:
             yield {**paths, forced.BULK: paths[forced.API]}, standins
         finally:
@@ -121,10 +128,11 @@ def _run(
     sent: bytes,
     argv: list[str] | None = None,
     client: Client | None = None,
+    reading: threading.Event | None = None,
 ) -> tuple[int, bytes]:
     """forced.main in this process with pipes for its standard input and output: sent written to the first by a thread
     and then closed, or client given its end and an event set once the bridge has ended; the second read to its end by
-    another; the exit and what was read."""
+    another, once reading is set where given; the exit and what was read."""
     inbound, feed = os.pipe()
     drain, outbound = os.pipe()
     read = bytearray()
@@ -138,6 +146,8 @@ def _run(
             fed.write(sent)
 
     def take() -> None:
+        if reading is not None:
+            reading.wait(WAIT)
         with os.fdopen(drain, "rb") as drained:
             while chunk := drained.read(65536):
                 read.extend(chunk)
@@ -320,6 +330,36 @@ def test_the_bridge_holds_at_most_its_bound_while_the_service_reads_nothing(
         releasing.join(WAIT)
     assert held[0] < 2 << 20
     assert standins[forced.API].received == [_attach("api") + b"\n" + sent]
+
+
+def test_the_bridge_holds_at_most_its_bound_while_the_client_reads_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 365's L2, the bound on the service's side: the stand-in sends 8 MiB on the attach and closes, and the
+    client reads nothing until released. The stand-in is held once the socket's buffer, the bridge's 64 KiB and the
+    pipe are full, far short of 8 MiB, as a save sent to a slow client would be; released, all of it arrives."""
+    monkeypatch.setattr(forced, "HELD_MOST", 1 << 16)
+    flood = secrets.token_bytes(8 << 20)
+    reading = threading.Event()
+    held: list[int] = []
+
+    def release(standin: Standin) -> None:
+        last, still = -1, 0
+        for _ in range(50 * WAIT):
+            if standin.flooded == len(flood) or (still >= 10 and standin.flooded):
+                break
+            still, last = (still + 1 if standin.flooded == last else 0), standin.flooded
+            time.sleep(0.02)
+        held.append(standin.flooded)
+        reading.set()
+
+    with _sockets(flood=flood) as (sockets, standins):
+        releasing = threading.Thread(target=release, args=(standins[forced.API],), daemon=True)
+        releasing.start()
+        assert _run(sockets, _environ(tmp_path), b"", client=_idle, reading=reading) == (0, flood)
+        releasing.join(WAIT)
+    assert 0 < held[0] < 2 << 20
+    assert standins[forced.API].received == [_attach("api") + b"\n"]
 
 
 def test_the_attach_is_the_method_admission_takes_on_the_socket_of_its_channel() -> None:
