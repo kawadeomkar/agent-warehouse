@@ -1172,8 +1172,9 @@ with no process of that start at its pid, is gone), and the person is told how t
 gone is ended first (`signin end`, below) and the start made again. Otherwise every file of an earlier attempt is
 unlinked, never truncated; the browser that hands its page over is written (0700), the pipe made (`mkfifo`, 0600), and
 the record `claude-login.run` written before claude's pid: the run that waits for it (`desktop.controller_run`,
-this computer's name and start, the run's pid and its start) and the attempt's ID. A reaper of its own session, forked
-twice so it outlives the verb, as Ansible's async wrapper outlives a task, opens the pipe read-write as claude's
+this computer's name and start, the run's pid and its start) and the attempt's ID. A reaper, a program of its own (`REAPER`)
+started in a session of its own on `/dev/null`, so it outlives the verb as Ansible's async wrapper outlives a task, and
+never a bare fork, opens the pipe read-write as claude's
 standard input, the output file new (`O_EXCL`) as its output and error, starts `claude auth login` itself, so the pid
 it records is claude's, waits for it to the attempt's deadline (`claude.Bounds.deadline`, today's half hour and the
 answers), ends it there, still its own unreaped child, and records its exit status with the attempt's ID; the verb

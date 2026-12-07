@@ -1,7 +1,7 @@
 """The helper's verb `signin`, run as a machine's account (card F16a, the add-on's; §16.10): `start` leaves `claude auth
 login` waiting on a pipe, its pid and the run that started it recorded, and answers what it printed; `complete` what
 claude answered the line keeper.WRITER handed it; `end` ends it only while it is still that process, then removes its
-files. Each prints one JSON document. Python 3.10 and the standard library alone.
+files. Each prints one JSON document. Python 3.10 and the standard library alone; REAPER, claude's parent, too.
 """
 
 from __future__ import annotations
@@ -28,6 +28,42 @@ STEP = 0.1
 GRACE = 1.0
 SETTLE = 2.0
 PS_SECONDS = 10
+STARTING = 10.0
+REAPER = """import json, os, stat, subprocess, sys
+given = json.loads(sys.argv[1])
+files, ident = given["files"], given["id"]
+def written(path, text):
+    made = path + "." + ident
+    handle = os.open(made, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        os.write(handle, text.encode())
+    finally:
+        os.close(handle)
+    os.rename(made, path)
+try:
+    pipe = os.open(files["pipe"], os.O_RDWR | os.O_NOFOLLOW)
+    if not stat.S_ISFIFO(os.fstat(pipe).st_mode):
+        raise OSError(0, "what is at the pipe's path is not a pipe")
+    out = os.open(files["out"], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    env = dict(os.environ, BROWSER=files["browser"])
+    child = subprocess.Popen(given["argv"], stdin=pipe, stdout=out, stderr=out, env=env)
+except OSError as error:
+    sys.stderr.write(error.strerror or type(error).__name__)
+    sys.exit(1)
+os.close(pipe)
+os.close(out)
+written(files["pid"], str(child.pid) + chr(10))
+try:
+    status = child.wait(timeout=given["lasts"])
+except subprocess.TimeoutExpired:
+    child.terminate()
+    try:
+        status = child.wait(timeout=1)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        status = child.wait()
+written(files["status"], json.dumps({"id": ident, "status": 128 - status if status < 0 else status}))
+"""
 
 
 def _say(document: Mapping[str, object]) -> None:
@@ -125,61 +161,29 @@ def _until(done: Callable[[], object], seconds: float) -> bool:
     return True
 
 
-def _reap(files: Mapping[str, str], argv: list[str], lasts: int, ident: str, told: int) -> None:
-    """In the detached reaper: claude started on the pipe, its pid told and recorded, then waited for, ended at lasts
-    seconds while it is still this process's child, and its exit status recorded."""
+def _started(files: Mapping[str, str], argv: list[str], lasts: int, ident: str) -> int | str:
+    """claude's pid, started by REAPER, a program of its own session that outlives this verb; why not, where it did
+    not start."""
     import subprocess
 
-    null = os.open(os.devnull, os.O_RDWR)
-    for each in (0, 1, 2):
-        os.dup2(null, each)
-    try:
-        pipe = os.open(files["pipe"], os.O_RDWR | os.O_NOFOLLOW)
-        if not stat.S_ISFIFO(os.fstat(pipe).st_mode):
-            raise OSError(0, "what is at the pipe's path is not a pipe")
-        out = os.open(files["out"], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        env = {**os.environ, "BROWSER": files["browser"]}
-        child = subprocess.Popen(argv, stdin=pipe, stdout=out, stderr=out, env=env, close_fds=True)
-    except OSError as error:
-        os.write(told, f"!{error.strerror or type(error).__name__}".encode())
-        return
-    os.close(pipe)
-    os.close(out)
-    _written(files["pid"], f"{child.pid}\n", ident)
-    os.write(told, str(child.pid).encode())
-    os.close(told)
-    try:
-        status = child.wait(timeout=lasts)
-    except subprocess.TimeoutExpired:
-        child.send_signal(signal.SIGTERM)
-        try:
-            status = child.wait(timeout=GRACE)
-        except subprocess.TimeoutExpired:
-            child.kill()
-            status = child.wait()
-    _written(files["status"], json.dumps({"id": ident, "status": 128 - status if status < 0 else status}), ident)
-
-
-def _started(files: Mapping[str, str], argv: list[str], lasts: int, ident: str) -> int | str:
-    """claude's pid, started by a reaper of its own session that outlives this verb; why not, where it did not start."""
-    read, told = os.pipe()
-    first = os.fork()
-    if first == 0:
-        try:
-            os.close(read)
-            os.setsid()
-            if os.fork() == 0:
-                _reap(files, argv, lasts, ident, told)
-        finally:
-            os._exit(0)
-    os.close(told)
-    os.waitpid(first, 0)
-    said = b""
-    while chunk := os.read(read, 4096):
-        said += chunk
-    os.close(read)
-    text = said.decode("utf-8", "replace")
-    return int(text) if text.isdigit() else text[1:] or "the reaper ended before claude started"
+    given = json.dumps({"files": dict(files), "argv": argv, "lasts": lasts, "id": ident})
+    null = subprocess.DEVNULL
+    reaper = subprocess.Popen(
+        [sys.executable, "-I", "-B", "-c", REAPER, given],
+        stdin=null,
+        stdout=null,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    )
+    _until(lambda: _pid(files) is not None or reaper.poll() is not None, STARTING)
+    pid = _pid(files)
+    if pid is not None:
+        return pid
+    if reaper.poll() is None:
+        return f"no pid within {STARTING:g} seconds"
+    assert reaper.stderr is not None
+    said = reaper.stderr.read(KEPT).decode("utf-8", "replace").strip()
+    return said or f"its reaper exited {reaper.returncode}"
 
 
 def _earlier(files: Mapping[str, str]) -> dict[str, object] | None:
