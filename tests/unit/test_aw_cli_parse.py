@@ -1250,6 +1250,40 @@ def test_started_in_a_folder_it_cannot_read_the_launcher_runs_nothing_on_path(ho
     assert not (tmp_path / "ran").exists()
 
 
+# The shells a launcher may run under that this machine has: dash, Ubuntu's /bin/sh, and bash, macOS's.
+SHELLS = [shell for shell in ("dash", "bash") if shutil.which(shell)]
+
+
+@pytest.mark.skipif(not SHELLS, reason="neither dash nor bash is here")
+@pytest.mark.parametrize("shell", SHELLS)
+def test_started_in_a_folder_gone_before_its_shell_started_the_launcher_runs_nothing_on_path(
+    home, tmp_path, shell
+) -> None:
+    # A shell left in a folder that was then removed starts aw: the launcher's shell never knew that folder, and dash's
+    # pwd -P answers "" there with exit 0. A shell of the test's own removes the folder it starts in, then runs the
+    # launcher under shell; with no environment of the checkout's own none is made, then with one it runs.
+    checkout, start, bin_dir, env = _taken_away(tmp_path, "gone")
+    (bin_dir / "dirname").unlink()
+    _uv(tmp_path)
+    given = environment(home, env, first_on_path=(bin_dir,))
+
+    def gone_first() -> subprocess.CompletedProcess[str]:
+        start.mkdir(exist_ok=True)
+        removes = 'rmdir "$(pwd -P)" && exec "$0" "$@"'
+        argv = ["/bin/sh", "-c", removes, str(shutil.which(shell)), str(checkout / "aw"), "status"]
+        return subprocess.run(argv, cwd=start, env=given, capture_output=True, text=True, timeout=120)
+
+    refused = gone_first()
+    assert (refused.returncode, refused.stdout, _uv_runs(tmp_path)) == (1, "", []), refused.stderr
+    assert "and aw was started in a folder it cannot read" in refused.stderr
+    data = subprocess.check_output([checkout / "tools" / "env-run", "--data"], env=environment(home, env), text=True)
+    own = _made_by_uv(Path(data.strip()) / "venv")
+    result = gone_first()
+    assert result.returncode == 0, result.stderr
+    assert Path(result.stdout.strip()).parent == own.parent
+    assert not (tmp_path / "ran").exists()
+
+
 @pytest.mark.parametrize("python_set", [True, False], ids=["PYTHON set", "python3 a virtualenv's"])
 def test_a_module_in_the_folder_it_is_run_from_never_runs(home, tmp_path, python_set) -> None:
     # A repository a person cloned and runs aw in: python puts the folder it runs in first on sys.path, and sysconfig

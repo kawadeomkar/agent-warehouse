@@ -28,13 +28,15 @@ from harness import GIT_ENV, REPO
 
 from claude_vm.cli import dispatch, install, main, started
 from claude_vm.engine import code
+from claude_vm.runs import detached
 from claude_vm.runs.detached import SERVER
+from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS
 
 AW = str(REPO / "tools" / "aw")
 SESSION = "0a608ad8-1b2c-4d3e-8f90-123456789abc"
 JOB = "0123456789abcdef"
-# A folder of mode 0 is read and entered by root as by its owner.
+# A folder of mode 0 is read and entered by root as by its owner: such a test, or the word table's row, is left out.
 NOT_AS_ROOT = pytest.mark.skipif(os.geteuid() == 0, reason="root enters what a folder's mode forbids")
 # A repository sync's source as cli/started.py hands it: the folder and its word.
 SOURCE = ("/src/app", "elsewhere")
@@ -82,7 +84,7 @@ def _table(world: SimpleNamespace) -> list[tuple[Path, str, str]]:
         (world.copy, str(world.other), "this"),
         (outer, str(world.top / "gone"), "unread"),
         (outer, str(world.top / "a-file"), "unread"),
-        (outer, str(world.top / "locked"), "unread"),
+        *([(outer, str(world.top / "locked"), "unread")] if os.geteuid() != 0 else []),
     ]
     variant = world.nested.with_name(world.nested.name.swapcase())
     if variant.exists():
@@ -97,7 +99,6 @@ def _word(start: str, checkout: Path) -> str:
         return "unread"
 
 
-@NOT_AS_ROOT
 def test_the_word_is_tools_check_started_s_for_every_start(tmp_path) -> None:
     world = _world(tmp_path)
     rows = _table(world)
@@ -194,16 +195,31 @@ def test_main_hands_the_folder_it_was_started_in_to_the_run_s_own_words(monkeypa
 def test_a_run_the_agents_server_started_carries_nothing(monkeypatch, tmp_path) -> None:
     # Its children start in the checkout, which is no person's start: until G57 none of its runs has a source, from
     # this checkout's repository or any other. Only a job's ID in SERVER marks such a run.
+    # Nor does it ask git the word; and it is told before a detached run's begin takes SERVER out of the environment.
     world = _world(tmp_path)
-    handed = _dispatched(monkeypatch)
+    handed: list = []
+    for name in ("_RUNNING", "_SERVER", "_HANDED"):
+        monkeypatch.setattr(detached, name, getattr(detached, name))
+    monkeypatch.setattr(printer, "_program", printer._program)
+
+    def begun(root, verb, run, values) -> int:
+        detached.begin()
+        handed.append((run.source, os.environ.get(SERVER)))
+        return 0
+
+    monkeypatch.setattr(dispatch, "dispatch", begun)
+    asked: list[str] = []
+    given = started._top
+    monkeypatch.setattr(started, "_top", lambda folder, environ: asked.append(folder) or given(folder, environ))
     monkeypatch.chdir(world.other / "deep")
-    monkeypatch.setenv(SERVER, JOB)
-    assert main.main([AW, "deploy", "alpha", "--project", "demo"]) == 0
-    assert main.main([AW, "code", "alpha", "--session", SESSION]) == 0
+    for argv in (["deploy", "alpha", "--project", "demo"], ["code", "alpha", "--session", SESSION]):
+        monkeypatch.setenv(SERVER, JOB)
+        assert main.main([AW, *argv]) == 0
+    assert asked == []
     monkeypatch.setenv(SERVER, "no job")
     assert main.main([AW, "code", "alpha", "--project", "demo"]) == 0
     deep = (str(world.other.resolve() / "deep"), "elsewhere")
-    assert [run.source for run in handed] == [None, None, deep]
+    assert handed == [(None, None), (None, None), (deep, None)] and asked
     served = {**os.environ, SERVER: JOB}
     assert started.source("code", {"project": "demo"}, str(world.outer), world.outer, served) is None
 

@@ -63,10 +63,11 @@ from where `aw` was started (below).
 
 **Where `aw` was started: `started.py`.** Before the dispatch, `main.py` reads the folder it was started in (`here`),
 which the launcher keeps through its `exec`, and never from the environment: an exported `STARTED_IN` changes nothing.
-`started.py` is loaded only where `--project` or `--session` is given, so that no other run asks git anything or reads
-the folder: there a folder that is gone, or cannot be entered, refuses the run in one sentence, exit 1 (`UNREAD`, or
-`GONE` where no folder is known), and every other run, `aw help` among them, runs as it would anywhere, but `aw
-install`, whose step starts in that folder, which refuses it before its run (below). Its word is
+`main.py` loads `started.py` only where `--project` or `--session` is given, so that no other run asks git anything or
+reads the folder: there a folder that is gone, or cannot be entered, refuses the run in one sentence, exit 1
+(`UNREAD`, or `GONE` where no folder is known), and every other run, `aw help` among them, runs as it would anywhere,
+but `aw install`: its handler, which imports `started.py` itself, refuses such a folder before its run, since its step
+starts there (below). Its word is
 `tools/check started`'s, with the environment as it has it, `GIT_` variables and all, one of four (`word`): `none` for a folder in no repository, `this` in the checkout's own repository,
 `inside` in another under the checkout's folder (a worktree under `.claude/worktrees/`), else `elsewhere`; folders are
 compared by identity, never by name, and each folder's repository is git's (`rev-parse --show-toplevel`, a read no run

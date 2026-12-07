@@ -126,13 +126,14 @@ told() {
 # Whether aw was started in another repository, outside the checkout's folder, where python3 on PATH is that project's
 # virtualenv, never taken: asked only where PYTHON is unset, which python3 could then be, and once, from the checkout's
 # folder as tools/env-run is, as tools/check started tells it (elsewhere). A start it cannot read, gone or not to be
-# entered (unread), as the launcher finds it itself, may be another repository's, so it is elsewhere here too: nothing
-# on PATH runs there. A tools/check that does not answer tells nothing (unknown).
+# entered (unread), as the launcher finds it itself - a pwd -P that fails, or answers no absolute path, as dash does
+# for a folder gone before it started - may be another repository's, so it is elsewhere here too: nothing on PATH
+# runs there. A tools/check that does not answer tells nothing (unknown).
 where=
 elsewhere() {
   [ -z "${PYTHON:-}" ] || return 1
   if [ -z "$where" ]; then
-    if ! start=$(pwd -P 2>/dev/null) || ! (cd "$start") 2>/dev/null; then
+    if ! start=$(pwd -P 2>/dev/null) || [ "${start#/}" = "$start" ] || ! (cd "$start") 2>/dev/null; then
       where=unread
     else
       where=$( (cd "$checkout" && tools/check started "$start") 2>/dev/null) || where=unknown
