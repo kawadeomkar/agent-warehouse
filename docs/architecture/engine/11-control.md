@@ -75,6 +75,26 @@ the close on, no line of such a connection reaches a handler, one read before it
 handler runs on. A revoked device's next login fails at that rewrite, not at a look-up by `sshd`
 (`tests/unit/test_control_admission.py`).
 
+The bridge is `lib/claude_vm/control/bridge/forced.py`, the program `sshd` forces each device's key to, with the
+device's name as its one argument. It takes the channel from the client's command, compared with a fixed set (`api`,
+which no command means too; `input`; `bulk` and a save's ID) and never evaluated, and anything else ends it before it
+connects anywhere; the key from the file `sshd` exposes, as its SHA256 fingerprint; and the client's address. It
+connects to the API's socket, or the key holder's for `input`, writes the `bridge.attach` line before it reads a byte
+of the client's, and then only copies bytes both ways at once, so that a service answering while it is still sent to
+never waits on it; at the client's end it shuts its side for writing and copies the rest of the answer. It runs as
+`python3 -I -S` with no package of the release installed, reading `names.py` from its own path
+(`tests/unit/test_control_bridge.py`). The key files `sshd` reads for the bridge's and the jump's accounts are made by
+`lib/claude_vm/control/service/keyfiles.py`: the bridge's a line for each device not revoked, its key forced to the
+bridge with the device's name and nothing else allowed; the jump's a line for each editor device, with a forward to
+port 22 of each machine, in order, and no session. `sshd` takes the first line whose key matches, so an editor's
+machines are all on its one line, and an editor with no machine has none, since a line with no `permitopen` would
+forward anywhere. Every name, key and address is held to its form first, and one outside it refuses the whole and
+sends nothing; both files are made whole at every enrolment and revoke and at the service's start where either
+differs from the device table, and handed to the updater, which writes them as root, since `sshd`'s `StrictModes`
+refuses a key file the service's account owns. The check that holds a line to its one form is in the same module,
+which imports the standard library and `names.py` alone, so the updater reads it by its path and runs it again before
+it writes (`tests/unit/test_control_keyfiles.py`).
+
 The service's store is `lib/claude_vm/control/service/store.py`: one SQLite file in the service's state directory, on
 one connection that one worker thread owns, which the loop awaits, so every call to it is serial and a commit's fsync
 never stalls the loop. Before any transaction the connection enforces foreign keys, trusts no schema, keeps a rollback
