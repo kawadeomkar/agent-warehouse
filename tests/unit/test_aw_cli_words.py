@@ -307,6 +307,7 @@ EXAMPLE_OF: dict[str, dict[str, str | None]] = {
         "--memory": "16G",
         "--disk": "128G",
         "--repos": "my-app,my-lib",
+        "--project": "my-app",
         "--remove-key": None,
         "--set": "vm_cores=8",
     },
