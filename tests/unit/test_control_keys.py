@@ -321,11 +321,11 @@ async def test_a_name_outside_the_grant_s_kind_and_target_is_refused_and_logged(
         ("sign.jwt", "probe_key", "arguments"),
         ("secret.get", None, "arguments"),
         ("grant.open", None, "method.not_admitted"),
-        ("no.such_verb", "probe_key", "method.unknown"),
+        (None, None, "method.unknown"),
         ("secret.get", "audit_token@lab2", "grant.refused"),
         ("secret.put", "audit_token@lab", "secret.value"),
     ]
-    assert CODE not in (folder / service.LOG).read_text()
+    assert CODE not in (folder / service.LOG).read_text() and "no.such_verb" not in (folder / service.LOG).read_text()
     assert await _ok(holder, SERVICE, "secret.put", name="probe_key", value=PROBE) == {"version": 1}
 
 
@@ -679,6 +679,7 @@ def test_a_job_s_unit_is_an_instance_of_the_job_s_template_as_a_socket_names_one
         names.SERVICE_UNIT: False,
         names.JOB_UNIT.replace("@.service", "@job-1.scope"): False,
         names.JOB_UNIT.replace("@", "@1/2"): False,
+        names.JOB_UNIT.replace("@", "@x@y"): False,
         names.JOB_UNIT.replace("@", "@1 2"): False,
         names.JOB_UNIT.replace("@", "@1\n"): False,
         "x" + UNIT_A: False,
@@ -988,3 +989,39 @@ async def test_a_put_or_an_unlock_waiting_on_the_store_lands_nothing_after_its_p
     codes = [_code(reply) for reply in await asyncio.gather(*waiting)]
     assert codes == ["method.not_admitted"] * len(waiting)
     assert holder.store is not None and holder.store.names() == {}
+
+
+@pytest.mark.anyio
+@pytest.mark.usefixtures("quick")
+@pytest.mark.parametrize("ending", ["device.revoke", "devices.set"])
+async def test_an_unlock_whose_device_is_revoked_while_its_passphrase_opens_leaves_the_store_sealed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    import threading
+
+    folder = tmp_path / "keys"
+    await _ok(_holder(folder), ROOT, "slot.add", slot="passphrase", secret=PASSPHRASE)
+    holder = _holder(folder)
+    started, go = threading.Event(), threading.Event()
+    stand_in = store._unwrapped
+
+    def held_open(wrapped: str, secret: Secret) -> object:
+        started.set()
+        go.wait(10)
+        return stand_in(wrapped, secret)
+
+    monkeypatch.setattr(store, "_unwrapped", held_open)
+    unlock = asyncio.ensure_future(_call(holder, BRIDGE, "unlock", slot="passphrase", secret=PASSPHRASE))
+    assert await asyncio.to_thread(started.wait, 10)
+    ends = {"device.revoke": {"device": "laptop"}, "devices.set": {"devices": []}}
+    assert await _ok(holder, SERVICE, ending, **ends[ending]) == {}
+    go.set()
+    assert _code(await unlock) == "method.not_admitted"
+    assert holder.store is not None and holder.store.sealed
+    assert await _ok(holder, SERVICE, "status") == {
+        "made": True,
+        "sealed": True,
+        "secrets": {},
+        "slots": ["passphrase"],
+        "grants": 0,
+    }

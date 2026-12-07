@@ -196,25 +196,26 @@ fingerprint would add nothing), never answered: the device it states must be one
 (`devices.set`, at the service's start, and `device.revoke`, from a hook admission's revoke calls before the key file is
 rewritten, the rewrite made whether or not the hook raises), known and not revoked, or the connection is closed, and
 nothing is read before it; the device's kind narrows the three verbs (a computer all three, an agent an input alone, an
-editor none), and a revoke, or a device left out, closes its connections; a put or an unlock waiting on the store checks
-its peer again once it holds it, so nothing lands after a revoke. What a person types on a device, the bridge relays to
-the key holder, never through the service; a value posted to the service's own page reaches it through the service's
-`secret.put` and `input.put`. A job's account may only redeem a grant, and only from the unit `grant.open` named, an
-instance of the job's template as the system manager names a socket's per-connection instance (which instance runs which
-job is the service's to say): the peer's control group, read from its pid as the connection is accepted, is compared
-whole with that unit's path under the jobs slice as the system manager makes it, so another job's unit, or a user
-manager's unit of the same name, is refused. A grant is redeemed once, on the job's own connection, never a socket the
-service opens and passes on, since a socket's peer is the account that connected; the service ends one never redeemed.
-On that connection the job gets the names its kind and target allow (the status read job's kind: the audit token of any
-host and the probe key, a table of data in the module), takes an input once, and, where its kind allows, puts a secret,
-has a JWT signed or takes the store's ciphertext. The grant ends with the connection, and what is left on the input
-shelf for its job (held in memory, each input with a life of ten minutes) is dropped. Every release, every refusal on a
-grant (an unknown verb too) and each grant's open, redeem and close is a line of the release log, an append-only file of
-JSON lines in the key holder's state directory, a regular file at 0600 opened without following a link (any other is
-refused, and nothing is released), with the time, a digest of the grant (never its ID, which is a capability until
-redeemed), the job, the kind, the name, the version and the verb, never a value. Wrong unlocks are counted per slot in a
-file, each doubling the wait from one second to fifteen minutes, so a restart keeps the wait; unlocks run one at a time,
-an unlock asked during the wait is refused without being tried, and a count of no form is the longest wait. The store is
+editor none), and a revoke, or a device left out, closes its connections; a put or an unlock checks its peer again once
+it holds the store, and an unlock once more after its passphrase opens the identity and before the identity is held, so
+nothing lands after a revoke. What a person types on a device, the bridge relays to the key holder, never through the
+service; a value posted to the service's own page reaches it through the service's `secret.put` and `input.put`. A job's
+account may only redeem a grant, and only from the unit `grant.open` named, an instance of the job's template as the
+system manager names a socket's per-connection instance (which instance runs which job is the service's to say): the
+peer's control group, read from its pid as the connection is accepted, is compared whole with that unit's path under the
+jobs slice as the system manager makes it, so another job's unit, or a user manager's unit of the same name, is refused.
+A grant is redeemed once, on the job's own connection, never a socket the service opens and passes on, since a socket's
+peer is the account that connected; the service ends one never redeemed. On that connection the job gets the names its
+kind and target allow (the status read job's kind: the audit token of any host and the probe key, a table of data in the
+module), takes an input once, and, where its kind allows, puts a secret, has a JWT signed or takes the store's
+ciphertext. The grant ends with the connection, and what is left on the input shelf for its job (held in memory, each
+input with a life of ten minutes) is dropped. Every release, every refusal on a grant (an unknown verb too, logged
+without its name) and each grant's open, redeem and close is a line of the release log, an append-only file of JSON
+lines in the key holder's state directory, a regular file at 0600 opened without following a link (any other is refused,
+and nothing is released), with the time, a digest of the grant (never its ID, which is a capability until redeemed), the
+job, the kind, the name, the version and the verb, never a value. Wrong unlocks are counted per slot in a file, each
+doubling the wait from one second to fifteen minutes, so a restart keeps the wait; unlocks run one at a time, an unlock
+asked during the wait is refused without being tried, and a count of no form is the longest wait. The store is
 `lib/claude_vm/control/keys/store.py`: one JSON document, each secret its own age ciphertext of its name, version and
 value, sealed to the store's own recipient (the public half of a key of its own, never the vault's), kept in clear so a
 put works while sealed: the one module that keeps a public half, on the owner's answer of 2026-12-07

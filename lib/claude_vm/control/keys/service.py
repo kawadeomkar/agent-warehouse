@@ -363,7 +363,8 @@ class Holder:
             self._failed(request.method, failed)
         if grant is not None:
             try:
-                self._log(grant, request.method, _named(request.method, request.params), refused=code)
+                verb, name = (request.method, _named(request.method, request.params)) if handler else (None, None)
+                self._log(grant, verb, name, refused=code)
             except Exception as error:
                 self._failed(request.method, error)
         return {"error": self.error(code, facts)}
@@ -506,7 +507,12 @@ class Holder:
         self._counted(attempts)
 
     def _log(
-        self, grant: Grant, verb: str, name: str | None = None, version: int | None = None, refused: str | None = None
+        self,
+        grant: Grant,
+        verb: str | None,
+        name: str | None = None,
+        version: int | None = None,
+        refused: str | None = None,
     ) -> None:
         line: dict[str, object] = {
             "time": datetime.fromtimestamp(self.clock(), UTC).isoformat(timespec="milliseconds"),
@@ -552,7 +558,10 @@ class Holder:
             failures, until = self._attempts(now).get(slot, (0, 0.0))
             if now < until:
                 raise Refused("unlock.wait", seconds=str(math.ceil(until - now)))
-            if await asyncio.to_thread(held.unlock, slot, Secret(given["secret"])):
+            identity = await asyncio.to_thread(held.opened, slot, Secret(given["secret"]))
+            if identity is not None:
+                self._still(UNLOCK, peer)
+                held.hold(identity)
                 if failures:
                     self._count(slot, now, None)
                 return {"sealed": False}

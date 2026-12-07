@@ -111,18 +111,29 @@ class Store:
         return {entry: kept.version for entry, kept in sorted(self.kept.items())}
 
     def unlock(self, slot: str, secret: Secret) -> bool:
-        """Whether secret opens slot to an identity, which is then held; Refused slot.unknown where no such slot is,
+        """Whether secret opens slot to an identity, which is then held; refused as opened is."""
+        identity = self.opened(slot, secret)
+        if identity is None:
+            return False
+        self.hold(identity)
+        return True
+
+    def opened(self, slot: str, secret: Secret) -> sealed.Identity | None:
+        """The identity secret opens slot to, not held, or None; Refused slot.unknown where no such slot is,
         Unreadable where the identity's public half is not the recipient the file keeps, the file changed."""
         wrapped = self.slots.get(slot)
         if wrapped is None:
             raise Refused("slot.unknown")
         identity = _unwrapped(wrapped, secret)
         if identity is None:
-            return False
+            return None
         if str(identity.to_public()) != self.recipient:
             raise Unreadable("the store's recipient is not its identity's: the file was changed")
+        return identity
+
+    def hold(self, identity: sealed.Identity) -> None:
+        """identity, one opened gave, held: the store unsealed."""
         self._identity = identity
-        return True
 
     def lock(self) -> None:
         self._identity = None
