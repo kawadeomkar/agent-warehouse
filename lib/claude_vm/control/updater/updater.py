@@ -13,9 +13,12 @@ import importlib.util
 import io
 import json
 import os
+import pwd
 import re
 import shutil
+import socket
 import stat
+import struct
 import sys
 import time
 import tomllib
@@ -51,8 +54,9 @@ ENVIRONMENT = ".venv"
 UV = ".uv"
 PYTHON = "3.14"
 GROUP = "control"
-UNIT_FILES = ("roles", "controller", "files", "systemd")
-SYSTEMD = "/etc/systemd/system"
+PENDING = ".switching"
+LISTING = ("list-units", "--all", "--type=service", "--plain", "--no-legend")
+SETTLED = ("inactive", "failed")
 REBOOT_REQUIRED = "/run/reboot-required"
 PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
 ENV = {"PATH": PATH, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "LC_ALL": "C.UTF-8"}
@@ -67,6 +71,8 @@ MOST = 1 << 28
 WAIT = 3600.0
 POLL = 5.0
 SAID = 600
+CHUNK = 1 << 20
+CREDENTIALS = "3i"
 READS = (
     "import json, sys\nsys.path.insert(0, sys.argv[1])\nfrom claude_vm.control.service import store\n"
     "print(json.dumps({'store': str(store.PATH), 'format': len(store.MIGRATIONS)}))"
@@ -107,23 +113,53 @@ def _systemctl(*words: str) -> tuple[int, str]:
 
 @dataclasses.dataclass(frozen=True)
 class Place:
-    """Where the updater acts, names.py's paths on a controller; and systemctl, its words to its status and output."""
+    """Where the updater acts, names.py's paths on a controller; systemctl, its words to its status and output; and
+    owner, the account a folder or file it uses must be alone: root, as it runs."""
 
     releases: Path = Path(names.RELEASES)
     current: Path = Path(names.CURRENT)
     signers: Path = Path(names.SIGNERS)
     pythons: Path = Path(names.PYTHONS)
     cache: Path = Path(names.UV_CACHE)
-    units: Path = Path(SYSTEMD)
     reboot: Path = Path(REBOOT_REQUIRED)
     systemctl: Callable[..., tuple[int, str]] = _systemctl
+    owner: int = dataclasses.field(default_factory=os.geteuid)
 
 
 def main() -> int:
-    line = sys.stdin.buffer.readline(LINE + 1)
-    sys.stdout.write(json.dumps(answer(line, Place())) + "\n")
+    try:
+        peer(sys.stdin.fileno(), names.SERVICE)
+    except Refused as refused:
+        said = {"ok": False, "said": str(refused)}
+    else:
+        said = answer(sys.stdin.buffer.readline(LINE + 1), Place())
+    sys.stdout.write(json.dumps(said) + "\n")
     sys.stdout.flush()
     return 0
+
+
+def peer(handle: int, account: str) -> None:
+    """Nothing where handle is a connection whose peer runs as account, by the kernel's word (SO_PEERCRED); Refused
+    otherwise."""
+    if sys.platform != "linux":
+        raise Refused("The updater runs on Linux alone.")
+    copy = os.dup(handle)
+    try:
+        connection = socket.socket(fileno=copy)
+    except OSError:
+        os.close(copy)
+        raise Refused("The updater answers a connection to its socket alone.") from None
+    with connection:
+        try:
+            said = connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize(CREDENTIALS))
+        except OSError:
+            raise Refused("The updater answers a connection to its socket alone.") from None
+    try:
+        allowed = pwd.getpwnam(account).pw_uid
+    except KeyError:
+        raise Refused(f"There is no account {account} for the updater to answer.") from None
+    if struct.unpack(CREDENTIALS, said)[1] != allowed:
+        raise Refused(f"The updater answers {account} alone.")
 
 
 def answer(line: bytes, place: Place) -> dict[str, Any]:
@@ -168,9 +204,10 @@ def serve(request: dict[str, Any], place: Place) -> dict[str, Any]:
     if request["request"] == "report":
         return report(place)
     with _held(place):
-        _idle(place, request.get("wait", False))
+        wait = request.get("wait", False)
+        _idle(place, wait)
         if request["request"] == "update":
-            return {"ok": True, "said": update(place, request["version"])}
+            return {"ok": True, "said": update(place, request["version"], wait)}
         if request["request"] == "reboot":
             _act(place, "reboot")
             return {"ok": True, "said": "The controller reboots."}
@@ -209,12 +246,18 @@ def _held(place: Place) -> Iterator[None]:
 
 
 def _jobs(place: Place) -> list[str]:
-    """The active units that are instances of names.JOB_UNIT."""
-    status, said = place.systemctl("list-units", "--type=service", "--state=active", "--plain", "--no-legend")
+    """The instances of names.JOB_UNIT in any state but SETTLED: starting, running, reloading or stopping."""
+    status, said = place.systemctl(*LISTING)
     if status != 0:
         raise Refused(f"systemctl list-units ended with exit {status}, so whether a job runs is not known.")
-    units = [line.split()[0] for line in said.splitlines() if line.strip()]
-    return [unit for unit in units if _template(unit) == names.JOB_UNIT]
+    found = []
+    for line in said.splitlines():
+        words = line.split()
+        if words and words[0] == "\u25cf":
+            words = words[1:]
+        if len(words) >= 3 and _template(words[0]) == names.JOB_UNIT and words[2] not in SETTLED:
+            found.append(words[0])
+    return found
 
 
 def _template(unit: str) -> str:
@@ -239,14 +282,19 @@ def _act(place: Place, *words: str) -> None:
         raise Refused(f"systemctl {' '.join(words)} ended with exit {status}: {_plain(said) or 'it said nothing'}.")
 
 
-def update(place: Place, version: str) -> str:
-    """version switched to, from the release kept or a fresh clone of its tag, and the service restarted; Refused where
-    it is older than the release that runs and not kept, or fails a check."""
+def update(place: Place, version: str, wait: bool = False) -> str:
+    """version switched to, from the release kept or a fresh clone of its tag, and the service restarted, the store put
+    back where the release reads an earlier format; Refused where it is older than the release that runs and not kept,
+    or fails a check. An update a crash cut short is PENDING, and the next one finishes it."""
     running = _record(place.current)
     if running is None:
         raise Refused(f"{place.current} names no release the updater installed: install the first one with control.")
-    if version == running["version"]:
-        return f"{version} is the release that runs: nothing to do."
+    pending, before = _pending(place), running["version"]
+    if version == before:
+        if pending is None:
+            return f"{version} is the release that runs: nothing to do."
+        before = pending
+    _alone(place, place.releases)
     folder = place.releases / version
     if _record(folder) is not None:
         _kept(place, folder, version)
@@ -258,17 +306,53 @@ def update(place: Place, version: str) -> str:
     if target is None:
         raise Refused(f"{folder} holds no whole release.")
     restoring = _restoring(target)
-    if _units(place, folder):
-        _act(place, "daemon-reload")
-    if restoring is not None:
-        _act(place, "stop", names.SERVICE_UNIT)
-        _restore(*restoring)
-    switch(place, version)
-    _act(place, "restart", names.SERVICE_UNIT)
+    _idle(place, wait)
+    _marked(place, before, version)
+    if restoring or pending is not None:
+        _stopped_through(place, version, before, target if restoring else None)
+    else:
+        switch(place, version)
+        _act(place, "restart", names.SERVICE_UNIT)
+    (place.releases / PENDING).unlink(missing_ok=True)
+    if before == version:
+        return f"{version} runs."
     for each in _listed(place.releases):
-        if each.name not in (version, running["version"]):
+        if each.name not in (version, before):
             _removed(each)
-    return f"{version} runs; {running['version']} is kept to go back to."
+    return f"{version} runs; {before} is kept to go back to."
+
+
+def _stopped_through(place: Place, version: str, before: str, target: dict[str, Any] | None) -> None:
+    """The service and both its sockets stopped, version switched to and the store put back at target's format, then all
+    started; where a step before the start fails, before is switched back to and started, and the failure raised."""
+    units = (names.API_SOCKET_UNIT, names.PAGE_SOCKET_UNIT, names.SERVICE_UNIT)
+    try:
+        _act(place, "stop", *units)
+        switch(place, version)
+        if target is not None:
+            _restore(Path(target["store"]), target["format"])
+    except (Refused, OSError):
+        switch(place, before)
+        _act(place, "start", *units)
+        (place.releases / PENDING).unlink(missing_ok=True)
+        raise
+    _act(place, "start", *units)
+
+
+def _marked(place: Place, before: str, version: str) -> None:
+    staged = place.releases / f"{PENDING}.{os.getpid()}"
+    staged.write_text(json.dumps({"from": before, "to": version}) + "\n", encoding="utf-8")
+    os.replace(staged, place.releases / PENDING)
+
+
+def _pending(place: Place) -> str | None:
+    """The release an update a crash cut short was made from, which it keeps; None where none was cut short."""
+    try:
+        found = json.loads((place.releases / PENDING).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    before = found.get("from") if isinstance(found, dict) else None
+    return before if isinstance(before, str) and RELEASE.match(before) else None
 
 
 def _git(signers: Path, *words: str) -> list[str]:
@@ -300,9 +384,14 @@ def _fetched(place: Place, tag: str, repository: str, folder: Path) -> None:
 
 
 def _kept(place: Place, folder: Path, tag: str) -> None:
-    """A kept release checked again: its tag, its HEAD and its tracked files as the tag has them."""
+    """A kept release checked again: everything in it root's alone, its tag, its HEAD and its tracked files as the tag
+    has them."""
     if folder.is_symlink():
         raise Refused(f"{folder} is a link, which the updater does not follow.")
+    _alone(place, folder)
+    for top, folders, files in os.walk(folder):
+        for name in (*folders, *files):
+            _alone(place, Path(top) / name, link=True)
     _checked(place, folder, tag)
     changed = _out(_git(place.signers, "status", "--porcelain", "--untracked-files=no"), folder, "git status")
     if changed.strip():
@@ -323,7 +412,7 @@ def verified(place: Place, tree: Path, tag: str) -> None:
     """Nothing where tree's annotated tag `tag` carries that name in its own object and an SSH signature by a key the
     signers file allows under git's namespace, by `git verify-tag`; Refused otherwise, or where the file is not root's
     alone. The refusals of the base's check (lib/claude_vm/cli/release.py)."""
-    _signers(place.signers)
+    _signers(place, place.signers)
     ref = f"refs/tags/{tag}"
     status, payload, err = _call(_git(place.signers, "cat-file", "tag", ref), tree)
     if status != 0:
@@ -340,13 +429,33 @@ def verified(place: Place, tree: Path, tag: str) -> None:
         raise Refused(f"The tag {tag} is a signed tag named {signed}: a release is checked by its name.")
 
 
-def _signers(path: Path) -> None:
+def _signers(place: Place, path: Path) -> None:
     try:
         found = os.lstat(path)
     except OSError as error:
         raise Refused(f"{path} cannot be read ({error.strerror}): no release can be checked.") from None
-    if not stat.S_ISREG(found.st_mode) or found.st_uid != os.geteuid() or found.st_mode & 0o022:
+    if not stat.S_ISREG(found.st_mode) or found.st_uid != place.owner or found.st_mode & 0o022:
         raise Refused(f"{path} is not a file of the updater's own that no other may write: no release is checked.")
+
+
+def _alone(place: Place, path: Path, link: bool = False) -> None:
+    """Nothing where path is place.owner's and writable by no group or other, a folder unless link allows a link;
+    Refused otherwise, before anything of it is used."""
+    try:
+        found = os.lstat(path)
+    except OSError as error:
+        raise Refused(f"{path} cannot be read ({error.strerror}).") from None
+    linked = stat.S_ISLNK(found.st_mode)
+    if found.st_uid != place.owner or (not linked and found.st_mode & 0o022) or (linked and not link):
+        raise Refused(f"{path} is not root's alone, writable by no other: the updater uses nothing of it.")
+    if not link and not stat.S_ISDIR(found.st_mode):
+        raise Refused(f"{path} is no folder.")
+
+
+def _made(place: Place, path: Path) -> None:
+    if not os.path.lexists(path):
+        path.mkdir(mode=0o755, parents=True)
+    _alone(place, path)
 
 
 def _block(payload: bytes) -> bytes:
@@ -366,6 +475,8 @@ def _named(payload: str) -> str:
 def _synced(place: Place, folder: Path, tag: str, repository: str) -> None:
     """folder's environment built by the uv its lock holds, from its lock, and its record written last: its version, its
     repository, and its store's path and format as its own Python answers READS."""
+    _made(place, place.pythons)
+    _made(place, place.cache)
     uv = fetched_uv(folder)
     env = {
         **ENV,
@@ -436,68 +547,130 @@ def _wheel(lock: dict[str, Any], machine: str) -> tuple[str, str]:
     raise Refused(f"uv.lock names no uv for Linux on {_plain(machine)} with its SHA-256.")
 
 
-def _units(place: Place, folder: Path) -> bool:
-    """The unit files of names.UNITS that folder holds under UNIT_FILES put in place.units, mode 0644, each by a
-    rename; whether any changed."""
-    changed = False
-    for unit in names.UNITS:
-        found = folder.joinpath(*UNIT_FILES, unit)
-        if not found.is_file():
-            continue
-        text, target = found.read_bytes(), place.units / unit
-        if target.is_file() and target.read_bytes() == text:
-            continue
-        staged = place.units / f".{unit}.{os.getpid()}"
-        staged.write_bytes(text)
-        staged.chmod(0o644)
-        os.replace(staged, target)
-        changed = True
-    return changed
-
-
 def aside(store: Path, number: int) -> Path:
     """The copy of store at format number, as the store makes it before a migration (control/service/store.py)."""
     return store.with_name(f"{store.stem}.v{number}{store.suffix}")
 
 
-def _restoring(target: dict[str, Any]) -> tuple[Path, Path] | None:
-    """The store and its copy at target's format, where the store is at a later format; None where it is not."""
+def _restoring(target: dict[str, Any]) -> bool:
+    """Whether the store is at a later format than target's, so its copy at target's format is put back; Refused where
+    it is and no such copy is kept."""
     store, reads = Path(target["store"]), target["format"]
     found = store_format(store)
     if found is None or found <= reads:
-        return None
-    kept = aside(store, reads)
-    if store_format(kept) != reads:
+        return False
+    if store_format(aside(store, reads)) != reads:
         raise Refused(
             f"{store} is at format {found}, which {target['version']} does not read, and no copy at its format {reads}"
             " is kept: the way back is forward."
         )
-    return store, kept
+    return True
 
 
 def store_format(path: Path) -> int | None:
-    """The user_version of the SQLite file at path, read from its header; None where there is no file."""
+    """The user_version of the SQLite file at path, read from its header by descriptor; None where there is no file."""
+    with _folder(path.parent) as folder:
+        handle = None if folder is None else _opened(folder, path.name)
+        if handle is None:
+            return None
+        try:
+            return _header(handle, path)
+        finally:
+            os.close(handle)
+
+
+@contextlib.contextmanager
+def _folder(path: Path) -> Iterator[int | None]:
+    """path's folder as a descriptor, never opened through a link at its name; None where there is none."""
     try:
-        with path.open("rb") as handle:
-            head = handle.read(100)
+        handle = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except FileNotFoundError:
+        handle = None
+    except OSError as error:
+        raise Refused(f"{path} is no folder the updater opens ({error.strerror}).") from None
+    try:
+        yield handle
+    finally:
+        if handle is not None:
+            os.close(handle)
+
+
+def _opened(folder: int, name: str) -> int | None:
+    """name in folder opened to read, never through a link and held to a regular file; None where there is none."""
+    try:
+        handle = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=folder)
     except FileNotFoundError:
         return None
+    except OSError as error:
+        raise Refused(f"{name} is no file the updater reads ({error.strerror}).") from None
+    if not stat.S_ISREG(os.fstat(handle).st_mode):
+        os.close(handle)
+        raise Refused(f"{name} is no regular file.")
+    return handle
+
+
+def _header(handle: int, path: Path) -> int:
+    head = os.pread(handle, 100, 0)
     if len(head) < 100 or not head.startswith(b"SQLite format 3\x00"):
         raise Refused(f"{path} is no SQLite file.")
     return int.from_bytes(head[60:64], "big")
 
 
-def _restore(store: Path, kept: Path) -> None:
-    """store replaced by a copy of kept, its owner and mode store's, by one rename; its journal removed."""
-    owner = os.stat(store)
-    staged = store.with_name(f".{store.name}.{os.getpid()}")
-    shutil.copyfile(kept, staged)
-    os.chown(staged, owner.st_uid, owner.st_gid)
-    staged.chmod(stat.S_IMODE(owner.st_mode))
-    with staged.open("rb") as handle:
-        os.fsync(handle.fileno())
-    os.replace(staged, store)
-    store.with_name(f"{store.name}-journal").unlink(missing_ok=True)
+def _restore(store: Path, number: int) -> None:
+    """store replaced by its copy at format number within its folder, by descriptors alone and never through a link: a
+    new file made 0600, given store's owner and mode, filled and synced; store's journal removed; then one rename."""
+    with _folder(store.parent) as folder:
+        if folder is None:
+            raise Refused(f"{store.parent} is gone: nothing was put back.")
+        staged = f".{store.name}.{os.getpid()}"
+        _staged(folder, store, number, staged)
+        try:
+            os.unlink(f"{store.name}-journal", dir_fd=folder)
+        except FileNotFoundError:
+            pass
+        os.rename(staged, store.name, src_dir_fd=folder, dst_dir_fd=folder)
+        with contextlib.suppress(OSError):
+            os.fsync(folder)
+
+
+def _staged(folder: int, store: Path, number: int, staged: str) -> None:
+    live = kept = None
+    try:
+        live = _opened(folder, store.name)
+        kept = _opened(folder, aside(store, number).name)
+        if live is None or kept is None:
+            raise Refused(f"{store} or its copy at format {number} is gone: nothing was put back.")
+        owner = os.fstat(live)
+        if os.fstat(kept).st_uid != owner.st_uid or _header(kept, store) != number:
+            raise Refused(f"The copy of {store} at format {number} is not the store's own: nothing was put back.")
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+        try:
+            made = os.open(staged, flags, 0o600, dir_fd=folder)
+        except FileExistsError:
+            raise Refused(f"Something is at {staged} beside {store}: nothing was put back.") from None
+        try:
+            os.fchown(made, owner.st_uid, owner.st_gid)
+            os.fchmod(made, stat.S_IMODE(owner.st_mode) & 0o777)
+            _copied(kept, made)
+            os.fsync(made)
+        except BaseException:
+            os.unlink(staged, dir_fd=folder)
+            raise
+        finally:
+            os.close(made)
+    finally:
+        for handle in (live, kept):
+            if handle is not None:
+                os.close(handle)
+
+
+def _copied(source: int, target: int) -> None:
+    offset = 0
+    while chunk := os.pread(source, CHUNK, offset):
+        offset += len(chunk)
+        view = memoryview(chunk)
+        while view:
+            view = view[os.write(target, view) :]
 
 
 def switch(place: Place, tag: str) -> None:

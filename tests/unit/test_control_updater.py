@@ -4,11 +4,13 @@ Against releases that are tags of a bare repository the test makes, signed with 
 folders of the test's own in place of /opt, /etc and systemd: a newer signed release is cloned afresh, checked, built by
 the uv its lock holds to a SHA-256, and switched to by one link with the release before kept, two at most; going back
 switches to the kept release with nothing fetched, and puts back the store's copy at the format that release reads where
-the store's format changed since, the service stopped first. A tag signed by another key, an older signed tag under a
-newer name, an older release not kept, a running job (unless told to wait), a second request at once, a signers file
-another may write, a uv whose bytes are not the lock's and a store changed with no copy kept are each refused, nothing
-switched. A request is held to its one form and never said back. The updater runs on the distribution's python3 -I -S
-with the standard library alone, reads names.py by its path, and names a release and orders releases as the base's
+the store's format changed since, by descriptor and never through a link, the service and its sockets stopped first. A
+tag signed by another key, an older signed tag under a newer name, an older release not kept, a kept release changed or
+not root's alone, a job starting, running or stopping (unless told to wait, and asked again before the switch), a second
+request at once, a signers file another may write, a uv whose bytes are not the lock's and a store changed with no copy
+kept are each refused, nothing switched; an update a crash cut short is finished by the next. A request is held to its
+one form and never said back, and taken from the service's account alone. The updater runs on the distribution's python3
+-I -S with the standard library alone, reads names.py by its path, and names a release and orders releases as the base's
 install does.
 """
 
@@ -22,12 +24,15 @@ import hashlib
 import json
 import os
 import platform
+import pwd
 import shlex
 import shutil
+import socket
+import stat
 import subprocess
 import sys
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -43,6 +48,8 @@ UPDATER = REPO / "lib" / "claude_vm" / "control" / "updater" / "updater.py"
 PRINCIPAL = "releases@agent-warehouse"
 LATER = "CREATE TABLE later (id INTEGER PRIMARY KEY) STRICT;"
 JOB = names.JOB_UNIT.replace("@", "@a1b2")
+LISTING = ("list-units", "--all", "--type=service", "--plain", "--no-legend")
+UNITS = (names.API_SOCKET_UNIT, names.PAGE_SOCKET_UNIT, names.SERVICE_UNIT)
 STILL = "A job still runs after 0.05 s of waiting: nothing was done."
 
 
@@ -68,7 +75,8 @@ class Host:
     root: Path
     place: updater.Place
     calls: list[tuple[str, ...]]
-    listed: list[list[str]]
+    listed: list[list[tuple[str, str]]]
+    failing: list[tuple[str, ...]]
 
     def ask(self, **request: object) -> dict[str, object]:
         return updater.answer(_line(**request), self.place)
@@ -83,30 +91,40 @@ class Host:
 
 
 @pytest.fixture
-def host(tmp_path: Path) -> Host:
-    for folder in ("opt/releases", "systemd", "etc"):
+def host(tmp_path: Path) -> Iterator[Host]:
+    """A controller's folders made as root makes them, writable by no other, and a systemctl that answers list-units in
+    its one form with listed, each unit and its state (the last repeats), and fails the calls failing names once."""
+    umask = os.umask(0o022)
+    for folder in ("opt/releases", "etc"):
         (tmp_path / folder).mkdir(parents=True)
     calls: list[tuple[str, ...]] = []
-    listed: list[list[str]] = []
+    listed: list[list[tuple[str, str]]] = []
+    failing: list[tuple[str, ...]] = []
 
     def systemctl(*words: str) -> tuple[int, str]:
         calls.append(words)
+        if words in failing:
+            failing.remove(words)
+            return 1, "it failed"
         if words[0] != "list-units":
             return 0, ""
+        assert words == LISTING
         units = listed.pop(0) if len(listed) > 1 else listed[0] if listed else []
-        return 0, "".join(f"{unit} loaded active running a unit\n" for unit in units)
+        return 0, "".join(f"{unit} loaded {state} running a unit\n" for unit, state in units)
 
     place = updater.Place(
         releases=tmp_path / "opt" / "releases",
         current=tmp_path / "opt" / "current",
         signers=tmp_path / "etc" / "release_signers",
         pythons=tmp_path / "opt" / "python",
-        cache=tmp_path / "cache",
-        units=tmp_path / "systemd",
+        cache=tmp_path / "cache" / "uv",
         reboot=tmp_path / "reboot-required",
         systemctl=systemctl,
     )
-    return Host(tmp_path, place, calls, listed)
+    try:
+        yield Host(tmp_path, place, calls, listed, failing)
+    finally:
+        os.umask(umask)
 
 
 @dataclasses.dataclass
@@ -135,7 +153,6 @@ class Forge:
             "lib/claude_vm/control/service/store.py": (
                 f"from pathlib import Path\nPATH = Path({str(self.store)!r})\nMIGRATIONS = {('x',) * formats!r}\n"
             ),
-            "/".join([*updater.UNIT_FILES, names.SERVICE_UNIT]): f"[Service]\nDescription={tag}\n",
         }
         for path, text in files.items():
             (self.work / path).parent.mkdir(parents=True, exist_ok=True)
@@ -184,9 +201,12 @@ def _migrated(path: Path, formats: int) -> None:
     asyncio.run(opened())
 
 
-def test_a_release_is_installed_beside_the_last_switched_to_by_its_link_and_gone_back_from(forge: Forge) -> None:
-    """The road whole: an update fetches, checks, builds and switches; going back fetches nothing, and puts back the
-    store's copy at the format the release kept reads, the service stopped first; two releases are kept."""
+def test_a_release_is_installed_beside_the_last_switched_to_by_its_link_and_gone_back_from(
+    forge: Forge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The road whole: an update fetches, checks, builds and switches; going back fetches nothing, checks the kept
+    release again, and puts back the store's copy at the format it reads, the service and its sockets stopped first and
+    the switch made before; two releases are kept."""
     host, releases = forge.host, forge.host.place.releases
     for tag, formats in (("v1.0.0", 1), ("v1.1.0", 2), ("v1.2.0", 2)):
         forge.release(tag, formats)
@@ -207,21 +227,80 @@ def test_a_release_is_installed_beside_the_last_switched_to_by_its_link_and_gone
     ]
     record = json.loads((releases / "v1.1.0" / updater.RECORD).read_text())
     assert record == {"version": "v1.1.0", "repository": str(forge.bare), "store": str(forge.store), "format": 2}
-    assert (host.place.units / names.SERVICE_UNIT).read_text() == "[Service]\nDescription=v1.1.0\n"
-    assert host.calls[1:] == [("daemon-reload",), ("restart", names.SERVICE_UNIT)]
+    assert host.calls == [LISTING, LISTING, ("restart", names.SERVICE_UNIT)]
 
     _migrated(forge.store, 2)
     assert updater.aside(forge.store, 1).is_file()
-    kept = (releases / "v1.0.0").stat().st_ino
+    kept, lock = (releases / "v1.0.0").stat().st_ino, releases / "v1.0.0" / "uv.lock"
+    lock.chmod(0o664)
+    assert "is not root's alone, writable by no other" in str(host.ask(request="update", version="v1.0.0")["said"])
+    lock.chmod(0o644)
+    text = lock.read_text()
+    lock.write_text(text + "\n")
+    assert "has files changed from its tag v1.0.0" in str(host.ask(request="update", version="v1.0.0")["said"])
+    lock.write_text(text)
     host.calls.clear()
+    switched: list[str] = []
+    restore = updater._restore
+
+    def restored(store: Path, number: int) -> None:
+        switched.append(host.place.current.resolve().name)
+        restore(store, number)
+
+    monkeypatch.setattr(updater, "_restore", restored)
     assert host.ask(request="update", version="v1.0.0")["ok"] is True
+    assert switched == ["v1.0.0"]
     assert host.place.current.resolve() == (releases / "v1.0.0").resolve()
     assert (releases / "v1.0.0").stat().st_ino == kept
     assert updater.store_format(forge.store) == 1
-    assert host.calls[1:] == [("daemon-reload",), ("stop", names.SERVICE_UNIT), ("restart", names.SERVICE_UNIT)]
+    assert host.calls == [LISTING, LISTING, ("stop", *UNITS), ("start", *UNITS)]
 
     assert host.ask(request="update", version="v1.2.0")["ok"] is True
     assert sorted(each.name for each in releases.iterdir()) == ["v1.0.0", "v1.2.0"]
+
+
+def test_a_job_that_starts_a_crash_and_a_put_back_that_fails_each_leave_a_release_that_reads_its_store(
+    forge: Forge,
+) -> None:
+    """The windows between steps: a job started during the fetch holds the switch; an update cut short after its switch
+    is finished by the next, never "nothing to do"; a put-back refused at a link planted where its copy is made switches
+    back and starts the release that reads the store, which keeps its format."""
+    host, releases = forge.host, forge.host.place.releases
+    forge.release("v1.0.0", 1)
+    forge.release("v1.1.0", 2)
+    forge.install("v1.0.0")
+    _migrated(forge.store, 1)
+    host.calls.clear()
+    host.listed[:] = [[], [(JOB, "activating")]]
+    assert str(host.ask(request="update", version="v1.1.0")["said"]).startswith(f"A job runs ({JOB})")
+    assert host.place.current.resolve().name == "v1.0.0"
+    assert host.calls == [LISTING, LISTING]
+
+    host.listed[:] = [[]]
+    host.failing.append(("restart", names.SERVICE_UNIT))
+    assert host.ask(request="update", version="v1.1.0")["ok"] is False
+    assert host.place.current.resolve().name == "v1.1.0"
+    host.calls.clear()
+    assert host.ask(request="update", version="v1.1.0") == {
+        "ok": True,
+        "said": "v1.1.0 runs; v1.0.0 is kept to go back to.",
+    }
+    assert host.calls == [LISTING, LISTING, ("stop", *UNITS), ("start", *UNITS)]
+    assert host.ask(request="update", version="v1.1.0")["said"] == "v1.1.0 is the release that runs: nothing to do."
+
+    _migrated(forge.store, 2)
+    planted = forge.store.with_name(f".{forge.store.name}.{os.getpid()}")
+    planted.symlink_to(host.root / "made-by-the-updater")
+    host.calls.clear()
+    answered = host.ask(request="update", version="v1.0.0")
+    assert answered == {
+        "ok": False,
+        "said": f"Something is at {planted.name} beside {forge.store}: nothing was put back.",
+    }
+    assert host.place.current.resolve().name == "v1.1.0"
+    assert updater.store_format(forge.store) == 2 and not (host.root / "made-by-the-updater").exists()
+    assert host.calls == [LISTING, LISTING, ("stop", *UNITS), ("start", *UNITS)]
+    assert not (releases / updater.PENDING).exists()
 
 
 def _renamed(forge: Forge) -> None:
@@ -264,20 +343,25 @@ def test_an_older_release_not_kept_is_refused_before_anything_is_fetched(host: H
 
 
 def test_a_running_job_refuses_a_request_unless_told_to_wait(host: Host, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A job resolves the link once at its start, but a reboot ends it and the card holds every request to it."""
+    """A job resolves the link once at its start, but a reboot ends it and the card holds every request to it: a job's
+    unit in any state but inactive or failed, so one starting or stopping too."""
     monkeypatch.setattr(updater, "POLL", 0.01)
-    host.listed[:] = [[names.SERVICE_UNIT, JOB, "ssh.service"]]
+    states = ("activating", "active", "reloading", "deactivating", "inactive", "failed")
+    host.listed[:] = [[(names.SERVICE_UNIT, "active"), *((JOB.replace("a1b2", state), state) for state in states)]]
+    assert updater._jobs(host.place) == [JOB.replace("a1b2", state) for state in states[:4]]
+    host.calls.clear()
+    host.listed[:] = [[(names.SERVICE_UNIT, "active"), (JOB, "deactivating"), ("ssh.service", "active")]]
     for request in ({"request": "update", "version": "v9.0.0"}, {"request": "reboot"}, {"request": "restart"}):
         assert host.ask(**request) == {
             "ok": False,
             "said": f"A job runs ({JOB}): ask again with wait, or once it has ended.",
         }
     assert {call[0] for call in host.calls} == {"list-units"}
-    host.listed[:] = [[JOB], [JOB], [names.SERVICE_UNIT]]
+    host.listed[:] = [[(JOB, "active")], [(JOB, "deactivating")], [(names.SERVICE_UNIT, "active")]]
     assert host.ask(request="reboot", wait=True) == {"ok": True, "said": "The controller reboots."}
     assert host.calls[-1] == ("reboot",) and len(host.calls) == 3 + 4
     monkeypatch.setattr(updater, "WAIT", 0.05)
-    host.listed[:] = [[JOB]]
+    host.listed[:] = [[(JOB, "activating")]]
     assert host.ask(request="restart", wait=True)["said"] == STILL
 
 
@@ -293,12 +377,33 @@ def test_a_second_request_while_one_is_under_way_is_refused(host: Host) -> None:
     assert host.ask(request="restart") == {"ok": True, "said": f"{names.SERVICE_UNIT} is restarted."}
 
 
-@pytest.mark.parametrize("mode", [0o664, 0o646])
-def test_a_signers_file_another_may_write_checks_no_release(host: Host, mode: int) -> None:
+@pytest.mark.parametrize(("mode", "owner"), [(0o664, 0), (0o646, 0), (0o644, 1)])
+def test_a_signers_file_another_may_write_checks_no_release(host: Host, mode: int, owner: int) -> None:
     host.place.signers.write_text("")
     host.place.signers.chmod(mode)
+    place = dataclasses.replace(host.place, owner=os.geteuid() + owner)
     with pytest.raises(updater.Refused, match="is not a file of the updater's own that no other may write"):
-        updater.verified(host.place, host.root, "v1.0.0")
+        updater.verified(place, host.root, "v1.0.0")
+
+
+def test_a_folder_the_updater_uses_is_root_s_alone(host: Host) -> None:
+    """releases/, a kept release, and uv's Pythons and cache are refused unless root's alone, before any is used: a
+    missing one is made so; one another owns, a group or other may write, or a link is refused."""
+    host.made("v2.0.0", host.root / "store.sqlite", 1)
+    updater.switch(host.place, "v2.0.0")
+    host.place.releases.chmod(0o775)
+    assert "is not root's alone" in str(host.ask(request="update", version="v3.0.0")["said"])
+    host.place.releases.chmod(0o755)
+    updater._made(host.place, host.place.cache)
+    assert stat.S_IMODE(host.place.cache.stat().st_mode) == 0o755
+    host.place.cache.chmod(0o777)
+    host.place.pythons.symlink_to(host.place.cache)
+    for path in (host.place.cache, host.place.pythons):
+        with pytest.raises(updater.Refused, match="is not root's alone"):
+            updater._made(host.place, path)
+    host.place.cache.chmod(0o755)
+    with pytest.raises(updater.Refused, match="is not root's alone"):
+        updater._made(dataclasses.replace(host.place, owner=os.geteuid() + 1), host.place.cache)
 
 
 @pytest.mark.parametrize(
@@ -328,7 +433,71 @@ def test_a_store_changed_with_no_copy_at_the_kept_release_s_format_is_refused(ho
     target = {"version": "v1.0.0", "store": str(path), "format": 1}
     with pytest.raises(updater.Refused, match="at format 2, which v1.0.0 does not read, .* the way back is forward"):
         updater._restoring(target)
-    assert updater._restoring({**target, "format": 2}) is None
+    assert updater._restoring({**target, "format": 2}) is False
+
+
+def _sqlite(path: Path, number: int) -> None:
+    """An SQLite file's header at format number, all the updater reads of one."""
+    path.write_bytes(b"SQLite format 3\x00" + bytes(44) + number.to_bytes(4, "big") + bytes(36))
+
+
+@pytest.mark.parametrize("planted", ["staged", "staged-dangling", "copy", "copy-fifo", "store", "folder"])
+def test_the_store_is_put_back_by_descriptor_never_through_a_link(tmp_path: Path, planted: str) -> None:
+    """The service's account writes the store's folder: a link it plants where the copy is made, at the copy or at the
+    store, or the folder made a link, is never followed by root, and nothing outside the folder is written."""
+    state, outside = tmp_path / "state", tmp_path / "outside"
+    state.mkdir()
+    outside.mkdir()
+    store, victim = state / "store.sqlite", outside / "victim.sqlite"
+    _sqlite(store, 2)
+    _sqlite(updater.aside(store, 1), 1)
+    _sqlite(victim, 1)
+    staged = state / f".{store.name}.{os.getpid()}"
+    if planted == "staged":
+        staged.symlink_to(victim)
+    elif planted == "staged-dangling":
+        staged.symlink_to(outside / "made")
+    elif planted == "copy":
+        updater.aside(store, 1).unlink()
+        updater.aside(store, 1).symlink_to(victim)
+    elif planted == "copy-fifo":
+        updater.aside(store, 1).unlink()
+        os.mkfifo(updater.aside(store, 1))
+    elif planted == "store":
+        store.rename(outside / "store.sqlite")
+        store.symlink_to(outside / "store.sqlite")
+    else:
+        state.rename(outside / "state")
+        state.symlink_to(outside / "state")
+    before = {path: path.read_bytes() for path in outside.rglob("*") if path.is_file() and not path.is_fifo()}
+    with pytest.raises(updater.Refused):
+        updater._restore(store, 1)
+    assert {path: path.read_bytes() for path in outside.rglob("*") if path.is_file() and not path.is_fifo()} == before
+    assert not (outside / "made").exists()
+
+
+def test_the_store_put_back_keeps_its_owner_and_mode_and_loses_its_journal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = tmp_path / "state" / "store.sqlite"
+    store.parent.mkdir()
+    _sqlite(store, 2)
+    _sqlite(updater.aside(store, 1), 1)
+    store.chmod(0o640)
+    store.with_name(f"{store.name}-journal").write_bytes(b"the later format's journal")
+    given: list[tuple[int, int]] = []
+    fchown = os.fchown
+
+    def recorded(handle: int, uid: int, gid: int) -> None:
+        given.append((uid, gid))
+        fchown(handle, uid, gid)
+
+    monkeypatch.setattr(updater.os, "fchown", recorded)
+    updater._restore(store, 1)
+    found = store.stat()
+    assert updater.store_format(store) == 1 and stat.S_IMODE(found.st_mode) == 0o640
+    assert given == [(found.st_uid, found.st_gid)]
+    assert sorted(each.name for each in store.parent.iterdir()) == [store.name, updater.aside(store, 1).name]
 
 
 ONE_FORM = "A request is one JSON object on one line, with no member twice."
@@ -359,22 +528,47 @@ def test_a_request_is_held_to_its_one_form_and_never_said_back(line: bytes, said
     assert "hunter2" not in said
 
 
+def _refused_peer() -> str:
+    if sys.platform != "linux":
+        return "The updater runs on Linux alone."
+    try:
+        pwd.getpwnam(names.SERVICE)
+    except KeyError:
+        return f"There is no account {names.SERVICE} for the updater to answer."
+    return f"The updater answers {names.SERVICE} alone."
+
+
 def test_the_updater_runs_on_the_distribution_s_python_alone_and_answers_one_line(tmp_path: Path) -> None:
-    """As the updater's unit runs it, on the system's own python3 where there is one: names.py read by its path, the
-    standard library alone, and an answer of one JSON line to the request read from its standard input."""
+    """As the updater's unit runs it, on the system's own python3 where there is one, a connection its standard input:
+    names.py read by its path, the standard library alone, and an answer of one JSON line, to a peer that is not the
+    service's account a refusal before its request is read."""
     python = shutil.which("python3", path="/usr/bin") or sys.executable
-    done = subprocess.run(
-        [python, "-I", "-S", str(UPDATER)],
-        input=b'{"request": "hunter2"}\n',
-        capture_output=True,
-        cwd=tmp_path,
-        env={"PATH": "/usr/bin:/bin"},
-        timeout=60,
-        check=False,
-    )
+    ours, theirs = socket.socketpair()
+    with ours, theirs:
+        ours.sendall(b'{"request": "report"}\n')
+        done = subprocess.run(
+            [python, "-I", "-S", str(UPDATER)],
+            stdin=theirs,
+            capture_output=True,
+            cwd=tmp_path,
+            env={"PATH": "/usr/bin:/bin"},
+            timeout=60,
+            check=False,
+        )
     assert (done.returncode, done.stderr) == (0, b"")
     assert done.stdout.count(b"\n") == 1
-    assert json.loads(done.stdout) == {"ok": False, "said": "A request names one of update, reboot, restart, report."}
+    assert json.loads(done.stdout) == {"ok": False, "said": _refused_peer()}
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="SO_PEERCRED is Linux's, where the updater runs")
+def test_the_updater_answers_the_service_s_account_alone_by_the_kernel_s_word(tmp_path: Path) -> None:
+    ours, theirs = socket.socketpair()
+    with ours, theirs:
+        updater.peer(theirs.fileno(), pwd.getpwuid(os.getuid()).pw_name)
+        with pytest.raises(updater.Refused, match="The updater answers root alone."):
+            updater.peer(theirs.fileno(), "root")
+    with (tmp_path / "a-file").open("wb") as handle, pytest.raises(updater.Refused, match="to its socket alone"):
+        updater.peer(handle.fileno(), "root")
 
 
 def _imported(tree: ast.Module) -> set[str]:
