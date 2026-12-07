@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -40,11 +41,16 @@ WAIT = 30
 
 class Standin:
     """A stand-in for a service's socket at path: it takes each connection, records what it reads to the end and then
-    answers REPLY, or, echoing, sends back each chunk as it reads it."""
+    answers REPLY, or, echoing, sends back each chunk as it reads it; answering, it reads the first line alone, answers
+    REPLY and closes; held, it reads nothing until released is set."""
 
-    def __init__(self, path: Path, echo: bool = False) -> None:
+    def __init__(self, path: Path, echo: bool = False, answering: bool = False, held: bool = False) -> None:
         self.received: list[bytes] = []
         self.echo = echo
+        self.answering = answering
+        self.released = threading.Event()
+        if not held:
+            self.released.set()
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.sock.bind(str(path))
         self.sock.listen()
@@ -61,6 +67,10 @@ class Standin:
                 continue
             with connection:
                 connection.settimeout(WAIT)
+                self.released.wait(WAIT)
+                if self.answering:
+                    self._answer(connection)
+                    continue
                 read = bytearray()
                 while chunk := connection.recv(65536):
                     read += chunk
@@ -70,6 +80,13 @@ class Standin:
                 if not self.echo:
                     connection.sendall(REPLY)
 
+    def _answer(self, connection: socket.socket) -> None:
+        read = bytearray()
+        while b"\n" not in read and (chunk := connection.recv(65536)):
+            read += chunk
+        self.received.append(bytes(read).partition(b"\n")[0] + b"\n")
+        connection.sendall(REPLY)
+
     def close(self) -> None:
         self.stopped.set()
         self.thread.join(WAIT)
@@ -77,10 +94,10 @@ class Standin:
 
 
 @contextlib.contextmanager
-def _sockets(echo: bool = False) -> Iterator[tuple[dict[str, str], dict[str, Standin]]]:
+def _sockets(**mode: bool) -> Iterator[tuple[dict[str, str], dict[str, Standin]]]:
     with tempfile.TemporaryDirectory(prefix="brg-", dir="/tmp") as folder:
         paths = {forced.API: f"{folder}/api.sock", forced.INPUT: f"{folder}/keys.sock"}
-        standins = {name: Standin(Path(path), echo) for name, path in paths.items()}
+        standins = {name: Standin(Path(path), **mode) for name, path in paths.items()}
         try:
             yield {**paths, forced.BULK: paths[forced.API]}, standins
         finally:
@@ -95,16 +112,28 @@ def _environ(tmp_path: Path, command: str | None = "api", auth: bytes = b"public
     return environ if command is None else {**environ, "SSH_ORIGINAL_COMMAND": command}
 
 
+Client = Callable[[int, threading.Event], None]
+
+
 def _run(
-    sockets: dict[str, str], environ: dict[str, str], sent: bytes, argv: list[str] | None = None
+    sockets: dict[str, str],
+    environ: dict[str, str],
+    sent: bytes,
+    argv: list[str] | None = None,
+    client: Client | None = None,
 ) -> tuple[int, bytes]:
     """forced.main in this process with pipes for its standard input and output: sent written to the first by a thread
-    and then closed, the second read to its end by another; the exit and what was read."""
+    and then closed, or client given its end and an event set once the bridge has ended; the second read to its end by
+    another; the exit and what was read."""
     inbound, feed = os.pipe()
     drain, outbound = os.pipe()
     read = bytearray()
+    ended = threading.Event()
 
     def write() -> None:
+        if client is not None:
+            client(feed, ended)
+            return
         with os.fdopen(feed, "wb") as fed:
             fed.write(sent)
 
@@ -123,7 +152,9 @@ def _run(
     )
     running.start()
     running.join(WAIT)
-    assert not running.is_alive(), "the bridge did not end"
+    alive = running.is_alive()
+    ended.set()
+    assert not alive, "the bridge did not end"
     os.close(inbound)
     os.close(outbound)
     for thread in threads:
@@ -227,6 +258,67 @@ def test_a_megabyte_copied_each_way_arrives_whole(tmp_path: Path, monkeypatch: p
     sent = secrets.token_bytes(1 << 20)
     with _sockets(echo=True) as (sockets, standins):
         assert _run(sockets, _environ(tmp_path), sent) == (0, _attach("api") + b"\n" + sent)
+    assert standins[forced.API].received == [_attach("api") + b"\n" + sent]
+
+
+def _idle(feed: int, ended: threading.Event) -> None:
+    ended.wait(2 * WAIT)
+    os.close(feed)
+
+
+def _streaming(feed: int, ended: threading.Event) -> None:
+    with contextlib.suppress(BrokenPipeError), os.fdopen(feed, "wb", buffering=0) as fed:
+        while not ended.is_set():
+            fed.write(b"x" * 65536)
+
+
+@pytest.mark.parametrize(
+    ("client", "rounds"), [pytest.param(_idle, 1, id="idle"), pytest.param(_streaming, 10, id="streaming")]
+)
+def test_the_service_s_answer_and_close_end_the_bridge_with_its_answer_delivered(
+    tmp_path: Path, client: Client, rounds: int
+) -> None:
+    """The stand-in answers on the attach alone and closes, the client's input still open. Idle, the client sends no
+    byte, so the bridge attaches before it reads one, and ends at the service's close without the client's end, as a
+    revoke's close ends a session. Streaming, the answer still arrives whole though the service never read what the
+    client sent, as request.too_long's does: ten rounds, since a bridge that ends at the socket's first error still
+    delivers the answer in about one round of five, where it read the answer first."""
+    for _ in range(rounds):
+        with _sockets(answering=True) as (sockets, standins):
+            assert _run(sockets, _environ(tmp_path), b"", client=client) == (0, REPLY)
+        assert standins[forced.API].received == [_attach("api") + b"\n"]
+
+
+def test_the_bridge_holds_at_most_its_bound_while_the_service_reads_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stand-in reads nothing until released: the client's writer is held once the pipe, the bridge's 64 KiB and
+    the socket's buffer are full, far short of the 8 MiB it sends; released, all of it arrives."""
+    monkeypatch.setattr(forced, "HELD_MOST", 1 << 16)
+    sent = secrets.token_bytes(8 << 20)
+    written: list[int] = [0]
+    held: list[int] = []
+
+    def client(feed: int, _: threading.Event) -> None:
+        with os.fdopen(feed, "wb") as fed:
+            for start in range(0, len(sent), 1 << 16):
+                fed.write(sent[start : start + (1 << 16)])
+                written[0] = start + (1 << 16)
+
+    def release(standin: Standin) -> None:
+        last, still = -1, 0
+        while still < 10 and written[0] < len(sent):
+            still, last = (still + 1 if written[0] == last else 0), written[0]
+            time.sleep(0.02)
+        held.append(written[0])
+        standin.released.set()
+
+    with _sockets(held=True) as (sockets, standins):
+        releasing = threading.Thread(target=release, args=(standins[forced.API],), daemon=True)
+        releasing.start()
+        assert _run(sockets, _environ(tmp_path), b"", client=client) == (0, REPLY)
+        releasing.join(WAIT)
+    assert held[0] < 2 << 20
     assert standins[forced.API].received == [_attach("api") + b"\n" + sent]
 
 

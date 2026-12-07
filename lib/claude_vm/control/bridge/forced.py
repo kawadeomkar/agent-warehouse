@@ -84,8 +84,9 @@ def _want(selector: selectors.BaseSelector, held: socket.socket | int, events: i
 
 
 def copy(sock: socket.socket, inbound: int, outbound: int) -> None:
-    """Copies inbound to sock and sock to outbound, holding at most HELD_MOST bytes each way, until sock has closed and
-    all it sent is written; at inbound's end, once all of it is sent, sock is shut for writing."""
+    """Copies inbound to sock and sock to outbound, holding at most HELD_MOST bytes each way, until sock has ended and
+    all it sent is written to outbound; at inbound's end, once all of it is sent, sock is shut for writing, and where
+    sock refuses what is sent, the rest of inbound is dropped and what sock still sends is copied."""
     sock.setblocking(False)
     os.set_blocking(inbound, False)
     os.set_blocking(outbound, False)
@@ -95,28 +96,57 @@ def copy(sock: socket.socket, inbound: int, outbound: int) -> None:
 
 def _relay(selector: selectors.BaseSelector, sock: socket.socket, inbound: int, outbound: int) -> None:
     up, down = bytearray(), bytearray()
-    reading = receiving = writing = True
+    reading = receiving = sending = True
     while receiving or down:
-        _want(selector, inbound, READ if reading and len(up) < HELD_MOST else 0)
-        _want(selector, sock, (READ if receiving and len(down) < HELD_MOST else 0) | (WRITE if up else 0))
+        _want(selector, inbound, READ if reading and sending and len(up) < HELD_MOST else 0)
+        _want(selector, sock, (READ if receiving and len(down) < HELD_MOST else 0) | (WRITE if sending and up else 0))
         _want(selector, outbound, WRITE if down else 0)
         for key, events in selector.select():
             if key.fileobj is sock:
-                if events & READ:
-                    chunk = sock.recv(STEP)
-                    down += chunk
-                    receiving = bool(chunk)
-                if events & WRITE:
-                    del up[: sock.send(up)]
+                receiving = receiving and _receive(sock, events, down)
+                sending = sending and _send(sock, events, up)
             elif key.fileobj == inbound:
                 chunk = os.read(inbound, STEP)
                 up += chunk
                 reading = bool(chunk)
             else:
                 del down[: os.write(outbound, down)]
-        if writing and not reading and not up:
-            writing = False
-            sock.shutdown(socket.SHUT_WR)
+        if sending and not reading and not up:
+            sending = False
+            _shut(sock)
+
+
+def _receive(sock: socket.socket, events: int, down: bytearray) -> bool:
+    if not events & READ:
+        return True
+    try:
+        chunk = sock.recv(STEP)
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+    down += chunk
+    return bool(chunk)
+
+
+def _send(sock: socket.socket, events: int, up: bytearray) -> bool:
+    if not events & WRITE:
+        return True
+    try:
+        del up[: sock.send(up)]
+    except BlockingIOError:
+        return True
+    except OSError:
+        up.clear()
+        return False
+    return True
+
+
+def _shut(sock: socket.socket) -> None:
+    try:
+        sock.shutdown(socket.SHUT_WR)
+    except OSError:
+        return
 
 
 def main(

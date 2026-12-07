@@ -72,28 +72,38 @@ Each refusal of admission is answered `method.not_admitted` and given to the API
 closes its open connections, a connection being its device's from before its attach reads the store (an attach whose
 connection closed meanwhile admits nothing), and only then has the bridge's key file rewritten without its line. From
 the close on, no line of such a connection reaches a handler, one read before it included; a request already in its
-handler runs on. A revoked device's next login fails at that rewrite, not at a look-up by `sshd`
-(`tests/unit/test_control_admission.py`).
+handler runs on. A revoked device's next login fails at that rewrite, not at a look-up by `sshd`, and a row or an
+address out of form elsewhere cannot keep it (`tests/unit/test_control_admission.py`,
+`tests/unit/test_control_keyfiles.py`).
 
 The bridge is `lib/claude_vm/control/bridge/forced.py`, the program `sshd` forces each device's key to, with the
 device's name as its one argument. It takes the channel from the client's command, compared with a fixed set (`api`,
 which no command means too; `input`; `bulk` and a save's ID) and never evaluated, and anything else ends it before it
 connects anywhere; the key from the file `sshd` exposes, as its SHA256 fingerprint; and the client's address. It
 connects to the API's socket, or the key holder's for `input`, writes the `bridge.attach` line before it reads a byte
-of the client's, and then only copies bytes both ways at once, so that a service answering while it is still sent to
-never waits on it; at the client's end it shuts its side for writing and copies the rest of the answer. It runs as
-`python3 -I -S` with no package of the release installed, reading `names.py` from its own path
-(`tests/unit/test_control_bridge.py`). The key files `sshd` reads for the bridge's and the jump's accounts are made by
-`lib/claude_vm/control/service/keyfiles.py`: the bridge's a line for each device not revoked, its key forced to the
-bridge with the device's name and nothing else allowed; the jump's a line for each editor device, with a forward to
-port 22 of each machine, in order, and no session. `sshd` takes the first line whose key matches, so an editor's
-machines are all on its one line, and an editor with no machine has none, since a line with no `permitopen` would
-forward anywhere. Every name, key and address is held to its form first, and one outside it refuses the whole and
-sends nothing; both files are made whole at every enrolment and revoke and at the service's start where either
-differs from the device table, and handed to the updater, which writes them as root, since `sshd`'s `StrictModes`
-refuses a key file the service's account owns. The check that holds a line to its one form is in the same module,
-which imports the standard library and `names.py` alone, so the updater reads it by its path and runs it again before
-it writes (`tests/unit/test_control_keyfiles.py`).
+of the client's, and then only copies bytes both ways at once, holding a bounded amount each way, so that a service
+answering while it is still sent to never waits on it. At the client's end it shuts its side for writing and copies the
+rest of the answer; it ends when the service closes, the client's input open or not, so a revoke's close ends a
+session; and where the service closes without reading all the client sent, it drops the rest and still delivers all
+the service wrote (a `request.too_long` answer). It runs as `python3 -I -S` with no package of the release installed,
+reading `names.py` from its own path (`tests/unit/test_control_bridge.py`). The key files `sshd` reads for the
+bridge's and the jump's accounts are made by `lib/claude_vm/control/service/keyfiles.py`: the bridge's a line for each
+device not revoked, its key forced to the bridge with the device's name and nothing else allowed; the jump's a line for
+each editor device, with a forward to port 22 of each of that device's own machines, in order, and no session. `sshd`
+takes the first line whose key matches, so an editor's machines are all on its one line, and an editor with no machine
+has none, since a line with no `permitopen` would forward anywhere. A machine's address is one IPv4 address, a string,
+that a machine can have: never a loopback, unspecified, broadcast, multicast, link-local or reserved one. A device
+whose name or key is outside its form, and an address outside it, is left out of the files and given to the writer's
+report, never the whole kept: an allow list fails closed by leaving a line out, so one bad row cannot keep a revoked
+device's lines. The writer makes both files whole from the store's devices at send time, under one lock, so a later
+rewrite never sends older files, and hands them to the updater, which writes them as root, since `sshd`'s
+`StrictModes` refuses a key file the service's account owns. The check that holds a line to its one form is in the
+same module, which imports the standard library and `names.py` alone, so the updater reads it by its path and runs it
+again before it writes (`tests/unit/test_control_keyfiles.py`). A revoke calls the writer today; the cards to come do
+the rest: the enrolment refuses a name or key out of form where it enters and holds which machines each editor device
+opens (L35), the service calls the writer's start, which sends both files where either differs from the store, and
+writes each part left out to its log and an audit row (L34, L6), the updater's request writes the files (L15), and the
+controller's role installs the bridge as a wrapper that runs it under `python3 -I -S` and `sshd`'s configuration (L17).
 
 The service's store is `lib/claude_vm/control/service/store.py`: one SQLite file in the service's state directory, on
 one connection that one worker thread owns, which the loop awaits, so every call to it is serial and a commit's fsync
