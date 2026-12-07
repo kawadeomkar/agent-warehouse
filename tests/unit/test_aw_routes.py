@@ -1015,6 +1015,8 @@ OWN_ROADS = {
     ("engine/routes.py", "maker", "targets"): "each machine's Target, unmarked, for target_for to give it its route",
     ("engine/routes.py", "connections", "*"): "the run's connections, which settle the route and give each Target",
     ("cli/dispatch.py", "import", "*"): "a verb's handler, by the module the table of verbs names, cli/ or engine/",
+    ("control/updater/updater.py", "import", "*"): "names.py read by its path, by the updater, root's program apart on"
+    " a control VM that imports nothing of the engine (tests/unit/test_control_updater.py)",
 }
 
 

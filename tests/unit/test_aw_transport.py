@@ -1740,9 +1740,14 @@ def test_only_the_transport_speaks_http_client_or_wraps_a_socket() -> None:
     assert set(wrapping) <= {_rel(TRANSPORT)}
 
 
+# The updater, root's program apart on a control VM, which imports nothing of the engine and so not its transport: its
+# one fetch, uv's wheel, is held to the SHA-256 of the release's signed lock (tests/unit/test_control_updater.py).
+UPDATER = "lib/claude_vm/control/updater/updater.py"
+
+
 def test_only_proxy_reads_urllib_request_and_only_its_proxy_readers() -> None:
     importing = [_rel(path) for path in _new_engine() if "urllib.request" in _imports(ast.parse(path.read_text()))]
-    assert importing == [_rel(PROXY)]
+    assert sorted(importing) == sorted([_rel(PROXY), UPDATER])
     tree = ast.parse(PROXY.read_text())
     used, aliased, imported = set(), [], set()
     for node in ast.walk(tree):
