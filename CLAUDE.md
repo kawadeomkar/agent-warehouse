@@ -172,8 +172,9 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       is let past, never an empty UUID (`tests/unit/test_golden_play.py`, `test_golden.py`).
     - A golden carries only `common`, `dev_tools` and `claude_code`. The VPN's and the editors' roles have no `image`
       entry point and the digest reads none of their files, so they stay independent of it.
-    - No `image` entry point reads `inventory_hostname`, a vault name, a `no_log` variable or any lookup but a file of the
-      role's own `files/`. `tests/unit/test_golden.py` holds it over the real roles.
+    - No `image` entry point, nor an `image` option's default, reads `inventory_hostname`, a vault name, a `no_log`
+      variable or any lookup but a file of the role's own `files/`. `tests/unit/test_golden.py` holds it over the real
+      roles.
     - All of its Proxmox work is `proxmox_template`'s `golden_*` entry points: `playbooks/golden.yml` and
       `golden_build.yml` only import them and name none of Proxmox's API, so `tests/unit/test_ratchets.py` does not grow. Never `.vmid` in that playbook,
       which the ratchet counts: the records they read call it `golden` and `id`.

@@ -45,6 +45,15 @@ FACTS = {
 FORBIDDEN = {"inventory_hostname", "inventory_hostname_short", "hostvars", "groups", "group_names", "vars"}
 FORBIDDEN |= {"play_hosts"}
 TESTED = ("when", "until", "failed_when", "changed_when")
+# Each name an image option's default may read that is no option of the entry point, by the option whose default reads
+# it, with why. Only an option image_options records (its default reads no fact) is here: the key holds its value as
+# resolved, so a VM whose name differs resolves another value, and clones the base.
+READ_BY_A_DEFAULT = {
+    ("common_extra_packages", "vm_extra_packages"): (
+        "today's setting of local.yml.example (inventory/group_vars/all/local.yml.example), a list of packages that"
+        " tells no VM apart and is no secret; the new engine hands common_extra_packages itself (guest/wiring.py)"
+    ),
+}
 # Jinja as Ansible evaluates a conditional and renders a template file: every string literal decoded.
 ENV = jinja2.Environment(extensions=["jinja2.ext.do", "jinja2.ext.loopcontrols"])
 
@@ -179,12 +188,18 @@ def _lookups(tree: jinja2.nodes.Node, files: Path, where: str) -> list[str]:
 @cache
 def _guard(role: str) -> list[str]:
     """Every problem the static guard finds in the role's image entry point."""
+    root = REPO / "roles" / role
+    defaults = dict(_yaml(root / "defaults" / "main.yml") or {})
+    return _found(role, defaults, dict(_yaml(root / "vars" / "main.yml") or {}))
+
+
+def _found(role: str, defaults: dict, internals: dict, let: dict = READ_BY_A_DEFAULT) -> list[str]:
+    """Every problem the static guard finds in the role's image entry point, its defaults and vars-file entries those
+    given, each name let reads past the options let through for the option it names."""
     specs = _specs(role)
     options = set(specs["image"]["options"])
     paths = golden.reached(role)
     root = REPO / "roles" / role
-    internals = dict(_yaml(root / "vars" / "main.yml") or {})
-    defaults = dict(_yaml(root / "defaults" / "main.yml") or {})
     made = _made(paths)
     problems = [
         f"{role}: the image option {name} is no_log"
@@ -213,6 +228,12 @@ def _guard(role: str) -> list[str]:
         return True
 
     allowed = options | made | {name for name in internals if allowed_internal(name)}
+    # An option's default is read where the entry point reads the option, so it is held as the entry point is.
+    for name in sorted(options):
+        past = {each for option, each in let if option == name}
+        where = f"{role}: the default of the image option {name}"
+        for text, env in _expressions(defaults.get(name)):
+            problems += _problems(text, allowed | past, root / "files", where, env)
     for path in paths:
         if path.suffix == ".j2":
             texts = [(path.read_text(), ENV)]
@@ -260,6 +281,59 @@ def test_the_guard_finds_each_kind_of_read_an_image_may_not_make(text, said):
 )
 def test_the_guard_lets_an_option_an_os_fact_and_a_file_of_the_role_s_own_through(text):
     assert _problems(text, {"common_user"}, REPO / "roles" / "dev_tools" / "files", "x.yml") == []
+
+
+def _dev_tools(option: str, default: object) -> list[str]:
+    """What the guard finds in dev_tools with one image option's default changed, and a vars-file entry the image never
+    reads that reads a vault name."""
+    root = REPO / "roles" / "dev_tools"
+    defaults = {**_yaml(root / "defaults" / "main.yml"), option: default}
+    internals = {**_yaml(root / "vars" / "main.yml"), "dev_tools_probe": "{{ vault_vm_password }}"}
+    return _found("dev_tools", defaults, internals)
+
+
+# Review 322's G2 (inventory_hostname, then a lookup) and G3 (a vars-file entry reading a vault name) put back in an
+# option's default, and each other kind of read the entry point may not make.
+@pytest.mark.parametrize(
+    ("option", "default", "said"),
+    [
+        ("dev_tools_uv_install_dir", "/opt/{{ inventory_hostname }}", "reads inventory_hostname"),
+        ("dev_tools_uv_install_dir", "{{ lookup('ansible.builtin.env', 'HOME') }}", "is no file of the role's own"),
+        ("dev_tools_rust_toolchain", "{{ dev_tools_probe }}", "reads dev_tools_probe, which is no option"),
+        ("dev_tools_rust_toolchain", "{{ vault_vm_password | default('stable') }}", "reads vault_vm_password"),
+        ("dev_tools_rust_toolchain", "{{ common_user_password }}", "reads common_user_password, which is no option"),
+        ("dev_tools_rust_toolchain", "{{ vm_extra_packages }}", "reads vm_extra_packages, which is no option"),
+        ("dev_tools_rust_components", ["clippy", "{{ hostvars['pve'].x }}"], "reads hostvars"),
+        ("dev_tools_docker_manage_service", "{{ ansible_facts['default_ipv4'] }}", "reads the fact default_ipv4"),
+    ],
+)
+def test_the_guard_holds_an_image_option_s_default_as_it_holds_the_entry_point(option, default, said):
+    problems = _dev_tools(option, default)
+    assert problems and all(f"the default of the image option {option}" in each for each in problems), problems
+    assert [each for each in problems if said in each], problems
+
+
+def test_the_defaults_that_read_past_an_option_pass_by_the_rule_chosen_for_each():
+    # dev_tools_docker_manage_service reads an image option and a fact the base's identity covers: the rule as it is.
+    default = _yaml(REPO / "roles" / "dev_tools" / "defaults" / "main.yml")["dev_tools_docker_manage_service"]
+    tree = TEMPLATED.parse(default)
+    assert jinja2.meta.find_undeclared_variables(tree) == {"ansible_facts", "dev_tools_container_virt_types"}
+    assert "dev_tools_container_virt_types" in _specs("dev_tools")["image"]["options"]
+    assert _fact_keys(tree) <= FACTS
+    # common_extra_packages reads vm_extra_packages, let through by name: with no name let, the one problem.
+    root = REPO / "roles" / "common"
+    defaults, internals = _yaml(root / "defaults" / "main.yml"), _yaml(root / "vars" / "main.yml")
+    assert _found("common", defaults, internals) == []
+    assert _found("common", defaults, internals, let={}) == [
+        "common: the default of the image option common_extra_packages: reads vm_extra_packages, which is no option"
+        " of the entry point"
+    ]
+    # Each name let is read by its option's default, an option image_options records, which the key holds.
+    for option, name in READ_BY_A_DEFAULT:
+        (role,) = [role for role in golden.BAKED if option in _specs(role)["image"]["options"]]
+        text = _yaml(REPO / "roles" / role / "defaults" / "main.yml")[option]
+        assert name in jinja2.meta.find_undeclared_variables(TEMPLATED.parse(text)), (option, name)
+        assert "ansible_facts" not in text, option
 
 
 @pytest.mark.parametrize("role", golden.BAKED)

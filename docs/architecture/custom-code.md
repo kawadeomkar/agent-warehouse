@@ -1454,9 +1454,12 @@ trusted, so a mistake in it can leave a VM less ready, never wrong.
   the provider's to give, so the digest knows no hypervisor.
 - **The static guard** (`tests/unit/test_golden.py`) holds every expression in the files an `image` entry point
   reaches to that entry point's options, the role's internals that read only those, values the entry point makes
-  itself (registers, facts it sets, loop variables), and the OS facts. It fails on `inventory_hostname`, `hostvars`,
-  `groups`, a vault name, a `no_log` option, and any lookup but a literal `ansible.builtin.file` of the role's own
-  `files/`, which the digest hashes. No `image` option is `no_log`, and each role's `image_options` records exactly its
+  itself (registers, facts it sets, loop variables), and the OS facts. Each `image` option's own default is held the
+  same way, since the entry point reads it wherever it reads the option; a name a default reads past those is let
+  through by name alone, in the guard's `READ_BY_A_DEFAULT` with why, and only for an option `image_options` records,
+  whose value as resolved the key holds (`common_extra_packages`' `vm_extra_packages`). It fails on
+  `inventory_hostname`, `hostvars`, `groups`, a vault name, a `no_log` option, and any lookup but a literal
+  `ansible.builtin.file` of the role's own `files/`, which the digest hashes. No `image` option is `no_log`, and each role's `image_options` records exactly its
   `image` entry point's options, but those that read the VM's facts.
 
 ## 7.14 `lib/claude_vm/hosts/` and `tools/host` — the checkout's hosts
