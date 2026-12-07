@@ -170,7 +170,7 @@ launcher to it for each other kind of Python. Started in another repository, out
 `PATH` is that project's virtualenv and is never taken, as `tools/env-run --started=elsewhere` takes none: wherever
 `PYTHON` is unset, before `told` or `tools/env-run --which`, the launcher asks once, from the checkout's folder, where it was started (`tools/check started`), and for `elsewhere` takes `tools/env-run
 --started=elsewhere --which`'s answer, `PYTHON` or the checkout's own, never `told`'s. It asks that first, so that
-started elsewhere no `python3` on `PATH` is run at all. There, where the checkout's own is not made yet, it is made
+started elsewhere no `python3` on `PATH` is run at all, and `install_env` asks it before it goes to the checkout's top. There, where the checkout's own is not made yet, it is made
 only by `aw install`: any other verb is refused, exit 1, naming `PYTHON`, as `tools/env-run --started=elsewhere --bin`
 names it, since that project's virtualenv may be the one a person meant. A start it cannot read, gone or not to be
 entered, which the launcher finds itself before it asks, may be another repository's, so it is `elsewhere` there too and nothing on `PATH` runs; where the checkout's
@@ -194,7 +194,11 @@ below Python 3.13, `pyproject.toml`'s floor, is refused before `uv` starts, as t
 an interpreter below it before it imports anything of the checkout's, in the same sentence. It runs in three cases and no other: by itself, once, where the checkout's own environment does
 not exist yet, saying so on standard error before it runs the program (where `XDG_DATA_HOME` alone moved the folder
 away from the one the checkout has, it names both folders, in one sentence, before it makes another); for `aw install --lock`, which writes `uv.lock`
-and needs no environment; and for its one word of its own, `--install-env`, which `aw install`'s run passes it as a
+and needs no environment, handing `uv lock` its Python, never leaving uv to find one, since `uv lock` left to it
+starts each `python3` on `PATH` it meets, another project's virtualenv among them, wherever uv has no Python of its
+own: the one `pick` chose (`--python`), else, where that is the checkout's own and not made yet, one of uv's own
+(`--managed-python`, where `uv python find --managed-python --system` finds one), else refused in one sentence naming
+`aw install` (and a Python of the person's own that cannot be run, in the sentence above); and for its one word of its own, `--install-env`, which `aw install`'s run passes it as a
 child carrying the job's marker, `AGENT_WAREHOUSE_JOB`, and which is refused, naming `aw install`, without it. It never
 installs into a virtualenv of the person's own unasked: the program names `aw install` where one lacks the packages. It
 tells the program how a person runs it again, in `AGENT_WAREHOUSE_STARTED_AS`: `aw` where `command -v aw` is this

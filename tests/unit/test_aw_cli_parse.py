@@ -17,7 +17,9 @@ one the checkout's folder picks, never the working folder's - not a version mana
 project's virtualenv, not a module planted there - and, of every kind of Python, the one tools/env-run --which names,
 asked only where the launcher cannot tell it; with no environment yet it makes the checkout's own, with the
 stand-in uv given today's just install's words, once, puts the git hook in place and then runs the program; aw install
---lock is uv lock alone; core.hooksPath set, no hook; --install-env only from a job; a virtualenv of the person's own is
+--lock is uv lock alone, handed the Python the launcher chose or uv's own, and with the real uv starts no virtualenv's
+Python on PATH from another repository or a start gone before it, refused where neither is there; core.hooksPath set,
+no hook; --install-env only from a job; a virtualenv of the person's own is
 never installed into unasked; a Python that cannot be run, no uv and a uv that made no Python are its own sentences;
 every line it says that names a path or the program is said through printf as it is, from folders a shell would split
 or whose names hold a backslash, and the program as the printer quotes a word, a path typed that starts with = among
@@ -1332,13 +1334,87 @@ def test_with_no_environment_the_launcher_makes_the_checkout_s_own_then_the_hook
 
 
 def test_install_lock_is_uv_lock_alone(home, tmp_path) -> None:
+    # With no environment of the checkout's own, uv's own Python, asked of uv alone.
     checkout = _checkout(tmp_path, "lock")
     _uv(tmp_path)
     result = run_launcher("install", "--lock", home=home, launcher=checkout / "aw", **_managed(tmp_path))
     assert result.returncode == 0, result.stderr
-    assert _uv_runs(tmp_path) == [["lock"]]
+    assert _uv_runs(tmp_path) == [["python", "find", "--managed-python", "--system"], ["lock", "--managed-python"]]
     assert _uv_env(tmp_path) == ["UV_PROJECT_ENVIRONMENT=", "UV_PYTHON_DOWNLOADS=never"]
     assert result.stdout == "" and not (checkout / ".git" / "hooks" / "pre-commit").exists()
+    # A Python of your own that cannot be run: the launcher's sentence, and no uv.
+    named = "/nonexistent/aw-test/python"
+    env = {"PYTHON": named, "UV": str(tmp_path / "uv-bin" / "uv")}
+    unrunnable = run_launcher("install", "--lock", home=home, launcher=checkout / "aw", env=env)
+    assert (unrunnable.returncode, unrunnable.stdout, len(_uv_runs(tmp_path))) == (1, "", 2)
+    assert unrunnable.stderr == (
+        f"error: the Python {named} cannot be run: set PYTHON to a virtualenv's python, or leave it unset and aw makes"
+        " this checkout's own\n"
+    )
+
+
+def _marked(where: Path) -> tuple[Path, Path]:
+    """Another project's virtualenv, whose every start a .pth file of its own writes a line to its mark: its python and
+    the mark, empty, once a start of its own has shown that the mark works."""
+    python, mark = _virtualenv(where), where.parent / "started"
+    purelib = subprocess.check_output(
+        [python, "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"], text=True
+    )
+    marks = f"import os; open({str(mark)!r}, 'a').write('started\\n')\n"
+    (Path(purelib.strip()) / "aw_test_mark.pth").write_text(marks)
+    subprocess.run([python, "-c", "pass"], check=True, timeout=60)
+    assert mark.read_text()
+    mark.write_text("")
+    return python, mark
+
+
+REAL_UV = shutil.which("uv")
+
+
+@pytest.mark.skipif(REAL_UV is None, reason="no uv here")
+@pytest.mark.parametrize("how", ["activated, from its project", "first on PATH, from a folder gone before aw started"])
+def test_install_lock_never_starts_a_virtualenv_s_python_on_path(home, tmp_path, how) -> None:
+    # Review 339's run Q: the real uv, with no Python of its own (an empty UV_PYTHON_INSTALL_DIR) and a cache of each
+    # run's own, which would otherwise hold its last reading of a Python in place of a start. Left to find a Python,
+    # uv lock starts each python3 on PATH, that project's virtualenv first. Refused, then handed the checkout's own:
+    # that virtualenv never starts, and uv.lock is as it was.
+    checkout = _checkout(tmp_path, "mine")
+    shutil.copy2(REPO / "pyproject.toml", checkout / "pyproject.toml")
+    project = tmp_path / "project"
+    (project / "src").mkdir(parents=True)
+    _git(project, "init", "--quiet")
+    theirs, mark = _marked(project / ".venv")
+    (tmp_path / "no-pythons").mkdir()
+    env = {"PYTHON": "", "UV": str(REAL_UV), "UV_PYTHON_INSTALL_DIR": str(tmp_path / "no-pythons"), **NO_GIT_CONFIG}
+    env |= {"UV_OFFLINE": "1", "UV_NO_CONFIG": "1"}
+    if how.startswith("activated"):
+        env["VIRTUAL_ENV"] = str(theirs.parent.parent)
+    given = environment(home, env, first_on_path=(theirs.parent,))
+
+    def lock(run: int) -> subprocess.CompletedProcess[str]:
+        given["UV_CACHE_DIR"] = str(tmp_path / f"uv-cache-{run}")
+        start, argv = project / "src", [str(checkout / "aw"), "install", "--lock"]
+        if how.endswith("gone before aw started"):
+            # Under /bin/sh, dash on Ubuntu, which then knows no folder: its pwd -P answers "".
+            start.mkdir(exist_ok=True)
+            argv = ["/bin/sh", "-c", 'rmdir "$(pwd -P)" && exec "$0" "$@"', *argv]
+        return subprocess.run(argv, cwd=start, env=given, capture_output=True, text=True, timeout=120)
+
+    refused = lock(1)
+    assert (refused.returncode, refused.stdout, mark.read_text()) == (1, "", "")
+    program = shlex.quote(str(checkout / "aw"))
+    # The sentence, last: dash says first that it found no folder.
+    assert refused.stderr.splitlines()[-1] == (
+        "error: this checkout has no Python environment yet and uv has no Python of its own, so uv lock has none to"
+        f" run, and it never looks for one on PATH: run {program} install, which makes this checkout's own, then"
+        f" {program} install --lock again, or set PYTHON to a virtualenv of this project's"
+    )
+    data = subprocess.check_output([checkout / "tools" / "env-run", "--data"], env=environment(home, env), text=True)
+    own = _made_by_uv(Path(data.strip()) / "venv")
+    locked = lock(2)
+    assert (locked.returncode, mark.read_text()) == (0, ""), locked.stderr
+    assert f"interpreter at: {own.parent / 'python'}" in locked.stderr
+    assert (checkout / "uv.lock").read_bytes() == (REPO / "uv.lock").read_bytes()
 
 
 def test_install_says_how_to_put_aw_on_path_where_aw_on_path_is_not_this_launcher(home, tmp_path) -> None:
@@ -1433,7 +1509,7 @@ def test_install_env_from_a_job_syncs_your_virtualenv_as_just_install_does(home,
     assert _uv_env(tmp_path)[:2] == [f"UV_PROJECT_ENVIRONMENT={sys.prefix}", "UV_PYTHON_DOWNLOADS=never"]
     assert (checkout / ".git" / "hooks" / "pre-commit").exists()
     locked = run_launcher("--install-env", "--lock", home=home, launcher=checkout / "aw", env=env)
-    assert locked.returncode == 0 and _uv_runs(tmp_path)[-1] == ["lock"]
+    assert locked.returncode == 0 and _uv_runs(tmp_path)[-1] == ["lock", "--python", sys.executable]
 
 
 def test_your_virtualenv_without_the_packages_is_never_installed_into_unasked(home, tmp_path) -> None:
