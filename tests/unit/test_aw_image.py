@@ -159,10 +159,19 @@ def test_the_generalise_play_is_today_s_scrub_as_it_stands_after_root_s_temporar
     assert imported == ["tasks/remote_tmp.yml", "tasks/golden_generalize.yml"]
     # The scrub the digest reads is the one the play runs, and the play loads with the engine's own configuration.
     assert (REPO / golden.SCRUB[0]).resolve() == (image.GENERALIZE.parent / imported[1]).resolve()
-    scrub = [task["name"] for task in golden.tasks(yaml.safe_load((REPO / golden.SCRUB[0]).read_text()))]
     tasks = _listed(tmp_path, image.GENERALIZE)
-    assert [line for line in tasks if line.startswith("golden_generalize | ")] == scrub, tasks
+    shown = [line for line in tasks if line.startswith(("golden_generalize | ", "golden_identity | "))]
+    assert shown == list(_named(REPO / golden.SCRUB[0])), tasks
     assert layer1.PLAY_NAMES[image.GENERALIZE] == image.GENERALIZE_NAMES == {"vm_user", "claude_vm_golden_container"}
+
+
+def _named(path: Path):
+    """The name of each task of a tasks file, each import_tasks' file's own in its place, as --list-tasks shows them."""
+    for task in golden.tasks(yaml.safe_load(path.read_text())):
+        if "ansible.builtin.import_tasks" in task:
+            yield from _named(path.parent / task["ansible.builtin.import_tasks"])
+        else:
+            yield task["name"]
 
 
 # -------------------------------------------------------------------------------- test_golden.py's holds, carried ----
