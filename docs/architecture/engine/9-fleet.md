@@ -865,14 +865,17 @@ client.yml's current host is set where none is and the fleet has one host. It sa
 in `vm_ssh_public_keys` and prints `deploy --only ssh-config`'s line. From the file's opening, one handler takes SIGINT,
 SIGQUIT, SIGHUP and SIGTERM (`importing.INTERRUPTS`): the first as a Ctrl-C, those after it as none, and one ignored on
 the way in stays ignored; while the staged folder is made, and again while it is removed, it only takes note, and raises
-the first noted once that is done, so neither stops halfway. In the run the ladder takes them, and the staged folder is
-the run's own (`runs.Draft`'s `own_dir`), removed at its end, a signal's end included. The staged folder is held by its
-import (a lock file in it, `runs/locks.py`'s `folder_held`), and it and each folder made above it go on every way out. A
-signal once the fleet folder is written says the fleet is imported, never that nothing is. A staged folder no live
-import holds, which only a kill no handler sees leaves (SIGKILL, a crash of the interpreter), is swept at the next
-import, before a fleet folder there refuses it. So a refusal leaves the home byte for byte as it was, but for a stale
-staging folder the sweep took out and the home's fleet lock, `state/locks/fleet` and the folders that hold it, which a
-refusal at the write leaves: they are the home's own, which another run may hold or wait on, never the import's to take
-out (the coordinator's ruling, 2026-12-06). `init.5` keeps `--confirm` and `--list` beside `--import`, and `init.6`
-keeps `--import` from init's other options and `--detach`. `tests/unit/test_aw_fleet_import.py` holds it, against the
-fake Proxmox API serving the pool's mark over TLS with a certificate of the test's own.
+the first noted once that is done, so neither stops halfway (the removal's count goes up as its `finally`'s first
+statement, no call before it where a pending signal would be run). In the run the ladder takes them, and the staged
+folder is the run's own (`runs.Draft`'s `own_dir`), removed at its end, a signal's end included. The staged folder is
+held by its import (a lock file in it, `runs/locks.py`'s `folder_held`), and it and each folder made above it go on
+every way out. A signal once this import's own rename has returned (a mark set inside the `HOLD`, never a fleet folder
+found there, which another run may have made) says the fleet is imported, never that nothing is, and that the lines
+after the write were not all said only where they were not. A staged folder no live import holds, which only a kill no
+handler sees leaves (SIGKILL, a crash of the interpreter), is swept at the next import, before a fleet folder there
+refuses it. So a refusal leaves the home byte for byte as it was, but for a stale staging folder the sweep took out and
+the home's fleet lock, `state/locks/fleet` and the folders that hold it, which a refusal at the write leaves: they are
+the home's own, which another run may hold or wait on, never the import's to take out (the coordinator's ruling,
+2026-12-06). `init.5` keeps `--confirm` and `--list` beside `--import`, and `init.6` keeps `--import` from init's other
+options and `--detach`. `tests/unit/test_aw_fleet_import.py` holds it, against the fake Proxmox API serving the pool's
+mark over TLS with a certificate of the test's own.

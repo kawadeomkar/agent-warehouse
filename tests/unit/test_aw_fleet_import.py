@@ -12,13 +12,14 @@ lib/claude_vm/engine/init_import.py; docs/architecture/engine.md §16.9; card D1
   SIGHUP or a SIGTERM at the question are each refused, and leave the home byte for byte as it was, a refusal at the
   write but for the home's fleet lock (HOME_S_OWN, the coordinator's ruling): the invariant with its own test. A
   signal in the run, at its checks, its write or after it, or as the staging folder is made or removed, leaves no
-  staging folder, and one after the write says the fleet is imported; an end at once as the key is made or the fleet
-  renamed leaves the key only beside the fleet folder sealed to it. A staging folder no live import
-  holds is swept at the next import, before a fleet folder there refuses it; one a live import holds is kept.
+  staging folder, and one after this import's write says the fleet is imported, one after another run made a fleet
+  folder that nothing is; an end at once as the key is made or the fleet renamed leaves the key only beside the fleet
+  folder sealed to it. A staging folder no live import holds is swept at the next import, before a fleet folder there
+  refuses it; one a live import holds is kept.
 - A good import opens its vault with this computer's key and never the exporter's, pins the file's certificates, makes
   client.yml fresh, and says the key and the aliases' lines; at a terminal with no key, one is made.
 
-The card's tests cost about 30 worker-seconds by the lane's load: the fleet copied from the worker's template, eight
+The card's tests cost about 35 worker-seconds by the lane's load: the fleet copied from the worker's template, ten
 runs of tools/aw and five at a pseudo-terminal, and one passphrase sealed and opened (scrypt).
 """
 
@@ -277,6 +278,24 @@ def test_the_first_signal_is_a_ctrl_c_those_after_it_none_an_ignored_one_stays_a
         signal.signal(signal.SIGHUP, found[0])
 
 
+def test_a_ctrl_c_as_the_handlers_are_set_puts_back_each_set() -> None:
+    # Review 360's low 3: a SIGINT as the first handler is set raises out of taken(), and each handler set is put back.
+    numbers = [getattr(signal, name) for name in importing.Interrupts.SIGNALS]
+    before, setting = [signal.getsignal(number) for number in numbers], signal.signal
+
+    def set_and_signalled(number: int, handler: object) -> object:
+        previous = setting(number, handler)
+        if number == signal.SIGINT and handler == importing.INTERRUPTS._handled:
+            os.kill(os.getpid(), signal.SIGINT)
+        return previous
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(signal, "signal", set_and_signalled)
+        with pytest.raises(KeyboardInterrupt), importing.INTERRUPTS.taken():
+            pytest.fail("taken() gave its block a run after a Ctrl-C as its handlers were set")
+    assert [signal.getsignal(number) for number in numbers] == before
+
+
 def _exported(lab: Lab, target: Path, change=None, passphrase: str | None = None) -> None:
     """The fleet of lab's file exported again, its members changed by change where given, sealed with passphrase or
     to this computer's key: written into a folder of the test's own outside the home, then exported from there."""
@@ -442,19 +461,31 @@ def _signalled(lab: Lab, at: str, stop: str, *given: str) -> subprocess.Complete
     [
         ("claude_vm.runs.locks:folder_held:after", ("--list",), "Nothing is imported."),
         ("claude_vm.fleet.importing:_taken_out", ("--list",), "Nothing is imported."),
-        ("claude_vm.engine.init_import:_ran:after", ("--confirm",), "Interrupted once the fleet was written"),
+        ("claude_vm.fleet.importing:Interrupts.held:call=2", ("--list",), ""),
+        ("claude_vm.fleet.importing:shown:mkdir", ("--list",), "Nothing is imported."),
+        ("claude_vm.engine.init_import:_ran:after", ("--confirm",), "Interrupted once the fleet was written: it is"),
     ],
 )
 def test_a_signal_as_the_staging_folder_is_made_or_removed_or_after_the_write_leaves_nothing_and_says_so(
     lab, at, given, said
 ) -> None:
-    # Review 355's P1, P2 and P3: SIGTERM as the folder's lock is taken, as its removal begins, and once the run wrote
-    # the fleet; held to the hold's end, then a Ctrl-C, which says what is so.
+    # Review 355's P1, P2 and P3, review 360's P5 and P7: SIGTERM as the folder's lock is taken, as its removal begins,
+    # as another run makes a fleet folder, and once the run wrote the fleet; held to the hold's end, then a Ctrl-C,
+    # which says what is so: this import's own write, and (P6) no line of it unsaid where each was said. P5 signals as
+    # a second hold is entered by a call: the removal takes its count up with none (review 360's finding 1), so none is.
+    fleet = paths.fleet_dir(paths.home(REPO))
+    at = f"{at}={fleet}" if at.endswith(":mkdir") else at
     ran = _signalled(lab, at, "SIGTERM", *given, *([lab.made.fleet] if given == ("--confirm",) else []))
-    assert ran.returncode == EXITS["cancelled"] and said in ran.stderr, (ran.returncode, ran.stderr)
+    status = EXITS["cancelled"] if said else EXITS["done"]
+    assert ran.returncode == status and said in ran.stderr, (ran.returncode, ran.stderr)
     assert _staging(lab.home) == []
-    written = paths.fleet_dir(paths.home(REPO)).exists()
-    assert written == at.endswith("_ran:after") and ("Nothing is imported." in ran.stderr) != written
+    written, another = at.endswith("_ran:after"), ":mkdir=" in at
+    assert fleet.exists() == (written or another)
+    assert ("Nothing is imported." in ran.stderr) == (bool(said) and not written)
+    if written:
+        assert "deploy --only ssh-config" in ran.stdout and "not all said" not in ran.stderr, ran.stderr
+    if another:
+        assert list(fleet.iterdir()) == []
 
 
 @pytest.mark.parametrize(

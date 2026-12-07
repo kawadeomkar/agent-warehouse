@@ -249,12 +249,13 @@ class Interrupts:
 
         self.noted.clear()
         self.came = False
-        if threading.current_thread() is threading.main_thread():
-            for name in self.SIGNALS:
-                number = getattr(signal, name)
-                if signal.getsignal(number) is not signal.SIG_IGN:
-                    self.found[number] = signal.signal(number, self._handled)
         try:
+            if threading.current_thread() is threading.main_thread():
+                for name in self.SIGNALS:
+                    number = getattr(signal, name)
+                    if (previous := signal.getsignal(number)) is not signal.SIG_IGN:
+                        self.found[number] = previous
+                        signal.signal(number, self._handled)
             yield self
         finally:
             while self.found:
@@ -278,10 +279,14 @@ class Interrupts:
         try:
             yield
         finally:
-            self.holding -= 1
-            if not self.holding and self.noted:
-                self.noted.clear()
-                self._raised()
+            self.let_go()
+
+    def let_go(self) -> None:
+        """A hold ended: the first signal noted under it raised, where no hold is left."""
+        self.holding -= 1
+        if not self.holding and self.noted:
+            self.noted.clear()
+            self._raised()
 
 
 INTERRUPTS = Interrupts()
@@ -291,7 +296,8 @@ INTERRUPTS = Interrupts()
 def staged(home: paths.Home, found: Export) -> Iterator[paths.Home]:
     """found's files written into a new folder in home's root (paths.staging), locked as its own, with this computer's
     client.yml beside them for the readers, for the block; the folder taken out at its end, and each folder made for it
-    above. Its making and its removal are each held whole (INTERRUPTS.held): a signal is raised once either ends."""
+    above. Its making and its removal are each held whole (INTERRUPTS): a signal is raised once either ends. The
+    removal's count goes up as the finally's first statement, no call before it where a pending signal would be run."""
     from claude_vm.runs import locks
 
     missing = _missing(home.root)
@@ -315,10 +321,13 @@ def staged(home: paths.Home, found: Export) -> Iterator[paths.Home]:
             staging = f"the export's files could not be staged in {_said(folder)} ({error})"
             raise Refused(f"error: {staging}: {NOTHING}") from None
     finally:
-        with INTERRUPTS.held():
+        INTERRUPTS.holding += 1
+        try:
             _taken_out(folder, missing)
             if handle is not None:
                 locks.folder_let_go(handle)
+        finally:
+            INTERRUPTS.let_go()
 
 
 def _taken_out(folder: Path | None, missing: Sequence[Path]) -> None:
@@ -416,11 +425,13 @@ def written(
     place: Path,
     command: str,
     environ: Mapping[str, str],
+    then: Callable[[], None] = lambda: None,
 ) -> list[str]:
     """where's fleet folder renamed into home's, its vault sealed first to own, or to a key make_key writes at place
-    (the key's making and the rename each whole under the run's HOLD), under home's fleet lock, home held to have no
-    fleet folder again; then client.yml's current host, where none is set and the fleet has one host. What was written,
-    as lines say it. Refused, nothing left of it, where it cannot be: a made key goes, but beside a fleet folder."""
+    (the key's making, and the rename with then called as it returns, each whole under the run's HOLD), under home's
+    fleet lock, home held to have no fleet folder again; then client.yml's current host, where none is set and the
+    fleet has one host. What was written, as lines say it. Refused, nothing left of it, where it cannot be: a made key
+    goes, but beside a fleet folder."""
     from claude_vm.runs import locks
     from claude_vm.runs.whole import HOLD
 
@@ -436,6 +447,7 @@ def written(
                 sealed.reseal(where, found.key, key, then=lambda: None)
                 with HOLD:
                     os.rename(paths.fleet_dir(where), paths.fleet_dir(home))
+                    then()
             except BaseException:
                 if made and not os.path.lexists(paths.fleet_dir(home)):
                     with contextlib.suppress(OSError):

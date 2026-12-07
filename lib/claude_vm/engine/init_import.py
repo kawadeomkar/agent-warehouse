@@ -7,6 +7,7 @@ folder swept."""
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import os
 import sys
 from collections.abc import Mapping, Sequence
@@ -35,10 +36,16 @@ TOKEN = (
 )
 UNREAD = "error: the host {name}'s API at {where} could not be read ({why}): {nothing}"
 CHECKED = "The checks of {name}, as init --check runs them:"
-WRITTEN = (
-    "Interrupted once the fleet was written: it is imported, in {folder}; the lines that follow the write, of this"
-    " computer's key and of the aliases, were not said"
-)
+WRITTEN = "Interrupted once the fleet was written: it is imported, in {folder}"
+UNSAID = "; the lines that say what was written, this computer's key and the aliases were not all said"
+
+
+@dataclasses.dataclass
+class _Done:
+    """What this import did before a signal: its own rename of the fleet folder, and the lines said after it."""
+
+    written: bool = False
+    said: bool = False
 
 
 def _refused(sentence: str) -> int:
@@ -165,7 +172,7 @@ def init_import(run: Any, **values: Any) -> int:
     environ = dict(os.environ)
     command = printer.line("init", {"import_": given}, refused=False)
     home: paths.Home | None = None
-    absent = False
+    done = _Done()
     try:
         vaultkey.undumpable()
         home = paths.home(PROGRAM_ROOT, environ)
@@ -175,11 +182,11 @@ def init_import(run: Any, **values: Any) -> int:
             found = importing.opened(data, [] if own is None else [own], lambda: _asked_passphrase(fd))
             importing.swept(home.root)
             importing.present(home, found.fleet)
-            absent = True
-            return _staged(home, found, given, (fd, confirm, listing), (own, place), command, values)
+            return _staged(home, found, given, (fd, confirm, listing), (own, place), command, values, done)
     except KeyboardInterrupt:
-        if absent and home is not None and os.path.lexists(paths.fleet_dir(home)):
-            print(WRITTEN.format(folder=plain_text(str(paths.fleet_dir(home)))), file=sys.stderr)
+        if done.written and home is not None:
+            folder = plain_text(str(paths.fleet_dir(home)))
+            print(WRITTEN.format(folder=folder) + ("" if done.said else UNSAID), file=sys.stderr)
         else:
             print(NOTHING[0].upper() + NOTHING[1:] + ".", file=sys.stderr)
         return EXITS["cancelled"]
@@ -199,9 +206,10 @@ def _staged(
     keys: tuple[Secret | None, Path],
     command: str,
     values: Mapping[str, object],
+    done: _Done,
 ) -> int:
-    """The import from its staging on, with the yes asked. The exit status; refusals raised, as init_import catches
-    them."""
+    """The import from its staging on, with the yes asked; done marked as the fleet's rename returns, and as the lines
+    after it are said. The exit status; refusals raised, as init_import catches them."""
     import asyncio
 
     (fd, confirm, listing), (own, place), environ = asked, keys, dict(os.environ)
@@ -228,12 +236,15 @@ def _staged(
             async def body(running: Any) -> int:
                 checked = await _checked(where, each, environ, running.job)
                 try:
-                    wrote = importing.written(home, where, found, own, place, command, environ)
+                    wrote = importing.written(
+                        home, where, found, own, place, command, environ, then=lambda: setattr(done, "written", True)
+                    )
                 except importing.Refused as refused:
                     return _refused(str(refused))
                 key = importing.key_said(home, names[0], environ, several=len(names) > 1)
                 for line in [*checked, *wrote, key, *importing.aliases(names)]:
                     print(line)
+                done.said = True
                 return EXITS["done"]
 
             return _ran(where, command, values, body)

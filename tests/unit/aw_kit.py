@@ -736,9 +736,10 @@ def run_aw_knowing(
     return _run(words, home=home, stdin=subprocess.DEVNULL, env=env, cwd=None, program=AW, timeout=timeout, argv=argv)
 
 
-# tools/aw with one function of the program wrapped to send its own process a signal as it is called, or as it returns
-# where the function is named module:name:after (run_aw_signalled): argv's first two are the function and the signal's
-# name, then tools/aw and its words.
+# tools/aw with one function of the program wrapped to send its own process a signal (run_aw_signalled): as it is
+# called; as it returns (module:name:after); at its nth call alone (module:name:call=n); or as it is called, a folder
+# made first (module:name:mkdir=folder). A class's function is named Class.name. argv's first two are the function and
+# the signal's name, then tools/aw and its words.
 SIGNALLED = r"""
 import importlib, inspect, os, runpy, signal, sys
 from pathlib import Path
@@ -749,22 +750,40 @@ sys.path.insert(0, lib)
 from claude_vm import plugin
 
 plugin.own(lib)
-module, function, *when = target.split(":")
+module, dotted, *rest = target.split(":", 2)
+when = rest[0] if rest else ""
 held = importlib.import_module(module)
-original = getattr(held, function)
+*owners, function = dotted.split(".")
+for owner in owners:
+    held = getattr(held, owner)
+original, calls = getattr(held, function), []
+
+
+def sent():
+    if when.startswith("mkdir="):
+        os.mkdir(when.removeprefix("mkdir="))
+    os.kill(os.getpid(), getattr(signal, name))
+
+
 if inspect.iscoroutinefunction(original):
     async def wrapped(*args, **kwargs):
-        os.kill(os.getpid(), getattr(signal, name))
+        sent()
         return await original(*args, **kwargs)
-elif when == ["after"]:
+elif when == "after":
     def wrapped(*args, **kwargs):
         try:
             return original(*args, **kwargs)
         finally:
-            os.kill(os.getpid(), getattr(signal, name))
+            sent()
+elif when.startswith("call="):
+    def wrapped(*args, **kwargs):
+        calls.append(None)
+        if len(calls) == int(when.removeprefix("call=")):
+            sent()
+        return original(*args, **kwargs)
 else:
     def wrapped(*args, **kwargs):
-        os.kill(os.getpid(), getattr(signal, name))
+        sent()
         return original(*args, **kwargs)
 setattr(held, function, wrapped)
 sys.argv = sys.argv[3:]
@@ -775,9 +794,9 @@ runpy.run_path(program, run_name="__main__")
 def run_aw_signalled(
     at: str, stop: str, *words: str, home: Path, timeout: float = 60, first_on_path: Iterable[str | Path] = ()
 ) -> subprocess.CompletedProcess[str]:
-    """Run tools/aw with words from home as run_aw does, with the program's function at (module:name, or
-    module:name:after) wrapped to send its own process the signal stop as it is called, or as it returns (SIGNALLED):
-    a signal at an exact point of a run, for init --import's tests (tests/unit/test_aw_fleet_import.py)."""
+    """Run tools/aw with words from home as run_aw does, with the program's function at wrapped to send its own
+    process the signal stop at the point SIGNALLED names: a signal at an exact point of a run, for init --import's
+    tests (tests/unit/test_aw_fleet_import.py)."""
     argv = [sys.executable, "-I", "-c", SIGNALLED, at, stop, *_argv(words, AW, home)[2:]]
     return _run(
         words,
