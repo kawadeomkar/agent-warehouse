@@ -152,13 +152,17 @@ class Store:
 
     async def backup(self, target: Path | str) -> None:
         """target replaced by a copy of the store that passed quick_check, synced with its folder, after removing
-        any scratch copy beside it that a killed backup left; Unusable, and target as it was, where the copy fails
-        its check."""
+        any scratch copy or its journal that a killed backup left beside it; Unusable, and target as it was, where
+        the copy fails its check."""
         await _on(self._executor, _backup, self._connection, Path(target))
 
     async def close(self) -> None:
+        """The connection closed on the store's thread after every call made before; a cancelled close still is."""
+        import asyncio
+
+        closing = self._executor.submit(self._connection.close)
         try:
-            await _on(self._executor, self._connection.close)
+            await asyncio.shield(asyncio.wrap_future(closing))
         finally:
             self._executor.shutdown(wait=False)
 
@@ -287,8 +291,9 @@ def _read[T](connection: sqlite3.Connection, work: Callable[[sqlite3.Connection]
 
 
 def _backup(connection: sqlite3.Connection, target: Path) -> None:
-    for stale in target.parent.glob(f".{target.name}.*.tmp"):
-        stale.unlink(missing_ok=True)
+    for pattern in (f".{target.name}.*.tmp", f".{target.name}.*.tmp-journal"):
+        for stale in target.parent.glob(pattern):
+            stale.unlink(missing_ok=True)
     handle, scratch = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
     os.close(handle)
     try:

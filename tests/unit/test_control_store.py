@@ -255,6 +255,10 @@ def _id_with_journal(path: Path) -> None:
     _left(path, 1234, 0, "DELETE")
 
 
+def _id0_with_journal(path: Path) -> None:
+    _left(path, 0, 0, "DELETE")
+
+
 def _id_with_wal(path: Path) -> None:
     _left(path, 1234, 0, "WAL")
 
@@ -272,6 +276,11 @@ def _zeros_with_journal(path: Path) -> None:
     Path(f"{path}-journal").write_bytes(store.JOURNAL_MAGIC + bytes(8) + (5).to_bytes(4) + bytes(492))
 
 
+def _zeros_with_another_journal(path: Path) -> None:
+    path.write_bytes(bytes(4096))
+    Path(f"{path}-journal").write_bytes(b"\x01" + bytes(511))
+
+
 def _short(path: Path) -> None:
     path.write_bytes(b"SQLite format 3\x00")
 
@@ -285,6 +294,8 @@ def _short(path: Path) -> None:
         (_no_sqlite, "is not an SQLite file"),
         (_short, "is not an SQLite file"),
         (_zeros_with_journal, "is not an SQLite file"),
+        (_zeros_with_another_journal, "is not an SQLite file"),
+        (_id0_with_journal, "its application_id is 0"),
         (_id_with_journal, "its application_id is 1234"),
         (_id_with_wal, "keeps a write-ahead log"),
         (_newer_with_journal, "at version 2, newer than this release's 1"),
@@ -501,6 +512,7 @@ def test_a_backup_removes_the_scratch_copy_a_killed_backup_left(tmp_path) -> Non
     target removes it, and nothing of another target's (review 333, L2)."""
     state = _state(tmp_path)
     (state / ".copy.sqlite.k1lled.tmp").write_bytes(b"x" * 4096)
+    (state / ".copy.sqlite.k1lled.tmp-journal").write_bytes(b"x" * 512)
     (state / ".other.sqlite.k1lled.tmp").write_bytes(b"x")
 
     async def run() -> None:
@@ -569,7 +581,7 @@ def test_a_cancelled_open_neither_holds_the_loop_nor_leaves_its_connection_open(
     """A service stopped, or a wait_for given up, in the middle of an open (a long migration): the task ends at once,
     and the connection the open then makes is closed on the store's thread (review 333, M2)."""
     state = _state(tmp_path)
-    gate, closed, finished = threading.Event(), threading.Event(), threading.Event()
+    gate, closed, finished, entered = threading.Event(), threading.Event(), threading.Event(), threading.Event()
     connect = sqlite3.connect
 
     class Recorded(sqlite3.Connection):
@@ -581,6 +593,7 @@ def test_a_cancelled_open_neither_holds_the_loop_nor_leaves_its_connection_open(
     real = store._open
 
     def held(*arguments: object) -> sqlite3.Connection:
+        entered.set()
         gate.wait(5)
         made = real(*arguments)  # type: ignore[arg-type]
         finished.set()
@@ -590,7 +603,7 @@ def test_a_cancelled_open_neither_holds_the_loop_nor_leaves_its_connection_open(
 
     async def run() -> bool:
         task = asyncio.create_task(store.Store.open(state / "store.sqlite"))
-        await asyncio.sleep(0)
+        assert await asyncio.to_thread(entered.wait, 5)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
@@ -600,3 +613,43 @@ def test_a_cancelled_open_neither_holds_the_loop_nor_leaves_its_connection_open(
     gate.set()
     assert closed.wait(5)
     assert finished.is_set()
+
+
+def test_a_cancelled_close_still_closes_the_connection(tmp_path, monkeypatch) -> None:
+    """A close cancelled while a write ahead of it holds the store's thread stays queued, so the write ends and the
+    connection is closed after it (review 334, L1)."""
+    state = _state(tmp_path)
+    gate, entered, closed = threading.Event(), threading.Event(), threading.Event()
+    connect = sqlite3.connect
+
+    class Recorded(sqlite3.Connection):
+        def close(self) -> None:
+            closed.set()
+            super().close()
+
+    monkeypatch.setattr(sqlite3, "connect", lambda *a, **o: connect(*a, factory=Recorded, **o))
+
+    def held(connection: sqlite3.Connection) -> None:
+        entered.set()
+        gate.wait(5)
+        _put("held", "1")(connection)
+
+    async def run() -> None:
+        opened = await store.Store.open(state / "store.sqlite")
+        writing = asyncio.ensure_future(opened.write(held))
+        assert await asyncio.to_thread(entered.wait, 5)
+        closing = asyncio.ensure_future(opened.close())
+        await asyncio.sleep(0)
+        closing.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await closing
+        gate.set()
+        await writing
+
+    asyncio.run(run())
+    assert closed.wait(5)
+    copy = connect(state / "store.sqlite")
+    try:
+        assert _setting(copy, "held") == "1"
+    finally:
+        copy.close()

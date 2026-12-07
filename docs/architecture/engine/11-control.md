@@ -61,6 +61,6 @@ transaction of its own, after a backup of the file as the last release left it. 
 SQLite 3.37.0, so the interpreter's own SQLite is read at open and an older one refused; a JSON document is `TEXT`,
 never queried into. Every write is a function run in one `BEGIN IMMEDIATE`, all of it or none, and a read refuses
 writes. A backup is the connection's own copy into a scratch file, synced, checked by `quick_check` and only then
-renamed over the last, its folder synced after; a scratch copy a killed backup left is removed by the next. An open
-that is cancelled closes what it opened on the store's thread, the loop never waiting for it
-(`tests/unit/test_control_store.py`).
+renamed over the last, its folder synced after; a scratch copy a killed backup left, and its journal, are removed by
+the next. An open that is cancelled closes what it opened on the store's thread, the loop never waiting for it, and a
+close that is cancelled still closes the connection (`tests/unit/test_control_store.py`).
