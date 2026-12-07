@@ -1,23 +1,26 @@
 """Jobs in the service's store: a job-starting call admitted in one transaction that checks its locks and writes
-the job, its lock rows and its audit row; a repeat of its request_id answered with that job; a job closed from its
-exit record or its unit, never its row alone; and one follower that relays a job's numbered events from a sequence
-number, as notices on a connection and in the service's own process (docs/architecture/engine.md §16.11)."""
+the job, its lock rows and its audit row; a repeat of a device's request_id answered with that job; a job closed once
+its unit is gone, from its exit record, never its row alone; and one follower that relays a job's numbered events from
+a sequence number, as notices on a connection and in the service's own process (docs/architecture/engine.md §16.11)."""
 
 from __future__ import annotations
 
+import contextlib
 import enum
+import errno
 import functools
 import json
+import math
 import os
 import secrets
 import sqlite3
+import stat
 import time
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
-from claude_vm import store
 from claude_vm.control import names
 from claude_vm.control.service import api
 from claude_vm.runs import job as runs
@@ -32,6 +35,8 @@ FOLLOW: Final = "job.follow"
 EVENT: Final = "job.event"
 END: Final = "job.ended"
 UNKNOWN: Final = "job.unknown"
+FOLLOWED: Final = "job.followed"
+FOLLOWS: Final = "job.follows_most"
 REQUEST_ID: Final = "request_id"
 VALIDATE_ONLY: Final = "validate_only"
 EVENTS: Final = "events.jsonl"
@@ -39,6 +44,10 @@ INPUTS: Final = "inputs.json"
 FOLDER_MODE: Final = 0o770
 INPUTS_MODE: Final = 0o640
 STEP: Final = 0.25
+FOLLOWS_MOST: Final = 16
+RECORD_MOST: Final = 1 << 20
+READ_MOST: Final = 1 << 20
+LINE_MOST: Final = 1 << 20
 LOST: Final = "lost"
 OPEN: Final = ("admitted", "running", "cancelling")
 ENDED: Final = (*runs.OUTCOMES, LOST)
@@ -86,7 +95,10 @@ class Starter(Protocol):
 
     async def start(self, job: str, folder: Path) -> None: ...
 
-    async def alive(self, job: str) -> bool: ...
+    async def alive(self, job: str) -> bool:
+        """True until the job's unit is inactive, the program its stop runs included: its exit record is whole once
+        this is false."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -116,7 +128,8 @@ def _now() -> int:
 
 class Jobs:
     """The jobs of store, each with its folder under folder, started by starter; audit writes an act's row in the act's
-    own transaction; step is how long an open job's watch and a follower wait before they look again."""
+    own transaction; step is how long an open job's watch and a follower wait before they look again; fault is given
+    each exception a watch or a follower goes on past, with its job."""
 
     def __init__(
         self,
@@ -126,6 +139,7 @@ class Jobs:
         folder: Path | str = names.JOBS_STATE,
         step: float = STEP,
         clock: Callable[[], int] = _now,
+        fault: Callable[[str, BaseException], None] | None = None,
     ) -> None:
         self.store = store
         self.starter = starter
@@ -133,6 +147,7 @@ class Jobs:
         self.folder = Path(folder)
         self.step = step
         self.clock = clock
+        self.fault = fault
         self._watching: dict[str, asyncio.Task[None]] = {}
 
     def operation(self, method: str, verb: str | None, plan: Plan) -> api.Operation:
@@ -143,7 +158,11 @@ class Jobs:
     def follower(self) -> api.Operation:
         """job.follow: a job's events past after sent as notices on the caller's connection, then its end."""
         own = {"id": api.Own("value", functools.partial(patterns.full, "job_id"), True), "after": api.Own("counted")}
-        refusals = {UNKNOWN: api.Error(api.LIVE, "no job of that ID")}
+        refusals = {
+            UNKNOWN: api.Error(api.LIVE, "no job of that ID"),
+            FOLLOWED: api.Error(api.LIVE, "a job this connection follows already"),
+            FOLLOWS: api.Error(api.LIVE, "as many jobs as a connection may follow at once"),
+        }
         return api.Operation(FOLLOW, None, self._follow, refusals, own)
 
     async def state(self, job: str) -> str | None:
@@ -152,48 +171,62 @@ class Jobs:
         return None if row is None else row[0]
 
     async def recover(self) -> dict[str, str]:
-        """Each job the service's last run left open settled from its exit record or its unit, and watched while its
-        unit lives: the state of each, by its ID."""
+        """Each job the service's last run left open settled, each on its own, and watched while its unit lives or its
+        settling failed (given to fault): the state of each, by its ID."""
         states: dict[str, str] = {}
-        for job in await self.store.read(_open):
-            ended = await self.settle(job)
+        for job, state in await self.store.read(_open):
+            ended = None
+            try:
+                ended = await self.settle(job)
+                if ended is None:
+                    await self.store.write(functools.partial(_running, job))
+                    state = "running" if state == "admitted" else state
+            except Exception as error:
+                self._said(job, error)
             if ended is None:
-                await self.store.write(functools.partial(_running, job))
                 self._watch(job)
-            states[job] = ended or "running"
+            states[job] = ended or state
         return states
 
     async def settle(self, job: str) -> str | None:
-        """The state the job ended in, closed where its exit record says how it ended or its unit is gone (lost where
-        neither); None while its unit lives and it has no exit record."""
-        ended = _exit(self.folder / job)
-        if ended is None:
-            if await self.starter.alive(job):
-                return None
-            ended = _exit(self.folder / job) or LOST
+        """None while the job's unit lives; once it is gone, the job closed, its lock rows with it, in the state its
+        exit record says, lost where it has none: that state."""
+        import asyncio
+
+        if await self.starter.alive(job):
+            return None
+        ended = await asyncio.to_thread(_exit, self.folder / job) or LOST
         await self.store.write(functools.partial(_close, self.audit, job, ended, self.clock()))
         return ended
 
-    async def follow(self, job: str, after: int = 0) -> AsyncIterator[Notice]:
+    async def follow(self, job: str, after: int = 0) -> AsyncGenerator[Notice]:
         """Each event of the job numbered past after, in order and once, as its job appends it, until the job has ended
-        and every event written before its end is said; a line is said once its newline is written."""
+        and every event written before its end is said; a line is said once its newline is written, and passed over
+        where more than LINE_MOST bytes of it were read before its newline. ValueError for an ID not of a job's form."""
         import asyncio
 
+        if not patterns.full("job_id", job):
+            raise ValueError("no job's ID")
         path = self.folder / job / EVENTS
-        read, torn, last = 0, b"", after
+        read, torn, over, last = 0, b"", False, after
         while True:
             ended = await self.state(job) not in OPEN
-            chunk = _tail(path, read)
+            chunk = await asyncio.to_thread(_tail, path, read, READ_MOST)
             read += len(chunk)
             *lines, torn = (torn + chunk).split(b"\n")
+            if over and lines:
+                over, lines = False, lines[1:]
+            if over or len(torn) > LINE_MOST:
+                over, torn = True, b""
             for line in lines:
                 notice = _notice(line)
                 if notice is not None and notice.seq > last:
                     last = notice.seq
                     yield notice
-            if ended:
-                return
-            await asyncio.sleep(self.step)
+            if len(chunk) < READ_MOST:
+                if ended:
+                    return
+                await asyncio.sleep(self.step)
 
     async def aclose(self) -> None:
         """Every watch of an open job ended; the jobs stay as they are, for the next start's recover."""
@@ -220,11 +253,12 @@ class Jobs:
             raise api.Refused(taken.code, **taken.facts)
         if not taken.made:
             return {"id": taken.job, "state": taken.state}
+        import asyncio
+
         try:
             folder = self.folder / job
-            os.mkdir(folder, FOLDER_MODE)
             inputs = json.dumps({"method": method, "arguments": given}, sort_keys=True, indent=2)
-            store.replace(folder / INPUTS, f"{inputs}\n", mode_if_new=INPUTS_MODE)
+            await asyncio.to_thread(_made, folder, f"{inputs}\n".encode())
             await self.starter.start(job, folder)
         except Exception:
             self._watch(job)
@@ -241,19 +275,35 @@ class Jobs:
         return {"locks": said, "refusals": checked, "stages": stages}
 
     async def _follow(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
-        job, after = arguments["id"], arguments.get("after", 0)
-        if caller.notices is None:
+        job, after, notices = arguments["id"], arguments.get("after", 0), caller.notices
+        if notices is None:
             raise api.Refused("method.not_admitted")
-        if not isinstance(job, str) or not isinstance(after, int) or await self.state(job) is None:
+        if not isinstance(job, str) or not isinstance(after, int):
             raise api.Refused(UNKNOWN)
-        caller.notices.run(self._relay(job, after, caller.notices))
+        refused = await self.store.read(functools.partial(_followable, job, caller))
+        if refused is None and job in notices.running():
+            refused = FOLLOWED
+        if refused is None and len(notices.running()) >= FOLLOWS_MOST:
+            refused = FOLLOWS
+        if refused is not None:
+            raise api.Refused(refused)
+        notices.run(job, self._relay(job, after, notices))
         return {"id": job, "after": after}
 
     async def _relay(self, job: str, after: int, notices: api.Notices) -> None:
-        async for notice in self.follow(job, after):
-            if not await notices.send(EVENT, {"id": job, "seq": notice.seq, "event": dict(notice.event)}):
-                return
-        await notices.send(END, {"id": job, "state": await self.state(job)})
+        try:
+            async with contextlib.aclosing(self.follow(job, after)) as following:
+                async for notice in following:
+                    if not await notices.send(EVENT, {"id": job, "seq": notice.seq, "event": dict(notice.event)}):
+                        return
+        except Exception as error:
+            self._said(job, error)
+        state = None
+        try:
+            state = await self.state(job)
+        except Exception as error:
+            self._said(job, error)
+        await notices.send(END, {"id": job, "state": state})
 
     def _watch(self, job: str) -> None:
         import asyncio
@@ -266,31 +316,82 @@ class Jobs:
     async def _watched(self, job: str) -> None:
         import asyncio
 
-        while await self.settle(job) is None:
+        while True:
+            try:
+                if await self.settle(job) is not None:
+                    return
+            except Exception as error:
+                self._said(job, error)
             await asyncio.sleep(self.step)
+
+    def _said(self, job: str, error: BaseException) -> None:
+        if self.fault is not None:
+            self.fault(job, error)
+
+
+def _made(folder: Path, inputs: bytes) -> None:
+    os.mkdir(folder, FOLDER_MODE)
+    handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        os.fchmod(handle, FOLDER_MODE | os.fstat(handle).st_mode & stat.S_ISGID)
+        _new(handle, INPUTS, inputs, INPUTS_MODE)
+    finally:
+        os.close(handle)
+
+
+def _new(folder: int, name: str, said: bytes, mode: int) -> None:
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+    handle = os.open(name, flags, mode, dir_fd=folder)
+    try:
+        os.fchmod(handle, mode)
+        left = memoryview(said)
+        while left:
+            left = left[os.write(handle, left) :]
+    finally:
+        os.close(handle)
+
+
+def _read(path: Path, start: int, most: int) -> bytes:
+    try:
+        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError as error:
+        if error.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
+            return b""
+        raise
+    try:
+        return os.pread(handle, most, start) if stat.S_ISREG(os.fstat(handle).st_mode) else b""
+    finally:
+        os.close(handle)
 
 
 def _exit(folder: Path) -> str | None:
-    outcome = runs.Job(folder).read().get("outcome")
+    said = _read(folder / runs.RECORD, 0, RECORD_MOST + 1)
+    try:
+        record = json.loads(said, parse_constant=_constant, parse_float=_finite) if len(said) <= RECORD_MOST else None
+    except (ValueError, RecursionError):
+        return None
+    outcome = record.get("outcome") if isinstance(record, dict) else None
     return outcome if isinstance(outcome, str) and outcome in runs.OUTCOMES else None
 
 
-def _tail(path: Path, start: int) -> bytes:
-    try:
-        with open(path, "rb") as handle:
-            handle.seek(start)
-            return handle.read()
-    except FileNotFoundError:
-        return b""
+def _tail(path: Path, start: int, most: int) -> bytes:
+    return _read(path, start, most)
 
 
 def _constant(name: str) -> object:
     raise ValueError(name)
 
 
+def _finite(said: str) -> float:
+    number = float(said)
+    if not math.isfinite(number):
+        raise ValueError(said)
+    return number
+
+
 def _notice(line: bytes) -> Notice | None:
     try:
-        event = json.loads(line, parse_constant=_constant)
+        event = json.loads(line, parse_constant=_constant, parse_float=_finite)
     except (ValueError, RecursionError):
         return None
     if not isinstance(event, dict):
@@ -305,8 +406,8 @@ def _state(job: str, connection: sqlite3.Connection) -> tuple[str] | None:
     return connection.execute("SELECT state FROM jobs WHERE id = ?", (job,)).fetchone()
 
 
-def _open(connection: sqlite3.Connection) -> list[str]:
-    return [row[0] for row in connection.execute(f"SELECT id FROM jobs WHERE {_IN_OPEN} ORDER BY id", OPEN)]
+def _open(connection: sqlite3.Connection) -> list[tuple[str, str]]:
+    return connection.execute(f"SELECT id, state FROM jobs WHERE {_IN_OPEN} ORDER BY id", OPEN).fetchall()
 
 
 def _running(job: str, connection: sqlite3.Connection) -> None:
@@ -318,6 +419,17 @@ def _asker(caller: api.Caller, connection: sqlite3.Connection) -> tuple[int | No
         return None, True
     row = connection.execute("SELECT id, revoked_at FROM devices WHERE name = ?", (caller.device,)).fetchone()
     return (None, False) if row is None else (row[0], row[1] is None)
+
+
+def _followable(job: str, caller: api.Caller, connection: sqlite3.Connection) -> str | None:
+    row = connection.execute("SELECT device FROM jobs WHERE id = ?", (job,)).fetchone()
+    if caller.device is None:
+        return None if row is not None else UNKNOWN
+    query = "SELECT id, kind = 'agent' FROM devices WHERE name = ? AND revoked_at IS NULL"
+    asker = connection.execute(query, (caller.device,)).fetchone()
+    if asker is None:
+        return "method.not_admitted"
+    return UNKNOWN if row is None or asker[1] and row[0] != asker[0] else None
 
 
 def _holders(locks: Locks, connection: sqlite3.Connection) -> list[str]:
@@ -356,7 +468,8 @@ def _admit(
 
     if not admitted:
         return refused("method.not_admitted")
-    made = connection.execute("SELECT id, kind, arguments, state FROM jobs WHERE request_id = ?", (request,)).fetchone()
+    query = "SELECT id, kind, arguments, state FROM jobs WHERE request_id = ? AND device IS ?"
+    made = connection.execute(query, (request, device)).fetchone()
     if made is not None:
         return _Taken(made[0], made[3], False) if made[1:3] == (method, arguments) else refused("request.reused")
     held = _holders(locks, connection)

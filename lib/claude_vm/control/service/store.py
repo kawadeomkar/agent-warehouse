@@ -62,7 +62,7 @@ CREATE TABLE jobs (
         state IN ('admitted', 'running', 'cancelling', 'succeeded', 'failed', 'cancelled', 'declined', 'lost')
     ),
     device INTEGER REFERENCES devices (id),
-    request_id TEXT NOT NULL UNIQUE,
+    request_id TEXT NOT NULL,
     arguments TEXT NOT NULL,
     approval TEXT REFERENCES approvals (id),
     created_at INTEGER NOT NULL,
@@ -74,6 +74,7 @@ CREATE TABLE job_locks (
     mode TEXT NOT NULL CHECK (mode IN ('shared', 'exclusive')),
     PRIMARY KEY (job, resource)
 ) STRICT;
+CREATE UNIQUE INDEX jobs_request ON jobs (coalesce(device, 0), request_id);
 CREATE UNIQUE INDEX job_locks_exclusive ON job_locks (resource) WHERE mode = 'exclusive';
 CREATE TABLE audit (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,

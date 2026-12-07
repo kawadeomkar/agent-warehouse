@@ -1,11 +1,12 @@
 """Jobs in the service's store, lib/claude_vm/control/service/jobs.py (docs/architecture/engine.md §16.11).
 
 A job-starting call names its whole lock set and is admitted in one transaction that refuses a revoked device, answers
-a repeat of its request_id with the job already made and refuses one with other arguments, refuses a conflict at once
-with the holder's job, and writes the job, its lock rows and its audit row, all of them or none. A job ends, its state
-and the deletion of its lock rows in one transaction, from its exit record (the base's job.json) or, where it has none,
-from its unit, as lost where its unit is gone too: never from its row alone. validate_only writes nothing. One follower
-relays a job's numbered events from a sequence number, in the service's own process and as notices on a connection.
+a device's repeat of its request_id with the job already made and refuses one with other arguments, refuses a conflict
+at once with the holder's job, and writes the job, its lock rows and its audit row, all of them or none. A job ends,
+its state and the deletion of its lock rows in one transaction, once its unit is gone, from its exit record (the base's
+job.json), lost where it has none: never from its row alone, nor while its unit lives. A failed look at a job is said
+and looked at again. validate_only writes nothing. One follower relays a job's numbered events from a sequence number,
+in the service's own process and as notices on a connection, which follows a bounded number of jobs, an agent's its own.
 """
 
 from __future__ import annotations
@@ -14,11 +15,14 @@ import asyncio
 import contextlib
 import functools
 import json
+import os
 import socket
 import sqlite3
+import stat
+import sys
 import tempfile
 from collections.abc import AsyncIterator, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pytest
@@ -31,6 +35,7 @@ STEP = 0.01
 TEMPLATE = "template:pve"
 METHODS = frozenset({"hello", "deploy", "rebuild", jobs.FOLLOW})
 LAPTOP = api.Caller(METHODS, 1000, Role.BRIDGE, "laptop1")
+AGENT = api.Caller(METHODS, 1000, Role.BRIDGE, "agent1")
 STAGES = ["clone", "configure"]
 
 
@@ -46,12 +51,14 @@ REBUILD = jobs.Plan(lambda arguments: {TEMPLATE: jobs.Mode.EXCLUSIVE}, lambda ar
 
 class StandIn:
     """The job's unit, stood in: a task of this process that does what the test sends it, appending bytes to the job's
-    event file, writing the base's record with an outcome and ending, or ending with no record."""
+    event file, writing the base's record with an outcome and ending, or ending with no record; a look at a job in
+    failing raises, once."""
 
     def __init__(self) -> None:
         self.started: list[str] = []
         self.units: dict[str, asyncio.Task[None]] = {}
         self.sent: dict[str, asyncio.Queue[tuple[str, bytes]]] = {}
+        self.failing: set[str] = set()
 
     async def start(self, job: str, folder: Path) -> None:
         self.started.append(job)
@@ -59,6 +66,9 @@ class StandIn:
         self.units[job] = asyncio.create_task(self._unit(folder, self.sent[job]))
 
     async def alive(self, job: str) -> bool:
+        if job in self.failing:
+            self.failing.discard(job)
+            raise OSError("the unit's manager did not answer")
         return job in self.units and not self.units[job].done()
 
     def append(self, job: str, *lines: bytes) -> None:
@@ -100,10 +110,11 @@ def _in(state: str, connection: sqlite3.Connection) -> None:
 
 
 def _put(connection: sqlite3.Connection) -> None:
-    connection.execute(
-        "INSERT OR IGNORE INTO devices (name, kind, public_key, fingerprint, added_at) "
-        "VALUES ('laptop1', 'computer', 'ssh-ed25519 laptop1', 'SHA256:laptop1', 0)"
-    )
+    for name, kind in (("laptop1", "computer"), ("agent1", "agent")):
+        connection.execute(
+            "INSERT OR IGNORE INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, ?, ?, ?, 0)",
+            (name, kind, f"ssh-ed25519 {name}", f"SHA256:{name}"),
+        )
 
 
 @dataclass
@@ -113,12 +124,13 @@ class Service:
     api: api.Api
     unit: StandIn
     folder: Path
+    faults: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
 
     async def ask(self, method: str, caller: api.Caller = LAPTOP, **params: object) -> dict[str, object]:
         return await self.api.dispatch(api.Request(method, params), caller)
 
-    async def started(self, method: str = "deploy", **params: object) -> str:
-        reply = await self.ask(method, **params)
+    async def started(self, method: str = "deploy", caller: api.Caller = LAPTOP, **params: object) -> str:
+        reply = await self.ask(method, caller, **params)
         result = reply["result"]
         assert isinstance(result, dict)
         return str(result["id"])
@@ -141,10 +153,11 @@ async def _service(tmp_path: Path, unit: StandIn | None = None, audit: jobs.Audi
     unit = unit or StandIn()
     async with await store.Store.open(tmp_path / "store.sqlite") as opened:
         await opened.write(_put)
-        made = jobs.Jobs(opened, unit, audit, folder, step=STEP)
+        faults: list[tuple[str, str]] = []
+        made = jobs.Jobs(opened, unit, audit, folder, STEP, fault=lambda job, error: faults.append((job, str(error))))
         operations = (made.operation("deploy", "deploy", DEPLOY), made.operation("rebuild", None, REBUILD))
         try:
-            yield Service(opened, made, api.Api("3.1.0", (*operations, made.follower())), unit, folder)
+            yield Service(opened, made, api.Api("3.1.0", (*operations, made.follower())), unit, folder, faults)
         finally:
             await made.aclose()
 
@@ -176,17 +189,22 @@ async def test_a_repeat_of_a_request_id_is_the_job_already_made_and_one_with_oth
         another = await service.ask("rebuild", request_id="r1")
         unasked = await service.ask("deploy", names=["alpha"])
         formless = await service.ask("deploy", request_id="r 1", names=["alpha"])
+        elsewhere = await service.ask("deploy", AGENT, request_id="r1", names=["alpha"])
+        agent_s = await service.started(caller=AGENT, request_id="r1", names=["beta"])
         acts = await service.rows("SELECT device, account, operation, job, outcome FROM audit ORDER BY seq")
-        made = await service.rows("SELECT id, kind, state, request_id, device FROM jobs")
+        made = await service.rows("SELECT id, kind, state, request_id, device FROM jobs ORDER BY device")
     assert again == {"result": {"id": job, "state": "running"}}
     assert [_code(other), _code(another)] == ["request.reused", "request.reused"]
     assert [_code(unasked), _code(formless)] == ["deploy.request_id:type", "deploy.request_id:value"]
-    assert service.unit.started == [job]
-    assert made == [(job, "deploy", "running", "r1", 1)]
+    assert (_code(elsewhere), _holder(elsewhere)) == ("lock.held", job)
+    assert service.unit.started == [job, agent_s]
+    assert made == [(job, "deploy", "running", "r1", 1), (agent_s, "deploy", "running", "r1", 2)]
     assert acts == [
         (1, "bridge", "deploy", job, "admitted"),
         (1, "bridge", "deploy", None, "request.reused"),
         (1, "bridge", "rebuild", None, "request.reused"),
+        (2, "bridge", "deploy", None, "lock.held"),
+        (2, "bridge", "deploy", agent_s, "admitted"),
     ]
     inputs = json.loads((service.folder / job / jobs.INPUTS).read_text())
     assert inputs == {"method": "deploy", "arguments": {"names": ["alpha"]}}
@@ -198,11 +216,15 @@ async def test_two_exclusive_requests_for_one_machine_the_second_refused_with_th
         first = await service.started(request_id="r1", names=["alpha"])
         second = await service.ask("deploy", request_id="r2", names=["alpha"])
         held = await service.rows("SELECT job, resource, mode FROM job_locks ORDER BY resource")
+        (service.folder / first / runs.RECORD).write_text(json.dumps({"outcome": "cancelled"}))
+        living = await service.jobs.settle(first)
+        recorded = await service.ask("deploy", request_id="r4", names=["alpha"])
         service.unit.end(first, "succeeded")
         await service.until(first, "succeeded")
         left = await service.rows("SELECT job FROM job_locks")
         third = await service.ask("deploy", request_id="r3", names=["alpha"])
     assert (_code(second), _holder(second)) == ("lock.held", first)
+    assert (living, _code(recorded), _holder(recorded)) == (None, "lock.held", first)
     assert held == [(first, "machine:alpha", "exclusive"), (first, TEMPLATE, "shared")]
     assert left == []
     assert _code(third) is None
@@ -340,15 +362,15 @@ async def test_a_service_restarted_closes_a_job_whose_unit_is_gone_and_watches_o
 @pytest.mark.anyio
 async def test_a_job_s_outcome_is_never_taken_from_its_row_alone(tmp_path: Path) -> None:
     """The row says what the service last knew, and a job may end, or its unit die, while the service is down; so at
-    start each open job is closed from its exit record, the base's job.json, or from its unit where it has none, and is
-    lost only where it has neither, which a row that says running cannot tell."""
+    start each open job whose unit is gone is closed from its exit record, the base's job.json, and is lost only where
+    it has none, which a row that says running cannot tell; one whose unit lives stays open, a record written or not."""
     found = {
         "a000000000000001": ("running", "failed", False, "failed"),
         "a000000000000002": ("running", None, True, "running"),
         "a000000000000003": ("running", None, False, "lost"),
         "a000000000000004": ("admitted", "succeeded", False, "succeeded"),
         "a000000000000005": ("admitted", None, True, "running"),
-        "a000000000000006": ("cancelling", "cancelled", True, "cancelled"),
+        "a000000000000006": ("cancelling", "cancelled", True, "cancelling"),
         "a000000000000007": ("running", "", False, "lost"),
     }
     unit = StandIn()
@@ -398,9 +420,9 @@ async def test_a_follower_that_follows_again_from_a_sequence_number_misses_nothi
     """The second follower reads the file while its last line is torn, and again once the job has ended it."""
     reads: list[int] = []
 
-    def tail(path: Path, start: int) -> bytes:
+    def tail(path: Path, start: int, most: int) -> bytes:
         reads.append(start)
-        return read(path, start)
+        return read(path, start, most)
 
     read = jobs._tail
     monkeypatch.setattr(jobs, "_tail", tail)
@@ -487,3 +509,198 @@ async def test_a_follow_asked_with_no_connection_to_send_on_is_refused(tmp_path:
         job = await service.started(request_id="r1", names=["alpha"])
         reply = await service.ask(jobs.FOLLOW, id=job)
     assert _code(reply) == "method.not_admitted"
+
+
+@pytest.mark.anyio
+async def test_a_lock_is_checked_in_the_transaction_that_writes_the_job(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rebuild admitted after a clone was asked for and before the clone's job is written is seen by the clone's lock
+    check."""
+    async with _service(tmp_path) as service:
+        write = service.store.write
+        cut: list[str] = []
+
+        async def racing(work: Callable[[sqlite3.Connection], object]) -> object:
+            if not cut:
+                cut.append("cutting in")
+                cut[0] = await service.started("rebuild", request_id="r1")
+            return await write(work)
+
+        monkeypatch.setattr(service.store, "write", racing)
+        clone = await service.ask("deploy", request_id="c1", names=["alpha"])
+        made = await service.rows("SELECT id FROM jobs")
+    assert (_code(clone), _holder(clone)) == ("lock.held", cut[0])
+    assert made == [(cut[0],)]
+
+
+@pytest.mark.anyio
+async def test_a_failed_look_at_a_job_is_said_and_its_watch_and_a_restart_go_on(tmp_path: Path) -> None:
+    unit = StandIn()
+    refused: list[str | None] = []
+
+    def audit(connection: sqlite3.Connection, act: jobs.Act) -> None:
+        if act.outcome == "succeeded" and not refused:
+            refused.append(act.job)
+            raise sqlite3.OperationalError("the audit row is refused")
+        _audit(connection, act)
+
+    async with _service(tmp_path, unit, audit) as service:
+        first = await service.started(request_id="r1", names=["alpha"])
+        unit.failing.add(first)
+        unit.end(first, "succeeded")
+        await service.until(first, "succeeded")
+        watched = list(service.faults)
+        later = [await service.started(request_id=f"r{n}", names=[f"m{n}"]) for n in (2, 3)]
+    for job in later:
+        unit.end(job, None)
+        await unit.units[job]
+    unit.failing.add(later[0])
+    async with _service(tmp_path, unit) as service:
+        states = await service.jobs.recover()
+        await service.until(later[0], "lost")
+        restarted = list(service.faults)
+    assert watched == [(first, "the unit's manager did not answer"), (first, "the audit row is refused")]
+    assert states == {later[0]: "running", later[1]: "lost"}
+    assert restarted == [(later[0], "the unit's manager did not answer")]
+
+
+@pytest.mark.anyio
+async def test_a_job_s_folder_is_its_group_s_whatever_the_umask_and_nothing_in_it_is_followed_or_waited_on(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "jobs").mkdir(mode=0o700)
+    os.chmod(tmp_path / "jobs", 0o2770)
+    kept = os.umask(0o022)
+    try:
+        async with _service(tmp_path) as service:
+            job = await service.started(request_id="r1", names=["alpha"])
+    finally:
+        os.umask(kept)
+    folder = tmp_path / "jobs" / job
+    inherited = stat.S_ISGID if sys.platform == "linux" else 0
+    outside = tmp_path / "outside"
+    outside.write_text(json.dumps({"seq": 1, "outcome": "succeeded"}) + "\n")
+    linked, piped = tmp_path / "linked", tmp_path / "piped"
+    for made in (linked, piped):
+        made.mkdir()
+    for name in (runs.RECORD, jobs.EVENTS, jobs.INPUTS):
+        (linked / name).symlink_to(outside)
+        os.mkfifo(piped / name)
+    handle = os.open(linked, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        with pytest.raises(FileExistsError):
+            jobs._new(handle, jobs.INPUTS, b"{}\n", jobs.INPUTS_MODE)
+    finally:
+        os.close(handle)
+    assert stat.S_IMODE(folder.stat().st_mode) == jobs.FOLDER_MODE | inherited
+    assert stat.S_IMODE((folder / jobs.INPUTS).stat().st_mode) == jobs.INPUTS_MODE
+    assert [jobs._exit(linked), jobs._exit(piped)] == [None, None]
+    assert [jobs._tail(where / jobs.EVENTS, 0, 100) for where in (linked, piped)] == [b"", b""]
+    assert json.loads(outside.read_text()) == {"seq": 1, "outcome": "succeeded"}
+
+
+@pytest.mark.anyio
+async def test_a_follower_reads_the_job_s_row_before_its_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A job that ends between a read of its file and the next read of its row has each event written before its end
+    said."""
+    reads: list[int] = []
+    ended: list[str] = []
+
+    def tail(path: Path, start: int, most: int) -> bytes:
+        reads.append(start)
+        return read(path, start, most)
+
+    read = jobs._tail
+    monkeypatch.setattr(jobs, "_tail", tail)
+    async with _service(tmp_path) as service:
+        job = await service.started(request_id="r1", names=["alpha"])
+        events, state = service.folder / job / jobs.EVENTS, service.jobs.state
+        service.unit.append(job, _event(1))
+        await _until(lambda: events.exists() and events.read_bytes() == _event(1))
+
+        async def ending(asked: str) -> str | None:
+            if reads and not ended:
+                ended.append(asked)
+                with open(events, "ab") as handle:
+                    handle.write(_event(2))
+                await service.store.write(functools.partial(jobs._close, _audit, job, "succeeded", 0))
+            return await state(asked)
+
+        monkeypatch.setattr(service.jobs, "state", ending)
+        said = await _followed(service, job, 0, 10)
+        service.unit.end(job, None)
+    assert [notice.seq for notice in said] == [1, 2]
+    assert ended == [job]
+
+
+@pytest.mark.anyio
+async def test_a_follower_holds_its_id_to_a_job_s_form_reads_in_pieces_and_passes_over_a_line_past_its_most(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(jobs, "READ_MOST", 7)
+    monkeypatch.setattr(jobs, "LINE_MOST", 64)
+    long = json.dumps({"seq": 9, "text": "x" * 80}).encode() + b"\n"
+    async with _service(tmp_path) as service:
+        job = await service.started(request_id="r1", names=["alpha"])
+        service.unit.append(job, _event(1), long, _event(2), long, long, _event(3))
+        service.unit.end(job, "succeeded")
+        said = await _followed(service, job, 0, 10)
+        with pytest.raises(ValueError, match="no job's ID"):
+            await anext(service.jobs.follow("../outside"))
+    assert [notice.seq for notice in said] == [1, 2, 3]
+
+
+@contextlib.asynccontextmanager
+async def _notices() -> AsyncIterator[tuple[api.Notices, asyncio.StreamReader]]:
+    ours, theirs = socket.socketpair()
+    reader, their_writer = await asyncio.open_unix_connection(sock=theirs)
+    _, writer = await asyncio.open_unix_connection(sock=ours)
+    notices = api.Notices(writer)
+    try:
+        yield notices, reader
+    finally:
+        notices.end()
+        for each in (writer, their_writer):
+            each.close()
+            with contextlib.suppress(ConnectionError):
+                await each.wait_closed()
+
+
+@pytest.mark.anyio
+async def test_a_connection_follows_a_job_once_so_many_at_once_and_an_agent_only_the_jobs_its_device_admitted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(jobs, "FOLLOWS_MOST", 2)
+    async with _service(tmp_path) as service, _notices() as (laptop, _), _notices() as (agent, _):
+        made = [await service.started(request_id=f"r{n}", names=[f"m{n}"]) for n in range(3)]
+        own = await service.started(caller=AGENT, request_id="r1", names=["m9"])
+        by_laptop = [await service.ask(jobs.FOLLOW, replace(LAPTOP, notices=laptop), id=job) for job in [*made, own]]
+        again = await service.ask(jobs.FOLLOW, replace(LAPTOP, notices=laptop), id=made[0])
+        by_agent = [await service.ask(jobs.FOLLOW, replace(AGENT, notices=agent), id=job) for job in (made[0], own)]
+    assert [_code(reply) for reply in by_laptop] == [None, None, jobs.FOLLOWS, jobs.FOLLOWS]
+    assert _code(again) == jobs.FOLLOWED
+    assert [_code(reply) for reply in by_agent] == [jobs.UNKNOWN, None]
+
+
+@pytest.mark.anyio
+async def test_a_relay_that_ends_for_any_cause_says_job_ended(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A line holding a number past a float's range is passed over; a follower that fails is said and ends its relay
+    with job.ended, the job's state as its row holds it."""
+
+    def failing(line: bytes) -> jobs.Notice | None:
+        raise RuntimeError("the follower failed")
+
+    async with _service(tmp_path) as service, _notices() as (notices, reader):
+        job = await service.started(request_id="r1", names=["alpha"])
+        service.unit.append(job, _event(1), b'{"seq": 2, "size": 1e999}\n', _event(3))
+        reply = await service.ask(jobs.FOLLOW, replace(LAPTOP, notices=notices), id=job)
+        lines = [await _line(reader), await _line(reader)]
+        monkeypatch.setattr(jobs, "_notice", failing)
+        service.unit.append(job, _event(4))
+        lines.append(await _line(reader))
+        service.unit.end(job, None)
+    assert _code(reply) is None
+    assert [_seq(line) for line in lines[:2]] == [1, 3]
+    assert lines[2] == {"jsonrpc": "2.0", "method": jobs.END, "params": {"id": job, "state": "running"}}
+    assert service.faults == [(job, "the follower failed")]

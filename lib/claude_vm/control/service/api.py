@@ -87,7 +87,7 @@ class Notices:
 
     def __init__(self, writer: asyncio.StreamWriter) -> None:
         self._writer = writer
-        self._tasks: set[asyncio.Task[None]] = set()
+        self._tasks: dict[str, asyncio.Task[None]] = {}
 
     async def send(self, method: str, params: Mapping[str, object]) -> bool:
         """Whether the notification was written whole: False once its connection is closing or lost."""
@@ -102,16 +102,24 @@ class Notices:
             return False
         return True
 
-    def run(self, sending: Coroutine[object, object, None]) -> None:
-        """sending run beside the connection's requests, until it returns or the connection ends."""
+    def running(self) -> frozenset[str]:
+        """The keys of the sendings that run."""
+        return frozenset(self._tasks)
+
+    def run(self, key: str, sending: Coroutine[object, object, None]) -> None:
+        """sending run under key beside the connection's requests, until it returns or the connection ends; ValueError,
+        sending closed unrun, where a sending of key runs already."""
         import asyncio
 
+        if key in self._tasks:
+            sending.close()
+            raise ValueError(f"a sending of {key} runs already")
         task = asyncio.create_task(sending)
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        self._tasks[key] = task
+        task.add_done_callback(lambda done: self._tasks.pop(key) if self._tasks.get(key) is done else None)
 
     def end(self) -> None:
-        for task in self._tasks:
+        for task in list(self._tasks.values()):
             task.cancel()
 
 
