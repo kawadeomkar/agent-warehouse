@@ -29,6 +29,7 @@ import shlex
 import shutil
 import socket
 import stat
+import struct
 import subprocess
 import sys
 import zipfile
@@ -77,6 +78,7 @@ class Host:
     calls: list[tuple[str, ...]]
     listed: list[list[tuple[str, str]]]
     failing: list[tuple[str, ...]]
+    killing: list[tuple[str, ...]]
 
     def ask(self, **request: object) -> dict[str, object]:
         return updater.answer(_line(**request), self.place)
@@ -93,16 +95,21 @@ class Host:
 @pytest.fixture
 def host(tmp_path: Path) -> Iterator[Host]:
     """A controller's folders made as root makes them, writable by no other, and a systemctl that answers list-units in
-    its one form with listed, each unit and its state (the last repeats), and fails the calls failing names once."""
+    its one form with listed, each unit and its state (the last repeats), fails the calls failing names once, and is
+    killed once at each call killing names, once done."""
     umask = os.umask(0o022)
     for folder in ("opt/releases", "etc"):
         (tmp_path / folder).mkdir(parents=True)
     calls: list[tuple[str, ...]] = []
     listed: list[list[tuple[str, str]]] = []
     failing: list[tuple[str, ...]] = []
+    killing: list[tuple[str, ...]] = []
 
     def systemctl(*words: str) -> tuple[int, str]:
         calls.append(words)
+        if words in killing:
+            killing.remove(words)
+            raise Killed(words[0])
         if words in failing:
             failing.remove(words)
             return 1, "it failed"
@@ -120,9 +127,10 @@ def host(tmp_path: Path) -> Iterator[Host]:
         cache=tmp_path / "cache" / "uv",
         reboot=tmp_path / "reboot-required",
         systemctl=systemctl,
+        service=os.geteuid(),
     )
     try:
-        yield Host(tmp_path, place, calls, listed, failing)
+        yield Host(tmp_path, place, calls, listed, failing, killing)
     finally:
         os.umask(umask)
 
@@ -243,13 +251,13 @@ def test_a_release_is_installed_beside_the_last_switched_to_by_its_link_and_gone
     switched: list[str] = []
     restore = updater._restore
 
-    def restored(store: Path, number: int) -> None:
+    def restored(store: Path, number: int, service: int) -> None:
         switched.append(host.place.current.resolve().name)
-        restore(store, number)
+        restore(store, number, service)
 
     monkeypatch.setattr(updater, "_restore", restored)
     assert host.ask(request="update", version="v1.0.0")["ok"] is True
-    assert switched == ["v1.0.0"]
+    assert switched == ["v1.1.0"]
     assert host.place.current.resolve() == (releases / "v1.0.0").resolve()
     assert (releases / "v1.0.0").stat().st_ino == kept
     assert updater.store_format(forge.store) == 1
@@ -263,8 +271,8 @@ def test_a_job_that_starts_a_crash_and_a_put_back_that_fails_each_leave_a_releas
     forge: Forge,
 ) -> None:
     """The windows between steps: a job started during the fetch holds the switch; an update cut short after its switch
-    is finished by the next, never "nothing to do"; a put-back refused at a link planted where its copy is made switches
-    back and starts the release that reads the store, which keeps its format."""
+    is finished by the next, never "nothing to do"; a stop that fails, and a put-back refused at a link planted where
+    its copy is made, each start again the release that reads the store, which keeps its format."""
     host, releases = forge.host, forge.host.place.releases
     forge.release("v1.0.0", 1)
     forge.release("v1.1.0", 2)
@@ -289,6 +297,11 @@ def test_a_job_that_starts_a_crash_and_a_put_back_that_fails_each_leave_a_releas
     assert host.ask(request="update", version="v1.1.0")["said"] == "v1.1.0 is the release that runs: nothing to do."
 
     _migrated(forge.store, 2)
+    host.failing.append(("stop", *UNITS))
+    host.calls.clear()
+    assert str(host.ask(request="update", version="v1.0.0")["said"]).startswith("systemctl stop")
+    assert host.place.current.resolve().name == "v1.1.0" and updater.store_format(forge.store) == 2
+    assert host.calls == [LISTING, LISTING, ("stop", *UNITS), ("start", *UNITS)]
     planted = forge.store.with_name(f".{forge.store.name}.{os.getpid()}")
     planted.symlink_to(host.root / "made-by-the-updater")
     host.calls.clear()
@@ -301,6 +314,57 @@ def test_a_job_that_starts_a_crash_and_a_put_back_that_fails_each_leave_a_releas
     assert updater.store_format(forge.store) == 2 and not (host.root / "made-by-the-updater").exists()
     assert host.calls == [LISTING, LISTING, ("stop", *UNITS), ("start", *UNITS)]
     assert not (releases / updater.PENDING).exists()
+
+
+class Killed(BaseException):
+    """The updater killed at a step: no handler of its runs, as none runs under SIGKILL."""
+
+
+def test_a_crash_at_any_step_of_the_way_back_leaves_a_release_on_a_store_it_takes_and_the_next_update_finishes(
+    forge: Forge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Killed at each step of going back from v1.1.0 (format 2) to v1.0.0 (format 1): the release current names opens
+    the store left, its own or an older one, as its service does at its start; report says an update is pending; and
+    the next update of v1.0.0, which that service can ask for, finishes it."""
+    host, formats = forge.host, {"v1.0.0": 1, "v1.1.0": 2}
+    forge.release("v1.0.0", 1)
+    forge.release("v1.1.0", 2)
+    forge.install("v1.0.0")
+    _migrated(forge.store, 1)
+    assert host.ask(request="update", version="v1.1.0")["ok"] is True
+
+    def after(name: str) -> Callable[[pytest.MonkeyPatch], None]:
+        done = getattr(updater, name)
+
+        def killed(*words: object) -> None:
+            done(*words)
+            raise Killed(name)
+
+        return lambda patched: patched.setattr(updater, name, killed)
+
+    steps: list[tuple[str, Callable[[pytest.MonkeyPatch], None]]] = [
+        ("marked", after("_marked")),
+        ("stopped", lambda _: host.killing.append(("stop", *UNITS))),
+        ("staged", after("_staged")),
+        ("put back", after("_restore")),
+        ("switched", after("switch")),
+        ("started", lambda _: host.killing.append(("start", *UNITS))),
+    ]
+    for step, kill in steps:
+        _migrated(forge.store, 2)
+        with monkeypatch.context() as patched:
+            kill(patched)
+            with pytest.raises(Killed):
+                host.ask(request="update", version="v1.0.0")
+        current = host.place.current.resolve().name
+        assert updater.store_format(forge.store) <= formats[current], step
+        _migrated(forge.store, formats[current])
+        assert updater.report(host.place)["pending"] is True, step
+        assert host.ask(request="update", version="v1.0.0")["ok"] is True, step
+        assert host.place.current.resolve().name == "v1.0.0" and updater.store_format(forge.store) == 1, step
+        assert updater.report(host.place)["pending"] is False, step
+        assert sorted(each.name for each in forge.store.parent.iterdir()) == ["store.sqlite", "store.v1.sqlite"], step
+        assert host.ask(request="update", version="v1.1.0")["ok"] is True, step
 
 
 def _renamed(forge: Forge) -> None:
@@ -375,6 +439,7 @@ def test_a_second_request_while_one_is_under_way_is_refused(host: Host) -> None:
     finally:
         os.close(handle)
     assert host.ask(request="restart") == {"ok": True, "said": f"{names.SERVICE_UNIT} is restarted."}
+    assert host.calls[-1] == ("restart", names.SERVICE_UNIT)
 
 
 @pytest.mark.parametrize(("mode", "owner"), [(0o664, 0), (0o646, 0), (0o644, 1)])
@@ -441,10 +506,14 @@ def _sqlite(path: Path, number: int) -> None:
     path.write_bytes(b"SQLite format 3\x00" + bytes(44) + number.to_bytes(4, "big") + bytes(36))
 
 
-@pytest.mark.parametrize("planted", ["staged", "staged-dangling", "copy", "copy-fifo", "store", "folder"])
+PLANTED = ["staged", "staged-dangling", "copy", "copy-fifo", "copy-linked-twice", "store", "folder", "another-s"]
+
+
+@pytest.mark.parametrize("planted", PLANTED)
 def test_the_store_is_put_back_by_descriptor_never_through_a_link(tmp_path: Path, planted: str) -> None:
     """The service's account writes the store's folder: a link it plants where the copy is made, at the copy or at the
-    store, or the folder made a link, is never followed by root, and nothing outside the folder is written."""
+    store, the folder made a link, a copy with a second name, or files that are not the service's, are never followed
+    or copied by root, and nothing outside the folder is written."""
     state, outside = tmp_path / "state", tmp_path / "outside"
     state.mkdir()
     outside.mkdir()
@@ -463,15 +532,17 @@ def test_the_store_is_put_back_by_descriptor_never_through_a_link(tmp_path: Path
     elif planted == "copy-fifo":
         updater.aside(store, 1).unlink()
         os.mkfifo(updater.aside(store, 1))
+    elif planted == "copy-linked-twice":
+        os.link(updater.aside(store, 1), outside / "second.sqlite")
     elif planted == "store":
         store.rename(outside / "store.sqlite")
         store.symlink_to(outside / "store.sqlite")
-    else:
+    elif planted == "folder":
         state.rename(outside / "state")
         state.symlink_to(outside / "state")
     before = {path: path.read_bytes() for path in outside.rglob("*") if path.is_file() and not path.is_fifo()}
     with pytest.raises(updater.Refused):
-        updater._restore(store, 1)
+        updater._restore(store, 1, os.geteuid() + (planted == "another-s"))
     assert {path: path.read_bytes() for path in outside.rglob("*") if path.is_file() and not path.is_fifo()} == before
     assert not (outside / "made").exists()
 
@@ -485,19 +556,57 @@ def test_the_store_put_back_keeps_its_owner_and_mode_and_loses_its_journal(
     _sqlite(updater.aside(store, 1), 1)
     store.chmod(0o640)
     store.with_name(f"{store.name}-journal").write_bytes(b"the later format's journal")
+    for left in (f".{store.name}.12345", f".{store.name}-journal.12345"):
+        store.with_name(left).write_bytes(b"what a crash left")
+    store.with_name(f".{store.name}.999").symlink_to(tmp_path / "kept")
+    (tmp_path / "kept").write_bytes(b"outside")
     given: list[tuple[int, int]] = []
-    fchown = os.fchown
+    renamed: list[tuple[str, str]] = []
+    fchown, rename = os.fchown, os.rename
 
     def recorded(handle: int, uid: int, gid: int) -> None:
         given.append((uid, gid))
         fchown(handle, uid, gid)
 
+    def moved(source: str, target: str, **folders: int) -> None:
+        renamed.append((source, target))
+        rename(source, target, **folders)
+
     monkeypatch.setattr(updater.os, "fchown", recorded)
-    updater._restore(store, 1)
+    monkeypatch.setattr(updater.os, "rename", moved)
+    updater._restore(store, 1, os.geteuid())
     found = store.stat()
     assert updater.store_format(store) == 1 and stat.S_IMODE(found.st_mode) == 0o640
     assert given == [(found.st_uid, found.st_gid)]
-    assert sorted(each.name for each in store.parent.iterdir()) == [store.name, updater.aside(store, 1).name]
+    held, staged = f".{store.name}-journal.{os.getpid()}", f".{store.name}.{os.getpid()}"
+    assert renamed == [(f"{store.name}-journal", held), (staged, store.name)]
+    names_left = sorted(each.name for each in store.parent.iterdir())
+    assert names_left == [f".{store.name}.999", store.name, updater.aside(store, 1).name]
+    assert (tmp_path / "kept").read_bytes() == b"outside"
+
+
+def test_a_put_back_whose_rename_fails_leaves_the_store_whole_with_its_journal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = tmp_path / "state" / "store.sqlite"
+    store.parent.mkdir()
+    _sqlite(store, 2)
+    _sqlite(updater.aside(store, 1), 1)
+    journal = store.with_name(f"{store.name}-journal")
+    journal.write_bytes(b"the later format's journal")
+    rename = os.rename
+
+    def refused(source: str, target: str, **folders: int) -> None:
+        if target == store.name:
+            raise PermissionError(1, "Operation not permitted")
+        rename(source, target, **folders)
+
+    monkeypatch.setattr(updater.os, "rename", refused)
+    with pytest.raises(PermissionError):
+        updater._restore(store, 1, os.geteuid())
+    assert updater.store_format(store) == 2 and journal.read_bytes() == b"the later format's journal"
+    left = sorted(each.name for each in store.parent.iterdir())
+    assert left == [store.name, journal.name, updater.aside(store, 1).name]
 
 
 ONE_FORM = "A request is one JSON object on one line, with no member twice."
@@ -558,6 +667,46 @@ def test_the_updater_runs_on_the_distribution_s_python_alone_and_answers_one_lin
     assert (done.returncode, done.stderr) == (0, b"")
     assert done.stdout.count(b"\n") == 1
     assert json.loads(done.stdout) == {"ok": False, "said": _refused_peer()}
+
+
+READS_A_REQUEST = """import importlib.util, json, os, pwd, sys
+spec = importlib.util.spec_from_file_location("updater", sys.argv[1])
+updater = importlib.util.module_from_spec(spec)
+sys.modules["updater"] = updater
+spec.loader.exec_module(updater)
+updater.peer(0, pwd.getpwuid(os.getuid()).pw_name)
+releases, current = updater.Path(sys.argv[2]), updater.Path(sys.argv[3])
+place = updater.Place(releases=releases, current=current, systemctl=lambda *_: (0, ""))
+print(json.dumps(updater.answer(sys.stdin.buffer.readline(), place)))
+"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="SO_PEERCRED is Linux's, where the updater runs")
+def test_the_updater_answers_a_request_on_the_distribution_s_python(host: Host) -> None:
+    """The updater loaded by its path on the system's own python3 -I -S, the peer's account the test's own: a report
+    read from the connection and answered."""
+    host.made("v2.0.0", host.root / "store.sqlite", 1)
+    updater.switch(host.place, "v2.0.0")
+    python = shutil.which("python3", path="/usr/bin") or sys.executable
+    ours, theirs = socket.socketpair()
+    with ours, theirs:
+        ours.sendall(b'{"request": "report"}\n')
+        places = [str(host.place.releases), str(host.place.current)]
+        argv = [python, "-I", "-S", "-c", READS_A_REQUEST, str(UPDATER), *places]
+        done = subprocess.run(argv, stdin=theirs, capture_output=True, timeout=60, check=False)
+    assert (done.returncode, done.stderr) == (0, b"")
+    assert json.loads(done.stdout) == {
+        "ok": True,
+        "current": "v2.0.0",
+        "kept": ["v2.0.0"],
+        "jobs": 0,
+        "reboot": updater.Path(updater.REBOOT_REQUIRED).exists(),
+        "pending": False,
+    }
+
+
+def test_the_peer_is_held_by_its_uid() -> None:
+    assert updater.credited(struct.pack("3i", 10, 20, 30)) == 20
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="SO_PEERCRED is Linux's, where the updater runs")

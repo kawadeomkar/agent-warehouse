@@ -168,11 +168,17 @@ used. The release's record, release.json, is written last, so a folder with no r
 of `names.JOB_UNIT` is in any state but inactive or failed, asked again before the switch, and one request runs at a
 time (a lock on the releases' folder). A version older than the one that runs is taken only where it is the release
 kept: two are kept, the one that runs and the one before. Going back to it, where the store has since moved to a format
-that release does not read, stops the service and both its sockets, switches, and puts back the store's copy at that
-format, which the store made before it migrated, then starts them again. The store's folder is the service's account's,
-so root does it by descriptors alone, never through a link: the folder and both files opened without following one, the
-new file made 0600, given the store's owner and mode, filled and synced, the store's journal removed, then one rename.
-With no such copy it is refused, since writes made under the new format would be lost; where the put-back fails, the
-release that ran is switched back to and started. An update a crash cuts short is marked in the releases' folder, and
-the next one finishes it. The units, the updater, `names.py` and the signers file are not the updater's to write: L17's
+that release does not read, stops the service and both its sockets in one call, puts back the store's copy at that
+format, which the store made before it migrated, switches, then starts them again. Each step leaves a release on a
+store it takes, its own or an older one, which it migrates forward at its start: never a release on a store newer than
+it reads. The store and its copy must be the service's account's, one link each, and its folder is that account's, so
+root does it by descriptors alone, never through a link: the folder and both files opened without following one, a
+copy or set-aside journal an earlier crash left removed (a regular file of that form alone), the new file made 0600,
+given the store's owner and mode, filled and synced, the store's journal set aside within the folder, then one rename,
+and the journal removed after it, or put back where the rename fails. With no such copy it is refused, since writes
+made under the new format would be lost; where the stop or the put-back fails, the release that ran is started again
+on its store. An update marks itself in the releases' folder before it stops or switches anything and removes the mark
+once started; `report` says whether a mark stands, and a crash at any step leaves a service that runs and can ask
+again: the next `update`, of the release a crash left running or of the one it was going to, finishes it, never
+"nothing to do". The units, the updater, `names.py` and the signers file are not the updater's to write: L17's
 role installs them, run by the updater after the switch once L17 wires that call (`tests/unit/test_control_updater.py`).

@@ -124,6 +124,15 @@ class Place:
     reboot: Path = Path(REBOOT_REQUIRED)
     systemctl: Callable[..., tuple[int, str]] = _systemctl
     owner: int = dataclasses.field(default_factory=os.geteuid)
+    service: int = dataclasses.field(default_factory=lambda: _uid(names.SERVICE))
+
+
+def _uid(account: str) -> int:
+    """account's uid; -1, which owns no file, where there is no such account."""
+    try:
+        return pwd.getpwnam(account).pw_uid
+    except KeyError:
+        return -1
 
 
 def main() -> int:
@@ -154,12 +163,16 @@ def peer(handle: int, account: str) -> None:
             said = connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize(CREDENTIALS))
         except OSError:
             raise Refused("The updater answers a connection to its socket alone.") from None
-    try:
-        allowed = pwd.getpwnam(account).pw_uid
-    except KeyError:
-        raise Refused(f"There is no account {account} for the updater to answer.") from None
-    if struct.unpack(CREDENTIALS, said)[1] != allowed:
+    allowed = _uid(account)
+    if allowed < 0:
+        raise Refused(f"There is no account {account} for the updater to answer.")
+    if credited(said) != allowed:
         raise Refused(f"The updater answers {account} alone.")
+
+
+def credited(said: bytes) -> int:
+    """The uid of SO_PEERCRED's answer, its pid, uid and gid in that order."""
+    return struct.unpack(CREDENTIALS, said)[1]
 
 
 def answer(line: bytes, place: Place) -> dict[str, Any]:
@@ -225,6 +238,7 @@ def report(place: Place) -> dict[str, Any]:
         "kept": kept,
         "jobs": len(_jobs(place)),
         "reboot": place.reboot.exists(),
+        "pending": _pending(place) is not None,
     }
 
 
@@ -309,7 +323,7 @@ def update(place: Place, version: str, wait: bool = False) -> str:
     _idle(place, wait)
     _marked(place, before, version)
     if restoring or pending is not None:
-        _stopped_through(place, version, before, target if restoring else None)
+        _stopped_through(place, version, running["version"], target if restoring else None)
     else:
         switch(place, version)
         _act(place, "restart", names.SERVICE_UNIT)
@@ -322,17 +336,18 @@ def update(place: Place, version: str, wait: bool = False) -> str:
     return f"{version} runs; {before} is kept to go back to."
 
 
-def _stopped_through(place: Place, version: str, before: str, target: dict[str, Any] | None) -> None:
-    """The service and both its sockets stopped, version switched to and the store put back at target's format, then all
-    started; where a step before the start fails, before is switched back to and started, and the failure raised."""
+def _stopped_through(place: Place, version: str, ran: str, target: dict[str, Any] | None) -> None:
+    """The service and both its sockets stopped, the store put back at target's format, version switched to, then all
+    started: a crash at any step leaves a release on a store it reads, its own or an older one. Where a step before the
+    start fails, ran is switched back to and started, and the failure raised."""
     units = (names.API_SOCKET_UNIT, names.PAGE_SOCKET_UNIT, names.SERVICE_UNIT)
     try:
         _act(place, "stop", *units)
-        switch(place, version)
         if target is not None:
-            _restore(Path(target["store"]), target["format"])
+            _restore(Path(target["store"]), target["format"], place.service)
+        switch(place, version)
     except (Refused, OSError):
-        switch(place, before)
+        switch(place, ran)
         _act(place, "start", *units)
         (place.releases / PENDING).unlink(missing_ok=True)
         raise
@@ -616,33 +631,54 @@ def _header(handle: int, path: Path) -> int:
     return int.from_bytes(head[60:64], "big")
 
 
-def _restore(store: Path, number: int) -> None:
-    """store replaced by its copy at format number within its folder, by descriptors alone and never through a link: a
-    new file made 0600, given store's owner and mode, filled and synced; store's journal removed; then one rename."""
+def _restore(store: Path, number: int, service: int) -> None:
+    """store replaced by its copy at format number within its folder, by descriptors alone and never through a link:
+    what a crash left removed, a new file made 0600, given store's owner and mode, filled and synced, store's journal
+    set aside, then one rename, the journal removed after it and put back where it fails."""
     with _folder(store.parent) as folder:
         if folder is None:
             raise Refused(f"{store.parent} is gone: nothing was put back.")
-        staged = f".{store.name}.{os.getpid()}"
-        _staged(folder, store, number, staged)
+        _swept(folder, store.name)
+        staged, journal = f".{store.name}.{os.getpid()}", f"{store.name}-journal"
+        aside_journal, held = f".{journal}.{os.getpid()}", True
+        _staged(folder, store, number, staged, service)
         try:
-            os.unlink(f"{store.name}-journal", dir_fd=folder)
+            os.rename(journal, aside_journal, src_dir_fd=folder, dst_dir_fd=folder)
         except FileNotFoundError:
-            pass
-        os.rename(staged, store.name, src_dir_fd=folder, dst_dir_fd=folder)
+            held = False
+        try:
+            os.rename(staged, store.name, src_dir_fd=folder, dst_dir_fd=folder)
+        except OSError:
+            if held:
+                os.rename(aside_journal, journal, src_dir_fd=folder, dst_dir_fd=folder)
+            os.unlink(staged, dir_fd=folder)
+            raise
+        if held:
+            os.unlink(aside_journal, dir_fd=folder)
         with contextlib.suppress(OSError):
             os.fsync(folder)
 
 
-def _staged(folder: int, store: Path, number: int, staged: str) -> None:
+def _swept(folder: int, name: str) -> None:
+    """The copies and set-aside journals of name a crash left in folder removed, each a regular file of that form."""
+    left = re.compile(rf"\.{re.escape(name)}(-journal)?\.[0-9]+\Z")
+    for each in os.listdir(folder):
+        if left.match(each) and stat.S_ISREG(os.stat(each, dir_fd=folder, follow_symlinks=False).st_mode):
+            os.unlink(each, dir_fd=folder)
+
+
+def _staged(folder: int, store: Path, number: int, staged: str, service: int) -> None:
     live = kept = None
     try:
         live = _opened(folder, store.name)
         kept = _opened(folder, aside(store, number).name)
         if live is None or kept is None:
             raise Refused(f"{store} or its copy at format {number} is gone: nothing was put back.")
-        owner = os.fstat(live)
-        if os.fstat(kept).st_uid != owner.st_uid or _header(kept, store) != number:
-            raise Refused(f"The copy of {store} at format {number} is not the store's own: nothing was put back.")
+        owner, copy = os.fstat(live), os.fstat(kept)
+        if {owner.st_uid, copy.st_uid} != {service} or {owner.st_nlink, copy.st_nlink} != {1}:
+            raise Refused(f"{store} and its copy are not the service's own, one link each: nothing was put back.")
+        if _header(kept, store) != number:
+            raise Refused(f"The copy of {store} is not at format {number}: nothing was put back.")
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
         try:
             made = os.open(staged, flags, 0o600, dir_fd=folder)
