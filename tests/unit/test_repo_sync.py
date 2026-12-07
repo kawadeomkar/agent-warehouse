@@ -433,7 +433,47 @@ def test_the_guard_s_patterns_each_have_a_counterpart_on_the_never_list():
     text = (REPO / "tests" / "check_no_local_files.sh").read_text()
     patterns = text.split("patterns=(", 1)[1].split("\n)", 1)[0]
     rules = [line.strip() for line in patterns.splitlines() if line.strip().startswith("'")]
-    assert len(rules) == 25, f"{len(rules)} patterns: give NEVER in playbooks/module_utils/git_sync.py the new one too"
+    assert len(rules) == 27, f"{len(rules)} patterns: give NEVER in playbooks/module_utils/git_sync.py the new one too"
+
+
+def test_the_new_engine_s_key_and_age_files_are_never_carried_by_name_and_the_guard_refuses_them(tmp_path):
+    # Review 325's M3: a fleet's home inside a project, or the installed program's data folder under a repository, held
+    # vault-key and vault.age where the never list and the guard let both through. A name that only begins so goes.
+    names = ["vault-key", "sub/vault-key", "vault.age", "fleet/vault.age", "backup/secrets.age"]
+    near = ["vault-key.md", "vault-keys/a", "notes.age.txt", "usage.md", "src/vaultkey.py"]
+    top = _repository(tmp_path / "names")
+    for name in names + near:
+        _write(top, name)
+    never = {name.decode() for name in shared.matching(_Module(), str(top), shared.NEVER)}
+    guard = subprocess.run(
+        ["bash", str(REPO / "tests" / "check_no_local_files.sh"), "--stdin"],
+        input="\n".join(names + near) + "\n",
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.splitlines()
+    assert never == set(names)
+    assert {name for name in guard if not name.startswith("::")} == set(names)
+
+
+# An age identity's line, put together here so that no scanner of this file takes the test for a key.
+AGE_KEY = "AGE-SECRET-" + "KEY-1" + "Q" * 58
+
+
+@pytest.mark.parametrize(
+    ("text", "secret"),
+    [
+        ("age-encryption.org/v1\n-> X25519 c2FsdA\n", True),
+        ("-----BEGIN AGE " + "ENCRYPTED FILE-----\nYWdl\n", True),
+        (f"# created: 2026-12-06T10:00:00-08:00\n# public key: age1{'q' * 58}\n{AGE_KEY}\n", True),
+        (AGE_KEY.replace("KEY-1", "KEY-PQ-1") + "\n", True),
+        ("The key is the line that starts AGE-SECRET-KEY-1, never pasted here.\n", False),
+        ("-----BEGIN CERTIFICATE-----\nMIIB\n", False),
+    ],
+    ids=["an age file", "an armored age file", "age-keygen's identity", "a post-quantum identity", "prose", "a cert"],
+)
+def test_an_age_file_or_an_age_identity_is_told_by_its_first_bytes(tmp_path, text, secret):
+    assert shared.secret_by_its_start(_write(tmp_path, "any-name.txt", text)) is secret
 
 
 # ------------------------------------------------------------------------------------------ the module ---

@@ -377,9 +377,11 @@ class Handoff:
             self._copied_or_refused()
             await self.forward()
 
-    async def rsync(self, files: Sequence[str], source: str = "", mirror: str = "") -> tuple[int, str]:
+    async def rsync(
+        self, files: Sequence[str], source: str = "", mirror: str = "", lines: bool = False
+    ) -> tuple[int, str]:
         """files, under source (this computer's projects folder), sent into mirror (the sessions' on the VM) over the
-        run's own ssh line: rsync's exit status and what it said."""
+        run's own ssh line: rsync's exit status and what it said, in one line, or with lines line by line."""
         import asyncio
 
         from ..runs import children
@@ -405,7 +407,8 @@ class Handoff:
         except BaseException:
             runner._kill(process)
             raise
-        return int(process.returncode or 0), one_line(plain_text(err.decode(errors="replace")), None)
+        said = plain_text(err.decode(errors="replace"))
+        return int(process.returncode or 0), said.strip() if lines else one_line(said, None)
 
     def _copied_or_refused(self) -> None:
         copied, vm, sid = self.copied, self.vm_name, self.session
