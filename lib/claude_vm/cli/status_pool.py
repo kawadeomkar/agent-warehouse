@@ -241,6 +241,8 @@ class Listed:
             **unknown,
             **made,
             "address": one["address"],
+            "user": one["user"],
+            "port": one["port"],
             "key_alias": one["identity"],
             "own_repos": one["repos"],
             "read": True,

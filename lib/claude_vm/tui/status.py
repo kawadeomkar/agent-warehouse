@@ -81,8 +81,8 @@ def _vms_lines(model: Part) -> list[Line]:
         dot, style = _dot(state)
         if vm.get("skipped") == "node":
             dot, style = "?", "r"
-        vmid = "-" if vm.get("kind") == "machine" else vm.get("vmid", "")
-        row = [seg(f" {vmid:>4}  "), seg(dot, style), seg(f" {name:<{nw}}  ")]
+        cell = "-" if vm.get("kind") == "machine" else vm.get("vmid", "")
+        row = [seg(f" {cell:>4}  "), seg(dot, style), seg(f" {name:<{nw}}  ")]
         if state != "running" or vm.get("skipped") == "node":
             word = "stopped" if state == "stopped" else "node down" if vm.get("skipped") == "node" else state
             mem = "— / " + fmt_gib(vm.get("maxmem"))

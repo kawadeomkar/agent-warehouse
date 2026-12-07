@@ -580,6 +580,8 @@ def listed(
                 "name": machine.name,
                 "identity": identity,
                 "address": machine.address,
+                "user": machine.user,
+                "port": machine.port or 22,
                 "repos": list(machine.repos) if machine.repos is not None else None,
                 "vm": _vm(own, machine.name, str(hostname), "", {}),
                 "reach": {

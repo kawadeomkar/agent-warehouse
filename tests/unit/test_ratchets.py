@@ -178,8 +178,7 @@ PROXMOX_ELSEWHERE = {
     # With whether the API's certificate is checked, which the report says of each host whether or not it reads it.
     "lib/claude_vm/status/settings.py": 7,
     "lib/claude_vm/tui/run.py": 3,
-    # With a listed machine's VMID cell, drawn "-" (card J4).
-    "lib/claude_vm/tui/status.py": 4,
+    "lib/claude_vm/tui/status.py": 3,
     # The certificate just init keeps, tried as the modules and uri verify it.
     "lib/claude_vm/trust.py": 1,
     "lib/claude_vm/wiring.py": 1,

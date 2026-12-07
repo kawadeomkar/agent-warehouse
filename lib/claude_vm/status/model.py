@@ -859,11 +859,45 @@ def status_refusal(said: object) -> str:
     return ""
 
 
+# What a machine machines.yml lists (aw status's kind "machine") is said with, where a VM's line would be false: it is
+# reached at its own account and port, is no Proxmox guest, and no configure reaches it (card J4). Each is said by
+# _for_machine, the one place a machine's own wording is kept.
+MACHINE_LINES: dict[str, str] = {
+    "check": "check that {name} is on, and that its sshd runs",
+    "denied": "check the authorized_keys of {user} on {name} against the key this machine offers",
+    "changed": "not read: the SSH host key at {address} is not the one this machine holds for {name}. {name}'s system"
+    " was installed again or its host keys made anew, or another machine answers at that address",
+    "changed_way": "find out which first. If {name}'s host keys are new: {forget}",
+    "keys": "{listed} not on its account ({keys})",
+    "restart": "restart it",
+    "restart_busy": "restart it once they are done",
+}
+
+
+def _is_machine(vm: Part) -> bool:
+    return vm.get("kind") == "machine"
+
+
+def _for_machine(key: str, **values: object) -> str:
+    """The line key names for a machine machines.yml lists (MACHINE_LINES), values put in."""
+    return MACHINE_LINES[key].format(**values)
+
+
+def _login(vm: Part, settings: Part) -> tuple[str, str]:
+    """The account ssh logs in to vm as and what a person's ssh line takes for its port: a machine's own (" -p <port>"
+    where it is not 22), else vm_user and nothing."""
+    if _is_machine(vm):
+        port = vm.get("port")
+        return str(vm.get("user") or "dev"), f" -p {port}" if port and port != 22 else ""
+    return settings.get("vm_user") or "dev", ""
+
+
 def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
     """What ssh's refusal of a VM means, and what to do about it: (text, command)."""
     name = vm.get("name")
     address = vm.get("address") or name
-    user = settings.get("vm_user") or "dev"
+    user = _login(vm, settings)[0]
+    machine = _is_machine(vm)
     on = _host_flag(settings)
     said = ssh.get("unreachable") or ""
     configure = printed_line(settings, "configure", f"just deploy {name} --only configure{on}", name)
@@ -878,6 +912,11 @@ def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
         if settings.get("lines"):
             known = settings.get("known_hosts")
             forget = f"put the new one in place of the old on the line that begins {alias} in {known}"
+        if machine:
+            return (
+                _for_machine("changed", name=name, address=address),
+                _for_machine("changed_way", name=name, forget=forget),
+            )
         # On aw's road a VM keeps its host keys over a rename once its drop-in is written (card F22; X42 saw it).
         kept = " before a configure or its image set it to keep its keys" if settings.get("lines") else ""
         renamed = f"renamed{kept}"
@@ -897,7 +936,7 @@ def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
         )
         return (
             f"not read: this machine holds no SSH host key for {name} ({held}), and status adds none{carried}",
-            f"{configure} takes a new VM's key, as every run does",
+            "" if machine else f"{configure} takes a new VM's key, as every run does",
         )
     # By a jump it is given, ssh's words are the jump's as much as the VM's, and the route is none of the project's:
     # said, with where such a jump comes from - one exported for another command reads as any other.
@@ -913,7 +952,7 @@ def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
                 " the Proxmox host: check that jump, or take it out",
             ),
         )
-    console = f"check {name} in Proxmox's console"
+    console = _for_machine("check", name=name) if machine else f"check {name} in Proxmox's console"
     # Through the hop, a time-out is the VM's answer coming too late - status's own limit or ssh's - over a link that
     # may be slow, never its address dialled from here.
     hop = settings.get("hop_label") if ssh.get("via") else ""
@@ -925,18 +964,22 @@ def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
             + f" again, then {console}",
         )
     # Straight to its address with a Proxmox host to go through: the setting that would, as the playbooks say it.
-    direct = routes.vm_unanswered({"route": "direct"}, "", "") if settings.get("direct_route") else ""
+    direct = routes.vm_unanswered({"route": "direct"}, "", "") if settings.get("direct_route") and not machine else ""
     if kind == "timeout":
         return (f"not read: it did not answer SSH at {address}", f"{console}. {direct}" if direct else console)
     if kind == "refused":
         return (
             f"not read: it refused SSH at {address}: sshd is not running there",
-            f"check {name} in Proxmox's console",
+            console,
         )
     if kind == "denied":
         return (
             f"not read: it refused this machine's SSH key as {user}",
-            printed_line(settings, "keys", "check vm_ssh_public_keys in local.yml against the key this machine offers"),
+            _for_machine("denied", user=user, name=name)
+            if machine
+            else printed_line(
+                settings, "keys", "check vm_ssh_public_keys in local.yml against the key this machine offers"
+            ),
         )
     return (
         f"not read: SSH to {address} failed: {one_line(said, 160)}",
@@ -983,7 +1026,8 @@ def _ssh_items(vm: Part, settings: Part, live: bool, now: float) -> list[Record]
     items: list[Record] = []
     name = vm.get("name")
     add = functools.partial(_add, items, name)
-    user = settings.get("vm_user") or "dev"
+    user, port = _login(vm, settings)
+    machine = _is_machine(vm)
     on = _host_flag(settings)
     ssh_config = printed_line(settings, "ssh_config", f"just deploy --only ssh-config{on}")
     claude_code = printed_line(settings, "claude_code", f"just deploy {name} --tags claude_code{on}", name)
@@ -1009,8 +1053,11 @@ def _ssh_items(vm: Part, settings: Part, live: bool, now: float) -> list[Record]
         listed = (
             f"{len(missing)} keys of vm_ssh_public_keys are" if len(missing) > 1 else "a key of vm_ssh_public_keys is"
         )
-        text = f"{listed} not on its account ({', '.join(missing)}): its configure puts them there"
-        add("todo", text, printed_line(settings, "configure", "", name))
+        if machine:
+            add("todo", _for_machine("keys", listed=listed, keys=", ".join(missing)))
+        else:
+            text = f"{listed} not on its account ({', '.join(missing)}): its configure puts them there"
+            add("todo", text, printed_line(settings, "configure", "", name))
     unread = ssh.get("unread") or {}
     for part, said in (
         ("system", "its system"),
@@ -1046,19 +1093,22 @@ def _ssh_items(vm: Part, settings: Part, live: bool, now: float) -> list[Record]
                 if busy
                 else ""
             )
-            add(
-                "todo",
-                text,
-                f"restart it from Proxmox once they are done, then {ssh_config}"
-                if busy
-                else f"restart it from Proxmox, then {ssh_config}",
-            )
+            if machine:
+                add("todo", text, _for_machine("restart_busy" if busy else "restart"))
+            else:
+                add(
+                    "todo",
+                    text,
+                    f"restart it from Proxmox once they are done, then {ssh_config}"
+                    if busy
+                    else f"restart it from Proxmox, then {ssh_config}",
+                )
         if isinstance(system.get("security"), int) and system["security"] > 0:
             waits = "waits" if system["security"] == 1 else "wait"
             add(
                 "todo",
                 f"{plural(system['security'], 'security upgrade')} {waits} to be installed",
-                f"ssh{via} -t {user}@{vm.get('address') or name} sudo apt-get upgrade",
+                f"ssh{via}{port} -t {user}@{vm.get('address') or name} sudo apt-get upgrade",
             )
     claude = ssh.get("claude")
     if claude:
@@ -1078,8 +1128,8 @@ def _ssh_items(vm: Part, settings: Part, live: bool, now: float) -> list[Record]
             add(
                 "problem",
                 f"Remote Control is not running: {unit} is {said}",
-                f"ssh{via} {user}@{vm.get('address') or name} journalctl -u {unit} -n 50, then {claude_code} starts"
-                " it again",
+                f"ssh{via}{port} {user}@{vm.get('address') or name} journalctl -u {unit} -n 50, then {claude_code}"
+                " starts it again",
             )
         elif state == "not-set-up":
             add("todo", "Remote Control is not set up", claude_code)

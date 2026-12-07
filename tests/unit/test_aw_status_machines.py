@@ -14,6 +14,7 @@ host - nothing is sent to the fake, the exit is today's, and nothing is written 
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import time
 from pathlib import Path
@@ -42,12 +43,19 @@ from test_aw_status_pool import (
     made,  # noqa: F401
 )
 
-from claude_vm.cli import status_inputs, status_pool
-from claude_vm.fleet import hosts, paths
+from claude_vm.cli import status, status_inputs, status_pool
+from claude_vm.fleet import hosts, paths, sealed, vaultkey
+from claude_vm.runs import children
+from claude_vm.secret import Secret
 from claude_vm.ssh import runner
+from claude_vm.status import hosts as status_hosts
 from claude_vm.status import model
 from claude_vm.tui import status as view
 
+# The VMs' password, put in the vault where a test asks that a machine never be handed it.
+PASSWORD = "unit-test-vm-password"
+# The keys a machine's row has that a VM's has not: the account and port it is reached at.
+OWN_KEYS = {"user", "port"}
 # The keys a machine's row gives as Proxmox's: null, as no Proxmox lists it.
 PROXMOX_KEYS = ("vmid", "node", "status", "cpu", "vcpus", "maxmem", "maxdisk", "config", "created", "api", "drift")
 
@@ -110,7 +118,7 @@ def test_a_listed_machine_is_one_entry_more_than_today_s_report_and_each_vm_is_o
     _held_apart(made, old, new)
     *vms, listed = new["vms"]
     assert [vm["name"] for vm in vms] == LISTED and {vm["kind"] for vm in vms} == {"vm"}, new["vms"]
-    assert listed["kind"] == "machine" and listed["name"] == "pi" and set(listed) == set(vms[0]), listed
+    assert listed["kind"] == "machine" and listed["name"] == "pi" and set(listed) == set(vms[0]) | OWN_KEYS, listed
     assert [key for key in PROXMOX_KEYS if listed[key] is not None] == [], listed
     assert (listed["mem_source"], listed["key_alias"]) == ("guest", "agent-warehouse-machine-pi"), listed
     assert listed["address"] == pi.address, listed
@@ -132,12 +140,16 @@ def test_a_machine_is_read_by_the_probe_under_its_identity_and_one_not_keyed_is_
     home,
     tmp_path,
 ) -> None:
-    """pi, keyed here, is read at its own address and port as its own account, its key checked under its identity in
-    the product's file, and its sudo asked no password (-n alone); nas, not keyed, is never dialled and says how its
-    key is filed. The run's exit is the report's: nas unread."""
-    pi, nas = machine(tmp_path / "machines", "pi"), machine(tmp_path / "machines", "nas")
+    """pi, keyed here, is read at its own address and port as its own account, with status's strict options first and
+    its key checked under its identity in the product's file; the vault holds the VMs' password and pi's sudo asks one,
+    yet it is asked with -n alone and given none. nas, not keyed, is never dialled and says how its key is filed. The
+    run's exit is the report's: nas unread."""
+    pi = machine(tmp_path / "machines", "pi", account="me", sudo_password=PASSWORD)
+    nas = machine(tmp_path / "machines", "nas")
     _listed(pi, nas)
     _keyed(home, pi)
+    where = paths.home(REPO)
+    sealed.put(where, vaultkey.open(where, key_file="", key_command=()), "vm_password", Secret(PASSWORD))
     first = ssh_stand_in(tmp_path / "ssh", [pi, nas])
     ran = _aw(made, home, tmp_path, "--json", "--only", "sign-ins,system,work", first=first)
     report = _report(ran)
@@ -146,19 +158,48 @@ def test_a_machine_is_read_by_the_probe_under_its_identity_and_one_not_keyed_is_
     assert list(rows) == ["pi", "nas"], report["vms"]
     read = rows["pi"]
     assert read["ssh"]["reached"] and read["state"] == "running" and read["mem_source"] == "guest", read
+    assert (read["user"], read["port"]) == ("me", 22), read
     memory = read["ssh"]["system"]["memory"]
     assert (read["mem_total"], read["mem_used"]) == (memory["total"], memory["total"] - memory["available"])
-    [probe] = _probes(pi)
-    words = probe["argv"]
-    assert "HostKeyAlias=agent-warehouse-machine-pi" in words, words
-    held = [word for word in words if word.startswith("UserKnownHostsFile=")]
-    assert held == [f'UserKnownHostsFile="{_known(home)}"'], words
-    assert not [word for word in words if word.startswith("HostKeyAlias=") and pi.address in word], words
-    assert [call["outcome"] for call in pi.sudo_calls()] == ["ran"] and not pi.sudo_calls()[0].get("S"), pi.sudo_calls()
+    # Its sudo refused with -n and no password to hand, the probe runs again as its account alone (status/reach.py).
+    probes = _probes(pi)
+    assert len(probes) == 2, probes
+    for words in (probe["argv"] for probe in probes):
+        assert words[:4] == ["-o", "StrictHostKeyChecking=yes", "-o", "UpdateHostKeys=no"], words
+        assert "HostKeyAlias=agent-warehouse-machine-pi" in words, words
+        held = [word for word in words if word.startswith("UserKnownHostsFile=")]
+        assert held == [f'UserKnownHostsFile="{_known(home)}"'], words
+        assert not [word for word in words if word.startswith("HostKeyAlias=") and pi.address in word], words
+    asked = pi.sudo_calls()
+    assert asked and all(call["n"] and not call["S"] and not call["read"] for call in asked), asked
+    assert PASSWORD not in json.dumps(pi.calls()) + ran.stdout + ran.stderr
     assert nas.calls() == [] and rows["nas"]["state"] == "unknown"
     [said] = [item for item in report["attention"] if item["vm"] == "nas"]
     assert said["level"] == "unread" and "no host key of nas is filed here" in said["text"], said
     assert said["command"].endswith("deploy nas"), said
+
+
+def test_a_machine_is_read_where_proxmox_refuses_and_is_not_where_the_pool_lists_its_name(
+    made,  # noqa: F811
+    home,
+    tmp_path,
+) -> None:
+    """With the pool's listing refused, pi is read all the same, by SSH alone; with a member of the pool named pi,
+    machines.yml's one refusal is said and pi is neither a row nor dialled."""
+    pi = machine(tmp_path / "machines", "pi")
+    _listed(pi)
+    _keyed(home, pi)
+    first = ssh_stand_in(tmp_path / "ssh", [pi])
+    for _ in range(4):
+        _pve(made.base, "PUT", "fake/refuse", suffix="cluster/resources", methods="GET")
+    report = _report(_aw(made, home, tmp_path, "--json", "--only", "system", first=first))
+    [row] = [vm for vm in report["vms"] if vm["kind"] == "machine"]
+    assert row["name"] == "pi" and row["ssh"]["reached"] and len(_probes(pi)) == 1, report["attention"]
+    _pve(made.base, "PUT", "nodes/pve/qemu/9010/config", name="pi")
+    report = _report(_aw(made, home, tmp_path, "--json", "--only", "system", first=first))
+    assert [vm for vm in report["vms"] if vm["kind"] == "machine"] == [] and len(_probes(pi)) == 1, report["vms"]
+    [said] = [item for item in report["attention"] if item["vm"] == "machines"]
+    assert "pi is the name of a VM of the fleet's" in said["text"], said
 
 
 # ------------------------------------------------------------------------------------------- two hosts ----
@@ -178,6 +219,25 @@ def test_with_two_hosts_a_machine_is_read_once_by_a_read_of_its_own(two, home, t
     assert (row["name"], row["host"]) == ("pi", status_inputs.LISTED) and row["ssh"]["reached"], row
     assert {one["name"] for one in report["hosts"]} == {HOST, OTHER, status_inputs.LISTED}, report["hosts"]
     assert {vm["host"] for vm in report["vms"] if vm["kind"] == "vm"} == {HOST, OTHER}
+
+
+def test_with_two_hosts_the_vault_s_key_is_handed_to_each_host_s_read_and_never_the_machines(monkeypatch) -> None:
+    """The machines' own read opens no vault: its standard input is empty, each host's carries the key."""
+    handed: dict[str, bytes] = {}
+
+    def started(argv, _env, _where, reading):
+        handed[argv[argv.index("--host") + 1]] = os.read(reading, 64)
+
+    def each(_opts, every, start, _program, _note):
+        for host in every:
+            start(host)
+        return 0
+
+    monkeypatch.setattr(children, "start_read", started)
+    monkeypatch.setattr(status_hosts, "run", each)
+    every = [{"name": name, "current": False, "problem": ""} for name in (HOST, OTHER, status_inputs.LISTED)]
+    assert status._across(status_inputs.Opts(), every, Secret("the-key")) == 0
+    assert handed == {HOST: b"the-key", OTHER: b"the-key", status_inputs.LISTED: b""}
 
 
 # ------------------------------------------------------------------------------- with no Proxmox host read ----
@@ -212,7 +272,14 @@ def test_with_no_host_read_nothing_is_sent_to_proxmox_and_the_exit_is_today_s(ma
 
 def _given(home: Path, names=("pi",)) -> status_pool.Listed:
     rows = [
-        {"name": name, "identity": runner.listed_identity(name), "address": "192.0.2.60", "repos": None}
+        {
+            "name": name,
+            "identity": runner.listed_identity(name),
+            "address": "192.0.2.60",
+            "user": "me",
+            "port": 22,
+            "repos": None,
+        }
         for name in names
     ]
     return status_pool.Listed({"home": home, "known_hosts": "", "machines": rows, "refused": ""})
@@ -235,9 +302,7 @@ def test_a_machine_a_pool_lists_by_name_is_machines_yml_s_one_refusal_and_no_row
 
 
 def test_a_machine_s_row_has_no_proxmox_half_and_its_vmid_is_drawn_as_a_dash(home) -> None:
-    row = status_pool.Listed._row(
-        {"name": "pi", "identity": runner.listed_identity("pi"), "address": "192.0.2.60", "repos": ["a/b"]}
-    )
+    row = _row()
     system = {"memory": {"total": 4 << 30, "available": 1 << 30}, "uptime": 120, "load": [0.1, 0.1, 0.1]}
     vm = {"name": "alpha", "vmid": 9010, "read": True, "status": "running", "address": "192.0.2.9", "kind": "vm"}
     fleet = {"settings": {"editor_name": "VS Code", "sections": ["vms", "system"]}, "vms": [vm, row]}
@@ -251,3 +316,86 @@ def test_a_machine_s_row_has_no_proxmox_half_and_its_vmid_is_drawn_as_a_dash(hom
     assert "1 VM, 1 machine" in report["title"]
     drawn = [line for line in view.status_text(report).splitlines() if " pi " in line]
     assert drawn and drawn[0].lstrip().startswith("-"), drawn
+
+
+def _row(port: int = 22) -> dict:
+    """pi's row as Listed gives it: reached as me, an account other than the fleet's vm_user (dev), at port."""
+    one = {"name": "pi", "identity": runner.listed_identity("pi"), "address": "192.0.2.60", "repos": ["a/b"]}
+    return status_pool.Listed._row({**one, "user": "me", "port": port})
+
+
+SHELL = "ssh -p 2222"
+# aw's settings, as cli/status_inputs.py gives them: its lines, the fleet's vm_user and the product's known-hosts file.
+AW_SETTINGS = {
+    "sections": ["vms", "system"],
+    "editor_name": "VS Code",
+    "vm_user": "dev",
+    "known_hosts": "/k",
+    "lines": {"ssh_config": "aw deploy --only ssh-config"},
+}
+CHECK = "check that pi is on, and that its sshd runs"
+FAILED = {"LoadState": "loaded", "ActiveState": "failed", "SubState": "failed"}
+# Each line a machine's SSH half says in its own words (status/model.py's MACHINE_LINES), never a VM's: by what its
+# probe gave, a word of the line, and the line's command whole.
+LINES = {
+    "denied": (
+        {"unreachable": "me@192.0.2.60: Permission denied (publickey).", "refusal": "denied"},
+        "refused this machine's SSH key as me",
+        "check the authorized_keys of me on pi against the key this machine offers",
+    ),
+    "timeout": (
+        {"unreachable": "ssh: connect to host 192.0.2.60 port 2222: timed out", "refusal": "timeout"},
+        "",
+        CHECK,
+    ),
+    "refused": (
+        {"unreachable": "ssh: connect to host 192.0.2.60: Connection refused", "refusal": "refused"},
+        "",
+        CHECK,
+    ),
+    "no route": ({"unreachable": "ssh: connect to host 192.0.2.60 port 2222: No route to host"}, "", ""),
+    "unknown": ({"unreachable": "Host key verification failed.", "refusal": "unknown"}, "holds no SSH host key", ""),
+    "keys": (
+        {"reached": True, "keys": {"missing": ["SHA256:abc"]}},
+        "a key of vm_ssh_public_keys is not on its account (SHA256:abc)",
+        "",
+    ),
+    "reboot": ({"reached": True, "system": {"reboot_required": True}}, "waits for a reboot", "restart it"),
+    "reboot, busy": (
+        {"reached": True, "system": {"reboot_required": True, "claude": 1}},
+        "waits for a reboot",
+        "restart it once they are done",
+    ),
+    "security": (
+        {"reached": True, "system": {"security": 2}},
+        "2 security upgrades",
+        f"{SHELL} -t me@192.0.2.60 sudo apt-get upgrade",
+    ),
+}
+
+
+@pytest.mark.parametrize(("ssh", "words", "command"), list(LINES.values()), ids=list(LINES))
+def test_a_machine_s_lines_name_its_own_account_and_port_never_proxmox_or_a_configure(ssh, words, command) -> None:
+    settings = {**AW_SETTINGS, "direct_route": True}
+    fleet = {"settings": settings, "vms": [_row(port=2222)]}
+    report = model.status_report({"localhost": {"fleet": fleet}, "pi": {"ssh": ssh}}, commands=model.LINE_LIMIT)
+    [said] = [item for item in report["attention"] if item["vm"] == "pi"]
+    assert words in said["text"] and said["command"] == command, said
+    assert not {"Proxmox", "configure", "dev@", "VM"} & set(f"{said['text']} {said['command']}".split()), said
+
+
+def test_a_machine_s_changed_key_and_remote_control_lines_are_its_own() -> None:
+    """A host key that differs names no rename, configure or VM; Remote Control down names its port and account."""
+    settings = AW_SETTINGS
+    claude = {"installed": True, "api_key": True, "remote_control_wanted": True, "service": FAILED}
+    found = {
+        "localhost": {"fleet": {"settings": settings, "vms": [_row(port=2222)]}},
+        "pi": {"ssh": {"unreachable": "REMOTE HOST IDENTIFICATION HAS CHANGED", "refusal": "changed"}},
+    }
+    [changed] = [item for item in model.status_report(found, commands=model.LINE_LIMIT)["attention"]]
+    assert "pi's system was installed again or its host keys made anew" in changed["text"], changed
+    forget = "put the new one in place of the old on the line that begins agent-warehouse-machine-pi in /k"
+    assert changed["command"] == f"find out which first. If pi's host keys are new: {forget}", changed
+    found["pi"] = {"ssh": {"reached": True, "claude": claude}}
+    [down] = [item for item in model.status_report(found, commands=model.LINE_LIMIT)["attention"]]
+    assert down["command"].startswith(f"{SHELL} me@192.0.2.60 journalctl -u claude-remote-control -n 50"), down

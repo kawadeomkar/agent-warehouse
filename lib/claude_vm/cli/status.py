@@ -87,7 +87,8 @@ def _alone(home: paths.Home, opts: status_inputs.Opts) -> int:
 
 
 def _across(opts: status_inputs.Opts, every: list[dict[str, object]], key: Secret) -> int:
-    """Every host read at once, a child each, handed the vault's key on its standard input; the run's exit status."""
+    """Every host read at once, a child each, handed the vault's key on its standard input (the machines' own read,
+    which opens no vault, none); the run's exit status."""
     from claude_vm.runs import children
     from claude_vm.status.hosts import run as read_each
 
@@ -97,7 +98,8 @@ def _across(opts: status_inputs.Opts, every: list[dict[str, object]], key: Secre
         reading, writing = os.pipe()
         try:
             try:
-                os.write(writing, key.reveal().encode())
+                if host["name"] != status_inputs.LISTED:
+                    os.write(writing, key.reveal().encode())
             finally:
                 os.close(writing)
             return children.start_read(_command(opts, host["name"]), env, os.curdir, reading)
