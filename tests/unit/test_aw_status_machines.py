@@ -74,9 +74,14 @@ def worker_fleet(tmp_path_factory) -> Template:
     return Template(tmp_path_factory.mktemp("worker-fleet"))
 
 
-def _listed(*machines) -> None:
-    """The fleet's machines.yml, listing each stand-in at its address and account."""
-    text = "".join(f"{one.name}:\n  address: {one.address}\n  user: {one.account}\n" for one in machines)
+def _listed(*machines, ports: dict[str, int] | None = None) -> None:
+    """The fleet's machines.yml, listing each stand-in at its address and account, and at its port of ports."""
+    ports = ports or {}
+    text = "".join(
+        f"{one.name}:\n  address: {one.address}\n  user: {one.account}\n"
+        + (f"  port: {ports[one.name]}\n" if one.name in ports else "")
+        for one in machines
+    )
     (paths.fleet_dir(paths.home(REPO)) / "machines.yml").write_text(text)
 
 
@@ -140,13 +145,13 @@ def test_a_machine_is_read_by_the_probe_under_its_identity_and_one_not_keyed_is_
     home,
     tmp_path,
 ) -> None:
-    """pi, keyed here, is read at its own address and port as its own account, with status's strict options first and
-    its key checked under its identity in the product's file; the vault holds the VMs' password and pi's sudo asks one,
-    yet it is asked with -n alone and given none. nas, not keyed, is never dialled and says how its key is filed. The
-    run's exit is the report's: nas unread."""
+    """pi, keyed here, is read at its own address and port (2222, its row's too) as its own account, status's strict
+    options first, its key checked under its identity in the product's file; the vault holds the VMs' password and
+    pi's sudo asks one, yet it is asked with -n alone and given none. nas, not keyed, is never dialled and says how its
+    key is filed. The run's exit is the report's: nas unread."""
     pi = machine(tmp_path / "machines", "pi", account="me", sudo_password=PASSWORD)
     nas = machine(tmp_path / "machines", "nas")
-    _listed(pi, nas)
+    _listed(pi, nas, ports={"pi": 2222})
     _keyed(home, pi)
     where = paths.home(REPO)
     sealed.put(where, vaultkey.open(where, key_file="", key_command=()), "vm_password", Secret(PASSWORD))
@@ -158,7 +163,7 @@ def test_a_machine_is_read_by_the_probe_under_its_identity_and_one_not_keyed_is_
     assert list(rows) == ["pi", "nas"], report["vms"]
     read = rows["pi"]
     assert read["ssh"]["reached"] and read["state"] == "running" and read["mem_source"] == "guest", read
-    assert (read["user"], read["port"]) == ("me", 22), read
+    assert (read["user"], read["port"]) == ("me", 2222), read
     memory = read["ssh"]["system"]["memory"]
     assert (read["mem_total"], read["mem_used"]) == (memory["total"], memory["total"] - memory["available"])
     # Its sudo refused with -n and no password to hand, the probe runs again as its account alone (status/reach.py).
@@ -166,6 +171,7 @@ def test_a_machine_is_read_by_the_probe_under_its_identity_and_one_not_keyed_is_
     assert len(probes) == 2, probes
     for words in (probe["argv"] for probe in probes):
         assert words[:4] == ["-o", "StrictHostKeyChecking=yes", "-o", "UpdateHostKeys=no"], words
+        assert [words[at + 1] for at, word in enumerate(words) if word == "-p"] == ["2222"], words
         assert "HostKeyAlias=agent-warehouse-machine-pi" in words, words
         held = [word for word in words if word.startswith("UserKnownHostsFile=")]
         assert held == [f'UserKnownHostsFile="{_known(home)}"'], words

@@ -861,7 +861,8 @@ def status_refusal(said: object) -> str:
 
 # What a machine machines.yml lists (aw status's kind "machine") is said with, where a VM's line would be false: it is
 # reached at its own account and port, is no Proxmox guest, and no configure reaches it (card J4). Each is said by
-# _for_machine, the one place a machine's own wording is kept.
+# _for_machine. The rest of a machine's own wording is _login's account and port, put into the lines a VM shares, and
+# the branches of _ssh_refusal and _ssh_items on _is_machine that drop a VM's way on (a configure, the direct route).
 MACHINE_LINES: dict[str, str] = {
     "check": "check that {name} is on, and that its sshd runs",
     "denied": "check the authorized_keys of {user} on {name} against the key this machine offers",

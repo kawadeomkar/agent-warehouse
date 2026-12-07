@@ -486,16 +486,18 @@ does today's, given how a host's read is started and the program's name. A child
 with the run's `--only` and `--set`, started by `children.start_read` (16.8): it reads its host alone, as `aw status
 --host <host>` does, from that host's settings, anchor and token and into that host's folder of `status_cache`, and
 writes what lands, then its finished report, as JSON lines. The vault's key is opened once, by the run that draws, where
-a `vault_key_command` may ask at the terminal, and handed to each child on its standard input; so a vault that does not
-open, or a refused `--set`, is one refusal, exit 1. A host whose files cannot be used, or that does not answer, is said
-in its own part, and fails the run only as the current host. Where no host is this computer's current one they are read
-all the same, a line under the report's title says how to make one current, and only a run no host answered fails by it.
+a `vault_key_command` may ask at the terminal, and handed to each host's child on its standard input (the machines'
+own read, below, is handed none, and opens no vault); so a vault that does not open, or a refused `--set`, is one
+refusal, exit 1. A host whose files cannot be used, or that does not answer, is said in its own part, and fails the
+run only as the current host. Where no host is this computer's current one they are read all the same, a line under
+the report's title says how to make one current, and only a run no host answered fails by it.
 A Ctrl-C ends every child and what it started, and exits 3, and so does the first SIGTERM, SIGHUP or SIGQUIT, before
 the first child starts and once every child has ended too, with no traceback; one the run was started with ignored stays
 ignored. A SIGQUIT is never left to its default, which would leave the reads running: it goes on as the first of SIGTERM
 and SIGHUP taken, and where both were ignored, as a SIGINT, each held off a child's start. The screen is finished before
 the run says it was interrupted, a signal while it is made, in the merge or as the reads are ended too, so that its
-erase at exit leaves the line. A child given no key on its standard input is refused: it never opens the vault itself.
+erase at exit leaves the line. A host's child given no key on its standard input is refused: it never opens the vault
+itself.
 
 The engine takes the reader of the fleet as a parameter beside the loader, today's `Tagged` unless given, and the
 program its own messages name, `just` unless given, so `tools/status` passes nothing new and prints what it prints. aw
@@ -561,24 +563,25 @@ the fake beside `tools/status --json`, and a Ctrl-C while `read_fleet` waits on 
 **The machines `machines.yml` lists** (card J4). `aw status` reads them beside the pool's VMs, the SSH half of a row
 alone: `status_inputs.listed` makes each one known as a VM is (its own account as `vm_user`, its settings resolved as a
 listed machine's, `resolve(home, ADOPTED, machine=<name>)`, no secret of the vault held against it) and reached at its
-own address, port and account, with status's strict options first and its host key checked in the product's
-known-hosts file under its identity (`HostKeyAlias=agent-warehouse-machine-<name>`, never its address); the VMs'
-password is never handed to one, and its sudo is asked with `-n` alone. `status_pool.Listed` gives the engine, through
-two methods of its reader that today's `Tagged` answers with none (`listed`, `machines`), each machine to probe once the
-pool's members are known, or once Proxmox was not read, and its row after the VMs': kind `machine`, every key a VM's row
-has and Proxmox's null (`vmid`, `node`, `drift`, `created`, `config`, ...), its own `user` and `port`, its memory and
-uptime from the probe (`mem_source: "guest"`), its VMID drawn `-`; and every VM's row gains kind `vm`, the one
-difference from today's document where none is listed. Its lines are its own where a VM's would be false
-(`status/model.py`'s `MACHINE_LINES`, said by `_for_machine`, the one place a later card finds them): its account,
-`-p <port>` where the port is not 22, no Proxmox console, no configure and no rename. Where one host is read, a machine
-whose name its pool lists is `machines.yml`'s refusal, `fleet/machines.py`'s `load` asked with the members' names as
-every verb asks it, said as one unread line for `machines` in place of them all; with several hosts the machines' own
-read holds them to no host's pool. One whose key this computer has not filed is never dialled, and says so with its
-`deploy <machine>` line. Where no Proxmox host is read (the reader's `reads_proxmox` false: `status_pool.Hostless`,
-from `status_inputs.hostless`, with no host, no vault and no password) they are read alone: a fleet with no host folder,
-a run whose every name is a listed machine's, and, with several hosts, the machines' own read, one child more named as
-their host is (`machines`, `--emit --host machines`) beside each host's, whose own reads list none, so that each is
-read once; that child alone is handed no vault key. A machine's CPU count and root disk are not read: the probe reads
+own address, port and account, with status's strict options first and its host key checked in the product's known-hosts
+file under its identity (`HostKeyAlias=agent-warehouse-machine-<name>`, never its address); the VMs' password is never
+handed to one, and its sudo is asked with `-n` alone. `status_pool.Listed` gives the engine, through two methods of its
+reader that today's `Tagged` answers with none (`listed`, `machines`), each machine to probe once the pool's members are
+known, or once Proxmox was not read, and its row after the VMs': kind `machine`, every key a VM's row has and Proxmox's
+null (`vmid`, `node`, `drift`, `created`, `config`, ...), its own `user` and `port`, its memory and uptime from the
+probe (`mem_source: "guest"`), its VMID drawn `-`; and every VM's row gains kind `vm`, the one difference from today's
+document where none is listed. Its lines are its own where a VM's would be false (`status/model.py`: the lines of its
+own in `MACHINE_LINES`, said by `_for_machine`; its account and `-p <port>`, where the port is not 22, put by `_login`
+into the lines it shares with a VM; and the branches of `_ssh_refusal` and `_ssh_items` on `_is_machine` that drop a
+VM's way on): no Proxmox console, no configure and no rename. Where one host is read, a machine whose name its pool
+lists is `machines.yml`'s refusal, `fleet/machines.py`'s `load` asked with the members' names as every verb asks it,
+said as one unread line for `machines` in place of them all; with several hosts the machines' own read holds them to no
+host's pool. One whose key this computer has not filed is never dialled, and says so with its `deploy <machine>` line.
+Where no Proxmox host is read (the reader's `reads_proxmox` false: `status_pool.Hostless`, from
+`status_inputs.hostless`, with no host, no vault and no password) they are read alone: a fleet with no host folder, a
+run whose every name is a listed machine's, and, with several hosts, the machines' own read, one child more named as
+their host is (`machines`, `--emit --host machines`) beside each host's, whose own reads list none, so that each is read
+once; that child alone is handed no vault key. A machine's CPU count and root disk are not read: the probe reads
 neither, and adding them changes today's document. `tests/unit/test_aw_status_machines.py` holds it: G16's comparison
 with one machine added, a machine read under its identity, strict options first and no password though the vault holds
 one, beside one never dialled; one read with Proxmox's listing refused, and none where the pool lists its name; two
