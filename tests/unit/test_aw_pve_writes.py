@@ -62,6 +62,7 @@ from harness import (
     ENGINE_USER,
     FAKES,
     REPO,
+    _json_lines,
     _pve,
     _pve_requests,
     digestless,
@@ -1514,8 +1515,7 @@ def _decided(fleet: Fleet) -> dict[int, set[str]]:
     held on a path, read by a listing for its entries, or needing nothing (its decided.log)."""
     log = fleet.directory / "pve" / "decided.log"
     decided: dict[int, set[str]] = {}
-    for line in log.read_text().splitlines() if log.exists() else ():
-        entry = json.loads(line)
+    for entry in _json_lines(log):
         decided.setdefault(entry["row"], set()).add(entry["by"])
         rows = {call for call, _ in privileges.for_request(entry["method"], entry["path"])}
         assert privileges.CALLS[entry["row"]] in rows, entry

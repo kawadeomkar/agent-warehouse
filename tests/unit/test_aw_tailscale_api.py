@@ -28,7 +28,7 @@ from pathlib import Path
 import certifi
 import pytest
 import yaml
-from harness import FAKES, REPO, _start
+from harness import FAKES, REPO, _start, _stop
 from pki import proxmox_pki
 from test_aw_transport import _said
 
@@ -142,8 +142,7 @@ def fake(tmp_path, pki, monkeypatch):
     try:
         yield Fake(f"https://127.0.0.1:{port}", pki)
     finally:
-        server.terminate()
-        server.wait(timeout=10)
+        _stop(server)
 
 
 # ------------------------------------------------------------------------------------------- the exchange ----

@@ -128,7 +128,8 @@ Two independent mechanisms:
   every file under `inventory/` as an inventory source. It blocks `hosts.yml`, `.yaml`, `.json` and
   `.ini` anywhere; under `inventory/`, any `hosts` file (backups included), any `.ini` and
   `*proxmox.yml`; anything named `local*`, `vault*` or `secret*` in a `group_vars/` tree; every
-  `host_vars/`; `local`, `secret(s)` and `vault*` YAML or JSON anywhere; `.vault_pass*` and `.env*`;
+  `host_vars/`; `local`, `secret(s)` and `vault*` YAML or JSON anywhere; `.vault_pass*` and `.env*`; the new
+  engine's key, `vault-key`, and every age file, `*.age`, wherever a fleet's home lies;
   Claude Code's `.claude/settings.local.json`, the rules one person approved, and `.claude/worktrees/`.
   Only `.example` templates and the YAML fixtures in `molecule/*/host_vars/` are exempt, by name:
   anchoring the rules away from those fixtures is what once let `playbooks/group_vars/all/vault.yml`

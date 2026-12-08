@@ -62,7 +62,8 @@ at the screen with no terminal; `--detached-run`; `--emit`, a host's read's (bel
 from where `aw` was started (below).
 
 **Where `aw` was started: `started.py`.** Before the dispatch, `main.py` reads the folder it was started in (`here`),
-which the launcher keeps through its `exec`, and never from the environment: an exported `STARTED_IN` changes nothing.
+which the launcher keeps through its `exec`, and never from the environment: an exported `STARTED_IN` changes nothing;
+but a run the agents' server started, whose start is the folder it names (below).
 `main.py` loads `started.py` only where `--project` or `--session` is given, so that no other run asks git anything or
 reads the folder: there a folder that is gone, or cannot be entered, refuses the run in one sentence, exit 1
 (`GONE` where it is gone; else `UNREAD`, or `UNNAMED` where no folder can be named: where `getcwd` is refused, as
@@ -77,9 +78,16 @@ starts). The word is asked only where it decides something: `code` given `--proj
 `this` or `elsewhere` (`CARRIED`), as `main`'s justfile hands `vm_repo_from` and `vm_repo_elsewhere`, and nothing for
 `none`, `inside` and every other verb (`source`). So a run started in this checkout carries it, as `just code` there
 does, with `vm_repo_elsewhere` false, and a worktree under its folder is never a source; a path that holds `{{`, `{%` or `{#` is carried as any other, since nothing renders it. The agents'
-server's children run from the checkout, which is no person's start, so until G57 a run the server started, its
-`AGENT_WAREHOUSE_MCP_SERVER` naming it (`runs/detached.py`'s `SERVER`), has no source and asks no word. `code` and `deploy` keep it in their `Asked`,
-which nothing reads before the repository sync. `tests/unit/test_aw_started.py` holds it.
+server starts every child in the checkout, which is no person's start, and names the calling session's folder to
+`deploy`'s and `code`'s in `AGENT_WAREHOUSE_MCP_FOLDER` (`runs/detached.py`'s `FOLDER`; `cli/mcp_runs.py`'s
+`session_folder`, below). So a run the server started, known by the pipe it hands every child (`runs/detached.py`'s
+`handing`: `AGENT_WAREHOUSE_MCP_SERVER` and `AGENT_WAREHOUSE_MCP_CODE` naming an open pipe's write end, which no
+environment alone gives, where a project's settings `env` could set both variables in an agent's shell), takes its start from
+`FOLDER` in place of its own working folder, where `held` holds it again (an absolute
+path to a folder, no control character in it or in its real path), and is a run of `code` or `deploy`: there its source
+is the session's folder, as at a terminal, and a folder that cannot be entered is refused in words (`UNREAD`); with no
+such folder it has none and asks no word. A detached run takes `FOLDER` out of its environment with `SERVER`. `code` and `deploy` keep the source in their
+`Asked`, which nothing reads before the repository sync. `tests/unit/test_aw_started.py` holds it.
 
 **The dispatch: `dispatch.py`.** The handler the verb's row names, `module:function` under `claude_vm`, is imported only
 when that verb runs and called with the run's own words and then the verb's values as keyword arguments; what it returns
@@ -692,7 +700,21 @@ that follows it on. Before any child starts, the refusals of today's server hold
 guard (`main` with no tracked change, unless `aw mcp --any-branch`; none for a release, a clone of its tag, told by
 its `release.json` as `fleet/paths.py`'s `kind` tells it, 16.4), a change to what the server runs, `deploy`'s names
 and its host where more than one host may take a new VM (`aw host --json --for`), `code`'s session, and `install`'s and
-`init`'s human gate. **The cap on what agents create** (`cap_refusal`): before a `deploy` that may create a VM (names
+`init`'s human gate. **Where a run carries from.** Every child starts in the checkout. `deploy`'s and `code`'s child is
+also told the calling session's folder in `AGENT_WAREHOUSE_MCP_FOLDER`: `CLAUDE_PROJECT_DIR`, which Claude Code sets to
+the folder the session runs in and a project's settings `env` cannot change, while it is an absolute path to a folder
+and neither it nor its real path holds a control character (`session_folder`, by `started.py`'s `held`): a path that
+holds `{{`, `{%` or `{#` is carried as any other, since nothing renders it. Its run carries the session's repository
+from that folder as one started there at a terminal does (16.3's `started.py`, which holds the folder again); the
+repository sync's origin match then holds the carry to that repository. Every other tool's child, and one whose folder
+is gone, relative or holds a control character, carries none. **The runs' environment.** The server's children are
+given the `PATH` `aw mcp` recorded and no `PYTHON`, and every one, `deploy` and `code` among them, runs from the
+checkout, so the launcher takes `python3` on that `PATH` where it is a virtualenv (`told`), the one the server runs on
+where `aw mcp` ran with it active, and never the checkout's own for a session in another repository;
+`aw mcp` run with another project's virtualenv active would record one that `aw install` then syncs. So `install` is
+refused before its child starts where `python3` on the recorded `PATH`, looked for from the checkout as the launcher
+looks, is a virtualenv's (a `pyvenv.cfg` above its folder) other than the one the server runs on (`--python`'s), naming
+the folder and the line to run at a terminal (`install_refusal`). **The cap on what agents create** (`cap_refusal`): before a `deploy` that may create a VM (names
 given, no `check`, `only` none or `provision`) the server reads `agents_vm_cap` (`aw settings agents_vm_cap --json`;
 default 5, and 0 is no cap, which reads nothing more) and the named host's VMs (`aw status --json --only vms`, with the
 call's `--host`, or the host `aw host --json --for` places the names on, else the current one), and counts, one by one,
@@ -717,7 +739,9 @@ the same seconds may each read the count before either run is made, a lock in th
 VM on a node that is down is not read, so it is not counted until the node is back; another computer's runs under way
 are not in this state folder; and the cap guards the tools alone: an agent with a shell runs `aw deploy` as the person.
 `tests/unit/test_aw_mcp_jobs.py` holds it against a stand-in `aw` that is the program's own main
-with each changing verb's handler a scripted run through `runs.run`.
+with each changing verb's handler a scripted run through `runs.run`, which notes the folder it started in, the folder it
+was told and the source its run was given; `tests/unit/test_aw_started.py` runs the launcher itself, as the server
+starts it, with `python3` on `PATH` a virtualenv's and no environment of the checkout's own.
 
 **The two gates: `destroy` and `settings_set`.** Today's two gates, over the program (`mcp/confirm.py`'s code and
 messages, `mcp/server.py`'s `client_refusal`, `answered` and `Typed`, reused as they are). `destroy`, `settings_set`,

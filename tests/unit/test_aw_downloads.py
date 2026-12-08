@@ -35,7 +35,7 @@ from pathlib import Path
 import certifi
 import pytest
 import yaml
-from harness import FAKES, REPO, _start
+from harness import FAKES, REPO, _lines, _start, _stop
 from pki import proxmox_pki
 from signing import Signer, armor, packet
 from test_aw_layout import _imported, _package, _within
@@ -131,7 +131,7 @@ class Vendor:
     def asked(self) -> list[str]:
         """Every path asked of the fake, in order."""
         log = self.root / "requests"
-        return log.read_text().splitlines() if log.exists() else []
+        return _lines(log)
 
     def release(self, signer: Signer, version: str = RELEASE, *, manifest: bytes | None = None, **how) -> bytes:
         """A release under claude/ as Anthropic lays one out: the channels, the manifest and its detached signature,
@@ -174,8 +174,7 @@ def vendor(tmp_path, pki, signer, monkeypatch):
     try:
         yield Vendor(tmp_path / "served", base, keys.Key(key, signer.fingerprint))
     finally:
-        server.terminate()
-        server.wait(timeout=10)
+        _stop(server)
 
 
 @pytest.fixture
@@ -185,8 +184,7 @@ def second(tmp_path, pki):
     try:
         yield Vendor(tmp_path / "second", base, keys.UBUNTU_CLOUD_IMAGE)
     finally:
-        server.terminate()
-        server.wait(timeout=10)
+        _stop(server)
 
 
 def _manifest(version: str = RELEASE, platforms: dict | None = None) -> bytes:

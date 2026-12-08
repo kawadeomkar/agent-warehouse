@@ -80,8 +80,10 @@ chooses where its key lives. A home inside the installed program's state folder 
 says which of the installed program's config, state or data folders a path lies in, by `inside`, where that folder is
 not the home's own: the deepest of those and the home's root, state folder and key's folder that holds the path
 decides, the home's own on a tie, so a home that holds the installed folders (`HOME` itself) keeps its own state
-folder and not theirs. A run's `LOG_DIR` there is refused (16.8). What a person backs up is `fleet/` and, apart from
-it, the key.
+folder and not theirs. A run's `LOG_DIR` there is refused (16.8). `holds(home, path)` says whether a path is the
+fleet's own by its place, in the home or its state folder or the key file itself, and `lies_in(home, folder)` whether
+one of those three lies in a folder, each by `inside`: `aw code`'s repository sync carries no file the first says is
+the fleet's, never told by a name (16.4). What a person backs up is `fleet/` and, apart from it, the key.
 
 **No cleanup reaches the key.** Only `paths.py` and `vaultkey.py` name the key file, `vault-key` (an option such as
 `--vault-key-file` is not its name). Outside `fleet/` no module names `paths.KEY` or `paths.OWN`, no removal

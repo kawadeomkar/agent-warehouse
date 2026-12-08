@@ -57,7 +57,7 @@ from aw_signins import (
     TWO_ACCOUNTS,
     VISIT,
 )
-from harness import REPO
+from harness import REPO, _lines
 
 from claude_vm.fleet import paths
 from claude_vm.runs import job as jobs
@@ -117,7 +117,7 @@ def _gh(made: Machine) -> Path:
 
 def _log(folder: Path) -> list[str]:
     log = folder / "calls.log"
-    return log.read_text().splitlines() if log.exists() else []
+    return _lines(log)
 
 
 def _knob(folder: Path, name: str, text: str = "") -> None:

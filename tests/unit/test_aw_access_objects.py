@@ -862,7 +862,8 @@ class Granted:
             with urllib.request.urlopen(request, timeout=10, context=unverified) as answer:
                 return answer.status, answer.reason
         except urllib.error.HTTPError as refused:
-            return refused.code, refused.reason
+            with refused:
+                return refused.code, refused.reason
 
 
 def _scripted(directory: Path, host: access.Host) -> dict:

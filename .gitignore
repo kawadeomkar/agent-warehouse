@@ -39,6 +39,9 @@ vault*.json
 # files, its secrets and the key that opens them, the computer's own settings,
 # and the state of its runs.
 .aw/
+# The new engine's key and its encrypted files, wherever a fleet's home lies.
+vault-key
+*.age
 # The certificate just init trusts the Proxmox API's by, beside each host's hosts.yml.
 proxmox-trust.pem
 # Credentials.

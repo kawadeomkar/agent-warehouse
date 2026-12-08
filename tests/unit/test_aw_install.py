@@ -210,12 +210,12 @@ def _uv_runs(world: World) -> list[list[str]]:
 def _uv_python(world: World) -> list[list[str]]:
     """The words of each run of the stand-in uv's python."""
     kept = world.uv / "uv.python"
-    return [line.split() for line in kept.read_text().splitlines()] if kept.exists() else []
+    return [line.split() for line in harness._lines(kept)]
 
 
 def _uv_env(world: World) -> list[list[str]]:
     record = world.uv / "uv.env"
-    lines = record.read_text().splitlines() if record.exists() else []
+    lines = harness._lines(record)
     return [lines[at : at + 4] for at in range(0, len(lines), 4)]
 
 
@@ -762,7 +762,7 @@ def test_the_clone_and_the_sync_get_no_git_variable_and_no_relative_entry_of_pat
     result = _installed(world, "install", env={"GIT_DIR": str(elsewhere)}, relative=relative)
     assert result.returncode == EXITS["done"], result.stderr
     assert not (world.home / "trap-git-ran").exists()
-    path, git_dir = (world.uv / "uv.more").read_text().splitlines()[-2:]
+    path, git_dir = harness._lines(world.uv / "uv.more")[-2:]
     entries = path.removeprefix("PATH=").split(os.pathsep)
     assert entries and all(os.path.isabs(each) for each in entries), path
     assert git_dir == "GIT_DIR=unset"
@@ -1043,7 +1043,7 @@ def test_a_living_run_keeps_its_own_release_when_current_is_switched(world) -> N
     result = _installed(world, "install")
     assert result.returncode == EXITS["done"], result.stderr
     assert _current(world) == "releases/v1.1.0"
-    assert started.read_text().splitlines()[0] == f"{own}/.venv/bin/python -I {own}/tools/aw install"
+    assert harness._lines(started)[0] == f"{own}/.venv/bin/python -I {own}/tools/aw install"
 
 
 def test_a_run_cancelled_while_a_kept_release_is_checked_switches_nothing(world) -> None:
@@ -1158,7 +1158,7 @@ def test_the_sync_names_the_release_s_project_whatever_uv_project_says(world) ->
     result = _installed(world, "install", env={"UV_PROJECT": str(another)})
     assert result.returncode == EXITS["done"], result.stderr
     real = os.path.realpath(world.data / "releases" / "v1.1.0")
-    last = (world.uv / "uv.args").read_text().split("--end--\n")[-2].splitlines()
+    last = harness._text(world.uv / "uv.args").split("--end--\n")[-2].splitlines()
     assert last[-2:] == ["--project", real], last
 
 

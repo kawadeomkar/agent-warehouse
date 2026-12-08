@@ -28,7 +28,7 @@ from types import SimpleNamespace
 import pytest
 from aw_kit import aw_at_a_terminal, run_aw, run_launcher
 from fleet_fixture import HOST, Template, recorded, refusing_ssh, whole_fleet, with_port
-from harness import ENGINE_POOL, REPO, _executable, _free_port, _pve, _pve_requests, _pve_vm, fake_fleet
+from harness import ENGINE_POOL, REPO, _executable, _free_port, _pve, _pve_requests, _pve_vm, _text, fake_fleet
 from pki import proxmox_pki
 from test_aw_cli_imports import _checkout
 
@@ -231,7 +231,7 @@ def test_a_run_that_names_no_host_reads_each_once_and_a_silent_one_fails_it_only
     of = {one["name"]: one["report"] for one in report["hosts"]}
     assert report["proxmox"] == of[HOST]["proxmox"] and report["known_at"] == of[HOST]["known_at"]
     assert {(vm["host"], vm["name"]) for vm in report["vms"]} >= {(HOST, "alpha"), (OTHER, "alpha")}
-    assert asked.read_text() == "\n"
+    assert _text(asked) == "\n"
     for directory, sent in zip((first_dir, second_dir), before, strict=True):
         assert {request["method"] for request in _pve_requests(directory)[sent:]} == {"GET"}
     _port(OTHER, _free_port())

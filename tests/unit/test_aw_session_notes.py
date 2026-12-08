@@ -25,6 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from harness import _lines
 from pki import proxmox_pki
 from test_aw_code import Editors, _code, _folder, _opening, _ready, no_editor_but_the_test_s  # noqa: F401
 from test_aw_create import Made, _making, _ok
@@ -156,7 +157,7 @@ def test_the_claude_terminal_s_github_line_names_the_program_given_before_sessio
     ran = subprocess.run(argv, env=env, cwd=tmp_path, capture_output=True, text=True, check=False, timeout=60)
     said = "Not signed in to GitHub. From your machine: {} login alpha --only github\n"
     assert ran.returncode == 0 and said.format(program or "just") in ran.stdout, ran
-    assert (tmp_path / "claude.log").read_text().splitlines()[-1].strip() == "claude --continue"
+    assert _lines(tmp_path / "claude.log")[-1].strip() == "claude --continue"
     assert program is None or not JUST.search(ran.stdout + ran.stderr)
 
 

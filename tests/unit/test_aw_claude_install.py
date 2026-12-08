@@ -48,7 +48,7 @@ from pathlib import Path
 import pytest
 import yaml
 from aw_machine import SYSTEM_PATH, Machine, filed, machine, ssh_stand_in, target
-from harness import REPO, _executable
+from harness import REPO, _executable, _json_lines, _lines, _stop
 from pki import proxmox_pki
 from signing import Signer
 from test_aw_downloads import _certifi, _served
@@ -199,7 +199,7 @@ class Vendor:
     def asked(self) -> list[str]:
         """Every path asked of the fake, in order."""
         log = self.root / "requests"
-        return log.read_text().splitlines() if log.exists() else []
+        return _lines(log)
 
 
 @pytest.fixture
@@ -211,8 +211,7 @@ def vendor(tmp_path, pki, signer, monkeypatch):
     try:
         yield Vendor(tmp_path / "served", base, keys.Key(key, signer.fingerprint), signer)
     finally:
-        server.terminate()
-        server.wait(timeout=10)
+        _stop(server)
 
 
 @pytest.fixture
@@ -283,7 +282,7 @@ def _install(job: jobs.Job, made: Machine, vendor: Vendor, **settings: object) -
 def _asked(made: Machine) -> list[str]:
     """What the release's binary was asked, each time it ran but for its version."""
     asked = made.home / "asked"
-    return asked.read_text().splitlines() if asked.exists() else []
+    return _lines(asked)
 
 
 def _downloads(made: Machine) -> list[str]:
@@ -298,7 +297,7 @@ def _launched(made: Machine) -> str:
 
 def _npm_calls(made: Machine) -> list[dict]:
     log = made.directory / "npm.log"
-    return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    return _json_lines(log)
 
 
 # ---------------------------------------------------------------------------------------------- native ---

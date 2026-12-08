@@ -1,25 +1,30 @@
-"""`code`'s repository sync (cards G53 and G54; §16.4): what it carries from the folder `aw` was started in
+"""`code`'s repository sync (cards G53 to G56; §16.4): what it carries from the folder `aw` was started in
 (cli/started.py's source) to the VM's checkout of the same repository. The decisions are repo_sync.py's; the reads are
-today's git_sync_info, run by the helper here and on the VM; the branches and tags go by git send-pack into the
-checkout's refs/agent-warehouse/sent/, and today's git_sync_apply, run there, alone writes in it. Nothing it meets
-fails the run: it is said, and the window opens."""
+today's git_sync_info, run by the helper here and on the VM; the refs go by git send-pack, the files of the changes not
+committed and the ignored ones by rsync into the sync's mirror there, and today's git_sync_apply, run there, alone
+writes in the checkout. Nothing it meets fails the run: it is said, and the window opens."""
 
 from __future__ import annotations
 
+import os
 import posixpath
 import re
 import shlex
+import stat
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 from .. import repo_sync, sessions
+from ..fleet import paths
 from ..schema import printer
 from ..ssh import runner
-from ..text import one_line, plain_text
+from ..text import one_line, plain_text, plural
 from . import handoff, report
 
 SIZE = "256M"
 SUBDIR = "repo-sync"
+MIRROR = "tree"
+FLEET_S = "aw's fleet home, never carried"
 MATTER = "repository"
 VERB = "git_sync_info"
 APPLY = "git_sync_apply"
@@ -28,7 +33,7 @@ DIRECTORY = re.compile(r"/[A-Za-z0-9._/-]+")
 RECEIVE_PACK = "/usr/bin/git-receive-pack"
 REPO_DIR = """set -u
 d=$1
-for p in "$d" "$d/$2"; do
+for p in "$d" "$d/$2" "$d/$2/tree"; do
   if [ -L "$p" ] || { [ -e "$p" ] && [ ! -d "$p" ]; }; then echo refused; exit 0; fi
 done
 for p in "$d/$2/manifest.json" "$d/$2/manifest.json.tmp"; do
@@ -129,20 +134,112 @@ def send_command(
     return argv, {**environ, **extra}
 
 
-def applied_asked(plan: Mapping[str, Any], folder: str, manifest: str) -> dict[str, object]:
-    """What git_sync_apply is given for plan: its branches, tags, head, session_branch and upstreams, and of its tree
-    whether it may be brought and why not. The changes, the mirror and the files stay empty (cards G55, G56)."""
+def fleet_s_out(selected: Mapping[str, Any], source: str, home: paths.Home) -> dict[str, Any]:
+    """selected, git_sync_info's selection of source, with each file and link in the run's fleet home taken out by its
+    place (paths.holds), never by its name, and said left under FLEET_S: by its git entry where all of the entry is
+    the fleet's, else by its path."""
+    found = dict(selected)
+    changes = dict(found.get("changes") or {})
+    files, links = list(found.get("files") or []), list(changes.get("links") or [])
+    if not (files or links):
+        return found
+    known: dict[str, bool] = {}
+
+    def held(path: str) -> bool:
+        if path not in known:
+            known[path] = paths.holds(home, posixpath.join(source, path))
+        return known[path]
+
+    out = {str(item["path"]) for item in [*files, *links] if held(str(item["path"]))}
+    if not out:
+        return found
+    left: dict[str, list[int]] = {}
+    for item in [*files, *links]:
+        path = str(item["path"])
+        if path in out:
+            entry = str(item.get("entry") or path)
+            left.setdefault(entry if entry != path and held(entry) else path, []).append(int(item.get("size") or 0))
+    found["files"] = [item for item in files if str(item["path"]) not in out]
+    changes.update({key: [name for name in changes.get(key) or [] if name not in out] for key in ("modified", "new")})
+    changes["links"] = [item for item in links if str(item["path"]) not in out]
+    found["changes"] = changes
+    found["included"] = [name for name in found.get("included") or [] if name not in out]
+    said = [
+        {"path": path, "why": FLEET_S, "files": len(sizes), "repositories": 0, "size": sum(sizes)}
+        for path, sizes in sorted(left.items())
+    ]
+    found["left"] = [*(found.get("left") or []), *said]
+    return found
+
+
+def touch_command(source: str, places: Sequence[str]) -> list[str]:
+    """git rev-list of source, the refs and the VM's tips (^<commit>) on its stdin: the newest commit to be sent that
+    touches one of places, each a literal path from source."""
+    return ["git", "--no-optional-locks", "--literal-pathspecs", "-C", source, "rev-list", "-1", "--ignore-missing",
+            "--stdin", "--", *places]  # fmt: skip
+
+
+def as_read(source: str, files: Sequence[str], stamps: Mapping[str, Any]) -> tuple[list[str], list[str]]:
+    """files of source split by whether each is still the plain file of the size and time the read saw (stamps):
+    those that are, and those changed or gone since, which go on a later run."""
+    kept: list[str] = []
+    changed: list[str] = []
+    for path in files:
+        try:
+            found = os.lstat(posixpath.join(source, path))
+            size, mtime = (int(value) for value in stamps[path])
+        except (OSError, KeyError, TypeError, ValueError):
+            changed.append(path)
+            continue
+        same = stat.S_ISREG(found.st_mode) and found.st_size == size and int(found.st_mtime) == mtime
+        (kept if same else changed).append(path)
+    return kept, changed
+
+
+def changed_said(changed: Sequence[str], ignored: Sequence[str]) -> str:
+    """What is said of the files changed here after the read (changed), the ignored ones among them first."""
+    said = ""
+    for names, what, of in (
+        (sorted(path for path in changed if path in ignored), "ignored file", ""),
+        (sorted(path for path in changed if path not in ignored), "file", " of the changes not committed"),
+    ):
+        if not names:
+            continue
+        shown = ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
+        went = "it was not carried and goes" if len(names) == 1 else "they were not carried and go"
+        said += f" {plural(len(names), what)}{of} changed here after the read, so {went} on the next run: {shown}."
+    return said
+
+
+def applied_asked(plan: Mapping[str, Any], folder: str, directory: str) -> dict[str, object]:
+    """What git_sync_apply is given for plan, directory the sync's own there: its branches, tags, head, session_branch
+    and upstreams; its tree, whether it may be brought, why not, and its changes; its files (plan's files), each in the
+    mirror with the size and time the read saw, the ignored ones among them, and those gone or no longer ignored."""
     tree = plan.get("tree") or {}
+    ignored = [str(path) for path in plan.get("ignored") or []]
+    files = [str(path) for path in plan.get("files") or []]
+    stamps = plan.get("stamps") or {}
+    links = [{"path": str(link["path"]), "target": str(link["target"])} for link in tree.get("links") or []]
     return {
         "checkout": folder,
-        "manifest": manifest,
+        "manifest": f"{directory}/manifest.json",
         "source": str(plan["source"]),
         "branches": dict(plan.get("branches") or {}),
         "tags": dict(plan.get("tags") or {}),
         "head": dict(plan.get("head") or {}),
         "session_branch": str(plan.get("session_branch") or ""),
-        "tree": {"bring": bool(tree.get("bring")), "why": str(tree.get("why") or "")},
+        "tree": {
+            "bring": bool(tree.get("bring")),
+            "why": str(tree.get("why") or ""),
+            **{key: [str(path) for path in tree.get(key) or []] for key in ("modified", "deleted", "new")},
+            "links": links,
+        },
         "upstreams": dict(plan.get("upstreams") or {}),
+        "mirror": f"{directory}/{MIRROR}",
+        "stamps": {path: list(stamps[path]) for path in files if path in stamps},
+        "ignored": ignored,
+        "gone": [str(path) for path in plan.get("gone") or []],
+        "unignored": [str(path) for path in plan.get("unignored") or []],
     }
 
 
@@ -217,42 +314,98 @@ class Sync:
         self.on = on(opening.settings, opening.asked)
         self.plan: dict[str, Any] = {}
         self.text = ""
-        self.folder = self.project = self.files_dir = ""
+        self.folder = self.project = self.files_dir = self.root = ""
+        self.found: dict[str, Any] | None = None
+        self.session_carried = False
+        self.applied: dict[str, Any] | None = None
+
+    def _stopped(self, stopped: handoff.Stopped) -> str:
+        source, project = folder_of(self.opening.asked), self.project
+        return f"{stopped.sentence.rstrip('.')}, so nothing of {source} was carried to {project} there (repo_sync)."
+
+    async def match(self, folder: str, root: str, files_dir: str) -> None:
+        """The match, once: the source read here and folder, the VM's checkout under root, read there with the
+        manifest in files_dir, and repo_sync_match's word on them, kept for read; a read that fails kept as what read
+        says. Nothing is written."""
+        if not self.on or self.found is not None:
+            return
+        self.folder, self.project, self.root, self.files_dir = folder, posixpath.basename(folder), root, files_dir
+        self.found = {}
+        opening = self.opening
+        vm, helper = str(opening.asked.name), opening.handoff
+        try:
+            here = _repo(await helper.helper_here(VERB, {"path": folder_of(opening.asked)}))
+            there: dict[str, Any] = {}
+            if here.get("git"):
+                manifest = f"{files_dir}/{SUBDIR}/{self.project}/manifest.json"
+                there = _repo(await helper.helper_there(VERB, {"path": folder, "manifest": manifest}, handoff.READING))
+                there.update({key: _names(there, key, folder, vm) for key in ("carried", "tips")})
+        except handoff.Stopped as stopped:
+            self.text = self._stopped(stopped)
+            return
+        match = repo_sync.repo_sync_match(here, there, self.project, vm, folder, elsewhere(opening.asked))
+        self.found = {"here": here, "there": there, "match": match}
+
+    def carries(self, toplevel: str, branch: str) -> bool:
+        """Whether the sync carries --session's repository, kept as session_carried: matched from toplevel, the
+        session's checkout here, on branch, its branch, with a directory to keep it in and from no folder of aw's fleet,
+        every condition its writes run under that the match knows (§16.4)."""
+        found = self.found or {}
+        match, head = found.get("match") or {}, (found.get("here") or {}).get("head") or {}
+        source = str(match.get("source") or "")
+        self.session_carried = (
+            bool(match.get("sync") and toplevel and branch)
+            and source == toplevel
+            and head.get("branch") == branch
+            and not directory_said(self.files_dir, self.root, self.project)
+            and not paths.holds(self.opening.host.home, source)
+        )
+        return self.session_carried
+
+    def unmoved(self, session: str, branch: str, commit: str) -> str:
+        """Where the sync carries --session's repository: why its checkout there is not on branch at commit after the
+        carry, which ends the run before claude resumes; "" where it is, or the sync does not carry the session."""
+        tree = (self.applied or {}).get("tree") or {}
+        if not self.session_carried or (tree.get("brought") and tree.get("head") == commit):
+            return ""
+        why = plain_text(str(tree.get("why") or "")).rstrip(".") or "the sync did not move it"
+        return (
+            f"{self.folder} on {self.opening.asked.name} was not brought to {branch} at {commit[:12]}, where session"
+            f" {session} is here: {why}."
+        )
 
     async def read(self, settled: Mapping[str, Any]) -> None:
-        """The match, the selection and the estimate, each where the one before allows, kept for the carry; why
-        nothing is carried said under MATTER, a read that fails too, never the run's end. Nothing is written."""
+        """The match, where the session's read did not make it, the selection and the estimate, each where the one
+        before allows, kept for the carry; why nothing is carried said under MATTER, a read that fails too, never the
+        run's end. Nothing is written."""
         if not self.on:
             return
         opening = self.opening
-        folder = str(settled["target"])
-        project = posixpath.basename(folder)
-        source = folder_of(opening.asked)
-        self.folder, self.project, self.files_dir = folder, project, str(settled["files_dir"])
-        try:
-            self.text = await self._read(settled, folder, project, source)
-        except handoff.Stopped as stopped:
-            self.text = (
-                f"{stopped.sentence.rstrip('.')}, so nothing of {source} was carried to {project} there (repo_sync)."
-            )
+        await self.match(str(settled["target"]), str(settled["root"]), str(settled["files_dir"]))
+        if not self.text:
+            try:
+                self.text = await self._read()
+            except handoff.Stopped as stopped:
+                self.text = self._stopped(stopped)
         if self.text:
-            report.say(opening.ctx, opening.machine, MATTER, self.text, next_line(self.plan, opening, project, None))
+            line = next_line(self.plan, opening, self.project, None)
+            report.say(opening.ctx, opening.machine, MATTER, self.text, line)
 
-    async def _read(self, settled: Mapping[str, Any], folder: str, project: str, source: str) -> str:
+    async def _read(self) -> str:
         opening = self.opening
-        values, vm, helper = opening.settings, str(opening.asked.name), opening.handoff
-        here = _repo(await helper.helper_here(VERB, {"path": source}))
-        there: dict[str, Any] = {}
-        if here.get("git"):
-            manifest = f"{settled['files_dir']}/{SUBDIR}/{project}/manifest.json"
-            there = _repo(await helper.helper_there(VERB, {"path": folder, "manifest": manifest}, handoff.READING))
-            there.update({key: _names(there, key, folder, vm) for key in ("carried", "tips")})
-        match = repo_sync.repo_sync_match(here, there, project, vm, folder, elsewhere(opening.asked))
+        values, helper, project = opening.settings, opening.handoff, self.project
+        found = self.found or {}
+        there, match = found["there"], found["match"]
         if not match["sync"]:
             return str(match["said"])
-        unkept = directory_said(str(settled["files_dir"]), str(settled["root"]), project)
+        unkept = directory_said(self.files_dir, self.root, project)
         if unkept:
             return unkept
+        if paths.holds(opening.host.home, str(match["source"])):
+            return (
+                f"{match['source']} lies in the folders of aw's fleet, whose files never go to a VM, so nothing of it"
+                f" was carried to {project} there (repo_sync)."
+            )
         asked = {
             "path": match["source"],
             "select": True,
@@ -261,12 +414,20 @@ class Sync:
             "previous": list(there.get("carried") or []),
         }
         selected = _repo(await helper.helper_here(VERB, asked))
+        selected = fleet_s_out(selected, str(match["source"]), opening.host.home)
         refs = repo_sync.repo_sync_sources(selected)
+        touched = await self.fleet_s_sent(str(match["source"]), refs, list(there.get("tips") or []))
+        if touched:
+            return (
+                f"{touched}, whose files never go to a VM, so nothing of {match['source']} was carried to {project}"
+                " there (repo_sync)."
+            )
         size: dict[str, Any] = {}
         if refs:
             estimate = {"refs": refs, "known": list(there.get("tips") or [])}
             size = _repo(await helper.helper_here(VERB, {"path": match["source"], "estimate": estimate}))
-        session = (helper.plan.get("session") or {}).get("branch", "") if opening.asked.session else ""
+        session = (helper.plan.get("session") or {}).get("branch", "")
+        session = session if opening.asked.session and not self.session_carried else ""
         cap = sessions.claude_sessions_cap(values.get("repo_sync_max_size", SIZE))
         self.plan = repo_sync.repo_sync_plan(selected, match, cap, int(size.get("bytes") or 0), str(session), there)
         return ""
@@ -284,6 +445,7 @@ class Sync:
             text, applied = await self._carry(vm, source)
         except handoff.Stopped as stopped:
             text = f"{stopped.sentence.rstrip('.')}, so nothing of {source} was carried to {project} there (repo_sync)."
+        self.applied = applied
         report.say(opening.ctx, opening.machine, MATTER, text, next_line(plan, opening, project, applied))
 
     async def _carry(self, vm: str, source: str) -> tuple[str, dict[str, Any] | None]:
@@ -294,8 +456,9 @@ class Sync:
             raise handoff.Stopped(f"{directory} on {vm} could not be looked at: {_why(look)}.", refused=False)
         if look.lines[-1] == "refused":
             return (
-                f"{directory} on {vm}, or its manifest, is a link or no folder: code writes only in a directory of its"
-                f" own, never where a link leads, so nothing of {source} was carried to {project} there (repo_sync)."
+                f"{directory} on {vm}, its manifest or its mirror ({MIRROR}), is a link or no folder: code writes only"
+                f" in a directory of its own, never where a link leads, so nothing of {source} was carried to {project}"
+                " there (repo_sync)."
                 " Move it away, then run this again.",
                 None,
             )
@@ -304,7 +467,16 @@ class Sync:
             report.say(opening.ctx, opening.machine, MATTER, sending(plan, vm), "")
             status, words = await self.send(plan["refs"])
             sent = {"rc": status, "words": words}
-        asked = applied_asked(plan, self.folder, f"{directory}/manifest.json")
+        stamps, ignored = plan.get("stamps") or {}, [str(path) for path in plan.get("ignored") or []]
+        kept, changed = as_read(source, [str(path) for path in plan.get("files") or []], stamps)
+        files: dict[str, object] = {}
+        if kept:
+            status, words = await self.send_files(kept, f"{directory}/{MIRROR}")
+            files = {"files_rc": status, "files_words": words}
+            kept, late = as_read(source, kept, stamps)
+            changed = [*changed, *late]
+        carried = {**plan, "files": kept, "ignored": [path for path in ignored if path in kept]}
+        asked = applied_asked(carried, self.folder, directory)
         try:
             applied = await opening.handoff.helper_there(APPLY, asked, handoff.READING)
         except handoff.Stopped as stopped:
@@ -315,13 +487,63 @@ class Sync:
                 " said (repo_sync).",
                 None,
             )
-        return repo_sync.repo_sync_said(plan, vm, project, applied, sent), applied
+        said = repo_sync.repo_sync_said(plan, vm, project, applied, {**sent, **files})
+        return said + changed_said(changed, ignored), applied
 
     async def on_machine(self, name: str, words: Sequence[str]) -> runner.Result:
         """The script COMMANDS names, given words, run on the VM as its account."""
         opening = self.opening
         command, environ = ["sh", "-c", COMMANDS[name], "sh", *words], dict(opening.host.environ)
         return await runner.run(opening.ctx.job, opening.reached, command, None, handoff.QUICK, environ)
+
+    async def send_files(self, files: Sequence[str], mirror: str) -> tuple[int, str]:
+        """files, of the plan's source, sent by the handoff's rsync into mirror on the VM, each line ./<path>, since
+        rsync takes a line that starts with # or ; for a comment: its exit status and what it said, line by line."""
+        lines = [f"./{path}" for path in files]
+        return await self.opening.handoff.rsync(lines, str(self.plan["source"]), mirror, lines=True)
+
+    async def fleet_s_sent(self, source: str, refs: Sequence[str], tips: Sequence[str]) -> str:
+        """Why no ref of source may be sent, "" where none may touch the places of the run's fleet home in it
+        (paths.paths_in): a commit to be sent that touches one, or a check that could not be made."""
+        home = self.opening.host.home
+        if not refs or not paths.lies_in(home, source):
+            return ""
+        places = paths.paths_in(home, source)
+        if places is None:
+            return f"aw's fleet home ({home.root}) lies in {source} by another path, so no commit could be checked"
+        lines = [*refs, *(f"^{tip}" for tip in tips if re.fullmatch(r"[0-9a-f]{40,64}", str(tip)))]
+        status, out = await self.git_here(touch_command(source, places), "\n".join(lines))
+        if status != 0:
+            return f"whether {source}'s commits touch aw's fleet home ({home.root}) could not be checked: {out}"
+        if out:
+            return f"a commit of {source} to be sent ({out[:12]}) touches aw's fleet home ({home.root})"
+        return ""
+
+    async def git_here(self, argv: Sequence[str], given: str) -> tuple[int, str]:
+        """argv, a git command of this computer's, a child of the run in its own group, given on its stdin: its exit
+        status and its output, or its last words where it failed."""
+        import asyncio
+
+        from ..runs import children
+
+        environ = {**self.opening.host.environ, "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"}
+        pipe, job, group = asyncio.subprocess.PIPE, self.opening.ctx.job, children.GROUP
+        try:
+            process = await children.start(job, list(argv), group, environ, pipe, pipe, pipe, children.PROGRAM)
+        except OSError as error:
+            return 127, f"git: {error.strerror or error}"
+        try:
+            out, err = await asyncio.wait_for(process.communicate(given.encode()), handoff.QUICK.seconds)
+        except TimeoutError:
+            runner._kill(process)
+            await process.wait()
+            return -1, f"it took longer than {handoff.QUICK.seconds:g} s"
+        except BaseException:
+            runner._kill(process)
+            raise
+        status = int(process.returncode or 0)
+        said = plain_text((err if status else out).decode(errors="replace")).strip()
+        return status, one_line(said, 200) if status else said
 
     async def send(self, refs: Sequence[str]) -> tuple[int, str]:
         """git send-pack of refs (send_command), a child of the run in its own group as handoff's rsync is (C27):

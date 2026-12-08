@@ -55,6 +55,8 @@ NEVER = (
     ".logs/",
     ".cache/",
     ".aw/",
+    "vault-key",
+    "*.age",
     "/tests/unit/pve_schema.json",
 )
 # Tier 1, left file by file unless the repository's .worktreeinclude names it - the file Claude Code reads to decide
@@ -102,6 +104,15 @@ INCLUDE_FILE = ".worktreeinclude"
 # What a file starts with when it is an Ansible vault or a private key, whatever its name.
 VAULT_START = b"$ANSIBLE_VAULT;"
 KEY_START = b"-----BEGIN "
+# What an age file starts with, binary or armored (the new engine's vault.age), and a line of an age identity in any
+# case, as age reads one: at its start, after a byte-order mark, an indent, a quote or a list's dash, or as a
+# variable's value (SOPS_AGE_KEY=...). Looked for in the first AGE_KEY_BYTES, past age-keygen's comment lines, the
+# post-quantum public key's among them.
+AGE_STARTS = (b"age-encryption.org/v1", b"-----BEGIN AGE ENCRYPTED FILE-----")
+AGE_KEY_LINE = re.compile(
+    rb"^(?:\xef\xbb\xbf)?[ \t\"'-]*(?:(?:export[ \t]+)?[\w.-]+[ \t]*[=:][ \t]*[\"']?)?age-secret-key-", re.I | re.M
+)
+AGE_KEY_BYTES = 4096
 # What each reason a file is left is said as; the report names each.
 WHY = {
     "never": "this project's own secrets and records, never carried",
@@ -189,13 +200,19 @@ def matching(module, top, patterns, which="--others", paths=None):
 
 
 def secret_by_its_start(path):
-    """Whether a file starts as an Ansible vault or a private key does, whatever its name."""
+    """Whether a file starts as an Ansible vault, a private key or an age file does, or holds a line of an age identity
+    (AGE_KEY_LINE) in its first AGE_KEY_BYTES, whatever its name."""
     try:
         with open(path, "rb") as handle:
-            first = handle.read(256).split(b"\n", 1)[0]
+            head = handle.read(AGE_KEY_BYTES)
     except OSError:
         return False
-    return first.startswith(VAULT_START) or (first.startswith(KEY_START) and b"PRIVATE KEY" in first)
+    first = head.split(b"\n", 1)[0]
+    return (
+        first.startswith((VAULT_START, *AGE_STARTS))
+        or (first.startswith(KEY_START) and b"PRIVATE KEY" in first)
+        or AGE_KEY_LINE.search(head) is not None
+    )
 
 
 # A path a sync writes at, or names to the other end: relative, of plain components, never into .git.

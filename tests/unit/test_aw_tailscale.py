@@ -37,7 +37,7 @@ from pathlib import Path
 import pytest
 import yaml
 from aw_machine import TOOLS, Machine, filed, machine, machine_path, ssh_stand_in, target
-from harness import FAKES, REPO
+from harness import FAKES, REPO, _lines
 from test_tailscale import KEYS, NODE
 
 from claude_vm.fleet import passthrough, registry, secrets
@@ -123,8 +123,7 @@ def _state(made: Machine, name: str) -> str | None:
 
 
 def _ts_calls(made: Machine) -> list[str]:
-    path = made.home / ".tailscale-fake" / "calls.log"
-    return path.read_text().splitlines() if path.exists() else []
+    return _lines(made.home / ".tailscale-fake" / "calls.log")
 
 
 def _settings(made: Machine, key: str | None = None, **over: object) -> dict[str, object]:

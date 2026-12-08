@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pytest
 from aw_machine import Machine, filed, machine, ssh_stand_in, target
-from harness import REPO
+from harness import REPO, _lines
 from test_tailscale import KEYS, NODE
 
 from claude_vm.fleet import registry
@@ -122,7 +122,7 @@ def _fake(made: Machine, name: str) -> Path:
 
 def _calls(made: Machine) -> list[str]:
     path = _fake(made, "calls.log")
-    return path.read_text().splitlines() if path.exists() else []
+    return _lines(path)
 
 
 def _ups(made: Machine) -> list[str]:

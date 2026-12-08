@@ -1,17 +1,18 @@
 """Where aw was started, as one word of WORDS, as tools/check started tells it, and the folder a run takes from there as
 a repository sync's source (docs/architecture/engine.md §16.3). Folders are compared by identity, never by name; git
-says each folder's repository. The standard library, the printer and the patterns; runs/children.py's start_read,
-imported to ask git, and runs/detached.py's SERVER, imported to tell the agents' server's runs."""
+says each folder's repository. The standard library and the printer; runs/children.py's start_read,
+imported to ask git, and runs/detached.py's handing, imported to tell the agents' server's runs."""
 
 from __future__ import annotations
 
 import errno
 import os
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import NamedTuple
 
-from claude_vm.schema import patterns, printer
+from claude_vm.schema import printer
 
 WORDS = ("this", "none", "elsewhere", "inside")
 SOURCES = {"code": ("project", "session"), "deploy": ("project",)}
@@ -20,6 +21,7 @@ CARRIED = ("this", "elsewhere")
 UNREAD = "error: aw was started in {folder}, which cannot be read"
 GONE = "error: aw was started in a folder that is gone, which cannot be read"
 UNNAMED = "error: aw was started in a folder that cannot be read"
+CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
 class Unread(Exception):
@@ -105,6 +107,14 @@ def _same(one: str, other: str | Path) -> bool:
         return False
 
 
+def held(folder: str) -> bool:
+    """Whether folder may be the session's folder the agents' server names (runs/detached.py's FOLDER): an absolute
+    path to a folder, with no control character in it or in its real path."""
+    if not os.path.isabs(folder) or CONTROL.search(folder) or not os.path.isdir(folder):
+        return False
+    return not CONTROL.search(os.path.realpath(folder))
+
+
 def word(start: str, checkout: Path, environ: Mapping[str, str]) -> str:
     """start's word, a folder relative to checkout where it is not absolute: none for "" or a folder in no repository,
     this in checkout's repository, inside in another under checkout's folder, else elsewhere. Unread where start is
@@ -134,14 +144,17 @@ def source(
     verb: str, values: Mapping[str, object], start: str, checkout: Path, environ: Mapping[str, str]
 ) -> Source | None:
     """What a run of verb with values carries from: start by its real path and its word, only code's and deploy's,
-    given an option of SOURCES, and only from checkout's repository or one outside its folder (CARRIED). None
-    otherwise: a folder in no repository, another repository inside checkout's folder, or a run the agents' server
-    started (runs/detached.py's SERVER names it), whose start is the checkout, not a person's (G57)."""
-    from claude_vm.runs.detached import SERVER
+    given an option of SOURCES, and only from checkout's repository or one outside its folder (CARRIED); for a run the
+    agents' server started (runs/detached.py's handing finds the descriptor it hands), the session's folder it named
+    in FOLDER, held again (held) in place of start, else nothing. None otherwise: a folder in no repository, another
+    repository inside checkout's folder."""
+    from claude_vm.runs.detached import FOLDER, handing
 
     if not any(values.get(option) for option in SOURCES.get(verb, ())):
         return None
-    if patterns.full("job_id", environ.get(SERVER, "")):
-        return None
+    if handing(environ) is not None:
+        start = environ.get(FOLDER, "")
+        if not held(start):
+            return None
     found = word(start, checkout, environ)
     return Source(os.path.realpath(os.path.join(checkout, start)), found) if found in CARRIED else None

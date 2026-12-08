@@ -35,7 +35,7 @@ import pytest
 import test_aw_clones
 from aw_machine import Machine, filed, left, machine, ssh_stand_in, target
 from aw_signins import DEVICE_CODE, DEVICE_TOKEN, EXPIRED, REVOKED
-from harness import REPO, _default_signals
+from harness import REPO, _default_signals, _lines
 from test_aw_clones import _settings as clone_settings
 from test_aw_clones import _there
 from test_github_auth import CANNED, FOREIGN_PAGE, TOKENS, USERNAME
@@ -200,7 +200,7 @@ def _gh(made: Machine) -> Path:
 
 def _gh_log(made: Machine) -> list[str]:
     log = _gh(made) / "calls.log"
-    return log.read_text().splitlines() if log.exists() else []
+    return _lines(log)
 
 
 def _logins(made: Machine) -> list[str]:
@@ -407,10 +407,10 @@ def test_with_no_terminal_the_code_goes_to_the_clipboard_alone_under_login_deskt
     assert _waits(heard) == [(ON_CLIPBOARD + (ELSEWHERE if page else "") + f" {FIRST}", PAGE), ("", None)]
     assert _handed(heard) == [False]
     for _ in range(LEFT * 10):
-        if desktop.exists() and len(desktop.read_text().splitlines()) == 2:
+        if len(_lines(desktop)) == 2:
             break
         time.sleep(0.1)
-    assert sorted(desktop.read_text().splitlines()) == [f"open {PAGE}", f"pbcopy [] {DEVICE_CODE}"]
+    assert sorted(_lines(desktop)) == [f"open {PAGE}", f"pbcopy [] {DEVICE_CODE}"]
 
 
 def test_the_outcome_is_gh_s_login_state_not_its_wording(job, reach):
@@ -599,10 +599,10 @@ def test_the_page_opened_here_is_github_s_own_and_the_code_goes_to_the_clipboard
     assert shown[0].startswith(f"alpha: enter the code {DEVICE_CODE} at {PAGE} and authorise GitHub CLI there{OPENS}.")
     assert (ELSEWHERE in shown[0]) is (page is not None)
     for _ in range(LEFT * 10):
-        if desktop.exists() and len(desktop.read_text().splitlines()) == 2:
+        if len(_lines(desktop)) == 2:
             break
         time.sleep(0.1)
-    assert sorted(desktop.read_text().splitlines()) == [f"open {PAGE}", f"pbcopy [] {DEVICE_CODE}"]
+    assert sorted(_lines(desktop)) == [f"open {PAGE}", f"pbcopy [] {DEVICE_CODE}"]
 
 
 def test_the_settings_read_are_its_rows():
@@ -704,6 +704,7 @@ def test_a_killed_run_leaves_nothing_of_the_flow_on_the_machine(job, reach, tmp_
     finally:
         run.kill()
         run.wait(timeout=10)
+        run.stdout.close()
 
 
 # ------------------------------------------------------------------ after the sign-in ----

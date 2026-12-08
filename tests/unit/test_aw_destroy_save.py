@@ -21,7 +21,7 @@ from types import SimpleNamespace
 import pytest
 from aw_machine import LOOPBACK, Machine, filed, hop, hop_modes, interfaces, machine, planted, ssh_stand_in, unsigned
 from fleet_fixture import ROUTE, Template
-from harness import REPO, _executable, _pve
+from harness import REPO, _executable, _json_lines, _pve
 from pki import proxmox_pki
 from test_aw_claude_settings import SYSTEMCTL
 from test_aw_destroy import ALPHA, BETA, GAMMA, Fake, _flat, _fleet, _ok, _record
@@ -156,7 +156,7 @@ def _remote_control(made: Machine, service: str = SERVICE) -> Path:
 
 def _systemctl(made: Machine) -> list[tuple[str, str, bool]]:
     log = made.home / "systemctl.log"
-    entries = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    entries = _json_lines(log)
     return [(each["args"][0], each["args"][-1], each["root"]) for each in entries if each["args"][0] in VERBS]
 
 

@@ -94,6 +94,7 @@ from claude_vm.schema import words
 attached.STOP_GRACE = 3
 IDENTITY = @IDENTITY@
 SERVER = @SERVER@
+FOLDER = @FOLDER@
 CONTROL = Path(@CONTROL@)
 ONE_HOST = @ONE_HOST@
 ORPHAN = (
@@ -110,12 +111,12 @@ def note(kind, **said):
         json.dump({"kind": kind, **said}, out)
 
 
-note("program", argv=sys.argv[1:], server=os.environ.get(SERVER))
+note("program", argv=sys.argv[1:], server=os.environ.get(SERVER), cwd=os.getcwd(), folder=os.environ.get(FOLDER))
 
 
 def handler(verb):
     def standing_in(run, **values):
-        note("run", verb=verb, server=os.environ.get(SERVER), attended=run.attended)
+        note("run", verb=verb, server=os.environ.get(SERVER), attended=run.attended, source=run.source)
         home = paths.home(Path(__file__))
         names = values.get("names") or ([values["name"]] if values.get("name") else [])
         name = names[0] if names else "alpha"
@@ -310,6 +311,7 @@ def made_world(tmp_path: Path, home: Path, standin: str = STANDIN) -> Iterator[W
         "@LIB@": repr(str(REPO / "lib")),
         "@IDENTITY@": repr(IDENTITY),
         "@SERVER@": repr(mcp_runs.SERVER),
+        "@FOLDER@": repr(mcp_runs.FOLDER),
         "@CONTROL@": repr(str(control)),
         "@ONE_HOST@": repr(ONE_HOST),
         "@NEXT@": repr(NEXT),
@@ -781,6 +783,43 @@ def test_code_s_session_is_a_transcript_of_the_calling_project_written_just_now(
     assert world.notes("program") == []
 
 
+def test_every_child_starts_in_the_checkout_and_deploy_and_code_carry_from_the_session_s_folder_named_to_them(
+    world, tmp_path_factory
+) -> None:
+    # main's 428e1a00, carried over the program: the run's source is the session's folder, as at a terminal, and a
+    # folder whose name opens a template is carried as any other (the owner's answer of 2026-12-06); the child starts
+    # in the checkout, so the launcher takes the server's python3 (review 356's H1). The session's folder is outside
+    # the stand-in's checkout, the world's folder.
+    project = tmp_path_factory.mktemp("session") / "{{ 6 * 7 }}"
+    project.mkdir()
+    subprocess.run(["git", "init", "-q", str(project)], env={**os.environ, **GIT_ENV}, check=True, capture_output=True)
+    calls = [("code", {"name": "alpha", "project": "demo"}), ("deploy", {"names": ["alpha"], "project": "demo"})]
+    calls.append(("login", {"names": ["alpha"]}))
+    results = _calls(world, *calls, env={"CLAUDE_PROJECT_DIR": str(project)})
+    assert [result.is_error for result in results] == [False] * 3, [_text(result) for result in results]
+    real, checkout = os.path.realpath(project), os.path.realpath(world.checkout)
+    starters = [(note["cwd"], note["folder"]) for note in world.notes("program") if "--detach" in note["argv"]]
+    assert starters == [(checkout, str(project))] * 2 + [(checkout, None)], starters
+    assert [(note["verb"], note["source"]) for note in world.notes("run")] == [
+        ("code", [real, "elsewhere"]),
+        ("deploy", [real, "elsewhere"]),
+        ("login", None),
+    ]
+
+
+def test_install_is_refused_where_python3_on_the_path_aw_mcp_recorded_is_a_virtualenv_of_another(world) -> None:
+    # Review 327's M8, through the tool: nothing starts.
+    folder = world.root / "another-project" / ".venv"
+    (folder / "bin").mkdir(parents=True)
+    (folder / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    (folder / "bin" / "python3").write_text("#!/bin/sh\nexit 1\n")
+    (folder / "bin" / "python3").chmod(0o755)
+    world.path = f"{folder / 'bin'}{os.pathsep}{world.path}"
+    (result,) = _calls(world, ("install", {}))
+    assert result.is_error and f"recorded is {folder}'s, a virtualenv other than" in _text(result), _text(result)
+    assert world.notes("program") == []
+
+
 def test_deploy_s_refusals_and_the_branch_guard_come_before_anything_runs(world) -> None:
     (world.control / "host.json").write_text(json.dumps(TWO_HOSTS))
     calls = [("deploy", {}), ("deploy", {"host": "attic"}), ("deploy", {"names": ["alpha"]})]
@@ -814,7 +853,7 @@ def test_the_log_s_last_line_is_said_at_the_end_and_a_line_past_most_is_cut(tmp_
 
 
 def test_the_server_s_variable_and_its_jobs_are_the_detached_run_s_own(monkeypatch) -> None:
-    assert mcp_runs.SERVER == detached.SERVER and mcp_runs.JOBS == paths.JOBS
+    assert mcp_runs.SERVER == detached.SERVER and mcp_runs.FOLDER == detached.FOLDER and mcp_runs.JOBS == paths.JOBS
     monkeypatch.setattr(detached, "_RUNNING", False)
     monkeypatch.setattr(detached, "_SERVER", None)
     for given, starter in (

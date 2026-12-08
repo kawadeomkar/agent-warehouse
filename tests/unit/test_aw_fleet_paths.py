@@ -391,6 +391,29 @@ def test_inside_asks_the_file_system_which_folder_each_path_is(tmp_path, monkeyp
     assert not paths.inside(tmp_path / "linked" / "elsewhere", folder)
 
 
+def test_the_fleet_s_own_files_are_told_by_their_place_in_its_home_state_or_key_never_by_a_name(tmp_path) -> None:
+    # Review 325's M3: the repository sync refuses what holds says is the fleet's, wherever the home lies; the
+    # installed program's three places apart, each spelled through a link.
+    config, state, data = tmp_path / "config", tmp_path / "state", tmp_path / "data"
+    for folder in (config, state, data):
+        folder.mkdir()
+    (tmp_path / "spelled").symlink_to(config)
+    where = paths.Home(root=tmp_path / "spelled", state=state, key_file=data / "key", how="installed")
+    held = [config / "client.yml", tmp_path / "spelled" / "fleet" / "machines.yml", state / "jobs" / "x", data / "key"]
+    assert all(paths.holds(where, path) for path in held)
+    beside = [data / "key.txt", data / "other", tmp_path / "config-two" / "client.yml", tmp_path / "host.yml"]
+    assert not any(paths.holds(where, path) for path in beside)
+    assert paths.lies_in(where, tmp_path) and paths.lies_in(where, data) and paths.lies_in(where, config)
+    assert not paths.lies_in(where, config / "fleet") and not paths.lies_in(where, tmp_path / "project")
+    # Each by its path from the folder, for git; a key's hard link is held, and lies in no folder by a path.
+    assert paths.paths_in(where, tmp_path) == ["config", "state", "data/key"] and paths.paths_in(where, config) == ["."]
+    assert paths.paths_in(where, tmp_path / "project") == []
+    (data / "key").write_text("key\n")
+    (tmp_path / "other").mkdir()
+    os.link(data / "key", tmp_path / "other" / "k2")
+    assert paths.holds(where, tmp_path / "other" / "k2") and not paths.lies_in(where, tmp_path / "other")
+
+
 def test_the_installed_home_spelled_in_another_case_keeps_its_state_and_key(tmp_path) -> None:
     # review/code/D18.md finding 1: on a disk that ignores case, the installed program's home spelled in another case
     # is still that home, its key in the data folder and never in the config folder people publish.

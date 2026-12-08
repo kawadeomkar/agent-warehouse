@@ -45,7 +45,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 from aw_machine import Machine, filed, machine, ssh_stand_in, target
-from harness import LOGINS, REPO, _executable
+from harness import LOGINS, REPO, _executable, _json_lines
 from test_aw_guest_remote import _settings as _status_settings
 from test_remote_control_playbooks import SETTINGS as BLOCKED
 from test_remote_control_unit import VALUES, _render
@@ -325,7 +325,7 @@ def _active(made: Machine, unit: str) -> str:
 
 def _systemctl_calls(made: Machine) -> list[dict]:
     log = made.home / "systemctl.log"
-    return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    return _json_lines(log)
 
 
 def _remote_control(job: jobs.Job, made: Machine, settings: dict) -> str:

@@ -133,6 +133,13 @@ MUST_BLOCK = [
     # The machines the owner lists by hand, each by its address: at any depth, and an editor's swap file beside it.
     "lib/.aw/fleet/machines.yml",
     ".aw/fleet/.machines.yml.swp",
+    # The new engine's key and any age file, by name, wherever a fleet's home lies: an AGENT_WAREHOUSE_HOME inside a
+    # project, or the installed program's data folder under a repository (review 325's M3).
+    "vault-key",
+    "fleet-home/vault-key",
+    "vault.age",
+    "fleet-home/fleet/vault.age",
+    "backup/secrets.age",
     # Claude Code's local settings hold what one person approved, and a session's worktree is a checkout of its own;
     # at any depth.
     ".claude/settings.local.json",
@@ -199,6 +206,12 @@ MUST_ALLOW = [
     # Near misses of .aw/: a pattern any broader blocks these.
     ".awx/README.md",
     "lib/claude_vm/fleet/notes.aw",
+    # Near misses of the key's name and of an age file: the module that reads the key, and names that only begin so.
+    "lib/claude_vm/fleet/vaultkey.py",
+    "tests/unit/vault-key.txt",
+    "tests/unit/vault-keys/README.md",
+    "roles/common/templates/usage.j2",
+    "tests/unit/message.age.txt",
     # The project's own Claude Code settings, which every session in the checkout reads, and near misses of the
     # local file and the worktrees.
     ".claude/settings.json",

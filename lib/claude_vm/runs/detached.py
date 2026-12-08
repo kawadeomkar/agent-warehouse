@@ -110,6 +110,7 @@ class _Started(Protocol):
 # Whether this process is a detached run, which cli/dispatch.py's begin says once `--detached-run` was given.
 _RUNNING = False
 SERVER = "AGENT_WAREHOUSE_MCP_SERVER"
+FOLDER = "AGENT_WAREHOUSE_MCP_FOLDER"
 _SERVER: str | None = None
 CODE = "AGENT_WAREHOUSE_MCP_CODE"
 _DESCRIPTOR = re.compile(r"[1-9][0-9]{0,5}")
@@ -141,11 +142,12 @@ def handing(env: Mapping[str, str]) -> int | None:
 def begin() -> None:
     """This process is a detached run: runs.run makes its job detached and says when it is under way. The agents'
     server's ID, where SERVER gives one, and the descriptor it handed, where CODE names one (handing), are taken out of
-    the environment and kept for `starter` and `handed`, the descriptor closed to every child; a run a server started
-    names the program as the printer's own word, aw, in every line and its record's command."""
+    the environment and kept for `starter` and `handed`, the descriptor closed to every child, and FOLDER taken out; a
+    run a server started names the program as the printer's own word, aw, in every line and its record's command."""
     global _RUNNING, _SERVER, _HANDED
     _RUNNING = True
     given = os.environ.pop(SERVER, None)
+    os.environ.pop(FOLDER, None)
     _SERVER = given if given is not None and patterns.full("job_id", given) else None
     if _SERVER is not None:
         # test: tests/unit/test_aw_detached.py::test_a_detached_run_ended_from_outside_says_so_in_words

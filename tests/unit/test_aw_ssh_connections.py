@@ -229,7 +229,7 @@ def _config(home: Path, text: str) -> None:
 
 def _calls(folder: Path) -> list[dict]:
     log = folder / "calls.jsonl"
-    return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    return harness._json_lines(log)
 
 
 def _kinds(folder: Path) -> list[str]:
