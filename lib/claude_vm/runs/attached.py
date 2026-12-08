@@ -205,6 +205,7 @@ class _Threads(ThreadPoolExecutor):
         super().__init__(thread_name_prefix=THREADS)
         self._calling: set[threading.Thread] = set()
         self._guard = threading.Lock()
+        self._ended = threading.Condition(self._guard)
         self._numbers = itertools.count(1)
         self._shut = False
 
@@ -247,10 +248,12 @@ class _Threads(ThreadPoolExecutor):
         finally:
             with self._guard:
                 self._calling.discard(threading.current_thread())
+                self._ended.notify_all()
 
-    def calling(self) -> int:
-        """How many of its threads are still in a call."""
-        with self._guard:
+    def calling(self, within: float = 0) -> int:
+        """How many of its threads are still in a call, once each has had up to within seconds to end."""
+        with self._ended:
+            self._ended.wait_for(lambda: not self._calling, within)
             return len(self._calling)
 
     @override
@@ -1181,7 +1184,8 @@ class _Ladder:
         if self.dies_of is not None:
             die_of(self.dies_of)
             return 128 + self.dies_of
-        if self.threads.calling() or _joined_at_exit():
+        # test: tests/unit/test_aw_attached.py::test_the_close_gives_a_call_a_poll_to_end
+        if self.threads.calling(POLL) or _joined_at_exit():
             # Python would wait for the thread at its exit: up to a call's whole deadline, or for good.
             _end_now(status, error)
         if error is not None:

@@ -16,18 +16,20 @@ a group leader, a child that has exited, a zombie, no longer answers for its gro
 the moment it exited, found under it no more. `end_under` signals what is under a process and never the process, its
 group or this one's: the new engine's run ends what it started, and goes on to say how it ended. An end that kills
 (SIGKILL) stops what its read found first (SIGSTOP), with their groups, and reads the table again for what they forked
-or left meanwhile, stopping that too, until a read finds nothing new or `ROUNDS` reads have, then kills: a stopped
+or left meanwhile, stopping that too, until a read finds nothing new or one cannot be made, then kills: a stopped
 process forks nothing and exits no parent, and a worker forked between a read and a kill into a session of its own was
-PID 1's by the kill, out of reach. Nothing stopped is continued: SIGKILL ends it stopped. A SIGTERM or SIGHUP end stops
-nothing, since a stopped process could take no grace; what outlives it is killed by a later end. `end_under` also ends
-each process carrying a mark it is given (`carrying`'s), alone, as layer1's end does: a worker whose parent exited
-before the end is under no process the end reads. The interrupts are held off while the table is read and the tree
-signalled, since a second one - a hangup moments after a kill - would otherwise end the end itself. `_held_off` holds
-them around a call: blocked and put back by `_signal`'s own call, which changes the mask before it runs a handler due,
-the block inside the `try` that puts it back and that `try`'s body one call, so that a handler that raises anywhere in
-the hold leaves none of them blocked in the thread, for every program it starts after. A loop stays out of the `try`
-itself: CPython 3.14's exception table leaves out the backward jump an `if` with no `else` ends a loop's body with,
-where a handler's raise passes the `finally` by.
+PID 1's by the kill, out of reach. After `ROUNDS` reads, what the last found is killed unstopped. Nothing stopped is
+continued: SIGKILL ends it stopped, sent from a thread of its own, which runs no handler, so a handler's raise leaves
+none stopped. A SIGTERM or SIGHUP end stops nothing, since a stopped process could take no grace; what outlives it is
+killed by a later end. `end_under` also ends each process carrying a mark it is given (`carrying`'s), with what is under
+it, as layer1's end does: a worker whose parent exited before the end is under no process the end reads. The
+environments are read once an end, at its first read, and on macOS in the same ps as the table. The interrupts are held
+off while the table is read and the tree signalled, since a second one - a hangup moments after a kill - would otherwise
+end the end itself. `_held_off` holds them around a call: blocked and put back by `_signal`'s own call, which changes
+the mask before it runs a handler due, the block inside the `try` that puts it back and that `try`'s body one call, so
+that a handler that raises anywhere in the hold leaves none of them blocked in the thread, for every program it starts
+after. A loop stays out of the `try` itself: CPython 3.14's exception table leaves out the backward jump an `if` with no
+`else` ends a loop's body with, where a handler's raise passes the `finally` by.
 
 A mask is a thread's own: a signal sent to the process goes to any thread that does not block it, and Python then runs
 its handler in the main thread wherever that is, inside the hold too. So in a process whose main thread takes this hold
@@ -50,14 +52,18 @@ import contextlib
 import os
 import signal
 import subprocess
+import threading
 from collections.abc import Callable, Iterable
 
 # Held off while a tree is read and signalled: one of them arriving then would abandon the end half way.
 HELD = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 # The table as ps lists it, after the pid ps runs as, which the shell's exec keeps: the one line _table leaves out.
-OWN_PS = 'echo "$$" && exec ps -axo pid=,ppid=,lstart='
+# Each start in C's locale, five words (lstart), so that one read with a command after it splits as one without.
+OWN_PS = 'echo "$$" && LC_ALL=C exec ps -axo pid=,ppid=,lstart='
 ENVIRON = "/proc/{pid}/environ"
 SHOWN_PS = "exec ps -axEww -o pid=,command="
+# The table and, after each start, the command with its environment (macOS's ps -E): an end's one read of both.
+SHOWN_TABLE_PS = 'echo "$$" && LC_ALL=C exec ps -axEww -o pid=,ppid=,lstart=,command='
 # The most reads of the table an end that kills makes after its first, each for what the tree it stopped forked or left
 # meanwhile.
 ROUNDS = 8
@@ -70,19 +76,39 @@ class Blind(OSError):
 def _table() -> dict[int, tuple[int, str]]:
     """Every process by pid, with its parent's and its start, as ps lists them now; never the ps that read them, which
     has ended by then and whose pid another process may take."""
+    return _listed(_ps(OWN_PS))[0]
+
+
+def _shown_table(mark: str) -> tuple[dict[int, tuple[int, str]], list[int]]:
+    """The table (_table) and the pids whose command, the environment after it (ps -E), holds mark as a whole word, in
+    one ps; Blind when ps cannot be read so."""
+    return _listed(_ps(SHOWN_TABLE_PS), mark)
+
+
+def _ps(command: str) -> str:
     try:
-        out = subprocess.run(["sh", "-c", OWN_PS], capture_output=True, text=True, check=True).stdout
+        return subprocess.run(
+            ["sh", "-c", command], capture_output=True, text=True, errors="replace", check=True
+        ).stdout
     except (OSError, subprocess.CalledProcessError) as error:
         raise Blind(f"the process table could not be read ({error}): the group ended, what left it not") from error
+
+
+def _listed(out: str, mark: str | None = None) -> tuple[dict[int, tuple[int, str]], list[int]]:
+    """ps's lines after the pid it ran as, which they leave out: each process's parent and start (its five words, one
+    space between), and the pids whose words after the start hold mark as a whole word."""
     own, _, out = out.partition("\n")
-    table = {}
+    table: dict[int, tuple[int, str]] = {}
+    marked: list[int] = []
     for line in out.splitlines():
-        fields = line.split(None, 2)
-        if len(fields) == 3 and fields[0].isdigit() and fields[1].isdigit():
-            table[int(fields[0])] = (int(fields[1]), fields[2].strip())
+        fields = line.split(None, 7)
+        if len(fields) >= 7 and fields[0].isdigit() and fields[1].isdigit():
+            table[int(fields[0])] = (int(fields[1]), " ".join(fields[2:7]))
+            if mark is not None and mark in "".join(fields[7:]).split():
+                marked.append(int(fields[0]))
     if own.strip().isdigit():
         table.pop(int(own), None)
-    return table
+    return table, [each for each in marked if each in table]
 
 
 def descendants(pid: int, table: dict[int, tuple[int, str]] | None = None) -> list[int]:
@@ -176,6 +202,23 @@ def _signal(pids: list[int], groups: set[int], signum: int, spared: frozenset[in
             os.kill(each, signum)
 
 
+def _read(marked: tuple[str, str] | None) -> tuple[dict[int, tuple[int, str]], dict[int, str]]:
+    """The table and each process of it carrying marked (carrying's) with its start, read once for an end: beside the
+    table from /proc (Linux), else in the ps that reads it (_shown_table), else none carrying it."""
+    if marked is None:
+        return _table(), {}
+    found: Iterable[int]
+    if os.path.isfile(ENVIRON.format(pid="self")):
+        table = _table()
+        found = _carrying(*marked) or ()
+    else:
+        try:
+            table, found = _shown_table("=".join(marked))
+        except Blind:
+            table, found = _table(), ()
+    return table, {each: table[each][1] for each in found if each in table}
+
+
 def _ended(
     find: Callable[[dict[int, tuple[int, str]]], list[int]],
     table: dict[int, tuple[int, str]] | None,
@@ -190,15 +233,19 @@ def _ended(
         if signum == signal.SIGKILL and table is not None and (pids or groups):
             _stopped(find, pids, groups, spared)
     finally:
-        _signal(pids, groups, signum, spared)
+        _signalled(pids, groups, signum, spared)
     return pids
 
 
 def _stopped(
-    find: Callable[[dict[int, tuple[int, str]]], list[int]], pids: list[int], groups: set[int], spared: frozenset[int]
+    find: Callable[[dict[int, tuple[int, str]]], list[int]],
+    pids: list[int],
+    groups: set[int],
+    spared: frozenset[int],
 ) -> None:
     """pids and their groups stopped, and the table read again, what find finds in it that pids lacks added to them and
-    stopped too, until a read finds nothing new, ROUNDS reads have, or one cannot be made."""
+    stopped too, until a read finds nothing new or one cannot be made; once ROUNDS reads have, what the last found is
+    added unstopped, for the kill."""
     for _ in range(ROUNDS):
         _signal(pids, groups, signal.SIGSTOP, spared)
         try:
@@ -206,9 +253,17 @@ def _stopped(
         except Blind:
             return
         more = [each for each in find(table) if each not in pids]
+        pids.extend(more)
         if not more:
             return
-        pids.extend(more)
+
+
+def _signalled(pids: list[int], groups: set[int], signum: int, spared: frozenset[int]) -> None:
+    """_signal on a thread of its own, started in the hold, which runs no signal's handler: one raising in this thread
+    cuts no end short, so none of a tree stopped is left so."""
+    thread = threading.Thread(target=_signal, args=(pids, groups, signum, spared), name="proc-end")
+    _held_off(thread.start)
+    thread.join()
 
 
 def _held_off[T](call: Callable[[], T]) -> T:
@@ -260,9 +315,10 @@ def _end(pid: int, remembered: dict[int, str] | None, signum: int, blind: Callab
 
     def find(table: dict[int, tuple[int, str]]) -> list[int]:
         pids = [pid, *descendants(pid, table)]
-        for each, started in (remembered or {}).items():
-            if each not in pids and table.get(each, (None, None))[1] == started:
-                pids.extend(found for found in (each, *descendants(each, table)) if found not in pids)
+        found = [each for each, started in (remembered or {}).items() if table.get(each, (None, None))[1] == started]
+        for each in found:
+            if each not in pids:
+                pids.extend(under for under in (each, *descendants(each, table)) if under not in pids)
         return pids
 
     return _ended(find, table, {pid}, signum)
@@ -285,9 +341,9 @@ def end_under(
     signalled alone, as end signals a child of this group. leaving, processes never signalled, nor anything under one,
     read from the same table: the new engine's children meant to outlive their run. blind, called with the message, is
     how a table that cannot be read is said: nothing is signalled then, since only the table leads to what is under
-    pid. marked, a name and a value: each process whose environment holds name=value (carrying) is signalled too,
-    alone, as layer1's end signals what carries its mark, but one of leaving: the new engine's run's children carry
-    its job's mark. The pids signalled.
+    pid. marked, a name and a value: each process whose environment holds name=value (carrying), read once at the
+    end's first read, is signalled too, with what is under it, as layer1's end signals what carries its mark, but one
+    of leaving: the new engine's run's children carry its job's mark. The pids signalled.
     """
     return _held_off(lambda: _end_under(pid, remembered, signum, blind, leaving, marked))
 
@@ -301,25 +357,23 @@ def _end_under(
     marked: tuple[str, str] | None,
 ) -> list[int]:
     try:
-        table = _table()
+        table, carried = _read(marked)
     except Blind as error:
         if blind is not None:
             blind(str(error))
         return []
     leaving = list(leaving)
+    sought = {**(remembered or {}), **carried}
 
     def find(table: dict[int, tuple[int, str]]) -> list[int]:
         left = _left_out(leaving, table) | {pid, os.getpid()}
         pids = [each for each in descendants(pid, table) if each not in left]
-        found = [each for each, started in (remembered or {}).items() if table.get(each, (None, None))[1] == started]
+        found = [each for each, started in sought.items() if table.get(each, (None, None))[1] == started]
         for each in found:
             if each not in pids and each not in left:
                 pids.extend(
                     under for under in (each, *descendants(each, table)) if under not in pids and under not in left
                 )
-        if marked is not None:
-            carry = _carrying(*marked) or ()
-            pids += [each for each in carry if each in table and each not in pids and each not in left]
         return pids
 
     spared = {pid}
@@ -343,9 +397,10 @@ def _end_left(remembered: dict[int, str], signum: int) -> list[int]:
 
     def find(table: dict[int, tuple[int, str]]) -> list[int]:
         pids: list[int] = []
-        for each, started in remembered.items():
-            if each not in pids and table.get(each, (None, None))[1] == started:
-                pids.extend(found for found in (each, *descendants(each, table)) if found not in pids)
+        found = [each for each, started in remembered.items() if table.get(each, (None, None))[1] == started]
+        for each in found:
+            if each not in pids:
+                pids.extend(under for under in (each, *descendants(each, table)) if under not in pids)
         return pids
 
     return _ended(find, table, set(), signum)

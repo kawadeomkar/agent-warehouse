@@ -8,6 +8,7 @@ idle for good - 46 of them after a suite that hung (2026-10-27). A kill must fin
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import signal
@@ -459,6 +460,21 @@ def _left_running(folder: Path, but: int | None = None) -> list[int]:
     return found
 
 
+def _stopped(folder: Path) -> list[int]:
+    """Every process whose command line names folder that a stop still holds (state T) a moment after an end, which a
+    kill it was sent wakes to die."""
+    deadline = time.monotonic() + 1
+    while True:
+        found = []
+        for pid in _by_argv(str(folder)):
+            state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout
+            if state.strip().startswith("T"):
+                found.append(pid)
+        if not found or time.monotonic() > deadline:
+            return found
+        time.sleep(0.1)
+
+
 def _gone(folder: Path, but: int | None = None) -> list[int]:
     """What _left_running finds still running a moment after an end: none, where the end reached all of it."""
     deadline = time.monotonic() + 3
@@ -486,12 +502,14 @@ def test_a_kill_stops_the_tree_first_so_a_worker_forked_meanwhile_is_ended_too(t
 
 def test_a_kill_under_a_run_ends_a_worker_its_parent_left_by_the_mark_it_carries(tmp_path):
     """review/code/A54-380.md L5: a worker whose parent exited before the end is PID 1's, under no process the end
-    reads; it carries the run's mark (runs/children.py's MARKER), and the end finds it by that."""
-    env = {**os.environ, "A55_MARK": tmp_path.name}
+    reads; it carries the run's mark (runs/children.py's MARKER), and the end finds it by that. The mark's value is this
+    run's own, as a job's id is: another session's end at once ends none of this one's."""
+    mark = os.urandom(8).hex()
+    env = {**os.environ, "A55_MARK": mark}
     root = subprocess.Popen([sys.executable, "-c", DETACHES, str(tmp_path)], process_group=0, env=env)
     try:
         _until(lambda: (tmp_path / "detached").exists(), "the worker detached")
-        processes.end_under(root.pid, signum=signal.SIGKILL, marked=("A55_MARK", tmp_path.name))
+        processes.end_under(root.pid, signum=signal.SIGKILL, marked=("A55_MARK", mark))
         assert root.poll() is None
     finally:
         root.kill()
@@ -525,3 +543,84 @@ def test_a_sigterm_end_stops_nothing_and_reads_the_table_once(tmp_path, monkeypa
     finally:
         child.kill()
         child.wait()
+
+
+def test_a_kill_whose_second_read_fails_kills_what_it_stopped(tmp_path, monkeypatch):
+    """review/code/A55-386.md L1: a read of the table that cannot be made in the stop's rounds ends them, and what was
+    stopped is killed, never left stopped."""
+    child = subprocess.Popen([sys.executable, "-c", FORKS, str(tmp_path)], process_group=0)
+    reads = []
+    table = processes._table
+
+    def failing():
+        reads.append("ps")
+        if len(reads) == 2:
+            raise processes.Blind("the second read fails")
+        return table()
+
+    try:
+        _until(lambda: (tmp_path / "forking").exists(), "the child forking")
+        monkeypatch.setattr(processes, "_table", failing)
+        processes.end(child.pid)
+        monkeypatch.undo()
+        assert len(reads) == 2 and _stopped(tmp_path) == []
+    finally:
+        child.kill()
+        child.wait()
+        for pid in _left_running(tmp_path):
+            processes.end(pid)
+
+
+def test_a_handler_raising_in_the_kill_leaves_nothing_stopped(tmp_path, monkeypatch):
+    """review/code/A55-386.md L2: a signal's handler that raises while the kill goes out cuts the end short in the main
+    thread, where Python runs it; the kill goes out from a thread of its own, so what was stopped is killed all the
+    same."""
+    child = subprocess.Popen([sys.executable, "-c", FORKS, str(tmp_path)], process_group=0)
+    raised: list[int] = []
+    killpg = os.killpg
+
+    def handler(*_):
+        raise RuntimeError("a handler's raise")
+
+    def raising(group, signum):
+        if signum == signal.SIGKILL and not raised:
+            raised.append(group)
+            signal.raise_signal(signal.SIGUSR1)
+        killpg(group, signum)
+
+    previous = signal.signal(signal.SIGUSR1, handler)
+    try:
+        _until(lambda: (tmp_path / "forking").exists(), "the child forking")
+        monkeypatch.setattr(os, "killpg", raising)
+        with contextlib.suppress(RuntimeError):
+            processes.end(child.pid)
+        monkeypatch.undo()
+        assert raised and _stopped(tmp_path) == []
+    finally:
+        signal.signal(signal.SIGUSR1, previous)
+        child.kill()
+        child.wait()
+        for pid in _left_running(tmp_path):
+            processes.end(pid)
+
+
+def test_an_end_s_one_read_of_the_table_and_the_environments_splits_as_the_table_alone():
+    """macOS's ps -E prints the environment after a command, and an end reads both in one ps (SHOWN_TABLE_PS): each
+    start is lstart's five words in C's locale, the same as a read of the table alone keeps, and a mark found only as a
+    whole word after it. The first line is the pid ps ran as, left out."""
+    shown = (
+        "4000\n"
+        "  101     1 Mon Dec  8 01:21:51 2026     /usr/bin/python3 -c x A55_MARK=7f HOME=/h\n"
+        "  102   101 Tue Dec 16 11:02:03 2026     sleep 9 A55_MARK=7f0 PATH=/bin\n"
+        " 4000   101 Tue Dec 16 11:02:04 2026     ps -axEww A55_MARK=7f\n"
+        "  103   102 Tue Dec 16 11:02:04 2026\n"
+    )
+    table, marked = processes._listed(shown, "A55_MARK=7f")
+    assert table == {
+        101: (1, "Mon Dec 8 01:21:51 2026"),
+        102: (101, "Tue Dec 16 11:02:03 2026"),
+        103: (102, "Tue Dec 16 11:02:04 2026"),
+    }
+    assert marked == [101]
+    alone = "4000\n  101     1 Mon Dec  8 01:21:51 2026\n"
+    assert processes._listed(alone) == ({101: table[101]}, [])

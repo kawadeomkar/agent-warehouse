@@ -20,7 +20,8 @@
   filed is refused under yes and filed under accept-new, another filed is refused, each in ssh's words; appends its
   words and the names of its environment's variables to that machine's `calls.log`; runs the command after the address
   with /bin/sh -c in the machine's home as sshd runs one with no terminal, in a session of its own out of its own
-  process tree (a keeper forked away from it waits for the command and hands its status back on a pipe), on pipes it
+  process tree (a keeper forked away from it, with nothing of its environment, as sshd's own process, waits for the
+  command and hands its status back on a pipe), on pipes it
   holds, with that HOME, its bin/ first on PATH, the test's own failing stand-ins next and the system's folders last,
   and nothing else of the test's environment, the home's `.bashrc` read first where it has one, as bash run by sshd
   reads it; copies its standard input to the command's, and the command's output and error to its own until both end, so
@@ -521,36 +522,6 @@ def take(path, name, kind, body):
         pass
 
 
-def recorded():
-    """The command's session, its own as sshd starts one with no terminal (so /dev/tty fails at once), recorded by its
-    id, the command's own pid, in the test's sessions file before the command starts: the kit ends what is left in it
-    once the test ends (aw_kit.end_sessions)."""
-    with open(machine["sessions"], "a") as kept:
-        kept.write(json.dumps({"machine": machine["name"], "session": os.getpid()}) + "\n")
-
-
-def command_run(line, env, given):
-    """In the command's own process: a session of its own, recorded, its standard input, output and error the ends of
-    given, nothing else of this ssh's held, every signal at its default, then /bin/sh -c line in the machine's home.
-    Never returns."""
-    try:
-        os.setsid()
-        recorded()
-        for at, fd in enumerate(given):
-            os.dup2(fd, at)
-        os.closerange(3, os.sysconf("SC_OPEN_MAX"))
-        for each in signal.valid_signals():
-            if each not in (signal.SIGKILL, signal.SIGSTOP):
-                try:
-                    signal.signal(each, signal.SIG_DFL)
-                except (OSError, ValueError):
-                    pass
-        os.chdir(machine["home"])
-        os.execve("/bin/sh", ["/bin/sh", "-c", line], env)
-    finally:
-        os._exit(127)
-
-
 def probed(line):
     """line, or where it is aw status's probe, word for word, the machine's own running of it: its sudo, as the
     account, whose home the probe reads as the user's, and the stand-in of the probe's Python."""
@@ -568,28 +539,20 @@ def probed(line):
 
 def detached(line, env, given, status):
     """In this ssh's child: a keeper of the command forked out of this ssh's tree, as sshd's own process is on the
-    machine. The child makes a session of its own and ends at once, so the keeper is the system's (init's); the keeper
-    starts the command, holds nothing of this ssh's but status, waits for the command and writes its status there, a
-    signal's as its negative number. Never returns."""
+    machine. The child makes a session of its own and ends at once, so the keeper is the system's (init's); the keeper,
+    keeper.py (KEEPER), runs with nothing of this ssh's environment, as sshd's process carries nothing of its caller's -
+    a run's mark among it (runs/children.py's MARKER), which a run's end follows - and holds nothing of this ssh's but
+    given and status. Never returns."""
     try:
         os.setsid()
         if os.fork() == 0:
             try:
-                command = os.fork()
-                if command == 0:
-                    command_run(line, env, given)
-                nothing = os.open(os.devnull, os.O_RDWR)
-                for at in (0, 1, 2):
-                    os.dup2(nothing, at)
-                os.closerange(3, status)
-                os.closerange(status + 1, os.sysconf("SC_OPEN_MAX"))
-                _, waited = os.waitpid(command, 0)
-                try:
-                    os.write(status, str(os.waitstatus_to_exitcode(waited)).encode())
-                except OSError:
-                    pass
+                for fd in (*given, status):
+                    os.set_inheritable(fd, True)
+                words = json.dumps([machine, line, env, list(given), status])
+                os.execve(sys.executable, [sys.executable, "-I", "-S", os.path.join(HERE, "keeper.py"), words], {})
             finally:
-                os._exit(0)
+                os._exit(127)
     finally:
         os._exit(0)
 
@@ -948,6 +911,64 @@ os._exit(int(answered) if answered and int(answered) >= 0 else 255)
 '''
 
 
+# The stand-in ssh's keeper of a command (the SSH stand-in's detached): it starts the command, waits for it and writes
+# its status to status, a signal's as its negative number. argv: the machine, the command's line and environment, the
+# ends it is given and status, as JSON.
+KEEPER = r'''
+import json, os, signal, sys
+
+machine, line, env, given, status = json.loads(sys.argv[1])
+
+
+def recorded():
+    """The command's session, its own as sshd starts one with no terminal (so /dev/tty fails at once), recorded by its
+    id, the command's own pid, in the test's sessions file before the command starts: the kit ends what is left in it
+    once the test ends (aw_kit.end_sessions)."""
+    with open(machine["sessions"], "a") as kept:
+        kept.write(json.dumps({"machine": machine["name"], "session": os.getpid()}) + "\n")
+
+
+def command_run(line, env, given):
+    """In the command's own process: a session of its own, recorded, its standard input, output and error the ends of
+    given, nothing else of this ssh's held, every signal at its default, then /bin/sh -c line in the machine's home.
+    Never returns."""
+    try:
+        os.setsid()
+        recorded()
+        for at, fd in enumerate(given):
+            os.dup2(fd, at)
+        os.closerange(3, os.sysconf("SC_OPEN_MAX"))
+        for each in signal.valid_signals():
+            if each not in (signal.SIGKILL, signal.SIGSTOP):
+                try:
+                    signal.signal(each, signal.SIG_DFL)
+                except (OSError, ValueError):
+                    pass
+        os.chdir(machine["home"])
+        os.execve("/bin/sh", ["/bin/sh", "-c", line], env)
+    finally:
+        os._exit(127)
+
+
+try:
+    command = os.fork()
+    if command == 0:
+        command_run(line, env, given)
+    nothing = os.open(os.devnull, os.O_RDWR)
+    for at in (0, 1, 2):
+        os.dup2(nothing, at)
+    os.closerange(3, status)
+    os.closerange(status + 1, os.sysconf("SC_OPEN_MAX"))
+    _, waited = os.waitpid(command, 0)
+    try:
+        os.write(status, str(os.waitstatus_to_exitcode(waited)).encode())
+    except OSError:
+        pass
+finally:
+    os._exit(0)
+'''
+
+
 @dataclasses.dataclass(frozen=True)
 class Machine:
     """A stand-in machine: its name, its identity, its host key, the address it is reached at, the account it takes,
@@ -1225,6 +1246,7 @@ def ssh_stand_in(root: Path, machines: Iterable[Machine]) -> Path:
     }
     (folder / "ssh.py").write_text("".join(f"{name} = {value!r}\n" for name, value in own.items()) + SSH)
     (folder / "status-probe.py").write_text(STATUS_PROBE)
+    (folder / "keeper.py").write_text(KEEPER)
     harness._executable(folder / "ssh", f'#!/bin/sh\nexec "{sys.executable}" -I "{folder / "ssh.py"}" "$@"\n')
     return folder
 

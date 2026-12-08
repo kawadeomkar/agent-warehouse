@@ -34,8 +34,9 @@ import pytest
 from aw_kit import aw_at_a_terminal, run_aw
 from harness import REPO
 
+from claude_vm import proc
 from claude_vm.fleet import paths
-from claude_vm.runs import attached, stop
+from claude_vm.runs import attached, children, stop
 from claude_vm.runs import job as jobs
 from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS, VERBS
@@ -653,6 +654,23 @@ def test_a_cancel_cut_while_it_kills_the_run_never_leaves_the_run_stopped(home, 
     finally:
         if _alive(left):
             os.kill(left, signal.SIGKILL)
+
+
+def test_the_cancel_s_last_kill_ends_what_carries_the_job_s_mark(jobs_dir, monkeypatch) -> None:
+    """review/code/A55-386.md L4: the cancel's last kill, of a run still holding its lock, ends what carries the job's
+    mark too, as the run's own end does: a worker whose parent exited before the cancel's snapshot."""
+    asked = []
+    monkeypatch.setattr(proc, "end_under", lambda *_, **given: asked.append(given.get("marked")) or [])
+    run = subprocess.Popen(["sleep", "30"])
+    job = jobs.create(jobs_dir, "deploy", "deploy alpha", "pve", ["alpha"], {"kind": "terminal"}, True)
+    try:
+        stop._killed(job, run.pid, {})
+        assert run.wait(timeout=10) == -signal.SIGKILL
+        assert asked == [(children.MARKER, job.id)]
+    finally:
+        run.kill()
+        run.wait()
+        jobs.drop(job)
 
 
 def test_a_run_that_writes_its_end_while_its_tree_is_read_has_no_sigint(

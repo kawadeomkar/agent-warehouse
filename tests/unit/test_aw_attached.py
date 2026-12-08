@@ -41,6 +41,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import types
 from collections.abc import Callable, Iterator
@@ -201,28 +202,32 @@ if way == "slow-table":
     # The process table read slowly once, when the test asks, with a mark where a read begins inside another; slept in
     # short steps, so that the handler of a signal the kernel hands the call's thread runs at once, between two. Each
     # end of the tree is logged with its signal, in order.
-    table, depth, end_under = proc._table, [0], proc.end_under
+    depth, end_under = [0], proc.end_under
 
-    def slow():
-        depth[0] += 1
-        try:
-            if depth[0] > 1:
-                (folder / "nested").write_text("a read inside a read")
-            if (folder / "slow").exists():
-                (folder / "slow").unlink()
-                (folder / "reading").write_text("reading")
-                for _ in range(30):
-                    time.sleep(0.05)
-            return table()
-        finally:
-            depth[0] -= 1
+    def slowed(read):
+        def slow(*given):
+            depth[0] += 1
+            try:
+                if depth[0] > 1:
+                    (folder / "nested").write_text("a read inside a read")
+                if (folder / "slow").exists():
+                    (folder / "slow").unlink()
+                    (folder / "reading").write_text("reading")
+                    for _ in range(30):
+                        time.sleep(0.05)
+                return read(*given)
+            finally:
+                depth[0] -= 1
+
+        return slow
 
     def logged(pid, remembered=None, signum=signal.SIGKILL, **given):
         with open(folder / "ends", "a") as ends:
             ends.write(f"{int(signum)}\n")
         return end_under(pid, remembered, signum, **given)
 
-    proc._table, proc.end_under = slow, logged
+    # macOS reads an end's first table with the environments, in one ps of its own (proc._shown_table).
+    proc._table, proc._shown_table, proc.end_under = slowed(proc._table), slowed(proc._shown_table), logged
 if way == "slow-close":
     # The run's outcome taken slowly, inside the hold of its record, with a mark where it begins.
     outcome = attached._Ladder.outcome
@@ -1341,7 +1346,8 @@ def test_a_kill_stops_then_kills_and_a_sigterm_end_remembers_first(jobs_dir, mon
     """A54 and A55: an end's time is its reads of ps, slow on a loaded macOS runner. An end with SIGKILL remembers
     nothing, since nothing it signals lives on for a later end to find: it stops the tree, reads again for what was
     forked meanwhile, then kills (proc.py). The job's mark finds a worker whose parent has gone (runs/children.py's
-    MARKER). An end with a signal the tree may outlive remembers it first, and stops nothing."""
+    MARKER), its environments read once an end: from /proc beside the table, or in the table's own ps (macOS). An end
+    with a signal the tree may outlive remembers it first, and stops nothing."""
     child, orphan = 2**22 + 1, 2**22 + 2
     table = {child: (os.getpid(), "a start"), orphan: (1, "a start")}
     reads: list[str] = []
@@ -1349,13 +1355,20 @@ def test_a_kill_stops_then_kills_and_a_sigterm_end_remembers_first(jobs_dir, mon
     sent: list[tuple[list[int], int]] = []
     monkeypatch.setattr(proc, "_table", lambda: reads.append("ps") or dict(table))
     monkeypatch.setattr(proc, "_carrying", lambda *mark: marks.append(mark) or [orphan])
+
+    def shown(mark: str) -> tuple[dict[int, tuple[int, str]], list[int]]:
+        reads.append("ps")
+        marks.append(tuple(mark.split("=", 1)))
+        return dict(table), [orphan]
+
+    monkeypatch.setattr(proc, "_shown_table", shown)
     monkeypatch.setattr(proc, "_signal", lambda pids, _groups, signum, *_: sent.append((list(pids), signum)))
     job = jobs.create(jobs_dir, "deploy", "deploy alpha", "pve", ["alpha"], {"kind": "terminal"}, True)
     try:
         ladder = attached._Ladder(job)
         try:
             ladder.end_tree(signal.SIGKILL)
-            assert (len(reads), marks) == (2, [(children.MARKER, job.id)] * 2), (reads, marks)
+            assert (len(reads), marks) == (2, [(children.MARKER, job.id)]), (reads, marks)
             assert sent == [([child, orphan], signal.SIGSTOP), ([child, orphan], signal.SIGKILL)], sent
             reads.clear()
             sent.clear()
@@ -1366,6 +1379,20 @@ def test_a_kill_stops_then_kills_and_a_sigterm_end_remembers_first(jobs_dir, mon
             rundir.remove(job)
     finally:
         jobs.drop(job)
+
+
+def test_the_close_gives_a_call_a_poll_to_end() -> None:
+    """review/code/A55-386.md M1: a call the end at once's handler began just before the run's close is waited for up
+    to POLL, as it ends on a computer not loaded, before the close ends the process at once (_end_now): woken by the
+    call's end, never the whole wait."""
+    threads = attached._Threads()
+    go = threading.Event()
+    threads.submit(go.wait, 30)
+    assert threads.calling(0.01) == 1
+    started = time.monotonic()
+    go.set()
+    assert threads.calling(5) == 0
+    assert time.monotonic() - started < 1
 
 
 def test_a_stop_already_recorded_is_kept_over_the_ctrl_c_s(home, jobs_dir, tmp_path) -> None:
