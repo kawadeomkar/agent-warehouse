@@ -408,6 +408,7 @@ def test_the_forward_ends_with_the_run_leaving_nothing_on_either_side(job, alpha
     finally:
         run.kill()
         run.wait(10)
+        run.stdout.close()
 
 
 # ------------------------------------------------------------------ the paste ----

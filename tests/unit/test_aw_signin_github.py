@@ -704,6 +704,7 @@ def test_a_killed_run_leaves_nothing_of_the_flow_on_the_machine(job, reach, tmp_
     finally:
         run.kill()
         run.wait(timeout=10)
+        run.stdout.close()
 
 
 # ------------------------------------------------------------------ after the sign-in ----
