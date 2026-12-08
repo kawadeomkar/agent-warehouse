@@ -23,20 +23,20 @@ continued: SIGKILL ends it stopped. The stop, the reads and the kill run on a th
 anything is stopped, which runs no handler: a handler's raise in the caller cuts none of it short. Whichever of the two
 claims the end first ends it, and the other leaves it: where that thread cannot start (a task limit a fork storm
 reaches), or a raise in the caller comes before the thread has claimed it, nothing is stopped and the kill goes out from
-the caller, once. What the thread raises is raised in the caller after the kill. SIGQUIT is held off in both meanwhile,
-since its default (a Ctrl-\\) would end the process between the stop and the kill and leave the tree stopped. A SIGTERM
-or SIGHUP end stops nothing, since a stopped process could take no grace; what outlives it is killed by a later end.
-`end_under` also ends each process carrying a mark it is given (`carrying`'s), with what is under it, as layer1's end
-does: a worker whose parent exited before the end is under no process the end reads. On macOS a word of a process's
-arguments that is the mark reads as carrying it too (ps -E prints the environment after them): the value is the job's
-own, random, so a process whose arguments name it was handed it by the run. The environments are read once an end, at
-its first read, and on macOS in the same ps as the table. The interrupts are held off while the table is read and the
-tree signalled, since a second one - a hangup moments after a kill - would otherwise end the end itself. `_held_off`
-holds them around a call: blocked and put back by `_signal`'s own call, which changes the mask before it runs a handler
-due, the block inside the `try` that puts it back and that `try`'s body one call, so that a handler that raises anywhere
-in the hold leaves none of them blocked in the thread, for every program it starts after. A loop stays out of the `try`
-itself: CPython 3.14's exception table leaves out the backward jump an `if` with no `else` ends a loop's body with,
-where a handler's raise passes the `finally` by.
+the caller, once. What the thread raises is raised in the caller after the kill, which waits for it even where its wait
+is cut short by a raise. SIGQUIT is held off in both meanwhile, since its default (a Ctrl-\\) would end the process
+between the stop and the kill and leave the tree stopped. A SIGTERM or SIGHUP end stops nothing, since a stopped process
+could take no grace; what outlives it is killed by a later end. `end_under` also ends each process carrying a mark it is
+given (`carrying`'s), with what is under it, as layer1's end does: a worker whose parent exited before the end is under
+no process the end reads. On macOS a word of a process's arguments that is the mark reads as carrying it too (ps -E
+prints the environment after them): the value is the job's own, random, so a process whose arguments name it was handed
+it by the run. The environments are read once an end, at its first read, and on macOS in the same ps as the table. The
+interrupts are held off while the table is read and the tree signalled, since a second one - a hangup moments after a
+kill - would otherwise end the end itself. `_held_off` holds them around a call: blocked and put back by `_signal`'s own
+call, which changes the mask before it runs a handler due, the block inside the `try` that puts it back and that `try`'s
+body one call, so that a handler that raises anywhere in the hold leaves none of them blocked in the thread, for every
+program it starts after. A loop stays out of the `try` itself: CPython 3.14's exception table leaves out the backward
+jump an `if` with no `else` ends a loop's body with, where a handler's raise passes the `finally` by.
 
 A mask is a thread's own: a signal sent to the process goes to any thread that does not block it, and Python then runs
 its handler in the main thread wherever that is, inside the hold too. So in a process whose main thread takes this hold
@@ -254,7 +254,8 @@ def _killing(
 ) -> None:
     """pids stopped and killed on a thread of their own (_killed), started before anything is stopped, by whichever
     side claims the end first: where the thread cannot start, or a raise here comes before it has claimed it, nothing
-    is stopped and the kill goes out from here. What the thread raised is raised here once it has ended."""
+    is stopped and the kill goes out from here; a second raise before that kill leaves the tree running, unstopped. A
+    raise in the join waits for the thread too: what the thread raised is raised here once it has ended."""
     claim, raised = threading.Lock(), list[BaseException]()
     try:
         thread = threading.Thread(target=_killed, args=(claim, raised, find, pids, groups, spared), name="proc-end")
@@ -265,7 +266,13 @@ def _killing(
         if isinstance(error, RuntimeError) and "start new thread" in str(error):
             return
         raise
-    thread.join()
+    try:
+        thread.join()
+    except BaseException as error:
+        thread.join()
+        if raised:
+            raise error from raised[0]
+        raise
     if raised:
         raise raised[0]
 

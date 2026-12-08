@@ -87,7 +87,7 @@ HOLDS = {
     "end": (_end, proc.HELD, proc._held_off, (proc,)),
     "end_under": (_end_under, proc.HELD, proc._held_off, (proc,)),
     "end_left": (_end_left, proc.HELD, proc._held_off, (proc,)),
-    "cancel": (_cancel, proc.HELD, stop._killed, (stop._killed, proc)),
+    "cancel": (_cancel, (*proc.HELD, signal.SIGQUIT), stop._killed, (stop._killed, proc)),
     "run": (_run, attached.TAKEN, runs.run, (runs.run,)),
     "unstopped": (_unstopped, (signal.SIGTTOU,), live_region._unstopped, (live_region._unstopped,)),
 }

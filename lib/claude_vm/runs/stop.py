@@ -180,7 +180,7 @@ def _killed(job: jobs.Job, pid: int, remembered: dict[int, str]) -> None:
 
     held = _signal.pthread_sigmask(signal.SIG_BLOCK, ())
     try:
-        _signal.pthread_sigmask(signal.SIG_BLOCK, proc.HELD)
+        _signal.pthread_sigmask(signal.SIG_BLOCK, (*proc.HELD, signal.SIGQUIT))
         try:
             os.kill(pid, signal.SIGSTOP)
         except (ProcessLookupError, PermissionError):

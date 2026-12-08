@@ -553,13 +553,15 @@ def test_a_sigterm_end_stops_nothing_and_reads_the_table_once(tmp_path, monkeypa
         child.wait()
 
 
-def _kills(monkeypatch) -> list[str]:
-    """The thread each of an end's SIGKILLs goes out from, as it sends them."""
+def _kills(monkeypatch, stops: list[str] | None = None) -> list[str]:
+    """The thread each of an end's SIGKILLs goes out from, as it sends them; each SIGSTOP's in stops, given one."""
     sent, sends = [], processes._signal
 
     def recorded(pids, groups, signum, spared=frozenset()):
         if signum == signal.SIGKILL:
             sent.append(threading.current_thread().name)
+        elif signum == signal.SIGSTOP and stops is not None:
+            stops.append(threading.current_thread().name)
         sends(pids, groups, signum, spared)
 
     monkeypatch.setattr(processes, "_signal", recorded)
@@ -630,9 +632,10 @@ def test_a_kill_whose_thread_cannot_start_stops_nothing_and_kills_from_the_calle
 
 @pytest.mark.parametrize("where", ["the thread's making", "the thread's start", "the join"])
 def test_a_raise_before_the_kill_leaves_nothing_stopped(tmp_path, monkeypatch, where):
-    """review/code/A55-386.md L2, A55-388.md H1 and A55-389.md H2: a signal's handler that raises in the caller, where
-    Python runs it, before the kill's thread exists or while the caller waits on it, cuts the end short there: where
-    the thread never started, nothing was stopped and the caller kills; where it did, it stops and kills alone."""
+    """review/code/A55-386.md L2, A55-388.md H1, A55-389.md H2 and A55-390.md L1: a signal's handler that raises in the
+    caller, where Python runs it, before the kill's thread exists or while the caller waits on it, cuts the end short
+    there: where the thread never started, nothing was stopped and the caller kills; where it did, it stops and kills
+    alone, and the end raises once the thread has ended, SIGQUIT held off till then."""
     child = subprocess.Popen([sys.executable, "-c", FORKS, str(tmp_path)], process_group=0)
     made, start, join, table, reads = (
         threading.Thread.__init__,
@@ -665,6 +668,7 @@ def test_a_raise_before_the_kill_leaves_nothing_stopped(tmp_path, monkeypatch, w
         reads.append("ps")
         if len(reads) == 2 and joining.wait(5):
             signal.pthread_kill(caller, signal.SIGUSR1)
+            time.sleep(0.1)
         return table()
 
     previous = signal.signal(signal.SIGUSR1, handler)
@@ -680,10 +684,11 @@ def test_a_raise_before_the_kill_leaves_nothing_stopped(tmp_path, monkeypatch, w
         kills = _kills(monkeypatch)
         with pytest.raises(RuntimeError, match="a handler's raise") as raised:
             processes.end(child.pid)
-        for each in threading.enumerate():
-            if each.name == "proc-end":
-                each.join(10)
+        running = [each for each in threading.enumerate() if each.name == "proc-end"]
+        for each in running:
+            each.join(10)
         monkeypatch.undo()
+        assert running == []
         landed = {"the thread's making": "making", "the thread's start": "starting", "the join": "joined"}[where]
         assert landed in [entry.name for entry in raised.traceback]
         assert child.wait(timeout=10) == -signal.SIGKILL
@@ -698,19 +703,23 @@ def test_a_raise_before_the_kill_leaves_nothing_stopped(tmp_path, monkeypatch, w
             processes.end(pid)
 
 
-def test_a_raise_as_the_kill_s_thread_starts_leaves_the_end_to_that_thread(tmp_path, monkeypatch):
-    """review/code/A55-389.md H1: a handler's raise taken in the caller while the thread starts, once the thread has
-    claimed the end and stopped the tree (it reads the table again), sends no kill of the caller's: the thread's alone
-    goes out, after its reread, so nothing of a fork storm is left, nothing stopped, and nothing killed twice."""
+@pytest.mark.parametrize("first", ["the thread", "the caller"])
+def test_a_raise_as_the_kill_s_thread_starts_leaves_the_end_to_the_side_that_claimed_it(tmp_path, monkeypatch, first):
+    """review/code/A55-389.md H1 and A55-390.md M1: a handler's raise taken in the caller while the kill's thread
+    starts, once that thread exists, ends the tree from one side alone, the first to claim the end: the thread, once
+    it has stopped the tree and reads it again, whose kill alone goes out, so nothing of a fork storm is left; or
+    the caller, before the thread has, whose kill alone goes out and nothing is stopped. Nothing is left stopped or
+    killed twice."""
     child = subprocess.Popen([sys.executable, "-c", FORKS, str(tmp_path)], process_group=0)
-    start, table, reads, reread = threading.Thread.start, processes._table, [], threading.Event()
+    start, killed, table, reads = threading.Thread.start, processes._killed, processes._table, []
+    reread, raised_here = threading.Event(), threading.Event()
 
     def handler(*_):
         raise RuntimeError("a handler's raise")
 
     def starting(thread):
         start(thread)
-        if thread.name == "proc-end" and reread.wait(5):
+        if thread.name == "proc-end" and (first == "the caller" or reread.wait(5)):
             signal.raise_signal(signal.SIGUSR1)
 
     def read():
@@ -719,21 +728,32 @@ def test_a_raise_as_the_kill_s_thread_starts_leaves_the_end_to_that_thread(tmp_p
             reread.set()
         return table()
 
+    def held_back(*args):
+        raised_here.wait(5)
+        killed(*args)
+
     previous = signal.signal(signal.SIGUSR1, handler)
     try:
         _until(lambda: (tmp_path / "forking").exists(), "the child forking")
         monkeypatch.setattr(threading.Thread, "start", starting)
         monkeypatch.setattr(processes, "_table", read)
-        kills = _kills(monkeypatch)
+        if first == "the caller":
+            monkeypatch.setattr(processes, "_killed", held_back)
+        stops: list[str] = []
+        kills = _kills(monkeypatch, stops)
         with pytest.raises(RuntimeError, match="a handler's raise") as raised:
             processes.end(child.pid)
+        raised_here.set()
         for each in threading.enumerate():
             if each.name == "proc-end":
                 each.join(10)
         monkeypatch.undo()
-        assert "starting" in [entry.name for entry in raised.traceback] and kills == ["proc-end"]
-        assert child.wait(timeout=10) == -signal.SIGKILL
-        assert _stopped(tmp_path) == [] and _gone(tmp_path, child.pid) == []
+        assert "starting" in [entry.name for entry in raised.traceback]
+        assert child.wait(timeout=10) == -signal.SIGKILL and _stopped(tmp_path) == []
+        if first == "the thread":
+            assert kills == ["proc-end"] and stops and _gone(tmp_path, child.pid) == []
+        else:
+            assert kills == ["MainThread"] and stops == []
     finally:
         monkeypatch.undo()
         signal.signal(signal.SIGUSR1, previous)
