@@ -139,8 +139,6 @@ def _expected(home: Path, checkout: Path, python: str, *extra: str, env: dict | 
     return [
         f"--checkout={checkout}",
         f"--python={python}",
-        f"--just={shutil.which('just', path=path) or 'just'}",
-        f"--uv={shutil.which('uv', path=path) or 'uv'}",
         f"--path={path}",
         f"--home={home}",
         f"--data-home={home / '.local' / 'share'}",

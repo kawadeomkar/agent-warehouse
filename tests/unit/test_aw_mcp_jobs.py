@@ -252,12 +252,9 @@ class World:
     def args(self) -> list[str]:
         """The command line aw mcp registers, the stand-in its program."""
         fleet = paths.home(REPO)
-        reached = self.root / "bin" / "reached"
         return [
             f"--checkout={self.checkout}",
             f"--python={sys.executable}",
-            f"--just={reached}",
-            f"--uv={reached}",
             f"--path={self.path}",
             f"--home={self.home}",
             f"--program={self.program}",

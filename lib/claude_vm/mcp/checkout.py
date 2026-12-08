@@ -3,7 +3,7 @@ change anything from it; whether what the server runs changed since it started; 
 
 The settings and the vault live in one checkout, whose branch other sessions switch, so a run that changes something
 runs only on main with no tracked change, unless just mcp was given --any-branch (the branch guard). A pull, a branch
-or an edit changes the justfile, and with it the tools' schemas, or the server's own code, which it imported at its
+or an edit changes H2's table, and with it the tools' schemas, or the server's own code, which it imported at its
 start and each job's supervisor imports anew: every tool then answers "restart" rather than run a schema that no
 longer matches, or older code beside newer.
 """
@@ -61,9 +61,10 @@ def run_refusal(config: Config, at: Head) -> str:
     )
 
 
-# What the server runs, from the checkout: the justfile its tools are made from, tools/mcp, which a job's supervisor
-# runs anew, and the package, which the server imported at its start and a supervisor imports anew.
-RUNS = ("justfile", "tools/mcp", "lib/claude_vm")
+# What the server runs, from the checkout: tools/mcp, which a job's supervisor runs anew, and the package, which the
+# server imported at its start and a supervisor imports anew, H2's table its tools are made from among it
+# (lib/claude_vm/schema/words.py). Since the flip (K14) the justfile holds the repository's tasks alone, no tool's.
+RUNS = ("tools/mcp", "lib/claude_vm")
 
 
 def code(checkout: Path) -> str:
@@ -94,7 +95,7 @@ def changed_refusal(config: Config, at_start: str) -> str:
         return ""
     return (
         f"The checkout {config.checkout} changed since this server started (a pull, a branch, an edit): restart this "
-        "server with /mcp, so that it runs the checkout's code and its tools match the justfile again."
+        "server with /mcp, so that it runs the checkout's code and its tools match the checkout's again."
     )
 
 

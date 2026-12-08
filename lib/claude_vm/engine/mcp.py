@@ -232,8 +232,6 @@ def _arguments(asked: Asked, root: Path, python: str, environ: Mapping[str, str]
     words = [
         f"--checkout={root}",
         f"--python={python}",
-        f"--just={shutil.which('just', path=path) or 'just'}",
-        f"--uv={shutil.which('uv', path=path) or 'uv'}",
         f"--path={path}",
         f"--home={environ.get('HOME', '')}",
     ]

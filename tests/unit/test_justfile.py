@@ -535,6 +535,52 @@ def test_the_checks_hold_with_dependencies_switched_off(tmp_path: Path) -> None:
     assert "just vagrant takes one part, destroy" in _output(result)
 
 
+# Restored from 2.x (review 393, L5): checks of tools/check and configure.yml that ran no recipe of the product.
+def test_the_names_check_holds_the_json_whatever_reaches_it() -> None:
+    # The script's own check, behind the pattern: tools/check names.
+    for name in ('a"b', "a b", "a\\b", "", "-x", ",a"):
+        result = subprocess.run(
+            [str(REPO / "tools" / "check"), "names", name], capture_output=True, text=True, check=False
+        )
+        assert result.returncode != 0 and "VM names start with a letter or a digit" in result.stderr, name
+    assert subprocess.run([str(REPO / "tools" / "check"), "names", "alpha", "b-2.c-d,e"], check=False).returncode == 0
+
+
+SESSION_ID = "0a608ad8-1b2c-4d3e-8f90-123456789abc"
+SESSION_ERROR = "--session is a Claude Code session ID"
+BAD_SESSIONS = [
+    pytest.param(SESSION_ID.upper(), id="uppercase"),
+    pytest.param(SESSION_ID + "0", id="too-long"),
+    pytest.param(SESSION_ID[:-1], id="too-short"),
+    pytest.param("../" + SESSION_ID, id="path"),
+    pytest.param(SESSION_ID + "' -e 'x=1", id="quote"),
+    pytest.param(SESSION_ID + '"}', id="json"),
+    pytest.param("$(x)", id="command-substitution"),
+    pytest.param(SESSION_ID + "\nother", id="newline"),
+    pytest.param("-" * 36, id="dashes"),
+]
+
+
+@pytest.mark.parametrize("value", BAD_SESSIONS)
+def test_the_session_check_holds_the_json_whatever_reaches_it(value: str) -> None:
+    # The script's own check, behind the pattern: tools/check session.
+    result = subprocess.run(
+        [str(REPO / "tools" / "check"), "session", value], capture_output=True, text=True, check=False
+    )
+    assert result.returncode != 0 and SESSION_ERROR in result.stderr, value
+
+
+@pytest.mark.parametrize("value", [SESSION_ID, ""])
+def test_the_session_check_takes_a_session_id_or_none(value: str) -> None:
+    assert subprocess.run([str(REPO / "tools" / "check"), "session", value], check=False).returncode == 0
+
+
+def test_the_tags_are_configure_s_own() -> None:
+    configure = (REPO / "playbooks" / "configure.yml").read_text()
+    used = set(re.findall(r"tags: \[(\w+)\]", configure)) - {"always"}
+    assert used == set(_evaluate("configure_roles").split())
+
+
 # ---------------------------------------------------------------- where just was started ----
 
 

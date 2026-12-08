@@ -87,9 +87,9 @@ live := '"$bin/python" ' + quote(justfile_directory() / 'tools/live') + ' --log-
 # Where a run in parts keeps its state, but for the top task's name, its shell's PID - two runs started in one
 # second keep two - and .json: none without LIVE_DIR.
 live_state := if LIVE_DIR == '' { '' } else { absolute_path(LIVE_DIR) / stamp }
-# The roles configuration can be narrowed to (deploy --tags), as configure.yml
-# tags them, and the roles with a Molecule scenario of their own (test --role):
-# those, and the two that build the template and the VMs.
+# The roles configure.yml tags (test_justfile.py holds them to it), and the
+# roles with a Molecule scenario of their own (test --role): those, and the two
+# that build the template and the VMs.
 configure_roles := 'common vscode_server dev_tools claude_code github_projects tailscale'
 scenario_roles := configure_roles + ' proxmox_template proxmox_vm'
 # Every Molecule scenario, the longest first, as test --jobs starts them, so that the short ones fill in beside it:
@@ -132,7 +132,9 @@ help *RECIPE:
 [script]
 install LOCK='':
     {{ guard }}
-    cd {{ quote(STARTED_IN) }}
+    # aw install is started where just was; STARTED_IN is empty where a test names nowhere, and bash 5.3 refuses
+    # `cd ''` ("null directory"), which 5.2 took as staying put.
+    [ -z {{ quote(STARTED_IN) }} ] || cd {{ quote(STARTED_IN) }}
     if [ -n "$1" ]; then exec env PYTHON={{ quote(PYTHON) }} UV={{ quote(UV) }} {{ quote(AW) }} install --lock; fi
     env PYTHON={{ quote(PYTHON) }} UV={{ quote(UV) }} {{ quote(AW) }} install
     cd {{ quote(justfile_directory()) }}
