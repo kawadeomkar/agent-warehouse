@@ -708,18 +708,20 @@ control VM, this fleet's included, or one that cannot be read) is asked `Type <n
 leave it` (card J9, `_typed`), under what its marker says, what taking it takes it from (a machine is in one fleet at a
 time) and the same list of changes: its name alone is `typed`, a `y` is `yes`, which takes nothing, and anything else is
 as the run was asked; an agent's run is never asked, and a directory or a file in the marker's way asks nothing. The
-name typed takes the machine only where a read of its marker again at the answer gives the token the question was asked
-on (`_token`, the one seam where J6a's `adoption.token_of` is wired, review 381); otherwise its line says the marker
-changed, and the machine is decided again on the new read as the run was asked, with no second question. With no
-terminal only `--adopt` adopts or takes, and an agent's run is `agent`. Each decision's sentence is said for its machine
-first, a take's naming what it takes the machine from (the other fleet's ID, the control VM's, or the reader's reason)
-and by what (its name typed, or `--adopt`), a refusal's with its line; then a yes, `--adopt` or a take writes the marker
-`render` makes, the machine's name, today's date, this fleet's ID and `controller=none`, by J5's write under sudo with
-the VMs' password; a write that fails is named and that machine skipped. A machine the start stops (refused, not
-reached, or its write failed) has its end, failed, so that the run's summary counts it. What was decided (`Decided`: the fleet, each marker as read,
-how each was asked) goes with the run, and every later changing read keeps only what it changes or adopts
+name typed, spaces and tabs alone trimmed around it, or J7's `y`, takes the machine only where a read of its marker
+again at the answer gives the token the question was asked on (`_token`, the one seam where J6a's `adoption.token_of` is
+wired, reviews 381 and 382); otherwise its line says the marker changed while the question was asked, and the machine is
+decided again on the new read as the run was asked, with no second question. With no terminal only `--adopt` adopts or
+takes, and an agent's run is `agent`. Each decision's sentence is said for its machine first, a take's naming what it
+takes the machine from (the other fleet's ID, the control VM's, or the reader's reason) and by what (its name typed, or
+`--adopt`), a refusal's with its line; then a yes, `--adopt` or a take writes the marker `render` makes, the machine's
+name, today's date, this fleet's ID and `controller=none`, by J5's write under sudo with the VMs' password; a write that
+fails is named, the machine said not taken, and skipped. A machine the start stops (refused, not reached, or its write
+failed) has its end, failed, so that the run's summary counts it. What was decided (`Decided`: the fleet, each marker as
+read, how each was asked) goes with the run, and every later changing read keeps only what it changes or adopts
 (`adoption.kept`, which keeps every VM): the decision is made once, at the start, so a take by another fleet while the
-run configures does not stop it, and two fleets that write one machine's marker in the same second leave the last write.
+run configures does not stop it, and two fleets that write one machine's marker between one's read again and its write
+leave the last write.
 For a listed machine the template and the provision say it has nothing to create, and its configure is G4's and G9's
 under its profile, as its own account, with its own settings (`machines/<name>` among them) and the VMs' password for
 sudo: no record, no claim, no Proxmox (`Configuring._machine`). Its sign-ins, its Tailscale and its alias are cards
@@ -730,7 +732,8 @@ or where that is done, `run_exit` of the machines' decisions, a refused machine 
 ends 143 with its lock free, Enter refuses, `y` adopts and configures in one command, and for another fleet's machine
 the same stop, Enter and a `y` leave it, its name piped asks nothing, and its name typed takes and configures it; with no
 terminal a piped `y` is none, `--adopt` adopts, and a second deploy asks nothing; and in its process `--adopt`'s four
-markers, two fleets taking one machine in turn, each answer to the typed name's question, an agent's run and `--adopt`
+markers, two fleets taking one machine in turn, each answer to the typed name's question and a marker changed while
+either question waits, an agent's run and `--adopt`
 refused what only the name takes, and a second account's fleet told that taking the machine takes it from the first.
 
 **The route to the machines: `routes.py`.** A run settles how it reaches its host's machines once, and every

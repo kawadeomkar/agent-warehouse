@@ -13,7 +13,8 @@ markers). In this process, `adopting` with --adopt and no terminal: a machine wi
 holds with no controller taken, one a controller holds and one unreadable refused (3); then two fleets take one machine
 from each other in turn, each saying its line (M-9 section 3.4). In this process at a terminal (J9), each answer to the
 typed name's question: the name takes another fleet's marker, an unreadable one and this fleet's that names a
-controller, each line said before the write; Enter and a y leave one; a directory at the name asks nothing. With no
+controller, each line said before the write; Enter, a y, the name in capitals or with a control key leave one; a
+marker changed while the name's or J7's y question waits is decided again; a directory at the name asks nothing. With no
 terminal, an agent's run is refused each of those markers with no --adopt in its words, --adopt a controller's and an
 unreadable one, and a fleet that reaches the machine as a second account is told that taking it takes it from the
 first (point 24). Through `aw deploy pi` from an interactive shell: a question stopped (Ctrl-Z) and killed ends 143
@@ -63,6 +64,7 @@ from claude_vm.ssh import runner
 OTHER = "0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0"
 CONTROLLER = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
 THIRD = "5d6c7b8a-9f0e-4d1c-8b2a-3f4e5d6c7b8a"
+TYPED = adoption.Asked.TYPED
 QUESTION = b"Adopt pi into this fleet?"
 OWNER = (os.getuid(), os.getgid())
 # ---------------------------------------------------------------- in this process ----
@@ -308,17 +310,21 @@ TAKE = "Type {name} to take it, or press Enter to leave it"
 def test_at_a_terminal_the_typed_name_alone_takes_each_marker_it_is_asked_for_after_the_line_that_says_from_what(
     made, job, engine_guard, monkeypatch
 ) -> None:
-    # Card J9, in this process, each answer a person types: another fleet's machine taken by its name, and left by
-    # Enter and by a y (only the name counts); an unreadable marker taken by its name; this fleet's marker that names a
-    # controller taken back to controller none; a directory at the marker's name asks nothing and is named for removal.
-    # Each take's line, which says what it takes the machine from, is said before its marker is written. A marker
-    # another fleet wrote while the question was up is not taken by the name typed (the question's token, review 381).
-    machines = _listed(made, "pi", "nas", "box", "old", "held", "gone", "swap")
+    # Card J9, in this process, each answer a person types: another fleet's machine taken by its name (spaces and tabs
+    # around it trimmed), and left by Enter, a y, the name in capitals, the name with a control key (VT) after it and
+    # with a Unicode space before it (review 382, M3 and L4); an unreadable marker taken by its name; this fleet's
+    # marker that names a controller taken back to controller none; a directory at the marker's name asks nothing and
+    # is named for removal; a machine with no marker adopted on J7's y. Each line, which says what it takes the machine
+    # from, is said before its marker is written (on the y's road too). A marker written while either question waits
+    # is not taken by the answer and is decided again as the run was asked: another fleet's made a third's, another
+    # fleet's removed (not adopted by the name, as a y would), and a marker written while the y waits (review 382, H1).
+    named = ("pi", "nas", "box", "old", "held", "gone", "swap", "vanish", "caps", "ctl", "nbsp", "fresh", "late")
+    machines = _listed(made, *named)
     engine_guard.first_on_path(made.root / SSH_FOLDER)
     _stood(monkeypatch, machines)
     mine = _fleet_id()
     ours = f"adopted as held on 2026-12-01\nfleet={mine}\n".encode() + HELD_BY
-    others = {name: _three(name, OTHER) for name in ("pi", "nas", "box", "swap")}
+    others = {name: _three(name, OTHER) for name in ("pi", "nas", "box", "swap", "vanish", "caps", "ctl", "nbsp")}
     _planted(machines, **others, old=UNKNOWN, held=ours)
     _marker(machines["gone"]).mkdir(parents=True)
     heard: list[jobs.Event] = []
@@ -333,38 +339,63 @@ def test_at_a_terminal_the_typed_name_alone_takes_each_marker_it_is_asked_for_af
         return await writing(job, target, *args, **more)
 
     monkeypatch.setattr(marker, "write", watched)
-    typed = {"pi": "pi", "nas": "", "box": "y", "old": "old", "held": "held", "swap": "swap"}
+    typed = {
+        "pi": " pi\t",
+        "nas": "",
+        "box": "y",
+        "old": "old",
+        "held": "held",
+        "swap": "swap",
+        "vanish": "vanish",
+        "caps": "CAPS",
+        "ctl": "ctl\x0b",
+        "nbsp": "\u00a0nbsp",
+        "fresh": "y",
+        "late": "y",
+    }
+    meanwhile = {
+        "swap": lambda at: at.write_bytes(_three("swap", THIRD)),
+        "vanish": lambda at: at.unlink(),
+        "late": lambda at: _planted(machines, late=_three("late", OTHER)),
+    }
     questions: dict[str, str] = {}
 
     async def answered(ctx, question, default, *_, machine=None, **__):
         name = names[machine]
         questions[name] = question
-        if name == "swap":
-            _marker(machines[name]).write_bytes(_three(name, THIRD))
-        assert default == ""
+        assert default == ("n" if name in ("fresh", "late") else "")
+        if name in meanwhile:
+            meanwhile[name](_marker(machines[name]))
         return typed[name]
 
     monkeypatch.setattr(ask, "ask", answered)
     started = _adopting(job, mine, *machines, terminal=True)
     assert sorted(questions) == sorted(typed)
     for name, question in questions.items():
-        assert question.endswith("\n" + TAKE.format(name=name)) and "  - " in question, question
+        last = "Adopt {name} into this fleet? [y/N]" if name in ("fresh", "late") else TAKE
+        assert question.endswith("\n" + last.format(name=name)) and "  - " in question, question
     assert f"fleet {OTHER}, controller none" in questions["pi"] and mine in questions["pi"], questions["pi"]
     assert f"A machine is in one fleet at a time: taking it takes it from fleet {OTHER}" in questions["nas"]
+    assert "but for one with --adopt, which takes it back" in questions["nas"], questions["nas"]
     assert f"controller {CONTROLLER}" in questions["held"] and "(content)" in questions["old"]
     decisions = dict(zip(machines, started.decisions, strict=True))
     taken = [name for name, decision in decisions.items() if decision.outcome is adoption.Outcome.ADOPT]
-    assert taken == ["pi", "old", "held"], {name: each.sentence for name, each in decisions.items()}
-    assert {name: started.decided.asked[name] for name in taken} == dict.fromkeys(taken, adoption.Asked.TYPED)
+    assert taken == ["pi", "old", "held", "fresh"], {name: each.sentence for name, each in decisions.items()}
+    how = {name: started.decided.asked[name] for name in taken}
+    assert how == {"pi": TYPED, "old": TYPED, "held": TYPED, "fresh": adoption.Asked.YES}
     assert adoption.run_exit(started.decisions, failed=started.failed) == EXITS["machine_refused"]
     for name in taken:
         assert _marker(machines[name]).read_bytes() == _three(name, mine), name
-    assert all(_marker(machines[name]).read_bytes() == others[name] for name in ("nas", "box"))
-    assert _marker(machines["swap"]).read_bytes() == _three("swap", THIRD)
-    stale = (
-        "swap: its marker changed while the question was asked, so the name typed takes nothing; it is decided again."
-    )
-    assert stale in _reports(heard) and f"fleet {THIRD}" in decisions["swap"].sentence, decisions["swap"].sentence
+    left = ("nas", "box", "caps", "ctl", "nbsp")
+    assert all(_marker(machines[name]).read_bytes() == others[name] for name in left)
+    assert [decisions[name].state for name in left] == [adoption.State.OTHER] * len(left)
+    assert _marker(machines["swap"]).read_bytes() == _three("swap", THIRD) and not _marker(machines["vanish"]).exists()
+    assert _marker(machines["late"]).read_bytes() == _three("late", OTHER)
+    stale = "{}: its marker changed while the question was asked, so the answer takes nothing; it is decided again."
+    assert all(stale.format(name) in _reports(heard) for name in meanwhile), _reports(heard)
+    assert f"fleet {THIRD}" in decisions["swap"].sentence, decisions["swap"].sentence
+    assert decisions["vanish"].state is adoption.State.ABSENT, decisions["vanish"].sentence
+    assert f"fleet {OTHER}" in decisions["late"].sentence and mine in decisions["late"].sentence
     assert _marker(machines["gone"]).is_dir() and sorted(written_after) == sorted(taken)
     assert [_writes(machines[name]) > 0 for name in machines] == [name in taken for name in machines]
     assert written_after == {
@@ -372,11 +403,21 @@ def test_at_a_terminal_the_typed_name_alone_takes_each_marker_it_is_asked_for_af
         "old": f"old: taken into this fleet, {mine} (its name typed), from a marker that could not be read (content).",
         "held": f"held: taken from fleet {mine}, controller {CONTROLLER} (its name typed), into this fleet, {mine},"
         " controller none.",
+        "fresh": f"fresh: adopted into this fleet, {mine}: it carried no marker.",
     }
     assert decisions["nas"].sentence.endswith("type nas when it asks.") and "A y" not in decisions["nas"].sentence
     assert "A y does not take it: a machine is in one fleet at a time" in decisions["box"].sentence
     gone = decisions["gone"]
     assert gone.question is adoption.Question.REFUSED and "Remove that by hand" in gone.sentence, gone.sentence
+
+
+def test_a_typed_line_keeps_every_character_but_the_spaces_and_tabs_around_it() -> None:
+    # Review 382, L4: the terminal's line, as runs/ask.py reads it, loses only spaces, tabs and its end, so that a
+    # control key typed after a machine's name (Ctrl-K, Ctrl-]) or a Unicode space is no name.
+    assert ask.trimmed(" \tpi\t \n") == "pi"
+    assert [ask.trimmed(f"pi{key}\n") for key in ("\x0b", "\x0c", "\x1d", "\u00a0")] == [
+        f"pi{key}" for key in ("\x0b", "\x0c", "\x1d", "\u00a0")
+    ]
 
 
 def test_no_unattended_run_and_no_agent_gets_past_what_the_typed_name_takes_and_a_second_account_is_told_point_24(
@@ -505,6 +546,11 @@ def test_at_a_terminal_another_fleet_s_machine_is_taken_by_its_typed_name_alone(
     # Card J9, from an interactive shell, as M-9 section 3.1 runs it (another fleet's marker on pi, this fleet naming
     # it): the name's question stopped (Ctrl-Z) and killed ends 143 with its lock free; Enter, and a y, each leave pi
     # (3); the name piped on standard input asks nothing and leaves it (3); the name typed takes it and configures it.
+    # Each run past three alone catches (review 382, L6): the stop and kill, the name's question not ending at a
+    # SIGTERM while it is stopped, or its lock kept; Enter, an Enter that the terminal's line hands back as other than
+    # the question's empty default; the y, a y read at the terminal with its line's end taken for the name; the name
+    # piped, a run whose standard input is no terminal asked the question and taken by what it reads there; the name
+    # typed, a take that the run's later changing reads (`kept`) drop, so that pi is never configured.
     pi = _listed(made, "pi")["pi"]
     _planted({"pi": pi}, pi=_three("pi", OTHER))
     given = _given({"pi": pi}, _play(tmp_path))
@@ -570,7 +616,8 @@ def test_with_no_terminal_a_write_that_fails_and_a_machine_not_reached_are_named
     finally:
         lib.chmod(0o755)
     assert ran.returncode == EXITS["failed"], said[-3000:]
-    assert "pi: its marker could not be written, so nothing was changed on it:" in said, said[-3000:]
+    unwritten = "pi: its marker could not be written, so it was not taken into this fleet and nothing was changed"
+    assert unwritten in said, said[-3000:]
     assert "nas: not reached, so nothing was changed on it:" in said, said[-3000:]
     assert not any(_marker(one).exists() for one in machines.values())
     ran_parts = [(one.name, part) for one in machines.values() for part in system.PARTS if _touched(one, part)]

@@ -85,14 +85,16 @@ TAKE = (
 )
 TAKES = {
     adoption.State.OTHER: "A machine is in one fleet at a time: taking it takes it from fleet {fleet}, whose runs"
-    " refuse {name} from then on.",
+    " refuse {name} from then on, but for one with --adopt, which takes it back.",
     adoption.State.CONTROLLER: "Taking it takes it from that control VM, which refuses {name} from then on.",
     adoption.State.UNREADABLE: "Taking it replaces what stands at its marker's name.",
 }
 ADOPTED = adoption.Outcome.ADOPT
 NOT_REACHED = "{name}: not reached, so nothing was changed on it: {why}"
-NOT_WRITTEN = "{name}: its marker could not be written, so nothing was changed on it: {why}"
-STALE = "{name}: its marker changed while the question was asked, so the name typed takes nothing; it is decided again."
+NOT_WRITTEN = (
+    "{name}: its marker could not be written, so it was not taken into this fleet and nothing was changed on it: {why}"
+)
+STALE = "{name}: its marker changed while the question was asked, so the answer takes nothing; it is decided again."
 NO_WINDOW = (
     "error: --project is the folder the editor's window opens at the end of the deploy, and deploy_code is false, so"
     " this deploy opens none. Leave --project out, or open the folder afterwards with {code}."
@@ -429,22 +431,22 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
         if asking and first.question in (adoption.Question.YES, adoption.Question.NAME):
             changing = configure.changes(host, target, asked.configuring.system_parts)
             listed = "\n".join(f"  - {each}" for each in changing)
+            shown = _token(read)
             if first.question is adoption.Question.NAME:
-                shown = _token(read)
                 given = await _typed(ctx, fleet_id, read, target, way, listed)
-                if given is adoption.Asked.TYPED:
-                    now = await marker.read(ctx.job, at, env=env)
-                    if isinstance(now, marker.NotReached):
-                        _stopped(ctx, target.identity, NOT_REACHED.format(name=target.name, why=now.why))
-                        failed += 1
-                        continue
-                    if _token(now) != shown:
-                        report.say(ctx, target.identity, "vm", STALE.format(name=target.name), "")
-                        read, given = now, way
             else:
                 question = ADOPT.format(name=target.name, path=marker.PATH, changes=listed)
                 answer = await ask.ask(ctx, question, NO, machine=target.identity)
                 given = adoption.Asked.YES if str(answer).strip().casefold() in YES else way
+            if given in (adoption.Asked.TYPED, adoption.Asked.YES):
+                now = await marker.read(ctx.job, at, env=env)
+                if isinstance(now, marker.NotReached):
+                    _stopped(ctx, target.identity, NOT_REACHED.format(name=target.name, why=now.why))
+                    failed += 1
+                    continue
+                if _token(now) != shown:
+                    report.say(ctx, target.identity, "vm", STALE.format(name=target.name), "")
+                    read, given = now, way
         decision = adoption.decide(fleet_id, read, given, machine=target.name)
         if decision.sentence:
             again = line("deploy", {"names": [target.name]}, refused=False, host_flag="")
@@ -474,22 +476,23 @@ async def _typed(
     changes: str,
 ) -> adoption.Asked:
     """How the person at the terminal answered TAKE, which lists changes, for target, whose marker the typed name's
-    question takes: typed for its name alone, yes for a y (which takes nothing), else way (§16.4)."""
+    question takes: typed for its name alone, spaces and tabs around it, yes for a y (which takes nothing), else way
+    (§16.4)."""
     from ..runs import ask
 
     takes = TAKES[adoption.state_of(fleet_id, read)].format(fleet=getattr(read, "fleet", ""), name=target.name)
     held = adoption.status_line(fleet_id, read, machine=target.name)
     question = TAKE.format(held=held, takes=takes, path=marker.PATH, changes=changes, name=target.name)
-    answer = str(await ask.ask(ctx, question, "", machine=target.identity)).strip()
+    answer = str(await ask.ask(ctx, question, "", machine=target.identity)).strip(" \t")
     if answer == target.name:
         return adoption.Asked.TYPED
     return adoption.Asked.YES if answer.casefold() in YES else way
 
 
 def _token(read: marker.Absent | marker.Fields | marker.Unreadable) -> object:
-    """The typed name's question's token: taken of the read the question shows, and of a read again at the answer,
-    which takes the machine only where the two are equal (§16.4). The read itself; J6a's adoption.token_of takes its
-    place."""
+    """A question's token: taken of the read the question shows, and of a read again at an answer that would take the
+    machine (the name, or a y), which takes it only where the two are equal (§16.4). The read itself; J6a's
+    adoption.token_of takes its place."""
     return read
 
 
