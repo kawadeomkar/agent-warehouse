@@ -1211,11 +1211,15 @@ def _start(script: Path, *args: str) -> tuple[subprocess.Popen, int]:
     return server, int(said)
 
 
-def _stop(server: subprocess.Popen) -> None:
-    """End a fake _start started, and close the pipes it was given: left to the collector, each is a ResourceWarning."""
+def _stop(server: subprocess.Popen, within: float = 10) -> None:
+    """End a fake _start started, killed where it outlives within seconds, and close the pipes it was given: left to the
+    collector, each is a ResourceWarning."""
     server.terminate()
     try:
-        server.wait(timeout=10)
+        server.wait(timeout=within)
+    except subprocess.TimeoutExpired:
+        server.kill()
+        server.wait()
     finally:
         server.stdout.close()
         server.stderr.close()
