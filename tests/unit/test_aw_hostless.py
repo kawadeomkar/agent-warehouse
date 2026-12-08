@@ -316,9 +316,11 @@ def test_status_reads_and_login_refuses_a_machine_of_a_fleet_with_no_host(fake) 
     off = ("--set", "login_desktop=false", "--set", "claude_code_remote_control=false")
     ran = run_aw("login", "pi", "--only", "claude", *off, home=where.root, first_on_path=(first,), timeout=180)
     said = " ".join((ran.stdout + ran.stderr).split())
-    # A listed machine's sign-ins are J10's: until then login refuses it, here as in a fleet with a host.
-    assert ran.returncode == EXITS["refused"] and "the fleet has no host" not in said, said
-    assert "error: pi is a machine machines.yml lists, and login reaches the fleet's VMs alone:" in said, said
+    # Since J10 login signs a listed machine in, against no host where it names machines alone; pi, not adopted, is
+    # refused by its marker before anything of its sign-ins is read, here as in a fleet with a host.
+    assert ran.returncode == EXITS["machine_refused"] and "the fleet has no host" not in said, said
+    assert "pi: it carries no marker, so it is not adopted into this fleet" in said, said
+    assert "To adopt it, run aw deploy pi at a terminal and answer y" in said, said
     assert len(fake.calls()) == sent
 
 

@@ -455,12 +455,6 @@ def changes(host: fleet.Host, target: fleet.Target, parts: Sequence[str]) -> tup
     return (*(text.format(user=target.user) for text in (*CHANGES, *some)), *turned)
 
 
-def own_values(host: fleet.Host, target: fleet.Target) -> Mapping[str, overrides.Value]:
-    """The settings target is configured and signed in under: the host's for a VM; a listed machine's resolved for it,
-    the run's values and its own under machines/<its name> among them (§16.10)."""
-    return host.values if target.kind != fleet.MACHINE else listed_settings(host, target)
-
-
 def flag_of(host: fleet.Host, target: fleet.Target) -> str:
     """The host's flag a line names target with: none for a listed machine, which no host reaches and whose lines
     listed_refusal refuses with --host."""

@@ -190,9 +190,9 @@ def pages(settings: Mapping[str, object], secrets: Mapping[str, object]) -> tupl
 
 
 def _own_pages(host: fleet.Host, target: fleet.Target) -> tuple[str, ...]:
-    """The pages a listed machine's sign-ins open, by its own settings (configure.own_values) and the secrets it is
+    """The pages a listed machine's sign-ins open, by its own settings (configure.listed_settings) and the secrets it is
     handed (configure.own_secrets), which hold no Tailscale key (§16.4)."""
-    values = {name: value.value for name, value in configure.own_values(host, target).items()}
+    values = {name: value.value for name, value in configure.listed_settings(host, target).items()}
     return pages(values, configure.own_secrets(host, target))
 
 

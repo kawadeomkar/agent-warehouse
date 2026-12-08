@@ -85,10 +85,11 @@ def test_what_only_a_vm_takes_is_refused_of_a_listed_machine_by_name(verb, value
         assert sentence.endswith((f"{line} without it", line)), sentence
     if verb == "release":
         assert sentence.endswith(" destroy alpha"), sentence
-    if verb in ("code", "login"):
-        # Review 379's low 3: since J7 a listed machine is adopted, by deploy alone.
+    if verb == "code":
+        # Review 379's low 3: since J7 a listed machine is adopted, by deploy alone, and since J10 signed in by login.
         name = values.get("name") or values["names"][0]
-        assert f" deploy {name} adopts and configures it, " in sentence and "until" not in sentence, sentence
+        assert f" deploy {name} adopts and configures it, aw login {name} signs it in, " in sentence, sentence
+        assert "until" not in sentence, sentence
     if values.get("adopt"):
         # Review 379's low 4: --adopt beside no listed name is refused, never dropped unsaid.
         assert sentence.endswith(" deploy alpha does"), sentence

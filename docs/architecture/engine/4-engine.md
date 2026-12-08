@@ -552,13 +552,13 @@ answers, `sudo -n true` first, then, only where it asks a password and one is he
 holds", a `!!` where none is held, since `sudo -n` says the same words for a password rule and for no right at all, and
 a `!!` where sudo refuses the one held; and what the marker says, `adoption.status_line`'s sentence with the way out of
 `decide`'s, a note for no marker and a `!!` for another fleet's, a controller's or one that cannot be read. Every call
-is a read. A `deploy` whose every name is a listed machine (`fleet.every_listed`), in any fleet, reaches no
-Proxmox host: it resolves the settings for `machines` and opens the fleet with `fleet.open_machines` (16.9), whose route
+is a read. A `deploy` or a `login` (card J10) whose every name is a listed machine (`fleet.every_listed`), in any
+fleet, reaches no Proxmox host, and GitHub's count reads no pool there: it resolves the settings for `machines` and opens the fleet with `fleet.open_machines` (16.9), whose route
 is direct (`routes.py`'s `_direct`). `tests/unit/test_aw_hostless.py` holds it: the refusals and the marker's lines in
 this process, the four `sudo` lines against F30's stand-in machines, `NoHost` raising on every request, the token's
 variable refused, and `init --check` with no host and no machine (the host's `--` line) and with `fleet/hosts` a file
 (a `--` line); through `tools/aw`, `init --no-prompt --machines`, then `init --check`, `deploy --adopt` and `status` of
-a stand-in machine, `login`'s refusal of it, and at a terminal the first question stopped and killed (143), then
+a stand-in machine, `login`'s refusal of it while it is not adopted (J6's, exit 3), and at a terminal the first question stopped and killed (143), then
 answered machines; and in a fleet with a host against the fake Proxmox, `init --machines` refused, then `deploy --adopt`
 and `status` of a listed machine, the fake's requests counted before and after, unchanged.
 
@@ -1762,7 +1762,7 @@ and adopts none, so only a marker of this fleet's lets it in, and every other ma
 the `aw deploy <machine>` line, its end failed; one not reached is said with the line that signs it in later. The run's
 changing read keeps what that decided (`adoption.kept`), and its status, where the queue's is done, is `run_exit` of
 the decisions (3 for a refusal, 2 for one not reached). The queue reaches a listed machine as configure does, never
-asking whether it runs, under its own settings (`configure.own_values`: `machines/<name>` and the run's) and with no
+asking whether it runs, under its own settings (`configure.listed_settings`: `machines/<name>` and the run's) and with no
 host's flag in its lines (`listed_refusal`'s line for `--host` beside one keeps `--only`); the bare `aw login` reads the
 pool's VMs alone. In `deploy`'s chain an adopted machine that configured goes into the same queue after the VMs', and
 one whose configure failed does not; the opening counts each machine's pages by its own settings and the secrets it is

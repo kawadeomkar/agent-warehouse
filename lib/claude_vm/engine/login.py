@@ -26,7 +26,7 @@ from ..ssh import runner
 from ..text import one_line
 from ..vendors.transport import TransportError
 from . import adoption, claims, fleet, report, routes
-from .configure import SUDO, flag_of, own_values, settings_of
+from .configure import SUDO, flag_of, listed_settings, settings_of
 
 if TYPE_CHECKING:
     from ..runs.attached import Context
@@ -403,12 +403,13 @@ async def reach(
 def targets(
     run: Context, host: fleet.Host, reached: Sequence[tuple[fleet.Target, runner.Target]], attended: bool
 ) -> list[Target]:
-    """Each reached machine as the queue's Target: its step Context, under its own settings (configure.settings_of of
-    configure.own_values, a listed machine's resolved for it), no sign-in following, as its account, its sudo the
-    machine's own, asking the run's password where it must."""
+    """Each reached machine as the queue's Target: its step Context, under its own settings (configure.settings_of: the
+    host's for a VM, configure.listed_settings for a listed machine), no sign-in following, as its account, its sudo
+    the machine's own, asking the run's password where it must."""
     made = []
     for target, runner_target in reached:
-        settings = {**settings_of(host, target, own_values(host, target)), "claude_code_sign_in_follows": False}
+        own = listed_settings(host, target) if target.kind == fleet.MACHINE else None
+        settings = {**settings_of(host, target, own), "claude_code_sign_in_follows": False}
         password = remote.Password(lambda: host.password)
         ctx = step.Context(
             run.job, runner_target, target.identity, settings, dict(host.environ), run.cancelled, None, SUDO, password
@@ -641,9 +642,9 @@ async def _report(
 
 
 def run(given: Any, **values: object) -> int:
-    """login's handler (words.py's row): the run, under each named machine's lock, or none for the report. The exit
-    status: 0 where every machine was signed in or read, 1 for a refusal before the run, 2 where one failed, 130 for a
-    run a person cancelled."""
+    """login's handler (words.py's row): the run, under each named machine's lock, or none for the report, against no
+    Proxmox host where every name is a listed machine (fleet.open_machines, card J14). The exit status: 0 where every
+    machine was signed in or read, 1 for a refusal before the run, 2 where one failed, 130 for a run cancelled."""
     only = str(values.get("only") or "") or None
     environ = dict(os.environ)
     asked_names = values.get("names") or ()
@@ -657,19 +658,20 @@ def run(given: Any, **values: object) -> int:
         if machine is not None:
             return _refused(machine)
         listed = fleet.listed_names(home, names) if names else ()
-        reached = hosts.reach(layout, model.Request(host=str(values.get("host") or ""), names=names))
-        many = layout.many()
-        for note in reached.notes:
+        alone = fleet.every_listed(home, names)
+        reached = None if alone else hosts.reach(layout, model.Request(host=str(values.get("host") or ""), names=names))
+        many = reached is not None and layout.many()
+        for note in reached.notes if reached is not None else ():
             print(f"warning: {note.text}" if note.level == "warning" else note.text, file=sys.stderr)
+        host_name = fleet.LISTED if reached is None else reached.host.name
         given_values = overrides.run_values(words, secrets=(), environ=environ)
-        settings = overrides.resolve(home, reached.host.name, given_values, environ=environ)
+        settings = overrides.resolve(home, host_name, given_values, environ=environ)
     except (hosts.Refused, overrides.Refused, paths.Refused, fleet.Refused, ValueError) as error:
         return _refused(str(error))
 
     from .. import runs
     from ..runs import ask, detached, live, locks, textlog
 
-    host_name = reached.host.name
     spelled = {name.lower(): name for name in listed}
     away = getattr(given, "detached_run", False) is True
     starter = detached.starter() if away else {"kind": "terminal"}
@@ -700,7 +702,10 @@ def run(given: Any, **values: object) -> int:
             host=host_name,
         )
         try:
-            host = await asyncio.to_thread(fleet.open_for_run, home, reached, words, environ, aside=view.aside)
+            if reached is None:
+                host = await asyncio.to_thread(fleet.open_machines, home, words, environ, aside=view.aside)
+            else:
+                host = await asyncio.to_thread(fleet.open_for_run, home, reached, words, environ, aside=view.aside)
         except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused) as error:
             return _refused(fleet.sentence(error))
         with host:

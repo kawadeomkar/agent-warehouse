@@ -234,7 +234,7 @@ def test_a_machine_is_handed_no_tailscale_key_its_lines_name_no_host_and_its_fla
 
 
 def test_github_s_count_takes_in_every_listed_machine_whose_gh_may_hold_a_device_login(monkeypatch) -> None:
-    host = SimpleNamespace(home="home")
+    host = SimpleNamespace(home="home", proxmox=True)
     reads: list[tuple[tuple[str, ...], bool]] = []
 
     def requested(host, names, *, change):
@@ -262,6 +262,11 @@ def test_github_s_count_takes_in_every_listed_machine_whose_gh_may_hold_a_device
     mixed = asyncio.run(signin_github.GitHub(host, SimpleNamespace(targets=targets)).counted())
     pi = login.Target("pi", EVERY[0].identity, None, None, "", EVERY[0])  # type: ignore[arg-type]
     assert signin_github._apart(mixed, pi) == {"pi (VM)": None, "nas (machines.yml)": "nas: no key filed"}
+    reads.clear()
+    monkeypatch.setattr(fleet, "requested", requested)
+    alone = SimpleNamespace(home="home", proxmox=False)
+    assert asyncio.run(signin_github.GitHub(alone, SimpleNamespace(targets=targets)).counted()) == pool
+    assert reads == [(("pi", "nas"), False)], reads
 
 
 @pytest.mark.parametrize("unlisted", [False, True], ids=["P7: three machines' read refused", "machines.yml unread"])
@@ -291,7 +296,7 @@ def test_a_flow_is_asked_whenever_github_s_count_cannot_read_the_listed_machines
     monkeypatch.setattr(fleet, "elsewhere", lambda host: SimpleNamespace(running=(), unread=()))
     monkeypatch.setattr(fleet, "listed_names", listed_names)
     monkeypatch.setattr(ask, "terminal", lambda: None)
-    host = SimpleNamespace(home=None, host_flag="")
+    host = SimpleNamespace(home=None, host_flag="", proxmox=True)
     provider = signin_github.GitHub(host, SimpleNamespace(targets=targets), show=shown.append)  # type: ignore[arg-type]
     alpha = login.Target("alpha", made.identity, gh_ctx(job, made), GhRun(job), "", SimpleNamespace(kind="vm"))
     assert asyncio.run(provider.attend(alpha)) == login.Ended(login.SKIPPED)
@@ -323,7 +328,7 @@ def test_deploy_signs_in_the_adopted_machines_that_configured_after_the_vms_coun
     monkeypatch.setattr(adoption, "kept", lambda decided, targets: tuple(targets))
     monkeypatch.setattr(login, "queue", queue)
     values = {name: SimpleNamespace(value=value) for name, value in own.items()}
-    monkeypatch.setattr(configure, "own_values", lambda host, target: values)
+    monkeypatch.setattr(configure, "listed_settings", lambda host, target: values)
     run = Run()
     host = _host(vpn="none", github_auth=False, deploy_code=False)
     host.secrets = {"anthropic_api_key": Secret("k"), tailscale.SECRET: Secret(CANARY)}

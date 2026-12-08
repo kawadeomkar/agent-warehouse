@@ -38,7 +38,6 @@ UNNAMED = "it runs with no name, and a machine is reached by its name, so it cou
 ELSEWHERE = "{host} is another host of the fleet, and this run does not read the gh of its machines"
 UNLISTED = "{host} could not be read, so which of its machines run is not known: {why}"
 LISTED = "the machines machines.yml lists"
-Counted = runner.Target | str | None
 MACHINE_KEY = "{name} (machines.yml)"
 UNCOUNTED = "machines.yml could not be read, so how many machines it lists is not known, and this count may be short."
 LATE = "{name} is signed in to GitHub, but configuring its repositories failed: {why} {deploy} does it again."
@@ -73,7 +72,9 @@ def _login(target: login.Target) -> Line:
     return Line("login", {"names": [target.name], "only": NAME}, host_flag=target.host_flag)
 
 
-def _apart(pool: Mapping[str, Counted], target: login.Target) -> Mapping[str, Counted]:
+def _apart(
+    pool: Mapping[str, runner.Target | str | None], target: login.Target
+) -> Mapping[str, runner.Target | str | None]:
     """pool as target's count takes it, which leaves out the names of the machine signing in: a listed machine's own
     entry out, and a VM of its name kept under another key, never left out with it (card J10)."""
     if target.vm.kind != fleet.MACHINE:
@@ -163,10 +164,10 @@ class GitHub:
         return login.Ended(login.STOPPED if target.ctx.cancelled.is_set() else login.SKIPPED)
 
     async def counted(self) -> Mapping[str, runner.Target | str | None]:
-        """Every machine of the pool by name (one the read left out, or with none, by its target.said) and of
-        machines.yml by MACHINE_KEY (card J10), as GitHub's count takes it: its runner Target, why a running one has
-        none or was not read, None where it is stopped; another host's machine not stopped (ELSEWHERE), a host or
-        machines.yml unread (UNLISTED; LISTED, with self.uncounted), each counted as unread; once a run, {} with no
+        """Every machine of the pool by name (none in a run with no host, J14's) and of machines.yml by MACHINE_KEY
+        (card J10), as GitHub's count takes it: its runner Target, why a running one has none or was not read, None
+        where it is stopped; one the read left out by its target.said; another host's machine not stopped (ELSEWHERE),
+        a host or machines.yml unread (UNLISTED; LISTED, with self.uncounted), each as unread; once a run, {} with no
         host."""
         import asyncio
 
@@ -175,10 +176,10 @@ class GitHub:
         if self.host is None or self.route is None:
             return {}
         host, route = self.host, self.route
-        requested = await asyncio.to_thread(fleet.requested, host, (), change=False)
+        requested = await asyncio.to_thread(fleet.requested, host, (), change=False) if host.proxmox else None
         others = await asyncio.to_thread(fleet.elsewhere, host)
         pool: dict[str, runner.Target | str | None] = {}
-        for each in requested.targets:
+        for each in requested.targets if requested is not None else ():
             key = each.name or each.said
             if each.runs_unread:
                 pool[key] = each.runs_unread
@@ -202,7 +203,7 @@ class GitHub:
                     raise
                 except routes.Refused as refused:
                     pool[key] = refused.sentence
-        for each, why in requested.left:
+        for each, why in requested.left if requested is not None else ():
             pool[each.said] = each.runs_unread or ((each.unread or why) if each.running else None)
         try:
             names = await asyncio.to_thread(fleet.listed_names, host.home, ())

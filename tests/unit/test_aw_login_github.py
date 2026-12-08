@@ -291,7 +291,8 @@ def test_the_pool_counted_is_every_machine_by_name_read_once_a_run_and_handed_to
 
     monkeypatch.setattr(signin_github.fleet, "requested", requested)
     monkeypatch.setattr(signin_github.fleet, "listed_names", lambda home, names: ())
-    provider = signin_github.GitHub(SimpleNamespace(host_flag="nuc", home=None), SimpleNamespace(targets=targets))
+    nuc = SimpleNamespace(host_flag="nuc", home=None, proxmox=True)
+    provider = signin_github.GitHub(nuc, SimpleNamespace(targets=targets))
     pool = asyncio.run(provider.counted())
     no_address = (
         "new is running and reported no address, so there is nothing to connect to: aw status --host nuc shows the"
@@ -340,7 +341,7 @@ def test_the_pool_counted_is_every_machine_by_name_read_once_a_run_and_handed_to
     async def unusable(machines):
         raise routes.Unusable("the host will not forward to its VMs: set vm_route to direct.")
 
-    stopped = signin_github.GitHub(SimpleNamespace(host_flag=""), SimpleNamespace(targets=unusable))
+    stopped = signin_github.GitHub(SimpleNamespace(host_flag="", proxmox=True), SimpleNamespace(targets=unusable))
     with pytest.raises(routes.Unusable):
         asyncio.run(stopped.counted())
 
