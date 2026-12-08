@@ -1356,7 +1356,7 @@ in_deploy=True)`, which the whole chain composes) every failure is said under ma
 later - for a VM found stopped, under `vm`, the deploy that starts it - and the stage ends skipped, stopping nothing.
 `tests/unit/test_aw_code.py` holds it: the commands by name against what F30's stand-in machine was sent, Zed's and VS
 Code's windows through stand-ins of their commands that record how they were started, each refusal with nothing written
-and no editor started, and `tests/unit/test_code_live.py`'s cases at a terminal; `tests/unit/test_aw_session_notes.py`
+and no editor started, and the 2.x `test_code_live.py`'s cases at a terminal; `tests/unit/test_aw_session_notes.py`
 the notes, `test_session_notes.py`'s cases rendered by `notes_text` as Ansible renders them and, with `aw`, today's but
 for the program's name, every command line in them the printer's, and nothing on the stand-in machine or printed by
 its helpers saying `just` before a verb.
@@ -1635,6 +1635,6 @@ back with `claude mcp get`, and Claude Code's permission rules printed with `aw`
 (`printer.as_aw`, 16.2), since an agent in another project types `aw`, never `./aw`; `--show` prints the command and an
 entry for Claude Desktop and registers nothing, `--remove` takes the entry out; neither opens the store, so `--show`
 prints the entry whatever the vault's state (its other checks stand), and only an add is refused where a run could not
-open it. `tests/unit/test_aw_mcp_register.py` carries `tests/unit/test_mcp_register.py`'s cases against a stand-in
+open it. `tests/unit/test_aw_mcp_register.py` carries the 2.x `test_mcp_register.py`'s cases against a stand-in
 `claude`, each refusal by its sentence, starts the server from the recorded command, runs a changing tool's call from a
 registered release past the guard and refuses one from a checkout off `main`, and prints the rules for `aw` from `./aw`.

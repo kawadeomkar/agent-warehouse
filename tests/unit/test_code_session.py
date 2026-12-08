@@ -2232,7 +2232,10 @@ def test_the_editors_are_one_list_their_files_and_just_code_s_option_agree_on():
     ), editors
     assert (editors["vscode"]["claude_terminal"], editors["vscode"]["window_tasks"]) == ("started", True)
     assert (editors["zed"]["claude_terminal"], editors["zed"]["window_tasks"]) == ("listed", False)
-    pattern = re.search(r"\[arg\('IDE', long='editor', pattern='\(([a-z|]+)\)\?'", (REPO / "justfile").read_text())
+    # --editor is aw code's since the flip (K14): the one table's pattern, rewritten in place.
+    from claude_vm.schema.patterns import PATTERNS
+
+    pattern = re.fullmatch(r"\(([a-z|]+)\)\?", PATTERNS["editor"].text)
     assert pattern and set(pattern.group(1).split("|")) == set(editors), pattern
     assert defaults["editor"] in editors
     # deploy.yml says the editor by the list, never by a name of its own.

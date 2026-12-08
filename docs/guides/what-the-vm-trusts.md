@@ -107,7 +107,7 @@ and the [security model](../architecture/security-model.md) is how each is enfor
 
 ## See also
 
-- Settings: [Packages and tools](../reference/settings.md#packages-and-tools) for
+- Settings: [Packages and tools](../reference/settings.md#dev_tools) for
   `dev_tools_install_docker`
 - Roles: [`common`](../reference/roles/common.md) for `common_user_passwordless_sudo` and
   `common_harden_ssh`, [`dev_tools`](../reference/roles/dev_tools.md) for the downloads it verifies

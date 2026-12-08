@@ -195,8 +195,9 @@ def test_a_resize_keeps_every_frame_in_the_scrollback_and_the_finished_report_wh
 
 def test_ctrl_c_erases_the_live_region_and_ends_the_run(tmp_path, fleet) -> None:
     rc, vt, output, log = _at_a_terminal(tmp_path, fleet, 100, 60, interrupt=True)
-    # 3 is the run's own failing; 2 would be a report, which an interrupted run never gives.
-    assert rc == 3, output.decode(errors="replace")
+    # 130, as every cancelled run (the clean slate's decision 9); 2 would be a report, which an interrupted run never
+    # gives.
+    assert rc == 130, output.decode(errors="replace")
     shown = "\n".join(_shown(vt))
     assert not any(glyph in shown for glyph in FRAMES), shown
     assert "interrupted" in shown.lower(), shown

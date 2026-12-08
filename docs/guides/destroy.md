@@ -104,9 +104,9 @@ still saved first, a stopped VM started for it, unless `destroy_save_sessions` i
 
 ## See also
 
-- Settings: [Sign-ins and teardown](../reference/settings.md#sign-ins-and-teardown) for
+- Settings: [Sign-ins and teardown](../reference/settings.md#common) for
   `destroy_release`, `destroy_save_sessions` and `destroy_sessions_dir`, and
-  [Secrets: Tailscale](../reference/settings.md#secrets-tailscale) for the API credential that deletes a
+  [Secrets: Tailscale](../reference/settings.md#secrets-in-the-vault) for the API credential that deletes a
   device
 - Sessions going the other way: [This machine's Claude sessions on the VM](vscode.md#this-machines-claude-sessions-on-the-vm)
 - Roles: [`proxmox_vm`](../reference/roles/proxmox_vm.md), which deletes the VM, and the releases of

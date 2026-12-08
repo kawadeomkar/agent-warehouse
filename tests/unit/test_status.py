@@ -185,8 +185,10 @@ def test_sections_are_all_of_them_or_the_ones_asked_for_in_report_order() -> Non
 
 
 def test_the_recipe_and_the_filter_know_the_same_sections() -> None:
-    justfile = (REPO / "justfile").read_text()
-    pattern = re.search(r"\[arg\('ONLY', long='only', pattern='\(\(([a-z|-]+)\)", justfile).group(1)
+    # The command's --only is aw status's since the flip (K14), held to the sections pattern of the one table's.
+    from claude_vm.schema.patterns import PATTERNS
+
+    pattern = re.match(r"\(\(([a-z|-]+)\)", PATTERNS["sections"].text).group(1)
     assert pattern.split("|") == list(S.SECTIONS)
     check = (REPO / "tools" / "check").read_text()
     assert re.search(r"\n    ([a-z| -]+)\) ;;\n    \*\)\n      echo \"error: the report has no section", check).group(
@@ -1169,7 +1171,8 @@ def test_sigterm_ends_a_run_whose_sigint_was_inherited_ignored(tmp_path, fake_pv
         if process.poll() is None:
             process.kill()
             process.communicate()
-    assert process.returncode == 3 and "interrupted" in said, said[-2000:]
+    # A cancelled status exits 130, as every cancelled run does, since the flip (K14; decision 9).
+    assert process.returncode == 130 and "interrupted" in said, said[-2000:]
 
 
 # Runs tools/status with the model's reading of a VM's Proxmox reads failing, as a bug or an answer nobody expected
@@ -1323,16 +1326,13 @@ def test_every_status_run_in_a_test_writes_into_its_own_directory() -> None:
     for path in (REPO / "tests" / "unit").glob("test_*.py"):
         text = path.read_text()
         # test_ratchets.py names the file a table counts lines of, and test_controller_writes.py one that only reads the
-        # SSH config; neither runs anything. The MCP tests and test_hosts.py name it as what their stand-in python
-        # answers, in its place.
+        # SSH config; neither runs anything. test_hosts.py names it as what its stand-in python answers, in its place.
         skipped = (
             "test_status.py",
             "test_justfile.py",
+            "test_commands.py",
             "test_ratchets.py",
             "test_controller_writes.py",
-            "test_mcp_server.py",
-            "test_mcp_confirm.py",
-            "test_mcp_hosts.py",
             "test_hosts.py",
         )
         if path.name not in skipped and "tools/status" in text:
@@ -1860,17 +1860,19 @@ def test_memory_is_the_vms_own_count_where_it_was_read_over_ssh() -> None:
 
 
 def test_every_just_command_status_gives_is_one_the_justfile_accepts() -> None:
-    from test_commands import _commands_in, _problem, _recipes
+    # Since the flip (K14) the product's command is aw: each command today's words give, its settings before the verb
+    # dropped, is held as aw's to the one table (lib/claude_vm/schema/words.py), rewritten in place.
+    from test_commands import _aw_commands_in, _aw_problem
 
-    recipes = _recipes()
+    from claude_vm.schema.words import VERBS
+
     model = _every_state()
     commands = []
     for item in model["attention"]:
         for text in (item["text"], item["command"]):
-            commands += [
-                (recipe, words) for *_, recipe, words in _commands_in(text.replace("x --only", "alpha --only"))
-            ]
+            text = re.sub(r"\bjust (?:[A-Z_]+='[^']*' )*", "aw ", text.replace("x --only", "alpha --only"))
+            commands += [(before, verb, words) for *_, before, verb, words in _aw_commands_in(text)]
     assert len(commands) > 10
-    for recipe, words in commands:
-        assert recipe in recipes, recipe
-        assert _problem(recipes[recipe], recipes, words) is None, (recipe, words)
+    for before, verb, words in commands:
+        assert verb in VERBS, verb
+        assert _aw_problem(before, VERBS[verb], words) is None, (verb, words)

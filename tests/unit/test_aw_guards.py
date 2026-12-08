@@ -357,7 +357,7 @@ FOUND: dict[str, set[str]] = {
         "test_docs.py::test_generated_sections_are_up_to_date",
     },
     "a new module that names the live output's variable": {
-        "test_deploy_live.py::test_no_other_test_or_scenario_draws_a_run",
+        "test_test_live.py::test_no_other_test_or_scenario_draws_a_run",
     },
     "a fact read as a top-level variable, in a new file of the system layer's": {
         "test_gathered_facts.py::test_no_tracked_file_reads_a_fact_as_a_top_level_variable",
@@ -369,10 +369,7 @@ FOUND: dict[str, set[str]] = {
         "test_golden.py::test_golden_templates_stay_off_wherever_a_test_or_the_vagrantfile_runs_a_deploy",
     },
     "a new engine test named as a live test, test_aw_*_live.py": {
-        "test_live_recipes.py::test_every_live_test_runs_a_real_playbook_only_as_its_own_tests_do",
-    },
-    "a new module of the MCP server's that reads the environment": {
-        "test_mcp_tools.py::test_the_server_reads_nothing_of_its_environment_but_through_the_allow_list",
+        "test_test_live.py::test_every_live_test_runs_a_real_playbook_only_as_its_own_tests_do",
     },
     "a new engine test that names tools/status without the harness's status_root": {
         "test_status.py::test_every_status_run_in_a_test_writes_into_its_own_directory",

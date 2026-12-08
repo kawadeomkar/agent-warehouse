@@ -16,13 +16,14 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from harness import PVE_SECRET, _failures, _pve, _results, fake_fleet
-from test_justfile import REPO, _just, _output, _playbook, _recording
+from harness import PVE_SECRET, REPO, _failures, _pve, _results, fake_fleet
 from test_status import _status_run
 from test_vm_names import FROM_THE_HOST, PLAYBOOKS
 from test_vm_names import _playbook as _run_playbook
 
 from claude_vm import proxmox
+from claude_vm.cli import parse
+from claude_vm.schema import printer
 from claude_vm.status import model as S
 from claude_vm.tui.status import WIDTH, status_text
 
@@ -33,24 +34,36 @@ SETTINGS = "present | Apply hardware and cloud-init settings"
 GIB = 1024**3
 
 
+SIZE = {"cores", "memory", "disk"}
+
+
 @pytest.fixture
 def fleet(tmp_path):
     yield from fake_fleet(tmp_path)
 
 
-# --------------------------------------------------------------- the recipe's options ---
+# --------------------------------------------------------------- the command's options ---
+# Since the flip (K14) the options are aw deploy's, read by its parser and held by its rules (lib/claude_vm/schema/):
+# these cases were just deploy's, rewritten in place. What provision.yml takes as vm_size is held below.
 @pytest.mark.parametrize(
     ("args", "size"),
     [
-        (["--cores", "8"], {"cores": 8}),
-        (["--memory", "16G"], {"memory_mb": 16384}),
-        (["--memory", "3072"], {"memory_mb": 3072}),
-        (["--memory", "512M", "--disk", "64G", "--cores", "2"], {"cores": 2, "memory_mb": 512, "disk": "64G"}),
+        (["--cores", "8"], {"cores": "8"}),
+        (["--memory", "16G"], {"memory": "16G"}),
+        (["--memory", "3072"], {"memory": "3072"}),
+        (["--memory", "512M", "--disk", "64G", "--cores", "2"], {"cores": "2", "memory": "512M", "disk": "64G"}),
     ],
 )
-def test_deploy_passes_the_size_as_json_memory_in_mib(tmp_path: Path, args: list[str], size: dict) -> None:
-    run = _playbook(tmp_path, "deploy", "alpha", *args)
-    assert json.loads(run[run.index('{"vm_name": "alpha"}') + 2]) == {"vm_size": size}, run
+def test_deploy_takes_the_size(args: list[str], size: dict) -> None:
+    reading = parse.read(["deploy", "alpha", *args])
+    assert {name: str(value) for name, value in reading.values.items() if name in SIZE} == size, reading.values
+
+
+def _refused(monkeypatch, words: list[str]) -> str:
+    monkeypatch.setattr(printer, "_program", printer.PROGRAM)
+    with pytest.raises(parse.Refused) as refused:
+        parse.read(words)
+    return refused.value.sentence
 
 
 @pytest.mark.parametrize(
@@ -62,15 +75,13 @@ def test_deploy_passes_the_size_as_json_memory_in_mib(tmp_path: Path, args: list
         ["--disk", "64G", "--only", "template"],
     ],
 )
-def test_a_size_is_refused_where_no_vm_is_created(tmp_path: Path, args: list[str]) -> None:
-    result = _just("deploy", *args, settings=_recording(tmp_path))
-    assert result.returncode != 0 and "size a VM the run creates" in result.stderr, _output(result)
+def test_a_size_is_refused_where_no_vm_is_created(monkeypatch, args: list[str]) -> None:
+    assert "size a VM the run creates" in _refused(monkeypatch, ["deploy", *args])
 
 
 @pytest.mark.parametrize("args", [["--cores", "0"], ["--memory", "8T"], ["--disk", "64"], ["--cores", "-4"]])
-def test_a_size_just_refuses_by_its_pattern(tmp_path: Path, args: list[str]) -> None:
-    result = _just("deploy", "alpha", *args, settings=_recording(tmp_path))
-    assert result.returncode != 0, _output(result)
+def test_a_size_aw_refuses_by_its_pattern(monkeypatch, args: list[str]) -> None:
+    assert _refused(monkeypatch, ["deploy", "alpha", *args]).startswith("error: ")
 
 
 @pytest.mark.parametrize(

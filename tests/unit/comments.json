@@ -1,7 +1,7 @@
 {
   "lib/claude_vm/cli/__init__.py": 1,
   "lib/claude_vm/cli/before.py": 4,
-  "lib/claude_vm/cli/dispatch.py": 8,
+  "lib/claude_vm/cli/dispatch.py": 6,
   "lib/claude_vm/cli/habits.py": 11,
   "lib/claude_vm/cli/help.py": 16,
   "lib/claude_vm/cli/main.py": 8,
@@ -100,7 +100,7 @@
   "lib/claude_vm/schema/patterns.py": 51,
   "lib/claude_vm/schema/printer.py": 16,
   "lib/claude_vm/schema/rules.py": 16,
-  "lib/claude_vm/schema/words.py": 54,
+  "lib/claude_vm/schema/words.py": 51,
   "lib/claude_vm/secret.py": 6,
   "lib/claude_vm/ssh/__init__.py": 1,
   "lib/claude_vm/ssh/connections.py": 29,

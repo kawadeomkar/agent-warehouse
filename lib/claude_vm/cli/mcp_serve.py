@@ -1,4 +1,4 @@
-"""The agents' server over the program, which tools/aw-mcp starts: today's server (lib/claude_vm/mcp/server.py) with the
+"""The agents' server over the program, which tools/mcp starts: today's server (lib/claude_vm/mcp/server.py) with the
 program's backend in place of the justfile's recipes (docs/architecture/engine.md §16.3).
 
 Its configuration is the registered command's arguments alone, as today's is: today's, read by mcp/config.py's parse
@@ -12,8 +12,8 @@ never opens; and, where the terminal's are not the defaults, its config and stat
 --state-home), which each run is given as XDG's variables of those names, since fleet/paths.py places the installed
 home's state folder and key by them: a run's state is then --state, and its key the terminal's. Each variable is
 named only where a run's environment is given it (tests/unit/test_aw_mcp_server.py). Today's --vault-password-file is
-refused, since it is ansible-vault's. A command line that lacks one of the first three, as 2.x's just mcp registered
-it, or names one twice, is the refusal every tool answers with, naming aw mcp: the server never exits at its start,
+refused, since it is ansible-vault's. A command line that lacks one of the first three, as a 2.x registration does, or
+names one twice, is the refusal every tool answers with, naming aw mcp: the server never exits at its start,
 since Claude Code pins a stdio server that dies within 3 s to the older protocol for 7 days. A call that gives an
 argument the tool's schema has no property for is refused with the table's sentence for it (cli/mcp_backend.py's
 command), before the SDK would drop it.

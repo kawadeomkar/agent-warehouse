@@ -214,4 +214,4 @@ section says to run `just status <vm>` on your machine instead.
 
 - [VS Code](vscode.md), the default editor, and what both share
 - [Remote Control](remote-control.md), the same Claude session from claude.ai and the Claude app
-- Settings: [Editor and SSH](../reference/settings.md#editor-and-ssh)
+- Settings: [Editor and SSH](../reference/settings.md#common)

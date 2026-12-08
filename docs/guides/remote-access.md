@@ -118,7 +118,7 @@ well - or the Proxmox host on your tailnet, which they then go through ([above](
 
 ## See also
 
-- [Tailscale](tailscale.md), and [Settings](../reference/settings.md#vpn) for `vpn`, and
-  [Editor and SSH](../reference/settings.md#editor-and-ssh) for `vm_ssh_route`.
+- [Tailscale](tailscale.md), and [Settings](../reference/settings.md#common) for `vpn`, and
+  [Editor and SSH](../reference/settings.md#common) for `vm_ssh_route`.
 - [Upgrading](upgrading.md#a-vpn-only-when-chosen), for an install from before 2.1, when Tailscale was the
   default.

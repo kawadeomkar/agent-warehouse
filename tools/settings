@@ -260,22 +260,22 @@ def where_roles_run() -> dict[str, str]:
     return found
 
 
-def _justfile() -> dict[str, str]:
-    """Each recipe's script, the assignments it names written out."""
-    source = (REPO / "justfile").read_text()
-    assignments = dict(re.findall(r"(?m)^([a-z_]+) := (.*)$", source))
-    bodies: dict[str, str] = {}
-    recipe = None
-    for line in source.splitlines():
-        head = re.match(r"^([a-z][a-z_]*)(?: [^:]*)?:\s*\Z", line)
-        if head:
-            recipe = head.group(1)
-            bodies[recipe] = ""
-        elif recipe and line.startswith("    "):
-            bodies[recipe] += re.sub(r"\{\{ (\w+) \}\}", lambda m: assignments.get(m.group(1), m.group(0)), line) + "\n"
-        elif line and not line.startswith(" "):
-            recipe = None
-    return bodies
+# The runs 2.x's justfile made, which the flip (K14) took out of it, the product's command being aw since: each recipe
+# that ran the playbook of its name, and the values each passed with -e, as its scripts read before then.
+RECIPE_RUNS = ("code", "deploy", "destroy", "login")
+RECIPE_PASSES: dict[str, dict[str, str]] = {
+    "init": {"init_ask": "true"},
+    "deploy": {
+        "proxmox_vm_start_existing": "true",
+        "vm_repo_from": "sys",
+        "vm_repo_elsewhere": "sys",
+        "claude_vm_login_terminal": "false",
+        "login_desktop": "false",
+        "deploy_sign_in": "false",
+    },
+    "code": {"vm_repo_from": "sys", "vm_repo_elsewhere": "sys"},
+    "login": {"claude_vm_login_terminal": "false", "login_desktop": "false", "deploy_sign_in": "false"},
+}
 
 
 def _how(expression) -> str:
@@ -289,10 +289,10 @@ def _how(expression) -> str:
 def run_sets() -> dict[str, list[str]]:
     """The variables a run sets above the inventory, each with what sets it: "just deploy sets it from deploy_sign_in".
 
-    A playbook no other imports is the run of the recipe of the same name; the vars it passes - on an import, a
-    play, a role, an add_host - are read through every import. The justfile's -e objects, recipe by recipe, too.
+    A playbook of RECIPE_RUNS no other imports is the run of the recipe of the same name; the vars it passes - on an
+    import, a play, a role, an add_host - are read through every import. RECIPE_PASSES' -e values, recipe by recipe,
+    too.
     """
-    bodies = _justfile()
     books = playbooks()
     imported = {
         (path.parent / item["ansible.builtin.import_playbook"]).resolve()
@@ -323,14 +323,12 @@ def run_sets() -> dict[str, list[str]]:
                 walk((path.parent / item["ansible.builtin.import_playbook"]).resolve(), recipe, seen)
 
     for path in books:
-        if path.resolve() not in imported and path.stem in bodies:
+        if path.resolve() not in imported and path.stem in RECIPE_RUNS:
             walk(path.resolve(), path.stem, set())
-    for recipe, body in bodies.items():
-        for line in body.splitlines():
-            if " -e " in line:
-                for name, value in re.findall(r'\\?"([a-z_]+)\\?"\s*:\s*([a-z0-9]+)', line):
-                    if name not in NOT_SETTINGS:
-                        record(name, f"just {recipe} may pass {value}")
+    for recipe, passes in RECIPE_PASSES.items():
+        for name, value in passes.items():
+            if name not in NOT_SETTINGS:
+                record(name, f"just {recipe} may pass {value}")
     return found
 
 

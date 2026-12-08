@@ -261,8 +261,8 @@ def test_just_init_asks_the_question_rather_than_warn_of_it(tmp_path):
         text=True,
         check=False,
     )
+    # Its caller, just init's recipe, went with the flip (K14): the check is held as the tool's alone (in place).
     assert result.returncode == 0 and result.stderr == "", result.stderr
-    assert 'tools/check settings "$bin" --asking $init_settings_files' in (REPO / "justfile").read_text()
 
 
 # ------------------------------------------- tools/check settings, for the API's certificate ---

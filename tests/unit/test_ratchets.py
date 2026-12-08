@@ -64,7 +64,6 @@ VSCODE_OWN = re.compile(
 VSCODE_ELSEWHERE = {
     "inventory/group_vars/all/defaults.yml": 7,
     "inventory/group_vars/all/local.yml.example": 7,
-    "justfile": 2,
     # aw status's settings carry the editors' rows today's inventory defaults hold (claude_editors), for the probe's
     # windows and the line under ACCESS, held equal to those by test_aw_status_inputs.py: data, by design (card G15).
     "lib/claude_vm/cli/status_inputs.py": 4,
@@ -222,7 +221,6 @@ ZED_OWN = re.compile(r"^(playbooks/tasks/zed_[a-z_]+\.yml|lib/claude_vm/editors/
 ZED_ELSEWHERE = {
     "inventory/group_vars/all/defaults.yml": 9,
     "inventory/group_vars/all/local.yml.example": 3,
-    "justfile": 1,
     # aw status's settings carry the editors' rows, as VS Code's table says (card G15).
     "lib/claude_vm/cli/status_inputs.py": 6,
     "lib/claude_vm/editors/model.py": 1,

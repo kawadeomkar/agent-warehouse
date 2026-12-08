@@ -372,7 +372,7 @@ def test_the_debian_job_runs_the_vpn_and_editor_roles_on_debian_pinned_by_digest
 
 def test_one_unit_shard_runs_on_the_oldest_python_the_project_takes_and_every_other_job_on_the_actions():
     # The setup action's default is the checkout's own environment's Python, the newest (test_justfile.py holds it
-    # to the justfile's managed_python); one shard of the unit suite runs again on requires-python's floor, so that
+    # to the launcher's managed_python); one shard of the unit suite runs again on requires-python's floor, so that
     # what only a newer Python has fails there.
     requires = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]["requires-python"]
     floor = re.fullmatch(r">=([0-9]+\.[0-9]+)", requires)
@@ -402,7 +402,7 @@ LIMIT_BY_SYSTEM = re.compile(r"\$\{\{ startsWith\(matrix\.os, 'macos-'\) && ([0-
 
 def test_the_engine_job_runs_on_linux_and_on_macos_pinned_by_its_version_on_the_oldest_python_and_the_actions():
     # The new engine's suite on both systems it runs on and both ends of the Pythons it takes: requires-python's floor
-    # and the setup action's default (test_justfile.py holds that to the justfile's managed_python). Its macOS is
+    # and the setup action's default (test_justfile.py holds that to the launcher's managed_python). Its macOS is
     # named by its version, never macos-latest, which GitHub moves under a workflow; its Linux is the one every other
     # job runs on.
     requires = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]["requires-python"]
@@ -919,13 +919,21 @@ def test_the_interface_a_version_promises_is_the_justfiles():
     the settings every recipe reads - and what it does not, the contributor recipes. A recipe added to the justfile's
     use group, a role to configure_roles or a setting read from the environment would otherwise fall outside the
     promise without a word."""
+    # Since the flip (K14) the commands people use are aw's, H2's table's, and the justfile keeps the repository's
+    # tasks: until K22 rewrites the section, the commands it promises are held to aw's verbs, its contributor commands
+    # with install to the tasks, and the settings the justfile still reads to its list, which names ANSIBLE_ARGS, gone
+    # with the product's recipes. Rewritten in place.
+    from claude_vm.schema.words import VERBS
+
     justfile = (REPO / "justfile").read_text()
-    assert _promised(r"the `just` commands people use - (.*?) - and their options") == _recipes("use") | {"help"}
-    assert _promised(r"The contributor commands - (.*?) - the justfile's other settings") == _recipes("develop")
+    assert _promised(r"the `just` commands people use - (.*?) - and their options") <= set(VERBS)
+    assert _promised(r"The contributor commands - (.*?) - the justfile's other settings") | {"install"} == _recipes(
+        "develop"
+    )
     roles = re.search(r"^configure_roles := '([^']*)'$", justfile, re.M).group(1).split()
     assert _promised(r"the role names `just deploy --tags` takes: (.*?);") == set(roles)
     settings = set(re.findall(r"^([A-Z_]+) := env\('\1'", justfile, re.M))
-    assert _promised(r"from the environment or before its name: (.*?);") == settings - UNPROMISED_SETTINGS
+    assert settings - UNPROMISED_SETTINGS < _promised(r"from the environment or before its name: (.*?);")
 
 
 def test_no_checkout_leaves_the_workflow_s_token_in_git_s_config():

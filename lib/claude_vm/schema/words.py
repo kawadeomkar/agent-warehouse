@@ -999,13 +999,10 @@ EXITS: dict[str, int] = {
     "cancelled": 130,
 }
 
-# What status exits with, by meaning, as today: its report's code (lib/claude_vm/status/model.py's status_report), the
-# read that failed, and a read a person cancelled. A refusal of status before it reads anything exits 1, as today, and
-# says so in its one sentence. Today's status gives 3 for a read that failed and for one a person cancelled
-# (lib/claude_vm/status/engine.py's _end_for_an_interrupt, and status/hosts.py's run with several hosts), and a script
-# may read it: so 3 keeps both meanings here, the one number of these two mappings that has two. A status cancelled
-# before its read starts ends as any verb's run does, with EXITS' cancelled, 130, as today's recipe does in its checks
-# before tools/status reads anything: so a cancelled status exits 130 before its read and 3 during it.
+# What status exits with, by meaning: its report's code (lib/claude_vm/status/model.py's status_report), the read that
+# failed, and a read a person cancelled. A refusal of status before it reads anything exits 1, and says so in its one
+# sentence. A read a person cancelled exits 130, as every cancelled run does (EXITS' cancelled), before its read and
+# during it (lib/claude_vm/status/engine.py's _end_for_an_interrupt, and status/hosts.py's run with several hosts).
 STATUS_EXITS: dict[str, int] = {
     # The report: nothing is wrong.
     "nothing_wrong": 0,
@@ -1015,6 +1012,6 @@ STATUS_EXITS: dict[str, int] = {
     "unread": 2,
     # The read itself failed.
     "failed": 3,
-    # A read a person cancelled: 3, as a read that failed, as today.
-    "cancelled": 3,
+    # A read a person cancelled: 130, as every cancelled run.
+    "cancelled": 130,
 }

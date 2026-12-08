@@ -10,8 +10,7 @@ keyword arguments, and returns the exit status it returns. Before that, in this 
 - An environment that lacks the packages the engine needs is refused, naming aw install, for every verb but install,
   which makes it, and help, which reads the table alone. The launcher at the checkout's top makes the checkout's own
   environment by itself on first use, and never installs into a virtualenv of the person's own unasked.
-- A verb whose row has no handler yet says it is not built, the card that builds it, and, where today's justfile has a
-  recipe of that name, the just command that does its work until the cutover (K14 takes that clause out at the flip).
+- A verb whose row has no handler yet says it is not built, and the card that builds it.
 - A verb whose run is a job (the row's `changes`) is refused where the fleet's files do not exist, naming aw init, but
   for the two that come before any fleet, init and install; and it, and a run of a verb that is no job but writes the
   fleet's files or a job's (words.py's `writes`: settings, vault, host and cancel), says on standard error which fleet
@@ -28,8 +27,7 @@ Then a run --detach asks for is started detached, the same program in a session 
 start), which this process waits for only until it says it is under way, and the handler is never called here; and in
 that run, which --detached-run marks, runs/detached.py's begin is called before its handler.
 
-Each command a sentence here names is the printer's (schema/printer.py), the program as it was started; but today's just
-<verb>, which is no command of aw's, and goes at the flip.
+Each command a sentence here names is the printer's (schema/printer.py), the program as it was started.
 
 Standard library only, the printer of a command, fleet/paths.py, imported only to look for a fleet, which reads at
 most two client.yml files, fleet/record.py, which reads fleet.json and writes it where it raises it, under
@@ -55,12 +53,6 @@ from claude_vm.schema.words import EXITS, Verb, writes
 if TYPE_CHECKING:
     from claude_vm.fleet.paths import Home
 
-# Today's justfile's recipes a person runs (tests/unit/test_aw_cli_parse.py holds them to a list of its own): a verb not
-# built yet names just <verb> only where one of these is its name. K14 takes it out at the flip.
-JUST_RECIPES = frozenset(
-    ("help", "init", "install", "vault", "deploy", "code", "login", "status", "settings", "destroy", "host", "logs")
-    + ("mcp",)
-)
 # The changing verbs that run before there is a fleet, each with why.
 BEFORE_A_FLEET = {
     "init": "it makes the fleet's files",
@@ -105,8 +97,7 @@ def _load(handler: str) -> Callable[..., int | None]:
 
 def not_built(verb: Verb) -> str:
     """The sentence of a verb no card has built yet, which says none of the words given."""
-    until = f": until then, use today's just {verb.name}" if verb.name in JUST_RECIPES else ""
-    return f"error: {checks.command(verb.name)} is not built yet (card {verb.card} builds it){until}"
+    return f"error: {checks.command(verb.name)} is not built yet (card {verb.card} builds it)"
 
 
 # The program's path as main was handed it (started_from), which a run --detach starts again.

@@ -1053,10 +1053,10 @@ is drawn as one run, its parts in turn:
 
 Covered by `tests/unit/test_live_region.py` (the region against a stand-in `Display`, whose `display`,
 `prompt_until`, `do_var_prompt` and lock it holds to ansible-core's), `tests/unit/test_screen.py`,
-`tests/unit/test_vt.py` (the small terminal, a stream cut anywhere), `tests/unit/test_live_commands.py` (a stand-in
-recipe in parts at a pseudo-terminal: passed through piped, without a title, with a `-v` and without the engine's
-packages; drawn as one run, its failed part's end whole, its log every line, its state the run's alone, Ctrl-C, a
-playbook as a part, and an end with no state), and each output's own live tests.
+`tests/unit/test_vt.py` (the small terminal, a stream cut anywhere), the 2.x `test_live_commands.py` until K14
+removed it (a stand-in recipe in parts at a pseudo-terminal: passed through piped, without a title, with a `-v` and
+without the engine's packages; drawn as one run, its failed part's end whole, its log every line, its state the run's
+alone, Ctrl-C, a playbook as a part, and an end with no state), and each output's own live tests.
 
 ## 7.9 `tools/settings` — just settings
 
@@ -1421,7 +1421,7 @@ of its own its modules name. Why: [§15.6](decisions.md#156-agents-run-the-recip
   waits on a run never holds up another. Its instructions, which every session on the machine carries, stay a few
   lines; what a tool needs is in its description, which tool search loads only when the agent picks the tool.
 
-`tests/unit/test_mcp_tools.py` holds every recipe and option to a tool or a reason, each schema to JSON Schema
+The 2.x `test_mcp_tools.py`, which K14 removed with the recipes, held every recipe and option to a tool or a reason, each schema to JSON Schema
 2020-12 and to `just`'s patterns, every `env()` setting to the server's command line at the justfile's default, and
 each tool's function to its schema's properties. `test_mcp_server.py` drives the server over stdio with the SDK's own
 client, against a copy of the checkout and stand-in Ansible tools; `test_mcp_jobs.py` the same for the runs - a job's

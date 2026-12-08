@@ -1,4 +1,4 @@
-"""The agents' server over the program, tools/aw-mcp (lib/claude_vm/cli/mcp_serve.py; docs/architecture/engine.md
+"""The agents' server over the program, tools/mcp (lib/claude_vm/cli/mcp_serve.py; docs/architecture/engine.md
 §16.3), driven over stdio by the SDK's own client, as Claude Code drives it.
 
 test_mcp_server.py's and test_mcp_hosts.py's cases for the reads, carried against the program's backend: the server
@@ -24,6 +24,7 @@ import asyncio
 import inspect
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -35,14 +36,14 @@ from test_aw_host_verb import PROMISED_KEYS
 
 from claude_vm.cli import mcp_backend, mcp_serve
 from claude_vm.fleet import paths, vaultkey
-from claude_vm.mcp import environment
+from claude_vm.mcp import environment, server
 from claude_vm.mcp.results import NOTE, json_result
 from claude_vm.mcp.server import HOSTS_KEEP, LOG_NAME, Server
 from claude_vm.runs import listing, textlog
 from claude_vm.schema import printer
 from claude_vm.schema.patterns import PATTERNS
 
-SERVER = REPO / "tools" / "aw-mcp"
+SERVER = REPO / "tools" / "mcp"
 LIB = REPO / "lib"
 READS = {"status", "settings", "hosts", "logs", "log"}
 # The tools that change something, and those that follow and stop a job (cli/mcp_runs.py, test_aw_mcp_jobs.py), destroy
@@ -700,3 +701,14 @@ def test_each_tool_takes_its_schema_s_properties_and_refuses_any_other_argument(
 
 def made_properties(name: str) -> set[str]:
     return set({tool.name: tool for tool in mcp_backend.tools()}[name].schema["properties"])
+
+
+# Carried from test_mcp_tools.py (K14): the reused package reads the environment only through the allow list.
+def test_the_reused_server_reads_nothing_of_its_environment_but_through_the_allow_list():
+    # Its configuration is its arguments: the environment is read once, by main, and handed to environment.py's allow
+    # list for each run; nothing else in the package reads a variable.
+    package = REPO / "lib" / "claude_vm" / "mcp"
+    readers = sorted(p.name for p in package.glob("*.py") if re.search(r"os\.environ|getenv", p.read_text()))
+    assert readers == ["environment.py", "server.py"]
+    source = (package / "server.py").read_text()
+    assert source.count("os.environ") == 1 and "os.environ" in inspect.getsource(server.main)

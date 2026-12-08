@@ -130,8 +130,8 @@ pre-seeds GitHub's published host keys, so there is no trust-on-first-use prompt
 
 ## See also
 
-- Settings: [GitHub](../reference/settings.md#github) and
-  [Secrets: GitHub](../reference/settings.md#secrets-github)
+- Settings: [GitHub](../reference/settings.md#github_projects) and
+  [Secrets: GitHub](../reference/settings.md#secrets-in-the-vault)
 - Role: [`github_projects`](../reference/roles/github_projects.md)
 - How it works: [§5.6](../architecture/roles.md#56-github_projects--sign-in-to-github-clone-an-accounts-repositories),
   and the listing module in [§7.2](../architecture/custom-code.md#72-rolesgithub_projectslibrarygithub_repospy)

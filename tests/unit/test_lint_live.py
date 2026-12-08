@@ -14,7 +14,7 @@ import sys
 
 import live_kit as kit
 import pytest
-from test_justfile import JUST, _env, _linters, _merged, _stand_in
+from test_justfile import JUST, JUSTFILE, _env, _linters, _merged, _stand_in
 
 SAYS = 'for n in 1 2 3; do echo "{tool}: checked file-$n"; sleep 0.1; done'
 
@@ -103,8 +103,8 @@ def test_a_just_that_is_not_the_pinned_one_leaves_its_check_out_and_the_run_done
     assert "not run" not in screen and "just: not checked" in screen, screen
 
 
-def test_a_v_in_ansible_args_through_the_justfile_passes_every_check_through(tmp_path):
-    # The justfile hands ANSIBLE_ARGS to tools/live in its = form, so a bare -vvv is the option's value.
-    ran = _lint(tmp_path, "yaml", settings_too=["ANSIBLE_ARGS=-vvv"])
-    assert ran.rc == 0 and kit.SYNC_ON not in ran.raw, ran.text
-    assert "yamllint: checked file-3" in ran.text
+def test_the_justfile_hands_tools_live_no_ansible_args_so_lint_is_drawn(tmp_path):
+    # ANSIBLE_ARGS went with the product's recipes (K14), whose -v passed every check through: lint is drawn.
+    assert "ANSIBLE_ARGS" not in JUSTFILE.read_text() and "--ansible-args" not in JUSTFILE.read_text()
+    ran = _lint(tmp_path, "yaml")
+    assert ran.rc == 0 and kit.SYNC_ON in ran.raw, ran.text

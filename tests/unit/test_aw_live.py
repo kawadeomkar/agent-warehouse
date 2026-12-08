@@ -1175,12 +1175,6 @@ def test_the_newest_frame_is_the_last_drawn_whole_and_none_while_one_is_drawn(ou
 def test_each_drawing_case_of_todays_parts_has_its_twin_here() -> None:
     here = {name for name in globals() if name.startswith("test_")}
     assert set(TWINS.values()) <= here, set(TWINS.values()) - here
-    todays = REPO / "tests" / "unit" / "test_live_commands.py"
-    # Until K14 removes it with today's parts, each case named is one of its own.
-    if todays.is_file():
-        tree = ast.parse(todays.read_text())
-        names = {node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
-        assert set(TWINS) <= names, set(TWINS) - names
 
 
 def test_a_run_of_one_stage_is_drawn_as_its_steps_off_a_terminal_too(home, monkeypatch) -> None:

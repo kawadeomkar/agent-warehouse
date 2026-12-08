@@ -369,7 +369,8 @@ def test_aw_help_lists_every_verb_in_the_table_s_order_with_its_doc_and_no_recip
     develop = {
         name for name, recipe in harness.public_recipes().items() if {"group": "develop"} in recipe["attributes"]
     }
-    assert develop and not develop & {line.split()[0] for line in lines if line.startswith("    ")}
+    # install alone is both: just install is aw install's, then the developer's collections (K14).
+    assert develop and develop & {line.split()[0] for line in lines if line.startswith("    ")} == {"install"}
 
 
 def test_aw_help_lists_the_options_given_before_a_verb_but_the_hidden_one() -> None:

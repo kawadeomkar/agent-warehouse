@@ -391,7 +391,7 @@ def run(opts: HostsOpts, hosts: list[Record], start: Start | None = None, progra
     except KeyboardInterrupt:
         _ended_and_finished(children, made)
         print(f"{program} status: interrupted", file=sys.stderr)
-        return 3
+        return 130
 
 
 def _ended_and_finished(children: list[Child], made: list[HostsScreen]) -> None:

@@ -177,7 +177,7 @@ logged the same way. A command you run with `ansible-playbook` directly is not; 
 
 ## See also
 
-- Settings: [Sign-ins and teardown](../reference/settings.md#sign-ins-and-teardown), for the sign-ins a
+- Settings: [Sign-ins and teardown](../reference/settings.md#common), for the sign-ins a
   run starts, and [Commands](../reference/commands.md) for `just logs` and `LOG_DIR`
 - How it works: the blocks, NEXT STEPS and the live output in
   [§7.5](../architecture/custom-code.md#75-callback_pluginsagent_warehousepy--the-waits-and-next-steps),
