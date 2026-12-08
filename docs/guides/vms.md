@@ -101,7 +101,7 @@ refuses them. A VM made that way has the size it was given written into its reco
 read), and its size is its own from then on: `aw status` does not call it a difference from your settings, and a repair keeps it - each part
 of it the repair does not give. A run that stopped before the VM was provisioned - a disk Proxmox refused, a start
 the node had no memory for, Ctrl-C - recorded no size of its own: run `aw deploy` for it again with its size, or without one for your
-settings' size.
+settings' cores and memory (a disk already grown stays as it is).
 
 A VM that exists is never resized. Given a size it does not have, the run refuses it, before anything about it
 changes, and goes on with the others; given the size it has, or none, it is left as it is. To resize one, change it
@@ -217,8 +217,8 @@ unless `github_projects_update_existing: true`. Hardware and cloud-init settings
 created; to apply them again, repair the VMs for one run with `--set proxmox_vm_force_update=true`, a value no file
 keeps. That re-applies the settings to every VM the run covers, keeps each one's size as it was created, and starts
 each one, shut down or not - so narrow it with names (`aw deploy alpha --set proxmox_vm_force_update=true`). A repair
-keeps the SSH host keys of a VM whose first deploy finished: every configure has cloud-init keep them over a later
-cloud-init instance (`ssh_deletekeys: false`), so a new one its changed settings start makes no new keys. Only a VM
+keeps the SSH host keys of a VM whose first deploy finished: the system play, which a whole configure runs, has
+cloud-init keep them over a later cloud-init instance (`ssh_deletekeys: false`), so a new one its changed settings start makes no new keys. Only a VM
 that never finished its first deploy may come back from a repair with new keys, which the product then refuses
 ([What the VM trusts](what-the-vm-trusts.md)).
 
