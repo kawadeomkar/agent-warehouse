@@ -37,9 +37,10 @@ as a site with search, at <https://kawadeomkar.github.io/agent-warehouse/>.
 - [VS Code](guides/vscode.md) - the default editor, and what every editor shares: the SSH alias, `aw code`,
   this machine's sessions on the VM, the session notes.
 - [Zed](guides/zed.md) - `aw code` in Zed instead, and Claude in its terminal on the VM.
-- [During a run](guides/runs.md) - the prompts, NEXT STEPS, and the run logs.
-- [Agents in other projects](guides/agents.md) - `aw mcp`: Claude Code sessions anywhere read the fleet through an
-  MCP server.
+- [During a run](guides/runs.md) - what a run shows and asks, its job and log, `aw logs` and `aw cancel`, `--detach`,
+  and the locks that let runs on different VMs go side by side.
+- [Agents in other projects](guides/agents.md) - `aw mcp`: Claude Code sessions anywhere read and run the fleet
+  through an MCP server.
 - [Tearing down](guides/destroy.md) - `aw destroy`, and what it releases first.
 - [More than one Proxmox host](guides/hosts.md) - each host's settings in a folder of its own, `aw host` to switch,
   `--host` for one run.
