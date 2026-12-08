@@ -80,6 +80,7 @@ def test_each_vm_s_work_goes_through_the_runner_under_run_forks(monkeypatch) -> 
     same = judging.Compared("same", "aw-template", 9000, "pve", "aw")
     monkeypatch.setattr(template, "compare", lambda *_, **__: same)
     monkeypatch.setattr(create, "_has_cloud_init", lambda host, source: True)
+    monkeypatch.setattr(create, "node_room", lambda host, node: (None, ""))
     values = {"run_forks": _value(3), "vm_ssh_public_keys": _value(["ssh-ed25519 AAAA"])}
     values[system.PASSWORDLESS], values[golden.SETTING] = _value(True), _value(False)
     host = SimpleNamespace(name="pve", host_flag="", pool="aw", client=None, password=None, values=values, aliases=())
