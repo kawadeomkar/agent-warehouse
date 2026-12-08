@@ -60,15 +60,24 @@ class Seal:
 
 
 class Units:
-    """The job's unit, stood in: alive from its start until the test ends it, its record written with an outcome."""
+    """The job's unit, stood in: alive from its start until the test ends it, its record written with an outcome; a
+    start waits for gate where the test sets one, and raises, its unit alive all the same, where raising is set."""
 
     def __init__(self) -> None:
         self.living: set[str] = set()
         self.folders: dict[str, Path] = {}
+        self.entered = asyncio.Event()
+        self.gate: asyncio.Event | None = None
+        self.raising = False
 
     async def start(self, job: str, folder: Path) -> None:
         self.living.add(job)
         self.folders[job] = folder
+        self.entered.set()
+        if self.gate is not None:
+            await self.gate.wait()
+        if self.raising:
+            raise OSError("systemd did not answer")
 
     async def alive(self, job: str) -> bool:
         return job in self.living
@@ -131,7 +140,7 @@ async def _service(tmp_path: Path, at: int = 1000) -> AsyncIterator[Service]:
     faults: list[tuple[str, str]] = []
 
     def fault(name: str, error: BaseException) -> None:
-        faults.append((name, str(error)))
+        faults.append((name, str(error) or type(error).__name__))
 
     async with await store.Store.open(tmp_path / "store.sqlite") as opened:
         made = jobs.Jobs(opened, units, _audit, folder, STEP, clock, fault)
@@ -142,9 +151,23 @@ async def _service(tmp_path: Path, at: int = 1000) -> AsyncIterator[Service]:
             service.expired.append(clock())
             return {}
 
+        async def seal(arguments: Mapping[str, object], caller: api.Caller) -> object:
+            service.seal.sealed = True
+            return {}
+
+        async def blind(arguments: Mapping[str, object], caller: api.Caller) -> object:
+            service.seal.failing = True
+            return {}
+
+        async def hang(arguments: Mapping[str, object], caller: api.Caller) -> object:
+            return await asyncio.Event().wait()
+
         operations = (
             made.operation(names.READ_STATUS, None, READ),
             api.Operation("expire", None, expire),
+            api.Operation("seal", None, seal),
+            api.Operation("blind", None, blind),
+            api.Operation("hang", None, hang),
             scheduler.operation(),
         )
         service.api = api.Api("3.1.0", operations)
@@ -236,6 +259,74 @@ async def test_a_read_row_due_while_its_last_job_runs_is_not_started_twice(tmp_p
         await service.scheduler.tick(service.api)
         assert ended == [(1600, "succeeded")]
         assert await service.row("status") == (second, 1600, 1600, "failed", 1660)
+
+
+@pytest.mark.anyio
+async def test_a_row_put_while_a_tick_starts_it_waits_for_that_tick(tmp_path: Path) -> None:
+    """A put of a row whose start the tick awaits waits for the tick, so that the start's job is recorded, and the row,
+    put due again at once, is not started a second time while that job runs."""
+    async with _service(tmp_path) as service:
+        await service.scheduler.put("status", names.READ_STATUS, due_at=900, period=60)
+        service.units.gate = asyncio.Event()
+        ticking = asyncio.create_task(service.scheduler.tick(service.api))
+        await asyncio.wait_for(service.units.entered.wait(), 10)
+        putting = asyncio.create_task(service.scheduler.put("status", names.READ_STATUS, due_at=1000, period=60))
+        await asyncio.sleep(10 * STEP)
+        waited = putting.done()
+        service.units.gate.set()
+        assert (waited, await ticking) == (False, ["status"])
+        await putting
+        (made,) = await service.rows("SELECT id FROM jobs")
+        assert await service.row("status") == (made[0], 1000, None, None, 1000)
+        assert await service.scheduler.tick(service.api) == []
+        assert await service.rows("SELECT id FROM jobs") == [made]
+
+
+@pytest.mark.anyio
+async def test_a_seal_that_falls_during_a_tick_holds_the_rows_after_it(tmp_path: Path) -> None:
+    """A row's start seals the store, or leaves its seal unreadable: the seal is read before each start, so the tick
+    holds every row after it, and they start once the store is unsealed."""
+    async with _service(tmp_path) as service:
+        await service.scheduler.put("a", "seal", due_at=1000)
+        await service.scheduler.put("b", "blind", due_at=1000)
+        await service.scheduler.put("status", names.READ_STATUS, due_at=1000, period=60)
+        sealed = (await service.scheduler.tick(service.api), service.scheduler.held)
+        service.seal.sealed = False
+        unread = (await service.scheduler.tick(service.api), service.scheduler.held)
+        assert (sealed, unread) == ((["a"], True), (["b"], True))
+        assert await service.rows("SELECT id FROM jobs") == []
+        assert service.faults == [("", "the key holder did not answer")]
+        service.seal.failing = False
+        assert await service.scheduler.tick(service.api) == ["status"]
+
+
+@pytest.mark.anyio
+async def test_a_start_past_its_deadline_is_given_up_and_its_row_left_due(tmp_path: Path) -> None:
+    """A start that never returns is given to fault at the scheduler's deadline, its row left due, and the rows after
+    it start in the same tick."""
+    async with _service(tmp_path) as service:
+        service.scheduler.deadline = 10 * STEP
+        await service.scheduler.put("a", "hang", due_at=1000)
+        await service.scheduler.put("b", "expire", due_at=1000)
+        assert await service.scheduler.tick(service.api) == ["b"]
+        assert (service.faults, service.expired) == ([("a", "TimeoutError")], [1000])
+        assert await service.row("a") == (None, None, None, None, 1000)
+
+
+@pytest.mark.anyio
+async def test_a_start_answered_with_an_error_records_the_job_its_request_made(tmp_path: Path) -> None:
+    """The unit starts but its start raises, so the API answers internal: the row records the job the service's own
+    request_id made, and while that job is open no second starts."""
+    async with _service(tmp_path) as service:
+        await service.scheduler.put("status", names.READ_STATUS, due_at=1000, period=60)
+        service.units.raising = True
+        assert await service.scheduler.tick(service.api) == ["status"]
+        made = await service.rows("SELECT id FROM jobs")
+        assert await service.row("status") == (made[0][0], 1000, None, None, 1060)
+        service.units.raising = False
+        service.clock.at = 1060
+        assert await service.scheduler.tick(service.api) == []
+        assert await service.rows("SELECT id FROM jobs") == made
 
 
 @pytest.mark.anyio

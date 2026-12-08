@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
 KICK: Final = "scheduler.kick"
 STEP: Final = 60.0
+DEADLINE: Final = 60.0
 REQUEST: Final = "schedule."
 SUCCEEDED: Final = "succeeded"
 _NAME: Final = re.compile(r"[a-z][a-z0-9_.-]{0,63}")
@@ -42,6 +43,7 @@ _DUE: Final = (
     f"WHERE s.due_at IS NOT NULL AND s.due_at <= ? AND (j.state IS NULL OR j.state NOT IN {_IN_OPEN}) "
     "ORDER BY s.due_at, s.name"
 )
+_MADE: Final = "SELECT id FROM jobs WHERE coalesce(device, 0) = 0 AND request_id = ?"
 
 Sealed = Callable[[], Awaitable[bool]]
 
@@ -76,8 +78,8 @@ def next_due(due_at: int, period: int | None, now: int) -> int | None:
 class Scheduler:
     """The rows of store's schedules, each started when due through the dispatch of the API a tick is given; sealed
     says whether the store is sealed, which holds the tick (a sealed that raises holds it too); step is how long the
-    loop waits between ticks unless kicked; fault is given each exception a tick goes on past, with the row's name or
-    "", and one fault raises is passed over."""
+    loop waits between ticks unless kicked, deadline how long one start may take; fault is given each exception a tick
+    goes on past, with the row's name or "", and one fault raises is passed over."""
 
     def __init__(
         self,
@@ -86,6 +88,7 @@ class Scheduler:
         clock: Callable[[], int] = _now,
         step: float = STEP,
         fault: Callable[[str, BaseException], None] | None = None,
+        deadline: float = DEADLINE,
     ) -> None:
         import asyncio
 
@@ -94,6 +97,7 @@ class Scheduler:
         self.clock = clock
         self.step = step
         self.fault = fault
+        self.deadline = deadline
         self.held = True
         self.ticked_at: int | None = None
         self._lock = asyncio.Lock()
@@ -114,36 +118,27 @@ class Scheduler:
         period: int | None = None,
     ) -> None:
         """The row name made, or made again: operation, a method of the API's but the kick, started with arguments once
-        due_at comes, and each period after where one is given. ValueError for a name, an operation or a period out of
-        its form, or arguments JSON cannot hold."""
+        due_at comes, and each period after where one is given; it waits for a tick that runs. ValueError for a name, an
+        operation or a period out of its form, or arguments JSON cannot hold."""
         if not _NAME.fullmatch(name) or not api._METHOD.fullmatch(operation) or operation == KICK:
             raise ValueError(f"no row of the schedules: {name!r} for {operation!r}")
         if period is not None and period <= 0:
             raise ValueError("a period is a positive number of seconds")
         said = json.dumps(dict(arguments or {}), sort_keys=True, separators=(",", ":"), allow_nan=False)
-        await self.store.write(functools.partial(_put, name, operation, said, due_at, period))
+        async with self._lock:
+            await self.store.write(functools.partial(_put, name, operation, said, due_at, period))
 
     async def tick(self, served: api.Api) -> list[str]:
-        """One pass over served's operations, one at a time: the ends of the jobs the rows started recorded; then,
-        unless the store is sealed, each row due by the clock started and recorded, but one whose job is still open,
-        each apart from the others (a start that fails is given to fault and made again at the next pass). The names
-        started."""
+        """One pass over served's operations: the ends of the jobs the rows started recorded; then each row due by the
+        clock, but one whose job is still open, started and recorded, the seal read before each and the rest held once
+        it is sealed. A start that raises or passes the deadline is given to fault, its row left due; one answered with
+        an error is recorded with the job the service's request_id made, or else with its code. The names started."""
         async with self._lock:
             now = self.clock()
             self.held = await self._sealed()
             await self.store.write(_settled)
             self.ticked_at = now
-            if self.held:
-                return []
-            started: list[str] = []
-            for row in await self.store.read(functools.partial(_due, now)):
-                try:
-                    await self._start(served, row, now)
-                except Exception as error:
-                    self._said(row.name, error)
-                    continue
-                started.append(row.name)
-            return started
+            return [] if self.held else await self._rows(served, now)
 
     def start(self, served: api.Api) -> None:
         """The loop started over served's operations: a tick at once, then one each step, or at once when kicked."""
@@ -172,13 +167,30 @@ class Scheduler:
             self._said("", error)
             return True
 
+    async def _rows(self, served: api.Api, now: int) -> list[str]:
+        started: list[str] = []
+        for row in await self.store.read(functools.partial(_due, now)):
+            if await self._sealed():
+                self.held = True
+                break
+            try:
+                await self._start(served, row, now)
+            except Exception as error:
+                self._said(row.name, error)
+                continue
+            started.append(row.name)
+        return started
+
     async def _start(self, served: api.Api, row: Due, now: int) -> None:
+        import asyncio
+
         operation = served.operations.get(row.operation)
         params = dict(row.arguments)
         if operation is not None and jobs.REQUEST_ID in operation.own:
             params[jobs.REQUEST_ID] = request_id(row.name, row.due_at)
         caller = api.Caller(frozenset({row.operation}), role=Role.SERVICE)
-        reply = await served.dispatch(api.Request(row.operation, params), caller)
+        async with asyncio.timeout(self.deadline):
+            reply = await served.dispatch(api.Request(row.operation, params), caller)
         await self.store.write(functools.partial(_started, row, reply, now))
 
     async def _run(self, served: api.Api) -> None:
@@ -227,14 +239,12 @@ def _due(now: int, connection: sqlite3.Connection) -> list[Due]:
 
 def _started(row: Due, reply: Mapping[str, object], now: int, connection: sqlite3.Connection) -> None:
     job, ended, outcome = None, now, SUCCEEDED
-    error, result = reply.get("error"), reply.get("result")
-    if isinstance(error, dict):
+    made, error = connection.execute(_MADE, (request_id(row.name, row.due_at),)).fetchone(), reply.get("error")
+    if made is not None:
+        job, ended, outcome = made[0], None, None
+    elif isinstance(error, dict):
         data = error.get("data")
         outcome = str(data.get("code")) if isinstance(data, dict) else "internal"
-    elif isinstance(result, dict) and isinstance(result.get("id"), str):
-        made = connection.execute("SELECT id FROM jobs WHERE id = ?", (result["id"],)).fetchone()
-        if made is not None:
-            job, ended, outcome = made[0], None, None
     connection.execute(
         "UPDATE schedules SET job = ?, started_at = ?, ended_at = ?, outcome = ?, due_at = ? "
         "WHERE name = ? AND due_at = ?",

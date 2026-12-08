@@ -180,13 +180,14 @@ The scheduler is `lib/claude_vm/control/service/schedule.py`. What is due is dat
 names an operation of the API with its arguments, when it is due and its period, and the job its last start made, when
 that started and ended and how. One task ticks every minute, compares each row's time with the wall clock, so that a
 restart loses nothing and a suspended machine is late by a minute at most, and starts each row due as the service's own
-request through the one dispatch, then records it: a job by its ID, an operation served in process or refused as ended
-at once with its outcome or code. A row overdue by many periods runs once, and is due next at the first of its periods
+request through the one dispatch, then records it: the job its `request_id` made, whatever the answer, or else an
+operation served in process or refused as ended at once with its outcome or code; a start that raises or passes its
+deadline is left due. A row overdue by many periods runs once, and is due next at the first of its periods
 past then; a row whose job is still open is not started again, however many periods pass, and once its job has ended
 its end is recorded and the row starts at the next tick. A start sends a `request_id` made of the row's name and the
 time it was due, so a start made again after a tick that failed is answered with the job the first one made, never a
-second. The tick is held while the store is sealed, or while the seal cannot be read, and a row due meanwhile runs once
-when it is released. `scheduler.kick`, root's alone, which the hourly kick timer (`names.KICK_TIMER`) sends, wakes the
+second. The seal is read at each tick and before each start: while the store is sealed, or while the seal cannot be
+read, the rows are held, and a row due meanwhile runs once when it is released. A row is put only between ticks. `scheduler.kick`, root's alone, which the hourly kick timer (`names.KICK_TIMER`) sends, wakes the
 loop at once, and its connection starts a service that died (`tests/unit/test_control_schedule.py`).
 
 The attention list is `lib/claude_vm/control/service/attention.py`, a view and never text kept: it is derived each time
