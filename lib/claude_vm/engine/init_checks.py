@@ -42,7 +42,7 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from ..checks import proxmox_name, proxmox_names, proxmox_names_refused
-from ..fleet import hosts, mark, opened, overrides, paths, sealed
+from ..fleet import hosts, mark, mode, opened, overrides, paths, sealed
 from ..fleet import machines as listed
 from ..hosts import model
 from ..pve import privileges
@@ -311,7 +311,8 @@ async def _api(at: _Run) -> bool:
 
 
 async def _pool(at: _Run) -> None:
-    """The pool is there, and its mark names this fleet with controller=none (D2)."""
+    """The pool is there, and its mark names this fleet with controller=none (D2); where this computer's record is
+    behind the mark, mode.behind's line, nothing written (§16.9)."""
     from ..pve.answers import ProxmoxError
     from ..vendors.transport import TransportError
 
@@ -334,8 +335,12 @@ async def _pool(at: _Run) -> None:
         at.say(PROBLEM, _error(error))
         return
     rule = mark.may_change(found_mark, at.host.fleet)
+    late = mode.behind(at.host.fleet, found_mark)
     if rule is not None:
         at.say(PROBLEM, rule.removeprefix("error: "))
+    if late is not None:
+        at.say(PROBLEM, late)
+    if rule is not None or late is not None:
         return
     at.say(OK, f"the pool {pool} carries this fleet's mark (fleet {at.host.fleet.fleet}, controller=none)")
 

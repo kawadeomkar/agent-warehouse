@@ -1,8 +1,8 @@
 """init --import's handler (§16.9): the export opened and staged by fleet/importing.py, its hosts shown, the yes taken,
 then each host read over TLS pinned to its anchor where the export carries one (its version, then its pool's mark),
-and, as init's run, its checks run as init --check runs them and the fleet's folder renamed into its place. No request
-is sent before the yes, and a refusal leaves the home as it was but for the home's fleet lock and a stale staging
-folder swept."""
+and, as init's run, its checks run as init --check runs them, each mark copied into the staged fleet.json and the
+fleet's folder renamed into its place. No request is sent before the yes, and a refusal leaves the home as it was but
+for the home's fleet lock and a stale staging folder swept."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from claude_vm.fleet import hosts, importing, opened, overrides, paths, sealed
+from claude_vm.fleet import hosts, importing, mark, mode, opened, overrides, paths, record, sealed
 from claude_vm.schema import printer
 from claude_vm.schema.printer import said
 from claude_vm.schema.words import EXITS, PLACEHOLDER, Line
@@ -75,9 +75,9 @@ def _yes(fd: int | None, found: importing.Export, home: paths.Home, confirm: str
     return fd is not None and typed.read(sys.stdin).strip().lower() in ("y", "yes")
 
 
-async def _read(host: opened.Host) -> str | None:
+async def _read(host: opened.Host) -> str | mark.Mark:
     """The host's first reads: its version, a refused token said as the administrator's to put right, then its pool's
-    mark, held to the staged fleet's (importing.mark_refusal). The refusal, or None."""
+    mark, held to the staged fleet's (importing.mark_refusal). The refusal, or the mark."""
     import asyncio
 
     from claude_vm.pve.answers import ProxmoxError
@@ -93,7 +93,10 @@ async def _read(host: opened.Host) -> str | None:
         return TOKEN.format(why=str(error), **words)
     except (TooOld, ProxmoxError, TransportError, ValueError) as error:
         return UNREAD.format(why=str(error), **words)
-    return importing.mark_refusal(host.name, host.pool, found.comment, host.fleet)
+    refusal = importing.mark_refusal(host.name, host.pool, found.comment, host.fleet)
+    if refusal is not None:
+        return refusal
+    return mark.parse(found.comment) or UNREAD.format(why="its pool's comment carries no mark", **words)
 
 
 def _opened(
@@ -112,13 +115,15 @@ def _opened(
     return each
 
 
-async def _every_read(each: Sequence[opened.Host]) -> str | None:
-    """Every host read (_read), in order, before any is checked: the first refusal, or None."""
+async def _every_read(each: Sequence[opened.Host]) -> str | list[mark.Mark]:
+    """Every host read (_read), in order, before any is checked: the first refusal, or each host's mark."""
+    marks = []
     for host in each:
-        refusal = await _read(host)
-        if refusal is not None:
-            return refusal
-    return None
+        found = await _read(host)
+        if isinstance(found, str):
+            return found
+        marks.append(found)
+    return marks
 
 
 async def _checked(where: paths.Home, each: Sequence[opened.Host], environ: Mapping[str, str], job: Any) -> list[str]:
@@ -229,12 +234,19 @@ def _staged(
 
         with contextlib.ExitStack() as stack:
             each = _opened(where, names, found.key, environ, stack)
-            refusal = asyncio.run(_every_read(each))
-            if refusal is not None:
-                return _refused(refusal)
+            marks = asyncio.run(_every_read(each))
+            if isinstance(marks, str):
+                return _refused(marks)
 
             async def body(running: Any) -> int:
+                from claude_vm.engine.init import mark_copied
+
                 checked = await _checked(where, each, environ, running.job)
+                try:
+                    for found_mark in dict.fromkeys(marks):
+                        mark_copied(where, found_mark)
+                except (record.Refused, mode.Refused) as refused:
+                    return _refused(f"{importing.sentence(refused)}: {NOTHING}")
                 try:
                     wrote = importing.written(
                         home, where, found, own, place, command, environ, then=lambda: setattr(done, "written", True)

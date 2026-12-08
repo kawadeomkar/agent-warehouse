@@ -29,7 +29,7 @@ its own short lock, at the one store it writes, refused in `refuse_newer`'s sent
 
 Standard library only, with `files`, `paths`, the patterns, runs/locks.py's short lock, and the printer of a command
 for the refusal's way out. Nothing here reads
-Proxmox: the pool's mark is mark.py's, and no record ever takes a copy of it.
+Proxmox: the pool's mark is mark.py's, and its copy into a record mode.py's.
 """
 
 from __future__ import annotations

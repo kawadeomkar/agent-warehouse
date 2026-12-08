@@ -365,6 +365,8 @@ lib/claude_vm/fleet/              a fleet's files: where they are, the hosts, th
                                   files.py, the one maker of the fleet's folders, a link refused where one goes;
                                   record.py, fleet.json: the fleet's ID and every store's format number;
                                   mark.py, the pool's mark and the one rule a changing run reads it by;
+                                  mode.py, the mark's copy into fleet.json, and the line a read says where
+                                  the record is behind it;
                                   secrets.py, the vault's closed list of named secrets, each with its scope and kind;
                                   sealed.py, vault.age: the named secrets and the machines' SSH host keys in one
                                   age file, encrypted whole;

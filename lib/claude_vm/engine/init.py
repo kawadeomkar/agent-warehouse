@@ -144,7 +144,7 @@ from typing import TYPE_CHECKING, Any
 from .. import init as answers
 from ..checks import KNOWN_KEY_RE, KNOWN_KEY_TYPES, proxmox_name
 from ..fleet import files as fleet_files
-from ..fleet import hosts, machines, mark, overrides, paths, record, sealed, secrets, vaultkey
+from ..fleet import hosts, machines, mark, mode, overrides, paths, record, sealed, secrets, vaultkey
 from ..hosts import model
 from ..pve import privileges
 from ..runs.stages import Declared, Stage, Step
@@ -1178,6 +1178,7 @@ def _sealed_in(
 WRITERS_REFUSE = (
     sealed.Refused,
     record.Refused,
+    mode.Refused,
     hosts.Refused,
     overrides.Refused,
     fleet_files.Unsafe,
@@ -2210,8 +2211,8 @@ def _listed_words(words: Sequence[str]) -> str:
 class _Settled:
     """What a run settled of the host, before anything but the offer's is written: what its certificate is held to,
     the token's user and ID, the fleet's ID, what was made, by ID - by this engine, through the offer, and by the
-    administrator where a secret was given or typed (the pool's mark read with it) - what was given and answered, and
-    what the offer did, None where it ran nothing."""
+    administrator where a secret was given or typed (the pool's mark read with it) - what was given and answered, what
+    the offer did, None where it ran nothing, and the pool's mark as read or as the offer's script left it, or None."""
 
     kept: certificate.Kept
     token_user: str
@@ -2220,6 +2221,7 @@ class _Settled:
     made: tuple[hosts.Made, ...]
     typed: Given
     offered: _Offered | None = None
+    marked: mark.Mark | None = None
 
 
 async def _run(
@@ -2451,6 +2453,7 @@ async def _the_host(
     secret = typed.secret if typed.secret is not None else held
     made: tuple[hosts.Made, ...] = () if offered is None else offered.made
     printed = offered is not None and offered.secret is not None
+    marked = None if offered is None else mark.Mark(fleet_id, mark.NONE)
     client = None
     unlisted = [setting for setting, *_ in LISTED.values() if own.get(setting) in (None, "")]
     listing = asking is not None and unlisted and not found.further
@@ -2465,7 +2468,7 @@ async def _the_host(
             if rule is not None:
                 forgetting = _forgetting(home, found, typed, found_mark)
                 raise Refused(f"{rule.removeprefix('error: ')}; nothing was written{forgetting and f'. {forgetting}'}")
-            fleet_id = found_mark.fleet
+            fleet_id, marked = found_mark.fleet, found_mark
             # What the administrator made by hand, where the offer did not make it now.
             names = {"pool": pool, "user": token_user, "token": full_id}
             by_engine = {(each.what, each.id) for each in made}
@@ -2483,7 +2486,7 @@ async def _the_host(
     finally:
         if client is not None:
             client.close()
-    return _Settled(kept, token_user, token_id, fleet_id, made, typed, offered)
+    return _Settled(kept, token_user, token_id, fleet_id, made, typed, offered, marked)
 
 
 async def _the_lists(
@@ -2670,6 +2673,8 @@ def _write(
         if settled is not None and not found.further and not found.layers.client.own.get("current_host"):
             overrides.set_current(home, name, found.layers.client.digest, environ=environ)
             wrote.append(f"{paths.CLIENT} (its current host, {name})")
+        if settled is not None and settled.marked is not None:
+            wrote += mark_copied(home, settled.marked)
     except WRITERS_REFUSE as error:
         said_now = str(error).removeprefix("error: ")
         raise Refused(f"{said_now}: what was written before it stays, and init goes on from it") from None
@@ -2677,6 +2682,18 @@ def _write(
         why = error.strerror or error
         raise Refused(f"the fleet's folder could not be written ({why}): init goes on from here") from None
     return wrote
+
+
+def mark_copied(home: paths.Home, marked: mark.Mark) -> list[str]:
+    """The pool's mark copied into home's fleet.json (mode.copy_mark), written only where it changes the record: what
+    was written. Nothing where there is no fleet.json yet; mode.Refused where the mark is another fleet's, record's
+    refusals as it raises them (§16.9)."""
+    held = record.read(home)
+    copy = None if held is None else mode.copy_mark(held, marked)
+    if copy is None or copy == held:
+        return []
+    record.write(home, copy)
+    return [f"{_written(home, record.path(home))} (its controller, {copy.controller}, the pool's mark's)"]
 
 
 def _report(

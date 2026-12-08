@@ -33,8 +33,9 @@ G22), or a job alone this computer has no record of, which a run on another comp
 that ended without its outcome (lost); a VM this computer has filed no host key for, whose SSH sections are not read,
 since status takes none, and which the first run that reaches it from here files, or, where its record says one was
 filed before, the line that computer's file holds; the pool's mark where it refuses this computer's changes
-(fleet/mark.py's one rule); the node's other VMs not read under proxmox_audit_scope: pool. A storage's figure of its
-disks says what it counts where it counts less than every VM's.
+(fleet/mark.py's one rule), or where this computer's record is behind it (fleet/mode.py's behind); the node's other
+VMs not read under proxmox_audit_scope: pool. A storage's figure of its disks says what it counts where it counts less
+than every VM's.
 
 **The other VMs' disks.** Under proxmox_audit_scope: node a storage lists a VM's disk only where the token holds
 VM.Config.Disk on it, which the grant on /vms (VM.Audit) does not give: so of each VM outside the pool its configuration
@@ -51,7 +52,7 @@ not filed under its identity is never dialled, and says so with its deploy line.
 Proxmox host is read at all: a fleet with none, every name a machine's, or the machines' own read beside every host's.
 
 It writes nothing: the engine writes its cache, the run's log and ssh's sockets. Standard library, pve/, the fleet's
-mark, record and machines.yml's reader, the transport's error, runs/job.py, runs/computer.py's read, schema/,
+mark, mode, record and machines.yml's reader, the transport's error, runs/job.py, runs/computer.py's read, schema/,
 ssh/hostkeys.py and today's text.py: none of claude_vm.engine, today's status, pydantic, Ansible or the MCP SDK (card
 G15's boundary, tests/unit/test_aw_cli_imports.py).
 """
@@ -67,7 +68,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from claude_vm.fleet import machines as machines_file
-from claude_vm.fleet import mark
+from claude_vm.fleet import mark, mode
 from claude_vm.fleet.record import FleetRecord
 from claude_vm.pve import answers, ownership, template
 from claude_vm.pve import client as pve
@@ -137,6 +138,15 @@ def _plain(text: object, limit: int = 120) -> str:
 def _item(level: str, vm: str, text: str, command: str = "") -> dict[str, str]:
     """An item of the report's attention, in the model's shape (status/model.py's _item)."""
     return {"level": level, "vm": vm, "source": "status", "subject": vm, "text": text, "command": command}
+
+
+def _behind(comment: str, ours: FleetRecord) -> str | None:
+    """mode.behind's line for the pool's comment, where this computer's record is behind its mark; None where it is
+    not, or where the comment cannot be read, which mark.refusal says."""
+    try:
+        return mode.behind(ours, mark.parse(comment))
+    except mark.Refused:
+        return None
 
 
 def _json(value: Any) -> Any:
@@ -375,9 +385,13 @@ class Pool:
                 ),
             )
             return None
-        refused = mark.refusal(str(pool.get("comment") or ""), self.ours) if self.ours else None
-        if refused:
-            self.said.append(_item("problem", "proxmox", _plain(refused.removeprefix("error: "), 400)))
+        comment = str(pool.get("comment") or "")
+        refused = mark.refusal(comment, self.ours) if self.ours else None
+        parts = [refused.removeprefix("error: ")] if refused else []
+        late = _behind(comment, self.ours) if self.ours else None
+        parts += [late] if late else []
+        if parts:
+            self.said.append(_item("problem", "proxmox", _plain("; ".join(parts), 800)))
         members = {
             key: one
             for one in pool["members"]
