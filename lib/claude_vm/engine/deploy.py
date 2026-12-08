@@ -534,7 +534,7 @@ def deploy(run: Any, **values: object) -> int:
         return _refused(f"error: {one_line(str(error), None).removeprefix('error: ')}")
 
     from .. import runs
-    from ..runs import ask, detached, locks, textlog
+    from ..runs import detached, locks, textlog
 
     host_name = reached.host.name
     # §16.4
@@ -572,7 +572,7 @@ def deploy(run: Any, **values: object) -> int:
         chosen,
         plan,
         configuring,
-        terminal=stage in (template.STAGE, None) and ask.terminal() is not None,
+        terminal=asks(stage),
         attended=getattr(run, "attended", False) is True,
         take_over=values.get("take_over") is True,
         given=claims.given({"set": list(words)}),
@@ -628,6 +628,14 @@ def deploy(run: Any, **values: object) -> int:
         ready=fleet.key_ready(home, settings, environ),
     )
     return runs.run(draft, body)
+
+
+def asks(stage: str | None) -> bool:
+    """Whether a deploy of stage asks its questions, a listed machine's among them: the chain's and the template's at a
+    terminal; --only configure and the rest never (§16.4)."""
+    from ..runs import ask
+
+    return stage in (template.STAGE, None) and ask.terminal() is not None
 
 
 def _log_part(values: Mapping[str, object]) -> str | None:

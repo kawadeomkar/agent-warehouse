@@ -42,13 +42,13 @@ from pki import proxmox_pki
 from test_aw_configure import TOUCHED, _tasks
 from test_aw_create import _making, _open
 
-from claude_vm.engine import adoption, configure, create, deploy, fleet
+from claude_vm.engine import adoption, configure, create, deploy, fleet, template
 from claude_vm.fleet import hosts, overrides, paths
 from claude_vm.fleet import record as fleet_record
 from claude_vm.guest import marker, system
 from claude_vm.hosts.model import Request
+from claude_vm.runs import ask, locks, rundir
 from claude_vm.runs import job as jobs
-from claude_vm.runs import rundir
 from claude_vm.schema.words import EXITS
 from claude_vm.ssh import runner
 
@@ -113,6 +113,15 @@ def test_the_question_lists_what_changes_by_the_variables_its_play_is_made_from(
     assert question.endswith("Adopt pi into this fleet? [y/N]") and marker.PATH in question
 
 
+def test_only_configure_never_asks_at_a_terminal_and_the_chain_does(monkeypatch) -> None:
+    # Review 379's medium 2: --only configure adopts by --adopt alone, whoever is at the terminal.
+    monkeypatch.setattr(ask, "terminal", lambda: 0)
+    assert deploy.asks(None) and deploy.asks(template.STAGE)
+    assert not any(deploy.asks(stage) for stage in (configure.STAGE, deploy.STAGE, deploy.ALIASES))
+    monkeypatch.setattr(ask, "terminal", lambda: None)
+    assert not deploy.asks(None)
+
+
 @dataclasses.dataclass(frozen=True)
 class _Target:
     name: str
@@ -167,9 +176,9 @@ def _marker(one: Machine) -> Path:
     return one.directory / "slash" / marker.PATH.lstrip("/")
 
 
-def _listed(made, *names: str) -> dict[str, Machine]:
-    """names made stand-in machines, listed in machines.yml at their addresses and accounts, each key filed under its
-    listed identity in the product's known-hosts file, as J3's first use files one."""
+def _listed(made, *names: str, unkeyed: tuple[str, ...] = ()) -> dict[str, Machine]:
+    """names made stand-in machines, listed in machines.yml at their addresses and accounts, each key but unkeyed's
+    filed under its listed identity in the product's known-hosts file, as J3's first use files one."""
     root = made.root
     found = {name: machine(root, name) for name in names}
     ssh_stand_in(root, found.values())
@@ -178,7 +187,9 @@ def _listed(made, *names: str) -> dict[str, Machine]:
     known = made.home / ".ssh" / "agent-warehouse.known_hosts"
     known.parent.mkdir(parents=True, exist_ok=True)
     with known.open("a") as handle:
-        handle.writelines(f"{runner.listed_identity(one.name)} {one.key}\n" for one in found.values())
+        handle.writelines(
+            f"{runner.listed_identity(one.name)} {one.key}\n" for one in found.values() if one.name not in unkeyed
+        )
     for one in found.values():
         _slash(one)
     return found
@@ -192,6 +203,10 @@ def _fleet_id() -> str:
 
 def _three(name: str, fleet_id: str) -> bytes:
     return f"adopted as {name} on {datetime.date.today().isoformat()}\nfleet={fleet_id}\ncontroller=none\n".encode()
+
+
+def _touched(one: Machine, part: str) -> bool:
+    return (one.home / TOUCHED.format(part=part)).exists()
 
 
 def _writes(one: Machine) -> int:
@@ -369,3 +384,30 @@ def test_with_no_terminal_a_piped_yes_is_none_adopt_adopts_and_a_second_deploy_a
     ran, said = _no_terminal(made, given, "pi")
     assert ran.returncode == EXITS["done"] and _writes(pi) == writes and "adopted" not in said, said
     assert all((pi.home / TOUCHED.format(part=part)).exists() for part in configure.SYSTEM_PARTS), said
+
+
+def test_with_no_terminal_a_write_that_fails_and_a_machine_not_reached_are_named_and_neither_is_configured(
+    made, tmp_path
+) -> None:
+    # Review 379's medium 2: --only configure --adopt, pi's marker folder one its sudo cannot write in and nas's key
+    # filed nowhere: each named, neither configured, the run failed (2); each locked as a listed machine, never by the
+    # Proxmox host's name.
+    machines = _listed(made, "pi", "nas", unkeyed=("nas",))
+    given = _given(machines, _play(tmp_path))
+    lib = machines["pi"].directory / "slash" / "var" / "lib"
+    lib.chmod(0o555)
+    try:
+        ran, said = _no_terminal(made, given, "--only", "configure", "--adopt", "pi", "nas")
+    finally:
+        lib.chmod(0o755)
+    assert ran.returncode == EXITS["failed"], said[-3000:]
+    assert "pi: its marker could not be written, so nothing was changed on it:" in said, said[-3000:]
+    assert "nas: not reached, so nothing was changed on it:" in said, said[-3000:]
+    assert not any(_marker(one).exists() for one in machines.values())
+    ran_parts = [(one.name, part) for one in machines.values() for part in system.PARTS if _touched(one, part)]
+    assert ran_parts == [], said[-3000:]
+    records = [each.read() for each in jobs.listed(paths.jobs_dir(paths.home(REPO)))]
+    [record] = [each for each in records if "--adopt" in str(each.get("command"))]
+    held = [name for name in record["locks"] if name.startswith(locks.MACHINE)]
+    wanted = [f"{locks.machine_lock(fleet.LISTED, name)}:exclusive" for name in machines]
+    assert sorted(held) == sorted(wanted), record["locks"]
