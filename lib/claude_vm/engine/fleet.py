@@ -1079,9 +1079,9 @@ def listed_refusal(
 ) -> str | None:
     """The sentence that refuses, by name, what a verb asks of a listed machine that only a VM takes, before anything
     else of the run, its lock and its host (card J3): deploy's sizes, --start, --repos (with the line machines.yml
-    takes), --host beside one, and a deploy of one that configures nothing (--only provision or ssh-config, --check);
-    destroy of one; any other verb's run of one; release of a VM; a deploy naming nothing in a fleet with no Proxmox
-    host. every: what listed() gave, the run's names (or name) among values. None where nothing is refused."""
+    takes), --host beside one (a login's too), and a deploy of one that configures nothing (--only provision or
+    ssh-config, --check); destroy of one; any verb's run of one but deploy's and login's; release of a VM; a deploy
+    naming nothing in a fleet with no Proxmox host. every: what listed() gave, the run's names. None: none refused."""
     asked = values.get("names") or ((values["name"],) if values.get("name") else ())
     assert isinstance(asked, (list, tuple))
     given = [str(name) for name in asked]
@@ -1128,18 +1128,19 @@ def listed_refusal(
             f"error: {them}, which the product never owns: destroy deletes the fleet's VMs alone, and a listed"
             " machine is never deleted, stopped or started by it. Nothing was done."
         )
-    if verb != "deploy":
+    if verb not in ("deploy", "login"):
         return said(
-            "error: {them}, and {verb} reaches the fleet's VMs alone: {line} adopts and configures {it}, and a listed"
-            " machine's sign-ins and editor come in a later release. Nothing was done.",
+            "error: {them}, and {verb} reaches the fleet's VMs alone: {line} adopts and configures {it}, {login} signs"
+            " {it} in, and a listed machine's editor comes in a later release. Nothing was done.",
             {
                 "them": them,
                 "verb": verb,
                 "line": Line("deploy", {"names": mine}, host_flag=""),
+                "login": Line("login", {"names": mine}, host_flag=""),
                 "it": "it" if len(mine) == 1 else "them",
             },
         )
-    plain = Line("deploy", {"names": mine}, host_flag="")
+    plain = Line(verb, {"names": mine}, host_flag="")
     for option in (*SIZED, "start"):
         if values.get(option) not in (None, False, ""):
             what = "sizes a new VM" if option in SIZED else "starts a VM Proxmox holds"
@@ -1162,7 +1163,7 @@ def listed_refusal(
             {"them": them, "line": plain},
         )
     form = "check" if values.get("check") is True else str(values.get("only") or "")
-    if form in NOT_CONFIGURED:
+    if verb == "deploy" and form in NOT_CONFIGURED:
         return said(NOT_CONFIGURED[form], {"them": them, "line": plain})
     return None
 

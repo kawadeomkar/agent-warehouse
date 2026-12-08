@@ -513,9 +513,10 @@ def _ends(*names: str) -> list[dict[str, str]]:
     return [each for each in found if each]
 
 
-# A run of aw deploy pi from the shell, its system play and markers the test's (nested_aw's argv), and the shell's
-# `kill %1` of a stopped one: up to five seconds for it to be gone, said in words its echoed line does not hold.
-RUN = b'"$PY" -I -c "$SWAPPED" "$GIVEN" "$AW_PROGRAM" deploy pi\n'
+# A run of aw deploy pi from the shell, its system play and markers the test's (nested_aw's argv), no sign-in after it
+# (card J10), and the shell's `kill %1` of a stopped one: up to five seconds for it to be gone, said in words its
+# echoed line does not hold.
+RUN = b'"$PY" -I -c "$SWAPPED" "$GIVEN" "$AW_PROGRAM" deploy pi --set deploy_sign_in=false\n'
 KILLED = (
     b"P=$(jobs -p %1); kill %1; for i in $(seq 100); do kill -0 $P 2>/dev/null || break; sleep 0.05; done; "
     b'if kill -0 $P 2>/dev/null; then echo "stuck=$((1))"; kill -9 %1; else echo "gone=$((1))"; fi\n'

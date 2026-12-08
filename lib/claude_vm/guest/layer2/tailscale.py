@@ -36,10 +36,12 @@ OPTIONS = {"tailscale_marker_dir": "/var/lib/agent-warehouse"}
 SECRET = "tailscale_auth_key"
 FILED = "tailscale_key_filed"
 FILED_CLIENT = "tailscale_key_client"
+ALLOWED = "tailscale_key_allowed"
 RUN_SET = {
     "vm_name": None,
     "host_flag": "",
     "tailscale_joined_before": None,
+    "tailscale_key_allowed": None,
     "tailscale_sign_in_follows": False,
     "tailscale_key_filed": False,
     "tailscale_key_client": False,
@@ -140,11 +142,13 @@ class Wanted:
     login_command: str
     reconfigure_command: str
     filed: bool = False
+    allowed: bool = False
 
     @property
     def key_wanted(self) -> bool:
-        """Whether the method takes the key: auto or key, with one set (read, or filed where it was not read)."""
-        return self.method != "web" and (self.key is not None or self.filed)
+        """Whether the method takes the key: auto or key, with one set (read, or filed where it was not read), on a
+        machine the key may reach at all (allowed)."""
+        return self.allowed and self.method != "web" and (self.key is not None or self.filed)
 
     @property
     def refused_locally(self) -> bool:
@@ -217,11 +221,16 @@ def wanted(ctx: Context, *, keyless: bool = False) -> Wanted:
     """The settings, held: a method of none of METHODS, a machine name that is no DNS label and the method key with no
     key refused by name, where Tailscale is chosen, before anything is read. keyless: the store's key never read, nor
     the method key refused for want of one, for a sign-in, which sends no key; whether one is filed, and an OAuth
-    client's, is FILED's and FILED_CLIENT's."""
+    client's, is FILED's and FILED_CLIENT's. A machine the key may not reach (ALLOWED false: one no record in Proxmox
+    keeps) has the key never read, and is told none is filed."""
     name = _setting(ctx, "vm_name")
     if not isinstance(name, str) or not name or name.splitlines() != [name]:
         raise Failed("vm_name is the machine's name, one line")
-    held, client = (None, _flag(ctx, FILED_CLIENT)) if keyless else _key(ctx.settings)
+    allowed = _flag(ctx, ALLOWED)
+    if not allowed:
+        held, client = None, False
+    else:
+        held, client = (None, _flag(ctx, FILED_CLIENT)) if keyless else _key(ctx.settings)
     if held is not None:
         # §16.10
         ctx.job.redact(held)
@@ -237,7 +246,7 @@ def wanted(ctx: Context, *, keyless: bool = False) -> Wanted:
                 " machine name: it must be one DNS label - letters, digits and hyphens, at most 63, not starting or"
                 " ending with a hyphen."
             )
-        if method == "key" and held is None and not keyless:
+        if method == "key" and held is None and not keyless and allowed:
             raise Failed(
                 f"tailscale_auth_method is key, but tailscale_auth_key is empty, so {name} has nothing to join with."
                 " Put a key in the store, or set tailscale_auth_method to auto or web for the web login."
@@ -270,7 +279,8 @@ def wanted(ctx: Context, *, keyless: bool = False) -> Wanted:
         reconfigure_command=printer.line(
             "deploy", {"names": [name], "only": "configure"}, refused=False, host_flag=host
         ),
-        filed=_flag(ctx, FILED) if keyless else held is not None,
+        filed=allowed and (_flag(ctx, FILED) if keyless else held is not None),
+        allowed=allowed,
     )
 
 
@@ -481,7 +491,7 @@ def decide(found: Found, want: Wanted) -> Acts:
         return Acts("absent")
     if not found.daemon_up:
         return Acts("down")
-    held_back = found.no_login and want.joined_before and want.key_wanted
+    held_back = found.no_login and (not want.allowed or (want.joined_before and want.key_wanted))
     first_join = found.no_login and not want.joined_before
     join = want.key_wanted and first_join and not want.refused_locally
     flags = tuple(set_flags(found, want)) if found.backend == "Running" and found.login_ours else ()
@@ -638,6 +648,12 @@ class VpnJoin:
             found = dataclasses.replace(found, joined_text=found.node_key)
             changed = True
         self.seen[ctx.machine] = found.login_seen
+        if acts.held_back and not want.allowed:
+            raise Failed(
+                f"{want.name} is a listed machine, and tailscale_auth_key is never sent to one, since nothing it cannot"
+                " change keeps whether it joined; tailscale_auth_method key signs none in by the browser. Set"
+                f" tailscale_auth_method to auto or web, and {want.login_command} signs it in by the web login."
+            )
         if acts.held_back:
             raise Failed(
                 f"{want.name} had a Tailscale login before, as its record in Proxmox keeps, and has none now: something"

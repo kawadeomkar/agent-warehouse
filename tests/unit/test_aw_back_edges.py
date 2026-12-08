@@ -60,7 +60,7 @@ HARMLESS = {
     ("engine/init.py", "_offer"): (5, 6, "its try catches _NotOffered alone; the y's phase holds none (_ran_of)"),
     ("engine/init.py", "_write"): (3, 3, "its try catches the writers' refusals and OSError alone"),
     ("engine/init_checks.py", "_keep"): (1, 1, "its try catches overrides' and paths' Refused, and OSError, alone"),
-    ("engine/login.py", "signed_in"): (1, 1, "its try catches asyncio.CancelledError alone"),
+    ("engine/login.py", "_queued"): (1, 1, "its try catches asyncio.CancelledError alone"),
     ("fleet/overrides.py", "_bytes"): (1, 0, CLOSES),
     ("fleet/vault_verb.py", "_from_file"): (1, 0, CLOSES),
     ("fleet/vaultkey.py", "_read"): (1, 0, CLOSES),

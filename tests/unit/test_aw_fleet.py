@@ -1062,19 +1062,18 @@ def _left(where: paths.Home) -> list[Path]:
 
 
 def test_a_verb_that_reaches_vms_alone_refuses_a_listed_machine_before_its_lock_and_its_host(fake, home) -> None:
-    # Review 326's high 2 and low 8, review 328's low 5: code and login refuse a listed name in one sentence before
-    # the fleet's hosts are read (none here), nothing made; a bare deploy in a fleet with no Proxmox host names the
-    # machines listed.
+    # Review 326's high 2 and low 8, review 328's low 5: code refuses a listed name in one sentence before the
+    # fleet's hosts are read (none here), nothing made (login signs one in since card J10); a bare deploy in a fleet
+    # with no Proxmox host names the machines listed.
     _listing(LISTED)
     where = paths.home(REPO)
     hosts_dir = paths.fleet_dir(where) / "hosts"
     hosts_dir.rename(hosts_dir.with_name("hosts-aside"))
     before = _left(where)
-    code, login, bare = (run_aw(*words, home=home) for words in (("code", "pi"), ("login", "pi", "PI"), ("deploy",)))
+    code, bare = (run_aw(*words, home=home) for words in (("code", "pi"), ("deploy",)))
     assert _left(where) == before
-    for ran, verb in ((code, "code"), (login, "login")):
-        assert ran.returncode == 1 and "Traceback" not in ran.stderr, ran
-        assert f"\nerror: pi is a machine machines.yml lists, and {verb} reaches the fleet's VMs alone" in ran.stderr
+    assert code.returncode == 1 and "Traceback" not in code.stderr, code
+    assert "\nerror: pi is a machine machines.yml lists, and code reaches the fleet's VMs alone" in code.stderr
     assert bare.returncode == 1 and "error: this fleet has no Proxmox host, so a deploy" in bare.stderr, bare
     assert "(nas, pi are listed)" in bare.stderr, bare
 

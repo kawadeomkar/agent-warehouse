@@ -332,7 +332,7 @@ def test_a_bare_login_says_a_member_with_no_name_or_whose_state_was_not_read_as_
         dataclasses.replace(nameless, name="off", identity="id-off", running=False),
     ]
 
-    async def settle(run, host):
+    async def settle(run, host, *, vms=True):
         return route
 
     monkeypatch.setattr(fleet, "requested", lambda host, names, change: SimpleNamespace(said=(), targets=found))
@@ -404,7 +404,7 @@ def _signing_in(monkeypatch, job, provider, names, *, refused=()):
     found = [SimpleNamespace(name=name, identity=f"id-{name}", record=None, kind="vm") for name in names]
     host = SimpleNamespace(host_flag="", values={"machine_claims": SimpleNamespace(value="refuse")})
 
-    async def settle(run, host):
+    async def settle(run, host, *, vms=True):
         return SimpleNamespace(ready=_ready)
 
     def stand_back(name, now, mine, rule, take_over, line):

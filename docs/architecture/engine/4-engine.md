@@ -756,9 +756,9 @@ take by another fleet while the run configures does not stop it, and two fleets 
 one's last read of the marker (at the start, or again at an answer) and its write leave the last write.
 For a listed machine the template and the provision say it has nothing to create, and its configure is G4's and G9's
 under its profile, as its own account, with its own settings (`machines/<name>` among them) and the VMs' password for
-sudo: no record, no claim, no Proxmox (`Configuring._machine`). Its sign-ins, its Tailscale and its alias are cards
-J10's and J12's; the editor opens no listed machine. `--adopt` (deploy.16) is taken only beside names, in a deploy that
-configures (`deploy.13` refuses it beside `--check`), and an agent's tool refuses it. The run's status is the chain's,
+sudo: no record, no claim, no Proxmox (`Configuring._machine`), Tailscale last, the store's key never sent to it (16.10);
+its sign-ins follow as a VM's do (card J10, below). Its alias is card J12's; the editor opens no listed machine.
+`--adopt` (deploy.16) is taken only beside names, in a deploy that configures (`deploy.13` refuses it beside `--check`), and an agent's tool refuses it. The run's status is the chain's,
 or where that is done, `run_exit` of the machines' decisions, a refused machine 3 though the rest went on.
 `tests/unit/test_aw_adopt.py` holds it on F30's stand-in machine, listed: from a shell, a question stopped and killed
 ends 143 with its lock free, Enter refuses, `y` adopts and configures in one command, and for another fleet's machine
@@ -1750,6 +1750,22 @@ in and `y` alone elsewhere, nothing started where there is no terminal to ask at
 configure writes it (`configure.joined`, by `configure.record_joined` under its Owned, which only adds to the join
 field), never read back from the machine, and a write that fails fails the machine with the `aw deploy <name> --tags
 tailscale` line that records it. No work follows it. Each named VM is held by `claims.stand_back` first, as above.
+
+**A listed machine signed in as a VM is, less the fleet's Tailscale key: `login.py`'s `deciding`** (card J10). `aw login
+<machine>` is no longer refused by `fleet.listed_refusal` (`--host` beside one still is): its lock is the machine's,
+`(fleet.LISTED, name)`, its route settled with no hop where every name is listed, and before anything is read of its
+sign-ins `deciding` reads each listed machine's marker (J5's read, as `adopting` does, from `requested(...,
+change=False)`) and decides it (`adoption.decide`, `plain`, or `agent` for an agent's tool): a login changes a machine
+and adopts none, so only a marker of this fleet's lets it in, and every other marker refuses it with J6's sentence and
+the `aw deploy <machine>` line, its end failed; one not reached is said with the line that signs it in later. The run's
+changing read keeps what that decided (`adoption.kept`), and its status, where the queue's is done, is `run_exit` of
+the decisions (3 for a refusal, 2 for one not reached). The queue reaches a listed machine as configure does, never
+asking whether it runs, under its own settings (`configure.own_values`: `machines/<name>` and the run's) and with no
+host's flag in its lines; the bare `aw login` reads the pool's VMs alone. In `deploy`'s chain an adopted machine that
+configured goes into the same queue after the VMs' (the opening counts Tailscale's page for it whatever key is filed).
+On a machine Claude's sign-in is F16's held `ssh` child as its account, GitHub's the device flow or the store's token,
+and Tailscale's the web login alone (16.10); the record a VM's web login writes has no place on a machine, whose join is
+its marker's alone. `tests/unit/test_aw_machine_signins.py` holds it.
 
 **What the engine writes on this computer: `controller_writes.py`.** One row a place the new engine writes outside the
 checkout, in the form of today's `playbooks/vars/controller_writes.yml`: where (as a person reads it, or the function of

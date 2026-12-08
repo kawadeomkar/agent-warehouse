@@ -165,14 +165,15 @@ def signing(settings: Mapping[str, object], asked: Asked) -> bool:
     return settings.get("deploy_sign_in") is True and (asked.terminal or asked.attended)
 
 
-def pages(settings: Mapping[str, object], secrets: Mapping[str, object]) -> tuple[str, ...]:
+def pages(settings: Mapping[str, object], secrets: Mapping[str, object], *, machines: bool = False) -> tuple[str, ...]:
     """The sign-ins that open a page in the browser, by the settings and the vault's secrets alone, in today's order:
-    Claude's with no API key, GitHub's device flow, Tailscale's web login (§16.4)."""
+    Claude's with no API key, GitHub's device flow, Tailscale's web login, whatever key is filed where listed machines
+    are signed in, since none is sent to one (§16.4)."""
     github = settings.get("github_auth_method") == "web" or (
         settings.get("github_auth_method") == "auto" and "github_token" not in secrets
     )
     tailscale = settings.get("tailscale_auth_method") == "web" or (
-        settings.get("tailscale_auth_method") == "auto" and "tailscale_auth_key" not in secrets
+        settings.get("tailscale_auth_method") == "auto" and ("tailscale_auth_key" not in secrets or machines)
     )
     return tuple(
         name
@@ -200,7 +201,7 @@ def opening(
     """What the chain says once its template is settled, before the minutes of configuring (§16.4): the VMs, the listed
     machines it configures alone (machines), the sign-ins that open a page where it signs in, the editor where it opens
     one VM, on project where one is given, and that it waits there."""
-    asked = pages(settings, secrets) if sign_in and names else ()
+    asked = pages(settings, secrets, machines=bool(machines)) if sign_in and (names or machines) else ()
     doing = [f"provisioning and configuring {_listed(names)}"] if names else []
     doing += [f"configuring {_listed(machines)}"] if machines else []
     text = f"Then {' and '.join(doing)}, which takes several minutes"
@@ -211,7 +212,7 @@ def opening(
         text += f", and opening {f'{project} on ' if project else ''}{names[0]} in {editor}"
     if not asked:
         return f"{text}."
-    each = "Each sign-in" if len(asked) * len(names) > 1 else "The sign-in"
+    each = "Each sign-in" if len(asked) * (len(names) + len(machines)) > 1 else "The sign-in"
     return f"{text}. {each} {WAITS}"
 
 
@@ -248,8 +249,8 @@ def _windows(ctx: Context, host: fleet.Host, ready: Sequence[configure.Configure
 async def _signed_in(
     ctx: Context, host: fleet.Host, route: routes.Route, ready: Sequence[configure.Configured], asked: Asked
 ) -> dict[str, list[str]]:
-    """The sign-in queue over the VMs ready, inside deploy: the work after a sign-in that failed, by key. A fleet
-    that refuses the read skips the sign-ins, said with the login line, and the deploy goes on (§16.4)."""
+    """The sign-in queue over the VMs and listed machines ready, inside deploy: the work after a sign-in that failed, by
+    key. A fleet that refuses the read skips the sign-ins, said with the login line, and the deploy goes on (§16.4)."""
     import asyncio
 
     names = [each.name for each in ready]
@@ -351,8 +352,9 @@ async def chain(ctx: Context, host: fleet.Host, asked: Asked, route: routes.Rout
         configured = await configure.configure(ctx, host, going, plan, route=route)
     ready = [each for each in configured if each.outcome == "succeeded" and each.name not in adopted]
     late = {each.identity: [each.late] for each in configured if each.late and each.ok}
-    if sign_in and ready and not ctx.cancelled.is_set():
-        for key, sentences in (await _signed_in(ctx, host, route, ready, asked)).items():
+    signs = [each for each in configured if each.outcome == "succeeded"]
+    if sign_in and signs and not ctx.cancelled.is_set():
+        for key, sentences in (await _signed_in(ctx, host, route, signs, asked)).items():
             late.setdefault(key, []).extend(sentences)
     if ctx.cancelled.is_set():
         return EXITS["cancelled"]

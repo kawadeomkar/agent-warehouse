@@ -65,7 +65,8 @@ NOT_CONFIGURED = "error: --only provision makes and starts the fleet's VMs, and 
         ("destroy", {"names": ["alpha"]}, True, None),
         ("release", {"names": ["pi"]}, True, None),
         ("code", {"name": "pi"}, True, "error: pi is a machine machines.yml lists, and code reaches the fleet's VMs"),
-        ("login", {"names": ["nas"]}, True, "error: nas is a machine machines.yml lists, and login reaches the"),
+        ("login", {"names": ["nas"]}, True, None),
+        ("login", {"names": ["nas"], "host": "pve"}, True, "error: --host names the Proxmox host"),
         ("deploy", {"names": ["alpha"], "adopt": True}, True, "error: --adopt adopts a machine machines.yml lists"),
         ("deploy", {"names": ["alpha", "pi"], "adopt": True}, True, None),
         ("code", {"name": "alpha"}, True, None),
@@ -80,7 +81,8 @@ def test_what_only_a_vm_takes_is_refused_of_a_listed_machine_by_name(verb, value
     assert "\n" not in sentence or verb == "deploy" and "repos" in values
     # A command a sentence names is a Line the printer writes: the run's own, less the option refused.
     if "cores" in values or "host" in values:
-        assert sentence.endswith(" deploy pi without it") or sentence.endswith(" deploy pi"), sentence
+        line = f" {verb} {values['names'][0].lower()}"
+        assert sentence.endswith((f"{line} without it", line)), sentence
     if verb == "release":
         assert sentence.endswith(" destroy alpha"), sentence
     if verb in ("code", "login"):

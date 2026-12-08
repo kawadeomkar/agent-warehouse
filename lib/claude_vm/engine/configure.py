@@ -454,12 +454,20 @@ def changes(host: fleet.Host, target: fleet.Target, parts: Sequence[str]) -> tup
     return (*(text.format(user=target.user) for text in (*CHANGES, *some)), *turned)
 
 
+def own_values(host: fleet.Host, target: fleet.Target) -> Mapping[str, overrides.Value]:
+    """The settings target is configured and signed in under: the host's for a VM; a listed machine's resolved for it,
+    the run's values and its own under machines/<its name> among them (§16.10)."""
+    return host.values if target.kind != fleet.MACHINE else listed_settings(host, target)
+
+
 def settings_of(
     host: fleet.Host, target: fleet.Target, values: Mapping[str, overrides.Value] | None = None
 ) -> dict[str, object]:
     """What layer 2's steps and the sign-ins read of target, a VM of host: the host's settings (values, a listed
     machine's own, where given), a row's default made for the machine, the vault's secrets, and the VM's own name, host
-    flag and record's fields (the module's step 6)."""
+    flag and record's fields (the module's step 6); the store's Tailscale key allowed only to a VM, whose record in
+    Proxmox keeps whether it joined, and an API key removed on a listed machine only where this product's marker
+    records it (§16.10)."""
     import inspect
 
     values = host.values if values is None else values
@@ -475,8 +483,10 @@ def settings_of(
     held = target.record
     found.update(
         vm_name=target.name,
-        host_flag=host.host_flag,
+        host_flag="" if target.kind == fleet.MACHINE else host.host_flag,
         tailscale_joined_before=held is not None and TAILSCALE in held.joined,
+        tailscale_key_allowed=target.kind != fleet.MACHINE,
+        claude_code_key_marked=target.kind == fleet.MACHINE,
         vm_repos=None if held is None else held.repositories,
     )
     return found
@@ -711,14 +721,20 @@ class Configuring:
     async def _machine(self) -> None:
         """A listed machine's configure, its marker this fleet's or written by the run's start (deploy.py), over the key
         that start read the marker by: reached as its own account, its system layer under its profile, layer 2's parts
-        and its home. No record, no claim, no Proxmox; its sign-ins, Tailscale and alias are J10's and J12's (§16.4)."""
+        Tailscale last, never sent the store's key, and its home. No record, no claim, no Proxmox; its alias is J12's
+        (§16.4)."""
         reached = await self._reach()
         await self._remove_key(reached)
         await self._system(reached, self.plan.system_parts)
         for part in LAYER_2[:-1]:
             if part in self.plan.parts:
                 await self._layer_2(reached, part)
-        await self._home(reached)
+        if TAILSCALE in self.plan.parts:
+            await self._tailscale(reached)
+        try:
+            await self._home(reached)
+        finally:
+            self._say_late()
         self.ended_as = "configured"
 
     async def _claim(self) -> None:
@@ -1139,7 +1155,7 @@ class Configuring:
             why = one_line(failed.sentence.removeprefix(f"{self.name}: "), None)
             self.late = TAILSCALE_FAILED.format(name=self.name, step=where, why=why)
         seen = any(getattr(each, "seen", {}).get(self.key) for each in join)
-        return joined(self.target, seen)
+        return joined(self.target, seen) if self.target.kind != fleet.MACHINE else ()
 
     # ------------------------------------------------------------ step 7: the home ----
 

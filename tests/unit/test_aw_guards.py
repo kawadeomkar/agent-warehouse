@@ -124,7 +124,8 @@ REVEALS: dict[str, str] = {
     " space around it, taken off, and wrapped again at once, so that a blank code is no answer: never sent on, written"
     " or said",
     "lib/claude_vm/guest/layer2/claude_settings.py": "the vault's anthropic_api_key, read in api_key for whether one"
-    " is set and in managed alone, where it goes into settings.json's env as today's settings.yml puts it, struck from"
+    " is set, in managed, where it goes into settings.json's env as today's settings.yml puts it, and in _owner alone,"
+    " on a listed machine, for its SHA-256, which the marker of the key the product wrote holds (card J10); struck from"
     " every event of the run before the probe reads anything, and sent on the step's standard input alone (write_file)"
     " (card F11): never in a command's words or said",
     "lib/claude_vm/guest/layer2/github.py": "the store's github_token, read in token for whether one is set and in"

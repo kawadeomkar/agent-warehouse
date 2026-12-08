@@ -49,6 +49,9 @@ SECTIONS = {"system": "system", "work": "work", "claude": "sign-ins", "github": 
 # probe's github part reads it (status's ask, github's marker) to tell that login from one made by hand.
 GITHUB_MARKER = paths.ON_A_MACHINE + "/gh-login"
 GITHUB_DEVICE_MARKER = paths.ON_A_MACHINE + "/gh-device-login"
+# §16.10
+CLAUDE_MARKER = paths.ON_A_MACHINE + "/claude-login"
+CLAUDE_KEY_MARKER = paths.ON_A_MACHINE + "/claude-api-key"
 
 
 def _parts(parts: Iterable[str]) -> frozenset[str]:

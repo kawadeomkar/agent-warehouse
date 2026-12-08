@@ -115,7 +115,7 @@ class Tailscale:
         """Asked first where wanted() said so, then one attempt at the web login on target (guest/signin/tailscale.py),
         a login seen or a sign-in under way written to its record: signed in where one was seen, skipped where the
         answer, or no terminal to ask at, held it back, stopped with the run, failed where its record was not
-        written."""
+        written (a listed machine, no VM, has none: its join is the marker's alone)."""
         from ..runs import ask
 
         ctx = self.context(target)
@@ -130,7 +130,7 @@ class Tailscale:
             if answer.strip().lower() not in GOES[here]:
                 return login.Ended(login.SKIPPED)
         seen = await web.attend(ctx)
-        why = await self._record(target) if seen else ""
+        why = await self._record(target) if seen and target.ctx.settings.get(tailscale.ALLOWED) is not False else ""
         if why:
             return login.Ended(login.FAILED, self._unrecorded(target, why))
         if ctx.cancelled.is_set():
