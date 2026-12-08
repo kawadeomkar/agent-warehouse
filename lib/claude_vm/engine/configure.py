@@ -446,8 +446,9 @@ def changes(host: fleet.Host, target: fleet.Target, parts: Sequence[str]) -> tup
     some = [text for name, text in CHANGES_IF.items() if name in values and values[name].value is True]
     turned = []
     for name, default in wiring.PROFILES[wiring.KIND_MACHINE].items():
-        if name in made and name not in wiring.FIXED and _plain(made[name]) != _plain(default):
-            value = ", ".join(map(str, made[name])) if isinstance(made[name], (list, tuple)) else made[name]
+        found = made.get(name)
+        if name in made and name not in wiring.FIXED and _plain(found) != _plain(default):
+            value = ", ".join(map(str, found)) if isinstance(found, (list, tuple)) else found
             text = SWITCHED.get(name, SWITCHED_ANY)
             turned.append(text.format(setting=name, value=value, default=default, user=target.user, name=target.name))
     return (*(text.format(user=target.user) for text in (*CHANGES, *some)), *turned)
