@@ -350,10 +350,12 @@ def _id(value: object) -> bool:
     return isinstance(value, str) and bool(patterns.full("fleet_id", value))
 
 
-def _named(machines: object) -> bool:
-    if not isinstance(machines, frozenset):
+def _named(listed: object) -> bool:
+    from ..fleet import machines
+
+    if not isinstance(listed, frozenset) or not all(isinstance(name, str) for name in listed):
         return False
-    return all(isinstance(name, str) and bool(patterns.full("vm_name", name)) for name in machines)
+    return len({name.lower() for name in listed}) == len(listed) and not any(map(machines.name_refusal, listed))
 
 
 @dataclasses.dataclass(frozen=True)

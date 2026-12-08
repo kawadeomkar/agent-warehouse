@@ -364,10 +364,12 @@ pattern the pool's mark and an adopted machine's marker share, and `first(fleet)
 with, at this program's formats (`KNOWN`). Below the add-on's format, `CONTROLLED` (2), the record names no
 controller: the pool's mark says that, and only `mode.py`'s copy puts the mark into a record. From it, its `controller`
 names the fleet's controller, `none` or an ID (card J6a), and `handing_over` a hand-over to a controller under way
-(`HandingOver`, card J15): the controller's ID and the machines still to hand over, by name, each once. Only the add-on's
-`control` writes it, from the yes, with every machine to hand over; a machine leaves the list once its marker names
-the controller, and the record names the controller last, keeping the machines still to hand over, at least one where
-it names it: the field is absent on a computer that is not handing over, and a hand-over is finished when the record
+(`HandingOver`, card J15): the controller's ID and the machines still to hand over, each once in any case, by a name
+`machines.py`'s `name_refusal` takes. The record holds its shape: a record that names a controller keeps a hand-over
+only to it and with a machine still to hand over, and below `CONTROLLED` none. Nothing of the base writes it: the
+add-on's `control` (card L20) will write it from the yes, with every machine to hand over, take a machine off the list
+once its marker names the controller, and name the controller in the record last, keeping the machines still to hand
+over; so the field is absent on a computer that is not handing over, and a hand-over will be finished when the record
 names the controller with no list, never when a loop ends (N-23 section 13, point 14). An export carries it whole with
 `fleet.json`. `raised` keeps both; this program writes `FORMAT` 1, so it refuses the add-on's record by name, as any
 newer one. `read(where)` returns the record of the fleet at a home, or none before `init`;

@@ -28,8 +28,8 @@ verb but help, --version and install, so a newer program's first run against a f
 a raise that cannot be written is Refused, naming `fleet.json`. `held(where, store)` is each writer's look again, under
 its own short lock, at the one store it writes, refused in `refuse_newer`'s sentence where a raise came in between.
 
-Standard library only, with `files`, `paths`, the patterns, runs/locks.py's short lock, and the printer of a command
-for the refusal's way out. Nothing here reads
+Standard library only, with `files`, `paths`, the patterns, runs/locks.py's short lock, the printer of a command
+for the refusal's way out, and machines.py's rule of a machine's name. Nothing here reads
 Proxmox: the pool's mark is mark.py's, and its copy into a record mode.py's.
 """
 
@@ -100,7 +100,7 @@ def _number(value: object) -> bool:
 @dataclass(frozen=True)
 class HandingOver:
     """A hand-over to a controller under way (card J15): the controller's ID and the machines still to hand over, by
-    their names, each once. ValueError for any other shape."""
+    their names as machines.yml holds one, each once in any case. ValueError for any other shape."""
 
     controller: str
     machines: tuple[str, ...]
@@ -111,8 +111,10 @@ class HandingOver:
         names = self.machines
         if not isinstance(names, tuple) or not all(isinstance(name, str) for name in names):
             raise ValueError("a hand-over lists the machines still to hand over, by their names")
-        if len(set(names)) != len(names) or not all(patterns.full("vm_name", name) for name in names):
-            raise ValueError("a hand-over lists each machine once, by its name")
+        from claude_vm.fleet import machines
+
+        if len({name.lower() for name in names}) != len(names) or any(map(machines.name_refusal, names)):
+            raise ValueError("a hand-over lists each machine once, by a machine's name")
 
 
 @dataclass(frozen=True)

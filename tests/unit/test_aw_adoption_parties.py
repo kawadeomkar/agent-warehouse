@@ -600,15 +600,29 @@ def test_every_refusal_has_a_way_out_for_a_person_and_the_question_is_the_party_
 
 
 def test_a_computer_s_cells_are_j6_s_cell_for_cell() -> None:
-    for (name, read), (asked, named) in product(KINDS.items(), ASKS):
-        found = adoption.decide_party(COMPUTER, read, asked, machine=M, named=named)
-        j6 = adoption.decide(F, read, asked, machine=M, named=named)
+    # A computer handing the fleet over too, a machine on its list or off it, but J15's row (a marker naming the
+    # controller it hands the fleet to).
+    for party, machine, (name, read), (asked, named) in product((COMPUTER, LISTING), (M, "nas"), KINDS.items(), ASKS):
+        if party is LISTING and read == marker.Fields(F, C):
+            continue
+        found = adoption.decide_party(party, read, asked, machine=machine, named=named)
+        j6 = adoption.decide(F, read, asked, machine=machine, named=named)
         assert (found.outcome, found.question, found.sentence, found.exit) == (
             j6.outcome,
             j6.question,
             j6.sentence,
             j6.exit,
-        ), (name, asked, named)
+        ), (party, machine, name, asked, named)
+
+
+def test_a_client_s_list_changes_only_the_cells_of_a_none_marker_on_it() -> None:
+    # A client still handing over pi is J6a's client cell for cell, a machine on its list or off it, but a marker
+    # saying none on pi (J15's row).
+    for machine, (name, read), (asked, named) in product((M, "nas"), KINDS.items(), ASKS):
+        found = adoption.decide_party(STILL, read, asked, machine=machine, named=named)
+        twin = adoption.decide_party(CLIENT, read, asked, machine=machine, named=named)
+        j15 = machine == M and read == marker.Fields(F, NONE) and found.outcome is R
+        assert (found == twin) is not j15, (machine, name, asked, named)
 
 
 def _runs(make: Callable[[], PartyDecide]) -> list[str]:
@@ -656,6 +670,8 @@ AGAIN = f"run {CONTROLLING} again to finish the hand-over."
 M4 = ("m4-a", "m4-b", "m4-c")
 AT_C = record.FleetRecord(record.CONTROLLED, F, record.KNOWN, C)
 FORMAT_2 = {"format": 2, "fleet": F, "stores": dict(record.KNOWN)}
+# Names the command line takes and no listed machine can carry, and two that differ in case alone.
+UNLISTED = (("pi,nas",), ("pi_1",), ("dev.lab",), ("p" * 64,), ("1234",), ("pi", "Pi"))
 
 
 def _on_its_list(machine: str) -> str:
@@ -798,9 +814,17 @@ def test_the_record_carries_a_hand_over_from_the_add_on_s_format_and_reads_it_ba
     ):
         with pytest.raises(ValueError):
             record.FleetRecord(*fields)  # type: ignore[arg-type]
+    # A list's names are machines.yml's (review 392's low 1): no comma, underscore or dot, no address, at most 63
+    # characters, each once in any case.
     for fields in ((C.upper(), ("pi",)), (C, ["pi"]), (C, ("pi", "pi")), (C, ("no name",)), (NONE, ("pi",))):
         with pytest.raises(ValueError):
             over(*fields)  # type: ignore[arg-type]
+    for names in UNLISTED:
+        with pytest.raises(ValueError, match="by a machine's name"):
+            over(C, names)
+        with pytest.raises(Fault, match="a fault in this party's own files"):
+            Party(Kind.COMPUTER, F, NONE, C, frozenset(names))
+    assert over(C, ("p" * 63, "nas")).machines == ("p" * 63, "nas")
     for kind, controller, handing_over, machines in (
         (Kind.CONTROLLER, C, C, frozenset({"pi"})),
         (Kind.COMPUTER, NONE, NONE, frozenset({"pi"})),

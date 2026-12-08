@@ -108,7 +108,8 @@ def _apart(home: paths.Home, path: Path) -> tuple[set[str], set[str]]:
     return {each.lower() for each in named}, {each.lower() for each in reached_by}
 
 
-def _name_refusal(name: str, vms: set[str], named: set[str], reached_by: set[str]) -> str:
+def name_refusal(name: str) -> str:
+    """Why name is no machine's name, whatever else the fleet holds; "" where it is one."""
     if "," in name or len(name) > NAME_MOST or not patterns.full("vm_name", name):
         return (
             f"a machine's name is letters, digits and hyphens, starting with a letter or a digit, at most"
@@ -126,6 +127,13 @@ def _name_refusal(name: str, vms: set[str], named: set[str], reached_by: set[str
             "a machine's name is its SSH alias and has no dot, so that ssh never takes it for a real host's name: give"
             " the machine a name of its own, and its host name as its address"
         )
+    return ""
+
+
+def _name_refusal(name: str, vms: set[str], named: set[str], reached_by: set[str]) -> str:
+    refusal = name_refusal(name)
+    if refusal:
+        return refusal
     if name.lower() in named:
         return f"{name} is a name no machine may take (localhost, or a host of the fleet's): give the machine another"
     if name.lower() in reached_by:
