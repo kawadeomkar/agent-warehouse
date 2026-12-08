@@ -43,6 +43,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..checks import proxmox_name, proxmox_names, proxmox_names_refused
 from ..fleet import hosts, mark, opened, overrides, paths, sealed
+from ..fleet import record as fleet_record
 from ..hosts import model
 from ..pve import privileges
 from ..pve import template as judging
@@ -761,6 +762,7 @@ async def check(
     write: bool,
     staged: Mapping[str, object] | None = None,
     key: Secret | None = None,
+    machines: bool | None = None,
 ) -> tuple[Checked, str]:
     """The checks against the host called host ("" for the one a run reaches with none named), opened from the
     fleet's files as every workflow opens it, lenient as settings and vault are, since the node is the checks' to
@@ -770,6 +772,13 @@ async def check(
     opened it, so that a key's command is not run again. A host that cannot be opened is one `--` line: nothing is
     checked."""
     layout = hosts.Layout(home, environ)
+    # §16.4
+    if machines is None:
+        machines = not host and not layout.folders() and fleet_record.path(home).exists()
+    if machines:
+        from . import init_machines
+
+        return await init_machines.check(home, _Said(job), environ=environ, key=key), ""
     try:
         reached = hosts.reach(layout, model.Request(host=host, lenient=True))
         name = reached.host.name

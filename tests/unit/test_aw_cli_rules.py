@@ -123,6 +123,18 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
         "error: aw init --import <file> writes this computer's folder of a fleet from its export, and nothing else: it"
         " takes no --pool, --detach",
     ),
+    "init.7-1": (
+        ["init", "--machines", "--address", "pve.lan"],
+        1,
+        "error: aw init --machines sets up a fleet of the machines machines.yml lists, with no Proxmox host: it takes"
+        " no --address, which each set up a Proxmox host",
+    ),
+    "init.7-2": (
+        ["init", "--machines", "--token-id", "tools", "--print-commands", "--github-user", "octocat"],
+        1,
+        "error: aw init --machines sets up a fleet of the machines machines.yml lists, with no Proxmox host: it takes"
+        " no --token-id, --print-commands, which each set up a Proxmox host",
+    ),
     "deploy.1-1": (
         ["deploy", "configure"],
         1,

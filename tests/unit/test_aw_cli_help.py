@@ -240,22 +240,28 @@ def test_set_s_row_names_the_placeholder_it_prints_and_never_name_equals_value()
 
 ADOPTED = re.compile(r"(?i)adopt|--machines\b|machines\.yml|become_password|aw release\b")
 ADOPT = next(option for option in VERBS["deploy"].options if option.long == "adopt")
+MACHINES = next(option for option in VERBS["init"].options if option.long == "machines")
 
 
 def _but_adopt(text: str) -> str:
-    """text with deploy --adopt's own row taken out, as help wraps it: J7 put that row back in 3.1."""
-    return " ".join(text.split()).replace(" ".join(str(ADOPT.help).split()), "").replace("--adopt", "")
+    """text with deploy --adopt's and init --machines' own rows taken out, as help wraps them: J7 and J14 put those
+    rows back in 3.1."""
+    text = " ".join(text.split())
+    for option in (ADOPT, MACHINES):
+        text = text.replace(" ".join(str(option.help).split()), "")
+    return text.replace("--adopt", "").replace("--machines", "")
 
 
 def test_help_and_the_reference_name_no_adopted_machine() -> None:
-    """H35: a machine that is not a Proxmox VM is 3.1's (O22), so 3.0's help and reference say none: release and init
-    --machines are rows J13 and J14 put back, and deploy --adopt the row J7 put back, which alone names one."""
+    """H35: a machine that is not a Proxmox VM is 3.1's (O22), so 3.0's help and reference say none: release is the
+    row J13 puts back, and deploy --adopt and init --machines the rows J7 and J14 put back, which alone name one."""
     assert "release" not in VERBS
     assert [(name, option.long) for name, verb in VERBS.items() for option in verb.options
-            if option.long in ("adopt", "machines")] == [("deploy", "adopt")]  # fmt: skip
+            if option.long in ("adopt", "machines")] == [("init", "machines"), ("deploy", "adopt")]  # fmt: skip
     pages = {"aw help": helps.listing(), "the reference": reference.commands()}
     pages |= {f"aw help {name}": helps.of(name) for name in VERBS}
     assert "--adopt" in pages["aw help deploy"] and "--adopt" in pages["the reference"]
+    assert "--machines" in pages["aw help init"] and "--machines" in pages["the reference"]
     pages = {page: _but_adopt(text) for page, text in pages.items()}
     assert {page: found.group(0) for page, text in pages.items() if (found := ADOPTED.search(text))} == {}
 

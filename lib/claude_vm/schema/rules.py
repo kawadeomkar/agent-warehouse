@@ -328,6 +328,21 @@ def _init_export(values: Values) -> Filled | None:
     return {"given": ", ".join(given)} if given else None
 
 
+# §16.4
+PROXMOX_OWN = (
+    "address", "host", "token_user", "token_id", "token_secret_file", "storage", "bridge", "certificate", "pool",
+    "print_commands",
+)  # fmt: skip
+
+
+def _init_machines(values: Values) -> Filled | None:
+    if not _given(values, "machines"):
+        return None
+    longs = {option.field: option.long for option in VERBS["init"].options if option.long}
+    given = [f"--{longs[field]}" for field in PROXMOX_OWN if _given(values, field)]
+    return {"given": ", ".join(given)} if given else None
+
+
 def _init_confirm(values: Values) -> Filled | None:
     given = [f"--{field}" for field in ("confirm", "list") if _given(values, field)]
     if not given or _given(values, "import_"):
@@ -402,6 +417,14 @@ _ALL: tuple[Rule, ...] = (
         " {given}",
         _init_import,
         {"import_": Line("init", {"import_": PLACEHOLDER})},
+    ),
+    Rule(
+        "init.7",
+        ("init",),
+        "error: {machines} sets up a fleet of the machines machines.yml lists, with no Proxmox host: it takes no"
+        " {given}, which each set up a Proxmox host",
+        _init_machines,
+        {"machines": Line("init", {"machines": True})},
     ),
     Rule(
         "deploy.4",

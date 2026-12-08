@@ -432,6 +432,11 @@ _VERBS: tuple[Verb, ...] = (
                 "The Proxmox pool that holds the fleet's VMs, when it is not aw-fleet",
                 example="dev-vms",
             ),
+            _flag(
+                "machines",
+                "Answer init's first question with machines: a fleet of the machines machines.yml lists, with no "
+                "Proxmox host",
+            ),
             _value(
                 "export",
                 "secret_file",
@@ -472,7 +477,7 @@ _VERBS: tuple[Verb, ...] = (
             SET,
             VERBOSE,
         ),
-        rules=("init.1", "init.2", "init.3", "init.5", "init.6"),
+        rules=("init.1", "init.2", "init.3", "init.5", "init.6", "init.7"),
         handler="engine.init:init",
         card="E4",
         locks="fleet",

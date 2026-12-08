@@ -646,6 +646,10 @@ and not in `engine/` so that every workflow (`engine/fleet.py`, 16.4) and `statu
 open a host the one way; `tests/unit/test_aw_ownership.py` holds that it imports nothing of the engine, pydantic,
 Ansible, Jinja2 or the MCP SDK, and `tests/unit/test_aw_fleet.py` the refusal on each road, the repr and what the route
 is settled from.
+`machines_alone(home, values, environ=, vault=, vault_key=)` opens a fleet for a run whose every target is a listed
+machine (card J14): `fleet.json`'s record, the settings resolved for `machines`, the vault's map and key as its caller
+opened them, and no Proxmox host: its client `NoHost` sends nothing, every request the client's `ProxmoxError`, and its
+`Host` says so (`proxmox` false).
 
 **The settings verb: `settings_verb.py`.** `settings` is the verb's handler, here and not in `engine/` so that a read
 imports no workflow: `--value` is `write`'s, `--reset` `reset`'s, the word `edit` `edit`'s, and anything else a read,

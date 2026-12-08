@@ -272,12 +272,12 @@ def test_each_word_a_tool_does_not_take_is_refused_before_any_child_starts(monke
 
 
 def test_no_tool_runs_or_takes_what_is_an_adopted_machine_s() -> None:
-    """H35: a machine that is not a Proxmox VM is 3.1's (O22): no tool releases one, none takes --adopt or --machines,
-    and no tool's description or property says adopt."""
+    """H35: a machine that is not a Proxmox VM is 3.1's (O22): no tool releases one or takes --adopt, init's alone takes
+    --machines (J14), and no tool's description or property says adopt."""
     made = tools()
     assert [tool.name for tool in made if tool.name == "release" or tool.verb == "release"] == []
     taken = {(tool.name, field) for tool in made for field in tool.schema["properties"]}
-    assert [pair for pair in taken if pair[1] in ("adopt", "machines")] == []
+    assert [pair for pair in taken if pair[1] in ("adopt", "machines")] == [("init", "machines")]
     assert [tool.name for tool in made if re.search(r"(?i)adopt", f"{tool.description} {tool.schema}")] == []
 
 

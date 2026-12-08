@@ -136,7 +136,6 @@ from claude_vm.runs import job as jobs
 from claude_vm.runs import locks
 from claude_vm.runs.ask import Question
 from claude_vm.schema import rules
-from claude_vm.schema.check import no_option
 from claude_vm.schema.words import EXITS
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
@@ -932,18 +931,6 @@ def test_a_host_whose_anchor_a_hand_took_out_is_mended_by_init(fake, secret_file
     assert trust.pem_fingerprint(_reached().anchor) == trust.pem_fingerprint(fake.pki["node"])
 
 
-# ---------------------------------------------------------------- what init refuses before it runs ----
-
-
-def test_a_fleet_of_machines_alone_is_no_option_of_init_and_nothing_is_made(fake) -> None:
-    """H35: a fleet with no Proxmox host is 3.1's (J14, O22), so init has no --machines: refused as any option init
-    has not got, and nothing is made."""
-    ran = _init(fake, "--no-prompt", "--machines")
-    assert (ran.returncode, ran.stdout, ran.stderr) == (1, "", no_option("init", "--machines") + "\n")
-    assert _untouched()
-    assert not hasattr(engine_init, "NOT_YET") and "machines" not in engine_init.CHECK_REFUSES
-
-
 # ---------------------------------------------------------------- a further host (card E10) ----
 
 # The further host of these tests, and its two files, as a sentence names them.
@@ -1448,6 +1435,7 @@ def test_a_copy_names_nothing_of_the_worker_s_fleet_but_what_every_fleet_names(f
 # What the person sees of each question as runs/ask.py asks it: a line's prompt, a menu's last line of words above it
 # (raw marks a menu: its keys are typed once the terminal is in its raw mode), and a choice typed where no menu can be
 # drawn.
+KIND_ASKED = b"What the fleet runs on"
 HOST_ASKED = b"Proxmox host address: "
 SECRET_ASKED = b"API token secret: "
 GITHUB_ASKED = b"GitHub username: "
@@ -1468,15 +1456,26 @@ DRAWN = b"agent-warehouse"
 Plan = list[tuple[bytes, list[bytes], bool]]
 
 
-def _asked(fake: Fake, plan: Plan, *words: str, term: str = "xterm-256color") -> tuple[int, bytes]:
+def _asked(fake: Fake, plan: Plan, *words: str, term: str = "xterm-256color", kind: bool = True) -> tuple[int, bytes]:
     """aw init at a pseudo-terminal of its own (harness._at_a_pseudo_terminal, through the kit), as a person runs it
     from the short home against the fake, the refusing ssh first on PATH: each step of plan typed in turn - the bytes
     awaited after the last step's, the keys typed then, one by one, and whether the terminal is first in its raw mode,
-    as a menu puts it. Its status and every byte it wrote, once every step of plan was taken."""
+    as a menu puts it. Init's first question (card J14), where it is asked, answered with Enter, a Proxmox host, before
+    plan's first step, unless kind is false. Its status and every byte it wrote, once every step of plan was taken."""
     left = list(plan)
     at = [0]
+    first = [kind]
 
     def act(chunk: bytes, output: bytes, master: int, process) -> None:
+        if first[0] and (asked := output.find(KIND_ASKED)) >= 0:
+            typed = output.find(TYPED_ASKED, asked)
+            if typed < 0 and not _in_raw_mode(master):
+                return
+            first[0] = False
+            at[0] = max(at[0], typed + len(TYPED_ASKED) if typed >= 0 else asked + len(KIND_ASKED))
+            os.write(master, ENTER if typed < 0 else b"\n")
+            time.sleep(0.15)
+            return
         if not left:
             return
         wanted, keys, raw = left[0]

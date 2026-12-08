@@ -577,12 +577,14 @@ def deploy(run: Any, **values: object) -> int:
         machines = fleet.listed_refusal("deploy", values, fleet.listed(home, names), proxmox=bool(layout.folders()))
         if machines is not None:
             return _refused(machines)
-        reached = hosts.reach(layout, request)
-        many = layout.many()
-        for note in reached.notes:
+        alone = stage != template.STAGE and fleet.every_listed(home, names)
+        reached = None if alone else hosts.reach(layout, request)
+        many = reached is not None and layout.many()
+        for note in reached.notes if reached is not None else ():
             print(f"warning: {note.text}" if note.level == "warning" else note.text, file=sys.stderr)
+        host_name = fleet.LISTED if reached is None else reached.host.name
         given = overrides.run_values(words, secrets=(), environ=environ)
-        settings = overrides.resolve(home, reached.host.name, given, environ=environ)
+        settings = overrides.resolve(home, host_name, given, environ=environ)
         if configuring.remove_key:
             listed = settings["vm_ssh_public_keys"].value or ()
             assert isinstance(listed, (list, tuple))
@@ -595,7 +597,6 @@ def deploy(run: Any, **values: object) -> int:
     from .. import runs
     from ..runs import detached, locks, textlog
 
-    host_name = reached.host.name
     # §16.4
     if stage == template.STAGE:
         chosen: tuple[str, ...] = ()
@@ -664,7 +665,10 @@ def deploy(run: Any, **values: object) -> int:
             check=check,
         )
         try:
-            host = await asyncio.to_thread(fleet.open_for_run, home, reached, words, environ, aside=view.aside)
+            if reached is None:
+                host = await asyncio.to_thread(fleet.open_machines, home, words, environ, aside=view.aside)
+            else:
+                host = await asyncio.to_thread(fleet.open_for_run, home, reached, words, environ, aside=view.aside)
         except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused) as error:
             return _refused(f"error: {one_line(str(error), None).removeprefix('error: ')}")
         with host:

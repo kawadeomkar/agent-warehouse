@@ -530,6 +530,33 @@ runs against the host refuse it until a run of init has passed them all (the nod
 host's `always`). The first host's files, the fleet's own and `client.yml`'s current host are left as they are.
 `tests/unit/test_aw_engine_init.py` holds it against two fake Proxmox hosts with different secrets.
 
+**A fleet of machines alone: `init --machines`** (card J14). `init`'s first question, a step of its own (`kind`) before
+the host's address, is what the fleet runs on: a Proxmox host, machines, or both. It is asked at a terminal alone, and
+only where the fleet holds no host's folder and nothing given belongs to Proxmox; Enter takes a Proxmox host, and so
+does a run with nobody there. `--machines` answers machines; beside it every option that belongs to Proxmox
+(`rules.py`'s `PROXMOX_OWN`, rule `init.7`) is refused by name, and so is `AGENT_WAREHOUSE_TOKEN_SECRET`. Answered
+machines, the run (`init.py`'s `_machines_alone`) asks nothing of a Proxmox host and no key of the person's: at a
+terminal whose repositories are cloned and which VPN (`none` first), never Tailscale's auth key. It writes the vault's
+key, `fleet.json` with an ID it makes (`record.new_id()`, a lowercase UUID), a vault that may hold nothing and the
+fleet's settings, each where nothing is set; no `hosts/` folder, no machine, and no `client.yml`, whose one field is the
+current host. It says the fleet's ID, that nothing was sent to any Proxmox host, and `machines.yml`'s form
+(`fleet/machines.py`'s `EXAMPLE`); answered both, the Proxmox road runs and says the form too. Its checks, and `init
+--check` in a fleet with `fleet.json` and no host's folder, are `init_machines.py`'s: for each machine `machines.yml`
+lists, reached as every run reaches one (`fleet.requested` with `change=False`, on the fleet opened by
+`fleet.open_machines`), whether its host key is filed (one not filed is not dialled: its line names the deploy that
+files it, J8's seam); whether it answers, by J5's marker read (`not reached` and why where it does not); how `sudo`
+answers, `sudo -n true` first, then, only where it asks a password and one is held (`password_of`, the vault's
+`vm_password`, D7's seam), the same with it: "sudo asks nothing", "sudo asks a password, and takes the one the vault
+holds", a `!!` where none is held, since `sudo -n` says the same words for a password rule and for no right at all, and
+a `!!` where sudo refuses the one held; and what the marker says, `adoption.status_line`'s sentence with the way out of
+`decide`'s, a note for no marker and a `!!` for another fleet's, a controller's or one that cannot be read. Every call
+is a read. A `deploy` whose every name is a listed machine (`fleet.every_listed`), in any fleet, reaches no
+Proxmox host: it resolves the settings for `machines` and open the fleet with `fleet.open_machines` (16.9), whose route
+is direct (`routes.py`'s `_direct`). `tests/unit/test_aw_hostless.py` holds it: the refusals and the marker's lines in
+this process, the four `sudo` lines against F30's stand-in machines, and through `tools/aw`, against the fake Proxmox
+that is sent nothing, `init --no-prompt --machines`, then `init --check`, `deploy --adopt` and `status` of a stand-in
+machine, `login`'s refusal of it, and at a terminal the first question stopped and killed (143), then answered machines.
+
 `tests/unit/test_aw_engine_init.py` holds `init` against the fake Proxmox, through `tools/aw` with a refusing `ssh`
 first on `PATH` and in this process with root SSH a reader of the test's own; its runs through `tools/aw` from a home
 short enough for the host's shared socket, so that root SSH starts its child with that socket, as from a person's home,

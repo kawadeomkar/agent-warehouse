@@ -149,6 +149,11 @@ class Run(report.Run, Protocol):
     def job(self) -> Job: ...
 
 
+def _direct(setting: str) -> dict[str, object]:
+    """The route of a run that reaches no Proxmox host (card J14): direct, with no hop."""
+    return {"route": "direct", "setting": setting, "hop": {}, "policy": runner.STRICT, "addresses": []}
+
+
 async def settle(run: Run, host: fleet.Host, *, vms: bool = True) -> Route:
     """The run's route to host's machines, settled once (see the module's docstring): Unusable, with the sentence that
     names vm_ssh_route, where it cannot be settled or the hop's login made at its start fails; Refused where the host's
@@ -160,9 +165,12 @@ async def settle(run: Run, host: fleet.Host, *, vms: bool = True) -> Route:
     setting = host.values[SETTING].value
     try:
         fields = host.fields
-        reached = host_target(fields.address, fields.ssh_user, fields.ssh_port, host.values, host.environ)
         made = connections.Connections(paths.control_dir(host.environ), host.environ)
-        settled = await made.route(str(setting or "auto"), reached, jump=host.fields.jump, name=host.name)
+        if host.proxmox:
+            reached = host_target(fields.address, fields.ssh_user, fields.ssh_port, host.values, host.environ)
+            settled = await made.route(str(setting or "auto"), reached, jump=host.fields.jump, name=host.name)
+        else:
+            settled = _direct(str(setting or "auto"))
     except route.HopRefused as refused:
         raise Unusable(one_line(str(refused), None)) from None
     except connections.Unsafe as unsafe:

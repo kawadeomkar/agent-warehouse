@@ -144,7 +144,7 @@ from typing import TYPE_CHECKING, Any
 from .. import init as answers
 from ..checks import KNOWN_KEY_RE, KNOWN_KEY_TYPES, proxmox_name
 from ..fleet import files as fleet_files
-from ..fleet import hosts, mark, overrides, paths, record, sealed, secrets, vaultkey
+from ..fleet import hosts, machines, mark, overrides, paths, record, sealed, secrets, vaultkey
 from ..hosts import model
 from ..pve import privileges
 from ..runs.stages import Declared, Stage, Step
@@ -188,7 +188,7 @@ OWN_NAMES = {"pool": access.POOL, "user": access.USER, "token": f"{access.USER}!
 # What init --check refuses beside it: every value init writes, and the other modes.
 CHECK_REFUSES = (
     "address", "token_user", "token_id", "token_secret_file", "github_user", "storage", "bridge", "tailscale",
-    "certificate", "pool", "print_commands",
+    "certificate", "pool", "print_commands", "machines",
 )  # fmt: skip
 # The settings each host sets for itself that init writes where given or answered, in the order a sentence names them.
 HOST_OWN = ("proxmox_storage", "proxmox_bridge", "proxmox_pool", "proxmox_node")
@@ -207,6 +207,7 @@ INIT = Declared(
             SETTINGS,
             "settings",
             steps=(
+                Step("kind", "Proxmox host or machines"),
                 Step("host", "Proxmox host"),
                 Step("token", "API token"),
                 Step("certificate", "certificate"),
@@ -285,6 +286,20 @@ VPN = _Words(
         "changes it.",
     ),
 )
+# §16.4
+PROXMOX, MACHINES, BOTH = KINDS = ("proxmox", "machines", "both")
+KIND = _Words(
+    "What the fleet runs on",
+    (
+        "A Proxmox host makes the fleet's VMs. Machines are computers you already run, each listed in",
+        f"{paths.FLEET}/machines.yml, which the fleet adopts.",
+    ),
+)
+KIND_CHOICES = (
+    (PROXMOX, "a Proxmox host, which makes the VMs"),
+    (MACHINES, "machines you list, with no Proxmox host"),
+    (BOTH, "a Proxmox host, and machines you list"),
+)
 # The VPN's two answers, none first, each with a few words beside it, as today's.
 VPN_CHOICES = (
     ("none", "your LAN, or a VPN of yours that routes it"),
@@ -361,6 +376,8 @@ class Given:
     node: str = ""
     keys: tuple[str, ...] = ()
     auth_key: Secret | None = None
+    # §16.4
+    kind: str = PROXMOX
 
 
 @dataclasses.dataclass(frozen=True)
@@ -507,6 +524,12 @@ def given(
         raise Refused(
             f"the token's secret was given both by --token-secret-file and by {SECRET_VARIABLE}: give it one way"
         )
+    machines_alone = values.get("machines") is True
+    if machines_alone and variable.given:
+        raise Refused(
+            f"{SECRET_VARIABLE} is set, and --machines sets up a fleet with no Proxmox host, which holds no token:"
+            " unset it; nothing was written"
+        )
     secret, secret_from, notes = None, "", ()
     if secret_file:
         path = _absolute(secret_file, cwd, environ)
@@ -531,6 +554,7 @@ def given(
         secret=secret,
         secret_from=secret_from,
         notes=notes,
+        kind=MACHINES if machines_alone else PROXMOX,
     )
 
 
@@ -580,6 +604,8 @@ class Further:
     host: bool = False
     staged: dict[str, str] = dataclasses.field(default_factory=dict)
     key: Secret | None = None
+    # §16.4
+    machines: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -2114,6 +2140,56 @@ async def attended(
     return lines
 
 
+def _proxmox_given(typed: Given) -> bool:
+    proxmox = (typed.address, typed.host, typed.token_user, typed.token_id, typed.storage, typed.bridge, typed.pool)
+    return any(proxmox) or bool(typed.certificate) or typed.secret is not None
+
+
+async def _the_kind(layout: hosts.Layout, typed: Given, asking: _Asking | None) -> Given:
+    """typed with init's first answer (§16.4): --machines's; else, at a terminal, in a fleet with no host's folder,
+    where nothing given belongs to Proxmox, the person's, Enter's a Proxmox host; else a Proxmox host."""
+    from claude_vm.runs.ask import Choice
+
+    if asking is None:
+        return typed
+    if typed.kind == MACHINES or layout.folders() or _proxmox_given(typed):
+        asking.passed("kind")
+        return typed
+    asking.step("kind")
+    listed = [Choice(value, value, note) for value, note in KIND_CHOICES]
+    picked = str(await asking.ask(_question(KIND.text, KIND.label, colon=False), PROXMOX, listed))
+    asking.step("kind", "done")
+    return dataclasses.replace(typed, kind=picked if picked in KINDS else PROXMOX)
+
+
+async def _machines_alone(
+    home: paths.Home,
+    layout: hosts.Layout,
+    found: _Set,
+    typed: Given,
+    environ: Mapping[str, str],
+    asking: _Asking | None,
+) -> list[str]:
+    """_run's road for a fleet of machines alone (§16.4): no question of a Proxmox host or of a key of the person's,
+    at a terminal whose repositories are cloned and which VPN; then fleet.json with an ID made here, the vault's key,
+    a vault that may hold nothing and the fleet's settings, each where nothing is set, and what was written."""
+    if asking is not None:
+        for key in ("host", "token", "certificate", "access", "secret", "node", "storage", "bridge", "key"):
+            asking.passed(key, "skipped")
+        typed = await _the_fleet(asking, typed, found, environ, sealable=False)
+        asking.step("write")
+    wrote = _write(home, layout, found, typed, None, environ)
+    if asking is not None:
+        asking.step("write", "done")
+    return _report(home, found, typed, None, wrote, asking)
+
+
+def _machines_block() -> list[str]:
+    """The lines that show machines.yml's form, where it goes first."""
+    example = [f"  {each}" for each in machines.EXAMPLE.splitlines()]
+    return [f"list each machine the fleet adopts in {paths.FLEET}/machines.yml, as:", *example]
+
+
 def _listed_words(words: Sequence[str]) -> str:
     return ", ".join(words[:-1]) + f" and {words[-1]}" if len(words) > 1 else "".join(words)
 
@@ -2180,6 +2256,10 @@ async def _run(
                 },
             )
         )
+    typed = await _the_kind(layout, typed, asking)
+    further.machines = typed.kind == MACHINES
+    if typed.kind == MACHINES:
+        return await _machines_alone(home, layout, found, typed, environ, asking)
     address = typed.address or (fields.address if fields is not None else "")
     if asking is not None:
         if address:
@@ -2452,9 +2532,12 @@ async def _the_fleet(
     from claude_vm.runs.ask import Choice
 
     shared = found.layers.fleet.settings
+    alone = typed.kind == MACHINES
     # The SSH key: vm_ssh_public_keys' default reads ~/.ssh/id_ed25519.pub at each run, as today's; only where that
     # gives none, and nothing sets the setting, is the person asked which of their other public keys.
-    if "vm_ssh_public_keys" in shared or found.values["vm_ssh_public_keys"].value:
+    if alone:
+        asking.passed("key", "skipped")
+    elif "vm_ssh_public_keys" in shared or found.values["vm_ssh_public_keys"].value:
         asking.passed("key")
     else:
         keys = _public_keys(environ)
@@ -2489,7 +2572,7 @@ async def _the_fleet(
     # Tailscale's auth key: only once Tailscale is chosen, where the vault holds none and the web login is not the only
     # way, hidden, and never from the command line.
     chosen = typed.tailscale == "on" if typed.tailscale else vpn == "tailscale"
-    if not chosen:
+    if not chosen or alone:
         asking.passed("tailscale", "skipped")
     elif (found.vault is not None and AUTH_KEY in found.vault) or found.values["tailscale_auth_method"].value == "web":
         asking.passed("tailscale")
@@ -2537,7 +2620,7 @@ def _write(
         fleet_id = found.fleet.fleet if found.fleet is not None else record.new_id()
     wrote: list[str] = []
     try:
-        if (settled is not None and pooled) or seal:
+        if (settled is not None and pooled) or seal or typed.kind == MACHINES:
             wrote += _sealed_in(home, found, seal, fleet_id, environ)[1]
         if settled is not None:
             kept = settled.kept
@@ -2597,6 +2680,9 @@ def _report(
     or printed by the offer's script, which made or found the mark."""
     name = found.name
     lines: list[str] = [] if settled is None else [settled.kept.said]
+    held = record.read(home) if typed.kind == MACHINES else None
+    if held is not None:
+        lines.append(f"the fleet {held.fleet}, a fleet of machines alone: its ID is fleet.json's, which init made")
     offered = None if settled is None else settled.offered
     if settled is not None and offered is not None and offered.secret is not None:
         lines.append(f"the fleet {settled.fleet_id}, as the pool's mark names it, which the access script put there")
@@ -2612,7 +2698,9 @@ def _report(
             f"{', '.join(f'{setting} {value}' for setting, value in staged.items())}: {name}'s own, which its checks"
             f" write into {hosts.HOSTS_REL}/{name}/{overrides.SETTINGS} once every check has passed"
         )
-    if asking is None:
+    if typed.kind == MACHINES:
+        lines.append("nothing was sent to any Proxmox host: this fleet has none")
+    elif asking is None:
         lines.append("nothing was made on the Proxmox host: with nobody there init makes nothing on it")
     elif offered is not None and offered.ran:
         lines.append(
@@ -2622,6 +2710,8 @@ def _report(
         )
     else:
         lines.append("nothing was made on the Proxmox host")
+    if typed.kind in (MACHINES, BOTH):
+        lines += _machines_block()
     if asking is not None and asking.left:
         lines.append(
             said(
@@ -2741,35 +2831,21 @@ def _at_a_terminal() -> bool:
 
 
 async def _asked(
-    running: Context, home: paths.Home, typed: Given, environ: Mapping[str, str], verbosity: object
-) -> int:
-    """init at a terminal, its run's body: drawn live from its events (INIT), what attended says of its writes said
-    above the region as one report (attended's own), and a refusal said as the stage's failure, with nothing written;
-    then the checks (card E6), their lines one report of matter init_check, its NEXT STEPS line what is left of them.
-    The exit status: the checks' where attended finished."""
+    running: Context, home: paths.Home, typed: Given, environ: Mapping[str, str], verbosity: object, further: Further
+) -> int | None:
+    """init at a terminal, its run's settings: drawn live from its events (INIT), what attended says of its writes said
+    above the region as one report (attended's own), and a refusal said as the stage's failure, with nothing written:
+    its exit status then, None once attended finished, the checks (card E6) left to the run's body."""
     from claude_vm.runs import live
 
     counted = verbosity if isinstance(verbosity, int) and not isinstance(verbosity, bool) else 0
     live.Live(running.job, INIT, sys.stdout, verbosity=counted, cancelled=running.cancelled)
-    further = Further()
     try:
         await attended(home, typed, running=running, environ=environ, further=further)
     except Refused as refused:
         running.emit("stage", None, SETTINGS, outcome="failed", why=refused.sentence.removeprefix("error: "))
         return EXITS["refused"]
-    # At a terminal the person's answers are init's writing rule: the checks settle nothing they left for later. A
-    # further host is asked none of them: its checks settle them, staged, as with nobody there (card E10).
-    checked, flag = await init_checks.check(
-        home,
-        typed.host,
-        environ=environ,
-        job=running.job,
-        write=further.host,
-        staged=further.staged if further.host else None,
-        key=further.key,
-    )
-    report.say(running, None, "init_check", "\n".join(each.line for each in checked.checks), checked.next_line(flag))
-    return checked.exit
+    return None
 
 
 def init(run: Any, **values: object) -> int:
@@ -2808,24 +2884,34 @@ def init(run: Any, **values: object) -> int:
     from claude_vm.runs import locks, textlog
 
     async def body(running: Context) -> int:
-        if asks and not checking:
-            return await _asked(running, home, typed, environ, getattr(run, "verbosity", 0))
         lines: list[str] = []
         further = Further()
-        if not checking:
+        attending = asks and not checking
+        if attending:
+            ended = await _asked(running, home, typed, environ, getattr(run, "verbosity", 0), further)
+            if ended is not None:
+                return ended
+        elif not checking:
             try:
                 lines = await unattended(home, typed, environ=environ, job=running.job, further=further)
             except Refused as refused:
                 return _refused(refused.sentence)
+        # At a terminal the person's answers are init's writing rule: the checks settle nothing they left for later. A
+        # further host is asked none of them: its checks settle them, staged, as with nobody there (card E10).
         checked, flag = await init_checks.check(
             home,
             typed.host,
             environ=environ,
             job=running.job,
-            write=not checking,
+            write=further.host if attending else not checking,
             staged=further.staged if further.host else None,
             key=further.key,
+            machines=None if checking else further.machines,
         )
+        if attending:
+            lines = [each.line for each in checked.checks]
+            report.say(running, None, "init_check", "\n".join(lines), checked.next_line(flag))
+            return checked.exit
         for each in [*lines, *checked.lines(flag)]:
             print(each)
         return checked.exit

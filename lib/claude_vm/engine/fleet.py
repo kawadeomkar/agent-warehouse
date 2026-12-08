@@ -85,10 +85,11 @@ import math
 import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
+from typing import TYPE_CHECKING
 
 from .. import checks
 from ..fleet import hosts, machines, mark, overrides, paths, sealed, vaultkey
-from ..fleet.opened import LOCALHOST, Host, Refused, client_for, connect, sentence
+from ..fleet.opened import LOCALHOST, Host, Refused, client_for, connect, machines_alone, sentence
 from ..hosts import model
 from ..pve import agent, answers, ownership
 from ..pve.answers import Malformed, Pool, ProxmoxError, Resource, Task, VmConfig
@@ -102,6 +103,9 @@ from ..ssh import runner
 from ..text import one_line
 from ..vendors.transport import TimedOut, TransportError, Unreachable
 from . import fleet_keys, record
+
+if TYPE_CHECKING:
+    from ..secret import Secret
 
 __all__ = [
     "IDENTITY",
@@ -126,12 +130,14 @@ __all__ = [
     "connect",
     "count_made_by_agent",
     "elsewhere",
+    "every_listed",
     "forks",
     "listed",
     "listed_refusal",
     "lost_clones",
     "members",
     "open_for_run",
+    "open_machines",
     "owned",
     "refusal",
     "requested",
@@ -444,6 +450,28 @@ def open_for_run(
     run = overrides.run_values(words, secrets=tuple(vault.values()), environ=environ)
     values = overrides.resolve(home, name, run, environ=environ)
     return connect(home, reached, values, environ=environ, vault=vault, vault_key=key)
+
+
+def open_machines(
+    home: paths.Home,
+    words: Sequence[str],
+    environ: Mapping[str, str],
+    *,
+    aside: vaultkey.Aside | None = None,
+    key: Secret | None = None,
+) -> Host:
+    """The fleet opened for a run whose every name is a listed machine (card J14): no Proxmox host (machines_alone), the
+    settings resolved for LISTED, the vault opened once (with key where the caller opened it), each --set value held to
+    its secrets as open_for_run holds them. Refused as machines_alone is, and overrides', sealed's and paths' own."""
+    first = overrides.run_values(words, secrets=(), environ=environ)
+    values = overrides.resolve(home, LISTED, first, environ=environ)
+    if key is None:
+        key_file, key_command = overrides.vault_key(values)
+        key = vaultkey.open(home, key_file=key_file, key_command=key_command, environ=environ, aside=aside)
+    vault = sealed.read(home, key) or {}
+    run = overrides.run_values(words, secrets=tuple(vault.values()), environ=environ)
+    values = overrides.resolve(home, LISTED, run, environ=environ)
+    return machines_alone(home, values, environ=environ, vault=vault, vault_key=key)
 
 
 def key_ready(
@@ -1023,6 +1051,13 @@ def chosen_refusal(verb: str, values: Mapping[str, object], home: paths.Home, ch
 def listed_names(home: paths.Home, names: Sequence[str]) -> tuple[str, ...]:
     """Of names, those machines.yml lists, as it spells them, in its order. Refused as listed() is."""
     return tuple(target.name for target in listed(home, names))
+
+
+def every_listed(home: paths.Home, names: Sequence[str]) -> bool:
+    """Whether names are given and machines.yml lists each, in any case: a run that opens no Proxmox host (card J14,
+    open_machines). Refused as listed() is."""
+    spelled = {name.lower() for name in listed_names(home, names)}
+    return bool(names) and all(name.lower() in spelled for name in names)
 
 
 def _them_listed(names: Sequence[str]) -> str:

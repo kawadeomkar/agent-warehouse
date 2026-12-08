@@ -870,7 +870,7 @@ def test_aw_init_at_a_terminal_steps_its_view_aside_for_the_command_s_question(
 ) -> None:
     # aw init draws its view from its first event: from the question of the command client.yml names to the answer,
     # typed a while later, no frame is drawn, and the command finds the echo on, not the view's echo off (review 278,
-    # 1's P1). The run is ended at its next question, the host's address.
+    # 1's P1). The run is ended at its next question, what the fleet runs on (card J14).
     folder = _commands(tmp_path, paths.key_file(fleet))
     paths.client_file(fleet).write_text("vault_key_command: [x-ask]\n")
     marks: dict[str, int] = {}
@@ -884,7 +884,7 @@ def test_aw_init_at_a_terminal_steps_its_view_aside_for_the_command_s_question(
             if marks["ticks"] >= 10:
                 marks["typed"] = len(output)
                 os.write(master, f"{PASSPHRASE}\r".encode())
-        elif "next" not in marks and b"Proxmox host address" in output[marks["typed"] :]:
+        elif "next" not in marks and b"What the fleet runs on" in output[marks["typed"] :]:
             marks["next"] = len(output)
             os.write(master, b"\x03")
 
@@ -926,7 +926,9 @@ def test_init_s_checks_open_the_vault_with_the_key_its_run_opened(home: Path, fl
     reached = SimpleNamespace(host=SimpleNamespace(name="pve"))
     monkeypatch.setattr(init_checks.hosts, "reach", lambda layout, request: reached)
     monkeypatch.setattr(init_checks.opened, "connect", connect)
-    checked, _ = asyncio.run(init_checks.check(fleet, "", environ=dict(os.environ), job=None, write=False, key=made))
+    # The host is the test's own, with no folder of its own: a host's checks, not a fleet of machines alone's (J14).
+    found = init_checks.check(fleet, "", environ=dict(os.environ), job=None, write=False, key=made, machines=False)
+    checked, _ = asyncio.run(found)
     assert [{entry: value.reveal() for entry, value in vault.items()} for vault in handed] == [{"github_token": WORD}]
     assert "the test's own end of the checks" in checked.checks[0].line
 
