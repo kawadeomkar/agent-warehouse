@@ -1,6 +1,6 @@
-"""The attention list: what waits for a person, derived each time it is asked from the newest status read job's
-documents and the store, and never kept as text; a person's dismissal is a mark by the item's kind and machine, which is
-forgotten once its item is gone (docs/architecture/engine.md §16.11)."""
+"""The attention list: what waits for a person, derived each time it is asked from the newest succeeded status read
+job's documents and the store, and never kept as text; a person's dismissal is a mark by the item's kind and machine,
+which is forgotten once its item is gone (docs/architecture/engine.md §16.11)."""
 
 from __future__ import annotations
 
@@ -15,27 +15,37 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final, Protocol
 
 from claude_vm.control import names
+from claude_vm.control.names import Role
+from claude_vm.control.service import schedule
 from claude_vm.schema import patterns, printer
 from claude_vm.schema.words import VERBS, Line
+from claude_vm.text import one_line
 
 if TYPE_CHECKING:
-    from claude_vm.control.service.schedule import Sealed
     from claude_vm.control.service.store import Store
 
 LEVELS: Final = ("unread", "problem", "todo")
 FIELDS: Final = ("level", "vm", "source", "subject", "text", "command")
 NAMED: Final = frozenset({"vm", "subject"})
+FIELD_LIMIT: Final = 120
+LINE_LIMIT: Final = 400
 SEALED: Final = "sealed"
+UNREAD: Final = "seal.unread"
 JOBS: Final = "jobs"
 CONTROLLER: Final = "controller"
 STATUS: Final = "status"
+SOURCE: Final = Role.SERVICE.value
 FAILED: Final = ("failed", "lost")
 SEALED_SAID: Final = (
     "the controller is sealed: nothing scheduled runs and no job is given a secret until the store is unlocked"
 )
+UNREAD_SAID: Final = "the controller cannot tell whether its store is sealed: the key holder did not answer"
 _DIGITS: Final = re.compile(r"[0-9]+")
 _LOGS: Final = VERBS["logs"]
-_IN_FAILED: Final = f"({', '.join('?' * len(FAILED))})"
+_ENDED: Final = (
+    f"SELECT id, kind, state, device, request_id FROM jobs WHERE state IN ({', '.join('?' * (1 + len(FAILED)))}) "
+    "ORDER BY coalesce(ended_at, created_at), created_at, id"
+)
 
 
 class Documents(Protocol):
@@ -68,13 +78,14 @@ def newest_read(connection: sqlite3.Connection) -> tuple[str, int] | None:
     return None if row is None else (row[0], row[1])
 
 
-def line(level: str, subject: str, text: str, command: str = "") -> dict[str, str | None]:
-    """An item's line in status's shape, said of subject."""
-    return {"level": level, "vm": subject, "source": STATUS, "subject": subject, "text": text, "command": command}
+def line(level: str, text: str, command: str = "") -> dict[str, str | None]:
+    """An item's line in status's shape, the service's own: of no VM and no subject."""
+    return {"level": level, "vm": None, "source": SOURCE, "subject": None, "text": text, "command": command}
 
 
 def documented(documents: Mapping[str, object]) -> list[Item]:
-    """The items of each host's document, each line as status said it; an item not of status's shape is passed over."""
+    """The items of each host's document, each line as status said it, each string one line at status's limits; an
+    item not of status's shape is passed over."""
     items: list[Item] = []
     for host in sorted(documents):
         report = documents[host]
@@ -86,14 +97,25 @@ def documented(documents: Mapping[str, object]) -> list[Item]:
     return items
 
 
-def stored(sealed: bool, ended: Sequence[tuple[str, str, str]]) -> list[Item]:
-    """The items the store and the seal say: the controller sealed, and each job that ended failed or lost, with the
-    command that shows its log."""
-    items = [Item(SEALED, CONTROLLER, line("problem", CONTROLLER, SEALED_SAID))] if sealed else []
+def stored(sealed: bool | None, ended: Sequence[tuple[str, str, str]]) -> list[Item]:
+    """The items the store and the seal say: the controller sealed, or its seal unread (None), and each job of ended,
+    one that ended failed or lost, with the command that shows its log."""
+    items = [Item(SEALED, CONTROLLER, line("problem", SEALED_SAID))] if sealed else []
+    items += [Item(UNREAD, CONTROLLER, line("problem", UNREAD_SAID))] if sealed is None else []
     for job, kind, state in ended:
         said = f"job {job}, {kind}, ended {state}"
-        items.append(Item(f"{JOBS}.{state}", job, line("problem", JOBS, said, _logs(job))))
+        items.append(Item(f"{JOBS}.{state}", job, line("problem", said, _logs(job))))
     return items
+
+
+def failures(ended: Sequence[tuple[str, str, str, int | None, str]]) -> list[tuple[str, str, str]]:
+    """Of the jobs that ended succeeded, failed or lost, in the order they ended, the newest of each row that started
+    one, or of each kind where none did, where that job failed or was lost: its ID, kind and state."""
+    newest: dict[tuple[str, str], tuple[int, str, str, str]] = {}
+    for at, (job, kind, state, device, request) in enumerate(ended):
+        row = schedule.row_of(request) if device is None else None
+        newest[("row", row) if row is not None else ("kind", kind)] = (at, job, kind, state)
+    return [(job, kind, state) for _, job, kind, state in sorted(newest.values()) if state in FAILED]
 
 
 def _logs(job: str) -> str:
@@ -107,7 +129,9 @@ class Attention:
     """The list over store, the documents of its newest status read job (documents), and whether the store is sealed
     (sealed); clock is the time a dismissal is marked at."""
 
-    def __init__(self, store: Store, documents: Documents, sealed: Sealed, clock: Callable[[], int] = _now) -> None:
+    def __init__(
+        self, store: Store, documents: Documents, sealed: schedule.Sealed, clock: Callable[[], int] = _now
+    ) -> None:
         self.store = store
         self.documents = documents
         self.sealed = sealed
@@ -116,10 +140,16 @@ class Attention:
     async def items(self) -> list[Item]:
         """Every item now, ranked by level as status ranks them, each with its dismissal where it has one."""
         newest, ended, marks = await self.store.read(_known)
-        sealed = await self.sealed()
+        sealed = await self._sealed()
         said = await self.documents.read(newest[0]) if newest is not None else {}
         items = sorted([*stored(sealed, ended), *documented(said)], key=lambda item: LEVELS.index(item.line["level"]))
         return [replace(item, dismissed_at=marks.get((item.kind, item.machine))) for item in items]
+
+    async def _sealed(self) -> bool | None:
+        try:
+            return bool(await self.sealed())
+        except Exception:
+            return None
 
     async def dismiss(self, kind: str, machine: str) -> bool:
         """The item of kind and machine marked dismissed, where it is on the list now: whether it is."""
@@ -140,9 +170,12 @@ def _kept(one: object) -> dict[str, str | None] | None:
     kept: dict[str, str | None] = {}
     for field in FIELDS:
         value = one.get(field)
-        if not isinstance(value, str) and not (field in NAMED and value is None):
+        if isinstance(value, str):
+            kept[field] = one_line(value, LINE_LIMIT if field == "command" else FIELD_LIMIT)
+        elif field in NAMED and value is None:
+            kept[field] = None
+        else:
             return None
-        kept[field] = value
     return kept
 
 
@@ -154,9 +187,7 @@ def _kind(host: str, kept: Mapping[str, str | None]) -> str:
 def _known(
     connection: sqlite3.Connection,
 ) -> tuple[tuple[str, int] | None, list[tuple[str, str, str]], dict[tuple[str, str], int]]:
-    ended = connection.execute(
-        f"SELECT id, kind, state FROM jobs WHERE state IN {_IN_FAILED} ORDER BY created_at, id", FAILED
-    ).fetchall()
+    ended = failures(connection.execute(_ENDED, (schedule.SUCCEEDED, *FAILED)).fetchall())
     marks = connection.execute("SELECT kind, machine, dismissed_at FROM attention_marks").fetchall()
     return newest_read(connection), ended, {(kind, machine): at for kind, machine, at in marks}
 

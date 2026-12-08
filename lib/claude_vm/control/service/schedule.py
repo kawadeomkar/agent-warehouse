@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import contextlib
 import functools
-import hashlib
 import json
 import re
 import sqlite3
@@ -29,7 +28,7 @@ STEP: Final = 60.0
 DEADLINE: Final = 60.0
 REQUEST: Final = "schedule."
 SUCCEEDED: Final = "succeeded"
-_NAME: Final = re.compile(r"[a-z][a-z0-9_.-]{0,63}")
+_NAME: Final = re.compile(r"[a-z][a-z0-9_.-]{0,31}")
 _IN_OPEN: Final = f"({', '.join('?' * len(jobs.OPEN))})"
 _SETTLED: Final = (
     "UPDATE schedules SET ended_at = (SELECT ended_at FROM jobs WHERE jobs.id = schedules.job), "
@@ -64,9 +63,15 @@ def _now() -> int:
 
 
 def request_id(name: str, due_at: int) -> str:
-    """The request_id a row's start sends for the time it was due: a start made again after a tick that failed sends
-    the same, and is answered with the job the first one made."""
-    return REQUEST + hashlib.sha256(f"{name}\n{due_at}".encode()).hexdigest()[:40]
+    """The request_id a row's start sends for the time it was due, schedule.<name>:<due_at>: a start made again after a
+    tick that failed sends the same, and is answered with the job the first one made."""
+    return f"{REQUEST}{name}:{due_at}"
+
+
+def row_of(request: str) -> str | None:
+    """The row whose start sent request, a request_id of the service's own; None for one no row sent."""
+    name, colon, due_at = request.removeprefix(REQUEST).rpartition(":")
+    return name if request.startswith(REQUEST) and colon and _NAME.fullmatch(name) and due_at.isdigit() else None
 
 
 def next_due(due_at: int, period: int | None, now: int) -> int | None:

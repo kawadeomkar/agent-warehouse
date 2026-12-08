@@ -184,17 +184,18 @@ request through the one dispatch, then records it: the job its `request_id` made
 operation served in process or refused as ended at once with its outcome or code; a start that raises or passes its
 deadline is left due. A row overdue by many periods runs once, and is due next at the first of its periods
 past then; a row whose job is still open is not started again, however many periods pass, and once its job has ended
-its end is recorded and the row starts at the next tick. A start sends a `request_id` made of the row's name and the
-time it was due, so a start made again after a tick that failed is answered with the job the first one made, never a
+its end is recorded and the row starts at the next tick. A start sends a `request_id` of the row's name and the time
+it was due (`schedule.<name>:<due>`), so a start made again after a tick that failed is answered with the job the first one made, never a
 second. The seal is read at each tick and before each start: while the store is sealed, or while the seal cannot be
 read, the rows are held, and a row due meanwhile runs once when it is released. A row is put only between ticks. `scheduler.kick`, root's alone, which the hourly kick timer (`names.KICK_TIMER`) sends, wakes the
 loop at once, and its connection starts a service that died (`tests/unit/test_control_schedule.py`).
 
 The attention list is `lib/claude_vm/control/service/attention.py`, a view and never text kept: it is derived each time
 it is asked from the newest status read job's documents, each host's report as `status --json` prints it, and from the
-store, which says the controller sealed and each job that ended failed or lost, with the command that shows its log. An
-item of a document is status's own item as it stands, so its line is what `status` prints for the same state; an item
-not of that shape is passed over. An item is known by its kind and its machine, a document's kind a digest of its host,
+store, which says the controller sealed, or its seal unread, and the newest job that ended of each row that started
+jobs, and else of each kind, where it failed or was lost, with the command that shows its log: the service's own
+items, which name no VM. An item of a document is status's own item, each string made one line at status's limits, so
+its line is what `status` prints for the same state; an item not of that shape is passed over. An item is known by its kind and its machine, a document's kind a digest of its host,
 its source, its level and its sentence with its numbers taken out, so that a dismissal, a row of `attention_marks`,
 holds through a change of a figure; a mark is forgotten once its item is gone, and a cause that comes back comes back
 undismissed. The health record is `lib/claude_vm/control/service/health.py`, the one method `health`, the page's, a

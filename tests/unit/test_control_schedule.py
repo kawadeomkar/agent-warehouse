@@ -355,8 +355,14 @@ async def test_a_row_s_start_is_recorded_with_its_outcome_and_its_next_due(tmp_p
                 )
             )
     ids = {schedule.request_id("status", 1000), schedule.request_id("status", 1060), schedule.request_id("statu", 1000)}
-    assert len(ids) == 3 and schedule.request_id("status", 1000) in ids
-    assert all(api._ID.fullmatch(each) for each in ids)
+    longest = schedule.request_id("a" * 32, 2**63 - 1)
+    assert len(ids) == 3 and all(api._ID.fullmatch(each) for each in {*ids, longest})
+    assert [schedule.row_of(each) for each in (longest, "schedule.a.b:7", "schedule.a:", "status:7")] == [
+        "a" * 32,
+        "a.b",
+        None,
+        None,
+    ]
 
 
 @pytest.mark.anyio
@@ -449,6 +455,14 @@ async def test_a_dismissed_item_is_marked_and_forgotten_once_its_cause_is_gone(t
             (items[3].kind, "alpha", "problem", "its root disk is 91% full"),
         ]
         assert items[2].line["command"] == "aw logs 0000000000000004"
+        assert items[1].line == {
+            "level": "problem",
+            "vm": None,
+            "source": "service",
+            "subject": None,
+            "text": attention.SEALED_SAID,
+            "command": "",
+        }
         assert await listed.dismiss(items[3].kind, "alpha") and not await listed.dismiss("status:none", "alpha")
         read.documents["0000000000000002"] = {"pve": {"attention": [{**full, "text": "its root disk is 97% full"}]}}
         marked = [(item.machine, item.dismissed_at) for item in await listed.items()]
@@ -459,6 +473,53 @@ async def test_a_dismissed_item_is_marked_and_forgotten_once_its_cause_is_gone(t
         read.documents["0000000000000002"] = {"pve": {"attention": [said]}}
         assert [item.dismissed_at for item in await listed.items()] == [None, None, None]
     assert patterns.full("job_id", "0000000000000004")
+
+
+@pytest.mark.anyio
+async def test_only_the_newest_failure_of_each_row_or_kind_since_its_success_is_an_item(tmp_path: Path) -> None:
+    """Of the jobs a row started, and apart from them of each kind, the newest that ended is an item where it failed or
+    was lost, and none where it succeeded; a seal that cannot be read is an item of its own, never a raise."""
+    ended = [
+        ("0000000000000001", names.READ_STATUS, "failed", "r1", 900),
+        ("0000000000000002", names.READ_STATUS, "succeeded", "r2", 910),
+        ("0000000000000003", names.READ_STATUS, "failed", "r3", 920),
+        ("0000000000000004", names.READ_STATUS, "lost", "r4", 930),
+        ("0000000000000005", "expire", "failed", schedule.request_id("one", 1), 940),
+        ("0000000000000006", "expire", "failed", schedule.request_id("two", 2), 950),
+        ("0000000000000007", "expire", "failed", schedule.request_id("two", 1), 945),
+        ("0000000000000008", "expire", "succeeded", schedule.request_id("three", 2), 960),
+        ("0000000000000009", "expire", "failed", schedule.request_id("three", 1), 955),
+        ("000000000000000a", "expire", "cancelled", schedule.request_id("one", 2), 970),
+    ]
+    async with _service(tmp_path) as service:
+        await service.store.write(
+            lambda connection: connection.executemany(
+                "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at, ended_at) "
+                "VALUES (?, ?, ?, ?, '{}', 0, ?)",
+                ended,
+            )
+        )
+        service.seal.failing = True
+        items = await attention.Attention(service.store, Read(), service.seal).items()
+    assert [(item.kind, item.machine) for item in items] == [
+        (attention.UNREAD, attention.CONTROLLER),
+        ("jobs.lost", "0000000000000004"),
+        ("jobs.failed", "0000000000000005"),
+        ("jobs.failed", "0000000000000006"),
+    ]
+    assert items[0].line["text"] == attention.UNREAD_SAID
+
+
+def test_a_document_s_item_is_made_one_line_at_status_s_limits() -> None:
+    """Each string of a document's item is made one line of plain text, its text cut where status cuts a field and its
+    command where status cuts a line."""
+    said = {"level": "problem", "vm": "alpha", "source": "status", "subject": "alpha"}
+    dirty = {**said, "text": "evil\x1b[2J\nsecond line\r\x07", "command": "aw status\nrm -rf ~"}
+    long = {**said, "text": "x " * 300, "command": "y " * 300}
+    items = attention.documented({"pve": {"attention": [dirty, long]}})
+    assert (items[0].line["text"], items[0].line["command"]) == ("evil second line", "aw status rm -rf ~")
+    assert [len(str(items[1].line[field])) for field in ("text", "command")] == [model.FIELD_LIMIT, model.LINE_LIMIT]
+    assert (attention.FIELD_LIMIT, attention.LINE_LIMIT) == (model.FIELD_LIMIT, model.LINE_LIMIT)
 
 
 TCP = (
