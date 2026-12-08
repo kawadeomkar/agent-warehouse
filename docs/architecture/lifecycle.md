@@ -1,9 +1,12 @@
 # 4. Lifecycle and control flow
 
-Each verb of `aw` is a workflow, one module a verb in `lib/claude_vm/engine/`, run in the command's own process on the
-person's computer. This page says what each does, step by step, and who acts at each step; the mechanisms behind a
-step are [§16](engine.md)'s, a page a subpackage, and each section here names the one that holds its detail. What
-every run shares, its record, its locks, its log and its end, is §4.16.
+Each verb of `aw` is a workflow, run in the command's own process on the person's computer: `deploy`, `destroy`, `code`,
+`login`, `init` and `mcp` are a module each in `lib/claude_vm/engine/`; `vault`, `settings` and `host` are
+`lib/claude_vm/fleet/`'s; `logs` and `cancel` are `lib/claude_vm/runs/`'s; `status` is `lib/claude_vm/cli/status.py`'s,
+over `lib/claude_vm/status/`; and `install` and `help` are `lib/claude_vm/cli/`'s. This page says what each does, step
+by step, and who acts at each step; the mechanisms behind a step are [§16](engine.md)'s, a page a subpackage, and each
+section here names the one that holds its detail. What every run shares, its record, its locks, its log and its end, is
+§4.16.
 
 ```mermaid
 stateDiagram-v2
@@ -118,8 +121,11 @@ There is no inventory and no discovery step: every workflow reads the fleet from
 6. **The host keys.** Where the run reaches machines, each VM's host key that the vault holds and this computer does
    not is filed here first, so a second computer checks a VM the first one made strictly from its first connection.
 
-A write never takes what a read gave: it takes the `Owned` the rule of ownership made, and the client holds the VM at
-that VMID to the configuration's digest the decision was made on, so no write reaches a VM that took the VMID since.
+A write never takes what a read gave: it takes the `Owned` the rule of ownership made. The client holds the VM at that
+VMID to the VM's SMBIOS UUID, read again just before the write, so no write reaches a VM that took the VMID since. A
+deletion, a conversion and a write of the changes a decision was made on are held besides to the configuration's digest
+of the read that decision was made on; an edit of the record or the settings, and a resize, send the digest of their own
+fresh read, so a change made in between is read again.
 Detail: [§16.4](engine/4-engine.md) ("The fleet as the engine reads it") and [§16.5](engine/5-pve.md) ("What is the
 fleet's").
 
@@ -296,10 +302,13 @@ it (§4.3). In this order, every read and refusal before the first write:
    each behind a switch of its own.
 4. **The alias** (§4.8), then what a repository sync would carry from the folder `aw` was started in to the VM's
    checkout of the project (`lib/claude_vm/engine/repository.py`, with `repo_sync` on).
-5. **The editor found here**, its plan made, and its files written on the VM as its account, all in `code`'s own
-   directory, each into a file beside it and renamed into place; then the sessions copied, the carry, and the
-   session notes the window's Claude terminal reads.
-6. **The window**, started to outlive the run, and the plan's report: what was copied, and what was left.
+5. **The editor found here** and its plan made; then `code`'s own directory on the VM, 0755 where new, and every path
+   the notes and the plan will write in it looked at, a link at any refused.
+6. **The writes, in this order**, as the VM's account: the sessions copied (with `--session`, that checkout
+   fast-forwarded to the session's commit), then the carry; the repository sync, its commits sent into the refs of the
+   VM's checkout and applied there, the one write outside `code`'s own directory; the session notes the window's Claude
+   terminal reads; then the plan's directories, helpers and files, each into a file beside it and renamed into place.
+7. **The window**, started to outlive the run, and the plan's report: what was copied, and what was left.
 
 No trust is set and no question of VS Code's, Zed's or Claude Code's answered: those stay the person's. Inside
 `aw deploy` the same steps are the editor's stage, where a failure skips the window with its `aw code` line. Detail:
@@ -357,32 +366,37 @@ Detail: [§16.4](engine/4-engine.md) ("The sign-in queue") and [§16.10](engine/
 `init` sets up the fleet's folder and a Proxmox host to work in (`lib/claude_vm/engine/init.py`), under the fleet's
 lock. Every step finds what is there and goes on, so a run that stops anywhere is run again.
 
-1. **The questions**, at a terminal, in this order, each asked only where its value is still unset and each left by
-   Enter: the host's address; the token's ID; whether to trust a certificate nothing on the host vouches for
-   (§4.13); the token's secret, hidden; the node, the storage and the bridge, each a menu of what the host lists; the
-   SSH key the VMs will accept, where `~/.ssh/id_ed25519.pub` gives none; whose repositories are cloned; the VPN, and
-   Tailscale's auth key, hidden. Each answer is held to its kind. With `--no-prompt`, or no terminal, nothing is asked:
-   the values come from the options, the token's secret from `--token-secret-file` or `AGENT_WAREHOUSE_TOKEN_SECRET`,
-   never from the command line.
-2. **The certificate settled** before anything that carries a credential is sent (§4.13).
-3. **The offer**, at a terminal alone: what `init` would make on the host is one list in code
-   (`lib/claude_vm/engine/access.py`), rendered each time as one script and never written into the checkout. Its dry
-   run is read over root SSH, and where something is missing, the plan (each object with its privileges, and whether
-   it is there) and the commands are shown with "Set it up now? y or n", no first. On a `y` the script runs on the
-   host as root, `sh -s` reading it from standard input: the pool `aw-fleet` (or `proxmox_pool`), its comment the
-   fleet's mark; the role `AgentWarehouse`, whose privileges are what the one table of privileges needs; under
-   `proxmox_audit_scope: node` the audit role, `VM.Audit` on `/vms`; the user `agent-warehouse@pve`; the token `aw`,
-   with privilege separation; and their grants. The token's secret, printed once, is sealed in the vault before
-   anything else runs; what the script made is recorded in `host.yml`'s `made`.
-4. **By hand**: `aw init --print-commands` prints the same script for a person to run on the host as root, and the
+1. **The host's questions**, at a terminal, each asked only where its value is still unset and each left by Enter: the
+   host's address, then the token's ID. With `--no-prompt`, or no terminal, nothing is asked: the values come from the
+   options, the token's secret from `--token-secret-file` or `AGENT_WAREHOUSE_TOKEN_SECRET`, never from the command
+   line.
+2. **The certificate settled** before anything that carries a credential is sent, a terminal asked whether to trust one
+   nothing on the host vouches for (§4.13).
+3. **The offer**, at a terminal alone, between the token's ID and its secret: what `init` would make on the host is one
+   list in code (`lib/claude_vm/engine/access.py`), rendered each time as one script and never written into the
+   checkout. Its dry run is read over root SSH, and where something is missing, the plan (each object with its
+   privileges, and whether it is there) and the commands are shown with "Set it up now? y or n", no first. On a `y` the
+   script runs on the host as root, `sh -s` reading it from standard input: the pool `aw-fleet` (or `proxmox_pool`), its
+   comment the fleet's mark; the role `AgentWarehouse`, whose privileges are what the one table of privileges needs;
+   under `proxmox_audit_scope: node` the audit role, `VM.Audit` on `/vms`; where `proxmox_template_custom` names a
+   template outside the pool, the role `AgentWarehouseClone`, `VM.Audit` and `VM.Clone` on that template alone; the user
+   `agent-warehouse@pve`; the token `aw`, with privilege separation; and their grants, the same for the user and the
+   token. Under either scope the engine's role on the node carries `Sys.Audit`, which `status` needs for the node's
+   capacity and which also reads the node's report, where every guest's configuration is. The token's secret, printed
+   once, is sealed in the vault before anything else runs; what the script made is recorded in `host.yml`'s `made`.
+4. **The rest of the questions**: the token's secret, hidden, where it was not given, held or printed by the offer's
+   script; the node, the storage and the bridge, each a menu of what the host lists to the token; the SSH key the VMs
+   will accept, where `~/.ssh/id_ed25519.pub` gives none; whose repositories are cloned; the VPN, and Tailscale's auth
+   key, hidden. Each answer is held to its kind.
+5. **By hand**: `aw init --print-commands` prints the same script for a person to run on the host as root, and the
    next `init` takes the token's secret from a file. With nobody there no offer is made and nothing is made on
    Proxmox: the administrator's commands must have been run first.
-5. **The pool's mark.** A pool whose comment carries no mark is taken only where it is named; one whose mark names
+6. **The pool's mark.** A pool whose comment carries no mark is taken only where it is named; one whose mark names
    another fleet is offered as a take-over or another pool, and neither is done unasked. The fleet's ID is written to
    `fleet.json` before the script that marks the pool with it runs.
-6. **The fleet's files written**: `fleet.json`, the vault (its key made where there is none, in its own file outside
+7. **The fleet's files written**: `fleet.json`, the vault (its key made where there is none, in its own file outside
    the fleet's folder, or from `vault_key_command`), the host's folder, the settings, `client.yml`; only what is unset.
-7. **The checks** (§4.13), which end the run: it exits 1 exactly where one of them said `!!`.
+8. **The checks** (§4.13), which end the run: it exits 1 exactly where one of them said `!!`.
 
 `aw init --host <name>` sets up a further host by the same road, its pool marked with the same fleet's ID, its token's
 secret the vault's `token@<name>`; nothing of the fleet's own is asked again. Detail: [§16.4](engine/4-engine.md)
@@ -499,7 +513,8 @@ run resumes it.
 makes its own job, takes its own locks, writes its own record and keeps its own limit: there is no supervisor. The
 starter waits until the run is under way, says any refusal, then prints the job's ID with `aw logs <job> --follow` and
 `aw cancel <job>`. `status`, `logs`, `settings`, `cancel`, `mcp` and `help` are no runs that change anything: they take
-no lock, and a `vault` or `host` change holds the fleet's lock for its one write alone.
+no lock. Nor are `vault` and `host` runs: `vault --rotate` and a `host` switch or removal hold the fleet's lock
+for their one write alone, and a vault's put, removal or edit takes only the vault's own short lock (§4.17).
 
 ## 4.17 `aw vault` and `aw settings`: the fleet's files
 
@@ -564,8 +579,10 @@ refused per call, naming `aw mcp`.
   `job` follows it and `cancel` stops it (§4.16). A `deploy` that would create a VM is refused past `agents_vm_cap`
   VMs that an agent's run made. A GitHub device flow's code reaches the agent through a pipe the server holds, never
   the job's record.
-- **Its two gates**, `destroy` and `settings_set`, run only after Claude Code's own prompt and a dialog that shows what
-  is at stake and wants a code with the names; a decline changes nothing.
+- **Its gated tools**, `install`, `init`, `destroy` and `settings_set`, are marked for Claude Code's own prompt
+  (`requiresUserInteraction`), and any client but a verified Claude Code is refused them. `destroy` and
+  `settings_set`, the two gates, run besides only after a dialog that shows what is at stake and wants a code with the
+  names; a decline changes nothing.
 
 Detail: [§16.3](engine/3-cli.md) ("The agents' server over the program", "The run tools", "The two gates") and
 [§16.4](engine/4-engine.md) ("The agents' server registered").
@@ -850,7 +867,7 @@ against 41 s.
    (`claude_vm_confirm_host`), from the two things it can see: Ansible's own `groups['proxmox']`, the run's
    inventory, and the `claude_hosts_other` the justfile passes as an extra var - a name both hosts have is
    never deleted after a question that did not say where.
-2. List the cluster (§4.3, step 1) and assert every requested name exists among this project's VMs.
+2. List the cluster ([§4.3](#playbooksdiscoveryml), step 1) and assert every requested name exists among this project's VMs.
    Asking for a name that was never created is an error naming the VMs that *do* exist, not a
    confirmation prompt followed by silence. A name that exists but is untagged gets a hint: tag it,
    or set `proxmox_vm_allow_untagged_delete`, which widens the check to untagged VMs — the role's
@@ -1027,7 +1044,7 @@ to run on by itself once the run has ended.
 1. The report's outline is drawn at once, each section with a spinner, before anything has been read.
 2. The settings: a snapshot where one holds, otherwise Ansible's own in this process
    ([below](#what-a-run-keeps)).
-3. The Proxmox API, as GETs eight at a time: the listing (§4.3, steps 1-3), the version, the storages and the nodes
+3. The Proxmox API, as GETs eight at a time: the listing ([§4.3](#playbooksdiscoveryml), steps 1-3), the version, the storages and the nodes
    first, and each VM drawn the moment the listing lands; then every VM's config and its agent's address, so that
    none waits behind another VM's history, then the own reads of each VM read further, so that one on a node that is down
    holds nothing up, the template's config, and each of this
@@ -1384,7 +1401,7 @@ dotted name given is the user's choice, as `docs/guides/vms.md` allows, and gets
 named run wrote is left as it was, and the message names the run that refreshes it.
 
 `ssh_config.yml` (`just deploy --only ssh-config`) is the fleet-wide resync: the cluster listing, the addresses
-(§4.3 steps 1 to 5, `tasks/vms_requested.yml`), `present` for every tagged VM with an address but one named after
+([§4.3](#playbooksdiscoveryml) steps 1 to 5, `tasks/vms_requested.yml`), `present` for every tagged VM with an address but one named after
 a host of the inventory, which is left out and said as discovery says it, keeping a workspace an
 earlier configure recorded, then pruning through `ssh_config_prune`
 ([§7.1](custom-code.md#71-filter_pluginsproxmoxpy)). Pruning removes blocks, never VMs, and only a block
@@ -1392,7 +1409,7 @@ of this host's whose name no VM in its cluster carries any more - or one no alia
 or one the inventory reaches a host by, which an earlier version wrote and which would otherwise take this
 machine's connections to that host for good. A name an untagged VM carries is left alone and reported, as
 `destroy.yml` refuses such a VM. While any tagged VM is listed without a name, which is what a node that is
-down looks like (§4.3), nothing else is pruned, because any block could be that VM's. A listing says
+down looks like ([§4.3](#playbooksdiscoveryml)), nothing else is pruned, because any block could be that VM's. A listing says
 nothing of another host's VMs, so a block recording another host is never pruned here - one of the checkout's
 other hosts unsaid, one of a host it does not have (swapped out of `inventory/hosts.yml` by hand under another
 name, or removed) said, for the user to remove once its VM is gone. Two hosts swapped by hand under one name -

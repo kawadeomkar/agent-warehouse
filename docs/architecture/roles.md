@@ -794,7 +794,7 @@ a client setting).
 
 ## 5.8 `tailscale` — join the VM to a tailnet
 
-Runs last in `configure.yml`, in a rescued block ([§4.4](lifecycle.md#44-a-vm-configured-layer-1-and-layer-2)).
+Runs last in `configure.yml`, in a rescued block ([§4.4](lifecycle.md#playbooksconfigureyml)).
 The design rests on facts established against Tailscale 1.104.1 - its source, a probe that never
 logged in, and a Headscale run on an internal Docker network - and recorded with their sources in the
 plan's research record.

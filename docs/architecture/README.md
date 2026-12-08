@@ -69,9 +69,12 @@ Four actors, and the vendors' services:
 | **VMs** | cloud-init, the QEMU guest agent, `sshd`; the system layer's play, the helper `aw` sends on standard input, Claude Code and Remote Control, `gh`, Tailscale | SSH as the VM's one account, at the address its guest agent reports, straight or through the host |
 | **The editor** (VS Code or Zed), on the computer | the window; its server and terminal run on the VM, VS Code's extensions too | SSH, through the alias `aw` keeps in `~/.ssh/agent-warehouse.conf` |
 
-The vendors are reached from the computer, never through a VM: Ubuntu's checksum list for the base image, verified
-here before the host fetches the image; Claude Code's release, verified here; Tailscale's API, for the device a
-destroy releases. A sign-in's page opens in the computer's browser.
+The computer reads the vendors' documents and verifies them, and what a host or a VM fetches is held to what it
+verified: Ubuntu's checksum list for the base image is verified here, and the host's own fetch of the image is held to
+its digest; Claude Code's release manifest and Anthropic's signature of it are verified here, and each VM downloads the
+binary with its own `curl`, its SHA-256 held here to the manifest's. Each VM clones its repositories from GitHub and
+joins Tailscale itself; Tailscale's API, for the device a destroy releases, is reached from here. A sign-in's page opens
+in the computer's browser.
 
 ```mermaid
 flowchart TB
@@ -84,26 +87,41 @@ flowchart TB
     subgraph P["Proxmox VE host"]
         API["REST API :8006<br/>one token, on the fleet's pool"]
         ROOT["sshd as root<br/>init's script, the template's build"]
+        HOP["sshd, the hop<br/>where the route goes through the host"]
         TPL["base template 9000"]
         VM1["VM alpha<br/>pool member, record in its notes"]
         VM2["VM beta<br/>pool member, record in its notes"]
     end
+    subgraph V["The vendors"]
+        UB["Ubuntu<br/>the image, its checksum list"]
+        ANT["Anthropic<br/>Claude Code's release"]
+        GH["GitHub"]
+        TS["Tailscale"]
+    end
     DHCP["Your LAN's DHCP server"]
 
-    FILES --> AW
+    FILES -->|"the hosts, the settings, the vault's secrets"| AW
     AW -->|"clone, configure, start, read"| API
-    AW -->|"init's script; the build"| ROOT
-    ROOT --> TPL
+    AW -->|"init's script, the build"| ROOT
+    ROOT -->|"builds, from the image held to its digest"| TPL
+    UB -->|"the image"| ROOT
+    AW -->|"checksum list, manifest and signature, verified"| UB
+    AW -->|"the release's manifest"| ANT
     TPL -.->|"full clone"| VM1
     TPL -.->|"full clone"| VM2
     DHCP -->|"lease"| VM1
     DHCP -->|"lease"| VM2
     VM1 -->|"guest agent reports the address"| API
     AW -->|"SSH: the system layer, the helper, the sign-ins"| VM1
-    AW -->|"SSH"| VM2
+    AW -.->|"SSH, where the route goes through the host"| HOP
+    HOP -.->|"forwarded"| VM2
     AW -->|"alias per VM"| SSHC
-    SSHC --> VSC
+    SSHC -->|"read by the editor's ssh"| VSC
     VSC -->|"SSH: editor, terminal, claude"| VM1
+    VM1 -->|"Claude Code's binary, held to its digest"| ANT
+    VM1 -->|"clones"| GH
+    VM1 -->|"joins"| TS
+    AW -->|"a destroyed VM's device released"| TS
 ```
 
 **One process a command.** `aw` parses the words against the one table of verbs and options and refuses a wrong one
@@ -153,14 +171,22 @@ Separate identifiers, each owned by a different party. Understanding who owns wh
 
 **Ownership is the pool and the record.** A VM is the fleet's to change when it is a member of the fleet's pool and its
 notes carry a record of this engine's that names the VM's own SMBIOS UUID, and never because of a tag or a name:
-`lib/claude_vm/pve/ownership.py` is the one rule, which every workflow and `status` judge by
-([§16.5](engine/5-pve.md)). It refuses a guest that is no VM, a template, a member that could not be read, one with no
-record whatever tags it carries, a record of a template, a golden image or a build on a VM that is no template, a
-record that names another VM's UUID (a copy: a clone sent without notes of its own carries its source's), a VM's
-record that names no stage, a VM with no SMBIOS UUID, and two members of one UUID, both. The one exception is a
-clone's first form, which names no UUID yet: only the run that cloned it owns it, by its own job and its own clone's
-task. A write to a VM takes only what that rule returned, and is held to the configuration's digest the decision was
-made on, so no write reaches a VM that took the VMID since.
+`lib/claude_vm/pve/ownership.py` is the one rule, which every workflow and `status` judge by ([§16.5](engine/5-pve.md)).
+It refuses a guest that is no VM, a template, a member that could not be read, one with no record whatever tags it
+carries, a record of a template, a golden image or a build on a VM that is no template, a record that names another VM's
+UUID (a copy: a clone sent without notes of its own carries its source's), a VM's record that names no stage, a VM with
+no SMBIOS UUID, and two members of one UUID, both. There are two exceptions. A clone's first form, which names no UUID
+yet, is owned only by the run that cloned it, by its own job and its own clone's task, and, where that run was lost (its
+process gone with no end written), by this computer's next deploy of its name; any other run, `aw destroy` with its
+override among them, is refused it with the line to delete that VMID in Proxmox. And `destroy_allow_unrecorded`,
+destroy's override, lifts the one refusal of a member with no record, for a deletion alone: `aw destroy` then deletes
+such a member where it has an SMBIOS UUID no other member shares, while a template, a member unread, one with no UUID
+and twins are refused all the same, and a record of any form is judged as ever
+([§4.5](lifecycle.md#45-aw-destroy-confirm-save-release-delete)). A write to a VM takes only what that rule returned,
+and is held to the VM's SMBIOS UUID, read again just before the write, so no write reaches a VM that took the VMID
+since. A deletion, a conversion and a write of the changes a decision was made on are held besides to the
+configuration's digest of the read that decision was made on; an edit of the record or the settings, and a resize, send
+the digest of their own fresh read, so a change made in between is read again.
 
 **The record is the VM's own, in its notes.** It is one block of `key: value` lines between
 `agent-warehouse record (format 1)` and `end of agent-warehouse record` (`lib/claude_vm/pve/record.py`); every other
@@ -172,19 +198,21 @@ login was seen on, whether an agent's run made it, and the run on it now (`job`)
 ```mermaid
 stateDiagram-v2
     [*] --> cloning: aw deploy, the clone sent with the record's first form
-    cloning --> unfinished: its UUID read, the record written
+    cloning --> unfinished: its UUID read and the record written, by the run that cloned it or, where that run was lost, this computer's next deploy of its name
+    cloning --> [*]: deleted by hand in Proxmox, since aw destroy refuses it
     unfinished --> unfinished: settings, start, address, host key (provisioned, keyed)
     unfinished --> finished: a configure of every part
     finished --> finished: aw deploy again: what differs converged
-    cloning --> [*]: aw destroy
     unfinished --> [*]: aw destroy
     finished --> [*]: aw destroy
 ```
 
-A run that stops anywhere leaves a member whose record says where it got to, and `aw deploy alpha` again resumes from
-there ([§4.2](lifecycle.md#42-a-vm-made-the-clone-its-record-its-start-and-its-host-key)). `lib/claude_vm/engine/record.py`
-is its one writer, under the configuration's digest, so a person's edit in Proxmox's page between its read and its
-write is read again and kept.
+A run cut after the record's write leaves a member whose record says where it got to, and `aw deploy alpha` again
+resumes from there. One cut before it leaves the clone in its first form: this computer's next deploy of its name takes
+it up where the run that cloned it was lost, and in every other case it is deleted by hand in Proxmox, as the refusal
+says ([§4.2](lifecycle.md#42-a-vm-made-the-clone-its-record-its-start-and-its-host-key)).
+`lib/claude_vm/engine/record.py` is the record's one writer, under the configuration's digest, so a person's edit in
+Proxmox's page between its read and its write is read again and kept.
 
 **The name is the key a person types.** A run looks a VM up by its name among the pool's members and creates one only
 where no member carries it, which is what makes running it again a no-op. A name two members carry is refused, and so
@@ -203,12 +231,15 @@ secrets) and what its own runs did.
 **The mark names the fleet.** The pool's comment carries `agent-warehouse fleet=<id> controller=none`
 (`lib/claude_vm/fleet/mark.py`). A run that changes something reads it first: a pool with no mark, a mark of another
 fleet, or one that names a control VM refuses the run. It names the fleet, never a computer, so a second computer
-that holds a copy of the fleet's folder is not refused. The mark is no secret: any token on the host may read a pool's
-comment and its members.
+that holds a copy of the fleet's folder is not refused. The mark is no secret: it holds the fleet's ID alone, and is
+read by whoever may read the pool, which a token may only with `Pool.Audit` on it.
 
 **One token on the pool.** Each host has one token, `agent-warehouse@pve!aw`, holding the engine's role on the pool, the
-storage for VM disks, the bridges a clone uses and the node, and, under `proxmox_audit_scope: node` (the default), `VM.Audit` on `/vms` so that
-`status` shows the node's other VMs; under `pool` its writes and its reads of single VMs stay within the pool. The label and the record guard the
-fleet's own runs against mistakes, not against another administrator of the host: anyone who may write a VM's notes
-and put it in the pool can make it look like the fleet's, and on a shared host every member the token reads with a
-record is treated as the fleet's.
+storage for VM disks, the bridges a clone uses and the node; under `proxmox_audit_scope: node` (the default), `VM.Audit`
+on `/vms`, so that `status` shows the node's other VMs; and, where `proxmox_template_custom` names a template outside
+the pool, `VM.Audit` and `VM.Clone` on it (`AgentWarehouseClone`). Under `pool` its writes and its reads of single VMs
+stay within the pool and that template; under either scope, `Sys.Audit` on the node, which `status` needs for the node's
+capacity, also reads the node's report, which holds every guest's configuration. The label and the record guard the
+fleet's own runs against mistakes, not against another administrator of the host: anyone who may write a VM's notes and
+put it in the pool can make it look like the fleet's, and on a shared host every member the token reads with a record is
+treated as the fleet's.

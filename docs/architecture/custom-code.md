@@ -471,7 +471,7 @@ only records, names it - so nothing a test pins is drawn.
 ## 7.6 `filter_plugins/sessions.py` and `playbooks/library/` — the session handoff
 
 What `just code` carries of this machine's Claude Code sessions to a VM
-([§4.9](lifecycle.md#49-aw-code-one-vms-window-with-the-sessions-and-the-repository), **The session handoff**), and what `just destroy` brings
+([§4.9](lifecycle.md#playbookscodeyml), **The session handoff**), and what `just destroy` brings
 back of a VM's own before deleting it ([§4.5](lifecycle.md#45-aw-destroy-confirm-save-release-delete)).
 The filters'
 code is `lib/claude_vm/sessions.py`'s (§7.10), and a refusal is a `ValueError`.
@@ -747,7 +747,7 @@ standard output and the report to the log, without even `tools/run-logged`'s lin
 since whatever reads the report reads standard error for what the run warned of.
 
 **`status/settings.py`** — the settings, asked of Ansible in this process (its `VariableManager` and templar, as
-`tools/settings` asks them), or from the snapshot [§4.6](lifecycle.md#46-aw-status-read-only-drawn-live) describes: nothing of Ansible's precedence is written again.
+`tools/settings` asks them), or from the snapshot [§4.6](lifecycle.md#toolsstatus--read-only-drawn-live) describes: nothing of Ansible's precedence is written again.
 What is the same for every VM is rendered once for a placeholder host, whose name is replaced in what comes back; a
 VM with a file in `inventory/host_vars/` is rendered as itself.
 
