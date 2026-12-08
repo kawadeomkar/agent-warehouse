@@ -378,6 +378,7 @@ THREADS = {
     ("cli/mcp_runs.py", "stop"): (1, "none", "the agents' server's, which takes no hold"),
     ("guest/helper/clones.py", "run"): (1, "none", "the machine's helper, which takes no hold"),
     ("mcp/cancels.py", "tee_stdin"): (1, "none", "the agents' server's, which takes no hold"),
+    ("proc.py", "_signalled"): (1, "hold", "an end's last signal, on a thread that runs no handler"),
     ("route.py", "addresses_of"): (1, "maker", "a lookup: on status's pools, or the new engine's _Threads"),
     ("runs/attached.py", "_Threads.submit"): (1, "none", "the new engine's, whose programs take every signal"),
     ("runs/children.py", "StopTakingWatcher.add_child_handler"): (1, "none", "the new engine's, as _Threads"),

@@ -410,8 +410,10 @@ pytest over `tests/unit/`, file by file:
   pid; a root exited, a zombie or reaped, its group still ended - its children moved
   on the moment it exited, and a zombie no longer answers for its group; a table that cannot be read said, the
   group still ended; a kill that stops the tree first, so a worker forked in a session of its own while the tree is
-  ended goes with it; under a run, a worker its parent left found by the mark it carries; a SIGTERM end that stops
-  nothing and reads the table once; `harness._end` on a real playbook with a task in flight, its detached worker gone with it;
+  ended goes with it, and none of it left stopped where a read of the rounds fails or a handler raises in the kill;
+  under a run, a worker its parent left found by the mark it carries, the mark's value the run's own; a SIGTERM end
+  that stops nothing and reads the table once; an end's one read of the table and the environments (macOS's `ps -E`)
+  split as the table alone; `harness._end` on a real playbook with a task in flight, its detached worker gone with it;
   `interrupts.install` leaving a SIGHUP ignored on the way in, nohup's, as it is, and its handler raising once;
   and a pytest run with `interrupts.py`'s conftest sent SIGTERM and SIGHUP to its whole group mid-task - one
   process, and a controller with two xdist workers each holding a playbook - ending as interrupted with every
