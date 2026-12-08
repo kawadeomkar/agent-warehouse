@@ -339,7 +339,16 @@ def test_no_page_shows_a_character_reference_as_text():
 
 
 # The guides that describe 3.0, each cut of the guides adding its own (K16a to K16d), by their names in docs/guides/.
-GUIDES_OF_3_0 = ("agents.md", "base-image.md", "destroy.md", "runs.md", "vms.md", "what-the-vm-trusts.md")
+GUIDES_OF_3_0 = (
+    "agents.md",
+    "base-image.md",
+    "destroy.md",
+    "github.md",
+    "runs.md",
+    "tailscale.md",
+    "vms.md",
+    "what-the-vm-trusts.md",
+)
 
 
 def test_no_guide_of_3_0_shows_ansible_args():
