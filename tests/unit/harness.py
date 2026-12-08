@@ -185,8 +185,9 @@ REFUSED_TOOLS = ("ssh", "ansible-playbook", "security", "secret-tool")
 
 # What the stand-ins and the fakes record, each in a file of its own, a line an entry: read to its last newline, since
 # the stand-in or the fake may still be writing the line after it (a request's, read torn while a run goes on, failed
-# a test's json.loads); empty while the file is missing - nothing called that stand-in yet. Every reader of such a log
-# reads it here (test_aw_guards.py's test_a_log_still_being_written_is_read_to_its_last_whole_line).
+# a test's json.loads); empty while the file is missing - nothing called that stand-in yet. The harness, the engine's
+# tests (test_aw_*.py) and their kits (aw_*.py) read every such log here, after its run as while it goes on
+# (test_aw_guards.py's test_a_log_still_being_written_is_read_to_its_last_whole_line).
 def _text(path: Path) -> str:
     try:
         written = path.read_bytes()

@@ -141,7 +141,7 @@ def _uv_runs(where: Path) -> list[list[str]]:
 
 def _uv_env(where: Path) -> list[str]:
     """The variables the first run of uv was given, and the folder it ran in."""
-    return (where / "uv.env").read_text().splitlines()[:5]
+    return harness._lines(where / "uv.env")[:5]
 
 
 def uncompiled(folder: Path) -> list[str]:

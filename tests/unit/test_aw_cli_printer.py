@@ -52,7 +52,7 @@ from pathlib import Path
 
 import pytest
 from aw_kit import LAUNCHER, environment, imports_of, on_path, run_aw, run_launcher
-from harness import REPO
+from harness import REPO, _lines
 from test_aw_cli_parse import SAMPLES
 from test_aw_cli_rules import REFUSALS
 from test_aw_cli_words import SECRET_TEXT
@@ -973,7 +973,7 @@ def _paste(tmp_path: Path, shell: str, forms: list[str], held: bool) -> tuple[di
     left, made = {}, {}
     for number, form in enumerate(forms):
         if (said_to := root / f"{number}.said").exists():
-            left[number] = said_to.read_text().splitlines()
+            left[number] = _lines(said_to)
         named = set(re.findall(r"<([^<>]+)>", form)) if held else set()
         if there := sorted(path.name for path in (root / str(number)).iterdir() if path.name not in named):
             made[number] = there

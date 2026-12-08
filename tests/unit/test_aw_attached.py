@@ -1103,7 +1103,7 @@ def _env(home: Path, folder: Path, first_on_path: tuple[Path, ...] = ()) -> dict
 def _signals(folder: Path) -> list[tuple[str, float]]:
     """Each signal the recorder got, by name, with when, in order."""
     found = folder / "records"
-    lines = found.read_text().split("\n") if found.is_file() else []
+    lines = harness._lines(found)
     return [(name, float(at)) for name, at in (line.split() for line in lines if line)]
 
 
@@ -1383,7 +1383,7 @@ def _hold_unended(jobs_dir: Path, folder: Path, said: dict) -> None:
     """The body's machines at an end at once that no handler of theirs saw (card G31, review 83's finding 2): alpha,
     begun and never ended, is ended `cancelled` at the stage it reached by the ladder; beta keeps its own end, never
     given a second, as every end heard says."""
-    heard = [json.loads(line) for line in (folder / "ends").read_text().splitlines()]
+    heard = harness._json_lines(folder / "ends")
     assert heard == [["beta", "succeeded", "made"], ["alpha", "cancelled", attached.UNENDED]], heard
     assert _record(jobs_dir, said)["machine_outcomes"] == {
         "alpha": {"outcome": "cancelled", "stage": "provision", "why": attached.UNENDED},

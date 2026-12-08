@@ -22,7 +22,7 @@ import sys
 import pytest
 from aw_kit import run_launcher
 from fleet_fixture import HOST, Template, recorded, refusing_ssh, whole_fleet
-from harness import ENGINE_POOL, ENGINE_TOKEN, ENGINE_USER, REPO, _env, fake_fleet
+from harness import ENGINE_POOL, ENGINE_TOKEN, ENGINE_USER, REPO, _env, _text, fake_fleet
 from pki import proxmox_pki
 from test_aw_cli_imports import _checkout
 from test_status import status_command, status_root
@@ -210,7 +210,7 @@ def test_aw_status_given_names_reads_those_vms_alone(made, home, tmp_path, names
 
 def test_a_word_refused_exits_as_a_refusal_before_anything_is_sent(made, home, tmp_path) -> None:
     calls = tmp_path / "fake" / "pve" / "calls.log"
-    before = calls.read_bytes()
+    before = _text(calls)
     checkout = _checkout(tmp_path / "made", {"status": "cli.status:main"})
     words = ("status", "--set", "vm_cores=unit-test-given")
     ran = run_launcher(*words, home=home, launcher=checkout / "aw", first_on_path=(refusing_ssh(home),))
@@ -218,7 +218,7 @@ def test_a_word_refused_exits_as_a_refusal_before_anything_is_sent(made, home, t
     assert ran.stderr.startswith("error: ") and "vm_cores" in ran.stderr
     assert "unit-test-given" not in ran.stderr + ran.stdout
     assert ran.stdout == ""
-    assert calls.read_bytes() == before
+    assert _text(calls) == before
 
 
 @pytest.mark.parametrize("wait", ["probe", "answer"])

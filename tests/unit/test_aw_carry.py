@@ -25,7 +25,7 @@ from types import SimpleNamespace
 import pytest
 from aw_machine import SSH_FOLDER
 from fleet_fixture import Template
-from harness import REPO, load_module
+from harness import REPO, _lines, load_module
 from pki import proxmox_pki
 from test_aw_code import Editors
 from test_aw_create import FIRST, Made, _making, _ok
@@ -287,7 +287,7 @@ def _memory(world: World) -> Path:
 
 def _calls(world: World) -> list[str]:
     calls = world.machine.home / ".local" / "bin" / "plugin-calls"
-    return calls.read_text().splitlines() if calls.exists() else []
+    return _lines(calls)
 
 
 def _tree(*folders: Path) -> dict[str, tuple[int, bytes]]:

@@ -198,7 +198,7 @@ def test_the_browser_comes_back_over_the_forward_with_nothing_pasted(job, alpha,
     assert found.state == "signed_in" and _states(attempt) == ["starting", "waiting", "signed_in"], attempt.seen
     assert _credentials(alpha).exists() and "TERM" not in _calls(alpha), _calls(alpha)
     full, port = attempt.signin.full_page, attempt.signin.port
-    assert opened.read_text().splitlines() == [f"open {full}"]
+    assert harness._lines(opened) == [f"open {full}"]
     # B3's forward, a connection of its own, one -L a loopback family, its far end cat on the pipe the run held.
     ((call,),) = [_forwards(alpha)]
     words = call["argv"]

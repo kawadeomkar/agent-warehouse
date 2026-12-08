@@ -331,7 +331,7 @@ def test_a_command_s_output_is_the_key_with_no_terminal_in_a_session_of_its_own(
     words = [str(folder / "x-kept"), COMMAND_WORD, "two words; $HOME"]
     key = _open(fleet, home, "", key_command=words)
     assert key.reveal() == made.reveal()
-    recorded = (tmp_path / "argv").read_text().splitlines()
+    recorded = harness._lines(tmp_path / "argv")
     assert recorded[:2] == [COMMAND_WORD, "two words; $HOME"]
     assert int(recorded[3]) == int(recorded[2]) != os.getsid(0) and made.reveal() not in "".join(recorded)
 
@@ -419,9 +419,8 @@ def test_a_key_s_command_never_reaches_this_machine_s_keychain(home: Path, fleet
     with pytest.raises(vaultkey.Failed) as refused:
         _open(fleet, home, "", key_command=["secret-tool", "lookup", "service", COMMAND_WORD])
     assert "saying nothing, as a keyring's command does" in _refused(refused, seen)
-    log = root / ".refused" / "calls.log"
-    assert log.read_text() == f"secret-tool lookup service {COMMAND_WORD}\n"
-    log.unlink()
+    assert harness._refused_calls(root) == f"secret-tool lookup service {COMMAND_WORD}\n"
+    (root / ".refused" / "calls.log").unlink()
 
 
 # The one test that names macOS's security or Linux's secret-tool as a program, each reaching the guard's refusing
@@ -1036,7 +1035,7 @@ def test_a_run_of_aw_opens_the_vault_with_the_command_client_yml_names(home: Pat
     paths.client_file(fleet).write_text(f"vault_key_command: [x-kept, {COMMAND_WORD}]\n")
     ran = run_aw("vault", "--list", home=home, first_on_path=[folder])
     assert ran.returncode == EXITS["done"] and "github_token" in ran.stdout, ran.stderr
-    assert (tmp_path / "argv").read_text().splitlines()[0] == COMMAND_WORD
+    assert harness._lines(tmp_path / "argv")[0] == COMMAND_WORD
     assert searched_for([made], tmp_path / "argv") == []
     assert made.reveal() not in ran.stdout + ran.stderr
 
