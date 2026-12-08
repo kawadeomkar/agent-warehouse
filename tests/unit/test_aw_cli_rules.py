@@ -285,8 +285,8 @@ PARSER_REFUSALS: dict[str, tuple[list[str], int, str]] = {
         ["deploy", "--only=check"],
         1,
         f"error: {AW} deploy --only takes no such value: Run one stage and nothing after it: template (the cloud-init"
-        " template, if missing), provision (create and start), configure (every tagged VM, unless named) or ssh-config"
-        " (refresh the SSH aliases; without names, also prune those of VMs that are gone)"
+        " template, if missing), provision (create and start), configure (every VM this project created, unless named)"
+        " or ssh-config (refresh the SSH aliases; without names, also prune those of VMs that are gone)"
         " [one of template, provision, configure, ssh-config]",
     ),
     "pattern-3": (
