@@ -591,7 +591,7 @@ AGENT_ANSWER = {}
 # listings it has left.
 LISTING_LAG = {"listings": 0}
 # Requests to fail, once each and in the order given: the next write, or request of methods (GET,PUT), to a path ending
-# with suffix. PUT /api2/json/fake/refuse?suffix=&methods=
+# with suffix, carrying param where one is given. PUT /api2/json/fake/refuse?suffix=&methods=&param=
 REFUSE_NEXT = []
 # Requests whose answers are held back, once each and in the order given (see the docstring): the next request of
 # methods to a path ending with suffix, carrying param where one is given.
@@ -1783,7 +1783,8 @@ class Handler(BaseHTTPRequestHandler):
             )
         if parts[:2] == ["fake", "refuse"] and method == "PUT":
             # Not a PVE endpoint: a fixture's one write that fails.
-            REFUSE_NEXT.append((params["suffix"], params.get("methods", "PUT,POST,DELETE").split(",")))
+            methods = params.get("methods", "PUT,POST,DELETE").split(",")
+            REFUSE_NEXT.append((params["suffix"], methods, params.get("param", "")))
             return self._reply(200, len(REFUSE_NEXT))
         if parts[:2] == ["fake", "hold"] and method == "PUT":
             # Not a PVE endpoint: a fixture's one request whose answer is held back.
@@ -1800,8 +1801,10 @@ class Handler(BaseHTTPRequestHandler):
             VANISH[int(params["vmid"])] = False
             return self._reply(200, sorted(VANISH))
         if REFUSE_NEXT and method in REFUSE_NEXT[0][1] and "/".join(parts).endswith(REFUSE_NEXT[0][0]):
-            suffix, _ = REFUSE_NEXT.pop(0)
-            return self._reply(500, None, f"refused by the fixture: {suffix}")
+            suffix, _, param = REFUSE_NEXT[0]
+            if not param or param in params:
+                REFUSE_NEXT.pop(0)
+                return self._reply(500, None, f"refused by the fixture: {suffix}")
         if parts[:2] == ["fake", "listing-lag"] and method == "PUT":
             # Not a PVE endpoint: a fixture's switch for the listing's lag.
             LISTING_LAG["listings"] = int(params.get("listings", "0"))
