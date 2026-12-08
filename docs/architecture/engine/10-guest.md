@@ -238,7 +238,8 @@ where its key is one this computer's ssh offers the machine (`keys.py`'s `offere
 base64 alone, is one of `keys`, so a changed comment or options in front are the same line, or whose fingerprint the
 person gave with the machine's name typed beside it (`Typed`), the one way to remove a line whose comment a machine's
 root stripped; the product never takes a fingerprint from one machine to another. It is refused before anything
-changes where the name typed is not the machine's, or a key to remove is one this computer's ssh offers, or may offer
+changes where the name typed is not the machine's (its listed identity, `runner.listed_identity`, is the target's,
+whatever name the caller gives; so a VM, which has no listed name, takes no typed fingerprint), or a key to remove is one this computer's ssh offers, or may offer
 where an identity of its cannot be read; and the verb keeps every line whose key this computer's ssh offers whatever
 it is asked. `keylines-remove`, for each file, holds an exclusive `flock` on the file's folder from the read to the
 rename, so that two removals, or a removal and the add, lose no line; reads it (a regular file, at most 1 MiB, the one

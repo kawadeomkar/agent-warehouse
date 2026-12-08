@@ -301,6 +301,14 @@ def connection_outcome(outcome: remote.Outcome) -> dict[str, str] | None | NotRe
     return {"addr": given["addr"], "laddr": given["laddr"], "lport": lport}
 
 
+def _names(target: runner.Target, typed: object) -> bool:
+    """Whether typed is the name of the machine target reaches: its listed identity is target's."""
+    try:
+        return isinstance(typed, str) and target.identity == runner.listed_identity(typed)
+    except runner.Refused:
+        return False
+
+
 async def _offered(job: Job, target: runner.Target, env: Mapping[str, str]) -> ssh_keys.Offered:
     """What this computer's ssh offers target: the run's own environment's keys and those ssh -G names for it."""
     alone = ssh_keys.offered_by(env, None, target.identity_file)
@@ -389,14 +397,15 @@ async def remove(
     started: Callable[[Process], None] | None = None,
     stand_in: str | None = None,
 ) -> Removed | NotReached:
-    """Each line whose key is one of keys, or whose fingerprint typed gives with name typed, taken out of every file
-    sshd reads for target's account (as list finds them) by keylines-remove as the account. Refused before anything
-    changes where the name typed is not name, or a key is one this computer's ssh offers or may offer."""
+    """Each line whose key is one of keys, or whose fingerprint typed gives with target's name typed, taken out of
+    every file sshd reads for target's account (as list finds them) by keylines-remove as the account; name, target's
+    in sentences. Refused before anything changes where the name typed is not target's (a listed machine's identity),
+    or a key is one this computer's ssh offers or may offer."""
     asked = [key.fingerprint if isinstance(key, ssh_keys.Key) else None for key in keys]
     if None in asked:
         raise Refused("a key is removed by its type and base64, a Key")
     if typed is not None:
-        if not isinstance(typed, Typed) or typed.name != name:
+        if not isinstance(typed, Typed) or not _names(target, typed.name):
             raise Refused(f"a key is removed by its fingerprint alone with {name}'s name typed beside it")
         try:
             asked += [ssh_keys.held(each) for each in typed.fingerprints]

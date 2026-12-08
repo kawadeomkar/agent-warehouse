@@ -27,6 +27,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import base64
+import dataclasses
 import errno
 import json
 import os
@@ -598,8 +599,9 @@ def test_the_connection_is_taken_only_in_its_form() -> None:
 
 
 def test_a_removal_is_refused_before_anything_changes(monkeypatch, job) -> None:
-    """A wrong typed name, a fingerprint that is not one, no key, this computer's own key (by its key or its
-    fingerprint, whatever its comment), and an identity this run cannot read: each Refused, nothing sent."""
+    """A typed name not the target's (whatever name the caller gives, and on a machine with no listed name), a
+    fingerprint that is not one, no key, this computer's own key (by its key or its fingerprint, whatever its comment),
+    and an identity this run cannot read: each Refused, nothing sent."""
 
     async def offered(*given) -> keys.Offered:
         return OWN
@@ -614,8 +616,14 @@ def test_a_removal_is_refused_before_anything_changes(monkeypatch, job) -> None:
     def remove(*given, **named) -> object:
         return asyncio.run(keylines.remove(job, alpha, *given, name="alpha", env={}, **named))
 
+    with pytest.raises(keylines.Refused, match="with beta's name typed"):
+        asyncio.run(keylines.remove(job, alpha, typed=keylines.Typed("beta", (_fp(CTL),)), name="beta", env={}))
+    vm = dataclasses.replace(alpha, identity=f"agent-warehouse-{FLEET}")
+    with pytest.raises(keylines.Refused, match="with alpha's name typed"):
+        asyncio.run(keylines.remove(job, vm, typed=keylines.Typed("alpha", (_fp(CTL),)), name="alpha", env={}))
     for given, named, said in (
         ((), {"typed": keylines.Typed("beta", (_fp(CTL),))}, "with alpha's name typed"),
+        ((), {"typed": keylines.Typed("alpha,", (_fp(CTL),))}, "with alpha's name typed"),
         ((), {"typed": keylines.Typed("alpha", ("SHA256:short",))}, "ssh-keygen -l prints"),
         ((), {}, "no key was given"),
         (([_key(CTL)],), {}, "a Key"),
@@ -643,6 +651,7 @@ def test_the_engine_s_side_reaches_a_machine_through_remote_helper_alone() -> No
     assert {call for call in calls if call.split(".")[0] in ("children", "subprocess", "asyncio", "os")} == set()
     assert {call for call in calls if call.startswith(("runner.", "remote."))} == {
         "runner.Limits",
+        "runner.listed_identity",
         "runner.shown",
         "remote.helper",
     }, calls
@@ -653,7 +662,7 @@ def test_the_engine_s_side_reaches_a_machine_through_remote_helper_alone() -> No
 
 def _reached(tmp_path: Path, engine_guard, **given) -> Machine:
     root = tmp_path / "machines"
-    made = machine(root, "alpha", **given)
+    made = dataclasses.replace(machine(root, "alpha", **given), identity=runner.listed_identity("alpha"))
     filed(made)
     engine_guard.first_on_path(ssh_stand_in(root, [made]))
     return made
