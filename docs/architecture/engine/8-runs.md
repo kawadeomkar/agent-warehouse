@@ -612,8 +612,11 @@ nothing it signals lives on for a later end to find: it stops what it found (SIG
 was forked or left meanwhile, until a read finds nothing new or one cannot be made, then kills, so a task worker
 forked between a read and the kill goes too; after `proc.ROUNDS` reads, what the last found is killed unstopped. The
 stop, the reads and the kill run on a thread of their own, started before anything is stopped, which runs no handler,
-so no handler's raise in the caller leaves a process stopped; where that thread cannot start (a task limit a fork storm
-reaches), or a raise comes before it has, nothing is stopped and the kill goes out from the caller. On macOS a word of
+so no handler's raise in the caller leaves a process stopped. Whichever of the two claims the end first ends it, once:
+where that thread cannot start (a task limit a fork storm reaches), or a raise in the caller comes before the thread
+has claimed it, nothing is stopped and the kill goes out from the caller; what the thread raises is raised in the
+caller after the kill. SIGQUIT is held off meanwhile, since its default would end the caller between the stop and the
+kill. On macOS a word of
 a process's arguments that is the mark reads as carrying it too, `ps -E` printing the environment after them: the
 value is the job's own and random, so a process whose arguments name it was handed it by the run. One with a signal
 the tree may outlive remembers it first and stops nothing, since a stopped process could take no grace. The cancel's
