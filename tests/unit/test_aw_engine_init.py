@@ -2065,9 +2065,11 @@ def test_a_token_id_typed_wrong_twice_keeps_the_engine_s_own_says_so_and_host_ym
     ]
     fingerprint = trust.pem_fingerprint(fake.pki["node"])
     with _api_at_8006(fake) as address:
-        rc, raw = _asked(fake, plan, "--address", address, "--certificate", fingerprint)
+        rc, raw = _asked(fake, plan, "--address", address, "--certificate", fingerprint, kind=False)
     said = _read(raw)
     assert rc == _due(said), said
+    # A Proxmox value given: what the fleet runs on is not asked (card J14).
+    assert KIND_ASKED not in raw, said
     kept = engine_init.OWN_TOKEN
     first = raw.index(asked) + len(asked)
     again = raw[first : raw.index(asked, first)].decode(errors="replace")

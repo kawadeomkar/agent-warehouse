@@ -2184,6 +2184,18 @@ async def _machines_alone(
     return _report(home, found, typed, None, wrote, asking)
 
 
+def _machines_beside(layout: hosts.Layout) -> str:
+    """The refusal of --machines in a fleet that has a Proxmox host already."""
+    folders = layout.folders()
+    named = f"the host{'s' if len(folders) > 1 else ''} {_listed_words(folders)}"
+    where = f"{paths.FLEET}/machines.yml, which its first deploy adopts"
+    return said(
+        "{machines} sets up a fleet with no Proxmox host, and this fleet has {named}: list each machine in {where};"
+        " nothing was written",
+        {"machines": Line("init", {"machines": True}), "named": named, "where": where},
+    )
+
+
 def _machines_block() -> list[str]:
     """The lines that show machines.yml's form, where it goes first."""
     example = [f"  {each}" for each in machines.EXAMPLE.splitlines()]
@@ -2257,6 +2269,8 @@ async def _run(
             )
         )
     typed = await _the_kind(layout, typed, asking)
+    if typed.kind == MACHINES and layout.folders():
+        raise Refused(_machines_beside(layout))
     further.machines = typed.kind == MACHINES
     if typed.kind == MACHINES:
         return await _machines_alone(home, layout, found, typed, environ, asking)
@@ -2682,7 +2696,8 @@ def _report(
     lines: list[str] = [] if settled is None else [settled.kept.said]
     held = record.read(home) if typed.kind == MACHINES else None
     if held is not None:
-        lines.append(f"the fleet {held.fleet}, a fleet of machines alone: its ID is fleet.json's, which init made")
+        whose = "which init made" if found.fleet is None else "which it held already"
+        lines.append(f"the fleet {held.fleet}, a fleet of machines alone: its ID is fleet.json's, {whose}")
     offered = None if settled is None else settled.offered
     if settled is not None and offered is not None and offered.secret is not None:
         lines.append(f"the fleet {settled.fleet_id}, as the pool's mark names it, which the access script put there")

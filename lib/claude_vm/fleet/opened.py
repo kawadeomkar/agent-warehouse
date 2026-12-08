@@ -134,6 +134,10 @@ class NoHost(Proxmox):
     def _deliver(self, method: str, path: str, *args: Any, **more: Any) -> NoReturn:
         self._request(method, path)
 
+    @override
+    def clones_running(self, node: str, source: int) -> NoReturn:
+        self._request("GET", f"nodes/{node}/tasks")
+
 
 def sentence(error: BaseException | str) -> str:
     """A refusal of fleet/'s, or another error, as one sentence of a Refused: one line, no "error: " before it."""

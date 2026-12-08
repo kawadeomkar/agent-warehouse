@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..checks import proxmox_name, proxmox_names, proxmox_names_refused
 from ..fleet import hosts, mark, opened, overrides, paths, sealed
-from ..fleet import record as fleet_record
+from ..fleet import machines as listed
 from ..hosts import model
 from ..pve import privileges
 from ..pve import template as judging
@@ -772,9 +772,12 @@ async def check(
     opened it, so that a key's command is not run again. A host that cannot be opened is one `--` line: nothing is
     checked."""
     layout = hosts.Layout(home, environ)
-    # §16.4
-    if machines is None:
-        machines = not host and not layout.folders() and fleet_record.path(home).exists()
+    try:
+        # §16.4
+        if machines is None:
+            machines = not host and not layout.folders() and bool(listed.load(home, vms=()))
+    except (hosts.Refused, listed.Refused) as error:
+        return Checked((Check(UNCHECKED, f"nothing is checked: {_error(error)}"),)), host
     if machines:
         from . import init_machines
 

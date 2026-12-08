@@ -28,9 +28,12 @@ from pathlib import Path
 import harness
 import pytest
 from aw_kit import AW, _run, environment, nested_aw, run_aw
-from aw_machine import Machine, layer1_host, machine, ssh_stand_in
+from aw_machine import SSH_FOLDER, Machine, layer1_host, machine, ssh_stand_in
 from live_kit import ESCAPES
-from test_aw_adopt import MARKED, OWNER, _play, _three
+from test_aw_adopt import MARKED, OWNER, _play, _three, made, worker_fleet  # noqa: F401
+from test_aw_adopt import _given as _adopt_given
+from test_aw_adopt import _listed as _adopt_listed
+from test_aw_adopt import _no_terminal as _adopt_deploy
 from test_aw_configure import TOUCHED
 from test_aw_engine_init import DOWN, ENTER, _files, _home, _init, fake, pki, short_home  # noqa: F401
 
@@ -122,8 +125,39 @@ def test_the_client_of_a_run_with_no_proxmox_host_sends_nothing() -> None:
         client.resources("vm")
     with pytest.raises(ProxmoxError):
         client._deliver("GET", "version")
+    with pytest.raises(ProxmoxError, match=r"nothing was sent \(GET nodes/pve/tasks\)"):
+        client.clones_running("pve", 100)
     client.close()
     assert repr(client) == "Proxmox(none)"
+
+
+def test_machines_with_the_token_s_variable_set_is_refused(home) -> None:
+    environ = {**os.environ, "AGENT_WAREHOUSE_TOKEN_SECRET": "a-secret"}
+    variable = engine_init.taken(environ)
+    with pytest.raises(engine_init.Refused) as refused:
+        engine_init.given({"machines": True, "no_prompt": True}, cwd=str(home), environ=environ, variable=variable)
+    assert refused.value.sentence == (
+        "error: AGENT_WAREHOUSE_TOKEN_SECRET is set, and --machines sets up a fleet with no Proxmox host, which holds"
+        " no token: unset it; nothing was written"
+    )
+
+
+def test_init_check_reads_what_the_fleet_is_and_says_a_hosts_file_as_a_fault(home, monkeypatch) -> None:
+    # fleet.json alone, as init --print-commands leaves it: no host and no machine, so the host's checks say so; a file
+    # where fleet/hosts goes is one -- line, never a traceback.
+    monkeypatch.setattr(printer, "_program", printer.PROGRAM)
+    where = paths.home(harness.REPO)
+    fleet_record.write(where, fleet_record.first(FLEET))
+
+    def said() -> list[str]:
+        found = init_checks.check(where, "", environ=dict(os.environ), job=None, write=False)
+        return [each.line for each in asyncio.run(found)[0].checks]
+
+    no_host = "nothing is checked on the Proxmox host: the fleet has no host yet: aw init sets up the first"
+    assert said() == [f"  --   {no_host}"]
+    (paths.fleet_dir(where) / "hosts").write_text("")
+    [line] = said()
+    assert line.startswith("  --   nothing is checked: ") and "cannot be read" in line, line
 
 
 @pytest.fixture
@@ -138,32 +172,32 @@ def alone(home) -> Iterator[paths.Home]:
 
 @pytest.fixture
 def job(alone) -> Iterator[jobs.Job]:
-    made = jobs.create(paths.jobs_dir(alone), "init", "init --check", None, [], {"kind": "terminal"}, True)
-    rundir.make(made)
-    yield made
-    rundir.remove(made)
-    jobs.drop(made)
+    stood = jobs.create(paths.jobs_dir(alone), "init", "init --check", None, [], {"kind": "terminal"}, True)
+    rundir.make(stood)
+    yield stood
+    rundir.remove(stood)
+    jobs.drop(stood)
 
 
-def _listed(where: paths.Home, home: Path, made: dict[str, Machine], keyed: tuple[str, ...]) -> None:
-    """made listed in machines.yml, the host key of each of keyed filed under its listed identity, a / of each own."""
-    text = "".join(f"{one.name}:\n  address: {one.address}\n  user: {one.account}\n" for one in made.values())
+def _listed(where: paths.Home, home: Path, stood: dict[str, Machine], keyed: tuple[str, ...]) -> None:
+    """stood listed in machines.yml, the host key of each of keyed filed under its listed identity, a / of each own."""
+    text = "".join(f"{one.name}:\n  address: {one.address}\n  user: {one.account}\n" for one in stood.values())
     (paths.fleet_dir(where) / "machines.yml").write_text(text)
     known = home / ".ssh" / "agent-warehouse.known_hosts"
     known.parent.mkdir(parents=True, exist_ok=True)
     with known.open("a") as handle:
-        handle.writelines(f"{runner.listed_identity(name)} {made[name].key}\n" for name in keyed)
-    for one in made.values():
+        handle.writelines(f"{runner.listed_identity(name)} {stood[name].key}\n" for name in keyed)
+    for one in stood.values():
         (one.directory / "slash" / "var" / "lib").mkdir(parents=True)
 
 
 def test_the_four_sudo_lines_against_stand_in_machines(alone, job, home, tmp_path, engine_guard, monkeypatch) -> None:
     root = tmp_path / "machines"
-    made = {"easy": machine(root, "easy"), "gone": machine(root, "gone"), "unkeyed": machine(root, "unkeyed")}
-    made |= {name: machine(root, name, sudo_password=PASSWORD) for name in ("held", "unheld", "wrong")}
-    _listed(alone, home, made, ("easy", "held", "unheld", "wrong", "gone"))
-    engine_guard.first_on_path(ssh_stand_in(root, [one for name, one in made.items() if name != "gone"]))
-    roots = {runner.listed_identity(name): (str(one.directory / "slash"), *OWNER) for name, one in made.items()}
+    stood = {"easy": machine(root, "easy"), "gone": machine(root, "gone"), "unkeyed": machine(root, "unkeyed")}
+    stood |= {name: machine(root, name, sudo_password=PASSWORD) for name in ("held", "unheld", "wrong")}
+    _listed(alone, home, stood, ("easy", "held", "unheld", "wrong", "gone"))
+    engine_guard.first_on_path(ssh_stand_in(root, [one for name, one in stood.items() if name != "gone"]))
+    roots = {runner.listed_identity(name): (str(one.directory / "slash"), *OWNER) for name, one in stood.items()}
     real = marker.read
 
     async def read(job, target, **more):
@@ -196,7 +230,7 @@ def test_the_four_sudo_lines_against_stand_in_machines(alone, job, home, tmp_pat
     assert absent + " it, run aw deploy easy at a terminal and answer y" in lines, lines
     assert checked.exit == EXITS["refused"]
     # The password is sent where sudo -n asked for one, and only where one is held.
-    asked = {name: [(call["n"], call["S"]) for call in _sudo(made[name])] for name in ("easy", "held", "unheld")}
+    asked = {name: [(call["n"], call["S"]) for call in _sudo(stood[name])] for name in ("easy", "held", "unheld")}
     assert asked == {"easy": [(True, False)], "held": [(True, False), (False, True)], "unheld": [(True, False)]}
 
 
@@ -224,8 +258,8 @@ def _swapped(given: dict[str, object], first: Path, *words: str):
     return ran, " ".join((ran.stdout + ran.stderr).split())
 
 
-def _given(made: dict[str, Machine], play: Path) -> dict[str, object]:
-    keyed = {runner.listed_identity(name): one for name, one in made.items()}
+def _given(stood: dict[str, Machine], play: Path) -> dict[str, object]:
+    keyed = {runner.listed_identity(name): one for name, one in stood.items()}
     return {
         "play": str(play),
         "connections": {identity: layer1_host(one) for identity, one in keyed.items()},
@@ -241,9 +275,10 @@ def test_one_machine_and_no_host_pass_init_check_and_a_deploy_of_the_machine(fak
     where = _home()
     fleet_id = _fleet_id(where)
     assert full("fleet_id", fleet_id) and fleet_id == fleet_id.lower()
-    files = set(_files())
-    assert {"fleet/fleet.json", "fleet/settings.yml", "fleet/vault.age"} <= files, files
-    assert [name for name in files if name.startswith(("fleet/hosts", "fleet/machines.yml", "fleet/client.yml"))] == []
+    key = paths.key_file(where)
+    beside = {str(key.relative_to(where.root))} if key.is_relative_to(where.root) else set()
+    assert set(_files()) == {"fleet/fleet.json", "fleet/settings.yml", "fleet/vault.age", *beside}
+    assert key.exists() and not paths.client_file(where).exists()
     assert dict(overrides.read(where, None).fleet.settings) == {"github_username": "octocat", "vpn": "none"}
     assert f"the fleet {fleet_id}, a fleet of machines alone" in said, said
     assert "nothing was sent to any Proxmox host: this fleet has none" in said, said
@@ -284,6 +319,27 @@ def test_status_reads_and_login_refuses_a_machine_of_a_fleet_with_no_host(fake) 
     assert ran.returncode == EXITS["refused"] and "the fleet has no host" not in said, said
     assert "error: pi is a machine machines.yml lists, and login reaches the fleet's VMs alone until" in said, said
     assert len(fake.calls()) == sent
+
+
+def test_a_fleet_with_a_host_refuses_machines_and_a_machine_s_runs_send_proxmox_nothing(made, tmp_path) -> None:  # noqa: F811
+    pi = _adopt_listed(made, "pi")["pi"]
+    where = paths.home(harness.REPO)
+    first = (made.root / SSH_FOLDER,)
+    sent = len(harness._pve_requests(made.directory))
+    kept = {path: path.read_bytes() for path in sorted(paths.fleet_dir(where).rglob("*")) if path.is_file()}
+    ran = run_aw("init", "--no-prompt", "--machines", home=made.home, first_on_path=first, timeout=180)
+    said = " ".join((ran.stdout + ran.stderr).split())
+    assert ran.returncode == EXITS["refused"], said
+    assert "error: aw init --machines sets up a fleet with no Proxmox host, and this fleet has the host " in said, said
+    assert "list each machine in fleet/machines.yml, which its first deploy adopts; nothing was written" in said, said
+    assert {path: path.read_bytes() for path in kept} == kept
+    ran, said = _adopt_deploy(made, _adopt_given({"pi": pi}, _play(tmp_path)), "--adopt", "pi")
+    assert ran.returncode == EXITS["done"], said[-3000:]
+    assert (pi.directory / "slash" / marker.PATH.lstrip("/")).read_bytes() == _three("pi", _fleet_id(where))
+    ran = run_aw("status", "pi", "--json", "--only", "system", home=made.home, first_on_path=first, timeout=180)
+    report = json.loads(ran.stdout)
+    assert ran.returncode == report["exit"] == 0 and [vm["name"] for vm in report["vms"]] == ["pi"], ran.stderr
+    assert len(harness._pve_requests(made.directory)) == sent
 
 
 # A run of aw init from the shell, and the shell's `kill %1` of a stopped one: up to five seconds for it to be gone.
