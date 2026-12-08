@@ -80,7 +80,7 @@ check the host's certificate.
 
 ```bash
 git clone https://github.com/kawadeomkar/agent-warehouse.git && cd agent-warehouse
-just init            # installs the tools, asks for your GitHub username, a VPN and your Proxmox host, and offers to make the API token
+./aw init            # makes this checkout's environment on its first use, asks for your Proxmox host, your GitHub username and a VPN, and offers to make the API token
 ```
 
 `just init` first makes the project's Python environment with uv - a Python uv downloads, and the locked
@@ -93,10 +93,14 @@ the vault encrypted, with its password in `.vault_pass`: keep that file.
 
 | File | Contents |
 |------|----------|
-| `inventory/hosts.yml` | The address of your Proxmox host, which `just init` asks for. VMs are **not** listed here |
-| `inventory/group_vars/all/vault.yml` | Encrypted, and secrets alone: the token's secret, which `just init` writes when it makes the token and asks for otherwise; a Tailscale auth key, which it asks for once you choose `tailscale`. Optionally `vault_github_token`, `vault_anthropic_api_key`, and a Tailscale API token or an OAuth client's secret, with which `just destroy` takes the VM off your tailnet - with `just vault` |
-| `inventory/group_vars/all/local.yml` | Only your preferences - VM size, which repositories to clone - and what `just init` writes there: your GitHub username and `vpn` from your answers, a token not named `ansible@pve!ansible`, and the node, storage and bridge when the defaults (`pve`, `local-lvm`, `vmbr0`) do not fit your host |
-| `inventory/proxmox-trust.pem` | The certificate the Proxmox API is checked against, which `just init` writes and nothing else: delete it to have `just init` trust a new one |
+| `.aw/fleet/hosts/pve/host.yml` | The Proxmox host, `pve` unless you name another: its address, the token's user and ID, the account root SSH uses, and what `aw init` made there. VMs are **not** listed here |
+| `.aw/fleet/hosts/pve/settings.yml` | The host's own settings: the node, the storage for VM disks, the bridge and the pool, as `aw init` settled them |
+| `.aw/fleet/hosts/pve/proxmox-trust.pem` | The certificate the host's API is checked against, where nothing else vouches for it, which `aw init` writes and nothing else |
+| `.aw/fleet/settings.yml` | The fleet's settings - VM size, which repositories to clone - and what `aw init` writes there: your GitHub username and `vpn` from your answers |
+| `.aw/fleet/vault.age` | The vault: every secret, each host's token's among them, and each VM's SSH host keys, encrypted whole. `aw vault` edits it |
+| `.aw/fleet/fleet.json` | The fleet's ID, which the pool's mark carries |
+| `.aw/client.yml` | This computer's own settings: the current host, the SSH key for a host, where the vault's key comes from |
+| `.aw/vault-key` | The key that opens the vault, at mode 0600. Back it up apart from `fleet/` |
 
 Every setting the two files take, with its default, is in the [settings reference](docs/reference/settings.md);
 `just settings --all` shows the value each has now, and `just vault` edits the vault.
@@ -107,7 +111,7 @@ an option of `just init`'s.
 
 ```bash
 # alpha is the VM's name: choose your own
-just deploy alpha
+aw deploy alpha
 ```
 
 The run stops for you at most three times, each at a page it opens in your browser:

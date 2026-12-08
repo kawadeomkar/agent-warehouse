@@ -601,5 +601,5 @@ def test_the_quick_start_matches_the_wiki():
     readme = REPO / "README.md"
     started = DOCS / "getting-started"
     assert fragment(readme, "ssh-copy-id") == fragment(started / "proxmox-access.md", "ssh-copy-id")
-    for marker in ("git clone", "just deploy alpha\n```", "| File | Contents |"):
+    for marker in ("git clone", "aw deploy alpha\n```", "| File | Contents |"):
         assert fragment(readme, marker) == fragment(started / "first-deploy.md", marker), marker
