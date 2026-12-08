@@ -451,7 +451,7 @@ number such as `42` or `0xbeef`), or one the inventory reaches a host by (`pve`,
 host). `just deploy` and `just code` refuse such a name, and the next fleet-wide
 `just deploy --only ssh-config` removes an alias an earlier version wrote for one, and says so. Rename such a
 VM in Proxmox: renamed, it is a new cloud-init instance, which gives it new SSH host keys at its next start,
-so `just deploy <new name> --only configure` takes the new key ([What just status shows](vms.md#what-just-status-shows)).
+so `just deploy <new name> --only configure` takes the new key ([What just status shows](vms.md#what-aw-status-shows)).
 
 A name with a dot, as in `alpha.lab`, keeps its alias, but only a run that names it refreshes it -
 `just deploy alpha.lab --only ssh-config`, `just code alpha.lab` or any run given that name. A fleet-wide

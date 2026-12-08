@@ -5,13 +5,18 @@ This is a development box, and the defaults reflect that. This page is what they
 how to report a vulnerability, what is in scope, and the known trade-offs it does not treat as one -
 and the [security model](../architecture/security-model.md) is how each is enforced.
 
-- The `dev` user has passwordless sudo and is in the `docker` group, so anything running as that user,
+- The VM has one account of the product's: its user, `dev` unless `vm_user` says otherwise, which cloud-init
+  creates with your public keys (`vm_ssh_public_keys`). Every connection the product makes logs in as it - a deploy,
+  a sign-in, a session's save, your editor - and becomes root, where a step needs it, through that account's sudo.
+  No second account is made, and no key but yours is put on it.
+- That user has passwordless sudo and is in the `docker` group, so anything running as that user,
   including Claude Code, is effectively root on the VM. The API key written to `~/.claude/settings.json`
   is therefore readable by any code the agent runs, and so is the GitHub token `gh` keeps in plain text
   in `~/.config/gh/hosts.yml` (mode 0600) - the vault's, or the one a device-flow login issued to that
   VM. For a tighter box, set `common_user_passwordless_sudo: false` and `dev_tools_install_docker: false`
-  in `local.yml`, and `vault_vm_password` with `just vault`: sudo then asks for that password, and the
-  playbooks become root with it (a run refuses the setting without one). Off, the `common` role takes away
+  in the fleet's settings (`aw settings common_user_passwordless_sudo --value false`), and the vault's `vm_password`
+  with `aw vault vm_password`: sudo then asks for that password, and the run becomes root with it, sending it on
+  sudo's standard input alone, never on a command line or into a file (a run refuses the setting without one). Off, the `common` role takes away
   its own sudo rule and the one cloud-init writes for the user it creates (`NOPASSWD:ALL` in
   `/etc/sudoers.d/90-cloud-init-users`), keeps a later cloud-init run from writing it again, and fails if
   sudo still lets the user run anything without a password. It also takes the user out of the groups
@@ -19,10 +24,19 @@ and the [security model](../architecture/security-model.md) is how each is enfor
   snapd (one with a snap installed: LXD comes on first use), `cdrom`, which reads the cloud-init drive
   with the password's hash, and `adm`, every system log; and with Docker off, out of `docker`, which is
   root while Docker is installed. A program already running keeps the groups it started with, until it
-  restarts or the VM does. The password is one for every VM, and the playbooks hand it to any VM whose sudo
+  restarts or the VM does. The password is one for every VM, and the run hands it to any VM whose sudo
   asks for it: root on one VM can make its sudo ask, and then holds the sudo password of every other tighter
   box. Make it one you use nowhere else.
-- A window on a VM - `just code`, and the end of `just deploy` - trusts that VM with this machine: VS Code's
+- A new VM's SSH host key is taken at the first connection to it, as its first boot ends, and pinned: filed in
+  `~/.ssh/agent-warehouse.known_hosts` under the VM's identity, `agent-warehouse-<its SMBIOS UUID>`, which Proxmox
+  holds and the VM cannot change, never under its address, and kept in the fleet's vault too, so that a second
+  computer with the fleet's folder holds it. That first connection trusts whatever answers at the address the VM's
+  guest agent reported, on your network. Every later connection - the product's, your editor's and your own `ssh
+  alpha` through its alias - is held to that key strictly; a key that changes is refused, and replacing it is yours.
+- Each program the product runs on a VM, the helper that reads what the VM holds and writes what a run carries, is
+  sent over SSH on the program's standard input at each run and never installed: nothing of the product's stays on
+  the VM to be changed between runs, and what the VM answers is read with bounds, as the VM's word.
+- A window on a VM - `aw code`, and the end of `aw deploy` - trusts that VM with this machine: VS Code's
   and Zed's servers run on the VM, where its root can replace them, and Microsoft says a compromised remote
   can run code on your machine through Remote - SSH. Open a window only on a VM you would let do that, and
   keep the agent at arm's length with Remote Control or plain `ssh`
@@ -40,7 +54,7 @@ and the [security model](../architecture/security-model.md) is how each is enfor
   does not expire and carries gh's scopes (`repo`, `read:org`, `gist`) plus any `github_login_scopes` adds -
   none by default; `workflow` would let the agent rewrite a repository's Actions workflows - broader than a
   fine-grained token limited to chosen repositories with an expiry. It is revoked under GitHub's
-  Authorized OAuth Apps, which ends every GitHub CLI sign-in of the account, so `just destroy` leaves
+  Authorized OAuth Apps, which ends every GitHub CLI sign-in of the account, so `aw destroy` leaves
   that to you ([Tearing down](destroy.md)). [A narrower GitHub login](github.md#a-narrower-github-login) puts the
   ways to bound it in one place.
 - The device-flow code is the VM's to choose: its root decides what `gh` prints there. The page the run opens
@@ -57,8 +71,7 @@ and the [security model](../architecture/security-model.md) is how each is enfor
   pick among releases the vendor signed: a pinned Claude Code older than 2.1.89, the first signed release, is
   refused. That holds for what the role installs, whose installed binary is held to the signed digest. On the
   `stable` and `latest` channels Claude Code then updates itself, from Anthropic's servers, under its own checks,
-  not the project's; a VM installed before 2.6 keeps the binary it had, compared with no manifest until a pinned
-  version is installed over it. Neither the list nor the manifest is held to be the newest: an older signed one
+  not the project's. Neither the list nor the manifest is held to be the newest: an older signed one
   served in its place verifies too, back to 2.1.89 for Claude Code. `claude_code_install_method: npm` takes Claude Code from npm's registry instead, trusted over TLS.
   With `dev_tools_install_rust` on,
   rustup comes from Ubuntu's archive, and the Rust toolchain it installs is fetched over TLS from `static.rust-lang.org` and checked against
@@ -66,14 +79,14 @@ and the [security model](../architecture/security-model.md) is how each is enfor
 - Security updates arrive by two roads. `unattended-upgrades` installs Ubuntu's own security updates every
   day, from Ubuntu's archive only. The packages from the vendors' repositories - Docker, Node.js, the GitHub CLI and
   Tailscale - are upgraded only when a run upgrades packages (`common_apt_upgrade`, on by default: each
-  `just deploy` of the VM) or by hand (`sudo apt upgrade`).
-- sshd is restricted to key-based logins (`common_harden_ssh`), even if `vault_vm_password` is set.
+  `aw deploy` of the VM) or by hand (`sudo apt upgrade`).
+- sshd is restricted to key-based logins (`common_harden_ssh`), even if `vm_password` is set.
 - tmux on the VM passes escape sequences through to the terminal you attach from (`allow-passthrough`, one
   of the `common_tmux_settings` Claude Code asks for), so a program in a pane can do to that terminal what it
   could do without tmux - set the title, raise a notification, or write the clipboard where the terminal lets
   it. Take `set -g allow-passthrough on` out of `common_tmux_settings`, or set it off in your `~/.tmux.conf`,
   and Claude Code's notifications stay inside tmux.
-- `just code` gives each VM this machine's Claude Code sessions of the repositories it has checked out
+- `aw code` gives each VM this machine's Claude Code sessions of the repositories it has checked out
   ([This machine's Claude sessions on the VM](vscode.md#this-machines-claude-sessions-on-the-vm)): their
   transcripts hold whatever their tools printed, secrets among them, readable there by anything running as
   `dev`. Which sessions go is decided by the GitHub origins of the VM's checkouts, which the VM reports:
@@ -93,13 +106,13 @@ and the [security model](../architecture/security-model.md) is how each is enfor
 - It installs on every VM it opens the plugins enabled for you here ([Plugins](vscode.md#plugins)), from the
   marketplaces you added: code that then runs there - hooks, MCP servers, language servers - as it runs here. A
   marketplace's own install command is never accepted for you. `claude_plugins_sync: false` stops it.
-- `just code --project <repo>` and `just deploy --project <repo>`, started from your checkout of that repository, give
+- `aw code --project <repo>` and `aw deploy --project <repo>`, started from your checkout of that repository, give
   the VM its local branches - those never pushed among them, which the VM's GitHub login can then push - and its tags
   ([This machine's repository on the VM](vscode.md#this-machines-repository-on-the-vm)), readable there by anything
-  running as `dev`. Which repository is the one you started `just` in, under the project name you typed, matched by
+  running as `dev`. Which repository is the one you started `aw` in, under the project name you typed, matched by
   git origin to the VM's checkout: a VM that makes up its checkout's origin gets that repository, never another.
   `repo_sync: false` stops it.
-- `just destroy` brings back what the VM alone holds of them
+- `aw destroy` brings back what the VM alone holds of them
   ([Its Claude Code sessions](destroy.md#its-claude-code-sessions)) - the VM's own writing, which a VM
   with root can have made up. Only plain files and folders under Claude Code's own names arrive, never a
   link, so nothing on this machine is read or changed through one; what a saved transcript says, and asks
@@ -111,5 +124,7 @@ and the [security model](../architecture/security-model.md) is how each is enfor
   `dev_tools_install_docker`
 - Roles: [`common`](../reference/roles/common.md) for `common_user_passwordless_sudo` and
   `common_harden_ssh`, [`dev_tools`](../reference/roles/dev_tools.md) for the downloads it verifies
-- How it works: [§10](../architecture/security-model.md); the policy and known trade-offs:
+- How it works: [§10](../architecture/security-model.md), the host key in
+  [§16.6](../architecture/engine/6-ssh.md#166-ssh--the-runner-over-openssh) and the helper in
+  [§16.10](../architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2); the policy and known trade-offs:
   [SECURITY.md](https://github.com/kawadeomkar/agent-warehouse/blob/main/SECURITY.md)

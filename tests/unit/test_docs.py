@@ -338,6 +338,23 @@ def test_no_page_shows_a_character_reference_as_text():
     assert shown == []
 
 
+# The guides that describe 3.0, each cut of the guides adding its own (K16a to K16d), by their names in docs/guides/.
+GUIDES_OF_3_0 = ("base-image.md", "destroy.md", "vms.md", "what-the-vm-trusts.md")
+
+
+def test_no_guide_of_3_0_shows_ansible_args():
+    """aw takes no ANSIBLE_ARGS and nothing translates it, so an example that shows it is one aw refuses: what it
+    passed is a word of aw's own (--set, --confirm, -v), which the page says."""
+    assert sorted(set(GUIDES_OF_3_0)) == list(GUIDES_OF_3_0)
+    shown = [
+        f"guides/{name}:{number}"
+        for name in GUIDES_OF_3_0
+        for number, line in enumerate((DOCS / "guides" / name).read_text().splitlines(), 1)
+        if "ANSIBLE_ARGS" in line
+    ]
+    assert shown == []
+
+
 def test_no_page_repeats_a_heading():
     """GitHub suffixes a repeated heading's anchor -1, the site _1: a link to it works in one only."""
     repeated = []

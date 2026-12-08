@@ -211,7 +211,7 @@ and the rest of the deploy goes on. [During a run](../guides/runs.md) shows how 
 Every stage converges, so `aw deploy` is also what you run again after changing a setting: a VM already signed in is
 only reported, and in VS Code the window comes to the front. (VM hardware — cores, memory and its minimum, disk — is
 applied only when the VM is created; changing it for a VM that exists needs `proxmox_vm_force_update`, see
-[VMs and fleets](../guides/vms.md).) It works on the VMs it is given and nothing else, and signs them in one after
+[Re-running](../guides/vms.md#re-running).) It works on the VMs it is given and nothing else, and signs them in one after
 another. For more than one VM it opens no window, and ends with each VM's `aw code` line. Each stage is also a
 command of its own, for when you want only that part - `aw deploy` with `--only`, then `aw login` and `aw code`:
 
@@ -236,7 +236,7 @@ read-only and changes nothing anywhere. At a terminal it draws the report at onc
 value is read: each VM, its size and use, its addresses and SSH alias, its sign-ins, its system and its work. It exits
 0 when nothing is wrong, 1 for a problem, 2 when something could not be read, so a script can ask it; `--json` prints
 the report as JSON, `--only vms,storage` the sections named, and `aw status alpha` reads one VM.
-[VMs and fleets](../guides/vms.md) says what each part means.
+[What aw status shows](../guides/vms.md#what-aw-status-shows) says what each part means.
 
 Later, `aw code alpha` opens the VM in your editor again, and the alias the run wrote, named after the VM, makes
 `ssh alpha` work too (see [VS Code](../guides/vscode.md) or [Zed](../guides/zed.md)).
