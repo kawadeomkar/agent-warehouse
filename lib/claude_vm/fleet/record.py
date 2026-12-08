@@ -5,8 +5,8 @@
 ID, a UUID in its lowercase canonical form held to `schema/patterns.py`'s `fleet_id`, the one pattern the pool's mark
 and an adopted machine's marker share; and `stores`, the format number of each store this computer keeps of the fleet
 (`STORES`: the vault, the settings, the hosts, and the jobs, whose `job.json` carries no number of its own). `KNOWN`
-is the format of each that this program reads and writes, and `FORMAT` that of `fleet.json`. The record holds nothing
-more: no controller, since the pool's mark says that (mark.py), and nothing of an export, which is the add-on's.
+is the format of each that this program reads and writes, and `FORMAT` that of `fleet.json`. From the add-on's format,
+`CONTROLLED`, it names the fleet's controller too (`controller`, none or an ID: card J6a); below it, none.
 
 **A newer format is refused by name.** An older program reads no store whose number is above what it reads:
 `refuse_newer(record, known)` returns the one sentence it says, naming each such store, for the stores a caller reads
@@ -58,6 +58,9 @@ FORMAT = 1
 STORES = ("vault", "settings", "hosts", "jobs")
 # A release that changes a store raises its number; the vault's needs sealed._contents to read the older shape too.
 KNOWN: Mapping[str, int] = MappingProxyType({"vault": 2, "settings": 1, "hosts": 1, "jobs": 1})
+# §16.9
+CONTROLLED = 2
+NONE = "none"
 # A store's name, as the record keeps it: a later release's store, which this program reads nothing of, among them.
 STORE_NAME = r"[a-z][a-z0-9_]{0,31}"
 # The most of fleet.json that is read: a record is a few lines.
@@ -95,18 +98,24 @@ def _number(value: object) -> bool:
 
 @dataclass(frozen=True)
 class FleetRecord:
-    """The record of one fleet: the format of fleet.json, the fleet's ID, and each store's format number. Every field
-    is held as it is made: a ValueError says which."""
+    """The record of one fleet: the format of fleet.json, the fleet's ID, each store's format number, and its
+    controller, none below CONTROLLED. Every field is held as it is made: a ValueError says which."""
 
     format: int
     fleet: str
     stores: Mapping[str, int]
+    controller: str = NONE
 
     def __post_init__(self) -> None:
         if not _number(self.format):
             raise ValueError("a fleet's record has a format number: a whole number from 1")
         if not isinstance(self.fleet, str) or not patterns.full("fleet_id", self.fleet):
             raise ValueError("a fleet's ID is a UUID in its lowercase canonical form")
+        named = isinstance(self.controller, str) and patterns.full("fleet_id", self.controller)
+        if self.controller != NONE and not named:
+            raise ValueError("a fleet's controller is none or a controller's ID, a lowercase UUID")
+        if self.controller != NONE and self.format < CONTROLLED:
+            raise ValueError(f"a fleet's record names a controller from format {CONTROLLED}")
         if not isinstance(self.stores, Mapping):
             raise ValueError("a fleet's record maps each store to its format number")
         stores = dict(self.stores)
@@ -193,7 +202,8 @@ def _parsed(where: Path, text: str) -> FleetRecord:
         raise Unreadable(f"error: {said} is not a fleet's record: it has no format number{BACK}")
     if data["format"] > FORMAT:
         raise Newer(_newer([(f"its record ({FILE})", data["format"], FORMAT)]))
-    extra = sorted(set(data) - {"format", "fleet", "stores"})
+    fields = {"format", "fleet", "stores", *(["controller"] if data["format"] >= CONTROLLED else [])}
+    extra = sorted(set(data) - fields)
     if extra:
         raise Unreadable(
             f"error: {said} is not a fleet's record of format {FORMAT}: it holds a field that one has not{BACK}"
@@ -203,8 +213,11 @@ def _parsed(where: Path, text: str) -> FleetRecord:
         raise Unreadable(f"error: {said} is not a fleet's record: its fleet is no fleet's ID, a lowercase UUID{BACK}")
     if not isinstance(stores, dict):
         raise Unreadable(f"error: {said} is not a fleet's record: it numbers no store{BACK}")
+    controller = data.get("controller", NONE)
+    if data["format"] >= CONTROLLED and not isinstance(data.get("controller"), str):
+        raise Unreadable(f"error: {said} is not a fleet's record: it names no controller, none or an ID{BACK}")
     try:
-        return FleetRecord(data["format"], fleet, stores)
+        return FleetRecord(data["format"], fleet, stores, controller)
     except ValueError as error:
         raise Unreadable(f"error: {said} is not a fleet's record: {error}{BACK}") from None
 
@@ -239,7 +252,9 @@ def read(where: paths.Home) -> FleetRecord | None:
 
 
 def _text(record: FleetRecord) -> str:
-    return json.dumps({"format": record.format, "fleet": record.fleet, "stores": dict(record.stores)}, indent=2) + "\n"
+    named = {"controller": record.controller} if record.format >= CONTROLLED else {}
+    fields = {"format": record.format, "fleet": record.fleet, "stores": dict(record.stores), **named}
+    return json.dumps(fields, indent=2) + "\n"
 
 
 def _lowered(there: FleetRecord, record: FleetRecord) -> list[str]:
@@ -323,4 +338,4 @@ def _raising(there: FleetRecord | None, most: Mapping[str, int]) -> FleetRecord 
     stores = {**there.stores, **{name: max(there.stores[name], number) for name, number in most.items()}}
     if there.format == FORMAT and stores == dict(there.stores):
         return None
-    return FleetRecord(FORMAT, there.fleet, stores)
+    return FleetRecord(FORMAT, there.fleet, stores, there.controller)

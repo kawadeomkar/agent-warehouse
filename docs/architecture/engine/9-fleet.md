@@ -361,8 +361,10 @@ inside the jobs folder, and a run's short-lived directory (16.8).
 store (`STORES`: the vault, the settings, the hosts, and the jobs, whose `job.json` carries no number of its own).
 `new_id()` makes a fleet's ID, a random UUID in its lowercase canonical form, held to `fleet_id` (16.2), the one
 pattern the pool's mark and an adopted machine's marker share, and `first(fleet)` is the record a new fleet starts
-with, at this program's formats (`KNOWN`). The record names no controller: the pool's mark says that, and nothing in the
-base copies the mark into a record. `read(where)` returns the record of the fleet at a home, or none before `init`;
+with, at this program's formats (`KNOWN`). Below the add-on's format, `CONTROLLED` (2), the record names no
+controller: the pool's mark says that, and nothing in the base copies the mark into a record. From it, its `controller`
+names the fleet's controller, `none` or an ID (card J6a), and `raised` keeps it; this program writes `FORMAT` 1, so it
+refuses the add-on's record by name, as any newer one. `read(where)` returns the record of the fleet at a home, or none before `init`;
 anything there that is no record is `Unreadable`, said by its path and what is wrong, never by what it holds, and a
 `fleet.json` in a format newer than this program reads is `Newer`, refused by name. `refuse_newer(record, known)` is
 the sentence an older program says for each store a caller reads whose number is above what it reads, naming the

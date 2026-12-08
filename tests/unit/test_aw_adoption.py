@@ -695,7 +695,7 @@ def _targets(target: ast.AST) -> set[str]:
 FLEET = "claude_vm.engine.fleet"
 LISTED, REQUESTED, GATE = f"{FLEET}.listed", f"{FLEET}.requested", f"{FLEET}.listed_refusal"
 CHANGERS = {"claude_vm.guest.marker.write", "claude_vm.guest.marker.remove"}
-DECIDES = {"claude_vm.engine.adoption.decide"}
+DECIDES = {"claude_vm.engine.adoption.decide", "claude_vm.engine.adoption.decide_party"}
 # What a workflow may hand a listed machine's target before its decision: the reads that decision is made from.
 READERS = {
     "claude_vm.guest.marker.read",
@@ -1089,6 +1089,8 @@ READS = {
     "claude_vm.guest.marker.read",
     "claude_vm.guest.marker.read_outcome",
     "claude_vm.engine.adoption.decide",
+    "claude_vm.engine.adoption.decide_party",
+    "claude_vm.engine.adoption.relation_of",
     "claude_vm.engine.adoption.state_of",
     "claude_vm.engine.adoption.status_line",
 }

@@ -1,8 +1,8 @@
-"""A listed machine's one decision before any change (cards J6 and J7; docs/architecture/engine.md §16.4): `decide` of
-this fleet's ID, the machine's marker as guest/marker.py read it and how the run was asked gives change, adopt or
-refuse, the question a terminal asks and the sentence, held to IDs that matched their pattern and the reader's fixed
-words; `kept` a changing read's targets by what the run decided at its start (`Decided`); `run_exit` a run's exit
-status (words.py's EXITS) of its decisions; `status_line` what status says of the marker."""
+"""A listed machine's one decision before any change (cards J6, J6a and J7; §16.4): `decide` of this fleet's ID, its
+marker as guest/marker.py read it and how the run was asked gives change, adopt or refuse, the question and the
+sentence; `decide_party` the same for a party `party_of` gives, with who carries it out and the read's token; `kept` a
+changing read's targets by what the run decided at its start (`Decided`); `run_exit` a run's exit status (EXITS) of its
+decisions; `status_line` what status says of the marker."""
 
 from __future__ import annotations
 
@@ -17,17 +17,28 @@ from ..schema.printer import said
 from ..schema.words import EXITS, Line
 
 __all__ = [
+    "ANY",
+    "SELF",
     "Asked",
     "Decided",
     "Decision",
+    "Fault",
+    "Kind",
     "Outcome",
+    "Party",
+    "PartyDecision",
     "Question",
+    "Relation",
     "State",
     "decide",
+    "decide_party",
     "kept",
+    "party_of",
+    "relation_of",
     "run_exit",
     "state_of",
     "status_line",
+    "token_of",
 ]
 
 
@@ -268,3 +279,280 @@ def kept[T: Listed](decided: Decided | None, targets: Sequence[T]) -> tuple[T, .
             if decision.outcome is not Outcome.REFUSE:
                 going.add(target.name)
     return tuple(target for target in targets if target.kind != KIND or target.name in going)
+
+
+class Kind(enum.StrEnum):
+    """The kind of party fleet.json's record gives (party_of): a computer, a client of a controller, the controller."""
+
+    COMPUTER = "computer"
+    CLIENT = "client"
+    CONTROLLER = "controller"
+
+
+class Relation(enum.StrEnum):
+    """A marker read's row for a party: its record's two values, absent, unreadable, or what differs."""
+
+    EQUAL = "equal"
+    ABSENT = "absent"
+    UNREADABLE = "unreadable"
+    NAMES_CONTROLLER = "names-controller"
+    NAMES_NONE = "names-none"
+    NAMES_OTHER = "names-other"
+    OTHER_FLEET = "other-fleet"
+    OTHER_FLEET_CONTROLLER = "other-fleet-controller"
+    HANDED_OVER = "handed-over"
+
+
+SELF = "self"
+ANY = "any"
+ROOT_SEES = frozenset({"permission", "not-root-only"})
+FAULT = (
+    "error: fleet.json is no record of a party of the fleet ({why}): a fault in this party's own files, which no"
+    " machine's marker makes; restore it from your copy of the fleet's folder"
+)
+
+
+class Fault(ValueError):
+    """A party's record of a shape no party has, said by FAULT: a fault in its own files, never a machine's."""
+
+
+class Recorded(Protocol):
+    @property
+    def fleet(self) -> str: ...
+
+    @property
+    def controller(self) -> str: ...
+
+
+def _id(value: object) -> bool:
+    return isinstance(value, str) and bool(patterns.full("fleet_id", value))
+
+
+@dataclasses.dataclass(frozen=True)
+class Party:
+    """A party of the fleet: its kind, the fleet's ID, its record's controller (none or an ID), and the controller a
+    computer is handing the fleet to (none but during that hand-over: card J15). Fault for any other shape."""
+
+    kind: Kind
+    fleet: str
+    controller: str
+    handing_over: str = marker.NONE
+
+    def __post_init__(self) -> None:
+        why = ""
+        if not isinstance(self.kind, Kind):
+            why = "a party is a computer, a client or the controller"
+        elif not _id(self.fleet):
+            why = "its fleet is no fleet's ID, a lowercase UUID"
+        elif self.controller != marker.NONE and not _id(self.controller):
+            why = "its controller is neither none nor a controller's ID"
+        elif (self.kind is Kind.COMPUTER) != (self.controller == marker.NONE):
+            why = "a computer's names no controller, and a client's and the controller's name one"
+        elif self.handing_over != marker.NONE and not (self.kind is Kind.COMPUTER and _id(self.handing_over)):
+            why = "only a computer that names no controller hands the fleet over, to a controller's ID"
+        if why:
+            raise Fault(FAULT.format_map({"why": why}))
+
+
+def party_of(record: Recorded, *, own: str | None = None) -> Party:
+    """The party fleet.json's record gives: a computer where it names no controller, else a client of the one it
+    names, or that controller where own, this program's ID where it runs as the controller, is it. Fault where the two
+    give no party, a controller whose record names none or another among them."""
+    if own is None:
+        kind = Kind.COMPUTER if record.controller == marker.NONE else Kind.CLIENT
+    elif _id(own) and record.controller == own:
+        kind = Kind.CONTROLLER
+    else:
+        raise Fault(FAULT.format_map({"why": "a controller's record names that controller"}))
+    return Party(kind, record.fleet, record.controller)
+
+
+@dataclasses.dataclass(frozen=True)
+class PartyDecision:
+    """One machine's decision for a party: its row, the outcome, who carries it out (SELF or the controller's ID), the
+    question, the token of the read it was made on (ANY: a typed name where root sees otherwise), the sentence, the
+    exit status it gives its run."""
+
+    relation: Relation
+    outcome: Outcome
+    actor: str
+    question: Question
+    token: str
+    sentence: str
+    exit: int
+
+
+def token_of(read: marker.Absent | marker.Fields | marker.Unreadable) -> str:
+    """What a read saw, as L20's compare-and-write names it: absent, unreadable:<reason> or fields:<fleet>:<id>."""
+    if isinstance(read, marker.Absent):
+        return "absent"
+    if isinstance(read, marker.Unreadable):
+        return f"unreadable:{read.reason}"
+    return f"fields:{read.fleet}:{read.controller}"
+
+
+def relation_of(party: Party, read: marker.Absent | marker.Fields | marker.Unreadable) -> Relation:
+    """The row read is in for party. Raises as state_of."""
+    state_of(party.fleet, read)
+    if isinstance(read, marker.Absent):
+        return Relation.ABSENT
+    if isinstance(read, marker.Unreadable):
+        return Relation.UNREADABLE
+    if (read.fleet, read.controller) == (party.fleet, party.controller):
+        return Relation.EQUAL
+    if read.fleet != party.fleet:
+        return Relation.OTHER_FLEET if read.controller == marker.NONE else Relation.OTHER_FLEET_CONTROLLER
+    if party.controller == marker.NONE:
+        return Relation.HANDED_OVER if read.controller == party.handing_over else Relation.NAMES_CONTROLLER
+    return Relation.NAMES_NONE if read.controller == marker.NONE else Relation.NAMES_OTHER
+
+
+COVERS = {
+    Asked.TYPED: frozenset(Relation) - {Relation.EQUAL, Relation.HANDED_OVER},
+    Asked.YES: frozenset({Relation.ABSENT}),
+    Asked.ADOPT: frozenset({Relation.ABSENT, Relation.OTHER_FLEET}),
+    Asked.PLAIN: frozenset(),
+    Asked.AGENT: frozenset(),
+}
+PARTY_QUESTIONS = {relation: Question.NAME for relation in Relation} | {
+    Relation.EQUAL: Question.NONE,
+    Relation.ABSENT: Question.YES,
+    Relation.HANDED_OVER: Question.REFUSED,
+}
+DRIVES = {Kind.CLIENT: "which control VM {rc} drives", Kind.CONTROLLER: "which this control VM, {rc}, drives"}
+TO = {Kind.CLIENT: "this fleet's control VM, {rc}", Kind.CONTROLLER: "this control VM, {rc}"}
+AT = {Kind.CLIENT: "at a terminal", Kind.CONTROLLER: "at a terminal of a computer enrolled at this control VM"}
+PARTY_HELD = {
+    Relation.ABSENT: "{m}: it carries no marker, so it is not adopted into this fleet, {rf}, {drives}.",
+    Relation.UNREADABLE: "{m}: its marker cannot be read ({why}); this fleet is {rf}, {drives}.",
+    Relation.NAMES_NONE: "{m}: its marker says fleet {mf}, controller none: it was not handed over to {to}.",
+    Relation.NAMES_OTHER: "{m}: its marker says fleet {mf}, controller {mc}: another control VM holds it; this fleet is"
+    " {rf}, {drives}.",
+    Relation.OTHER_FLEET: "{m}: its marker says fleet {mf}, controller none, another fleet's; this fleet is {rf},"
+    " {drives}.",
+    Relation.OTHER_FLEET_CONTROLLER: "{m}: its marker says fleet {mf}, controller {mc}: another fleet's control VM"
+    " holds it; this fleet is {rf}, {drives}.",
+}
+PARTY_WAY = {
+    Relation.ABSENT: "to adopt it, run {line} {at} and answer y.",
+    Relation.UNREADABLE: "only a person replaces it: run {line} {at} and type {m} when it asks.",
+    marker.CONTENT: "a newer release may have written it, so only a person replaces it: run {line} {at} and type {m}"
+    " when it asks.",
+    Relation.NAMES_NONE: "if it was off during control, run control again; to hand this one machine over, run {line}"
+    " {at} and type {m} when it asks.",
+    Relation.NAMES_OTHER: "to move it to {to}, run {line} {at} and type {m} when it asks.",
+    Relation.OTHER_FLEET: "to take it into this fleet, run {line} {at} and type {m} when it asks.",
+    Relation.OTHER_FLEET_CONTROLLER: "to take it from that control VM, run {line} {at} and type {m} when it asks.",
+}
+RETIRED = (
+    "if it was off during control, run control again at a computer that holds your key; if the fleet retired this"
+    " control VM, this copy is out of date and should not run."
+)
+HANDOVER = (
+    " Then it is handed over to control VM {rc}: your key adds its key line, the control VM proves a login, and only"
+    " then is its marker written."
+)
+WRITES_NONE = "This control VM writes no marker: "
+PARTY_WHY_NOT = {
+    Kind.CLIENT: WHY_NOT,
+    Kind.CONTROLLER: {
+        Asked.TYPED: WRITES_NONE,
+        Asked.YES: WRITES_NONE,
+        Asked.ADOPT: WRITES_NONE,
+        Asked.PLAIN: "",
+        Asked.AGENT: WHY_NOT[Asked.AGENT],
+    },
+    Kind.COMPUTER: {Asked.TYPED: "A typed name does not take it back: ", **WHY_NOT},
+}
+HANDED_OVER_HELD = (
+    "{m}: its marker says fleet {mf}, controller {mc}: it was handed over to control VM {mc}, to which this computer is"
+    " handing the fleet."
+)
+HANDED_OVER_WAY = "run control again to finish the hand-over."
+HANDED = {
+    Relation.ABSENT: "{m}: adopted into this fleet, {rf}, and handed over to control VM {rc}: it carried no marker.",
+    Relation.UNREADABLE: "{m}: taken into this fleet, {rf}, and handed over to control VM {rc}: its marker could not be"
+    " read ({why}).",
+    Relation.NAMES_NONE: "{m}: handed over to control VM {rc}: its marker said fleet {mf}, controller none.",
+    Relation.NAMES_OTHER: "{m}: handed over to control VM {rc}: its marker said fleet {mf}, controller {mc}.",
+    Relation.OTHER_FLEET: "{m}: taken into this fleet, {rf}, and handed over to control VM {rc}: its marker said fleet"
+    " {mf}, controller none.",
+    Relation.OTHER_FLEET_CONTROLLER: "{m}: taken into this fleet, {rf}, and handed over to control VM {rc}: its marker"
+    " said fleet {mf}, controller {mc}.",
+}
+
+
+def _at(text: str, kind: Kind) -> str:
+    return text.replace("{drives}", DRIVES[kind]).replace("{to}", TO[kind]).replace("{at}", AT[kind])
+
+
+def _refusal(held: str, way: str, why_not: str, left: bool, after: str) -> str:
+    return f"{held}{LEFT_OUT if left else NOT_CHANGED} {_first_up(why_not + way)}{after}"
+
+
+PARTY_REFUSED = {
+    (kind, way, asked, left): _refusal(
+        _at(PARTY_HELD[Relation.UNREADABLE if way == marker.CONTENT else Relation(way)], kind),
+        _at(RETIRED if (kind, way) == (Kind.CONTROLLER, Relation.NAMES_NONE) else text, kind),
+        PARTY_WHY_NOT[kind][asked],
+        left,
+        HANDOVER if kind is Kind.CLIENT else "",
+    )
+    for kind in (Kind.CLIENT, Kind.CONTROLLER)
+    for way, text in PARTY_WAY.items()
+    for asked in PARTY_WHY_NOT[kind]
+    for left in (False, True)
+} | {
+    (Kind.COMPUTER, Relation.HANDED_OVER, asked, False): _refusal(HANDED_OVER_HELD, HANDED_OVER_WAY, why_not, False, "")
+    for asked, why_not in PARTY_WHY_NOT[Kind.COMPUTER].items()
+}
+PARTY_IN_THE_WAY = {
+    (kind, why): f"{held}{NOT_CHANGED} " + _at("Remove that by hand, then run {line} {at} and answer y.", kind)
+    for kind in (Kind.CLIENT, Kind.CONTROLLER)
+    for why, held in IN_THE_WAY_HELD.items()
+}
+
+
+def _token(outcome: Outcome, read: marker.Absent | marker.Fields | marker.Unreadable, asked: Asked) -> str:
+    seen = isinstance(read, marker.Unreadable) and read.reason in ROOT_SEES
+    return ANY if outcome is Outcome.ADOPT and asked is Asked.TYPED and seen else token_of(read)
+
+
+def decide_party(
+    party: Party,
+    read: marker.Absent | marker.Fields | marker.Unreadable,
+    asked: Asked,
+    *,
+    machine: str,
+    named: bool = True,
+) -> PartyDecision:
+    """decide for party: decide's own answer for a computer, but a marker naming the controller it hands the fleet to;
+    a client's carried out by its controller, an adopt as that machine's hand-over; the controller adopts nothing.
+    Raises as decide, TypeError where party is no Party."""
+    if not isinstance(party, Party):
+        raise TypeError("a party's decision takes the Party party_of gives")
+    relation, asked = relation_of(party, read), Asked(asked)
+    if party.kind is Kind.COMPUTER and relation is not Relation.HANDED_OVER:
+        found = decide(party.fleet, read, asked, machine=machine, named=named)
+        token = _token(found.outcome, read, asked)
+        return PartyDecision(relation, found.outcome, SELF, found.question, token, found.sentence, found.exit)
+    if not named and asked not in (Asked.PLAIN, Asked.AGENT):
+        raise ValueError("only a named run asks a question or adopts")
+    actor = SELF if party.kind is Kind.COMPUTER else party.controller
+    values = {**_values(party.fleet, read, machine), "rc": party.controller}
+    if relation is Relation.EQUAL:
+        return PartyDecision(relation, Outcome.CHANGE, actor, Question.NONE, token_of(read), "", EXITS["done"])
+    if why := _in_the_way(read):
+        sentence = said(PARTY_IN_THE_WAY[party.kind, why], values)
+        return PartyDecision(
+            relation, Outcome.REFUSE, actor, Question.REFUSED, token_of(read), sentence, EXITS["machine_refused"]
+        )
+    if party.kind is Kind.CLIENT and relation in COVERS[asked]:
+        token, sentence = _token(Outcome.ADOPT, read, asked), said(HANDED[relation], values)
+        return PartyDecision(relation, Outcome.ADOPT, actor, PARTY_QUESTIONS[relation], token, sentence, EXITS["done"])
+    left = relation is Relation.ABSENT and not named
+    question = PARTY_QUESTIONS[relation] if party.kind is Kind.CLIENT else Question.REFUSED
+    way = marker.CONTENT if isinstance(read, marker.Unreadable) and read.reason == marker.CONTENT else relation
+    sentence = said(PARTY_REFUSED[party.kind, way, asked, left], values)
+    status = EXITS["left_out" if left else "machine_refused"]
+    return PartyDecision(relation, Outcome.REFUSE, actor, question, token_of(read), sentence, status)

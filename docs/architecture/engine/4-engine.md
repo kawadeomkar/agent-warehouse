@@ -665,6 +665,30 @@ or of a base class; the second does not see a write of `fleet.json` that goes ar
 counts a decision where it is named, so one in a lambda, a default or a comprehension's element counts though it has
 not run. A workflow keeps to the roads they follow, or widens a scan in the same change.
 
+**The decision for every party: `adoption.py`'s `decide_party`** (card J6a, the add-on's). `party_of(record, own=)`
+gives the kind of party from `fleet.json`'s record (16.9): a computer where it names no controller, a client of the
+controller it names, or that controller itself where `own`, the controller's own ID where the program runs as one, is
+it; a record of any other shape, a controller's that names none or another among them, is a `Fault` of the party's own
+files, which no machine's marker makes. `Party` also carries the controller a computer is handing the fleet to
+(`handing_over`, card J15's). `decide_party(party, read, asked, machine=, named=)` calls `decide` unchanged for a
+computer, so a computer whose record names no controller gets J6's answers cell for cell, but a marker of this fleet
+that names the controller it is handing the fleet to, which is refused whatever was asked, its question `refused` and
+its way out `control` run again (J15's row). A marker's row for a party is its `Relation`, experiment M-3's
+(`names-controller`, `names-none`, `names-other`, `other-fleet-controller` and the rest); a client's outcome is a
+computer's rule (`COVERS`), a stale party's way out of a marker that names a controller its record does not is the
+machine's typed name, and the controller adopts nothing: every cell but an exact match is refused there, its question
+`refused`, naming the adoption at a computer enrolled there, since no command of the controller's writes a marker
+(N-23 section 13, point 11). The `PartyDecision` adds who carries the answer out, by the kind of party alone (`actor`:
+`self` for a computer, the controller's ID for a client and the controller; a client changes nothing itself, and its
+adopt is the hand-over of that one machine, L20's or L44's, never a rewrite of the marker alone), and the token of the
+read it was made on (`token_of`: `absent`, `unreadable:<reason>` or `fields:<fleet>:<controller>`), which L20's
+compare-and-write sends; `any` only for a typed name's adoption after `Unreadable(permission)` or
+`Unreadable(not-root-only)`, which root sees otherwise. Nothing of 3.0 calls it, and no program of the base reads a
+record that names a controller. `tests/unit/test_aw_adoption_parties.py` holds M-3's 26 rows by five ways of asking
+with the corrections of N-23 section 13, every cell's outcome, actor, question, token and sentence, the exhaustive
+checks over the three kinds of party, 20,000 fuzzed markers and the mutants; J6's two scans count `decide_party` as a
+decision and as a reader of a marker's read.
+
 **A machine adopted by its first named deploy: `deploy.py`'s `adopting`** (card J7). A deploy that names listed machines
 decides each before anything changes on any: `walk` asks `adopting`, which reads the machines from `machines.yml`
 (`requested(..., change=False)`), settles the run's route once (`vms=False` where every name is listed), and reads each
