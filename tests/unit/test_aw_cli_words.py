@@ -584,6 +584,7 @@ def test_every_fate_is_a_property_but_those_ruled() -> None:
         "set": words.SET_REFUSED,
         "remove-key": words.REMOVE_KEY_REFUSED,
         "take-over": words.TAKE_OVER_REFUSED,
+        "adopt": words.ADOPT_REFUSED,
         "print-commands": words.PRINT_COMMANDS_REFUSED,
         "export": words.EXPORT_REFUSED,
         "recipient": words.EXPORT_REFUSED,

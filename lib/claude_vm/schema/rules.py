@@ -161,12 +161,18 @@ def _check_stage(values: Values) -> Filled | None:
     return {"stage": stage} if _on(values, "check") and stage else None
 
 
-_WRITES_ON_A_MACHINE = (("take_over", "--take-over"), ("remove_key", "--remove-key"))
+_WRITES_ON_A_MACHINE = (("adopt", "--adopt"), ("take_over", "--take-over"), ("remove_key", "--remove-key"))
 
 
 def _check_writes(values: Values) -> Filled | None:
     given = [option for field, option in _WRITES_ON_A_MACHINE if _on(values, field)]
     return {"option": given[0]} if _on(values, "check") and given else None
+
+
+def _adopt_where(values: Values) -> Filled | None:
+    if not _on(values, "adopt") or (_words(values, "names") and _text(values, "only") in ("", "configure")):
+        return None
+    return {"line": Line("deploy", {"names": PLACEHOLDER, "adopt": True}, host_flag="")}
 
 
 def _template_names(values: Values) -> Filled | None:
@@ -473,6 +479,13 @@ _ALL: tuple[Rule, ...] = (
         "--only, --check or --tags: {line}",
         _project_no_window,
         {"deploy": _DEPLOY},
+    ),
+    Rule(
+        "deploy.16",
+        ("deploy",),
+        "error: --adopt writes the marker of each machine named and then configures it, in a deploy that names them and"
+        " configures: {line}",
+        _adopt_where,
     ),
     Rule(
         "code.1",

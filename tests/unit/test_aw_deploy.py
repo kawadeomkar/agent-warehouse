@@ -149,11 +149,12 @@ class Links:
             self.ran.append(aliases.STAGE)
             return True
 
-        async def settle(ctx, host):
+        async def settle(ctx, host, *, vms=True):
             return SimpleNamespace(through=False, stopped="", shares=lambda account: True)
 
         def requested(host, names, **reading):
-            return SimpleNamespace(targets=[SimpleNamespace(name=name, identity=f"id-{name}") for name in names])
+            targets = [SimpleNamespace(name=name, identity=f"id-{name}", kind="vm") for name in names]
+            return SimpleNamespace(targets=targets)
 
         async def queue(run, host, route, found, only, *, answers, attended, in_deploy):
             assert in_deploy and answers and only is None
@@ -208,9 +209,9 @@ def test_with_names_given_the_form_is_read_from_only_and_tags_beside_names_is_co
 
 @pytest.mark.parametrize("follows", [True, False])
 def test_configure_tells_layer_2_whether_the_sign_ins_follow(monkeypatch, follows) -> None:
-    monkeypatch.setattr(configure, "settings_of", lambda host, target: {"vm_name": "delta"})
+    monkeypatch.setattr(configure, "settings_of", lambda host, target, values: {"vm_name": "delta"})
     plan = dataclasses.replace(configure.Plan(), follows=follows)
-    configuring = SimpleNamespace(host=None, target=None, plan=plan)
+    configuring = SimpleNamespace(host=None, target=None, plan=plan, _settings=dict)
     found = configure.Configuring.settings.fget(configuring)  # type: ignore[attr-defined]
     assert found == {"vm_name": "delta", **dict.fromkeys(configure.FOLLOWS, follows)}
 
@@ -383,7 +384,9 @@ def test_once_a_configure_took_its_key_off_its_line_to_run_again_names_no_remove
     host = _host()
     host.environ, host.tokens, host.password = {}, {}, None
     record = SimpleNamespace(provisioned=True, stage="finished")
-    target = SimpleNamespace(name="delta", identity="id-delta", record=record, runs_unread="", running=False, vmid=9001)
+    target = SimpleNamespace(
+        name="delta", identity="id-delta", record=record, runs_unread="", running=False, vmid=9001, kind="vm"
+    )
     plan = configure.Plan(remove_key=FINGERPRINT, asked=asked)
     run = Run()
     run.redact = lambda *_: None  # type: ignore[attr-defined]
@@ -436,7 +439,9 @@ def test_a_configure_beside_another_computer_s_line_writes_its_own_once_that_one
     host = _host(machine_claims=claims.INFORM)
     host.environ, host.tokens, host.password, host.client = {}, {}, None, None
     record = SimpleNamespace(provisioned=True, stage="finished", keyed=True)
-    target = SimpleNamespace(name="delta", identity="id-delta", record=record, runs_unread="", running=True, owned=1)
+    target = SimpleNamespace(
+        name="delta", identity="id-delta", record=record, runs_unread="", running=True, owned=1, kind="vm"
+    )
     to_the_end = ["take", "take", "take", "give back"]
     for second, goes, stops, want in (
         (theirs, True, False, to_the_end),

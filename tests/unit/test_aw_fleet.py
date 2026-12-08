@@ -1015,17 +1015,18 @@ def _listing(text: str) -> None:
     (paths.fleet_dir(paths.home(REPO)) / machines.FILE).write_text(text)
 
 
-def test_a_listed_machine_is_a_target_of_its_own_read_with_no_proxmox_call_and_never_changed(fake) -> None:
+def test_a_listed_machine_is_a_target_of_its_own_read_with_no_proxmox_call_changing_or_not(fake) -> None:
     _listing(LISTED)
     before = fake.sent()
     with _host() as host:
         refusing = dataclasses.replace(host, client=_Refusing())
         found = fleet.requested(refusing, ["pi", "NAS"], change=False)
-        with pytest.raises(fleet.Refused, match=r"\Api is a machine machines.yml lists, not adopted, .* done\.\Z"):
-            fleet.requested(refusing, ["pi"])
+        # A changing read gives the machine too: its workflow holds it to the run's decision (adoption.kept, J7).
+        changing = fleet.requested(refusing, ["pi"])
         assert fake.sent() == before
         mixed = fleet.requested(host, ["alpha", "pi"], change=False)
     pi, nas = found.targets
+    assert changing.targets == (pi,)
     assert (pi.kind, pi.identity, pi.host, pi.address, pi.user, pi.port, pi.vmid) == (
         fleet.MACHINE,
         runner.listed_identity("pi"),
@@ -1089,7 +1090,7 @@ def test_a_default_name_or_a_name_with_an_underscore_never_reaches_a_listed_mach
     _listing(LISTED + "my_box:\n  address: 192.0.2.52\n  user: pi\n")
     underscore = run_aw("code", "my_box", home=home)
     assert _left(where) == before and fake.sent() == sent
-    assert "\nerror: pi is a machine machines.yml lists, not adopted," in deployed.stderr, deployed
+    assert "\nerror: vm_default_name is pi, a machine machines.yml lists, and a deploy reaches" in deployed.stderr
     assert "\nerror: pi is a machine machines.yml lists, which the product never owns" in deleted.stderr, deleted
     assert underscore.returncode == 1 and "a machine's name has no underscore" in underscore.stderr, underscore
 

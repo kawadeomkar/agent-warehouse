@@ -5,7 +5,8 @@ the machine, handed to the run's own `emit` in the run's process, with every sec
 The callback (guest/ansible/callback_plugins/aw_events.py) writes one JSON event a line; `Heard.read(stream)` reads them
 to the pipe's end and hands each, as it comes, to `job.emit("step", machine, text, ...)` (runs/job.py): the job's text
 log, the live view and every other listener the run registered hear it there, and no event is written to a file of its
-own. machine is the machine's identity (`agent-warehouse-<its SMBIOS UUID>`), the one key of a machine in every event of
+own. machine is the machine's identity (`agent-warehouse-<its SMBIOS UUID>`, a listed machine's
+`agent-warehouse-machine-<its name>`), the one key of a machine in every event of
 the run, as `job.json`'s `machines` and a machine's `end` (its `machine_outcomes`) have it; the name a person chose
 rides beside it in every step, as `name`, for what is drawn. An event's data is what the callback wrote of a fixed set
 of fields alone, each held to its type: `status` (the callback's kind: `play`, `task`, `ok`, `changed`, `failed`,
@@ -53,9 +54,9 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, TypedDict
 
-from claude_vm import checks
 from claude_vm.runs import job as jobs
 from claude_vm.secret import Secret, struck_all
+from claude_vm.ssh import runner
 from claude_vm.text import plain_text
 
 if TYPE_CHECKING:
@@ -152,8 +153,8 @@ class Heard:
     def __init__(self, job: jobs.Job, machine: str, name: str, redacted: Sequence[Secret] = ()) -> None:
         if not isinstance(job, jobs.Job):
             raise TypeError("the events go to a run's job, a jobs.Job")
-        if not isinstance(machine, str) or not checks.HOST_KEY_ALIAS_RE.fullmatch(machine):
-            raise TypeError("the events are a machine's, keyed by its identity, agent-warehouse-<its SMBIOS UUID>")
+        if not runner.is_identity(machine):
+            raise TypeError(f"the events are a machine's, keyed by its identity, {runner.IDENTITY_WORDS}")
         if not isinstance(name, str) or not name:
             raise TypeError("the name a person chose for the machine rides beside its identity, a str")
         if isinstance(redacted, (str, bytes, Secret)) or not isinstance(redacted, Sequence):

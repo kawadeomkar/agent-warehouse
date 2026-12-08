@@ -84,7 +84,7 @@ from ..secret import Secret
 from ..ssh import hostkeys, runner
 from ..text import one_line
 from ..vendors.transport import TransportError, Unknown
-from . import claims, fleet, fleet_keys, golden, record, report, routes, template
+from . import adoption, claims, fleet, fleet_keys, golden, record, report, routes, template
 
 if TYPE_CHECKING:
     from ..runs import fleet_run
@@ -704,7 +704,7 @@ class Making:
     async def _read(self) -> fleet.Target:
         """The VM read again, as a changing read gives it: the target with its Owned, and its address where it runs."""
         requested = await self.call(fleet.requested, self.host, (self.name,), change=True)
-        [target] = requested.targets
+        [target] = adoption.kept(None, requested.targets)
         return target
 
     # ------------------------------------------------------------ steps 5 to 8 ----
@@ -1105,10 +1105,12 @@ async def provisioned(
     from ..runs import job as jobs
 
     requested = await asyncio.to_thread(fleet.requested, host, tuple(names), create=True, change=True)
+    targets = adoption.kept(None, requested.targets)
     if requested.lost:
         for lost in requested.lost:
             await _waited(ctx, host, lost)
         requested = await asyncio.to_thread(fleet.requested, host, tuple(names), create=True, change=True)
+        targets = adoption.kept(None, requested.targets)
     for line in requested.said:
         report.say(ctx, None, "fleet", line, "")
     route = route if route is not None else await routes.settle(ctx, host)
@@ -1124,7 +1126,7 @@ async def provisioned(
     mine = await asyncio.to_thread(claims.this, ctx.job)
     makings = [
         Making(ctx, host, route, plan, None, target.name, target.identity, target=target, mine=mine)
-        for target in requested.targets
+        for target in targets
     ] + [Making(ctx, host, route, plan, source, name, jobs.stand_in(), mine=mine, image=key) for name in requested.new]
     keyed = {making.key: making for making in makings}
     named = {making.key: making.name for making in makings}

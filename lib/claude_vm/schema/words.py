@@ -261,6 +261,7 @@ SET_REFUSED = (
 )
 VERBOSE_REFUSED = "how much the system layer says is the person's, at a terminal: an agent follows a run by its job"
 REMOVE_KEY_REFUSED = "it takes a key off each VM's account: the person's, at a terminal"
+ADOPT_REFUSED = "an agent never adopts a machine: the person's, at a terminal or by --adopt in a script of their own"
 TAKE_OVER_REFUSED = "it clears another computer's run recorded on a machine: the person's, at a terminal"
 TAKE_OVER_PAST_REFUSED = "it goes on past another computer's run recorded on a machine: the person's, at a terminal"
 PRINT_COMMANDS_REFUSED = "it prints the commands the Proxmox host's root runs: the administrator's, by hand"
@@ -622,6 +623,11 @@ _VERBS: tuple[Verb, ...] = (
                 "Only these of your GitHub repositories on each VM named, comma-separated, in place of the "
                 "github_projects setting: kept for that VM, and added to by a later --repos",
             ),
+            _flag(
+                "adopt",
+                "Adopt each machine named that this fleet has not adopted, with nobody there to answer the question",
+                refused(ADOPT_REFUSED),
+            ),
             _value(
                 "project",
                 "project",
@@ -661,6 +667,7 @@ _VERBS: tuple[Verb, ...] = (
             "deploy.12",
             "deploy.15",
             "deploy.14",
+            "deploy.16",
         ),
         handler="engine.deploy:deploy",
         card="G3",

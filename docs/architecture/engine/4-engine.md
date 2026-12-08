@@ -543,16 +543,17 @@ machine a run reads: its kind (`vm`), name, identity (`agent-warehouse-<its SMBI
 account a run logs in as, its address, its record, whether it runs, and the digest of the configuration it was read
 from; or a machine `machines.yml` lists (16.9), of kind `machine` (`MACHINE`, card J3), which `listed` alone makes from
 the file: its identity `agent-warehouse-machine-<its name>` (16.6), its host the word `machines` (`LISTED`), under which
-its own options are kept (16.9) and its lock is to be named, `machine-machines@<its name>` (16.8; `Target.lock`: the run
-that first reaches a listed machine, J7's or J12's, takes it, since no run of J3's does), its own account, address and
-port, and no `Member`, so that `refusal` says it is never the fleet's and `owned` refuses it. `requested` asks no Proxmox for a request whose every name
+its own options are kept (16.9) and its lock is named, `machine-machines@<its name>` (16.8; `Target.lock`: deploy takes
+it for each listed machine it names, card J7, never the host's), its own account, address and port, and no `Member`, so that `refusal` says it is never the fleet's and `owned` refuses it. `requested` asks no Proxmox for a request whose every name
 is listed, refuses a listed machine that carries a VM's name (as its alias records it, or as the pool lists it where the
-pool is read for the request's other names), refuses every changing run of one until it is adopted (card J7), and reads
-none in a run with no names. Before anything else of its run, its lock and its host, deploy, destroy, code and login
+pool is read for the request's other names), gives a changing read its listed machines, which the workflow holds to
+what its run decided at its start (`adoption.kept`, card J7), and reads none in a run with no names. Before anything else of its run, its lock and its host, deploy, destroy, code and login
 ask `listed_refusal` (deploy and destroy again of the default VM's name, `vm_default_name`, by `chosen_refusal`), which refuses by name what only a VM takes: `--cores`, `--memory`, `--disk` and `--start`,
-`--repos` (with the `repos:` line `machines.yml` takes), `--host` beside a listed machine, a destroy of one, any other
-run of one until it is adopted, and a deploy that names nothing in a fleet with no Proxmox host, naming the machines
-listed; so no run of J3's reaches a listed machine. `tests/unit/test_aw_machine_targets.py` holds it, with a Proxmox that
+`--repos` (with the `repos:` line `machines.yml` takes), `--host` beside a listed machine, a destroy of one, a deploy
+of one that configures nothing (`--only provision`, `--only ssh-config`, `--check`), any other verb's run of one, and a
+deploy that names nothing in a fleet with no Proxmox host, naming the machines listed; and `chosen_refusal` refuses a
+default name that is a listed machine's, which deploy reaches only by its name typed. So deploy alone reaches a listed
+machine (J7). `tests/unit/test_aw_machine_targets.py` holds it, with a Proxmox that
 refuses every request. What is the fleet's is its pool's members with a valid record, never a label, by `pve/ownership.py`'s one rule
 (16.5), which `status` judges by too. Each target a read makes carries the `Member` that module's `Member.read` made of
 its configuration as the client read it, with the other members of the pool that carry its UUID (`Target.member`; the
@@ -635,24 +636,26 @@ five states (`State`), and the rule is one table, of one party, a computer whose
 
 A take is an adoption of a machine another fleet's marker held, and `adopt` covers another fleet's with no control VM
 (the owner's decision of 2026-11-19, which lets two scripts take a machine from each other); it never covers an
-unreadable marker, which a newer release may have written, nor one that names a control VM. A directory at the
-marker's name, which the marker's write refuses, is refused whatever was asked, its question `refused`, and named for
-removal by hand. The `Decision` is one frozen value: the state, the outcome, the question a terminal asks (`none`,
+unreadable marker, nor one that names a control VM; only a marker whose content did not parse is said to be one a newer
+release may have written. A directory at the marker's name, or a file where its folder goes, which the marker's write
+refuses, is refused whatever was asked, its question `refused`, and named for removal by hand, then a run at a terminal
+answered `y` (card J7, from review 373). The `Decision` is one frozen value: the state, the outcome, the question a terminal asks (`none`,
 `y`, `name`, `refused`), the sentence (none for a change) and the exit status the machine gives its run; it holds no
 record, and nothing read from a machine is written into `fleet.json` or decides another machine. A sentence says the
 fleet's ID in full, the marker's values only as `Fields` holds them (IDs that matched `fleet_id`), an unreadable
 marker's reason from the reader's fixed words, never a byte of the marker; each refusal ends in its way out, a command
 the printer writes (`aw deploy <machine>`) to run at a terminal and the answer to give there. `status_line` is what
 `status` says of a marker that is not this fleet's: the refusal's sentence up to that way out. `run_exit` gives a run's
-status, `EXITS`' `failed` (2) where a machine was not reached, as any machine that failed; else `machine_refused` (3)
+status, `EXITS`' `failed` (2) where a machine failed (`failed=`: not reached, or its change failed after its
+decision); else `machine_refused` (3)
 where its marker refused one; else `left_out` (4) where a run with no names left one with no marker out; else `done`.
 Every machine is decided alone, and a refusal changes nothing on that machine while the run goes on to the others.
 `tests/unit/test_aw_adoption.py` holds the table cell by cell, every class of marker by every way of asking, 20,000
 fuzzed markers, the mutants, and two scans that resolve every name a function reads through its module's imports and
 count a callable handed to `asyncio.to_thread` or `self.call` as called. A workflow of `engine/` that holds a listed
-machine's target past `fleet.listed_refusal` (and, once `fleet.requested`'s refusal of a changing read of a listed
-machine is changed at all, a changing read's targets), or writes or removes a marker, calls `decide` before its first
-change: a target handed on directly, by a walrus (inside the refusal too), through a name, or kept on an attribute of
+machine's target past `fleet.listed_refusal` (and, since J7 lifted `fleet.requested`'s refusal of a changing read of a
+listed machine, a changing read's targets), or writes or removes a marker, calls `decide` before its first change, or
+`kept`, which decides: a target handed on directly, by a walrus (inside the refusal too), through a name, or kept on an attribute of
 the object a method is then called on. The decision is a call of `decide` in that function, or of a function the scan
 resolves that decides before it changes what it is handed. No function that reaches a marker's read, the reader's
 answer or a decision, itself or through a helper, reaches a write of `fleet.json` through what it calls after that (or
@@ -661,6 +664,30 @@ follows a `getattr` by a literal name, a module-level alias, a callable kept on 
 or of a base class; the second does not see a write of `fleet.json` that goes around `fleet/record.py`, and the first
 counts a decision where it is named, so one in a lambda, a default or a comprehension's element counts though it has
 not run. A workflow keeps to the roads they follow, or widens a scan in the same change.
+
+**A machine adopted by its first named deploy: `deploy.py`'s `adopting`** (card J7). A deploy that names listed machines
+decides each before anything changes on any: `walk` asks `adopting`, which reads the machines from `machines.yml`
+(`requested(..., change=False)`), settles the run's route once (`vms=False` where every name is listed), and reads each
+marker by J5's helper as the machine's own account; a machine not reached is named and skipped, and counts as failed.
+At a terminal (the chain alone: `--only configure` never asks, so it adopts only by `--adopt`), a machine with no marker
+is asked the question, which lists what its configure changes under its profile by the settings in force
+(`configure.changes`, J2's list) and takes Enter as no; a `y` (or `yes`) is `yes`, anything else `plain`. With no
+terminal only `--adopt` adopts, and an agent's run is `agent`. A yes, `--adopt` or a take writes the marker `render`
+makes, the machine's name, today's date, this fleet's ID and `controller=none`, by J5's write under sudo with the VMs'
+password; a write that fails is named and that machine skipped. Each decision's sentence is said for its machine, a
+refusal with its line. What was decided (`Decided`: the fleet, each marker as read, how each was asked) goes with the
+run, and every later changing read keeps only what it changes or adopts (`adoption.kept`, which keeps every VM): the
+decision is made once, at the start, so a take by another fleet while the run configures does not stop it, and two
+fleets that write one machine's marker in the same second leave the last write. For a listed machine the template and
+the provision say it has nothing to create, and its configure is G4's and G9's under its profile, as its own account,
+with its own settings (`machines/<name>` among them) and the VMs' password for sudo: no record, no claim, no Proxmox
+(`Configuring._machine`). Its sign-ins, its Tailscale and its alias are cards J10's and J12's; the editor opens no
+listed machine. `--adopt` (deploy.16) is taken only beside names, in a deploy that configures (`deploy.13` refuses it
+beside `--check`), and an agent's tool refuses it. The run's status is the chain's, or where that is done, `run_exit`
+of the machines' decisions, a refused machine 3 though the rest went on. `tests/unit/test_aw_adopt.py` holds it on F30's
+stand-in machine, listed: from a shell, a question stopped and killed ends 143 with its lock free, Enter refuses, `y`
+adopts and configures in one command; with no terminal a piped `y` is none, `--adopt` adopts, and a second deploy asks
+nothing; and in its process `--adopt`'s four markers and two fleets taking one machine in turn.
 
 **The route to the machines: `routes.py`.** A run settles how it reaches its host's machines once, and every
 connection it makes holds to that: `settle(run, host)` is today's rule, `route.py` as it stands, called through
@@ -672,8 +699,8 @@ hop is the Proxmox host as `ssh` reaches it, its own `Target` made by `host_targ
 certificates takes too: `host.yml`'s address, `ssh_user` (or `jump`, another account there) and `ssh_port`, this
 computer's `ssh_identity_file` and `ssh_executable` for it. Where the route goes through the host and `vm_ssh_options`
 for every machine names no jump, the hop's login is made there, before anything else of the run, but where its caller
-says the run reaches listed machines alone (`settle(run, host, vms=False)`, which J7's and J12's runs are to pass: no
-run of J3's reaches one), which never take the hop; otherwise the first
+says the run reaches listed machines alone (`settle(run, host, vms=False)`, which deploy passes where it names listed
+machines alone, card J7, and J12's runs are to), which never take the hop; otherwise the first
 machine that takes the hop makes it, and a run where none does makes none. A route that cannot be settled - an `ssh -G`
 under `auto` that gave no answer or exited with an error (a line of the person's configuration it refuses for the host,
 said in `ssh`'s own words), the route through the host from a home too long for its socket - and a hop whose login fails

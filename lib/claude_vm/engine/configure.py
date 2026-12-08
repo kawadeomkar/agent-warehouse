@@ -84,7 +84,7 @@ from ..secret import Secret
 from ..ssh import runner
 from ..text import one_line
 from ..vendors.transport import TransportError
-from . import aliases, claims, fleet, record, report, routes
+from . import adoption, aliases, claims, fleet, record, report, routes
 
 if TYPE_CHECKING:
     import asyncio
@@ -189,6 +189,23 @@ LEFT_AS_IT_IS = (
     " as that converge left it; {again} runs it"
 )
 RUNS_BECAUSE = "{name}: layer 1 runs: {why}"
+CHANGES = (
+    "the packages the roles install, and apt's sources for them",
+    "two sshd drop-ins that are not hardening: 15- the PATH of SSH sessions, 20- forwarding and keepalives",
+    "one sysctl, files in /etc/profile.d and a block in /etc/tmux.conf",
+    "Claude Code and its settings in {user}'s home",
+    "{user}'s global git identity, where it is unset",
+    "the keys vm_ssh_public_keys lists, added to {user}'s ~/.ssh/authorized_keys",
+    "the projects folder in {user}'s home",
+)
+CHANGES_IF = {
+    "dev_tools_install_docker": "Docker's apt repository, and Docker where none is installed",
+    "dev_tools_install_node": "NodeSource's apt repository, and Node.js where none is installed",
+    "dev_tools_install_gh": "GitHub CLI's apt repository and gh",
+    "dev_tools_install_uv": "uv in /usr/local/bin",
+    "claude_code_remote_control": "the Remote Control unit of {user}'s",
+    "github_auth": "gh's login as {user}",
+}
 
 
 class Failed(Exception):
@@ -220,6 +237,7 @@ class Plan:
     take_over: bool = False
     asked: Mapping[str, object] = dataclasses.field(default_factory=dict, compare=False)
     named: bool = False
+    decided: adoption.Decided | None = dataclasses.field(default=None, compare=False)
 
     @classmethod
     def read(
@@ -382,14 +400,25 @@ class Failures:
 # ---------------------------------------------------------------- one VM ----
 
 
-def settings_of(host: fleet.Host, target: fleet.Target) -> dict[str, object]:
-    """What layer 2's steps and the sign-ins read of target, a VM of host: the host's settings, a row's default made
-    for the machine, the vault's secrets, and the VM's own name, host flag and record's fields (the module's step 6)."""
+def changes(values: Mapping[str, object], user: str) -> tuple[str, ...]:
+    """What a configure under a listed machine's profile changes on it, by the settings in force for it (values) and
+    its account (user): CHANGES, and CHANGES_IF's where their setting is on."""
+    some = [text for name, text in CHANGES_IF.items() if values.get(name) is True]
+    return tuple(text.format(user=user) for text in (*CHANGES, *some))
+
+
+def settings_of(
+    host: fleet.Host, target: fleet.Target, values: Mapping[str, overrides.Value] | None = None
+) -> dict[str, object]:
+    """What layer 2's steps and the sign-ins read of target, a VM of host: the host's settings (values, a listed
+    machine's own, where given), a row's default made for the machine, the vault's secrets, and the VM's own name, host
+    flag and record's fields (the module's step 6)."""
     import inspect
 
-    found = {name: value.value for name, value in host.values.items()}
+    values = host.values if values is None else values
+    found = {name: value.value for name, value in values.items()}
     for row in registry.rows():
-        value = host.values.get(row.name)
+        value = values.get(row.name)
         default = row.default
         if not callable(default) or list(inspect.signature(default).parameters) != ["machine"]:
             continue
@@ -453,7 +482,7 @@ class Configuring:
 
     @property
     def values(self) -> Mapping[str, object]:
-        return {name: value.value for name, value in self.host.values.items()}
+        return {name: value.value for name, value in self._settings().items()}
 
     @property
     def secrets(self) -> tuple[Secret, ...]:
@@ -465,7 +494,7 @@ class Configuring:
     @property
     def settings(self) -> dict[str, object]:
         """What layer 2's steps read of this VM: see the module's docstring, step 6."""
-        return {**settings_of(self.host, self.target), **dict.fromkeys(FOLLOWS, self.plan.follows)}
+        return {**settings_of(self.host, self.target, self._settings()), **dict.fromkeys(FOLLOWS, self.plan.follows)}
 
     def line(self) -> Line:
         """The run's own line on this VM (claims.rerun), --only configure's where the run's options are not known, and
@@ -556,6 +585,9 @@ class Configuring:
 
         self.ctx.job.redact(*self.secrets)
         target = self.target
+        if target.kind == fleet.MACHINE:
+            await self._machine()
+            return
         found = target.record
         self.stage = found.stage if found is not None else ""
         if found is None or not found.provisioned or found.stage == "cloning":
@@ -594,7 +626,7 @@ class Configuring:
         target = self.target
         automation = self._automation(found)
         if not target.running:
-            await self._start()
+            self.target = await self._start()
         keyed = found.keyed
         reached = await self._reach(automation)
         person = reached if not automation else None
@@ -628,6 +660,19 @@ class Configuring:
         finally:
             self._say_late()
         self.ended_as = f"configured, {self.stage}" if self.stage else "configured"
+
+    async def _machine(self) -> None:
+        """A listed machine's configure, its marker this fleet's or written by the run's start (deploy.py), over the key
+        that start read the marker by: reached as its own account, its system layer under its profile, layer 2's parts
+        and its home. No record, no claim, no Proxmox; its sign-ins, Tailscale and alias are J10's and J12's (§16.4)."""
+        reached = await self._reach()
+        await self._remove_key(reached)
+        await self._system(reached, self.plan.system_parts)
+        for part in LAYER_2[:-1]:
+            if part in self.plan.parts:
+                await self._layer_2(reached, part)
+        await self._home(reached)
+        self.ended_as = "configured"
 
     async def _claim(self) -> None:
         """The run's line written on the VM by machine_claims' rule (claims.take), and another computer's line met said;
@@ -682,7 +727,8 @@ class Configuring:
 
     # ------------------------------------------------------------ step 2: a stopped VM started ----
 
-    async def _start(self) -> None:
+    async def _start(self) -> fleet.Target:
+        """The stopped VM started and its agent waited for: the VM read again, with its address."""
         from ..pve import agent
 
         target = self.target
@@ -696,11 +742,11 @@ class Configuring:
             cancelled = self.ctx.cancelled
             await agent.wait_for_address(client, target.node, target.vmid, target.mac, agent.DEADLINE, cancelled)
         requested = await self.call(fleet.requested, self.host, (self.name,), change=True)
-        [read] = requested.targets
+        [read] = adoption.kept(self.plan.decided, requested.targets)
         if not read.address:
             raise Failed(" ".join(requested.said) or f"{self.name} reported no address")
-        self.target = read
         self.step("start", "done")
+        return read
 
     # ------------------------------------------------------------ step 3: reached ----
 
@@ -1114,16 +1160,18 @@ async def configure(
     from ..runs import fleet_run
 
     requested = await asyncio.to_thread(fleet.requested, host, tuple(names), change=True)
+    targets = adoption.kept(plan.decided, requested.targets)
     for line in requested.said:
         report.say(ctx, None, "fleet", line, "")
-    route = route if route is not None else await routes.settle(ctx, host)
+    vms = not targets or any(target.kind != fleet.MACHINE for target in targets)
+    route = route if route is not None else await routes.settle(ctx, host, vms=vms)
     failures = Failures()
     ctx.job.listen(failures)
     rules = aliases.Rules.of(host, names, through=route.through) if host.aliases else None
-    if not requested.targets:
+    if not targets:
         return ()
     mine = await asyncio.to_thread(claims.this, ctx.job)
-    configurings = [Configuring(ctx, host, route, plan, target, failures, rules, mine) for target in requested.targets]
+    configurings = [Configuring(ctx, host, route, plan, target, failures, rules, mine) for target in targets]
     await route.ready()
     keyed = {each.key: each for each in configurings}
     ended = await fleet_run.each(ctx, list(keyed), lambda key: keyed[key].run(), fleet.forks(host))

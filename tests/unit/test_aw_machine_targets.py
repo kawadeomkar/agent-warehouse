@@ -1,12 +1,12 @@
 """A machine machines.yml lists as a target of the engine (lib/claude_vm/engine/fleet.py's `listed_refusal`, card J3;
 docs/architecture/engine.md §16.4). All in this process, nothing started: each refusal's sentence by name, before
 anything else of a run, for what only a VM takes (--cores, --memory, --disk, --start, --repos with the line to write,
---host beside a listed machine), a deletion of one, a changing deploy of one until it is adopted, any other verb's run
-of one (code's, login's), a release of a VM (J13's verb), and a deploy that names nothing in a fleet with no Proxmox
-host; and nothing refused of a VM. The one check (fleet.refusal, owned) says a listed machine is never the fleet's. The
-word a listed machine's host is (`fleet.LISTED`) is the one its lock and its settings are named under and no host may
-take. The reads with a Proxmox that refuses every request, and `aw deploy pi --cores 4` and `aw destroy pi`, are
-tests/unit/test_aw_fleet.py's, on a whole fleet.
+--host beside a listed machine), a deletion of one, a deploy of one that configures nothing (--only provision or
+ssh-config, --check; card J7 lifted the rest), any other verb's run of one (code's, login's), a release of a VM (J13's
+verb), and a deploy that names nothing in a fleet with no Proxmox host; and nothing refused of a VM. The one check
+(fleet.refusal, owned) says a listed machine is never the fleet's. The word a listed machine's host is (`fleet.LISTED`)
+is the one its lock and its settings are named under and no host may take. The reads with a Proxmox that refuses every
+request, and `aw deploy pi --cores 4` and `aw destroy pi`, are tests/unit/test_aw_fleet.py's, on a whole fleet.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ def _listed(name: str) -> fleet.Target:
 
 
 EVERY = (_listed("pi"), _listed("nas"))
-NOT_ADOPTED = "error: pi is a machine machines.yml lists, not adopted, and nothing changes a listed machine before it"
+NOT_CONFIGURED = "error: --only provision makes and starts the fleet's VMs, and pi is a machine machines.yml lists,"
 
 
 @pytest.mark.parametrize(
@@ -52,7 +52,11 @@ NOT_ADOPTED = "error: pi is a machine machines.yml lists, not adopted, and nothi
             " machine's are its repos line in machines.yml, so write\n  pi:\n    repos: [a/b, c/d]",
         ),
         ("deploy", {"names": ["pi"], "host": "pve"}, True, "error: --host names the Proxmox host"),
-        ("deploy", {"names": ["pi"]}, True, NOT_ADOPTED),
+        ("deploy", {"names": ["pi"], "only": "provision"}, True, NOT_CONFIGURED),
+        ("deploy", {"names": ["pi"], "only": "ssh-config"}, True, "error: --only ssh-config writes the SSH aliases"),
+        ("deploy", {"names": ["pi"], "check": True}, True, "error: --check is a dry run of the fleet's VMs, and pi is"),
+        ("deploy", {"names": ["pi"]}, True, None),
+        ("deploy", {"names": ["pi"], "only": "configure", "adopt": True}, True, None),
         ("deploy", {"names": []}, False, "error: this fleet has no Proxmox host, so a deploy that names no machine"),
         ("destroy", {"names": ["pi", "nas"]}, True, "error: pi, nas are machines machines.yml lists, which the"),
         ("release", {"names": ["alpha"]}, True, "error: alpha is no machine machines.yml lists, and release lets"),

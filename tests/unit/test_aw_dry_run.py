@@ -110,7 +110,7 @@ def _checked(monkeypatch, *, chain=True, running=True, rule="inform", **fields) 
     found = Record(kind="vm", uuid=UUID, name="delta", **held)
     identity = f"agent-warehouse-{UUID}"
     aim = SimpleNamespace(
-        name="delta", identity=identity, record=found, running=running, vmid=9001, runs_unread="", owned=None
+        name="delta", identity=identity, record=found, running=running, vmid=9001, runs_unread="", owned=None, kind="vm"
     )
     host = _host(machine_claims=rule)
     host.tokens, host.password = {}, None
@@ -158,7 +158,7 @@ def test_tailscale_s_package_is_checked_with_the_system_layer_where_it_is_the_vp
 
     monkeypatch.setattr(dry_run.Checking, "_play", play)
     monkeypatch.setattr(dry_run.Checking, "_failed", lambda self, ended: "")
-    aim = SimpleNamespace(name="delta", identity=f"agent-warehouse-{UUID}")
+    aim = SimpleNamespace(name="delta", identity=f"agent-warehouse-{UUID}", kind="vm")
     for vpn in ("tailscale", "none"):
         host, plan = _host(vpn=vpn), configure.Plan.read("tailscale")
         checking = dry_run.Checking(_Job(), host, None, plan, aim, configure.Failures())  # type: ignore[arg-type]
@@ -186,7 +186,7 @@ def test_a_converged_vm_s_package_step_is_checked_past_as_its_configure_goes_pas
     monkeypatch.setattr(dry_run.Checking, "_play", play)
     monkeypatch.setattr(states, "document", document)
     held = Record(kind="vm", uuid=UUID, name="delta", stage="finished", provisioned=True, keyed=True)
-    aim = SimpleNamespace(name="delta", identity=f"agent-warehouse-{UUID}", record=held)
+    aim = SimpleNamespace(name="delta", identity=f"agent-warehouse-{UUID}", record=held, kind="vm")
     host, run = _host(), _Job()
     host.environ = {}
     plan = configure.Plan(asked={"names": ["delta"]})
@@ -227,7 +227,7 @@ def test_layer_2_s_differences_on_a_machine_with_no_claude_login_are_said_and_no
     heard: list[jobs.Event] = []
     job.listen(heard.append)
     ctx = SimpleNamespace(job=job, emit=job.emit, cancelled=threading.Event())
-    aim = SimpleNamespace(name="alpha", identity=alpha.identity)
+    aim = SimpleNamespace(name="alpha", identity=alpha.identity, kind="vm")
     plan = configure.Plan.read("claude_code")
     host = SimpleNamespace(host_flag="")
     checking = dry_run.Checking(ctx, host, None, plan, aim, configure.Failures())  # type: ignore[arg-type]

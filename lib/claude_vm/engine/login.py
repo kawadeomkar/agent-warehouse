@@ -25,7 +25,7 @@ from ..schema.words import EXITS, Line
 from ..ssh import runner
 from ..text import one_line
 from ..vendors.transport import TransportError
-from . import claims, fleet, report, routes
+from . import adoption, claims, fleet, report, routes
 from .configure import SUDO, settings_of
 
 if TYPE_CHECKING:
@@ -509,9 +509,9 @@ async def signed_in(run: Context, host: fleet.Host, asked: Asked) -> int:
     import asyncio
 
     requested = await asyncio.to_thread(fleet.requested, host, asked.names, change=bool(asked.names))
+    found = list(adoption.kept(None, requested.targets))
     for line in requested.said:
         report.say(run, None, "fleet", line, "")
-    found = list(requested.targets)
     for target in found:
         run.emit("stage", target.identity, STAGE, name=target.name)
     route = await routes.settle(run, host)

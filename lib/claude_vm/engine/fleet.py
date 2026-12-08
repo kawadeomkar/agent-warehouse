@@ -61,10 +61,11 @@ makes its target from the file alone, its identity `agent-warehouse-machine-<its
 `listed_identity`), its host the word `machines` (`LISTED`, which its lock and its own settings are named under), its
 own account, address and port, and no member, so that ownership is never judged of it. `requested` asks no Proxmox for
 a request whose every name is listed; refuses a listed machine that carries a VM's name, as its alias records it, or as
-the pool lists it where the pool is read for the request's other names; and refuses every changing run of one until it
-is adopted. A run with no names reads no listed machine. `listed_refusal` is what deploy, destroy, code and login ask
-before anything else, and `chosen_refusal` what deploy and destroy ask of the default VM's name before their lock: an
-option only a VM takes, by name, a deletion of a listed machine, and any other run of one.
+the pool lists it where the pool is read for the request's other names; and gives a changing read its target, which
+the workflow holds to what the run decided at its start (engine/adoption.py's `kept`, card J7). A run with no names
+reads no listed machine. `listed_refusal` is what deploy, destroy, code and login ask before anything else, and
+`chosen_refusal` what deploy and destroy ask of the default VM's name before their lock: an option only a VM takes, by
+name, a deletion of a listed machine, a form of deploy that does not configure, and any other verb's run of one.
 
 `count_made_by_agent(host)` counts the members the fleet owns whose record says an agent's run made them (card I's cap).
 
@@ -1009,18 +1010,33 @@ def chosen_refusal(verb: str, values: Mapping[str, object], home: paths.Home, ch
     typed = tuple(str(name) for name in asked) if isinstance(asked, (list, tuple)) else ()
     if not chosen or tuple(chosen) == typed:
         return None
-    return listed_refusal(verb, {**values, "names": list(chosen)}, listed(home, chosen))
+    every = listed(home, chosen)
+    if verb == "deploy" and every:
+        return said(
+            "error: vm_default_name is {name}, a machine machines.yml lists, and a deploy reaches a listed machine only"
+            " by its name typed: run {line}",
+            {"name": every[0].name, "line": Line("deploy", {"names": [every[0].name]}, host_flag="")},
+        )
+    return listed_refusal(verb, {**values, "names": list(chosen)}, every)
+
+
+def listed_names(home: paths.Home, names: Sequence[str]) -> tuple[str, ...]:
+    """Of names, those machines.yml lists, as it spells them, in its order. Refused as listed() is."""
+    return tuple(target.name for target in listed(home, names))
 
 
 def _them_listed(names: Sequence[str]) -> str:
     return f"{', '.join(names)} {'is a machine' if len(names) == 1 else 'are machines'} machines.yml lists"
 
 
-def _not_adopted(names: Sequence[str]) -> str:
-    return (
-        f"{_them_listed(names)}, not adopted, and nothing changes a listed machine before it is adopted. Nothing was"
-        " done."
-    )
+NOT_CONFIGURED = {
+    "provision": "error: --only provision makes and starts the fleet's VMs, and {them}, which has nothing to create:"
+    " {line} configures it",
+    "ssh-config": "error: --only ssh-config writes the SSH aliases of the fleet's VMs, and {them}: {line} configures"
+    " it",
+    "check": "error: --check is a dry run of the fleet's VMs, and {them}, which it does not reach: {line} configures"
+    " it",
+}
 
 
 def listed_refusal(
@@ -1028,9 +1044,9 @@ def listed_refusal(
 ) -> str | None:
     """The sentence that refuses, by name, what a verb asks of a listed machine that only a VM takes, before anything
     else of the run, its lock and its host (card J3): deploy's sizes, --start, --repos (with the line machines.yml
-    takes) and --host beside one, and any deploy of one, until adoption; destroy of one; any other verb's run of one;
-    release of a VM; a deploy naming nothing in a fleet with no Proxmox host. every: what listed() gave, the run's names
-    (or name) among values. None where nothing is refused."""
+    takes), --host beside one, and a deploy of one that configures nothing (--only provision or ssh-config, --check);
+    destroy of one; any other verb's run of one; release of a VM; a deploy naming nothing in a fleet with no Proxmox
+    host. every: what listed() gave, the run's names (or name) among values. None where nothing is refused."""
     asked = values.get("names") or ((values["name"],) if values.get("name") else ())
     assert isinstance(asked, (list, tuple))
     given = [str(name) for name in asked]
@@ -1094,7 +1110,10 @@ def listed_refusal(
             " and never through a host: run {line}",
             {"them": them, "line": plain},
         )
-    return f"error: {_not_adopted(mine)}"
+    form = "check" if values.get("check") is True else str(values.get("only") or "")
+    if form in NOT_CONFIGURED:
+        return said(NOT_CONFIGURED[form], {"them": them, "line": plain})
+    return None
 
 
 # ------------------------------------------------------------------------------------------- the request ----
@@ -1120,8 +1139,8 @@ def requested(
     the pool could not be read, since one unread may carry a target's UUID and nothing would tell the two apart (one
     that the pool, listed once more, no longer names is gone, not unread: a sibling's deletion that ended); and
     addresses=False, no guest agent asked, for a run that reaches no VM. A name machines.yml lists is that machine
-    (`listed`), asked of no Proxmox where every name is one, and refused to a changing run until it is adopted (card
-    J3). Refused, Missing or NotOwned, in one sentence, before anything is changed."""
+    (`listed`), asked of no Proxmox where every name is one; a changing read's caller holds it to the run's decision
+    (adoption.kept, card J7). Refused, Missing or NotOwned, in one sentence, before anything is changed."""
     if create and not change:
         raise ValueError("a deploy that would create changes something: create is asked with change")
     if unrecorded and (create or not change):
@@ -1131,8 +1150,6 @@ def requested(
     chosen = tuple(names) or ((host.default_name,) if create else ())
     _hold(host, chosen, create)
     mine = _asked_listed(host, chosen)
-    if mine and change:
-        raise Refused(_not_adopted([target.name for target in mine]))
     if mine and len(mine) == len({name.lower() for name in chosen}):
         return Requested(_in_order(mine, chosen))
     theirs = {target.name.lower() for target in mine}

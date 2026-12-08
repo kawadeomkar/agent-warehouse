@@ -209,6 +209,12 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
         "error: --project is the folder the editor's window opens, and a deploy for several VMs opens none: name one"
         " VM, as aw deploy alpha --project demo",
     ),
+    "deploy.16-1": (
+        ["deploy", "--only=provision", "--adopt", "pi"],
+        1,
+        "error: --adopt writes the marker of each machine named and then configures it, in a deploy that names them and"
+        " configures: aw deploy --adopt <name>...",
+    ),
     "deploy.15-2": (
         ["deploy", "alpha", "beta", "--only=provision", "--project=demo", "--host=lab"],
         1,

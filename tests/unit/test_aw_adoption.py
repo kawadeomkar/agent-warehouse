@@ -56,6 +56,8 @@ OTHER = marker.Fields(G, marker.NONE)
 HELD = marker.Fields(F, C)
 UNREADABLE = marker.Unreadable("fifo")
 DIRECTORY = marker.Unreadable("directory")
+# What stands where the marker or its folder goes: a directory, or a file on the folder's path (review 373's low 3).
+IN_THE_WAY = (DIRECTORY, marker.Unreadable("not-a-regular-file"))
 REASONS = sorted(marker.REASONS | {marker.CONTENT})
 
 # Every class of marker the exhaustive checks decide, H and Z a fleet and a controller only a hostile root writes.
@@ -81,6 +83,7 @@ NOT = " Nothing was changed on it. "
 TO_ADOPT = f"to adopt it, run {LINE} at a terminal and answer y."
 TO_TAKE = f"to take it into this fleet, run {LINE} at a terminal and type pi when it asks."
 FROM_IT = f"to take it from that control VM, run {LINE} at a terminal and type pi when it asks."
+ONLY = f"only a person replaces it: run {LINE} at a terminal and type pi when it asks."
 NEWER = (
     f"a newer release may have written it, so only a person replaces it: run {LINE} at a terminal and type pi when"
     " it asks."
@@ -148,10 +151,10 @@ TABLE = {
         f"pi: taken into this fleet, {F}: its marker could not be read (fifo).",
         DONE,
     ),
-    (UNREADABLE, Asked.YES, True): (R, Question.NAME, CANNOT + NOT + A_Y + NEWER, REFUSED),
-    (UNREADABLE, Asked.ADOPT, True): (R, Question.NAME, CANNOT + NOT + SCRIPT + NEWER, REFUSED),
-    (UNREADABLE, Asked.PLAIN, True): (R, Question.NAME, CANNOT + NOT + _up(NEWER), REFUSED),
-    (UNREADABLE, Asked.AGENT, True): (R, Question.NAME, CANNOT + NOT + AGENT + NEWER, REFUSED),
+    (UNREADABLE, Asked.YES, True): (R, Question.NAME, CANNOT + NOT + A_Y + ONLY, REFUSED),
+    (UNREADABLE, Asked.ADOPT, True): (R, Question.NAME, CANNOT + NOT + SCRIPT + ONLY, REFUSED),
+    (UNREADABLE, Asked.PLAIN, True): (R, Question.NAME, CANNOT + NOT + _up(ONLY), REFUSED),
+    (UNREADABLE, Asked.AGENT, True): (R, Question.NAME, CANNOT + NOT + AGENT + ONLY, REFUSED),
 }
 
 
@@ -169,16 +172,25 @@ def test_the_table_cell_by_cell() -> None:
         )
 
 
-def test_a_directory_at_the_marker_s_name_is_refused_whatever_was_asked_and_named_for_removal_by_hand() -> None:
-    # The marker's write refuses a directory at its name (J5, exit 4): no question is asked, a typed name included.
-    sentence = (
-        f"pi: a directory stands where its marker goes, /var/lib/agent-warehouse/adopted; this fleet is {F}."
-        f" Nothing was changed on it. Remove that directory by hand, then run {LINE}."
-    )
-    for asked, named in ASKS:
-        found = adoption.decide(F, DIRECTORY, asked, machine=M, named=named)
-        assert (found.outcome, found.question, found.sentence, found.exit) == (R, Question.REFUSED, sentence, REFUSED)
-    assert adoption.status_line(F, DIRECTORY, machine=M) == sentence.replace(" Nothing was changed on it.", "")
+def test_what_stands_in_the_marker_s_way_is_refused_whatever_was_asked_and_named_for_removal_by_hand() -> None:
+    # The marker's write refuses a directory at its name and a file on its folder's path (J5, exit 4): no question is
+    # asked, a typed name included, and the way out is a person's at a terminal, as an absent marker's is (J7).
+    where = "/var/lib/agent-warehouse/adopted"
+    held = {
+        DIRECTORY: f"pi: a directory stands where its marker goes, {where}; this fleet is {F}.",
+        IN_THE_WAY[1]: f"pi: something that is not a folder stands on the way to its marker, {where}; this fleet is"
+        f" {F}.",
+    }
+    way = f" Remove that by hand, then run {LINE} at a terminal and answer y."
+    for read, sentence in held.items():
+        for asked, named in ASKS:
+            found = adoption.decide(F, read, asked, machine=M, named=named)
+            said = (found.outcome, found.question, found.sentence, found.exit)
+            assert said == (R, Question.REFUSED, sentence + " Nothing was changed on it." + way, REFUSED), read
+        assert adoption.status_line(F, read, machine=M) == sentence + way
+    # A newer release's marker alone is said to be one: no FIFO, socket or device is.
+    assert adoption.decide(F, marker.Unreadable(marker.CONTENT), Asked.PLAIN, machine=M).sentence.endswith(_up(NEWER))
+    assert "newer" not in adoption.decide(F, UNREADABLE, Asked.PLAIN, machine=M).sentence
 
 
 def test_the_four_exit_statuses_are_entries_of_h2_s_table_and_a_run_s_is_its_worst() -> None:
@@ -194,8 +206,8 @@ def test_the_four_exit_statuses_are_entries_of_h2_s_table_and_a_run_s_is_its_wor
         adoption.run_exit([]),
         adoption.run_exit([change, left]),
         adoption.run_exit([left, refuse, change]),
-        adoption.run_exit([left, refuse, change], not_reached=1),
-        adoption.run_exit([change], not_reached=2),
+        adoption.run_exit([left, refuse, change], failed=1),
+        adoption.run_exit([change], failed=2),
     ] == [0, 0, 4, 3, 2, 2]
 
 
@@ -221,10 +233,11 @@ def test_status_says_the_refusal_s_sentence_up_to_its_way_out_and_nothing_of_thi
         if read == THIS:
             continue
         assert line is not None and set(line) <= PRINTABLE, name
-        if read != DIRECTORY:
+        if read not in IN_THE_WAY:
             assert "terminal" not in line and line.endswith("."), name
         refused = adoption.decide(F, read, Asked.PLAIN, machine=M)
-        assert refused.sentence.startswith(line.removesuffix(f" Remove that directory by hand, then run {LINE}.")), name
+        way = f" Remove that by hand, then run {LINE} at a terminal and answer y."
+        assert refused.sentence.startswith(line.removesuffix(way)), name
 
 
 def test_what_is_no_input_of_a_decision_is_refused() -> None:
@@ -297,16 +310,16 @@ def test_no_unattended_run_and_no_agent_gets_past_a_controller_s_marker_or_an_un
 
 
 def test_every_refusal_has_a_way_out_for_a_person() -> None:
-    # A command the printer writes, and the answer to give at a terminal; a directory's way, its removal by hand. A
-    # typed name, the person's own answer, is refused at a directory alone.
+    # A command the printer writes, and the answer to give at a terminal, after a removal by hand where something stands
+    # in the marker's way. A typed name, the person's own answer, is refused there alone.
     for name, read, asked, named, decision in _cells(adoption.decide):
-        assert decision.question is adoption.QUESTIONS[decision.state] or read == DIRECTORY, name
+        assert decision.question is adoption.QUESTIONS[decision.state] or read in IN_THE_WAY, name
         if decision.outcome is not R:
             continue
-        assert asked is not Asked.TYPED or read == DIRECTORY, name
+        assert asked is not Asked.TYPED or read in IN_THE_WAY, name
         way = decision.sentence.partition(" on it. ")[2]
         assert LINE in way, (name, asked, named)
-        assert read == DIRECTORY or "at a terminal and" in way, (name, asked)
+        assert "at a terminal and" in way, (name, asked)
 
 
 def _three(make: Callable[[], Decide], triple: tuple, asks: tuple[Asked, ...], named: bool) -> list[Decision]:
@@ -534,7 +547,7 @@ def test_three_stand_in_machines_the_middle_one_differing(tmp_path: Path) -> Non
         for i, read in enumerate([reads[0], unmarked])
     ]
     assert unmarked == ABSENT and [each.outcome for each in left] == [CH, R]
-    assert adoption.run_exit(left) == EXITS["left_out"] and adoption.run_exit(left, not_reached=1) == EXITS["failed"]
+    assert adoption.run_exit(left) == EXITS["left_out"] and adoption.run_exit(left, failed=1) == EXITS["failed"]
 
 
 # ---------------------------------------------------------------- the scans ----
@@ -848,10 +861,10 @@ def _engine() -> dict[str, tuple[str, bool]]:
 
 
 def test_every_workflow_that_holds_a_listed_machine_decides_before_its_first_change() -> None:
-    # Every module of engine/ but fleet.py, which makes a listed machine's target (listed) and refuses a changing read
-    # of one (requested): tests/unit/test_aw_machine_targets.py holds that refusal, and the scan the roads it names.
+    # Every module of engine/ but fleet.py, which makes a listed machine's target (listed, and a changing read of
+    # requested since J7 lifted its refusal): the scan holds each workflow to the roads it names.
     sources = _engine()
-    assert _refused(sources[FLEET][0])
+    assert not _refused(sources[FLEET][0])
     assert _undecided(sources) == []
     modules = _modules(sources)
     reached = [
@@ -865,17 +878,14 @@ def test_every_workflow_that_holds_a_listed_machine_decides_before_its_first_cha
     assert reached.count(LISTED) >= 4 and reached.count(REQUESTED) >= 8
 
 
-CONFIGURE_READ = "await self.call(fleet.requested, self.host, (self.name,), change=True)"
+ASKED = "\n    mine = _asked_listed(host, chosen)\n"
+# Each workflow's decision on a changing read's targets (adoption.kept, J7), which LIFTS take out.
+KEPT = re.compile(r"adoption\.kept\([^,()]*(?:\([^()]*\))?[^,()]*, ")
 LIFTS = [
-    pytest.param({FLEET: [(REFUSAL, "\n")]}, id="L1: the refusal removed whole"),
+    pytest.param({}, id="L1: the refusal lifted whole, as J7 left it"),
     pytest.param(
-        {
-            FLEET: [("    if mine and change:\n", "    if mine and change and not adopted:\n")],
-            "claude_vm.engine.configure": [
-                (CONFIGURE_READ, CONFIGURE_READ.replace("change=True", "change=True, adopted=True"))
-            ],
-        },
-        id="L2: a partial lift, adopted=True with no decision",
+        {FLEET: [(ASKED, ASKED + "    if mine and change and not adopted:\n        raise Refused('not adopted')\n")]},
+        id="L2: a refusal put back in part, adopted=False with no decision",
     ),
 ]
 
@@ -884,8 +894,9 @@ LIFTS = [
 def test_once_a_changing_read_of_a_listed_machine_is_not_refused_its_targets_are_held_to_a_decision(
     lift: dict[str, list[tuple[str, str]]],
 ) -> None:
-    # J7 lifts fleet.requested's refusal: from then on each changing read's targets are listed ones, and every workflow
-    # that takes them decides before its first change. A lift in part is a lift.
+    # J7 lifted fleet.requested's refusal: each changing read's targets are listed ones, and every workflow that takes
+    # them decides before its first change. Each workflow's decision taken out (its kept, a tuple in its place) leaves
+    # it flagged, a refusal kept in part too.
     sources = _engine()
     for module, changes in lift.items():
         source, package = sources[module]
@@ -894,8 +905,11 @@ def test_once_a_changing_read_of_a_listed_machine_is_not_refused_its_targets_are
             source = source.replace(old, new)
         sources[module] = (source, package)
     assert not _refused(sources[FLEET][0])
+    assert _undecided(sources) == []
+    for module, (source, package) in list(sources.items()):
+        sources[module] = (KEPT.sub("tuple(", source), package)
     flagged = _undecided(sources)
-    for name in ("configure", "create", "deploy", "dry_run", "login"):
+    for name in ("configure", "create", "deploy", "destroy", "dry_run", "login"):
         assert any(each.startswith(f"claude_vm.engine.{name}.") for each in flagged), name
 
 

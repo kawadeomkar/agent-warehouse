@@ -401,7 +401,7 @@ def _signing_in(monkeypatch, job, provider, names, *, refused=()):
     """login.signed_in's run of names with provider (_reaching), each of refused stood back from: the run and the
     coroutine; claims.this's thread kept in the run's this."""
     run = SimpleNamespace(job=job, cancelled=threading.Event(), emit=job.emit, this=[])
-    found = [SimpleNamespace(name=name, identity=f"id-{name}", record=None) for name in names]
+    found = [SimpleNamespace(name=name, identity=f"id-{name}", record=None, kind="vm") for name in names]
     host = SimpleNamespace(host_flag="", values={"machine_claims": SimpleNamespace(value="refuse")})
 
     async def settle(run, host):

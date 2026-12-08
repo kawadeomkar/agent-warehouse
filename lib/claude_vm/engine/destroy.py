@@ -66,7 +66,7 @@ from ..schema.words import EXITS, Line
 from ..ssh import runner
 from ..text import banner, one_line
 from ..vendors.transport import TransportError, Unknown
-from . import aliases, claims, confirm, fleet, release, report, routes
+from . import adoption, aliases, claims, confirm, fleet, release, report, routes
 
 if TYPE_CHECKING:
     from ..guest.export import Saved
@@ -485,7 +485,9 @@ def _read(host: fleet.Host, names: Sequence[str], how: How, addresses: bool | No
     """The VMs as a deletion reads them: a changing read of the whole pool, the guest agents asked only for a save or a
     release (addresses, where not given)."""
     asked = (how.save or how.release) if addresses is None else addresses
-    return fleet.requested(host, tuple(names), change=True, unrecorded=how.unrecorded, whole=True, addresses=asked)
+    found = fleet.requested(host, tuple(names), change=True, unrecorded=how.unrecorded, whole=True, addresses=asked)
+    targets = adoption.kept(None, found.targets)
+    return dataclasses.replace(found, targets=targets)
 
 
 async def delete(ctx: Context, host: fleet.Host, names: Sequence[str], how: How) -> int:

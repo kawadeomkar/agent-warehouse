@@ -239,16 +239,24 @@ def test_set_s_row_names_the_placeholder_it_prints_and_never_name_equals_value()
 
 
 ADOPTED = re.compile(r"(?i)adopt|--machines\b|machines\.yml|become_password|aw release\b")
+ADOPT = next(option for option in VERBS["deploy"].options if option.long == "adopt")
+
+
+def _but_adopt(text: str) -> str:
+    """text with deploy --adopt's own row taken out, as help wraps it: J7 put that row back in 3.1."""
+    return " ".join(text.split()).replace(" ".join(str(ADOPT.help).split()), "").replace("--adopt", "")
 
 
 def test_help_and_the_reference_name_no_adopted_machine() -> None:
-    """H35: a machine that is not a Proxmox VM is 3.1's (O22), so 3.0's help and reference say none: release,
-    deploy --adopt and init --machines are rows J7, J13 and J14 put back."""
+    """H35: a machine that is not a Proxmox VM is 3.1's (O22), so 3.0's help and reference say none: release and init
+    --machines are rows J13 and J14 put back, and deploy --adopt the row J7 put back, which alone names one."""
     assert "release" not in VERBS
-    assert not [(name, option.long) for name, verb in VERBS.items() for option in verb.options
-                if option.long in ("adopt", "machines")]  # fmt: skip
+    assert [(name, option.long) for name, verb in VERBS.items() for option in verb.options
+            if option.long in ("adopt", "machines")] == [("deploy", "adopt")]  # fmt: skip
     pages = {"aw help": helps.listing(), "the reference": reference.commands()}
     pages |= {f"aw help {name}": helps.of(name) for name in VERBS}
+    assert "--adopt" in pages["aw help deploy"] and "--adopt" in pages["the reference"]
+    pages = {page: _but_adopt(text) for page, text in pages.items()}
     assert {page: found.group(0) for page, text in pages.items() if (found := ADOPTED.search(text))} == {}
 
 
