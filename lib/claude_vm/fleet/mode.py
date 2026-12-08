@@ -2,34 +2,34 @@
 mode, and the one line a read says where the record is behind the mark (docs/architecture/engine.md §16.9).
 
 Pure: each caller reads the pool's comment and writes fleet.json through record.py's writer. Standard library only,
-with mark.py, record.py and the printer; nothing of claude_vm.engine, so that status may call `behind`."""
+with mark.py and record.py; nothing of claude_vm.engine, so that status may call `behind`."""
 
 from __future__ import annotations
 
 from claude_vm.fleet import mark as marks
 from claude_vm.fleet import record as records
-from claude_vm.schema.printer import said
-from claude_vm.schema.words import PLACEHOLDER, Line
 
 ANOTHER = (
     "error: the pool's mark names the fleet {mark}, where this computer's record ({file}) is the fleet {record}'s:"
     " nothing is copied into it, since a fleet's ID never changes"
 )
+NEWER = (
+    "error: copying the pool's mark (controller={controller}) needs {file} at format {needs}, where this program writes"
+    " format {writes} at most: nothing is copied, and the control VM's add-on records it"
+)
 # §16.9
 HEAD = "this computer's record of the fleet ({file}) names {held}, where the pool's mark names {marked}: the record is"
+# §16.9
+WAY = ", or bring in a current export of the fleet over this record with the add-on's import"
 BEHIND = {
-    "added": HEAD + " behind the pool; bring it up with a current export of the fleet, {import_}, or, where adding"
-    " that control VM stopped half way, by adding it again",
-    "retired": HEAD + " behind the pool; bring it up with a current export of the fleet, {import_}, or, where retiring"
-    " the control VM stopped half way, by retiring it again",
-    "changed": HEAD + " behind the pool; bring it up with a current export of the fleet, {import_}, or, where the"
-    " change of control VM stopped half way, by making it again",
+    "added": HEAD + " behind the pool; where adding that control VM stopped half way, add it again" + WAY,
+    "retired": HEAD + " behind the pool; where retiring the control VM stopped half way, retire it again" + WAY,
+    "changed": HEAD + " behind the pool; where the change of control VM stopped half way, make it again" + WAY,
 }
-IMPORT = Line("init", {"import_": PLACEHOLDER})
 
 
 class Refused(ValueError):
-    """The mark cannot be copied into the record: the sentence names both fleets' IDs, and nothing is written."""
+    """The mark cannot be copied into the record, another fleet's (both IDs named) or above FORMAT: nothing written."""
 
 
 def _checked(record: records.FleetRecord, mark: marks.Mark) -> None:
@@ -41,20 +41,24 @@ def _checked(record: records.FleetRecord, mark: marks.Mark) -> None:
 
 def copy_mark(record: records.FleetRecord, mark: marks.Mark) -> records.FleetRecord:
     """record with the mark's controller: record itself where it names it already; at CONTROLLED where the mark names a
-    control VM, the record's own format kept otherwise. Refused, naming both IDs, where the mark is another fleet's."""
+    control VM, the record's own format kept otherwise. Refused, naming both IDs, where the mark is another fleet's,
+    and where the copy's format is above record.FORMAT, which this program writes (NEWER)."""
     _checked(record, mark)
     if mark.fleet != record.fleet:
         raise Refused(ANOTHER.format(mark=mark.fleet, record=record.fleet, file=records.FILE))
     if mark.controller == record.controller:
         return record
     form = record.format if mark.controller == marks.NONE else max(record.format, records.CONTROLLED)
+    if form > records.FORMAT:
+        filled = {"controller": mark.controller, "file": records.FILE, "needs": form, "writes": records.FORMAT}
+        raise Refused(NEWER.format_map(filled))
     return records.FleetRecord(form, record.fleet, record.stores, mark.controller)
 
 
 def behind(record: records.FleetRecord, mark: marks.Mark | None) -> str | None:
     """The one line of BEHIND where the mark is this fleet's and names another controller than record does, naming
-    both and the ways to bring the record up; None where they agree, or where there is no mark or it is another
-    fleet's, which mark.may_change says."""
+    both and, in words, the add-on's ways to bring the record up; None where they agree, or where there is no mark or
+    it is another fleet's, which mark.may_change says."""
     if mark is None:
         return None
     _checked(record, mark)
@@ -66,5 +70,4 @@ def behind(record: records.FleetRecord, mark: marks.Mark | None) -> str | None:
         case, held, marked = "retired", f"the control VM {record.controller}", "none"
     else:
         case, held, marked = "changed", f"the control VM {record.controller}", f"the control VM {mark.controller}"
-    filled = {"file": records.FILE, "held": held, "marked": marked, "import_": IMPORT}
-    return said(BEHIND[case], filled)
+    return BEHIND[case].format_map({"file": records.FILE, "held": held, "marked": marked})

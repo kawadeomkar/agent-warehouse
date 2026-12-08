@@ -2685,9 +2685,9 @@ def _write(
 
 
 def mark_copied(home: paths.Home, marked: mark.Mark) -> list[str]:
-    """The pool's mark copied into home's fleet.json (mode.copy_mark), written only where it changes the record: what
-    was written. Nothing where there is no fleet.json yet; mode.Refused where the mark is another fleet's, record's
-    refusals as it raises them (§16.9)."""
+    """The pool's mark copied into home's fleet.json (mode.copy_mark), its caller holding the fleet's lock, written only
+    where it changes the record: what was written. Nothing where there is no fleet.json yet; mode.Refused as copy_mark
+    says it, record's refusals as it raises them (§16.9)."""
     held = record.read(home)
     copy = None if held is None else mode.copy_mark(held, marked)
     if copy is None or copy == held:

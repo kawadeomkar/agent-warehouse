@@ -5,17 +5,17 @@
 lenient as `settings` and `vault` are, so that a host whose own settings.yml sets no node yet is opened), and `run(host,
 job=, own=, write=, staged=)` checks it, in today's order: the API answers and is Proxmox VE 9 or later, and the token
 is accepted; the pool is there and its mark names this fleet with `controller=none` (fleet/mark.py's `may_change`, D2's
-sentence for any other); the node, settled where the host's own settings.yml sets none (the one node online, else the
-node root SSH says the host is, `hostname -s`); the base template, compared with its settings (engine/template.py's
-`compare`, E11); the permission check, the token's privileges on each path read from `/access/permissions` with no
-`userid` (with one, a token is refused on `/access` even for its own user) and held to what pve/privileges.py's one
-table needs there (`needed`), on the pool, the storage, each bridge a clone's source has a network card on and the node,
-each missing privilege named with its path; `VM.Audit` on `/vms` where `proxmox_audit_scope` is `node`, a `--` line
-where it is not held, and a `!!` line where the token holds more there, which lets it change every VM of the node; a
-template of the person's own held to the clone grant on its own path; root SSH, where the template is missing or is to
-be rebuilt; the route to the VMs, settled by engine/routes.py, and the hop's login where it goes through the host, an
-SSH connection that runs nothing; the storage and, before the template is built, the bridge, each as the node lists it
-to the token; and that the machines get an SSH key.
+sentence for any other), and fleet/mode.py's `behind` line where fleet.json is behind it; the node, settled where the
+host's own settings.yml sets none (the one node online, else the node root SSH says the host is, `hostname -s`); the
+base template, compared with its settings (engine/template.py's `compare`, E11); the permission check, the token's
+privileges on each path read from `/access/permissions` with no `userid` (with one, a token is refused on `/access` even
+for its own user) and held to what pve/privileges.py's one table needs there (`needed`), on the pool, the storage, each
+bridge a clone's source has a network card on and the node, each missing privilege named with its path; `VM.Audit` on
+`/vms` where `proxmox_audit_scope` is `node`, a `--` line where it is not held, and a `!!` line where the token holds
+more there, which lets it change every VM of the node; a template of the person's own held to the clone grant on its own
+path; root SSH, where the template is missing or is to be rebuilt; the route to the VMs, settled by engine/routes.py,
+and the hop's login where it goes through the host, an SSH connection that runs nothing; the storage and, before the
+template is built, the bridge, each as the node lists it to the token; and that the machines get an SSH key.
 
 Each check is a `Check(state, text, fix)`, its state one of today's four prefixes (`ok`, `!!`, `--` and `note`), its
 line today's form (`line`). A `!!` is a problem for deploy, and init exits 1 exactly when it said one (`Checked.exit`).
