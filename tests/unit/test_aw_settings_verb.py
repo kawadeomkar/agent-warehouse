@@ -6,10 +6,10 @@ it sets for itself and a value of its own; a value of the fleet's (vm_cores 4, t
 computer's, and a row that may hold a secret holding a made-up one; and a vault, with its key, that holds each host's
 token and a made-up GitHub token. Each form: the usage and its JSON; every role's group, holding every option its spec
 lists, as today's settings <role> does; a name, its value, its file and the line that changes it; --all, every row,
-each name of today's documented settings with a row (but the repository sync's four, which have none yet) and each of
-the vault's, set or not set, and every key today's JSON promises; --changed; --host. No made-up secret is in anything
-any form prints. The vault is opened by --all alone, and once, and a vault it cannot open is one note. A run of tools/aw
-for each form starts no child, with stand-ins that refuse for ansible-playbook and ssh first on PATH.
+each name of today's documented settings with a row and each of the vault's, set or not set, and every key today's
+JSON promises; --changed; --host. No made-up secret is in anything any form prints. The vault is opened by --all alone,
+and once, and a vault it cannot open is one note. A run of tools/aw for each form starts no child, with stand-ins that
+refuse for ansible-playbook and ssh first on PATH.
 
 The writes, each of the tests of test_settings.py that holds today's --value and --reset run against the new verb: a
 value takes its place in the file of its home and the same again changes nothing; a write waits while another writer
@@ -41,7 +41,7 @@ import yaml
 from aw_kit import ctrl_c_as_the_read_begins, run_aw
 from fleet_fixture import pinned
 from harness import REPO
-from test_aw_fleet_registry_today import EXAMPLE, NO_ROW, REPO_SYNC
+from test_aw_fleet_registry_today import EXAMPLE, NO_ROW
 from test_aw_vault_verb import _ctrl_c_first
 from test_settings import (
     PROMISED_KEYS,
@@ -201,8 +201,7 @@ def test_every_setting_and_every_name_of_the_vault_s_is_one_row_of_all_with_toda
     assert len(names) == len(set(names))
     assert {each.name for each in registry.rows()} <= set(names)
     assert set(secrets.names()) <= set(names)
-    # Today's repository sync's four have no row yet (test_aw_fleet_registry_today.py's REPO_SYNC).
-    assert set(_documented()) - set(NO_ROW) - set(REPO_SYNC) <= set(names)
+    assert set(_documented()) - set(NO_ROW) <= set(names)
     assert all(set(PROMISED_ROW_KEYS) | PROMISED_SETTING_ROW_KEYS <= set(row) for row in rows)
     by_name = _by_name(report)
     # The vault's names, read from the vault: one set, one not; the host's token is the current host's.

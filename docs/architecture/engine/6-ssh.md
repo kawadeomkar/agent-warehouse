@@ -144,7 +144,7 @@ own jump, or a `ControlPersist` master that an `ssh -v` in it forked into a sess
 holds none, by OpenSSH 9.6p1 on a lane; what the command leaves on the machine keeps the `ssh` itself running instead),
 its reading ends `SAID_GRACE` (1 s) after the child, and `said` is what was kept by then, a part line with it. On a breach the child's group is killed, its `ProxyCommand` with it. The result is
 `Done(status, lines, said)`, or `Cut` (a line past its bound, more than the whole, more lines than its bound, a line
-with no end), `Silent`, `TimedOut` or `Unreachable(said, lines)` (status 255), each line and `said` made
+with no end), `Silent`, `TimedOut` or `Unreachable(said, lines)` (status 255; `Lost`, below), each line and `said` made
 plain (`text.plain_text`). The default limits are today's, `status/reach.py`'s, held equal by the test: a line of 16
 MiB, 45 s, 20 s to say anything, 64 KiB of standard error, and four of the longest lines in all. A call cancelled by its
 run ends its child's group too.
@@ -190,6 +190,17 @@ run ends its child's group too.
   that failed, but not the other way: a connection lost after the line was printed and before it arrived reads as one
   never made, so a second try would be no safer, while every command line would grow a word of the login shell's and
   `Silent` would bound the login alone; so there is none.
+- **A 255 with nothing said once the command printed is `Lost`, which says the connection was lost.** Experiment 61's
+  night leg: a step whose far side kept printing lost its connection across each sleep of ten minutes or more, and
+  `ssh`, at `LogLevel=ERROR`, exited 255 and said nothing, so a run's one sentence could not say why. Where the command
+  printed (`_Output.spoke`) and `ssh` said nothing, the result is `Lost`, an `Unreachable` whose `said` is `LOST`: the
+  connection ended once the command had begun, lost as across a sleep or a change of network or the command ended
+  there, it may have run or be running still, and `aw logs <id>` (the run's own, by the printer) has what the run
+  kept, where it keeps a log. Every caller that says an `Unreachable`'s words says it, a detached run's record and log
+  alike, and layer 2's steps say it whole (`runner.unreached`). A 255 before the command printed, with `ssh` silent,
+  may be a machine never reached or a connection lost before a command that prints only at its end said anything:
+  layer 2's steps say both (`UNSAID`), and `ssh`'s own words, where it said any, keep what they said. Being an
+  `Unreachable`, a `Lost` never tells a caller the command did not run (the tests hold its class).
 - **A login the machine answered and that no wait changes fails at once, a refused key at a first boot after a grace;
   a machine that does not answer is waited for.** `ssh` says `Permission denied (<ways>)` only once the machine's
   `sshd` has answered, its host key checked, and let no key in: no agent, an agent whose socket is gone, a key locked
@@ -385,7 +396,8 @@ standard input: the options and their order, word for word, for every form; the 
 `ssh -G` shows them, a person's options among them and a person's configuration outranked; each option refused by its
 name, ssh's other names among them, which this machine's own `ssh -G` reads as the one refused; the Proxmox host from a
 long home, its lines and its forward's carrying `ControlPath=none`, nothing refused; no secret in a word or a
-variable; each bound's result, a 255 after output with its lines and no more, and nothing left in the process table;
+variable; each bound's result, a 255 after output with its lines and no more, a silent one there `Lost` with the run's
+log in its sentence, a call's and a held child's, and nothing left in the process table;
 a held child's lines while it runs and a line sent later; on a stand-in machine, a held child's standard error read
 a line at a time while it runs, each before the next is said, the end's `said` the same bounded text, a line past
 the bound cut and given at once, none where it says nothing, and, where a process a person's `ProxyCommand` left in a

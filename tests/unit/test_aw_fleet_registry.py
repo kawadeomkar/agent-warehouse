@@ -147,7 +147,7 @@ def test_no_two_rows_share_a_name() -> None:
 
 
 def test_today_s_documented_settings_the_engine_keeps_are_93_rows_and_the_other_nine_have_none() -> None:
-    assert len(ROWS) == 94
+    assert len(ROWS) == 98
     for name in (*OLDER, OLDER_VPN, *LEFT):
         with pytest.raises(KeyError):
             registry.row(name)
@@ -200,6 +200,10 @@ OF_THIS_COMPUTER = {
     "claude_plugins_sync": "global",
     "claude_history_sync": "global",
     "claude_extensions_sync": "global",
+    "repo_sync": "global",
+    "repo_sync_ignored": "global",
+    "repo_sync_max_size": "global",
+    "repo_sync_exclude": "global",
     "vscode_user_settings_file": "global",
     "deploy_sign_in": "global",
     "deploy_code": "global",
@@ -437,7 +441,7 @@ def test_a_row_that_names_a_secret_is_never_one_an_agent_may_change() -> None:
     assert [each.name for each in registry.rows() if each.secret and each.agent] == []
     # claude_code_settings may carry an API key in its env, as today's role marks it.
     assert [each.name for each in registry.rows() if each.secret] == ["claude_code_settings"]
-    assert len([each for each in registry.rows() if each.agent]) == 36
+    assert len([each for each in registry.rows() if each.agent]) == 39
 
 
 @pytest.mark.parametrize(

@@ -9,6 +9,9 @@ a tool does not take is tried as an argument and refused before any child starts
 with a space is one argument word, and a verb's word that starts with - is refused, while an option's value that does
 is one word, --long=value. A schema is valid JSON Schema of exact types, each pattern the table's, anchored whole; its
 descriptions are the table's sentences said; and a call's arguments are held by the one check before the printer.
+The folder each run carries from (cli/mcp_runs.py's session_folder: deploy's and code's the session's folder, every
+other none), and install's refusal of a virtualenv on the recorded PATH the server does not run on
+(install_refusal), each a table in this process.
 """
 
 from __future__ import annotations
@@ -25,7 +28,7 @@ import pytest
 from aw_kit import imports_of
 from jsonschema import Draft202012Validator
 
-from claude_vm.cli import mcp_backend
+from claude_vm.cli import mcp_backend, mcp_runs
 from claude_vm.cli.mcp_backend import Refused, Unfated, command, schema, tools
 from claude_vm.schema import check, printer, words
 from claude_vm.schema.patterns import PATTERNS
@@ -485,3 +488,78 @@ def test_the_module_loads_nothing_heavy_at_import(home) -> None:
     assert sorted(tops - set(sys.stdlib_module_names) - {"claude_vm"}) == []
     assert sorted(name for name in added if name.startswith(("claude_vm.mcp", "claude_vm.engine"))) == []
     assert {"asyncio", "subprocess"} & added == set()
+
+
+def test_no_tool_s_run_names_where_just_was_started() -> None:
+    # main's test_mcp_tools.py, carried: with no session's folder, no tool's child starts anywhere but the checkout,
+    # whose run carries nothing (cli/started.py's source).
+    for tool in [*_table_tools(), *mcp_runs.RUN_TOOLS]:
+        assert mcp_runs.session_folder(tool, {"PWD": str(Path.cwd())}) == "", tool
+
+
+def test_deploy_and_code_carry_from_the_session_s_folder_alone(tmp_path: Path) -> None:
+    # main's 428e1a00 (test_mcp_tools.py), carried: CLAUDE_PROJECT_DIR is the folder the session runs in, which a
+    # project's settings env cannot change (2.1.311); the origin match then holds the carry to that repository.
+    folder = tmp_path / "my-app"
+    folder.mkdir()
+    environ = {"CLAUDE_PROJECT_DIR": str(folder)}
+    assert mcp_runs.session_folder("code", environ) == mcp_runs.session_folder("deploy", environ) == str(folder)
+    for tool in {*_table_tools(), *mcp_runs.RUN_TOOLS} - set(mcp_runs.SOURCE_TOOLS):
+        assert mcp_runs.session_folder(tool, environ) == "", tool
+    odd = tmp_path / "odd\x1bname"
+    odd.mkdir()
+    (tmp_path / "to-odd").symlink_to(odd)
+    (tmp_path / "linked\x1bname").symlink_to(folder)
+    refused = [str(tmp_path / name) for name in ("gone", "odd\x1bname", "to-odd", "linked\x1bname")]
+    for given in ("", ".", "relative/my-app", f"{folder}\x7f", *refused):
+        assert mcp_runs.session_folder("code", {"CLAUDE_PROJECT_DIR": given}) == "", repr(given)
+    assert mcp_runs.session_folder("code", {}) == ""
+    # The owner's answer of 2026-12-06: a folder whose path, or what it resolves to, opens a template is carried as any
+    # other, since nothing renders it.
+    for name in ("{{ 6 * 7 }}", "{% if 1 %}", "{# x #}"):
+        (tmp_path / name).mkdir()
+        assert mcp_runs.session_folder("code", {"CLAUDE_PROJECT_DIR": str(tmp_path / name)}) == str(tmp_path / name)
+    (tmp_path / "plain-name").symlink_to(tmp_path / "{{ 6 * 7 }}")
+    linked = str(tmp_path / "plain-name")
+    assert mcp_runs.session_folder("deploy", {"CLAUDE_PROJECT_DIR": linked}) == linked
+
+
+def _venv(folder: Path) -> Path:
+    """A virtualenv's layout at folder, its python3 and python a program each: its bin folder."""
+    (folder / "bin").mkdir(parents=True)
+    (folder / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    for name in ("python3", "python"):
+        (folder / "bin" / name).write_text("#!/bin/sh\nexit 1\n")
+        (folder / "bin" / name).chmod(0o755)
+    return folder / "bin"
+
+
+def test_install_is_refused_where_python3_on_the_recorded_path_is_a_virtualenv_the_server_does_not_run_on(
+    tmp_path: Path,
+) -> None:
+    # Review 327's M8: the launcher takes python3 on the PATH aw mcp recorded where it is a virtualenv (told), so aw mcp
+    # run with another project's active would have install sync it.
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    own, other, plain = _venv(tmp_path / "own"), _venv(tmp_path / "other"), tmp_path / "plain"
+    plain.mkdir()
+    (plain / "python3").write_text("#!/bin/sh\nexit 1\n")
+    (plain / "python3").chmod(0o755)
+    (tmp_path / "linked").symlink_to(tmp_path / "own")
+    python = str(own / "python")
+    rows = [
+        (f"{other}{os.pathsep}{own}", True),
+        ("../other/bin", True),
+        (f"{own}{os.pathsep}{other}", False),
+        (str(tmp_path / "linked" / "bin"), False),
+        (f"{plain}{os.pathsep}{other}", False),
+        (f"{tmp_path / 'none'}{os.pathsep}", False),
+    ]
+    for path, refused in rows:
+        said = mcp_runs.install_refusal(path, checkout, python)
+        assert bool(said) is refused, (path, said)
+    said = mcp_runs.install_refusal(str(other), checkout, python)
+    line = printer.said("{line}", {"line": words.Line("install")})
+    assert said.startswith(f"error: python3 on the PATH {printer.said('{l}', {'l': words.Line('mcp')})} recorded is "
+                           f"{other.parent}'s, a virtualenv other than the one this server runs on"), said  # fmt: skip
+    assert f"run {line} at a terminal in {checkout}" in said, said

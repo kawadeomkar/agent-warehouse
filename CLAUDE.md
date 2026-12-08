@@ -144,11 +144,11 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   agent. Never add a VM to a committed inventory, and never hardcode a VM address in a default.
 - **No secrets in git.** Secrets go in `inventory/group_vars/all/vault.yml` (ansible-vault). CI runs gitleaks plus
   `tests/check_no_local_files.sh`, which blocks `hosts.yml`, `local.yml`, `vault.yml`, `.vault_pass`, `host_vars/`,
-  `.aw/`, `.claude/settings.local.json`, `.claude/worktrees/` and friends; `tests/unit/test_tracked_files.py` tests that
-  guard both ways — extend it when you change the patterns. `.claude/settings.json` denies a session Read of the
-  vaults and keys anywhere (`//**/`: a bare name misses the main checkout's from a worktree) and asks before `git push`,
-  `gh pr create` and `gh release`; two rules of `.gitleaks.toml` refuse a Claude Code session's link and a
-  `Claude-Session:` trailer in a file or a commit message
+  `.aw/`, `vault-key`, `*.age`, `.claude/settings.local.json`, `.claude/worktrees/` and friends;
+  `tests/unit/test_tracked_files.py` tests that guard both ways — extend it when you change the patterns.
+  `.claude/settings.json` denies a session Read of the vaults and keys anywhere (`//**/`: a bare name misses the main
+  checkout's from a worktree) and asks before `git push`, `gh pr create` and `gh release`; two rules of `.gitleaks.toml`
+  refuse a Claude Code session's link and a `Claude-Session:` trailer in a file or a commit message
   ([Secret scanning](docs/architecture/security-model.md#secret-scanning); `test_tracked_files.py`, `test_ci.py`).
 - **The ownership tag is the safety interlock.** Every VM this project creates carries
   `agent-warehouse` (`claude_vm_tag`). Discovery finds VMs by it, and both deletion and
@@ -594,8 +594,8 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   beside the latter - looked for only at the installers' paths, never on `PATH` - and git runs there with
   `GIT_CONFIG_GLOBAL=/dev/null`, since the developer's config (a `status.showUntrackedFiles`, an `insteadOf`, a
   hook) changes what git says and does. `aw code`'s handoff and its carry run with `CLAUDE_CONFIG_DIR` and the
-  stand-in machine's home in the test's own directory (`world` in `tests/unit/test_aw_handoff.py` and
-  `tests/unit/test_aw_carry.py`). The guards in `test_code_session.py` and `test_aw_handoff.py`, and for destroy's pin
+  stand-in machine's home in the test's own directory (`world` in `tests/unit/test_aw_handoff.py`,
+  `tests/unit/test_aw_carry.py` and `tests/unit/test_aw_repo_sync.py`). The guards in `test_code_session.py` and `test_aw_handoff.py`, and for destroy's pin
   `test_release.py`, fail if one stops.
 - **Tests never write into the developer's `~/.ssh`.** The `configure` scenario runs the real
   playbook and its `localhost` is the developer's machine, so every playbook scenario points

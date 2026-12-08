@@ -89,7 +89,6 @@ def run(draft: Draft, body: Body) -> int:
     import _signal  # pyrefly: ignore[missing-import]
     import contextlib
     import signal
-    import time
 
     from claude_vm.runs import attached, detached, lock_sets, locks, rundir
     from claude_vm.runs import job as jobs
@@ -146,12 +145,7 @@ def run(draft: Draft, body: Body) -> int:
             _logged(made, draft, at_a_terminal)
         ending = None
         if away:
-            if limit:
-                ending = limit
-                try:
-                    made.update(deadline=time.time() + limit)
-                except (OSError, jobs.Gone) as error:  # information: the run counts its limit itself
-                    print(f"warning: job {made.id}'s record cannot say its deadline: {error}", file=sys.stderr)
+            ending = limit or None
             detached.under_way(made)
         try:
             return attached.run(made, body, mask=found, limit=ending, own_dir=draft.own_dir, away=away)

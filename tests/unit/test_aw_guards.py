@@ -45,13 +45,25 @@ import aw_kit
 import harness
 import pytest
 import tomllib
-from aw_kit import AW, ENTRY, Offline, aw_at_a_terminal, environment, imports_of, run_aw, searched_for, stand_ins
+from aw_kit import (
+    AW,
+    ENTRY,
+    Offline,
+    aw_at_a_terminal,
+    environment,
+    imports_of,
+    run_aw,
+    run_launcher,
+    searched_for,
+    stand_ins,
+)
 from harness import PASSED_ON, REPO, repo_files
 from servers import Server, ThreadingServer
 from test_aw_children import _dotted, _names
 from test_aw_layout import NEW
 from test_aw_transport import _imports
 
+from claude_vm.cli import dispatch, main
 from claude_vm.fleet import paths, vault_verb, vaultkey
 from claude_vm.secret import MARK, Secret
 
@@ -186,6 +198,7 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     "test_aw_configure_parts.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_destroy_save.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_handoff.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_repo_sync.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_release.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_fleet_keys.py::worker_fleet": "the same folder, for this module's tests, made the same way",
 }
@@ -1485,6 +1498,30 @@ def test_run_aw_never_reads_this_terminal_or_runs_another_program(home, tmp_path
     (tmp_path / "tools" / "aw").write_text("print('another')\n")
     with pytest.raises(AssertionError, match="is not tools/aw"):
         run_aw("--version", home=home, cwd=tmp_path, program="tools/aw")
+
+
+def test_a_run_starts_in_a_temporary_folder_or_this_checkout_alone(home) -> None:
+    # A run from one of the developer's own repositories would carry it to a VM as a repository sync's source.
+    for run in (run_aw, run_launcher):
+        with pytest.raises(pytest.fail.Exception, match="a run of aw starts in a temporary folder"):
+            run("--version", home=home, cwd=Path("/"))
+    with pytest.raises(pytest.fail.Exception, match="a run of aw starts in a temporary folder"):
+        aw_at_a_terminal("--version", home=home, cwd=Path("/"), timeout=60)
+
+
+def test_no_run_carries_the_developer_s_repository(home, monkeypatch) -> None:
+    # This checkout is a repository sync's source for a run started in it with --project or --session (cli/started.py):
+    # neither a run of the kit's nor one in the test's own process may start there.
+    for words in (("code", "alpha", "--project", "demo"), ("code", "alpha", "--session=x")):
+        with pytest.raises(pytest.fail.Exception, match="given neither --project nor --session, this checkout"):
+            run_aw(*words, home=home, cwd=REPO)
+    with pytest.raises(pytest.fail.Exception, match="given neither --project nor --session, this checkout"):
+        aw_at_a_terminal("code", "alpha", "--project=demo", home=home, cwd=REPO, timeout=60)
+    assert run_aw("--version", home=home, cwd=REPO).returncode == 0
+    monkeypatch.setattr(dispatch, "dispatch", lambda *given: 0)
+    monkeypatch.chdir(REPO)
+    with pytest.raises(pytest.fail.Exception, match="carries this checkout as a sync's source"):
+        main.main([str(REPO / "tools" / "aw"), "code", "alpha", "--project", "demo"])
 
 
 def test_a_run_inherits_the_names_listed_and_the_home_s_alone(home, monkeypatch) -> None:

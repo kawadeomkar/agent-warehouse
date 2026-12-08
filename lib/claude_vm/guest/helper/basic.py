@@ -9,6 +9,7 @@ import json
 import os
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from typing import Any
 
 ASKED: dict[str, object] = {}
 
@@ -47,20 +48,32 @@ class AnsibleModule:
                 self.fail_json(msg=f"parameters are mutually exclusive: {'|'.join(group)}")
 
     def run_command(
-        self, args: Iterable[str], environ_update: Mapping[str, str] | None = None, expand_user_and_vars: bool = False
-    ) -> tuple[int, str, str]:
-        """args run, no shell and no standard input: (status, its output, what it said)."""
+        self,
+        args: Iterable[str],
+        environ_update: Mapping[str, str] | None = None,
+        expand_user_and_vars: bool = False,
+        encoding: str | None = "utf-8",
+        data: str | bytes | None = None,
+        binary_data: bool = False,
+    ) -> tuple[int, Any, Any]:
+        """args run, no shell: (status, its output, what it said), bytes where encoding is None. data, where given, is
+        its standard input, a newline after it unless binary_data, as Ansible's run_command gives it; else none."""
         import subprocess
 
+        given: dict[str, Any] = {"stdin": subprocess.DEVNULL}
+        if data:
+            raw = data.encode() if isinstance(data, str) else data
+            sent = raw if binary_data else raw + b"\n"
+            given = {"input": sent if encoding is None else sent.decode(errors="replace")}
         try:
             done = subprocess.run(
                 list(args),
                 capture_output=True,
-                text=True,
-                errors="replace",
+                text=encoding is not None,
+                errors="replace" if encoding is not None else None,
                 env={**os.environ, **(environ_update or {})},
-                stdin=subprocess.DEVNULL,
                 check=False,
+                **given,
             )
         except OSError as error:
             self.fail_json(msg=str(error), rc=error.errno)

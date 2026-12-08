@@ -16,19 +16,23 @@ Claude terminal on; a folder that is not there, said with what the projects dire
 directory that is a link or has one on the way below the projects directory, resolves outside it (`RESOLVED`), or is
 inside a checkout (a `.git` in any folder from the first below the projects directory down to it), wherever
 anything goes into it; and, with `claude_settings_sync` on, a `claude_settings_sync_keys` that names a setting code
-never carries (engine/carry.py's `refused`), before anything is read. The schema refuses more than one name and a
+never carries (engine/carry.py's `refused`), and with a repository sync to read, a `repo_sync_max_size` that is no
+size (engine/repository.py's `refused`), before anything is read. The schema refuses more than one name and a
 `--project` that is not one folder name before the handler runs (schema/rules.py's `code.2` and `check.project.2`).
 
 **Then, in order**: the session handoff's reads (engine/handoff.py), which with `--session` settle the folder, and the
-carry's beside them (engine/carry.py); the alias refreshed (`aliases.one`); the editor found on this computer, by its
+carry's beside them (engine/carry.py); the alias refreshed (`aliases.one`); what a repository sync would carry, read,
+and why it carries nothing said (engine/repository.py); the editor found on this computer, by its
 row's commands on PATH (each asked `--version` where the row says what it must answer, the first that does taken), and
 for the family that reads them (`SETTINGS_FAMILY`) the extension it lacks installed through its own command line (the
 one write here beyond the alias) and its settings read, never written, so that the plan says whether
 `task.allowAutomaticTasks` will ask; for a plan that writes a task file, its first line read for the marker - and the
 plan made, and refused where it refuses; then the writes on the VM, as its account, every one in `code`'s own directory:
 that directory where anything goes into it (0755 where new, one that exists keeping its mode); the handoff's copies,
-then the carry's; the session notes where they are on (`editor_session_notes`, with the Claude terminal or for an editor
-whose window runs no task), those there read for their live section, kept as it is, the rest rendered from
+then the carry's; then the repository sync's directory, and beyond code's own directory `git send-pack` into the
+checkout's own refs and today's `git_sync_apply`, the one writer in the checkout (engine/repository.py); the session
+notes where they are on (`editor_session_notes`, with the Claude terminal or for an editor whose window runs no
+task), those there read for their live section, kept as it is, the rest rendered from
 vm_session.md.j2 by jinja2 alone with `aw` the program (`PRODUCT`, the product's name as text, as controller_writes.py's
 list says it: files read on the VM later, never this run's lines) (`notes_text`), written as `session/<name>-session.md`
 (0600, its directory 0700 where new); the plan's directories (as code's own), the helpers it names (files of
@@ -78,7 +82,7 @@ from ..schema.words import EXITS, Line
 from ..ssh import runner
 from ..text import one_line, plain_text
 from ..vendors.transport import TransportError
-from . import aliases, carry, claims, controller_writes, fleet, handoff, report, routes
+from . import aliases, carry, claims, controller_writes, fleet, handoff, report, repository, routes
 from .configure import home_of
 
 if TYPE_CHECKING:
@@ -97,9 +101,11 @@ BUILT = (
     "read-sessions",
     "folder",
     "alias",
+    "read-repo",
     "editor-here",
     "directory",
     "copy-sessions",
+    "carry-repo",
     "notes",
     "window",
 )
@@ -237,7 +243,8 @@ class Failed(Exception):
 @dataclasses.dataclass(frozen=True)
 class Asked:
     """What a run of code asks: the VM's name, --project's folder ("" for the whole projects directory), --editor's
-    key ("" for the editor setting's), --session's ID ("" without), --take-over and the settings --set gave."""
+    key ("" for the editor setting's), --session's ID ("" without), --take-over, the settings --set gave, and the
+    folder a repository sync carries from and its word (cli/started.py's source; None for none)."""
 
     name: str
     project: str = ""
@@ -245,6 +252,7 @@ class Asked:
     session: str = ""
     take_over: bool = False
     given: tuple[str, ...] = ()
+    source: tuple[str, str] | None = None
 
 
 def _values(values: Mapping[str, object]) -> dict[str, object]:
@@ -270,10 +278,11 @@ def editor_of(asked: Asked, settings: Mapping[str, object]) -> str:
 
 
 def before(asked: Asked, settings: Mapping[str, object]) -> str:
-    """What is refused before anything is read: the editor (editor_of), the managed SSH file switched off and a setting
-    to carry that is never carried (carry.refused). The editor's key."""
+    """What is refused before anything is read: the editor (editor_of), the managed SSH file switched off, a setting
+    to carry that is never carried (carry.refused) and a repository sync's bound that is no size (repository.refused).
+    The editor's key."""
     key = editor_of(asked, settings)
-    never = carry.refused(settings)
+    never = carry.refused(settings) or repository.refused(settings, asked)
     if never:
         raise Failed(never)
     if settings.get("claude_ssh_config") is False:
@@ -384,6 +393,7 @@ class Opening:
         self.project = asked.project
         self.handoff = handoff.Handoff(self, asked.session)
         self.carry = carry.Carry(self)
+        self.repository = repository.Sync(self)
 
     # ------------------------------------------------------------ what is said ----
 
@@ -424,7 +434,11 @@ class Opening:
         return claims.again("code", asked, self.host.host_flag, name=self.asked.name)
 
     def start(self) -> Line:
-        return Line("deploy", {"names": [self.asked.name], "start": True}, host_flag=self.host.host_flag)
+        """The deploy that starts the VM and opens this window: its --project where a deploy opens one (deploy_code)."""
+        values: dict[str, object] = {"names": [self.asked.name], "start": True}
+        if self.asked.project and self.settings.get("deploy_code") is True:
+            values["project"] = self.asked.project
+        return Line("deploy", values, host_flag=self.host.host_flag)
 
     def step(self, key: str, outcome: str | None = None, why: str = "") -> None:
         """A step of the editor stage begun, or ended so, for the VM (the run's own before it is found)."""
@@ -651,7 +665,7 @@ class Opening:
         notes_on = self.settings.get("editor_session_notes") is not False
         notes = (terminal or not self.editor.get("window_tasks")) and notes_on
         writes = (terminal and claude == "started") or task_written or notes or bool(self.handoff.plan.get("sessions"))
-        writes = writes or self.carry.writes
+        writes = writes or self.carry.writes or self.repository.on
         sessions_on = self.handoff.on or self.carry.on
         if not _plain_absolute(root):
             raise Failed(
@@ -769,6 +783,12 @@ class Opening:
         except aliases.Refused as refused:
             raise Failed(refused.sentence) from None
         self.step("alias", "done")
+
+    async def read_repo(self, settled: Mapping[str, Any]) -> None:
+        """What a repository sync would carry, read and said (repository.Sync's read), never the run's end."""
+        self.step("read-repo")
+        await self.repository.read(settled)
+        self.step("read-repo", "done")
 
     async def probe(self, settled: Mapping[str, Any], where: str) -> dict[str, object]:
         """What the editor's check finds here, and of the editor's own on the VM: its command (which), each one's
@@ -932,6 +952,17 @@ class Opening:
             raise Failed(stopped.sentence, refused=stopped.refused) from None
         self.step("copy-sessions", "done")
 
+    async def carry_repo(self) -> None:
+        """What the repository sync read carried and said (repository.Sync's carry), never the run's end but where it
+        carries --session's repository and its checkout there is not at the session's commit (Sync.unmoved)."""
+        self.step("carry-repo")
+        await self.repository.carry()
+        branch = str((self.handoff.plan.get("session") or {}).get("branch") or "")
+        unmoved = self.repository.unmoved(self.asked.session, branch, self.handoff.commit)
+        if unmoved:
+            raise Failed(unmoved, refused=False)
+        self.step("carry-repo", "done")
+
     async def notes(
         self, target: fleet.Target, settled: Mapping[str, Any], plan: Mapping[str, Any], through: bool, where: str
     ) -> None:
@@ -991,9 +1022,11 @@ class Opening:
         await self.read_sessions(home)
         settled = await self.folder(home, where)
         await self.alias(route, rules, target, settled["root"])
+        await self.read_repo(settled)
         plan = await self.editor_here(target, settled, where)
         await self.directory(settled, plan, where)
         await self.copy_sessions()
+        await self.carry_repo()
         await self.notes(target, settled, plan, route.through, where)
         await self.window(settled, plan)
 
@@ -1094,7 +1127,7 @@ def run(given: Any, **values: object) -> int:
     words = tuple(str(word) for word in getattr(given, "set", ()) or ())
     asked = Asked(str(values.get("name") or ""), str(values.get("project") or ""), str(values.get("editor") or ""),
                   str(values.get("session") or ""), values.get("take_over") is True,
-                  claims.given({"set": list(words)}))  # fmt: skip
+                  claims.given({"set": list(words)}), getattr(given, "source", None))  # fmt: skip
     try:
         home = paths.home(PROGRAM_ROOT, environ)
         layout = hosts.Layout(home, environ)

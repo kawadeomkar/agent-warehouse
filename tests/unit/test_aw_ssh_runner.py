@@ -3,7 +3,8 @@
 Every child here is a stand-in ssh, first on the test's own PATH by engine_guard.first_on_path, that records the words,
 the environment and the standard input it was given in the test's own directory, and then does what the command it was
 asked to run says: prints lines, prints one with no end or past the bound, says nothing, never ends, exits 255 as an
-unreachable machine does or as a command that printed first and died does, holds its standard input open for a line,
+unreachable machine does, as a command that printed first and died does, or with nothing said once it printed, as a
+connection lost in a sleep and an ssh at its SIGTERM end, holds its standard input open for a line,
 or, for a forward, plays the far end: with a command, cat, it reads its standard input to its end and ends, as ssh ends
 with the command on the machine, and with none (-N) it never ends; a forward's far end is held on a stand-in machine
 too (aw_machine), where its cat runs as a machine's own command. This machine's real ssh is run by its path for ssh -G
@@ -43,8 +44,11 @@ from test_processes import _by_argv, _until
 
 from claude_vm import checks, route
 from claude_vm.fleet import paths
+from claude_vm.guest import remote
+from claude_vm.guest.layer2 import claude_install, claude_settings, clones, github, tailscale
 from claude_vm.runs import children
 from claude_vm.runs import job as jobs
+from claude_vm.schema import printer
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
 
@@ -121,6 +125,15 @@ elif what == "ran255":
     say(*rest)
     sys.stderr.write("it died\n")
     sys.exit(255)
+elif what == "lost":
+    # A command that printed, then a connection lost with nothing said, as across a sleep (X61's night leg).
+    say(*rest)
+    sys.exit(255)
+elif what == "termed":
+    # ssh at the SIGTERM a held child's end() sends: 255, saying nothing at LogLevel=ERROR.
+    signal.signal(signal.SIGTERM, lambda *_: os._exit(255))
+    say(*rest)
+    time.sleep(300)
 elif what == "noend":
     sys.stdout.write("partial")
 elif what == "flood":
@@ -1215,6 +1228,67 @@ def test_a_255_after_output_keeps_its_lines_and_says_no_more(tmp_path, stand_in,
     ran = _run(made, _machine(tmp_path), ["ran255"])
     never = _run(made, _machine(tmp_path), ["unreachable"])
     assert isinstance(ran, runner.Unreachable) and isinstance(never, runner.Unreachable) and ran.lines == never.lines
+
+
+def test_a_255_with_nothing_said_once_the_command_began_says_the_connection_was_lost(
+    tmp_path, stand_in, made, monkeypatch
+) -> None:
+    """X61's night leg: a step whose far side had printed lost its connection across a sleep, and ssh exited 255 saying
+    nothing at LogLevel=ERROR. Lost says so in one sentence, that the command may have run or still run, and the run's
+    log by its job's line through the printer, as the program was started; ssh's own words keep their place (ran255),
+    and a 255 before the command printed anything is Unreachable with nothing said, a call and a held child alike."""
+    target = _machine(tmp_path)
+    monkeypatch.setattr(printer, "_program", printer.PROGRAM)
+    printer.started_as("./aw")
+    sentence = runner.LOST.format(logs=printer.line("logs", {"job": made.id}, refused=True))
+    lost = _run(made, target, ["lost", "began"])
+    # Every branch of a 255 keeps a Lost as it keeps an Unreachable: it never says the command did not run.
+    assert lost == runner.Lost(sentence, ("began",)) and isinstance(lost, runner.Unreachable)
+    assert sentence.startswith("the connection to the machine ended once its command had begun, and ssh said nothing")
+    assert "it may have run there, or be running still" in sentence and f"(./aw logs {made.id} has what" in sentence
+    assert _run(made, target, ["lost"]) == runner.Unreachable("", ())
+
+    async def held() -> runner.Result:
+        child = await runner.hold(made, target, ["lost", "began"], dict(os.environ), deadline=60)
+        try:
+            return await child.result()
+        finally:
+            await child.end()
+
+    assert asyncio.run(held()) == runner.Lost(sentence, ("began",))
+
+
+def test_a_held_child_its_caller_ended_is_never_lost(tmp_path, stand_in, made) -> None:
+    """ssh exits 255 at the SIGTERM end() sends, saying nothing, after the command printed: the caller's own end, which
+    no lost connection explains, stays an Unreachable with nothing said."""
+
+    async def ended() -> runner.Result:
+        child = await runner.hold(made, _machine(tmp_path), ["termed", "began"], dict(os.environ), deadline=60)
+        async for _ in child.lines():
+            break
+        await child.end()
+        return await child.result()
+
+    assert asyncio.run(ended()) == runner.Unreachable("", ("began",))
+
+
+def test_a_lost_connection_s_sentence_is_what_each_step_of_layer_2_says_and_a_password_struck_keeps_it_lost() -> None:
+    logs = printer.line("logs", {"job": "0123456789abcdef"}, refused=True)
+    lost = runner.Lost(runner.LOST.format(logs=logs), ("began",))
+    silent, worded = runner.Unreachable("", ()), runner.Unreachable("Connection closed by remote host.", ())
+    for failure in (
+        claude_install._failure,
+        claude_settings._failure,
+        clones._failure,
+        github._failure,
+        tailscale.failure,
+    ):
+        assert failure(lost) == lost.said, failure
+        # A silent 255 may have ended a command that printed nothing yet; ssh's own words keep the step's.
+        assert failure(silent) == runner.UNSAID, failure
+        assert failure(worded).startswith("the machine was not reached (ssh's exit 255)"), failure
+    struck = remote._struck(lost, (Secret(CANARY),), runner.LIMITS.said)
+    assert struck == lost and type(struck) is runner.Lost
 
 
 def test_escape_sequences_in_what_the_machine_said_are_gone(tmp_path, stand_in, made) -> None:

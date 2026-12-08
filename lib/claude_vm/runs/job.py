@@ -105,7 +105,6 @@ FIELDS = (
     "attached",  # whether it runs at a terminal
     "pid",  # the run's process: information, never read to decide a state
     "started",  # when it started, seconds since the epoch: information, and the order `listed` gives
-    "deadline",  # when a detached run is stopped, or None
     "stop",  # a stop asked for, {"by": who, "at": when}, or None
     "directory",  # the run's short-lived directory
     "log",  # the run's plain-text log
@@ -699,7 +698,6 @@ def create(
         "attached": attached,
         "pid": os.getpid(),
         "started": time.time(),
-        "deadline": None,
         "stop": None,
         "directory": None,
         "log": None,

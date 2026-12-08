@@ -65,6 +65,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import types
@@ -167,6 +168,41 @@ def _own_folder(folder: str | Path, own: Path) -> Path:
             " ahead of the stand-ins must never hold this machine's own programs"
         )
     return path
+
+
+# The options whose run carries the folder it starts in as a repository sync's source (cli/started.py's SOURCES).
+CARRYING = ("--project", "--session")
+
+
+def own_start(where: Path, home: Path, words: Iterable[str] = ()) -> Path:
+    """where, the folder a run of words starts in, held to the temporary folders, where every test's own directory is,
+    or this checkout, but for a run given an option of CARRYING, which carries its start (cli/started.py): one of the
+    developer's own repositories, this checkout among them, would be carried to a VM."""
+    found = where.resolve()
+    carries = any(word.partition("=")[0] in CARRYING for word in words)
+    allowed = (home.parent, Path(tempfile.gettempdir()), *(() if carries else (harness.REPO,)))
+    if not any(found.is_relative_to(folder.resolve()) for folder in allowed):
+        pytest.fail(
+            f"a run of aw starts in a temporary folder, as the test's own directory, {home.parent}, is, or, given"
+            f" neither {' nor '.join(CARRYING)}, this checkout: {where} is neither, and a repository there would be a"
+            " sync's source"
+        )
+    return where
+
+
+def _no_own_source(patch: pytest.MonkeyPatch) -> None:
+    """Fail a test whose own process hands a run this checkout, or a folder of it, as a repository sync's source."""
+    from claude_vm.cli import started
+
+    given = started.source
+
+    def source(*args: object, **named: object) -> started.Source | None:
+        found = given(*args, **named)  # type: ignore[arg-type]
+        if found is not None and Path(found.folder).resolve().is_relative_to(harness.REPO.resolve()):
+            pytest.fail(f"a run of this test's own process carries this checkout as a sync's source: {found.folder}")
+        return found
+
+    patch.setattr(started, "source", source)
 
 
 # The file in a test's stand-ins folder where the stand-in ssh records the session it starts each command in.
@@ -381,6 +417,7 @@ def engine_guard(request, aw_home: Path) -> Iterator[Guard | None]:
         guard = Guard(root, [], aw_home.parent, patch)
         _offline(patch, guard)
         _kept_dumpable(patch, guard, aw_home)
+        _no_own_source(patch)
         request.node.stash[GUARD] = guard
         yield guard
         guard.held("at its teardown")
@@ -460,7 +497,7 @@ def _run(
     data_home: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     assert stdin is not None, "a run of tools/aw never reads this terminal: give it /dev/null, a file or its text"
-    where = Path(cwd) if cwd is not None else home
+    where = own_start(Path(cwd) if cwd is not None else home, home, argv or words)
     env_of_run = environment(home, env, first_on_path)
     if data_home is not None:
         # run_launcher's one leave, a relative XDG_DATA_HOME: a folder under each program's own working folder.
@@ -751,7 +788,7 @@ def aw_at_a_terminal(
     session leader of the kit's own (BACKGROUND): one the terminal stops (SIGTTOU, SIGTTIN) is ended, and fails the
     test. With layer1, its system play and layer 1's connection are the test's (Layer1, SWAPPED). One that reached a
     stand-in fails the test."""
-    where = Path(cwd) if cwd is not None else home
+    where = own_start(Path(cwd) if cwd is not None else home, home, words)
     built = environment(home, env, first_on_path)
     argv = _argv(words, AW, where)
     if layer1 is not None:

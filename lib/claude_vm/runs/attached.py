@@ -29,7 +29,7 @@ and a kill (docs/architecture/engine.md §16.8).
 - SIGKILL: nothing is written, and the job reads `lost` once its lock is free (runs/job.py).
 - A detached run's limit (runs/detached.py: `limit`, seconds on the loop's monotonic clock from the ladder's start):
   the run stops as at a SIGTERM - the tree ended with SIGTERM, what ignores it killed SETTLE seconds after, the body
-  cancelled - but the process lives on to its end, the record says `failed` with the deadline as why, and it exits as
+  cancelled - but the process lives on to its end, the record says `failed` with the limit as why, and it exits as
   a failed run does. A stop asked before it (a Ctrl-C's, a cancel's) has its grace cut short there instead, and stays
   the run's end.
 - Once the body said its work is done, by `Context.done`, the record says what that status is at a Ctrl-C, a SIGHUP
@@ -168,7 +168,7 @@ DONE = "done"
 # Why a machine the run began and never ended is, at a cancelled run's end (_end): its own end never came.
 UNENDED = "stopped: the run ended before this machine's own end"
 # Why a detached run ended at its limit, in its record, and the line it says then.
-BY_LIMIT = "the deadline: run_detached_limit's {limit} came"
+BY_LIMIT = "the limit: run_detached_limit's {limit} came"
 LIMITED = "aw: the run's limit of {limit} (run_detached_limit) came: it is stopped"
 # Who stopped a run, in its record's stop.
 BY_TERMINAL = "terminal"
@@ -858,7 +858,7 @@ class _Ladder:
 
     def at_the_limit(self) -> None:
         """A detached run's limit reached: the run stops as at a SIGTERM, but lives on to write that it failed at its
-        deadline; where a stop was asked first, its grace is over now, and it stays the run's end."""
+        limit; where a stop was asked first, its grace is over now, and it stays the run's end."""
         if self.closing or self.cut is not None or self.task is None or self.task.done():
             return
         if self.ctx.cancelled.is_set():

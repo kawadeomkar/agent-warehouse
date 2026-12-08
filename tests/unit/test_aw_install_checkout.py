@@ -5,9 +5,10 @@ In checkouts the test makes, with the program's own lib/ copied in, a stand-in u
 variables it is given, and the state folder in the test's own home: aw install runs the launcher's step once, as a child
 that carries its job's marker, with the words today's just install gives uv for each kind of environment, says the
 child's lines and writes them to the run's text log, and leaves a job whose record says succeeded; it is refused, the
-holder named, while another run holds the fleet's lock, and runs nothing; --lock is uv lock alone, here detached; each
-of the installed program's four options is refused in a checkout in one sentence (a stray release.json there makes no
-release), and an installed program's --newer as not built yet; a failing uv fails the run with EXITS' failed. A Python
+holder named, while another run holds the fleet's lock, and runs nothing; --lock is uv lock alone, handed the Python
+PYTHON names and its environment, here detached; each of the installed program's four options is refused in a
+checkout in one sentence (a stray release.json there makes no release), and an installed program's --newer as not
+built yet; a failing uv fails the run with EXITS' failed. A Python
 that says it is below 3.13, given as PYTHON or found as python3, is refused by install_env before uv starts, in just
 install's sentence; one that says 3.13 goes on; tools/aw
 refuses a real interpreter below the floor before it imports anything of the checkout's. install writes the bytecode
@@ -99,7 +100,7 @@ def _checkout(where: Path, name: str, *, program: str = "real") -> Path:
     (checkout / "tools").mkdir(parents=True)
     _git(checkout, "init", "--quiet")
     shutil.copy2(LAUNCHER, checkout / "aw")
-    for tool in ("env-run", "git-hook", "stale_scripts.py", "bytecode.py"):
+    for tool in ("env-run", "check", "git-hook", "stale_scripts.py", "bytecode.py"):
         shutil.copy2(REPO / "tools" / tool, checkout / "tools" / tool)
     shutil.copy2(REPO / "uv.lock", checkout / "uv.lock")
     (checkout / "justfile").write_text("# a justfile above, which aw never runs\n")
@@ -222,18 +223,29 @@ def _ended(job: jobs.Job, within: float = 60) -> dict:
 # ---------------------------------------------------------------- the run ----
 
 
-@pytest.mark.parametrize("kind", ["your virtualenv", "the checkout's own"])
+# The third case alone holds that a run started in another repository, whose virtualenv is python3 on PATH, has the
+# launcher's step make the checkout's own and never sync that one: the step starts where aw was started.
+@pytest.mark.parametrize("kind", ["your virtualenv", "the checkout's own", "the checkout's own, from another project"])
 def test_install_runs_the_launcher_s_step_once_as_a_job_that_succeeds(home, tmp_path, kind) -> None:
     checkout = _checkout(tmp_path, "co")
     env = {**_uv(tmp_path), **NO_GIT_CONFIG}
     first_on_path: tuple[Path, ...] = ()
+    start = tmp_path
     if kind == "your virtualenv":
         env["PYTHON"] = sys.executable
-    else:
+    elif kind == "the checkout's own":
         venv = _managed(home, checkout)
         env["PYTHON"], first_on_path = "", (_no_virtualenv(tmp_path),)
+    else:
+        venv = _managed(home, checkout)
+        start = tmp_path / "project"
+        start.mkdir()
+        _git(start, "init", "--quiet")
+        theirs = start / ".venv"
+        subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(theirs)], check=True, timeout=120)
+        env["PYTHON"], first_on_path = "", (theirs / "bin",)
     result = run_launcher(
-        "install", home=home, launcher=checkout / "aw", cwd=tmp_path, env=env, first_on_path=first_on_path
+        "install", home=home, launcher=checkout / "aw", cwd=start, env=env, first_on_path=first_on_path
     )
     assert result.returncode == EXITS["done"], result.stderr
     # Today's just install's words for each kind of environment, from the checkout's top, once.
@@ -325,9 +337,9 @@ def test_install_lock_detached_is_uv_lock_alone_in_a_job(home, tmp_path) -> None
     assert result.stdout.splitlines()[0] == made.id, result.stdout
     record = _ended(made)
     assert (record["outcome"], record["starter"]) == ("succeeded", {"kind": "detach"})
-    assert _uv_runs(tmp_path) == [["lock"]]
+    assert _uv_runs(tmp_path) == [["lock", "--python", sys.executable]]
     marked = f"AGENT_WAREHOUSE_JOB={made.id}"
-    assert _uv_env(tmp_path)[:3] == ["UV_PROJECT_ENVIRONMENT=", "UV_PYTHON_DOWNLOADS=never", marked]
+    assert _uv_env(tmp_path)[:3] == [f"UV_PROJECT_ENVIRONMENT={sys.prefix}", "UV_PYTHON_DOWNLOADS=never", marked]
     assert not (checkout / ".git" / "hooks" / "pre-commit").exists()
     # Its output is its log alone: each line the child said, once.
     log = Path(record["log"]).read_text()

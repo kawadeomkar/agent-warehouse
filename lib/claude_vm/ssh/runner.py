@@ -54,10 +54,10 @@ session, `sshd` sends it no signal, so a command that neither reads nor writes g
 its far end by its own limit, and `hold` by its deadline where it has one: `timeout` for those seconds, rounded up, so
 that the local end, ended first, is the one the caller sees, and the far end ends where nothing here can end it. An exit
 status of 255 is `ssh`'s own failure, or the command's own 255, or a signal that ended the command, which `ssh` cannot
-pass on: `Unreachable` keeps the lines the command printed, and cannot say which it was. A command that ran and printed
-nothing reads as a machine never reached, and one that printed may go on after a connection lost, so `Unreachable` never
-says that a command did not run: a caller whose command changes something, above all one that must run once, reads the
-machine's state again before it tries the machine again.
+pass on: `Unreachable` keeps the lines the command printed, and cannot say which it was; where it printed and `ssh` said
+nothing, it is `Lost`, which says so (LOST). A command that ran and printed nothing reads as a machine never reached, so
+`Unreachable` never says that a command did not run: a caller whose command changes something, above all one that must
+run once, reads the machine's state again before it tries the machine again.
 
 A secret reaches a child only on its standard input: a `Secret` is revealed in `_bytes` alone, never in a word or a
 variable. Only the address is a value a machine supplied, held to one IPv4 address; nothing else of a machine's reaches
@@ -82,6 +82,8 @@ from typing import TYPE_CHECKING, override
 
 from claude_vm import checks, route, text
 from claude_vm.runs import children
+from claude_vm.schema import printer
+from claude_vm.schema.words import Line
 from claude_vm.secret import Secret
 
 if TYPE_CHECKING:
@@ -814,7 +816,32 @@ class Unreachable:
     lines: tuple[str, ...] = ()
 
 
+@dataclasses.dataclass(frozen=True)
+class Lost(Unreachable):
+    """ssh exited 255 and said nothing once the command had begun (it had printed): the connection lost, as across a
+    sleep, or the command ended there with no status to pass on. said is LOST, with the run's own log's line."""
+
+
 Result = Done | Cut | Silent | TimedOut | Unreachable
+
+# §16.6
+LOST = (
+    "the connection to the machine ended once its command had begun, and ssh said nothing: lost, as across a sleep or"
+    " a change of network, or the command ended there; it may have run there, or be running still ({logs} has what"
+    " this run kept, where it keeps a log)"
+)
+# §16.6
+UNSAID = (
+    "the machine was not reached, or its connection ended before the command printed anything, and ssh said nothing"
+    " (exit 255): it may have run there"
+)
+
+
+def unreached(result: Unreachable, words: str) -> str:
+    """What an Unreachable says: a Lost's sentence, UNSAID where ssh said nothing, else words, the caller's own for
+    ssh's words."""
+    return result.said if isinstance(result, Lost) else words if result.said else UNSAID
+
 
 # §16.6
 OPEN = 45.0
@@ -1112,7 +1139,11 @@ class _Output:
         return None
 
 
-def _result(process: Process, output: _Output, said: str, timed_out: bool = False, silent: bool = False) -> Result:
+def _result(
+    process: Process, output: _Output, said: str, job: str | None, timed_out: bool = False, silent: bool = False
+) -> Result:
+    """How the child ended. job names the run's log a Lost names: None where the caller ended the child, which no
+    lost connection explains."""
     lines = tuple(output.lines)
     if silent:
         return Silent(said)
@@ -1121,7 +1152,9 @@ def _result(process: Process, output: _Output, said: str, timed_out: bool = Fals
     if output.cut is not None:
         return Cut(output.cut, lines, said)
     if process.returncode == 255:
-        return Unreachable(said, lines)
+        if said or not output.spoke or job is None:
+            return Unreachable(said, lines)
+        return Lost(printer.said(LOST, {"logs": Line("logs", {"job": job})}), lines)
     assert process.returncode is not None
     return Done(process.returncode, lines, said)
 
@@ -1207,7 +1240,7 @@ async def _ran(
         _kill(process)
         await _reaped(process)
         said = await _collected(saying)
-        return _result(process, output, said, timed_out=timed_out, silent=silent)
+        return _result(process, output, said, job.id, timed_out=timed_out, silent=silent)
     finally:
         # However the call ends - a breach, its caller cancelled, started raising - nothing of it is left running.
         _kill(process)
@@ -1228,11 +1261,13 @@ class Held:
     its standard input when the caller has one, bytes written after it, its output read while it runs, its end the
     caller's, its deadline's or the run's (children.py's registry)."""
 
-    def __init__(self, process: Process, limits: Limits, deadline: float | None) -> None:
+    def __init__(self, process: Process, limits: Limits, deadline: float | None, job: str) -> None:
         import asyncio
 
         loop = asyncio.get_running_loop()
         self.process = process
+        self._job = job
+        self._ended_here = False
         self._input = process.stdin
         self._output = _Output(process.stdout, limits)
         self._said = _Said(process.stderr, limits.said)
@@ -1350,6 +1385,7 @@ class Held:
         if self._timer is not None:
             self._timer.cancel()
         if self.process.returncode is None and self._reaping is None:
+            self._ended_here = True
             _kill(self.process, signal.SIGTERM)
             try:
                 await asyncio.wait_for(asyncio.shield(self._ending(killed=False)), END_GRACE)
@@ -1368,15 +1404,16 @@ class Held:
         if self._timer is not None:
             self._timer.cancel()
         said = await _collected(self._said)
-        return _result(self.process, self._output, said, timed_out=self._timed_out)
+        job = None if self._ended_here else self._job
+        return _result(self.process, self._output, said, job, timed_out=self._timed_out)
 
 
 class Forwarded(Held):
     """A held forward (forward): its standard input a pipe held open and never written, whose end its far end reads,
     kept from its process (process.stdin is None); every writer refused (_stdin), close() its end."""
 
-    def __init__(self, process: Process, limits: Limits, deadline: float | None) -> None:
-        super().__init__(process, limits, deadline)
+    def __init__(self, process: Process, limits: Limits, deadline: float | None, job: str) -> None:
+        super().__init__(process, limits, deadline, job)
         process.stdin = None
 
     @override
@@ -1411,7 +1448,7 @@ async def _held[H: Held](
     try:
         if started is not None:
             started(process)
-        return kind(process, limits, deadline)
+        return kind(process, limits, deadline, job.id)
     except BaseException:
         _kill(process)
         await _reaped(process)

@@ -837,7 +837,9 @@ the sign-ins come next, so configure says none of their lines); where `deploy_si
 the `aw login` line said in NEXT STEPS and the deploy still done, and where the fleet refuses the queue's read of them,
 the sign-ins skipped with the `aw login` line (`SKIPPED`) and the deploy going on; with `deploy_code` on, the editor's
 window for a deploy of one VM (`code.window(..., in_deploy=True)`, where any failure, a read that failed among them,
-skips the window with the line that opens it later), and for a deploy of several no window but each VM's `code` line,
+skips the window with the line that opens it later), which opens `--project`'s folder where one is given, said in
+`opening` as `<project> on <name>` and kept by every line that opens the window later (`Opening.again`, and
+`Opening.start` where `deploy_code` is on), and for a deploy of several no window but each VM's `code` line,
 counting every VM named (`FLEET_WINDOWS`); and the finish, where each VM whose work after its configure or its sign-in
 failed (`Configured.late` of a configure that went well, `raised()`) ends failed with every such sentence, and each VM
 a later link began after its end (`job.unended()`) ends succeeded, saying again what the end taken back said (`Kept`, a
@@ -1320,7 +1322,7 @@ directory down to it), wherever anything goes into it, the session copies among 
 handoff's reads (`handoff.py`, below), refused where it refuses, and with `--session` the folder its checkout, and the
 carry's beside them (`carry.py`, below). Then, in this order - every read and refusal before the alias, so that a plan's
 refusal that says the alias is in place holds - the alias (`aliases.one`, written as `refresh` writes, refused where it
-is not), the editor found here (VS Code: `code` on `PATH`, its Remote - SSH extension installed through its own command
+is not), what a repository sync would carry (`repository.py`, below), the editor found here (VS Code: `code` on `PATH`, its Remote - SSH extension installed through its own command
 line where `--list-extensions` lacks it, and its settings read, never written, for what `task.allowAutomaticTasks`
 does, where VS Code itself keeps them (the person's configuration folder, `fleet/paths.py`'s `config_home`, the one
 name of `XDG_CONFIG_HOME`); Zed: each `zeditor`, then `zed`, on `PATH` asked `--version` until one says Zed, which is taken and no command after
@@ -1376,12 +1378,21 @@ refused before any of it. Then, after `code`'s own directory, its writes: `claud
 looked at first and never written through a link, nor a mirror that is one; the files the plan names, sent by `rsync`
 over the run's own `ssh` command line (`runner.options`) into its `mirror/`, said first with their size; and
 `claude_sessions_copy`, which gives each copy its four edits and writes it only while it matches the manifest's digest,
-so that a session continued on the VM is never written over. With `--session`, its checkout here is refused where it
-has changes not committed, is on no branch, or is not where its upstream on `origin` is; the VM's where it has changes
-of its own, a detached HEAD no ref holds, a `claude` running in it, or the session open there; then, after the copy,
-the VM's checkout fetches the branch from `origin` and is brought to the session's commit by fast-forward alone
-(`switch` and `merge --ff-only`, or the branch made there and set to track `origin`'s), refused where that would
-overwrite a file git does not track there or drop the VM's own commits, and the plan's Claude terminal resumes it. Every
+so that a session continued on the VM is never written over. With `--session`, once its checkout here is read, the
+repository sync's match runs (`repository.py`'s `Sync.match`, below), on the session's checkout on the VM: the sync
+carries the session's repository (`Sync.carries`) where it matched, from the session's checkout here (its top), on the
+session's branch, with a directory of `code`'s to keep it in, from no folder of the fleet's, every condition its writes
+run under that the match knows. Where it does not, the checkout here is refused where it has changes not committed, is on
+no branch, or is not where its upstream on `origin` is; the VM's where it has changes of its own, a detached HEAD no ref
+holds, a `claude` running in it, or the session open there; then, after the copy, the VM's checkout fetches the branch
+from `origin` and is brought to the session's commit by fast-forward alone (`switch` and `merge --ff-only`, or the
+branch made there and set to track `origin`'s), refused where that would overwrite a file git does not track there or
+drop the VM's own commits, and the plan's Claude terminal resumes it. Where it does, the work need not be committed or
+pushed: only the branch's being there, a `claude` running in the VM's checkout and the session open there are refused,
+the fetch and fast-forward are skipped, and the sync's apply, given no session branch, is the one thing that moves the
+VM's checkout; after the carry, a checkout there not brought onto the session's branch at its commit here ends the run,
+a failure (exit 2) that says why, before the window opens, so `claude` never resumes on a checkout nothing moved
+(`Sync.unmoved`). Every
 command on the VM is the helper, `rsync`'s server, or one of `COMMANDS`, a fixed command given its values as arguments,
 run by one function (`Handoff.on_machine`). A module that fails after the handoff wrote is a failure (exit 2) that
 says what was written, never a refusal; a helper verb that fails says so and its exit status alone, or the type of the exception
@@ -1421,6 +1432,68 @@ part arriving from the test's own Claude Code, a second run writing nothing, eac
 of its part, a file changed on the VM left, a link where the carry goes or where its mirror goes, a session left on the
 VM keeping its new prompts here, a writer's answer it cannot read said, and a missing Claude Code directory here
 carrying and removing nothing.
+
+**The repository sync: `repository.py`.** `aw code` (cards G53 to G57), with `repo_sync` on, the folder it was
+started in (`cli/started.py`'s source, `Asked.source`) and `--project` or `--session`, reads after the alias what a
+repository sync would carry from that folder to the VM's checkout of the project (with `--session` and no `--project`,
+the session's checkout, whose match the session's read made already, above), in the step `read-repo` ("read the
+repo"), and writes nothing at either end: today's `git_sync_info` run by the helper here and on the VM (`helper_here`,
+`helper_there`, [§16.10](10-guest.md)), and today's decisions, `lib/claude_vm/repo_sync.py`'s, unchanged. The two
+checkouts are matched by their origins, never by a folder's name (here any origin, on the VM a GitHub one), and a
+mismatch is one line, said only where `aw` was started in another folder than this checkout; then the files to carry
+are selected - every branch and tag, the changes not committed, with `repo_sync_ignored` the files git ignores, each
+held to the never list (tier 0), `.worktreeinclude`, `repo_sync_exclude` and, with the branches' objects estimated,
+`repo_sync_max_size`, a bound that is no size refused before anything is read. No file of the run's fleet goes: a
+source that lies in its home, its state folder or its key file is one line and nothing is read further; every file and
+link of the selection is asked whether it is one of them or lies in one, by its place (`paths.holds`, every link read
+and each folder by its identity, [§16.9](9-fleet.md), so a hard link of the key file too), and taken out and said left,
+never by a name, so a project's own `host.yml` or `machines.yml` still goes; and where one of them lies in the source,
+a commit to be sent that touches it (`git rev-list -1` of the refs, not the VM's tips, on their paths from the source)
+stops the sync in one line that names the home, as does a check that cannot be made; by name, the never list holds
+`vault-key` and `*.age`, and a file's first bytes an age file's or a line of an age identity in its first 4 KiB, in
+any case. Then, after the session copies, the step `carry-repo` ("carry the repo") carries it: the sync's directory,
+`repo-sync/<folder>` in `code`'s own (0700), made by a script that refuses a link or anything but a folder there and at
+its mirror `tree/`, and a link at its manifest; then this computer's
+branches and tags, each named in full and none named by the VM, by `git send-pack --force --stdin` (never `git push`:
+no pre-push hook, no `pushInsteadOf`) into the checkout's `refs/agent-warehouse/sent/`, a child of the run in a group
+of its own as the session copy's rsync is, over the run's own ssh line (the hop among its options), every word quoted
+for the shell git runs `GIT_SSH_COMMAND` through, with `GIT_SSH_VARIANT=ssh`, `GIT_TERMINAL_PROMPT=0` and `LC_ALL=C`,
+to `/usr/bin/git-receive-pack` at the checkout's path, held to one plain form; then the files the read chose, those of
+the changes not committed and the ignored ones,
+by the handoff's `rsync -az -r --files-from=- --itemize-changes` over the same line into the mirror, each list line
+`./<path>` (rsync takes a line that starts with `#` or `;` for a comment), never into the checkout, each still the
+plain file of the size and time the read saw, asked just before rsync and again after it, a file changed since left
+out of the apply's list, so its copy is taken out of the mirror, and said to go on the next run; then today's
+`git_sync_apply`, run there as the account, the one writer in the checkout, with its fixed list of git verbs: given
+the branches, tags, head, `--session`'s branch and upstreams, the tree (whether it may be brought, why not, and the
+changes not committed: the files modified, deleted and new and each link by its target's text), and the mirror with
+the files, each one's size and time as the read saw them (`stamps`), the ignored ones among them, and those gone or no
+longer ignored here. The changes go all or none, read against HEAD so that they arrive unstaged and `git diff HEAD`
+says the same at both ends, a file staged and never committed a new one there; none go where they hold more than
+`repo_sync_max_size`, and a new file the selection leaves stays here, said. A branch moves only while the VM added
+nothing to it, the checked-out one only with its tree by `merge --ff-only` or `reset --keep`, and only while its
+`git status` shows nothing but what the last sync wrote and still holds (the manifest's tree): a change the VM made or
+staged, even to a file the sync wrote, keeps the tree as it is, said, and NEXT STEPS' line names it; then the last
+sync's changes are taken back out first, and this computer's written over it from the mirror, never over a file the
+VM's git ignores that is not the sync's; one a worktree has never, a tag that differs is left; an ignored
+file is taken from the mirror only as the plain file the read saw, never a copy an earlier run left, and put in place
+only where the VM has no file at its path or still the sync's own (the manifest, written before any file and after),
+never at a path git tracks there or through a link, and a copy is removed only once the folder it came from says it is
+gone and only while it is still the sync's. What it did is said under
+the report's `repository` matter by `repo_sync_said`, NEXT STEPS' line `repo_sync_next`'s by the apply's `reason`, `aw`
+its program. What either step meets - a helper that cannot run, a directory for the sync's records that is not one
+plain path or is a link, a send-pack or an rsync that fails (its last words), a write the apply refuses, a file it
+left or could not write, an answer it cannot read - is said and the window opens. `tests/unit/test_aw_repo_sync.py` holds it: `tests/unit/test_repo_sync.py`'s cases
+that run no `git_sync_apply`, and the apply's of the branches, the tags and the ignored files, run again on the
+modules as the helper's scripts define them; each refusal and each thing left said on checkouts of the test's own,
+with rsync to a folder, an ignored file's every road (made, edited or tracked there, a link on its way, gone here,
+left out of a run, a list line that starts with `#` or `;`, a failed rsync, the key and age files, a fleet's home in
+the source) and a change's (a file changed, new, deleted, a link, staged and never committed, each unstaged there; a
+file the sync wrote that the VM changed or staged, an ignored file of the VM's at its path, the bound passed, a file
+changed after the read); send-pack's line through a recording ssh; and through `code.window` on F30's stand-in machine
+a branch never pushed carried and checked out, an ignored document and a change not committed arrived, with
+send-pack the one git command here that is no read, a second run that changes nothing, the VM's own commit left and
+kept for NEXT STEPS, another repository's one line with nothing written, and a VM that cannot run the read.
 
 **The sign-in queue: `login.py`, with Claude, GitHub and Tailscale in it: `signin_claude.py`, `signin_github.py`,
 `signin_tailscale.py`** (cards G12, G12a, G12b). `aw login <name>...` reaches

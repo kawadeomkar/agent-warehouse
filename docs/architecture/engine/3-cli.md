@@ -58,7 +58,36 @@ it is refused in today's sentences, and a Ctrl-C there exits 130.
 the `--set` words as typed, from after the verb; `--detach`; `--attended=1`, the agents' server's word that someone is
 at the screen with no terminal; `--detached-run`; `--emit`, a host's read's (below); and `LOG_DIR` and
 `LOG_RETENTION_DAYS`, read from the environment as today. Nothing else is read from the environment: an exported
-`RUN_LOCK` or `ATTENDED` changes nothing, and no word makes a run take no lock (16.8).
+`RUN_LOCK` or `ATTENDED` changes nothing, and no word makes a run take no lock (16.8). Its `source` is `main.py`'s,
+from where `aw` was started (below).
+
+**Where `aw` was started: `started.py`.** Before the dispatch, `main.py` reads the folder it was started in (`here`),
+which the launcher keeps through its `exec`, and never from the environment: an exported `STARTED_IN` changes nothing;
+but a run the agents' server started, whose start is the folder it names (below).
+`main.py` loads `started.py` only where `--project` or `--session` is given, so that no other run asks git anything or
+reads the folder: there a folder that is gone, or cannot be entered, refuses the run in one sentence, exit 1
+(`GONE` where it is gone; else `UNREAD`, or `UNNAMED` where no folder can be named: where `getcwd` is refused, as
+macOS's is in a folder of mode 0, `PWD` names it only where it is that folder by `stat`), and every other run, `aw help` among them, runs as it would anywhere,
+but `aw install`: its handler, which imports `started.py` itself, refuses such a folder before its run, since its step
+starts there (below). Its word is
+`tools/check started`'s, with the environment as it has it, `GIT_` variables and all, one of four (`word`): `none` for a folder in no repository, `this` in the checkout's own repository,
+`inside` in another under the checkout's folder (a worktree under `.claude/worktrees/`), else `elsewhere`; folders are
+compared by identity, never by name, and each folder's repository is git's (`rev-parse --show-toplevel`, a read no run
+starts). The word is asked only where it decides something: `code` given `--project` or `--session`, and `deploy` given
+`--project`, started by a person, whose run is handed the folder, by its real path, and its word as `RunWords.source` where the word is
+`this` or `elsewhere` (`CARRIED`), as `main`'s justfile hands `vm_repo_from` and `vm_repo_elsewhere`, and nothing for
+`none`, `inside` and every other verb (`source`). So a run started in this checkout carries it, as `just code` there
+does, with `vm_repo_elsewhere` false, and a worktree under its folder is never a source; a path that holds `{{`, `{%` or `{#` is carried as any other, since nothing renders it. The agents'
+server starts every child in the checkout, which is no person's start, and names the calling session's folder to
+`deploy`'s and `code`'s in `AGENT_WAREHOUSE_MCP_FOLDER` (`runs/detached.py`'s `FOLDER`; `cli/mcp_runs.py`'s
+`session_folder`, below). So a run the server started, known by the pipe it hands every child (`runs/detached.py`'s
+`handing`: `AGENT_WAREHOUSE_MCP_SERVER` and `AGENT_WAREHOUSE_MCP_CODE` naming an open pipe's write end, which no
+environment alone gives, where a project's settings `env` could set both variables in an agent's shell), takes its start from
+`FOLDER` in place of its own working folder, where `held` holds it again (an absolute
+path to a folder, no control character in it or in its real path), and is a run of `code` or `deploy`: there its source
+is the session's folder, as at a terminal, and a folder that cannot be entered is refused in words (`UNREAD`); with no
+such folder it has none and asks no word. A detached run takes `FOLDER` out of its environment with `SERVER`. `code` and `deploy` keep the source in their
+`Asked`, which nothing reads before the repository sync. `tests/unit/test_aw_started.py` holds it.
 
 **The dispatch: `dispatch.py`.** The handler the verb's row names, `module:function` under `claude_vm`, is imported only
 when that verb runs and called with the run's own words and then the verb's values as keyword arguments; what it returns
@@ -146,11 +175,20 @@ virtualenv's link to one, a link from outside a virtualenv, a Python copied into
 question would pass over for the checkout's own environment, since only starting the Python shows it: one whose base
 Python is there but does not start, where `aw` ends with Python's own words, and one made by hand whose link leads to a
 program that is no Python, which is run in its place. `tools/env-run --which` stays the one answer: a test holds the
-launcher to it for each other kind of Python. The checkout's own environment named by a relative path (a relative `XDG_DATA_HOME`) is the
-checkout's too, never the working folder's. A Python that cannot be run is the launcher's own sentence, never the
-shell's words for a failed `exec`, and so is a copy of the launcher outside its checkout, which finds none of its tools:
-link to it, never copy it. `install`'s one home is its function `install_env`: what `just install` does to the
-environment, a sync of a virtualenv of the person's own with `--inexact` and no download after
+launcher to it for each other kind of Python. Started in another repository, outside the checkout's folder, `python3` on
+`PATH` is that project's virtualenv and is never taken, as `tools/env-run --started=elsewhere` takes none: wherever
+`PYTHON` is unset, before `told` or `tools/env-run --which`, the launcher asks once, from the checkout's folder, where it was started (`tools/check started`), and for `elsewhere` takes `tools/env-run
+--started=elsewhere --which`'s answer, `PYTHON` or the checkout's own, never `told`'s. It asks that first, so that
+started elsewhere no `python3` on `PATH` is run at all, and `install_env` asks it before it goes to the checkout's top. There, where the checkout's own is not made yet, it is made
+only by `aw install`: any other verb is refused, exit 1, naming `PYTHON`, as `tools/env-run --started=elsewhere --bin`
+names it, since that project's virtualenv may be the one a person meant. A start it cannot read, gone or not to be
+entered, which the launcher finds itself before it asks, may be another repository's, so it is `elsewhere` there too and nothing on `PATH` runs; where the checkout's
+own is not made yet, every verb, `aw install` with them, is refused there, since `aw install`'s step starts in that
+folder, but `aw install --lock`, which starts nothing there. The checkout's own environment named by a relative path (a relative
+`XDG_DATA_HOME`) is the checkout's too, never the working folder's. A Python that cannot be run is the launcher's own
+sentence, never the shell's words for a failed `exec`, and so is a copy of the launcher outside its checkout, which
+finds none of its tools: link to it, never copy it. `install`'s one home is its function `install_env`: what `just
+install` does to the environment, a sync of a virtualenv of the person's own with `--inexact` and no download after
 `tools/stale_scripts.py`'s reinstall, or of the checkout's own exactly the lock's on the Python version `managed_python`
 names, which the `justfile`'s holds equal, a uv that made no Python there refused at once; in each sync uv
 writes the bytecode of every package in the environment, the person's own packages too, and removes nothing for it
@@ -165,7 +203,18 @@ below Python 3.13, `pyproject.toml`'s floor, is refused before `uv` starts, as t
 an interpreter below it before it imports anything of the checkout's, in the same sentence. It runs in three cases and no other: by itself, once, where the checkout's own environment does
 not exist yet, saying so on standard error before it runs the program (where `XDG_DATA_HOME` alone moved the folder
 away from the one the checkout has, it names both folders, in one sentence, before it makes another); for `aw install --lock`, which writes `uv.lock`
-and needs no environment; and for its one word of its own, `--install-env`, which `aw install`'s run passes it as a
+and needs no environment, handing `uv lock` its Python, never leaving uv to find one, since `uv lock` left to it
+starts each `python3` on `PATH` it meets, another project's virtualenv among them, wherever uv has no Python of its
+own: the one `pick` chose (`--python`; a virtualenv of the person's own below 3.13 refused first in `just install`'s
+sentence, below), else, where that is the checkout's own and not made yet, one of uv's own (`--managed-python`, where
+`uv python find --managed-python --system` finds one), else refused in one sentence: where uv has none of 3.13 or
+later, naming `uv python install 3.14`, which works with a lock a pin edited no longer matches and from any start
+(`aw install`'s `uv sync --locked` does neither), and otherwise in the find's own first line; a Python of the person's
+own that cannot be run in the sentence above. It hands `uv lock` its environment too, `UV_PROJECT_ENVIRONMENT`, the
+one that Python is or the checkout's own, and takes `UV_PYTHON` and `UV_INTERNAL__PARENT_INTERPRETER` out of uv's
+environment: uv reads the project's environment (that variable, else a `.venv` at the checkout's top) and starts it,
+and uses it where it is the Python handed; `UV_PYTHON` names a Python that wins over `--managed-python`, and the other
+a Python uv starts first beside it; so an exported one, another project's, would be started or taken; and for its one word of its own, `--install-env`, which `aw install`'s run passes it as a
 child carrying the job's marker, `AGENT_WAREHOUSE_JOB`, and which is refused, naming `aw install`, without it. It never
 installs into a virtualenv of the person's own unasked: the program names `aw install` where one lacks the packages. It
 tells the program how a person runs it again, in `AGENT_WAREHOUSE_STARTED_AS`: `aw` where `command -v aw` is this
@@ -188,12 +237,15 @@ other: in a checkout (`fleet/paths.py`'s `kind`: a `justfile` and a `.git` at th
 `runs.run` under the fleet's lock, exclusively, so it is refused, naming the run that holds it, while any run that
 changes something lives, and its job has a record and a text log (16.8). The run's one step is a child of
 `runs/children.py`, which marks it with the job's ID: the launcher by its path, under `/bin/sh`, with `--install-env`,
-and `--lock` where it was given; each line the child says is an event of the run and is said on the stream the child
-said it on (but in a detached run, whose output is its log), and the run ends as the child does, `succeeded` or `failed`
-with exit status 2. The child's process group is its own, which neither a terminal's Ctrl-C nor the ladder's first
-SIGINT (Ansible's children alone, 16.8) reaches, so the body waits on the run's `cancelled` beside it and sends its group
-SIGINT, which `uv` takes as a clean stop, then awaits its end within the grace: the run is `cancelled`, exit 130, never
-a `uv` killed in mid-sync at the grace's end. Before any job, `--version`, `--newer`, `--rollback` and `--without` are refused in one sentence:
+and `--lock` where it was given, in the folder `aw` was started in, which is refused before the run where it is gone or
+cannot be entered (`UNREAD`), so that the launcher's question of where it was
+started is the person's (`install_env` goes to the checkout's top itself); each line the child says is an event of the
+run and is said on the stream the child said it on (but in a detached run, whose output is its log), and the run ends as
+the child does, `succeeded` or `failed` with exit status 2. The child's process group is its own, which neither a
+terminal's Ctrl-C nor the ladder's first SIGINT (Ansible's children alone, 16.8) reaches, so the body waits on the run's
+`cancelled` beside it and sends its group SIGINT, which `uv` takes as a clean stop, then awaits its end within the
+grace: the run is `cancelled`, exit 130, never a `uv` killed in mid-sync at the grace's end. Before any job,
+`--version`, `--newer`, `--rollback` and `--without` are refused in one sentence:
 they are the installed program's, after 3.0 (H14, H15), and a checkout takes a newer version by `git pull` and then
 `aw install`; a checkout given `--from`, and an installed program, are the next paragraph's. It installs no Galaxy
 collection, writes nothing but what the child writes (the environment and the checkout's hook) and the run's job, and
@@ -615,7 +667,21 @@ that follows it on. Before any child starts, the refusals of today's server hold
 guard (`main` with no tracked change, unless `aw mcp --any-branch`; none for a release, a clone of its tag, told by
 its `release.json` as `fleet/paths.py`'s `kind` tells it, 16.4), a change to what the server runs, `deploy`'s names
 and its host where more than one host may take a new VM (`aw host --json --for`), `code`'s session, and `install`'s and
-`init`'s human gate. **The cap on what agents create** (`cap_refusal`): before a `deploy` that may create a VM (names
+`init`'s human gate. **Where a run carries from.** Every child starts in the checkout. `deploy`'s and `code`'s child is
+also told the calling session's folder in `AGENT_WAREHOUSE_MCP_FOLDER`: `CLAUDE_PROJECT_DIR`, which Claude Code sets to
+the folder the session runs in and a project's settings `env` cannot change, while it is an absolute path to a folder
+and neither it nor its real path holds a control character (`session_folder`, by `started.py`'s `held`): a path that
+holds `{{`, `{%` or `{#` is carried as any other, since nothing renders it. Its run carries the session's repository
+from that folder as one started there at a terminal does (16.3's `started.py`, which holds the folder again); the
+repository sync's origin match then holds the carry to that repository. Every other tool's child, and one whose folder
+is gone, relative or holds a control character, carries none. **The runs' environment.** The server's children are
+given the `PATH` `aw mcp` recorded and no `PYTHON`, and every one, `deploy` and `code` among them, runs from the
+checkout, so the launcher takes `python3` on that `PATH` where it is a virtualenv (`told`), the one the server runs on
+where `aw mcp` ran with it active, and never the checkout's own for a session in another repository;
+`aw mcp` run with another project's virtualenv active would record one that `aw install` then syncs. So `install` is
+refused before its child starts where `python3` on the recorded `PATH`, looked for from the checkout as the launcher
+looks, is a virtualenv's (a `pyvenv.cfg` above its folder) other than the one the server runs on (`--python`'s), naming
+the folder and the line to run at a terminal (`install_refusal`). **The cap on what agents create** (`cap_refusal`): before a `deploy` that may create a VM (names
 given, no `check`, `only` none or `provision`) the server reads `agents_vm_cap` (`aw settings agents_vm_cap --json`;
 default 5, and 0 is no cap, which reads nothing more) and the named host's VMs (`aw status --json --only vms`, with the
 call's `--host`, or the host `aw host --json --for` places the names on, else the current one), and counts, one by one,
@@ -640,7 +706,9 @@ the same seconds may each read the count before either run is made, a lock in th
 VM on a node that is down is not read, so it is not counted until the node is back; another computer's runs under way
 are not in this state folder; and the cap guards the tools alone: an agent with a shell runs `aw deploy` as the person.
 `tests/unit/test_aw_mcp_jobs.py` holds it against a stand-in `aw` that is the program's own main
-with each changing verb's handler a scripted run through `runs.run`.
+with each changing verb's handler a scripted run through `runs.run`, which notes the folder it started in, the folder it
+was told and the source its run was given; `tests/unit/test_aw_started.py` runs the launcher itself, as the server
+starts it, with `python3` on `PATH` a virtualenv's and no environment of the checkout's own.
 
 **The two gates: `destroy` and `settings_set`.** Today's two gates, over the program (`mcp/confirm.py`'s code and
 messages, `mcp/server.py`'s `client_refusal`, `answered` and `Typed`, reused as they are). `destroy`, `settings_set`,

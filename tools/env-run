@@ -71,7 +71,7 @@ if [ -z "$bin" ]; then
     echo "error: this checkout has no Python environment yet. Run: just install" >&2
     [ "${1:-}" != --bin ] || echo "(it makes one with uv, in $managed; or set PYTHON to a virtualenv of your own)" >&2
     # The one python3 is was not looked at: name it, so a person with an environment of their own knows to say so.
-    [ "$started" != elsewhere ] || echo "just was started in another repository, so the virtualenv on PATH, which is that project's, is not taken: set PYTHON to this project's, as in alias aw='just --justfile <this checkout>/justfile PYTHON=<it>/bin/python'" >&2
+    [ "$started" != elsewhere ] || echo "just was started in another repository, so the virtualenv on PATH, which is that project's, is not taken: set PYTHON to this project's, as in alias warehouse='just --justfile <this checkout>/justfile PYTHON=<it>/bin/python'" >&2
   elif [ "${1:-}" = --bin ]; then
     # The scripts directory of a Python that is no virtualenv's would be
     # /usr/local/bin or the like, where a system-wide Ansible lives.

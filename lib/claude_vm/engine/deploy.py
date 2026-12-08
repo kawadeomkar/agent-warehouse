@@ -56,13 +56,18 @@ SIGN_INS = "claude"
 UNBUILT = "No golden template is built: {why}"
 UNTENDED = "The golden templates could not be looked after, which changes none of this deploy's VMs: {why}"
 SKIPPED = "The sign-ins were skipped, since {why}; to sign in later: {line}"
+NO_WINDOW = (
+    "error: --project is the folder the editor's window opens at the end of the deploy, and deploy_code is false, so"
+    " this deploy opens none. Leave --project out, or open the folder afterwards with {code}."
+)
 
 
 @dataclasses.dataclass(frozen=True)
 class Asked:
     """What a deploy asks, read before its run: the stage (None: the chain), the VMs chosen, provision's and
     configure's plans, whether a person is at the terminal or the agents' server says one is at the screen, --take-over,
-    the settings --set gave by name, and --check."""
+    the settings --set gave by name, --check, --project's folder for the window, and the folder a repository sync
+    carries from and its word (cli/started.py's source)."""
 
     stage: str | None
     chosen: tuple[str, ...]
@@ -73,6 +78,8 @@ class Asked:
     take_over: bool = False
     given: tuple[str, ...] = ()
     check: bool = False
+    project: str = ""
+    source: tuple[str, str] | None = None
 
 
 def _refused(sentence: str) -> int:
@@ -137,16 +144,23 @@ def _listed(words: Sequence[str]) -> str:
     return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
 
 
-def opening(names: Sequence[str], settings: Mapping[str, object], secrets: Mapping[str, object], sign_in: bool) -> str:
+def opening(
+    names: Sequence[str],
+    settings: Mapping[str, object],
+    secrets: Mapping[str, object],
+    sign_in: bool,
+    project: str = "",
+) -> str:
     """What the chain says once its template is settled, before the minutes of configuring (§16.4): the VMs, the
-    sign-ins that open a page where it signs in, the editor where it opens one VM, and that it waits there."""
+    sign-ins that open a page where it signs in, the editor where it opens one VM, on project where one is given, and
+    that it waits there."""
     asked = pages(settings, secrets) if sign_in else ()
     text = f"Then provisioning and configuring {_listed(names)}, which takes several minutes"
     if asked:
         text += f", then signing in to {_listed(asked)}"
     editor = code.EDITORS.get(str(settings.get("editor") or ""), {}).get("name")
     if settings.get("deploy_code") is True and len(names) == 1 and editor:
-        text += f", and opening {names[0]} in {editor}"
+        text += f", and opening {f'{project} on ' if project else ''}{names[0]} in {editor}"
     if not asked:
         return f"{text}."
     each = "Each sign-in" if len(asked) * len(names) > 1 else "The sign-in"
@@ -271,7 +285,7 @@ async def chain(ctx: Context, host: fleet.Host, asked: Asked) -> int:
     sign_in = signing(settings, asked)
     kept = Kept()
     ctx.job.listen(kept)
-    report.say(ctx, None, "vm", opening(asked.chosen, settings, host.secrets, sign_in), "")
+    report.say(ctx, None, "vm", opening(asked.chosen, settings, host.secrets, sign_in, asked.project), "")
     choices: list[golden.Choice] = []
     made = await create.provisioned(ctx, host, asked.chosen, asked.plan, route=route, choices=choices)
     going = [name for name, ended in made.items() if ended == create.PROVISIONED]
@@ -290,7 +304,9 @@ async def chain(ctx: Context, host: fleet.Host, asked: Asked) -> int:
     opened = [name for name, ended in made.items() if ended != create.FAILED and name not in going]
     opened += [each.name for each in configured if each.ok]
     if settings.get("deploy_code") is True and len(asked.chosen) == 1 and opened:
-        window = code.Asked(name=opened[0], take_over=asked.take_over, given=asked.given)
+        window = code.Asked(
+            name=opened[0], project=asked.project, take_over=asked.take_over, given=asked.given, source=asked.source
+        )
         await code.window(ctx, host, window, in_deploy=True, route=route)
     elif settings.get("deploy_code") is True and len(asked.chosen) > 1 and ready and editor:
         _windows(ctx, host, ready, str(editor), len(asked.chosen))
@@ -389,6 +405,12 @@ def deploy(run: Any, **values: object) -> int:
         chosen = names
     else:
         chosen = names or (str(settings["vm_default_name"].value),)
+    project = str(values.get("project") or "")
+    if project and settings["deploy_code"].value is not True:
+        host = {"host": values["host"]} if values.get("host") else {}
+        flag = None if host else host_name if many else ""
+        opens = Line("code", {"name": chosen[0], "project": project, **host}, host_flag=flag)
+        return _refused(said(NO_WINDOW, {"code": opens}))
     away = getattr(run, "detached_run", False) is True
     starter = detached.starter() if away else {"kind": "terminal"}
     plan = create.Plan(
@@ -409,6 +431,8 @@ def deploy(run: Any, **values: object) -> int:
         take_over=values.get("take_over") is True,
         given=claims.given({"set": list(words)}),
         check=check,
+        project=project,
+        source=getattr(run, "source", None),
     )
     verbosity = getattr(run, "verbosity", 0)
     title = line("deploy", values, refused=True, host_flag=None if values.get("host") else host_name if many else "")

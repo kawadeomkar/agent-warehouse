@@ -54,14 +54,14 @@ not open keep `--project`.
 `just` can be run from any folder outside this checkout, by naming the justfile: an alias does it once,
 
 ```bash
-alias aw='just --justfile ~/agent-warehouse/justfile'
-cd ~/code/my-app && aw deploy app --project my-app
+alias warehouse='just --justfile ~/agent-warehouse/justfile'
+cd ~/code/my-app && warehouse deploy app --project my-app
 ```
 
 There, the virtualenv `python3` is on `PATH` is that project's, not this one's, so it is never taken: the run uses
 `PYTHON` when it is set, and otherwise this checkout's own environment, which `just install` makes. If you keep this
 project's tools in a virtualenv of your own, name it in the alias:
-`alias aw='just --justfile ~/agent-warehouse/justfile PYTHON=<it>/bin/python'`. Only a folder inside this checkout
+`alias warehouse='just --justfile ~/agent-warehouse/justfile PYTHON=<it>/bin/python'`. Only a folder inside this checkout
 whose repository is another - a worktree under `.claude/worktrees/` - is refused, as it always was: `just` would find
 this justfile above it by accident ([§15.3](../architecture/decisions.md#153-the-command-line-is-just-not-make)).
 

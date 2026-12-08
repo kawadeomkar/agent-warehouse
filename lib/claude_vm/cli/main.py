@@ -26,6 +26,7 @@ Standard library only, and the modules of cli/, schema/ and fleet/paths.py, and 
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import sys
 from pathlib import Path
@@ -78,8 +79,11 @@ def main(argv: list[str]) -> int:
             # Ctrl-C at deploy's question, before anything ran: ended as today's recipe is, with nothing more said.
             return EXITS["cancelled"]
         run, values = before.run_words(reading.before, values, os.environ)
+        sourced = _sourced(verb.name, values, run, checkout(program))
+        if sourced is None:
+            return EXITS["refused"]
         dispatch.started_from(program)
-        return dispatch.dispatch(checkout(program), verb, run, values)
+        return dispatch.dispatch(checkout(program), verb, sourced, values)
     except parse.Refused as refused:
         print(refused.sentence, file=sys.stderr)
         return EXITS["refused"]
@@ -95,6 +99,21 @@ def main(argv: list[str]) -> int:
             raise
         print(sentence, file=sys.stderr)
         return EXITS["refused"]
+
+
+def _sourced(verb: str, values: dict[str, object], run: before.RunWords, root: Path) -> before.RunWords | None:
+    """run with what a repository sync carries from, cli/started.py's source, loaded only where a value it reads is
+    given (--project, --session); None, said, where aw's start cannot be read."""
+    if not any(values.get(option) for option in ("project", "session")):
+        return run
+    from claude_vm.cli import started
+
+    try:
+        source = started.source(verb, values, started.here(os.environ), root, os.environ)
+    except started.Unread as unread:
+        print(started.said(unread), file=sys.stderr)
+        return None
+    return dataclasses.replace(run, source=source)
 
 
 def _held(error: BaseException) -> str | None:

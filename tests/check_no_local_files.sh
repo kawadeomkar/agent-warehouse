@@ -45,6 +45,10 @@ patterns=(
   # computer's own settings and the state of its runs, which name every machine
   # by address. At any depth, as .gitignore has it.
   '(^|/)\.aw/'
+  # The new engine's key and its encrypted files, wherever a fleet's home lies:
+  # the key that opens the vault, by its name, and any age file (vault.age).
+  '(^|/)vault-key$'
+  '\.age$'
   # The certificate just init trusts the Proxmox API's by, beside each host's
   # hosts.yml: it names the host and its address.
   '(^|/)proxmox-trust\.pem$'

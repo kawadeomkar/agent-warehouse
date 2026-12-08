@@ -272,6 +272,35 @@ def _same(a: Path, b: Path) -> bool:
     return inside(a, b) and inside(b, a)
 
 
+def _fleet_s(where: Home) -> tuple[Path, Path, Path]:
+    return where.root, where.state, where.key_file
+
+
+def holds(where: Home, path: str | os.PathLike[str]) -> bool:
+    """Whether path is the fleet's own by its place: in its home or its state folder, or its key file, as inside says
+    (every link read, each folder by its identity). It only reads."""
+    return any(inside(path, place) for place in _fleet_s(where))
+
+
+def lies_in(where: Home, folder: str | os.PathLike[str]) -> bool:
+    """Whether a place of the fleet's own (its home, its state folder, its key file) is folder or lies beneath it, as
+    inside says. It only reads."""
+    return any(inside(place, folder) for place in _fleet_s(where))
+
+
+def paths_in(where: Home, folder: str | os.PathLike[str]) -> list[str] | None:
+    """The places of the fleet's own that lie in folder (lies_in), each by its path from folder with every link read;
+    None where one lies in it by its identity alone, as through a bind mount. It only reads."""
+    real, found = os.path.realpath(folder), list[str]()
+    for place in _fleet_s(where):
+        if inside(place, folder):
+            relative = os.path.relpath(os.path.realpath(place), real)
+            if relative == os.pardir or relative.startswith(os.pardir + os.sep):
+                return None
+            found.append(relative)
+    return found
+
+
 def another_home(path: str | os.PathLike[str], where: Home, environ: Mapping[str, str] | None = None) -> Path | None:
     """The folder of another home's that path lies in, by `inside`: the installed program's config, state or data
     folder, where it is not where's own. The deepest of those and where's root, state folder and key's folder that holds

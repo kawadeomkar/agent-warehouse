@@ -105,7 +105,7 @@ def failure(result: runner.Result) -> str:
         said = _said(result.said)
         return f"exit {result.status}" + (f": {said}" if said else "")
     if isinstance(result, runner.Unreachable):
-        return "the machine was not reached (ssh's exit 255)"
+        return runner.unreached(result, "the machine was not reached (ssh's exit 255)")
     if isinstance(result, runner.TimedOut):
         return "it took longer than its time"
     if isinstance(result, runner.Silent):
@@ -399,7 +399,10 @@ async def settle(ctx: Context, want: Wanted, found: Found) -> Found:
     for attempt in range(SETTLE_SECONDS + 1):
         result = await run(ctx, STATUS)
         if isinstance(result, runner.Unreachable):
-            raise Failed(f"{want.name} was not reached while Tailscale's state was read: {failure(result)}")
+            raise Failed(
+                f"{want.name} was not reached, or its connection was lost, while Tailscale's state was read:"
+                f" {failure(result)}"
+            )
         up = False
         state = {}
         if isinstance(result, runner.Done):

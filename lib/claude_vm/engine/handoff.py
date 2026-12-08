@@ -272,9 +272,9 @@ class Handoff:
         )
         if not self.session:
             return ""
-        return await self._openable(root)
+        return await self._openable(root, files_dir)
 
-    async def _openable(self, root: str) -> str:
+    async def _openable(self, root: str, files_dir: str) -> str:
         entry = self.plan["session"]
         if entry.get("problem"):
             raise Stopped(plain_text(entry["problem"]))
@@ -282,25 +282,18 @@ class Handoff:
         here = (await self.helper_here("git_checkouts_info", {"paths": [entry["dir"]], "status": True,
                                                               "branch": branch}))["checkouts"][0]  # fmt: skip
         top = here.get("toplevel", "")
-        if not here.get("clean"):
+        sync = self.opening.repository
+        await sync.match(str(entry["checkout"]), root, files_dir)
+        carried = sync.carries(str(top), branch)
+        if not here.get("clean") and not carried:
             raise Stopped(
                 f"{top} has changes that are not committed, which {vm} would not see. Commit them (or stash them),"
                 " push, and run this again."
             )
         if not here.get("branch_head"):
             raise Stopped(f"The branch session {self.session} last ran on, {branch}, is not in {top} any more.")
-        if not here.get("upstream_remote"):
-            raise Stopped(f"{branch} in {top} has never been pushed: git push -u origin {branch}, then run this again.")
-        if here.get("upstream_remote") != "origin":
-            raise Stopped(
-                f"{branch} in {top} tracks a branch of {here['upstream_remote']}, not of origin, which is what {vm}"
-                " fetches from."
-            )
-        if here.get("upstream_head") != here.get("branch_head"):
-            raise Stopped(
-                f"{branch} in {top} is not where origin/{here.get('upstream_branch')} is here: push it (or pull), then"
-                " run this again."
-            )
+        if not carried:
+            _pushed(here, branch, top, vm)
         self.commit, self.upstream = str(here["branch_head"]), str(here.get("upstream_branch") or "")
         asked = {"paths": [entry["checkout"]], "status": True, "branch": branch, "busy": True}
         self.git_there = (await self.helper_there("git_checkouts_info", asked, READING))["checkouts"][0]
@@ -315,12 +308,12 @@ class Handoff:
                 f"Session {self.session} is open on {vm} (claude, pid {opened}). Exit it there first: a session"
                 " continues in one place at a time."
             )
-        if not there.get("clean"):
+        if not there.get("clean") and not carried:
             raise Stopped(
                 f"{path} on {vm} has changes of its own. Commit, push or discard them there, then run this again: code"
                 " moves a checkout only when nothing in it would be lost."
             )
-        if not there.get("head_kept"):
+        if not there.get("head_kept") and not carried:
             raise Stopped(
                 f"{path} on {vm} is on a detached HEAD at {str(there.get('head', ''))[:12]}, which no branch,"
                 " remote-tracking branch or tag holds, so moving it would lose that commit. Make a branch of it there"
@@ -375,11 +368,14 @@ class Handoff:
         self.copied = await self.helper_there("claude_sessions_copy", asked, READING, written)
         if self.session:
             self._copied_or_refused()
-            await self.forward()
+            if not self.opening.repository.session_carried:
+                await self.forward()
 
-    async def rsync(self, files: Sequence[str], source: str = "", mirror: str = "") -> tuple[int, str]:
+    async def rsync(
+        self, files: Sequence[str], source: str = "", mirror: str = "", lines: bool = False
+    ) -> tuple[int, str]:
         """files, under source (this computer's projects folder), sent into mirror (the sessions' on the VM) over the
-        run's own ssh line: rsync's exit status and what it said."""
+        run's own ssh line: rsync's exit status and what it said, in one line, or with lines line by line."""
         import asyncio
 
         from ..runs import children
@@ -405,7 +401,8 @@ class Handoff:
         except BaseException:
             runner._kill(process)
             raise
-        return int(process.returncode or 0), one_line(plain_text(err.decode(errors="replace")), None)
+        said = plain_text(err.decode(errors="replace"))
+        return int(process.returncode or 0), said.strip() if lines else one_line(said, None)
 
     def _copied_or_refused(self) -> None:
         copied, vm, sid = self.copied, self.vm_name, self.session
@@ -601,6 +598,22 @@ class Handoff:
                 " next code copies them."
             )
         return text + " claude_sessions_sync: false turns the copying off."
+
+
+def _pushed(here: Mapping[str, Any], branch: str, top: str, vm: str) -> None:
+    """Stopped where branch in top, --session's checkout here, is not pushed to origin as it is here."""
+    if not here.get("upstream_remote"):
+        raise Stopped(f"{branch} in {top} has never been pushed: git push -u origin {branch}, then run this again.")
+    if here.get("upstream_remote") != "origin":
+        raise Stopped(
+            f"{branch} in {top} tracks a branch of {here['upstream_remote']}, not of origin, which is what {vm}"
+            " fetches from."
+        )
+    if here.get("upstream_head") != here.get("branch_head"):
+        raise Stopped(
+            f"{branch} in {top} is not where origin/{here.get('upstream_branch')} is here: push it (or pull), then"
+            " run this again."
+        )
 
 
 def on(settings: Mapping[str, object], session: str) -> bool:
