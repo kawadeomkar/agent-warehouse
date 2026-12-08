@@ -436,3 +436,11 @@ def test_a_gated_tool_s_line_for_a_terminal_names_a_host_only_where_one_was_give
     """X66's fault 2: destroy's refusal ended aw destroy ag2 --host= where no host was given, which a person would not
     type; settings_set's line repeats the host the call gave, and a reset's says --reset, as the call asked."""
     assert _said(line) == said
+
+
+# Carried from test_mcp_confirm.py (K14): a code a person reads off a dialog and types holds no 0, 1, I, L or O.
+def test_the_code_changes_with_what_is_asked_and_reads_unambiguously() -> None:
+    first, second = confirm.code("destroy", "alpha"), confirm.code("destroy", "beta")
+    assert first != second and first == confirm.code("destroy", "alpha")
+    assert len(first) == 4 and not set(first) & set("01IOL") and set(first) <= set(confirm.ALPHABET)
+    assert not set(confirm.ALPHABET) & set("01IOL")

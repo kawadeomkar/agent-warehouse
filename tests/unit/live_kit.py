@@ -153,18 +153,14 @@ def resize(master: int, screen: VT, cols: int, rows: int) -> None:
     screen.resize(cols, rows)
 
 
-def at_a_terminal(
-    argv, root, env, *, cols=100, rows=30, prompts=None, answers=None, interrupt=None, at=None, act=None, timeout=120
-) -> Ran:
+def at_a_terminal(argv, root, env, *, cols=100, rows=30, prompts=None, answers=None, act=None, timeout=120) -> Ran:
     """argv at a pseudo-terminal of cols and rows, read back by a VT.
 
     prompts maps a pause's text to the keys typed once it has the terminal (typed again after two seconds if pause
     had not yet taken them); answers maps a vars_prompt's text, which reads a line, to the keys typed once it shows;
-    interrupt sends Ctrl-C once the title says it; at, (words of the title, bytes typed or
-    a new (cols, rows)), is done once the title says them; act(chunk, output, master, process, screen) does anything
-    else after each read."""
+    act(chunk, output, master, process, screen) does anything else after each read."""
     screen = VT(cols, rows)
-    state = {"typed": {}, "answered": set(), "interrupt": interrupt, "at": at}
+    state = {"typed": {}, "answered": set()}
 
     def drive(chunk, output, master, process):
         screen.feed(chunk)
@@ -181,16 +177,6 @@ def at_a_terminal(
             if text not in state["answered"] and text.encode() in output:
                 state["answered"].add(text)
                 os.write(master, keys)
-        title = screen.titles[-1] if screen.titles else ""
-        if state["interrupt"] and state["interrupt"] in title:
-            state["interrupt"] = None
-            os.write(master, b"\x03")
-        if state["at"] and state["at"][0] in title:
-            then, state["at"] = state["at"][1], None
-            if isinstance(then, bytes):
-                os.write(master, then)
-            else:
-                resize(master, screen, *then)
         if act is not None:
             act(chunk, output, master, process, screen)
 

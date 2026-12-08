@@ -423,7 +423,7 @@ def destroy(run: Any, **values: object) -> int:
             verbosity=verbosity if isinstance(verbosity, int) else 0,
             cancelled=ctx.cancelled,
             title=title,
-            host=host_name,
+            host=host_name if many else "",
         )
         try:
             host = await asyncio.to_thread(fleet.open_for_run, home, reached, words, environ, aside=view.aside)

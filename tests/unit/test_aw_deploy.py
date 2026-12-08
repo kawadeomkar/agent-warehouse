@@ -22,6 +22,7 @@ and no window; a template to build with no terminal and no way to build it refus
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import contextlib
 import dataclasses
@@ -48,7 +49,20 @@ from test_aw_destroy import CSI
 from test_aw_login import OFF as LOGIN_OFF
 from test_aw_login import _native
 
-from claude_vm.engine import aliases, claims, code, configure, create, deploy, fleet, golden, login, routes, template
+from claude_vm.engine import (
+    aliases,
+    claims,
+    code,
+    configure,
+    create,
+    deploy,
+    destroy,
+    fleet,
+    golden,
+    login,
+    routes,
+    template,
+)
 from claude_vm.fleet import hosts, paths
 from claude_vm.hosts.model import Request
 from claude_vm.pve import record as block
@@ -818,6 +832,78 @@ def test_a_project_where_deploy_code_is_off_is_refused_before_the_run_and_kept_w
     with pytest.raises(LookupError, match="kept"):
         deploy.deploy(run, names=["alpha"], project="demo")
     assert [(each.chosen, each.project, each.source) for each in kept] == [(("alpha",), "demo", SOURCE)]
+
+
+def _calls(node: ast.AST, owner: str, attr: str) -> list[ast.Call]:
+    """The calls in node of owner.attr, or of asyncio.to_thread with owner.attr, its arguments then the function's."""
+    found = []
+    for call in ast.walk(node):
+        if not isinstance(call, ast.Call):
+            continue
+        func, args = call.func, call.args
+        if isinstance(func, ast.Attribute) and func.attr == "to_thread" and args:
+            func, args = args[0], args[1:]
+        if isinstance(func, ast.Attribute) and func.attr == attr and ast.unparse(func.value) == owner:
+            found.append(ast.Call(func, list(args), call.keywords))
+    return found
+
+
+@pytest.mark.parametrize("many", [False, True], ids=["one host", "two hosts"])
+def test_a_run_resolves_its_host_once_hands_it_on_and_says_it_beside_the_title_only_with_two_hosts(
+    tmp_path, monkeypatch, many: bool
+) -> None:
+    # 2.x's test_hosts.py held both of a recipe (K14 removed it); here, aw's. A second resolution inside a run could
+    # land on another host once the current one changed, and the header names the host beside the title only where the
+    # fleet has more than one (runs/view.py).
+    from claude_vm import runs
+    from claude_vm.runs import detached, live, locks, model, textlog
+    from claude_vm.runs.view import View
+
+    reached = SimpleNamespace(host=SimpleNamespace(name="lab"), notes=())
+    asked, opened, views = [], [], []
+    monkeypatch.setattr(paths, "home", lambda root, environ: SimpleNamespace(root=tmp_path, state=tmp_path))
+    monkeypatch.setattr(hosts, "Layout", lambda home, environ: SimpleNamespace(many=lambda: many))
+    monkeypatch.setattr(hosts, "reach", lambda layout, request: asked.append(request) or reached)
+    monkeypatch.setattr(deploy.overrides, "run_values", lambda words, **given: {})
+    settings = {"vm_default_name": SimpleNamespace(value="alpha")}
+    monkeypatch.setattr(deploy.overrides, "resolve", lambda *given, **more: settings)
+    settings[golden.SETTING] = settings["run_lock"] = settings["run_detached_limit"] = SimpleNamespace(value=False)
+    monkeypatch.setattr(locks, "policy_of", lambda value: None)
+    monkeypatch.setattr(detached, "limit_of", lambda value: None)
+    monkeypatch.setattr(textlog, "logs", lambda *given, **more: None)
+    monkeypatch.setattr(fleet, "key_ready", lambda *given: None)
+    monkeypatch.setattr(runs, "Draft", lambda *given, **more: None)
+    monkeypatch.setattr(runs, "run", lambda draft, body: asyncio.run(body(SimpleNamespace(job=None, cancelled=None))))
+
+    class Seen:
+        def __init__(self, job: object, declared: object, **given: object) -> None:
+            views.append((declared, given))
+            self.aside = None
+
+    def opening(home: object, given: object, *rest: object, **more: object) -> None:
+        opened.append(given)
+        raise fleet.Refused("opened")
+
+    monkeypatch.setattr(live, "Live", Seen)
+    monkeypatch.setattr(fleet, "open_for_run", opening)
+    assert deploy.deploy(SimpleNamespace(set=()), names=["alpha"]) == EXITS["refused"]
+    assert len(asked) == 1 and opened == [reached], (asked, opened)
+    ((declared, given),) = views
+    header = View(model.Run(declared, 0.0, ("alpha",)), started_at=0.0, title=given["title"], host=given["host"])
+    first = header.frame(0.0, 120, 20, "|", color=False)[0]
+    said = rf"agent-warehouse  {re.escape(given['title'])}{' · lab' if many else ''} · started \d\d:\d\d"
+    assert re.match(said, first), first
+    # Every verb that runs on one host does as deploy does: one resolution, handed to the host it opens, and the host
+    # said beside the title only with more than one.
+    for module in (deploy, login, code, destroy):
+        tree = ast.parse(Path(module.__file__).read_text())  # type: ignore[arg-type]
+        (handler,) = [each for each in tree.body if _calls(each, "hosts", "reach")]
+        assert len(_calls(handler, "hosts", "reach")) == 1, module.__name__
+        assert [ast.unparse(each.args[1]) for each in _calls(handler, "fleet", "open_for_run")] == ["reached"]
+        (view,) = _calls(handler, "live", "Live")
+        assert [ast.unparse(each.value) for each in view.keywords if each.arg == "host"] == [
+            "host_name if many else ''"
+        ], module.__name__
 
 
 # ---------------------------------------------------------------- through tools/aw, against the fake ----

@@ -36,8 +36,9 @@ from test_aw_host_verb import PROMISED_KEYS
 
 from claude_vm.cli import mcp_backend, mcp_serve
 from claude_vm.fleet import paths, vaultkey
+from claude_vm.mcp import checkout as checkout_state
 from claude_vm.mcp import environment, server
-from claude_vm.mcp.results import NOTE, json_result
+from claude_vm.mcp.results import NOTE, WARNINGS, json_result
 from claude_vm.mcp.server import HOSTS_KEEP, LOG_NAME, Server
 from claude_vm.runs import listing, textlog
 from claude_vm.schema import printer
@@ -211,22 +212,25 @@ def world(tmp_path: Path) -> dict:
     }
 
 
-def _today(world: dict) -> list[str]:
-    """The arguments today's just mcp writes."""
+def _shared(world: dict) -> list[str]:
+    """The arguments aw mcp writes that today's just mcp wrote too."""
     return [
         f"--checkout={world['checkout']}",
         f"--python={sys.executable}",
-        f"--just={world['just']}",
-        f"--uv={world['uv']}",
         f"--path={world['path']}",
         f"--home={world['home']}",
     ]
 
 
+def _today(world: dict) -> list[str]:
+    """The arguments today's just mcp writes: the shared ones, and the just and the uv it ran with."""
+    return [*_shared(world), f"--just={world['just']}", f"--uv={world['uv']}"]
+
+
 def _args(world: dict, *, key: bool = True, **extra: str) -> list[str]:
     own = [f"--program={world['program']}", f"--fleet-home={world['fleet']}", f"--state={world['state']}"]
     own += [f"--vault-key-file={world['key']}"] if key else []
-    return _today(world) + own + [f"--{name.replace('_', '-')}={value}" for name, value in extra.items()]
+    return _shared(world) + own + [f"--{name.replace('_', '-')}={value}" for name, value in extra.items()]
 
 
 def _env(world: dict, extra: dict[str, str] | None = None) -> dict[str, str]:
@@ -483,15 +487,16 @@ def test_the_server_never_exits_early_and_answers_each_call_with_why(world, tmp_
     _never_reached(world)
 
 
-@pytest.mark.parametrize("changed", ["justfile", "lib/claude_vm/module.py"])
-def test_a_change_to_what_the_server_runs_makes_every_read_and_run_say_restart(world, changed) -> None:
+# Its package changed: since the flip the justfile is no tool's, and a change to it alone is none (review 393, L3; the
+# carried test_what_the_server_runs_is_read_from_its_files_alone holds that).
+def test_a_change_to_what_the_server_runs_makes_every_read_and_run_say_restart(world) -> None:
     async def calls() -> list:
         from mcp import Client, StdioServerParameters
         from mcp_types import Implementation
 
         command = [sys.executable, "-I", str(SERVER), *_args(world)]
         params = StdioServerParameters(command=command[0], args=command[1:], env=_env(world))
-        path = world["checkout"] / changed
+        path = world["checkout"] / "lib" / "claude_vm" / "module.py"
         reads = [("status", {}), ("settings", {}), ("hosts", {}), ("logs", {}), ("log", {"job": JOB})]
         # Review 119, 2: and each run tool, before anything starts.
         reads += [("deploy", {"names": ["alpha"]}), ("login", {"names": ["alpha"]}), ("code", {"name": "alpha"})]
@@ -712,3 +717,58 @@ def test_the_reused_server_reads_nothing_of_its_environment_but_through_the_allo
     assert readers == ["environment.py", "server.py"]
     source = (package / "server.py").read_text()
     assert source.count("os.environ") == 1 and "os.environ" in inspect.getsource(server.main)
+    # The live entry tools/mcp calls, cli/mcp_serve.py's main, is likewise the one reader of the server it builds.
+    cli = REPO / "lib" / "claude_vm" / "cli"
+    live = sorted(p.name for p in cli.glob("mcp_*.py") if "os.environ" in p.read_text())
+    assert live == ["mcp_serve.py"] and (REPO / "tools" / "mcp").read_text().count("os.environ") == 0
+    assert mcp_serve.__file__ and Path(mcp_serve.__file__).read_text().count("os.environ") == 1
+    assert "dict(os.environ)" in inspect.getsource(mcp_serve.main)
+
+
+# Carried from test_mcp_tools.py (K14): every Claude Code session on the machine carries them.
+def test_the_instructions_stay_short():
+    assert len(server.INSTRUCTIONS) < 800 and len(mcp_serve.INSTRUCTIONS) < 800
+
+
+# Carried from test_mcp_server.py (K14).
+def test_a_warning_is_plain_short_and_survives_a_report_cut_to_fit():
+    big = {"exit": 0, "vms": ["x" * 50_000]}
+    cut = json_result(big, "on main at abc", ("exit",), "name one", "\x1b[33mwarning: no vpn\x1b[0m\n")
+    assert cut["warnings"] == "warning: no vpn" and cut["exit"] == 0 and "vms" not in cut
+    # A kept key too big to keep: the short form, with the warning still in it.
+    short = json_result(big, "on main at abc", ("vms",), "name one", "warning: no vpn")
+    assert short["warnings"] == "warning: no vpn" and "vms" not in short and "cut" in short
+    long = json_result({"exit": 0}, "on main at abc", ("exit",), "name one", "w" * 50_000)
+    assert len(long["warnings"]) <= WARNINGS and "cut from the middle" in long["warnings"]
+    assert "warnings" not in json_result({"exit": 0}, "on main at abc", ("exit",), "name one", " \n")
+
+
+# Carried from test_mcp_server.py (K14), the justfile now among what the server does not run (review 393, L3).
+def test_what_the_server_runs_is_read_from_its_files_alone(tmp_path):
+    # A checkout under a dot-folder of its own, as a worktree in .claude/worktrees/ is.
+    root = tmp_path / ".claude" / "worktrees" / "checkout"
+    for name, text in (("justfile", "set shell := ['bash']\n"), ("tools/mcp", "#!/usr/bin/env python3\n")):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    module = root / "lib" / "claude_vm" / "mcp" / "jobs.py"
+    module.parent.mkdir(parents=True)
+    module.write_text("STATE = 1\n")
+    at_start = checkout_state.code(root)
+    module.write_text("STATE = 2\n")
+    assert checkout_state.code(root) != at_start
+    module.write_text("STATE = 1\n")
+    assert checkout_state.code(root) == at_start
+    # A module added, or one renamed, is a change too.
+    module.rename(module.with_name("job.py"))
+    assert checkout_state.code(root) != at_start
+    module.with_name("job.py").rename(module)
+    # Python's caches, a dot-name - Finder's, an editor's swap file - and anything outside what the server runs are not.
+    (module.parent / "__pycache__").mkdir()
+    (module.parent / "__pycache__" / "jobs.cpython-313.pyc").write_bytes(b"\0")
+    (root / "lib" / "claude_vm" / ".DS_Store").write_bytes(b"\0\0\0\1Bud1")
+    (module.parent / ".jobs.py.swp").write_bytes(b"b0VIM 9.1")
+    (root / "docs").mkdir()
+    (root / "docs" / "agents.md").write_text("A page.\n")
+    (root / "tools" / "host").write_text("#!/usr/bin/env python3\n")
+    (root / "justfile").write_text("set shell := ['bash', '-cu']\n")
+    assert checkout_state.code(root) == at_start
