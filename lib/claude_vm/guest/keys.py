@@ -27,8 +27,10 @@ the run may be using; and a fingerprint that matches no line. What ssh offers is
 `~/.ssh/config`), whose `identityagent` (a path, `${VAR}`, ssh's older `$VAR`, else the run's `SSH_AUTH_SOCK`) is asked
 for its keys over the agent protocol, and whose every `identityfile` is read by its public half (`<file>.pub`, or the
 file itself where it is one). An identity file that is there but whose public half cannot be read, one named with a
-token this module does not expand, and a `pkcs11provider`, whose token's keys this run cannot list, refuse the key too:
-this run cannot tell it is not the one in use (`offered_by`).
+token this module does not expand, a `pkcs11provider`, whose token's keys this run cannot list, and an agent that is
+there but does not list its keys within `AGENT_SECONDS` (silent, a failure, an answer malformed; `agent_keys`), refuse
+the key too: this run cannot tell it is not the one in use (`offered_by`). Nothing listening at the socket is no agent,
+as it is to ssh.
 
 Standard library only; asyncio, socket and layer1 are imported inside the functions that need them.
 """
@@ -38,9 +40,11 @@ from __future__ import annotations
 import base64
 import binascii
 import dataclasses
+import errno
 import hashlib
 import re
 import struct
+import time
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -76,6 +80,8 @@ RSA_SHA2 = frozenset({"rsa-sha2-256", "rsa-sha2-512"})
 # The agent protocol's request of its identities, and its answer's type.
 AGENT_REQUEST = 11
 AGENT_ANSWER = 12
+AGENT_FAILURE = 5
+NO_AGENT = frozenset({errno.ENOENT, errno.ENOTDIR, errno.ECONNREFUSED, errno.ENOTSOCK})
 
 # A key's type and its base64, as authorized_keys gives them (common_ssh_key_pattern's two groups); sshd also reads an
 # RSA key's blob after the names of its two SHA-2 signatures (RSA_SHA2).
@@ -171,12 +177,20 @@ def held(fingerprint: object) -> str:
 # ---------------------------------------------------------------- what this computer's ssh offers ----
 
 
-def _exactly(connection: socket.socket, size: int) -> bytes:
+def _until(connection: socket.socket, deadline: float) -> None:
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise TimeoutError
+    connection.settimeout(left)
+
+
+def _exactly(connection: socket.socket, size: int, deadline: float) -> bytes:
     data = b""
     while len(data) < size:
+        _until(connection, deadline)
         chunk = connection.recv(size - len(data))
         if not chunk:
-            raise ValueError("the agent's answer ended early")
+            break
         data += chunk
     return data
 
@@ -194,33 +208,57 @@ def _strings(body: bytes, at: int, count: int) -> tuple[list[bytes], int]:
     return found, at
 
 
-def agent_keys(socket_path: object) -> tuple[bytes, ...]:
-    """The blob of each key the agent at socket_path holds, asked over the agent protocol; none where there is no
-    agent, or it does not answer as an agent does within AGENT_SECONDS."""
+class Unanswered(Exception):
+    """An agent that is there and did not list its keys (agent_keys): its one argument says what it did, never a byte
+    it sent."""
+
+
+def agent_keys(socket_path: object) -> tuple[bytes, ...] | None:
+    """The blob of each key the agent at socket_path lists, asked over the agent protocol; None where there is no agent
+    (no path, or nothing listening there: NO_AGENT). Raises Unanswered where one is there and does not list them within
+    AGENT_SECONDS: silent, failed, a failure answered, or an answer short, malformed or past AGENT_MOST."""
     if not isinstance(socket_path, str) or not socket_path:
-        return ()
+        return None
     import socket
 
+    deadline = time.monotonic() + AGENT_SECONDS
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-            connection.settimeout(AGENT_SECONDS)
-            connection.connect(socket_path)
+            _until(connection, deadline)
+            try:
+                connection.connect(socket_path)
+            except OSError as error:
+                if error.errno in NO_AGENT:
+                    return None
+                raise
+            _until(connection, deadline)
             connection.sendall(struct.pack(">IB", 1, AGENT_REQUEST))
-            (size,) = struct.unpack(">I", _exactly(connection, 4))
-            if not 5 <= size <= AGENT_MOST:
-                return ()
-            body = _exactly(connection, size)
-        if body[0] != AGENT_ANSWER:
-            return ()
-        (count,) = struct.unpack(">I", body[1:5])
-        blobs: list[bytes] = []
-        at = 5
+            head = _exactly(connection, 4, deadline)
+            size = struct.unpack(">I", head)[0] if len(head) == 4 else 0
+            body = _exactly(connection, size, deadline) if 0 < size <= AGENT_MOST else b""
+    except TimeoutError:
+        raise Unanswered(f"did not answer within {AGENT_SECONDS:g} s") from None
+    except (OSError, ValueError) as error:
+        why = error.strerror if isinstance(error, OSError) else None
+        raise Unanswered(f"failed ({why or 'its socket could not be used'})") from None
+    if not head:
+        raise Unanswered("did not answer")
+    if not body or len(body) != size:
+        raise Unanswered("answered malformed")
+    if body[0] == AGENT_FAILURE:
+        raise Unanswered("answered with a failure")
+    if body[0] != AGENT_ANSWER or size < 5:
+        raise Unanswered("answered malformed")
+    (count,) = struct.unpack(">I", body[1:5])
+    blobs: list[bytes] = []
+    at = 5
+    try:
         for _ in range(count):
             (blob, _comment), at = _strings(body, at, 2)
             blobs.append(blob)
-        return tuple(blobs)
-    except (OSError, ValueError, struct.error):
-        return ()
+    except ValueError:
+        raise Unanswered("answered malformed") from None
+    return tuple(blobs)
 
 
 def _expanded(path: Path | str, home: str) -> Path:
@@ -294,11 +332,12 @@ def _resolved(text: str, env: Mapping[str, str], shown: Mapping[str, Sequence[st
 
 @dataclasses.dataclass(frozen=True)
 class Offered:
-    """What this computer's ssh offers a machine: each key's fingerprint, and each identity this run could not read,
-    said."""
+    """What this computer's ssh offers a machine: each key's fingerprint, each identity this run could not read, said,
+    and how ssh runs without an agent that is there and did not list its keys ("SSH_AUTH_SOCK unset"), or ""."""
 
     fingerprints: frozenset[str]
     unread: tuple[str, ...] = ()
+    without_agent: str = ""
 
 
 def offered_by(
@@ -306,11 +345,12 @@ def offered_by(
 ) -> Offered:
     """What this computer's ssh offers a machine. With ssh -G's options for it (shown_options): the agent its
     identityagent names (none for `none`, the run's SSH_AUTH_SOCK for `SSH_AUTH_SOCK` or where none is shown) and each
-    identityfile's public half. Without them, as far as the run's own environment says: the agent at SSH_AUTH_SOCK, the
-    identity file a target names, and ssh's default identity files under HOME. An identity file that is there whose
-    public half cannot be read, and one or an agent named by a token this module does not expand, are said as unread."""
+    identityfile's public half; without them, the agent at SSH_AUTH_SOCK, the identity file a target names and ssh's
+    default identity files under HOME. Unread: an identity file there whose .pub cannot be read, one or an agent named
+    by a token not expanded, and an agent there that did not list its keys (agent_keys): its name and what it did."""
     home = env.get("HOME") or ""
     unread: list[str] = []
+    said_as, without = "$SSH_AUTH_SOCK", "SSH_AUTH_SOCK unset"
     if shown is None:
         agent: str | None = env.get("SSH_AUTH_SOCK")
         files = [_expanded(identity_file, home)] if identity_file else []
@@ -325,8 +365,10 @@ def offered_by(
             # ssh's older form: the name of a variable of the environment that holds the socket, which ssh -G shows
             # as it is given and ssh reads only as it connects; no agent where the run's environment holds none.
             agent = env.get(named[0][1:]) or None
+            said_as, without = named[0], f"{named[0][1:]} unset"
         elif named and named[0] != "SSH_AUTH_SOCK":
             agent = _resolved(named[0].strip('"'), env, shown)
+            said_as, without = f"IdentityAgent {named[0]}", "IdentityAgent none"
             if agent is None:
                 unread.append(f"the agent {named[0]}")
         # A PKCS#11 provider, which only the person's own ~/.ssh/config may name (runner refuses it in
@@ -341,14 +383,20 @@ def offered_by(
                 unread.append(f"the identity file {raw}")
             else:
                 files.append(Path(path))
-    found = {fingerprint_of(blob) for blob in agent_keys(agent)}
+    found: set[str] = set()
+    try:
+        found.update(fingerprint_of(blob) for blob in agent_keys(agent) or ())
+    except Unanswered as error:
+        unread.append(f"the agent {said_as} names, which {error}")
+    else:
+        without = ""
     for path in files:
         key = _public_half(path)
         if key is not None:
             found.add(key.fingerprint)
         elif path.exists():
             unread.append(f"the identity file {path}, whose public half {path}.pub could not be read")
-    return Offered(frozenset(found), tuple(dict.fromkeys(unread)))
+    return Offered(frozenset(found), tuple(dict.fromkeys(unread)), without)
 
 
 def offered(
@@ -382,10 +430,12 @@ def refusal(
             " way in: take it off from another computer"
         )
     if found.unread:
+        ways = ["put that key's .pub beside it"] * (len(found.unread) > bool(found.without_agent))
+        if found.without_agent:
+            ways += ["unlock that agent", f"run with {found.without_agent} where the key is in no agent"]
         return (
             f"this computer's ssh offers each VM {'; '.join(found.unread)}, so this run cannot tell that the key"
-            f" {fingerprint} is not the one it is using: put that key's .pub beside it, or take the key off from"
-            " another computer"
+            f" {fingerprint} is not the one it is using: {', '.join(ways)}, or take the key off from another computer"
         )
     return None
 
