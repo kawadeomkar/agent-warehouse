@@ -98,8 +98,10 @@ except KeyboardInterrupt:
 # A cancel in a Python of its own, its wait made short, cut where its SIGKILL has stopped the run and is ending what is
 # under it: the signal it is given is sent to itself as proc.end_under begins.
 CUT = r"""
-import os, signal, sys
+import os, resource, signal, sys
 sys.path.insert(0, sys.argv[1])
+signal.signal(signal.SIGQUIT, signal.SIG_DFL)
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 from claude_vm import proc
 from claude_vm.runs import stop
 job_id, signum = sys.argv[2], int(sys.argv[3])
@@ -637,11 +639,12 @@ def test_a_cancel_of_a_job_stopping_already_says_it_ends_it_now(
     assert (job.read()["why"], job.read()["stop"]["by"]) == (attached.BY_CTRL_C_TWICE, "terminal"), job.read()
 
 
-@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM])
+@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM, signal.SIGQUIT])
 def test_a_cancel_cut_while_it_kills_the_run_never_leaves_the_run_stopped(home, jobs_dir, started, signum) -> None:
-    # Review 114b's q2: the run is stopped (SIGSTOP) before what is under it is ended, and killed last. A Ctrl-C, a
-    # SIGTERM or a SIGHUP at the cancel in between waits until the run's SIGKILL is sent, which nothing skips, so the
-    # run is never left stopped for good, holding its locks.
+    # Review 114b's q2 and review/code/A55-390.md H1: the run is stopped (SIGSTOP) before what is under it is ended, and
+    # killed last. A Ctrl-C, a SIGTERM, a SIGHUP or a Ctrl-\ (SIGQUIT at its default) at the cancel in between waits
+    # until the run's SIGKILL is sent, which nothing skips, so the run is never left stopped for good, holding its
+    # locks.
     process, said = _job(started, jobs_dir, "ignores")
     job = jobs.Job(jobs_dir / said[0])
     left = int(said[1])

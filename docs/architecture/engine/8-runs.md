@@ -242,11 +242,12 @@ nothing more, then what is under it is ended, with what the read before the sign
 tree meanwhile is ended too (`proc.end_under`, which spares the run's group and the cancel's, where `proc.end` would end
 every group in the tree, a shell's too, and `proc.end_left` never signals a tree's root), and last the run by the
 SIGINT's rule, its group where it leads one and its process alone where it does not, sent whatever came before it; the
-cancel's own SIGINT, SIGTERM and SIGHUP (`proc.HELD`) are held from before the SIGSTOP until after that SIGKILL, so that
-no end of the cancel leaves the run stopped for good, holding its locks (blocked and put back by `_signal`'s own call,
-the block inside the `try` that puts the mask back and no loop in that `try`'s own frame, whose backward jump Python
-3.14's exception table can leave out, as `proc.py`'s own holds are, so that a handler raising anywhere in the hold
-leaves none of them blocked; `tests/unit/test_aw_signal_holds.py`); the lock still held says the pid is the run's.
+cancel's own SIGINT, SIGTERM and SIGHUP (`proc.HELD`) and SIGQUIT (a `Ctrl-\`) are held from before the SIGSTOP until
+after that SIGKILL, so that no end of the cancel leaves the run stopped for good, holding its locks (blocked and put
+back by `_signal`'s own call, the block inside the `try` that puts the mask back and no loop in that `try`'s own frame,
+whose backward jump Python 3.14's exception table can leave out, as `proc.py`'s own holds are, so that a handler raising
+anywhere in the hold leaves none of them blocked; `tests/unit/test_aw_signal_holds.py`); the lock still held says the
+pid is the run's.
 Then it waits `SETTLE` more for the lock: a SIGKILL from outside the run cannot know what it meant to outlive it, so it
 is kept for a run whose handler cannot run. A run that ignores SIGINT ends so, and so does a run a person stopped
 (SIGSTOP, a Ctrl-Z), which takes no signal but SIGKILL until it is continued: each then reads `lost`. A Ctrl-C of the
