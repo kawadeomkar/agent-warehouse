@@ -48,7 +48,7 @@ per playbook:
 | `status_ssh_args` | `just status`'s SSH options for each VM, first on ssh's command line: `ansible.cfg`'s `ssh_args` with `StrictHostKeyChecking=yes` and `UpdateHostKeys=no`, so status adds and changes no host key |
 | `status_read_upgrades`, `status_system_root` | `just status`'s probe: whether apt's simulation is run, and where the VM's files are read from - `/`, but for the tests' fixture trees |
 | `vm_projects_dir` | where the code lives on a VM, read by `github_projects` (`github_projects_dir`), `claude_code` (`claude_code_remote_control_dir`) and the alias play; empty means `~/projects` of `vm_user`, resolved on the VM |
-| `claude_ssh_config`, `claude_ssh_config_file`, `claude_ssh_user_config`, `claude_ssh_config_include`, `claude_ssh_host_domain`, `claude_ssh_identity_file`, `claude_ssh_forward_agent`, `claude_ssh_options` | `tasks/ssh_config.yml`, from every caller ([§4.8](lifecycle.md#48-playbooksssh_configyml-and-playbookstasksssh_configyml)) |
+| `claude_ssh_config`, `claude_ssh_config_file`, `claude_ssh_user_config`, `claude_ssh_config_include`, `claude_ssh_host_domain`, `claude_ssh_identity_file`, `claude_ssh_forward_agent`, `claude_ssh_options` | `tasks/ssh_config.yml`, from every caller ([§4.8](lifecycle.md#48-the-ssh-aliases-and-the-known-hosts-file)) |
 
 The role keeps its own `module_defaults`, built from the `proxmox_vm_api_*` wiring, since a role
 cannot depend on a project's group vars.

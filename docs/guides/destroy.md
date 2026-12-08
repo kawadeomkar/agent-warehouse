@@ -141,5 +141,6 @@ still saved first, a stopped VM started for it, unless `destroy_save_sessions` i
   [Secrets: Tailscale](../reference/settings.md#secrets-in-the-vault) for the API credential that deletes a
   device
 - Sessions going the other way: [This machine's Claude sessions on the VM](vscode.md#this-machines-claude-sessions-on-the-vm)
-- How it works: the question, the save, the release and the deletion in
+- How it works: the workflow in [§4.5](../architecture/lifecycle.md#45-aw-destroy-confirm-save-release-delete),
+  and the question, the save, the release and the deletion in
   [§16.4](../architecture/engine/4-engine.md#164-engine--the-workflows-one-module-a-verb)

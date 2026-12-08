@@ -144,7 +144,7 @@ reads `requirements.yml`, and each checkout's collections (`tools/env-run --coll
 `just install` left them, so every recipe that runs Ansible runs `tools/check collections` first: `ansible-galaxy collection install --offline`
 against the pins, which changes nothing when they are installed and fails, naming `just install`, when one
 is not. `just status` runs it from its engine instead, only when it asks Ansible for its settings
-([§4.6](lifecycle.md#46-toolsstatus--read-only-drawn-live)). pre-commit's hook repositories are pinned to commit SHAs, not tags, because a tag can be moved; the
+([§4.6](lifecycle.md#46-aw-status-read-only-drawn-live)). pre-commit's hook repositories are pinned to commit SHAs, not tags, because a tag can be moved; the
 environments pre-commit builds for them are not. It installs each Python hook's own dependencies from PyPI
 (`ruamel.yaml` for pre-commit-hooks, and the setuptools that builds it) unpinned and unhashed, outside
 `uv.lock`, and, on a machine with no Go, downloads a Go toolchain for gitleaks with no checksum - once, when
@@ -216,7 +216,7 @@ there as root.
 ## A golden template
 
 A golden template is cloned into every new VM of its key, so nothing that belongs to one VM, or one person, may reach
-it ([§4.14](lifecycle.md#414-playbooksgoldenyml--the-golden-template-new-vms-clone)).
+it ([§4.14](lifecycle.md#414-the-golden-template-new-vms-clone)).
 
 - **No secret enters it.** The build VM gets no password, and the vault's become password is never sent to it. No
   `image` entry point renders a secret or signs anything in: `tests/unit/test_golden.py` holds what each may read. An
@@ -256,15 +256,15 @@ the SSH host keys - the Proxmox host's in `~/.ssh/known_hosts`, and every VM's i
 `~/.ssh/agent-warehouse.known_hosts`, under the VM's identity (`agent-warehouse-<SMBIOS UUID>`) rather than the
 address it reports, so a VM can neither have this machine forget another host's key nor send a run to a sibling -
 and the managed SSH config, plus one `Include` line at the top of
-`~/.ssh/config` ([§4.8](lifecycle.md#48-playbooksssh_configyml-and-playbookstasksssh_configyml)); and the
+`~/.ssh/config` ([§4.8](lifecycle.md#48-the-ssh-aliases-and-the-known-hosts-file)); and the
 checkout's own folder (`tools/env-run --data`), where `just install` puts the Galaxy collections and, when you
 bring no virtualenv, the Python environment ([§13](toolchain.md)) - and, only where you point
 `destroy_sessions_dir` outside it, the Claude Code sessions `just destroy` saves
-([§4.5](lifecycle.md#45-playbooksdestroyyml--confirm-release-delete)). The fifth is the MCP server's entry in
+([§4.5](lifecycle.md#45-aw-destroy-confirm-save-release-delete)). The fifth is the MCP server's entry in
 `~/.claude.json`, which `just mcp` has Claude Code's CLI add ([Agents through MCP](#agents-through-mcp)). The table is
 the one list of them, which
 the session notes of every VM show too (**Written on your machine**,
-[§4.9](lifecycle.md#49-playbookscodeyml)), with what each editor keeps of the windows `just code` opens and what
+[§4.9](lifecycle.md#49-aw-code-one-vms-window-with-the-sessions-and-the-repository)), with what each editor keeps of the windows `just code` opens and what
 the tools keep for themselves:
 
 <!-- BEGIN_GENERATED: controller-writes -->
@@ -315,11 +315,11 @@ when it parses as one IPv4 address, and a name or an address that is not one pla
 newline in either would add a directive (`ProxyCommand` runs here). Its name is Proxmox's, chosen by whoever
 made it, and the managed file is included ahead of the user's own config: a name ssh would take for another host
 gets no alias, refused when named and left out of a fleet-wide refresh, said, and a name with a dot gets one only
-when the user names it ([§4.8](lifecycle.md#48-playbooksssh_configyml-and-playbookstasksssh_configyml)). Each block
+when the user names it ([§4.8](lifecycle.md#48-the-ssh-aliases-and-the-known-hosts-file)). Each block
 records the host its VM was found on, and a run against one host never points, prunes or removes another host's
 block: one host's listing would otherwise take another's VMs for gone, and its prune delete their aliases. A VM
 named after a host of the inventory is kept out wherever a name becomes a host
-([§4.3](lifecycle.md#43-playbooksdiscoveryml)). SSH agent forwarding to the VM is off
+([§4.3](lifecycle.md#43-the-fleet-read-back-the-pool-and-the-records)). SSH agent forwarding to the VM is off
 and documented as a choice: the VM user is root-equivalent and runs an AI agent, and `ForwardAgent`
 would hand it every key in the user's agent.
 
@@ -358,7 +358,7 @@ A person's own rules go in `.claude/settings.local.json`, which git ignores and 
 ## Through the Proxmox host
 
 Where the VMs are reached through the Proxmox host's sshd (`vm_ssh_route`,
-[§4.15](lifecycle.md#415-playbookstasksvm_routeyml--through-the-proxmox-host)), what that changes:
+[§4.15](lifecycle.md#415-through-the-proxmox-host-the-route)), what that changes:
 
 - **The host's account becomes something every run uses**, where root SSH was the template build's alone. A
   forwarding-only account (`vm_ssh_jump`), with no shell and `AllowTcpForwarding local`, is recommended to owners
@@ -476,7 +476,7 @@ is ever judged too much.
 
 In VS Code, `just code`'s workspace file starts a terminal running `claude` when the window
 opens, which is exactly the kind of code-on-open VS Code guards with Workspace Trust and the
-automatic-tasks question. Both stay the user's to answer ([§4.9](lifecycle.md#49-playbookscodeyml)):
+automatic-tasks question. Both stay the user's to answer ([§4.9](lifecycle.md#49-aw-code-one-vms-window-with-the-sessions-and-the-repository)):
 the project reads `task.allowAutomaticTasks` to say what will happen and never writes it, sets no
 trust, and lowers no VS Code setting. The task is the one written in the file, not one a repository
 can supply: the file lives beside the repositories, never in one, and a repository's own
