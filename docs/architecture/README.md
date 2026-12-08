@@ -105,8 +105,8 @@ flowchart TB
     AW -->|"init's script, the build"| ROOT
     ROOT -->|"builds, from the image held to its digest"| TPL
     UB -->|"the image"| ROOT
-    AW -->|"checksum list, manifest and signature, verified"| UB
-    AW -->|"the release's manifest"| ANT
+    AW -->|"the checksum list and its signature, verified"| UB
+    AW -->|"the release's manifest and its signature, verified"| ANT
     TPL -.->|"full clone"| VM1
     TPL -.->|"full clone"| VM2
     DHCP -->|"lease"| VM1
@@ -182,11 +182,17 @@ override among them, is refused it with the line to delete that VMID in Proxmox.
 destroy's override, lifts the one refusal of a member with no record, for a deletion alone: `aw destroy` then deletes
 such a member where it has an SMBIOS UUID no other member shares, while a template, a member unread, one with no UUID
 and twins are refused all the same, and a record of any form is judged as ever
-([§4.5](lifecycle.md#45-aw-destroy-confirm-save-release-delete)). A write to a VM takes only what that rule returned,
-and is held to the VM's SMBIOS UUID, read again just before the write, so no write reaches a VM that took the VMID
-since. A deletion, a conversion and a write of the changes a decision was made on are held besides to the
-configuration's digest of the read that decision was made on; an edit of the record or the settings, and a resize, send
-the digest of their own fresh read, so a change made in between is read again.
+([§4.5](lifecycle.md#45-aw-destroy-confirm-save-release-delete)). Beside the rule, `lib/claude_vm/pve/ownership.py` has
+the golden image's own roads ([§4.14](lifecycle.md#414-the-golden-template-new-vms-clone)), each held to a record of
+this engine's: a run writes, stops and deletes its own build VM (`built`), held by its own job and its own clone's task
+until the build's record is written and to that record naming the VM's own UUID after; it converts that VM to the golden
+template (`building`) only from a fresh read of a record naming the VM's own UUID; and any run deletes an image of this
+engine's by its age (`aged`), a golden template or a build VM a run left, only where its record names its own UUID. A
+write to a VM takes only what the rule or one of those roads returned, and is held to the VM's SMBIOS UUID, read again
+just before the write, so no write reaches a VM that took the VMID since. A deletion, a conversion and a write of the
+changes a decision was made on are held besides to the configuration's digest of the read that decision was made on; an
+edit of the record or the settings, and a resize, send the digest of their own fresh read, so a change made in between
+is read again.
 
 **The record is the VM's own, in its notes.** It is one block of `key: value` lines between
 `agent-warehouse record (format 1)` and `end of agent-warehouse record` (`lib/claude_vm/pve/record.py`); every other

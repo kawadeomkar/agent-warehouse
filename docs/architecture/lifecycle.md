@@ -304,10 +304,11 @@ it (§4.3). In this order, every read and refusal before the first write:
    checkout of the project (`lib/claude_vm/engine/repository.py`, with `repo_sync` on).
 5. **The editor found here** and its plan made; then `code`'s own directory on the VM, 0755 where new, and every path
    the notes and the plan will write in it looked at, a link at any refused.
-6. **The writes, in this order**, as the VM's account: the sessions copied (with `--session`, that checkout
-   fast-forwarded to the session's commit), then the carry; the repository sync, its commits sent into the refs of the
-   VM's checkout and applied there, the one write outside `code`'s own directory; the session notes the window's Claude
-   terminal reads; then the plan's directories, helpers and files, each into a file beside it and renamed into place.
+6. **The writes, in this order**, as the VM's account: the sessions copied into Claude Code's own folder on the VM,
+   `~/.claude`, through their mirror in `code`'s own directory, and with `--session` that checkout fetched, switched and
+   fast-forwarded to the session's commit; then the carry, into `~/.claude` too; the repository sync, its commits sent
+   into the refs of the VM's checkout and applied there; the session notes the window's Claude terminal reads; then the
+   plan's directories, helpers and files, in `code`'s own directory, each into a file beside it and renamed into place.
 7. **The window**, started to outlive the run, and the plan's report: what was copied, and what was left.
 
 No trust is set and no question of VS Code's, Zed's or Claude Code's answered: those stay the person's. Inside
@@ -374,20 +375,23 @@ lock. Every step finds what is there and goes on, so a run that stops anywhere i
    nothing on the host vouches for (§4.13).
 3. **The offer**, at a terminal alone, between the token's ID and its secret: what `init` would make on the host is one
    list in code (`lib/claude_vm/engine/access.py`), rendered each time as one script and never written into the
-   checkout. Its dry run is read over root SSH, and where something is missing, the plan (each object with its
-   privileges, and whether it is there) and the commands are shown with "Set it up now? y or n", no first. On a `y` the
-   script runs on the host as root, `sh -s` reading it from standard input: the pool `aw-fleet` (or `proxmox_pool`), its
-   comment the fleet's mark; the role `AgentWarehouse`, whose privileges are what the one table of privileges needs;
-   under `proxmox_audit_scope: node` the audit role, `VM.Audit` on `/vms`; where `proxmox_template_custom` names a
-   template outside the pool, the role `AgentWarehouseClone`, `VM.Audit` and `VM.Clone` on that template alone; the user
-   `agent-warehouse@pve`; the token `aw`, with privilege separation; and their grants, the same for the user and the
-   token. Under either scope the engine's role on the node carries `Sys.Audit`, which `status` needs for the node's
-   capacity and which also reads the node's report, where every guest's configuration is. The token's secret, printed
-   once, is sealed in the vault before anything else runs; what the script made is recorded in `host.yml`'s `made`.
+   checkout. Over root SSH the node is read first (`hostname -s`) where the settings name none; where no storage or
+   bridge is given or set, the script's `--list` is read, and the one in effect taken where the node lists it, else the
+   person asked which from what it lists; then its dry run is read, and where something is missing, the plan (each
+   object with its privileges, and whether it is there) and the commands are shown with "Set it up now? y or n", no
+   first. On a `y` the script runs on the host as root, `sh -s` reading it from standard input: the pool `aw-fleet` (or
+   `proxmox_pool`), its comment the fleet's mark; the role `AgentWarehouse`, whose privileges are what the one table of
+   privileges needs; under `proxmox_audit_scope: node` the audit role, `VM.Audit` on `/vms`; where
+   `proxmox_template_custom` names a template outside the pool, the role `AgentWarehouseClone`, `VM.Audit` and
+   `VM.Clone` on that template alone; the user `agent-warehouse@pve`; the token `aw`, with privilege separation; and
+   their grants, the same for the user and the token. Under either scope the engine's role on the node carries
+   `Sys.Audit`, which `status` needs for the node's capacity and which also reads the node's report, where every guest's
+   configuration is. The token's secret, printed once, is sealed in the vault before anything else runs; what the script
+   made is recorded in `host.yml`'s `made`.
 4. **The rest of the questions**: the token's secret, hidden, where it was not given, held or printed by the offer's
-   script; the node, the storage and the bridge, each a menu of what the host lists to the token; the SSH key the VMs
-   will accept, where `~/.ssh/id_ed25519.pub` gives none; whose repositories are cloned; the VPN, and Tailscale's auth
-   key, hidden. Each answer is held to its kind.
+   script; the node, the storage and the bridge the offer did not settle, each a menu of what the host lists to the
+   token; the SSH key the VMs will accept, where `~/.ssh/id_ed25519.pub` gives none; whose repositories are cloned; the
+   VPN, and Tailscale's auth key, hidden. Each answer is held to its kind.
 5. **By hand**: `aw init --print-commands` prints the same script for a person to run on the host as root, and the
    next `init` takes the token's secret from a file. With nobody there no offer is made and nothing is made on
    Proxmox: the administrator's commands must have been run first.
@@ -728,7 +732,7 @@ did come up.
 ### `playbooks/discover.yml`
 
 Finds VMs by tag so `configure.yml` works standalone, not only straight after provisioning. Steps 1 to 5
-are `tasks/vms_requested.yml`, which the alias refresh opens with too (§4.8).
+are `tasks/vms_requested.yml`, which the alias refresh opens with too ([§4.8](#playbooksssh_configyml-and-playbookstasksssh_configyml)).
 
 1. `playbooks/tasks/cluster_vms.yml` → `claude_vm_all`: every VM in the cluster, straight from
    `/cluster/resources` with `ansible.builtin.uri`. Not an unfiltered `proxmox_vm_info`, which goes on
@@ -752,7 +756,7 @@ are `tasks/vms_requested.yml`, which the alias refresh opens with too (§4.8).
    out and said; a name given that is one is refused before the cluster is listed
    (`tasks/vm_names.yml`, which deploy, provision, destroy, code and `--only ssh-config` import too;
    deploy, provision and code with `claude_vm_names_alias`, which also refuses a name that cannot be its
-   SSH alias, §4.8), and `just status` shows such a VM from the listing alone.
+   SSH alias, [§4.8](#playbooksssh_configyml-and-playbookstasksssh_configyml)), and `just status` shows such a VM from the listing alone.
 4. Assert no duplicate names — Proxmox permits them, and the second `add_host` would silently
    overwrite the first, so `just deploy --only configure` would report success having touched one of two,
    unpredictably.
@@ -762,7 +766,7 @@ are `tasks/vms_requested.yml`, which the alias refresh opens with too (§4.8).
    it means configuring zero hosts and exiting 0, which looks like success. The role's agent wait reads
    the same refusal from its module's error with the `proxmox_access_denied` filter
    ([§7.1](custom-code.md#71-filter_pluginsproxmoxpy)).
-6. `add_host` each VM, with the list of repositories its notes hold (`claude_vm_repos`, §4.2), to which
+6. `add_host` each VM, with the list of repositories its notes hold (`claude_vm_repos`, [§4.2](#playbooksprovisionyml--three-plays)), to which
    `guest_addresses` gives an address, read on the NIC `proxmox_nic` names
    ([§7.1](custom-code.md#71-filter_pluginsproxmoxpy)), with
    `ansible_python_interpreter` set to `claude_vm_python` ([§5.3](roles.md#53-common--os-baseline)), as
@@ -808,7 +812,7 @@ runs once the check has passed, so a VM without Python is named there, never fai
 
 `claude_vm_discovery: false` skips the Proxmox API entirely, which is how the Vagrant and Molecule
 paths configure a host that is already in a static inventory, and how `deploy.yml` configures only
-the hosts provisioning published (§4.7). `cloud-init status --wait` accepts exit code 2 ("done with
+the hosts provisioning published ([§4.7](#deployyml)). `cloud-init status --wait` accepts exit code 2 ("done with
 recoverable errors").
 
 The third play records in Proxmox, as a tag the VM cannot change, each VM whose Tailscale has had a login, so
@@ -818,7 +822,7 @@ applied by `tasks/vpn_apply.yml` through `tasks/vm_marks.yml`, which `tailscale_
 sign-ins. It reads each VM's tags and writes them back with the record, VM by VM, so one Proxmox cannot answer for is said, and kept for NEXT
 STEPS, while the others are still recorded.
 
-The fourth play keeps an SSH alias per VM on the controller (§4.8), so `ssh alpha` and the editor -
+The fourth play keeps an SSH alias per VM on the controller ([§4.8](#playbooksssh_configyml-and-playbookstasksssh_configyml)), so `ssh alpha` and the editor -
 VS Code's host picker, Zed's `ssh://` URL - follow the address DHCP gave it. It reads a fact the second
 play set *last*: `claude_vm_workspace`, `vm_projects_dir` or `~/projects` of `vm_user` as `getent`
 resolves it on the VM, without a trailing `/`, as just code and just status name it (the `projects_dir`
@@ -834,7 +838,7 @@ rescue records a failure in `claude_vm_configure_failures`, with `just deploy <v
 --tags tailscale`, and says it. The VM stays in the play, so it still records its workspace and gets its
 alias, and under `just deploy` its sign-ins and the editor's window; a fifth play, tagged `always`, then fails each
 VM with such a failure - skipped when `claude_vm_configure_in_deploy` is set, as `deploy.yml`'s configure
-import sets it, since deploy's own last play raises the same list (§4.7). `import_role`, not
+import sets it, since deploy's own last play raises the same list ([§4.7](#deployyml)). `import_role`, not
 `include_role`: a static import takes the block's tag, so `just deploy <vm> --tags tailscale` runs the role's
 tasks, where an include's tag reaches only the include. Off (`vpn` not `tailscale`, which it is not unless
 chosen), a `stat` first looks for the marker the role's install writes, and the import, whose condition each
@@ -1247,7 +1251,7 @@ browser that never came back) is left, and told so where the flow would have run
 `github_projects_login_ask`): Enter signs in one whose Claude sign-in was answered, `y` one that showed
 none (signed in already, or an API key). `tailscale_login.yml` follows the same way, by the same rule,
 with `tailscale_login_auto_start`, and `when: deploy_sign_in | bool and
-tailscale_wanted | default(false) | bool` (§4.10): a VM an auth key joined during configuration is only
+tailscale_wanted | default(false) | bool` ([§4.10](#playbookstailscale_loginyml)): a VM an auth key joined during configuration is only
 reported. A run with no terminal gets `deploy_sign_in: false` from the justfile's `no_tty_args`: sign-ins
 that start by themselves would otherwise each wait for a browser nobody watches. It gets
 `claude_vm_login_terminal: false` too, for a `deploy_sign_in` given back and for `just login`: `pause` would
@@ -1270,7 +1274,7 @@ What a sign-in leads to - Remote Control's start, the private repositories' clon
 login playbooks' follow-on plays, and a failure there is not a failed sign-in: deploy's last play
 fails each VM whose `claude_vm_configure_failures` is set, after the editor's window has opened, with the command
 that retries it - and so does a Tailscale failure during configuration, which `configure.yml` recorded
-in the same list and, with `claude_vm_configure_in_deploy`, left to this play (§4.4). The configure
+in the same list and, with `claude_vm_configure_in_deploy`, left to this play ([§4.4](#playbooksconfigureyml)). The configure
 import passes `claude_code_sign_in_follows`, `github_projects_sign_in_follows` and
 `tailscale_sign_in_follows` (`deploy_sign_in`), so configuration says that the sign-ins come next in
 this run rather than naming `just login`, and the first play's message says up front that the run
@@ -1520,7 +1524,7 @@ sessions copied to the VM on the way (**The session handoff**, below). In order:
    Tasks* as well.
 
 In `just deploy` steps 1-9 are one `block` whose `rescue` says what failed with the line that opens
-the window later (§4.7); outside it the failure is raised again, a command's with its stderr. Every
+the window later ([§4.7](#deployyml)); outside it the failure is raised again, a command's with its stderr. Every
 name `code.yml` sets starts with `code_`, a prefix no role uses, since a role's fact or register
 outranks a play var, and no task var shares a fact's name.
 
@@ -1841,7 +1845,7 @@ Claude Code's own Agent SDK documents. The rules:
   removed (`held`). Where the Claude Code directory here is not there at all (another `CLAUDE_CONFIG_DIR`), no part
   is read and nothing is removed.
 - **Back before a destroy.** The sync only ever goes to the VM. What a VM holds of its own - sessions
-  begun there, copies continued there, auto memory - `just destroy` saves here first (§4.5).
+  begun there, copies continued there, auto memory - `just destroy` saves here first ([§4.5](#playbooksdestroyyml--confirm-release-delete)).
 - **The transport.** `rsync -az --files-from=-` over the alias, as the editor reaches the VM, with
   `BatchMode`, into a mirror in that directory (0700; macOS's `openrsync` has no `--chmod`), which
   later runs only add to; to a local path where Ansible reaches the VM locally, as in the `provision`
@@ -1898,12 +1902,12 @@ them. As under deploy, a VM goes on to its next sign-in after one that failed, o
 to failing (Remote Control's start): each playbook's last play leaves what failed
 (`claude_vm_login_raised_later`), and `login.yml`'s own last play fails each such VM once all three have
 had their turn, with every message. GitHub's and Tailscale's are imported with
-`claude_vm_login_after_claude`, as deploy imports them (§4.7), so their plays decide each VM by the rule
+`claude_vm_login_after_claude`, as deploy imports them ([§4.7](#deployyml)), so their plays decide each VM by the rule
 deploy's do - `playbooks/vars/sign_in.yml`, their `vars_files`, with the other rules they share - but only
 where names were given (`claude_vm_login_named`): GitHub and Tailscale start by
 themselves for a VM whose Claude sign-in was answered, are asked about first with
 `github_login_auto_start` or `tailscale_login_auto_start` off - with no terminal to ask at, neither
-asked nor started (§4.7), since a scripted `just login` given `claude_code_login_code` would otherwise
+asked nor started ([§4.7](#deployyml)), since a scripted `just login` given `claude_code_login_code` would otherwise
 start a flow nobody watches - and are left for one whose Claude sign-in nobody answered, which each says,
 with the command that starts it. Without names every step reports,
 nothing starts, and nothing is said of a sign-in left. `claude_vm_login_in_deploy` is
@@ -1920,7 +1924,7 @@ as `inventory/controller.yml` has it, with pipelining on, and a run that keeps t
 (`ANSIBLE_KEEP_REMOTE_FILES`, which turns pipelining off) refused - so no `group_vars` load. It runs before the
 vault can be opened and while every value is still the example's, and reads what it writes back from the
 files, since a run does not reload `group_vars`. The inventory is not in `playbooks/` itself, where the
-syntax check and ansible-lint would take it for a playbook. What it shares with the checks (§4.13) -
+syntax check and ansible-lint would take it for a playbook. What it shares with the checks ([§4.13](#playbooksinit_checkyml)) -
 `init_ask`, `init_given`, the files, the placeholders the examples ship with, what it reads of `local.yml`
 and the vault, and the validate of a YAML write - is in `playbooks/vars/init.yml`, which both load.
 
