@@ -206,7 +206,7 @@ def _parsed(where: Path, text: str) -> FleetRecord:
     extra = sorted(set(data) - fields)
     if extra:
         raise Unreadable(
-            f"error: {said} is not a fleet's record of format {FORMAT}: it holds a field that one has not{BACK}"
+            f"error: {said} is not a fleet's record of format {data['format']}: it holds a field that one has not{BACK}"
         )
     fleet, stores = data.get("fleet"), data.get("stores")
     if not isinstance(fleet, str) or not patterns.full("fleet_id", fleet):

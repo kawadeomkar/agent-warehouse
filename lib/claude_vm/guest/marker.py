@@ -10,6 +10,7 @@ import binascii
 import dataclasses
 import datetime
 import errno
+import hashlib
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
@@ -63,17 +64,21 @@ class Absent:
 
 @dataclasses.dataclass(frozen=True)
 class Fields:
-    """A well-formed marker's two fields, each held to its pattern: the fleet's ID, and none or a controller's ID."""
+    """A well-formed marker's two fields, each held to its pattern: the fleet's ID, and none or a controller's ID; and
+    the SHA-256 of the bytes they were read from (parse's), which equality leaves out."""
 
     fleet: str
     controller: str
+    digest: str | None = dataclasses.field(default=None, compare=False)
 
 
 @dataclasses.dataclass(frozen=True)
 class Unreadable:
-    """Something stands at the name that is no well-formed marker: why, one of REASONS or CONTENT."""
+    """Something stands at the name that is no well-formed marker: why, one of REASONS or CONTENT; and for CONTENT, the
+    SHA-256 of the bytes read (parse's), which equality leaves out."""
 
     reason: str
+    digest: str | None = dataclasses.field(default=None, compare=False)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -125,26 +130,28 @@ def render(name: str, date: datetime.date, fleet: str) -> bytes:
 
 def parse(data: bytes) -> Fields | Unreadable:
     """data as a marker: its Fields where it is exactly the three lines render writes (any controller's ID too),
-    otherwise Unreadable(CONTENT). TypeError where data is not bytes."""
+    otherwise Unreadable(CONTENT); either with data's SHA-256. TypeError where data is not bytes."""
     if not isinstance(data, bytes):
         raise TypeError("a marker is bytes")
+    digest = hashlib.sha256(data).hexdigest()
+    unreadable = Unreadable(CONTENT, digest)
     if len(data) > MOST or not data.endswith(b"\n") or not set(data) <= PRINTABLE:
-        return Unreadable(CONTENT)
+        return unreadable
     lines = data.decode("ascii")[:-1].split("\n")
     if len(lines) != 3:
-        return Unreadable(CONTENT)
+        return unreadable
     first, fleet, controller = lines
     words = first.split(" ")
     if len(words) != 5 or words[:2] != ["adopted", "as"] or words[3] != "on":
-        return Unreadable(CONTENT)
+        return unreadable
     if not (patterns.full("vm_name", words[2]) and patterns.full("date", words[4])):
-        return Unreadable(CONTENT)
+        return unreadable
     fleet_id, controller_id = fleet.removeprefix("fleet="), controller.removeprefix("controller=")
     if fleet_id == fleet or not patterns.full("fleet_id", fleet_id):
-        return Unreadable(CONTENT)
+        return unreadable
     if controller_id == controller or not (controller_id == NONE or patterns.full("fleet_id", controller_id)):
-        return Unreadable(CONTENT)
-    return Fields(fleet_id, controller_id)
+        return unreadable
+    return Fields(fleet_id, controller_id, digest)
 
 
 def _one(outcome: remote.Outcome) -> tuple[int, dict[str, object]] | NotReached:

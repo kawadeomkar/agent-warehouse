@@ -8,6 +8,10 @@ answer out and the token of the read it was made on, beside J6's decide, which i
   sentence, a computer's cells J6's own.
 - fleet.json's record gives the kind of party; a record of any other shape is a fault in the party's own files; the
   add-on's format, CONTROLLED, names the controller and reads back as written, and this program refuses it by name.
+- The token is L20's: the SHA-256 of the bytes J5's read kept, or the reason where none were read, so a marker changed
+  between a question and its answer never matches it; any only by the rule, held here, never read from the product.
+- The seams the add-on takes up: the format that names a controller waits for every decision to go through decide_party,
+  and a way out by control is the printer's line, unwritten until the add-on adds its row (a stand-in row here).
 - The exhaustive checks over the three kinds of party, a computer handing the fleet over among them (J15's row), every
   class of marker by every way of asking, runs of three machines and 20,000 fuzzed markers; and the mutants of M-3's
   attack.py and of this card, each caught by the check meant for it.
@@ -16,7 +20,10 @@ All in this process: the function is pure.
 
 from __future__ import annotations
 
+import ast
+import base64
 import dataclasses
+import hashlib
 import json
 import re
 from collections.abc import Callable, Iterator
@@ -49,14 +56,39 @@ from test_aw_adoption import (
 from claude_vm.engine import adoption
 from claude_vm.engine.adoption import ANY, SELF, Asked, Fault, Kind, Outcome, Party, PartyDecision, Question, Relation
 from claude_vm.fleet import paths, record
-from claude_vm.guest import marker
+from claude_vm.guest import marker, remote
+from claude_vm.schema import printer, words
 
 NONE = marker.NONE
 R, A, CH = Outcome.REFUSE, Outcome.ADOPT, Outcome.CHANGE
 DONE, REFUSED, LEFT = 0, 3, 4
 ABSENT = marker.Absent()
 PERMISSION = marker.Unreadable("permission")
-CONTENT = marker.Unreadable(marker.CONTENT)
+DAY = "2026-12-07"
+# The add-on's verb as the printer writes it once its row is in the table: a stand-in row here (the autouse fixture).
+CONTROLLING = f"{LINE.split()[0]} control"
+CONTROL_ROW = words.Verb(
+    "control", "use", "Hand the fleet to a control VM", None, (), (), None, "L20", "fleet", True, "the add-on's"
+)
+# The rule for any, held here and never read from the product (review 381's high 1).
+ROOT = frozenset({"permission", "not-root-only"})
+
+
+def _marker(fleet: str, controller: str, day: str = DAY) -> bytes:
+    return f"adopted as {M} on {day}\nfleet={fleet}\ncontroller={controller}\n".encode()
+
+
+def _fields(fleet: str, controller: str) -> marker.Fields:
+    read = marker.parse(_marker(fleet, controller))
+    assert isinstance(read, marker.Fields)
+    return read
+
+
+# Today's one line (M-3's legacy row), a malformed marker, and a newer release's that this one cannot parse.
+ONE_LINE = b"adopted by agent-warehouse\n"
+MALFORMED = _marker(F, C).replace(b"controller=", b"controller ")
+NEWER_BYTES = _marker(F, C) + b"version=2\n"
+CONTENT = marker.parse(ONE_LINE)
 COMPUTER = Party(Kind.COMPUTER, F, NONE)
 HANDING = Party(Kind.COMPUTER, F, NONE, handing_over=C)
 CLIENT = Party(Kind.CLIENT, F, C)
@@ -68,11 +100,11 @@ Read = marker.Absent | marker.Fields | marker.Unreadable
 # M-3's rows, by kind: the marker each stands for, and its outcome by typed, yes, adopt, plain and agent.
 ROWS = {
     Kind.COMPUTER: {
-        "equal": (marker.Fields(F, NONE), "CCCCC"),
+        "equal": (_fields(F, NONE), "CCCCC"),
         "absent": (ABSENT, "AAARR"),
         "unreadable": (PERMISSION, "ARRRR"),
-        "legacy": (CONTENT, "ARRRR"),
-        "malformed": (CONTENT, "ARRRR"),
+        "legacy": (ONE_LINE, "ARRRR"),
+        "malformed": (MALFORMED, "ARRRR"),
         "names-controller": (marker.Fields(F, C), "ARRRR"),
         "other-fleet": (marker.Fields(G, NONE), "ARARR"),
         "other-fleet-controller": (marker.Fields(G, C), "ARRRR"),
@@ -81,8 +113,8 @@ ROWS = {
         "equal": (marker.Fields(F, C), "CCCCC"),
         "absent": (ABSENT, "AAARR"),
         "unreadable": (PERMISSION, "ARRRR"),
-        "legacy": (CONTENT, "ARRRR"),
-        "malformed": (CONTENT, "ARRRR"),
+        "legacy": (ONE_LINE, "ARRRR"),
+        "malformed": (MALFORMED, "ARRRR"),
         "names-none": (marker.Fields(F, NONE), "ARRRR"),
         "names-other": (marker.Fields(F, Z), "ARRRR"),
         "other-fleet": (marker.Fields(G, NONE), "ARARR"),
@@ -93,15 +125,38 @@ ROWS[Kind.CONTROLLER] = {
     row: (read, "CCCCC" if row == "equal" else "RRRRR") for row, (read, _) in ROWS[Kind.CLIENT].items()
 }
 OUTCOMES = {"C": CH, "A": A, "R": R}
-TOKENS = {
-    ABSENT: "absent",
-    PERMISSION: "unreadable:permission",
-    CONTENT: "unreadable:content",
-    **{
-        marker.Fields(fleet, controller): f"fields:{fleet}:{controller}"
-        for fleet, controller in ((F, NONE), (F, C), (F, Z), (G, NONE), (G, C), (G, Z))
-    },
-}
+
+
+def _read(entry: Read | bytes) -> Read:
+    """entry as marker.py reads it: bytes parsed, and a read made by hand given the bytes this file makes for it."""
+    if isinstance(entry, bytes):
+        return marker.parse(entry)
+    if isinstance(entry, marker.Fields) and entry.digest is None:
+        return _fields(entry.fleet, entry.controller)
+    if entry == CONTENT and entry.digest is None:
+        return CONTENT
+    return entry
+
+
+def _token(entry: Read | bytes) -> str:
+    """The token of a read of entry, from the bytes this file made for it: L20's, a SHA-256 of the bytes read."""
+    if isinstance(entry, bytes):
+        return f"sha256:{hashlib.sha256(entry).hexdigest()}"
+    if isinstance(entry, marker.Fields):
+        return _token(_marker(entry.fleet, entry.controller))
+    if entry == CONTENT:
+        return _token(ONE_LINE)
+    return "absent" if isinstance(entry, marker.Absent) else f"unreadable:{entry.reason}"
+
+
+# Every class of J6's markers, as marker.py reads them (with the bytes' digest), and this fleet with another controller.
+KINDS = {name: _read(read) for name, read in CLASSES.items()} | {"this fleet, another controller": _fields(F, Z)}
+
+
+@pytest.fixture(autouse=True)
+def _control_s_row(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(words.VERBS, "control", CONTROL_ROW)
+
 
 DRIVEN = f"which control VM {C} drives"
 HERE = f"which this control VM, {C}, drives"
@@ -144,8 +199,8 @@ def _ways(at: str, to: str) -> dict[str, str]:
         "unreadable": f"only a person replaces it: run {LINE} {at} and type pi when it asks.",
         "legacy": NEWER.replace("at a terminal", at),
         "malformed": NEWER.replace("at a terminal", at),
-        "names-none": f"if it was off during control, run control again; to hand this one machine over, run {LINE}"
-        f" {at} and type pi when it asks.",
+        "names-none": f"if it was off during control, run {CONTROLLING} again; to hand this one machine over, run"
+        f" {LINE} {at} and type pi when it asks.",
         "names-other": f"to move it to {to}, run {LINE} {at} and type pi when it asks.",
         "other-fleet": TO_TAKE.replace("at a terminal", at),
         "other-fleet-controller": FROM_IT.replace("at a terminal", at),
@@ -160,8 +215,8 @@ WAYS = {
     Kind.CLIENT: _ways("at a terminal", f"this fleet's control VM, {C}"),
     Kind.CONTROLLER: {
         **_ways(ENROLLED, f"this control VM, {C}"),
-        "names-none": "if it was off during control, run control again at a computer that holds your key; if the fleet"
-        " retired this control VM, this copy is out of date and should not run.",
+        "names-none": f"if it was off during control, run {CONTROLLING} again at a computer that holds your key; if the"
+        " fleet retired this control VM, this copy is out of date and should not run.",
     },
 }
 TAKEN = {
@@ -183,21 +238,22 @@ TAKEN = {
 
 def _expected(kind: Kind, row: str, asked: Asked, outcome: Outcome) -> tuple[Question, str, str, int]:
     """A cell's question, token, sentence and exit status, as the rows above and the rule say them."""
-    read = ROWS[kind][row][0]
+    entry = ROWS[kind][row][0]
+    read, shown = _read(entry), _token(entry)
     if kind is Kind.COMPUTER:
         j6 = adoption.decide(F, read, asked, machine=M)
-        token = ANY if outcome is A and read == PERMISSION and asked is Asked.TYPED else TOKENS[read]
+        token = ANY if outcome is A and read == PERMISSION and asked is Asked.TYPED else shown
         return j6.question, token, j6.sentence, j6.exit
     if row == "equal":
-        return Question.NONE, TOKENS[read], "", DONE
+        return Question.NONE, shown, "", DONE
     question = Question.YES if row == "absent" else Question.NAME
     if kind is Kind.CONTROLLER:
         question = Question.REFUSED
     if outcome is A:
-        return question, ANY if read == PERMISSION and asked is Asked.TYPED else TOKENS[read], TAKEN[row], DONE
+        return question, ANY if read == PERMISSION and asked is Asked.TYPED else shown, TAKEN[row], DONE
     after = HANDOVER if kind is Kind.CLIENT else ""
     sentence = HELD[kind][row] + NOT + _up(WHY_NOT[kind][asked] + WAYS[kind][row]) + after
-    return question, TOKENS[read], sentence, REFUSED
+    return question, shown, sentence, REFUSED
 
 
 def test_the_table_cell_by_cell() -> None:
@@ -210,7 +266,7 @@ def test_the_table_cell_by_cell() -> None:
             for asked, letter in zip(Asked, outcomes, strict=True):
                 cells += 1
                 outcome = OUTCOMES[letter]
-                found = adoption.decide_party(party, read, asked, machine=M)
+                found = adoption.decide_party(party, _read(read), asked, machine=M)
                 actor = SELF if kind is Kind.COMPUTER else C
                 said = (found.outcome, found.actor, found.question, found.token, found.sentence, found.exit)
                 assert said == (outcome, actor, *_expected(kind, row, asked, outcome)), (kind, row, asked)
@@ -223,7 +279,7 @@ def test_the_rows_carry_m3_s_relations_and_j6_s_rule_for_a_client() -> None:
         party = {Kind.COMPUTER: COMPUTER, Kind.CLIENT: CLIENT, Kind.CONTROLLER: CONTROLLER}[kind]
         for row, (read, _) in rows.items():
             want = "unreadable" if row in ("legacy", "malformed") else row
-            assert adoption.relation_of(party, read) == Relation(want), (kind, row)
+            assert adoption.relation_of(party, _read(read)) == Relation(want), (kind, row)
     assert adoption.COVERS == {
         asked: frozenset(
             relation
@@ -248,8 +304,9 @@ def test_a_marker_naming_the_controller_a_computer_hands_the_fleet_to_is_refused
     held = f"pi: its marker says fleet {F}, controller {C}: it was handed over to control VM {C}, to which this"
     why = {Asked.TYPED: "A typed name does not take it back: ", Asked.YES: A_Y, Asked.ADOPT: SCRIPT}
     for asked, named in ASKS:
-        found = adoption.decide_party(HANDING, marker.Fields(F, C), asked, machine=M, named=named)
-        way = _up(why.get(asked, AGENT if asked is Asked.AGENT else "") + "run control again to finish the hand-over.")
+        found = adoption.decide_party(HANDING, _fields(F, C), asked, machine=M, named=named)
+        again = f"run {CONTROLLING} again to finish the hand-over."
+        way = _up(why.get(asked, AGENT if asked is Asked.AGENT else "") + again)
         sentence = held + " computer is handing the fleet." + NOT + way
         assert (found.relation, found.outcome, found.actor, found.question) == (
             Relation.HANDED_OVER,
@@ -257,8 +314,8 @@ def test_a_marker_naming_the_controller_a_computer_hands_the_fleet_to_is_refused
             SELF,
             Question.REFUSED,
         )
-        assert (found.token, found.sentence, found.exit) == (f"fields:{F}:{C}", sentence, REFUSED), asked
-    for (name, read), (asked, named) in product(CLASSES.items(), ASKS):
+        assert (found.token, found.sentence, found.exit) == (_token(_marker(F, C)), sentence, REFUSED), asked
+    for (name, read), (asked, named) in product(KINDS.items(), ASKS):
         if read != marker.Fields(F, C):
             found = adoption.decide_party(HANDING, read, asked, machine=M, named=named)
             j6 = adoption.decide(F, read, asked, machine=M, named=named)
@@ -283,7 +340,7 @@ def test_what_stands_in_the_marker_s_way_is_refused_at_every_party_and_a_run_wit
         found = adoption.decide_party(party, read, asked, machine=M, named=named)
         sentence = held[read] + NOT + f"Remove that by hand, then run {LINE} {at} and answer y."
         assert (found.outcome, found.question, found.sentence, found.exit) == (R, Question.REFUSED, sentence, REFUSED)
-    for party, (name, read), asked in product((CLIENT, CONTROLLER), CLASSES.items(), (Asked.PLAIN, Asked.AGENT)):
+    for party, (name, read), asked in product((CLIENT, CONTROLLER), KINDS.items(), (Asked.PLAIN, Asked.AGENT)):
         found = adoption.decide_party(party, read, asked, machine=M, named=False)
         named = adoption.decide_party(party, read, asked, machine=M)
         if read == ABSENT:
@@ -297,6 +354,13 @@ def test_what_stands_in_the_marker_s_way_is_refused_at_every_party_and_a_run_wit
 
 
 # ---------------------------------------------------------------- the party's record ----
+
+
+@dataclasses.dataclass(frozen=True)
+class Recorded:
+    format: object
+    fleet: str
+    controller: str
 
 
 def test_the_record_gives_the_kind_of_party_and_any_other_shape_is_a_fault_of_the_party_s_own() -> None:
@@ -325,6 +389,17 @@ def test_the_record_gives_the_kind_of_party_and_any_other_shape_is_a_fault_of_th
     for fields in ((1, F, record.KNOWN, C), (2, F, record.KNOWN, "None"), (2, F, record.KNOWN, C.upper())):
         with pytest.raises(ValueError):
             record.FleetRecord(*fields)  # type: ignore[arg-type]
+    for given in (
+        Recorded(3, F, NONE),
+        Recorded(0, F, NONE),
+        Recorded("1", F, NONE),
+        Recorded(True, F, NONE),
+        Recorded(1, F, C),
+    ):
+        with pytest.raises(Fault, match="a fault in this party's own files"):
+            adoption.party_of(given)  # type: ignore[arg-type]
+    assert (adoption.party_of(Recorded(1, F, NONE)), adoption.party_of(Recorded(2, F, C))) == (COMPUTER, CLIENT)
+    assert adoption.FORMATS == {1, record.CONTROLLED} and (adoption.CONTROLLED, record.FORMAT) == (record.CONTROLLED, 1)
     for given in (named, {"fleet": F, "controller": C}):
         with pytest.raises(TypeError):
             adoption.decide_party(given, ABSENT, Asked.PLAIN, machine=M)  # type: ignore[arg-type]
@@ -343,6 +418,9 @@ def test_the_add_on_s_format_names_the_controller_reads_back_as_written_and_is_r
         record.write(where, lower)
         assert json.loads(found.read_text())["controller"] == C and record.read(where) == lower
         assert record.raised(where) == dataclasses.replace(lower, stores=record.KNOWN) == record.read(where)
+        found.write_text(json.dumps({"format": 1, "fleet": F, "stores": dict(record.KNOWN), "controller": NONE}))
+        with pytest.raises(record.Unreadable, match="record of format 1: it holds a field that one has not"):
+            record.read(where)
         found.write_text(json.dumps({"format": 2, "fleet": F, "stores": dict(record.KNOWN)}))
         with pytest.raises(record.Unreadable, match="it names no controller"):
             record.read(where)
@@ -357,8 +435,6 @@ def test_the_add_on_s_format_names_the_controller_reads_back_as_written_and_is_r
 
 
 # ---------------------------------------------------------------- the exhaustive checks ----
-
-KINDS = {**CLASSES, "this fleet, another controller": marker.Fields(F, Z)}
 
 
 def _cells(decide: PartyDecide) -> Iterator[tuple[str, Party, Read, Asked, PartyDecision]]:
@@ -413,8 +489,8 @@ def _carried(decide: PartyDecide) -> list[str]:
     found = []
     for where, party, read, asked, decision in _cells(decide):
         actor = SELF if party.kind is Kind.COMPUTER else party.controller
-        root = isinstance(read, marker.Unreadable) and read.reason in adoption.ROOT_SEES
-        token = ANY if decision.outcome is A and asked is Asked.TYPED and root else adoption.token_of(read)
+        root = isinstance(read, marker.Unreadable) and read.reason in ROOT
+        token = ANY if decision.outcome is A and asked is Asked.TYPED and root else _token(read)
         if decision.actor != actor:
             found.append(f"an actor not the kind's: {where}")
         if decision.token != token:
@@ -434,6 +510,60 @@ def test_the_kind_of_party_decides_who_carries_an_answer_out_and_the_token_is_th
     assert _carried(adoption.decide_party) == []
     assert adoption.decide_party(COMPUTER, PERMISSION, Asked.TYPED, machine=M).token == ANY
     assert adoption.decide_party(CLIENT, marker.Unreadable("not-root-only"), Asked.TYPED, machine=M).token == ANY
+    for party, reason in product((COMPUTER, CLIENT), sorted(marker.REASONS)):
+        found = adoption.decide_party(party, marker.Unreadable(reason), Asked.TYPED, machine=M)
+        assert (found.token == ANY) is (reason in ROOT and found.outcome is A), (party.kind, reason)
+
+
+def test_the_token_is_the_sha_256_of_the_bytes_read_and_the_reason_only_where_none_were_read() -> None:
+    for data in (_marker(F, NONE), _marker(F, C), ONE_LINE, MALFORMED, NEWER_BYTES):
+        line = {"state": "present", "data": base64.b64encode(data).decode("ascii")}
+        read = marker.read_outcome(remote.Answer(0, (line,), ""))
+        assert isinstance(read, marker.Fields | marker.Unreadable), data
+        assert read.digest == marker.parse(data).digest == hashlib.sha256(data).hexdigest(), data
+        assert adoption.token_of(read) == _token(data), data
+    assert adoption.token_of(marker.read_outcome(remote.Answer(0, ({"state": "absent"},), ""))) == "absent"
+    for reason in sorted(marker.REASONS):
+        read = marker.read_outcome(remote.Answer(0, ({"state": "unreadable", "reason": reason},), ""))
+        assert adoption.token_of(read) == f"unreadable:{reason}", reason
+    for made in (
+        marker.Fields(F, NONE),
+        marker.Unreadable(marker.CONTENT),
+        marker.Fields(F, NONE, "f" * 63),
+        marker.Fields(F, NONE, "F" * 64),
+        marker.Unreadable("link", "f" * 64),
+    ):
+        with pytest.raises(ValueError, match="carries their SHA-256"):
+            adoption.token_of(made)
+
+
+# What stands at the marker's name when it is read, by the bytes this file makes, or a read of none.
+STANDS: dict[str, Read | bytes] = {
+    "absent": ABSENT,
+    "this fleet's": _marker(F, NONE),
+    "this fleet's, another day": _marker(F, NONE, "2026-12-08"),
+    "a controller's": _marker(F, C),
+    "another fleet's": _marker(G, NONE),
+    "today's one line": ONE_LINE,
+    "a malformed one": MALFORMED,
+    "a newer release's": NEWER_BYTES,
+    "unreadable (permission)": PERMISSION,
+    "unreadable (link)": marker.Unreadable("link"),
+}
+
+
+def test_a_marker_changed_between_its_question_and_the_answer_never_matches_the_decision_s_token() -> None:
+    # L20's compare-and-write sends the decision's token and writes only where its own read then gives the same: in
+    # each reading, a marker changed after the question gives another; any alone, a typed name's after a read root sees
+    # otherwise, compares nothing (the writer's to say).
+    for party, (asked, named) in product(PARTIES.values(), ASKS):
+        for (before, shown), (after, now) in product(STANDS.items(), repeat=2):
+            decision = adoption.decide_party(party, _read(shown), asked, machine=M, named=named)
+            if decision.token == ANY:
+                assert isinstance(shown, marker.Unreadable) and shown.reason in ROOT and asked is Asked.TYPED, before
+                continue
+            matches = decision.token == adoption.token_of(_read(now))
+            assert matches is (before == after), (party.kind, asked, before, after)
 
 
 def test_every_refusal_has_a_way_out_for_a_person_and_the_question_is_the_party_s() -> None:
@@ -450,7 +580,7 @@ def test_every_refusal_has_a_way_out_for_a_person_and_the_question_is_the_party_
             continue
         assert asked is not Asked.TYPED or refused, where
         way = decision.sentence.partition(" on it. ")[2]
-        assert (LINE in way and " and " in way) or "run control again" in way.lower(), where
+        assert (LINE in way and " and " in way) or f"run {CONTROLLING} again" in way.lower(), where
 
 
 def test_a_computer_s_cells_are_j6_s_cell_for_cell() -> None:
@@ -467,7 +597,7 @@ def test_a_computer_s_cells_are_j6_s_cell_for_cell() -> None:
 
 def _runs(make: Callable[[], PartyDecide]) -> list[str]:
     """Each run of three machines where a machine is decided otherwise than alone, or the party changed."""
-    reads = [ABSENT, marker.Fields(F, NONE), marker.Fields(F, C), marker.Fields(F, Z), marker.Fields(G, NONE)]
+    reads = [ABSENT, _fields(F, NONE), _fields(F, C), _fields(F, Z), _fields(G, NONE)]
     reads += [marker.Unreadable("fifo"), IN_THE_WAY[0]]
     sets = [((asked,) * 3, True) for asked in Asked] + [((Asked.PLAIN,) * 3, False)]
     sets += [((Asked.PLAIN, Asked.ADOPT, Asked.AGENT), True), ((Asked.TYPED, Asked.PLAIN, Asked.ADOPT), True)]
@@ -488,16 +618,66 @@ def test_a_marker_decides_only_the_machine_that_holds_it_and_never_the_party() -
 
 def test_a_marker_of_any_bytes_yields_one_outcome_at_every_party_and_no_sentence_holds_a_byte_of_it() -> None:
     # The decision is a function of the read alone, so each read the 20,000 fuzzed markers parse to is decided once.
-    reads = {marker.parse(data) for data in _fuzzed()}
+    reads: dict[Read, bytes] = {}
+    for data in _fuzzed():
+        reads.setdefault(marker.parse(data), data)
     assert sum(isinstance(read, marker.Fields) for read in reads) >= 8
-    for read, party, (asked, named) in product(reads, PARTIES.values(), ASKS):
+    for (read, data), party, (asked, named) in product(reads.items(), PARTIES.values(), ASKS):
         found = adoption.decide_party(party, read, asked, machine=M, named=named)
-        assert found.outcome in Outcome and set(found.sentence) <= PRINTABLE and set(found.token) <= PRINTABLE, read
+        assert found.outcome in Outcome and set(found.sentence) <= PRINTABLE and found.token == _token(data), read
         if isinstance(read, marker.Fields):
             ids = {F, C, *vars(read).values()}
             assert set(re.findall(r"[0-9A-Za-z]+(?:-[0-9A-Za-z]+){4}", found.sentence)) <= ids, read
             continue
-        assert found == adoption.decide_party(party, marker.Unreadable(read.reason), asked, machine=M, named=named)
+        same = adoption.decide_party(party, CONTENT, asked, machine=M, named=named)
+        assert dataclasses.replace(found, token=same.token) == same, read
+
+
+# ---------------------------------------------------------------- the seams the add-on takes up ----
+
+# The workflows that decide a listed machine, by module under lib/claude_vm and function.
+DECIDERS = {"engine/deploy.py": "adopting", "engine/adoption.py": "kept"}
+ROUTED = (
+    "from the format that names a controller (record.CONTROLLED), every decision of a listed machine goes through"
+    " party_of and decide_party, never J6's decide, which reads a client's record as a computer's: raise record.FORMAT"
+    " in the change that routes deploy's adopting and adoption.kept so (review 381's finding 2)"
+)
+
+
+def _called(where: str, function: str) -> set[str]:
+    tree = ast.parse((REPO / "lib" / "claude_vm" / where).read_text())
+    found = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name == function
+    ]
+    assert len(found) == 1, (where, function)
+    return {
+        node.func.attr if isinstance(node.func, ast.Attribute) else node.func.id
+        for node in ast.walk(found[0])
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute | ast.Name)
+    }
+
+
+def test_the_format_that_names_a_controller_waits_for_every_decision_to_go_through_decide_party() -> None:
+    calls = {f"{where}:{function}": _called(where, function) for where, function in DECIDERS.items()}
+    unrouted = sorted(
+        name for name, called in calls.items() if "decide" in called or not {"party_of", "decide_party"} <= called
+    )
+    assert record.FORMAT < record.CONTROLLED or unrouted == [], f"{ROUTED}: {unrouted}"
+
+
+def test_a_way_out_by_control_is_the_printer_s_line_and_unwritten_until_the_add_on_adds_its_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    found = adoption.decide_party(HANDING, _fields(F, C), Asked.TYPED, machine=M)
+    assert f": run {CONTROLLING} again to finish the hand-over." in found.sentence
+    source = (REPO / "lib" / "claude_vm" / "engine" / "adoption.py").read_text()
+    assert re.findall(r"\brun control\b", source, re.IGNORECASE) == []
+    monkeypatch.delitem(words.VERBS, "control")
+    with pytest.raises(printer.Unwritten):
+        adoption.decide_party(HANDING, _fields(F, C), Asked.TYPED, machine=M)
+    assert adoption.decide_party(CLIENT, ABSENT, Asked.PLAIN, machine=M).outcome is R
 
 
 # ---------------------------------------------------------------- the mutants ----

@@ -177,7 +177,8 @@ writes a controller's ID); `parse(data)` reads it with `fullmatch` and `lib/clau
 the name as a VM's (`vm_name`), the day (`date`), each ID a UUID in its lowercase canonical form (`fleet_id`) - and gives
 its two fields, `Fields(fleet, controller)`, the first line being information alone, or `Unreadable("content")` for any
 other bytes: the one line the branch `feat/machines` wrote, and a newer release's marker this one cannot parse, among
-them. It is read, written and removed by three verbs of the helper, `lib/claude_vm/guest/helper/marker.py`, sent by
+them. Either carries the SHA-256 of the bytes it was read from (`digest`, card J6a's), which its equality leaves out:
+the token a decision is made on (16.4), so that a marker changed after its question never matches it. It is read, written and removed by three verbs of the helper, `lib/claude_vm/guest/helper/marker.py`, sent by
 `remote.py`'s `helper` alone, with its bounds and its `sudo` rule, under a wall clock of 20 seconds (`LIMITS`); the
 marker's bytes to write are the verb's standard input, and nothing variable is on a command line. `marker-read` runs as
 the machine's account, no `sudo`: it `lstat`s the name alone, never walking the folders above it, since under

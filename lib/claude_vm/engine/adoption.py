@@ -306,6 +306,11 @@ class Relation(enum.StrEnum):
 SELF = "self"
 ANY = "any"
 ROOT_SEES = frozenset({"permission", "not-root-only"})
+# §16.9
+FORMATS = frozenset({1, 2})
+CONTROLLED = 2
+CONTROL = Line("control", host_flag="")
+HEX = frozenset("0123456789abcdef")
 FAULT = (
     "error: fleet.json is no record of a party of the fleet ({why}): a fault in this party's own files, which no"
     " machine's marker makes; restore it from your copy of the fleet's folder"
@@ -317,6 +322,9 @@ class Fault(ValueError):
 
 
 class Recorded(Protocol):
+    @property
+    def format(self) -> int: ...
+
     @property
     def fleet(self) -> str: ...
 
@@ -356,8 +364,13 @@ class Party:
 
 def party_of(record: Recorded, *, own: str | None = None) -> Party:
     """The party fleet.json's record gives: a computer where it names no controller, else a client of the one it
-    names, or that controller where own, this program's ID where it runs as the controller, is it. Fault where the two
-    give no party, a controller whose record names none or another among them."""
+    names, or that controller where own, this program's ID where it runs as the controller, is it. Fault for a record
+    of a format not in FORMATS, one below CONTROLLED naming a controller, or where the two give no party."""
+    form = record.format
+    if type(form) is not int or form not in FORMATS:
+        raise Fault(FAULT.format_map({"why": "its format is none this program knows"}))
+    if form < CONTROLLED and record.controller != marker.NONE:
+        raise Fault(FAULT.format_map({"why": f"a record names a controller from format {CONTROLLED}"}))
     if own is None:
         kind = Kind.COMPUTER if record.controller == marker.NONE else Kind.CLIENT
     elif _id(own) and record.controller == own:
@@ -383,12 +396,16 @@ class PartyDecision:
 
 
 def token_of(read: marker.Absent | marker.Fields | marker.Unreadable) -> str:
-    """What a read saw, as L20's compare-and-write names it: absent, unreadable:<reason> or fields:<fleet>:<id>."""
+    """What a read saw, as L20's compare-and-write names it: absent; sha256:<digest> of the bytes read, a marker's
+    fields or Unreadable(content); unreadable:<reason> where no byte was read. ValueError for a read of bytes without
+    their digest, or a digest on a read of none."""
     if isinstance(read, marker.Absent):
         return "absent"
-    if isinstance(read, marker.Unreadable):
-        return f"unreadable:{read.reason}"
-    return f"fields:{read.fleet}:{read.controller}"
+    reason = read.reason if isinstance(read, marker.Unreadable) else None
+    read_bytes, digest = reason in (None, marker.CONTENT), read.digest
+    if read_bytes != (isinstance(digest, str) and len(digest) == 64 and set(digest) <= HEX):
+        raise ValueError("a read of a marker's bytes carries their SHA-256, and only such a read")
+    return f"sha256:{digest}" if read_bytes else f"unreadable:{reason}"
 
 
 def relation_of(party: Party, read: marker.Absent | marker.Fields | marker.Unreadable) -> Relation:
@@ -438,14 +455,14 @@ PARTY_WAY = {
     Relation.UNREADABLE: "only a person replaces it: run {line} {at} and type {m} when it asks.",
     marker.CONTENT: "a newer release may have written it, so only a person replaces it: run {line} {at} and type {m}"
     " when it asks.",
-    Relation.NAMES_NONE: "if it was off during control, run control again; to hand this one machine over, run {line}"
+    Relation.NAMES_NONE: "if it was off during control, run {control} again; to hand this one machine over, run {line}"
     " {at} and type {m} when it asks.",
     Relation.NAMES_OTHER: "to move it to {to}, run {line} {at} and type {m} when it asks.",
     Relation.OTHER_FLEET: "to take it into this fleet, run {line} {at} and type {m} when it asks.",
     Relation.OTHER_FLEET_CONTROLLER: "to take it from that control VM, run {line} {at} and type {m} when it asks.",
 }
 RETIRED = (
-    "if it was off during control, run control again at a computer that holds your key; if the fleet retired this"
+    "if it was off during control, run {control} again at a computer that holds your key; if the fleet retired this"
     " control VM, this copy is out of date and should not run."
 )
 HANDOVER = (
@@ -468,7 +485,7 @@ HANDED_OVER_HELD = (
     "{m}: its marker says fleet {mf}, controller {mc}: it was handed over to control VM {mc}, to which this computer is"
     " handing the fleet."
 )
-HANDED_OVER_WAY = "run control again to finish the hand-over."
+HANDED_OVER_WAY = "run {control} again to finish the hand-over."
 HANDED = {
     Relation.ABSENT: "{m}: adopted into this fleet, {rf}, and handed over to control VM {rc}: it carried no marker.",
     Relation.UNREADABLE: "{m}: taken into this fleet, {rf}, and handed over to control VM {rc}: its marker could not be"
@@ -528,10 +545,11 @@ def decide_party(
 ) -> PartyDecision:
     """decide for party: decide's own answer for a computer, but a marker naming the controller it hands the fleet to;
     a client's carried out by its controller, an adopt as that machine's hand-over; the controller adopts nothing.
-    Raises as decide, TypeError where party is no Party."""
+    Raises as decide and token_of, TypeError where party is no Party, Unwritten for a way out by control (CONTROL)
+    while the verbs' table has no row of it, the add-on's."""
     if not isinstance(party, Party):
         raise TypeError("a party's decision takes the Party party_of gives")
-    relation, asked = relation_of(party, read), Asked(asked)
+    relation, asked, token = relation_of(party, read), Asked(asked), token_of(read)
     if party.kind is Kind.COMPUTER and relation is not Relation.HANDED_OVER:
         found = decide(party.fleet, read, asked, machine=machine, named=named)
         token = _token(found.outcome, read, asked)
@@ -539,13 +557,13 @@ def decide_party(
     if not named and asked not in (Asked.PLAIN, Asked.AGENT):
         raise ValueError("only a named run asks a question or adopts")
     actor = SELF if party.kind is Kind.COMPUTER else party.controller
-    values = {**_values(party.fleet, read, machine), "rc": party.controller}
+    values = {**_values(party.fleet, read, machine), "rc": party.controller, "control": CONTROL}
     if relation is Relation.EQUAL:
-        return PartyDecision(relation, Outcome.CHANGE, actor, Question.NONE, token_of(read), "", EXITS["done"])
+        return PartyDecision(relation, Outcome.CHANGE, actor, Question.NONE, token, "", EXITS["done"])
     if why := _in_the_way(read):
         sentence = said(PARTY_IN_THE_WAY[party.kind, why], values)
         return PartyDecision(
-            relation, Outcome.REFUSE, actor, Question.REFUSED, token_of(read), sentence, EXITS["machine_refused"]
+            relation, Outcome.REFUSE, actor, Question.REFUSED, token, sentence, EXITS["machine_refused"]
         )
     if party.kind is Kind.CLIENT and relation in COVERS[asked]:
         token, sentence = _token(Outcome.ADOPT, read, asked), said(HANDED[relation], values)
@@ -555,4 +573,4 @@ def decide_party(
     way = marker.CONTENT if isinstance(read, marker.Unreadable) and read.reason == marker.CONTENT else relation
     sentence = said(PARTY_REFUSED[party.kind, way, asked, left], values)
     status = EXITS["left_out" if left else "machine_refused"]
-    return PartyDecision(relation, Outcome.REFUSE, actor, question, token_of(read), sentence, status)
+    return PartyDecision(relation, Outcome.REFUSE, actor, question, token, sentence, status)

@@ -681,10 +681,16 @@ machine's typed name, and the controller adopts nothing: every cell but an exact
 (N-23 section 13, point 11). The `PartyDecision` adds who carries the answer out, by the kind of party alone (`actor`:
 `self` for a computer, the controller's ID for a client and the controller; a client changes nothing itself, and its
 adopt is the hand-over of that one machine, L20's or L44's, never a rewrite of the marker alone), and the token of the
-read it was made on (`token_of`: `absent`, `unreadable:<reason>` or `fields:<fleet>:<controller>`), which L20's
-compare-and-write sends; `any` only for a typed name's adoption after `Unreadable(permission)` or
-`Unreadable(not-root-only)`, which root sees otherwise. Nothing of 3.0 calls it, and no program of the base reads a
-record that names a controller. `tests/unit/test_aw_adoption_parties.py` holds M-3's 26 rows by five ways of asking
+read it was made on (`token_of`: `absent`, `sha256:<digest>` of the bytes read, for a marker's fields and for
+`Unreadable(content)` alike, or `unreadable:<reason>` where no byte was read), which L20's compare-and-write sends, so
+that a marker changed after its question never matches it; `any` only for a typed name's adoption after
+`Unreadable(permission)` or `Unreadable(not-root-only)`, which root sees otherwise. A way out that runs `control` again
+names it through the printer (`CONTROL`, a `Line`), which writes it once the add-on adds control's row to the verbs'
+table: until then such a sentence is `Unwritten`. `party_of` refuses a record of a format it does not know (`FORMATS`)
+or one below `CONTROLLED` that names a controller. Nothing of 3.0 calls it, and no program of the base reads a record
+that names a controller: `FORMAT` stays 1 until the add-on's card that first writes a controller's record raises it,
+and that change routes every decision of a listed machine (`deploy`'s `adopting`, `kept`) through `party_of` and
+`decide_party`, never J6's `decide`, which reads a client's record as a computer's (a tripwire test fails otherwise). `tests/unit/test_aw_adoption_parties.py` holds M-3's 26 rows by five ways of asking
 with the corrections of N-23 section 13, every cell's outcome, actor, question, token and sentence, the exhaustive
 checks over the three kinds of party, 20,000 fuzzed markers and the mutants; J6's two scans count `decide_party` as a
 decision and as a reader of a marker's read.
