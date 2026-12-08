@@ -765,24 +765,26 @@ def _undecided_in(function: Function, uses: list[tuple[ast.AST, str]], sources: 
     return not decided or (first is not None and first < min(decided))
 
 
+# The refusal J7 lifts, in fleet.requested: _refused holds it word for word, and the lifted test removes these words.
+REFUSAL = "\n    if mine and change:\n        raise Refused(_not_adopted([target.name for target in mine]))\n"
+
+
 def _refused(source: str) -> bool:
-    """Whether fleet.requested still refuses a changing read of a listed machine (card J3), the refusal J7 lifts."""
+    """Whether fleet.requested still refuses every changing read of a listed machine, word for word (card J3): any
+    change to that refusal, a partial lift included, makes a changing read's targets listed ones."""
     return any(
-        isinstance(node, ast.If)
-        and "change" in {each.id for each in ast.walk(node.test) if isinstance(each, ast.Name)}
-        and any(isinstance(each, ast.Raise) and "_not_adopted" in ast.unparse(each) for each in node.body)
+        REFUSAL in f"\n{ast.get_source_segment(source, function)}\n"
         for function in _parsed(source).body
         if isinstance(function, ast.FunctionDef) and function.name == "requested"
-        for node in ast.walk(function)
     )
 
 
 def _undecided(sources: dict[str, tuple[str, bool]]) -> list[str]:
     """Each function of every module given but fleet.py that holds a listed machine's target past J3's refusal, or
     writes or removes a marker, and does not decide before its first change. A listed target is what fleet.listed
-    gives, and, once fleet.py no longer refuses a changing read of one, what fleet.requested gives a changing read."""
+    gives, and, unless _refused finds requested's refusal word for word, what fleet.requested gives a changing read."""
     modules = _modules(sources)
-    fleet = sources.get("claude_vm.engine.fleet")
+    fleet = sources.get(FLEET)
     taken = {LISTED} | (set() if fleet is not None and _refused(fleet[0]) else {REQUESTED})
     return [
         f"{name}:{function.lineno}"
@@ -818,14 +820,36 @@ def test_every_workflow_that_holds_a_listed_machine_decides_before_its_first_cha
     assert reached.count(LISTED) >= 4 and reached.count(REQUESTED) >= 8
 
 
-def test_once_a_changing_read_of_a_listed_machine_is_not_refused_its_targets_are_held_to_a_decision() -> None:
+CONFIGURE_READ = "await self.call(fleet.requested, self.host, (self.name,), change=True)"
+LIFTS = [
+    pytest.param({FLEET: [(REFUSAL, "\n")]}, id="L1: the refusal removed whole"),
+    pytest.param(
+        {
+            FLEET: [("    if mine and change:\n", "    if mine and change and not adopted:\n")],
+            "claude_vm.engine.configure": [
+                (CONFIGURE_READ, CONFIGURE_READ.replace("change=True", "change=True, adopted=True"))
+            ],
+        },
+        id="L2: a partial lift, adopted=True with no decision",
+    ),
+]
+
+
+@pytest.mark.parametrize("lift", LIFTS)
+def test_once_a_changing_read_of_a_listed_machine_is_not_refused_its_targets_are_held_to_a_decision(
+    lift: dict[str, list[tuple[str, str]]],
+) -> None:
     # J7 lifts fleet.requested's refusal: from then on each changing read's targets are listed ones, and every workflow
-    # that takes them decides before its first change.
+    # that takes them decides before its first change. A lift in part is a lift.
     sources = _engine()
-    source, package = sources[FLEET]
-    lifted = re.sub(r"\n    if mine and change:\n        raise Refused\(_not_adopted\([^\n]*\)\)", "", source)
-    assert lifted != source and not _refused(lifted)
-    flagged = _undecided({**sources, FLEET: (lifted, package)})
+    for module, changes in lift.items():
+        source, package = sources[module]
+        for old, new in changes:
+            assert source.count(old) == 1, old
+            source = source.replace(old, new)
+        sources[module] = (source, package)
+    assert not _refused(sources[FLEET][0])
+    flagged = _undecided(sources)
     for name in ("configure", "create", "deploy", "dry_run", "login"):
         assert any(each.startswith(f"claude_vm.engine.{name}.") for each in flagged), name
 
@@ -887,10 +911,9 @@ def test_the_scan_finds_a_change_before_the_decision(lines: list[str], undecided
 
 
 def test_a_changing_read_s_targets_are_listed_ones_once_its_refusal_is_lifted() -> None:
-    # fleet.py given here as a module that still refuses (the refusal) or no longer does; a read that changes nothing
-    # (change=False) is no change.
+    # fleet.py given here as a module that still refuses (the refusal word for word) or no longer does; a read that
+    # changes nothing (change=False) is no change.
     lifted = "def requested(host, names, *, change=True):\n    mine = listed(host.home, names)\n"
-    refusing = lifted + "    if mine and change:\n        raise Refused(_not_adopted(mine))\n"
     taken = "\n".join(
         [
             *HEADER,
@@ -903,8 +926,8 @@ def test_a_changing_read_s_targets_are_listed_ones_once_its_refusal_is_lifted() 
             "        await shown(found)",
         ]
     )
-    for fleet, found in ((refusing, []), (lifted, [f"{TAKER}.Run.run:5"])):
-        sources = {"claude_vm.engine.taker": (taken, False), FLEET: (fleet, False)}
+    for fleet, found in ((lifted + REFUSAL.lstrip("\n"), []), (lifted, [f"{TAKER}.Run.run:5"])):
+        sources = {TAKER: (taken, False), FLEET: (fleet, False)}
         assert _undecided(sources) == found
 
 
