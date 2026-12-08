@@ -1,5 +1,5 @@
-"""deploy's handler (cards G3, E13, G4, G8, G9, G10, J7; docs/architecture/engine.md §16.4): a bare deploy walks the
-whole chain, template, provision, configure, sign-ins, editor and finish; each `--only` value runs its one link;
+"""deploy's handler (cards G3, E13, G4, G8, G9, G10, J7, J9; docs/architecture/engine.md §16.4): a bare deploy walks
+the whole chain, template, provision, configure, sign-ins, editor and finish; each `--only` value runs its one link;
 `--tags` beside names is `--only configure`; `--check` is dry_run.py's (G20); a listed machine is decided at its start
 (`adopting`). Exits 0 where every machine came through, 2 (EXITS' failed) where one failed or the work after a sign-in
 did, 3 where a marker refused a listed machine, 1 for a refusal before anything was made, 130 for a cancelled run."""
@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..fleet import hosts, overrides, paths, sealed
-from ..guest import keys
+from ..guest import keys, marker
 from ..hosts import model
 from ..runs.stages import DEPLOY, Declared
 from ..schema.printer import line, said
@@ -78,9 +78,21 @@ ADOPT = (
 )
 YES = ("y", "yes")
 NO = "n"
+TAKE = (
+    "{held}\n{takes} Taking it writes {path} on it with this fleet's ID and controller none, and its configure then"
+    " changes, under its profile:\n{changes}\nNothing else of it is changed, and nothing else is removed.\nType {name}"
+    " to take it, or press Enter to leave it"
+)
+TAKES = {
+    adoption.State.OTHER: "A machine is in one fleet at a time: taking it takes it from fleet {fleet}, whose runs"
+    " refuse {name} from then on.",
+    adoption.State.CONTROLLER: "Taking it takes it from that control VM, which refuses {name} from then on.",
+    adoption.State.UNREADABLE: "Taking it replaces what stands at its marker's name.",
+}
 ADOPTED = adoption.Outcome.ADOPT
 NOT_REACHED = "{name}: not reached, so nothing was changed on it: {why}"
 NOT_WRITTEN = "{name}: its marker could not be written, so nothing was changed on it: {why}"
+STALE = "{name}: its marker changed while the question was asked, so the name typed takes nothing; it is decided again."
 NO_WINDOW = (
     "error: --project is the folder the editor's window opens at the end of the deploy, and deploy_code is false, so"
     " this deploy opens none. Leave --project out, or open the folder afterwards with {code}."
@@ -387,12 +399,13 @@ def _asked(asked: Asked) -> adoption.Asked:
 
 async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | None:
     """Each listed machine the run names read for its marker and decided (adoption.decide) before anything changes on
-    any: at a terminal, one with no marker asks the question with no as Enter's answer, and a y or --adopt writes its
-    marker; one not reached is named and skipped. None where the run names no listed machine (§16.4)."""
+    any: at a terminal, one with no marker asks the question with no as Enter's answer, one the typed name takes asks
+    for it (_typed); a y, --adopt or the name says its line and writes its marker; one not reached is named and
+    skipped. None where the run names no listed machine (§16.4)."""
     import asyncio
     import datetime
 
-    from ..guest import marker, remote
+    from ..guest import remote
     from ..runs import ask
 
     if not asked.machines:
@@ -412,13 +425,30 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
             failed += 1
             continue
         first, given = adoption.decide(fleet_id, read, way, machine=target.name), way
-        if first.question is adoption.Question.YES and way is adoption.Asked.PLAIN and asked.terminal:
+        asking = first.outcome is adoption.Outcome.REFUSE and asked.terminal and way is not adoption.Asked.AGENT
+        if asking and first.question in (adoption.Question.YES, adoption.Question.NAME):
             changing = configure.changes(host, target, asked.configuring.system_parts)
             listed = "\n".join(f"  - {each}" for each in changing)
-            question = ADOPT.format(name=target.name, path=marker.PATH, changes=listed)
-            answer = await ask.ask(ctx, question, NO, machine=target.identity)
-            given = adoption.Asked.YES if str(answer).strip().casefold() in YES else way
+            if first.question is adoption.Question.NAME:
+                shown = _token(read)
+                given = await _typed(ctx, fleet_id, read, target, way, listed)
+                if given is adoption.Asked.TYPED:
+                    now = await marker.read(ctx.job, at, env=env)
+                    if isinstance(now, marker.NotReached):
+                        _stopped(ctx, target.identity, NOT_REACHED.format(name=target.name, why=now.why))
+                        failed += 1
+                        continue
+                    if _token(now) != shown:
+                        report.say(ctx, target.identity, "vm", STALE.format(name=target.name), "")
+                        read, given = now, way
+            else:
+                question = ADOPT.format(name=target.name, path=marker.PATH, changes=listed)
+                answer = await ask.ask(ctx, question, NO, machine=target.identity)
+                given = adoption.Asked.YES if str(answer).strip().casefold() in YES else way
         decision = adoption.decide(fleet_id, read, given, machine=target.name)
+        if decision.sentence:
+            again = line("deploy", {"names": [target.name]}, refused=False, host_flag="")
+            report.say(ctx, target.identity, "vm", decision.sentence, "" if decision.outcome is ADOPTED else again)
         if decision.outcome is adoption.Outcome.ADOPT:
             data = marker.render(target.name, datetime.date.today(), fleet_id)
             password = remote.Password(lambda: host.password)
@@ -428,14 +458,39 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
                 _stopped(ctx, target.identity, NOT_WRITTEN.format(name=target.name, why=why))
                 failed += 1
                 continue
-        if decision.sentence:
-            again = line("deploy", {"names": [target.name]}, refused=False, host_flag="")
-            report.say(ctx, target.identity, "vm", decision.sentence, "" if decision.outcome is ADOPTED else again)
         if decision.outcome is adoption.Outcome.REFUSE:
             ctx.emit("end", target.identity, decision.sentence, outcome="failed")
         reads[target.name], how[target.name] = read, given
         decisions.append(decision)
     return Adopting(adoption.Decided(fleet_id, reads, how), tuple(decisions), failed, route)
+
+
+async def _typed(
+    ctx: Context,
+    fleet_id: str,
+    read: marker.Absent | marker.Fields | marker.Unreadable,
+    target: fleet.Target,
+    way: adoption.Asked,
+    changes: str,
+) -> adoption.Asked:
+    """How the person at the terminal answered TAKE, which lists changes, for target, whose marker the typed name's
+    question takes: typed for its name alone, yes for a y (which takes nothing), else way (§16.4)."""
+    from ..runs import ask
+
+    takes = TAKES[adoption.state_of(fleet_id, read)].format(fleet=getattr(read, "fleet", ""), name=target.name)
+    held = adoption.status_line(fleet_id, read, machine=target.name)
+    question = TAKE.format(held=held, takes=takes, path=marker.PATH, changes=changes, name=target.name)
+    answer = str(await ask.ask(ctx, question, "", machine=target.identity)).strip()
+    if answer == target.name:
+        return adoption.Asked.TYPED
+    return adoption.Asked.YES if answer.casefold() in YES else way
+
+
+def _token(read: marker.Absent | marker.Fields | marker.Unreadable) -> object:
+    """The typed name's question's token: taken of the read the question shows, and of a read again at the answer,
+    which takes the machine only where the two are equal (§16.4). The read itself; J6a's adoption.token_of takes its
+    place."""
+    return read
 
 
 def _stopped(ctx: Context, machine: str, text: str) -> None:

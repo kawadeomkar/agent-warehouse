@@ -1,5 +1,6 @@
-"""A listed machine adopted by its first named deploy (card J7; lib/claude_vm/engine/deploy.py's `adopting`,
-engine/configure.py's machine and engine/adoption.py's `kept`; docs/architecture/engine.md §16.4).
+"""A listed machine adopted by its first named deploy (card J7), or taken by its typed name (card J9);
+lib/claude_vm/engine/deploy.py's `adopting` and `_typed`, engine/configure.py's machine and engine/adoption.py's `kept`;
+docs/architecture/engine.md §16.4.
 
 In this process, nothing started: the question's list of what changes, by the variables the machine's play is made from
 (a switch kept for it, or the run's --set, among them; review 379); --only configure never asking; and `kept`, which
@@ -10,9 +11,15 @@ machine, its key filed under its listed identity, its marker read and written by
 folder of the test's own that stands for / (marker.py's `stand_in`, which the kit's SWAPPED hands it by Layer1's
 markers). In this process, `adopting` with --adopt and no terminal: a machine with no marker adopted, one another fleet
 holds with no controller taken, one a controller holds and one unreadable refused (3); then two fleets take one machine
-from each other in turn, each saying its line (M-9 section 3.4). Through `aw deploy pi` from an interactive shell: a
-question stopped (Ctrl-Z) and killed ends 143 with its lock free; Enter refuses and changes nothing; `y` writes the
-three lines with this fleet's ID and configures the machine in the same command. With no terminal: a y piped on standard
+from each other in turn, each saying its line (M-9 section 3.4). In this process at a terminal (J9), each answer to the
+typed name's question: the name takes another fleet's marker, an unreadable one and this fleet's that names a
+controller, each line said before the write; Enter and a y leave one; a directory at the name asks nothing. With no
+terminal, an agent's run is refused each of those markers with no --adopt in its words, --adopt a controller's and an
+unreadable one, and a fleet that reaches the machine as a second account is told that taking it takes it from the
+first (point 24). Through `aw deploy pi` from an interactive shell: a question stopped (Ctrl-Z) and killed ends 143
+with its lock free; Enter refuses and changes nothing; `y` writes the three lines with this fleet's ID and configures
+the machine in the same command; and for another fleet's machine (J9) the same stop and kill, Enter and a y leave it,
+the name piped asks nothing, and the name typed takes and configures it. With no terminal: a y piped on standard
 input is no yes, nothing changes and the machine has its end; --adopt adopts and configures; a second deploy asks
 nothing and writes no marker; and a marker write that fails and a machine not reached are each named, ended and not
 configured, each locked as a listed machine.
@@ -35,7 +42,7 @@ from types import SimpleNamespace
 import harness
 import pytest
 from aw_kit import Layer1, environment, nested_aw, run_aw, stand_ins
-from aw_machine import SSH_FOLDER, Machine, layer1_host, machine, ssh_stand_in
+from aw_machine import SSH_FOLDER, Machine, also_takes, layer1_host, machine, ssh_stand_in
 from fleet_fixture import Template
 from harness import REPO
 from live_kit import ESCAPES
@@ -55,6 +62,7 @@ from claude_vm.ssh import runner
 
 OTHER = "0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0"
 CONTROLLER = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+THIRD = "5d6c7b8a-9f0e-4d1c-8b2a-3f4e5d6c7b8a"
 QUESTION = b"Adopt pi into this fleet?"
 OWNER = (os.getuid(), os.getgid())
 # ---------------------------------------------------------------- in this process ----
@@ -203,14 +211,9 @@ def job(made) -> Iterator[jobs.Job]:
     jobs.drop(made_job)
 
 
-def test_adopt_with_no_terminal_takes_an_unmarked_machine_and_another_fleet_s_and_two_fleets_take_turns(
-    made, job, engine_guard, monkeypatch
-) -> None:
-    # --adopt covers a machine with no marker and one another fleet holds with no controller (the owner's word of
-    # 2026-11-19), never one a controller holds or one that cannot be read; then fleet B takes pi with --adopt, and A
-    # takes it back, each run its line and a marker of its own fleet's (M-9 section 3.4).
-    machines = _listed(made, "pi", "nas", "box", "old")
-    engine_guard.first_on_path(made.root / SSH_FOLDER)
+def _stood(monkeypatch, machines: dict[str, Machine]) -> None:
+    """J5's read and write of each of machines' markers in the folder that stands for its / (_slash), through the
+    stand-in ssh, sudo the machine's own for a write."""
     roots = {runner.listed_identity(name): (str(one.directory / "slash"), *OWNER) for name, one in machines.items()}
     for verb, changes in (("read", False), ("write", True)):
         real = getattr(marker, verb)
@@ -222,34 +225,58 @@ def test_adopt_with_no_terminal_takes_an_unmarked_machine_and_another_fleet_s_an
             return await _real(job, target, *args, **more)
 
         monkeypatch.setattr(marker, verb, stood)
-    mine = _fleet_id()
-    for name, data in (
-        ("nas", _three("nas", OTHER)),
-        ("box", f"adopted as box on 2026-12-01\nfleet={OTHER}\ncontroller={CONTROLLER}\n".encode()),
-        ("old", b"adopted as old, by a release this one does not know\n"),
-    ):
-        _marker(machines[name]).parent.mkdir(mode=0o755)
+
+
+def _planted(machines: dict[str, Machine], **markers: bytes) -> None:
+    """Each machine named a marker of the bytes given, root-only as J5's write leaves one."""
+    for name, data in markers.items():
+        _marker(machines[name]).parent.mkdir(mode=0o755, exist_ok=True)
         _marker(machines[name]).write_bytes(data)
         _marker(machines[name]).chmod(0o644)
+
+
+def _adopting(job: jobs.Job, fleet_id: str, *names: str, **asked: bool) -> deploy.Adopting:
+    """deploy.py's adopting in this process for names, the fleet's ID fleet_id, asked as the Asked fields given say."""
+
+    async def body() -> deploy.Adopting:
+        ctx = SimpleNamespace(
+            job=job, cancelled=asyncio.Event(), stopping=threading.Event(), emit=job.emit, shield=_open
+        )
+        where = paths.home(REPO)
+        with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
+            host = dataclasses.replace(opened, fleet=dataclasses.replace(opened.fleet, fleet=fleet_id))
+            plan = deploy.Asked(None, names, create.Plan(), configure.Plan(), machines=names, **asked)
+            started = await deploy.adopting(ctx, host, plan)
+            assert started is not None
+            return started
+
+    return asyncio.run(body())
+
+
+def _reports(heard: list[jobs.Event]) -> list[str]:
+    return [event.text for event in heard if event.kind == "report"]
+
+
+HELD_BY = f"controller={CONTROLLER}\n".encode()
+UNKNOWN = b"adopted as old, by a release this one does not know\n"
+
+
+def test_adopt_with_no_terminal_takes_an_unmarked_machine_and_another_fleet_s_and_two_fleets_take_turns(
+    made, job, engine_guard, monkeypatch
+) -> None:
+    # --adopt covers a machine with no marker and one another fleet holds with no controller (the owner's word of
+    # 2026-11-19), never one a controller holds or one that cannot be read; then fleet B takes pi with --adopt, and A
+    # takes it back, each run its line and a marker of its own fleet's (M-9 section 3.4).
+    machines = _listed(made, "pi", "nas", "box", "old")
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _stood(monkeypatch, machines)
+    mine = _fleet_id()
+    box = f"adopted as box on 2026-12-01\nfleet={OTHER}\n".encode() + HELD_BY
+    _planted(machines, nas=_three("nas", OTHER), box=box, old=UNKNOWN)
     heard: list[jobs.Event] = []
     job.listen(heard.append)
-    where = paths.home(REPO)
 
-    def adopting(fleet_id: str, *names: str) -> deploy.Adopting:
-        async def body() -> deploy.Adopting:
-            ctx = SimpleNamespace(
-                job=job, cancelled=asyncio.Event(), stopping=threading.Event(), emit=job.emit, shield=_open
-            )
-            with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
-                host = dataclasses.replace(opened, fleet=dataclasses.replace(opened.fleet, fleet=fleet_id))
-                asked = deploy.Asked(None, names, create.Plan(), configure.Plan(), machines=names, adopt=True)
-                started = await deploy.adopting(ctx, host, asked)
-                assert started is not None
-                return started
-
-        return asyncio.run(body())
-
-    first = adopting(mine, "pi", "nas", "box", "old")
+    first = _adopting(job, mine, "pi", "nas", "box", "old", adopt=True)
     outcomes = [(decision.state, decision.outcome) for decision in first.decisions]
     assert outcomes == [
         (adoption.State.ABSENT, adoption.Outcome.ADOPT),
@@ -259,20 +286,139 @@ def test_adopt_with_no_terminal_takes_an_unmarked_machine_and_another_fleet_s_an
     ], [decision.sentence for decision in first.decisions]
     assert adoption.run_exit(first.decisions, failed=first.failed) == EXITS["machine_refused"] and first.failed == 0
     assert [_marker(machines[name]).read_bytes() for name in ("pi", "nas")] == [_three("pi", mine), _three("nas", mine)]
-    assert _marker(machines["box"]).read_bytes().endswith(f"controller={CONTROLLER}\n".encode())
+    assert _marker(machines["box"]).read_bytes().endswith(HELD_BY)
     assert [_writes(machines[name]) > 0 for name in ("pi", "nas", "box", "old")] == [True, True, False, False]
-    said = [event.text for event in heard if event.kind == "report"]
-    assert f"nas: taken into this fleet, {mine}: its marker said fleet {OTHER}, controller none." in said, said
+    said = _reports(heard)
+    assert f"nas: taken from fleet {OTHER}, no controller (--adopt), into this fleet, {mine}." in said, said
     assert any(text.startswith("box: its marker says fleet") and "--adopt does not take it" in text for text in said)
     assert any(text.startswith("old: its marker cannot be read (content)") for text in said), said
     for taker, giver in ((OTHER, mine), (mine, OTHER)):
         del heard[:]
-        turn = adopting(taker, "pi")
+        turn = _adopting(job, taker, "pi", adopt=True)
         assert [decision.state for decision in turn.decisions] == [adoption.State.OTHER]
         assert adoption.run_exit(turn.decisions) == EXITS["done"]
         assert _marker(machines["pi"]).read_bytes() == _three("pi", taker)
-        line = f"pi: taken into this fleet, {taker}: its marker said fleet {giver}, controller none."
-        assert line in [event.text for event in heard if event.kind == "report"], heard
+        line = f"pi: taken from fleet {giver}, no controller (--adopt), into this fleet, {taker}."
+        assert line in _reports(heard), heard
+
+
+TAKE = "Type {name} to take it, or press Enter to leave it"
+
+
+def test_at_a_terminal_the_typed_name_alone_takes_each_marker_it_is_asked_for_after_the_line_that_says_from_what(
+    made, job, engine_guard, monkeypatch
+) -> None:
+    # Card J9, in this process, each answer a person types: another fleet's machine taken by its name, and left by
+    # Enter and by a y (only the name counts); an unreadable marker taken by its name; this fleet's marker that names a
+    # controller taken back to controller none; a directory at the marker's name asks nothing and is named for removal.
+    # Each take's line, which says what it takes the machine from, is said before its marker is written. A marker
+    # another fleet wrote while the question was up is not taken by the name typed (the question's token, review 381).
+    machines = _listed(made, "pi", "nas", "box", "old", "held", "gone", "swap")
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _stood(monkeypatch, machines)
+    mine = _fleet_id()
+    ours = f"adopted as held on 2026-12-01\nfleet={mine}\n".encode() + HELD_BY
+    others = {name: _three(name, OTHER) for name in ("pi", "nas", "box", "swap")}
+    _planted(machines, **others, old=UNKNOWN, held=ours)
+    _marker(machines["gone"]).mkdir(parents=True)
+    heard: list[jobs.Event] = []
+    job.listen(heard.append)
+    written_after: dict[str, str] = {}
+    writing = marker.write
+
+    names = {runner.listed_identity(name): name for name in machines}
+
+    async def watched(job, target, *args, **more):
+        written_after[names[target.identity]] = _reports(heard)[-1]
+        return await writing(job, target, *args, **more)
+
+    monkeypatch.setattr(marker, "write", watched)
+    typed = {"pi": "pi", "nas": "", "box": "y", "old": "old", "held": "held", "swap": "swap"}
+    questions: dict[str, str] = {}
+
+    async def answered(ctx, question, default, *_, machine=None, **__):
+        name = names[machine]
+        questions[name] = question
+        if name == "swap":
+            _marker(machines[name]).write_bytes(_three(name, THIRD))
+        assert default == ""
+        return typed[name]
+
+    monkeypatch.setattr(ask, "ask", answered)
+    started = _adopting(job, mine, *machines, terminal=True)
+    assert sorted(questions) == sorted(typed)
+    for name, question in questions.items():
+        assert question.endswith("\n" + TAKE.format(name=name)) and "  - " in question, question
+    assert f"fleet {OTHER}, controller none" in questions["pi"] and mine in questions["pi"], questions["pi"]
+    assert f"A machine is in one fleet at a time: taking it takes it from fleet {OTHER}" in questions["nas"]
+    assert f"controller {CONTROLLER}" in questions["held"] and "(content)" in questions["old"]
+    decisions = dict(zip(machines, started.decisions, strict=True))
+    taken = [name for name, decision in decisions.items() if decision.outcome is adoption.Outcome.ADOPT]
+    assert taken == ["pi", "old", "held"], {name: each.sentence for name, each in decisions.items()}
+    assert {name: started.decided.asked[name] for name in taken} == dict.fromkeys(taken, adoption.Asked.TYPED)
+    assert adoption.run_exit(started.decisions, failed=started.failed) == EXITS["machine_refused"]
+    for name in taken:
+        assert _marker(machines[name]).read_bytes() == _three(name, mine), name
+    assert all(_marker(machines[name]).read_bytes() == others[name] for name in ("nas", "box"))
+    assert _marker(machines["swap"]).read_bytes() == _three("swap", THIRD)
+    stale = (
+        "swap: its marker changed while the question was asked, so the name typed takes nothing; it is decided again."
+    )
+    assert stale in _reports(heard) and f"fleet {THIRD}" in decisions["swap"].sentence, decisions["swap"].sentence
+    assert _marker(machines["gone"]).is_dir() and sorted(written_after) == sorted(taken)
+    assert [_writes(machines[name]) > 0 for name in machines] == [name in taken for name in machines]
+    assert written_after == {
+        "pi": f"pi: taken from fleet {OTHER}, no controller (its name typed), into this fleet, {mine}.",
+        "old": f"old: taken into this fleet, {mine} (its name typed), from a marker that could not be read (content).",
+        "held": f"held: taken from fleet {mine}, controller {CONTROLLER} (its name typed), into this fleet, {mine},"
+        " controller none.",
+    }
+    assert decisions["nas"].sentence.endswith("type nas when it asks.") and "A y" not in decisions["nas"].sentence
+    assert "A y does not take it: a machine is in one fleet at a time" in decisions["box"].sentence
+    gone = decisions["gone"]
+    assert gone.question is adoption.Question.REFUSED and "Remove that by hand" in gone.sentence, gone.sentence
+
+
+def test_no_unattended_run_and_no_agent_gets_past_what_the_typed_name_takes_and_a_second_account_is_told_point_24(
+    made, job, engine_guard, monkeypatch
+) -> None:
+    # Card J9: an agent's tool is refused each marker the typed name takes, asked nothing even where a terminal is
+    # said to be there, told the terminal's way and never --adopt; --adopt is refused a controller's marker of this
+    # fleet and an unreadable one; a fleet whose machines.yml reaches the machine as a second account is refused it,
+    # told that taking it takes it from the first (point 24).
+    machines = _listed(made, "pi", "nas", "box", "old", "held")
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _stood(monkeypatch, machines)
+    mine = _fleet_id()
+    ours = f"adopted as held on 2026-12-01\nfleet={mine}\n".encode() + HELD_BY
+    box = f"adopted as box on 2026-12-01\nfleet={OTHER}\n".encode() + HELD_BY
+    _planted(machines, pi=_three("pi", mine), nas=_three("nas", OTHER), box=box, old=UNKNOWN, held=ours)
+    heard: list[jobs.Event] = []
+    job.listen(heard.append)
+
+    async def never(*_, **__):
+        raise AssertionError("an agent's run is asked nothing")
+
+    monkeypatch.setattr(ask, "ask", never)
+    agent = _adopting(job, mine, "nas", "box", "old", "held", agent=True, terminal=True)
+    assert {decision.outcome for decision in agent.decisions} == {adoption.Outcome.REFUSE}
+    for name, decision in zip(("nas", "box", "old", "held"), agent.decisions, strict=True):
+        assert "An agent's tool never adopts or takes a machine: " in decision.sentence, decision.sentence
+        assert decision.sentence.endswith(f"at a terminal and type {name} when it asks."), decision.sentence
+    assert not any("--adopt" in text for text in _reports(heard)), _reports(heard)
+    script = _adopting(job, mine, "held", "old", adopt=True)
+    assert [decision.outcome for decision in script.decisions] == [adoption.Outcome.REFUSE] * 2
+    assert all("--adopt does not take it: " in decision.sentence for decision in script.decisions)
+    assert not any(_writes(one) for one in machines.values())
+    # The second person's fleet lists pi as an account of their own; the marker is the machine's, the first fleet's.
+    also_takes(made.root, machines["pi"], "owner2")
+    machines_yml = paths.fleet_dir(paths.home(REPO)) / "machines.yml"
+    machines_yml.write_text(f"pi:\n  address: {machines['pi'].address}\n  user: owner2\n")
+    second = _adopting(job, OTHER, "pi")
+    [refused] = second.decisions
+    assert (refused.state, refused.outcome, second.failed) == (adoption.State.OTHER, adoption.Outcome.REFUSE, 0)
+    assert f"A machine is in one fleet at a time, so taking it takes it from fleet {mine}: " in refused.sentence
+    assert _marker(machines["pi"]).read_bytes() == _three("pi", mine)
 
 
 # ---------------------------------------------------------------- the program's own runs ----
@@ -348,6 +494,45 @@ def test_at_a_terminal_a_stopped_question_ends_143_enter_refuses_and_y_adopts_an
     assert "nothing to create" in said, said
     assert _marker(pi).read_bytes() == _three("pi", _fleet_id())
     ran = [part for part in system.PARTS if (pi.home / TOUCHED.format(part=part)).exists()]
+    assert ran == list(configure.SYSTEM_PARTS), said
+
+
+PIPED = b'echo pi | "$PY" -I -c "$SWAPPED" "$GIVEN" "$AW_PROGRAM" deploy pi\n'
+TYPE_PI = b"Type pi to take it"
+
+
+def test_at_a_terminal_another_fleet_s_machine_is_taken_by_its_typed_name_alone(made, tmp_path) -> None:
+    # Card J9, from an interactive shell, as M-9 section 3.1 runs it (another fleet's marker on pi, this fleet naming
+    # it): the name's question stopped (Ctrl-Z) and killed ends 143 with its lock free; Enter, and a y, each leave pi
+    # (3); the name piped on standard input asks nothing and leaves it (3); the name typed takes it and configures it.
+    pi = _listed(made, "pi")["pi"]
+    _planted({"pi": pi}, pi=_three("pi", OTHER))
+    given = _given({"pi": pi}, _play(tmp_path))
+    shell = tmp_path / "shell"
+    shell.mkdir()
+    py, _, _, script, handed, program, *_ = nested_aw("deploy", "pi", home=made.home, layer1=given)
+    more = {"PY": py, "SWAPPED": script, "GIVEN": handed, "AW_PROGRAM": program}
+    env = environment(made.home, {"TERM": "xterm-256color", **more}, (made.root / SSH_FOLDER,))
+    prompt, ended = harness.SHELL_PROMPT, (harness.SHELL_PROMPT, b'echo "ended=$?"\n')
+    steps = [(prompt, b"ulimit -c 0\n"), (prompt, RUN), (TYPE_PI, b"\x1a"), (b"Stopped", []), (prompt, KILLED)]
+    for answer in (b"\n", b"y\n"):
+        steps += [(prompt, RUN), (TYPE_PI, answer), ended]
+    steps += [(prompt, PIPED), ended, (prompt, RUN), (TYPE_PI, b"pi\n"), ended]
+    output, _ = harness._in_a_shell(shell, env, [*steps, (prompt, b"exit\n")], timeout=400)
+    harness._fail_if_the_desktop_was_reached(stand_ins(made.home))
+    said = " ".join(ESCAPES.sub("", output.decode(errors="replace")).replace("\r", "").split())
+    assert b"stuck=1" not in output and b"gone=1" in output and b"Terminated" in output, said
+    statuses = list(ENDED.finditer(output))
+    assert [int(each[1]) for each in statuses] == [EXITS["machine_refused"]] * 3 + [EXITS["done"]], said[-3000:]
+    assert TYPE_PI not in output[statuses[1].end() : statuses[2].start()], said[-3000:]
+    records = [each.read() for each in jobs.listed(paths.jobs_dir(paths.home(REPO)))]
+    assert ("cancelled", 128 + signal.SIGTERM) in [(record["outcome"], record["exit"]) for record in records], said
+    mine = _fleet_id()
+    assert f"pi: its marker says fleet {OTHER}, controller none, another fleet's; this fleet is {mine}." in said, said
+    assert "A y does not take it: a machine is in one fleet at a time" in said, said
+    assert f"pi: taken from fleet {OTHER}, no controller (its name typed), into this fleet, {mine}." in said, said
+    assert _marker(pi).read_bytes() == _three("pi", mine)
+    ran = [part for part in system.PARTS if _touched(pi, part)]
     assert ran == list(configure.SYSTEM_PARTS), said
 
 

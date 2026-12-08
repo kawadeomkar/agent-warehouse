@@ -1,5 +1,5 @@
-"""A listed machine's one decision before any change (cards J6, J6a and J7; §16.4): `decide` of this fleet's ID, its
-marker as guest/marker.py read it and how the run was asked gives change, adopt or refuse, the question and the
+"""A listed machine's one decision before any change (cards J6, J6a, J7 and J9; §16.4): `decide` of this fleet's ID,
+its marker as guest/marker.py read it and how the run was asked gives change, adopt or refuse, the question and the
 sentence; `decide_party` the same for a party `party_of` gives, with who carries it out and the read's token; `kept` a
 changing read's targets by what the run decided at its start (`Decided`); `run_exit` a run's exit status (EXITS) of its
 decisions; `status_line` what status says of the marker."""
@@ -124,10 +124,11 @@ IN_THE_WAY_HELD = {
 }
 TAKEN = {
     State.ABSENT: "{m}: adopted into this fleet, {rf}: it carried no marker.",
-    State.OTHER: "{m}: taken into this fleet, {rf}: its marker said fleet {mf}, controller none.",
-    State.CONTROLLER: "{m}: taken into this fleet, {rf}: its marker said fleet {mf}, controller {mc}.",
-    State.UNREADABLE: "{m}: taken into this fleet, {rf}: its marker could not be read ({why}).",
+    State.OTHER: "{m}: taken from fleet {mf}, no controller{by}, into this fleet, {rf}.",
+    State.CONTROLLER: "{m}: taken from fleet {mf}, controller {mc}{by}, into this fleet, {rf}, controller none.",
+    State.UNREADABLE: "{m}: taken into this fleet, {rf}{by}, from a marker that could not be read ({why}).",
 }
+BY = {Asked.TYPED: " (its name typed)", Asked.YES: "", Asked.ADOPT: " (--adopt)"}
 NOT_CHANGED = " Nothing was changed on it."
 LEFT_OUT = " Left out of this run: nothing was changed on it."
 WHY_NOT = {
@@ -138,7 +139,8 @@ WHY_NOT = {
 }
 WAY = {
     State.ABSENT: "to adopt it, run {line} at a terminal and answer y.",
-    State.OTHER: "to take it into this fleet, run {line} at a terminal and type {m} when it asks.",
+    State.OTHER: "a machine is in one fleet at a time, so taking it takes it from fleet {mf}: to take it into this"
+    " fleet, run {line} at a terminal and type {m} when it asks.",
     State.CONTROLLER: "to take it from that control VM, run {line} at a terminal and type {m} when it asks.",
     State.UNREADABLE: "only a person replaces it: run {line} at a terminal and type {m} when it asks.",
     marker.CONTENT: "a newer release may have written it, so only a person replaces it: run {line} at a terminal"
@@ -221,7 +223,8 @@ def decide(
         sentence = said(IN_THE_WAY_REFUSED[why], values)
         return Decision(state, Outcome.REFUSE, Question.REFUSED, sentence, EXITS["machine_refused"])
     if state in COVERED[asked]:
-        return Decision(state, Outcome.ADOPT, QUESTIONS[state], said(TAKEN[state], values), EXITS["done"])
+        sentence = said(TAKEN[state], {**values, "by": BY[asked]})
+        return Decision(state, Outcome.ADOPT, QUESTIONS[state], sentence, EXITS["done"])
     left = state is State.ABSENT and not named
     sentence = said(REFUSED[_way(state, read), asked, left], values)
     return Decision(state, Outcome.REFUSE, QUESTIONS[state], sentence, EXITS["left_out" if left else "machine_refused"])
@@ -458,7 +461,8 @@ PARTY_WAY = {
     Relation.NAMES_NONE: "if it was off during control, run {control} again; to hand this one machine over, run {line}"
     " {at} and type {m} when it asks.",
     Relation.NAMES_OTHER: "to move it to {to}, run {line} {at} and type {m} when it asks.",
-    Relation.OTHER_FLEET: "to take it into this fleet, run {line} {at} and type {m} when it asks.",
+    Relation.OTHER_FLEET: "a machine is in one fleet at a time, so taking it takes it from fleet {mf}: to take it into"
+    " this fleet, run {line} {at} and type {m} when it asks.",
     Relation.OTHER_FLEET_CONTROLLER: "to take it from that control VM, run {line} {at} and type {m} when it asks.",
 }
 RETIRED = (

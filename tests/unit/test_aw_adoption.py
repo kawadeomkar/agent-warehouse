@@ -81,7 +81,10 @@ HOLDS = f"pi: its marker says fleet {F}, controller {C}: a control VM holds it; 
 CANNOT = f"pi: its marker cannot be read (fifo); this fleet is {F}."
 NOT = " Nothing was changed on it. "
 TO_ADOPT = f"to adopt it, run {LINE} at a terminal and answer y."
-TO_TAKE = f"to take it into this fleet, run {LINE} at a terminal and type pi when it asks."
+TO_TAKE = (
+    f"a machine is in one fleet at a time, so taking it takes it from fleet {G}: to take it into this fleet, run {LINE}"
+    " at a terminal and type pi when it asks."
+)
 FROM_IT = f"to take it from that control VM, run {LINE} at a terminal and type pi when it asks."
 ONLY = f"only a person replaces it: run {LINE} at a terminal and type pi when it asks."
 NEWER = (
@@ -123,14 +126,14 @@ TABLE = {
     (OTHER, Asked.TYPED, True): (
         A,
         Question.NAME,
-        f"pi: taken into this fleet, {F}: its marker said fleet {G}, controller none.",
+        f"pi: taken from fleet {G}, no controller (its name typed), into this fleet, {F}.",
         DONE,
     ),
     (OTHER, Asked.YES, True): (R, Question.NAME, OTHERS + NOT + A_Y + TO_TAKE, REFUSED),
     (OTHER, Asked.ADOPT, True): (
         A,
         Question.NAME,
-        f"pi: taken into this fleet, {F}: its marker said fleet {G}, controller none.",
+        f"pi: taken from fleet {G}, no controller (--adopt), into this fleet, {F}.",
         DONE,
     ),
     (OTHER, Asked.PLAIN, True): (R, Question.NAME, OTHERS + NOT + _up(TO_TAKE), REFUSED),
@@ -138,7 +141,7 @@ TABLE = {
     (HELD, Asked.TYPED, True): (
         A,
         Question.NAME,
-        f"pi: taken into this fleet, {F}: its marker said fleet {F}, controller {C}.",
+        f"pi: taken from fleet {F}, controller {C} (its name typed), into this fleet, {F}, controller none.",
         DONE,
     ),
     (HELD, Asked.YES, True): (R, Question.NAME, HOLDS + NOT + A_Y + FROM_IT, REFUSED),
@@ -148,7 +151,7 @@ TABLE = {
     (UNREADABLE, Asked.TYPED, True): (
         A,
         Question.NAME,
-        f"pi: taken into this fleet, {F}: its marker could not be read (fifo).",
+        f"pi: taken into this fleet, {F} (its name typed), from a marker that could not be read (fifo).",
         DONE,
     ),
     (UNREADABLE, Asked.YES, True): (R, Question.NAME, CANNOT + NOT + A_Y + ONLY, REFUSED),
