@@ -18,8 +18,9 @@ of the product passes: test_aw_marker.py's scan) where the person's side is held
 - Point 20: this computer's key refused by fingerprint even under the product's comment, and kept by the verb whatever
   it is asked; a stripped comment, listed by its fingerprint as not this computer's, removed only by that fingerprint
   with the machine's typed name.
-- The lock: two removals at once lose no line. The replace: a write that fails, or a file changed under it, leaves the
-  file whole and no temporary file; so does the verb's own time.
+- The lock: two removals at once lose no line. The replace: a file of another of the account's groups keeps it; a
+  write that fails, or a file changed under it, leaves the file whole and no temporary file; so does the verb's own
+  time. `AuthorizedKeysFile none` names no file; a CRLF line with no comment is removed; the engine sends its keep.
 """
 
 from __future__ import annotations
@@ -131,6 +132,7 @@ LINES = [
     C,
     "  \t" + C,
     C + "\r",
+    _key(CTL) + "\r",
     _key(CTL, "a comment with  spaces\tand tabs"),
     _key(CTL, options='no-pty,from="10.0.0.0/8,*.lan",command="echo \\"x y\\""'),
     _key(CTL, options="restrict"),
@@ -204,6 +206,7 @@ CONTENTS = {
         1,
     ),
     "the comment removed": (f"{_key(CTL)}\n{P}\n", f"{P}\n", 1),
+    "a CRLF line with no comment": (f"{P}\r\n{_key(CTL)}\r\n", f"{P}\r\n", 1),
     "the line twice": (f"{C}\n{P}\n{C}\n", f"{P}\n", 2),
     "another key carrying the controller's comment": (f"{_key(OTHER, PRODUCT)}\n{C}\n", f"{_key(OTHER, PRODUCT)}\n", 1),
     "a commented-out copy and one named in an option": (
@@ -219,7 +222,7 @@ def test_remove_takes_out_each_line_of_the_key_alone(tmp_path, case) -> None:
     before, after, count = CONTENTS[case]
     home, path = _home(tmp_path, before.encode())
     assert _removed(home, CTL) == {"file": WORD, "state": "removed", "removed": count}
-    assert path.read_text() == after and _left(path.parent) == ["authorized_keys"]
+    assert path.read_bytes() == after.encode() and _left(path.parent) == ["authorized_keys"]
 
 
 def test_every_byte_of_every_other_line_is_kept_and_mode_0644_too(tmp_path) -> None:
@@ -275,6 +278,22 @@ def test_what_is_not_a_regular_file_of_the_account_s_own_is_refused_and_a_missin
     assert _removed(home, OTHER) == {"file": WORD, "state": "unchanged"}
     assert path.read_text() == f"{C}\n{P}\n"
     assert verb.listed(WORD, str(home), ACCOUNT)["account"] is False
+
+
+def test_the_group_is_kept_where_the_file_s_is_another_of_the_account_s(tmp_path) -> None:
+    others = sorted(set(os.getgroups()) - {os.getegid()})
+    if not others:
+        pytest.skip("the account here has no second group: a lane's has")
+    home, path = _home(tmp_path, f"{P}\n{C}\n".encode(), mode=0o640)
+    os.chown(path, -1, others[0])
+    assert _removed(home, CTL)["state"] == "removed"
+    assert (path.stat().st_gid, stat.S_IMODE(path.stat().st_mode), path.read_text()) == (others[0], 0o640, f"{P}\n")
+
+
+def test_authorized_keys_file_none_names_no_file(tmp_path) -> None:
+    sshd = _executable(tmp_path / "sshd", "#!/bin/sh\nprintf 'port 22\\nauthorizedkeysfile none\\n'\n")
+    assert verb.files(ACCOUNT, str(sshd)) == {"files": []}
+    assert keylines.files_outcome(_answer({"files": []})) == ((), keylines.SSHD)
 
 
 def test_a_copy_in_authorized_keys2_and_in_a_file_sshd_names_elsewhere_are_each_removed(tmp_path) -> None:
@@ -604,6 +623,32 @@ def test_the_connection_is_taken_only_in_its_form() -> None:
     ):
         assert keylines.connection_outcome(_answer(line)) == bad, line
     assert keylines.connection_outcome(_answer({"connection": None}, 6)) == bad
+
+
+def test_the_engine_asks_the_verb_to_keep_this_computer_s_keys(monkeypatch, job) -> None:
+    sent: list[tuple[str, object]] = []
+
+    async def offered(*given) -> keys.Offered:
+        return keys.Offered(frozenset({_fp(PERSON), _fp(OTHER)}))
+
+    async def helper(job, target, verb, *, asked=None, **named) -> remote.Outcome:
+        sent.append((verb, asked))
+        answers = {
+            keylines.CONNECTION: {"connection": None},
+            keylines.FILES: {"files": [WORD]},
+            keylines.REMOVE: {"files": [{"file": WORD, "state": "removed", "removed": 1}]},
+        }
+        return _answer(answers[verb])
+
+    monkeypatch.setattr(keylines, "_offered", offered)
+    monkeypatch.setattr(remote, "helper", helper)
+    alpha = runner.machine("agent-warehouse-machine-alpha", "192.0.2.1", ACCOUNT, Path("/nonexistent"))
+    removed = asyncio.run(keylines.remove(job, alpha, [_public(CTL)], name="alpha", env={}))
+    assert removed == keylines.Removed((keylines.File(WORD, "removed", count=1),), keylines.SSHD)
+    assert sent[-1] == (
+        keylines.REMOVE,
+        {"account": ACCOUNT, "files": [WORD], "remove": [_fp(CTL)], "keep": sorted({_fp(PERSON), _fp(OTHER)})},
+    )
 
 
 def test_a_removal_is_refused_before_anything_changes(monkeypatch, job) -> None:
