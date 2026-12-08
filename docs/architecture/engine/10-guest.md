@@ -224,7 +224,8 @@ holds them again and runs `/usr/sbin/sshd -T -C user=<account>,host=<addr>,addr=
 `AuthorizedKeysFile`'s words, so that a `Match` block for the account, its address, or the local address and port is
 read as for the connection this run came in on. A `Match` block for another address (a controller's) is not read, nor
 an `AuthorizedKeysCommand`. Where `sudo` refuses or sshd says nothing, the default, `.ssh/authorized_keys` and
-`.ssh/authorized_keys2` (`DEFAULT`), and the outcome says which (`source`). The other two run as the account, no `sudo`: each word is expanded as sshd expands it
+`.ssh/authorized_keys2` (`DEFAULT`): the outcome says which (`source`), and its `said` tells the person that only
+those were read and a file `sshd_config` names elsewhere may still hold the line (`DEFAULTS_ONLY`). The other two run as the account, no `sudo`: each word is expanded as sshd expands it
 (`%%`, `%h`, `%u`, `%U`; any other token refuses that file, `token`), joined to the home where it is not absolute, and
 its links followed (`realpath`), so a linked `~/.ssh` or `authorized_keys` keeps its link and its target is what is read
 and replaced. A line's key is read as sshd reads it, and as `lib/claude_vm/guest/keys.py`'s `parsed` does (a test holds

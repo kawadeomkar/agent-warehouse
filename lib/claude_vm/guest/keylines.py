@@ -55,6 +55,10 @@ REASONS = frozenset(
         NOT_THE_ACCOUNTS,
     }
 )
+DEFAULTS_ONLY = (
+    "only {files} were read on {name}, since its sshd did not say which files it reads: a file its sshd_config names"
+    " elsewhere may still hold a line of the key"
+)
 STILL_OPEN = "a connection that logged in with a removed key before its removal keeps working until it closes"
 
 
@@ -100,6 +104,10 @@ class Listed:
     source: str
     unread: tuple[str, ...]
 
+    def said(self, name: str) -> tuple[str, ...]:
+        """What a person is told of the listing on the machine called name: DEFAULTS_ONLY where the files were."""
+        return _defaulted(name, self.source)
+
 
 @dataclasses.dataclass(frozen=True)
 class Removed:
@@ -109,10 +117,11 @@ class Removed:
     source: str
 
     def said(self, name: str) -> tuple[str, ...]:
-        """What a person is told of the removal on the machine called name: each file left as it was where a line of a
-        key asked may still stand, and STILL_OPEN where any line was taken out."""
+        """What a person is told of the removal on the machine called name: DEFAULTS_ONLY where the files were, each
+        file left as it was where a line of a key asked may still stand, and STILL_OPEN where any line was taken out."""
         told = [_left(name, each) for each in self.files if each.state in ("refused", "failed")]
-        return (*told, *([STILL_OPEN] if any(each.state == "removed" for each in self.files) else []))
+        still = [STILL_OPEN] if any(each.state == "removed" for each in self.files) else []
+        return (*_defaulted(name, self.source), *told, *still)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -128,6 +137,10 @@ class Typed:
 
     name: str
     fingerprints: tuple[str, ...]
+
+
+def _defaulted(name: str, source: str) -> tuple[str, ...]:
+    return (DEFAULTS_ONLY.format(files=" and ".join(DEFAULT), name=name),) if source == DEFAULTED else ()
 
 
 def _left(name: str, each: File) -> str:

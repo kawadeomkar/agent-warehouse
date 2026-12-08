@@ -552,11 +552,19 @@ def test_each_answer_is_held_to_its_shape_and_nothing_raw_reaches_a_person() -> 
         ),
         keylines.DEFAULTED,
     )
+    defaulted = (
+        "only .ssh/authorized_keys and .ssh/authorized_keys2 were read on alpha, since its sshd did not say which files"
+        " it reads: a file its sshd_config names elsewhere may still hold a line of the key"
+    )
     assert removed.said("alpha") == (
+        defaulted,
         ".ssh/authorized_keys2 on alpha is not the account's own, so it was not changed: its 1 line(s) of the key still"
         " log in",
         keylines.STILL_OPEN,
     )
+    assert dataclasses.replace(removed, source=keylines.SSHD).said("alpha")[0] != defaulted
+    assert keylines.Listed((), (), keylines.DEFAULTED, ()).said("alpha") == (defaulted,)
+    assert keylines.Listed((), (), keylines.SSHD, ()).said("alpha") == ()
     for line in (
         {"files": [{**gone, "removed": 0}, held]},
         {"files": [{"file": WORD, "state": "failed", "error": "no space"}, held]},
@@ -735,6 +743,7 @@ def test_where_sudo_refuses_the_default_files_are_read_and_sshd_never_run(tmp_pa
         tuple(keylines.File(word, "removed", count=1) for word in (WORD, ".ssh/authorized_keys2")), keylines.DEFAULTED
     )
     assert first.read_text() == f"{P}\n" and not log.exists()
+    assert removed.said("alpha")[0].startswith("only .ssh/authorized_keys and .ssh/authorized_keys2 were read on alpha")
     assert [(entry["n"], entry["S"]) for entry in alpha.sudo_calls()] == [(True, False)]
 
 
