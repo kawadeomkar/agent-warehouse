@@ -450,6 +450,43 @@ def test_the_floor_is_one_version() -> None:
     assert ruff["per-file-target-version"]["lib/**"] == f"py{major}{minor}"
     assert JUSTFILE.read_text().count(f"needs Python {major}.{minor} or later") == 1
     assert f"make one of Python {major}.{minor} or later" in (REPO / "tools" / "env-run").read_text()
+    assert (REPO / "tools" / "env-run").read_text().count(f"needs Python {major}.{minor} or later") == 1
+
+
+def _pinned_core() -> str:
+    """The ansible-core minor pyproject.toml pins, as "2.22"."""
+    dependencies = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]["dependencies"]
+    pins = [re.fullmatch(r"ansible-core==([0-9]+\.[0-9]+)\.[0-9]+", line) for line in dependencies]
+    found = [pin[1] for pin in pins if pin]
+    assert len(found) == 1, dependencies
+    return found[0]
+
+
+def test_the_floor_s_reason_names_the_pinned_ansible_core() -> None:
+    # ansible-core's own requires-python is the floor's second reason, so each refusal names the minor pinned: the
+    # justfile's, the launcher's and the program's, and pyproject.toml's comment over requires-python.
+    reason = f"as its program aw and ansible-core {_pinned_core()} do"
+    for refusing in (JUSTFILE, REPO / "aw", REPO / "tools" / "aw"):
+        assert refusing.read_text().count(reason) == 1, refusing
+    assert f"the program aw and ansible-core {_pinned_core()} need Python" in (REPO / "pyproject.toml").read_text()
+
+
+def test_ruff_says_a_helper_defined_twice_in_a_module(tmp_path: Path) -> None:
+    # A test file's two _recording helpers, the later replacing the earlier for the whole module, failed 133 recipe
+    # tests: F811 says it only where pyproject.toml keeps no name but _ as one left unused on purpose.
+    module = tmp_path / "test_twice.py"
+    module.write_text(
+        "def _recording():\n    return 1\n\n\ndef test_one():\n    assert _recording()\n\n\n"
+        "def _recording():\n    return 2\n\n\nfor _ in range(2):\n    pass\n"
+    )
+    ruff = Path(sys.executable).parent / "ruff"
+    config = ["--config", str(REPO / "pyproject.toml"), "--no-cache", "--output-format", "concise"]
+    result = subprocess.run(
+        [str(ruff), "check", *config, "--select", "F811,B007", str(module)], capture_output=True, text=True
+    )
+    assert result.returncode == 1, result.stdout + result.stderr
+    found = [line.split(": ", 1)[1] for line in result.stdout.splitlines() if line.startswith(str(module))]
+    assert found == ["F811 Redefinition of unused `_recording` from line 1: `_recording` redefined here"], found
 
 
 def test_no_recipe_has_a_dependency() -> None:
@@ -581,7 +618,17 @@ def test_every_recipe_that_runs_ansible_stops_at_collections_that_are_not_the_pi
     assert _runs(tmp_path, "vagrant") == []
 
 
-@pytest.mark.parametrize("args", [["lint", "yaml"], ["lint", "python"], ["lint", "lock"], ["lint", "hooks"]])
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["lint", "yaml"],
+        ["lint", "python"],
+        ["lint", "types"],
+        ["lint", "comments"],
+        ["lint", "lock"],
+        ["lint", "hooks"],
+    ],
+)
 def test_lint_s_parts_that_load_no_playbook_need_no_collections(tmp_path: Path, args) -> None:
     result = _just(*args, settings=_linters(tmp_path, galaxy_rc=1))
     assert result.returncode == 0, _output(result)
@@ -1650,7 +1697,7 @@ def _interrupted(started: Path, *command: str) -> tuple[int, str]:
             text=True,
             start_new_session=True,
             # SIGINT not ignored, whatever started the suite.
-            preexec_fn=_default_signals,  # noqa: PLW1509 - only signal calls, safe beside xdist's thread
+            preexec_fn=_default_signals,  # only signal calls, safe beside xdist's thread
         )
         deadline = time.monotonic() + 30
         while not started.exists() and time.monotonic() < deadline:
@@ -1778,6 +1825,46 @@ def test_install_syncs_the_lock_into_python_s_own_environment(tmp_path: Path) ->
     ]
 
 
+def test_install_has_uv_write_the_bytecode_and_fails_naming_a_module_of_lib_that_does_not_compile(
+    tmp_path: Path,
+) -> None:
+    # X69's finding 2 (card H45): no read after an install compiles. In a checkout of the test's own whose
+    # lib/claude_vm holds a module that does not compile, uv is given UV_COMPILE_BYTECODE, and the install then fails on
+    # that module, named in tools/bytecode.py's one line, before the collections.
+    checkout = tmp_path / "checkout"
+    (checkout / "tools").mkdir(parents=True)
+    shutil.copy2(JUSTFILE, checkout / "justfile")
+    for tool in ("check", "env-run", "stale_scripts.py", "bytecode.py"):
+        shutil.copy2(REPO / "tools" / tool, checkout / "tools" / tool)
+    shutil.copy2(REPO / "uv.lock", checkout / "uv.lock")
+    broken = checkout / "lib" / "claude_vm" / "broken.py"
+    broken.parent.mkdir(parents=True)
+    broken.write_text("def broken(:\n")
+    seen = tmp_path / "uv-env"
+    uv = _stand_in(tmp_path / "uv-bin", "uv", f'echo "UV_COMPILE_BYTECODE=${{UV_COMPILE_BYTECODE:-}}" > "{seen}"')
+    galaxy = _stand_in(tmp_path / "bin", "ansible-galaxy", NOT_THE_PINS)
+    settings = [f"PYTHON={sys.executable}", f"UV={uv.parent / 'uv-bin' / 'uv'}", f"BIN={tmp_path / 'bin'}"]
+    result = _just(f"--justfile={checkout / 'justfile'}", "install", settings=settings, cwd=checkout)
+    assert result.returncode == 1, _output(result)
+    with pytest.raises(SyntaxError) as raised:
+        compile(broken.read_bytes(), str(broken), "exec", dont_inherit=True)
+    said = f"error: lib/claude_vm/broken.py does not compile: SyntaxError: {raised.value}"
+    assert result.stderr.splitlines()[-1] == said, _output(result)
+    assert seen.read_text() == "UV_COMPILE_BYTECODE=1\n" and not galaxy.exists()
+
+
+def test_install_has_uv_write_the_bytecode_of_the_checkout_s_own_environment_too(tmp_path: Path) -> None:
+    # The recipe's other sync, on the road with no virtualenv (card H45, review 286): the stand-in uv keeps the variable
+    # and fails, which ends the recipe there.
+    seen = tmp_path / "uv-env"
+    body = f'echo "UV_COMPILE_BYTECODE=${{UV_COMPILE_BYTECODE:-}}" > "{seen}"'
+    _stand_in(tmp_path / "uv-bin", "uv", body, rc=2)
+    result = _just("install", settings=[f"UV={tmp_path / 'uv-bin' / 'uv'}"], env=_no_virtualenv(tmp_path))
+    assert result.returncode != 0, _output(result)
+    assert "--managed-python" in (tmp_path / "uv.args").read_text().split()
+    assert seen.read_text() == "UV_COMPILE_BYTECODE=1\n"
+
+
 def test_install_says_collections_already_at_their_pins_without_ansible_galaxy_s_advice(tmp_path: Path) -> None:
     # ansible-galaxy's "Nothing to do" for them advises its own --force, which just install refuses as an option it
     # does not have: the offline check says so instead, and ansible-galaxy never installs.
@@ -1837,15 +1924,22 @@ def _python_reporting(tmp_path: Path, version: str, name: str = "python") -> Pat
     return python
 
 
-# The floor's sentence: Python 3.13, which the program aw and ansible-core 2.22 need, and the two ways out.
+# The floor, requires-python: the versions the refusal's cases take are read from it, so the case that applies the
+# floor is held to it as its sentence is.
+MAJOR, MINOR = _floor()
+FLOOR = f"{MAJOR}.{MINOR}"
+BELOW = [f"{MAJOR}.{MINOR - 1}.7", "3.10.14", "3.9.6"]
+AT_OR_ABOVE = [f"{FLOOR}.0", f"{MAJOR}.{MINOR + 1}.2", f"{MAJOR}.{MINOR + 2}.1"]
+# The floor's sentence: Python 3.13, which the program aw and the pinned ansible-core need, and the two ways out.
 BELOW_THE_FLOOR = (
-    "error: [{named}] is Python {version}, and this project needs Python 3.13 or later, as its program aw and"
-    " ansible-core 2.22 do: make a virtualenv of Python 3.13 or later and activate it or name it with PYTHON, or bring"
-    " none - PYTHON unset and python3 no virtualenv's - and just install makes this checkout's own with uv."
+    "error: [{named}] is Python {version}, and this project needs Python " + FLOOR + " or later, as its program aw"
+    " and ansible-core " + _pinned_core() + " do: make a virtualenv of Python " + FLOOR + " or later and activate it"
+    " or name it with PYTHON, or bring none - PYTHON unset and python3 no virtualenv's - and just install makes this"
+    " checkout's own with uv."
 )
 
 
-@pytest.mark.parametrize("version", ["3.12.7", "3.10.14", "3.9.6"])
+@pytest.mark.parametrize("version", BELOW)
 @pytest.mark.parametrize("given", ["PYTHON", "python3"])
 def test_install_refuses_a_virtualenv_below_the_floor_before_uv_starts(tmp_path: Path, version, given) -> None:
     # Named by PYTHON, or python3 as this directory's shell finds it when that is a virtualenv: said by what it was
@@ -1865,7 +1959,7 @@ def test_install_refuses_a_virtualenv_below_the_floor_before_uv_starts(tmp_path:
     assert _runs(tmp_path, "uv") == [] and _runs(tmp_path, "ansible-galaxy") == []
 
 
-@pytest.mark.parametrize("version", ["3.13.0", "3.14.2", "3.15.1"])
+@pytest.mark.parametrize("version", AT_OR_ABOVE)
 def test_install_takes_a_virtualenv_at_or_above_the_floor(tmp_path: Path, version: str) -> None:
     python = _python_reporting(tmp_path, version)
     _stand_in(tmp_path / "bin", "ansible-galaxy", NOT_THE_PINS)
@@ -2490,6 +2584,45 @@ def test_env_run_refuses_a_python_that_is_no_virtualenv(tmp_path: Path, args: li
     assert f"error: [{python}] is not the Python of a virtualenv" in result.stderr
 
 
+@pytest.mark.parametrize("version", BELOW)
+@pytest.mark.parametrize("given", ["PYTHON", "python3"])
+@pytest.mark.parametrize("args", [["--bin"], ["python", "-c", "print('ran')"]], ids=["--bin", "a tool"])
+def test_env_run_refuses_a_virtualenv_below_the_floor_in_just_install_s_sentence(
+    tmp_path: Path, version: str, given: str, args: list[str]
+) -> None:
+    """X48's P12: --bin and a tool's run took a 3.12 virtualenv, so a hook or a recipe from a shell where one is active
+    ran its tools. Both refuse it in just install's sentence, and run nothing; --which only names it, for just install
+    and the launcher, which refuse it themselves."""
+    python = _python_reporting(tmp_path, version, "python" if given == "PYTHON" else "python3")
+    env = {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/"), "PYTHON": str(python)}
+    if given == "python3":
+        env.update(PATH=f"{python.parent}{os.pathsep}{os.environ['PATH']}", PYTHON="")
+    named = python if given == "PYTHON" else "python3"
+    result = _env_run_in(env, *args)
+    assert (result.returncode, result.stdout) == (1, "")
+    assert result.stderr == BELOW_THE_FLOOR.format(named=named, version=version) + "\n"
+    which = _env_run_in(env, "--which")
+    assert (which.returncode, which.stdout) == (0, f"own {named}\n")
+
+
+@pytest.mark.parametrize("version", AT_OR_ABOVE)
+def test_env_run_takes_a_virtualenv_at_or_above_the_floor(tmp_path: Path, version: str) -> None:
+    python = _python_reporting(tmp_path, version)
+    result = _env_run("python", "-c", "import sys; print(sys.prefix)", python=str(python))
+    assert (result.returncode, result.stdout.strip(), result.stderr) == (0, sys.prefix, "")
+    assert _env_run("--bin", python=str(python)).stdout.strip() == ENVIRONMENT
+
+
+def test_env_run_s_way_out_makes_a_virtualenv_the_floor_takes(tmp_path: Path) -> None:
+    # python3 -m venv makes one of whatever python3 is: 3.12 on Ubuntu 24.04, 3.9 from macOS's own, which the floor
+    # then refuses. uv makes one of the floor's Python, and first-deploy.md gives the same line.
+    way_out = f"uv venv --python {FLOOR} ~/.virtualenvs/agent-warehouse"
+    result = _env_run("--bin", python=str(_not_a_virtualenv(tmp_path)))
+    assert result.returncode != 0
+    assert f"  {way_out}" in result.stderr.splitlines(), result.stderr
+    assert f"(`{way_out}`)" in (REPO / "docs" / "getting-started" / "first-deploy.md").read_text()
+
+
 def test_env_run_names_a_tool_the_environment_lacks() -> None:
     result = _env_run("no-such-tool", python=sys.executable)
     assert result.returncode != 0
@@ -2824,20 +2957,31 @@ LINTERS = {
     "yaml": ("yamllint", ["--strict", "."]),
     "ansible": ("ansible-lint", []),
     "python": ("ruff", ["format", "--check", "."]),
+    "types": ("pyrefly", ["check"]),
+    "comments": ("python", ["-I", "tools/comments"]),
     "syntax": ("ansible-playbook", ["--syntax-check", "deploy.yml"]),
     "hooks": ("pre-commit", ["run", "--all-files"]),
 }
 
 
 def _linters(tmp_path: Path, galaxy_rc: int = 0) -> list[str]:
-    for tool in ("yamllint", "ansible-lint", "ruff", "ansible-playbook", "pre-commit"):
+    for tool in ("yamllint", "ansible-lint", "ruff", "pyrefly", "ansible-playbook", "pre-commit"):
         _stand_in(tmp_path / "bin", tool, f'[ "{tool}" != pre-commit ] || printf "%s" "$SKIP" > "{tmp_path / "skip"}"')
     # tools/check collections, before the parts that load the playbooks.
     _stand_in(tmp_path / "bin", "ansible-galaxy", rc=galaxy_rc)
     _stand_in(tmp_path / "uv-bin", "uv")
-    # The environment's Python, which runs tools/live in front of every check.
-    if not (tmp_path / "bin" / "python").exists():
-        (tmp_path / "bin" / "python").symlink_to(sys.executable)
+    # The environment's Python, which runs tools/live in front of every check: a stand-in for tools/comments alone,
+    # recording its arguments and failing where comments-fails is, since the tool would read the checkout's own files.
+    python = tmp_path / "bin" / "python"
+    if not python.exists():
+        record, fails = tmp_path / "python.args", tmp_path / "comments-fails"
+        python.write_text(
+            '#!/bin/sh\nif [ "${2:-}" = tools/comments ]; then\n'
+            f'  {{ for arg in "$@"; do printf "%s\\n" "$arg"; done; echo --end--; }} >> "{record}"\n'
+            f'  [ ! -e "{fails}" ]; exit\n'
+            f'fi\nexec "{sys.executable}" "$@"\n'
+        )
+        python.chmod(0o755)
     return [
         f"BIN={tmp_path / 'bin'}",
         f"UV={tmp_path / 'uv-bin' / 'uv'}",
@@ -2868,6 +3012,7 @@ LINT_CALLS = [
     ("ansible", "ansible-lint", ""),
     ("python", "ruff", "check"),
     ("python", "ruff", "format"),
+    ("types", "pyrefly", "check"),
     ("syntax", "ansible-playbook", "--syntax-check"),
     ("hooks", "pre-commit", "run"),
 ]
@@ -2886,12 +3031,32 @@ def test_a_linter_that_fails_fails_lint(tmp_path: Path, part: str, tool: str, fi
     assert any(run[:1] == ([first] if first else []) for run in _runs(tmp_path, tool)), _runs(tmp_path, tool)
 
 
+def test_lint_s_types_part_is_pyrefly_on_pyproject_s_config_with_the_environment_s_python(tmp_path: Path) -> None:
+    # The checker reads [tool.pyrefly] as the gate's one configuration, and the packages it resolves are the
+    # environment's, never a python3 on PATH that is no virtualenv of the project's.
+    result = _just("lint", "types", settings=_linters(tmp_path))
+    assert result.returncode == 0, _output(result)
+    assert _runs(tmp_path, "pyrefly") == [
+        ["check", "--config", "pyproject.toml", "--python-interpreter-path", f"{tmp_path / 'bin'}/python"]
+    ]
+    assert _runs(tmp_path, "ruff") == []
+
+
+@pytest.mark.parametrize("named", [True, False], ids=["named", "every-part"])
+def test_lint_s_comments_part_is_tools_comments_and_a_finding_fails_lint(tmp_path: Path, named: bool) -> None:
+    settings = _linters(tmp_path)
+    (tmp_path / "comments-fails").touch()
+    result = _just("lint", *(["comments"] if named else []), settings=settings)
+    assert result.returncode != 0, _output(result)
+    assert _runs(tmp_path, "python") == [["-I", "tools/comments"]]
+
+
 @pytest.mark.parametrize(
     ("given", "env", "skip"),
     [
-        ([], {}, "yamllint,ansible-lint,ruff-check,ruff-format,gitleaks"),
+        ([], {}, "yamllint,ansible-lint,ruff-check,ruff-format,comments,gitleaks"),
         (["--all-hooks"], {}, ""),
-        ([], {"SKIP": "gitleaks"}, "yamllint,ansible-lint,ruff-check,ruff-format,gitleaks"),
+        ([], {"SKIP": "gitleaks"}, "yamllint,ansible-lint,ruff-check,ruff-format,comments,gitleaks"),
     ],
 )
 def test_lint_s_hooks_skip_what_lint_runs_itself(tmp_path: Path, given, env, skip) -> None:
@@ -2915,18 +3080,20 @@ def _molecule(tmp_path: Path) -> dict[str, list]:
         "role": [Path(d).name for d, run in zip(dirs, runs, strict=True) if run == ["test"]],
         "integration": [run for run in runs if run in (["test", "-s", "configure"], ["test", "-s", "image"])],
         "provision": [run for run in runs if run == ["test", "-s", "provision"]],
+        "system": [run for run in runs if run == ["test", "-s", "system"]],
     }
 
 
 @pytest.mark.parametrize(
     ("args", "runs"),
     [
-        ([], ["lint", "unit", "role", "integration", "provision"]),
+        ([], ["lint", "unit", "role", "integration", "provision", "system"]),
         (["unit"], ["unit"]),
-        (["molecule"], ["role", "integration", "provision"]),
+        (["molecule"], ["role", "integration", "provision", "system"]),
         (["role"], ["role"]),
         (["integration"], ["integration"]),
         (["provision"], ["provision"]),
+        (["system"], ["system"]),
         (["unit", "provision"], ["unit", "provision"]),
         (["--role", "common"], ["role"]),
     ],
@@ -2938,7 +3105,7 @@ def test_test_runs_lint_and_every_test_or_the_parts_named(tmp_path: Path, args: 
     assert bool(_runs(tmp_path, "yamllint")) == ("lint" in runs)
     assert bool(_runs(tmp_path, "pytest")) == ("unit" in runs)
     molecule = _molecule(tmp_path)
-    for part in ("role", "integration", "provision"):
+    for part in ("role", "integration", "provision", "system"):
         assert bool(molecule[part]) == (part in runs), (part, molecule)
 
 
@@ -2951,8 +3118,9 @@ def test_test_runs_lint_and_every_test_or_the_parts_named(tmp_path: Path, args: 
         (["integration"], "molecule"),
         (["provision"], "molecule"),
         (["engine"], "pytest"),
+        (["system"], "molecule"),
     ],
-    ids=["lint", "unit", "role", "integration", "provision", "engine"],
+    ids=["lint", "unit", "role", "integration", "provision", "engine", "system"],
 )
 def test_a_part_that_fails_fails_test(tmp_path: Path, args: list[str], tool: str) -> None:
     settings = _testing(tmp_path)
@@ -3008,14 +3176,16 @@ def _lanes_ran(tmp_path: Path) -> dict[str, str]:
 
 def test_molecule_order_names_every_scenario_once() -> None:
     order = _evaluate("molecule_order").split()
-    assert sorted(order) == sorted([*_evaluate("scenario_roles").split(), "configure", "image", "provision"]), order
+    assert sorted(order) == sorted(
+        [*_evaluate("scenario_roles").split(), "configure", "image", "provision", "system"]
+    ), order
     assert order[:2] == ["provision", "configure"], order
 
 
 def test_jobs_runs_the_scenarios_side_by_side_each_in_a_log_of_its_own(tmp_path: Path) -> None:
     result = _just("test", "molecule", "--jobs", "3", settings=[*_lanes(tmp_path), "stamp=20261106-120000"])
     assert result.returncode == 0, _output(result)
-    scenarios = [*_evaluate("scenario_roles").split(), "configure", "image", "provision"]
+    scenarios = [*_evaluate("scenario_roles").split(), "configure", "image", "provision", "system"]
     ran = _lanes_ran(tmp_path)
     assert sorted(ran) == sorted(scenarios), ran
     # Each with neither the run's log nor colour: every scenario's Ansible would write into that one file.
@@ -3026,7 +3196,7 @@ def test_jobs_runs_the_scenarios_side_by_side_each_in_a_log_of_its_own(tmp_path:
     for scenario in scenarios:
         assert re.search(rf"^{scenario} passed in \d+ s$", said, flags=re.M), (scenario, said)
         log = tmp_path / "logs" / f"20261106-120000-test-{scenario}.log"
-        folder = scenario if scenario not in ("configure", "image", "provision") else REPO.name
+        folder = scenario if scenario not in ("configure", "image", "provision", "system") else REPO.name
         assert log.read_text() == f"molecule ran in {folder}\n", scenario
     # Never one after another as well.
     assert "===== molecule:" not in said
@@ -3089,7 +3259,15 @@ UNIT = ["-p", "live_pytest", "tests/unit", "-n", "auto", "--dist", "loadgroup"]
 ENGINE = ["-p", "live_pytest", "tests/unit", "-m", "engine", "-n", "auto", "--dist", "loadgroup"]
 
 
-@pytest.mark.parametrize(("args", "expect"), [(["engine"], [ENGINE]), (["unit", "engine"], [UNIT, ENGINE])])
+@pytest.mark.parametrize(
+    ("args", "expect"),
+    [
+        (["engine"], [ENGINE]),
+        (["unit", "engine"], [UNIT, ENGINE]),
+        # One shard of them, as CI's engine job runs its halves.
+        (["engine", "--shard", "2/2"], [[*ENGINE, "--shard", "2/2"]]),
+    ],
+)
 def test_engine_runs_the_new_engine_s_tests_alone_and_nothing_else(tmp_path: Path, args, expect) -> None:
     result = _just("test", *args, settings=_testing(tmp_path))
     assert result.returncode == 0, _output(result)
@@ -3451,10 +3629,8 @@ def test_a_part_of_the_short_set_that_fails_fails_it(tmp_path: Path, tool: str) 
         (["--shard", "1/2", "--jobs", "2"], "--jobs runs Molecule scenarios side by side, and unit has none"),
         (["molecule", "--jobs", "0"], NOT_MATCHED),
         (["molecule", "--jobs", "12"], NOT_MATCHED),
-        (
-            ["engine", "--shard", "1/2"],
-            "--shard splits the unit tests, which engine is not: just test unit --shard 1/2",
-        ),
+        (["engine", "--shard", "3/2"], "--shard takes I/N with I no more than N (got: [3/2])"),
+        (["engine", "role", "--shard", "1/2"], "--shard splits the unit tests, which role is not: just test unit"),
         (
             ["--role", "common", "engine"],
             "--role narrows the role scenarios, which engine does not run: just test --role common",

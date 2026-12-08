@@ -402,7 +402,8 @@ def test_never_is_the_tracked_file_guard_less_docs_env_and_logs_with_all_of_cach
         "sub/.logs/x.txt", ".cache/status/x.json", ".cache/live/s", ".cache/run.lock", ".cache/mcp/jobs/1/out",
         ".cache/init/c.pem", ".cache/golden/k", "hosts.json", "sub/hosts.ini", ".env", "sub/.env.local", "run.log",
         "docs/plan-x.md", "src/local_settings.py", "locale.yml", "inventory/group_vars/all/defaults.yml",
-        ".cache/other/file", ".aw/fleet/x", "sub/.aw/y",
+        ".cache/other/file", ".aw/fleet/x", "sub/.aw/y", "tests/unit/pve_schema.json",
+        ".claude/settings.local.json", "sub/.claude/worktrees/a/file", ".claude/settings.json",
     ]  # fmt: skip
     top = _repository(tmp_path / "names")
     for name in names:
@@ -416,9 +417,13 @@ def test_never_is_the_tracked_file_guard_less_docs_env_and_logs_with_all_of_cach
         check=False,
     ).stdout.splitlines()
     refused = {name for name in guard if not name.startswith("::")}
-    # The three the plan takes out (docs/, which is what a sync is for; .env and *.log, which are tier 1), and the one
-    # it adds: the whole of .cache/.
-    assert refused - never == {".env", "sub/.env.local", "run.log", "docs/plan-x.md"}
+    # The five the plan takes out (docs/, which is what a sync is for; .env and *.log, which are tier 1; Claude Code's
+    # local settings, which a sync carries, and its worktrees, which it leaves as repositories), and the one it adds:
+    # the whole of .cache/.
+    assert refused - never == {
+        ".env", "sub/.env.local", "run.log", "docs/plan-x.md", ".claude/settings.local.json",
+        "sub/.claude/worktrees/a/file",
+    }  # fmt: skip
     assert never - refused == {".cache/other/file"}
 
 
@@ -428,7 +433,7 @@ def test_the_guard_s_patterns_each_have_a_counterpart_on_the_never_list():
     text = (REPO / "tests" / "check_no_local_files.sh").read_text()
     patterns = text.split("patterns=(", 1)[1].split("\n)", 1)[0]
     rules = [line.strip() for line in patterns.splitlines() if line.strip().startswith("'")]
-    assert len(rules) == 22, f"{len(rules)} patterns: give NEVER in playbooks/module_utils/git_sync.py the new one too"
+    assert len(rules) == 25, f"{len(rules)} patterns: give NEVER in playbooks/module_utils/git_sync.py the new one too"
 
 
 # ------------------------------------------------------------------------------------------ the module ---

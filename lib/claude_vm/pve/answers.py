@@ -55,7 +55,7 @@ def _frozen(value: Any, depth: int = 0) -> Any:
         raise Malformed(f"Proxmox answered with values nested more than {MOST_DEPTH} deep")
     if isinstance(value, Mapping):
         return types.MappingProxyType({str(key): _frozen(one, depth + 1) for key, one in value.items()})
-    if isinstance(value, list | tuple):
+    if isinstance(value, (list, tuple)):
         return tuple([_frozen(one, depth + 1) for one in value])
     return value
 
@@ -236,12 +236,16 @@ def pool(value: Any, poolid: str) -> Pool:
 
 # ------------------------------------------------------------------------------------------ a VM's config ----
 
+# test: tests/unit/test_aw_pve_writes.py::test_a_digest_of_41_characters_is_refused_before_anything_is_sent
+DIGEST = re.compile(r"[0-9a-f]{40}")
+
 
 @dataclasses.dataclass(frozen=True)
 class VmConfig:
     """GET .../config: a VM's configuration with its digest, which a write sends back; its name, notes, tags, template
     flag and lock; its identity, the SMBIOS UUID Proxmox gives every VM it creates or clones ("" for none); the MAC of
-    the network card asked for ("" for none); and every key as it was sent."""
+    the network card asked for ("" for none); every key as it was sent; and whether its agent key turns a guest agent
+    on (agent)."""
 
     node: str
     vmid: int
@@ -254,14 +258,29 @@ class VmConfig:
     identity: str
     mac: str
     values: Mapping[str, Any]
+    agent: bool = False
+
+
+def _agent(value: Any) -> bool:
+    """Whether a configuration's agent key turns a guest agent on: [enabled=]<boolean> first, then its other options."""
+    # test: tests/unit/test_aw_pve_agent.py::test_a_configuration_s_agent_key_is_read_in_either_form
+    for part in _text(value).split(","):
+        key, sep, given = part.partition("=")
+        if not sep:
+            key, given = "enabled", key
+        if key.strip() == "enabled":
+            return _flag(given)
+    return False
 
 
 def config(value: Any, node: str, vmid: int, nic: str) -> VmConfig:
     entry = _mapping(value, "a VM's configuration")
     digest = _text(entry.get("digest"))
-    if not re.fullmatch(r"[0-9a-f]{40,64}", digest):
+    if not DIGEST.fullmatch(digest):
         raise Malformed(f"Proxmox answered the configuration of VM {vmid} with no digest")
     values = {key: one for key, one in entry.items() if key != "digest"}
+    mac = proxmox.net_mac(_text(values.get(nic)), "")
+    assert isinstance(mac, str)
     return VmConfig(
         node=node,
         vmid=vmid,
@@ -272,8 +291,9 @@ def config(value: Any, node: str, vmid: int, nic: str) -> VmConfig:
         template=_flag(values.get("template")),
         lock=_text(values.get("lock")),
         identity=proxmox.smbios_uuid(values),
-        mac=proxmox.net_mac(_text(values.get(nic)), ""),
+        mac=mac,
         values=_frozen(values),
+        agent=_agent(values.get("agent")),
     )
 
 
@@ -344,8 +364,9 @@ class NodeStatus:
 
 def node_status(value: Any, node: str) -> NodeStatus:
     entry = _mapping(value, "a node's status")
-    cpuinfo = entry.get("cpuinfo") if isinstance(entry.get("cpuinfo"), Mapping) else {}
-    memory = entry.get("memory") if isinstance(entry.get("memory"), Mapping) else {}
+    found, used = entry.get("cpuinfo"), entry.get("memory")
+    cpuinfo: Mapping[str, Any] = found if isinstance(found, Mapping) else {}
+    memory: Mapping[str, Any] = used if isinstance(used, Mapping) else {}
     return NodeStatus(
         node=node,
         cpus=_int(cpuinfo.get("cpus")),
@@ -436,6 +457,44 @@ def task_status(value: Any, node: str, upid: str) -> TaskStatus:
         entry=_frozen(entry),
         warnings=int(warned.group(1)) if warned else 0,
     )
+
+
+@dataclasses.dataclass(frozen=True)
+class Running:
+    """GET /nodes/<node>/tasks?source=active: one task that runs on node, as the listing gives it - its UPID, its type,
+    its ID (a clone's: its source's VMID), the user and the token's ID that made it, and when it started (epoch
+    seconds)."""
+
+    node: str
+    upid: str
+    type: str
+    id: str
+    user: str
+    tokenid: str
+    starttime: int
+
+
+def running(value: Any, node: str) -> tuple[Running, ...]:
+    """The listing's tasks, each with a UPID of Proxmox's form and a start time: an entry of neither is passed over."""
+    found = []
+    for entry in _list(value, "a node's running tasks"):
+        if not isinstance(entry, Mapping):
+            continue
+        upid, start = _text(entry.get("upid")), _int(entry.get("starttime"))
+        if not UPID.fullmatch(upid) or start is None:
+            continue
+        found.append(
+            Running(
+                node,
+                upid,
+                _text(entry.get("type")),
+                _text(entry.get("id")),
+                _text(entry.get("user")),
+                _text(entry.get("tokenid")),
+                start,
+            )
+        )
+    return tuple(found)
 
 
 @dataclasses.dataclass(frozen=True)

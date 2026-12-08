@@ -10,21 +10,24 @@ value here, so the role's own default applies where the role runs. Where layer 1
 handed to the role variable of the same name; where a role's work moved into layer 2 or into the engine, the step
 that took it reads the option by its name.
 
-`options()` returns every typed option of the roles that no row names - neither a row's name nor reached by a row's
-setting through the wiring - with its role, the entry point that first lists it, the spec's type, choices, list
-elements, no_log and description, and `refused`: None for one passed through, else why it is no setting, as today's
-tools/settings refuses it, in the words a refusal says after its name: one the spec marks no_log, or that a name the
-vault holds reaches, is the vault's; one made from the machine's name is each machine's own; one a run sets for itself
-(`BY_A_RUN`); and `LEFT_OUT`, each with its reason. `refusal(name)` says why any other name of a role's option is no
-setting too: an option a row's setting reaches is set through that row alone (vm_cores, for proxmox_vm_cores), and one
-whose spec takes any value has no type to hold a value to. `typed(option, text)` holds typed text to the option's spec
-as overrides.typed holds text to a row: its type, its choices, the elements of a list, no expression and no control
-character; a path is one on the machine the role runs on, kept as typed, never made this computer's. `row(name)` is the
-row overrides.py reads an option passed through by.
+`options()` returns every option of the roles whose name is no row's, with its role, the entry point that first lists
+it, the spec's type, choices, list elements, no_log and description, and `refused`: None for one passed through, else
+why it is no setting, as today's tools/settings refuses it, in the words a refusal says after its name: one a row's
+setting reaches is set through that row alone (vm_cores, for proxmox_vm_cores); one whose spec takes any value has no
+type to hold a value to; one the spec marks no_log, or that a name the vault holds reaches, is the vault's; one made
+from the machine's name is each machine's own; one a run sets for itself (`BY_A_RUN`); and `LEFT_OUT`, each with its
+reason. So a role's every option is listed beside its rows by the settings verb. `refusal(name)` says the same why by
+name, and `default(option)` gives the role's own default, which applies where the option is set nowhere. `typed(option,
+text)` holds typed text to the option's spec as overrides.typed holds text to a row: its type, its choices, the
+elements of a list, no expression and no control character; a path is one on the machine the role runs on, kept as
+typed, never made this computer's. `row(name)` is the row overrides.py reads an option passed through by. An option
+`TEXT` names, whose value is text of several lines by what it is (an armored key, a whole CLAUDE.md), is read by a
+row of type text: line breaks and no other control character, kept in the fleet's settings.yml as YAML's block holds
+it, and never typed.
 
 Which setting reaches which role variable is today's wiring (lib/claude_vm/wiring.py: the roles' defaults and the
 project's) until the cutover, when the guest's own table of the role variables takes its place. Standard library, the
-table and today's wiring at import; the YAML reader is imported by the functions that read the roles' files.
+table and today's wiring at import; the roles' files are read by today's wiring, each parsed once for the table.
 """
 
 from __future__ import annotations
@@ -33,6 +36,7 @@ import functools
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
+from typing import Any
 
 from claude_vm import wiring
 from claude_vm.fleet import registry
@@ -43,6 +47,15 @@ from claude_vm.fleet.registry import Row
 # would be made this computer's home. A list is of strings, the one kind of list the roles take.
 ROW_TYPES = MappingProxyType(
     {"bool": "bool", "int": "int", "str": "str", "path": "str", "list": "list[str]", "dict": "dict"}
+)
+# The options whose value is text of several lines by what it is, each with why: a string of the spec read by a row of
+# type text, which may hold line breaks and no other control character, kept in the fleet's settings.yml as YAML's
+# block holds it and never typed (fleet/overrides.py). Every other string is one line.
+TEXT = MappingProxyType(
+    {
+        "proxmox_template_image_key": "an armored OpenPGP key, the one a cloud image's list of digests is signed by",
+        "claude_code_global_instructions": "a whole CLAUDE.md, the instructions Claude Code applies in every project",
+    }
 )
 # The entry point a role runs by default, which comes first where an option is listed by several.
 MAIN = "main"
@@ -89,18 +102,48 @@ BY_A_RUN = frozenset(
     }
 )
 
+# Why an option of the sign-ins' and the VPN's roles is no setting: each line that names a machine names its host as the
+# printer of a command writes it, and how a machine is reached is the route's, which the SSH runner takes.
+HOST_FLAG = "is set by the run: a line that names a machine names its host as the printer of a command writes it"
+SSH_VIA = "is set by the run: how a machine is reached is the route's, which the SSH runner takes"
 # The options left out by name, each with why, as a refusal says it after the name: the host's connection, which is a
-# field of each host's host.yml, and a switch the engine has not, since it always checks the API's certificate (the
-# four the table's connection rows fed today, which left it); the two the run sets from vpn, the one setting that
-# chooses the VPN; and one a row of another name stands for, with today's behaviour.
+# field of each host's host.yml or the anchor beside it, and a switch the engine has not, since it always checks the
+# API's certificate (the four the table's connection rows fed today, which left it, and the address and the anchor); the
+# client's own bound on a call; what owns a VM, which is the fleet's pool and the VM's record, never a tag; the two the
+# run sets from vpn, the one setting that chooses the VPN, and the one that names vpn in its messages; what a run
+# chooses or a role sets for itself (the template a VM is cloned from, the golden's build VM), and a folder of this
+# computer's; what each machine's record keeps (its own repositories, whether its Tailscale had a login); the lines that
+# name a machine's host and the route to it, the run's; and one a row of another name stands for, with today's
+# behaviour. tests/unit/test_aw_fleet_passthrough.py fails on an option passed through that defaults.yml, a role or a
+# play sets for itself, by each road its scan reads, and on a road it cannot read or an include it does not follow.
 LEFT_OUT = MappingProxyType(
     {
+        "proxmox_vm_api_host": "is the host's connection: the host's address is a field of each host's host.yml",
         "proxmox_vm_api_port": "is the host's connection: the API's port is a field of each host's host.yml",
         "proxmox_vm_api_user": "is the host's connection: the token's user is a field of each host's host.yml",
         "proxmox_vm_api_token_id": "is the host's connection: the token's ID is a field of each host's host.yml",
+        "proxmox_vm_ca_path": "is the host's connection: the API's certificate is checked against the anchor init keeps"
+        " beside each host's host.yml",
         "proxmox_vm_validate_certs": "is no setting: the API's certificate is always checked",
+        "proxmox_vm_api_timeout": "is the client's own: the engine's Proxmox client bounds each call itself",
+        "proxmox_vm_tags": "is no setting: a VM is the fleet's by its pool and its record, never by a tag",
+        "proxmox_vm_tags_1x": "is no setting: a VM is the fleet's by its pool and its record, never by a tag",
         "tailscale_enabled": "is set by the run from vpn, the setting that chooses the VPN",
+        "tailscale_oauth_client_id": SECRET,
         "tailscale_wanted": "is set by the run from vpn, the setting that chooses the VPN",
+        "tailscale_off_setting": "is set by the run: the setting its messages name is vpn, which chooses the VPN",
+        "proxmox_vm_template_name": "is chosen by the run: the template a VM is cloned from follows the template's"
+        " settings and a golden template's key",
+        "proxmox_template_build_vm": "is set by the role for itself, as it builds a golden template",
+        "proxmox_template_known_hosts_dir": "is a folder of this computer's: a machine's host key is kept in the"
+        " engine's own file of them",
+        "github_projects_vm_repos": "is each machine's own: its record keeps the repositories deploy's --repos gave it",
+        "tailscale_joined_tag": "is each machine's own: its record keeps whether its Tailscale had a login",
+        "claude_code_host_flag": HOST_FLAG,
+        "github_projects_host_flag": HOST_FLAG,
+        "tailscale_host_flag": HOST_FLAG,
+        "claude_code_ssh_via": SSH_VIA,
+        "github_projects_ssh_via": SSH_VIA,
         "proxmox_vm_allow_untagged_delete": THROUGH.format(row="destroy_allow_unrecorded"),
     }
 )
@@ -121,6 +164,8 @@ class Option:
     no_log: bool
     description: str
     refused: str | None
+    # The row's setting it is set through, where it is refused THROUGH that row.
+    through: str | None = None
 
 
 @dataclass(frozen=True)
@@ -129,17 +174,15 @@ class _Table:
     by_name: Mapping[str, Option]
     refusals: Mapping[str, str]
     rows: Mapping[str, Row]
+    defaults: Mapping[str, object]
+    described: Mapping[str, str]
 
 
-def _entry_points(role: str) -> dict[str, str]:
-    """Each option of role's spec, with the first entry point that lists it, main first, as wiring.specs merges them."""
-    import yaml
-
-    path = wiring.ROOT / "roles" / role / "meta" / "argument_specs.yml"
+def _entry_points(read: Mapping[str, Mapping[str, Any] | None]) -> dict[str, str]:
+    """Each option of a role's spec, as wiring.argument_specs read it, with the first entry point that lists it, main
+    first, as wiring.specs merges them."""
     found: dict[str, str] = {}
-    for entry_point, spec in sorted(
-        yaml.safe_load(path.read_text())["argument_specs"].items(), key=lambda item: item[0] != MAIN
-    ):
+    for entry_point, spec in sorted(read.items(), key=lambda item: item[0] != MAIN):
         for name in (spec or {}).get("options") or {}:
             found.setdefault(name, entry_point)
     return found
@@ -153,8 +196,13 @@ def _one_line(description: object) -> str:
 
 def _row_type(name: str, spec: Mapping[str, object]) -> str:
     """The row's type of a spec, or ValueError for a kind no row holds, a list of anything but strings and choices of
-    anything but a string among them: a new kind of option needs its rule here before it is passed through."""
+    anything but a string among them: a new kind of option needs its rule here before it is passed through. One TEXT
+    names is a text, and its spec's type must be a string with no choices."""
     kind = spec.get("type", "str")
+    if name in TEXT:
+        if kind != "str" or spec.get("choices"):
+            raise ValueError(f"{name} is text of several lines, which only a string with no choices holds")
+        return "text"
     if kind == "list" and spec.get("elements") != "str":
         raise ValueError(f"{name} is a list of {spec.get('elements')}, which no row holds a value of")
     if kind not in ROW_TYPES:
@@ -167,8 +215,9 @@ def _row_type(name: str, spec: Mapping[str, object]) -> str:
 @functools.cache
 def _table() -> _Table:
     """Every option of the roles, sorted out once: the ones a row names, the ones passed through, the ones refused."""
-    specs = wiring.specs()
-    _defaults, feeds = wiring.wiring()
+    read = wiring.argument_specs()
+    specs = wiring.specs(read)
+    defaults, feeds = wiring.wiring()
     rows = registry.rows()
     reached_by_a_row: dict[str, str] = {}
     for each in rows:
@@ -182,20 +231,18 @@ def _table() -> _Table:
     options: list[Option] = []
     refusals: dict[str, str] = {}
     made: dict[str, Row] = {}
-    for role in wiring.roles():
-        entry_points = _entry_points(role)
+    for role in read:
+        entry_points = _entry_points(read[role])
         for name, spec in specs[role].items():
             if name in row_names:
                 continue
-            if name in reached_by_a_row and name not in LEFT_OUT:
-                refusals[name] = THROUGH.format(row=reached_by_a_row[name])
-                continue
-            if spec.get("type") == "raw":
-                refusals[name] = ANY_VALUE
-                continue
             no_log = bool(spec.get("no_log"))
-            if name in LEFT_OUT:
-                refused: str | None = LEFT_OUT[name]
+            if name in reached_by_a_row and name not in LEFT_OUT:
+                refused: str | None = THROUGH.format(row=reached_by_a_row[name])
+            elif spec.get("type") == "raw":
+                refused = ANY_VALUE
+            elif name in LEFT_OUT:
+                refused = LEFT_OUT[name]
             elif no_log or name in the_vault_s:
                 refused = SECRET
             elif name in per_machine:
@@ -208,8 +255,18 @@ def _table() -> _Table:
             elements = None if spec.get("elements") is None else str(spec["elements"])
             # The spec's own sentence for the option, what a person reads of it: no VM's description, and never sent.
             said = _one_line(spec.get("description"))
+            through = reached_by_a_row[name] if name in reached_by_a_row and name not in LEFT_OUT else None
             option = Option(
-                name, role, entry_points[name], str(spec.get("type", "str")), choices, elements, no_log, said, refused
+                name,
+                role,
+                entry_points[name],
+                str(spec.get("type", "str")),
+                choices,
+                elements,
+                no_log,
+                said,
+                refused,
+                through,
             )
             options.append(option)
             if refused is None:
@@ -222,13 +279,30 @@ def _table() -> _Table:
         by_name=MappingProxyType({each.name: each for each in options}),
         refusals=MappingProxyType(refusals),
         rows=MappingProxyType(made),
+        defaults=MappingProxyType({each.name: defaults[each.name] for each in options if each.name in defaults}),
+        described=MappingProxyType(
+            {role: _one_line(((read[role] or {}).get(MAIN) or {}).get("short_description")) for role in read}
+        ),
     )
 
 
 def options() -> tuple[Option, ...]:
-    """Every typed option of the roles that no row names, refused or passed through, by role and in its spec's order:
-    what the settings verb lists of a role beside its rows."""
+    """Every option of the roles that no row names, refused or passed through, by role and in its spec's order: what
+    the settings verb lists of a role beside its rows. One a row's setting reaches is refused THROUGH that row, and one
+    whose spec takes any value ANY_VALUE."""
     return _table().options
+
+
+def described() -> Mapping[str, str]:
+    """Each role, by its name, with its spec's short description, in the order the roles are read."""
+    return _table().described
+
+
+def default(option: Option) -> tuple[bool, object]:
+    """The role's own default of option, as its defaults/main.yml holds it, which applies where the option is set
+    nowhere: (True, the value), the text of an expression among them, or (False, None) where the role has none."""
+    found = _table().defaults
+    return (True, found[option.name]) if option.name in found else (False, None)
 
 
 def option(name: str) -> Option:

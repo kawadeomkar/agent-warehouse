@@ -7,13 +7,17 @@
 #   init_setting_value  its value, written as JSON, which is YAML: a string
 #                       stays a string and a boolean a boolean
 #   init_local_file     the file
+#   init_setting_unset  optional: the values that count as not set yet, such
+#                       as the example's placeholder or "", which the write
+#                       replaces on their own line (a value of none too)
 #
 # and the validate of every YAML write, init_yaml_validate, from vars/init.yml,
 # which both playbooks that include this load.
 #
 # just init writes only what is not set yet, so a key already set on a line of
-# its own fails here: the caller has said so before it got this far, and a
-# second line would silently win over the first.
+# its own fails here, but for one of init_setting_unset's values: the caller
+# has said so before it got this far, and a second line would silently win
+# over the first.
 - name: init_local_setting | Read local.yml
   ansible.builtin.slurp:
     src: "{{ init_local_file }}"
@@ -33,17 +37,25 @@
 
 - name: init_local_setting | Refuse a setting local.yml already has
   ansible.builtin.assert:
-    that: init_setting_key not in ((init_local_setting_read.content | b64decode | from_yaml) or {})
+    that: >-
+      init_setting_key not in init_local_setting_had
+      or (init_setting_unset is defined
+          and (init_local_setting_had[init_setting_key] is none
+               or init_local_setting_had[init_setting_key] | string in init_setting_unset))
     fail_msg: "{{ init_setting_key }} is already set in {{ init_local_file }}, and just init never writes over it."
     quiet: true
+  vars:
+    init_local_setting_had: "{{ (init_local_setting_read.content | b64decode | from_yaml) or {} }}"
 
 - name: init_local_setting | Write {{ init_setting_key }}
   ansible.builtin.lineinfile:
     path: "{{ init_local_file }}"
-    regexp: "^#\\s?{{ init_setting_key }}:"
+    regexp: "^{{ '' if init_local_setting_had[init_setting_key] is defined else '#' }}\\s?{{ init_setting_key }}:"
     firstmatch: true
     line: "{{ init_setting_key }}: {{ init_setting_value | to_json }}"
     validate: "{{ init_yaml_validate }}"
+  vars:
+    init_local_setting_had: "{{ (init_local_setting_read.content | b64decode | from_yaml) or {} }}"
 
 - name: init_local_setting | Read local.yml back
   ansible.builtin.slurp:

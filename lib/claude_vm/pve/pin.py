@@ -36,6 +36,7 @@ import hashlib
 import os
 import ssl
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from ..schema.patterns import full
 from ..trust import anchored_context
@@ -66,6 +67,8 @@ class Pin:
     anchored: bool
     fingerprint: str = ""
     __match_args__ = ("anchored", "fingerprint")
+    if TYPE_CHECKING:
+        _context: ssl.SSLContext = dataclasses.field(init=False)
 
     def __post_init__(self, made: ssl.SSLContext) -> None:
         object.__setattr__(self, "_context", made)
@@ -79,7 +82,7 @@ def context(anchor_pem: str | None, tls_ca_file: str | os.PathLike[str] | None =
     its keylog_filename is set to none here too. Raises ValueError for an anchor that holds no certificate, and
     vendors.trust.Unusable for a file that cannot be used."""
     made = anchored_context(anchor_pem) if anchor_pem is not None else vendors_trust.context(tls_ca_file)
-    made.keylog_filename = None
+    made.keylog_filename = None  # §16.5  # pyrefly: ignore[bad-assignment]
     return made
 
 

@@ -3,13 +3,18 @@
 Every run here is a real ansible-playbook, started by layer1.run as a child of a job of this process's own, against a
 stand-in machine (tests/unit/aw_machine.py): a play of one task over the test-only local connection, which touches only
 the machine's directory, or a play of one ping over Ansible's own ssh connection to the stand-in ssh, which records the
-words it was given. The generated configuration read back by ansible-config is a fixed expectation; a play of one ping
-runs, its child in a session of its own and in the run's registry with its pid, with nothing on this process's
-terminal; the caller's ANSIBLE_*, PYTHON* and an exported stdout callback never reach the child, whose environment is
-the allow list and the engine's own; a target that is no machine's, a first use's, one with no key filed, an inventory
-name that is not an identity, and every other value that is not one are refused before anything is written or started;
-SIGINT to the child's group ends it, and proc.end leaves nothing of it; a call cancelled ends the child with its tree;
-and the host's ansible_ssh_common_args start with the runner's own, StrictHostKeyChecking=yes against the product's
+words it was given. The generated configuration read back by ansible-config is a fixed expectation, and a run's names no
+folder of collections but its own empty one, whatever the caller's environment says, or a test's own beside a test-only
+connection; a play of one ping runs, its child in a session of its own and in the run's registry with its pid, with
+nothing on this process's terminal; the child knows the two filters of the engine's own folder, each the core's, and
+none of today's filter_plugins/, and runs in the run's directory, so a task file in the caller's folder never runs; the
+caller's ANSIBLE_*, PYTHON* and an exported stdout callback never reach the child, whose environment is the allow list
+and the engine's own; a target that is no machine's, a first use's, one with no key filed, an inventory name that is not
+an identity, and every other value that is not one are refused before anything is written or started; SIGINT to the
+child's group ends it, and proc.end leaves nothing of it; a call cancelled ends the child with its tree; a SIGKILL of
+the child alone as its task begins ends, once the grace is over, every process that carries the child's mark (read by
+/proc on Linux, by ps -E on macOS, and here also by a ps that answers as macOS's does), its detached task worker among
+it; and the host's ansible_ssh_common_args start with the runner's own, StrictHostKeyChecking=yes against the product's
 known-hosts file, which ssh -G shows holding over a Host * that loosens them, in the very words Ansible gave ssh. The
 rules with a test of their own: the argument list never holds key=value after -e, and no product code passes the
 test-only connection.
@@ -19,44 +24,73 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import importlib.util
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
 import stat
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+import yaml
 from aw_machine import Machine, layer1_host, machine, ssh_stand_in, target
 from harness import REPO, repo_files
+from test_processes import macos_ps
 
 from claude_vm import checks, proc
 from claude_vm.fleet import paths
-from claude_vm.guest import events, layer1
+from claude_vm.guest import events, layer1, system
 from claude_vm.runs import children, rundir
 from claude_vm.runs import job as jobs
 from claude_vm.schema import printer
 from claude_vm.ssh import hostkeys, runner
+from claude_vm.text import plain_text
 
 LAYER1 = REPO / "lib" / "claude_vm" / "guest" / "layer1.py"
-# What the generated configuration sets, as ansible-config reads it back: every setting it changes but the two whose
-# values are paths of the run's own (CONFIG_FILE, DEFAULT_LOCAL_TMP), which the test reads apart.
+# What the generated configuration sets, as ansible-config reads it back: every setting it changes but those whose
+# values are paths of the run's own (CONFIG_FILE, ANSIBLE_HOME, DEFAULT_LOCAL_TMP, and the plugin folders and the
+# collections' path that name its empty folder, IN_THE_EMPTY_FOLDER), which the test reads apart.
 EXPECTED = {
     "ANSIBLE_PIPELINING": True,
+    "COLLECTIONS_SCAN_SYS_PATH": False,
     "DEFAULT_CALLBACK_PLUGIN_PATH": [str(layer1.CALLBACKS)],
+    "DEFAULT_FILTER_PLUGIN_PATH": [str(layer1.FILTERS)],
     "DEFAULT_FORKS": 1,
+    "DEFAULT_LOOKUP_PLUGIN_PATH": [str(layer1.LOOKUPS)],
     "DEFAULT_ROLES_PATH": [str(layer1.ROLES)],
     "DEFAULT_STDOUT_CALLBACK": layer1.CALLBACK,
     "INJECT_FACTS_AS_VARS": False,
     "INVENTORY_ENABLED": ["yaml"],
 }
+# Every setting of a folder Ansible searches that names the run's own empty folder, by ansible-config's names.
+IN_THE_EMPTY_FOLDER = (
+    "BECOME_PLUGIN_PATH",
+    "COLLECTIONS_PATHS",
+    "DEFAULT_ACTION_PLUGIN_PATH",
+    "DEFAULT_CACHE_PLUGIN_PATH",
+    "DEFAULT_CLICONF_PLUGIN_PATH",
+    "DEFAULT_CONNECTION_PLUGIN_PATH",
+    "DEFAULT_HTTPAPI_PLUGIN_PATH",
+    "DEFAULT_INVENTORY_PLUGIN_PATH",
+    "DEFAULT_MODULE_PATH",
+    "DEFAULT_MODULE_UTILS_PATH",
+    "DEFAULT_NETCONF_PLUGIN_PATH",
+    "DEFAULT_STRATEGY_PLUGIN_PATH",
+    "DEFAULT_TERMINAL_PLUGIN_PATH",
+    "DEFAULT_TEST_PLUGIN_PATH",
+    "DEFAULT_VARS_PLUGIN_PATH",
+    "DOC_FRAGMENT_PLUGIN_PATH",
+)
 # What the child's environment sets beside it, as Ansible reads it: the untrusted-template switch, by its variable.
-FROM_THE_ENVIRONMENT = {"_TEMPLAR_UNTRUSTED_TEMPLATE_BEHAVIOR": "error"}
+FROM_THE_ENVIRONMENT = {"_TEMPLAR_UNTRUSTED_TEMPLATE_BEHAVIOR": "ignore"}
 # The caller's variables a child must never be given, beside its own: Ansible's, Python's, a stdout callback exported,
 # and one of no tool's.
 CANARIES = {
@@ -78,6 +112,9 @@ LOOSENING = """Host *
   ForwardAgent yes
   CheckHostIP yes
   UpdateHostKeys yes
+  PreferredAuthentications gssapi-with-mic,hostbased,publickey
+  GSSAPIAuthentication yes
+  HostbasedAuthentication yes
 """
 
 
@@ -101,7 +138,8 @@ def root(tmp_path: Path) -> Path:
 def _filed(made_machine: Machine) -> Machine:
     """made_machine's own key filed under its identity in the known-hosts file its target checks, as G3 files a VM's:
     the stand-in ssh checks it there, as ssh does."""
-    hostkeys.file(target(made_machine).known_hosts, made_machine.identity, hostkeys.parse(made_machine.key))
+    key = hostkeys.parse(made_machine.key)
+    hostkeys.file(target(made_machine).known_hosts, made_machine.identity, key, paths.state(paths.home(REPO)))
     return made_machine
 
 
@@ -190,29 +228,216 @@ def test_the_generated_configuration_read_back_is_the_fixed_expectation(made) ->
     )
     settings = {entry["name"]: entry for entry in json.loads(shown.stdout) if "name" in entry}
     assert settings.pop("CONFIG_FILE")["value"] == str(config)
+    ansible_home = settings.pop("ANSIBLE_HOME")
+    assert (ansible_home["value"], ansible_home["origin"]) == (str(directory / layer1.ANSIBLE_HOME), str(config))
     local_tmp = settings.pop("DEFAULT_LOCAL_TMP")
     # Ansible makes a folder of its own for each process under the configured one.
     assert Path(local_tmp["value"]).parent == directory / layer1.LOCAL_TMP, local_tmp
+    # Every other folder Ansible searches names the run's own empty one, by its real path wherever Ansible resolves it.
+    empty = {name: settings.pop(name) for name in IN_THE_EMPTY_FOLDER}
+    for name, entry in empty.items():
+        assert [os.path.realpath(each) for each in entry["value"]] == [os.path.realpath(directory / layer1.NONE)], name
     assert {name: entry["value"] for name, entry in settings.items()} == {**EXPECTED, **FROM_THE_ENVIRONMENT}
     origins = {name: entry["origin"] for name, entry in settings.items()}
     assert {origins.pop(name) for name in FROM_THE_ENVIRONMENT} == {f"env: {layer1.UNTRUSTED_VARIABLE}"}
-    assert {local_tmp["origin"], *origins.values()} == {str(config)}
+    assert {local_tmp["origin"], *origins.values(), *(entry["origin"] for entry in empty.values())} == {str(config)}
     assert layer1.ROLES == REPO.resolve() / "roles"
+    assert layer1.FILTERS == REPO.resolve() / "lib" / "claude_vm" / "guest" / "ansible" / "filter_plugins"
 
 
-def test_the_configuration_sets_ssh_args_empty_and_names_no_collections_path(made) -> None:
+def _keys(text: str) -> dict[str, list[str]]:
+    """Each key of a configuration's lines, with every value it is given there."""
+    found: dict[str, list[str]] = {}
+    for line in text.splitlines():
+        key, equals, value = line.partition(" = ")
+        if equals:
+            found.setdefault(key, []).append(value)
+    return found
+
+
+def test_the_configuration_names_every_folder_ansible_searches_and_ssh_args_offers_a_key_alone(made, tmp_path):
     directory = rundir.made(made)
     assert directory is not None
-    lines = layer1.configuration_text(directory).splitlines()
-    # Empty, set: Ansible's own default would put ControlMaster=auto ahead of the host's options.
-    assert lines[lines.index("[ssh_connection]") + 1] == "ssh_args ="
-    assert not [line for line in lines if line.startswith(("collections_path", "callbacks_enabled"))]
-    # The product's callback, by its folder beside the engine, and no other folder of callbacks.
-    assert [line for line in lines if line.startswith("callback_plugins")] == [f"callback_plugins = {layer1.CALLBACKS}"]
-    assert (layer1.CALLBACKS / f"{layer1.CALLBACK}.py").is_file()
+    text = layer1.configuration_text(directory)
+    lines, keys = text.splitlines(), _keys(text)
+    # Set, never Ansible's default, which would put ControlMaster=auto ahead of the host's options; public keys alone,
+    # ahead of Ansible's own PreferredAuthentications.
+    assert lines[lines.index("[ssh_connection]") + 1] == f"ssh_args = {layer1.SSH_ARGS}"
+    assert layer1.SSH_ARGS.split() == [
+        "-o",
+        "PreferredAuthentications=publickey",
+        "-o",
+        "GSSAPIAuthentication=no",
+        "-o",
+        "HostbasedAuthentication=no",
+    ]
+    assert "callbacks_enabled" not in keys
+    # The product's callback and the engine's two filters, by their folders beside the engine, and no other of either.
+    assert keys["callback_plugins"] == [str(layer1.CALLBACKS)] and keys["filter_plugins"] == [str(layer1.FILTERS)]
+    assert (layer1.CALLBACKS / f"{layer1.CALLBACK}.py").is_file() and (layer1.FILTERS / "aw_filters.py").is_file()
+    # Every other folder, and the collections', the run's empty one, and Python's path not scanned for collections.
+    for key in (*layer1.PLUGIN_FOLDERS, "collections_path"):
+        assert keys[key] == [str(directory / layer1.NONE)], key
+    assert keys["collections_scan_sys_path"] == ["false"]
+    # A test's own folder of collections, where one is given, in its place.
+    assert _keys(layer1.configuration_text(directory, tmp_path))["collections_path"] == [str(tmp_path)]
 
 
-# ---------------------------------------------------------------- a play runs ----
+def test_every_folder_ansible_would_search_under_home_is_named(made) -> None:
+    # Read from the locked ansible-core's own definitions: each setting whose default is a folder of plugins or of
+    # collections under Ansible's home. A release that adds a kind of plugin fails here until the configuration
+    # names it.
+    base = Path(importlib.util.find_spec("ansible").origin).parent / "config" / "base.yml"
+    searched = set()
+    for setting in yaml.safe_load(base.read_text()).values():
+        default = setting.get("default") if isinstance(setting, dict) else None
+        if isinstance(default, str) and re.search(r"ANSIBLE_HOME ~ \"/(plugins/[a-z_]+|collections)", default):
+            searched |= {entry["key"] for entry in setting.get("ini", []) if entry.get("section") == "defaults"}
+    directory = rundir.made(made)
+    assert directory is not None
+    named = set(_keys(layer1.configuration_text(directory)))
+    assert len(searched) > 15 and searched - named == set(), sorted(searched - named)
+
+
+def test_the_filter_folder_holds_one_adapter_of_the_two_filters_the_roles_call_each_the_core_s() -> None:
+    # Review 50's high 3: today's filter_plugins/ runs filters here that reach out (proxmox_trust_holds opens a
+    # connection to the address it is given). The engine's folder holds one adapter, which loads nothing of the core
+    # until a filter is called, as today's adapters do, and each filter it names is the core's function of its name.
+    assert sorted(entry.name for entry in layer1.FILTERS.iterdir() if entry.name != "__pycache__") == ["aw_filters.py"]
+    script = f"""
+import importlib, importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("adapter", {str(layer1.FILTERS / "aw_filters.py")!r})
+adapter = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(adapter)
+filters = adapter.FilterModule().filters()
+loaded = sorted(m for m in sys.modules if m.split(".")[0] == "claude_vm" and m not in ("claude_vm", "claude_vm.plugin"))
+given = {{"plain_text": ("a\\x1b[31mb\\x07c",), "sshd_match_spec": ("192.0.2.1 50000 192.0.2.2 22", "alpha")}}
+same = {{}}
+for name, call in filters.items():
+    core = {{"plain_text": "text", "sshd_match_spec": "checks"}}[name]
+    same[name] = call(*given[name]) == getattr(importlib.import_module("claude_vm." + core), name)(*given[name])
+print(json.dumps({{"loaded": loaded, "same": same}}))
+"""
+    done = subprocess.run([sys.executable, "-I", "-c", script], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == {"loaded": [], "same": {"plain_text": True, "sshd_match_spec": True}}
+
+
+def test_the_run_s_configuration_names_no_folder_of_collections_but_a_test_s_own(made, root, tmp_path) -> None:
+    # Every module the system play's roles call is ansible.builtin's (F6a): the collections' path is the run's empty
+    # folder, whatever the caller's environment names, and a test's own folder only where a test gives one.
+    alpha = _alpha(root)
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "ansible_collections").mkdir(parents=True)
+    env = {**os.environ, "ANSIBLE_COLLECTIONS_PATH": str(elsewhere), "ANSIBLE_COLLECTIONS_PATHS": str(elsewhere)}
+    ended = _run(made, target(alpha), _play(tmp_path, PING), env=env, test_connection=layer1_host(alpha))
+    assert ended.status == 0, ended.said
+    directory = rundir.made(made)
+    assert directory is not None
+    assert _keys((directory / layer1.CONFIG).read_text())["collections_path"] == [str(directory / layer1.NONE)]
+    assert children.live(made) == []
+    given = tmp_path / "collections"
+    given.mkdir()
+    ended = _run(
+        made, target(alpha), _play(tmp_path, PING), env=env, test_connection=layer1_host(alpha), test_collections=given
+    )
+    assert ended.status == 0, ended.said
+    assert _keys((directory / layer1.CONFIG).read_text())["collections_path"] == [str(given)]
+
+
+def test_a_play_runs_no_vars_plugin_of_the_caller_s_home_and_leaves_its_ansible_folder_as_it_was(
+    made, root, tmp_path
+) -> None:
+    """ansible-core makes its home, and a folder in it, at every play: the run's own, never the person's ~/.ansible."""
+    # Ansible runs a vars plugin it finds in its default folders without its being enabled: one in the caller's
+    # ~/.ansible/plugins/vars would loosen the key's checking (review 22, F3.md 1). The configuration names its folders.
+    home = Path(os.environ["HOME"])
+    mark = tmp_path / "vars-plugin-ran"
+    planted = home / ".ansible" / "plugins" / "vars" / "aw_probe.py"
+    planted.parent.mkdir(parents=True)
+    planted.write_text(
+        "from ansible.plugins.vars import BaseVarsPlugin\n\n\n"
+        "class VarsModule(BaseVarsPlugin):\n"
+        "    def get_vars(self, loader, path, entities, cache=True):\n"
+        f"        open({str(mark)!r}, 'w').write('ran')\n"
+        "        return {'ansible_host_key_checking': False}\n"
+    )
+    before = sorted((home / ".ansible").rglob("*"))
+    alpha = _alpha(root)
+    ended = _run(made, target(alpha), _play(tmp_path, PING), test_connection=layer1_host(alpha))
+    assert ended.status == 0, ended.said
+    assert not mark.exists()
+    assert sorted((home / ".ansible").rglob("*")) == before
+    directory = rundir.made(made)
+    assert directory is not None and list((directory / layer1.ANSIBLE_HOME).iterdir()) != []
+
+
+# Filters of today's filter_plugins/ the child must not know: one that opens a connection from here, and two others.
+TODAYS_FILTERS = ("proxmox_trust_holds", "one_line", "toolchain_digest")
+
+
+def test_the_child_knows_the_two_filters_of_its_own_folder_and_none_of_today_s(made, root, tmp_path) -> None:
+    alpha = _alpha(root)
+    given = {"text": "a\x1b[31mb\x07c", "connection": "192.0.2.1 50000 192.0.2.2 22"}
+    wanted = {"text": plain_text(given["text"]), "spec": checks.sshd_match_spec(given["connection"], "alpha")}
+    tasks: list[dict] = [
+        {
+            "name": "the two",
+            "vars": {"given": given, "wanted": wanted},
+            "ansible.builtin.assert": {
+                "that": [
+                    "(given.text | plain_text) == wanted.text",
+                    "(given.connection | sshd_match_spec('alpha')) == wanted.spec",
+                ]
+            },
+        }
+    ]
+    for name in TODAYS_FILTERS:
+        tasks += [
+            {
+                "name": f"today's {name}",
+                "ansible.builtin.debug": {"msg": "{{ 'x' | " + name + " }}"},
+                "register": f"called_{name}",
+                "ignore_errors": True,
+            },
+            {
+                "name": f"{name} unknown",
+                "ansible.builtin.assert": {"that": [f"called_{name} is failed", f"'{name}' in called_{name}.msg"]},
+            },
+        ]
+    ended = _run(made, target(alpha), _play(tmp_path, *tasks), test_connection=layer1_host(alpha))
+    assert ended.status == 0, ended.said
+
+
+def test_the_child_runs_in_the_run_s_directory_never_the_caller_s(made, root, tmp_path, monkeypatch) -> None:
+    # Review 50's high 1: Ansible looks for a task file in its working folder too, before the walk's file in some
+    # cases (a shared file's include with none beside it): a decoy in the caller's folder never runs.
+    caller = tmp_path / "caller"
+    mark = tmp_path / "decoy-ran"
+    (caller / "tasks").mkdir(parents=True)
+    decoy = [{"name": "decoy", "ansible.builtin.copy": {"content": "ran", "dest": str(mark)}}]
+    (caller / "tasks" / "x.yml").write_text(json.dumps(decoy))
+    (caller / "x.yml").write_text(json.dumps(decoy))
+    monkeypatch.chdir(caller)
+    folder = tmp_path / "play"
+    (folder / "tasks").mkdir(parents=True)
+    (folder / "tasks" / "shared.yml").write_text(json.dumps([{"name": "x", "ansible.builtin.include_tasks": "x.yml"}]))
+    seen: dict[str, str] = {}
+
+    def started(process) -> None:
+        # Where the kernel shows it (Linux); Ansible's pipe lookup runs in the play's folder, whatever the child's.
+        if Path(f"/proc/{process.pid}/cwd").exists():
+            seen["cwd"] = os.readlink(f"/proc/{process.pid}/cwd")
+
+    alpha = _alpha(root)
+    play = _play(folder, {"name": "shared", "ansible.builtin.import_tasks": "tasks/shared.yml"})
+    ended = _run(made, target(alpha), play, started=started, test_connection=layer1_host(alpha))
+    # The include finds no x.yml where the play has it, and fails there; the caller's never runs.
+    assert ended.status != 0 and not mark.exists(), ended.said
+    directory = rundir.made(made)
+    assert directory is not None
+    if "cwd" in seen:
+        assert os.path.realpath(seen["cwd"]) == os.path.realpath(directory)
 
 
 def test_a_play_of_one_ping_runs_through_layer1_on_a_stand_in_its_child_in_the_registry(made, root, tmp_path, capfd):
@@ -248,7 +473,15 @@ def test_a_play_of_one_ping_runs_through_layer1_on_a_stand_in_its_child_in_the_r
     assert directory is not None
     assert (directory / layer1.CONFIG).read_text() == layer1.configuration_text(directory)
     inventory = f"{layer1.INVENTORY_PREFIX}{alpha.identity}{layer1.INVENTORY_SUFFIX}"
-    assert [name for name in _written(made) if not name.startswith(layer1.LOCAL_TMP)] == [inventory, layer1.CONFIG]
+    assert [name for name in _written(made) if not name.startswith(layer1.LOCAL_TMP)] == [
+        layer1.ANSIBLE_HOME,
+        layer1.NONE,
+        inventory,
+        layer1.CONFIG,
+    ]
+    # The empty folder every plugin folder but the product's own names, and the collections': empty, the run's own.
+    assert list((directory / layer1.NONE).iterdir()) == []
+    assert (directory / layer1.NONE).stat().st_mode & 0o777 == 0o700
     for name in (inventory, layer1.CONFIG):
         assert stat.S_IMODE((directory / name).stat().st_mode) == 0o600, name
     [(name, host)] = _inventory(made, alpha)["all"]["hosts"].items()
@@ -291,7 +524,7 @@ def test_the_child_s_environment_is_the_allow_list_and_the_engine_s_own(made, ro
     directory = rundir.made(made)
     assert directory is not None
     assert found[layer1.CONFIG_VARIABLE] == str(directory / layer1.CONFIG)
-    assert found[layer1.UNTRUSTED_VARIABLE] == "error"
+    assert found[layer1.UNTRUSTED_VARIABLE] == "ignore"
     assert found[layer1.EVENTS_VARIABLE].isdigit()
     assert found[children.MARKER] == made.id
     assert found["SSH_AUTH_SOCK"] == agent
@@ -310,7 +543,7 @@ def test_the_environment_keeps_only_the_allow_list_of_the_caller_s(tmp_path) -> 
         "LANG": "C.UTF-8",
         "SSH_AUTH_SOCK": "/s",
         layer1.CONFIG_VARIABLE: str(tmp_path / layer1.CONFIG),
-        layer1.UNTRUSTED_VARIABLE: "error",
+        layer1.UNTRUSTED_VARIABLE: "ignore",
         layer1.EVENTS_VARIABLE: "7",
     }
     assert layer1.environment({}, tmp_path / layer1.CONFIG, 7, 5)[layer1.VERBOSITY_VARIABLE] == "5"
@@ -334,6 +567,8 @@ def _forged(at: runner.Target, identity: str) -> runner.Target:
         ("a play that is not there", "the play, "),
         ("a play by a relative path", "the play is an absolute path"),
         ("a variables file that is not there", "the variables file, "),
+        ("a variables file beside a play with no names", "takes no variables file: layer 1 holds one to the names of"),
+        ("a name the play does not take", "aw_x is no variable of the play's"),
         ("a part that is no role's name", "each part asked for is a role's name"),
         ("a part twice", "each part asked for is a role's name, once"),
         ("the parts as one string", "the parts asked for are a list of names"),
@@ -346,8 +581,8 @@ def _forged(at: runner.Target, identity: str) -> runner.Target:
         ("a test connection that gives more", "a test-only connection gives no ansible_ssh_common_args"),
         ("an option that opens a template", "the inventory's ansible_ssh_common_args would open a template"),
         ("an environment that is no mapping", "the run's environment is a mapping"),
-        ("a redaction list of plain words", "the run's redaction list holds Secrets alone"),
-        ("a redaction list that is one word", "the run's redaction list is a list of Secrets"),
+        ("a folder of collections with no test connection", "a folder of collections is a test's, given only beside"),
+        ("a folder of collections that is not there", "a test's folder of collections is an absolute path to a folder"),
     ],
 )
 def test_what_is_not_one_is_refused_before_anything_is_written_or_started(made, root, tmp_path, case, said) -> None:
@@ -368,6 +603,11 @@ def test_what_is_not_one_is_refused_before_anything_is_written_or_started(made, 
         play = Path("play.yml")
     elif case == "a variables file that is not there":
         variables = tmp_path / "absent.json"
+    elif case in ("a variables file beside a play with no names", "a name the play does not take"):
+        variables = tmp_path / "given.json"
+        variables.write_text('{"aw_x": {"__ansible_unsafe": "x"}}')
+        if case == "a name the play does not take":
+            play = system.PLAY
     elif case == "a part that is no role's name":
         given["tags"] = ["common", "a,b"]
     elif case == "a part twice":
@@ -392,10 +632,11 @@ def test_what_is_not_one_is_refused_before_anything_is_written_or_started(made, 
         at = target(alpha, given={"Compression": "{{ lookup('pipe', 'id') }}"})
     elif case == "an environment that is no mapping":
         given["env"] = ["PATH=/bin"]
-    elif case == "a redaction list of plain words":
-        given["redacted"] = ["a secret as a plain word"]
-    elif case == "a redaction list that is one word":
-        given["redacted"] = "a secret as a plain word"
+    elif case == "a folder of collections with no test connection":
+        given["test_collections"] = tmp_path
+    elif case == "a folder of collections that is not there":
+        given["test_connection"] = layer1_host(alpha)
+        given["test_collections"] = tmp_path / "absent"
     with pytest.raises(layer1.Refused) as refused:
         asyncio.run(layer1.run(made, at, play, variables, **given))
     assert said in str(refused.value)
@@ -428,12 +669,25 @@ ASLEEP = 600
 ENDS_WITHIN = 30
 
 
-def _waiting(alpha: Machine) -> dict:
-    """A task that says it has begun, then waits: a Ctrl-C sent then lands while nothing forks."""
+def _reports(heard: list[jobs.Event]) -> list[str]:
+    return [event.text for event in heard if event.kind == "report"]
+
+
+# A process a task leaves in a session of its own, its parent gone, whose pid it files.
+ORPHAN = (
+    "import subprocess, sys; kept = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep({asleep})'],"
+    " start_new_session=True, stdin=-3, stdout=-3, stderr=-3); open('orphan', 'w').write(str(kept.pid))"
+)
+
+
+def _waiting(alpha: Machine, orphan: bool = False) -> dict:
+    """A task that says it has begun, then waits: a Ctrl-C sent then lands while nothing forks. With orphan, it leaves
+    ORPHAN's process first."""
+    left = f"{shlex.join([sys.executable, '-c', ORPHAN.format(asleep=ASLEEP)])} && " if orphan else ""
     return {
         "name": "wait",
         "ansible.builtin.command": {
-            "argv": ["/bin/sh", "-c", f"touch started && exec sleep {ASLEEP}"],
+            "argv": ["/bin/sh", "-c", f"{left}touch started && exec sleep {ASLEEP}"],
             "chdir": str(alpha.home),
         },
     }
@@ -503,9 +757,12 @@ def test_sigint_to_the_child_s_group_ends_it_and_proc_end_leaves_no_process(made
     assert children.live(made) == []
 
 
-def test_a_call_cancelled_ends_the_child_with_its_tree(made, root, tmp_path) -> None:
+def test_a_call_cancelled_ends_the_child_with_its_tree_and_what_left_it(made, root, tmp_path) -> None:
+    # Review 270's finding 5: what left a live child's tree is found by the mark alone.
+    heard: list[jobs.Event] = []
+    made.listen(heard.append)
     alpha = _alpha(root)
-    play = _play(tmp_path, _waiting(alpha))
+    play = _play(tmp_path, _waiting(alpha, orphan=True))
 
     async def scenario():
         held: dict[str, object] = {}
@@ -515,6 +772,9 @@ def test_a_call_cancelled_ends_the_child_with_its_tree(made, root, tmp_path) -> 
             await _begun(alpha, running)
             process = held["process"]
             remembered.update(proc.snapshot(process.pid))
+            orphan = int((alpha.home / "orphan").read_text())
+            assert orphan not in remembered
+            remembered[orphan] = proc._table()[orphan][1]
             running.cancel()
             done, _ = await asyncio.wait([running], timeout=ENDS_WITHIN)
             assert running in done, f"a cancelled call did not end its child within {ENDS_WITHIN} s"
@@ -529,9 +789,197 @@ def test_a_call_cancelled_ends_the_child_with_its_tree(made, root, tmp_path) -> 
     assert process.returncode is not None and len(remembered) >= 2, remembered
     assert left == []
     assert children.live(made) == []
+    assert _reports(heard) == []
+
+
+def test_a_play_that_fails_by_itself_leaves_what_it_started_unsaid(made, root, tmp_path) -> None:
+    # Review 273's finding 2: only a child a signal ended, or whose events pipe is held, is looked for by its mark.
+    heard: list[jobs.Event] = []
+    made.listen(heard.append)
+    alpha = _alpha(root)
+    start = shlex.join([sys.executable, "-c", ORPHAN.format(asleep=ASLEEP)])
+    fails = {"argv": ["/bin/sh", "-c", f"{start} && exit 3"], "chdir": str(alpha.home)}
+    play = _play(tmp_path, {"name": "fail", "ansible.builtin.command": fails})
+    ended = _run(made, target(alpha), play, test_connection=layer1_host(alpha))
+    orphan = int((alpha.home / "orphan").read_text())
+    try:
+        assert ended.status > 0 and orphan in proc._table()
+        assert _reports(heard) == []
+    finally:
+        os.kill(orphan, signal.SIGKILL)
+
+
+@pytest.mark.parametrize(
+    ("road", "worker"),
+    [("this system's own", False), ("ps -E", False), ("this system's own", True)],
+    ids=["this system's own", "ps -E", "its worker killed too"],
+)
+def test_a_sigkill_of_the_child_ends_what_carries_its_mark(
+    made, root, tmp_path, monkeypatch, engine_guard, road, worker
+):
+    # F3's finding 2, review 262's 1: the kill lands as the task's worker begins, which no tree read before saw; the
+    # mark found by /proc on Linux, by ps -E on macOS, and here by a ps that answers as macOS's does. Review 270's 1:
+    # the worker killed too closes the events pipe at once, and its task's programs run on.
+    if road == "ps -E":
+        if not os.path.isfile(proc.ENVIRON.format(pid="self")):
+            pytest.skip("the stand-in ps reads Linux's /proc; here the real ps -E is this system's own road")
+        monkeypatch.setattr(proc, "ENVIRON", str(tmp_path / "none" / "{pid}"))
+        engine_guard.first_on_path(macos_ps(tmp_path / "bin"))
+    monkeypatch.setattr(layer1, "EVENTS_GRACE", 0.2)
+    heard: list[jobs.Event] = []
+    made.listen(heard.append)
+    alpha = _alpha(root)
+    play = _play(tmp_path, _waiting(alpha))
+
+    async def scenario():
+        held: dict[str, object] = {}
+        remembered: dict[int, str] = {}
+        running = _waiting_run(made, alpha, play, held)
+        try:
+            await _begun(alpha, running)
+            process = held["process"]
+            remembered.update(proc.snapshot(process.pid))
+            workers = [pid for pid, (parent, _) in proc._table().items() if parent == process.pid] if worker else []
+            for pid in (process.pid, *workers):
+                os.kill(pid, signal.SIGKILL)
+            done, _ = await asyncio.wait([running], timeout=ENDS_WITHIN)
+            assert running in done, f"a SIGKILL of the child did not end the call within {ENDS_WITHIN} s"
+            return dict(remembered), running.result(), _still(remembered)
+        finally:
+            await _ended_left(held, remembered, running)
+
+    remembered, ended, left = asyncio.run(scenario())
+    assert ended.status == -signal.SIGKILL and len(remembered) >= 2, remembered
+    assert left == [], (ended, left)
+    assert _reports(heard) == [layer1.LEFT_ENDED.format(name="alpha")]
+    assert children.live(made) == []
+
+
+def test_a_call_cancelled_once_its_child_was_killed_ends_what_it_left(made, root, tmp_path, monkeypatch) -> None:
+    # Review 265's finding 1: a hard stop of the run inside the grace, the task's worker orphaned by the child's SIGKILL
+    # and so under neither the child nor this process. The grace is long, so that only the call's end can end it.
+    monkeypatch.setattr(layer1, "EVENTS_GRACE", ASLEEP)
+    alpha = _alpha(root)
+    play = _play(tmp_path, _waiting(alpha))
+
+    async def scenario():
+        held: dict[str, object] = {}
+        remembered: dict[int, str] = {}
+        running = _waiting_run(made, alpha, play, held)
+        try:
+            await _begun(alpha, running)
+            process = held["process"]
+            remembered.update(proc.snapshot(process.pid))
+            os.kill(process.pid, signal.SIGKILL)
+            async with asyncio.timeout(ENDS_WITHIN):
+                await process.wait()
+            assert not running.done()
+            running.cancel()
+            done, _ = await asyncio.wait([running], timeout=ENDS_WITHIN)
+            assert running in done and running.cancelled()
+            return dict(remembered), _still(remembered)
+        finally:
+            await _ended_left(held, remembered, running)
+
+    remembered, left = asyncio.run(scenario())
+    assert len(remembered) >= 2 and left == [], (remembered, left)
+
+
+@pytest.mark.parametrize(
+    ("reads", "held", "left", "running"),
+    [
+        ([{1: "a"}, {2: "b"}, {}], False, (1, 2), False),
+        ([{3: "c"}] * layer1.ENDS, False, (3,), True),
+        ([{1: "a"}, None], False, (1,), True),
+        ([{}], True, (), True),
+        ([None], True, (), True),
+        ([None], False, (), True),
+    ],
+    ids=["read again", "never gone", "blind after an end", "held by another", "no environment shown", "let go unseen"],
+)
+def test_what_may_still_run_is_said_unless_a_read_after_the_last_end_finds_no_mark(
+    monkeypatch, reads, held, left, running
+) -> None:
+    # Review 265's findings 2 and 4; and the pipe let go says nothing of a program, which never held it (review 270).
+    asked = iter(reads)
+    monkeypatch.setattr(proc, "carrying", lambda name, mark: next(asked))
+    monkeypatch.setattr(proc, "end_left", list)
+    monkeypatch.setattr(layer1, "EVENTS_GRACE", 0.01)
+
+    async def scenario():
+        heeding = asyncio.get_running_loop().create_future()
+        if not held:
+            heeding.set_result(None)
+        return await layer1._left(heeding, "mark")
+
+    assert asyncio.run(scenario()) == (left, running)
+
+
+def test_a_call_cancelled_says_what_could_not_be_ended(made, root, tmp_path, monkeypatch) -> None:
+    # Review 270's finding 9: a hard stop's last words say what may still run; a listener's failure then changes none
+    # of the call's end.
+    monkeypatch.setattr(layer1, "_end_marked", lambda mark: ((), True))
+    heard: list[jobs.Event] = []
+
+    def listen(event: jobs.Event) -> None:
+        heard.append(event)
+        if event.kind == "report":
+            raise OSError("the log is gone")
+
+    made.listen(listen)
+    alpha = _alpha(root)
+    play = _play(tmp_path, _waiting(alpha))
+
+    async def scenario() -> bool:
+        held: dict[str, object] = {}
+        running = _waiting_run(made, alpha, play, held)
+        try:
+            await _begun(alpha, running)
+            running.cancel()
+            await asyncio.wait([running], timeout=ENDS_WITHIN)
+            return running.cancelled()
+        finally:
+            await _ended_left(held, {}, running)
+
+    assert asyncio.run(scenario())
+    assert _reports(heard) == [layer1.LEFT_RUNNING.format(name="alpha")]
+
+
+def test_what_the_child_left_is_reported_where_its_run_went_well_too(made, root, tmp_path, monkeypatch) -> None:
+    # Review 265's finding 5: every caller of run, its success included. The pipe is held, as a process left holds it,
+    # until what is left was looked for.
+    real, looked = events.Heard.read, threading.Event()
+
+    async def read(self, reader):
+        counts = await real(self, reader)
+        await asyncio.to_thread(looked.wait, ENDS_WITHIN)
+        return counts
+
+    def end_marked(mark):
+        looked.set()
+        return (4242,), True
+
+    monkeypatch.setattr(events.Heard, "read", read)
+    monkeypatch.setattr(layer1, "_end_marked", end_marked)
+    monkeypatch.setattr(layer1, "EVENTS_GRACE", 0.2)
+    heard: list[jobs.Event] = []
+    made.listen(heard.append)
+    alpha = _alpha(root)
+    ended = _run(made, target(alpha), _play(tmp_path, PING), test_connection=layer1_host(alpha))
+    assert ended.status == 0, ended
+    assert _reports(heard) == [layer1.LEFT_RUNNING.format(name="alpha")]
 
 
 # ---------------------------------------------------------------- the connection ----
+
+
+# How the child's ssh logs in, as the configuration's ssh_args say it ahead of Ansible's own words: a key, and no
+# other way.
+AUTHENTICATION = {
+    "preferredauthentications": "publickey",
+    "gssapiauthentication": "no",
+    "hostbasedauthentication": "no",
+}
 
 
 def _real_ssh() -> str:
@@ -565,7 +1013,8 @@ def test_the_child_s_ssh_checks_the_key_strictly_in_the_product_s_file_over_a_ho
         alpha.identity,
     )
     assert (first["batchmode"], first["controlmaster"]) == ("yes", "no")
-    # The words Ansible gave ssh: no ssh_args of Ansible's own, so no -C, no master and no ControlPersist.
+    # The words Ansible gave ssh: no ssh_args of Ansible's own, so no -C, no master and no ControlPersist; the
+    # configuration's, a key and no other way to log in, ahead of Ansible's own PreferredAuthentications.
     calls = [call for call in alpha.calls() if call["outcome"] == "ran"]
     assert calls, alpha.calls()
     config = tmp_path / "loosening"
@@ -574,6 +1023,10 @@ def test_the_child_s_ssh_checks_the_key_strictly_in_the_product_s_file_over_a_ho
         words = call["argv"][: call["argv"].index(alpha.address) + 1]
         assert "-C" not in words and not [word for word in words if word.lower().startswith("controlpersist")], words
         assert _first(words)["controlmaster"] == "no", words
+        authentication = {key: _first(words)[key] for key in AUTHENTICATION}
+        assert authentication == AUTHENTICATION, words
+        # Ansible's own still follows, and ssh keeps the first.
+        assert [word for word in words if word.startswith("PreferredAuthentications=")][1:], words
         shown = subprocess.run(
             [_real_ssh(), "-G", "-F", str(config), *words],
             stdin=subprocess.DEVNULL,
@@ -596,6 +1049,7 @@ def test_the_child_s_ssh_checks_the_key_strictly_in_the_product_s_file_over_a_ho
             held["checkhostip"],
             held["updatehostkeys"],
         ) == ("yes", str(at.known_hosts), alpha.identity, "yes", "no", "no", "no", "no"), shown
+        assert {key: held[key] for key in AUTHENTICATION} == AUTHENTICATION, shown
 
 
 # ---------------------------------------------------------------- the rules with a test of their own ----
@@ -628,9 +1082,13 @@ def test_the_argument_list_never_holds_key_value_after_e(tmp_path) -> None:
     assert found == [True]
 
 
+# What only a test gives layer 1: a test-only connection, and the folder of collections such a connection is found in.
+TEST_ONLY = ("test_connection", "test_collections")
+
+
 def _passes_the_test_connection(source: str, own: bool) -> list[str]:
-    """Each place source names the test-only connection: a keyword, a name, an attribute, a string, a docstring apart.
-    In layer1.py itself (own) only its parameter, and that parameter handed on by its own name."""
+    """Each place source names what only a test gives layer 1 (TEST_ONLY): a keyword, a name, an attribute, a string,
+    a docstring apart. In layer1.py itself (own) only its parameters, and each handed on by its own name."""
     found = []
     tree = ast.parse(source)
     documented = {
@@ -640,20 +1098,20 @@ def _passes_the_test_connection(source: str, own: bool) -> list[str]:
         and ast.get_docstring(node, clean=False) is not None
     }
     for node in ast.walk(tree):
-        if isinstance(node, ast.keyword) and node.arg == "test_connection":
-            handed_on = isinstance(node.value, ast.Name) and node.value.id == "test_connection"
+        if isinstance(node, ast.keyword) and node.arg in TEST_ONLY:
+            handed_on = isinstance(node.value, ast.Name) and node.value.id == node.arg
             if not (own and handed_on):
-                found.append(f"line {node.value.lineno}: test_connection=")
-        elif isinstance(node, ast.Name) and node.id == "test_connection" and not own:
-            found.append(f"line {node.lineno}: test_connection")
-        elif isinstance(node, ast.Attribute) and node.attr == "test_connection":
-            found.append(f"line {node.lineno}: .test_connection")
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and "test_connection" in node.value:
+                found.append(f"line {node.value.lineno}: {node.arg}=")
+        elif isinstance(node, ast.Name) and node.id in TEST_ONLY and not own:
+            found.append(f"line {node.lineno}: {node.id}")
+        elif isinstance(node, ast.Attribute) and node.attr in TEST_ONLY:
+            found.append(f"line {node.lineno}: .{node.attr}")
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and any(n in node.value for n in TEST_ONLY):
             if id(node) in documented:
                 continue
             found.append(f"line {node.lineno}: a string")
-        elif isinstance(node, ast.arg) and node.arg == "test_connection" and not own:
-            found.append(f"line {node.lineno}: a parameter test_connection")
+        elif isinstance(node, ast.arg) and node.arg in TEST_ONLY and not own:
+            found.append(f"line {node.lineno}: a parameter {node.arg}")
     return found
 
 
@@ -670,9 +1128,9 @@ def test_no_product_code_passes_the_test_only_connection() -> None:
         for path in product
         if (where := _passes_the_test_connection(path.read_text(), path == LAYER1))
     }
-    assert found == {}, "only a test gives layer 1 a test-only connection"
-    # Its own uses are seen too, and are its parameter alone.
-    assert "test_connection" in LAYER1.read_text()
+    assert found == {}, "only a test gives layer 1 a test-only connection or its folder of collections"
+    # Its own uses are seen too, and are its parameters alone.
+    assert all(name in LAYER1.read_text() for name in TEST_ONLY)
 
 
 @pytest.mark.parametrize(
@@ -692,6 +1150,15 @@ def test_no_product_code_passes_the_test_only_connection() -> None:
         ("def f(test_connection=None):\n    return test_connection", True, []),
         ("layer1.run(job, t, p, name='a', host_flag='', env={})", False, []),
         ('def f():\n    """Passes no test_connection."""', False, []),
+        (
+            "layer1.run(job, t, p, name='a', host_flag='', env={}, test_collections=f)",
+            False,
+            ["line 1: test_collections="],
+        ),
+        ("run(**{'test_collections': f})", False, ["line 1: a string"]),
+        ("configuration_text(d, test_collections=test_connection)", True, ["line 1: test_collections="]),
+        ("_collections(test_collections, test_connection)", True, []),
+        ("def f(test_collections=None):\n    pass", False, ["line 1: a parameter test_collections"]),
     ],
 )
 def test_the_scan_sees_each_way_the_test_only_connection_is_passed(source, own, found) -> None:

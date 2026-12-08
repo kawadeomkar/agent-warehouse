@@ -5,9 +5,12 @@ A test of the new engine is a file tests/unit/test_aw_*.py. tests/unit/conftest.
 which `just test engine` runs alone, and registers this kit, so that its fixtures are every test's:
 
 - `engine_guard`, which no test asks for: for every test the marker selects, and no other, its own process gets HOME
-  and the XDG folders in the test's own home (conftest.py's `aw_home`, AGENT_WAREHOUSE_HOME), failing stand-ins first
+  and the XDG folders in the test's own home (conftest.py's `aw_home`, AGENT_WAREHOUSE_HOME), XDG_RUNTIME_DIR a folder
+  at 0700 beside it (`runtime`), where aw vault's document goes, vault_verb.SHM a folder of its own (`shm`), and
+  vaultkey.undumpable a stand-in that records each call (`Guard.undumpable`), failing stand-ins first
   on PATH and BROWSER one of them, every variable gone but harness.PASSED_ON's and the kit's own, and no connection
-  over IP but to loopback; once the test ends, a stand-in that was reached or a connection that was refused fails it;
+  over IP but to loopback; once the test ends, a stand-in that was reached or a connection that was refused fails it,
+  and every process still in a session the stand-in ssh started a machine's command in is ended (`end_sessions`);
 - `home`: that home, made.
 
 A test reaches the program through this kit and no other way (tests/unit/test_aw_guards.py reads every test file's
@@ -17,9 +20,18 @@ syntax tree for one):
   (`harness.PASSED_ON`) and the home's own, never this process's whole one; with failing stand-ins first on PATH, for
   a browser opener, a clipboard and this machine's tailscale, gh and claude (`harness._desktop`), and for its ssh,
   ansible-playbook and login keychain (`harness._refused`), and a test's own programs ahead of them only by
-  `first_on_path`; stdin /dev/null unless a test gives one, a process group of its own, ended whole on a timeout; and a
-  test that fails if the run reached a stand-in;
+  `first_on_path`; stdin /dev/null unless a test gives one, a process group of its own, ended whole on a timeout; a
+  run of `aw vault` with its sweep's places the test's own (`OWN_SHM`: SHM `shm`, and TMPDIR `temporary` where the
+  test gives none); and a test that fails if the run reached a stand-in;
 - `aw_at_a_terminal(*words, home=...)`: the same at a pseudo-terminal of its own (`harness._at_a_pseudo_terminal`);
+  with `background=True`, in a process group of its own that is never the terminal's foreground, as a shell's `aw init
+  &` starts it, under a session leader of the kit's own that ends it, and fails the test, where the terminal stops it;
+  with `layer1=Layer1(play, connections)`, the run's system play swapped for a play of the test's own and each machine
+  reached over F3's test-only local connection, as test_aw_configure.py's Swapped does in the test's own process, so
+  that a stop of layer 1's child goes through the run's own ladder (`SWAPPED`, the kit's alone to start);
+- `nested_aw(*words, home=...)`: tools/aw's argv as run_aw starts it, `OWN_SHM` and all, for a program of the test's
+  own (a stand-in editor, say) to start inside a run of the kit's, whose environment it inherits; a test never writes
+  that argv itself;
 - `run_launcher(*words, home=...)`: the launcher at the checkout's top, aw, which runs tools/aw, run by its path as a
   person runs it, in run_aw's environment and with the suite's own Python as PYTHON unless a test names another: this
   checkout's, a link to it, or a copy of it in a checkout a test made, and never this checkout's asked to install;
@@ -27,26 +39,36 @@ syntax tree for one):
   PATH is that launcher and every line it prints says aw, as a person who linked it there reads them;
 - `imports_of(*words, home=...)`: the modules a run loaded, from python's `-X importtime`; and with `module=`, what
   importing that one module of this checkout's lib/ loaded;
-- `searched_for(secrets, *paths)`: which files hold one of the secrets, failing a search that read nothing.
-
-`STOP_UNSEEN` (strict) and `STOP_GONE` mark, on macOS with Python 3.14 alone, the tests of a stop at the terminal that
-fail there for a cause card C28 finds.
+- `searched_for(secrets, *paths)`: which files hold one of the secrets, failing a search that read nothing;
+- `owned_as_recorded(config)`: the Owned of a VM whose configuration a test read, as though its notes held its own
+  record, for the tests of what a write sends: the one place outside pve/ownership.py's Member.read that marks a
+  Member read (tests/unit/test_aw_ownership.py's scan names it); every other test owns through a read.
+- `ctrl_c_as_the_read_begins(read)`: read(stdin) called in the test's own thread, its standard input a pseudo-terminal
+  of its own, with a Ctrl-C due once the question's own wait is called that nothing interrupts the wait for: what it
+  came to, and whether a typed Enter was needed to end it (`RETURNED_FIRST` where the read returned before the Ctrl-C
+  was due, and none was sent), for each question of a verb that is no run (tui/typed.py's read).
 
 docs/architecture/testing.md §11.1 says how the suite holds them.
 """
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import errno
 import ipaddress
+import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
-from collections.abc import Iterable, Iterator, Mapping
+import threading
+import time
+import types
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import IO
 
@@ -68,28 +90,39 @@ MODULE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
 HELD = frozenset({"PATH", "HOME", "BROWSER", paths.VARIABLE})
 # pytest's own, which it sets again for each phase of a test: kept in an engine test's process, never passed to a run.
 PYTEST_OWN = "PYTEST_CURRENT_TEST"
-# What macOS with Python 3.14 fails for a cause the code does not show, in CI's two runs on the draft pull request #310
-# (2026-11-22), where 3.13 on the same runner passes: each test marked by name, on that system and version alone, its
-# reason the card that finds the cause on a macOS run, C28. Every other system and version holds them whole.
-ON_MACOS_314 = sys.platform == "darwin" and sys.version_info[:2] == (3, 14)
-# The stopped-asking test's two rows of a child the run started itself, stopped by SIGTTIN or by SIGTTOU: the watch said
-# no stop in either run, where it said route.py's ssh in both. Strict, so a pass there fails the mark and is seen.
-STOP_UNSEEN = pytest.mark.xfail(
-    ON_MACOS_314,
-    reason="card C28: on macOS with Python 3.14 the watch said no stop of a child the run started itself",
-    strict=True,
-)
-# The children's test of a stopped child, in one of the two runs: the watch saw its SIGTTOU stop, and the test's own
-# waitid, which leaves a stop as it is, found none at once after. Not strict, since it passed in the other run.
-STOP_GONE = pytest.mark.xfail(
-    ON_MACOS_314,
-    reason="card C28: on macOS with Python 3.14 a stop the watch saw was gone at the next look, once in two runs",
-    strict=False,
-)
+
+
+def runtime(home: Path) -> Path:
+    """The person's runtime folder of every run from home, XDG_RUNTIME_DIR, made at 0700 on first use: beside the home,
+    never in it, as logind's /run/user/<uid> is a folder of the person's own that no fleet holds."""
+    folder = home.parent / f"{home.name}.runtime"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    folder.chmod(0o700)
+    return folder
+
+
+def shm(home: Path) -> Path:
+    """The memory-backed folder every run of aw vault from home takes for /dev/shm (vault_verb.SHM), as an engine test's
+    own process does, made at 0700 on first use beside the home: so that the sweep of a test's aw vault
+    (vault_verb.swept) lists and deletes nothing of this machine's own /dev/shm."""
+    folder = home.parent / f"{home.name}.shm"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    folder.chmod(0o700)
+    return folder
+
+
+def temporary(home: Path) -> Path:
+    """The temporary folder (TMPDIR) of a run of aw vault from home whose test gives none, made at 0700 on first use
+    beside the home: so that its sweep deletes nothing of this machine's own temporary folder."""
+    folder = home.parent / f"{home.name}.tmp"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    folder.chmod(0o700)
+    return folder
 
 
 def home_variables(home: Path) -> dict[str, str]:
-    """What points a run at home: the fleet's home (AGENT_WAREHOUSE_HOME), the person's (HOME), its XDG folders."""
+    """What points a run at home: the fleet's home (AGENT_WAREHOUSE_HOME), the person's (HOME), its XDG folders, and its
+    runtime folder (runtime)."""
     return {
         paths.VARIABLE: str(home),
         "HOME": str(home),
@@ -97,6 +130,7 @@ def home_variables(home: Path) -> dict[str, str]:
         "XDG_STATE_HOME": str(home / ".local" / "state"),
         "XDG_DATA_HOME": str(home / ".local" / "share"),
         "XDG_CACHE_HOME": str(home / ".cache"),
+        "XDG_RUNTIME_DIR": str(runtime(home)),
     }
 
 
@@ -135,6 +169,76 @@ def _own_folder(folder: str | Path, own: Path) -> Path:
     return path
 
 
+# The file in a test's stand-ins folder where the stand-in ssh records the session it starts each command in.
+SESSIONS = ".sessions"
+# How long end_sessions looks again for what is still in a session it signalled, a fork under way among it.
+ENDING = 5.0
+
+
+def sessions(root: Path, machine: str | None = None) -> list[int]:
+    """The id of each session the stand-in ssh started a command in, as root (stand_ins()) records them: each the pid
+    of the command it started, which leads it; of the machine named alone where one is."""
+    try:
+        lines = (root / SESSIONS).read_text().splitlines()
+    except FileNotFoundError:
+        return []
+    kept = [json.loads(line) for line in lines if line]
+    return [each["session"] for each in kept if machine is None or each["machine"] == machine]
+
+
+def _living() -> dict[int, bool]:
+    """Every process of this computer by its pid, and whether it has exited and waits to be reaped (a zombie)."""
+    if os.path.isdir("/proc/self"):
+        found = {}
+        for name in os.listdir("/proc"):
+            if name.isdigit():
+                try:
+                    stat = Path("/proc", name, "stat").read_text()
+                except OSError:
+                    continue
+                found[int(name)] = stat.rpartition(")")[2].split()[0] == "Z"
+        return found
+    listed = subprocess.run(["/bin/ps", "-A", "-o", "pid=,stat="], capture_output=True, text=True, check=True)
+    return {
+        int(pid): stat.startswith("Z") for pid, stat in (line.split(None, 1) for line in listed.stdout.splitlines())
+    }
+
+
+def in_sessions(ids: Iterable[int]) -> list[int]:
+    """Every process not yet exited that is in one of the sessions ids now, by its session's id (os.getsid)."""
+    wanted = set(ids)
+    if not wanted:
+        return []
+    found = []
+    for pid, exited in _living().items():
+        if exited or pid == os.getpid():
+            continue
+        try:
+            if os.getsid(pid) in wanted:
+                found.append(pid)
+        except OSError:
+            continue
+    return sorted(found)
+
+
+def end_sessions(root: Path) -> list[int]:
+    """Every process still in a session the stand-in ssh recorded under root sent SIGKILL, by its own pid, looked for
+    again until none is left or ENDING has passed: what a test left on its machines. The pids it signalled."""
+    ids = sessions(root)
+    ended: set[int] = set()
+    until = time.monotonic() + ENDING
+    while ids and time.monotonic() < until:
+        found = in_sessions(ids)
+        if not found:
+            break
+        for pid in found:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(pid, signal.SIGKILL)
+        ended.update(found)
+        time.sleep(0.02)
+    return sorted(ended)
+
+
 # Every tool a stand-in stands in for, in a test's own process and in a run: the desktop's, the guarded and the refused.
 STOOD_IN = (*harness.DESKTOP_TOOLS, *harness.GUARDED_TOOLS, *harness.REFUSED_TOOLS)
 
@@ -158,13 +262,15 @@ class Offline(OSError):
 class Guard:
     """An engine test's guard: the folder of its stand-ins, and each lookup or connection it refused, said. Its changes
     are a MonkeyPatch of its own, which a test's monkeypatch.undo() never reaches; own is the test's own directory, and
-    first the folders of its own programs a test put first on PATH (first_on_path)."""
+    first the folders of its own programs a test put first on PATH (first_on_path); undumpable, the function that called
+    vaultkey.undumpable, by its name, at each call, which the guard stands in for in this process."""
 
     stand_ins: Path
     refused: list[str]
     own: Path
     patch: pytest.MonkeyPatch
     first: list[Path] = dataclasses.field(default_factory=list)
+    undumpable: list[str] = dataclasses.field(default_factory=list)
 
     def first_on_path(self, folder: str | Path) -> Path:
         """A folder of the test's own programs - a stand-in ssh, say - first on PATH in the test's own process, ahead of
@@ -239,6 +345,15 @@ def _offline(monkeypatch: pytest.MonkeyPatch, guard: Guard) -> None:
 GUARD = pytest.StashKey[Guard]()
 
 
+def _kept_dumpable(monkeypatch: pytest.MonkeyPatch, guard: Guard, home: Path) -> None:
+    """vaultkey.undumpable recorded in guard and never run in this process, whose core limit and dumpable flag stay as
+    they were for the next test's children, a core test's stand-in among them; vault_verb.SHM the test's own (shm)."""
+    from claude_vm.fleet import vault_verb, vaultkey
+
+    monkeypatch.setattr(vaultkey, "undumpable", lambda: guard.undumpable.append(sys._getframe(1).f_code.co_name))
+    monkeypatch.setattr(vault_verb, "SHM", str(shm(home)))
+
+
 @pytest.fixture(autouse=True)
 def engine_guard(request, aw_home: Path) -> Iterator[Guard | None]:
     """An engine test's own process kept off this machine, as a run of tools/aw is: for every test the `engine` marker
@@ -265,6 +380,7 @@ def engine_guard(request, aw_home: Path) -> Iterator[Guard | None]:
         patch.setenv("BROWSER", str(root / ".desktop" / "open"))
         guard = Guard(root, [], aw_home.parent, patch)
         _offline(patch, guard)
+        _kept_dumpable(patch, guard, aw_home)
         request.node.stash[GUARD] = guard
         yield guard
         guard.held("at its teardown")
@@ -272,6 +388,7 @@ def engine_guard(request, aw_home: Path) -> Iterator[Guard | None]:
         if guard.refused:
             pytest.fail("this test reached past loopback:\n" + "\n".join(guard.refused))
     finally:
+        end_sessions(root)
         patch.undo()
 
 
@@ -340,20 +457,26 @@ def _run(
     code: str | None = None,
     first_on_path: Iterable[str | Path] = (),
     argv: list[str] | None = None,
+    data_home: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     assert stdin is not None, "a run of tools/aw never reads this terminal: give it /dev/null, a file or its text"
     where = Path(cwd) if cwd is not None else home
+    env_of_run = environment(home, env, first_on_path)
+    if data_home is not None:
+        # run_launcher's one leave, a relative XDG_DATA_HOME: a folder under each program's own working folder.
+        assert data_home and not os.path.isabs(data_home), "data_home is a relative XDG_DATA_HOME, never another"
+        env_of_run["XDG_DATA_HOME"] = data_home
     # argv given is run_launcher's: the launcher, which runs tools/aw.
     if argv is None and code is not None:
         # python runs code (-c) in tools/aw's place: imports_of's one module.
         argv = [sys.executable, "-I", *interpreter, "-c", code]
     elif argv is None:
-        argv = _argv(words, program, where, interpreter)
+        argv = _vault_s_own(words, _argv(words, program, where, interpreter), interpreter, home, env, env_of_run)
     text = stdin if isinstance(stdin, str) else None
     process = subprocess.Popen(
         argv,
         cwd=where,
-        env=environment(home, env, first_on_path),
+        env=env_of_run,
         stdin=subprocess.PIPE if text is not None else stdin,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -412,10 +535,13 @@ def run_launcher(
     cwd: Path | None = None,
     timeout: float = 120,
     first_on_path: Iterable[str | Path] = (),
+    data_home: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run the launcher with words from cwd (home unless given), by its path as a person runs it, and return its
     status, stdout and stderr, as text: run_aw's environment (env and first_on_path as run_aw takes them), PYTHON the
-    suite's own Python unless env names another.
+    suite's own Python unless env names another. data_home is the one XDG_ variable a test may give, and only
+    relative, which names a folder under each program's working folder, never the developer's: for the launcher's
+    case of a relative XDG_DATA_HOME, whose environment is the checkout's, never the working folder's (H18).
 
     launcher is this checkout's, a link to it, or a copy of it byte for byte in a checkout a test made: never another
     program. This checkout's is never asked to install (--install-env, install --lock), and always runs with the
@@ -437,6 +563,7 @@ def run_launcher(
         timeout=timeout,
         first_on_path=first_on_path,
         argv=[str(launcher), *words],
+        data_home=data_home,
     )
 
 
@@ -451,22 +578,198 @@ def on_path(home: Path, launcher: Path = LAUNCHER) -> Path:
     return folder
 
 
+# A session leader of the kit's own at the pseudo-terminal, for aw_at_a_terminal's background: the program and its words
+# in a process group of their own, never the terminal's foreground, as a shell's `aw init &` starts them; waited for to
+# their end or to a stop (WUNTRACED), which the leader says on one line (STOPPED) and ends, the group killed, since a
+# stopped run would wait there till a person brought it to the foreground. Its status is the run's.
+BACKGROUND = r"""
+import os, signal, sys
+child = os.fork()
+if child == 0:
+    try:
+        os.setpgid(0, 0)
+        os.execv(sys.argv[1], sys.argv[1:])
+    finally:
+        os._exit(127)
+try:
+    os.setpgid(child, child)
+except OSError:
+    pass
+_, status = os.waitpid(child, os.WUNTRACED)
+if os.WIFSTOPPED(status):
+    print(f"aw_kit: the run in the background was stopped by signal {os.WSTOPSIG(status)}", flush=True)
+    os.killpg(child, signal.SIGKILL)
+    os.waitpid(child, 0)
+    sys.exit(125)
+code = os.waitstatus_to_exitcode(status)
+sys.exit(code if code >= 0 else 128 - code)
+"""
+STOPPED = re.compile(rb"aw_kit: the run in the background was stopped by signal (\d+)")
+# tools/aw run with its system play swapped, layer 2's steps none, and layer 1 handed F3's test-only local connection
+# (Layer1): the words after the given JSON are tools/aw's path and its own, which it is run with, as itself, once the
+# three are patched in.
+SWAPPED = r"""
+import json, runpy, sys
+from pathlib import Path
+
+given, program = json.loads(sys.argv[1]), sys.argv[2]
+lib = str(Path(program).resolve().parents[1] / "lib")
+sys.path.insert(0, lib)
+from claude_vm import plugin
+
+plugin.own(lib)
+from claude_vm.engine import configure
+from claude_vm.guest import layer1, system
+
+play = Path(given["play"])
+system.PLAY = play
+configure.layer_2 = lambda part: ()
+layer1.PLAY_NAMES = {**layer1.PLAY_NAMES, play: system.NAMES}
+
+
+def swapped(real):
+    async def run(job, target, play, variables_file=None, **more):
+        assert "test_connection" not in more and "test_collections" not in more, more
+        more["test_connection"] = given["connections"][target.identity]
+        return await real(job, target, play, variables_file, **more)
+
+    return run
+
+
+layer1.run, layer1.check = swapped(layer1.run), swapped(layer1.check)
+sys.argv = sys.argv[2:]
+runpy.run_path(program, run_name="__main__")
+"""
+
+
+# tools/aw run with vault_verb.SHM the folder given first, the kit's shm: the words after it are tools/aw's path and its
+# own, which it is run with, as itself, once SHM is patched in, as SWAPPED patches its three.
+OWN_SHM = r"""
+import runpy, sys
+from pathlib import Path
+
+shm, program = sys.argv[1], sys.argv[2]
+lib = str(Path(program).resolve().parents[1] / "lib")
+sys.path.insert(0, lib)
+from claude_vm import plugin
+
+plugin.own(lib)
+from claude_vm.fleet import vault_verb
+
+vault_verb.SHM = shm
+sys.argv = sys.argv[2:]
+runpy.run_path(program, run_name="__main__")
+"""
+
+
+# tools/aw run with fleet/record.py's KNOWN the numbers given first, as JSON, a newer program's, and vault_verb.SHM the
+# folder given next, the kit's shm: the words after them are tools/aw's path and its own, which it is run with, as
+# itself, once both are patched in, as OWN_SHM patches SHM.
+KNOWING = r"""
+import json, runpy, sys
+from pathlib import Path
+from types import MappingProxyType
+
+known, shm, program = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3]
+lib = str(Path(program).resolve().parents[1] / "lib")
+sys.path.insert(0, lib)
+from claude_vm import plugin
+
+plugin.own(lib)
+from claude_vm.fleet import record
+
+record.KNOWN = MappingProxyType(known)
+from claude_vm.fleet import vault_verb
+
+vault_verb.SHM = shm
+sys.argv = sys.argv[3:]
+runpy.run_path(program, run_name="__main__")
+"""
+
+
+def run_aw_knowing(
+    known: Mapping[str, int], *words: str, home: Path, timeout: float = 60
+) -> subprocess.CompletedProcess[str]:
+    """Run tools/aw with words from home as run_aw does, as a program whose record.KNOWN is known (KNOWING): a newer
+    program's numbers, for the raise of a fleet's record on its first run (tests/unit/test_aw_record_held.py). Its
+    SHM and TMPDIR are the kit's own (shm, temporary), as a run of aw vault's is."""
+    argv = [sys.executable, "-I", "-c", KNOWING, json.dumps(dict(known)), str(shm(home)), *_argv(words, AW, home)[2:]]
+    env = {"TMPDIR": str(temporary(home))}
+    return _run(words, home=home, stdin=subprocess.DEVNULL, env=env, cwd=None, program=AW, timeout=timeout, argv=argv)
+
+
+def _vault_s_own(
+    words: Iterable[str],
+    argv: list[str],
+    interpreter: Iterable[str],
+    home: Path,
+    env: Mapping[str, str] | None,
+    built: dict[str, str],
+) -> list[str]:
+    """argv, tools/aw's (_argv), of a run of aw vault from home with the places its sweep looks in the test's own: its
+    SHM the kit's shm (OWN_SHM), and in built its TMPDIR the kit's temporary where the test's env gives none; any other
+    run's argv as it is."""
+    if next((word for word in words if not word.startswith("-")), None) != "vault":
+        return argv
+    if "TMPDIR" not in (env or {}):
+        built["TMPDIR"] = str(temporary(home))
+    interpreter = list(interpreter)
+    return [sys.executable, "-I", *interpreter, "-c", OWN_SHM, str(shm(home)), *argv[2 + len(interpreter) :]]
+
+
+def nested_aw(*words: str, home: Path) -> list[str]:
+    """tools/aw's argv with words, for a program of the test's own (a stand-in editor, say) to start inside a run the
+    kit started from home, whose environment it inherits, TMPDIR among it: a run of aw vault's with its SHM the kit's
+    shm (OWN_SHM), as run_aw starts one."""
+    return _vault_s_own(words, _argv(words, AW, home), (), home, None, {})
+
+
+@dataclasses.dataclass(frozen=True)
+class Layer1:
+    """Layer 1 as a run of aw_at_a_terminal takes it: play, a play of the test's own in its own folder, in the system
+    play's place, and by each machine's identity the host variables of F3's test-only local connection on it
+    (aw_machine.layer1_host). The real roles converge only in molecule/system/, never here."""
+
+    play: Path
+    connections: Mapping[str, Mapping[str, object]]
+
+
 def aw_at_a_terminal(
     *words: str,
     home: Path,
     env: Mapping[str, str] | None = None,
     cwd: Path | None = None,
     first_on_path: Iterable[str | Path] = (),
+    background: bool = False,
+    layer1: Layer1 | None = None,
     **terminal,
 ) -> tuple[int, bytes]:
     """Run tools/aw with words at a pseudo-terminal of its own, from cwd (home unless given), in run_aw's environment
     (env and first_on_path as run_aw takes them); its status and every byte it wrote. terminal goes to
     harness._at_a_pseudo_terminal: the window's size, what to type (act), the timeout, the poll and what to explain of a
-    run that hung. One that reached a stand-in fails the test."""
+    run that hung. With background, the run is in a process group of its own, never the terminal's foreground, under a
+    session leader of the kit's own (BACKGROUND): one the terminal stops (SIGTTOU, SIGTTIN) is ended, and fails the
+    test. With layer1, its system play and layer 1's connection are the test's (Layer1, SWAPPED). One that reached a
+    stand-in fails the test."""
     where = Path(cwd) if cwd is not None else home
     built = environment(home, env, first_on_path)
-    rc, output = harness._at_a_pseudo_terminal(_argv(words, AW, where), where, built, **terminal)
+    argv = _argv(words, AW, where)
+    if layer1 is not None:
+        given = {
+            "play": str(layer1.play),
+            "connections": {key: dict(value) for key, value in layer1.connections.items()},
+        }
+        argv = [sys.executable, "-I", "-c", SWAPPED, json.dumps(given), *argv[2:]]
+    else:
+        argv = _vault_s_own(words, argv, (), home, env, built)
+    if background:
+        argv = [sys.executable, "-I", "-c", BACKGROUND, *argv]
+    rc, output = harness._at_a_pseudo_terminal(argv, where, built, **terminal)
     harness._fail_if_the_desktop_was_reached(stand_ins(home))
+    stopped = STOPPED.search(output) if background else None
+    if stopped is not None:
+        said = output.decode(errors="replace")
+        pytest.fail(f"the run in the background was stopped by the terminal, signal {int(stopped.group(1))}:\n{said}")
     return rc, output
 
 
@@ -519,7 +822,7 @@ def _files(path: Path) -> Iterator[Path]:
     if path.is_file() and not path.is_symlink():
         yield path
     elif path.is_dir() and not path.is_symlink():
-        for root, _dirs, files in os.walk(path):
+        for root, _, files in os.walk(path):
             for name in sorted(files):
                 file = Path(root) / name
                 if file.is_file() and not file.is_symlink():
@@ -549,3 +852,97 @@ def searched_for(secrets: Iterable[str | bytes | Secret], *paths: Path) -> list[
         if not read:
             pytest.fail(f"searched nothing: no byte to read at {path}")
     return found
+
+
+def owned_as_recorded(config):
+    """The Owned of the VM whose configuration a test read (an answers.VmConfig, as the client's read or answers.config
+    of the root token's gives it), as though its notes held its own record of this engine's - kind vm, its own UUID,
+    finished - whatever they hold: for the tests of what the client's writes and the record's writer send, whose VMs
+    hold no record. Whether a member is the fleet's is the one check's (tests/unit/test_aw_ownership.py,
+    test_aw_fleet.py), which reads the record a reader read. The one place outside pve/ownership.py's Member.read that
+    marks a Member read, which test_aw_ownership.py's scan allows by its name: every other test owns through a read."""
+    from claude_vm.pve import answers, ownership
+
+    if not isinstance(config, answers.VmConfig):
+        raise TypeError("owned_as_recorded takes a VM's configuration as read, an answers.VmConfig")
+    member = ownership.Member(
+        config.name,
+        config.node,
+        config.vmid,
+        uuid=config.identity,
+        digest=config.digest,
+        recorded="vm",
+        record_uuid=config.identity,
+        stage="finished",
+    )
+    object.__setattr__(member, "_read", True)
+    return ownership.owned(member)
+
+
+# What ctrl_c_as_the_read_begins says of a read that returned before its Ctrl-C was due.
+RETURNED_FIRST = "returned before the Ctrl-C was due"
+
+
+def ctrl_c_as_the_read_begins(read: Callable[[IO[str]], object], after: float = 0.05) -> tuple[object, bool | str]:
+    """read(stdin) with stdin (sys.stdin too) a pseudo-terminal's, a SIGINT at Python's own handler sent to another
+    thread `after` s once the question's own wait is called (tui/typed.py's select, or stdin's readline), so that it is
+    due and nothing interrupts the wait (review/code/C53.md 1, C54-C55.md 1 and 3): what read returned, or
+    KeyboardInterrupt, and whether it waited for an Enter typed after 5 s; RETURNED_FIRST where none was sent."""
+    import select
+
+    from claude_vm.tui import typed as tui_typed
+
+    called, ended, turn = threading.Event(), threading.Event(), threading.Lock()
+    sent: list[bool] = []
+    entered: list[bool] = []
+    master, slave = os.openpty()
+    streams: list[IO[str]] = []
+
+    def hook(frame: types.FrameType, event: str, arg: object) -> None:
+        if event != "c_call":
+            return
+        if (arg is select.select and frame.f_code is tui_typed.line.__code__) or (
+            getattr(arg, "__name__", "") == "readline" and any(getattr(arg, "__self__", None) is s for s in streams)
+        ):
+            called.set()
+
+    def interrupt_once_called() -> None:
+        if not called.wait(10):
+            return
+        ended.wait(after)
+        with turn:
+            if ended.is_set():
+                return
+            sent.append(True)
+            signal.pthread_kill(threading.get_ident(), signal.SIGINT)
+        if not ended.wait(5):
+            entered.append(True)
+            os.write(master, b"\n")
+
+    got: object = None
+    try:
+        with open(slave, encoding="utf-8") as stdin:
+            streams.append(stdin)
+            found, given = signal.signal(signal.SIGINT, signal.default_int_handler), sys.stdin
+            helper = threading.Thread(target=interrupt_once_called)
+            helper.start()
+            try:
+                sys.stdin = stdin
+                sys.setprofile(hook)
+                try:
+                    got = read(stdin)
+                finally:
+                    sys.setprofile(None)
+                    with turn:
+                        ended.set()
+            except KeyboardInterrupt:
+                got = KeyboardInterrupt
+            finally:
+                ended.set()
+                called.set()
+                sys.stdin = given
+                signal.signal(signal.SIGINT, found)
+                helper.join()
+    finally:
+        os.close(master)
+    return got, (entered == [True]) if sent else RETURNED_FIRST

@@ -5,8 +5,40 @@ person. Writes nothing."""
 
 from __future__ import annotations
 
-from .layout import Layout
+from collections.abc import Mapping
+from typing import Protocol
+
 from .model import SHARED_HOSTS, Choice, Host, HostList, HostRow, Note, Refused, Request, Where
+
+
+class Layout(Protocol):
+    """What these rules read of a checkout's hosts: today's hosts/layout.py's Layout has it, and so has the new
+    engine's fleet/hosts.py's, which takes these rules over a layout of its own and loads neither today's layout nor
+    the vault reader it imports."""
+
+    @property
+    def hosts_rel(self) -> str: ...
+
+    def first(self) -> Host | None: ...
+
+    def folders(self) -> list[str]: ...
+
+    def every(self) -> list[Host]: ...
+
+    def many(self) -> bool: ...
+
+    def current_name(self) -> str: ...
+
+    def named(self, name: str, why: str, lenient: bool = False) -> Host: ...
+
+    def defaults(self) -> Mapping[str, object]: ...
+
+    def origins(self, names: list[str]) -> dict[str, str]: ...
+
+
+# The runs that write a VM's alias, as a warning names them: today's recipes, where a layout names none of its own (the
+# new engine's, fleet/hosts.py's, names them as its program does).
+WRITING_RUNS = "just deploy, just code"
 
 
 def pick(layout: Layout, given: str = "", lenient: bool = False) -> Host | None:
@@ -51,8 +83,8 @@ def choose(layout: Layout, request: Request) -> Choice:
                         level="warning",
                         text=f"{said}, as its SSH alias records, and this run is against {given}: it reaches the VM "
                         f"of the name on {given}. A VM name belongs to one host, so the alias stays where it is, and a "
-                        "run here that would write it - just deploy, just code - is refused: give one of them another "
-                        "name",
+                        f"run here that would write it - {getattr(layout, 'writing_runs', WRITING_RUNS)} - is refused: "
+                        "give one of them another name",
                     )
                 )
         else:
@@ -112,7 +144,7 @@ def listing(layout: Layout, asked: Where | None = None) -> HostList:
     """Every host from its files alone, no vault opened: what just host shows, and its --json, with ``asked``, the run
     a caller asked about."""
     try:
-        every = layout.every()
+        every: list[Host] = layout.every()
         current = pick(layout) if every else None
     except Refused as refused:
         try:

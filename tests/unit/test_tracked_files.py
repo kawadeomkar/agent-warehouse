@@ -11,10 +11,13 @@ here, and why MUST_BLOCK lists paths at every depth Ansible loads from.
 from __future__ import annotations
 
 import functools
+import json
+import re
 import subprocess
 from pathlib import Path
 
 import pytest
+import tomllib
 
 REPO = Path(__file__).resolve().parents[2]
 GUARD = REPO / "tests" / "check_no_local_files.sh"
@@ -127,6 +130,13 @@ MUST_BLOCK = [
     ".aw/state/jobs/0123456789abcdef/job.json",
     ".aw/state/locks/fleet.lock",
     "tests/unit/.aw/vault-key",
+    # Claude Code's local settings hold what one person approved, and a session's worktree is a checkout of its own;
+    # at any depth.
+    ".claude/settings.local.json",
+    ".claude/worktrees/a39-repo-settings/CLAUDE.md",
+    ".claude/worktrees/a39-repo-settings/.claude/settings.json",
+    "lib/.claude/settings.local.json",
+    "lib/.claude/worktrees/a39-repo-settings/CLAUDE.md",
     # Working documents beside the wiki name the Proxmox host and the VMs,
     # whatever they are called, and so does a review's source directory.
     "docs/plan-github-auth-2026-10-08.md",
@@ -138,6 +148,8 @@ MUST_BLOCK = [
     # A secret dropped into a wiki folder is not a page.
     "docs/guides/vault.yml",
     "docs/reference/hosts.yml",
+    # The extract of Proxmox's API schema, Proxmox's own (§11.4).
+    "tests/unit/pve_schema.json",
 ]
 
 MUST_ALLOW = [
@@ -181,12 +193,19 @@ MUST_ALLOW = [
     # Near misses of .aw/: a pattern any broader blocks these.
     ".awx/README.md",
     "lib/claude_vm/fleet/notes.aw",
+    # The project's own Claude Code settings, which every session in the checkout reads, and near misses of the
+    # local file and the worktrees.
+    ".claude/settings.json",
+    ".claude/settings.local.json.example",
+    ".claude/worktrees.md",
     # The wiki.
     "docs/README.md",
     "docs/guides/vms.md",
     "docs/reference/roles/common.md",
     "docs/architecture/roles.md",
     "docs/stylesheets/extra.css",
+    # The script that makes it, beside it.
+    "tests/unit/pve_schema.py",
 ]
 
 
@@ -268,3 +287,103 @@ def test_no_tracked_file_is_gitignored():
         check=True,
     )
     assert not result.stdout, f"tracked but gitignored:\n{result.stdout}"
+
+
+def test_the_shared_settings_deny_reading_the_vaults_and_ask_before_a_push_or_a_release():
+    """.claude/settings.json is the one file of Claude Code's settings the checkout carries, read by every session
+    started in it. A Read deny holds the Edit and Write tools and the cat, head and tail Claude Code recognises on the
+    same path, but no grep -r over a folder above the file and no script that opens it: the vaults stay encrypted at
+    rest, and this is a second wall, never the first. An ask before a push, a pull request or a release keeps
+    anything from leaving the machine on a session's say."""
+    assert json.loads((REPO / ".claude" / "settings.json").read_text()) == {
+        "permissions": {
+            "deny": [
+                "Read(//**/vault.yml)",
+                "Read(//**/vault.age)",
+                "Read(//**/vault-key)",
+                "Read(//**/.vault_pass*)",
+            ],
+            "ask": ["Bash(git push *)", "Bash(gh pr create *)", "Bash(gh release *)"],
+        }
+    }
+
+
+def test_the_file_map_names_the_shared_settings_by_its_path():
+    """The file map's own test names a file by its name alone, and settings.json is named there for another file."""
+    text = (REPO / "docs" / "architecture" / "file-map.md").read_text()
+    assert re.search(r"^\.claude/settings\.json +\S", text, re.M)
+
+
+GITLEAKS = tomllib.loads((REPO / ".gitleaks.toml").read_text())
+SESSION_RULES = {"claude-code-session-link", "claude-session-trailer"}
+# Made of pieces, so that no file of the tree holds one for CI's scan of the tree to find.
+LINK = "https://claude.ai/code/" + "session_" + "01SampleOnlyNotReal"
+TRAILER = "Claude-" + "Session: " + LINK
+
+
+def _fired(text: str) -> set[str]:
+    """The session rules of .gitleaks.toml that find something in text: each rule's pattern, which Go's RE2 and
+    Python's re read alike, on a text that holds one of its keywords, as gitleaks reads only such a text."""
+    return {
+        rule["id"]
+        for rule in GITLEAKS["rules"]
+        if rule["id"] in SESSION_RULES
+        and any(word in text.lower() for word in rule["keywords"])
+        and re.search(rule["regex"], text)
+    }
+
+
+def test_the_session_rules_are_gitleaks_own_and_its_default_rules_stay():
+    assert GITLEAKS["extend"] == {"useDefault": True}
+    assert {rule["id"] for rule in GITLEAKS["rules"]} == SESSION_RULES
+
+
+# Each case named by its id: a sample in a test's ID would reach tests/unit/durations.json, which CI's tree scan reads.
+@pytest.mark.parametrize(
+    ("text", "fired"),
+    [
+        pytest.param(f"Notes of the run: {LINK}\n", {"claude-code-session-link"}, id="a-file-s-link"),
+        pytest.param(
+            f"a change\n\n{TRAILER}\n", {"claude-code-session-link", "claude-session-trailer"}, id="a-file-s-trailer"
+        ),
+        # A commit message, as CI hands gitleaks each one: its hash, then its message.
+        pytest.param(
+            f"0123abcd\nfeat(x): a change\n\nBody.\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n{TRAILER}\n",
+            {"claude-code-session-link", "claude-session-trailer"},
+            id="a-message-s-trailer",
+        ),
+        pytest.param(f"0123abcd\nfix: as {LINK} said\n", {"claude-code-session-link"}, id="a-message-s-link"),
+        pytest.param(
+            "see https://Claude.AI/Code/" + "Session_01SampleOnlyNotReal\n",
+            {"claude-code-session-link"},
+            id="a-link-in-capitals",
+        ),
+        pytest.param(
+            "0123abcd\nfix: a change\n\n  claude-session : 01SampleOnlyNotReal\n",
+            {"claude-session-trailer"},
+            id="a-trailer-in-lower-case-indented",
+        ),
+        # Never a plain link to claude.ai, the link's prefix as a page names the rule, or a trailer named mid-line.
+        pytest.param("https://claude.ai/\nhttps://claude.ai/code\nhttps://claude.ai/code/\n", set(), id="plain-links"),
+        pytest.param(
+            "the rule refuses claude.ai/code/session_ and a `Claude-" + "Session:` trailer\n",
+            set(),
+            id="the-rule-named",
+        ),
+        pytest.param(
+            "0123abcd\nfeat: a change\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n", set(), id="a-co-author"
+        ),
+    ],
+)
+def test_gitleaks_refuses_a_claude_code_session_named_in_a_file_or_a_commit_message(text, fired):
+    """The owner's rule: no commit, file or message names a Claude Code session, by its link or a Claude-Session
+    trailer, whatever a tool suggests. CI's tree scan reads the files, its commit scan each commit's patch and, piped
+    to gitleaks' stdin under these two rules alone, its message (ci.yml, test_ci.py)."""
+    assert _fired(text) == fired
+
+
+@pytest.mark.parametrize(
+    "path", [".gitleaks.toml", "CLAUDE.md", "docs/architecture/security-model.md", ".github/workflows/ci.yml"]
+)
+def test_the_files_that_name_the_session_rules_are_not_refused_by_them(path):
+    assert _fired((REPO / path).read_text()) == set()

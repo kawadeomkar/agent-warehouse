@@ -876,7 +876,7 @@ def apply_all(apply, params, branches, tags, result):
                 if name in upstreams:
                     apply.track(name, upstreams[name])
     # 2. The checkout: after the creations, so the branch there exists; before the other moves, so that a branch the
-    # checkout was on until now is free to move in the same run.
+    # checkout was on before this run is free to move in the same run.
     if session:
         _stays(result["tree"], "session", "--session moves it")
     brought, state["tree"] = (

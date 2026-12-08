@@ -63,7 +63,7 @@ import threading
 import time
 import urllib.parse
 from collections.abc import Callable, Collection, Iterable, Mapping
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, override
 
 from ..secret import Secret
 from ..text import one_line
@@ -301,9 +301,11 @@ class _Reader(io.RawIOBase):
     def __init__(self, wire: _Wire) -> None:
         self.wire = wire
 
+    @override
     def readable(self) -> bool:
         return True
 
+    @override
     def readinto(self, buffer: Any) -> int:
         return self.wire.recv_into(buffer)
 
@@ -378,7 +380,7 @@ def _put(conn: http.client.HTTPSConnection | None, name: object, value: object) 
     the value is not one to send as it is: a name that is no HTTP token, a value with anything but visible ASCII, spaces
     and tabs, or parts of another kind. Returns rather than raises, so that no traceback holds this frame and the plain
     value in it."""
-    if isinstance(value, tuple | list):
+    if isinstance(value, (tuple, list)):
         if not all(isinstance(part, str | Secret) for part in value):
             return False
         text: object = "".join(_plain(part) for part in value)
@@ -444,7 +446,7 @@ def _sent_whole(value: Any) -> bool:
     tuple of values; never as a name, nor deeper, where urlencode would send its mark."""
     if isinstance(value, Secret):
         return True
-    if isinstance(value, list | tuple):
+    if isinstance(value, (list, tuple)):
         return not any(_holds_a_secret(one) for one in value if not isinstance(one, Secret))
     return not _holds_a_secret(value)
 
@@ -466,7 +468,7 @@ class _Form:
             return urllib.parse.urlencode(
                 [
                     (key, [_plain(v) if isinstance(v, Secret) else v for v in value])
-                    if isinstance(value, list | tuple)
+                    if isinstance(value, (list, tuple))
                     else (key, _plain(value) if isinstance(value, Secret) else value)
                     for key, value in self.pairs
                 ],
@@ -667,6 +669,7 @@ class Transport:
         failure: TransportError | _Again | None = None
         sent = False
         response: http.client.HTTPResponse | None = None
+        answer: Answer | None = None
         try:
             conn.putrequest(method, target, skip_accept_encoding=True)
             for name, value in lines:
@@ -698,6 +701,7 @@ class Transport:
             failure = self._lost(method, CUT, closed=True)
         if failure is not None:
             raise failure
+        assert answer is not None
         return answer
 
     def _done(self, conn: http.client.HTTPSConnection, response: http.client.HTTPResponse | None, failed: bool) -> bool:
@@ -729,7 +733,8 @@ class Transport:
             return b""
         if response.length is not None and response.length > self._most:
             raise TooLarge(f"the answer ({response.status}) is longer than {self._most} bytes")
-        chunks, size = [], 0
+        chunks: list[bytes] = []
+        size = 0
         while chunk := response.read(min(CHUNK, self._most + 1 - size)):
             size += len(chunk)
             if size > self._most:

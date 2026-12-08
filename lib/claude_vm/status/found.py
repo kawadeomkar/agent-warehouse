@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections.abc import Callable, Collection
 
 from ..proxmox import tailnet_ipv4
 from ..text import plain_text
@@ -25,11 +26,11 @@ PATH_KEYS = ("LoadState", "ActiveState", "SubState")
 VERSION = re.compile(r"^[0-9]+[.][0-9]+[.][0-9]+")
 
 
-def _map(value):
+def _map(value: model.Json) -> model.Record:
     return value if isinstance(value, dict) else {}
 
 
-def _parsed(text):
+def _parsed(text: model.Json) -> model.Record:
     """The JSON object a tool printed, or {}."""
     try:
         said = json.loads(text or "")
@@ -38,9 +39,9 @@ def _parsed(text):
     return said if isinstance(said, dict) else {}
 
 
-def parts_wanted(sections):
+def parts_wanted(sections: Collection[str]) -> set[str]:
     """Which of a VM's reads these sections ask for, by the name each has in the probe's answer."""
-    wanted = set()
+    wanted: set[str] = set()
     if "system" in sections or "work" in sections:
         wanted.add("system")
     if "sign-ins" in sections:
@@ -52,11 +53,11 @@ def parts_wanted(sections):
     return wanted
 
 
-def _count(value):
+def _count(value: object) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-def system_found(part):
+def system_found(part: model.Part) -> model.Record | None:
     """What the probe read of the system, the model's keys alone, each of the shape the report draws: a VM's root
     chooses what is sent."""
     system = model.status_system_read(part)
@@ -79,7 +80,7 @@ def system_found(part):
     return system
 
 
-def claude_found(part, settings):
+def claude_found(part: model.Part, settings: model.Part) -> model.Record:
     target = os.path.basename(str(part.get("target") or ""))
     return {
         "installed": bool(part.get("installed")),
@@ -95,7 +96,7 @@ def claude_found(part, settings):
     }
 
 
-def github_found(part, settings, host):
+def github_found(part: model.Part, settings: model.Part, host: str) -> model.Record:
     found = bool(part.get("found"))
     status = _map(part.get("status"))
     rc = status.get("rc", 0)
@@ -132,6 +133,7 @@ def github_found(part, settings, host):
             "via": settings.get("via", ""),
             "auth": settings["auth"],
             "auth_method": settings["auth_method"],
+            "token_name": settings.get("token_name", ""),
             "token_wanted": settings["token_wanted"],
             "token_set": settings["token_set"],
             "role_follows": False,
@@ -153,9 +155,9 @@ def github_found(part, settings, host):
     }
 
 
-def _set_flags(prefs, settings):
+def _set_flags(prefs: model.Part, settings: model.Part) -> list[str]:
     """What tailscale set would change, as settings.yml holds the node to its settings."""
-    flags = []
+    flags: list[str] = []
     if prefs.get("Hostname", "") != settings["hostname"]:
         flags.append(f"--hostname={settings['hostname']}")
     if prefs.get("RunSSH", False) != settings["ssh"]:
@@ -167,7 +169,7 @@ def _set_flags(prefs, settings):
     return flags
 
 
-def tailscale_found(part, settings, name, joined_before):
+def tailscale_found(part: model.Part, settings: model.Part, name: str, joined_before: bool) -> model.Record:
     wanted = settings["wanted"]
     package = part.get("package") == "installed"
     installed = package or bool(part.get("foreign"))
@@ -236,7 +238,12 @@ def tailscale_found(part, settings, name, joined_before):
             "admin_page": settings["admin_page"],
             "configure_command": settings["configure_command"],
             "login_command": settings["login_command"],
-        }
+            # The line that configures it again and the key's name and vault line, where the settings give them (aw
+            # status's): else tailscale_report writes today's.
+            **{key: settings[key] for key in ("reconfigure_command", "key_name", "vault_command") if settings.get(key)},
+        },
+        # The program the line names where it names one of its own: today's just, unless the settings say (aw status's).
+        settings.get("program") or "just",
     )
     case = report["case"] if wanted else "unmanaged" if unmanaged else "off"
     return {
@@ -254,7 +261,9 @@ def tailscale_found(part, settings, name, joined_before):
     }
 
 
-def _part(side, key, make, unread):
+def _part(
+    side: model.Part, key: str, make: Callable[[model.Part], model.Record | None], unread: dict[str, str]
+) -> model.Record | None:
     """``make`` of the probe's answer for ``key``, or None with why it was not read in ``unread``."""
     part = side.get(key)
     if not isinstance(part, dict):
@@ -270,7 +279,21 @@ def _part(side, key, make, unread):
         return None
 
 
-def ssh_found(read, settings, name, host, sections, joined_before):
+FINGERPRINT = re.compile(r"SHA256:[A-Za-z0-9+/]{43}\Z")
+
+
+def keys_found(part: model.Part) -> model.Record:
+    """The probe's keys read (aw status's alone: today's settings ask none): the fingerprints of the listed keys the
+    VM user's authorized_keys does not hold."""
+    missing = part["missing"]
+    if not isinstance(missing, list) or not all(isinstance(one, str) and FINGERPRINT.match(one) for one in missing):
+        raise ValueError("its keys are not a list of fingerprints")
+    return {"missing": list(missing)}
+
+
+def ssh_found(
+    read: model.Part, settings: model.Part, name: str, host: str, sections: Collection[str], joined_before: bool
+) -> model.Record:
     """A VM's "ssh" part of what the report keeps, from what its probe found."""
     unread = dict.fromkeys(("system", "claude", "github", "tailscale", "work"), "")
     if read.get("unreachable"):
@@ -322,7 +345,7 @@ def ssh_found(read, settings, name, host, sections, joined_before):
             "line": tailscale["line"],
             "left": tailscale["left"],
         }
-    return {
+    found = {
         "reached": True,
         "unreachable": "",
         "refusal": "",
@@ -334,3 +357,7 @@ def ssh_found(read, settings, name, host, sections, joined_before):
         "work": work,
         "unread": unread,
     }
+    # aw status's alone (cli/status_inputs.py asks it), so today's report is as it was.
+    if "keys" in user:
+        found["keys"] = _part(user, "keys", keys_found, unread) or {"unread": unread.pop("keys")}
+    return found

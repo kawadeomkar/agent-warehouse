@@ -40,8 +40,10 @@ from types import MappingProxyType
 # mapping of strings to the literals YAML reads, and a size with its unit. A path is read on this computer: `~` at its
 # start is the user's home, a path still relative after that is refused by name, and `""` is unset, which each such
 # row's description says the meaning of. A size is a whole number with G or T after it, capital or small, as deploy's
-# --disk takes one, kept with its unit capital, so that 128g and 128G are one size (fleet/overrides.py's typed).
-TYPES = ("bool", "int", "str", "path", "list[str]", "dict", "size")
+# --disk takes one, kept with its unit capital, so that 128g and 128G are one size (fleet/overrides.py's typed). A text
+# is a string that may hold line breaks and no other control character, for a role's option whose value is several
+# lines (fleet/passthrough.py's TEXT): kept in a file, where YAML's block holds it, and never typed on a command line.
+TYPES = ("bool", "int", "str", "path", "list[str]", "dict", "size", "text")
 # One value for the whole fleet, one for each host, or one for each machine.
 SCOPES = ("global", "host", "machine")
 # Where a value is kept: the fleet's settings.yml, a host's settings.yml, this computer's client.yml, or no file: a
@@ -64,7 +66,7 @@ class ValueRule:
         return re.fullmatch(self.pattern, value) is not None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Row:
     """One setting: see the module's docstring for what each field holds. A default that is callable is computed: a
     function of this module whose keyword-only parameters name what it reads, each a row's name or one of `GIVEN`.
@@ -159,15 +161,24 @@ VERSION_FROM_AN_AGENT = ValueRule(r"stable|latest|[0-9]+\.[0-9]+\.[0-9]+", "stab
 
 # ---------------------------------------------------------------- what a value must be beyond its type ----
 
-# vm_label: one tag as Proxmox takes one (pve-common's pve-tag format), which a , or a ; would make two; held equal to
+# vm_label: one tag as Proxmox reads one back, lowercase, which a , or a ; would make two; held equal to
 # pve/client.py's TAG, which the writes send, by tests/unit/test_aw_fleet_registry.py.
 PROXMOX_TAG = ValueRule(
-    r"[A-Za-z0-9_][A-Za-z0-9_+.-]{0,99}",
-    "one Proxmox tag: letters, digits, _, +, . and -, starting with a letter, a digit or _",
+    r"[a-z0-9_][a-z0-9_+.-]{0,99}",
+    "one Proxmox tag: lowercase letters, digits, _, +, . and -, starting with a letter, a digit or _",
 )
 # github_username: a GitHub account's name as init --github-user takes one (schema/patterns.py's github_user, held
 # equal by the same test), or none.
 GITHUB_USER = ValueRule(r"[A-Za-z0-9-]*", "a GitHub account's name: letters, digits and hyphens")
+# A pool's name as Proxmox makes one: from a letter (create_pool), no / (a nested pool on VE 9.2), no space or colon.
+# The one rule of a pool's name: engine/access.py's POOL_NAME and POOL_RULE are this rule's, so that the pool init
+# makes and the one its --pool names are held to what proxmox_pool's form holds a value to where it is written.
+POOL_NAME = ValueRule(
+    r"[A-Za-z][A-Za-z0-9_.-]{0,63}",
+    "letters, digits, _, . and -, from a letter, at most 64 characters",
+)
+# proxmox_pool: a pool's name, or none (the fleet's own, which init makes).
+PROXMOX_POOL = ValueRule(f"(?:{POOL_NAME.pattern})?", f"a pool's name: {POOL_NAME.said}")
 
 
 # ---------------------------------------------------------------- how a row is written ----
@@ -179,7 +190,7 @@ def _fleet(
     default: object,
     group: str,
     description: str,
-    choices: tuple = (),
+    choices: tuple[str, ...] = (),
     scope: str = "global",
     *,
     secret: bool = False,
@@ -193,9 +204,18 @@ def _fleet(
     return Row(name, type_, choices, default, scope, "fleet", group, description, secret, agent, values, form, least)
 
 
-def _host(name: str, type_: str, default: object, group: str, description: str, choices: tuple = ()) -> Row:
+def _host(
+    name: str,
+    type_: str,
+    default: object,
+    group: str,
+    description: str,
+    choices: tuple[str, ...] = (),
+    *,
+    form: ValueRule | None = None,
+) -> Row:
     """A setting kept in each host's settings.yml: each host's own value, which no other host inherits."""
-    return Row(name, type_, choices, default, "host", "host", group, description)
+    return Row(name, type_, choices, default, "host", "host", group, description, form=form)
 
 
 def _client(
@@ -204,7 +224,7 @@ def _client(
     default: object,
     group: str,
     description: str,
-    choices: tuple = (),
+    choices: tuple[str, ...] = (),
     scope: str = "global",
     *,
     agent: bool = False,
@@ -257,6 +277,7 @@ ROWS: tuple[Row, ...] = (
         "The pool on the host the fleet's VMs, its template and its golden templates are members of, and where the "
         "token's role is granted, with VM.Audit on /vms beside it to read the node's other VMs (proxmox_audit_scope). "
         "Empty: the fleet's own pool, which init makes.",
+        form=PROXMOX_POOL,
     ),
     _host(
         "proxmox_template_vmid",
@@ -300,10 +321,10 @@ ROWS: tuple[Row, ...] = (
         "proxmox_template",
         "Build a golden template for new VMs, with the toolchain already installed, and clone them from it: "
         "configure, which still runs every task, then finds most of its work done. A deploy that finds none clones "
-        "the template above, as without this, and then builds one once its VMs are ready and its editor open, about "
-        "two minutes more for the run, while code and login are refused there. A later deploy that finds one has its "
-        "VMs ready about a minute sooner, however many it creates. A golden is used for a week. false clones the "
-        "template above, and golden templates already made are deleted as they age.",
+        "the template above, as without this, and then builds one once its VMs are ready and its editor open, "
+        "measured at 2:40 to 3:21 more for the run, while code and login are refused on the VMs it is built from. A "
+        "later deploy that finds one has its VMs ready sooner, measured at 1:38, however many it creates. A golden is "
+        "used for a week. false clones the template above, and golden templates already made are deleted as they age.",
     ),
     _fleet(
         "proxmox_nic",
@@ -337,7 +358,7 @@ ROWS: tuple[Row, ...] = (
         "int",
         2,
         "proxmox_vm",
-        "VM sizing: the cores of every VM a run creates.",
+        "VM sizing: the cores of each VM a run creates, where deploy --cores gives it no other.",
         agent=True,
     ),
     _fleet(
@@ -345,7 +366,7 @@ ROWS: tuple[Row, ...] = (
         "int",
         4096,
         "proxmox_vm",
-        "VM sizing: the memory of every VM a run creates, in MB.",
+        "VM sizing: the memory of each VM a run creates, in MB, where deploy --memory gives it no other.",
         agent=True,
     ),
     _fleet(
@@ -365,7 +386,8 @@ ROWS: tuple[Row, ...] = (
         "size",
         "32G",
         "proxmox_vm",
-        "VM sizing: the root disk of every VM a run creates, a whole number with its unit, G or T, capital or small.",
+        "VM sizing: the root disk of each VM a run creates, where deploy --disk gives it no other: a whole number with "
+        "its unit, G or T, capital or small.",
         agent=True,
     ),
     _host(
@@ -394,12 +416,21 @@ ROWS: tuple[Row, ...] = (
     ),
     # GitHub.
     _fleet(
+        "github_username",
+        "str",
+        "",
+        "github_projects",
+        "The GitHub account whose repositories are listed and cloned onto the VMs, which init writes from its "
+        "--github-user. Empty: none given yet.",
+        form=GITHUB_USER,
+    ),
+    _fleet(
         "github_projects",
         "list[str]",
         (),
         "github_projects",
-        "Which of your GitHub repositories to clone. Leave it empty to clone every repository of that user; list "
-        "names to clone only those.",
+        "Which of your GitHub repositories to clone. Leave it empty to clone every repository of the account "
+        "github_username names; list names to clone only those.",
         agent=True,
     ),
     _fleet(
@@ -558,8 +589,9 @@ ROWS: tuple[Row, ...] = (
         "path",
         "",
         "common",
-        "The key each alias names (IdentityFile). Empty lets ssh pick, which finds the default key vm_ssh_public_keys "
-        "reads. ~ at its start is your home; a relative path is refused by name.",
+        "The key each alias names (IdentityFile) and the engine's own connections offer. Empty lets ssh pick, which "
+        "finds the default key vm_ssh_public_keys reads. ~ at its start is your home; a relative path is refused by "
+        "name.",
     ),
     _client(
         "claude_ssh_forward_agent",
@@ -643,7 +675,7 @@ ROWS: tuple[Row, ...] = (
         "str",
         "256M",
         "common",
-        "The most one copy of those sessions sends, a size as vm_disk_size is written (256M, 1G; a number alone is "
+        "The most one copy of those sessions sends, a whole number with M or G after it (256M, 1G; a number alone is "
         "gigabytes): the newest first, each with its tool results while it fits, and the rest said and left here. 0 "
         "for no bound. It counts what the VM does not have yet: a first copy sends each whole, a later one what "
         "changed.",
@@ -766,8 +798,8 @@ ROWS: tuple[Row, ...] = (
         "Remote Control: put each VM's Claude Code session in the list at claude.ai/code and in the mobile app. On by "
         "default, and derived from the credentials on the VM (docs/guides/remote-control.md). Set false to turn it off "
         "- also the answer when claude_code_settings.env carries a privacy setting such as DISABLE_TELEMETRY or "
-        "DO_NOT_TRACK on purpose: those disable Remote Control, so the role leaves the service stopped and says so "
-        "until one or the other goes.",
+        "DO_NOT_TRACK on purpose: those disable Remote Control, so the service is left stopped, and a deploy says "
+        "so until one or the other goes.",
         agent=True,
     ),
     _fleet(
@@ -876,7 +908,8 @@ ROWS: tuple[Row, ...] = (
         "path",
         "",
         "common",
-        "A folder per VM and run, <name>-<YYYYMMDD-HHMMSS>, 0700. Empty: .sessions/ in this checkout (git-ignored). "
+        "A folder per VM and run, <name>-<YYYYMMDD-HHMMSS>, 0700. Empty: a folder of this computer's own, outside the "
+        "fleet's folder that travels. "
         "The transcripts hold whatever their tools printed, and stay until you delete them. ~ at its start is your "
         "home; a relative path is refused by name.",
     ),
@@ -1018,8 +1051,8 @@ ROWS: tuple[Row, ...] = (
 # ---------------------------------------------------------------- the settings the new engine adds ----
 
 # Settings today's example does not document: the new engine's own, the rows that keep today's behaviour where the
-# design had none (the owner's answers to O15), the label on a VM, a setting today's vault held that is no secret, and
-# two that the repository prints or documents for one run, which are kept in no file.
+# design had none (the owner's answers to O15), the label on a VM, and two that the repository prints or documents
+# for one run, which are kept in no file.
 ADDED: tuple[Row, ...] = (
     # The vault's key.
     _client(
@@ -1090,8 +1123,9 @@ ADDED: tuple[Row, ...] = (
         "int",
         120,
         "common",
-        "The longest a detached run may last, in minutes: at the limit it stops as a run stops at a Ctrl-C, and its "
-        "record says why. 0: no limit.",
+        "The longest a detached run may last, in minutes: at the limit it stops as a run stops at a kill, and its "
+        "record says it failed at its deadline. 0: no limit.",
+        least=0,
     ),
     _fleet(
         "machine_claims",
@@ -1111,6 +1145,7 @@ ADDED: tuple[Row, ...] = (
         "common",
         "How many VMs on a host agents' runs may have made and still have there: a deploy an agent asks for that "
         "would make one more is refused, naming this setting. 0: no cap.",
+        least=0,
     ),
     # Proxmox and the VMs.
     _host(
@@ -1119,8 +1154,11 @@ ADDED: tuple[Row, ...] = (
         "node",
         "common",
         "What the engine's token may read on the host beyond its pool: node, every VM of the node, read only, so that "
-        "status shows the node's other VMs and a capacity made from all of them; pool, its pool's alone, and status "
-        "then says the others are not read.",
+        "status shows the node's other VMs and a capacity made from all of them; pool, its writes and its reads of "
+        "single VMs stay within its pool, and status then says the others are not read. Under both, Sys.Audit on the "
+        "node, which status needs for the node's capacity, also reads the node's report, which holds every guest's "
+        "configuration. Set to pool after node, the grants on every VM stay, since init never takes one away: init "
+        "says each, with the line that removes it.",
         choices=("node", "pool"),
     ),
     _fleet(
@@ -1157,16 +1195,6 @@ ADDED: tuple[Row, ...] = (
         "Let destroy delete a member of the fleet's pool that has no record of the fleet's, never a template, nor a VM "
         "another fleet's record names; a VM outside the pool stays out of reach and is refused, naming the pool. Off, "
         "such a VM is refused, so that a name collision cannot destroy a VM this fleet never made.",
-    ),
-    # GitHub.
-    _fleet(
-        "github_username",
-        "str",
-        "",
-        "github_projects",
-        "The GitHub account whose repositories are listed and cloned onto the VMs, which init writes from its "
-        "--github-user. Empty: none given yet.",
-        form=GITHUB_USER,
     ),
     # For one run alone.
     _run(
@@ -1233,6 +1261,17 @@ _ALL = ROWS + ADDED + CONNECTION
 _BY_NAME = {each.name: each for each in _ALL}
 # Each group's name, in the order its first row comes.
 GROUPS = tuple(dict.fromkeys(each.group for each in _ALL))
+
+
+def plain(value: object) -> object:
+    """A default as a reader may hand it on or change it: a tuple a list, a read-only mapping a dict, at every depth.
+    A row is compared by identity alone, so that one whose default is a mapping can be hashed: what a reader keeps or
+    prints of a default is this copy."""
+    if isinstance(value, tuple):
+        return [plain(item) for item in value]
+    if isinstance(value, (MappingProxyType, dict)):
+        return {key: plain(item) for key, item in value.items()}
+    return value
 
 
 def rows() -> tuple[Row, ...]:

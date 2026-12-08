@@ -986,8 +986,10 @@
       ansible.builtin.assert:
         that:
           - verify_ssh_up.rc == 0
-          - "verify_ssh_up.stdout is search('Pruned, no VM of that name exists any more: gone\\\\.')"
-          - "verify_ssh_up.stdout is search('Left alone: stranger\\\\.')"
+          - >-
+            verify_ssh_up.stdout is search('Pruned, no VM of that name exists any more: gone[.]')
+          - >-
+            verify_ssh_up.stdout is search('Left alone: stranger[.]')
           - verify_ssh_up.stdout is not search('Nothing pruned')
           - "'gone' not in verify_aliases_up"
           - "'stranger' in verify_aliases_up"

@@ -77,7 +77,10 @@ def choose(setting: str, environ: Mapping[str, str], url: str) -> str | None:
         return None
     found = _environment(environ)
     try:
-        bypass = urllib.request.proxy_bypass_environment(host, found) if found else _system_bypass(host)
+        if found:
+            bypass = urllib.request.proxy_bypass_environment(host, found)  # §16.7 # pyrefly: ignore[missing-attribute]
+        else:
+            bypass = _system_bypass(host)
     except (TypeError, OSError):
         bypass = False  # requests' own guard around the same reading: one that fails bypasses nothing
     if bypass:
@@ -164,7 +167,7 @@ def _system_proxies() -> dict[str, str]:
     standard library reads them; none on Linux, whose proxy settings are the environment's."""
     if sys.platform != "darwin":
         return {}
-    return dict(urllib.request.getproxies_macosx_sysconf())
+    return dict(urllib.request.getproxies_macosx_sysconf())  # §16.7  # pyrefly: ignore[missing-attribute]
 
 
 def _system_bypass(host: str) -> bool:
@@ -172,4 +175,4 @@ def _system_bypass(host: str) -> bool:
     standard library reads them; never on Linux."""
     if sys.platform != "darwin":
         return False
-    return bool(urllib.request.proxy_bypass_macosx_sysconf(host))
+    return bool(urllib.request.proxy_bypass_macosx_sysconf(host))  # §16.7  # pyrefly: ignore[missing-attribute]

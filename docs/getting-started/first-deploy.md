@@ -16,7 +16,7 @@ environment with uv: a Python uv downloads (3.14), and the versions `uv.lock` pi
 checkout's own outside it - `~/.local/share/agent-warehouse/checkouts/<folder>-<number>/`, which
 `tools/env-run --data` names - with the Galaxy collections beside it, so no other checkout's tools or
 collections can change this one's. Every recipe runs its tools from there. To use a virtualenv of your own
-instead, of Python 3.13 or later and made with any tool (`python3 -m venv ~/.virtualenvs/agent-warehouse`),
+instead, of Python 3.13 or later and made with any tool (`uv venv --python 3.13 ~/.virtualenvs/agent-warehouse`),
 activate it, or export its Python as `PYTHON=~/.virtualenvs/agent-warehouse/bin/python`: `just install`
 then installs into it, and removes nothing else there; a Python that is not a virtualenv, or one older than
 3.13, is refused, saying what to do instead. Run `just install` again after a pull; `just clean env` deletes the
@@ -82,8 +82,8 @@ summary and one `NEXT STEPS` block.
 | File | Contents |
 |------|----------|
 | `inventory/hosts.yml` | The address of your Proxmox host, which `just init` asks for. VMs are **not** listed here |
-| `inventory/group_vars/all/vault.yml` | Encrypted: your GitHub username, which `just init` asks for, and the token's secret, which it writes when it makes the token and asks for otherwise; a Tailscale auth key, which it asks for once you choose `tailscale`. Optionally `vault_github_token`, `vault_anthropic_api_key`, and a Tailscale API token or OAuth client, with which `just destroy` takes the VM off your tailnet - with `just vault` |
-| `inventory/group_vars/all/local.yml` | Only your preferences - VM size, which repositories to clone - and what `just init` writes there: `vpn` from your answer, a token not named `ansible@pve!ansible`, and the node, storage and bridge when the defaults (`pve`, `local-lvm`, `vmbr0`) do not fit your host |
+| `inventory/group_vars/all/vault.yml` | Encrypted, and secrets alone: the token's secret, which `just init` writes when it makes the token and asks for otherwise; a Tailscale auth key, which it asks for once you choose `tailscale`. Optionally `vault_github_token`, `vault_anthropic_api_key`, and a Tailscale API token or an OAuth client's secret, with which `just destroy` takes the VM off your tailnet - with `just vault` |
+| `inventory/group_vars/all/local.yml` | Only your preferences - VM size, which repositories to clone - and what `just init` writes there: your GitHub username and `vpn` from your answers, a token not named `ansible@pve!ansible`, and the node, storage and bridge when the defaults (`pve`, `local-lvm`, `vmbr0`) do not fit your host |
 | `inventory/proxmox-trust.pem` | The certificate the Proxmox API is checked against, which `just init` writes and nothing else: delete it to have `just init` trust a new one |
 
 Every setting the two files take, with its default, is in the [settings reference](../reference/settings.md),

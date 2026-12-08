@@ -65,6 +65,9 @@ VSCODE_ELSEWHERE = {
     "inventory/group_vars/all/defaults.yml": 7,
     "inventory/group_vars/all/local.yml.example": 7,
     "justfile": 2,
+    # aw status's settings carry the editors' rows today's inventory defaults hold (claude_editors), for the probe's
+    # windows and the line under ACCESS, held equal to those by test_aw_status_inputs.py: data, by design (card G15).
+    "lib/claude_vm/cli/status_inputs.py": 4,
     "lib/claude_vm/editors/model.py": 1,
     "lib/claude_vm/editors/registry.py": 5,
     "lib/claude_vm/editors/zed.py": 1,
@@ -76,6 +79,12 @@ VSCODE_ELSEWHERE = {
     "lib/claude_vm/schema/patterns.py": 1,
     # The new engine's table of verbs carries today's help sentences, which name the editors: code's and --editor's.
     "lib/claude_vm/schema/words.py": 2,
+    # The list of what the new engine writes on the computer carries today's row of VS Code's extension, data a person
+    # reads, as playbooks/vars/controller_writes.yml does (card G8).
+    "lib/claude_vm/engine/controller_writes.py": 6,
+    # aw code, the engine's code.yml (card G17): the family whose extension it installs and whose settings it reads,
+    # where they are, and the helpers of the family's terminal, imported from its module.
+    "lib/claude_vm/engine/code.py": 6,
     "playbooks/code.yml": 14,
     "playbooks/configure.yml": 1,
     "playbooks/destroy.yml": 1,
@@ -122,13 +131,47 @@ PROXMOX_ELSEWHERE = {
     "lib/claude_vm/ansible/engine.py": 4,
     # The new engine's one writer of a VM's record, which reaches a VM by its node and its VMID, as every workflow will.
     "lib/claude_vm/engine/record.py": 3,
+    # The fleet as the new engine reads it: each member of the pool a target by its node and its VMID, and each read of
+    # it, its configuration, its state and its guest agent, made by its VMID. The one check is pve/ownership.py's. A
+    # deletion's whole read lists the pool once more where a member was unread, and keeps only those it still names. A
+    # lost run's clone, read from its job record by its node, its VMID and its source's VMID, waited for and adopted at
+    # that VMID (card G24, review 187). Each running VM of the fleet's other hosts said by its name and VMID, for
+    # GitHub's count (card G12d, review 250).
+    "lib/claude_vm/engine/fleet.py": 41,
+    # A VM made: the next VMID asked and cloned onto, the new member found at its task's VMID, and the sentences that
+    # name a VM or the template by it, as today's role's do, the clone whose answer was lost among them; each clone's
+    # VMID written into the run's job record, taken out where Proxmox refused it or the run saw it end, and the clone
+    # of a run that no longer runs waited for at its VMID, or its task read once past its deadline (card G24, reviews
+    # 182 and 185).
+    "lib/claude_vm/engine/create.py": 34,
+    # A VM deleted: read, owned again and looked for in the listing at its VMID; one started for its save waits for its
+    # address by it, and is read at it before it is stopped again (G13).
+    "lib/claude_vm/engine/destroy.py": 11,
+    # A VM configured: a stopped VM's sentence names it by its VMID, and its start waits for its address by it; and the
+    # VPNs' plan of members names each member by its reference, its name and its VMID (card G9).
+    "lib/claude_vm/engine/configure.py": 4,
+    # The aliases' prune: the host's VMs listed by VMID as proxmox.ssh_config_prune reads a cluster's listing, and the
+    # sentence that names a member of the pool listed with no name by its VMID.
+    "lib/claude_vm/engine/aliases.py": 5,
+    # aw code's window (card G17): the VM by name and VMID, as the editor's plan takes it.
+    "lib/claude_vm/engine/code.py": 1,
+    # The golden image (card E18): the base, the goldens and the build VM read and written by node and VMID, today's
+    # golden_choice, build_leftovers and golden_collectable given the listing by VMID, each deletion's fresh read found
+    # at its VMID (review 118's L2), and each sentence naming a VMID.
+    "lib/claude_vm/engine/golden.py": 28,
     "lib/claude_vm/mcp/confirm.py": 4,
     "lib/claude_vm/refs.py": 3,
     "lib/claude_vm/run/model.py": 4,
+    # A run's job record keeps each clone it sends by its VMID and node, for a later run to find it by, and takes out
+    # one Proxmox refused at that VMID (card G24, review 182).
+    "lib/claude_vm/runs/job.py": 9,
     # The kinds of host, as literal data, each naming its own settings once by design: the resolver, just host and just
     # status read them there. With them, the internals made from the run's host that no settings file may set, the
     # two that say how its certificate is checked among them.
     "lib/claude_vm/hosts/kinds.py": 12,
+    # aw status's reader of the pool: the pool's members, each one's configuration and the node's other VMs, read
+    # from Proxmox's API by design, and the VM each answer is of (card G16).
+    "lib/claude_vm/cli/status_pool.py": 30,
     "lib/claude_vm/status/engine.py": 16,
     "lib/claude_vm/status/model.py": 18,
     # With whether the API's certificate is checked, which the report says of each host whether or not it reads it.
@@ -180,8 +223,12 @@ ZED_ELSEWHERE = {
     "inventory/group_vars/all/defaults.yml": 9,
     "inventory/group_vars/all/local.yml.example": 3,
     "justfile": 1,
+    # aw status's settings carry the editors' rows, as VS Code's table says (card G15).
+    "lib/claude_vm/cli/status_inputs.py": 6,
     "lib/claude_vm/editors/model.py": 1,
     "lib/claude_vm/editors/registry.py": 4,
+    # aw code, the engine's code.yml (card G17): Zed's task file's place, imported from its module.
+    "lib/claude_vm/engine/code.py": 1,
     # The new engine's settings table names the editors as data, by design: editor's choices and its sentences.
     "lib/claude_vm/fleet/registry.py": 4,
     "lib/claude_vm/run/recipes.py": 1,

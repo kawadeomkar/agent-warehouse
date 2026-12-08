@@ -24,9 +24,17 @@ quote or a backslash can make a secret's text: never escaped before the strike, 
 secret holding a quote, a backslash, a line break or a character outside ASCII. Then a string is cut to its field's
 bound, its start for a message, its end for an output: cut after it is struck, so that no part of a secret is left of a
 cut. The child's own bound is a string's end from a line break, never a part of a line, so that a secret on one line
-reaches the strike whole. What the strike does not promise: a secret Ansible itself writes in another form (through
-`repr`, as an exception's text quotes a value, base64 or a URL's escapes), one split across two strings, or one split
-by a character `plain_text` keeps (a zero-width space).
+reaches the strike whole. The strike meets a secret in the forms Ansible itself quotes one in too (secret.struck_all):
+JSON's escape of it, as a mapping's diff is written, and `repr`'s, as an exception's text quotes a value or a key
+that is a tuple is made text. What it does not promise: a secret in base64 or a URL's escapes, one split across two
+strings, or one split by a character `plain_text` keeps (a zero-width space).
+
+`checked` is what F21's check (layer1.check, a run in check mode with its diff) makes of the tasks heard, one `Checked`
+a task in the order they started: `would change` where a result said changed, `would not change` where every result
+said ok or was skipped by a false condition, and `not evaluated` for a task check mode skipped unrun (any skip the
+callback says no condition made: a module that does not support check mode, such as `tempfile` or `expect`, or a
+`command`, `shell`, `script` or `raw` it would have run), and for a task that failed, was unreachable or had no result;
+with the diffs heard of it, each struck as every event's.
 
 A line is read up to LINE_MOST bytes: a longer one is left out whole, said as an event that could not be read, and so is
 a line that is no event (a write a signal cut short leaves one). The pipe's end, with or without a line the child did
@@ -41,8 +49,9 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING
+import time
+from collections.abc import Callable, Mapping, Sequence
+from typing import TYPE_CHECKING, TypedDict
 
 from claude_vm import checks
 from claude_vm.runs import job as jobs
@@ -76,6 +85,10 @@ RECAP = ("ok", "changed", "unreachable", "failures", "skipped", "rescued", "igno
 NOT_READ = "an event of the play could not be read, and is left out"
 TOO_LONG = "an event of the play was longer than {most} bytes, and is left out"
 NOT_WRITTEN = "an event of the play could not be written by its callback ({error} in {hook})"
+NOT_MASKED = (
+    "a string of the play could not be masked by ansible-core's {hook}() ({error}), and was written as $REDACTED$"
+)
+MASKING = "mask_secrets"
 # The strings each kind of result may carry: field, bound, whether its end is kept, and whether the callback writes it
 # as the value it is, a structure among them (a result's own), or always a string (Ansible's own words, the diff).
 TEXTS = (
@@ -85,6 +98,29 @@ TEXTS = (
     ("exception", "exception", MESSAGE_MOST, False, False),
     ("diff", "diff", DIFF_MOST, True, False),
 )
+
+
+# What check mode makes of a task.
+VERDICTS = ("would change", "would not change", "not evaluated")
+
+
+class _Task(TypedDict):
+    task: str
+    part: str | None
+    kinds: set[str]
+    unrun: bool
+    diffs: list[str]
+
+
+@dataclasses.dataclass(frozen=True)
+class Checked:
+    """One task of a run in check mode: its name, its part, what check mode makes of it (one of VERDICTS), and the
+    diffs heard of it, struck and joined ("" for none)."""
+
+    task: str
+    part: str | None
+    verdict: str
+    diff: str = ""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -110,7 +146,8 @@ def _count(value: object) -> int | None:
 
 class Heard:
     """What one layer-1 child writes on its events pipe, handed to job's emit as `step` events of machine, its
-    identity, with name, the name a person chose for it, beside it, every secret of redacted struck from each."""
+    identity, with name, the name a person chose for it, beside it, every secret of redacted struck from each; `at`,
+    the monotonic time it was made or last read a whole line; `ssh_said`, what ssh said of a machine not reached."""
 
     def __init__(self, job: jobs.Job, machine: str, name: str, redacted: Sequence[Secret] = ()) -> None:
         if not isinstance(job, jobs.Job):
@@ -129,6 +166,9 @@ class Heard:
         self._redacted = tuple(redacted)
         self._counted = {"failed": 0, "unreachable": 0, "changed": 0}
         self._recap: dict[str, int] | None = None
+        self._tasks: list[_Task] = []
+        self.at = time.monotonic()
+        self.ssh_said: Callable[[], str] = str
 
     # ---------------------------------------------------------------- what a string becomes ----
 
@@ -195,20 +235,60 @@ class Heard:
             return
         if kind == "fault":
             hook, error = self.clean(event.get("hook"), NAME_MOST), self.clean(event.get("error"), NAME_MOST)
-            self._step(NOT_WRITTEN.format(error=error or "an error", hook=hook or "a hook"), status=STATUS[kind])
+            sentence = NOT_MASKED if hook == MASKING else NOT_WRITTEN
+            self._step(sentence.format(error=error or "an error", hook=hook or "a hook"), status=STATUS[kind])
             return
         if kind == "play":
             self._step(self.clean(event.get("name"), NAME_MOST), status=STATUS[kind])
             return
         task = self.clean(event.get("task"), NAME_MOST)
-        data: dict[str, object] = {"status": STATUS[kind], "part": self.clean(event.get("part"), NAME_MOST) or None}
+        part = self.clean(event.get("part"), NAME_MOST) or None
+        data: dict[str, object] = {"status": STATUS[kind], "part": part}
         data["task"] = task
         if kind == "task":
             data["handler"] = event.get("handler") is True
+            self._tasks.append({"task": task, "part": part, "kinds": set(), "unrun": False, "diffs": []})
             self._step(task, **data)
             return
         self._result(kind, event, data)
+        if kind == "unreachable" and (words := self.clean(self.ssh_said())):
+            for field in ("message", "exception"):
+                said, ssh, _ = str(data.get(field, "")).partition(" ssh: ")
+                if ssh or field == "message":
+                    data[field] = f"{said}{ssh or ' '}{words}".strip()
+        self._tally(kind, task, data, unrun=kind == "skipped" and event.get("condition") is not True)
         self._step(task, **data)
+
+    def _tally(self, kind: str, task: str, data: Mapping[str, object], unrun: bool) -> None:
+        """A result kept for checked: of the task last started, where it is that task's; unrun where it is a skip no
+        false condition made."""
+        if not self._tasks or self._tasks[-1]["task"] != task:
+            return
+        current = self._tasks[-1]
+        current["unrun"] = current["unrun"] or unrun
+        if kind == "diff":
+            diff = data.get("diff")
+            if isinstance(diff, str) and diff:
+                current["diffs"].append(diff)
+        elif kind != "retry":
+            current["kinds"].add(kind)
+
+    @property
+    def checked(self) -> tuple[Checked, ...]:
+        """Each task heard, as check mode makes it: see the module's docstring."""
+        made = []
+        for each in self._tasks:
+            kinds = each["kinds"]
+            if not kinds or kinds & {"failed", "unreachable"}:
+                verdict = "not evaluated"
+            elif "changed" in kinds:
+                verdict = "would change"
+            elif each["unrun"]:
+                verdict = "not evaluated"
+            else:
+                verdict = "would not change"
+            made.append(Checked(each["task"], each["part"], verdict, "\n".join(each["diffs"])))
+        return tuple(made)
 
     def _result(self, kind: str, event: Mapping[str, object], data: dict[str, object]) -> None:
         """A result's fields, each held to its type, into data; and the counts kept of it."""
@@ -265,6 +345,7 @@ class Heard:
         while True:
             try:
                 line = await stream.readuntil(b"\n")
+                self.at = time.monotonic()
             except asyncio.IncompleteReadError:
                 # The pipe's end; a line the child did not finish there is no event, and was never one to say.
                 break

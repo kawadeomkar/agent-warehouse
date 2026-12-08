@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import dataclasses
 import datetime
 import os
 import socket
@@ -31,6 +32,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+from fleet_fixture import pinned
 from harness import REPO
 from pki import proxmox_pki
 from test_aw_transport import _new_engine, _rel
@@ -80,11 +82,11 @@ def serve():
 
     def start(pki: dict, handler: type = _Proxmox) -> int:
         class Recording(handler):  # type: ignore[valid-type, misc]
-            def do_GET(self):  # noqa: N802 - http.server's name
+            def do_GET(self):  # http.server's name
                 seen.headers.append({key.lower(): value for key, value in self.headers.items()})
                 super().do_GET()
 
-            def do_HEAD(self):  # noqa: N802 - http.server's name
+            def do_HEAD(self):  # http.server's name
                 seen.headers.append({key.lower(): value for key, value in self.headers.items()})
                 super().do_HEAD()
 
@@ -101,7 +103,15 @@ def serve():
 
 
 def _host(port: int, **kept) -> Host:
-    return Host(name="lab", address="127.0.0.1", api_port=port, **kept)
+    return Host(name="lab", address="127.0.0.1", api_port=port, filed=True, **kept)
+
+
+def test_a_host_is_said_as_filed_only_where_its_host_yml_made_it() -> None:
+    """Review 213, finding 4: a Host made by hand names no host.yml, which a host given only an address has not; one
+    read from its host.yml (Host.of) names that file."""
+    assert Host(name="lab", address="192.0.2.7").address_said == "the address given, 192.0.2.7"
+    fields = hosts.HostFile(address="192.0.2.7", token_user="automation@pve", token_id="aw")
+    assert Host.of("lab", fields, None).address_said == "the address in fleet/hosts/lab/host.yml"
 
 
 def _read(ca: str = "", node: str = ""):
@@ -134,6 +144,16 @@ def _worked(host: Host, given: str = "", root_ssh=None, ask=None) -> Kept | Refu
     outcome = asyncio.run(work_out(host, given, root_ssh, ask))
     for words in LOOSER:
         assert words not in outcome.said.lower(), (words, outcome.said)
+    if isinstance(outcome, Kept):
+        # What is kept carries the one connection a caller sends its token through, made of it as the client makes its
+        # own (review 20, E3.md 6): it reaches the host now, with no credential, so no caller makes it again.
+        assert isinstance(outcome.pinned, pin.Pin), outcome
+        assert outcome.pinned.anchored is (outcome.anchor is not None)
+        assert outcome.pinned.fingerprint == (outcome.anchor.fingerprint if outcome.anchor else "")
+        assert _through(outcome.pinned, host.api_port) == 401
+    else:
+        # A refusal holds nothing that a token could be sent through.
+        assert [field.name for field in dataclasses.fields(outcome)] == ["said", "impostor"]
     return outcome
 
 
@@ -152,20 +172,25 @@ def _line(**values) -> str:
 
 
 def _keep(outcome: Kept, name: str = "lab", port: int = 8006) -> hosts.Reached:
-    """What outcome keeps, written through the host's one writer as init writes a host, and read back as a run reaches
-    it."""
+    """What outcome keeps, written through the host's one writer as init writes a host, the route to its VMs pinned
+    direct as every fleet a test makes pins it (fleet_fixture.pinned), and read back as a run reaches it."""
     layout = hosts.Layout(paths.home(REPO))
     state = layout.state(name)
     given = {"address": "127.0.0.1", "api_port": port, **FIELDS}
     hosts.write(layout, name, state.digest, change=lambda raw: raw.update(given), anchor=outcome.anchor)
     (layout.hosts_dir / name / "settings.yml").write_text(yaml.safe_dump(SETTINGS))
+    pinned(name)
     return hosts.reach(layout, Request(host=name))
 
 
 def _used(reached: hosts.Reached, port: int, tls_ca_file: str | None = None) -> int:
     """The client's own connection to the host, as reached, with no credential: the status of GET /version, which
     Proxmox answers 401 to no token once the certificate verified."""
-    kept = pin.kept(reached.anchor, reached.fields.fingerprint, tls_ca_file)
+    return _through(pin.kept(reached.anchor, reached.fields.fingerprint, tls_ca_file), port)
+
+
+def _through(kept: pin.Pin, port: int) -> int:
+    """GET /version at the host on port, with no credential, through kept: its status."""
     transport = pin.transport(f"https://127.0.0.1:{port}/api2/json", kept)
     try:
         return transport.request("GET", "version").status
@@ -364,7 +389,7 @@ def test_what_answers_with_none_of_the_host_s_certificates_holds_the_token(home,
     port = serve(impostor, handler)
     refused = _refused(_worked(_host(port), root_ssh=_read(host["ca"], host["node"]), ask=_asking(True)))
     presented = trust.pem_fingerprint(impostor["node"])
-    assert refused.token_held is True
+    assert refused.impostor is True
     assert refused.said.startswith(
         f"https://127.0.0.1:{port} presents a certificate (SHA-256 {presented}) that is none of the host's, as root SSH"
         " to 127.0.0.1 reads them, so something other than the Proxmox host answers there, and nothing was sent with"
@@ -378,7 +403,7 @@ def test_nothing_presented_where_root_ssh_read_the_host_s_holds_the_token(home, 
         free.bind(("127.0.0.1", 0))
         closed = free.getsockname()[1]
     refused = _refused(_worked(_host(closed), root_ssh=_read(pki["ca"], pki["node"])))
-    assert refused.token_held is True
+    assert refused.impostor is True
     assert refused.said.startswith(f"https://127.0.0.1:{closed} presented no certificate to read (")
     assert "so nothing shows that the Proxmox host answers there, and nothing was sent with the token" in refused.said
 
@@ -403,7 +428,7 @@ def test_what_the_custom_certificate_s_intermediate_issued_another_is_none_of_th
     ask = _asking(True) if there else None
     custom = _pem(leaf[0], intermediate[0])
     refused = _refused(_worked(_host(port), root_ssh=_read(proxmox["ca"], custom), ask=ask))
-    assert refused.token_held is True
+    assert refused.impostor is True
     presented = trust.pem_fingerprint(_pem(impostor[0]))
     assert f"presents a certificate (SHA-256 {presented}) that is none of the host's" in refused.said
     assert ask is None or ask.asked == []
@@ -448,7 +473,7 @@ def test_a_certificate_the_node_s_own_certificate_signed_is_none_of_the_host_s(h
     port = serve(_served(tmp_path / "signed", [signed[0]], signed[1]))
     ask = _asking(True)
     refused = _refused(_worked(_host(port), root_ssh=_read(proxmox["ca"], _pem(custom[0])), ask=ask))
-    assert refused.token_held is True and ask.asked == []
+    assert refused.impostor is True and ask.asked == []
 
 
 # ---------------------------------------------------------------- what only a person can vouch for ----
@@ -478,7 +503,7 @@ def test_with_nobody_there_only_the_fingerprint_given_keeps_it(home, serve, tmp_
     fingerprint = trust.pem_fingerprint(pki["node"])
     # --no-prompt, no --certificate: a refusal that names --certificate, with the fingerprint to compare.
     refused = _refused(_worked(_host(port), root_ssh=_unanswered))
-    assert refused.token_held is False
+    assert refused.impostor is False
     assert (
         f"presents a certificate (SHA-256 {fingerprint}) that nothing on the host vouches for (root SSH to 127.0.0.1"
         " did not answer: ssh: connect to host 127.0.0.1 port 22: Connection refused): only you can" in refused.said
@@ -615,7 +640,7 @@ def test_a_certificate_that_changed_is_put_in_place_on_a_yes_that_showed_both_fi
     first, second = proxmox_pki(tmp_path / "first", key_usage=True), proxmox_pki(tmp_path / "second", key_usage=True)
     port = serve(second)
     old, new = trust.pem_fingerprint(first["ca"]), trust.pem_fingerprint(second["ca"])
-    _keep(Kept(hosts.Anchor(first["ca"], "ca"), True, ""), port=port)
+    _keep(Kept(hosts.Anchor(first["ca"], "ca"), True, "", pin.kept(first["ca"])), port=port)
     reached = hosts.reach(hosts.Layout(paths.home(REPO)), Request(host="lab"))
     ask = _asking(True)
     kept = _kept(_worked(Host.of("lab", reached.fields, reached.anchor), "", _read(second["ca"], second["node"]), ask))
@@ -733,12 +758,76 @@ def test_nothing_in_engine_builds_a_tls_context_but_through_pin() -> None:
     for path in sorted(ENGINE.rglob("*.py")):
         tree = ast.parse(path.read_text())
         assert _makes_a_context(tree) == [], _rel(path)
-        assert not {"anchored_context", "_context", "context", "_presented", "_hello"} & _named(tree), _rel(path)
+        assert _context_functions(tree, _package(path)) == set(), _rel(path)
     tree = ast.parse(CERTIFICATE.read_text())
     from_pin = {
         node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute) and ast.unparse(node.value) == "pin"
     }
-    assert from_pin == {"kept"}
+    # kept makes every connection; Pin is the type of the one a Kept carries (review 20, E3.md 6), never made here.
+    assert from_pin == {"kept", "Pin"}
+    assert not [node for node in ast.walk(tree) if isinstance(node, ast.Call) and ast.unparse(node.func) == "pin.Pin"]
+
+
+# The functions of today's trust.py and the vendors' trust.py that make a TLS context or reach the host with one, by the
+# module that defines each: no module of engine/ reaches one, by import or as an attribute of its module. Held by what
+# a module imports and reaches, never by a bare name, which a run's Context or a parameter named context would match.
+CONTEXT_FUNCTIONS = {
+    "claude_vm.trust": frozenset({"anchored_context", "_context", "_presented", "_hello"}),
+    "claude_vm.vendors.trust": frozenset({"context"}),
+}
+
+
+def _package(path: Path) -> str:
+    """The package of the module at path under lib/, which a relative import is resolved against."""
+    return ".".join(path.relative_to(REPO / "lib").parent.parts)
+
+
+def _context_functions(tree: ast.AST, package: str) -> set[str]:
+    """What of CONTEXT_FUNCTIONS tree reaches: a name imported from the module that defines it, by an absolute or a
+    relative import (resolved by its level against package), or an attribute of that module under any name it is
+    imported as (from ..vendors import trust as vendors_trust, then vendors_trust.context)."""
+    modules: dict[str, str] = {}
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name in CONTEXT_FUNCTIONS:
+                    modules[alias.asname or alias.name] = alias.name
+        elif isinstance(node, ast.ImportFrom):
+            base = package.split(".")[: len(package.split(".")) - node.level + 1] if node.level else []
+            source = ".".join([*base, *([node.module] if node.module else [])])
+            for alias in node.names:
+                if alias.name in CONTEXT_FUNCTIONS.get(source, ()):
+                    found.add(alias.name)
+                if f"{source}.{alias.name}" in CONTEXT_FUNCTIONS:
+                    modules[alias.asname or alias.name] = f"{source}.{alias.name}"
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute):
+            module = modules.get(ast.unparse(node.value))
+            if module is not None and node.attr in CONTEXT_FUNCTIONS[module]:
+                found.add(node.attr)
+    return found
+
+
+@pytest.mark.parametrize(
+    ("source", "reached"),
+    [
+        ("from ..vendors import trust as vendors_trust\nvendors_trust.context()", {"context"}),
+        ("from ..vendors import trust\ntrust.context(None)", {"context"}),
+        ("from ..trust import _hello", {"_hello"}),
+        ("from .. import trust\ntrust.anchored_context(pem)", {"anchored_context"}),
+        ("from claude_vm.trust import _presented as shown", {"_presented"}),
+        ("import claude_vm.vendors.trust as made\nmade.context()", {"context"}),
+        ("import claude_vm.trust\nclaude_vm.trust._context(None, None)", {"_context"}),
+        ("async def body(context):\n    context.emit('step', None, 'host')", set()),
+        ("from ..trust import pem_fingerprint\nfrom ..vendors import trust as made\nmade.files()", set()),
+        ("from ..runs.attached import Context\ncontext = Context\n_context = None", set()),
+    ],
+)
+def test_the_scan_finds_a_context_function_by_its_import_never_by_a_bare_name(source, reached) -> None:
+    """The scan above, against made-up modules of engine/: a context function reached through any import of its
+    module is found, and a run's context, a name of its own or another function of the same module is not."""
+    assert _context_functions(ast.parse(source), "claude_vm.engine") == reached
 
 
 def _named(tree: ast.AST) -> set[str]:

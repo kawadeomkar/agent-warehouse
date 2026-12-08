@@ -37,7 +37,7 @@ import pytest
 import yaml
 from harness import FAKES, REPO, _start
 from pki import proxmox_pki
-from signing import Signer
+from signing import Signer, armor, packet
 from test_aw_layout import _imported, _package, _within
 from test_aw_transport import _new_engine, _rel, _Tunnel
 
@@ -692,7 +692,7 @@ def test_a_key_given_as_text_with_a_fingerprint_none_of_its_primary_keys_has_is_
     vendor, signer, stranger
 ) -> None:
     # openpgp would refuse it only once both documents were fetched, and say the key is not among the vendored ones,
-    # which a person's own key never was. A subkey's fingerprint is refused so too: openpgp finds a primary key alone.
+    # which a person's own key never was.
     vendor.sums(signer)
     with pytest.raises(ValueError) as refused:
         vendor.ubuntu(key=signer.public(), fingerprint=stranger.fingerprint.lower())
@@ -701,6 +701,23 @@ def test_a_key_given_as_text_with_a_fingerprint_none_of_its_primary_keys_has_is_
         " of its primary key, never a subkey's"
     )
     assert "vendored" not in str(refused.value)
+    assert vendor.asked() == []
+
+
+def test_a_key_given_as_text_with_one_of_its_subkeys_fingerprints_is_refused_before_anything_is_fetched(
+    vendor, signer, stranger
+) -> None:
+    """openpgp finds a key by its primary key alone, so the fingerprint of a subkey the text holds, a packet of tag 14
+    with a key's body as a primary key's has, is refused as a stranger's is: a check that took a subkey's packet for a
+    primary key's would hand openpgp a fingerprint it never finds, and its refusal would call the key not vendored."""
+    vendor.sums(signer)
+    given = packet(6, signer.body) + packet(13, b"A test key <test@example.invalid>") + packet(14, stranger.body)
+    with pytest.raises(ValueError) as refused:
+        vendor.ubuntu(key=armor("PUBLIC KEY BLOCK", given), fingerprint=stranger.fingerprint)
+    assert str(refused.value) == (
+        f"the key given as text holds no primary key whose fingerprint is {stranger.fingerprint}: give the fingerprint"
+        " of its primary key, never a subkey's"
+    )
     assert vendor.asked() == []
 
 

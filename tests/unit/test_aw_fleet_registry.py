@@ -1,15 +1,15 @@
 """The settings table (lib/claude_vm/fleet/registry.py; docs/architecture/engine.md §16.9).
 
-Every row is well formed: a type the reader knows, choices that hold its default, a scope and a home that agree with
-each other, a group and a description of one line that names no command as text, and its marks for a secret and an
-agent; a computed default is one of the module's named functions, reading only rows and what `GIVEN` names; no two
-rows share a name; today's documented settings the engine keeps are 93 rows, and the five older names and the four
-that left have none; `ADDED` holds the settings the engine adds, each where the card placed it, and `CONNECTION` this
-computer's three SSH rows; a row that names a secret is never one an agent may change, and one that would be cannot be
-built; an agent may give claude_code_version a channel or a release alone; a row made from the machine's name is each
-machine's own; the table cannot be changed by a reader; and the module imports the standard library alone. What the
-rows must agree with in today's files is tests/unit/test_aw_fleet_registry_today.py's, which goes with those files at
-the cutover.
+Every row is well formed: a type the reader knows, never a text (a role's option of several lines alone), choices that
+hold its default, a scope and a home that agree with each other, a group and a description of one line that names no
+command as text, and its marks for a secret and an agent; a computed default is one of the module's named functions,
+reading only rows and what `GIVEN` names; no two rows share a name; today's documented settings the engine keeps are 94
+rows, and the five older names and the four that left have none; `ADDED` holds the settings the engine adds, each where
+the card placed it, and `CONNECTION` this computer's three SSH rows; a row that names a secret is never one an agent may
+change, and one that would be cannot be built; an agent may give claude_code_version a channel or a release alone; a row
+made from the machine's name is each machine's own; the table cannot be changed by a reader; and the module imports the
+standard library alone. What the rows must agree with in today's files is tests/unit/test_aw_fleet_registry_today.py's,
+which goes with those files at the cutover.
 """
 
 from __future__ import annotations
@@ -87,6 +87,13 @@ def test_every_row_is_well_formed(each: Row) -> None:
         assert each.type == "str", "choices are a string's"
 
 
+def test_a_text_is_the_type_of_a_role_s_option_of_several_lines_alone_and_of_no_row() -> None:
+    # A text, a string that may hold line breaks, is fleet/passthrough.py's TEXT's: a role's option whose value is
+    # several lines by what it is. No setting of the table is one: each is one line, typed or in a file.
+    assert TYPES == ("bool", "int", "str", "path", "list[str]", "dict", "size", "text")
+    assert [each.name for each in registry.rows() if each.type == "text"] == []
+
+
 @pytest.mark.parametrize("each", registry.rows(), ids=lambda each: each.name)
 def test_a_row_s_home_holds_its_scope(each: Row) -> None:
     # The fleet's file holds one value for the fleet, or one machine's in its map machines; a host's file that host's
@@ -106,6 +113,32 @@ def test_a_description_is_one_line_of_plain_text_that_names_no_command_as_text(e
     # never says just (the owner's word 1): a verb is named alone, as the table of verbs' help names one.
     assert all(character.isprintable() for character in each.description), each.description
     assert re.search(r"\bjust\b", each.description) is None, each.description
+    # Nor the program the engine left behind, nor today's files: a person of the new engine has no playbook, local.yml
+    # or hosts.yml, and a name with vault_ before it is a setting's row, never a vault's variable (review/code/D3.md 5).
+    assert re.search(r"ansible|playbook|local\.yml|hosts\.yml", each.description, re.IGNORECASE) is None
+    named = set(re.findall(r"\bvault_[a-z_]+", each.description))
+    assert named <= {row.name for row in registry.rows()}, named
+
+
+@pytest.mark.parametrize("each", registry.rows(), ids=lambda each: each.name)
+def test_a_row_hashes_and_its_default_is_handed_on_as_plain_values(each: Row) -> None:
+    # A row is one object, compared by identity, so that one whose default is a mapping can be hashed and kept in a set;
+    # plain is the copy a reader hands on, no tuple and no read-only mapping at any depth (review/code/D3.md 6).
+    assert {each: 1}[each] == 1 and each == each and each != dataclasses.replace(each)
+    plain = registry.plain(each.default)
+
+    def held(value: object) -> bool:
+        if isinstance(value, list):
+            return all(held(item) for item in value)
+        if isinstance(value, dict):
+            return all(held(item) for item in value.values())
+        return not isinstance(value, (tuple, MappingProxyType))
+
+    assert held(plain)
+    if isinstance(each.default, tuple):
+        assert isinstance(plain, list) and len(plain) == len(each.default)
+    if isinstance(each.default, MappingProxyType):
+        assert isinstance(plain, dict) and plain.keys() == each.default.keys()
 
 
 def test_no_two_rows_share_a_name() -> None:
@@ -114,7 +147,7 @@ def test_no_two_rows_share_a_name() -> None:
 
 
 def test_today_s_documented_settings_the_engine_keeps_are_93_rows_and_the_other_nine_have_none() -> None:
-    assert len(ROWS) == 93
+    assert len(ROWS) == 94
     for name in (*OLDER, OLDER_VPN, *LEFT):
         with pytest.raises(KeyError):
             registry.row(name)
@@ -237,7 +270,6 @@ PLACED = {
     "vm_first_boot_upgrade": ("bool", "global", "fleet", True, ()),
     "destroy_confirm": ("str", "global", "fleet", "yes", ("yes", "names")),
     "destroy_allow_unrecorded": ("bool", "global", "fleet", False, ()),
-    "github_username": ("str", "global", "fleet", "", ()),
     "proxmox_vm_force_update": ("bool", "global", "run", False, ()),
     "configure_wait_for_cloud_init": ("bool", "global", "run", True, ()),
 }
@@ -307,19 +339,36 @@ def test_a_path_of_this_computer_s_says_how_it_is_read() -> None:
     )
 
 
-def test_four_rows_are_held_to_more_than_their_type_by_one_rule_each() -> None:
+def test_five_rows_are_held_to_more_than_their_type_by_one_rule_each() -> None:
     # Their readers need more than a type (review 12, D4.md 5): one Proxmox tag, which a , or a ; would make two; a
-    # GitHub account's name, as init --github-user takes it; at least one machine at once; and the two policies of the
-    # run's locks. network_proxy is held by vendors/proxy.py's one check (tests/unit/test_aw_fleet_overrides.py).
+    # GitHub account's name, as init --github-user takes it; a pool's name as Proxmox makes one, or none (card E5's
+    # landing); at least one machine at once; and the two policies of the run's locks. network_proxy is held by
+    # vendors/proxy.py's one check (tests/unit/test_aw_fleet_overrides.py).
     assert {each.name: each.form for each in registry.rows() if each.form is not None} == {
         "vm_label": registry.PROXMOX_TAG,
         "github_username": registry.GITHUB_USER,
+        "proxmox_pool": registry.PROXMOX_POOL,
     }
     assert registry.PROXMOX_TAG.pattern == pve_client.TAG.pattern
     assert registry.GITHUB_USER.pattern == patterns.PATTERNS["github_user"].text
-    for tag in ("a,b", "a;b", "a b", "-a", "", "a" * 101):
+    for tag in ("a,b", "a;b", "a b", "-a", "", "a" * 101, "Agent-warehouse", "X6-Upper"):
         assert not registry.PROXMOX_TAG.allows(tag), tag
-    assert {each.name: each.least for each in registry.rows() if each.least is not None} == {"run_forks": 1}
+    # Proxmox reads a tag back lowercased (experiment 6), so a label with a capital would be written again every run.
+    assert registry.PROXMOX_TAG.allows("agent-warehouse")
+    # A pool: from a letter, no /, which makes a nested pool on Proxmox VE 9.2, no space or colon, at most 64
+    # characters; or none, the fleet's own. engine/access.py's POOL_NAME and POOL_RULE are this one rule, never a copy.
+    for pool in ("", "aw-fleet", "dev.vms_1", "P" + "p" * 63):
+        assert registry.PROXMOX_POOL.allows(pool), pool
+    for pool in ("1fleet", "_pool", "-pool", "fleet/aw", "aw-fleet ", " aw-fleet", "a:b", "a b", "p" * 65):
+        assert not registry.PROXMOX_POOL.allows(pool) and not registry.POOL_NAME.allows(pool), pool
+    assert not registry.POOL_NAME.allows("")
+    assert registry.PROXMOX_POOL.said == f"a pool's name: {registry.POOL_NAME.said}"
+    # And the least a whole number may be: one run at once at the least, and no negative bound (D5's hand-back).
+    assert {each.name: each.least for each in registry.rows() if each.least is not None} == {
+        "run_forks": 1,
+        "run_detached_limit": 0,
+        "agents_vm_cap": 0,
+    }
     assert registry.row("run_lock").choices == locks.POLICIES
 
 

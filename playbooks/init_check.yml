@@ -289,9 +289,9 @@
     # (proxmox_trust_file), or this machine's trust store with
     # proxmox_validate_certs - and where that verifies, nothing more. Else the
     # host's CA and node certificate are read over root SSH, the one channel to
-    # the host already trusted, and tried with the trust store: Python 3.13 and
-    # later refuse Proxmox's CA where it has no keyUsage (every Proxmox VE 8
-    # host's) and take the node's certificate as an anchor of its own. The first
+    # the host already trusted, and tried with the trust store: Python refuses
+    # Proxmox's CA where it has no keyUsage (every Proxmox VE 8 host's) and
+    # takes the node's certificate as an anchor of its own. The first
     # that verifies is kept: in a new file at a terminal (init_ask), or for the
     # fingerprint given (--certificate), with proxmox_validate_certs turned on
     # where local.yml does not set it, so that a copy of the checkout without the

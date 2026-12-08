@@ -35,6 +35,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from harness import REPO, repo_files
 from pki import proxmox_pki
+from servers import ThreadingServer
 from test_aw_layout import _exists, _imported, _module_files, _package, _reached, _reused_modules, _within
 from test_aw_transport import _imports, _new_engine, _rel
 
@@ -65,6 +66,18 @@ CONTEXTS: dict[str, str] = {
     " credential, by name (pick, presented, shown and its probe of a PEM text, never its store); it makes no context"
     " itself, and holds what it keeps to the client's through pin.kept"
     " (tests/unit/test_aw_engine_certificate.py)",
+    "lib/claude_vm/guest/states.py": "a machine's states as status says them: one name of today's status, found.py's"
+    " ssh_found, which makes no context and imports none of status that does (its engine reads the Proxmox API); it"
+    " makes no context itself",
+    "lib/claude_vm/guest/layer2/github.py": "gh's sign-in: two names of today's status, lines.py's github_login_report"
+    " and github_too_old_said, the words aw status says of gh too, which make no context and import none of status"
+    " that does; it makes no context itself",
+    "lib/claude_vm/guest/layer2/tailscale.py": "Tailscale's join: one name of today's status, lines.py's"
+    " tailscale_report, the words aw status says of the VPN too, which makes no context and imports none of status that"
+    " does; it makes no context itself",
+    "lib/claude_vm/cli/status.py": "aw status's entry: two names of today's status, its engine's run, whose reads of"
+    " the Proxmox API its reader of the pool sends (cli/status_pool.py), by the engine's own client, and hosts.py's,"
+    " which reads every host by a child of this program each; it makes no context itself",
 }
 # What makes a TLS context or gives one roots, by any written spelling but as a type: the class, the standard library's
 # ready-made contexts and its unverified ones (_create_stdlib_context is another name of one), get_server_certificate,
@@ -107,7 +120,7 @@ def other_pki(tmp_path_factory):
     return proxmox_pki(tmp_path_factory.mktemp("other-pki"), key_usage=True, name="Another Test CA")
 
 
-class _Server(http.server.ThreadingHTTPServer):
+class _Server(ThreadingServer):
     def handle_error(self, request, client_address) -> None:
         pass  # a client that refused the certificate went first: nothing to print
 

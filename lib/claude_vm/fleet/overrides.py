@@ -2,8 +2,8 @@
 with `--set` for one run above them (docs/architecture/engine.md §16.9).
 
 A file is a YAML mapping of setting names to literals and nothing else: no comment of an example's, no expression, no
-anchor or alias, no key twice, no line break inside a value. Each row of the table (fleet/registry.py) has one home,
-and is read from that file alone:
+anchor or alias, no key twice, no line break inside a value but a text's. Each row of the table (fleet/registry.py) has
+one home, and is read from that file alone:
 
 - the fleet's `fleet/settings.yml`: a row of home `fleet`, at its top level, and one of scope `machine` in its map
   `machines`, by `<host>/<machine>`, never at its top level, which would give every machine one value;
@@ -17,16 +17,25 @@ and is read from that file alone:
 A row of home `run` is in no file: it is given with `--set` alone. A setting in a file that is not its home is refused
 by name, with the line it is on and where it belongs. A role's option passed through (fleet/passthrough.py) is taken
 where a row's name is, at home `fleet` and scope `global`: at the top of the fleet's `settings.yml`, or with `--set`,
-held to its role's own spec; one of the roles' options that is no setting is refused by name with why.
+held to its role's own spec; one of the roles' options that is no setting is refused by name with why. A row of type
+text (an option whose value is several lines by what it is, passthrough's TEXT: an armored key, a whole CLAUDE.md) is
+kept in the fleet's file alone, where a person writes it as YAML's block holds it (name: |, then its lines indented),
+and may hold line breaks but no other control character and no expression: it is never typed, so `--set` refuses it,
+naming the file it is written in.
 
 `read(home, host)` returns the three files of a host; `resolve(home, host, run)` the value of every row with the
 layer that set it, one of `LAYERS`: the table's default, then the file of the row's home, then the run's; and after
 them, each option passed through that the fleet's file or the run sets, which has no default here. `typed(row,
 text)` holds typed text to a row's type, choices, form and least value, a path's rule (`~` the user's home, a path
 still relative refused by name, `""` unset) and `network_proxy` to vendors/proxy.py's one check of it, which refuses a
-user and a password; a file's value is held the same way. `run_values(texts, secrets=...)` holds the words of `--set`;
-`set` and `unset` write one value, and `set_current` client.yml's current host, under `store.locked`, compare-and-swap
-on the digest of the file as the caller read it. `literals(path)` is the one reader of a file of literals the fleet
+user and a password; a file's value is held the same way. `run_values(texts, secrets=...)` holds the words of `--set`,
+a secret looked for by `holds_a_secret` in the text and in every string `strings` finds in its value, as the settings
+verb's writes look for one;
+`set` and `unset` write one value, `set_many` several kept in one file in one write (`placed` says which file), and
+`set_current` client.yml's current host, under the file's short lock, compare-and-swap
+on the digest of the file as the caller read it: the whole file laid out anew, in UTF-8, so a write keeps no comment a
+person wrote in it, and a scratch file a killed write left beside it is taken out first. A file's integers are YAML
+1.2's, in decimal, as typed text's are. `literals(path)` is the one reader of a file of literals the fleet
 keeps, a host's host.yml too. Every refusal is a `Refused`, whose sentence never says a value back: a secret pasted in
 the wrong place would be on the screen. A machine's recorded choices, the design's third layer, are in the machine's
 record, which is not read here.
@@ -45,15 +54,18 @@ import json
 import math
 import os
 import re
-from collections.abc import Callable, Iterable, Mapping
+import stat
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
+from typing import Any, override
 
 from claude_vm import store
 from claude_vm.fleet import files as fleet_files
 from claude_vm.fleet import passthrough, paths, registry
 from claude_vm.fleet.registry import Row
+from claude_vm.fleet.secrets import typed_in
 from claude_vm.schema import patterns
 from claude_vm.secret import Secret
 
@@ -63,7 +75,7 @@ LAYERS = ("default", "fleet", "host", "client", "run")
 DEFAULT, FLEET, HOST, CLIENT, RUN = LAYERS
 # The overrides' file in the fleet's folder and in each host's, and the folder of the hosts.
 SETTINGS = "settings.yml"
-HOSTS = "hosts"
+HOSTS = paths.HOSTS
 # The two maps under a file's top level: client.yml's by a host's name, and the fleet's and client.yml's by
 # <host>/<machine>.
 MAPS = {FLEET: ("machines",), HOST: (), CLIENT: ("hosts", "machines")}
@@ -80,6 +92,8 @@ MOST = 1 << 20
 # break, which no setting of one line holds (YAML reads NEL and the two Unicode separators as line breaks too).
 TEMPLATE = re.compile(r"\{\{|\{%|\{#")
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+# What a text of several lines may never hold: every control character CONTROL refuses but the line's end, \n.
+TEXT_CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029]")
 EXPRESSION = "takes a value, never an expression ({{ }}, {% %} or {# #})"
 # Typed text for a boolean, in either case, as today's settings take it.
 TRUE = ("true", "yes", "on", "y", "t", "1")
@@ -87,8 +101,12 @@ FALSE = ("false", "no", "off", "n", "f", "0")
 # A whole number typed: at most 18 digits, more than any setting takes, so that int() never meets Python's limit of
 # digits, whose error says the value.
 WHOLE = re.compile(r"[+-]?[0-9]{1,18}")
-# A size with its unit, as deploy's --disk reads one, the unit in either case: a whole number that starts with no 0.
-SIZE = re.compile(r"(?P<number>[1-9][0-9]{0,5})(?P<unit>[GTgt])")
+# A file's integer, as YAML 1.2 reads one and typed text takes one (WHOLE): digits in decimal, a leading zero among
+# them, so that 0777 is 777 in a file as typed, where PyYAML's safe loader, YAML 1.1's, reads 511. YAML 1.1's other
+# forms (0x10, 0b11, 1_000, 1:30 in base 60) are text, which a row of type int refuses by its line, as it refuses them
+# typed.
+INTEGER = re.compile(r"[-+]?[0-9]+\Z")
+INT_TAG = "tag:yaml.org,2002:int"
 # One machine's name in a map's key, after its host's and a /.
 MACHINE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 # What each type takes, as a refusal says it.
@@ -100,7 +118,13 @@ TAKES = {
     "list[str]": "a list of strings: comma-separated (a,b) or as YAML ([a, b])",
     "dict": "a mapping, as YAML ({key: value}) or key=value,key=value",
     "size": "a whole number with G or T after it, capital or small (128G)",
+    "text": "text of one line or several, with no control character but the line's end",
 }
+# Why a text is never typed, as a refusal says it after the setting's name: it is written in the fleet's file.
+TEXT_TYPED = (
+    f"is text of several lines, which is never typed: write it in the fleet's {SETTINGS}, at its top, as a block"
+    " (name: |, then its lines indented)"
+)
 
 
 class Refused(ValueError):
@@ -240,14 +264,20 @@ def _held(row: Row, value: object, environ: Mapping[str, str]) -> object:
         return _literal(value)
     if not isinstance(value, str):
         raise takes
+    if kind == "text":
+        if TEXT_CONTROL.search(value):
+            raise _Off("takes text whose one control character is the line's end")
+        if TEMPLATE.search(value):
+            raise _Off(EXPRESSION)
+        return value
     _one_line(value)
     if kind == "path":
         return _expanded(value, environ)
     if kind == "size":
-        size = SIZE.fullmatch(value)
-        if size is None:
-            raise takes
-        return size["number"] + size["unit"].upper()
+        try:
+            return capital("disk", value)
+        except ValueError:
+            raise takes from None
     if row.choices and value not in row.choices:
         raise takes
     if row.form is not None and not row.form.allows(value):
@@ -255,6 +285,33 @@ def _held(row: Row, value: object, environ: Mapping[str, str]) -> object:
     if row.name == NETWORK_PROXY:
         _proxy_held(value)
     return value
+
+
+# The kinds of size one reader reads, each by the table's own pattern (schema/patterns.py's): deploy's --memory, and
+# --disk and a size setting's value.
+SIZES = ("memory", "disk")
+# MiB in each unit a memory size may carry: none (MiB), M and G.
+MIB = {"": 1, "M": 1, "G": 1024}
+
+
+def capital(kind: str, text: str) -> str:
+    """A size as aw reads one, deploy's --memory and --disk and a size setting's value alike (the owner's answer of
+    2026-11-22): text held to the table's own pattern of kind, one of SIZES (schema/patterns.py's, a whole number that
+    starts with no 0 and its unit, capital or small), and given back with its unit capital - 16g and 16G are 16G - which
+    is all that comes after it: what Proxmox is sent, what a VM's record keeps of its size, and what status compares
+    with the settings. ValueError, which says the pattern's words and never the text, for one it does not take."""
+    if kind not in SIZES:
+        raise ValueError(f"{kind!r} is no kind of size: one of {', '.join(SIZES)}")
+    if not isinstance(text, str) or not text or not patterns.full(kind, text):
+        raise ValueError(f"a {kind} size is {patterns.PATTERNS[kind].words}")
+    return text[:-1] + text[-1].upper() if text[-1].isalpha() else text
+
+
+def mebibytes(memory: str) -> int:
+    """A memory size, as capital reads it, in MiB: 16G (or 16g) is 16384, 512M and 512 are 512."""
+    held = capital("memory", memory)
+    unit = held[-1] if held[-1].isalpha() else ""
+    return int(held.removesuffix(unit)) * MIB[unit]
 
 
 def _proxy_held(value: str) -> None:
@@ -279,13 +336,16 @@ def _takes(row: Row) -> str:
 def typed(row: Row, text: str, *, environ: Mapping[str, str] | None = None) -> object:
     """text, as a person typed it (after --value or --set), as the value row takes, in the form it is kept; or Refused,
     with a sentence that names the setting and never says the value. An expression and a control character are refused
-    in the text, and again in the value it parses to, where YAML's escapes could make one."""
+    in the text, and again in the value it parses to, where YAML's escapes could make one. A text of several lines is
+    never typed: it is refused, naming the file it is written in (TEXT_TYPED)."""
     if not isinstance(text, str):
         raise TypeError(f"typed text is a str, not a {type(text).__name__}")
     env = os.environ if environ is None else environ
     try:
-        _one_line(text)
         kind = row.type
+        if kind == "text":
+            raise _Off(TEXT_TYPED, ends=True)
+        _one_line(text)
         if kind == "bool":
             if text.lower() not in TRUE + FALSE:
                 raise _Off(f"takes {_takes(row)}")
@@ -374,24 +434,34 @@ def _row(name: str) -> Row:
     raise Refused(f"{name} {why}" if why is not None else _unknown(name))
 
 
-def _holds_a_secret(texts: Iterable[str], secrets: Iterable[Secret]) -> bool:
+def holds_a_secret(texts: Iterable[str], secrets: Iterable[Secret]) -> bool:
     """Whether a text holds one of the vault's secrets: each struck from it, never revealed, an empty one striking
     nothing."""
     return any(secret.struck(text) != text for secret in secrets for text in texts)
 
 
-def _strings(value: object) -> list[str]:
+def strings(value: object) -> list[str]:
     """Every string a value holds, a mapping's keys too, and its JSON, which YAML's escapes cannot hide one from."""
     found = [json.dumps(value, ensure_ascii=False)]
     if isinstance(value, str):
         found.append(value)
     elif isinstance(value, Mapping):
         for key, item in value.items():
-            found += [key, *_strings(item)]
+            found += [key, *strings(item)]
     elif isinstance(value, (list, tuple)):
         for item in value:
-            found += _strings(item)
+            found += strings(item)
     return found
+
+
+def _never_kept(name: str, texts: Sequence[str], secrets: Iterable[Secret]) -> None:
+    """Refused, never saying them, where texts of name's value for one run hold an age key or one of secrets."""
+    if typed_in(texts):
+        raise Refused(
+            f"that value of {name} holds an age key, as the vault's own is, which the run's record would keep: not used"
+        )
+    if holds_a_secret(texts, secrets):
+        raise Refused(f"that value of {name} is a secret the vault holds, which the run's record would keep: not used")
 
 
 def run_values(
@@ -401,8 +471,8 @@ def run_values(
     `assignment`), its name a row's, its value typed by `typed`. These are what the run records as its resolved inputs
     and what `resolve` puts on top. Refused, with no value in the sentence: a name that is no setting's, never said back
     either; a row that may hold a secret, which the run's record would keep; a value that holds a secret the vault holds
-    (`secrets`, which every caller names: the vault's, or none where it holds none), looked for in the text and again
-    in the value it parses to; an expression; and a value its row does not take. A name given twice is refused too."""
+    (`secrets`, which every caller names: the vault's, or none where it holds none) or an age key, looked for in the
+    text and again in the value it parses to; an expression; a value its row does not take; and a name given twice."""
     secrets = tuple(secrets)
     if not all(isinstance(secret, Secret) for secret in secrets):
         raise TypeError("the vault's secrets are each a Secret")
@@ -414,15 +484,9 @@ def run_values(
         row = _row(name)
         if row.secret:
             raise Refused(f"{name} may hold a secret, which the run's record would keep: it is never given for one run")
-        if _holds_a_secret([raw], secrets):
-            raise Refused(
-                f"that value of {name} is a secret the vault holds, which the run's record would keep: not used"
-            )
+        _never_kept(name, [raw], secrets)
         value = typed(row, raw, environ=environ)
-        if _holds_a_secret(_strings(value), secrets):
-            raise Refused(
-                f"that value of {name} is a secret the vault holds, which the run's record would keep: not used"
-            )
+        _never_kept(name, strings(value), secrets)
         if name in found:
             raise Refused(f"--set gives {name} more than once: give it once")
         found[name] = value
@@ -443,15 +507,23 @@ def _loader():
     import yaml
 
     class Literals(yaml.SafeLoader):
-        def compose_node(self, parent, index):
+        # YAML 1.2's integers alone (INTEGER), in place of YAML 1.1's, which the safe loader resolves.
+        yaml_implicit_resolvers = {
+            first: [(tag, pattern) for tag, pattern in resolvers if tag != INT_TAG]
+            for first, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
+        }
+
+        @override
+        def compose_node(self, parent: yaml.Node | None, index: int) -> yaml.Node | None:
             event = self.peek_event()
             if isinstance(event, yaml.AliasEvent) or getattr(event, "anchor", None) is not None:
                 raise yaml.composer.ComposerError(None, None, "found an anchor or an alias", event.start_mark)
             return super().compose_node(parent, index)
 
-        def construct_mapping(self, node, deep=False):
-            seen = []
-            for key_node, _value in node.value:
+        @override
+        def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Hashable, Any]:
+            seen: list[object] = []
+            for key_node, _ in node.value:
                 if key_node.tag == "tag:yaml.org,2002:merge":
                     raise yaml.constructor.ConstructorError(None, None, "found a merge", key_node.start_mark)
                 key = self.construct_object(key_node, deep=True)
@@ -460,7 +532,8 @@ def _loader():
                 seen.append(key)
             return super().construct_mapping(node, deep=deep)
 
-        def construct_object(self, node, deep=False):
+        @override
+        def construct_object(self, node: yaml.Node, deep: bool = False) -> Any:
             # The safe constructor raises Python's own error, which may say the value, for a scalar it cannot make one
             # of: refused here, by the node's line. An integer past Python's limit of digits is one: written in
             # hexadecimal, octal or binary it is read past the limit, and a write of the file or a printer fails on it.
@@ -474,6 +547,16 @@ def _loader():
                 raise yaml.constructor.ConstructorError(None, None, UNREADABLE, node.start_mark) from None
             return data
 
+    def decimal(loader: yaml.SafeLoader, node: yaml.ScalarNode) -> int:
+        # In decimal, a leading zero and all; anything else tagged an integer (!!int 0x10, and the 1_000, the spaces
+        # and the other scripts' digits Python's int takes) is refused by its line.
+        text = loader.construct_scalar(node)
+        if not isinstance(text, str) or INTEGER.match(text) is None:
+            raise yaml.constructor.ConstructorError(None, None, UNREADABLE, node.start_mark)
+        return int(text, 10)
+
+    Literals.add_implicit_resolver(INT_TAG, INTEGER, list("-+0123456789"))
+    Literals.add_constructor(INT_TAG, decimal)
     return Literals
 
 
@@ -499,7 +582,7 @@ def _lines(text: str) -> dict[tuple[str, ...], int]:
     loader = _loader()(text)
     found: dict[tuple[str, ...], int] = {}
 
-    def walk(node, under: tuple[str, ...]) -> None:
+    def walk(node: object, under: tuple[str, ...]) -> None:
         import yaml
 
         if not isinstance(node, yaml.MappingNode) or len(under) > 2:
@@ -521,15 +604,34 @@ def _lines(text: str) -> dict[tuple[str, ...], int]:
 
 def _bytes(path: Path, what: tuple[str, str] = SETTING) -> bytes | None:
     """The file's bytes, at most MOST of them; None where it is not there. what names what the file holds, as a
-    refusal says it (SETTING, or fleet/hosts.py's for a host's host.yml)."""
+    refusal says it (SETTING, or fleet/hosts.py's for a host's host.yml). Opened once, never through a link and without
+    waiting on a pipe, and read only where it is a regular file: a FIFO there would hold every read until a writer came,
+    and a link would read a file anywhere as the fleet's, as vaultkey.py's _read refuses both."""
     many = what[1]
     try:
-        with open(path, "rb") as stream:
-            data = stream.read(MOST + 1)
+        handle = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
     except FileNotFoundError:
         return None
     except OSError as error:
+        if os.path.islink(path):
+            raise Refused(f"{path} is a link, which is never followed: put the file itself there") from None
         raise Refused(f"{path} cannot be read ({error.strerror or error}): the {many} are not known") from None
+    try:
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            raise Refused(f"{path} is not a file: the {many} are not known")
+        chunks: list[bytes] = []
+        size = 0
+        while size <= MOST:
+            more = os.read(handle, MOST + 1 - size)
+            if not more:
+                break
+            chunks.append(more)
+            size += len(more)
+        data = b"".join(chunks)
+    except OSError as error:
+        raise Refused(f"{path} cannot be read ({error.strerror or error}): the {many} are not known") from None
+    finally:
+        os.close(handle)
     if len(data) > MOST:
         raise Refused(f"{path} holds more than a file of {many} does ({MOST} bytes at most): the {many} are not known")
     return data
@@ -539,7 +641,9 @@ def _digest(data: bytes | None) -> str:
     return MISSING if data is None else hashlib.sha256(data).hexdigest()
 
 
-def _raw(text: str, path: Path, what: tuple[str, str] = SETTING) -> tuple[dict, dict[tuple[str, ...], int]]:
+def _raw(
+    text: str, path: Path, what: tuple[str, str] = SETTING
+) -> tuple[dict[object, object], dict[tuple[str, ...], int]]:
     """A file's text as a plain mapping, with the line each key is on: refused where it is no mapping of literals.
     what names one of what the file holds and all of them, as a refusal says them."""
     import yaml
@@ -564,7 +668,7 @@ def _raw(text: str, path: Path, what: tuple[str, str] = SETTING) -> tuple[dict, 
     return data, lines
 
 
-def literals(path: Path, what: tuple[str, str] = SETTING) -> tuple[dict, dict[tuple[str, ...], int]]:
+def literals(path: Path, what: tuple[str, str] = SETTING) -> tuple[dict[object, object], dict[tuple[str, ...], int]]:
     """A file of literals the fleet keeps, as a plain mapping, with the line each key is on by the keys that lead to
     it: the one reader of such a file, the three files of overrides and a host's host.yml (fleet/hosts.py) alike. Empty
     where the file is not there. Refused, by its path and line, where it holds more than MOST bytes, is not UTF-8,
@@ -629,7 +733,12 @@ def _machine_key(host: str, machine: str) -> str:
 
 
 def _settings(
-    data: object, path: Path, lines: dict, kind: str, under: tuple[str, ...], environ: Mapping[str, str]
+    data: object,
+    path: Path,
+    lines: Mapping[tuple[str, ...], int],
+    kind: str,
+    under: tuple[str, ...],
+    environ: Mapping[str, str],
 ) -> dict[str, object]:
     """The settings of a mapping at under in a file of kind, each held to its row and kept where its home is."""
     at = f"{path} line {lines.get(under, 1)}"
@@ -656,7 +765,12 @@ def _settings(
 
 
 def _map(
-    data: dict, path: Path, lines: dict, kind: str, name: str, environ: Mapping[str, str]
+    data: Mapping[object, object],
+    path: Path,
+    lines: Mapping[tuple[str, ...], int],
+    kind: str,
+    name: str,
+    environ: Mapping[str, str],
 ) -> dict[str, dict[str, object]]:
     """A file's map name: each entry's key held to a host's name (hosts) or <host>/<machine> (machines), and its
     settings."""
@@ -687,7 +801,13 @@ def _pointed(text: str, path: Path, environ: Mapping[str, str]) -> Path | None:
         raise Refused(str(error)) from None
 
 
-def _own(data: dict, pointed: Path | None, path: Path, lines: dict, environ: Mapping[str, str]) -> dict[str, object]:
+def _own(
+    data: Mapping[object, object],
+    pointed: Path | None,
+    path: Path,
+    lines: Mapping[tuple[str, ...], int],
+    environ: Mapping[str, str],
+) -> dict[str, object]:
     """client.yml's keys that are no setting: fleet_home, as YAML reads it, held equal to what fleet/paths.py read from
     its one line, so that this file and the fleet's home never read it apart; and current_host, a host's name."""
     home = data.get("fleet_home")
@@ -711,7 +831,7 @@ def _own(data: dict, pointed: Path | None, path: Path, lines: dict, environ: Map
     return {"fleet_home": pointed, "current_host": current}
 
 
-def _file(path: Path, data: bytes | None, kind: str, environ: Mapping[str, str]) -> tuple[File, dict]:
+def _file(path: Path, data: bytes | None, kind: str, environ: Mapping[str, str]) -> tuple[File, dict[object, object]]:
     """A file of kind as read from its bytes, and its plain mapping, which a write changes."""
     text = "" if data is None else _text(data, path)
     pointed = _pointed(text, path, environ) if kind == CLIENT else None
@@ -764,16 +884,19 @@ def read(home: paths.Home, host: str | None, *, environ: Mapping[str, str] | Non
 def _from_files(row: Row, layers: Layers, host: str | None, machine: str | None) -> tuple[str, object] | None:
     """The value of row its home's file sets for host and machine, with the layer; None where none does."""
     key = None if host is None or machine is None else _machine_key(host, machine)
+    found: Mapping[str, object]
     if row.home == FLEET:
-        found = layers.fleet.machines.get(key, {}) if row.scope == "machine" else layers.fleet.settings
+        found = layers.fleet.settings
+        if row.scope == "machine":
+            found = {} if key is None else layers.fleet.machines.get(key, {})
         return (FLEET, found[row.name]) if row.name in found else None
     if row.home == HOST:
-        settings = {} if layers.host is None else layers.host.settings
-        return (HOST, settings[row.name]) if row.name in settings else None
+        found = {} if layers.host is None else layers.host.settings
+        return (HOST, found[row.name]) if row.name in found else None
     if row.home == CLIENT:
         if row.scope == "host":
             found = {} if host is None else layers.client.hosts.get(host, {})
-        elif row.scope == "machine" and row.name in layers.client.machines.get(key, {}):
+        elif row.scope == "machine" and key is not None and row.name in layers.client.machines.get(key, {}):
             found = layers.client.machines[key]
         else:
             found = layers.client.settings
@@ -782,12 +905,8 @@ def _from_files(row: Row, layers: Layers, host: str | None, machine: str | None)
 
 
 def _copied(value: object) -> object:
-    """A table's default as a reader may change it: a tuple a list, a read-only mapping a dict, at every depth."""
-    if isinstance(value, tuple):
-        return [_copied(item) for item in value]
-    if isinstance(value, Mapping):
-        return {key: _copied(item) for key, item in value.items()}
-    return value
+    """A table's default as a reader may change it: registry.plain's copy."""
+    return registry.plain(value)
 
 
 def resolve(
@@ -814,6 +933,8 @@ def resolve(
         row = _row(name)
         if row.secret:
             raise Refused(f"{name} may hold a secret, which the run's record would keep: it is never given for one run")
+        if row.type == "text":
+            raise Refused(f"{name} {TEXT_TYPED}")
         try:
             given[name] = _held(row, value, env)
         except _Off as off:
@@ -865,6 +986,19 @@ def resolve(
     return resolved
 
 
+def vault_key(values: Mapping[str, Value]) -> tuple[str, Sequence[str]]:
+    """vault_key_file's and vault_key_command's values, as `resolve` gave them, for vaultkey.open: Refused where either
+    is not of its row's type."""
+    key_file, key_command = values["vault_key_file"].value, values["vault_key_command"].value
+    if (
+        not isinstance(key_file, str)
+        or not isinstance(key_command, (list, tuple))
+        or not all(isinstance(word, str) for word in key_command)
+    ):
+        raise Refused("vault_key_file takes a path and vault_key_command a list of words")
+    return key_file, key_command
+
+
 # ---------------------------------------------------------------- writing one value ----
 
 
@@ -887,14 +1021,14 @@ def _place(home: paths.Home, row: Row, host: str | None, machine: str | None) ->
     return _Place(path, kind, ())
 
 
-def _dumped(raw: dict) -> str:
+def _dumped(raw: Mapping[object, object]) -> str:
     """A plain mapping as a file of settings: one key on each line, block style, nothing folded; empty, nothing."""
     import yaml
 
     if not raw:
         return ""
-    # ASCII alone, YAML's escapes for the rest, so that the bytes written are the same whatever the locale's encoding.
-    return yaml.safe_dump(raw, default_flow_style=False, sort_keys=False, allow_unicode=False, width=1 << 30)
+    # UTF-8, written as such whatever the locale's encoding (_write), so that a name like Zoë reads as typed.
+    return yaml.safe_dump(raw, default_flow_style=False, sort_keys=False, allow_unicode=True, width=1 << 30)
 
 
 def _folders(home: paths.Home, place: _Place) -> None:
@@ -916,28 +1050,47 @@ def _folders(home: paths.Home, place: _Place) -> None:
             raise Refused(f"{folder} cannot be made ({error.strerror or error}): nothing was written") from None
 
 
+def _record_held(home: paths.Home) -> None:
+    """Refused, in fleet.json's sentence, where a newer program raised the settings since the dispatch's check
+    (record.held): a file of the fleet's, the fleet's own or a host's, is then written by none older (§16.9)."""
+    from claude_vm.fleet import record
+
+    try:
+        record.held(home, "settings")
+    except record.Refused as refused:
+        raise Refused(str(refused).removeprefix("error: ")) from None
+
+
 def _write(
     home: paths.Home,
     place: _Place,
-    change: Callable[[dict], None],
+    change: Callable[[dict[object, object]], None],
     expect: str,
     environ: Mapping[str, str],
     own: Mapping[str, object] = MappingProxyType({}),
 ) -> str:
-    """The one writer of a file of overrides: under store.locked, only while the file is still as the caller read it
-    (its digest is expect), changed by change, written whole, read back the same - client.yml's keys that are no
-    setting read back as they were but for what own says they become, fleet_home read the same by fleet/paths.py too -
-    and replaced atomically. Returns the digest of what the file holds after. A change that writes nothing into a file
-    whose folder is not there makes no folder."""
+    """The one writer of a file of overrides: under its short lock, only while the file is as the caller read it (its
+    digest is expect) and a fleet's file's settings are held (_record_held), changed by change, written whole, read
+    back the same - client.yml's keys that are no setting read back as they were but for what own says they become,
+    fleet_home read the same by fleet/paths.py too - and replaced atomically. Returns the digest after. A change that
+    writes nothing into a file whose folder is not there makes no folder."""
+    from claude_vm.runs import locks
+
     if not place.path.parent.is_dir():
-        nothing: dict = {}
+        nothing: dict[object, object] = {}
         change(nothing)
         if not nothing:
             if expect != MISSING:
                 raise Refused(f"{place.path} changed since it was read: nothing was written, so read it again")
             return MISSING
+    if place.kind != CLIENT:
+        _record_held(home)
     _folders(home, place)
-    with store.locked(place.path):
+    with locks.short(paths.state(home), place.path):
+        if place.kind != CLIENT:
+            _record_held(home)
+        # A scratch file a write killed part way left beside the file, which no later write would take: gone first.
+        fleet_files.sweep(place.path)
         data = _bytes(place.path)
         if _digest(data) != expect:
             raise Refused(f"{place.path} changed since it was read: nothing was written, so read it again")
@@ -950,7 +1103,7 @@ def _write(
         written, again = _file(place.path, text.encode("utf-8"), place.kind, environ)
         if again != after or (place.kind == CLIENT and dict(written.own) != {**before.own, **own}):
             raise Refused(f"{place.path} would not read back as it is meant to once written: nothing was written")
-        store.replace(place.path, text, mode_if_new=paths.FILE_MODE)
+        store.replace(place.path, text, mode_if_new=paths.FILE_MODE, encoding="utf-8")
         return written.digest
 
 
@@ -976,14 +1129,7 @@ def set(
     except _Off as off:
         raise Refused(f"{name} {off}: nothing was written") from None
     place = _place(home, row, host, machine)
-
-    def change(raw: dict) -> None:
-        within = raw
-        for key in place.under:
-            within = within.setdefault(key, {})
-        within[name] = kept
-
-    return _write(home, place, change, expect, env)
+    return _write(home, place, _setting(place, name, kept), expect, env)
 
 
 def unset(
@@ -998,15 +1144,78 @@ def unset(
     """Take one setting out of the file of its home, as set finds it, so that its default applies again: a map left
     empty goes with it. Compare-and-swap on expect, as set. Returns the digest of the file after it."""
     env = os.environ if environ is None else environ
-    row = _row(name)
-    place = _place(home, row, host, machine)
+    place = _place(home, _row(name), host, machine)
+    return _write(home, place, _taking_out(place, name), expect, env)
 
-    def change(raw: dict) -> None:
+
+def set_many(
+    home: paths.Home,
+    host: str | None,
+    expect: str,
+    *,
+    values: Mapping[str, object] = MappingProxyType({}),
+    removed: Sequence[str] = (),
+    environ: Mapping[str, str] | None = None,
+) -> str:
+    """Write several settings' values and take several out, as set and unset each do, in one write of the one file
+    they are all kept in, for host: all of them or, where one is refused or the file changed since it was read
+    (compare-and-swap on expect), none. Names kept in more than one file are refused. Returns the file's digest."""
+    env = os.environ if environ is None else environ
+    changes: list[Callable[[dict[object, object]], None]] = []
+    places: list[_Place] = []
+    for name, value in values.items():
+        row = _row(name)
+        try:
+            kept = _held(row, value, env)
+        except _Off as off:
+            raise Refused(f"{name} {off}: nothing was written") from None
+        places.append(_place(home, row, host, None))
+        changes.append(_setting(places[-1], name, kept))
+    for name in removed:
+        places.append(_place(home, _row(name), host, None))
+        changes.append(_taking_out(places[-1], name))
+    if not places:
+        raise Refused("no setting was given to write: nothing was written")
+    if len({place.path for place in places}) != 1:
+        raise Refused("those settings are kept in more than one file: nothing was written")
+
+    def change(raw: dict[object, object]) -> None:
+        for each in changes:
+            each(raw)
+
+    return _write(home, places[0], change, expect, env)
+
+
+def placed(home: paths.Home, name: str, host: str | None) -> Path:
+    """The file set and unset write a setting in, for host; refused as they refuse it, before any file is read."""
+    return _place(home, _row(name), host, None).path
+
+
+def _setting(place: _Place, name: str, kept: object) -> Callable[[dict[object, object]], None]:
+    """The change that puts a setting's value where place says, in a file's mapping."""
+
+    def change(raw: dict[object, object]) -> None:
+        within = raw
+        for key in place.under:
+            nested = within.setdefault(key, {})
+            assert isinstance(nested, dict)
+            within = nested
+        within[name] = kept
+
+    return change
+
+
+def _taking_out(place: _Place, name: str) -> Callable[[dict[object, object]], None]:
+    """The change that takes a setting out of where place says, in a file's mapping: a map left empty goes with it."""
+
+    def change(raw: dict[object, object]) -> None:
         chain = [raw]
         for key in place.under:
             if key not in chain[-1]:
                 return
-            chain.append(chain[-1][key])
+            nested = chain[-1][key]
+            assert isinstance(nested, dict)
+            chain.append(nested)
         if name not in chain[-1]:
             return
         del chain[-1][name]
@@ -1015,7 +1224,7 @@ def unset(
             if parent[key] == {}:
                 del parent[key]
 
-    return _write(home, place, change, expect, env)
+    return change
 
 
 def set_current(home: paths.Home, host: str, expect: str, *, environ: Mapping[str, str] | None = None) -> str:
@@ -1027,7 +1236,7 @@ def set_current(home: paths.Home, host: str, expect: str, *, environ: Mapping[st
     name = _host_name(host)
     place = _Place(paths.client_file(home), CLIENT, ())
 
-    def change(raw: dict) -> None:
+    def change(raw: dict[object, object]) -> None:
         raw["current_host"] = name
 
     return _write(home, place, change, expect, env, own={"current_host": name})

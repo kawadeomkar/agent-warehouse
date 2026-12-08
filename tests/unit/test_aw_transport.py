@@ -1,7 +1,7 @@
 """One HTTPS transport for every request of the new engine, and the proxy it is handed (lib/claude_vm/vendors/
 transport.py and proxy.py; docs/architecture/engine.md §16.7).
 
-Every request goes to TLS servers this test starts in its own process, on loopback: a ThreadingHTTPServer wrapped in
+Every request goes to TLS servers this test starts in its own process, on loopback: a ThreadingServer wrapped in
 TLS with the CA and the node's certificate tests/unit/pki.py makes, as tests/unit/test_proxmox_trust.py's _serve does,
 whose handlers answer, redirect, drop a connection, drip or wait, and keep every request they were asked; and a
 stand-in CONNECT proxy, on loopback too, which keeps what it was asked and every byte it carried, or answers the CONNECT
@@ -43,6 +43,7 @@ from pathlib import Path
 import pytest
 from harness import REPO, repo_files
 from pki import proxmox_pki
+from servers import ThreadingServer
 from test_aw_layout import NEW
 
 from claude_vm.secret import Secret
@@ -135,7 +136,7 @@ class Asked:
 Behave = Callable[[http.server.BaseHTTPRequestHandler, Asked, int], None]
 
 
-class _Server(http.server.ThreadingHTTPServer):
+class _Server(ThreadingServer):
     def handle_error(self, request, client_address) -> None:
         pass  # a client that went first, as a test makes it: nothing to print
 
@@ -200,7 +201,7 @@ def serve(pki):
     """start(behave) starts a TLS server on loopback with the node's certificate: .url, and .asked, every request."""
     servers = []
 
-    def start(behave: Behave | None = None) -> http.server.ThreadingHTTPServer:
+    def start(behave: Behave | None = None) -> _Server:
         server = _Server(("127.0.0.1", 0), _Handler)
         server.asked, server.lock, server.behave = [], threading.Lock(), behave or answer()
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -1164,23 +1165,37 @@ def test_a_kept_connection_the_server_closed_is_put_aside_before_a_post(serve, p
 # Whether the system refuses a connection to a socket that is bound and never listens, as Linux does, answering it
 # with a reset. macOS drops it in silence, so a connection there waits out its connect limit (review/code/B25.md 1, and
 # CI's first run on the draft pull request #310). A port bound, read and closed is refused by both, at the cost of the
-# moment between its close and the connection, in which another test's server could be given it.
+# moment between its close and the connection, in which another test's server could be given it: so it is tried only
+# where the kept socket is silent (review/code/A34.md 4). A listener whose accept queue is full drops a connection in
+# silence on Linux, which holds the silent sentence there too (review/code/A34.md 3).
 REFUSES_A_BOUND_PORT = sys.platform == "linux"
 # The connect limit of the transports below, short, so that a connection nothing answers in silence waits little.
 SILENT_FOR = 0.5
+NOTHING_ANSWERS = [
+    pytest.param("kept", id="a socket bound and never listening"),
+    pytest.param("full", id="a listener whose queue is full"),
+    pytest.param(
+        "closed",
+        id="a port bound and closed, where a kept socket is silent",
+        marks=pytest.mark.skipif(REFUSES_A_BOUND_PORT, reason="the kept socket is refused here, with no free moment"),
+    ),
+]
 
 
-@pytest.mark.parametrize("kept", [True, False], ids=["a socket bound and never listening", "a port bound and closed"])
-def test_a_connection_nothing_answers_is_unreachable(pki, fast, kept) -> None:
-    """Both ways are refused on Linux, at once, which the transport says as a connection that could not be made. On
-    macOS the socket kept is not refused but dropped in silence, said as no connection within the connect limit; a
-    port closed is refused there too."""
-    with socket.socket() as bound:
+@pytest.mark.parametrize("way", NOTHING_ANSWERS)
+def test_a_connection_nothing_answers_is_unreachable(pki, fast, way) -> None:
+    """A socket kept bound is refused on Linux, at once, which the transport says as a connection that could not be
+    made, and dropped in silence on macOS, said as no connection within the connect limit. A listener whose queue is
+    full, its one place taken by a connection never accepted, is silent; a port closed is refused."""
+    with socket.socket() as bound, socket.socket() as held:
         bound.bind(("127.0.0.1", 0))
         port = bound.getsockname()[1]
-        if not kept:
+        if way == "full":
+            bound.listen(0)
+            held.connect(("127.0.0.1", port))
+        if way == "closed":
             bound.close()
-        refused = REFUSES_A_BOUND_PORT or not kept
+        refused = way == "closed" or (way == "kept" and REFUSES_A_BOUND_PORT)
         for method in ("GET", "POST"):
             with Transport(f"https://127.0.0.1:{port}", _context(pki["ca"]), AGENT, connect=SILENT_FOR) as client:
                 with pytest.raises(Unreachable) as unreachable:
@@ -1323,12 +1338,12 @@ def test_the_deadline_bounds_making_the_connection_through_a_proxy_that_drips_it
     headers without end: http.client's own CONNECT read that for minutes. Nothing was sent, so a POST is TimedOut too,
     never Unknown."""
     dripping = proxy_that(drip=True)
-    with Transport(URL, _context(pki["ca"]), AGENT, connect=0.5, read=0.5, proxy=dripping.url) as client:
+    with Transport(URL, _context(pki["ca"]), AGENT, connect=2, read=2, proxy=dripping.url) as client:
         started = time.monotonic()
         with pytest.raises(TimedOut) as late:
-            client.request(method, "version", deadline=1.0)
+            client.request(method, "version", deadline=3.0)
         took = time.monotonic() - started
-    assert 0.9 < took < 3 and "deadline of 1 s" in str(late.value)
+    assert 2.9 < took < 6 and "deadline of 3 s" in str(late.value)
     assert len(dripping.asked) == 1 and dripping.asked[0].startswith(b"CONNECT pve.lan:8006 HTTP/1.1\r\n")
 
 

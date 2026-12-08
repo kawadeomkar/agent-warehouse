@@ -51,11 +51,11 @@ def fake(tmp_path):
     yield from _fake_pve(tmp_path)
 
 
-def _golden(tmp_path, fake, *names, on=True, then=(), env=None, **extra):
+def _golden(tmp_path, fake, *names, on=True, then=(), env=None, pinned=None, **extra):
     """Run golden.yml and golden_build.yml, as just deploy does around its VMs, for the names against the fake, and then
-    the plays given; the report."""
+    the plays given; the report. pinned: inventory vars of every host's beside the fake's."""
     root = tmp_path / "run"
-    _pve_vars(root, fake, {"proxmox_template_golden": on})
+    _pve_vars(root, fake, {"proxmox_template_golden": on, **(pinned or {})})
     playbook = root / "both.yml"
     playbook.write_text(
         yaml.safe_dump([{"ansible.builtin.import_playbook": str(each)} for each in (GOLDEN, BUILD)] + list(then))
@@ -538,8 +538,28 @@ def test_the_build_vm_itself_is_set_up_scrubbed_and_made_a_golden(tmp_path, fake
     held = "held to " + proxmox.smbios_uuid(_config(fake, made["vmid"]))
     # Read before anything else, and again straight before the first command that deletes, which holds itself to it.
     assert ran[0] == "the UUID read" and ran[ran.index(held) - 1] == "the UUID read", ran
-    assert ran.count(held) == 3 and ran[-1] == held, ran
+    assert ran.count(held) == 5 and ran[-1] == held, ran
     assert not [vm for vm in _vms(fake) if vm.get("name", "").startswith(BUILD_PREFIX)]
+
+
+# Review 325's M1: a variable of the scrub's own name set where the host's vars show it, naming the machine at the
+# build VM's address, which is another: the build reads only the UUID it recorded, and the shared tasks' one name is
+# refused from anywhere but the play's import.
+@pytest.mark.parametrize(
+    ("where", "name"),
+    [
+        ("inventory", "claude_vm_golden_build_uuid"),
+        ("extra", "claude_vm_golden_build_uuid"),
+        ("inventory", "claude_vm_golden_held_to"),
+        ("extra", "claude_vm_golden_held_to"),
+    ],
+)
+def test_no_variable_of_the_person_s_says_which_machine_the_build_scrubs(tmp_path, fake, machine, where, name):
+    pinned = {name: ANOTHER} if where == "inventory" else None
+    extra = {name: ANOTHER} if where == "extra" else {}
+    report = _golden(tmp_path, fake, "alpha", pinned=pinned, **machine(ANOTHER), **extra)
+    assert _machine_ran(tmp_path) == ["the UUID read"]
+    _not_the_build_vm(tmp_path, fake, report)
 
 
 @pytest.mark.parametrize(
@@ -558,7 +578,10 @@ def test_the_uuids_are_compared_without_case_and_none_is_never_equal(tmp_path, m
     vm = {"ansible_host": "192.0.2.10", "ansible_python_interpreter": "/usr/bin/python3"}
     vm |= {name: given[name] for name in ("ansible_ssh_executable", "ansible_control_path_dir")}
     record = {"ansible.builtin.set_fact": {"proxmox_template_build_vm": {"uuid": recorded}}}
-    check = {"ansible.builtin.import_tasks": str(REPO / "playbooks" / "tasks" / "golden_identity.yml")}
+    check = {
+        "ansible.builtin.import_tasks": str(REPO / "playbooks" / "tasks" / "golden_identity.yml"),
+        "vars": {"claude_vm_golden_held_to": "{{ hostvars['localhost'].proxmox_template_build_vm.uuid }}"},
+    }
     playbook = root / "identity.yml"
     playbook.write_text(
         yaml.safe_dump(
@@ -571,6 +594,81 @@ def test_the_uuids_are_compared_without_case_and_none_is_never_equal(tmp_path, m
     report = _run(root, playbook, {"vm": vm}, timeout=60, env=given["env"])
     assert (report["rc"] == 0) is held, _failures(report)
     assert held or "is not the build VM" in str(_failures(report)), _failures(report)
+
+
+# The new engine's generalise play, run as layer 1 runs it, against the stand-in (review 325's M2): its shared tasks are
+# golden_build.yml's, and what it is given must reach their check.
+GENERALIZE = REPO / "playbooks" / "generalize.yml"
+BUILT = "5c0ffee0-1234-4abc-8def-0123456789ab"
+
+
+def _generalize(tmp_path, machine, uuid, *answers, inventory=None, extra=None) -> tuple[dict, list[str]]:
+    """playbooks/generalize.yml with its variables as layer 1 gives them, -e @file, the UUID uuid, against the stand-in
+    answering answers; the report, and each module the machine was sent. inventory: the host's own vars beside; extra:
+    another -e."""
+    given = machine(*answers)
+    root = tmp_path / "run"
+    root.mkdir()
+    vm = {"ansible_host": "192.0.2.10", "ansible_python_interpreter": "/usr/bin/python3", **(inventory or {})}
+    vm |= {name: given[name] for name in ("ansible_ssh_executable", "ansible_control_path_dir")}
+    variables = root / "generalize.json"
+    variables.write_text(json.dumps({"vm_user": "dev", "claude_vm_golden_build_uuid": uuid}))
+    more = ("-e", json.dumps(extra)) if extra else ()
+    report = _run(root, GENERALIZE, {"vm": vm}, "-e", f"@{variables}", *more, timeout=120, env=given["env"])
+    return report, _json_lines(tmp_path / "machine" / "ran")
+
+
+def _held(ran: list[str]) -> list[str]:
+    return [each for each in ran if each.startswith("held to ")]
+
+
+def test_the_generalise_play_holds_the_machine_to_the_uuid_it_is_given(tmp_path, machine):
+    report, ran = _generalize(tmp_path, machine, BUILT, BUILT)
+    assert report["rc"] == 0, _failures(report)
+    # Read once, straight before the first deletion; then each command that cannot be undone holds itself to it.
+    assert ran.count("the UUID read") == 1 and ran[ran.index("the UUID read") + 1] == f"held to {BUILT}", ran
+    assert _held(ran) == [f"held to {BUILT}"] * 5 and ran[-1] == f"held to {BUILT}", ran
+
+
+@pytest.mark.parametrize(
+    ("uuid", "answer"),
+    [("", BUILT), ("", "unreadable"), (ANOTHER, BUILT), (BUILT, ANOTHER), (BUILT, "unreadable")],
+    ids=["no uuid", "no uuid and none shown", "another uuid given", "another machine", "unreadable"],
+)
+def test_the_generalise_play_deletes_nothing_on_a_machine_not_shown_to_be_the_one(tmp_path, machine, uuid, answer):
+    report, ran = _generalize(tmp_path, machine, uuid, answer)
+    assert report["rc"] != 0 and "is not the build VM" in str(_failures(report)), _failures(report)
+    assert "the UUID read" in ran and _held(ran) == [], ran
+
+
+def test_the_generalise_play_s_first_deletion_refuses_a_machine_swapped_in_after_the_check(tmp_path, machine):
+    report, ran = _generalize(tmp_path, machine, BUILT, BUILT, ANOTHER)
+    assert report["rc"] != 0, _failures(report)
+    assert ran.count("the UUID read") == 1 and _held(ran) == [f"held to {BUILT}"] and ran[-1] == _held(ran)[0], ran
+
+
+def test_a_container_switch_given_as_false_is_a_vm_s_scrub(tmp_path, machine):
+    report, ran = _generalize(tmp_path, machine, BUILT, BUILT, extra={"claude_vm_golden_container": False})
+    assert report["rc"] == 0, _failures(report)
+    assert ran.count("the UUID read") == 1 and _held(ran) == [f"held to {BUILT}"] * 5, ran
+
+
+@pytest.mark.parametrize(
+    ("inventory", "extra", "answer", "done"),
+    [
+        ({"claude_vm_golden_build_uuid": ANOTHER}, None, BUILT, True),
+        ({"claude_vm_golden_build_uuid": ANOTHER}, None, ANOTHER, False),
+        ({"claude_vm_golden_held_to": ANOTHER}, None, ANOTHER, False),
+        (None, {"claude_vm_golden_held_to": ANOTHER}, ANOTHER, False),
+    ],
+    ids=["a host var beside the build", "a host var naming the machine", "the shared name as a host var", "as -e"],
+)
+def test_no_variable_but_the_play_s_own_says_which_machine_is_scrubbed(
+    tmp_path, machine, inventory, extra, answer, done
+):
+    report, ran = _generalize(tmp_path, machine, BUILT, answer, inventory=inventory, extra=extra)
+    assert (report["rc"] == 0) is done, _failures(report)
+    assert _held(ran) == ([f"held to {BUILT}"] * 5 if done else []), ran
 
 
 def _now() -> str:

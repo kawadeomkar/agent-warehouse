@@ -226,7 +226,11 @@ CASES: dict[str, tuple[list[str], list[str]]] = {
     "proxmox_id": (["local-zfs", "vmbr1", "claude", ""], OUTSIDE_INIT_S),
     "token_user": (["deploy@pam", ""], OUTSIDE_INIT_S),
     "github_user": (["octo-cat", ""], OUTSIDE_INIT_S),
-    "secret_file": (["~/.config/pve-token", "pve-token", ""], OUTSIDE_INIT_S),
+    # This file's own beside them: a path with a space or a quote, as path takes one (X24 F5).
+    "secret_file": (
+        ["~/.config/pve-token", "pve-token", "", "~/my secrets/token", "a'b", "-lead"],
+        ["a\nb", "a\tb", "a\rb", "\x7f", "\x00"],
+    ),
     # GIVEN's off, the other host's on; test_tailscale_is_on_or_off.
     "on_off": (["on", "off", ""], ["yes"]),
     # This file's own: today's tests give --certificate none.
@@ -263,9 +267,26 @@ CASES: dict[str, tuple[list[str], list[str]]] = {
     ),
     "release": (
         ["3.0.0", "v3.0.0", "v3.0.0-rc.1", "2.7.0", "v10.20.30", ""],
-        ["3.0", "v3", "latest", "3.0.0-", "v3.0.0-RC.1", "V3.0.0", "../3.0.0", "3.0.0;x", "-3.0.0", "3.0.0.1"],
+        [
+            "3.0",
+            "v3",
+            "latest",
+            "3.0.0-",
+            "v3.0.0-RC.1",
+            "V3.0.0",
+            "../3.0.0",
+            "3.0.0;x",
+            "-3.0.0",
+            "3.0.0.1",
+            "1234567890.0.0",
+            "v3.0.1234567890",
+        ],
     ),
     "dependency_group": (["mcp", ""], ["dev", "docs", "MCP", "mcp,dev", "-x"]),
+    "release_tree": (
+        [".", "", "/srv/aw", "~/agent-warehouse", "~", "/a folder/v3.0.0"],
+        ["..", "./", "./aw", "relative", "a/b", "-x", "/a\nb", "~/a\x7fb", ". "],
+    ),
     # This file's own, and no option takes it: the ID of the pool's mark and of an adopted machine's marker, a
     # lowercase UUID whole, of any version.
     "fleet_id": (
@@ -383,7 +404,7 @@ NEAR_MISSES: dict[str, dict[str, str]] = {
     "proxmox_id": {"local-lvm": "local lvm"},
     "token_user": {"ansible@pve": "ansible@pve!ansible"},
     "github_user": {"octocat": "octo_cat"},
-    "secret_file": {"~/secrets/token": "~/my secrets/token"},
+    "secret_file": {"~/secrets/token": "~/secrets\ttoken"},
     "on_off": {"on": "yes"},
     "fingerprint": {EXAMPLE_FINGERPRINT: EXAMPLE_FINGERPRINT[:-3]},
     "assignment": {"vm_cores=8": "vm-cores=8"},
@@ -391,6 +412,7 @@ NEAR_MISSES: dict[str, dict[str, str]] = {
     "ssh_fingerprint": {EXAMPLE_SSH_FINGERPRINT: EXAMPLE_SSH_FINGERPRINT[:-1]},
     "release": {"v3.0.0": "v3.0", "3.0.0-rc.1": "3.0.0-RC.1"},
     "dependency_group": {"mcp": "dev"},
+    "release_tree": {".": "..", "~/agent-warehouse": "agent-warehouse"},
     "fleet_id": {FLEET_ID: FLEET_ID.replace("-", "_")},
 }
 # What a pattern is written with, which no words may hold: a person reads the words, never a regular expression.

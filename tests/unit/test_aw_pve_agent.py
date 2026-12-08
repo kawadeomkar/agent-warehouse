@@ -7,25 +7,25 @@ is answered only where the token holds its row's privilege, so a token without i
 refuses it. A VM started just now has an agent that fails its first two polls, as the fake's does; what a VM's agent
 reports is planted with the fake's agent-answer, as the VM's root would make it say.
 
-The wait gives the VM's own address once its agent answers; ends at its deadline where none comes, and not later;
-stops at once on a refused token, with one request made, on a VM that is not running, at its first poll or the
-first after it stopped, on a VM with no guest agent configured, running or not, and on a certificate that is not the
-host's, the agent's own connection pinned as the client's is; takes a connection refused or reset for "not yet"; holds
-each poll to the longest one agent call runs, and a new client's first to the wait's deadline; and ends when the run's
-cancelled is set, between polls or during one, a poll it left behind then ending within its bound and sending nothing
-more once the client is closed. An address is taken only
-on the VM's own network card and only where checks.guest_ipv4 takes it: 0.0.0.0, a multicast address, two addresses in
-one, and an address with a newline and a ProxyCommand after it are each no address, and no shape an agent's answer
-takes raises. The rules with a test of their own: the agent's calls go on connections of their own whose reads wait
-AGENT_READ, shorter than every other read's; the words the client tells a stopped VM, and one with no agent, by are the
-fake's, read as Proxmox's whole sentence; and no error of the wait says the token's secret where Proxmox's words echo
-it.
-"""
+The wait gives the VM's own address once its agent answers; ends at its deadline where none comes, and not later; stops
+at once on a refused token, with one request made, on a VM that is not running, at its first poll or the first after it
+stopped, on a VM whose configuration, read before the agent is asked, turns no agent on (no agent key, running or not,
+or one that is off: 0, enabled=0), with no call to the agent, and on a certificate that is not the host's, waiting on
+one turned on in either form; the agent's own connection pinned as the client's is; takes a connection refused or reset
+for "not yet"; holds each poll to the longest one agent call runs, and a new client's first to the wait's deadline; and
+ends when the run's cancelled is set, between polls or during one, a poll it left behind then ending within its bound
+and sending nothing more once the client is closed. An address is taken only on the VM's own network card and only where
+checks.guest_ipv4 takes it: 0.0.0.0, a multicast address, two addresses in one, and an address with a newline and a
+ProxyCommand after it are each no address, and no shape an agent's answer takes raises. The rules with a test of their
+own: the agent's calls go on connections of their own whose reads wait AGENT_READ, shorter than every other read's; the
+words the client tells a stopped VM, and one with no agent, by are the fake's, read as Proxmox's whole sentence; and no
+error of the wait says the token's secret where Proxmox's words echo it."""
 
 from __future__ import annotations
 
 import ast
 import asyncio
+import copy
 import dataclasses
 import json
 import logging
@@ -218,6 +218,7 @@ def test_a_stopped_vm_is_not_running_at_once_with_one_request_made(fleet) -> Non
     with pytest.raises(NotRunning) as stopped:
         _wait(fleet, 9012, mac, deadline=60.0)
     assert stopped.value.vmid == 9012 and time.monotonic() - began < 10
+    assert stopped.value.__context__ is None
     assert fleet.polls(9012) == 1
 
 
@@ -240,19 +241,86 @@ def test_a_vm_that_stops_while_it_is_waited_for_is_not_running_at_the_next_poll(
     assert time.monotonic() - began < 10
 
 
-@pytest.mark.parametrize("running", [True, False], ids=["running", "stopped"])
-def test_a_vm_with_no_guest_agent_configured_is_no_agent_at_once_with_one_request_made(fleet, running) -> None:
-    """Proxmox says so before it asks whether the VM runs: no agent will answer, so waiting cannot help, and the
-    sentence names the setting that turns one on."""
-    _pve_vm(fleet.base, 9020, "delta", running=running, agent_polls=0, agent="enabled=0")
+OFF = {
+    "no agent key, running": (None, True),
+    "no agent key, stopped": (None, False),
+    "agent 0": ("0", True),
+    "agent enabled=0": ("enabled=0", True),
+    "agent enabled=0 with fstrim": ("enabled=0,fstrim_cloned_disks=1", True),
+}
+
+
+@pytest.mark.parametrize(("setting", "running"), OFF.values(), ids=OFF.keys())
+def test_a_vm_whose_configuration_turns_no_agent_on_is_no_agent_at_once_with_no_call_to_the_agent(
+    fleet, setting, running
+) -> None:
+    """Experiment 6 (the guest agent's words): Proxmox says No QEMU guest agent configured only of a configuration with
+    no agent key, and answers agent: 0 with QEMU guest agent is not running, at once, the words of an agent that has not
+    started, which no wait can tell apart. So the wait reads the VM's configuration first and refuses at once, by name,
+    with no call to the agent sent (the fake's request log)."""
+    config = {"delete": "agent"} if setting is None else {"agent": setting}
+    _pve_vm(fleet.base, 9020, "delta", running=running, agent_polls=0, tags="agent-warehouse", **config)
     _pve(fleet.base, "PUT", "pools", poolid=ENGINE_POOL, vms="9020")
     mac = fleet.mac(9020)
     began = time.monotonic()
     with pytest.raises(NoAgent) as none:
         _wait(fleet, 9020, mac, deadline=60.0)
-    assert none.value.vmid == 9020 and time.monotonic() - began < 10
-    assert "no QEMU guest agent configured" in str(none.value) and "agent setting" in str(none.value)
-    assert "enabled=1" in str(none.value) and fleet.polls(9020) == 1
+    assert (none.value.vmid, none.value.setting) == (9020, setting) and time.monotonic() - began < 10
+    said = str(none.value)
+    assert "no QEMU guest agent configured" in said and "agent setting" in said and "enabled=1" in said
+    assert ("no agent setting" if setting is None else f"the agent setting {setting!r}, which is off") in said
+    assert fleet.polls(9020) == 0
+    assert copy.copy(none.value).setting == setting and str(copy.copy(none.value)) == said
+
+
+@pytest.mark.parametrize("setting", ["1", "enabled=1,fstrim_cloned_disks=1"])
+def test_a_vm_whose_configuration_turns_its_agent_on_is_waited_on(fleet, setting) -> None:
+    _pve_vm(fleet.base, 9020, "delta", running=True, agent_polls=0, tags="agent-warehouse", agent=setting)
+    _pve(fleet.base, "PUT", "pools", poolid=ENGINE_POOL, vms="9020")
+    assert _wait(fleet, 9020, fleet.mac(9020)) == DELTA
+    assert fleet.polls(9020) == SAID["AGENT_READY_AFTER"] + 1
+
+
+AGENT_KEYS = {
+    "1": True,
+    "0": False,
+    "enabled=1": True,
+    "enabled=0": False,
+    "1,fstrim_cloned_disks=1": True,
+    "enabled=1,fstrim_cloned_disks=1,type=virtio": True,
+    "enabled=0,fstrim_cloned_disks=1": False,
+    "fstrim_cloned_disks=1": False,
+    "type=isa,enabled=on": True,
+    "": False,
+    1: True,
+    0: False,
+}
+
+
+def test_a_configuration_s_agent_key_is_read_in_either_form() -> None:
+    """Proxmox's agent option is [enabled=]<boolean>, then its other options: enabled is the first part's key where it
+    names none, and off where no part names it, as Proxmox's default is."""
+    for value, on in AGENT_KEYS.items():
+        config = answers.config({"digest": "0" * 40, "agent": value}, "pve", 9010, "net0")
+        assert config.agent is on, value
+    assert answers.config({"digest": "0" * 40}, "pve", 9010, "net0").agent is False
+
+
+def test_proxmox_says_no_agent_only_for_a_configuration_with_no_agent_key(fleet) -> None:
+    """Experiment 6: running, no agent key is NoAgent from the agent's call itself; agent: 0 is the agent not running
+    yet, Refused, which only the configuration tells apart."""
+    _pve_vm(fleet.base, 9020, "delta", running=True, agent_polls=0, tags="agent-warehouse", delete="agent")
+    _pve_vm(fleet.base, 9021, "echo", running=True, agent_polls=0, tags="agent-warehouse", agent="0")
+    _pve(fleet.base, "PUT", "pools", poolid=ENGINE_POOL, vms="9020,9021")
+    with fleet.client() as client:
+        with pytest.raises(NoAgent) as none:
+            client.agent_interfaces("pve", 9020)
+        with pytest.raises(Refused) as off:
+            client.agent_interfaces("pve", 9021)
+    assert none.value.setting is None and off.value.status == 500
+    assert none.value.__context__ is None
+    assert off.value.reason == SAID["AGENT_NOT_RUNNING"] and not NO_AGENT.search(off.value.reason)
+    assert NO_AGENT.fullmatch(SAID["NO_AGENT"])
 
 
 @pytest.mark.parametrize("before", [True, False], ids=["after-a-refused-poll", "alone"])
@@ -455,6 +523,8 @@ class _Once:
 
 MAC = "bc:24:11:00:23:32"
 REPORTED = Answer(200, (), json.dumps({"data": {"result": [_card(MAC, "192.0.2.7")]}}).encode(), "OK")
+# A VM's configuration that turns its agent on, as a stand-in answers it: the wait reads it before the agent's call.
+CONFIGURED = Answer(200, (), json.dumps({"data": {"digest": "0" * 40, "agent": "enabled=1"}}).encode(), "OK")
 
 
 def _standing_in(pki) -> Proxmox:
@@ -474,7 +544,7 @@ def test_a_connection_refused_or_reset_is_not_yet_and_the_next_poll_gives_the_ad
     """pveproxy restarting, or the computer's network coming back, seconds after a start: not yet, as a node's 595 is.
     The transport tried the GET three times first."""
     client = _standing_in(pki)
-    client._transport, client._agent = _Answers(VERSION), (polls := _Once(error, REPORTED))
+    client._transport, client._agent = _Answers(VERSION, CONFIGURED), (polls := _Once(error, REPORTED))
     assert asyncio.run(wait_for_address(client, "pve", 9010, MAC, 30.0, asyncio.Event())) == "192.0.2.7"
     assert polls.paths == [AGENT, AGENT]
     # Where every poll meets it, the deadline says so.
@@ -490,7 +560,7 @@ def test_a_certificate_that_is_not_the_host_s_ends_the_wait_at_once(pki, where) 
     """Untrusted is an Unreachable of its own: never taken for not yet, nor is the client's Unverified."""
     client = _standing_in(pki)
     untrusted = Untrusted("unable to get local issuer certificate", 20)
-    client._transport, client._agent = _Answers(VERSION), (polls := _Once(untrusted, REPORTED))
+    client._transport, client._agent = _Answers(VERSION, CONFIGURED), (polls := _Once(untrusted, REPORTED))
     if where == "from the call":
 
         def refused(node: str, vmid: int, deadline: float | None = None) -> answers.Interfaces:
@@ -576,6 +646,8 @@ def _holding(pki, release: threading.Event) -> _Server:
     def behave(handler, asked, nth) -> None:
         if asked.path.endswith("/version"):
             return answer(200, VERSION.body)(handler, asked, nth)
+        if asked.path.endswith("/config"):
+            return answer(200, CONFIGURED.body)(handler, asked, nth)
         release.wait(60)
         handler.close_connection = True
         return None
@@ -737,7 +809,7 @@ def test_the_words_the_client_tells_a_stopped_vm_by_are_the_fake_s() -> None:
 def test_the_agent_s_call_is_one_row_of_the_table_on_the_vm() -> None:
     rows = privileges.for_request("GET", f"/{AGENT}")
     assert [(call.name, call.privilege, at) for call, at in rows] == [
-        ("agent_interfaces", "VM.GuestAgent.Audit", ("/vms/9010",))
+        ("agent_interfaces", ("VM.GuestAgent.Audit", "VM.GuestAgent.Unrestricted"), ("/vms/9010",))
     ]
     assert "VM.GuestAgent.Audit" in privileges.needed("pool")
 
@@ -770,7 +842,7 @@ def test_no_error_of_the_wait_says_the_token_s_secret_even_where_proxmox_s_words
         async def waited(given: Answer = given) -> None:
             token = Token(f"{ENGINE_USER}!{ENGINE_TOKEN}", Secret(CANARY))
             with Proxmox("https://127.0.0.1:9", pin.kept(pki["ca"]), token) as client:
-                client._transport, client._agent = _Answers(VERSION), _Answers(given)
+                client._transport, client._agent = _Answers(VERSION, CONFIGURED), _Answers(given)
                 await wait_for_address(client, "pve", 9010, "bc:24:11:00:23:32", 0.2, asyncio.Event())
 
         with pytest.raises(kind) as error:

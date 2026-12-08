@@ -44,7 +44,7 @@ from harness import (
 from test_route import _end, _until_gone
 from test_status import PROMISED_KEYS, S, T, _status_run, status_command, status_root
 from test_status_work import _commit, _git
-from test_tailscale import DPKG_QUERY, NODE, _joined
+from test_tailscale import DPKG_QUERY, KEYS, NODE, _joined
 
 from claude_vm.editors.model import ProcessMatch
 from claude_vm.editors.registry import editor_servers
@@ -228,6 +228,29 @@ def test_every_program_the_probe_runs_is_in_its_fixed_list_of_reads() -> None:
     # Nor does what it takes from the modules' shared file: ps is the session modules' read of one pid's argv there.
     assert not re.search(r"\b(process_argv|running_claude)\b", source)
     assert '"-s"' in source and "Debug::NoLocking=1" in source
+
+
+def test_npm_s_claude_code_is_read_by_its_files_where_the_probe_is_asked_for_it(tmp_path, monkeypatch) -> None:
+    # aw status alone asks for it; today's reads the native launcher, whatever the method.
+    monkeypatch.setattr(M, "_unit", lambda name: {})
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    asked = {"unit": "claude-remote-control", "npm": True}
+    launcher, home = tmp_path / "home" / ".local" / "bin" / "claude", str(tmp_path / "home")
+    launcher.parent.mkdir(parents=True)
+    launcher.symlink_to("../share/claude/versions/2.1.310")
+    read = M.claude(asked, home)
+    assert (read["installed"], read["target"]) == (False, "")
+    package = tmp_path / "lib" / "node_modules" / "@anthropic-ai" / "claude-code"
+    (package / "bin").mkdir(parents=True)
+    (package / "package.json").write_text('{"version": "2.1.400"}')
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "claude").symlink_to(package / "bin" / "claude.exe")
+    read = M.claude(asked, home)
+    assert (read["installed"], read["target"]) == (True, "2.1.400")
+    (package / "package.json").write_text("[")
+    read = M.claude(asked, home)
+    assert (read["installed"], read["target"]) == (True, "")
+    assert M.claude({"unit": "claude-remote-control"}, home)["target"].endswith("2.1.310")
 
 
 def test_the_probe_opens_every_file_to_read() -> None:
@@ -578,6 +601,7 @@ STATES = {
     "ts-expired": {"ts": {"expired": NODE}, "marker": NODE},
     "ts-expired-by-hand": {"ts": {"expired": "3" * 64}, "marker": "9" * 64},
     "ts-signed-out": {"ts": {}},
+    "ts-signed-out-keyed": {"ts": {}, "key": KEYS["good"]},
     "ts-page": {"ts": {"state": "NeedsLogin", "authurl": "https://login.tailscale.com/a/abc"}},
     "ts-starting": {"ts": {**_joined("ts-starting"), "starting": ""}, "marker": NODE},
     "ts-stopped": {"ts": {**_joined("ts-stopped"), "state": "Stopped"}, "marker": NODE},
@@ -617,6 +641,8 @@ def _state_vms(root: Path) -> dict:
             (home / "dpkg-status").unlink()
         if case.get("no_marker"):
             (home / "markers" / "tailscale-installed").unlink()
+        if case.get("key"):
+            hosts[name]["tailscale_auth_key"] = case["key"]
         if case.get("gh_marker"):
             state = home / ".config" / "agent-warehouse"
             state.mkdir(parents=True)
@@ -661,6 +687,21 @@ def test_the_engine_says_of_each_state_what_the_roles_say(said_both_ways, state)
     engine, roles = said_both_ways[state]
     assert engine["tailscale"] == roles["role_tailscale"]
     assert engine["github"] == roles["role_github"]
+
+
+def test_a_vm_never_joined_is_told_the_key_joins_it_only_where_one_is_filed(said_both_ways) -> None:
+    """Under auto, signed out and never joined: with no key filed the line names the web login alone, never the key;
+    with one filed, the key (card G42). Each held equal to the roles' own by the test above."""
+    bare, keyed = (said_both_ways[name][0]["tailscale"] for name in ("ts-signed-out", "ts-signed-out-keyed"))
+    assert bare["case"] == "NeedsLogin" and bare["left"], bare
+    assert bare["line"] == (
+        "Tailscale is installed but not signed in. just login ts-signed-out --only tailscale signs it in from your"
+        " browser."
+    )
+    assert keyed["case"] == "would-join" and keyed["line"].startswith(
+        "Tailscale would join with vault_tailscale_auth_key; check mode sends nothing."
+    ), keyed
+    assert KEYS["good"] not in json.dumps(said_both_ways["ts-signed-out-keyed"])
 
 
 def test_the_states_held_equal_are_as_various_as_the_lines() -> None:
@@ -1171,6 +1212,43 @@ def test_a_forward_whose_login_never_finished_is_said_as_the_login_s_never_the_v
 
 # The hop's login fails only after a while, as a real ssh's does: a refused key takes a round trip or two, a host that
 # drops packets its ConnectTimeout. The stand-in is put behind a wrapper that waits before an open.
+@pytest.mark.parametrize("pinned", [True, False])
+def test_a_hop_whose_key_is_not_filed_is_said_by_the_address_in_aw_status_and_as_before_in_just_status(
+    monkeypatch, pinned
+):
+    """Card B19's G (experiment 67): aw status's hop is the pinned one. Neither files a key (policy yes)."""
+    from types import SimpleNamespace
+
+    from claude_vm import route
+    from claude_vm.status import engine
+
+    hop = route.hop_settings(user="root", host=HOP_ADDRESS, name="pve", pinned=pinned)
+    said = f"No ED25519 host key is known for {HOP_ADDRESS} and you have requested strict checking."
+    asked = []
+
+    def held(hop, policy, **_):
+        asked.append(policy)
+        return {"ok": False, "opened": False, "said": f"{said}\nHost key verification failed."}
+
+    monkeypatch.setattr(route, "hop_held", held)
+    run = SimpleNamespace(route={"hop": hop, "label": hop["label"]}, settings={})
+    assert engine.Run._hop_login(run) is False and asked == ["yes"]
+    line = f"ssh root@{HOP_ADDRESS} by hand"
+    if pinned:
+        assert run.settings == {
+            "hop_said": f"no SSH host key is filed under {HOP_ADDRESS}, where ssh looks for the VMs' hop's, pve"
+            f" (root@{HOP_ADDRESS})",
+            "hop_hint": f"{line} files it, once you have checked its fingerprint, as does any run that configures:"
+            " status files none",
+        }
+    else:
+        assert run.settings == {
+            "hop_said": f"ssh could not log in to pve (root@{HOP_ADDRESS}), the VMs' hop: Host key verification"
+            " failed.",
+            "hop_hint": f"{line}, or any run that configures, takes the host's key: status takes none",
+        }
+
+
 SLOW_OPEN = """#!/bin/sh
 here=$(dirname "$0")
 case " $* " in *" -N "*) sleep {delay} ;; esac

@@ -7,9 +7,9 @@ has its function here, and every function a row, so that a verb added later with
 to no kind is refused. deploy --only template takes the whole fleet and is refused while a run lives, and deploy
 --check takes no lock beside a run of the whole fleet; vault --rotate and host <name> are refused through exclusive
 while a run holds the fleet's lock, and are no runs, which runs.run refuses before anything is made; a write under
-store.locked, settings' and a vault's put, takes no lock of a run, goes on beside a run of the whole fleet, and waits
-for another such write. The short sections are named once, in the order they nest; the table holds no control, and no
-word makes a run take no lock. Each run here is a child process, started as test_aw_locks.py starts one.
+its short lock (locks.short), settings' and a vault's put, takes no lock of a run, goes on beside a run of the whole
+fleet, and waits for another such write. The short sections are named once, in the order they nest; the table holds no
+control, and no word makes a run take no lock. Each run here is a child process, started as test_aw_locks.py starts one.
 """
 
 from __future__ import annotations
@@ -39,11 +39,9 @@ KINDS_OF = {
     "init": "fleet",
     "install": "fleet",
     "code": "machines",
-    "login": "machines",
     "status": "none",
     "settings": "none",
     "destroy": "machines",
-    "release": "machines",
     "logs": "none",
     "cancel": "none",
     "mcp": "none",
@@ -61,6 +59,10 @@ WORKED_OUT = [
     (["host", "--json"], "none"),
     (["host", "nuc"], "fleet"),
     (["host", "nuc", "--remove"], "fleet"),
+    (["login"], "none"),
+    (["login", "--only", "claude"], "none"),
+    (["login", "alpha"], "machines"),
+    (["login", "alpha", "beta", "--only", "claude"], "machines"),
     (["vault"], "none"),
     (["vault", "alpha"], "none"),
     (["vault", "alpha", "--remove"], "none"),
@@ -68,13 +70,13 @@ WORKED_OUT = [
     (["vault", "--rotate"], "fleet"),
 ]
 
-# A lock held by a process of the test's under store.locked, as a write of the fleet's files holds it, until the test
-# closes standard input.
+# A file's short lock held by a process of the test's, as a write of the fleet's files holds it, until the test closes
+# standard input.
 LOCKED = r"""
 import sys
 sys.path.insert(0, sys.argv[1])
-from claude_vm import store
-with store.locked(sys.argv[2]):
+from claude_vm.runs import locks
+with locks.short(sys.argv[3], sys.argv[2]):
     print("locked", flush=True)
     sys.stdin.read()
 """
@@ -128,7 +130,7 @@ def test_every_verb_s_column_is_one_of_four_and_every_words_row_has_its_function
     assert lock_sets.KINDS == locks.KINDS == ("machines", "fleet", "none")
     assert all(verb.locks in words.LOCKS for verb in VERBS.values())
     by_words = {name for name, verb in VERBS.items() if verb.locks == lock_sets.WORDS}
-    assert by_words == set(lock_sets.BY_WORDS) == {"deploy", "host", "vault"}
+    assert by_words == set(lock_sets.BY_WORDS) == {"deploy", "host", "vault", "login"}
     for name, function in lock_sets.BY_WORDS.items():
         assert function is getattr(lock_sets, name) and function.__doc__, name
     # Every verb of WORKED_OUT is one whose column says words, and each comes to each of its kinds somewhere.
@@ -236,7 +238,7 @@ def test_a_verb_whose_run_is_no_job_is_refused_by_runs_run_before_anything_is_ma
     assert not (state / paths.JOBS).exists()
 
 
-def test_settings_writes_and_a_vault_s_put_take_no_lock_of_a_run_and_wait_on_store_locked(home, start, state) -> None:
+def test_settings_writes_and_a_vault_s_put_take_no_lock_of_a_run_and_wait_on_a_short_lock(home, start, state) -> None:
     for typed in (
         ["settings", "vm_cores", "--value=4"],
         ["settings", "vm_cores", "--reset"],
@@ -244,18 +246,18 @@ def test_settings_writes_and_a_vault_s_put_take_no_lock_of_a_run_and_wait_on_sto
         ["vault", "alpha", "--remove"],
     ):
         assert lock_sets.locks_for(typed[0], _handed(typed)) == lock_sets.NONE, typed
-    # A run of the whole fleet holds the fleet's lock exclusively: a write under store.locked goes on beside it.
+    # A run of the whole fleet holds the fleet's lock exclusively: a write under its short lock goes on beside it.
     whole = start("whole", kind="fleet", command="aw init", steps=[{}])
     assert whole.first("taken")["locks"] == ["fleet:exclusive"]
     fleet = paths.fleet_dir(paths.home(REPO))
     fleet.mkdir(mode=0o700, parents=True, exist_ok=True)
     written = fleet / "written"
-    with store.locked(written):
+    with locks.short(state, written):
         store.replace(written, "vm_cores: 4\n", 0o600)
     assert written.read_text() == "vm_cores: 4\n"
     # Two such writes wait for each other: the second goes on once the first has let go.
     holder = subprocess.Popen(
-        [sys.executable, "-I", "-c", LOCKED, str(LIB), str(written)],
+        [sys.executable, "-I", "-c", LOCKED, str(LIB), str(written), str(state)],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
@@ -264,7 +266,7 @@ def test_settings_writes_and_a_vault_s_put_take_no_lock_of_a_run_and_wait_on_sto
     entered = threading.Event()
 
     def second() -> None:
-        with store.locked(written):
+        with locks.short(state, written):
             entered.set()
 
     try:

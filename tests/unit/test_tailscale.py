@@ -587,7 +587,7 @@ def test_a_node_with_no_key_is_left_for_the_web_login(configured):
     assert _ups(_calls(root, "fresh-no-key")) == []
     assert _said(first)["fresh-no-key"] == (
         "fresh-no-key: Tailscale is installed but not signed in. just login fresh-no-key --only tailscale"
-        " signs it in from your browser; vault_tailscale_auth_key joins it on the next just deploy --only configure."
+        " signs it in from your browser."
     )
     assert _said(first)["fresh-no-key-deploy"] == (
         "fresh-no-key-deploy: Tailscale is installed; just deploy signs it in next, in this run."

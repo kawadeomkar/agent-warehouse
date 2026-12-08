@@ -19,7 +19,7 @@ from typing import Any, Final
 # The roles a golden template carries, each through its `image` entry point.
 BAKED: Final = ("common", "dev_tools", "claude_code")
 # The scrub the build runs on the image: in the digest, so a scrub made safer makes a new golden rather than leave the
-# old ones selectable until they age out.
+# old ones selectable for the rest of their life.
 SCRUB: Final = ("playbooks/tasks/golden_generalize.yml",)
 
 # A secret shorter than this is no secret worth the name: the example vault leaves values empty.
@@ -29,9 +29,11 @@ _REPO: Final = Path(__file__).resolve().parents[2]
 _INCLUDES: Final = ("ansible.builtin.include_tasks", "ansible.builtin.import_tasks")
 _SOURCES: Final = {"ansible.builtin.template": "templates", "ansible.builtin.copy": "files"}
 _FILE_LOOKUP: Final = re.compile(r"""lookup\(\s*['"]ansible\.builtin\.file['"]\s*,\s*['"]([^'"{}]+)['"]\s*\)""")
+# A task as YAML's safe loader reads it from a role's file: each key's value read where the walk uses it (§7.13).
+type Task = dict[str, Any]
 
 
-def tasks(items: Iterable[dict] | None) -> Iterator[dict]:
+def tasks(items: Iterable[Task] | None) -> Iterator[Task]:
     """Every task of a task list, those inside a block's block, rescue and always included."""
     for task in items or ():
         yield task
@@ -39,7 +41,7 @@ def tasks(items: Iterable[dict] | None) -> Iterator[dict]:
             yield from tasks(task.get(part))
 
 
-def _included(task: dict) -> str | None:
+def _included(task: Task) -> str | None:
     for key in _INCLUDES:
         if key in task:
             value = task[key]

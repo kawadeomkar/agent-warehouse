@@ -24,7 +24,7 @@ Installs Tailscale from its apt repository, joins the tailnet with tailscale_aut
 | `tailscale_joined_tag` | str | `agent-warehouse-tailscale` | The tag in Proxmox that records a VM's join, named as the one to remove for one more join with the key; wired from claude_vm_tailscale_tag (&lt;ownership tag&gt;-tailscale). |
 | `tailscale_api_auth_method` | str | `auto` | How the device is deleted from the tailnet through Tailscale's API, on this machine. auto uses whichever credential is set, tailscale_api_token first, and is none when neither is; none leaves the device there, logged out, and names it; token uses tailscale_api_token; oauth exchanges tailscale_oauth_client_id and tailscale_oauth_client_secret, a client with the devices:core scope, for an access token. One of `auto`, `none`, `token`, `oauth`. |
 | `tailscale_api_token` | str | `""` | An API access token (tskey-api-...), used under tailscale_api_auth_method auto or token. A secret: never logged. Set through `vault_tailscale_api_token` in vault.yml. |
-| `tailscale_oauth_client_id` | str | `""` | An OAuth client's ID, used under tailscale_api_auth_method auto or oauth. Set through `vault_tailscale_oauth_client_id` in vault.yml. |
+| `tailscale_oauth_client_id` | str | `""` | An OAuth client's ID, used under tailscale_api_auth_method auto or oauth. |
 | `tailscale_oauth_client_secret` | str | `""` | That client's secret (tskey-client-...), used under tailscale_api_auth_method auto or oauth. A secret: never logged. Set through `vault_tailscale_oauth_client_secret` in vault.yml. |
 | `tailscale_api_url` | str | `https://api.tailscale.com` | Tailscale's API. Tests point it at a stand-in. |
 | `tailscale_hostname` | str | computed | The machine name asked for. One DNS label - letters, digits and hyphens, at most 63, not starting or ending with a hyphen - which Tailscale requires. Defaults to the VM's name made one. |
@@ -59,6 +59,18 @@ With tailscale_login_interactive, or the answer to the question tailscale_login_
 | `tailscale_joined_tag` | str | `agent-warehouse-tailscale` | The tag in Proxmox that records a VM's join, which the report names. |
 
 Also takes, as described under `main`: `tailscale_enabled`, `tailscale_wanted`, `tailscale_off_setting`, `tailscale_login_timeout`, `tailscale_login_desktop`, `tailscale_login_server`, `tailscale_advertise_tags`, `tailscale_marker_dir`, `tailscale_host_flag`.
+
+## Entry point `system`
+
+**Install Tailscale where it is the VPN, and nothing more**
+
+Reads what is installed and who installed it, and installs Tailscale from its apt repository where it is the VPN and no Tailscale is there or the one there is this role's. The join, the settings and the report are the new engine's own, its layer 2. With tailscale_wanted false it changes nothing.
+
+| Variable | Type | Default | Description |
+|---|---|---|---|
+| `tailscale_wanted` | bool | same as `tailscale_enabled` | Whether Tailscale is the VPN; wired from the vpn setting (tailscale). Set through `tailscale_enabled` in local.yml. |
+
+Also takes, as described under `main`: `tailscale_upload_logs`, `tailscale_daemon_flags`, `tailscale_marker_dir`.
 
 ## Entry point `release`
 
@@ -136,7 +148,7 @@ Set in `roles/tailscale/vars/main.yml`. These are not settings: Ansible ranks a 
 | `tailscale_web_page` | The page this attempt's `up` made, as tailscaled reports it - the VM's to choose, so it is opened on this machine only when it is Tailscale's own sign-in page, or one under tailscale_login_server: a path on that server (however its address ends, `/` or not), in the characters a control server's page uses - Headscale's /register/&lt;id&gt;, an older one's /register/nodekey:&lt;hex&gt;, a query. | <code>{{ ((tailscale_web_state.stdout &#124; from_json).AuthURL &#124; default('')) if (tailscale_web_state.rc &#124; default(1)) == 0 else '' }}</code> |
 | `tailscale_web_page_trusted` |  | <code>{{ (tailscale_web_page is match('https://login[.]tailscale[.]com/a/[0-9a-f]+\Z')) if tailscale_login_server &#124; length == 0 else (tailscale_web_page is match((tailscale_login_server &#124; regex_replace('/+$', '') &#124; regex_escape) ~ '/[A-Za-z0-9/_:.?=&amp;%-]+\Z')) }}</code> |
 | `tailscale_node_id_pattern` | A node's stable ID as Tailscale gives it: letters and digits, and nothing after them - \Z, since $ lets a trailing newline through. | `^[A-Za-z0-9]+\Z` |
-| `tailscale_api_credential` | The credential a device is deleted with: tailscale_api_auth_method, or under auto whatever the vault holds - the API access token first, since it can delete every device this project makes, where an OAuth client reaches only those with its tags; else the OAuth client, even half of one, so that a missing half is said rather than ignored; else none. | <code>{{ tailscale_api_auth_method if tailscale_api_auth_method != 'auto' else 'token' if tailscale_api_token &#124; length > 0 else 'oauth' if (tailscale_oauth_client_id &#124; length > 0 or tailscale_oauth_client_secret &#124; length > 0) else 'none' }}</code> |
+| `tailscale_api_credential` | The credential a device is deleted with: tailscale_api_auth_method, or under auto whatever is set - the API access token first, since it can delete every device this project makes, where an OAuth client reaches only those with its tags; else the OAuth client, even half of one, so that a missing half is said rather than ignored; else none. | <code>{{ tailscale_api_auth_method if tailscale_api_auth_method != 'auto' else 'token' if tailscale_api_token &#124; length > 0 else 'oauth' if (tailscale_oauth_client_id &#124; length > 0 or tailscale_oauth_client_secret &#124; length > 0) else 'none' }}</code> |
 | `tailscale_api_oauth_whole` | Both halves of the OAuth client: only then is it sent to Tailscale. | <code>{{ tailscale_oauth_client_id &#124; length > 0 and tailscale_oauth_client_secret &#124; length > 0 }}</code> |
 | `tailscale_api_bearer` | The bearer the device's deletion is made with: the API access token, or the one-hour token the OAuth client was exchanged for. | <code>{{ tailscale_api_token if tailscale_api_credential == 'token' else ((tailscale_api_oauth.json &#124; default({}, true)).access_token &#124; default('', true)) if tailscale_api_credential == 'oauth' else '' }}</code> |
 | `tailscale_api_device` | The device the API has under that ID, and its name's first label: the MagicDNS name, &lt;machine name&gt;.&lt;tailnet&gt;. | <code>{{ (tailscale_api_lookup.json &#124; default({}, true)) if (tailscale_api_lookup.status &#124; default(0)) == 200 else {} }}</code> |
@@ -546,6 +558,30 @@ classDef rescue stroke:#665352,stroke-width:2px;
   state___Read_Tailscale_s_state_once_it_has_settled0-->|Task| state___Fail_when_the_tailscaled_this_role_started_does_not_answer1[state   fail when the tailscaled this role started<br>does not answer<br>When: **tailscale ours   bool and not ansible check mode<br>and not  tailscale check without package   bool**]:::task
   state___Fail_when_the_tailscaled_this_role_started_does_not_answer1-->|Task| state___Read_the_settings_of_a_running_node2[state   read the settings of a running node<br>When: **tailscale backend     running**]:::task
   state___Read_the_settings_of_a_running_node2-->End
+```
+
+### `system.yml` - entry point `system`
+
+| Task | Module | When |
+|---|---|---|
+| Read what is installed, and who installed it | `ansible.builtin.include_tasks` |  |
+| Install Tailscale where it is the VPN, and this role installed it or nothing has | `ansible.builtin.include_tasks` | <code>tailscale_wanted &#124; bool and tailscale_ours &#124; bool</code> |
+
+```mermaid
+flowchart TD
+Start
+classDef block stroke:#3498db,stroke-width:2px;
+classDef task stroke:#4b76bb,stroke-width:2px;
+classDef includeTasks stroke:#16a085,stroke-width:2px;
+classDef importTasks stroke:#34495e,stroke-width:2px;
+classDef includeRole stroke:#2980b9,stroke-width:2px;
+classDef importRole stroke:#699ba7,stroke-width:2px;
+classDef includeVars stroke:#8e44ad,stroke-width:2px;
+classDef rescue stroke:#665352,stroke-width:2px;
+
+  Start-->|Include task| system___Read_what_is_installed__and_who_installed_it_ownership_yml_0[system   read what is installed  and who installed<br>it<br>include_task: ownership yml]:::includeTasks
+  system___Read_what_is_installed__and_who_installed_it_ownership_yml_0-->|Include task| system___Install_Tailscale_where_it_is_the_VPN__and_this_role_installed_it_or_nothing_has_install_yml_1[system   install tailscale where it is the vpn <br>and this role installed it or nothing has<br>When: **tailscale wanted   bool and tailscale ours   bool**<br>include_task: install yml]:::includeTasks
+  system___Install_Tailscale_where_it_is_the_VPN__and_this_role_installed_it_or_nothing_has_install_yml_1-->End
 ```
 
 ### `unmanaged.yml`

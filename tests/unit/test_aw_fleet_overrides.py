@@ -21,14 +21,17 @@ import hashlib
 import os
 import re
 import stat
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 import yaml
 from harness import REPO
 from test_aw_fleet_paths import FLEET_HOME_LINES, FLEET_HOME_REFUSED
+from test_aw_keys import NEW_ENGINE
 
-from claude_vm.fleet import overrides, paths, registry
+from claude_vm.fleet import overrides, paths, registry, secrets
 from claude_vm.fleet.overrides import Refused, Value
 from claude_vm.hosts.kinds import KINDS
 from claude_vm.secret import Secret
@@ -49,7 +52,14 @@ REPLACES = {
     " through it, the ciphertext alone",
     "lib/claude_vm/fleet/hosts.py": "a host's host.yml and its anchor, by write alone, through _commit"
     " (tests/unit/test_aw_fleet_host_writer.py holds that)",
+    "lib/claude_vm/fleet/settings_verb.py": "settings edit's document, in a folder of its own that tempfile makes and"
+    " takes out, never a file of the fleet's: what it changes is written by overrides.set and overrides.unset",
+    "lib/claude_vm/fleet/vaultkey.py": "the vault's key file, which a rotation's vault-key.new is renamed over by"
+    " _renamed alone, under the vault's short lock, once the vault is sealed to it"
+    " (tests/unit/test_aw_fleet_vaultkey.py)",
 }
+# An age key made up, spelt as no scan of the repository takes for one.
+AGE_KEY = secrets.KEY_START + "Q" * 58
 # A proxy's user and password, made up, which no refusal may say; and the sentence network_proxy is refused in for them.
 PROXY_USER = "proxyuser"
 PROXY_PASSWORD = "made-up-made-up-0000"
@@ -430,8 +440,8 @@ def test_a_file_that_is_not_text_or_too_large_is_refused(home) -> None:
 DEEP = 400
 # What YAML's safe reader cannot make a value of, each a Python error of its own, which may say the value, with the line
 # its refusal names (None where YAML knows none): an integer, a float, a boolean and a date of a tag's that are none, a
-# plain date that is none, alone and in a list, a number past Python's limit of digits, one in hexadecimal that is read
-# past it and that nothing could write back, and a mapping and a list nested past Python's recursion.
+# plain date that is none, alone and in a list, a number past Python's limit of digits, one in hexadecimal tagged an
+# integer, which a file's integer, decimal alone, is not, and a mapping and a list nested past Python's recursion.
 CANNOT_BE_MADE = [
     pytest.param("vm_cores: !!int abc\n", 1, id="int"),
     pytest.param("vm_cores: !!float abc\n", 1, id="float"),
@@ -440,7 +450,7 @@ CANNOT_BE_MADE = [
     pytest.param("vm_user: dev\ngit_user_name: 2026-02-30\n", 2, id="a plain date"),
     pytest.param("vm_extra_packages:\n  - jq\n  - 2026-02-30\n", 3, id="a date in a list"),
     pytest.param(f"vm_cores: {'9' * 5000}\n", 1, id="5000 digits"),
-    pytest.param(f"vm_cores: 0x{'f' * 4000}\n", 1, id="4000 hexadecimal digits"),
+    pytest.param(f"vm_cores: !!int 0x{'f' * 4000}\n", 1, id="4000 hexadecimal digits"),
     pytest.param(
         "claude_code_settings:\n" + "".join(f"{'  ' * level}a:\n" for level in range(1, DEEP)) + f"{'  ' * DEEP}b: 1\n",
         None,
@@ -576,6 +586,121 @@ def test_a_default_worked_out_from_another_row_follows_that_row_s_value(home) ->
     assert overrides.resolve(where, None)["vm_ssh_public_keys"].value == ["ssh-ed25519 AAAAC3Nza you@here"]
 
 
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("vault_key_file", 1),
+        ("vault_key_file", None),
+        ("vault_key_command", "a-command"),
+        ("vault_key_command", ["a", 1]),
+        ("vault_key_command", {"a": "b"}),
+    ],
+)
+def test_the_vault_key_s_two_settings_are_read_typed_through_one_reader(name: str, value: object) -> None:
+    """vault_key is the one reader of the two settings vaultkey.open takes, engine/'s and fleet/'s alike: resolve holds
+    each to its row's type first, so a file or --set never reaches its refusal, and a value of another type is refused
+    in one sentence, never handed on as an object."""
+    where = _where()
+    found = overrides.resolve(where, None)
+    assert overrides.vault_key(found) == (str(paths.key_file(where)), [])
+    run = overrides.run_values(["vault_key_command=pass"], secrets=())
+    assert overrides.vault_key(overrides.resolve(where, None, run))[1] == ["pass"]
+    with pytest.raises(Refused, match=r"\Avault_key_file takes a path and vault_key_command a list of words\Z"):
+        overrides.vault_key({**found, name: Value(name, value, "fleet")})
+
+
+KEY_SETTINGS = ("vault_key_file", "vault_key_command")
+KEY_READERS = {
+    "lib/claude_vm/fleet/overrides.py": "vault_key, the one reader",
+}
+
+
+def _key_names(source: str) -> set[str]:
+    """Each name source binds to vault_key_file or vault_key_command, plainly or annotated, a variable or an
+    attribute."""
+    names = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Assign | ast.AnnAssign) and isinstance(node.value, ast.Constant):
+            if node.value.value in KEY_SETTINGS:
+                for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                    if isinstance(target, ast.Name | ast.Attribute):
+                        names.add(target.id if isinstance(target, ast.Name) else target.attr)
+    return names
+
+
+def _key_reads(source: str, named: set[str] | frozenset[str] = frozenset()) -> list[tuple[str, int]]:
+    """Each read of vault_key_file or vault_key_command out of a mapping in source, with the function it is in (''
+    outside one) and its line: a subscript or a .get by the setting's name, or by a name bound to it here or in
+    named."""
+    names = named | _key_names(source)
+
+    def naming(node: ast.AST) -> bool:
+        if isinstance(node, ast.Constant):
+            return node.value in KEY_SETTINGS
+        return (isinstance(node, ast.Name) and node.id in names) or (
+            isinstance(node, ast.Attribute) and node.attr in names
+        )
+
+    found: list[tuple[str, int]] = []
+
+    def visit(node: ast.AST, function: str) -> None:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            function = node.name
+        if (isinstance(node, ast.Subscript) and naming(node.slice)) or (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "get"
+            and node.args
+            and naming(node.args[0])
+        ):
+            found.append((function, node.lineno))
+        for child in ast.iter_child_nodes(node):
+            visit(child, function)
+
+    visit(ast.parse(source), "")
+    return found
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        ('values["vault_key_file"].value\n', [("", 1)]),
+        ('def f(values):\n    return values.get("vault_key_command")\n', [("f", 2)]),
+        ('KEY = "vault_key_file"\nvalues[KEY]\n', [("", 2)]),
+        ('KEY: str = "vault_key_command"\ndef f(v):\n    return v.get(KEY, None)\n', [("f", 3)]),
+        (
+            'class C:\n    key = "vault_key_file"\n    def f(self, v):\n        return v[self.key]\n',
+            [("f", 4)],
+        ),
+        (
+            "def f(values):\n"
+            '    key_file, key_command = values["vault_key_file"].value, values["vault_key_command"].value\n'
+            "    assert isinstance(key_file, str) and isinstance(key_command, (list, tuple))\n",
+            [("f", 2), ("f", 2)],
+        ),
+        ("def f(v):\n    return v[overrides.KEY_FILE]\n", [("f", 2)]),
+        ('asked.vault_key_file\nLine("mcp", {"vault_key_file": x})\nrow("vault_key_command")\n', []),
+        ('values["vm_user"].value\nvalues.get("vault_key")\nKEY = "vault_key_file"\n', []),
+    ],
+)
+def test_the_scan_for_a_read_of_the_vault_key_s_settings_sees_each_way_to_name_one(source: str, found: list) -> None:
+    assert _key_reads(source, frozenset({"KEY_FILE"})) == found
+
+
+def test_no_module_of_the_new_engine_but_overrides_reads_the_vault_key_s_two_settings() -> None:
+    """Review 199, 1: the gate refuses a raw .value handed to vaultkey.open, but not one narrowed by an assert, which
+    checks less than vault_key does; so the one reader is held by name. An exception is taken off when its read goes."""
+    sources = {
+        str(path.relative_to(REPO)): path.read_text()
+        for package in NEW_ENGINE
+        for path in sorted((REPO / "lib" / "claude_vm" / package).rglob("*.py"))
+    }
+    named = {name for source in sources.values() for name in _key_names(source)}
+    found = {path: reads for path, source in sources.items() if (reads := _key_reads(source, named))}
+    assert sorted(found) == sorted(KEY_READERS), "read the two settings through overrides.vault_key"
+    assert {function for function, _ in found["lib/claude_vm/fleet/overrides.py"]} == {"vault_key"}
+
+
 def test_resolve_refuses_a_value_for_one_run_no_row_takes() -> None:
     where = _where()
     with pytest.raises(Refused, match="no setting's name"):
@@ -644,6 +769,26 @@ def test_set_refuses_a_value_that_holds_a_secret_the_vault_holds_and_never_says_
     assert overrides.run_values([text], secrets=[Secret(""), Secret("made-up-made-up-0000")])
 
 
+@pytest.mark.parametrize("key", [AGE_KEY, AGE_KEY.lower()])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "vm_searchdomain={key}",
+        "github_projects=[mine]  # {key}",
+        'vm_extra_packages=["\\x{first:x}{rest}"]',
+    ],
+)
+def test_set_refuses_a_value_that_holds_a_whole_age_key_and_never_says_it(text: str, key: str) -> None:
+    """Proxmox keeps a searchdomain, and the run's record every value: whoever reads either would open the vault."""
+    with pytest.raises(Refused) as refused:
+        overrides.run_values([text.format(key=key, first=ord(key[0]), rest=key[1:])], secrets=())
+    name = text.partition("=")[0]
+    assert str(refused.value) == (
+        f"that value of {name} holds an age key, as the vault's own is, which the run's record would keep: not used"
+    )
+    assert overrides.run_values(["vm_searchdomain=age-secret-key-1.example"], secrets=())
+
+
 def test_every_caller_of_run_values_names_the_vault_s_secrets() -> None:
     with pytest.raises(TypeError):
         overrides.run_values(["vm_cores=2"])  # type: ignore[call-arg]
@@ -675,7 +820,9 @@ A_LIST_NOT_YAML = (
         pytest.param(f"claude_ssh_options={{a: !!timestamp {TYPED}}}", A_MAPPING_NOT_YAML, id="timestamp"),
         pytest.param("vm_extra_packages=[jq, 2026-02-30]", A_LIST_NOT_YAML, id="a plain date"),
         pytest.param(f"claude_ssh_options={{a: {'9' * 5000}}}", A_MAPPING_NOT_YAML, id="5000 digits in a mapping"),
-        pytest.param(f"claude_ssh_options={{a: 0x{'f' * 4000}}}", A_MAPPING_NOT_YAML, id="4000 hexadecimal digits"),
+        pytest.param(
+            f"claude_ssh_options={{a: !!int 0x{'f' * 4000}}}", A_MAPPING_NOT_YAML, id="4000 hexadecimal digits"
+        ),
         pytest.param(
             f"vm_cores={'9' * 5000}", "vm_cores takes a whole number: the value given is not one", id="5000 digits"
         ),
@@ -789,10 +936,10 @@ def test_a_new_file_is_made_private_in_private_folders(aw_home) -> None:
     for file in (_fleet_file(where), _client_file(where)):
         assert stat.S_IMODE(file.stat().st_mode) == paths.FILE_MODE, file
     assert yaml.safe_load(_fleet_file(where).read_text()) == {"vm_cores": 4}
-    # A value outside ASCII is written as YAML's escape, whatever the locale.
+    # A value outside ASCII is written in UTF-8 as it is, whatever the locale.
     digest = overrides.read(where, None).fleet.digest
     overrides.set(where, "git_user_name", "Zoë", None, digest)
-    assert _fleet_file(where).read_bytes().isascii()
+    assert "Zoë".encode() in _fleet_file(where).read_bytes()
     assert overrides.resolve(where, None)["git_user_name"].value == "Zoë"
 
 
@@ -945,7 +1092,7 @@ def test_the_scan_for_a_write_sees_each_way_to_name_one(source: str, found: list
     assert _writes(source) == found
 
 
-def test_nothing_in_fleet_writes_a_file_but_through_set_unset_and_set_current() -> None:
+def test_nothing_in_fleet_writes_a_file_but_through_set_unset_set_many_and_set_current() -> None:
     written = {}
     for path in sorted(FLEET.rglob("*.py")):
         writes = _writes(path.read_text())
@@ -955,7 +1102,7 @@ def test_nothing_in_fleet_writes_a_file_but_through_set_unset_and_set_current() 
     assert all(REPLACES.values())
     # In files.py, only write replaces a file.
     assert written["lib/claude_vm/fleet/files.py"] == [("write", "store.replace")]
-    # In overrides.py, only _write replaces a file, and only set, unset and set_current call _write.
+    # In overrides.py, only _write replaces a file, and only set, unset, set_many and set_current call _write.
     assert written["lib/claude_vm/fleet/overrides.py"] == [("_write", "store.replace")]
     tree = ast.parse((FLEET / "overrides.py").read_text())
     callers = sorted(
@@ -965,7 +1112,7 @@ def test_nothing_in_fleet_writes_a_file_but_through_set_unset_and_set_current() 
         for node in ast.walk(function)
         if isinstance(node, ast.Name) and node.id == "_write" and function.name != "_write"
     )
-    assert callers == ["set", "set_current", "unset"]
+    assert callers == ["set", "set_current", "set_many", "unset"]
 
 
 # ---------------------------------------------------------------- review 12 ----
@@ -1097,6 +1244,10 @@ def test_a_proxy_s_user_and_password_still_reach_the_transport_as_a_secret_from_
         ("run_forks", "-3", "run_forks takes a whole number of at least 1"),
         ("github_username", "some one", "github_username takes a GitHub account's name"),
         ("github_username", "some_one", "github_username takes a GitHub account's name"),
+        # A pool Proxmox makes none by (card E5's landing): from a digit, nested, with a space.
+        ("proxmox_pool", "1fleet", "proxmox_pool takes a pool's name"),
+        ("proxmox_pool", "fleet/aw", "proxmox_pool takes a pool's name"),
+        ("proxmox_pool", "aw fleet", "proxmox_pool takes a pool's name"),
     ],
 )
 def test_a_row_held_to_more_than_its_type_refuses_what_its_reader_could_not_use(home, name, text, said) -> None:
@@ -1105,11 +1256,13 @@ def test_a_row_held_to_more_than_its_type_refuses_what_its_reader_could_not_use(
     with pytest.raises(Refused, match=re.escape(said)):
         overrides.run_values([f"{name}={text}"], secrets=())
     where = _where()
-    file = _client_file(where) if registry.row(name).home == "client" else _fleet_file(where)
+    file = {"client": _client_file(where), "host": _host_file(where, "lab")}.get(
+        registry.row(name).home, _fleet_file(where)
+    )
     # In a file, as YAML reads the same text: a string, or the integer.
     _put(file, yaml.safe_dump({name: yaml.safe_load(text)}))
     with pytest.raises(Refused, match=f"line 1: {re.escape(said)}"):
-        overrides.read(where, None)
+        overrides.read(where, "lab")
 
 
 def test_the_rows_held_to_more_take_what_their_readers_use() -> None:
@@ -1118,3 +1271,90 @@ def test_the_rows_held_to_more_take_what_their_readers_use() -> None:
     assert overrides.typed(registry.row("run_forks"), "1") == 1
     assert overrides.typed(registry.row("github_username"), "octo-cat") == "octo-cat"
     assert overrides.typed(registry.row("github_username"), "") == ""
+    for pool in ("", "aw-fleet", "dev.vms_1"):
+        assert overrides.typed(registry.row("proxmox_pool"), pool) == pool
+
+
+# ---------------------------------------------------------------- a file read as typed, written in UTF-8 ----
+
+
+@pytest.mark.parametrize(("text", "value"), [("0777", 777), ("012", 12), ("+12", 12), ("7", 7)])
+def test_a_file_s_integer_is_yaml_1_2_s_in_decimal_as_typed_text_is(text: str, value: int) -> None:
+    # PyYAML's safe loader is YAML 1.1's, which reads 0777 as 511: a file and the same text typed are one value.
+    where = _where()
+    _put(_fleet_file(where), f"vm_cores: {text}\n")
+    assert overrides.resolve(where, None)["vm_cores"] == Value("vm_cores", value, "fleet")
+    assert overrides.typed(registry.row("vm_cores"), text) == value
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["0x10", "0o17", "0b11", "1_000", "1:30", "!!int 0x10", "!!int 1_000", "!!int ' 12'", "!!int '\u0661\u0662'"],
+)
+def test_a_file_s_integer_in_another_form_of_yaml_1_1_s_is_refused_for_an_int_row(text: str) -> None:
+    where = _where()
+    path = _put(_fleet_file(where), f"vm_cores: {text}\n")
+    with pytest.raises(Refused) as refused:
+        overrides.resolve(where, None)
+    assert str(path) in str(refused.value) and text.split()[-1] not in str(refused.value)
+    with pytest.raises(Refused):
+        overrides.typed(registry.row("vm_cores"), text)
+
+
+# A write of a name outside ASCII, by a Python of its own whose locale is C, with no UTF-8 mode: its encoding is ASCII.
+IN_THE_C_LOCALE = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from claude_vm.fleet import overrides, paths
+overrides.set(paths.home(sys.argv[2]), "git_user_name", "Zo\\u00eb \\u00c5ngstr\\u00f6m", None, overrides.MISSING)
+"""
+
+
+def test_a_write_is_utf_8_whatever_the_locale_s_encoding() -> None:
+    environ = {**os.environ, "LC_ALL": "C", "LANG": "C", "PYTHONUTF8": "0"}
+    environ.pop("PYTHONIOENCODING", None)
+    argv = [sys.executable, "-X", "utf8=0", "-c", IN_THE_C_LOCALE, str(REPO / "lib"), str(REPO)]
+    ran = subprocess.run(argv, env=environ, capture_output=True, text=True, timeout=60)
+    assert ran.returncode == 0, ran.stderr
+    where = _where()
+    data = _fleet_file(where).read_bytes()
+    assert "Zoë Ångström".encode() in data and b"\\x" not in data and b"\\u" not in data
+    assert overrides.resolve(where, None)["git_user_name"].value == "Zoë Ångström"
+
+
+def test_a_scratch_file_a_killed_write_left_is_taken_out_by_the_next_write() -> None:
+    where = _where()
+    digest = overrides.set(where, "vm_cores", 3, None, overrides.MISSING)
+    folder = _fleet_file(where).parent
+    # A name mkstemp makes, as store.replace's scratch has one: eight characters of its alphabet.
+    left = _put(folder / ".settings.yml.k1ll3d_9.tmp", "vm_cores: 9\n")
+    kept = folder / ".settings.yml.afolder1.tmp"
+    kept.mkdir()
+    other = _put(folder / ".machines.yml.k1ll3d_9.tmp", "x\n")
+    # A person's own, of the glob's shape but not mkstemp's name.
+    own = [
+        _put(folder / f".settings.yml.{part}.tmp", "x\n") for part in ("backup", "my-copy1", "Backup12", "k1ll3d_99")
+    ]
+    overrides.set(where, "vm_cores", 4, None, digest)
+    assert not left.exists() and kept.is_dir() and other.exists()
+    assert all(each.exists() for each in own)
+    assert overrides.resolve(where, None)["vm_cores"].value == 4
+
+
+@pytest.mark.parametrize("kind", ["fifo", "link", "folder"])
+def test_a_settings_file_that_is_no_regular_file_is_refused_by_its_path_never_waited_on(tmp_path, kind: str) -> None:
+    where = _where()
+    path = _fleet_file(where)
+    path.parent.mkdir(parents=True)
+    if kind == "fifo":
+        os.mkfifo(path)
+    elif kind == "link":
+        _put(tmp_path / "elsewhere.yml", "vm_cores: 5\n")
+        path.symlink_to(tmp_path / "elsewhere.yml")
+    else:
+        path.mkdir()
+    with pytest.raises(Refused) as refused:
+        overrides.read(where, None)
+    said = str(refused.value)
+    assert said.startswith(str(path)) and ("link" in said if kind == "link" else "is not a file" in said), said
+    assert stat.S_ISREG(os.lstat(path).st_mode) is False

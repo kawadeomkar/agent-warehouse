@@ -15,13 +15,13 @@ recipe's script.
 The values are the verb's as the check takes them: by the field the handler receives them by, only what was given, a
 value option's a string, a flag's a boolean, the words a list where the verb takes several and a string where it takes
 one, or a list where the parser was given more than one; an empty string is no value given, as today's empty
-parameter is. The rules are today's rules between options (the justfile's, said before any check or tool), and the
-three argument checks of tools/check that are more than one pattern: host --for's names, split at its
-commas; --repos' 2000 characters; and --project's . and .., which its pattern takes. tools/check's other checks hold
-one value to what its pattern already holds, behind just's pattern, for the JSON the justfile's scripts join: they
-are the pattern's alone here, and no rule repeats a value's own pattern. What is not a rule between options is a habit
-(lib/claude_vm/cli/habits.py); a check that reads the fleet's files, the environment, the file system or a terminal is
-its verb's own, made where the verb is built.
+parameter is. The rules are today's rules between options (the justfile's, said before any check or tool), deploy.13,
+the new engine's own (a dry run takes no option that writes on a machine), and the three argument checks of tools/check
+that are more than one pattern: host --for's names, split at its commas; --repos' 2000 characters; and --project's .
+and .., which its pattern takes. tools/check's other checks hold one value to what its pattern already holds, behind
+just's pattern, for the JSON the justfile's scripts join: they are the pattern's alone here, and no rule repeats a
+value's own pattern. What is not a rule between options is a habit (lib/claude_vm/cli/habits.py); a check that reads
+the fleet's files, the environment, the file system or a terminal is its verb's own, made where the verb is built.
 
 Standard library only, words.py, patterns.py's `full`, the one way to hold a value to a pattern, and the printer,
 imported as a module, since the printer holds a line to the check that runs these rules (schema/__init__.py): every
@@ -155,6 +155,14 @@ def _check_stage(values: Values) -> Filled | None:
     return {"stage": stage} if _on(values, "check") and stage else None
 
 
+_WRITES_ON_A_MACHINE = (("take_over", "--take-over"), ("remove_key", "--remove-key"))
+
+
+def _check_writes(values: Values) -> Filled | None:
+    given = [option for field, option in _WRITES_ON_A_MACHINE if _on(values, field)]
+    return {"option": given[0]} if _on(values, "check") and given else None
+
+
 def _template_names(values: Values) -> Filled | None:
     return {} if _text(values, "only") == "template" and _words(values, "names") else None
 
@@ -183,14 +191,12 @@ def _window(values: Values, names: list[str]) -> Line:
 
 
 def _project_no_window(values: Values) -> Filled | None:
-    # The window --project names opens only at a whole deploy's end: --only, --check and --tags open none.
     project = _text(values, "project")
     narrowed = any(_on(values, field) for field in ("only", "check", "tags"))
     return {"one": _window(values, _words(values, "names"))} if project and narrowed else None
 
 
 def _project_many(values: Values) -> Filled | None:
-    # A deploy for several VMs opens no window, as today's says of the names joined by commas: the line names the first.
     project = _text(values, "project")
     names = ",".join(_words(values, "names")).split(",")
     return {"one": _window(values, names[:1])} if project and len(names) > 1 else None
@@ -258,6 +264,10 @@ def _settings_both(values: Values) -> Filled | None:
     return {} if _on(values, "reset") and _on(values, "value") else None
 
 
+def _settings_edit(values: Values) -> Filled | None:
+    return {} if _words(values, "name") == ["edit"] and _on(values, "json") else None
+
+
 def _host_json(values: Values) -> Filled | None:
     return {} if _on(values, "json") and _words(values, "name") else None
 
@@ -272,6 +282,24 @@ def _host_remove(values: Values) -> Filled | None:
 
 def _mcp_both(values: Values) -> Filled | None:
     return {} if _on(values, "remove") and _on(values, "show") else None
+
+
+def _vault_unnamed(values: Values) -> Filled | None:
+    return {} if (_on(values, "file") or _on(values, "remove")) and not _words(values, "name") else None
+
+
+def _vault_both(values: Values) -> Filled | None:
+    return {} if _on(values, "file") and _on(values, "remove") else None
+
+
+def _vault_list(values: Values) -> Filled | None:
+    listed = _on(values, "list")
+    return {} if listed and (_words(values, "name") or _on(values, "file") or _on(values, "remove")) else None
+
+
+def _vault_rotate(values: Values) -> Filled | None:
+    others = _words(values, "name") or any(_on(values, field) for field in ("file", "remove", "list"))
+    return {} if _on(values, "rotate") and others else None
 
 
 # The commands the rules' sentences name whatever the values.
@@ -325,6 +353,13 @@ _ALL: tuple[Rule, ...] = (
         ("deploy",),
         "error: --check is a dry run of configuration, which --only {stage} is not: {dry_run}",
         _check_stage,
+        {"dry_run": Line("deploy", {"check": True}, host_flag="")},
+    ),
+    Rule(
+        "deploy.13",
+        ("deploy",),
+        "error: --check is a dry run, which changes no machine, and {option} does: {dry_run}",
+        _check_writes,
         {"dry_run": Line("deploy", {"check": True}, host_flag="")},
     ),
     Rule(
@@ -406,6 +441,13 @@ _ALL: tuple[Rule, ...] = (
         _settings_both,
     ),
     Rule(
+        "settings.5",
+        ("settings",),
+        "error: {edit} opens the settings in your editor, which is no report: give it no --json",
+        _settings_edit,
+        {"edit": Line("settings", {"name": "edit"})},
+    ),
+    Rule(
         "destroy.1",
         ("destroy",),
         "error: --confirm answers for the VMs named beside it: {confirmed}",
@@ -451,6 +493,29 @@ _ALL: tuple[Rule, ...] = (
         ("mcp",),
         "error: --remove takes the server out and --show prints how it is added: one or the other",
         _mcp_both,
+    ),
+    Rule(
+        "vault.2",
+        ("vault",),
+        "error: --file and --remove act on the secret named beside them: {put} or {remove}",
+        _vault_unnamed,
+        {
+            "put": Line("vault", {"name": PLACEHOLDER, "file": PLACEHOLDER}, host_flag=""),
+            "remove": Line("vault", {"name": PLACEHOLDER, "remove": True}, host_flag=""),
+        },
+    ),
+    Rule(
+        "vault.3",
+        ("vault",),
+        "error: --file puts the secret named and --remove takes it out: one or the other",
+        _vault_both,
+    ),
+    Rule("vault.4", ("vault",), "error: --list lists every secret: give it no name, --file or --remove", _vault_list),
+    Rule(
+        "vault.5",
+        ("vault",),
+        "error: --rotate seals the whole vault to a new key: give it no name, --file, --remove or --list",
+        _vault_rotate,
     ),
     Rule(
         "check.names.1",

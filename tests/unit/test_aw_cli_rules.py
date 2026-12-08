@@ -5,39 +5,55 @@
 Every rule of rules.py is named by a verb of the table, and every code a verb names is a rule. Each refusal of a rule or
 a habit, and each of the parser's own, is run end to end, through the launcher, at a pseudo-terminal of its own where
 deploy's question is answered, and gives the status and the sentence written beside its words here; each case of a
-rule is refused by the rule its code names, and each of the parser's own is the sentence the parser gives in this
-process. --repos' 2000 characters are held at the bound, and host --for's names and each name the names habit splits a
-verb's words into are held to the one pattern of a VM's name, before any handler. The check gives the same answer to the
+rule is refused by the rule its code names, each case of a habit says that habit's sentence of habits.py, and each of
+the parser's own is the sentence the parser gives in this process. --repos' 2000 characters are held at the bound, and
+host --for's names and each name the names habit splits a verb's words into are held to the one pattern of a VM's
+name, before any handler. The check gives the same answer to the
 same values as words and as JSON, and refuses a JSON string where a number is wanted. deploy's question is asked as a
 menu at a pseudo-terminal opened through harness._at_a_pseudo_terminal, typed where the terminal cannot draw one, and
 refused with no terminal. No rule says back
-a value that may be a secret, and one it says back has met its pattern first. No file of the tree names the recorded
+a value that may be a secret, held over every case of a rule with each value of free text its verb takes typed as one,
+and one it says back has met its pattern first. No file of the tree names the recorded
 contract of v2.7.0's command line, which was taken out of the tree (H26).
 """
 
 from __future__ import annotations
 
+import collections
+import errno
 import io
 import json
 import os
+import pty
 import re
+import select
+import subprocess
 import sys
+import time
 from pathlib import Path
+from string import Formatter
 
+import harness
 import pytest
-from aw_kit import aw_at_a_terminal, on_path, run_aw, run_launcher
+from aw_kit import aw_at_a_terminal, ctrl_c_as_the_read_begins, on_path, run_aw, run_launcher
 from harness import REPO, repo_files, repo_texts
 
 from claude_vm.cli import before, dispatch, habits, parse
+from claude_vm.fleet import paths
 from claude_vm.schema import check as checks
 from claude_vm.schema import patterns, printer, rules
 from claude_vm.schema.patterns import full
 from claude_vm.schema.printer import said
-from claude_vm.schema.words import VERBS
+from claude_vm.schema.words import VERBOSE, VERBOSITY_MOST, VERBS
 
 DEPLOY = VERBS["deploy"]
+# How the dispatch refuses deploy, a verb that changes something, in a home with no fleet: the end of its line (the
+# folder before it is the test's own).
+NO_FLEET = " missing. Run: aw init"
 # A value a person may have typed where it does not belong: no sentence that need not say a value may say it.
 TYPED = "swordfish"
+# A key's fingerprint as ssh-keygen -l prints it, which deploy --remove-key takes.
+FINGERPRINT = "SHA256:" + "Ab0+" * 10 + "xyz"
 # A --repos value of 21 names, 2079 characters: each name its pattern takes, the whole past check.repos.2's 2000.
 LONG_REPOS = ",".join(["r" * 99] * 21)
 
@@ -85,13 +101,23 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
     "deploy.7-1": (
         ["deploy", "--tags=claude_code"],
         1,
-        "error: --tags on its own configures the VMs named beside it: aw deploy <name>... --tags claude_code, or every"
+        "error: --tags on its own configures the VMs named beside it: aw deploy --tags claude_code <name>..., or every"
         " VM this project created with aw deploy --only configure --tags claude_code",
     ),
     "deploy.8-1": (
         ["deploy", "--check", "--only=configure"],
         1,
         "error: --check is a dry run of configuration, which --only configure is not: aw deploy --check",
+    ),
+    "deploy.13-1": (
+        ["deploy", "--check", "--take-over", "alpha"],
+        1,
+        "error: --check is a dry run, which changes no machine, and --take-over does: aw deploy --check",
+    ),
+    "deploy.13-2": (
+        ["deploy", "--check", f"--remove-key={FINGERPRINT}", "alpha"],
+        1,
+        "error: --check is a dry run, which changes no machine, and --remove-key does: aw deploy --check",
     ),
     "deploy.9-1": (
         ["deploy", "--only=template", "alpha"],
@@ -157,6 +183,11 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
         1,
         "error: --value sets a value and --reset takes one out: one or the other",
     ),
+    "settings.5-1": (
+        ["settings", "edit", "--json"],
+        1,
+        "error: aw settings edit opens the settings in your editor, which is no report: give it no --json",
+    ),
     "destroy.1-1": (
         ["destroy", "--confirm=alpha"],
         1,
@@ -177,7 +208,28 @@ REFUSALS: dict[str, tuple[list[str], int, str]] = {
     "host.4-1": (
         ["host", "--remove"],
         1,
-        "error: --remove deletes the host named beside it: aw host <name> --remove",
+        "error: --remove deletes the host named beside it: aw host --remove <name>",
+    ),
+    "vault.2-1": (
+        ["vault", "--remove"],
+        1,
+        "error: --file and --remove act on the secret named beside them: aw vault <name> --file <file> or aw vault"
+        " --remove <name>",
+    ),
+    "vault.3-1": (
+        ["vault", "github_token", "--file=~/secrets/token", "--remove"],
+        1,
+        "error: --file puts the secret named and --remove takes it out: one or the other",
+    ),
+    "vault.4-1": (
+        ["vault", "--list", "github_token"],
+        1,
+        "error: --list lists every secret: give it no name, --file or --remove",
+    ),
+    "vault.5-1": (
+        ["vault", "github_token", "--rotate"],
+        1,
+        "error: --rotate seals the whole vault to a new key: give it no name, --file, --remove or --list",
     ),
     "mcp.1-1": (["mcp", "extra"], 1, "error: aw mcp takes only its options (aw help mcp), and nothing after them"),
     "mcp.2-1": (
@@ -234,6 +286,15 @@ PARSER_REFUSALS: dict[str, tuple[list[str], int, str]] = {
     ),
     "repeated-option-1": (["deploy", "--cores=8", "--cores=4", "alpha"], 1, f"error: {AW} deploy takes --cores once"),
     "repeated-option-2": (["deploy", "--check", "--check"], 1, f"error: {AW} deploy takes --check once"),
+    # -v past the five its help says (X24 F6).
+    "counted-1": (["deploy", "alpha", "-vvvvvv"], 1, f"error: {AW} deploy takes -v at most 5 times (-vvvvv)"),
+    # A character a terminal does not show as it is, which no line could say back (X24 F3).
+    "unshown-1": (
+        ["settings", "vm_note", "--value", "a\u202eb"],
+        1,
+        f"error: {AW} settings --value takes no value with a character a terminal does not show as it is, so no line"
+        " says it",
+    ),
 }
 # Each refusal at a terminal, by its rule's code and a number: the words, what is typed at deploy's question, the exit
 # status and the sentence the run ends with.
@@ -269,11 +330,36 @@ def test_every_rule_is_named_by_the_verbs_whose_rows_run_it_and_every_code_a_ver
         assert len(set(verb.rules)) == len(verb.rules), verb.name
 
 
+def _habit_says(code: str) -> re.Pattern[str]:
+    """What the sentence of each habit's refusal is, by its code, from habits.py's own sentences: deploy.1's with its
+    fields filled by anything, the other two's whole."""
+    sentence = HABITS[code]
+    parts = Formatter().parse(sentence)
+    held = "".join(re.escape(text) + ("(.+)" if field is not None else "") for text, field, _, _ in parts)
+    return re.compile(held + r"\Z")
+
+
+# Each habit's refusal, by its code, and its sentence in habits.py: no terminal to ask at, the stage answered where two
+# were given, and any other answer.
+HABITS = {"deploy.1": habits.NO_TERMINAL, "deploy.2": habits.ONE_STAGE, "deploy.3": habits.NOTHING_RUN}
+
+
 def test_each_rule_and_habit_refuses_in_a_case_of_its_own() -> None:
     # Every rule of rules.py and every habit's refusal has a case run end to end below.
     cases = {_rule_of(code) for code in (*REFUSALS, *AT_A_TERMINAL)}
     assert sorted(set(rules.RULES) - cases) == [], "a rule with no case: add one to REFUSALS"
-    assert sorted(cases - set(rules.RULES)) == ["deploy.1", "deploy.2", "deploy.3"]
+    assert sorted(cases - set(rules.RULES)) == sorted(HABITS)
+
+
+def test_each_habit_s_case_says_its_habit_s_sentence() -> None:
+    # A habit has no entry of rules.py to run its case through: its case is its own by what the case says, the habit's
+    # sentence, so one relabelled with another habit's words and sentence fails here (review/code/H28.md 2).
+    said = {code: case[-1] for code, case in (*REFUSALS.items(), *AT_A_TERMINAL.items()) if _rule_of(code) in HABITS}
+    assert sorted({_rule_of(code) for code in said}) == sorted(HABITS)
+    for code, sentence in said.items():
+        assert _habit_says(_rule_of(code)).match(sentence), (code, sentence)
+        others = [habit for habit in HABITS if habit != _rule_of(code) and _habit_says(habit).match(sentence)]
+        assert others == [], (code, others)
 
 
 @pytest.mark.parametrize("code", [code for code in REFUSALS if _rule_of(code) in rules.RULES])
@@ -286,16 +372,52 @@ def test_each_case_is_refused_by_the_rule_its_code_names(monkeypatch, code) -> N
     assert rules.RULES[_rule_of(code)].check(values) == sentence
 
 
-def test_no_rule_says_back_a_value_that_may_be_a_secret() -> None:
-    # settings --value's value, and a word after init's or mcp's options, which may be a secret.
-    said = [
-        rules.RULES["settings.3"].check({"value": TYPED}),
-        rules.RULES["settings.4"].check({"name": "vm_cores", "value": TYPED, "reset": True}),
-        rules.RULES["init.1"].check({"extra": TYPED}),
-        rules.RULES["init.1"].check({"extra": [TYPED, TYPED]}),
-        rules.RULES["mcp.1"].check({"extra": TYPED}),
-    ]
-    assert all(sentence and TYPED not in sentence for sentence in said), said
+# A secret shaped as a Proxmox token's is, a UUID, which a file's path held to secret_file takes whole.
+UUID_SHAPED = f"{TYPED}-0000-4000-8000-000000000000"
+# The patterns of free text, which a person may paste a secret into, each with a secret it takes: one line of text, a
+# setting's name with its value (--set), a path, free after its first character (mcp --project-dir, --vault-key-file),
+# and a file's path, which takes a token's secret whole (init --token-secret-file, review/code/H32.md 1).
+FREE_TEXT = {
+    "text": TYPED,
+    "assignment": f"vm_cores={TYPED}",
+    "path": f"/{TYPED}",
+    "release_tree": f"/{TYPED}",
+    "secret_file": UUID_SHAPED,
+}
+
+
+def _secrets(verb: str) -> dict[str, object]:
+    """Every free-text value verb takes, each given as a secret typed: an option held to a pattern of free text (--set,
+    settings --value, --browser, a path, a secret's file), and the words of a verb that refuses any (init's and mcp's),
+    which may be one."""
+    row = VERBS[verb]
+    typed: dict[str, object] = {}
+    for option in row.options:
+        if option.pattern in FREE_TEXT:
+            secret = FREE_TEXT[option.pattern]
+            typed[option.field] = [secret] if option.kind == "repeatable" else secret
+    if row.words is not None and (row.words.refused or row.words.pattern in FREE_TEXT):
+        typed[row.words.field] = [TYPED]
+    return typed
+
+
+@pytest.mark.parametrize("code", [code for code in REFUSALS if _rule_of(code) in rules.RULES])
+def test_no_rule_says_back_a_value_that_may_be_a_secret(monkeypatch, code) -> None:
+    # Over every case of a rule, not the rules a test names (review/code/H28.md 3): the case's values, with every value
+    # of free text its verb takes given as a secret, are still refused by the rule its code names, which says no secret.
+    verb, values = _parsed(monkeypatch, REFUSALS[code][0])
+    sentence = rules.RULES[_rule_of(code)].check({**values, **_secrets(verb)})
+    assert sentence and TYPED not in sentence, (code, sentence)
+
+
+def test_the_cases_type_a_secret_into_each_verb_of_free_text_whose_row_runs_a_rule() -> None:
+    # So that the test above is not empty where it matters: deploy's --set, settings --value and the words after init's
+    # and mcp's options each get a case typed with a secret.
+    verbs = {REFUSALS[code][0][0] for code in REFUSALS if _rule_of(code) in rules.RULES}
+    assert {"deploy", "init", "mcp", "settings"} <= {verb for verb in verbs if _secrets(verb)}, verbs
+
+
+def test_a_word_of_free_text_is_never_said_back_by_the_parser() -> None:
     for words in (["settings", f"--value={TYPED}"], ["init", TYPED], ["mcp", TYPED]):
         with pytest.raises(parse.Refused) as refused:
             parse.read(words)
@@ -305,7 +427,9 @@ def test_no_rule_says_back_a_value_that_may_be_a_secret() -> None:
 # ---------------------------------------------------------------- each refusal, end to end ----
 
 
-@pytest.mark.parametrize("code", list(REFUSALS))
+# One case a verb's road through main; every other refusal's sentence is held in-process by
+# test: tests/unit/test_aw_cli_rules.py::test_each_case_is_refused_by_the_rule_its_code_names
+@pytest.mark.parametrize("code", ["help.1-1", "init.1-1", "deploy.1-1"])
 def test_each_refusal_gives_its_status_and_sentence_through_the_launcher(home, code) -> None:
     # aw on PATH is the launcher, so each command a sentence names is aw.
     words, status, sentence = REFUSALS[code]
@@ -313,14 +437,18 @@ def test_each_refusal_gives_its_status_and_sentence_through_the_launcher(home, c
     assert (result.returncode, result.stdout, result.stderr) == (status, "", sentence + "\n")
 
 
-@pytest.mark.parametrize("code", list(PARSER_REFUSALS))
-def test_each_refusal_of_the_parser_s_own_gives_its_status_and_sentence_through_the_launcher(
-    home, monkeypatch, code
-) -> None:
+# One case through the launcher; each refusal's sentence is held in-process by
+# test: tests/unit/test_aw_cli_rules.py::test_each_refusal_of_the_parser_s_own_is_its_sentence_in_this_process
+@pytest.mark.parametrize("code", ["pattern-1"])
+def test_each_refusal_of_the_parser_s_own_gives_its_status_and_sentence_through_the_launcher(home, code) -> None:
     words, status, sentence = PARSER_REFUSALS[code]
     result = run_launcher(*words, home=home, cwd=home, first_on_path=(on_path(home),))
     assert (result.returncode, result.stdout, result.stderr) == (status, "", sentence + "\n")
-    # And it is the parser's own sentence, in this process too.
+
+
+@pytest.mark.parametrize("code", list(PARSER_REFUSALS))
+def test_each_refusal_of_the_parser_s_own_is_its_sentence_in_this_process(monkeypatch, code) -> None:
+    words, _, sentence = PARSER_REFUSALS[code]
     monkeypatch.setattr(printer, "_program", printer.PROGRAM)
     with pytest.raises(parse.Refused) as refused:
         parse.read(words)
@@ -395,12 +523,31 @@ def test_the_rules_run_in_the_order_the_row_names_them_and_stop_at_the_first() -
     assert rules.run((), values) is None
 
 
+def test_a_dry_run_takes_no_option_that_writes_on_a_machine_and_each_is_taken_without_it(monkeypatch) -> None:
+    # deploy --check takes no lock (runs/lock_sets.py), so nothing beside it may write on a machine: --take-over clears
+    # another computer's job line and --remove-key takes a key off an account (review/code/C7.md 1). Each is an option
+    # of deploy's by the field the rule reads it by.
+    monkeypatch.setattr(printer, "_program", printer.PROGRAM)
+    rule = rules.RULES["deploy.13"]
+    options = {option.field: f"--{option.long}" for option in DEPLOY.options}
+    for field, option in rules._WRITES_ON_A_MACHINE:
+        assert options[field] == option
+        value = FINGERPRINT if field == "remove_key" else True
+        assert rule.check({field: value, "names": ["alpha"]}) is None
+        assert rule.check({"check": True, field: value, "names": ["alpha"]}) == (
+            f"error: --check is a dry run, which changes no machine, and {option} does: aw deploy --check"
+        )
+    assert rule.check({"check": True, "names": ["alpha"]}) is None
+    assert rule.check({"check": True, "remove_key": "", "take_over": False}) is None
+
+
 def test_a_word_beyond_what_a_verb_takes_is_refused_once_its_rules_had_their_say() -> None:
-    # No rule of today's is a second word's for release: the check's own sentence, after the rules.
-    assert checks.check("release", {"name": ["alpha", "beta"]}) == checks.one_word("release", VERBS["release"].words)
+    # No rule of today's is a second word's for logs: the check's own sentence, after the rules.
+    jobs = ["0123456789abcdef", "fedcba9876543210"]
+    assert checks.check("logs", {"job": jobs}) == checks.one_word("logs", VERBS["logs"].words)
     with pytest.raises(parse.Refused) as refused:
-        parse.read(["release", "alpha", "beta"])
-    assert refused.value.sentence == checks.one_word("release", VERBS["release"].words)
+        parse.read(["logs", *jobs])
+    assert refused.value.sentence == checks.one_word("logs", VERBS["logs"].words)
 
 
 # ---------------------------------------------------------------- deploy's question, in process ----
@@ -439,6 +586,16 @@ def _refused(*words: str) -> str:
     return refused.value.sentence
 
 
+def test_a_ctrl_c_due_as_the_typed_answer_s_read_begins_ends_it_at_once() -> None:
+    """Review 247's medium: deploy's question where no menu is drawn was read by readline, so a Ctrl-C whose handler was
+    due as the read began waited for an Enter. It is read by tui/typed.py's read, and raises at once."""
+    reading = parse.read(["deploy", "alpha", "configure"])
+    verb = VERBS[reading.verb]
+    values, _ = habits.names(verb, reading.values)
+    asked = ctrl_c_as_the_read_begins(lambda stdin: habits.stage(verb, values, stdin, io.StringIO(), {}))
+    assert asked == (KeyboardInterrupt, False)
+
+
 def test_the_question_names_each_answer_s_command_line_as_the_printer_writes_it() -> None:
     # The two lines are the printer's (lib/claude_vm/schema/printer.py): the names as words straight after the verb,
     # every option given after them as --long value, and a value of --set never said back, since nothing took it yet.
@@ -454,8 +611,9 @@ def test_the_question_names_each_answer_s_command_line_as_the_printer_writes_it(
         "s or v, or Enter to run nothing: ",
     ]
     masked = "<name>=<value>"
-    assert stage == f"aw deploy alpha --only configure --tags claude_code --set {masked} -v"
-    assert vms == f"aw deploy alpha configure --tags claude_code --set {masked} -v"
+    # The masked value is a placeholder, written last (review/code/H31.md 1).
+    assert stage == f"aw deploy alpha --only configure --tags claude_code -v --set {masked}"
+    assert vms == f"aw deploy alpha configure --tags claude_code -v --set {masked}"
     assert TYPED not in said
     # And with no --set: each answer's command line in full.
     _, said = _typed(["deploy", "alpha", "configure", "--tags", "claude_code"], "v\n")
@@ -539,8 +697,8 @@ def test_deploy_asks_and_takes_a_stage_word_for_a_vm_name_when_that_was_meant(ho
     assert "configure is a stage of aw deploy and also a name a VM could have. Did you mean" in said
     assert "s  the stage: aw deploy alpha --only configure" in said
     assert "v  a VM named configure, created if there is none: aw deploy alpha configure" in said
-    # The names as given reach the dispatch, which says deploy is not built yet.
-    assert rc == 1 and said.rstrip("\n").endswith(dispatch.not_built(DEPLOY)), said
+    # The names as given reach the dispatch, which refuses deploy here for want of a fleet.
+    assert rc == 1 and said.rstrip("\n").endswith(NO_FLEET), said
     values = {"names": ["alpha", "configure"]}
     assert habits.answered(DEPLOY, values, "v") == values
 
@@ -561,7 +719,7 @@ def test_deploy_runs_the_stage_when_that_was_meant(words, taken) -> None:
 def test_the_stage_chosen_from_the_menu_reaches_the_dispatch(home) -> None:
     rc, said = _at_the_question(home, ["deploy", "alpha", "configure"], b"s\r")
     assert "  s  the stage: aw deploy alpha --only configure" in said
-    assert rc == 1 and said.rstrip("\n").endswith(dispatch.not_built(DEPLOY)), said
+    assert rc == 1 and said.rstrip("\n").endswith(NO_FLEET), said
 
 
 def test_check_meant_as_the_stage_is_the_dry_run() -> None:
@@ -582,7 +740,7 @@ def test_deploy_runs_nothing_unless_the_question_is_answered(home, answer: str) 
 
 def test_ctrl_c_at_the_question_ends_it_and_runs_nothing(home) -> None:
     rc, said = _at_the_question(home, ["deploy", "configure"], b"\x03")
-    assert rc == 130 and habits.NOTHING_RUN not in said and dispatch.not_built(DEPLOY) not in said, said
+    assert rc == 130 and habits.NOTHING_RUN not in said and NO_FLEET not in said, said
 
 
 def test_two_stage_words_are_vm_names_or_nothing(home) -> None:
@@ -591,7 +749,7 @@ def test_two_stage_words_are_vm_names_or_nothing(home) -> None:
     assert _typed(["deploy", "configure", "check"], "v\n")[0] == {"names": ["configure", "check"]}
     rc, said = _at_the_question(home, ["deploy", "configure", "check"], b"v\r")
     assert "s  the stage" not in said and "v  VMs so named, each created if there is none" in said
-    assert rc == 1 and said.rstrip("\n").endswith(dispatch.not_built(DEPLOY)), said
+    assert rc == 1 and said.rstrip("\n").endswith(NO_FLEET), said
 
 
 def test_the_stage_meant_still_meets_the_rules(home) -> None:
@@ -615,10 +773,10 @@ def test_deploy_takes_a_vm_named_like_a_recipe(words: list[str], names: list[str
     assert _values("deploy", *words) == {"names": names}
 
 
-@pytest.mark.parametrize(
-    "words",
-    [["configure"], ["alpha", "template"], ["provision"], ["ssh-config"], ["alpha,check"], ["check", "provision"]],
-)
+# template and ssh-config as stages are held in-process by
+# test: tests/unit/test_aw_cli_rules.py::test_the_answer_meets_the_rules_and_says_no_default_where_names_are_left and
+# test: tests/unit/test_aw_cli_rules.py::test_no_question_for_another_verb_or_beside_a_stage_given
+@pytest.mark.parametrize("words", [["configure"], ["alpha,check"], ["check", "provision"]])
 def test_deploy_without_a_terminal_takes_a_stage_word_for_neither(home, words: list[str]) -> None:
     result = run_aw("deploy", *words, home=home)
     assert (result.returncode, result.stdout) == (1, "")
@@ -687,11 +845,50 @@ def test_a_token_file_relative_to_a_folder_whose_path_has_a_space_is_taken(home)
     assert "init.4" not in VERBS["init"].rules and "init.4" not in rules.RULES
     assert parse.read(["init", "--token-secret-file=secret"]).values == {"token_secret_file": "secret"}
     assert checks.check("init", {"token_secret_file": "secret"}) is None
-    # Through the launcher, from such a folder: the words reach the dispatch.
+    # Through the launcher, from such a folder: the words reach init (E4), which makes the file's path absolute from
+    # there and looks at it before anything is made.
     spaced = home / "a b"
     spaced.mkdir()
     result = run_launcher("init", "--token-secret-file=secret", home=home, cwd=spaced, first_on_path=(on_path(home),))
-    assert (result.returncode, result.stdout, result.stderr) == (1, "", dispatch.not_built(VERBS["init"]) + "\n")
+    drives = f"aw drives the fleet in {paths.home(REPO).root}, which {paths.VARIABLE} names\n"
+    said = (
+        "error: --token-secret-file names no file, and the path typed is not said, in case it is the token's secret"
+        " pasted in its place: put the secret in a file only you can read and give that file's path, or export"
+        " AGENT_WAREHOUSE_TOKEN_SECRET\n"
+    )
+    assert (result.returncode, result.stdout, result.stderr) == (1, "", drives + said)
+    assert not paths.fleet_dir(paths.home(REPO)).exists()
+    # The file there, it is read: the run goes on to what it lacks, the host's address, and writes nothing.
+    (spaced / "secret").write_text("01234567-89ab-cdef-0123-456789abcdef\n")
+    result = run_launcher("init", "--token-secret-file=secret", home=home, cwd=spaced, first_on_path=(on_path(home),))
+    assert result.returncode == 1 and result.stdout == "", result
+    # Its form writes the placeholder last, after every real value (review/code/H31.md 1).
+    said = "error: the host pve has no address yet: give it, as aw init --no-prompt --address <address>; nothing"
+    assert result.stderr.startswith(drives + said), result.stderr
+    assert not paths.fleet_dir(paths.home(REPO)).exists()
+
+
+def test_a_token_file_whose_own_path_has_a_space_is_taken(home) -> None:
+    # X24 F5: secret_file takes what mcp --vault-key-file's path takes, a space included, and a relative path beside it.
+    spaced = home / "my secrets"
+    spaced.mkdir()
+    (spaced / "token").write_text("01234567-89ab-cdef-0123-456789abcdef\n")
+    drives = f"aw drives the fleet in {paths.home(REPO).root}, which {paths.VARIABLE} names\n"
+    for typed in (str(spaced / "token"), "my secrets/token"):
+        assert parse.read(["init", "--token-secret-file", typed]).values == {"token_secret_file": typed}
+        result = run_launcher("init", "--token-secret-file", typed, home=home, cwd=home, first_on_path=(on_path(home),))
+        # The file is read: the run goes on to what it lacks, the host's address, and writes nothing.
+        assert result.returncode == 1 and result.stdout == "", result
+        assert result.stderr.startswith(drives + "error: the host pve has no address yet"), result.stderr
+    assert not paths.fleet_dir(paths.home(REPO)).exists()
+
+
+def test_v_is_taken_as_often_as_its_help_says_and_no_more() -> None:
+    assert f"-v to -{'v' * VERBOSITY_MOST}:" in (VERBOSE.help or "") and VERBOSITY_MOST == 5
+    assert checks.check("deploy", {"names": ["alpha"], "verbosity": VERBOSITY_MOST}) is None
+    assert parse.read(["deploy", "-vvvvv"]).values == {"verbosity": 5}
+    too_many = checks.check("deploy", {"names": ["alpha"], "verbosity": VERBOSITY_MOST + 1})
+    assert too_many == f"error: {checks.command('deploy')} takes -v at most 5 times (-vvvvv)"
 
 
 def test_host_for_s_names_are_split_at_its_commas_and_an_empty_one_is_dropped() -> None:
@@ -726,7 +923,7 @@ SPLIT = [
 
 
 def test_the_verbs_whose_names_the_habit_splits_are_those_named() -> None:
-    assert SPLIT == ["deploy", "login", "status", "destroy", "release"]
+    assert SPLIT == ["deploy", "login", "status", "destroy"]
     assert checks.check("code", {"name": "alpha,-b"}) == rules.RULES["code.2"].check({"name": "alpha,-b"})
 
 
@@ -851,7 +1048,7 @@ def test_tags_beside_names_means_only_configure() -> None:
 
 def test_tags_without_names_is_refused_and_the_fleet_takes_only_configure() -> None:
     sentence = _refused("deploy", "--tags", "claude_code")
-    assert "--tags on its own configures the VMs named beside it: aw deploy <name>... --tags claude_code" in sentence
+    assert "--tags on its own configures the VMs named beside it: aw deploy --tags claude_code <name>..." in sentence
     assert "aw deploy --only configure --tags claude_code" in sentence
     fleet = _values("deploy", "--only", "configure", "--tags", "claude_code")
     assert fleet == {"only": "configure", "tags": "claude_code", "default_vm": False}
@@ -1103,15 +1300,116 @@ def test_attended_before_the_verb_makes_a_run_attended_and_an_exported_one_does_
 def test_a_run_at_a_terminal_reaches_the_dispatch_unasked(home, args) -> None:
     # At a terminal nothing is asked of a run that names no stage where its names go: it reaches the dispatch, and
     # what the sign-ins do there is theirs (G12).
+    # deploy and login are built (cards G3 and G12), and refused here for want of a fleet.
+    reached = NO_FLEET if VERBS[args[0]].handler else dispatch.not_built(VERBS[args[0]])
     rc, output = aw_at_a_terminal(*args, home=home, size=WINDOW, timeout=60)
-    if sys.platform == "darwin" and rc == 1 and not output:
-        # Once in CI's two runs on the draft pull request #310 (2026-11-22), on macOS with Python 3.13, for the second
-        # case: the run ended with the status it ends with, within its bound (a run past it fails in the harness), and
-        # its pseudo-terminal gave not one byte of what it wrote. No bound was missed and the cause is not known: that
-        # outcome alone is card C28's, and any other still fails here. Not strict, since it passed in the other run.
-        pytest.xfail("card C28: on macOS the run's pseudo-terminal gave none of what it wrote, once in two runs")
     said = output.decode(errors="replace")
-    assert rc == 1 and dispatch.not_built(VERBS[args[0]]) in said and "Did you mean" not in said, said
+    assert rc == 1 and reached in said and "Did you mean" not in said, said
+
+
+SAYS_AND_ENDS = {
+    "at once": ("import os; os.write(1, b'aw: said\\n')", 40),
+    "a moment after": ("import os, time; os.write(1, b'aw: said\\n'); time.sleep(0.3)", 15),
+    "with its reader behind": (
+        "import os, time; os.write(1, b'aw: first\\n'); time.sleep(0.3); os.write(1, b'aw: said\\n')",
+        10,
+    ),
+}
+BEHIND = 1.0
+READ_ONCE_ENDED = {
+    "its session's leader, the terminal its alone": (True, False),
+    "no session's leader, the terminal its alone": (False, False),
+    "its session's leader, the terminal held by its reader": (True, True),
+    "no session's leader, the terminal held by its reader": (False, True),
+}
+READ_ONCE_ENDED_TURNS = 10
+WAITED_FOR_THE_END = 3
+
+
+def _behind(chunk: bytes, output: bytes, _master: int, _process: subprocess.Popen) -> None:
+    if chunk and b"aw: first" in output and b"aw: said" not in output:
+        time.sleep(BEHIND)
+
+
+def _read_once_ended(folder: Path, env: dict, leads: bool, held: bool) -> dict:
+    """SAYS_AND_ENDS' "at once" at a pseudo-terminal of its own, its session's leader and the terminal's controller or
+    in a session the terminal does not control, the reader's side of the terminal held open or not, read only once it
+    has ended or WAITED_FOR_THE_END seconds have passed: whether it ended unread, each read, its status, its line."""
+    master, slave = pty.openpty()
+    process = subprocess.Popen(
+        [sys.executable, "-I", "-c", SAYS_AND_ENDS["at once"][0]],
+        cwd=folder,
+        env=env,
+        stdin=slave,
+        stdout=slave,
+        stderr=slave,
+        start_new_session=not leads,
+        preexec_fn=harness._take_the_terminal if leads else None,
+    )
+    if not held:
+        os.close(slave)
+    looks: list[int | str] = []
+    data = b""
+    try:
+        deadline = time.monotonic() + WAITED_FOR_THE_END
+        while process.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.02)
+        ended = process.poll() is not None
+        for _ in range(8):
+            if not select.select([master], [], [], 1)[0]:
+                looks.append("nothing to read")
+                break
+            try:
+                chunk = os.read(master, 65536)
+            except OSError as error:
+                looks.append(errno.errorcode.get(error.errno or 0, str(error.errno)))
+                break
+            if not chunk:
+                looks.append("end")
+                break
+            looks.append(len(chunk))
+            data += chunk
+        process.wait(timeout=30)
+    finally:
+        if process.poll() is None:
+            harness._end(process)
+        if held:
+            os.close(slave)
+        os.close(master)
+    return {"ended unread": ended, "looks": looks, "status": process.returncode, "said": b"aw: said" in data}
+
+
+def test_what_a_program_writes_at_its_terminal_as_it_ends_reaches_the_kit_s_reader(tmp_path) -> None:
+    """Every line a program at the kit's pseudo-terminal writes as it ends reaches the kit's reader: at once, a moment
+    before its end, and with the reader BEHIND seconds behind at its end, which the reader's hold of the terminal keeps
+    on macOS (docs/architecture/testing.md §11.1). The turns that lost the line are the failure."""
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(tmp_path)}
+    lost: dict[str, list] = {}
+    for name, (code, times) in SAYS_AND_ENDS.items():
+        act = _behind if name == "with its reader behind" else None
+        lost[name] = []
+        for turn in range(times):
+            rc, output = harness._at_a_pseudo_terminal(
+                [sys.executable, "-I", "-c", code], tmp_path, env, act=act, timeout=30
+            )
+            if rc != 0 or b"aw: said" not in output:
+                lost[name].append([turn, rc, output.decode(errors="replace")])
+    assert lost == {name: [] for name in SAYS_AND_ENDS}, f"on {sys.platform}, the runs that lost it: {lost}"
+
+
+def test_a_terminal_s_last_close_throws_away_on_macos_alone_what_its_reader_has_not_taken(tmp_path) -> None:
+    """What the kit's reader holds the terminal for: read only once the program has ended, a terminal the program
+    alone held keeps its line for the reader on Linux and throws it away on macOS, the program its session's leader
+    or not (C44's round 1 on CI's macOS: 10 of 10 each, on 3.13 and 3.14); one its reader holds keeps it on both."""
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(tmp_path)}
+    read: dict[str, dict[str, int]] = {}
+    wrong: dict[str, list] = {}
+    for name, (leads, held) in READ_ONCE_ENDED.items():
+        turns = [_read_once_ended(tmp_path, env, leads, held) for _ in range(READ_ONCE_ENDED_TURNS)]
+        read[name] = dict(collections.Counter(json.dumps(turn, sort_keys=True) for turn in turns))
+        kept = held or sys.platform != "darwin"
+        wrong[name] = [turn for turn in turns if turn["status"] != 0 or turn["said"] is not kept]
+    assert wrong == {name: [] for name in READ_ONCE_ENDED}, f"on {sys.platform}, what was read once it ended: {read}"
 
 
 def test_destroy_confirm_answers_the_question_for_exactly_the_vms_named() -> None:
@@ -1129,3 +1427,13 @@ def test_destroy_confirm_answers_the_question_for_exactly_the_vms_named() -> Non
         assert "--confirm" in _refused("destroy", *args), args
     # Without it, the question is destroy's own (G5).
     assert _values("destroy", "alpha") == {"names": ["alpha"]}
+
+
+def test_a_word_that_is_no_job_s_id_is_refused_in_a_job_s_own_words(monkeypatch) -> None:
+    # Experiment 63's W7: the ID's form and where the jobs are listed, never the word, nor the help's sentence.
+    monkeypatch.setattr(printer, "_program", printer.PROGRAM)
+    example = patterns.PATTERNS["job_id"].examples[0]
+    for verb in ("cancel", "logs"):
+        form = f"a job's ID, sixteen lower-case hex digits such as {example}"
+        said = f"error: aw {verb} takes {form}: aw logs lists the jobs"
+        assert checks.check(verb, {"job": "nope"}) == said == checks.word_not_held(verb, VERBS[verb].words)

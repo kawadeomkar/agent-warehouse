@@ -63,6 +63,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -70,11 +71,13 @@ from pathlib import Path
 import pytest
 import yaml
 from ansible.parsing.dataloader import DataLoader
+from ansible.parsing.vault import VaultLib, VaultSecret
 from ansible.template import Templar, trust_as_template
 from harness import (
     DESKTOP_TOOLS,
     GETENT,
     GH_CALLS,
+    MASKED,
     NOT_LOGGED,
     _bare_repos,
     _deploy_import,
@@ -86,6 +89,7 @@ from harness import (
     _lines,
     _local_hosts,
     _messages,
+    _ran,
     _rendering,
     _results,
     _role_tasks_play,
@@ -1589,6 +1593,54 @@ def test_no_token_ever_reaches_the_output(request, fixture):
     assert reports, fixture
     for report in reports:
         assert _leaked(report, CANNED) == [], fixture
+
+
+def test_a_no_log_taken_off_a_task_that_prints_a_token_is_caught_though_ansible_masks_it(tmp_path, fake_github):
+    """Review 124, 2: ansible-core 2.22 masks a value a module's no_log parameter received in all it prints, the JSON
+    report included, so a token printed by a task without no_log reads MASKED there and a search for the token alone
+    finds none. The role run with no_log taken off the task that reads gh's stored token: the search still fails."""
+    role = tmp_path / "roles" / "github_projects"
+    shutil.copytree(ROLE, role, ignore=shutil.ignore_patterns("molecule"))
+    tasks = role / "tasks" / "auth_status.yml"
+    text = tasks.read_text()
+    read = text.index("- name: auth_status | Read the token gh stored")
+    kept, after = text[:read], text[read:]
+    tasks.write_text(kept + after.replace("  no_log: true\n", "", 1))
+    cases = {"token-signed-out": CASES["token-signed-out"]}
+    report = _role_run(tmp_path, _hosts(tmp_path, cases, fake_github))
+    assert report["rc"] == 0, report["stderr"][-2000:]
+    assert _ran(report, "auth_status | Read the token gh stored")
+    assert _leaked(report, CANNED) == [MASKED]
+
+
+def test_the_github_username_prints_beside_a_whole_file_vault(tmp_path, fake_github):
+    """Review 124, 1: ansible-core 2.22 masks every value of a whole-file vault wherever it prints, as a substring, so
+    the username lives where just init writes it, outside the vault. The product's own inventory files, each example
+    with the username in place of its placeholder, and the vault encrypted whole: the role names the account."""
+    group_vars = tmp_path / "group_vars" / "all"
+    group_vars.mkdir(parents=True)
+    examples = REPO / "inventory" / "group_vars" / "all"
+    (group_vars / "defaults.yml").symlink_to(examples / "defaults.yml")
+    shared = yaml.safe_load((REPO / "playbooks" / "vars" / "init.yml").read_text())
+    placeholder = re.compile(rf'^(?:# ?)?(\w+): "?{re.escape(shared["init_github_placeholder"])}"?$', re.M)
+    filled = 0
+    for name in ("local.yml", "vault.yml"):
+        text, count = placeholder.subn(rf"\1: {USERNAME}", (examples / f"{name}.example").read_text())
+        filled += count
+        (group_vars / name).write_text(text)
+    assert filled == 1
+    secret = VaultSecret(b"a-throwaway-vault-password")
+    vault = group_vars / "vault.yml"
+    vault.write_bytes(VaultLib(secrets=[("default", secret)]).encrypt(vault.read_bytes(), secret))
+    password = tmp_path / "vault-password"
+    password.write_text("a-throwaway-vault-password\n")
+    hosts = _hosts(tmp_path, {"vaulted": {"token": ""}}, fake_github)
+    del hosts["vaulted"]["github_projects_username"]
+    report = _role_run(tmp_path, hosts, "--vault-password-file", str(password))
+    assert report["rc"] == 0, report["stderr"][-2000:]
+    listed = sorted(name for name, _host, _result in _results(report) if "List repositories" in name)
+    assert _ran(report, f"clone | List repositories of {USERNAME}"), listed
+    assert _leaked(report, CANNED) == []
 
 
 def _group_vars_all(scenario: Path) -> dict:

@@ -19,11 +19,12 @@ import os
 import subprocess
 import sys
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import yaml
 from harness import _env
+from servers import ThreadingServer
 
 ROOT = Path(__file__).resolve().parents[2]
 GALAXY = Path(sys.executable).with_name("ansible-galaxy")
@@ -50,7 +51,7 @@ def _collection(root: Path) -> Path:
     return built / "acme-demo-1.0.0.tar.gz"
 
 
-def _galaxy(artifact: Path, failures: int) -> tuple[ThreadingHTTPServer, list[str]]:
+def _galaxy(artifact: Path, failures: int) -> tuple[ThreadingServer, list[str]]:
     """A Galaxy that answers the v3 API for acme.demo, failing its first `failures` listings of versions with a 502."""
     asked: list[str] = []
     left = [failures]
@@ -106,7 +107,7 @@ def _galaxy(artifact: Path, failures: int) -> tuple[ThreadingHTTPServer, list[st
             else:
                 self._send(404, b'{"detail": "Not found."}')
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = ThreadingServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server, asked
 

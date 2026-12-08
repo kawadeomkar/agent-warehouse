@@ -27,7 +27,7 @@ def _drawn_just(root, settings, *words, says, logs, timeout=120):
     (root / "bin" / "python").unlink()
     (root / "bin" / "python").write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
     (root / "bin" / "python").chmod(0o755)
-    for tool in ("yamllint", "ansible-lint", "ruff", "ansible-playbook", "pre-commit"):
+    for tool in ("yamllint", "ansible-lint", "ruff", "pyrefly", "ansible-playbook", "pre-commit"):
         _stand_in(root / "bin", tool, says(tool))
     env = kit.environment(root, "", **_env())
     env.pop("ANSIBLE_LOG_PATH")
@@ -83,6 +83,14 @@ def test_a_check_that_fails_is_said_whole_and_what_it_left_unrun_named(failed):
     assert re.search(head, screen, re.M), screen
     assert re.search(r"^ not run  python · syntax$", screen, re.M), screen
     assert failed.screen.titles[-1] == "lint yaml ansible python syntax · failed"
+
+
+def test_the_types_check_is_a_row_of_its_own_after_python(tmp_path):
+    ran = _lint(tmp_path, "types", "python")
+    assert ran.rc == 0, ran.text
+    table = ran.table("CHECKS")
+    assert [line.split()[1] for line in table.splitlines()[1:]] == ["python", "types"], table
+    assert "| pyrefly: checked file-3\n" in ran.log, ran.log
 
 
 def test_a_just_that_is_not_the_pinned_one_leaves_its_check_out_and_the_run_done(tmp_path):

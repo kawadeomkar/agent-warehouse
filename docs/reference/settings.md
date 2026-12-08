@@ -159,7 +159,13 @@ Addressing is DHCP by default and the guest agent reports back what it got. To p
 
 ### GitHub
 
-Which of your GitHub repositories to clone. The username itself lives in vault.yml. Leave github_projects empty to clone every repository of that user; list names to clone only those.
+The GitHub account whose repositories get cloned onto the VM: just init asks for it and writes it here. It is no secret, so it stays out of vault.yml.
+
+| Setting | Default | Notes |
+|---|---|---|
+| `github_username` | `""` | Sets `github_projects_username` ([`github_projects`](roles/github_projects.md)): GitHub account to list repositories for. For example `your-github-username`. |
+
+Which of its repositories to clone. Leave github_projects empty to clone every repository of that user; list names to clone only those.
 
 | Setting | Default | Notes |
 |---|---|---|
@@ -512,11 +518,17 @@ just deploy starts the web login by itself; false asks first, VM by VM.
 |---|---|---|
 | `tailscale_login_auto_start` | `true` |  |
 
-Delete a VM's device from your tailnet when just destroy deletes the VM. auto uses whichever credential the vault holds - vault_tailscale_api_token first, else vault_tailscale_oauth_client_id and vault_tailscale_oauth_client_secret (devices:core) - and only logs the VM out with neither; none only logs it out; token and oauth use that one only. An OAuth client reaches only the devices with its tags, so it may not delete one joined by the web login.
+Delete a VM's device from your tailnet when just destroy deletes the VM. auto uses whichever credential is set - vault_tailscale_api_token first, else an OAuth client, tailscale_oauth_client_id with vault_tailscale_oauth_client_secret (devices:core) - and only logs the VM out with neither; none only logs it out; token and oauth use that one only. An OAuth client reaches only the devices with its tags, so it may not delete one joined by the web login.
 
 | Setting | Default | Notes |
 |---|---|---|
 | `tailscale_api_auth_method` | `auto` | How the device is deleted from the tailnet through Tailscale's API, on this machine. A variable of [`tailscale`](roles/tailscale.md). |
+
+The OAuth client's ID, which is no secret: its secret is in vault.yml (vault_tailscale_oauth_client_secret).
+
+| Setting | Default | Notes |
+|---|---|---|
+| `tailscale_oauth_client_id` | `""` | An OAuth client's ID, used under tailscale_api_auth_method auto or oauth. A variable of [`tailscale`](roles/tailscale.md). |
 
 Tailscale SSH on the tailnet address (needs an ssh rule in your tailnet policy).
 
@@ -591,13 +603,7 @@ Optional: a password for the VM user, for the Proxmox console, and the one sudo 
 
 ### Secrets: GitHub
 
-GitHub account whose repositories get cloned onto the VM.
-
-| Secret, in `vault.yml` | Notes |
-|---|---|
-| `vault_github_username` | Sets `github_projects_username` ([`github_projects`](roles/github_projects.md)): GitHub account to list repositories for. |
-
-Optional. With it, private repositories are listed and cloned and gh on each VM is signed in with it, so git push and gh pr create work there. A classic token needs repo and read:org; a fine-grained one Metadata (read) and Contents and Pull requests (read and write) on all repositories. Add workflow (classic) or Workflows (fine-grained) only if the VM's agent should change .github/workflows/, the road to a repository's Actions secrets. Leave it empty to sign in once per VM by GitHub's device flow instead (just login &lt;name&gt; --only github), with no secret here: that run clones the private repositories too, and later runs list with the token gh stored. [docs/guides/github.md](../guides/github.md).
+Optional: a token of github_username's (local.yml). With it, private repositories are listed and cloned and gh on each VM is signed in with it, so git push and gh pr create work there. A classic token needs repo and read:org; a fine-grained one Metadata (read) and Contents and Pull requests (read and write) on all repositories. Add workflow (classic) or Workflows (fine-grained) only if the VM's agent should change .github/workflows/, the road to a repository's Actions secrets. Leave it empty to sign in once per VM by GitHub's device flow instead (just login &lt;name&gt; --only github), with no secret here: that run clones the private repositories too, and later runs list with the token gh stored. [docs/guides/github.md](../guides/github.md).
 
 | Secret, in `vault.yml` | Notes |
 |---|---|
@@ -619,12 +625,11 @@ Optional: a Tailscale auth key, so each new VM joins your tailnet during configu
 |---|---|
 | `vault_tailscale_auth_key` | Sets `tailscale_auth_key` ([`tailscale`](roles/tailscale.md)): A key for the first join only (tskey-auth-..., or a tskey-client-... |
 
-Optional: what deletes a VM's device from your tailnet when just destroy deletes the VM - set either and it is used, the token when both are (tailscale_api_auth_method in local.yml can say otherwise). Used only on this machine, never sent to a VM. token: an API access token (Settings, Keys; tskey-api-..., at most 90 days). oauth: an OAuth client with the devices:core scope (Settings, OAuth clients), which does not expire. "Removing devices for you" in [docs/guides/tailscale.md](../guides/tailscale.md).
+Optional: what deletes a VM's device from your tailnet when just destroy deletes the VM - set either and it is used, the token when both are (tailscale_api_auth_method in local.yml can say otherwise). Used only on this machine, never sent to a VM. token: an API access token (Settings, Keys; tskey-api-..., at most 90 days). oauth: an OAuth client with the devices:core scope (Settings, OAuth clients), which does not expire: its secret here, its ID tailscale_oauth_client_id in local.yml. "Removing devices for you" in [docs/guides/tailscale.md](../guides/tailscale.md).
 
 | Secret, in `vault.yml` | Notes |
 |---|---|
 | `vault_tailscale_api_token` | Sets `tailscale_api_token` ([`tailscale`](roles/tailscale.md)): An API access token (tskey-api-...), used under tailscale_api_auth_method auto or token. |
-| `vault_tailscale_oauth_client_id` | Sets `tailscale_oauth_client_id` ([`tailscale`](roles/tailscale.md)): An OAuth client's ID, used under tailscale_api_auth_method auto or oauth. |
 | `vault_tailscale_oauth_client_secret` | Sets `tailscale_oauth_client_secret` ([`tailscale`](roles/tailscale.md)): That client's secret (tskey-client-...), used under tailscale_api_auth_method auto or oauth. |
 
 <!-- END_GENERATED: settings -->

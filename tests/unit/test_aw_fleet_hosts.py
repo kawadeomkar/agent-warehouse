@@ -16,10 +16,13 @@ import ast
 import hashlib
 import re
 from pathlib import Path
+from types import UnionType
+from typing import Union, get_args, get_origin, get_type_hints
 
 import pytest
 import yaml
 from harness import REPO
+from test_claude_vm import _python
 
 from claude_vm.fleet import hosts, overrides, paths, registry
 from claude_vm.fleet.hosts import Layout, reach
@@ -267,6 +270,7 @@ def test_a_host_without_a_setting_each_host_sets_for_itself_is_refused_in_its_ow
     # settings and vault reach it, to put that right.
     lenient = reach(_layout(), Request(host="nuc", lenient=True))
     assert lenient.host.incomplete and lenient.host.problem == said_of_nuc
+    assert lenient.host.local["proxmox_storage"] == "local-lvm", "an incomplete host keeps what it does set"
     # An empty value is no value of its own.
     (nuc / "settings.yml").write_text(yaml.safe_dump({"proxmox_node": "", "proxmox_bridge": "vmbr0", **ALWAYS}))
     assert "does not set proxmox_node, which" in str(_refused(Request(host="nuc")))
@@ -417,6 +421,14 @@ def test_host_yml_holds_no_field_of_one_computer_s(home) -> None:
         ("made", [{"what": "pool", "id": "x", "by": "engine", ODD: 1}], "made takes a list of what was made"),
         ("made", [{"what": "pool", "id": "", "by": "engine"}], "made takes a list of what was made"),
         ("made", {"what": "pool"}, "made takes a list of what was made"),
+        # What a build of the base template makes, each by the form a cleanup removes it by (card E12).
+        ("made", [{"what": "template", "id": ODD, "by": "engine"}], "a template's id is a guest's ID"),
+        ("made", [{"what": "template", "id": 99, "by": "engine"}], "a template's id is a guest's ID"),
+        ("made", [{"what": "file", "id": f"images/{ODD}", "by": "engine"}], "a file's an absolute path"),
+        ("made", [{"what": "file", "id": f"/var/../{ODD}", "by": "engine"}], "a file's an absolute path"),
+        ("made", [{"what": "file", "id": f"/var/lib/-{ODD}", "by": "engine"}], "a file's an absolute path"),
+        ("made", [{"what": "package", "id": f"-{ODD}", "by": "engine"}], "a package's a Debian package's name"),
+        ("made", [{"what": "package", "id": f"{ODD} vim", "by": "engine"}], "a package's a Debian package's name"),
         ("ssh_user", None, "ssh_user is empty there: give it a value, or take its line out"),
     ],
 )
@@ -425,6 +437,17 @@ def test_each_field_of_host_yml_is_held_and_its_value_never_said(home, field: st
     (folder / "host.yml").write_text(yaml.safe_dump({**_fields(), field: value}))
     refused = str(_refused(Request(host="nuc")))
     assert f"{folder / 'host.yml'} line" in refused and words in refused and ODD not in refused, refused
+
+
+def test_each_field_s_reader_gives_the_type_host_file_holds_it_as() -> None:
+    """HostFile is made from the fields each HELD reader gave, keyed by the field's name, which no type says: so each
+    reader's return is the type of its field, or of a member of its union, one reader a field."""
+    fields = get_type_hints(hosts.HostFile)
+    assert set(hosts.HELD) == set(fields) == set(hosts.FIELDS), set(hosts.HELD) ^ set(fields)
+    for name, reader in hosts.HELD.items():
+        given = get_type_hints(reader)["return"]
+        members = get_args(fields[name]) if get_origin(fields[name]) in (Union, UnionType) else (fields[name],)
+        assert given == fields[name] or given in members, (name, given, fields[name])
 
 
 @pytest.mark.parametrize(
@@ -453,8 +476,8 @@ DEEP = 400
 # What YAML's safe reader cannot make a value of, each a Python error of its own, the forms test_aw_fleet_overrides.py's
 # CANNOT_BE_MADE refuses in a file of settings, after the fields given, with the line its refusal names (None where
 # YAML knows none): an integer, a float, a boolean and a date of a tag's that are none, a plain date that is none, in a
-# field and in what was made, a number past Python's limit of digits, one in hexadecimal read past it as a template's
-# ID, which would be made text and refused in Python's words, and what was made nested past Python's recursion as a
+# field and in what was made, a number past Python's limit of digits, one in hexadecimal tagged an integer as a
+# template's ID, which a file's integer, decimal alone, is not, and what was made nested past Python's recursion as a
 # mapping and as a list.
 CANNOT_BE_MADE = [
     pytest.param(f"api_port: !!int {ODD}\n", 4, id="int"),
@@ -465,7 +488,9 @@ CANNOT_BE_MADE = [
     pytest.param("made:\n  - what: template\n    id: 2026-02-30\n    by: engine\n", 6, id="a date in made"),
     pytest.param(f"api_port: {'9' * 5000}\n", 4, id="5000 digits"),
     pytest.param(
-        f"made:\n  - what: template\n    id: 0x{'f' * 4000}\n    by: engine\n", 6, id="4000 hexadecimal digits in made"
+        f"made:\n  - what: template\n    id: !!int 0x{'f' * 4000}\n    by: engine\n",
+        6,
+        id="4000 hexadecimal digits in made",
     ),
     pytest.param(
         "made:\n" + "".join(f"{'  ' * level}a:\n" for level in range(1, DEEP)) + f"{'  ' * DEEP}b: 1\n",
@@ -502,6 +527,8 @@ def test_what_was_made_on_a_host_is_read_by_its_id_and_who_made_it(home) -> None
         {"what": "token", "id": "aw@pve!aw", "by": "administrator"},
         {"what": "grant", "id": "/pool/aw-lab AWRole aw@pve!aw", "by": "engine"},
         {"what": "template", "id": 9100, "by": "engine"},
+        {"what": "file", "id": "/var/lib/vz/aw-images/noble-minimal-cloudimg-amd64.img", "by": "engine"},
+        {"what": "package", "id": "libguestfs-tools", "by": "engine"},
     ]
     _host("lab", fields={**_fields(), "made": made})
     found = reach(_layout(), Request()).fields.made
@@ -510,6 +537,8 @@ def test_what_was_made_on_a_host_is_read_by_its_id_and_who_made_it(home) -> None
         ("token", "aw@pve!aw", "administrator"),
         ("grant", "/pool/aw-lab AWRole aw@pve!aw", "engine"),
         ("template", "9100", "engine"),
+        ("file", "/var/lib/vz/aw-images/noble-minimal-cloudimg-amd64.img", "engine"),
+        ("package", "libguestfs-tools", "engine"),
     ]
 
 
@@ -678,3 +707,16 @@ def test_no_module_of_the_new_engine_reads_a_host_s_today_s_files() -> None:
         if path.is_file() and (reads := _reads_todays_files(path.read_text()))
     }
     assert found == {}, "today's inventory files of a host are today's product's: the new road reads none"
+
+
+def test_an_aw_run_loads_neither_today_s_layout_nor_its_vault_reader() -> None:
+    # hosts/choose.py names a Layout protocol for its annotations alone, and the adapter gives its rules a layout of its
+    # own: an import of the hosts adapter, as an aw run's, in a fresh interpreter loads neither hosts/layout.py nor the
+    # vault reader it imports, which the new road never reads.
+    loaded = _python(
+        f"import sys; sys.path.insert(0, {str(REPO / 'lib')!r}); "
+        "import claude_vm.cli.main, claude_vm.engine.deploy, claude_vm.fleet.hosts; "
+        "print(' '.join(sorted(sys.modules)))"
+    ).split()
+    assert {"claude_vm.fleet.hosts", "claude_vm.hosts.choose", "claude_vm.engine.deploy"} <= set(loaded), loaded
+    assert {"claude_vm.hosts.layout", "claude_vm.vault"}.isdisjoint(loaded)

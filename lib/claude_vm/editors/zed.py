@@ -43,36 +43,37 @@ def _refusal(editor: Editor, inputs: OpenInputs) -> str:
         return (
             f"Zed is handed the folder in an ssh:// URL, which cannot carry {inputs.target} as it is: a URL takes"
             ' letters, digits, "/" and . _ ~ + , = : @ - there. Set vm_projects_dir to a path of only those, or open'
-            f" it in VS Code: just code {vm} --editor vscode{inputs.host_flag}."
+            f" it in VS Code: {common.program(inputs)} code {vm} --editor vscode{inputs.host_flag}."
         )
     return ""
 
 
 def _claude(editor: Editor, inputs: OpenInputs, there: bool, listed: bool, helper: str) -> str:
-    vm = inputs.vm.name
+    vm, program = inputs.vm.name, common.program(inputs)
     terminal = (
         "Open a terminal there, in the terminal panel, and run claude: the terminal is the VM's, and claude is signed"
-        f" in there by just deploy (or just login {vm} --only claude{inputs.host_flag})."
+        f" in there by {program} deploy (or {program} login {vm} --only claude{inputs.host_flag})."
     )
     if inputs.session_id:
-        moved = ", where just code moved it" if inputs.session_moved else ""
+        moved = f", where {program} code moved it" if inputs.session_moved else ""
         return (
             f"Open a terminal there, in the terminal panel, and run claude --resume {inputs.session_id} to continue"
-            f" the session just code carried over, on {inputs.session_branch} at {inputs.session_commit[:12]}"
+            f" the session {program} code carried over, on {inputs.session_branch} at {inputs.session_commit[:12]}"
             f"{moved}.{inputs.session_cautions}"
         )
     if listed:
         return (
-            'Claude is a task there: "task: spawn" in the command palette lists Claude (just code), which runs'
+            f'Claude is a task there: "task: spawn" in the command palette lists Claude ({program} code), which runs'
             " claude in a terminal of its own, the VM's: it picks the folder's last conversation up, or starts a fresh"
             " one where a claude already has it open, so a second one never ends or shares the first; claude is"
-            f" signed in there by just deploy (or just login {vm} --only claude{inputs.host_flag}). docs/guides/zed.md:"
+            f" signed in there by {program} deploy (or {program} login {vm} --only claude{inputs.host_flag})."
+            " docs/guides/zed.md:"
             " one key, or"
             " Claude with no key."
         )
     if there:
         return terminal + (
-            f" The window of {common.just_code(inputs)} lists a task, Claude (just code), that does it;"
+            f" The window of {common.just_code(inputs)} lists a task, Claude ({program} code), that does it;"
             " docs/guides/zed.md: one key, or Claude with no key."
         )
     below = common.below(inputs.files_dir, inputs.root)
@@ -104,9 +105,10 @@ def plan_open(editor: Editor, inputs: OpenInputs) -> OpenPlan:
             # No cwd, so the task runs in the window's folder; a new terminal for every spawn, so a spawn never
             # replaces a Claude already running; no tag; a label no repository's own "Claude" shares.
             task = {
-                "label": "Claude (just code)",
+                "label": f"Claude ({common.program(inputs)} code)",
                 "command": "bash",
                 "args": [helper],
+                **({"env": {common.PROGRAM_ENV: inputs.program}} if inputs.program else {}),
                 "allow_concurrent_runs": True,
                 "use_new_terminal": True,
                 "show_command": False,
@@ -121,13 +123,13 @@ def plan_open(editor: Editor, inputs: OpenInputs) -> OpenPlan:
         f"{editor.name} is opening {inputs.target} on {vm} ({inputs.reach}).",
         "The first connection installs Zed's remote server on the VM and takes a moment.",
         _claude(editor, inputs, there, listed, helper),
-        f"{inputs.files_dir}/{TASKS} is not just code's, so it was left as it is, and Zed lists no Claude task of just"
-        " code's there."
+        f"{inputs.files_dir}/{TASKS} is not {common.program(inputs)} code's, so it was left as it is, and Zed lists no"
+        f" Claude task of {common.program(inputs)} code's there."
         if foreign
         else "",
         AGENT_PANEL,
-        "If task: spawn lists no Claude (just code) and Restricted Mode shows, docs/guides/zed.md says what to do"
-        " instead."
+        f"If task: spawn lists no Claude ({common.program(inputs)} code) and Restricted Mode shows, docs/guides/zed.md"
+        " says what to do instead."
         if listed
         else "",
         f"The session notes about the VM are at {inputs.notes_file}." if inputs.notes else "",

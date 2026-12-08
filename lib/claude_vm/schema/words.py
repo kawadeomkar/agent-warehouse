@@ -81,8 +81,8 @@ class Option:
     an agent's tool. metavar names what its value is, in lower case, as placeholder writes it (host, for --host <host>;
     name=value, for --set <name>=<value>), None for a flag and a count. until is None, or the card that builds what
     the option does: help and the command reference leave the option out until then, and the parser and the check take
-    it all the same, its verb refusing it (install's options of the installed program, H14's and H15's, which a
-    checkout refuses). value_words and example are what its value may be in words and an example of one, the option's
+    it all the same, its verb refusing it (none is marked now: install's options of the installed program were, until
+    H15). value_words and example are what its value may be in words and an example of one, the option's
     own in place of its pattern's, which help and a refusal say after its help (patterns.py's form), where the pattern
     is shared with values of another kind (init --bridge's vmbr1, not a storage's name): None for the pattern's. Its
     pattern holds the example, which is said only where the pattern shows one, and the words are never wider than the
@@ -105,14 +105,16 @@ class Option:
 class Words:
     """The words a verb takes after its options: name is what the usage calls one (deploy [<name>...]), plural whether
     it takes several, field the name the handler receives them by, pattern the pattern each is held to (None where the
-    verb refuses any word: init's), help its sentence, agent its fate for an agent's tool. value_words and example are
-    what a word may be in words and an example of one, their own in place of the pattern's, as an option's are
-    (release's one machine, not a VM's name): None for the pattern's. needed and refused say, side by side, what the
-    number does not: needed, that the verb needs its one word (code's VM, release's machine), which a usage line then
+    verb refuses any word: refused), help its sentence, agent its fate for an agent's tool. value_words and example are
+    what a word may be in words and an example of one, their own in place of the pattern's, as an option's are: None
+    for the pattern's. needed and refused say, side by side, what the number does not: needed, that the verb needs its
+    one word (code's VM), which a usage line then
     shows without brackets (aw code <name>); refused, that the words are no word to give, as today's EXTRA is (init's
     and mcp's, which each refuse any): help leaves them out of a usage line and the command reference out of its rows,
     and says no form for them, nor does the refusal of one outside its pattern, and the one check refuses no
-    placeholder of them, which the verb's own rule refuses as any word."""
+    placeholder of them, which the verb's own rule refuses as any word. agent_needed, that an agent's tool needs a word
+    the terminal does not, where none would reach what nobody named (destroy's names, the default VM; cancel's job, the
+    one job that runs, a terminal's among them)."""
 
     name: str
     plural: bool
@@ -124,6 +126,7 @@ class Words:
     example: str | None = None
     needed: bool = False
     refused: bool = False
+    agent_needed: bool = False
 
 
 @dataclass(frozen=True)
@@ -210,7 +213,6 @@ LINES: dict[str, Line] = {
     "mcp": Line("mcp"),
     # deploy --tags' help: beside VM names it means --only configure.
     "tags_beside_names": Line("deploy", {"names": ["alpha"], "tags": "claude_code"}, host_flag=""),
-    # deploy --project's help: the folder it opens is the one code --project opens.
     "code_project": Line("code", {"project": PLACEHOLDER}, host_flag=""),
 }
 
@@ -235,7 +237,7 @@ NO_TOOL_MCP = "it registers this server: the person's command"
 
 # Why a tool does not take an option, as today's agents' server says it (lib/claude_vm/mcp/recipes.py's LEFT_OUT).
 LOCK_LEFT_OUT = "it rewrites uv.lock after a pin is edited: a contributor's, at a terminal"
-VALUE_LEFT_OUT = "a write into local.yml: settings_set's, after the person confirms"
+VALUE_LEFT_OUT = "a write into a file of settings: settings_set's, after the person confirms"
 ONE_SETTING = "settings_set changes the one setting named"
 CONFIRMED = "the server gives it, the names the person typed in its dialog"
 TOKEN_SECRET_FILE_LEFT_OUT = (
@@ -259,12 +261,15 @@ SET_REFUSED = (
     "setting through settings_set alone"
 )
 VERBOSE_REFUSED = "how much the system layer says is the person's, at a terminal: an agent follows a run by its job"
-ADOPT_REFUSED = "an agent never adopts a machine: the person's, at a terminal or by --adopt in a script of their own"
 REMOVE_KEY_REFUSED = "it takes a key off each VM's account: the person's, at a terminal"
 TAKE_OVER_REFUSED = "it clears another computer's run recorded on a machine: the person's, at a terminal"
+TAKE_OVER_PAST_REFUSED = "it goes on past another computer's run recorded on a machine: the person's, at a terminal"
 PRINT_COMMANDS_REFUSED = "it prints the commands the Proxmox host's root runs: the administrator's, by hand"
+FOLLOW_REFUSED = "it waits until the job ends: an agent follows a job with job, which returns when it waits or ends"
 INSTALLED_REFUSED = "the installed program's, after 3.0: a checkout refuses it, and takes a newer version by git pull"
+FROM_REFUSED = "a first install's, typed by a person in the clone of a release whose tag they checked themselves"
 DETACHED_RUN_REFUSED = "the run --detach starts is given it by the program itself: nobody types it"
+EMIT_REFUSED = "a host's read, which status of several hosts starts, is given it by the program itself: nobody types it"
 
 # Given by the server.
 JSON = fixed(True)
@@ -276,16 +281,15 @@ ATTENDED = fixed(
 DETACH = "Start the run in a session of its own and say its job's ID once it is under way: it goes on after this ends"
 DETACH_AGENT = fixed(True, "the server starts every run that is a job detached, and follows the job")
 
-# What an adopted machine's name may be, for release's word and its --confirm: one name, where the patterns they are
-# held to are a VM's, and several joined by commas.
-_MACHINE = (
-    "an adopted machine's name: letters, digits, dots, underscores and hyphens, starting with a letter or a digit"
-)
-
 # ---------------------------------------------------------------- the words several verbs share ----
 
 # --host on deploy, code, login, status and destroy.
-HOST = _value("host", "host_name", "host", "Run against this host rather than the current one ({hosts} lists them)")
+HOST = _value("host", "host_name", "host", "Run against this host, whichever is current ({hosts} lists them)")
+TAKE_OVER_PAST = _flag(
+    "take-over",
+    "Under machine_claims: refuse, go on where another computer's run is recorded on a machine",
+    refused(TAKE_OVER_PAST_REFUSED),
+)
 # A setting's value for one run, on every verb that reads the fleet's settings to do its work.
 SET = Option(
     "set",
@@ -299,14 +303,15 @@ SET = Option(
     "name=value",
 )
 # The system layer's verbosity, on the same verbs but status, which runs no system layer.
+VERBOSITY_MOST = 5
 VERBOSE = Option(
     None,
     "v",
     "counted",
     None,
     "verbosity",
-    "Say more of what the system layer does on each machine, -v to -vvvvv: any -v shows its stream in place of the run "
-    "drawn live",
+    f"Say more of what the system layer does on each machine, -v to -{'v' * VERBOSITY_MOST}: any -v shows its stream in"
+    " place of the run drawn live",
     refused(VERBOSE_REFUSED),
 )
 
@@ -322,6 +327,8 @@ BEFORE: tuple[Option, ...] = (
     ),
     # The run a detached start began, in a session of its own (lib/claude_vm/runs/detached.py): hidden from help.
     _flag("detached-run", None, refused(DETACHED_RUN_REFUSED)),
+    # §16.3
+    _flag("emit", None, refused(EMIT_REFUSED)),
 )
 
 # ---------------------------------------------------------------- the verbs ----
@@ -345,7 +352,7 @@ _VERBS: tuple[Verb, ...] = (
     Verb(
         name="init",
         group="use",
-        doc="Set up this checkout, then ask for what a first deploy needs",
+        doc="Set up the fleet, then ask for what a first deploy needs",
         words=Words(
             "extra",
             False,
@@ -356,16 +363,14 @@ _VERBS: tuple[Verb, ...] = (
             refused=True,
         ),
         options=(
-            _value("address", "address", "address", "The Proxmox host's address, for its hosts.yml"),
-            _value(
-                "host", "host_name", "host", "Set up another host of this checkout, by its name ({hosts} lists them)"
-            ),
-            _value("token-user", "token_user", "user", "The API token's user, when it is not ansible@pve"),
+            _value("address", "address", "address", "The Proxmox host's address, for its host.yml"),
+            _value("host", "host_name", "host", "Set up another host of the fleet, by its name ({hosts} lists them)"),
+            _value("token-user", "token_user", "user", "The API token's user, when it is not agent-warehouse@pve"),
             _value(
                 "token-id",
                 "proxmox_id",
                 "id",
-                "The API token's ID, the part after its user's !, when it is not ansible",
+                "The API token's ID, the part after its user's !, when it is not aw",
                 example="automation",
             ),
             _value(
@@ -381,13 +386,13 @@ _VERBS: tuple[Verb, ...] = (
                 "storage",
                 "proxmox_id",
                 "storage",
-                "The storage for VM disks, for local.yml: written when the token can use it there",
+                "The storage for VM disks, for the host's settings: written when the token can use it there",
             ),
             _value(
                 "bridge",
                 "proxmox_id",
                 "bridge",
-                "The bridge the template is built on, for local.yml (before the template exists)",
+                "The bridge the template is built on, for the host's settings (before the template exists)",
                 example="vmbr1",
             ),
             _value(
@@ -395,7 +400,7 @@ _VERBS: tuple[Verb, ...] = (
                 "on_off",
                 "answer",
                 "Answers init's VPN question: on, each VM joins your tailnet; off, none - a VPN of yours that routes "
-                "the LAN, or none at all (vpn in local.yml)",
+                "the LAN, or none at all (vpn in the fleet's settings)",
             ),
             _value(
                 "certificate",
@@ -417,19 +422,14 @@ _VERBS: tuple[Verb, ...] = (
                 "pool",
                 "proxmox_id",
                 "pool",
-                "The Proxmox pool that holds the fleet's VMs, when it is not the default",
+                "The Proxmox pool that holds the fleet's VMs, when it is not aw-fleet",
                 example="dev-vms",
-            ),
-            _flag(
-                "machines",
-                "Answer init's first question with machines: a fleet of the machines machines.yml lists, with no "
-                "Proxmox host",
             ),
             SET,
             VERBOSE,
         ),
         rules=("init.1",),
-        handler=None,
+        handler="engine.init:init",
         card="E4",
         locks="fleet",
         changes=True,
@@ -438,13 +438,14 @@ _VERBS: tuple[Verb, ...] = (
     Verb(
         name="install",
         group="use",
-        doc="Install the locked Python packages and the Galaxy collections: into your virtualenv, or this checkout's "
-        "own",
+        doc="In a checkout, install the locked Python packages and git's pre-commit hook, into your virtualenv or the "
+        "checkout's own; in the installed program, bring it to a signed release",
         words=None,
         options=(
             _flag(
                 "lock",
-                "Update uv.lock after editing a pin in pyproject.toml, installing nothing (uv from PATH)",
+                "In a checkout, update uv.lock after editing a pin in pyproject.toml, installing nothing (uv from "
+                "PATH)",
                 refused(LOCK_LEFT_OUT),
             ),
             _value(
@@ -453,20 +454,17 @@ _VERBS: tuple[Verb, ...] = (
                 "version",
                 "Bring the installed program to this release rather than the newest; refused in a checkout",
                 refused(INSTALLED_REFUSED),
-                until="H14",
             ),
             _flag(
                 "newer",
                 "Say whether a newer release exists, and the interpreter's version and age, changing nothing; refused "
                 "in a checkout",
                 refused(INSTALLED_REFUSED),
-                until="H15",
             ),
             _flag(
                 "rollback",
-                "Go back to the release kept before this one; refused in a checkout",
+                "Go back to the newest release kept older than this one; refused in a checkout",
                 refused(INSTALLED_REFUSED),
-                until="H15",
             ),
             _value(
                 "without",
@@ -474,12 +472,19 @@ _VERBS: tuple[Verb, ...] = (
                 "group",
                 "Install the release without this optional part: mcp, the agents' server; refused in a checkout",
                 refused(INSTALLED_REFUSED),
-                until="H14",
+            ),
+            _value(
+                "from",
+                "release_tree",
+                "tree",
+                "A first install: install, as the installed program, the signed release this clone has checked out at"
+                " its tag (.); refused in the installed program",
+                refused(FROM_REFUSED),
             ),
         ),
         rules=(),
-        handler=None,
-        card="H18",
+        handler="cli.install:install",
+        card="H14",
         locks="fleet",
         changes=True,
         tools=("install",),
@@ -487,7 +492,7 @@ _VERBS: tuple[Verb, ...] = (
     Verb(
         name="vault",
         group="use",
-        doc="Encrypt the vault, or edit it once it is encrypted",
+        doc="List the vault's secrets, put or take out one, or edit them all in your editor",
         words=Words(
             "name",
             False,
@@ -502,7 +507,7 @@ _VERBS: tuple[Verb, ...] = (
                 "host",
                 "host_name",
                 "host",
-                "That host's own vault, which holds its token, rather than the shared one ({hosts} lists them)",
+                "That host's own secret, its token, rather than the fleet's ({hosts} lists the hosts)",
                 refused(NO_TOOL_VAULT),
             ),
             _flag("list", "Each secret's name, and whether it is set, never a value", refused(NO_TOOL_VAULT)),
@@ -520,8 +525,8 @@ _VERBS: tuple[Verb, ...] = (
                 refused(NO_TOOL_VAULT),
             ),
         ),
-        rules=(),
-        handler=None,
+        rules=("vault.2", "vault.3", "vault.4", "vault.5"),
+        handler="fleet.vault_verb:vault",
         card="D11",
         locks="words",
         changes=False,
@@ -581,11 +586,6 @@ _VERBS: tuple[Verb, ...] = (
                 "Open one project folder of the one VM in the editor rather than the whole projects directory, as "
                 "{code_project} does",
             ),
-            _flag(
-                "adopt",
-                "Adopt each machine named that this fleet has not adopted, with nobody there to answer the question",
-                refused(ADOPT_REFUSED),
-            ),
             _value(
                 "remove-key",
                 "ssh_fingerprint",
@@ -611,6 +611,7 @@ _VERBS: tuple[Verb, ...] = (
             "deploy.6",
             "deploy.7",
             "deploy.8",
+            "deploy.13",
             "deploy.9",
             "deploy.10",
             "deploy.11",
@@ -618,7 +619,7 @@ _VERBS: tuple[Verb, ...] = (
             "deploy.15",
             "deploy.16",
         ),
-        handler=None,
+        handler="engine.deploy:deploy",
         card="G3",
         locks="words",
         changes=True,
@@ -649,13 +650,14 @@ _VERBS: tuple[Verb, ...] = (
                 "session",
                 "session",
                 "Continue one of this machine's Claude Code sessions there, by its ID as /resume lists it: its "
-                "checkout brought to the session's pushed commit, ready for claude --resume",
+                "project brought to the session's pushed commit, ready for claude --resume",
             ),
+            TAKE_OVER_PAST,
             SET,
             VERBOSE,
         ),
         rules=("code.1", "code.2", "check.project.2"),
-        handler=None,
+        handler="engine.code:run",
         card="G17",
         locks="machines",
         changes=True,
@@ -682,13 +684,14 @@ _VERBS: tuple[Verb, ...] = (
                 "One sign-in: claude (by the browser, then Remote Control), github (the device flow, then the private "
                 "repositories) or tailscale (its web login)",
             ),
+            TAKE_OVER_PAST,
             SET,
             VERBOSE,
         ),
         rules=(),
-        handler=None,
+        handler="engine.login:run",
         card="G12",
-        locks="machines",
+        locks="words",
         changes=True,
         tools=("login",),
     ),
@@ -717,7 +720,7 @@ _VERBS: tuple[Verb, ...] = (
             SET,
         ),
         rules=(),
-        handler=None,
+        handler="cli.status:main",
         card="G16",
         locks="none",
         changes=False,
@@ -726,8 +729,8 @@ _VERBS: tuple[Verb, ...] = (
     Verb(
         name="settings",
         group="use",
-        doc="Each setting's value and where it was set, for a role, a variable or all of them; --value sets one in "
-        "local.yml, --reset puts it back",
+        doc="Each setting's value and where it was set, for a role, a variable or all of them; --value sets one in the "
+        "file of settings that is its home, --reset puts it back",
         words=Words(
             "name",
             False,
@@ -740,12 +743,12 @@ _VERBS: tuple[Verb, ...] = (
         options=(
             _flag(
                 "all",
-                "Every setting of local.yml, and which secrets of vault.yml are set",
+                "Every setting, and which of the vault's secrets are set",
                 {"settings": PROPERTY, "settings_set": refused(ONE_SETTING)},
             ),
             _flag(
                 "changed",
-                "Only what local.yml or vault.yml changes from the defaults; alone, all of it",
+                "Only what the files of settings change from the defaults, the vault aside; alone, all of it",
                 {"settings": PROPERTY, "settings_set": refused(ONE_SETTING)},
             ),
             _flag("json", "The report as JSON, alone on standard output", {"settings": JSON, "settings_set": JSON}),
@@ -753,26 +756,26 @@ _VERBS: tuple[Verb, ...] = (
                 "host",
                 "host_name",
                 "host",
-                "That host's values rather than the current host's; beside --value or --reset, its own local.yml is "
-                "the one changed",
+                "That host's values rather than the current host's; beside --value or --reset, its own settings are "
+                "the ones changed for a setting of a host's",
                 {"settings": PROPERTY, "settings_set": PROPERTY},
             ),
             _flag(
                 "reset",
-                "Put the one setting named back to its default: its line out of local.yml, its example's back",
+                "Put the one setting named back to its default: its line out of the file of settings that is its home",
                 {"settings": refused(VALUE_LEFT_OUT), "settings_set": PROPERTY},
             ),
             _value(
                 "value",
                 "text",
                 "value",
-                "Set the one setting named to this value, in local.yml (never a secret: {vault}; an empty value is "
-                "none: --reset)",
+                "Set the one setting named to this value, in the file of settings that is its home: the fleet's, its "
+                "host's or this computer's (never a secret: {vault}; an empty value is none: --reset)",
                 {"settings": refused(VALUE_LEFT_OUT), "settings_set": PROPERTY},
             ),
         ),
-        rules=("settings.1", "settings.2", "settings.3", "settings.4"),
-        handler=None,
+        rules=("settings.1", "settings.2", "settings.3", "settings.4", "settings.5"),
+        handler="fleet.settings_verb:settings",
         card="D9",
         locks="none",
         changes=False,
@@ -783,7 +786,9 @@ _VERBS: tuple[Verb, ...] = (
         group="use",
         doc="Save the VM(s)' own Claude sessions here, release them from Claude, GitHub and Tailscale, then delete "
         "them",
-        words=Words("name", True, "names", "vm_name", "The VMs; none means agent-warehouse-default", PROPERTY),
+        words=Words(
+            "name", True, "names", "vm_name", "The VMs; none means agent-warehouse-default", PROPERTY, agent_needed=True
+        ),
         options=(
             _value(
                 "confirm",
@@ -793,50 +798,16 @@ _VERBS: tuple[Verb, ...] = (
                 fixed(None, CONFIRMED),
             ),
             HOST,
+            TAKE_OVER_PAST,
             SET,
             VERBOSE,
         ),
         rules=("destroy.1", "destroy.2"),
-        handler=None,
+        handler="engine.destroy:destroy",
         card="G5",
         locks="machines",
         changes=True,
         tools=("destroy",),
-    ),
-    Verb(
-        name="release",
-        group="use",
-        doc="End the logins this project made on an adopted machine, remove its alias and this fleet's marker, and "
-        "uninstall nothing",
-        words=Words(
-            "machine",
-            False,
-            "name",
-            "vm_name",
-            "The one adopted machine to release",
-            PROPERTY,
-            value_words=_MACHINE,
-            needed=True,
-        ),
-        options=(
-            _value(
-                "confirm",
-                "vm_names",
-                "name",
-                "Release without asking, this machine only: the same name as given",
-                fixed(None, CONFIRMED),
-                value_words=_MACHINE,
-                example="alpha",
-            ),
-            SET,
-            VERBOSE,
-        ),
-        rules=(),
-        handler=None,
-        card="J13",
-        locks="machines",
-        changes=True,
-        tools=("release",),
     ),
     Verb(
         name="host",
@@ -874,7 +845,7 @@ _VERBS: tuple[Verb, ...] = (
             ),
         ),
         rules=("host.1", "host.2", "host.3", "check.names.1", "host.4"),
-        handler=None,
+        handler="fleet.host_verb:host",
         card="D12",
         locks="words",
         changes=False,
@@ -883,7 +854,7 @@ _VERBS: tuple[Verb, ...] = (
     Verb(
         name="logs",
         group="use",
-        doc="List the run logs in .logs/, newest first",
+        doc="List the jobs and where each one's run log is, newest first",
         words=Words(
             "job",
             False,
@@ -893,11 +864,15 @@ _VERBS: tuple[Verb, ...] = (
             PROPERTY,
         ),
         options=(
-            _flag("follow", "With a job: print its log, then each line it adds, until the job ends"),
+            _flag(
+                "follow",
+                "With a job: print its log, then each line it adds, until the job ends",
+                refused(FOLLOW_REFUSED),
+            ),
             _flag("save", "With a job: say where its log is kept on this computer"),
         ),
         rules=(),
-        handler=None,
+        handler="runs.listing:logs",
         card="C12",
         locks="none",
         changes=False,
@@ -914,10 +889,11 @@ _VERBS: tuple[Verb, ...] = (
             "job_id",
             "The job to stop, by its ID as logs lists it; none stops the one job that runs",
             PROPERTY,
+            agent_needed=True,
         ),
         options=(),
         rules=(),
-        handler=None,
+        handler="runs.stop:cancel",
         card="C14",
         locks="none",
         changes=False,
@@ -931,7 +907,7 @@ _VERBS: tuple[Verb, ...] = (
             "extra",
             False,
             "extra",
-            "text",
+            None,
             "Nothing: any word after the options is refused",
             refused(NO_TOOL_MCP),
             refused=True,
@@ -939,8 +915,8 @@ _VERBS: tuple[Verb, ...] = (
         options=(
             _flag(
                 "any-branch",
-                "Let the server run this checkout on any branch, or with tracked changes; without it, main with no "
-                "tracked change only",
+                "In a checkout, let the server run it on any branch, or with tracked changes; without it, main with no "
+                "tracked change only; the installed program always runs its own release",
                 refused(NO_TOOL_MCP),
             ),
             _value(
@@ -981,7 +957,7 @@ _VERBS: tuple[Verb, ...] = (
             ),
         ),
         rules=("mcp.1", "mcp.2"),
-        handler=None,
+        handler="engine.mcp:mcp",
         card="I6",
         locks="none",
         changes=False,
@@ -993,6 +969,20 @@ _VERBS: tuple[Verb, ...] = (
 # here: the add-on adds its row, with the fleet's lock, when it is built.
 VERBS: dict[str, Verb] = {verb.name: verb for verb in _VERBS}
 
+
+def writes(verb: str, values: Mapping[str, object]) -> bool:
+    """Whether a run of a verb that is no job writes the fleet's files or a job's with values, as the dispatch hands
+    them to its handler: settings with --value, --reset or the word edit; vault but with --list; host with a name;
+    cancel, always; no other."""
+    if verb == "cancel":
+        return True
+    if verb == "settings":
+        return values.get("value") is not None or values.get("reset") is True or values.get("name") == "edit"
+    if verb == "vault":
+        return values.get("list") is not True
+    return verb == "host" and bool(values.get("name"))
+
+
 # ---------------------------------------------------------------- the exit statuses ----
 
 # What every verb but status exits with, by meaning: no meaning has two numbers, and no number two meanings. A changing
@@ -1003,6 +993,9 @@ EXITS: dict[str, int] = {
     # Refused before anything ran: a value outside its pattern, an option the verb has not got, a rule between options,
     # or a check before the work.
     "refused": 1,
+    # A changing run that began and failed: a machine's step failed, the others going on, or the run stopped short of
+    # what was asked (card G3: the first changing verb settles it, as no contract of today's records one).
+    "failed": 2,
     # A run a person cancelled: Ctrl-C at its terminal, or aw cancel from any other.
     "cancelled": 130,
 }

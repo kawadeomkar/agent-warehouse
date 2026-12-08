@@ -11,8 +11,9 @@ password database, never in HOME. A file hold-<kind> beside it holds the next ca
 a file go appears there, which the test writes: no clock decides what the test sees. No stand-in dials anything. The
 rules with a test of their own: no -O but check in the new subpackages, never -O exit; nothing in ssh/ retries a
 connection; only ensure (and route.py, for the hop) opens a master, and only with the kind that carries no job's marker;
-route.py's ssh runs in a process group of its own, so a terminal's Ctrl-C settles nothing, and off the event loop, so
-another task goes on while it waits; the control directory is its owner's alone; and a run remembers nothing of a
+route.py's ssh runs in a process group of its own, so a terminal's Ctrl-C settles nothing, with every signal at its
+default, so a signal to its group ends it whatever the run ignored, and off the event loop, so another task goes on
+while it waits; the control directory is its owner's alone; and a run remembers nothing of a
 master's open, a machine's or the hop's.
 """
 
@@ -22,6 +23,7 @@ import ast
 import asyncio
 import base64
 import contextlib
+import dataclasses
 import inspect
 import ipaddress
 import json
@@ -60,12 +62,18 @@ LAN = "198.51.100.4"
 CONNECTIONS = REPO / "lib" / "claude_vm" / "ssh" / "connections.py"
 
 STAND_IN = r"""
-import json, os, subprocess, sys, time
+import json, os, signal, subprocess, sys, time
 
 here = os.path.dirname(os.path.abspath(__file__))
 argv = sys.argv[1:]
 with open(os.path.join(here, "calls.jsonl"), "a") as out:
     called = {"argv": argv, "env": dict(os.environ), "pid": os.getpid(), "session": os.getsid(0), "group": os.getpgrp()}
+    # What it was started with: the interrupts it ignores, and the signals its thread holds.
+    called["ignored"] = [
+        name for name in ("SIGHUP", "SIGINT", "SIGQUIT") if signal.getsignal(getattr(signal, name)) == signal.SIG_IGN
+    ]
+    mask = signal.pthread_sigmask(signal.SIG_BLOCK, ())
+    called["blocked"] = sorted(getattr(number, "name", str(number)) for number in mask)
     out.write(json.dumps(called) + "\n")
 
 
@@ -137,12 +145,18 @@ if "-N" in argv and first("ControlMaster=") == "yes":
     if os.path.exists(os.path.join(here, "hold-open")):
         # The open's ProxyCommand, as ssh starts one, in the open's process group: the master the open leaves keeps it.
         proxy = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], stdin=subprocess.DEVNULL)
-        with open(os.path.join(here, "proxy.pid"), "w") as kept:
-            kept.write(str(proxy.pid))
+        # Written beside and renamed into place, so that the test, which reads it as soon as it is there, reads it
+        # whole or not at all.
+        kept = os.path.join(here, "proxy.pid")
+        with open(kept + ".part", "w") as part:
+            part.write(str(proxy.pid))
+        os.rename(kept + ".part", kept)
     hold("open")
     if os.path.exists(socket):
         # A master never takes a path over: beside one, live or dead, ssh goes on as a connection of its own.
+        sys.stderr.write(f"Authenticated to {destination} using \"publickey\".\n")
         sys.stderr.write(f"ControlSocket {socket} already exists, disabling multiplexing\n")
+        sys.stderr.write("debug1: Requesting no-more-sessions@openssh.com\n")
         sys.stderr.flush()
         time.sleep(60)
         sys.exit(0)
@@ -248,7 +262,16 @@ def _host(short_dir: Path, address: str = HOST) -> runner.Target:
 
 
 def _machine(tmp_path: Path, short_dir: Path, address: str = ADDRESS, **over) -> runner.Target:
+    """A machine's Target as engine/routes.py makes one before target_for: unmarked, which the runner makes no command
+    line of (_marked marks one as target_for would)."""
     return runner.machine(IDENTITY, address, "dev", short_dir, **{"known_hosts": tmp_path / "known_hosts", **over})
+
+
+def _marked(target: runner.Target) -> runner.Target:
+    """target marked as target_for marks one, for a test that reaches a machine with no route settled: through the hop
+    where it has one, else straight at its address; with what the mark was decided from, as target_for gives it."""
+    mark = "hop" if target.hop is not None else "direct"
+    return dataclasses.replace(target, routed_as=mark, routed_from=runner.decided_from(target))
 
 
 def _settle(short_dir: Path, setting: str, address: str = HOST, **over) -> dict:
@@ -299,15 +322,23 @@ def test_every_connection_lives_in_the_run_s_one_control_directory(tmp_path, sho
     assert _calls(stand_in) == []
 
 
-def test_a_machine_s_socket_is_named_by_its_identity_its_address_and_its_hop(tmp_path, short_dir) -> None:
+def test_a_machine_s_socket_is_named_by_its_identity_its_address_and_its_road(tmp_path, short_dir) -> None:
+    """Card B19's F (experiment 67): a jump of its own, the person's own route and none are three roads, each on a
+    socket of its own, so that a master one road opened is never ridden by another; the hop's and direct's are
+    checks.vm_control_name's as before."""
     hop = runner.Hop(" ".join(route.hop_argv(_settle(short_dir, "host")["hop"], ADDRESS, "yes")), "awh-0123456789ab")
-    direct, through = _machine(tmp_path, short_dir), _machine(tmp_path, short_dir, hop=hop)
+    direct, through = _marked(_machine(tmp_path, short_dir)), _marked(_machine(tmp_path, short_dir, hop=hop))
+    given = _machine(tmp_path, short_dir, given=(("ProxyJump", "jump"),))
+    jumped = dataclasses.replace(given, routed_as="own", routed_from=runner.decided_from(given))
+    own = dataclasses.replace(direct, routed_as="own")
     assert connections.socket_path(direct) == short_dir / f"{checks.vm_control_name(IDENTITY, ADDRESS)}-dev-22"
     assert (
         connections.socket_path(through) == short_dir / f"{checks.vm_control_name(IDENTITY, ADDRESS, hop.name)}-dev-22"
     )
+    named = {connections.socket_path(target) for target in (direct, through, jumped, own)}
+    assert len(named) == 4 and all(len(path.name) == len(connections.socket_path(direct).name) for path in named)
     # The socket the runner's children ride: ssh's -%r-%p made of the same account and port.
-    for target in (direct, through):
+    for target in (direct, through, jumped, own):
         [word] = [word for word in runner.options(target) if word.startswith("ControlPath=")]
         assert word.replace("%r", "dev").replace("%p", "22") == f"ControlPath={connections.socket_path(target)}"
 
@@ -365,7 +396,7 @@ def test_a_machine_whose_socket_s_path_would_be_too_long_logs_in_alone_said_once
     try:
         conns = connections.Connections(long_dir, dict(os.environ))
         for address in (ADDRESS, OTHER_ADDRESS):
-            target = _machine(tmp_path, long_dir, address)
+            target = _marked(_machine(tmp_path, long_dir, address))
             assert not target.shared and "ControlPath=none" in runner.options(target)
             # No master is used, so none is made sure of: no Master, whose ok would say one answers.
             assert asyncio.run(conns.ensure(made, target)) is None
@@ -387,7 +418,7 @@ def test_direct_settles_with_no_hop_and_asks_nothing(short_dir, stand_in) -> Non
 def test_host_settles_the_hop_in_the_shared_directory_and_asks_nothing(short_dir, stand_in) -> None:
     settled = _settle(short_dir, "host", name="pve")
     # The host's own Target's: its ssh, account, address and port, as root SSH to it rides the same master; pinned, so
-    # that every line of its own ssh pins ForwardX11=no and PermitLocalCommand=no first.
+    # that every line of its own ssh pins ForwardX11=no, PermitLocalCommand=no and ClearAllForwardings=yes first.
     hop = route.hop_settings(
         ssh="ssh", user="root", host=HOST, port=22, control_dir=str(short_dir), name="pve", pinned=True
     )
@@ -445,17 +476,18 @@ def test_every_line_of_the_hop_s_own_ssh_pins_the_display_and_local_commands_off
     home, tmp_path, short_dir, stand_in, made
 ) -> None:
     # The hop's own ssh reads the person's own config: a Host * of ForwardX11 yes, or PermitLocalCommand yes with a
-    # LocalCommand, would reach the open's master, and a ProxyCommand's ssh that finds none live and becomes one.
+    # LocalCommand, would reach the open's master, and a ProxyCommand's ssh that finds none live and becomes one; and a
+    # ClearAllForwardings no there would have the -W lines open the person's forwards and tunnel.
     conns = connections.Connections(short_dir, dict(os.environ))
     settled = _route(conns, "host", _host(short_dir))
     assert settled["hop"]["pinned"] is True
-    pins = ["-o", "ForwardX11=no", "-o", "PermitLocalCommand=no"]
+    pins = ["-o", "ForwardX11=no", "-o", "PermitLocalCommand=no", "-o", "ClearAllForwardings=yes"]
     assert _ensure_hop(conns, settled) == connections.Master(ok=True, opened=True, said="")
     assert _kinds(stand_in) == ["-O check", "open", "-O check"]
-    assert all(call["argv"][:4] == pins for call in _calls(stand_in))
+    assert all(call["argv"][: len(pins)] == pins for call in _calls(stand_in))
     # A machine's ProxyCommand is the same line, and its own ssh shows that line, which held takes.
     target = _target(conns, made, _machine(tmp_path, short_dir), settled)
-    assert target.hop is not None and target.hop.proxy_command.split(" ")[1:5] == pins
+    assert target.hop is not None and target.hop.proxy_command.split(" ")[1 : 1 + len(pins)] == pins
     _held(conns, target, settled)
 
 
@@ -637,7 +669,7 @@ def test_under_host_a_machine_s_line_holds_the_hop_s_command_word_for_word(tmp_p
     settled = _route(conns, "host", _host(short_dir))
     target = _target(conns, made, _machine(tmp_path, short_dir), settled, {"Compression": "yes"})
     proxy = " ".join(route.hop_argv(settled["hop"], ADDRESS, settled["policy"]))
-    assert target.hop == runner.Hop(proxy, os.path.basename(settled["hop"]["socket"]))
+    assert target.hop == runner.Hop(proxy, os.path.basename(settled["hop"]["socket"])) and target.routed_as == "hop"
     assert f" -W {ADDRESS}:%p " in f" {proxy} " and "%h" not in proxy
     words = runner.argv(target, ["true"])
     assert f"ProxyCommand={proxy}" in words and target.given == (("Compression", "yes"),)
@@ -652,7 +684,7 @@ def test_under_host_a_machine_s_line_holds_the_hop_s_command_word_for_word(tmp_p
 def test_under_direct_a_machine_takes_no_hop_and_nothing_is_read(tmp_path, short_dir, stand_in, made) -> None:
     conns = connections.Connections(short_dir, dict(os.environ))
     target = _target(conns, made, _machine(tmp_path, short_dir), _route(conns, "direct", _host(short_dir)))
-    assert target.hop is None and _calls(stand_in) == []
+    assert target.hop is None and target.routed_as == "direct" and _calls(stand_in) == []
 
 
 @pytest.mark.parametrize(
@@ -661,7 +693,7 @@ def test_under_direct_a_machine_takes_no_hop_and_nothing_is_read(tmp_path, short
 def test_a_machine_given_a_jump_by_vm_ssh_options_takes_no_hop(tmp_path, short_dir, stand_in, made, given) -> None:
     conns = connections.Connections(short_dir, dict(os.environ))
     target = _target(conns, made, _machine(tmp_path, short_dir), _route(conns, "host", _host(short_dir)), given)
-    assert target.hop is None and target.given == tuple(given.items())
+    assert target.hop is None and target.given == tuple(given.items()) and target.routed_as == "own"
     # Decided from the options alone: the person's configuration is not asked.
     assert _calls(stand_in) == []
 
@@ -677,7 +709,8 @@ def test_a_machine_whose_own_ssh_config_shows_a_jump_takes_no_hop(home, tmp_path
     conns = connections.Connections(short_dir, dict(os.environ))
     settled = _route(conns, "host", _host(short_dir))
     machine = _machine(tmp_path, short_dir)
-    assert _target(conns, made, machine, settled).hop is None
+    configured = _target(conns, made, machine, settled)
+    assert configured.hop is None and configured.routed_as == "own"
     # Read once a run for each machine: asked again, the run's reading is used.
     assert _target(conns, made, machine, settled).hop is None
     assert _kinds(stand_in) == ["-G"]
@@ -703,9 +736,10 @@ def test_target_for_takes_a_machine_with_no_hop_and_no_options_of_its_own(tmp_pa
     for machine in (
         _machine(tmp_path, short_dir, given={"Compression": "yes"}),
         _target(conns, made, _machine(tmp_path, short_dir), settled),
+        _marked(_machine(tmp_path, short_dir)),
         _host(short_dir),
     ):
-        with pytest.raises(runner.Refused, match="no hop and no vm_ssh_options"):
+        with pytest.raises(runner.Refused, match="no hop and no vm_ssh_options, unmarked"):
             _target(conns, made, machine, settled)
     # The person's options are held as the runner holds them.
     with pytest.raises(runner.Refused, match="vm_ssh_options sets ControlPath"):
@@ -737,9 +771,9 @@ def test_held_refuses_any_other_proxy_before_anything_connects(tmp_path, short_d
     elsewhere = runner.Hop(" ".join(route.hop_argv(other, ADDRESS, settled["policy"])), "awh-0123456789ab")
     refusals = {
         # No hop and no jump of its own: ssh would dial the VM from here.
-        "dialling it from here": _machine(tmp_path, short_dir),
+        "dialling it from here": _marked(_machine(tmp_path, short_dir)),
         # Another host's hop: not this route's command.
-        "not the hop": _machine(tmp_path, short_dir, hop=elsewhere),
+        "not the hop": _marked(_machine(tmp_path, short_dir, hop=elsewhere)),
     }
     for said, target in refusals.items():
         with pytest.raises(connections.Unheld, match=said) as refused:
@@ -768,6 +802,20 @@ def test_ensure_hop_opens_the_hop_s_master_once_and_finds_it_the_second_time(sho
     assert [call["group"] == call["pid"] for call in _calls(stand_in)] == [True] * 4
     # Under direct no hop's master is used: none is made sure of, and no Master says one answers.
     assert _ensure_hop(conns, _route(conns, "direct", _host(short_dir))) is None and len(_calls(stand_in)) == 4
+
+
+def test_the_hop_s_second_try_says_an_unsigned_login_too(short_dir, monkeypatch) -> None:
+    # The fault it catches: an open that ended with no connection found, made sure of once more at INFO.
+    opens: list[list[str]] = []
+
+    def run(argv: list[str], *_: object, **__: object) -> dict[str, object]:
+        if "-N" in argv:
+            opens.append(argv)
+        return {"rc": 0 if "-N" in argv else 255, "said": "", "killed": False, "banner": False}
+
+    monkeypatch.setattr(route, "_run", run)
+    assert not route.hop_held(_settle(short_dir, "host")["hop"], "yes", signs=True)["ok"]
+    assert [f"LogLevel={route.SIGNS}" in argv for argv in opens] == [True, True]
 
 
 @pytest.mark.parametrize(("setting", "named"), [("auto", "vm_ssh_route: direct"), ("host", "vm_ssh_route: host")])
@@ -807,15 +855,17 @@ def test_ensure_opens_a_master_once_unmarked_and_finds_it_the_second_time(
     assert _kinds(stand_in)[before:] == ["-O check", "open", "-O check", "-O check"]
     assert connections.socket_path(target).read_text() == "live"
     opened = calls[1]
-    # The master: the runner's options, ControlMaster=yes and ControlPersist in place of ControlMaster=no, then -N.
+    # The master: the runner's options at route.SIGNS, ControlMaster=yes and ControlPersist in place of
+    # ControlMaster=no, then -N.
     options = runner.options(target)
-    at = options.index("ControlMaster=no")
+    signs = [f"LogLevel={route.SIGNS}" if word == "LogLevel=ERROR" else word for word in options]
+    at = signs.index("ControlMaster=no")
     assert opened["argv"] == [
-        *options[:at],
+        *signs[:at],
         "ControlMaster=yes",
         "-o",
         f"ControlPersist={connections.PERSIST}",
-        *options[at + 1 :],
+        *signs[at + 1 :],
         "-N",
         "-l",
         "dev",
@@ -834,7 +884,7 @@ def test_ensure_opens_a_master_once_unmarked_and_finds_it_the_second_time(
 
 def test_ensure_removes_a_dead_socket_file_first(tmp_path, short_dir, stand_in, made) -> None:
     conns = connections.Connections(short_dir, dict(os.environ))
-    target = _machine(tmp_path, short_dir)
+    target = _marked(_machine(tmp_path, short_dir))
     connections.socket_path(target).write_text("stale")
     assert asyncio.run(conns.ensure(made, target)) == connections.Master(ok=True, opened=True, said="")
     assert _kinds(stand_in) == ["-O check", "open", "-O check"]
@@ -844,7 +894,7 @@ def test_ensure_removes_a_dead_socket_file_first(tmp_path, short_dir, stand_in, 
 def test_an_open_that_fails_says_why_and_is_not_tried_again(tmp_path, short_dir, stand_in, made) -> None:
     (stand_in / f"mode-{ADDRESS}").write_text("refused")
     conns = connections.Connections(short_dir, dict(os.environ))
-    master = asyncio.run(conns.ensure(made, _machine(tmp_path, short_dir)))
+    master = asyncio.run(conns.ensure(made, _marked(_machine(tmp_path, short_dir))))
     assert master == connections.Master(ok=False, opened=False, said=f"{ADDRESS}: Permission denied (publickey).")
     assert _kinds(stand_in) == ["-O check", "open", "-O check"]
 
@@ -855,12 +905,12 @@ def test_a_socket_whose_check_ran_out_its_time_is_kept_and_the_open_beside_it_en
     # Never removed: a master that does not answer within the check's limit may be another run's, busy. The open beside
     # it says the socket exists and would go on as a connection of its own, so it is ended then, well within its limit.
     conns = connections.Connections(short_dir, dict(os.environ))
-    target = _machine(tmp_path, short_dir)
+    target = _marked(_machine(tmp_path, short_dir))
     connections.socket_path(target).write_text("hung")
     monkeypatch.setitem(route.LIMITS, "check", 0.5)
     started = time.monotonic()
     master = asyncio.run(conns.ensure(made, target))
-    assert time.monotonic() - started < route.LIMITS["open"]
+    assert time.monotonic() - started < runner.OPEN
     assert master == connections.Master(
         ok=False, opened=False, said=f"ControlSocket {connections.socket_path(target)} {connections.ALREADY}"
     )
@@ -870,7 +920,7 @@ def test_a_socket_whose_check_ran_out_its_time_is_kept_and_the_open_beside_it_en
 
 def test_ensure_never_opens_a_master_for_a_first_use_or_the_host(tmp_path, short_dir, stand_in, made) -> None:
     conns = connections.Connections(short_dir, dict(os.environ))
-    first = _machine(tmp_path, short_dir, known_hosts=tmp_path / "scratch", first_use=True)
+    first = _marked(_machine(tmp_path, short_dir, known_hosts=tmp_path / "scratch", first_use=True))
     with pytest.raises(runner.Refused, match="no master is opened for a machine until its key is filed"):
         asyncio.run(conns.ensure(made, first))
     with pytest.raises(runner.Refused, match="ensure_hop"):
@@ -933,6 +983,7 @@ def test_a_run_remembers_nothing_of_the_hop_s_open_while_it_runs(short_dir, stan
         # Another child of the run's, which is remembered.
         other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], stdin=subprocess.DEVNULL)
         try:
+            # The stand-in renames proxy.pid into place, so that here and in the finally below it is read whole.
             await asyncio.to_thread(_until, lambda: (stand_in / "proxy.pid").exists(), "the open's ProxyCommand")
             [opened] = [call["pid"] for call in _calls(stand_in) if "-N" in call["argv"]]
             tree = {opened, int((stand_in / "proxy.pid").read_text())}
@@ -971,14 +1022,15 @@ def test_a_first_use_is_decided_by_the_key_filed_and_takes_its_key_in_the_run_s_
 ) -> None:
     conns = connections.Connections(short_dir, dict(os.environ))
     product = tmp_path / "known_hosts"
-    target = _machine(tmp_path, short_dir)
+    target = _marked(_machine(tmp_path, short_dir))
     with pytest.raises(runner.Refused, match="no run directory"):
         connections.first_use(made, target)
     directory = rundir.make(made)
     try:
         first = connections.first_use(made, target)
         scratch = directory.resolve() / f"{hostkeys.SCRATCH_PREFIX}{IDENTITY}"
-        assert (first.first_use, first.known_hosts) == (True, scratch)
+        # Its route's mark carried: a first use is the same machine, reached the same way.
+        assert (first.first_use, first.known_hosts, first.routed_as) == (True, scratch, "direct")
         assert scratch.read_bytes() == b"" and stat.S_IMODE(scratch.stat().st_mode) == 0o600
         # On a connection of its own, and no master is opened for it: its key is not filed yet.
         assert "ControlPath=none" in runner.options(first)
@@ -987,7 +1039,7 @@ def test_a_first_use_is_decided_by_the_key_filed_and_takes_its_key_in_the_run_s_
         with pytest.raises(runner.Refused, match="a first use is decided"):
             connections.first_use(made, first)
         # Filed: no first use, and the master is opened for the strict connection.
-        hostkeys.file(product, IDENTITY, _key())
+        hostkeys.file(product, IDENTITY, _key(), paths.state(paths.home(REPO)))
         assert connections.first_use(made, target) is target
         assert asyncio.run(conns.ensure(made, target)).opened
         assert _kinds(stand_in) == ["-O check", "open", "-O check"]
@@ -995,27 +1047,85 @@ def test_a_first_use_is_decided_by_the_key_filed_and_takes_its_key_in_the_run_s_
         rundir.remove(made)
 
 
-# ---------------------------------------------------------------- until G7: direct only ----
+# ---------------------------------------------------------------- the forward through the hop ----
 
 
-def test_direct_only_refuses_every_settled_route_but_direct_and_starts_nothing(home, short_dir, stand_in, addresses):
-    assert connections.Connections.direct_only is connections.direct_only
-    connections.direct_only(_settle(short_dir, "direct"))
-    _config(home, f"Host {HOST}\n  HostName {LAN}\n")
-    connections.direct_only(_settle(short_dir, "auto"))
-    for setting, dialled in (("host", LAN), ("auto", TAILNET)):
-        _config(home, f"Host {HOST}\n  HostName {dialled}\n")
-        settled = _settle(short_dir, setting, name="pve")
-        assert settled["route"] == "host"
-        with pytest.raises(connections.NotBuilt) as refused:
-            connections.direct_only(settled)
-        said = str(refused.value)
-        assert f"vm_ssh_route: {setting}" in said and "Set vm_ssh_route: direct" in said
-        assert "through the Proxmox host yet" in said and f"pve (root@{HOST})" in said
-    # Only the ssh -G of each auto's settling: no connection, no master, no control command.
-    assert set(_kinds(stand_in)) == {"-G"}
-    with pytest.raises(runner.Refused, match="a settled route"):
-        connections.direct_only({"route": "tailnet"})
+def test_a_forward_is_route_py_s_of_its_own_in_a_group_of_its_own_and_only_for_a_machine_that_takes_the_hop(
+    tmp_path, short_dir, stand_in, made
+) -> None:
+    # B8's refusal of every route but direct is gone (card G7): host settles a hop, and the one forward through it a run
+    # makes is route.hop_forward's, a connection of its own to the machine's own port, its ssh leading a group of its
+    # own; the stand-in forwards nothing, so ssh fails to use the host, which is what the verdict says.
+    conns = connections.Connections(short_dir, dict(os.environ))
+    direct = _route(conns, "direct", _host(short_dir))
+    settled = _route(conns, "host", _host(short_dir))
+    alone = _target(conns, made, _machine(tmp_path, short_dir), direct)
+    through = _target(conns, made, _machine(tmp_path, short_dir, port=2222), settled)
+    for target, route_ in ((alone, settled), (through, direct), (_host(short_dir), settled)):
+        with pytest.raises(runner.Refused, match="a forward through the hop is made"):
+            asyncio.run(conns.forward(target, route_))
+    assert _kinds(stand_in) == ["-G"]
+    verdict = asyncio.run(conns.forward(through, settled))
+    assert (verdict["why"], verdict["usable"]) == ("failed", False)
+    [*_, call] = _calls(stand_in)
+    assert call["argv"][-3:] == ["-W", f"{ADDRESS}:2222", f"root@{HOST}"] and "ControlPath=none" in call["argv"]
+    assert "LogLevel=VERBOSE" in call["argv"] and call["group"] == call["pid"]
+
+
+def test_route_py_s_ssh_starts_with_every_signal_at_its_default_whatever_the_run_ignored_or_held(
+    home, tmp_path, short_dir, stand_in, made, addresses
+) -> None:
+    """Each of route.py's ssh the engine starts - route's and held's ssh -G, the forward, the hop's check, open and
+    stop - with every signal at its default and none blocked, as children.start starts a run's child (cards C51, C54).
+    Here the run ignores SIGHUP and SIGINT and its thread holds SIGQUIT. The SIGINT to the held check's group, ending
+    it within 2 s where its own 5 s limit would, holds that parity: no end of a run sends a hop a signal it ignores."""
+    _config(home, f"Host {HOST}\n  HostName {TAILNET}\n")
+    conns = connections.Connections(short_dir, dict(os.environ))
+    host = _host(short_dir)
+
+    async def every_start() -> float | None:
+        settled = await conns.route("auto", host)
+        target = await conns.target_for(made, _machine(tmp_path, short_dir, port=2222), settled)
+        await conns.held(target, settled)
+        await conns.forward(target, settled)
+        (stand_in / "hold-check").write_text("")
+        before = len(_calls(stand_in))
+        opening = asyncio.ensure_future(conns.ensure_hop(settled))
+        for _ in range(500):
+            if len(_calls(stand_in)) > before or opening.done():
+                break
+            await asyncio.sleep(0.01)
+        check = _calls(stand_in)[before]
+        assert "check" in check["argv"] and check["group"] == check["pid"], check["argv"]
+        os.killpg(check["pid"], signal.SIGINT)
+        sent = time.monotonic()
+        ended = None
+        while ended is None and time.monotonic() < sent + 2:
+            try:
+                os.kill(check["pid"], 0)
+                await asyncio.sleep(0.01)
+            except ProcessLookupError:
+                ended = time.monotonic() - sent
+        (stand_in / "go").write_text("")
+        assert await opening == connections.Master(ok=True, opened=True, said="")
+        await conns.stop_hop(settled)
+        return ended
+
+    found = {number: signal.getsignal(number) for number in (signal.SIGHUP, signal.SIGINT)}
+    held = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGQUIT})
+    try:
+        for number in found:
+            signal.signal(number, signal.SIG_IGN)
+        ended = asyncio.run(every_start())
+    finally:
+        for number, handler in found.items():
+            signal.signal(number, signal.SIG_DFL if handler is None else handler)
+        signal.pthread_sigmask(signal.SIG_SETMASK, held)
+    kinds = _kinds(stand_in)
+    assert kinds == ["-G", "-G", "-G", f"{ADDRESS}:2222 root@{HOST}", "-O check", "open", "-O check", "-O stop"]
+    kept = [(kind, call["ignored"], call["blocked"]) for kind, call in zip(kinds, _calls(stand_in), strict=True)]
+    assert [each for each in kept if each[1] or each[2]] == [], kept
+    assert ended is not None, "the hop's check outlived a SIGINT to its group"
 
 
 # ---------------------------------------------------------------- the rules ----
@@ -1060,8 +1170,18 @@ def _control_commands(source: str) -> list[str]:
 
 
 def test_no_control_command_but_check_and_never_o_exit_in_the_new_subpackages() -> None:
+    """But let_go's -O stop, which ends the master of a golden's build VM, no other run's: golden.py's bake alone asks
+    for it, through the Route (card E18b)."""
     found = {str(path.relative_to(REPO)): where for path in _code() if (where := _control_commands(path.read_text()))}
-    assert found == {}, "the engine sends -O check alone: never -O exit, which cuts another run's sessions, nor -O stop"
+    tree = ast.parse(CONNECTIONS.read_text())
+    [let_go] = [each for each in ast.walk(tree) if isinstance(each, ast.AsyncFunctionDef) and each.name == "let_go"]
+    [stop] = [node for node in ast.walk(let_go) if isinstance(node, ast.Constant) and node.value == "-O"]
+    assert '"-O", "stop"' in ast.unparse(let_go).replace("'", '"')
+    assert found == {str(CONNECTIONS.relative_to(REPO)): [f"line {stop.lineno}: -O, not followed by check"]}, (
+        "the engine sends -O check alone: never -O exit, which cuts another run's sessions, nor -O stop"
+    )
+    calls = {path.name: path.read_text().count(".let_go(") for path in _code() if ".let_go(" in path.read_text()}
+    assert calls == {"routes.py": 1, "golden.py": 1}, calls
 
 
 @pytest.mark.parametrize(

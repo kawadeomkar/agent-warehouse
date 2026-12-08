@@ -45,10 +45,13 @@ itself. How the auth key joins a VM once, and never a VM Proxmox records as havi
 
 Secrets live in `inventory/group_vars/all/vault.yml`, ansible-vault encrypted. The vault check (`tools/check vault`)
 runs before every recipe that runs a playbook, and refuses to run while that file is plaintext. Any variable that
-can hold a secret carries `no_log: true` in its `argument_specs`.
+can hold a secret carries `no_log: true` in its `argument_specs`. Today's `vault.yml` holds secrets alone:
+ansible-core 2.22 registers each value of an encrypted vault and prints it as `$REDACTED$` in all it prints, inside
+other words too, so a value that only identifies - the GitHub username, an OAuth client's ID - is `local.yml`'s,
+where `just init` writes the username (`tests/unit/test_github_auth.py`, `tests/unit/test_status_settings.py`).
 
 `just init` writes the vault encrypted, never in plaintext: `playbooks/init_settings.yml` puts the token
-secret and the GitHub username into the vault's text in memory and pipes it into `ansible-vault encrypt`'s
+secret into the vault's text in memory and pipes it into `ansible-vault encrypt`'s
 stdin under `no_log`, which shreds the old file and writes the new one `0600`. Nothing renders the secret
 outside `no_log` tasks, and init's inventory turns pipelining on, so even the module arguments that carry
 it never land in `~/.ansible/tmp`; a run with `ANSIBLE_KEEP_REMOTE_FILES`, which turns pipelining off and
@@ -65,13 +68,24 @@ a fixed message that never says it (an unknown recipe or a pattern refusal would
 scripted `just init` reads it from `--token-secret-file`'s file or from `AGENT_WAREHOUSE_TOKEN_SECRET`
 in the environment, inside the playbook, so it is on no command line at all.
 
+`aw vault` with no name, the new engine's editor of its vault
+([§16.9](engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)), writes
+the secrets in the clear to one document, at 0600 in a folder of its own at 0700 in the per-user temporary
+directory, and deletes the folder once the editor ends; a folder an `aw` killed by SIGKILL left is deleted by
+the next `aw vault`. Where the editor is vim or neovim, by its name or by the file it resolves to, it is run
+with `-i NONE -n -c 'setlocal noundofile nobackup'`, so that it keeps no viminfo or ShaDa history, swap, undo
+or backup file of the secrets in the person's home. Another editor's own history, backup or recovery files
+(emacs's backups, VS Code's hot exit) are the person's to turn off before they set it as `VISUAL` or `EDITOR`.
+On a disk that is not encrypted the document can outlive its deletion.
+
 ### The credentials a run handles
 
 Every task that hands the GitHub token on is `no_log`, which also keeps it out of the VM's journal: a module
 logs the arguments its spec does not mark `no_log`, stdin included. `github_repos` strips the token from what it
 returns and masks the stripped form as well ([§7.2](custom-code.md#72-rolesgithub_projectslibrarygithub_repospy)).
 `tests/unit/test_github_auth.py` holds each such task to `no_log` and greps every run, module arguments
-injected, for every canned token.
+injected, for every canned token and for the `$REDACTED$` ansible-core 2.22 prints in place of a value it
+registered from a `no_log` argument, which would hide a token from that search.
 
 The Claude sign-in's one-time code (`roles/claude_code/tasks/browser_login.yml`) is read at a `pause` under
 `no_log`, or given as `claude_code_login_code`, and travels to the VM on stdin into a `0600` named pipe only that
@@ -114,7 +128,8 @@ Two independent mechanisms:
   every file under `inventory/` as an inventory source. It blocks `hosts.yml`, `.yaml`, `.json` and
   `.ini` anywhere; under `inventory/`, any `hosts` file (backups included), any `.ini` and
   `*proxmox.yml`; anything named `local*`, `vault*` or `secret*` in a `group_vars/` tree; every
-  `host_vars/`; `local`, `secret(s)` and `vault*` YAML or JSON anywhere; `.vault_pass*` and `.env*`.
+  `host_vars/`; `local`, `secret(s)` and `vault*` YAML or JSON anywhere; `.vault_pass*` and `.env*`;
+  Claude Code's `.claude/settings.local.json`, the rules one person approved, and `.claude/worktrees/`.
   Only `.example` templates and the YAML fixtures in `molecule/*/host_vars/` are exempt, by name:
   anchoring the rules away from those fixtures is what once let `playbooks/group_vars/all/vault.yml`
   through. `tests/unit/test_tracked_files.py` asserts both directions — every blocked path is also
@@ -155,6 +170,16 @@ for a push, and all of head's history when there is no base in the clone (a new 
 deleted within a pull request, which leaves it in the published history. The script checks the range
 with the image's own git before scanning, because gitleaks logs a git error and still exits 0.
 Scheduled and manual runs bring in no commits and get the tree scan only.
+
+`git` mode reads a commit's patch and never its message. Besides gitleaks' default rules, `.gitleaks.toml` has two of
+its own, for the project's rule that nothing names a Claude Code session: `claude-code-session-link`, a link under
+`claude.ai/code/session_` with an ID after it, and `claude-session-trailer`, a `Claude-Session:` trailer at the start
+of a line. The commit scan pipes the messages of the commits the push or pull request brings, each after its
+commit's hash, to gitleaks' `stdin` under those two rules alone, so a session named in a message fails the job as one
+in a file does. Where the base is not in the clone and the patches are read over all of head's history, the messages
+are not read, said in a notice: `main`'s own history from before the rule names sessions. The link's prefix
+alone and a plain `claude.ai` link pass. A commit made here is not scanned for it before it is pushed: the hook reads
+the staged files, not the message.
 
 Limits: a scan reports a secret that has already been pushed, and a pushed secret is public, so the
 remedy is to revoke it, not rewrite history. `git log -p` shows no patch for a merge commit, so a
@@ -307,6 +332,17 @@ no IPv6 loopback, falls back to the paste, and `AddressFamily=any` on the comman
 exposes - on macOS, the loopback connections at that port to a program of the user's own that listens on
 every address, and the browser's `localhost` cookies that the redirect carries to the VM's port -
 [SECURITY.md lists](https://github.com/kawadeomkar/agent-warehouse/blob/main/SECURITY.md#known-trade-offs-not-vulnerabilities).
+
+A Claude Code session started in the checkout reads `.claude/settings.json`, the one settings file of Claude Code's
+the repository carries. It denies Read of the vaults and the keys that open them (`vault.yml`, `vault.age`,
+`vault-key`, `.vault_pass*`) anywhere on the file system, each rule anchored at its root (`Read(//**/vault.yml)`): a
+bare name would hold only under the session's working folder, so a session in a worktree under `.claude/worktrees/`
+could read the main checkout's, and a fleet home or key folder moved by `AGENT_WAREHOUSE_HOME` or XDG would be
+missed. In Claude Code a Read deny also holds the Edit and Write tools and the `cat`, `head` and `tail` it recognises
+on the same path; it asks
+before `git push`, `gh pr create` and `gh release`. It is a second wall, not the first: a `grep -r` over a folder
+above the file, a script that opens it, or `git -C . push` is not held by it, and the vaults stay encrypted at rest.
+A person's own rules go in `.claude/settings.local.json`, which git ignores and the tracked-file guard refuses.
 
 ## Through the Proxmox host
 

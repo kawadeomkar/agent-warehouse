@@ -32,24 +32,38 @@ given, and `render` refuses what it could not: a value on more than one line or 
 (a control, a format or a line separator), white space at either end of one, a list's item with a comma, a repository's
 that is no name, a kind or a stage that is no word of the format's, a flag that is not `yes`.
 
+Every field's value is held to its form here, by both: the UUID to the form Proxmox gives a VM's (lower case,
+8-4-4-4-12), the name and the size to the command line's patterns (schema/patterns.py), the job to its line (`JOB`, read
+by `claim`), a template's build to a whole number from 1, the digests to SHA-256's hex, its image's URL to an http or
+https URL, its packages to Debian's names, a golden's or a build's key to SHA-256's hex and when it was built (a build
+VM's when its build began, a golden's when it was made) to a time in UTC (`STAMP`, today's records' form), and the VPNs
+to today's mark of one (vpn/model.py's, which a test holds VPN equal to), each list naming each of its items once. So
+`parse` refuses, Unreadable, every value engine/record.py's typed Record refuses, and status, which reads a record by
+`parse` alone, judges what the engine judges (card G28). The rules across fields - a VM's record names its stage, and
+every record but a VM's first form names its UUID (`first_form`, `NO_UUID`) - are each reader's judge's:
+pve/ownership.py's one check and pve/template.py's judge hold them, and the typed Record holds them for the engine.
+
 A VM's notes hold at most MOST characters, Proxmox's bound on a configuration's description, counted in characters and
 not bytes, shared with whatever a person typed there (experiment 6, on Proxmox VE 9.2.21): `render` refuses notes past
 it, TooLong, so nothing is sent that Proxmox would refuse, and nothing a clone could carry that no later write could.
 
-What a value means - a UUID, a size, a digest held to its form, a stage beside its kind - is engine/record.py's typed
-record, which reads and writes through these two functions. Standard library only, and of the package text.py alone,
-so that status reads a record with no other part of the engine loaded.
+What a value means - a size as a number, a stage beside its kind - is engine/record.py's typed record, which reads and
+writes through these two functions. Standard library only, and of the package text.py and schema/patterns.py alone
+(itself the standard library's alone), so that status reads a record with no other part of the engine loaded.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import re
+import socket
 import unicodedata
 from collections.abc import Mapping, Sequence
 
+from ..schema.patterns import PATTERNS, full
 from ..text import one_line
 
-# The format this engine writes, and every format it reads. Until the engine's first release a field added to FIELDS
+# The format this engine writes, and every format it reads. Before the engine's first release a field added to FIELDS
 # is format 1's; after it, a change to what a block holds is a new number, which a program that does not read it
 # refuses and never rewrites.
 FORMAT = 1
@@ -62,17 +76,18 @@ _BEGIN = re.compile(r"agent-warehouse record \(format ([^()]*)\)")
 END = "end of agent-warehouse record"
 # The fields of format 1, in the order render writes them: what the record is of; the SMBIOS UUID of the VM it was
 # written for (none in the first form a clone carries); the name the run asked for; the stage; whether the first start
-# went well (today's removal of the unfinished tag); the VM's own list of repositories; the size it was created with,
-# each part where the run gave one; the version of the build steps a template was built by; the digest of the image it
-# was made from, the URL that image was fetched from and the packages put into it, which a template's configuration
-# cannot show (pve/template.py judges them); the VPNs a login of which was seen on it; the digest it last converged
-# to; the mark that an agent's run made it; and the run on it now, as information.
+# went well (today's removal of the unfinished tag); that its host key was filed (keyed); its own repositories; the
+# size it was created with, each part where the run gave one; the version of the build steps a template was built by;
+# the digest of the image it was made from, the URL that image was fetched from and the packages put into it, which a
+# template's configuration cannot show (pve/template.py judges them); the VPNs a login of which was seen on it; the
+# digests it last converged to and of what was read then (present); an agent's run's mark; and the run on it, as info.
 FIELDS = (
     "kind",
     "uuid",
     "name",
     "stage",
     "provisioned",
+    "keyed",
     "repositories",
     "cores",
     "memory",
@@ -81,15 +96,18 @@ FIELDS = (
     "image",
     "image_url",
     "packages",
+    "key",
+    "built",
     "joined",
     "converged",
+    "present",
     "made_by_agent",
     "job",
 )
 # The fields whose value is a list, comma-joined on its line.
 LISTS = frozenset({"repositories", "packages", "joined"})
 # The fields that are a mark: written as YES where set, and left out where not.
-FLAGS = frozenset({"provisioned", "made_by_agent"})
+FLAGS = frozenset({"provisioned", "keyed", "made_by_agent"})
 YES = "yes"
 # What a record is of: a VM of the fleet, a VM a golden image is built in, a golden image, the base template.
 KINDS = ("vm", "build", "golden", "template")
@@ -100,6 +118,29 @@ WORDS = {"kind": KINDS, "stage": STAGES}
 # A repository's name on a VM's own list: today's rule, as lib/claude_vm/proxmox.py's _REPO_NAME_RE holds one, and
 # each name of the command line's repos pattern (schema/patterns.py), which a test holds both equal to.
 REPOSITORY = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}")
+# A VM's identity as Proxmox gives it in smbios1 (proxmox.smbios_uuid): lower case, 8-4-4-4-12.
+UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+# A SHA-256 digest in lower-case hex: an image's, what a VM last converged to and what was read of it then.
+DIGEST = re.compile(r"[0-9a-f]{64}")
+# A template's build, the version of the build steps it was built by (pve/template.py's BUILD), as its line writes it:
+# a whole number from 1, with no leading 0.
+BUILD_FORM = re.compile(r"[1-9][0-9]{0,8}")
+# The URL a template's image was fetched from: http or https, with no white space, as a setting gives one.
+URL = re.compile(r"https?://\S{1,2040}")
+# A package put into a template's image: a Debian package's name (Debian Policy, 5.6.1), lower case.
+PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]{1,99}")
+STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+# §16.4
+COMPUTER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,62}")
+UNNAMED = "unnamed"
+JOB = re.compile(
+    rf"(?P<job>{PATTERNS['job_id'].text})"
+    rf"(?: from (?P<computer>{COMPUTER.pattern}) \(computer (?P<id>[0-9a-f]{{16}})\),"
+    rf" pid (?P<pid>[1-9][0-9]{{0,9}}), since (?P<since>{STAMP.pattern}))?"
+)
+# A VPN a login of which was seen on a VM: today's mark of one, vpn/model.py's MARK, which a test holds this equal to
+# (that module is not this one's to import: status reads a record with the standard library alone).
+VPN = re.compile(r"tailscale")
 # The most characters a VM's notes hold, the record with whatever a person typed there: Proxmox VE's bound on a
 # configuration write's description (qemu-server's schema, maxLength 8192, counted in characters), which a clone's does
 # not have.
@@ -134,6 +175,10 @@ class Copy(Unreadable):
         )
 
 
+JOB_FORM = (
+    "the record's job is a job's ID, with the run's computer, pid and start after it: 3f9a0c1e7b2d4a58 from laptop"
+    " (computer 0a1b2c3d4e5f6071), pid 4242, since 2026-11-29T10:00:00Z"
+)
 # Why a record that names no UUID is refused, whichever reader reads it: only a VM's first form names none (first_form).
 NO_UUID = "a record names the UUID of the VM it is written for, but a VM's first form, at the stage cloning"
 
@@ -145,13 +190,61 @@ def first_form(fields: Mapping[str, str | tuple[str, ...] | None]) -> bool:
     return fields.get("kind") == "vm" and fields.get("stage") == "cloning"
 
 
-def copied(fields: Mapping[str, str | tuple[str, ...]], identity: str) -> bool:
+def copied(fields: Mapping[str, object], identity: str) -> bool:
     """Whether the record parse gave names a UUID that is not identity, the SMBIOS UUID of the VM whose notes hold it
     ("" for a VM that has none): a copy, which a clone made without a description of its own carries from its source.
     UUIDs are compared without regard to case. A VM's first form at the stage cloning alone names no UUID, and cannot
     be told from a copy of one by this: a record of any other kind or stage that names none is refused (first_form)."""
     uuid = fields.get("uuid")
     return isinstance(uuid, str) and bool(uuid) and uuid.lower() != (identity or "").lower()
+
+
+@dataclasses.dataclass(frozen=True)
+class Claim:
+    """A record's job line (JOB): the job's ID and, for a run on the VM, its computer's name and own ID, its pid and
+    when it started; `line` is the line, `said` the run as a sentence names it."""
+
+    job: str
+    computer: str = ""
+    computer_id: str = ""
+    pid: int = 0
+    since: str = ""
+
+    def line(self) -> str:
+        if not self.computer:
+            return self.job
+        return f"{self.job} from {self.computer} (computer {self.computer_id}), pid {self.pid}, since {self.since}"
+
+    def said(self) -> str:
+        """The run another computer's line names, as a sentence does: said so where its name is this computer's too."""
+        if not self.computer:
+            return f"a run of job {self.job}"
+        named = f"another computer named {self.computer}" if self.computer == here() else self.computer
+        return f"a run from {'another computer' if self.computer == UNNAMED else named} since {self.since}"
+
+
+def here() -> str:
+    """This computer's name as a run's line gives it."""
+    name = socket.gethostname()
+    return name if COMPUTER.fullmatch(name) else UNNAMED
+
+
+def claim(value: str | tuple[str, ...] | None) -> Claim | None:
+    """The job line a record's job field holds, None where it holds none: ValueError where it is not of JOB's form."""
+    if not value:
+        return None
+    found = JOB.fullmatch(value) if isinstance(value, str) else None
+    if found is None:
+        raise ValueError(JOB_FORM)
+    if found["computer"] is None:
+        return Claim(found["job"])
+    return Claim(found["job"], found["computer"], found["id"], int(found["pid"]), found["since"])
+
+
+def job_of(value: str | tuple[str, ...] | None) -> str:
+    """The job's ID a record's job field names, "" where it names none: ValueError as claim raises it."""
+    found = claim(value)
+    return "" if found is None else found.job
 
 
 class TooLong(ValueError):
@@ -191,7 +284,7 @@ def _span(pieces: Sequence[str]) -> tuple[int, int, str] | None:
     return begins[0][0], ends[0], begins[0][1]
 
 
-def _plain(field: str, value: str) -> str:
+def _plain(field: str, value: object) -> str:
     """value, where one line of a block can hold it as it is: one line, no character of NOT_PLAIN, no white space at
     either end; else ValueError, naming the field and never the value."""
     if not isinstance(value, str):
@@ -203,8 +296,44 @@ def _plain(field: str, value: str) -> str:
     return value
 
 
+def _form(field: str, text: str) -> str:
+    """Why text, one line of plain text, is not what field's value may be, "" where it is: see the module's docstring.
+    An empty value is no size's cores and no build, and any other field's empty value is left to the rules across
+    fields."""
+    if field == "uuid" and text and not UUID.fullmatch(text):
+        return "the record's uuid is a VM's SMBIOS UUID, in lower case"
+    if field == "name" and text and not (full("vm_name", text) and "," not in text):
+        return "the record's name is one VM's name"
+    if field == "cores" and not (text and full("cores", text)):
+        return "the record's cores are a whole number from 1 to 999"
+    if field == "memory" and text and not full("memory", text):
+        return "the record's memory is a whole number of MiB, or one with M or G after it"
+    if field == "disk" and text and not full("disk", text):
+        return "the record's disk is a whole number with G or T after it"
+    if field == "build" and not BUILD_FORM.fullmatch(text):
+        return "the record's build is a whole number from 1"
+    if field in ("image", "converged", "present", "key") and text and not DIGEST.fullmatch(text):
+        return f"the record's {field} is a SHA-256 digest in lower-case hex"
+    if field == "built" and text and not STAMP.fullmatch(text):
+        return "the record's built is a time in UTC, as 2026-11-09T12:00:00Z"
+    if field == "image_url" and text and not URL.fullmatch(text):
+        return "the record's image_url is an http or https URL"
+    if field == "job" and text and not JOB.fullmatch(text):
+        return JOB_FORM
+    return ""
+
+
+# Each list's items' form, where the format holds one beyond a word with no comma, and what the list may be: each item
+# of the form, and none twice.
+ITEMS = {
+    "packages": (PACKAGE, "the record's packages name each Debian package once"),
+    "joined": (VPN, "the record's joined names each VPN once"),
+}
+
+
 def _held(field: str, value: str | Sequence[str]) -> str:
-    """field's value as its line writes it, held to what the format takes of it; ValueError otherwise."""
+    """field's value as its line writes it, held to what the format takes of it, its form among it (_form, ITEMS);
+    ValueError otherwise."""
     if field in LISTS:
         if isinstance(value, str) or not isinstance(value, Sequence):
             raise TypeError(f"the record's {field} is a list")
@@ -213,12 +342,19 @@ def _held(field: str, value: str | Sequence[str]) -> str:
                 raise ValueError(f"each of the record's {field} is a word with no comma")
             if field == "repositories" and not REPOSITORY.fullmatch(item):
                 raise ValueError("each of the record's repositories is a repository's name")
+        if field in ITEMS:
+            form, said = ITEMS[field]
+            if any(not form.fullmatch(item) for item in value) or len(set(value)) != len(value):
+                raise ValueError(said)
         return ",".join(value)
     text = _plain(field, value)
     if field in FLAGS and text != YES:
         raise ValueError(f"the record's {field} is {YES}, or left out")
     if field in WORDS and text not in WORDS[field]:
         raise ValueError(f"the record's {field} is one of {', '.join(WORDS[field])}")
+    why = _form(field, text)
+    if why:
+        raise ValueError(why)
     return text
 
 

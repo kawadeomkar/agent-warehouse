@@ -14,7 +14,7 @@ Using it: [GitHub](../../guides/github.md). How it works: [§5.6](../../architec
 | Variable | Type | Default | Description |
 |---|---|---|---|
 | `github_projects_user` | str | `dev` | Local user that owns the checkouts. Set through `vm_user` in local.yml. |
-| `github_projects_username` | str | `""` | **Required.** GitHub account to list repositories for. Set through `vault_github_username` in vault.yml. |
+| `github_projects_username` | str | `""` | **Required.** GitHub account to list repositories for. Set through `github_username` in local.yml. |
 | `github_projects_token` | str | `""` | Lists private repositories and, with github_projects_auth, signs gh in on the VM where gh is signed out or signed in by this role. A login made by hand stays, and the token then only lists. A secret: never logged. Set through `vault_github_token` in vault.yml. |
 | `github_projects_api_url` | str | `https://api.github.com` | Base URL of the GitHub REST API that lists the repositories and, for ssh clones, GitHub's host keys. Tests point it at a stand-in. |
 | `github_projects_home` | path | `""` | Home directory of github_projects_user. Empty looks it up on the VM. |

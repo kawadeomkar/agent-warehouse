@@ -7,7 +7,7 @@ one line of a public key, `<type> <base64> [comment]`, to a type OpenSSH files (
 that is base64 (`checks.KNOWN_KEY_RE`) of a key of that very type; `line` is the known-hosts line under an identity.
 `kept` reads the product's file (`runner.KNOWN_HOSTS`) as `ssh` reads it - a plain name, a list of patterns, or a name
 `ssh` hashed (`HashKnownHosts`), as a person's own `ssh` writes there for the editor's alias - and returns the keys
-filed under the identity. `file` adds the line under the folder's lock (`store.locked`), only where no key of that
+filed under the identity. `file` adds the line under the file's short lock (runs/locks.py's), only where no key of that
 type is filed for the identity, and raises `Changed` where another is: a changed key is a person's decision, and nothing
 here ever replaces or removes a line, so a deleted machine's key stays under an identity no machine made later has.
 
@@ -33,7 +33,7 @@ import shlex
 import struct
 from pathlib import Path
 
-from claude_vm import checks, store
+from claude_vm import checks
 from claude_vm.fleet import paths
 from claude_vm.ssh import runner
 
@@ -45,6 +45,17 @@ SCRATCH_MOST = 64 * 1024
 SCRATCH_PREFIX = "known_hosts-"
 # A key's body as base64: KNOWN_KEY_RE's characters, in groups of four as base64 has them.
 _BASE64 = re.compile(r"(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?")
+_SSH_FAMILIES = {
+    "ED25519": "ssh-ed25519",
+    "RSA": "ssh-rsa",
+    "ECDSA": "ecdsa",
+    "ED25519-SK": "sk-ssh-ed25519@openssh.com",
+    "ECDSA-SK": "sk-ecdsa-sha2-nistp256@openssh.com",
+}
+_OFFERED = re.compile(
+    r"The fingerprint for the (?P<kind>[A-Z0-9-]+) key sent by the remote host is"
+    r"\s+(?P<fingerprint>SHA256:[A-Za-z0-9+/]{43})"
+)
 
 
 class Refused(ValueError):
@@ -58,15 +69,42 @@ class Changed(Exception):
 
     def __init__(self, path: Path | str, identity: str, filed: tuple[Key, ...], offered: Key) -> None:
         self.path, self.identity, self.filed, self.offered = Path(path), identity, filed, offered
-        # The file as a person types it in a shell: ~/ left as it is, so that the shell expands it.
-        where = str(path)
-        where = "~/" + shlex.quote(where[2:]) if where.startswith("~/") else shlex.quote(where)
-        super().__init__(
-            f"the {offered.type} host key of {identity} is {offered.fingerprint}, where {path} holds"
-            f" {', '.join(key.fingerprint for key in filed)} for it: nothing was filed. A machine's key changes when it"
-            " is made again or renamed, or when something else answers at its address; if you know why it changed,"
-            f" take the old key out with ssh-keygen -R {identity} -f {where}"
-        )
+        fingerprints = tuple(key.fingerprint for key in filed)
+        super().__init__(changed(path, identity, fingerprints, offered.fingerprint, offered.type))
+
+
+def changed(path: Path | str, identity: str, filed: tuple[str, ...], offered: str = "", kind: str = "") -> str:
+    """Changed's sentence: the kind of key offered and its fingerprint where they are known, the fingerprints path
+    files under identity, and the line to change, path as a person types it in a shell (~/ left to the shell)."""
+    identity = _identity(identity)
+    where = str(path)
+    where = "~/" + shlex.quote(where[2:]) if where.startswith("~/") else shlex.quote(where)
+    said = f"the host key of {identity} is not the one {path} holds for it"
+    if filed and not offered:
+        said = f"the host key of {identity} is not {', '.join(filed)}, which {path} holds for it"
+    elif offered:
+        said = f"the {kind} host key of {identity} is {offered}, where {path} holds {', '.join(filed)} for it"
+    return (
+        f"{said}: nothing was filed. A machine's key changes when it is made again, or renamed before a configure or"
+        " its image set it to keep its keys, or when something else answers at its address; if you know why it"
+        f" changed, put the new key in place of the old on the line that begins {identity} in {where}"
+    )
+
+
+def met(path: Path | str, identity: str, said: str) -> str:
+    """changed's sentence for a key ssh refused as another than the one path files under identity, the key it was
+    offered read from ssh's own words, said."""
+    identity = _identity(identity)
+    found = _OFFERED.search(said)
+    try:
+        keys = kept(path, identity)
+    except Refused:
+        keys = ()
+    family = _SSH_FAMILIES.get(found["kind"], "") if found is not None else ""
+    filed = tuple(key.fingerprint for key in (tuple(k for k in keys if _family(k.type) == family) or keys))
+    if found is None or not filed:
+        return changed(path, identity, filed)
+    return changed(path, identity, filed, found["fingerprint"], found["kind"])
 
 
 @dataclasses.dataclass(frozen=True)
@@ -222,6 +260,8 @@ def _read(path: Path) -> str:
         return path.read_bytes().decode("utf-8", errors="replace")
     except FileNotFoundError:
         return ""
+    except OSError as error:
+        raise Refused(f"{path} cannot be read ({error.strerror or error})") from None
 
 
 def kept(path: Path | str, identity: str) -> tuple[Key, ...]:
@@ -231,15 +271,17 @@ def kept(path: Path | str, identity: str) -> tuple[Key, ...]:
     return _keys_in(_read(_product(path)), identity)
 
 
-def file(path: Path | str, identity: str, key: Key) -> bool:
-    """File key under identity in the product's known-hosts file at path, under the lock on its folder that every
-    writer through store takes: True where its line was added, False where that key was filed already. Where another
+def file(path: Path | str, identity: str, key: Key, state: Path | str) -> bool:
+    """File key under identity in the product's known-hosts file at path, under its short lock in the state folder
+    state's locks/: True where its line was added, False where that key was filed already. Where another
     key of its type is filed for the identity, `Changed` is raised and the file is left as it was, byte for byte.
     Nothing is ever replaced or removed: the line is added at the file's end, which is made 0600 where it is not
     there, its folder 0700 where that is not there either."""
+    from claude_vm.runs import locks
+
     identity, key, where = _identity(identity), _key(key), _product(path)
     where.parent.mkdir(mode=paths.DIR_MODE, exist_ok=True)
-    with store.locked(where):
+    with locks.short(state, where):
         text = _read(where)
         filed = _keys_in(text, identity)
         if key in filed:
