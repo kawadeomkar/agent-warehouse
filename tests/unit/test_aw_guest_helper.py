@@ -47,7 +47,7 @@ from pathlib import Path
 import pytest
 import tomllib
 from aw_machine import filed, machine, ssh_stand_in, target, unbounded
-from harness import REPO
+from harness import REPO, _json_lines
 from test_status_vms import CASES, EDITORS, _calls, _files, _vms
 
 from claude_vm.fleet import paths
@@ -718,7 +718,7 @@ def _a_read(argv: list) -> bool:
 
 def _events(record: Path) -> list[list]:
     """What the audit hook wrote, an [event, arguments] pair a line."""
-    return [json.loads(line) for line in record.read_text().splitlines()]
+    return _json_lines(record)
 
 
 @pytest.mark.parametrize("name", sorted(CASES))

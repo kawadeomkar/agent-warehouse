@@ -1599,9 +1599,9 @@ def test_first_on_path_goes_ahead_of_the_stand_ins_and_keeps_them(home, tmp_path
 
 def test_a_log_still_being_written_is_read_to_its_last_whole_line(tmp_path) -> None:
     """A stand-in or a fake appends its log a line at a time, and a test may read it while the next line is half
-    written (the fake Proxmox's calls.log, torn under a Ctrl-C test): harness._text, which every reader of such a log
-    goes through, takes the lines that end in a newline alone, a character cut in two included. A log not yet made
-    reads empty, and a finished one whole."""
+    written (the fake Proxmox's calls.log, torn under a Ctrl-C test): harness._text, which the harness and every
+    engine test read such a log through, takes the lines that end in a newline alone, a character cut in two included.
+    A log not yet made reads empty, and a finished one whole."""
     log = tmp_path / "calls.log"
     assert (harness._text(log), harness._lines(log), harness._json_lines(log)) == ("", [], [])
     written = [{"method": "GET", "path": "/version"}, {"method": "POST", "path": "/access/users"}]

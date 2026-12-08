@@ -675,7 +675,7 @@ def _report(folder: Path, name: str, process: subprocess.Popen | None = None, wi
 
 def _events(folder: Path, name: str) -> list[dict]:
     path = folder / f"{name}.events"
-    return [json.loads(line) for line in path.read_text().splitlines() if line] if path.exists() else []
+    return harness._json_lines(path)
 
 
 def _release(folder: Path, name: str) -> None:

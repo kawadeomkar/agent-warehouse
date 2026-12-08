@@ -214,11 +214,7 @@ ENDING = 5.0
 def sessions(root: Path, machine: str | None = None) -> list[int]:
     """The id of each session the stand-in ssh started a command in, as root (stand_ins()) records them: each the pid
     of the command it started, which leads it; of the machine named alone where one is."""
-    try:
-        lines = (root / SESSIONS).read_text().splitlines()
-    except FileNotFoundError:
-        return []
-    kept = [json.loads(line) for line in lines if line]
+    kept = harness._json_lines(root / SESSIONS)
     return [each["session"] for each in kept if machine is None or each["machine"] == machine]
 
 

@@ -46,7 +46,7 @@ from pathlib import Path
 import pytest
 from aw_kit import environment, searched_for
 from aw_machine import Machine, filed, left, machine, ssh_stand_in, target, unbounded
-from harness import REPO, _executable
+from harness import REPO, _executable, _text
 from test_status_vms import CASES, EDITORS
 
 from claude_vm import text
@@ -751,7 +751,7 @@ def test_a_wrong_password_is_marked_refused_however_its_session_ends(tmp_path, e
         again = _helper(job, alpha, asked={}, as_root=True, password=given, limits=limits)
         assert again == remote.NotRun("sudo: a password is required", sudo=True), again
     assert [entry["S"] for entry in alpha.sudo_calls()] == [False, True]
-    assert (alpha.directory / "sent.log").read_text() == "sent\n"
+    assert _text(alpha.directory / "sent.log") == "sent\n"
 
 
 def _side_by_side(job: jobs.Job, machines: list[Machine], password: remote.Password, limits: runner.Limits) -> list:

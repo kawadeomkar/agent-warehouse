@@ -41,7 +41,7 @@ import yaml
 from aw_kit import aw_at_a_terminal, run_aw
 from aw_machine import SSH_FOLDER, Machine, unbounded
 from fleet_fixture import Template
-from harness import REPO, _pve
+from harness import REPO, _lines, _pve
 from pki import proxmox_pki
 from test_aw_create import FIRST, Made, _making, _ok
 
@@ -498,7 +498,7 @@ class Editors:
 
     def started(self) -> list[list[str]]:
         """How each was started, in order: its name, then its words."""
-        lines = self.log.read_text().splitlines() if self.log.exists() else []
+        lines = _lines(self.log)
         return [line.split("\t") for line in lines]
 
 
