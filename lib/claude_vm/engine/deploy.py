@@ -408,7 +408,7 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
     for target, at in zip(found.targets, reached, strict=True):
         read = await marker.read(ctx.job, at, env=env)
         if isinstance(read, marker.NotReached):
-            report.say(ctx, target.identity, "vm", NOT_REACHED.format(name=target.name, why=read.why), "")
+            _stopped(ctx, target.identity, NOT_REACHED.format(name=target.name, why=read.why))
             failed += 1
             continue
         first, given = adoption.decide(fleet_id, read, way, machine=target.name), way
@@ -425,15 +425,22 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
             written = await marker.write(ctx.job, at, data, env=env, password=password)
             if not isinstance(written, marker.Done):
                 why = getattr(written, "reason", "") or getattr(written, "said", "") or getattr(written, "why", "")
-                report.say(ctx, target.identity, "vm", NOT_WRITTEN.format(name=target.name, why=why), "")
+                _stopped(ctx, target.identity, NOT_WRITTEN.format(name=target.name, why=why))
                 failed += 1
                 continue
         if decision.sentence:
             again = line("deploy", {"names": [target.name]}, refused=False, host_flag="")
             report.say(ctx, target.identity, "vm", decision.sentence, "" if decision.outcome is ADOPTED else again)
+        if decision.outcome is adoption.Outcome.REFUSE:
+            ctx.emit("end", target.identity, decision.sentence, outcome="failed")
         reads[target.name], how[target.name] = read, given
         decisions.append(decision)
     return Adopting(adoption.Decided(fleet_id, reads, how), tuple(decisions), failed, route)
+
+
+def _stopped(ctx: Context, machine: str, text: str) -> None:
+    report.say(ctx, machine, "vm", text, "")
+    ctx.emit("end", machine, text, outcome="failed")
 
 
 async def walk(ctx: Context, host: fleet.Host, asked: Asked) -> int:

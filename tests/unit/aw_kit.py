@@ -29,10 +29,12 @@ syntax tree for one):
   &` starts it, under a session leader of the kit's own that ends it, and fails the test, where the terminal stops it;
   with `layer1=Layer1(play, connections)`, the run's system play swapped for a play of the test's own and each machine
   reached over F3's test-only local connection, as test_aw_configure.py's Swapped does in the test's own process, so
-  that a stop of layer 1's child goes through the run's own ladder (`SWAPPED`, the kit's alone to start);
-- `nested_aw(*words, home=...)`: tools/aw's argv as run_aw starts it, `OWN_SHM` and all, for a program of the test's
-  own (a stand-in editor, say) to start inside a run of the kit's, whose environment it inherits; a test never writes
-  that argv itself;
+  that a stop of layer 1's child goes through the run's own ladder (`SWAPPED`, the kit's alone to start), and with its
+  `markers` each listed machine's marker read and written by J5's helper in a folder of the test's own that stands for
+  / on it; `run_aw` takes `layer1=` too, for such a run with no terminal;
+- `nested_aw(*words, home=...)`: tools/aw's argv as run_aw starts it, `OWN_SHM` and all (and with `layer1=`, its play
+  swapped), for a program of the test's own (a stand-in editor, or a shell) to start inside a run of the kit's, whose
+  environment it inherits; a test never writes that argv itself;
 - `run_launcher(*words, home=...)`: the launcher at the checkout's top, aw, which runs tools/aw, run by its path as a
   person runs it, in run_aw's environment and with the suite's own Python as PYTHON unless a test names another: this
   checkout's, a link to it, or a copy of it in a checkout a test made, and never this checkout's asked to install;
@@ -70,7 +72,7 @@ import tempfile
 import threading
 import time
 import types
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import IO
 
@@ -539,6 +541,7 @@ def run_aw(
     program: str | Path = AW,
     timeout: float = 60,
     first_on_path: Iterable[str | Path] = (),
+    layer1: Layer1 | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run tools/aw with words from cwd (home unless given) and return its status, stdout and stderr, as text.
 
@@ -546,8 +549,12 @@ def run_aw(
     (environment), never PATH, HOME, BROWSER, AGENT_WAREHOUSE_HOME or an XDG_ one; first_on_path puts a test's own
     folders of programs ahead of the stand-ins, which stay. program is tools/aw by its absolute path, unless a test
     names it as typed from cwd ("tools/aw" from the checkout); it is never another program. A run that outlives timeout
-    seconds fails the test, ended whole, and one that reached a stand-in fails it once it ends.
+    seconds fails the test, ended whole, and one that reached a stand-in fails it once it ends. With layer1, its system
+    play and layer 1's connection are the test's, as aw_at_a_terminal's (Layer1, SWAPPED).
     """
+    argv = None
+    if layer1 is not None:
+        argv = _swapped(layer1, _argv(words, program, own_start(Path(cwd) if cwd is not None else home, home, words)))
     return _run(
         words,
         home=home,
@@ -557,6 +564,7 @@ def run_aw(
         program=program,
         timeout=timeout,
         first_on_path=first_on_path,
+        argv=argv,
     )
 
 
@@ -671,6 +679,19 @@ def swapped(real):
 
 
 layer1.run, layer1.check = swapped(layer1.run), swapped(layer1.check)
+if given["markers"]:
+    from claude_vm.guest import marker
+
+    def stood(real, changes):
+        async def verb(job, target, *args, **more):
+            more.update(stand_in=tuple(given["markers"][target.identity]), python="python3")
+            if changes:
+                more["become_exe"] = "sudo"
+            return await real(job, target, *args, **more)
+
+        return verb
+
+    marker.read, marker.write = stood(marker.read, False), stood(marker.write, True)
 sys.argv = sys.argv[2:]
 runpy.run_path(program, run_name="__main__")
 """
@@ -826,10 +847,12 @@ def _vault_s_own(
     return [sys.executable, "-I", *interpreter, "-c", OWN_SHM, str(shm(home)), *argv[2 + len(interpreter) :]]
 
 
-def nested_aw(*words: str, home: Path) -> list[str]:
+def nested_aw(*words: str, home: Path, layer1: Layer1 | None = None) -> list[str]:
     """tools/aw's argv with words, for a program of the test's own (a stand-in editor, say) to start inside a run the
     kit started from home, whose environment it inherits, TMPDIR among it: a run of aw vault's with its SHM the kit's
-    shm (OWN_SHM), as run_aw starts one."""
+    shm (OWN_SHM), as run_aw starts one; with layer1, its play swapped, as run_aw(layer1=) starts one."""
+    if layer1 is not None:
+        return _swapped(layer1, _argv(words, AW, home))
     return _vault_s_own(words, _argv(words, AW, home), (), home, None, {})
 
 
@@ -841,6 +864,17 @@ class Layer1:
 
     play: Path
     connections: Mapping[str, Mapping[str, object]]
+    markers: Mapping[str, Sequence[object]] = dataclasses.field(default_factory=dict)
+
+
+def _swapped(layer1: Layer1, argv: list[str]) -> list[str]:
+    """argv, tools/aw's (_argv), run under SWAPPED with layer1's play, connections and markers."""
+    given = {
+        "play": str(layer1.play),
+        "connections": {key: dict(value) for key, value in layer1.connections.items()},
+        "markers": {key: list(value) for key, value in layer1.markers.items()},
+    }
+    return [sys.executable, "-I", "-c", SWAPPED, json.dumps(given), *argv[2:]]
 
 
 def aw_at_a_terminal(
@@ -864,11 +898,7 @@ def aw_at_a_terminal(
     built = environment(home, env, first_on_path)
     argv = _argv(words, AW, where)
     if layer1 is not None:
-        given = {
-            "play": str(layer1.play),
-            "connections": {key: dict(value) for key, value in layer1.connections.items()},
-        }
-        argv = [sys.executable, "-I", "-c", SWAPPED, json.dumps(given), *argv[2:]]
+        argv = _swapped(layer1, argv)
     else:
         argv = _vault_s_own(words, argv, (), home, env, built)
     if background:

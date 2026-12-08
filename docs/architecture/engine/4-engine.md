@@ -676,7 +676,8 @@ is asked the question, which lists what its configure changes under its profile 
 `yes`, anything else `plain`. With no terminal only `--adopt` adopts, and an agent's run is `agent`. A yes, `--adopt` or
 a take writes the marker `render` makes, the machine's name, today's date, this fleet's ID and `controller=none`, by
 J5's write under sudo with the VMs' password; a write that fails is named and that machine skipped. Each decision's
-sentence is said for its machine, a refusal with its line. What was decided (`Decided`: the fleet, each marker as read,
+sentence is said for its machine, a refusal with its line, and a machine the start stops (refused, not reached, or
+its write failed) has its end, failed, so that the run's summary counts it. What was decided (`Decided`: the fleet, each marker as read,
 how each was asked) goes with the run, and every later changing read keeps only what it changes or adopts
 (`adoption.kept`, which keeps every VM): the decision is made once, at the start, so a take by another fleet while the
 run configures does not stop it, and two fleets that write one machine's marker in the same second leave the last write.

@@ -66,6 +66,8 @@ NOT_CONFIGURED = "error: --only provision makes and starts the fleet's VMs, and 
         ("release", {"names": ["pi"]}, True, None),
         ("code", {"name": "pi"}, True, "error: pi is a machine machines.yml lists, and code reaches the fleet's VMs"),
         ("login", {"names": ["nas"]}, True, "error: nas is a machine machines.yml lists, and login reaches the"),
+        ("deploy", {"names": ["alpha"], "adopt": True}, True, "error: --adopt adopts a machine machines.yml lists"),
+        ("deploy", {"names": ["alpha", "pi"], "adopt": True}, True, None),
         ("code", {"name": "alpha"}, True, None),
     ],
 )
@@ -81,6 +83,13 @@ def test_what_only_a_vm_takes_is_refused_of_a_listed_machine_by_name(verb, value
         assert sentence.endswith(" deploy pi without it") or sentence.endswith(" deploy pi"), sentence
     if verb == "release":
         assert sentence.endswith(" destroy alpha"), sentence
+    if verb in ("code", "login"):
+        # Review 379's low 3: since J7 a listed machine is adopted, by deploy alone.
+        name = values.get("name") or values["names"][0]
+        assert f" deploy {name} adopts and configures it, " in sentence and "until" not in sentence, sentence
+    if values.get("adopt"):
+        # Review 379's low 4: --adopt beside no listed name is refused, never dropped unsaid.
+        assert sentence.endswith(" deploy alpha does"), sentence
     if verb == "deploy" and not values["names"]:
         assert " deploy pi " in sentence and "(pi, nas are listed)" in sentence, sentence
 

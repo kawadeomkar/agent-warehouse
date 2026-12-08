@@ -172,7 +172,9 @@ directory, ahead of the stand-ins, which stay. An `aw` command a test file names
 the one table of verbs and options by `test_commands.py`, so a made-up option fails the suite. `aw_at_a_terminal` runs
 it at a pseudo-terminal of its own, and with `layer1=Layer1(play, connections)` with its system play swapped for a play
 of the test's own and each machine reached over F3's test-only local connection, patched in by the kit's own start
-(`SWAPPED`) before the program runs as itself, so that a Ctrl-C reaches layer 1's child through the run's own ladder; `run_launcher` runs the launcher at the checkout's top, `aw`, by its path in the
+(`SWAPPED`) before the program runs as itself, so that a Ctrl-C reaches layer 1's child through the run's own ladder,
+and with its `markers` each listed machine's marker read and written in a folder of the test's own that stands for
+`/`; `run_aw(layer1=...)` is the same run with no terminal, and `nested_aw(layer1=...)` its argv for a shell's own; `run_launcher` runs the launcher at the checkout's top, `aw`, by its path in the
 same environment: this checkout's with the suite's own Python as `PYTHON` and never asked to install, or a copy of it in
 a checkout the test made; `imports_of` lists the modules a run loaded (`-X importtime`), or with `module=` what
 importing that one module of the checkout's `lib/` loaded, and `searched_for` is the canary search for a canned secret

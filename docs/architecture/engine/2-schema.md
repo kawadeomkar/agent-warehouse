@@ -168,7 +168,8 @@ VM's name, the 2000 characters of `--repos`, and the `.` and `..` of `--project`
 `deploy.13`, that `--check`, a dry run whose run takes no lock (16.8), takes none of `--adopt`, `--take-over` and
 `--remove-key`, each of which writes on a machine, as `deploy.8` has it take no `--only`; `deploy.16`, that `--adopt`
 (card J7's row, put back in 3.1) is taken only beside names, in a deploy that configures (the chain or `--only
-configure`), its line `aw deploy --adopt <name>...`; and `deploy --project`'s, as
+configure`), its line `aw deploy --adopt <name>...`, and once machines.yml is read (`fleet.listed_refusal`, before
+the lock) only where one of the names is a machine it lists; and `deploy --project`'s, as
 `just deploy`'s: `deploy.14`, that only a whole deploy opens the window, not beside `--only`, `--check` or `--tags`, its line the
 VM's own where one is named and else the form, `aw deploy <name>... --project <project>`, never a whole deploy of the
 default VM, `deploy.15`, that a deploy for several VMs opens none, and `check.project.2`, run for `deploy` as for `code`. `RULES`

@@ -1,19 +1,21 @@
 """A listed machine adopted by its first named deploy (card J7; lib/claude_vm/engine/deploy.py's `adopting`,
 engine/configure.py's machine and engine/adoption.py's `kept`; docs/architecture/engine.md §16.4).
 
-In this process, nothing started: the question's list of what changes, by the settings in force; and `kept`, which
+In this process, nothing started: the question's list of what changes, by the variables the machine's play is made from
+(a switch kept for it, or the run's --set, among them; review 379); --only configure never asking; and `kept`, which
 holds a changing read's targets to what the run's start decided, a VM always kept.
 
 Against the fake Proxmox on E4's fleet folder, F30's stand-in machines listed in machines.yml, each reached as a listed
 machine, its key filed under its listed identity, its marker read and written by J5's helper over the stand-in ssh in a
-folder of the test's own that stands for / (marker.py's `stand_in`, which the test alone hands it, as SWAPPED hands
-layer 1 its connection). In this process, `adopting` with --adopt and no terminal: a machine with no marker adopted, one
-another fleet holds with no controller taken, one a controller holds and one unreadable refused (3); then two fleets
-take one machine from each other in turn, each saying its line (M-9 section 3.4). Through `aw deploy pi` at a
-pseudo-terminal of the test's own: a question stopped (Ctrl-Z) and killed ends 143 with its lock free; Enter refuses
-and changes nothing; `y` writes the three lines with this fleet's ID and configures the machine in the same command.
-With no terminal: a y piped on standard input is no yes, and nothing changes; --adopt adopts and configures; and a
-second deploy asks nothing and writes no marker.
+folder of the test's own that stands for / (marker.py's `stand_in`, which the kit's SWAPPED hands it by Layer1's
+markers). In this process, `adopting` with --adopt and no terminal: a machine with no marker adopted, one another fleet
+holds with no controller taken, one a controller holds and one unreadable refused (3); then two fleets take one machine
+from each other in turn, each saying its line (M-9 section 3.4). Through `aw deploy pi` from an interactive shell: a
+question stopped (Ctrl-Z) and killed ends 143 with its lock free; Enter refuses and changes nothing; `y` writes the
+three lines with this fleet's ID and configures the machine in the same command. With no terminal: a y piped on standard
+input is no yes, nothing changes and the machine has its end; --adopt adopts and configures; a second deploy asks
+nothing and writes no marker; and a marker write that fails and a machine not reached are each named, ended and not
+configured, each locked as a listed machine.
 """
 
 from __future__ import annotations
@@ -25,7 +27,6 @@ import json
 import os
 import re
 import signal
-import sys
 import threading
 from collections.abc import Iterator
 from pathlib import Path
@@ -33,7 +34,7 @@ from types import SimpleNamespace
 
 import harness
 import pytest
-from aw_kit import AW, SWAPPED, _run, environment, nested_aw, stand_ins
+from aw_kit import Layer1, environment, nested_aw, run_aw, stand_ins
 from aw_machine import SSH_FOLDER, Machine, layer1_host, machine, ssh_stand_in
 from fleet_fixture import Template
 from harness import REPO
@@ -56,29 +57,6 @@ OTHER = "0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0"
 CONTROLLER = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
 QUESTION = b"Adopt pi into this fleet?"
 OWNER = (os.getuid(), os.getgid())
-# SWAPPED, and marker.py's read and write pointed at the machine's own folder that stands for /, its python3 and its
-# sudo the stand-in's, by the target's identity: what the test alone hands J5's helper.
-MARKED = SWAPPED.replace(
-    "sys.argv = sys.argv[2:]\n",
-    """from claude_vm.guest import marker
-
-
-def stood(real, changes):
-    async def verb(job, target, *args, **more):
-        more.update(stand_in=tuple(given["roots"][target.identity]), python="python3")
-        if changes:
-            more["become_exe"] = "sudo"
-        return await real(job, target, *args, **more)
-
-    return verb
-
-
-marker.read, marker.write = stood(marker.read, False), stood(marker.write, True)
-sys.argv = sys.argv[2:]
-""",
-)
-
-
 # ---------------------------------------------------------------- in this process ----
 
 
@@ -300,14 +278,12 @@ def test_adopt_with_no_terminal_takes_an_unmarked_machine_and_another_fleet_s_an
 # ---------------------------------------------------------------- the program's own runs ----
 
 
-def _given(machines: dict[str, Machine], play: Path) -> dict[str, object]:
-    """What MARKED is handed: the play, and by each machine's listed identity layer 1's connection and its /."""
+def _given(machines: dict[str, Machine], play: Path) -> Layer1:
+    """The run's layer 1 and markers: the play, and by each machine's listed identity layer 1's connection and its /."""
     keyed = {runner.listed_identity(name): one for name, one in machines.items()}
-    return {
-        "play": str(play),
-        "connections": {identity: layer1_host(one) for identity, one in keyed.items()},
-        "roots": {identity: [str(one.directory / "slash"), *OWNER] for identity, one in keyed.items()},
-    }
+    connections = {identity: layer1_host(one) for identity, one in keyed.items()}
+    roots = {identity: (str(one.directory / "slash"), *OWNER) for identity, one in keyed.items()}
+    return Layer1(play, connections, roots)
 
 
 def _play(tmp_path: Path) -> Path:
@@ -317,20 +293,25 @@ def _play(tmp_path: Path) -> Path:
     return play
 
 
-def _no_terminal(made, given: dict[str, object], *words: str, stdin: str = ""):
-    """aw deploy <words> with no terminal, standard input stdin, its system play and marker the test's (MARKED)."""
-    argv = [sys.executable, "-I", "-c", MARKED, json.dumps(given), *nested_aw("deploy", *words, home=made.home)[2:]]
+def _no_terminal(made, given: Layer1, *words: str, stdin: str = ""):
+    """aw deploy <words> with no terminal, standard input stdin, its system play and markers the test's (given)."""
     first = (made.root / SSH_FOLDER,)
-    ran = _run(
-        ("deploy", *words), home=made.home, stdin=stdin, env=None, cwd=None, program=AW, timeout=180,
-        first_on_path=first, argv=argv,
-    )  # fmt: skip
+    ran = run_aw("deploy", *words, home=made.home, stdin=stdin, timeout=180, first_on_path=first, layer1=given)
     return ran, " ".join((ran.stdout + ran.stderr).split())
 
 
-# A run of aw deploy pi from the shell, its system play and marker the test's (MARKED), and the shell's `kill %1` of a
-# stopped one: up to five seconds for it to be gone, said in words its echoed line does not hold.
-RUN = b'"$PY" -I -c "$MARKED" "$GIVEN" "$AW_PROGRAM" deploy pi\n'
+def _ends(*names: str) -> list[dict[str, str]]:
+    """Each run's record that ends one of names, in the order they started: each of their ends' outcome, by name."""
+    found = []
+    for record in [each.read() for each in jobs.listed(paths.jobs_dir(paths.home(REPO)))]:
+        ended = record.get("machine_outcomes") or {}
+        found.append({name: ended[key]["outcome"] for name in names if (key := runner.listed_identity(name)) in ended})
+    return [each for each in found if each]
+
+
+# A run of aw deploy pi from the shell, its system play and markers the test's (nested_aw's argv), and the shell's
+# `kill %1` of a stopped one: up to five seconds for it to be gone, said in words its echoed line does not hold.
+RUN = b'"$PY" -I -c "$SWAPPED" "$GIVEN" "$AW_PROGRAM" deploy pi\n'
 KILLED = (
     b"P=$(jobs -p %1); kill %1; for i in $(seq 100); do kill -0 $P 2>/dev/null || break; sleep 0.05; done; "
     b'if kill -0 $P 2>/dev/null; then echo "stuck=$((1))"; kill -9 %1; else echo "gone=$((1))"; fi\n'
@@ -346,8 +327,9 @@ def test_at_a_terminal_a_stopped_question_ends_143_enter_refuses_and_y_adopts_an
     given = _given({"pi": pi}, _play(tmp_path))
     shell = tmp_path / "shell"
     shell.mkdir()
-    program = nested_aw(home=made.home)[2]
-    more = {"PY": sys.executable, "MARKED": MARKED, "GIVEN": json.dumps(given), "AW_PROGRAM": program}
+    py, interpreter, code, script, handed, program, *words = nested_aw("deploy", "pi", home=made.home, layer1=given)
+    assert (interpreter, code, words) == ("-I", "-c", ["deploy", "pi"]), words
+    more = {"PY": py, "SWAPPED": script, "GIVEN": handed, "AW_PROGRAM": program}
     env = environment(made.home, {"TERM": "xterm-256color", **more}, (made.root / SSH_FOLDER,))
     prompt = harness.SHELL_PROMPT
     steps = [(prompt, b"ulimit -c 0\n"), (prompt, RUN), (QUESTION, b"\x1a"), (b"Stopped", []), (prompt, KILLED)]
@@ -375,6 +357,8 @@ def test_with_no_terminal_a_piped_yes_is_none_adopt_adopts_and_a_second_deploy_a
     ran, said = _no_terminal(made, given, "pi", stdin="y\n")
     assert ran.returncode == EXITS["machine_refused"] and not _marker(pi).exists() and _writes(pi) == 0, said
     assert "Adopt pi" not in said and re.search(r"To adopt it, run \S*aw deploy pi at a terminal and answer y\.", said)
+    # Review 379's low 6: a machine the run's start refused has its end, which the run's summary counts.
+    assert _ends("pi") == [{"pi": "failed"}], _ends("pi")
     ran, said = _no_terminal(made, given, "--adopt", "pi")
     assert ran.returncode == EXITS["done"] and _marker(pi).read_bytes() == _three("pi", _fleet_id()), said[-3000:]
     writes = _writes(pi)
@@ -411,3 +395,4 @@ def test_with_no_terminal_a_write_that_fails_and_a_machine_not_reached_are_named
     held = [name for name in record["locks"] if name.startswith(locks.MACHINE)]
     wanted = [f"{locks.machine_lock(fleet.LISTED, name)}:exclusive" for name in machines]
     assert sorted(held) == sorted(wanted), record["locks"]
+    assert _ends("pi", "nas") == [{"pi": "failed", "nas": "failed"}]

@@ -1075,6 +1075,16 @@ def listed_refusal(
                 "be": "is" if len(every) == 1 else "are",
             },
         )
+    if verb == "deploy" and values.get("adopt") is True and given and not mine:
+        return said(
+            "error: --adopt adopts a machine machines.yml lists, and {names} {be} not listed there: leave --adopt out,"
+            " as {line} does",
+            {
+                "names": ", ".join(given),
+                "be": "is" if len(given) == 1 else "are",
+                "line": Line("deploy", {"names": given}, host_flag=""),
+            },
+        )
     if not mine:
         return None
     them = _them_listed(mine)
@@ -1084,9 +1094,15 @@ def listed_refusal(
             " machine is never deleted, stopped or started by it. Nothing was done."
         )
     if verb != "deploy":
-        return (
-            f"error: {them}, and {verb} reaches the fleet's VMs alone until a listed machine is adopted. Nothing was"
-            " done."
+        return said(
+            "error: {them}, and {verb} reaches the fleet's VMs alone: {line} adopts and configures {it}, and a listed"
+            " machine's sign-ins and editor come in a later release. Nothing was done.",
+            {
+                "them": them,
+                "verb": verb,
+                "line": Line("deploy", {"names": mine}, host_flag=""),
+                "it": "it" if len(mine) == 1 else "them",
+            },
         )
     plain = Line("deploy", {"names": mine}, host_flag="")
     for option in (*SIZED, "start"):
