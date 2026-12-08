@@ -1001,9 +1001,11 @@ offers the machine, which the run may be using; and a fingerprint on no line. Wh
 machine (`runner.shown`, `ssh -G` with the machine's whole line: the product's options, `vm_ssh_options`, the person's
 own `~/.ssh/config`): the agent its `identityagent` names (a path, `${VAR}` or ssh's older `$VAR`, else the run's
 `SSH_AUTH_SOCK`), asked for its keys, and each `identityfile`'s public half; an identity file that is there whose public
-half cannot be read, one named with a token `keys.py` does not expand, or a `pkcs11provider`, whose token's keys it
-cannot list, refuses the key too. `deploy` refuses a listed key, and one the run's own environment offers, before the
-run. A computer that is lost has the one procedure: its key out of `vm_ssh_public_keys`, then `--remove-key` from
+half cannot be read, one named with a token `keys.py` does not expand, a `pkcs11provider`, whose token's keys it cannot
+list, or an agent that is there and does not list its keys within `AGENT_SECONDS` (silent, a failure, an answer short,
+malformed or too large), refuses the key too, the agent's sentence saying what it did and never what it sent, with the
+way out: unlock it, or run without it where the key is in no agent. Nothing listening at the agent's socket is no agent,
+as it is to ssh. `deploy` refuses a listed key, and one the run's own environment offers, before the run. A computer that is lost has the one procedure: its key out of `vm_ssh_public_keys`, then `--remove-key` from
 another computer.
 
 **An image.** What a golden image carries is declared once, in `lib/claude_vm/guest/image.py`. `build_steps()` names
