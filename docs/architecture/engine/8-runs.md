@@ -604,7 +604,9 @@ terminal's foreground), as the terminal's own key does where `NOFLSH` is off, si
 the terminal has not written at one. A Ctrl-Z is no end of the ladder's: the terminal's hold takes it, below. "The tree"
 is everything under the run's process, ended by `proc.end_under(pid, remembered, signum)`, which signals every process
 under a process and what was remembered of it, by each one's start, with their groups, and never the process, its group
-or the caller's: today's `end` signals the root too, which here is the run. A shared SSH master daemonises out of the
+or the caller's: today's `end` signals the root too, which here is the run. An end with SIGKILL reads the table once,
+since nothing it signals lives on for a later end to find; one with a signal the tree may outlive remembers it first. A
+shared SSH master daemonises out of the
 tree, so no end reaches it, and its open, while it runs - a machine's, `ensure`'s, or the hop's, `route.py`'s - is left
 out of what is remembered (`children.opening`), since the master it leaves keeps its `ProxyCommand` in the open's group;
 a second Ctrl-C during an open ends that open, and the master it was making. A child meant to outlive the run
