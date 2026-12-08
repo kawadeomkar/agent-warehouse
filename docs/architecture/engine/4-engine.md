@@ -671,23 +671,25 @@ decides each before anything changes on any: `walk` asks `adopting`, which reads
 marker by J5's helper as the machine's own account; a machine not reached is named and skipped, and counts as failed.
 At a terminal (the chain alone: `--only configure` never asks, so it adopts only by `--adopt`), a machine with no marker
 is asked the question, which lists what its configure changes under its profile by the settings in force
-(`configure.changes`, J2's list) and takes Enter as no; a `y` (or `yes`) is `yes`, anything else `plain`. With no
-terminal only `--adopt` adopts, and an agent's run is `agent`. A yes, `--adopt` or a take writes the marker `render`
-makes, the machine's name, today's date, this fleet's ID and `controller=none`, by J5's write under sudo with the VMs'
-password; a write that fails is named and that machine skipped. Each decision's sentence is said for its machine, a
-refusal with its line. What was decided (`Decided`: the fleet, each marker as read, how each was asked) goes with the
-run, and every later changing read keeps only what it changes or adopts (`adoption.kept`, which keeps every VM): the
-decision is made once, at the start, so a take by another fleet while the run configures does not stop it, and two
-fleets that write one machine's marker in the same second leave the last write. For a listed machine the template and
-the provision say it has nothing to create, and its configure is G4's and G9's under its profile, as its own account,
-with its own settings (`machines/<name>` among them) and the VMs' password for sudo: no record, no claim, no Proxmox
-(`Configuring._machine`). Its sign-ins, its Tailscale and its alias are cards J10's and J12's; the editor opens no
-listed machine. `--adopt` (deploy.16) is taken only beside names, in a deploy that configures (`deploy.13` refuses it
-beside `--check`), and an agent's tool refuses it. The run's status is the chain's, or where that is done, `run_exit`
-of the machines' decisions, a refused machine 3 though the rest went on. `tests/unit/test_aw_adopt.py` holds it on F30's
-stand-in machine, listed: from a shell, a question stopped and killed ends 143 with its lock free, Enter refuses, `y`
-adopts and configures in one command; with no terminal a piped `y` is none, `--adopt` adopts, and a second deploy asks
-nothing; and in its process `--adopt`'s four markers and two fleets taking one machine in turn.
+(`configure.changes`: J2's list, and each switch of the profile that the settings kept for the machine or the run's
+`--set` turn another way, read from the variables its play is made from) and takes Enter as no; a `y` (or `yes`) is
+`yes`, anything else `plain`. With no terminal only `--adopt` adopts, and an agent's run is `agent`. A yes, `--adopt` or
+a take writes the marker `render` makes, the machine's name, today's date, this fleet's ID and `controller=none`, by
+J5's write under sudo with the VMs' password; a write that fails is named and that machine skipped. Each decision's
+sentence is said for its machine, a refusal with its line. What was decided (`Decided`: the fleet, each marker as read,
+how each was asked) goes with the run, and every later changing read keeps only what it changes or adopts
+(`adoption.kept`, which keeps every VM): the decision is made once, at the start, so a take by another fleet while the
+run configures does not stop it, and two fleets that write one machine's marker in the same second leave the last write.
+For a listed machine the template and the provision say it has nothing to create, and its configure is G4's and G9's
+under its profile, as its own account, with its own settings (`machines/<name>` among them) and the VMs' password for
+sudo: no record, no claim, no Proxmox (`Configuring._machine`). Its sign-ins, its Tailscale and its alias are cards
+J10's and J12's; the editor opens no listed machine. `--adopt` (deploy.16) is taken only beside names, in a deploy that
+configures (`deploy.13` refuses it beside `--check`), and an agent's tool refuses it. The run's status is the chain's,
+or where that is done, `run_exit` of the machines' decisions, a refused machine 3 though the rest went on.
+`tests/unit/test_aw_adopt.py` holds it on F30's stand-in machine, listed: from a shell, a question stopped and killed
+ends 143 with its lock free, Enter refuses, `y` adopts and configures in one command; with no terminal a piped `y` is
+none, `--adopt` adopts, and a second deploy asks nothing; and in its process `--adopt`'s four markers and two fleets
+taking one machine in turn.
 
 **The route to the machines: `routes.py`.** A run settles how it reaches its host's machines once, and every
 connection it makes holds to that: `settle(run, host)` is today's rule, `route.py` as it stands, called through

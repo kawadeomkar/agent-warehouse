@@ -413,8 +413,8 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
             continue
         first, given = adoption.decide(fleet_id, read, way, machine=target.name), way
         if first.question is adoption.Question.YES and way is adoption.Asked.PLAIN and asked.terminal:
-            values = {name: value.value for name, value in host.values.items()}
-            listed = "\n".join(f"  - {each}" for each in configure.changes(values, target.user))
+            changing = configure.changes(host, target, asked.configuring.system_parts)
+            listed = "\n".join(f"  - {each}" for each in changing)
             question = ADOPT.format(name=target.name, path=marker.PATH, changes=listed)
             answer = await ask.ask(ctx, question, NO, machine=target.identity)
             given = adoption.Asked.YES if str(answer).strip().casefold() in YES else way

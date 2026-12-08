@@ -43,7 +43,7 @@ from test_aw_configure import TOUCHED, _tasks
 from test_aw_create import _making, _open
 
 from claude_vm.engine import adoption, configure, create, deploy, fleet
-from claude_vm.fleet import hosts, paths
+from claude_vm.fleet import hosts, overrides, paths
 from claude_vm.fleet import record as fleet_record
 from claude_vm.guest import marker, system
 from claude_vm.hosts.model import Request
@@ -82,18 +82,35 @@ sys.argv = sys.argv[2:]
 # ---------------------------------------------------------------- in this process ----
 
 
-def test_the_question_lists_what_changes_by_the_settings_in_force() -> None:
-    every = configure.changes({}, "dev")
-    assert len(every) == len(configure.CHANGES) and "Claude Code and its settings in dev's home" in every
-    assert "dev's global git identity, where it is unset" in every
-    values = {"dev_tools_install_docker": True, "github_auth": True, "dev_tools_install_uv": False}
-    some = configure.changes(values, "pi")
-    assert some[len(configure.CHANGES) :] == (
-        "Docker's apt repository, and Docker where none is installed",
-        "gh's login as pi",
+def test_the_question_lists_what_changes_by_the_variables_its_play_is_made_from(home) -> None:
+    # Review 379's medium 1: a switch of the profile the fleet's settings keep for the machine, or the run's --set,
+    # turns, and the question says it, so that "Nothing else of it is changed" is true.
+    where = paths.home(REPO)
+    paths.fleet_dir(where).mkdir(parents=True, exist_ok=True)
+    pi = fleet.Target(kind=fleet.MACHINE, name="pi", identity="", host=fleet.LISTED, node="", vmid=0, user="pi")
+
+    def asked(kept: str, *run: str) -> tuple[str, ...]:
+        (paths.fleet_dir(where) / "settings.yml").write_text(kept)
+        values = overrides.resolve(where, None, overrides.run_values(run, secrets=()))
+        host = SimpleNamespace(home=where, environ=os.environ, values=values)
+        return configure.changes(host, pi, configure.SYSTEM_PARTS)  # type: ignore[arg-type]
+
+    plain = asked("dev_tools_install_docker: false\n")
+    assert plain[: len(configure.CHANGES)] == tuple(text.format(user="pi") for text in configure.CHANGES)
+    assert not any(name in text for text in plain for name in configure.SWITCHED), plain
+    turned = asked(
+        f"machines:\n  {fleet.LISTED}/pi:\n    common_harden_ssh: true\n    common_masked_units: [snapd.service]\n",
+        "common_apt_upgrade=true",
+        "dev_tools_install_docker=true",
     )
-    asked = deploy.ADOPT.format(name="pi", path=marker.PATH, changes="  - x")
-    assert asked.endswith("Adopt pi into this fleet? [y/N]") and marker.PATH in asked
+    assert configure.CHANGES_IF["dev_tools_install_docker"] in turned and "Docker" not in " ".join(plain)
+    assert turned[-3:] == (
+        configure.SWITCHED["common_harden_ssh"],
+        configure.SWITCHED["common_apt_upgrade"],
+        configure.SWITCHED["common_masked_units"].format(value="snapd.service"),
+    ), turned
+    question = deploy.ADOPT.format(name="pi", path=marker.PATH, changes="  - x")
+    assert question.endswith("Adopt pi into this fleet? [y/N]") and marker.PATH in question
 
 
 @dataclasses.dataclass(frozen=True)

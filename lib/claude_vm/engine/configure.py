@@ -206,6 +206,25 @@ CHANGES_IF = {
     "claude_code_remote_control": "the Remote Control unit of {user}'s",
     "github_auth": "gh's login as {user}",
 }
+SWITCHED = {
+    "configure_wait_for_cloud_init": "a wait for cloud-init to finish before the play (configure_wait_for_cloud_init)",
+    "system_cloud_init_drop_in": "the product's drop-in in cloud-init's configuration (system_cloud_init_drop_in)",
+    "system_install_helper": "this release's helper, put on it (system_install_helper)",
+    "common_manage_hostname": "its hostname, set to {name} (common_manage_hostname)",
+    "common_manage_user": "{user}'s account, its shell and groups as the settings give them (common_manage_user)",
+    "common_manage_sudo": "passwordless sudo for {user}, granted or taken away (common_manage_sudo)",
+    "common_manage_timezone": "its timezone (common_manage_timezone)",
+    "common_guest_agent": "the QEMU guest agent (common_guest_agent)",
+    "common_harden_ssh": "sshd's hardening drop-in (common_harden_ssh)",
+    "common_apt_upgrade": "every installed package upgraded (common_apt_upgrade)",
+    "common_apt_keep_downloads": "each package apt downloads deleted once it is installed (common_apt_keep_downloads"
+    " off)",
+    "common_masked_units": "these units stopped and masked: {value} (common_masked_units)",
+    "dev_tools_keep_existing": "Docker and Node.js already there replaced by the role's own (dev_tools_keep_existing"
+    " off)",
+    "dev_tools_docker_group": "{user} added to the docker group (dev_tools_docker_group)",
+}
+SWITCHED_ANY = "{setting} set to {value}, where its profile gives {default}"
 
 
 class Failed(Exception):
@@ -400,11 +419,38 @@ class Failures:
 # ---------------------------------------------------------------- one VM ----
 
 
-def changes(values: Mapping[str, object], user: str) -> tuple[str, ...]:
-    """What a configure under a listed machine's profile changes on it, by the settings in force for it (values) and
-    its account (user): CHANGES, and CHANGES_IF's where their setting is on."""
-    some = [text for name, text in CHANGES_IF.items() if values.get(name) is True]
-    return tuple(text.format(user=user) for text in (*CHANGES, *some))
+def listed_settings(host: fleet.Host, target: fleet.Target) -> Mapping[str, overrides.Value]:
+    """A listed machine's settings, resolved for it: the run's values and its own under machines/<its name> among
+    them (§16.10)."""
+    given = {name: value.value for name, value in host.values.items() if value.layer == overrides.RUN}
+    return overrides.resolve(host.home, overrides.ADOPTED, given, machine=target.name, environ=host.environ)
+
+
+def listed_profile(host: fleet.Host, target: fleet.Target) -> dict[str, object]:
+    """What a listed machine's profile lays over its settings (wiring.profile): its account its own, and the options
+    set for it alone left to the person (§16.10)."""
+    own = overrides.listed_own(host.home, target.name, environ=host.environ)
+    return wiring.profile(wiring.KIND_MACHINE, target.user, own)
+
+
+def _plain(value: object) -> object:
+    return list(value) if isinstance(value, (list, tuple)) else value
+
+
+def changes(host: fleet.Host, target: fleet.Target, parts: Sequence[str]) -> tuple[str, ...]:
+    """What a configure of parts changes on target, a listed machine, by the variables its play is made from (its
+    settings under its profile): CHANGES, CHANGES_IF's whose setting is on, and each of the profile's switches that
+    the settings kept for it, or the run's, turn another way (SWITCHED). Refused as wiring.role_variables."""
+    values = listed_settings(host, target)
+    made = wiring.role_variables(values, target.name, parts, listed_profile(host, target))
+    some = [text for name, text in CHANGES_IF.items() if name in values and values[name].value is True]
+    turned = []
+    for name, default in wiring.PROFILES[wiring.KIND_MACHINE].items():
+        if name in made and name not in wiring.FIXED and _plain(made[name]) != _plain(default):
+            value = ", ".join(map(str, made[name])) if isinstance(made[name], (list, tuple)) else made[name]
+            text = SWITCHED.get(name, SWITCHED_ANY)
+            turned.append(text.format(setting=name, value=value, default=default, user=target.user, name=target.name))
+    return (*(text.format(user=target.user) for text in (*CHANGES, *some)), *turned)
 
 
 def settings_of(
@@ -827,18 +873,14 @@ class Configuring:
         account its own and the options set for it alone left to the person (§16.10)."""
         if self.target.kind != fleet.MACHINE:
             return wiring.profile(wiring.KIND_VM)
-        own = overrides.listed_own(self.host.home, self.target.name, environ=self.host.environ)
-        return wiring.profile(wiring.KIND_MACHINE, self.target.user, own)
+        return listed_profile(self.host, self.target)
 
     def _settings(self) -> Mapping[str, overrides.Value]:
         """The settings the machine's variables are made from, its profile laid over them: the host's for a VM; a
         listed machine's resolved for it, the run's values and its own under machines/<its name> among them (§16.10)."""
         if self.target.kind != fleet.MACHINE:
             return self.host.values
-        given = {name: value.value for name, value in self.host.values.items() if value.layer == overrides.RUN}
-        return overrides.resolve(
-            self.host.home, overrides.ADOPTED, given, machine=self.target.name, environ=self.host.environ
-        )
+        return listed_settings(self.host, self.target)
 
     def _variables(self, parts: Sequence[str], *, wait: bool = True) -> dict[str, object]:
         """The play's variables for parts on the machine (wiring.role_variables of _settings under _profile); with
