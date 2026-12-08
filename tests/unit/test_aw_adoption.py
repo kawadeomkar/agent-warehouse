@@ -698,6 +698,21 @@ READERS = {
 Place = tuple[int, int]
 
 
+def _parents(function: Function) -> dict[int, ast.AST]:
+    return {id(child): node for node in ast.walk(function) for child in ast.iter_child_nodes(node)}
+
+
+def _at(node: ast.AST, parents: dict[int, ast.AST]) -> ast.AST:
+    """The call a name is called or handed to be called in, else the name itself."""
+    parent = parents.get(id(node))
+    called = isinstance(parent, ast.Call) and (node is parent.func or any(node is each for each in parent.args))
+    return parent if called else node
+
+
+def _place(node: ast.AST) -> Place:
+    return (getattr(node, "end_lineno", 0) or 0, getattr(node, "end_col_offset", 0) or 0)
+
+
 def _reads_only(call: ast.AST) -> bool:
     """A read that changes nothing: fleet.requested asked with change=False."""
     return isinstance(call, ast.Call) and any(
@@ -708,28 +723,19 @@ def _reads_only(call: ast.AST) -> bool:
 
 def _undecided_in(function: Function, uses: list[tuple[ast.AST, str]], sources: set[str]) -> bool:
     """Whether a function holds a listed machine's target past J3's refusal, or writes or removes a marker, and does
-    not call decide before its first change: a marker's writer or remover read, or any call but a read handed one of
-    those targets, directly, by a walrus or through a name bound to one."""
+    not call decide before its first change: a marker's writer or remover read, or any call but a read handed a target
+    (directly, by a walrus, through a name bound to one), or made on an object one of whose attributes holds one."""
     named = {id(node): name for node, name in uses}
-    parents = {id(child): node for node in ast.walk(function) for child in ast.iter_child_nodes(node)}
+    parents = _parents(function)
     calls = [node for node in ast.walk(function) if isinstance(node, ast.Call)]
     effective = {id(call): _effective(call, named) for call in calls}
     gated = {id(inner) for call in calls if effective[id(call)][0] == GATE for inner in ast.walk(call)}
-
-    def at(node: ast.AST) -> ast.AST:
-        parent = parents.get(id(node))
-        is_called = isinstance(parent, ast.Call) and (node is parent.func or any(node is each for each in parent.args))
-        return parent if is_called else node
-
-    def place(node: ast.AST) -> Place:
-        return (node.end_lineno or 0, node.end_col_offset or 0)
-
     listed = {
-        id(at(node))
+        id(_at(node, parents))
         for node, name in uses
-        if name in sources and id(node) not in gated and not (name == REQUESTED and _reads_only(at(node)))
+        if name in sources and id(node) not in gated and not (name == REQUESTED and _reads_only(_at(node, parents)))
     }
-    writes = [place(at(node)) for node, name in uses if name in CHANGERS]
+    writes = [_place(_at(node, parents)) for node, name in uses if name in CHANGERS]
     if not listed and not writes:
         return False
     held: set[str] = set()
@@ -749,18 +755,20 @@ def _undecided_in(function: Function, uses: list[tuple[ast.AST, str]], sources: 
                 continue
             if value is not None and holds(value):
                 held |= {name for target in targets for name in _targets(target)}
+
+    def on_held(call: ast.Call) -> bool:
+        head, dot, _ = (_dotted(call.func) or "").partition(".")
+        return bool(dot) and any(name == head or name.startswith(f"{head}.") for name in held)
+
     handed = [
-        place(call)
+        _place(call)
         for call in calls
         if id(call) not in listed
         and id(call) not in gated
         and effective[id(call)][0] not in READERS
-        and (
-            any(holds(each) for each in effective[id(call)][1])
-            or any((_dotted(call.func) or "").startswith(f"{name}.") for name in held)
-        )
+        and (any(holds(each) for each in effective[id(call)][1]) or on_held(call))
     ]
-    decided = [place(at(node)) for node, name in uses if name in DECIDES]
+    decided = [_place(_at(node, parents)) for node, name in uses if name in DECIDES]
     first = min([*writes, *handed], default=None)
     return not decided or (first is not None and first < min(decided))
 
@@ -865,17 +873,21 @@ WRITER = "async def run(job, target, data, env):"
 WRITES = "    await marker.write(job, target, data, env)"
 GATED = "    return fleet.listed_refusal(verb, values, fleet.listed(home, names))"
 THREAD = "    targets = await asyncio.to_thread(fleet.listed, home, names)"
+CLASS = ["class Run:", "    async def run(self, home, names):"]
 SCANNED = [
-    ([LISTED_RUN, "    machines = fleet.listed(home, names)", "    for target in machines:", CONFIGURED], True),
-    ([LISTED_RUN, EACH, CONFIGURED, DECIDED], True),
-    ([WRITER, WRITES], True),
-    ([WRITER, WRITES, AFTER], True),
-    ([LISTED_RUN, THREAD, "    for target in targets:", CONFIGURED], True),
-    (
-        ["class Run:", "    async def run(self, home, names):", "        await self.call(fleet.listed, home, names)"],
+    pytest.param(
+        [LISTED_RUN, "    machines = fleet.listed(home, names)", "    for target in machines:", CONFIGURED],
         True,
+        id="no decision",
     ),
-    (
+    pytest.param([LISTED_RUN, EACH, CONFIGURED, DECIDED], True, id="a decision after the change"),
+    pytest.param([WRITER, WRITES], True, id="a marker written with no decision"),
+    pytest.param([WRITER, WRITES, AFTER], True, id="a marker written before the decision"),
+    pytest.param(
+        [LISTED_RUN, THREAD, "    for target in targets:", CONFIGURED], True, id="taken through asyncio.to_thread"
+    ),
+    pytest.param([*CLASS, "        await self.call(fleet.listed, home, names)"], True, id="taken through self.call"),
+    pytest.param(
         [
             "from .fleet import listed as machines_of",
             LISTED_RUN,
@@ -883,31 +895,80 @@ SCANNED = [
             CONFIGURED,
         ],
         True,
+        id="taken under an import alias",
     ),
-    (
+    pytest.param(
         ["from claude_vm import engine", LISTED_RUN, "    for target in engine.fleet.listed(home, names):", CONFIGURED],
         True,
+        id="taken as an attribute of an imported module",
     ),
-    ([LISTED_RUN, "    get = fleet.listed", "    for target in get(home, names):", CONFIGURED], True),
-    ([LISTED_RUN, "    await configured(fleet.listed(home, names)[0])", AFTER], True),
-    ([LISTED_RUN, "    if targets := fleet.listed(home, names):", "        await configured(targets)", AFTER], True),
-    (["from ..guest.marker import write as put", WRITER, "    await put(job, target, data, env)"], True),
-    ([WRITER, "    await asyncio.to_thread(marker.write, job, target, data, env)"], True),
-    ([LISTED_RUN, EACH, "        read = await marker.read(job, target, env)", DECIDED, CONFIGURED], False),
-    ([LISTED_RUN, THREAD, "    for target in targets:", DECIDED, CONFIGURED], False),
-    (["def run(verb, values, home, names):", GATED], False),
+    pytest.param(
+        [LISTED_RUN, "    get = fleet.listed", "    for target in get(home, names):", CONFIGURED],
+        True,
+        id="taken under a name of the function's own",
+    ),
+    pytest.param(
+        [LISTED_RUN, "    await configured(fleet.listed(home, names)[0])", AFTER],
+        True,
+        id="handed on directly before the decision",
+    ),
+    pytest.param(
+        [LISTED_RUN, "    if targets := fleet.listed(home, names):", "        await configured(targets)", AFTER],
+        True,
+        id="bound by a walrus and handed on before the decision",
+    ),
+    pytest.param(
+        ["from ..guest.marker import write as put", WRITER, "    await put(job, target, data, env)"],
+        True,
+        id="a marker's writer under an alias",
+    ),
+    pytest.param(
+        [WRITER, "    await asyncio.to_thread(marker.write, job, target, data, env)"],
+        True,
+        id="a marker's writer handed to a thread",
+    ),
+    pytest.param(
+        [
+            *CLASS,
+            "        self.targets = fleet.listed(home, names)",
+            "        await self.apply()",
+            "        for target in self.targets:",
+            "            adoption.decide(F, read, asked, machine=target.name)",
+        ],
+        True,
+        id="R1a: a target kept on self, changed by a method of self before the decision",
+    ),
+    pytest.param(
+        [
+            LISTED_RUN,
+            "    worker = Worker()",
+            "    worker.targets = fleet.listed(home, names)",
+            "    await worker.configure()",
+            AFTER,
+        ],
+        True,
+        id="R1a2: a target kept on another object, changed by its method before the decision",
+    ),
+    pytest.param(
+        [LISTED_RUN, EACH, "        read = await marker.read(job, target, env)", DECIDED, CONFIGURED],
+        False,
+        id="a decision first",
+    ),
+    pytest.param(
+        [LISTED_RUN, THREAD, "    for target in targets:", DECIDED, CONFIGURED],
+        False,
+        id="a decision first, taken through a thread",
+    ),
+    pytest.param(["def run(verb, values, home, names):", GATED], False, id="J3's refusal"),
 ]
 
 
 @pytest.mark.parametrize(("lines", "undecided"), SCANNED)
 def test_the_scan_finds_a_change_before_the_decision(lines: list[str], undecided: bool) -> None:
-    # One case of each road through the scan: no decision, a decision after the change, a marker written with none
-    # and before one; the target taken through asyncio.to_thread or self.call, an alias, a module's attribute, a name
-    # of the function's own; a target handed on directly or by a walrus before the decision, a marker's writer under
-    # an alias or handed to a thread; a decision first, and J3's refusal.
+    # One case of each road through the scan, named by its id: review 373's and review 375's among them.
     imports = [line for line in lines if line.startswith("from ")]
     source = "\n".join([*imports, *HEADER, *(line for line in lines if line not in imports)])
-    assert bool(_undecided({"claude_vm.engine.taker": (source, False)})) is undecided
+    assert bool(_undecided({TAKER: (source, False)})) is undecided
 
 
 def test_a_changing_read_s_targets_are_listed_ones_once_its_refusal_is_lifted() -> None:
