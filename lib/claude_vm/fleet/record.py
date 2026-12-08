@@ -6,7 +6,8 @@ ID, a UUID in its lowercase canonical form held to `schema/patterns.py`'s `fleet
 and an adopted machine's marker share; and `stores`, the format number of each store this computer keeps of the fleet
 (`STORES`: the vault, the settings, the hosts, and the jobs, whose `job.json` carries no number of its own). `KNOWN`
 is the format of each that this program reads and writes, and `FORMAT` that of `fleet.json`. From the add-on's format,
-`CONTROLLED`, it names the fleet's controller too (`controller`, none or an ID: card J6a); below it, none.
+`CONTROLLED`, it names the fleet's controller too (`controller`, none or an ID: card J6a), and a hand-over to one
+under way (`handing_over`: card J15); below it, neither.
 
 **A newer format is refused by name.** An older program reads no store whose number is above what it reads:
 `refuse_newer(record, known)` returns the one sentence it says, naming each such store, for the stores a caller reads
@@ -97,14 +98,34 @@ def _number(value: object) -> bool:
 
 
 @dataclass(frozen=True)
+class HandingOver:
+    """A hand-over to a controller under way (card J15): the controller's ID and the machines still to hand over, by
+    their names, each once. ValueError for any other shape."""
+
+    controller: str
+    machines: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.controller, str) or not patterns.full("fleet_id", self.controller):
+            raise ValueError("a hand-over names the controller's ID, a lowercase UUID")
+        names = self.machines
+        if not isinstance(names, tuple) or not all(isinstance(name, str) for name in names):
+            raise ValueError("a hand-over lists the machines still to hand over, by their names")
+        if len(set(names)) != len(names) or not all(patterns.full("vm_name", name) for name in names):
+            raise ValueError("a hand-over lists each machine once, by its name")
+
+
+@dataclass(frozen=True)
 class FleetRecord:
-    """The record of one fleet: the format of fleet.json, the fleet's ID, each store's format number, and its
-    controller, none below CONTROLLED. Every field is held as it is made: a ValueError says which."""
+    """The record of one fleet: the format of fleet.json, the fleet's ID, each store's format number, its controller
+    and a hand-over under way, none of either below CONTROLLED. Every field is held as it is made: a ValueError says
+    which."""
 
     format: int
     fleet: str
     stores: Mapping[str, int]
     controller: str = NONE
+    handing_over: HandingOver | None = None
 
     def __post_init__(self) -> None:
         if not _number(self.format):
@@ -116,6 +137,7 @@ class FleetRecord:
             raise ValueError("a fleet's controller is none or a controller's ID, a lowercase UUID")
         if self.controller != NONE and self.format < CONTROLLED:
             raise ValueError(f"a fleet's record names a controller from format {CONTROLLED}")
+        _held_over(self)
         if not isinstance(self.stores, Mapping):
             raise ValueError("a fleet's record maps each store to its format number")
         stores = dict(self.stores)
@@ -126,6 +148,20 @@ class FleetRecord:
             if not isinstance(name, str) or not _store_name(name) or not _number(number):
                 raise ValueError("a fleet's record numbers a store by its name, with a whole number from 1")
         object.__setattr__(self, "stores", MappingProxyType(stores))
+
+
+def _held_over(record: FleetRecord) -> None:
+    """ValueError where record's hand-over is not one: none below CONTROLLED; to the controller it names, where it
+    names one, with a machine still to hand over (§16.9)."""
+    handing = record.handing_over
+    if handing is None:
+        return
+    if not isinstance(handing, HandingOver):
+        raise ValueError("a fleet's hand-over under way is a HandingOver")
+    if record.format < CONTROLLED:
+        raise ValueError(f"a fleet's record carries a hand-over from format {CONTROLLED}")
+    if record.controller != NONE and (handing.controller != record.controller or not handing.machines):
+        raise ValueError("a record that names its controller keeps a hand-over to it with a machine still to hand over")
 
 
 def _store_name(name: str) -> bool:
@@ -202,7 +238,8 @@ def _parsed(where: Path, text: str) -> FleetRecord:
         raise Unreadable(f"error: {said} is not a fleet's record: it has no format number{BACK}")
     if data["format"] > FORMAT:
         raise Newer(_newer([(f"its record ({FILE})", data["format"], FORMAT)]))
-    fields = {"format", "fleet", "stores", *(["controller"] if data["format"] >= CONTROLLED else [])}
+    later = ["controller", "handing_over"] if data["format"] >= CONTROLLED else []
+    fields = {"format", "fleet", "stores", *later}
     extra = sorted(set(data) - fields)
     if extra:
         raise Unreadable(
@@ -216,8 +253,13 @@ def _parsed(where: Path, text: str) -> FleetRecord:
     controller = data.get("controller", NONE)
     if data["format"] >= CONTROLLED and not isinstance(data.get("controller"), str):
         raise Unreadable(f"error: {said} is not a fleet's record: it names no controller, none or an ID{BACK}")
+    handing = data.get("handing_over")
+    shaped = isinstance(handing, dict) and set(handing) == {"controller", "machines"}
+    if "handing_over" in data and not (shaped and isinstance(handing["machines"], list)):
+        raise Unreadable(f"error: {said} is not a fleet's record: its hand-over names no controller and machines{BACK}")
     try:
-        return FleetRecord(data["format"], fleet, stores, controller)
+        over = None if handing is None else HandingOver(handing["controller"], tuple(handing["machines"]))
+        return FleetRecord(data["format"], fleet, stores, controller, over)
     except ValueError as error:
         raise Unreadable(f"error: {said} is not a fleet's record: {error}{BACK}") from None
 
@@ -252,7 +294,10 @@ def read(where: paths.Home) -> FleetRecord | None:
 
 
 def _text(record: FleetRecord) -> str:
-    named = {"controller": record.controller} if record.format >= CONTROLLED else {}
+    named: dict[str, object] = {"controller": record.controller} if record.format >= CONTROLLED else {}
+    if record.handing_over is not None:
+        over = record.handing_over
+        named["handing_over"] = {"controller": over.controller, "machines": list(over.machines)}
     fields = {"format": record.format, "fleet": record.fleet, "stores": dict(record.stores), **named}
     return json.dumps(fields, indent=2) + "\n"
 
@@ -338,4 +383,4 @@ def _raising(there: FleetRecord | None, most: Mapping[str, int]) -> FleetRecord 
     stores = {**there.stores, **{name: max(there.stores[name], number) for name, number in most.items()}}
     if there.format == FORMAT and stores == dict(there.stores):
         return None
-    return FleetRecord(FORMAT, there.fleet, stores, there.controller)
+    return FleetRecord(FORMAT, there.fleet, stores, there.controller, there.handing_over)

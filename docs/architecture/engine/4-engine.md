@@ -701,11 +701,16 @@ not run. A workflow keeps to the roads they follow, or widens a scan in the same
 gives the kind of party from `fleet.json`'s record (16.9): a computer where it names no controller, a client of the
 controller it names, or that controller itself where `own`, the controller's own ID where the program runs as one, is
 it; a record of any other shape, a controller's that names none or another among them, is a `Fault` of the party's own
-files, which no machine's marker makes. `Party` also carries the controller a computer is handing the fleet to
-(`handing_over`, card J15's). `decide_party(party, read, asked, machine=, named=)` calls `decide` unchanged for a
-computer, so a computer whose record names no controller gets J6's answers cell for cell, but a marker of this fleet
-that names the controller it is handing the fleet to, which is refused whatever was asked, its question `refused` and
-its way out `control` run again (J15's row). A marker's row for a party is its `Relation`, experiment M-3's
+files, which no machine's marker makes. `Party` also carries the record's hand-over under way (card J15): the
+controller it goes to (`handing_over`) and the machines still to hand over (`to_hand_over`), at a computer or at a
+client of that controller. `decide_party(party, read, asked, machine=, named=)` calls `decide` unchanged for a
+computer, so a computer whose record names no controller gets J6's answers cell for cell, a machine still on its list
+changed while its record says none, but a marker of this fleet that names the controller it is handing the fleet to,
+which is refused whatever was asked, its question `refused` and its way out `control` run again, never the typed name,
+which would undo that machine's hand-over (J15's row). At a client, a machine still on its list whose marker says
+`none` is refused (the run is the controller's, which refuses it as `names-none`) with `control` run again as its way
+out, and its typed name is the hand-over of that one machine, as any adopt at a client. A computer that never learnt
+of the controller still changes a machine the hand-over did not reach: nothing it holds can know (point 10). A marker's row for a party is its `Relation`, experiment M-3's
 (`names-controller`, `names-none`, `names-other`, `other-fleet-controller` and the rest); a client's outcome is a
 computer's rule (`COVERS`), a stale party's way out of a marker that names a controller its record does not is the
 machine's typed name, and the controller adopts nothing: every cell but an exact match is refused there, its question

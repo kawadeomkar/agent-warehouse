@@ -324,6 +324,14 @@ class Fault(ValueError):
     """A party's record of a shape no party has, said by FAULT: a fault in its own files, never a machine's."""
 
 
+class Handing(Protocol):
+    @property
+    def controller(self) -> str: ...
+
+    @property
+    def machines(self) -> tuple[str, ...]: ...
+
+
 class Recorded(Protocol):
     @property
     def format(self) -> int: ...
@@ -334,20 +342,31 @@ class Recorded(Protocol):
     @property
     def controller(self) -> str: ...
 
+    @property
+    def handing_over(self) -> Handing | None: ...
+
 
 def _id(value: object) -> bool:
     return isinstance(value, str) and bool(patterns.full("fleet_id", value))
 
 
+def _named(machines: object) -> bool:
+    if not isinstance(machines, frozenset):
+        return False
+    return all(isinstance(name, str) and bool(patterns.full("vm_name", name)) for name in machines)
+
+
 @dataclasses.dataclass(frozen=True)
 class Party:
-    """A party of the fleet: its kind, the fleet's ID, its record's controller (none or an ID), and the controller a
-    computer is handing the fleet to (none but during that hand-over: card J15). Fault for any other shape."""
+    """A party of the fleet: its kind, the fleet's ID, its record's controller (none or an ID), and during a hand-over
+    (card J15) the controller it goes to and the machines still to hand over, at least one once the record names that
+    controller. Fault for any other shape."""
 
     kind: Kind
     fleet: str
     controller: str
     handing_over: str = marker.NONE
+    to_hand_over: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         why = ""
@@ -359,8 +378,18 @@ class Party:
             why = "its controller is neither none nor a controller's ID"
         elif (self.kind is Kind.COMPUTER) != (self.controller == marker.NONE):
             why = "a computer's names no controller, and a client's and the controller's name one"
-        elif self.handing_over != marker.NONE and not (self.kind is Kind.COMPUTER and _id(self.handing_over)):
-            why = "only a computer that names no controller hands the fleet over, to a controller's ID"
+        elif self.handing_over != marker.NONE and not (
+            _id(self.handing_over) and self.controller in (marker.NONE, self.handing_over)
+        ):
+            why = "a computer hands the fleet over to a controller's ID, and a client goes on handing it to its own"
+        elif self.handing_over != marker.NONE and self.kind is Kind.CONTROLLER:
+            why = "the controller hands no fleet over"
+        elif not _named(self.to_hand_over):
+            why = "a hand-over lists the machines still to hand over, by their names"
+        elif self.handing_over == marker.NONE and self.to_hand_over:
+            why = "machines are still to hand over only during a hand-over"
+        elif self.kind is Kind.CLIENT and self.handing_over != marker.NONE and not self.to_hand_over:
+            why = "a client keeps a hand-over only with a machine still to hand over"
         if why:
             raise Fault(FAULT.format_map({"why": why}))
 
@@ -374,13 +403,17 @@ def party_of(record: Recorded, *, own: str | None = None) -> Party:
         raise Fault(FAULT.format_map({"why": "its format is none this program knows"}))
     if form < CONTROLLED and record.controller != marker.NONE:
         raise Fault(FAULT.format_map({"why": f"a record names a controller from format {CONTROLLED}"}))
+    handing = record.handing_over
+    if handing is not None and form < CONTROLLED:
+        raise Fault(FAULT.format_map({"why": f"a record carries a hand-over from format {CONTROLLED}"}))
+    over = (marker.NONE, frozenset()) if handing is None else (handing.controller, frozenset(handing.machines))
     if own is None:
         kind = Kind.COMPUTER if record.controller == marker.NONE else Kind.CLIENT
     elif _id(own) and record.controller == own:
         kind = Kind.CONTROLLER
     else:
         raise Fault(FAULT.format_map({"why": "a controller's record names that controller"}))
-    return Party(kind, record.fleet, record.controller)
+    return Party(kind, record.fleet, record.controller, *over)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -490,6 +523,7 @@ HANDED_OVER_HELD = (
     " handing the fleet."
 )
 HANDED_OVER_WAY = "run {control} again to finish the hand-over."
+STILL_HELD = "{m}: its marker says fleet {mf}, controller none: it is still to be handed over to {to}."
 HANDED = {
     Relation.ABSENT: "{m}: adopted into this fleet, {rf}, and handed over to control VM {rc}: it carried no marker.",
     Relation.UNREADABLE: "{m}: taken into this fleet, {rf}, and handed over to control VM {rc}: its marker could not be"
@@ -527,6 +561,10 @@ PARTY_REFUSED = {
     (Kind.COMPUTER, Relation.HANDED_OVER, asked, False): _refusal(HANDED_OVER_HELD, HANDED_OVER_WAY, why_not, False, "")
     for asked, why_not in PARTY_WHY_NOT[Kind.COMPUTER].items()
 }
+STILL_REFUSED = {
+    asked: _refusal(_at(STILL_HELD, Kind.CLIENT), HANDED_OVER_WAY, why_not, False, "")
+    for asked, why_not in PARTY_WHY_NOT[Kind.CLIENT].items()
+}
 PARTY_IN_THE_WAY = {
     (kind, why): f"{held}{NOT_CHANGED} " + _at("Remove that by hand, then run {line} {at} and answer y.", kind)
     for kind in (Kind.CLIENT, Kind.CONTROLLER)
@@ -548,7 +586,8 @@ def decide_party(
     named: bool = True,
 ) -> PartyDecision:
     """decide for party: decide's own answer for a computer, but a marker naming the controller it hands the fleet to;
-    a client's carried out by its controller, an adopt as that machine's hand-over; the controller adopts nothing.
+    a client's carried out by its controller, an adopt as that machine's hand-over, control again where it is still to
+    hand over; the controller adopts nothing.
     Raises as decide and token_of, TypeError where party is no Party, Unwritten for a way out by control (CONTROL)
     while the verbs' table has no row of it, the add-on's."""
     if not isinstance(party, Party):
@@ -575,6 +614,7 @@ def decide_party(
     left = relation is Relation.ABSENT and not named
     question = PARTY_QUESTIONS[relation] if party.kind is Kind.CLIENT else Question.REFUSED
     way = marker.CONTENT if isinstance(read, marker.Unreadable) and read.reason == marker.CONTENT else relation
-    sentence = said(PARTY_REFUSED[party.kind, way, asked, left], values)
+    still = party.kind is Kind.CLIENT and relation is Relation.NAMES_NONE and machine in party.to_hand_over
+    sentence = said(STILL_REFUSED[asked] if still else PARTY_REFUSED[party.kind, way, asked, left], values)
     status = EXITS["left_out" if left else "machine_refused"]
     return PartyDecision(relation, Outcome.REFUSE, actor, question, token, sentence, status)

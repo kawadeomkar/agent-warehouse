@@ -363,8 +363,14 @@ store (`STORES`: the vault, the settings, the hosts, and the jobs, whose `job.js
 pattern the pool's mark and an adopted machine's marker share, and `first(fleet)` is the record a new fleet starts
 with, at this program's formats (`KNOWN`). Below the add-on's format, `CONTROLLED` (2), the record names no
 controller: the pool's mark says that, and only `mode.py`'s copy puts the mark into a record. From it, its `controller`
-names the fleet's controller, `none` or an ID (card J6a), and `raised` keeps it; this program writes `FORMAT` 1, so it
-refuses the add-on's record by name, as any newer one. `read(where)` returns the record of the fleet at a home, or none before `init`;
+names the fleet's controller, `none` or an ID (card J6a), and `handing_over` a hand-over to a controller under way
+(`HandingOver`, card J15): the controller's ID and the machines still to hand over, by name, each once. Only the add-on's
+`control` writes it, from the yes, with every machine to hand over; a machine leaves the list once its marker names
+the controller, and the record names the controller last, keeping the machines still to hand over, at least one where
+it names it: the field is absent on a computer that is not handing over, and a hand-over is finished when the record
+names the controller with no list, never when a loop ends (N-23 section 13, point 14). An export carries it whole with
+`fleet.json`. `raised` keeps both; this program writes `FORMAT` 1, so it refuses the add-on's record by name, as any
+newer one. `read(where)` returns the record of the fleet at a home, or none before `init`;
 anything there that is no record is `Unreadable`, said by its path and what is wrong, never by what it holds, and a
 `fleet.json` in a format newer than this program reads is `Newer`, refused by name. `refuse_newer(record, known)` is
 the sentence an older program says for each store a caller reads whose number is above what it reads, naming the

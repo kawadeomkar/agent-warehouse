@@ -12,9 +12,12 @@ answer out and the token of the read it was made on, beside J6's decide, which i
   between a question and its answer never matches it; any only by the rule, held here, never read from the product.
 - The seams the add-on takes up: the format that names a controller waits for every decision to go through decide_party,
   and a way out by control is the printer's line, unwritten until the add-on adds its row (a stand-in row here).
-- The exhaustive checks over the three kinds of party, a computer handing the fleet over among them (J15's row), every
-  class of marker by every way of asking, runs of three machines and 20,000 fuzzed markers; and the mutants of M-3's
-  attack.py and of this card, each caught by the check meant for it.
+- The exhaustive checks over the three kinds of party, a computer and a client handing the fleet over among them
+  (J15's rows), every class of marker by every way of asking, runs of three machines and 20,000 fuzzed markers; and the
+  mutants of M-3's attack.py and of this card, each caught by the check meant for it.
+- A hand-over under way (card J15): the record carries the controller and the machines still to hand over from the
+  add-on's format, written, exported and read back equal; a computer meeting a machine handed over, and a client one on
+  its list still to hand over, say "run control again", three stand-in machines in M-4's states under one run.
 All in this process: the function is pure.
 """
 
@@ -28,6 +31,7 @@ import json
 import re
 from collections.abc import Callable, Iterator
 from itertools import product
+from pathlib import Path
 
 import pytest
 from harness import REPO
@@ -50,6 +54,7 @@ from test_aw_adoption import (
     M,
     Z,
     _fuzzed,
+    _read_from,
     _up,
 )
 
@@ -93,7 +98,17 @@ COMPUTER = Party(Kind.COMPUTER, F, NONE)
 HANDING = Party(Kind.COMPUTER, F, NONE, handing_over=C)
 CLIENT = Party(Kind.CLIENT, F, C)
 CONTROLLER = Party(Kind.CONTROLLER, F, C)
-PARTIES = {"a computer": COMPUTER, "a computer handing over": HANDING, "a client": CLIENT, "the controller": CONTROLLER}
+# J15's: a computer whose list still holds the machine, and a client (its record names the controller last) whose does.
+LISTING = Party(Kind.COMPUTER, F, NONE, C, frozenset({M}))
+STILL = Party(Kind.CLIENT, F, C, C, frozenset({M}))
+PARTIES = {
+    "a computer": COMPUTER,
+    "a computer handing over": HANDING,
+    "a computer handing over pi": LISTING,
+    "a client": CLIENT,
+    "a client still handing over pi": STILL,
+    "the controller": CONTROLLER,
+}
 PartyDecide = Callable[..., PartyDecision]
 Read = marker.Absent | marker.Fields | marker.Unreadable
 
@@ -361,6 +376,7 @@ class Recorded:
     format: object
     fleet: str
     controller: str
+    handing_over: record.HandingOver | None = None
 
 
 def test_the_record_gives_the_kind_of_party_and_any_other_shape_is_a_fault_of_the_party_s_own() -> None:
@@ -631,6 +647,176 @@ def test_a_marker_of_any_bytes_yields_one_outcome_at_every_party_and_no_sentence
             continue
         same = adoption.decide_party(party, CONTENT, asked, machine=M, named=named)
         assert dataclasses.replace(found, token=same.token) == same, read
+
+
+# ---------------------------------------------------------------- a hand-over under way (card J15) ----
+
+AGAIN = f"run {CONTROLLING} again to finish the hand-over."
+# M-4's three machines, their markers as each stop leaves them; and a controller's record made from the export.
+M4 = ("m4-a", "m4-b", "m4-c")
+AT_C = record.FleetRecord(record.CONTROLLED, F, record.KNOWN, C)
+FORMAT_2 = {"format": 2, "fleet": F, "stores": dict(record.KNOWN)}
+
+
+def _on_its_list(machine: str) -> str:
+    held = f"{machine}: its marker says fleet {F}, controller none: it is still to be handed over to this fleet's"
+    return f"{held} control VM, {C}."
+
+
+def test_j15_s_rows_a_machine_handed_over_or_still_on_the_list_says_control_again() -> None:
+    # By typed, yes, adopt, plain and agent. A computer refuses a machine handed over to the controller it hands the
+    # fleet to and changes one still on its list (M-4: its record says none). A client, whose record names that
+    # controller last, hands such a machine over on its typed name (the controller the actor, L20 carries it out) and
+    # refuses it otherwise, saying control again: never the typed name alone, never an import of an export.
+    rows = {
+        (LISTING, _marker(F, C)): "RRRRR",
+        (LISTING, _marker(F, NONE)): "CCCCC",
+        (STILL, _marker(F, NONE)): "ARRRR",
+        (STILL, _marker(F, C)): "CCCCC",
+    }
+    for (party, data), outcomes in rows.items():
+        read = marker.parse(data)
+        for asked, letter in zip(Asked, outcomes, strict=True):
+            found = adoption.decide_party(party, read, asked, machine=M)
+            actor = SELF if party is LISTING else C
+            assert (found.outcome, found.actor, found.token) == (OUTCOMES[letter], actor, _token(data)), (party, asked)
+            said = (found.question, found.sentence, found.exit)
+            if party is LISTING and letter == "C":
+                j6 = adoption.decide(F, read, asked, machine=M)
+                assert said == (j6.question, j6.sentence, j6.exit) == (Question.NONE, "", DONE), asked
+            elif letter == "C":
+                assert said == (Question.NONE, "", DONE), asked
+            elif letter == "A":
+                assert said == (Question.NAME, TAKEN["names-none"], DONE), asked
+            elif party is STILL:
+                sentence = _on_its_list(M) + NOT + _up(WHY_NOT[Kind.CLIENT][asked] + AGAIN)
+                assert said == (Question.NAME, sentence, REFUSED), asked
+            else:
+                assert found.question is Question.REFUSED and found.sentence.lower().endswith(AGAIN), asked
+            assert f"type {M}" not in found.sentence and "import" not in found.sentence, (party, asked)
+    elsewhere = Party(Kind.CLIENT, F, C, C, frozenset({"nas"}))
+    for asked, letter in zip(Asked, "ARRRR", strict=True):
+        # A machine the client's list does not hold is J6a's row, its way out the typed name's hand-over too.
+        found = adoption.decide_party(elsewhere, _fields(F, NONE), asked, machine=M)
+        want = _expected(Kind.CLIENT, "names-none", asked, OUTCOMES[letter])
+        assert (found.question, found.token, found.sentence, found.exit) == want, asked
+
+
+def test_three_stand_in_machines_in_three_states_of_m4_s_table_under_one_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The run stopped after m4-a's marker (M-4's "m4-a step 4"): m4-a names the controller, m4-b and m4-c still say none
+    # and are on the computer's list. The computer refuses m4-a, saying control again, and changes the other two while
+    # its record says none; m4-b handed over, its record names the controller last, keeping m4-c, whose login failed.
+    # The client then meets m4-c on its list: control again, the run the controller's, which refuses it (names-none).
+    # A computer that never learnt of the controller still changes m4-c (point 10: said in J6's Docs, not refused).
+    where = paths.home(REPO)
+    reads = {name: _read_from(tmp_path, name, _marker(F, C if name == "m4-a" else NONE)) for name in M4}
+    with monkeypatch.context() as patched:
+        patched.setattr(record, "FORMAT", record.CONTROLLED)
+        record.write(where, dataclasses.replace(AT_C, controller=NONE, handing_over=record.HandingOver(C, M4[1:])))
+        held = record.read(where)
+        assert held is not None
+        computer = adoption.party_of(held)
+        before = [adoption.decide_party(computer, reads[name], Asked.PLAIN, machine=name) for name in M4]
+        reads["m4-b"] = _read_from(tmp_path, "m4-b-handed", _marker(F, C))
+        record.write(where, dataclasses.replace(AT_C, handing_over=record.HandingOver(C, ("m4-c",))))
+        held = record.read(where)
+        assert held is not None
+        client = adoption.party_of(held)
+    after = [adoption.decide_party(client, reads[name], Asked.PLAIN, machine=name) for name in M4]
+    assert computer == Party(Kind.COMPUTER, F, NONE, C, frozenset(M4[1:]))
+    assert client == Party(Kind.CLIENT, F, C, C, frozenset({"m4-c"}))
+    assert [(each.relation, each.outcome, each.actor) for each in before] == [
+        (Relation.HANDED_OVER, R, SELF),
+        (Relation.EQUAL, CH, SELF),
+        (Relation.EQUAL, CH, SELF),
+    ]
+    assert before[0].sentence.lower().endswith(AGAIN) and before[0].exit == REFUSED
+    assert [(each.relation, each.outcome, each.actor) for each in after] == [
+        (Relation.EQUAL, CH, C),
+        (Relation.EQUAL, CH, C),
+        (Relation.NAMES_NONE, R, C),
+    ]
+    assert (after[2].sentence, after[2].exit) == (_on_its_list("m4-c") + NOT + _up(AGAIN), REFUSED)
+    controller = adoption.decide_party(adoption.party_of(AT_C, own=C), reads["m4-c"], Asked.PLAIN, machine="m4-c")
+    stale = adoption.decide_party(adoption.party_of(record.first(F)), reads["m4-c"], Asked.PLAIN, machine="m4-c")
+    assert (controller.relation, controller.outcome, stale.outcome) == (Relation.NAMES_NONE, R, CH)
+
+
+def test_the_record_carries_a_hand_over_from_the_add_on_s_format_and_reads_it_back_as_written(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Only control writes it (L20): from the yes with every machine to hand over, each leaving once its marker names
+    # the controller, the record naming the controller last with those still to hand over; finished, it is no field.
+    # The party it gives carries the controller and the list, and a record of any other shape is refused.
+    where = paths.home(REPO)
+    found = record.path(where)
+    over = record.HandingOver
+    states = {
+        (NONE, over(C, ("pi", "nas"))): Party(Kind.COMPUTER, F, NONE, C, frozenset({"pi", "nas"})),
+        (NONE, over(C, ("nas",))): Party(Kind.COMPUTER, F, NONE, C, frozenset({"nas"})),
+        (NONE, over(C, ())): Party(Kind.COMPUTER, F, NONE, C),
+        (C, over(C, ("nas",))): Party(Kind.CLIENT, F, C, C, frozenset({"nas"})),
+        (C, None): CLIENT,
+    }
+    with monkeypatch.context() as patched:
+        patched.setattr(record, "FORMAT", record.CONTROLLED)
+        for (controller, handing), party in states.items():
+            made = record.FleetRecord(record.CONTROLLED, F, {**record.KNOWN, "vault": 1}, controller, handing)
+            record.write(where, made)
+            written = json.loads(found.read_text())
+            shape = None if handing is None else {"controller": C, "machines": list(handing.machines)}
+            assert written.get("handing_over") == shape and ("handing_over" in written) is (handing is not None)
+            assert record.read(where) == made and adoption.party_of(made) == party
+            assert record.raised(where) == dataclasses.replace(made, stores=record.KNOWN) == record.read(where)
+            found.unlink()
+        for given in (
+            None,
+            {"controller": C},
+            {"controller": C, "machines": "pi"},
+            {"controller": C, "machines": ["pi"], "done": True},
+            {"controller": C, "machines": ["pi", "pi"]},
+            {"controller": C, "machines": ["no name"]},
+            {"controller": NONE, "machines": ["pi"]},
+        ):
+            found.write_text(json.dumps({**FORMAT_2, "controller": NONE, "handing_over": given}))
+            with pytest.raises(record.Unreadable, match="is not a fleet's record"):
+                record.read(where)
+        for controller, given in ((C, {"controller": Z, "machines": ["pi"]}), (C, {"controller": C, "machines": []})):
+            found.write_text(json.dumps({**FORMAT_2, "controller": controller, "handing_over": given}))
+            with pytest.raises(record.Unreadable, match="keeps a hand-over to it with a machine still to hand over"):
+                record.read(where)
+    found.write_text(json.dumps({"format": 1, "fleet": F, "stores": dict(record.KNOWN), "handing_over": None}))
+    with pytest.raises(record.Unreadable, match="it holds a field that one has not"):
+        record.read(where)
+    for fields in (
+        (1, F, record.KNOWN, NONE, over(C, ("pi",))),
+        (2, F, record.KNOWN, C, over(Z, ("pi",))),
+        (2, F, record.KNOWN, C, over(C, ())),
+        (2, F, record.KNOWN, NONE, {"controller": C, "machines": ("pi",)}),
+    ):
+        with pytest.raises(ValueError):
+            record.FleetRecord(*fields)  # type: ignore[arg-type]
+    for fields in ((C.upper(), ("pi",)), (C, ["pi"]), (C, ("pi", "pi")), (C, ("no name",)), (NONE, ("pi",))):
+        with pytest.raises(ValueError):
+            over(*fields)  # type: ignore[arg-type]
+    for kind, controller, handing_over, machines in (
+        (Kind.CONTROLLER, C, C, frozenset({"pi"})),
+        (Kind.COMPUTER, NONE, NONE, frozenset({"pi"})),
+        (Kind.CLIENT, C, C, frozenset()),
+        (Kind.CLIENT, C, Z, frozenset({"pi"})),
+        (Kind.COMPUTER, NONE, C, frozenset({"no name"})),
+        (Kind.COMPUTER, NONE, C, {"pi"}),
+    ):
+        with pytest.raises(Fault, match="a fault in this party's own files"):
+            Party(kind, F, controller, handing_over, machines)  # type: ignore[arg-type]
+    for given, own in (
+        (Recorded(1, F, NONE, over(C, ("pi",))), None),
+        (dataclasses.replace(AT_C, handing_over=over(C, ("pi",))), C),
+    ):
+        with pytest.raises(Fault, match="a fault in this party's own files"):
+            adoption.party_of(given, own=own)  # type: ignore[arg-type]
 
 
 # ---------------------------------------------------------------- the seams the add-on takes up ----

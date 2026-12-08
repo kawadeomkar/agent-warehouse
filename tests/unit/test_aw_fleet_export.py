@@ -15,6 +15,7 @@ docs/architecture/engine.md §16.9; card D14, built on base-next).
   are no zero, or a newer manifest, is refused and nothing is returned. A target that is there, in the fleet's folder
   or in a git work tree, a fleet past read's bounds, and a write that fails part way are refused, and nothing is left.
 - At a pseudo-terminal the passphrase is asked twice, never echoed, and only once the target is one an export may go to.
+- The add-on's record with a hand-over under way (card J15) is carried as it lies and read back equal.
 
 The invariant with its own test: every file of a whole fleet's home, made by aw init, is either carried by the export or
 named here as one computer's (ONE_COMPUTERS): a card that adds a file to the fleet's folder places it in export.py, or
@@ -53,6 +54,7 @@ MACHINE_ADDRESS = "198.51.100.214"
 API_KEY = "made-up-api-key-d14"
 TOKEN = "00000000-0000-4000-8000-0000000000d1"
 PASSPHRASE = "made up passphrase d14"
+CONTROLLER = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
 ANCHOR = "-----BEGIN CERTIFICATE-----\nMIIBmadeupd14\n-----END CERTIFICATE-----\n"
 CARRIED = (
     record.FILE,
@@ -133,6 +135,25 @@ def test_the_members_are_the_list_as_they_lie_and_the_computer_s_own_key_opens_n
     assert (manifest["format"], manifest["fleet"], manifest["mode"]) == (1, FLEET, "standalone")
     for address in (ADDRESS, MACHINE_ADDRESS):
         assert address not in members[export.MANIFEST].decode()
+
+
+def test_a_record_with_a_hand_over_under_way_is_exported_and_read_back_equal(monkeypatch, tmp_path) -> None:
+    # Card J15: fleet.json travels whole, so the add-on's record with the machines still to hand over comes back as it
+    # was written, at the add-on's format.
+    monkeypatch.setattr(record, "FORMAT", record.CONTROLLED)
+    where, key = _made()
+    handing = record.HandingOver(CONTROLLER, ("pi", "nas"))
+    written = record.FleetRecord(record.CONTROLLED, FLEET, record.KNOWN, record.NONE, handing)
+    record.write(where, written)
+    target, mine = tmp_path / "fleet.age", x25519.Identity.generate()
+    export.write(where, key, target, recipient=str(mine.to_public()))
+    carried = export.read(target.read_bytes(), [Secret(str(mine))], _no_ask)[record.FILE]
+    found = record.path(where)
+    assert carried == found.read_bytes()
+    assert json.loads(carried)["handing_over"] == {"controller": CONTROLLER, "machines": ["pi", "nas"]}
+    found.unlink()
+    files.write(found, carried.decode("utf-8"))
+    assert record.read(where) == written
 
 
 def test_a_passphrase_opens_the_export_and_a_wrong_one_is_one_sentence(tmp_path) -> None:
