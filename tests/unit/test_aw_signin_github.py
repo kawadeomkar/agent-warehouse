@@ -407,10 +407,10 @@ def test_with_no_terminal_the_code_goes_to_the_clipboard_alone_under_login_deskt
     assert _waits(heard) == [(ON_CLIPBOARD + (ELSEWHERE if page else "") + f" {FIRST}", PAGE), ("", None)]
     assert _handed(heard) == [False]
     for _ in range(LEFT * 10):
-        if desktop.exists() and len(desktop.read_text().splitlines()) == 2:
+        if len(_lines(desktop)) == 2:
             break
         time.sleep(0.1)
-    assert sorted(desktop.read_text().splitlines()) == [f"open {PAGE}", f"pbcopy [] {DEVICE_CODE}"]
+    assert sorted(_lines(desktop)) == [f"open {PAGE}", f"pbcopy [] {DEVICE_CODE}"]
 
 
 def test_the_outcome_is_gh_s_login_state_not_its_wording(job, reach):
@@ -599,10 +599,10 @@ def test_the_page_opened_here_is_github_s_own_and_the_code_goes_to_the_clipboard
     assert shown[0].startswith(f"alpha: enter the code {DEVICE_CODE} at {PAGE} and authorise GitHub CLI there{OPENS}.")
     assert (ELSEWHERE in shown[0]) is (page is not None)
     for _ in range(LEFT * 10):
-        if desktop.exists() and len(desktop.read_text().splitlines()) == 2:
+        if len(_lines(desktop)) == 2:
             break
         time.sleep(0.1)
-    assert sorted(desktop.read_text().splitlines()) == [f"open {PAGE}", f"pbcopy [] {DEVICE_CODE}"]
+    assert sorted(_lines(desktop)) == [f"open {PAGE}", f"pbcopy [] {DEVICE_CODE}"]
 
 
 def test_the_settings_read_are_its_rows():

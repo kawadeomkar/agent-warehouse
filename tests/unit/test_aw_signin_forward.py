@@ -502,8 +502,8 @@ def test_the_paste_s_page_opens_here_only_where_the_run_is_not_over_ssh(home, al
         assert not page.endswith(claude.OPENS) and not log.exists(), said
     else:
         page = page.removesuffix(claude.OPENS)
-        _until(log.exists, "the paste's page opened here", LEFT)
-        assert log.read_text().splitlines() == [f"open {page}"]
+        _until(lambda: harness._lines(log), "the paste's page opened here", LEFT)
+        assert harness._lines(log) == [f"open {page}"]
     assert page.startswith("https://") and _forwards(alpha) == []
     assert _events(events, "report")[-1] == SKIPPED
     _gone(alpha)
