@@ -226,7 +226,7 @@ After that, `just code` opens straight into Claude. It reads your VS Code user s
 writes them, to say which of the two VS Code answers to expect; with `task.allowAutomaticTasks` set
 to `"off"` it says the terminal will not start, and *Tasks: Run Task*, *Claude* starts it by hand in
 a trusted window. Where it looks for the settings, and what it says when it cannot read them, is in
-[§4.9](../architecture/lifecycle.md#49-aw-code-one-vms-window-with-the-sessions-and-the-repository), step 9; `vscode_user_settings_file`
+[§4.9](../architecture/lifecycle.md#playbookscodeyml), step 9; `vscode_user_settings_file`
 ([Switches](#switches)) points it at another file. Neither answer is given for you, on purpose:
 Restricted Mode and the automatic-tasks question are VS Code's guard against code that runs because
 a folder was opened, and this project does not turn trust off, allow terminals in untrusted windows,
@@ -357,7 +357,7 @@ before you resumed it. Its tool results take the same time, since Claude Code de
 age too. Each copy gets four edits and nothing else, so that it resumes as the VM's own: the
 memory folder its recorded system prompt names, and the folder of the tool results it saved, become the VM's;
 a session bound to a Claude worktree goes on in the main checkout; and a last entry names the checkout. What
-the assistant said, signed thinking included, stays as it was. [§4.9](../architecture/lifecycle.md#49-aw-code-one-vms-window-with-the-sessions-and-the-repository)
+the assistant said, signed thinking included, stays as it was. [§4.9](../architecture/lifecycle.md#playbookscodeyml)
 says why each.
 
 With each session go its subagents' transcripts (`claude_sessions_sync_subagents`, on by default), so a
