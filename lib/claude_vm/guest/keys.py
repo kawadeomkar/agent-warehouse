@@ -30,9 +30,10 @@ file itself where it is one). An identity file that is there but whose public ha
 token this module does not expand, a `pkcs11provider`, whose token's keys this run cannot list, and an agent that is
 there but does not list its keys within `AGENT_SECONDS` (silent, a failure, an answer malformed; `agent_keys`), refuse
 the key too: this run cannot tell it is not the one in use (`offered_by`). Nothing listening at the socket is no agent,
-as it is to ssh; any other socket error refuses, though ssh takes it for no agent: a path too long for a socket, and a
-full backlog, which Linux refuses at once and macOS 26 lets wait out `AGENT_SECONDS`. A macOS that answers a full
-backlog `ECONNREFUSED` reads it as no agent, the one road on which an agent there does. A locked OpenSSH agent lists
+as it is to ssh; any other socket error refuses, though ssh takes most for no agent: a path too long for a socket among
+them. A full backlog refuses as ssh does, whose connect waits on it and then uses the agent: Linux refuses it at once,
+and macOS 26 lets it wait out `AGENT_SECONDS`. A macOS that answers a full backlog `ECONNREFUSED` reads it as no agent,
+the one road on which an agent there does. A locked OpenSSH agent lists
 no keys, so it refuses nothing, as ssh offers nothing from it.
 
 Standard library only; asyncio, socket and layer1 are imported inside the functions that need them.

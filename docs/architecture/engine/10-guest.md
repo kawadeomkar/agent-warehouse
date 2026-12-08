@@ -1003,12 +1003,13 @@ own `~/.ssh/config`): the agent its `identityagent` names (a path, `${VAR}` or s
 `SSH_AUTH_SOCK`), asked for its keys, and each `identityfile`'s public half; an identity file that is there whose public
 half cannot be read, one named with a token `keys.py` does not expand, a `pkcs11provider`, whose token's keys it cannot
 list, or an agent that is there and does not list its keys within `AGENT_SECONDS` (silent, a failure, an answer short,
-malformed or too large, or any socket error but nothing listening, which ssh would take for no agent), refuses the key
+malformed or too large, or any socket error but nothing listening, which ssh would mostly take for no agent, though it
+waits on a full backlog and then uses the agent), refuses the key
 too, the agent's sentence saying what it did and never what it sent, with the way out: unlock it, or, where the key is
 in no agent, run without it (its variable unset, or `IdentityAgent none` in `~/.ssh/config` or as `-o` in
 `vm_ssh_options`); a `.pub` put beside it is offered for an identity file alone. Nothing listening at the agent's socket
-is no agent, as it is to ssh. A full backlog refuses: Linux answers it `EAGAIN` at once, and macOS 26 lets the connect
-wait, which ends at `AGENT_SECONDS`; a macOS that answers it `ECONNREFUSED` takes it for no agent, the one road on which
+is no agent, as it is to ssh. A full backlog refuses, as ssh would wait on it: Linux answers it `EAGAIN` at once, and
+macOS 26 lets the connect wait, which ends at `AGENT_SECONDS`; a macOS that answers it `ECONNREFUSED` takes it for no agent, the one road on which
 an agent that is there reads as none. A path longer than a socket's address may be (104 bytes on macOS, 108 on Linux)
 refuses too: its connect fails with no error number. A locked OpenSSH
 agent lists no keys, so it refuses nothing, as ssh offers nothing from it. `deploy` refuses a listed key, and one the run's own environment offers, before the run. A computer that is lost has the one procedure: its key out of `vm_ssh_public_keys`, then `--remove-key` from

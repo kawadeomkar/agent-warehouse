@@ -336,7 +336,7 @@ child stopped for any other reason is not one. `route.leading` is read as one co
 taking no lock: the run's watch reads it in the run's thread every `ASKING_POLL`, and a Ctrl-Z's or a kill's handler
 runs in that thread wherever it is, inside that read too, and reads it again for the tree's end (`children.opening`);
 a lock taken there waited for the lock its own thread held, for good, its machine's lock held (C39). So nothing the
-ladder's handler reaches at a second Ctrl-C, a SIGHUP or a SIGTERM to remember the tree - its own hold of the
+ladder's handler reaches at a SIGHUP or a SIGTERM to remember the tree - its own hold of the
 interrupts (`_held`), `children.opening`, `children.outliving`, the process table's read - takes a lock its own thread
 may hold, which `tests/unit/test_aw_children.py` holds with the signal raised inside route.py's lock.
 
@@ -602,11 +602,15 @@ by its own end; a run started in the background reads none to put back. Each Ctr
 throws away what was typed and not read yet (`live_region.discard_typed`, SIGTTOU held off, only while the run is the
 terminal's foreground), as the terminal's own key does where `NOFLSH` is off, since the live region and a line keep what
 the terminal has not written at one. A Ctrl-Z is no end of the ladder's: the terminal's hold takes it, below. "The tree"
-is everything under the run's process, ended by `proc.end_under(pid, remembered, signum)`, which signals every process
-under a process and what was remembered of it, by each one's start, with their groups, and never the process, its group
-or the caller's: today's `end` signals the root too, which here is the run. An end with SIGKILL reads the table once,
-since nothing it signals lives on for a later end to find; one with a signal the tree may outlive remembers it first. A
-shared SSH master daemonises out of the
+is everything under the run's process, ended by `proc.end_under(pid, remembered, signum, marked=…)`, which signals
+every process under a process and what was remembered of it, by each one's start, with what is under it, and each
+process that carries the job's mark (`children.MARKER`), alone, which finds a worker whose parent exited before the
+end, all with their groups, and never the process, its group or the caller's: today's `end` signals the root too, which here is the run. An
+end with SIGKILL remembers nothing, since nothing it signals lives on for a later end to find: it stops what it found
+(SIGSTOP), reads the table again for what was forked or left meanwhile, until a read finds nothing new (`proc.ROUNDS`
+at most), then kills, so a task worker forked between a read and the kill goes too. One with a signal the tree may
+outlive remembers it first and stops nothing, since a stopped process could take no grace. A shared SSH master
+daemonises out of the
 tree, so no end reaches it, and its open, while it runs - a machine's, `ensure`'s, or the hop's, `route.py`'s - is left
 out of what is remembered (`children.opening`), since the master it leaves keeps its `ProxyCommand` in the open's group;
 a second Ctrl-C during an open ends that open, and the master it was making. A child meant to outlive the run

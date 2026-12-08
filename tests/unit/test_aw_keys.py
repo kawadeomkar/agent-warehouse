@@ -220,58 +220,55 @@ def _agent(
     given; silent, it reads the request and keeps the connection, saying nothing; with listening False the socket is
     there and nothing listens at it; mode, the socket's mode made that; and full, it listens with a backlog of none,
     accepts nothing, and the test's own clients fill its backlog."""
-    folder = contextlib.ExitStack()
-    path = str(folder.enter_context(_short()) / "agent")
-    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    server.bind(path)
     stop = threading.Event()
     asked: list[bytes] = []
     kept: list[socket.socket] = []
+    with _short() as folder, socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+        path = str(folder / "agent")
+        server.bind(path)
 
-    def serve() -> None:
-        while not stop.is_set():
-            try:
-                connection, _ = server.accept()
-            except (TimeoutError, OSError):
-                continue
-            asked.append(connection.recv(5))
-            if silent:
-                kept.append(connection)
-                continue
-            said = _listing(*blobs) if answer is None else answer
-            with connection, contextlib.suppress(OSError):
-                for at in range(0, len(said), 1 if step else max(len(said), 1)):
-                    if step and stop.wait(step):
+        def serve() -> None:
+            while not stop.is_set():
+                try:
+                    connection, _ = server.accept()
+                except (TimeoutError, OSError):
+                    continue
+                asked.append(connection.recv(5))
+                if silent:
+                    kept.append(connection)
+                    continue
+                said = _listing(*blobs) if answer is None else answer
+                with connection, contextlib.suppress(OSError):
+                    for at in range(0, len(said), 1 if step else max(len(said), 1)):
+                        if step and stop.wait(step):
+                            break
+                        connection.sendall(said[at : at + 1] if step else said)
+
+        thread = threading.Thread(target=serve, daemon=True)
+        try:
+            if full:
+                server.listen(0)
+                for _ in range(64):
+                    client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    kept.append(client)
+                    client.setblocking(False)
+                    try:
+                        client.connect(path)
+                    except OSError:
                         break
-                    connection.sendall(said[at : at + 1] if step else said)
-
-    thread = threading.Thread(target=serve, daemon=True)
-    if full:
-        server.listen(0)
-        for _ in range(64):
-            client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            kept.append(client)
-            client.setblocking(False)
-            try:
-                client.connect(path)
-            except OSError:
-                break
-    elif listening:
-        server.listen()
-        server.settimeout(0.1)
-        thread.start()
-    if mode is not None:
-        os.chmod(path, mode)
-    try:
-        yield path
-    finally:
-        stop.set()
-        if thread.is_alive():
-            thread.join(5)
-        for each in kept:
-            each.close()
-        server.close()
-        folder.close()
+            elif listening:
+                server.listen()
+                server.settimeout(0.1)
+                thread.start()
+            if mode is not None:
+                os.chmod(path, mode)
+            yield path
+        finally:
+            stop.set()
+            if thread.is_alive():
+                thread.join(5)
+            for each in kept:
+                each.close()
     assert all(each == struct.pack(">IB", 1, keys.AGENT_REQUEST) for each in asked), asked
 
 
