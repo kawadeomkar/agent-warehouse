@@ -611,9 +611,13 @@ the table's own `ps` (`-E`), so an end costs no `ps` more for the mark. An end w
 nothing it signals lives on for a later end to find: it stops what it found (SIGSTOP), reads the table again for what
 was forked or left meanwhile, until a read finds nothing new or one cannot be made, then kills, so a task worker
 forked between a read and the kill goes too; after `proc.ROUNDS` reads, what the last found is killed unstopped. The
-kill goes out from a thread of its own, which runs no handler, so no handler's raise leaves a process stopped. One
-with a signal the tree may outlive remembers it first and stops nothing, since a stopped process could take no grace.
-The cancel's last kill (`stop.py`'s `_killed`) passes the mark too. A shared SSH master
+stop, the reads and the kill run on a thread of their own, started before anything is stopped, which runs no handler,
+so no handler's raise in the caller leaves a process stopped; where that thread cannot start (a task limit a fork storm
+reaches), or a raise comes before it has, nothing is stopped and the kill goes out from the caller. On macOS a word of
+a process's arguments that is the mark reads as carrying it too, `ps -E` printing the environment after them: the
+value is the job's own and random, so a process whose arguments name it was handed it by the run. One with a signal
+the tree may outlive remembers it first and stops nothing, since a stopped process could take no grace. The cancel's
+last kill (`stop.py`'s `_killed`) passes the mark too. A shared SSH master
 daemonises out of the
 tree, so no end reaches it, and its open, while it runs - a machine's, `ensure`'s, or the hop's, `route.py`'s - is left
 out of what is remembered (`children.opening`), since the master it leaves keeps its `ProxyCommand` in the open's group;

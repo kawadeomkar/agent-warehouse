@@ -1184,7 +1184,7 @@ class _Ladder:
         if self.dies_of is not None:
             die_of(self.dies_of)
             return 128 + self.dies_of
-        # test: tests/unit/test_aw_attached.py::test_the_close_gives_a_call_a_poll_to_end
+        # test: tests/unit/test_aw_attached.py::test_an_end_at_once_at_a_lock_s_entry_ends_the_run_and_leaves_nothing_held  # noqa: E501
         if self.threads.calling(POLL) or _joined_at_exit():
             # Python would wait for the thread at its exit: up to a call's whole deadline, or for good.
             _end_now(status, error)

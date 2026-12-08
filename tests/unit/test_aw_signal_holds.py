@@ -30,8 +30,13 @@ class _Through(Exception):
 
 
 def _proc(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The table, the marks' read and the signals stood in for, and every system on macOS's road (no /proc to read the
+    environments from, the one ps standing in), so the points swept are the same whatever the machine runs."""
     monkeypatch.setattr(proc, "_table", lambda: dict(TREE))
     monkeypatch.setattr(proc, "_signal", lambda *_args: None)
+    monkeypatch.setattr(proc, "ENVIRON", "/nonexistent/{pid}/environ")
+    monkeypatch.setattr(proc, "_carrying", lambda *_args: [])
+    monkeypatch.setattr(proc, "_shown_table", lambda _mark: (dict(TREE), []))
 
 
 def _end(monkeypatch: pytest.MonkeyPatch, _tmp: Path) -> Callable[[], object]:
