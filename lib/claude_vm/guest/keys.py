@@ -30,7 +30,9 @@ file itself where it is one). An identity file that is there but whose public ha
 token this module does not expand, a `pkcs11provider`, whose token's keys this run cannot list, and an agent that is
 there but does not list its keys within `AGENT_SECONDS` (silent, a failure, an answer malformed; `agent_keys`), refuse
 the key too: this run cannot tell it is not the one in use (`offered_by`). Nothing listening at the socket is no agent,
-as it is to ssh.
+as it is to ssh, and so is a full backlog on macOS, which answers `ECONNREFUSED` there; any other socket error refuses,
+though ssh takes it for no agent. A locked OpenSSH agent lists no keys, so it refuses nothing, as ssh offers nothing
+from it.
 
 Standard library only; asyncio, socket and layer1 are imported inside the functions that need them.
 """
@@ -333,11 +335,11 @@ def _resolved(text: str, env: Mapping[str, str], shown: Mapping[str, Sequence[st
 @dataclasses.dataclass(frozen=True)
 class Offered:
     """What this computer's ssh offers a machine: each key's fingerprint, each identity this run could not read, said,
-    and how ssh runs without an agent that is there and did not list its keys ("SSH_AUTH_SOCK unset"), or ""."""
+    and the ways out a refusal names for those (unlock an agent, run without it, a .pub put beside an identity file)."""
 
     fingerprints: frozenset[str]
     unread: tuple[str, ...] = ()
-    without_agent: str = ""
+    ways: tuple[str, ...] = ()
 
 
 def offered_by(
@@ -350,7 +352,7 @@ def offered_by(
     by a token not expanded, and an agent there that did not list its keys (agent_keys): its name and what it did."""
     home = env.get("HOME") or ""
     unread: list[str] = []
-    said_as, without = "$SSH_AUTH_SOCK", "SSH_AUTH_SOCK unset"
+    said_as, without = "$SSH_AUTH_SOCK", "run with SSH_AUTH_SOCK unset"
     if shown is None:
         agent: str | None = env.get("SSH_AUTH_SOCK")
         files = [_expanded(identity_file, home)] if identity_file else []
@@ -365,10 +367,11 @@ def offered_by(
             # ssh's older form: the name of a variable of the environment that holds the socket, which ssh -G shows
             # as it is given and ssh reads only as it connects; no agent where the run's environment holds none.
             agent = env.get(named[0][1:]) or None
-            said_as, without = named[0], f"{named[0][1:]} unset"
+            said_as, without = named[0], f"run with {named[0][1:]} unset"
         elif named and named[0] != "SSH_AUTH_SOCK":
             agent = _resolved(named[0].strip('"'), env, shown)
-            said_as, without = f"IdentityAgent {named[0]}", "IdentityAgent none"
+            said_as = f"IdentityAgent {named[0]}"
+            without = "set IdentityAgent none in ~/.ssh/config or as -o in vm_ssh_options"
             if agent is None:
                 unread.append(f"the agent {named[0]}")
         # A PKCS#11 provider, which only the person's own ~/.ssh/config may name (runner refuses it in
@@ -384,19 +387,20 @@ def offered_by(
             else:
                 files.append(Path(path))
     found: set[str] = set()
+    ways: list[str] = []
     try:
         found.update(fingerprint_of(blob) for blob in agent_keys(agent) or ())
     except Unanswered as error:
         unread.append(f"the agent {said_as} names, which {error}")
-    else:
-        without = ""
+        ways += ["unlock that agent", f"{without} where the key is in no agent"]
     for path in files:
         key = _public_half(path)
         if key is not None:
             found.add(key.fingerprint)
         elif path.exists():
             unread.append(f"the identity file {path}, whose public half {path}.pub could not be read")
-    return Offered(frozenset(found), tuple(dict.fromkeys(unread)), without)
+            ways.append("put that key's .pub beside it")
+    return Offered(frozenset(found), tuple(dict.fromkeys(unread)), tuple(dict.fromkeys(ways)))
 
 
 def offered(
@@ -430,12 +434,11 @@ def refusal(
             " way in: take it off from another computer"
         )
     if found.unread:
-        ways = ["put that key's .pub beside it"] * (len(found.unread) > bool(found.without_agent))
-        if found.without_agent:
-            ways += ["unlock that agent", f"run with {found.without_agent} where the key is in no agent"]
+        ways = [*found.ways, "take the key off from another computer"]
+        out = f"{', '.join(ways[:-1])}, or {ways[-1]}" if len(ways) > 1 else ways[0]
         return (
             f"this computer's ssh offers each VM {'; '.join(found.unread)}, so this run cannot tell that the key"
-            f" {fingerprint} is not the one it is using: {', '.join(ways)}, or take the key off from another computer"
+            f" {fingerprint} is not the one it is using: {out}"
         )
     return None
 
