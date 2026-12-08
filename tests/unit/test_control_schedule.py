@@ -34,6 +34,7 @@ STEP = 0.01
 GIB = 1024**3
 READ = jobs.Plan(lambda arguments: {}, lambda arguments: ["read"])
 ROOT = api.Caller(frozenset({schedule.KICK}), role=Role.ROOT)
+DEVICES = ("phone", "laptop")
 
 
 class Clock:
@@ -332,17 +333,24 @@ async def test_a_start_answered_with_an_error_records_the_job_its_request_made(t
 @pytest.mark.anyio
 async def test_a_row_s_start_is_recorded_with_its_outcome_and_its_next_due(tmp_path: Path) -> None:
     """An operation served in process ends at its start, succeeded; one the API refuses is recorded by its code; a row
-    of no period runs once; and a row is held to its form when it is put, its period by the store too."""
+    of no period runs once; a row due past a period from now, the clock stepped back, is due now; and a row is held to
+    its form and its range when it is put, its period by the store too."""
     async with _service(tmp_path, at=1950) as service:
         await service.scheduler.put("expiry", "expire", due_at=1000)
         await service.scheduler.put("gone", "removed.method", due_at=1900, period=100)
         await service.scheduler.put("later", "expire", due_at=1951, period=100)
-        assert await service.scheduler.tick(service.api) == ["expiry", "gone"]
+        await service.scheduler.put("ahead", "expire", due_at=5000, period=100)
+        assert await service.scheduler.tick(service.api) == ["expiry", "gone", "ahead"]
         assert await service.scheduler.tick(service.api) == []
-        assert service.expired == [1950]
+        assert service.expired == [1950, 1950]
         assert await service.row("expiry") == (None, 1950, 1950, "succeeded", None)
         assert await service.row("gone") == (None, 1950, 1950, "method.unknown", 2000)
         assert await service.row("later") == (None, None, None, None, 1951)
+        assert await service.row("ahead") == (None, 1950, 1950, "succeeded", 2000)
+        for due_at, period in ((-1, None), (schedule.LATEST + 1, None), (0, schedule.YEAR + 1)):
+            with pytest.raises(ValueError, match="a due time|a year"):
+                await service.scheduler.put("never", "expire", due_at=due_at, period=period)
+        await service.scheduler.put("yearly", "expire", due_at=schedule.LATEST, period=schedule.YEAR)
         for name, operation in (("Status", "expire"), ("a b", "expire"), ("x", "No"), ("kick", schedule.KICK)):
             with pytest.raises(ValueError, match="no row"):
                 await service.scheduler.put(name, operation, due_at=0)
@@ -541,8 +549,9 @@ TCP6 = (
 @pytest.mark.anyio
 async def test_the_health_record_says_each_of_its_parts(tmp_path: Path) -> None:
     """Each part read from the store, the scheduler, the seal, the backup's record, the disk, the kernel's tables of
-    TCP sockets (only those listening at sshd's port, each address once; a table that cannot be read passed over) and
-    the restart's mark; a seal that cannot be read is said as null."""
+    TCP sockets (only those listening at sshd's port, each address once; a table that cannot be read passed over, none
+    read null) and the restart's mark; a seal or a backup's record that cannot be read is null; and an agent's device
+    is not told the oldest open job."""
     async with _service(tmp_path) as service:
         tcp, tcp6, reboot = tmp_path / "tcp", tmp_path / "tcp6", tmp_path / "reboot-required"
         tcp.write_text(TCP)
@@ -557,10 +566,13 @@ async def test_the_health_record_says_each_of_its_parts(tmp_path: Path) -> None:
             )
         )
         await service.scheduler.tick(service.api)
-        times = iter([10.0, 75.5, 80.0])
+        times = iter([10.0, 75.5, 80.0, 90.0, 95.0])
+        said_backups: list[Mapping[str, object] | None] = [{"at": 800, "check": "ok"}]
 
         async def backup() -> Mapping[str, object] | None:
-            return {"at": 800, "check": "ok"}
+            if not said_backups:
+                raise OSError("the backup's record cannot be read")
+            return said_backups.pop()
 
         record = health.Health(
             service.store,
@@ -577,7 +589,16 @@ async def test_the_health_record_says_each_of_its_parts(tmp_path: Path) -> None:
         reboot.write_text("")
         service.seal.failing = True
         later = await record.record()
-        assert (later["restart_pending"], later["sealed"], later["uptime"]) == (True, None, 70)
+        assert (later["restart_pending"], later["sealed"], later["uptime"], later["backup"]) == (True, None, 70, None)
+        await service.store.write(
+            lambda connection: connection.executemany(
+                "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, ?, ?, ?, 0)",
+                [("phone", "agent", "k1", "f1"), ("laptop", "computer", "k2", "f2")],
+            )
+        )
+        asked = record.operation().handler
+        told = [await asked({}, api.Caller(frozenset({health.HEALTH}), device=device)) for device in DEVICES]
+        assert [isinstance(each, dict) and "oldest_open" in each for each in told] == [False, True]
     free = said.pop("disk_free")
     assert isinstance(free, int) and free > 0
     assert said == {
@@ -597,3 +618,4 @@ async def test_the_health_record_says_each_of_its_parts(tmp_path: Path) -> None:
     }
     assert health.REBOOT_REQUIRED == updater.REBOOT_REQUIRED
     assert health.listening((tcp,), 80) == ["127.0.0.1"]
+    assert (health.listening((tmp_path / "absent",)), health.listening((tmp_path / "absent", tcp), 99)) == (None, [])

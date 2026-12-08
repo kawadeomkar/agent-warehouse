@@ -5,7 +5,7 @@ the last backup, the newest status read, the seal, free disk, the addresses sshd
 
 from __future__ import annotations
 
-import contextlib
+import functools
 import ipaddress
 import os
 import sqlite3
@@ -34,19 +34,21 @@ _IN_OPEN: Final = f"({', '.join('?' * len(jobs.OPEN))})"
 Backup = Callable[[], Awaitable[Mapping[str, object] | None]]
 
 
-def listening(tables: Sequence[str | Path] = TABLES, port: int = SSH_PORT) -> list[str]:
+def listening(tables: Sequence[str | Path] = TABLES, port: int = SSH_PORT) -> list[str] | None:
     """The addresses a socket listens on at port, by the kernel's tables of TCP sockets, each once and in order; a table
-    that cannot be read, or a line out of its form, is passed over."""
-    lines = [line for table in tables for line in _table(table).splitlines()[1:]]
-    return list(dict.fromkeys(address for line in lines if (address := _listens(line, port)) is not None))
+    that cannot be read, or a line out of its form, is passed over, and None where no table can be read."""
+    read = [said for table in tables if (said := _table(table)) is not None]
+    lines = [line for said in read for line in said.splitlines()[1:]]
+    found = list(dict.fromkeys(address for line in lines if (address := _listens(line, port)) is not None))
+    return found if read else None
 
 
-def _table(table: str | Path) -> bytes:
+def _table(table: str | Path) -> bytes | None:
     try:
         with open(table, "rb") as handle:
             return handle.read(TABLE_MOST)
     except OSError:
-        return b""
+        return None
 
 
 def _listens(line: bytes, port: int) -> str | None:
@@ -103,17 +105,17 @@ class Health:
         self.started = uptime()
 
     def operation(self) -> api.Operation:
-        """health: the record."""
+        """health: the record; an agent's device, or one the store does not know, is not told the oldest open job,
+        which may be another device's."""
         return api.Operation(HEALTH, None, self._asked)
 
     async def record(self) -> dict[str, object]:
-        """The record now; a part that cannot be read is null."""
+        """The record now; a part that raises or cannot be read is null."""
         import asyncio
 
-        version, states, oldest, newest = await self.store.read(_stored)
-        sealed: bool | None = None
-        with contextlib.suppress(Exception):
-            sealed = bool(await self.sealed())
+        stored = await _part(functools.partial(self.store.read, _stored))
+        version, states, oldest, newest = stored or (None, None, None, None)
+        sealed = await _part(self.sealed)
         return {
             "release": self.release,
             "schema": api.SCHEMA,
@@ -123,16 +125,31 @@ class Health:
             "jobs": states,
             "oldest_open": oldest,
             "scheduler": {"held": self.scheduler.held, "ticked_at": self.scheduler.ticked_at},
-            "backup": await self.backup(),
+            "backup": await _part(self.backup),
             "status_read": None if newest is None else newest[1],
-            "sealed": sealed,
-            "disk_free": await asyncio.to_thread(_free, self.folder),
-            "listening": await asyncio.to_thread(listening, self.tables),
-            "restart_pending": await asyncio.to_thread(self.reboot.exists),
+            "sealed": None if sealed is None else bool(sealed),
+            "disk_free": await _part(functools.partial(asyncio.to_thread, _free, self.folder)),
+            "listening": await _part(functools.partial(asyncio.to_thread, listening, self.tables)),
+            "restart_pending": await _part(functools.partial(asyncio.to_thread, self.reboot.exists)),
         }
 
     async def _asked(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
-        return await self.record()
+        said = await self.record()
+        if caller.device is not None and await self.store.read(functools.partial(_agent, caller.device)):
+            del said["oldest_open"]
+        return said
+
+
+async def _part[T](read: Callable[[], Awaitable[T]]) -> T | None:
+    try:
+        return await read()
+    except Exception:
+        return None
+
+
+def _agent(device: str, connection: sqlite3.Connection) -> bool:
+    row = connection.execute("SELECT kind = 'agent' FROM devices WHERE name = ?", (device,)).fetchone()
+    return row is None or bool(row[0])
 
 
 def _stored(

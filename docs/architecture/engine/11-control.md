@@ -183,7 +183,7 @@ restart loses nothing and a suspended machine is late by a minute at most, and s
 request through the one dispatch, then records it: the job its `request_id` made, whatever the answer, or else an
 operation served in process or refused as ended at once with its outcome or code; a start that raises or passes its
 deadline is left due. A row overdue by many periods runs once, and is due next at the first of its periods
-past then; a row whose job is still open is not started again, however many periods pass, and once its job has ended
+past then, and one due more than a period ahead, the clock stepped back, is due now; a period is a year at most; a row whose job is still open is not started again, however many periods pass, and once its job has ended
 its end is recorded and the row starts at the next tick. A start sends a `request_id` of the row's name and the time
 it was due (`schedule.<name>:<due>`), so a start made again after a tick that failed is answered with the job the first one made, never a
 second. The seal is read at each tick and before each start: while the store is sealed, or while the seal cannot be
@@ -201,8 +201,9 @@ holds through a change of a figure; a mark is forgotten once its item is gone, a
 undismissed. The health record is `lib/claude_vm/control/service/health.py`, the one method `health`, the page's, a
 computer's and an agent's: the release, the API's schema and the store's version, the interpreter's SQLite, uptime, the
 jobs by state and the oldest open one, the scheduler's held flag and last tick, the last backup's time and check, when
-the newest status read ended, sealed or not (null where the seal cannot be read), free disk in the service's state
-directory, the addresses a socket listens on at `sshd`'s port by the kernel's tables, and whether a restart is pending.
+the newest status read ended, sealed or not, free disk in the service's state directory, the addresses a socket listens
+on at `sshd`'s port by the kernel's tables, and whether a restart is pending; a part that raises or cannot be read is
+null, and an agent's device is not told the oldest open job, which may be another device's.
 
 The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
 connection to the updater's socket (`names.UPDATER_SOCKET`), and it answers only a peer the kernel says runs as the

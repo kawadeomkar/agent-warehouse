@@ -26,6 +26,8 @@ if TYPE_CHECKING:
 KICK: Final = "scheduler.kick"
 STEP: Final = 60.0
 DEADLINE: Final = 60.0
+YEAR: Final = 365 * 86400
+LATEST: Final = (1 << 63) - 1
 REQUEST: Final = "schedule."
 SUCCEEDED: Final = "succeeded"
 _NAME: Final = re.compile(r"[a-z][a-z0-9_.-]{0,31}")
@@ -39,7 +41,8 @@ _SETTLED: Final = (
 _DUE: Final = (
     "SELECT s.name, s.operation, s.arguments, s.due_at, s.period "
     "FROM schedules AS s LEFT JOIN jobs AS j ON j.id = s.job "
-    f"WHERE s.due_at IS NOT NULL AND s.due_at <= ? AND (j.state IS NULL OR j.state NOT IN {_IN_OPEN}) "
+    "WHERE s.due_at IS NOT NULL AND (s.due_at <= ? OR s.period IS NOT NULL AND s.due_at > ? + s.period) "
+    f"AND (j.state IS NULL OR j.state NOT IN {_IN_OPEN}) "
     "ORDER BY s.due_at, s.name"
 )
 _MADE: Final = "SELECT id FROM jobs WHERE coalesce(device, 0) = 0 AND request_id = ?"
@@ -123,12 +126,15 @@ class Scheduler:
         period: int | None = None,
     ) -> None:
         """The row name made, or made again: operation, a method of the API's but the kick, started with arguments once
-        due_at comes, and each period after where one is given; it waits for a tick that runs. ValueError for a name, an
-        operation or a period out of its form, or arguments JSON cannot hold."""
+        due_at comes, and each period after where one is given; it waits for a tick that runs. ValueError for a name or
+        an operation out of its form, a due time SQLite cannot hold, a period past a year, or arguments JSON cannot
+        hold."""
         if not _NAME.fullmatch(name) or not api._METHOD.fullmatch(operation) or operation == KICK:
             raise ValueError(f"no row of the schedules: {name!r} for {operation!r}")
-        if period is not None and period <= 0:
-            raise ValueError("a period is a positive number of seconds")
+        if period is not None and not 0 < period <= YEAR:
+            raise ValueError(f"a period is a positive number of seconds, a year at most: {period!r}")
+        if not 0 <= due_at <= LATEST:
+            raise ValueError(f"a due time is a number of seconds SQLite holds: {due_at!r}")
         said = json.dumps(dict(arguments or {}), sort_keys=True, separators=(",", ":"), allow_nan=False)
         async with self._lock:
             await self.store.write(functools.partial(_put, name, operation, said, due_at, period))
@@ -238,7 +244,7 @@ def _settled(connection: sqlite3.Connection) -> None:
 
 
 def _due(now: int, connection: sqlite3.Connection) -> list[Due]:
-    rows = connection.execute(_DUE, (now, *jobs.OPEN)).fetchall()
+    rows = connection.execute(_DUE, (now, now, *jobs.OPEN)).fetchall()
     return [Due(name, operation, json.loads(said), due_at, period) for name, operation, said, due_at, period in rows]
 
 
