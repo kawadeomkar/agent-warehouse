@@ -398,10 +398,11 @@ def test_an_agent_is_none_its_list_or_unread_and_only_unread_refuses(case, monke
         found = _bounded(keys.offered_by, env)
         said = _bounded(keys.refusal, _fingerprint(9), (), env)
     if did is None or did == "listed":
-        assert found.unread == () and found.without_agent == "" and said is None, (found, said)
+        assert found.unread == () and found.ways == () and said is None, (found, said)
         return
     assert found.unread == (f"the agent $SSH_AUTH_SOCK names, which {did}",), found
-    assert found.fingerprints == frozenset() and found.without_agent == "SSH_AUTH_SOCK unset"
+    assert found.fingerprints == frozenset()
+    assert found.ways == ("unlock that agent", "run with SSH_AUTH_SOCK unset where the key is in no agent"), found
     assert said == (
         f"this computer's ssh offers each VM {found.unread[0]}, so this run cannot tell that the key {_fingerprint(9)}"
         " is not the one it is using: unlock that agent, run with SSH_AUTH_SOCK unset where the key is in no agent, or"
@@ -412,25 +413,30 @@ def test_an_agent_is_none_its_list_or_unread_and_only_unread_refuses(case, monke
 
 def test_an_agent_unread_is_said_by_what_names_it_with_the_way_to_run_without_it(tmp_path) -> None:
     """ssh -G's identityagent names the agent: SSH_AUTH_SOCK, ssh's older $NAME, or a path; each is said by that name,
-    with the way to run without it, and an unread identity file beside it keeps its own way out."""
+    with the way to run without it (review 378, L5), and only an unread identity file adds a .pub's way out (L4)."""
     (tmp_path / ".ssh").mkdir()
     (tmp_path / ".ssh" / "id_rsa").write_text("a private key, its public half not beside it")
     with _agent(answer=FAILURE) as agent:
         env = {"HOME": str(tmp_path), "SSH_AUTH_SOCK": agent, "MY_AGENT": agent}
         for named, said_as, without in (
-            ("SSH_AUTH_SOCK", "$SSH_AUTH_SOCK", "SSH_AUTH_SOCK unset"),
-            ("$MY_AGENT", "$MY_AGENT", "MY_AGENT unset"),
-            (agent, f"IdentityAgent {agent}", "IdentityAgent none"),
+            ("SSH_AUTH_SOCK", "$SSH_AUTH_SOCK", "run with SSH_AUTH_SOCK unset"),
+            ("$MY_AGENT", "$MY_AGENT", "run with MY_AGENT unset"),
+            (agent, f"IdentityAgent {agent}", "set IdentityAgent none in ~/.ssh/config or as -o in vm_ssh_options"),
         ):
             found = keys.offered_by(env, {"identityagent": [named]})
             assert found.unread == (f"the agent {said_as} names, which answered with a failure",), found
-            assert found.without_agent == without
+            assert found.ways == ("unlock that agent", f"{without} where the key is in no agent"), found
         shown = {"identityagent": ["$MY_AGENT"], "identityfile": ["~/.ssh/id_rsa"]}
         said = keys.refusal(_fingerprint(9), (), env, None, shown)
+        provider = keys.refusal(_fingerprint(9), (), env, None, {"pkcs11provider": ["/x.so"]})
     assert said is not None and said.endswith(
-        ": put that key's .pub beside it, unlock that agent, run with MY_AGENT unset where the key is in no agent, or"
+        ": unlock that agent, run with MY_AGENT unset where the key is in no agent, put that key's .pub beside it, or"
         " take the key off from another computer"
     ), said
+    assert provider is not None and provider.endswith(
+        ": unlock that agent, run with SSH_AUTH_SOCK unset where the key is in no agent, or take the key off from"
+        " another computer"
+    ), provider
     assert keys.offered_by({**env, "MY_AGENT": ""}, {"identityagent": ["$MY_AGENT"]}) == keys.Offered(frozenset(), ())
 
 
