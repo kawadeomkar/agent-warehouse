@@ -19,6 +19,7 @@ from types import MappingProxyType, SimpleNamespace
 
 import harness
 import pytest
+import test_aw_signin_github
 from aw_machine import CONTROL, SSH_FOLDER, Machine, filed, machine, ssh_stand_in
 from harness import REPO
 from pki import proxmox_pki
@@ -32,9 +33,13 @@ from test_aw_login_github import QUICK
 from test_aw_machine_targets import EVERY
 from test_aw_report import _tailscale as tailscale_facts
 from test_aw_signin_claude import LINUX, _writer
+from test_aw_signin_github import _ctx as gh_ctx
+from test_aw_signin_github import _Run as GhRun
+from test_aw_signin_github_count import _fleet as gh_fleet
 from test_aw_signin_tailscale import LATE, _calls, _joined
 from test_aw_tailscale import KEYS, ON_STDIN, _ctx, _leaks, _said, _settings, _ts_calls
 
+from claude_vm.cli import status_inputs
 from claude_vm.engine import (
     adoption,
     configure,
@@ -54,12 +59,14 @@ from claude_vm.guest.layer2.claude_settings import ClaudeSettings
 from claude_vm.guest.layer2.tailscale import VpnJoin
 from claude_vm.guest.signin import claude, forward
 from claude_vm.hosts.model import Request
+from claude_vm.runs import ask
 from claude_vm.runs import job as jobs
 from claude_vm.schema.words import EXITS
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
-from claude_vm.status import lines
+from claude_vm.status import found, lines
 
+reach = test_aw_signin_github.reach
 CANARY = "tskey-auth-j10-canary"
 OWNERS_KEY = "sk-ant-api03-owners-own-0000"
 OLD_KEY = "sk-ant-api03-written-before-0000"
@@ -201,6 +208,10 @@ def test_a_machine_is_handed_no_tailscale_key_its_lines_name_no_host_and_its_fla
     ctx = step.Context(job, at, pi.identity, given, {}, threading.Event())
     told = signin_tailscale.Tailscale().context(login.Target("pi", pi.identity, ctx, None, "", pi)).settings
     assert (told[tailscale.FILED], told[tailscale.FILED_CLIENT], tailscale.SECRET in told) == (False, False, False)
+    unknown = {name: value for name, value in given.items() if name != tailscale.ALLOWED}
+    bare = step.Context(job, at, pi.identity, unknown, {}, threading.Event())
+    told = signin_tailscale.Tailscale().context(login.Target("pi", pi.identity, bare, None, "", pi)).settings
+    assert (told[tailscale.FILED], told[tailscale.FILED_CLIENT]) == (False, False)
     assert CANARY not in revealed
     flag = configure.Configuring.host_flag.fget  # type: ignore[attr-defined]
     assert flag(SimpleNamespace(host=host, target=pi)) == ""
@@ -240,8 +251,54 @@ def test_github_s_count_takes_in_every_listed_machine_whose_gh_may_hold_a_device
         return [f"T-{found[0].name}"]
 
     pool = asyncio.run(signin_github.GitHub(host, SimpleNamespace(targets=targets)).counted())
-    assert pool == {"pi": "T-pi", "nas": "nas: no key filed"}, pool
+    assert pool == {"pi (machines.yml)": "T-pi", "nas (machines.yml)": "nas: no key filed"}, pool
     assert reads == [((), False), (("pi", "nas"), False)], reads
+    vm = SimpleNamespace(name="pi", said="pi", running=False, runs_unread="", unread="")
+
+    def beside(host, names, *, change):
+        return SimpleNamespace(targets=EVERY if names else (vm,), left=())
+
+    monkeypatch.setattr(fleet, "requested", beside)
+    mixed = asyncio.run(signin_github.GitHub(host, SimpleNamespace(targets=targets)).counted())
+    pi = login.Target("pi", EVERY[0].identity, None, None, "", EVERY[0])  # type: ignore[arg-type]
+    assert signin_github._apart(mixed, pi) == {"pi (VM)": None, "nas (machines.yml)": "nas: no key filed"}
+
+
+@pytest.mark.parametrize("unlisted", [False, True], ids=["P7: three machines' read refused", "machines.yml unread"])
+def test_a_flow_is_asked_whenever_github_s_count_cannot_read_the_listed_machines_whole(
+    job, reach, monkeypatch, unlisted
+) -> None:
+    """Review 387's P7: eight VM logins and three listed machines whose read is refused make sign-in 12, never 10; a
+    machines.yml that cannot be read at all leaves the number unknown, and the flow is asked before, whatever it is."""
+    vms = gh_fleet(reach, 8)
+    made, heard, shown = reach(), _heard(job), []
+    pool = [SimpleNamespace(name=name, said=name, running=True, address="x", runs_unread="", unread="") for name in vms]
+
+    def requested(host, names, *, change):
+        if names:
+            raise fleet.Refused("pi carries the name a VM's alias records")
+        return SimpleNamespace(targets=tuple(pool), left=())
+
+    def listed_names(home, names):
+        if unlisted:
+            raise fleet.Refused("machines.yml is no list of machines")
+        return ("pi", "nas", "nuc")
+
+    async def targets(found):
+        return [vms[found[0].name]]
+
+    monkeypatch.setattr(fleet, "requested", requested)
+    monkeypatch.setattr(fleet, "elsewhere", lambda host: SimpleNamespace(running=(), unread=()))
+    monkeypatch.setattr(fleet, "listed_names", listed_names)
+    monkeypatch.setattr(ask, "terminal", lambda: None)
+    host = SimpleNamespace(home=None, host_flag="")
+    provider = signin_github.GitHub(host, SimpleNamespace(targets=targets), show=shown.append)  # type: ignore[arg-type]
+    alpha = login.Target("alpha", made.identity, gh_ctx(job, made), GhRun(job), "", SimpleNamespace(kind="vm"))
+    assert asyncio.run(provider.attend(alpha)) == login.Ended(login.SKIPPED)
+    number = 10 if unlisted else 12
+    reports = [event.text for event in heard if event.kind == "report"]
+    started = f"alpha: GitHub CLI sign-in {number} was not started, since there was no terminal to ask at"
+    assert shown == [] and any(text.startswith(started) for text in reports), reports
 
 
 def test_deploy_signs_in_the_adopted_machines_that_configured_after_the_vms_counting_their_own_pages(
@@ -261,7 +318,7 @@ def test_deploy_signs_in_the_adopted_machines_that_configured_after_the_vms_coun
         queued.extend(target.name for target in found)
         return SimpleNamespace(raised=lambda: {})
 
-    own = {"vpn": "tailscale", "tailscale_auth_method": "web", "github_auth": False}
+    own = {"vpn": "tailscale", "tailscale_auth_method": "auto", "github_auth": False}
     monkeypatch.setattr(fleet, "requested", requested)
     monkeypatch.setattr(adoption, "kept", lambda decided, targets: tuple(targets))
     monkeypatch.setattr(login, "queue", queue)
@@ -269,13 +326,41 @@ def test_deploy_signs_in_the_adopted_machines_that_configured_after_the_vms_coun
     monkeypatch.setattr(configure, "own_values", lambda host, target: values)
     run = Run()
     host = _host(vpn="none", github_auth=False, deploy_code=False)
-    host.secrets = {"anthropic_api_key": Secret("k")}
+    host.secrets = {"anthropic_api_key": Secret("k"), tailscale.SECRET: Secret(CANARY)}
     chosen = ("delta", "echo", *machines)
     asked = deploy.Asked(None, chosen, create.Plan(), configure.Plan(), terminal=True, machines=machines)
     assert asyncio.run(deploy.chain(run, host, asked)) == EXITS["failed"], run.events
     assert queued == ["delta", "pi"] and configure.STAGE in links.ran, (queued, links.ran)
     [opening] = [text for kind, _, text, _ in run.events if kind == "report" and text.startswith("Then ")]
     assert "then signing in to Tailscale. Each sign-in" in opening, opening
+
+
+def test_a_refused_sign_in_read_in_deploy_names_no_host_for_a_listed_machine(monkeypatch) -> None:
+    def refused(host, names, *, change):
+        raise fleet.Refused("the pool could not be read")
+
+    monkeypatch.setattr(fleet, "requested", refused)
+    run = Run()
+    ready = [configure.Configured("delta", "id-delta", "succeeded"), configure.Configured("pi", "id-pi", "succeeded")]
+    asked = deploy.Asked(None, ("delta", "pi"), create.Plan(), configure.Plan(), machines=("pi",))
+    host = _host(host_flag="pve")
+    assert asyncio.run(deploy._signed_in(run, host, None, ready, asked)) == {}  # type: ignore[arg-type]
+    nexts = [(machine, text) for kind, machine, text, _ in run.events if kind == "next"]
+    assert nexts == [(None, "aw login delta --host pve"), ("id-pi", "aw login pi")], nexts
+
+
+def test_aw_status_of_a_listed_machine_under_method_key_says_no_key_joins_it(home) -> None:
+    where = paths.home(REPO)
+    paths.fleet_dir(where).mkdir(parents=True, exist_ok=True)
+    (paths.fleet_dir(where) / "machines.yml").write_text("pi:\n  address: 192.0.2.50\n  user: pi\n")
+    given = status_inputs.Opts(set=("vpn=tailscale", "tailscale_auth_method=key"))
+    run = status_inputs._run_values(given, (), os.environ)
+    [row] = status_inputs.listed(where, run, ["pi"], environ=os.environ)["machines"]
+    signed_out = json.dumps({"BackendState": "NeedsLogin", "Self": {}})
+    part = {"package": "installed", "marker": "x", "status": {"rc": 0, "stdout": signed_out}}
+    line = str(found.tailscale_found(part, row["vm"]["tailscale"], "pi", False)["line"])
+    assert "is never sent to a machine machines.yml lists" in line and "signs it in from your browser" in line, line
+    assert "--tags tailscale" not in line and "aw vault" not in line, line
 
 
 @pytest.fixture

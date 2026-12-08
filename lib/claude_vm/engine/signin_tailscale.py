@@ -64,7 +64,7 @@ class Tailscale:
         filed (tailscale.FILED) and whether it is an OAuth client's (tailscale.FILED_CLIENT), its kind alone; on a
         machine the key may not reach (tailscale.ALLOWED false), neither, the key never read (§16.10)."""
         held = target.ctx.settings.get(tailscale.SECRET)
-        allowed = target.ctx.settings.get(tailscale.ALLOWED) is not False
+        allowed = target.ctx.settings.get(tailscale.ALLOWED) is True
         settings = {name: value for name, value in target.ctx.settings.items() if name != tailscale.SECRET}
         settings[tailscale.FILED] = allowed and isinstance(held, Secret)
         settings[tailscale.FILED_CLIENT] = allowed and tailscale.client_filed(target.ctx.settings)

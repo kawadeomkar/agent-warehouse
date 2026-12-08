@@ -964,8 +964,9 @@ read), under a method that takes it and never an OAuth client's secret with no t
 2.x's `tailscale_auth_key_allowed`): a listed machine (card J10), where nothing its root cannot change keeps whether it
 joined, is never handed the store's key (`configure.own_secrets` leaves it out of its settings, and the sign-in's
 `Tailscale.context` tells it none is filed without reading one), and is offered the web login alone, the method key
-with no login failing with the sentence that names it, and NEXT STEPS' line (`key_not_allowed`, the engine's fact)
-saying the same; under
+with no login failing with the sentence that names it, and NEXT STEPS' line (`key_not_allowed`, the engine's fact and
+`aw status`'s block of a listed machine's, never 2.x's) saying the same; the sign-in's guard reads the key's kind only
+where the target is known to be a VM (`tailscale_key_allowed` true); under
 the method key, a VM that had a login and has none fails, naming why; a Tailscale or a login the role did not make is
 reported and left; a node that has a login is never handed the key, since one Tailscale no longer accepts logs it out
 (tailscale#19501); a sign-in of the role's that ended after its run (the marker `pending`, a login now) is recorded as

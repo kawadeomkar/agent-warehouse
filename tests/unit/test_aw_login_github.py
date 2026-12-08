@@ -106,7 +106,7 @@ def test_how_the_flow_goes_is_decided_from_each_machine_s_own_facts() -> None:
     assert found == rows
     provider = signin_github.GitHub()
     settings = {"github_login_auto_start": False}
-    one = login.Target("a", "id-a", SimpleNamespace(settings=settings), None, "", SimpleNamespace(name="a"))
+    one = login.Target("a", "id-a", SimpleNamespace(settings=settings), None, "", SimpleNamespace(name="a", kind="vm"))
     due = login.State(True, "a: not signed in")
     assert not provider.wanted(one, login.Facts(states={"github": login.State(False, "a: signed in")}))
     assert provider.wanted(one, login.Facts(states={"github": due}, ended={"claude": login.SIGNED_IN}))
@@ -116,15 +116,15 @@ def test_how_the_flow_goes_is_decided_from_each_machine_s_own_facts() -> None:
 
 
 class _Attended:
-    """F18's attend stood in: each call's ctx, fleet, run and show kept, ending as given: a Signin, None, raising, or
-    stopping the run."""
+    """F18's attend stood in: each call's ctx, fleet, run, show and uncounted kept, ending as given: a Signin, None,
+    raising, or stopping the run."""
 
     def __init__(self, ends=None) -> None:
         self.calls: list[dict] = []
         self.ends = ends
 
-    async def __call__(self, ctx, *, fleet, run, show):
-        self.calls.append({"ctx": ctx, "fleet": fleet, "run": run, "show": show})
+    async def __call__(self, ctx, *, fleet, run, show, uncounted):
+        self.calls.append({"ctx": ctx, "fleet": fleet, "run": run, "show": show, "uncounted": uncounted})
         if isinstance(self.ends, BaseException):
             raise self.ends
         if self.ends == "cancel":
@@ -153,7 +153,7 @@ def _attend(job, monkeypatch, how, *, here=True, shows=True, desktop=False, answ
     run = _run(job)
     ctx = SimpleNamespace(job=job, machine="id-a", settings={"login_desktop": desktop}, cancelled=run.cancelled)
     provider = signin_github.GitHub(show=show)
-    one = login.Target("a", "id-a", ctx, run, "nuc", SimpleNamespace(name="a"))
+    one = login.Target("a", "id-a", ctx, run, "nuc", SimpleNamespace(name="a", kind="vm"))
     provider.how["id-a"] = how
     ended = asyncio.run(provider.attend(one))
     return ended, attended.calls, asked, run
@@ -225,7 +225,7 @@ def test_a_failed_sign_in_is_said_with_its_line_and_a_ctrl_c_at_the_question_lea
     monkeypatch.setattr(ask, "terminal", lambda: 0)
     run = _run(job)
     ctx = SimpleNamespace(job=job, machine="id-a", settings={}, cancelled=run.cancelled)
-    one = login.Target("a", "id-a", ctx, run, "", SimpleNamespace(name="a"))
+    one = login.Target("a", "id-a", ctx, run, "", SimpleNamespace(name="a", kind="vm"))
     provider = signin_github.GitHub()
     provider.how["id-a"] = signin_github.ASK
     with pytest.raises(asyncio.CancelledError):
@@ -333,9 +333,9 @@ def test_the_pool_counted_is_every_machine_by_name_read_once_a_run_and_handed_to
     monkeypatch.setattr(device, "at_terminal", lambda job: True)
     run = _run(job)
     ctx = SimpleNamespace(job=job, machine="id-a", settings={})
-    one = login.Target("a", "id-a", ctx, run, "", SimpleNamespace(name="a"))
+    one = login.Target("a", "id-a", ctx, run, "", SimpleNamespace(name="a", kind="vm"))
     assert asyncio.run(provider.attend(one)) == login.Ended(login.SIGNED_IN)
-    assert attended.calls[0]["fleet"] is pool and attended.calls[0]["run"] is run
+    assert attended.calls[0]["fleet"] is pool and attended.calls[0]["run"] is run and not attended.calls[0]["uncounted"]
 
     async def unusable(machines):
         raise routes.Unusable("the host will not forward to its VMs: set vm_route to direct.")
@@ -364,7 +364,9 @@ def test_the_work_after_runs_on_every_machine_signed_in_at_once(job, monkeypatch
     monkeypatch.setattr(step, "run_steps", run_steps)
     run = _run(job)
     targets = [
-        login.Target(name, f"id-{name}", SimpleNamespace(job=job, machine=f"id-{name}"), run, "", SimpleNamespace())
+        login.Target(
+            name, f"id-{name}", SimpleNamespace(job=job, machine=f"id-{name}"), run, "", SimpleNamespace(kind="vm")
+        )
         for name in ("a", "b")
     ]
     assert asyncio.run(signin_github.GitHub().after(targets)) == {}
@@ -431,7 +433,7 @@ def test_github_held_where_claude_was_skipped_clones_after_the_last_flow_a_failu
     for name, each in machines.items():
         settings = clone_settings(bad if name == "c" else good, vm_name=name, login_desktop=False)
         ctx = step.Context(job, target(each), each.identity, settings, dict(os.environ), run.cancelled)
-        targets.append(login.Target(name, each.identity, ctx, run, "", SimpleNamespace(name=name)))
+        targets.append(login.Target(name, each.identity, ctx, run, "", SimpleNamespace(name=name, kind="vm")))
 
     async def ready():
         return None
@@ -463,7 +465,7 @@ def test_gh_s_state_wants_the_device_flow_only_where_it_signs_gh_in_its_line_the
     def read(made: Machine) -> login.State:
         settings = clone_settings("http://127.0.0.1:9", vm_name=made.name, host_flag="nuc", login_desktop=False)
         ctx = step.Context(job, target(made), made.identity, settings, dict(os.environ), threading.Event())
-        one = login.Target(made.name, made.identity, ctx, _run(job), "nuc", SimpleNamespace(name=made.name))
+        one = login.Target(made.name, made.identity, ctx, _run(job), "nuc", SimpleNamespace(name=made.name, kind="vm"))
         return asyncio.run(provider.state(one))
 
     wanted, held = read(out), read(signed)

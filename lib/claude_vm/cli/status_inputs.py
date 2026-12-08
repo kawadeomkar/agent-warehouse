@@ -309,9 +309,12 @@ def _vm(
     hostname: str,
     host: str,
     found: Mapping[tuple[str, str | None], Secret],
+    *,
+    listed: bool = False,
 ) -> dict[str, object]:
     """What is known of the VM called name, whose tailnet name is hostname: today's VM block, made of the settings and
-    whether each secret is set, never a secret itself; its lines end --host <host> where host is not ""."""
+    whether each secret is set, never a secret itself; its lines end --host <host> where host is not ""; listed, of a
+    machine machines.yml lists, which no Tailscale key joins (§16.10)."""
     value = {key: one.value for key, one in values.items()}
     lines = _commands(name, host)
     api_key = _set(found, "anthropic_api_key")
@@ -377,6 +380,7 @@ def _vm(
             "auth_method": value["tailscale_auth_method"],
             "key_wanted": key_wanted,
             "key_refused_locally": key_wanted and client and not tags,
+            **({"key_not_allowed": True} if listed else {}),
             "joined_tag": f"{value['vm_label']}-tailscale",
             "admin_page": "your control server" if value["tailscale_login_server"] else TAILSCALE_ADMIN,
             "configure_command": lines["tailscale_configure"],
@@ -583,7 +587,7 @@ def listed(
                 "user": machine.user,
                 "port": machine.port or 22,
                 "repos": list(machine.repos) if machine.repos is not None else None,
-                "vm": _vm(own, machine.name, str(hostname), "", {}),
+                "vm": _vm(own, machine.name, str(hostname), "", {}, listed=True),
                 "reach": {
                     **reach,
                     "user": machine.user,

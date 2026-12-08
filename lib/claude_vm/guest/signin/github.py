@@ -88,8 +88,9 @@ class Signin:
 class Count:
     """The device-flow logins (gh's of kind oauth) this run read on the fleet's running machines, how many machines it
     read, the running ones it could not read, by name, each counted as a login, how many it left out as stopped, and of
-    the unread those whose gh holds a login it could not check with GitHub, by name, and those with no Target, each by
-    name with the reason it has none."""
+    the unread those whose gh holds a login it could not check with GitHub, by name, those with no Target, each by
+    name with the reason it has none, and why the machines of the fleet could not all be counted ("" where they were),
+    which asks before any flow."""
 
     logins: int = 0
     read: int = 0
@@ -97,6 +98,7 @@ class Count:
     stopped: int = 0
     unchecked: tuple[str, ...] = ()
     unreached: tuple[tuple[str, str], ...] = ()
+    uncounted: str = ""
 
     @property
     def number(self) -> int:
@@ -122,7 +124,12 @@ async def _kind(job: Job, target: runner.Target, env: Mapping[str, str]) -> str 
 
 
 async def count(
-    job: Job, fleet: Mapping[str, runner.Target | str | None], *, env: Mapping[str, str], own: Collection[str] = ()
+    job: Job,
+    fleet: Mapping[str, runner.Target | str | None],
+    *,
+    env: Mapping[str, str],
+    own: Collection[str] = (),
+    uncounted: str = "",
 ) -> Count:
     """The device-flow logins on fleet, but the names in own, each machine by its name with its Target where it runs,
     the reason it has none where it runs with none, and None where it is stopped: gh's kind of login as the probe reads
@@ -148,7 +155,7 @@ async def count(
     unchecked = tuple(sorted(name for name, kind in kinds.items() if kind == UNCHECKED))
     oauth = sum(1 for kind in kinds.values() if kind == "oauth")
     running = len(reached) + len(unreached)
-    return Count(oauth, running - len(unread), unread, len(others) - running, unchecked, unreached)
+    return Count(oauth, running - len(unread), unread, len(others) - running, unchecked, unreached, uncounted)
 
 
 def _many(number: int, what: str) -> str:
@@ -178,8 +185,9 @@ def counted(found: Count) -> str:
         f"This is GitHub CLI sign-in {found.number} of the ten GitHub keeps: this run counted {logins} {where}{unread},"
         f" every account's and every set of scopes' alike, with {stopped} and your own computers left out. {DOCUMENTED}"
     )
+    said = f"{said} {found.uncounted}" if found.uncounted else said
     will = "will" if certain(found) else "may"
-    if found.number == TEN:
+    if found.number == TEN or (found.uncounted and found.number < TEN):
         return f"{said} The next sign-in {will} end one of these logins."
     if found.number > TEN:
         return (
@@ -444,11 +452,13 @@ async def attend(
     fleet: Mapping[str, runner.Target | str | None],
     run: Run,
     show: Callable[[str], None] | None = None,
+    uncounted: str = "",
 ) -> Signin | None:
     """One device flow on ctx's machine where due() holds and, past GitHub's ten counted on fleet (count's, ctx's own
-    machine left out by its key and its name), run's terminal says yes; else its report alone and None. show takes the
-    line with the code; by default standard error where at_terminal holds. Signin's state is signed_in, or cancelled
-    where the run stopped; Failed where the settings are not held, gh starts no flow or the code was not approved."""
+    machine left out by its key and its name) or where uncounted says why fleet is not whole, run's terminal says yes;
+    else its report alone and None. show takes the code's line (default: standard error at a terminal). Signin's state
+    is signed_in, or cancelled where the run stopped; Failed where the settings are not held, gh starts no flow or the
+    code was not approved."""
     protocol, opens = _held(ctx)
     want = github.wanted(ctx)
     found = await github.read(ctx)
@@ -457,8 +467,8 @@ async def attend(
         return None
     if ctx.cancelled.is_set():
         return Signin(ctx.machine, "cancelled")
-    logins = await count(ctx.job, fleet, env=ctx.env, own=(ctx.machine, want.name))
-    if logins.number > TEN and not await _past_ten(ctx, want, logins, run):
+    logins = await count(ctx.job, fleet, env=ctx.env, own=(ctx.machine, want.name), uncounted=uncounted)
+    if (logins.number > TEN or logins.uncounted) and not await _past_ten(ctx, want, logins, run):
         return None
     if ctx.cancelled.is_set():
         return Signin(ctx.machine, "cancelled")

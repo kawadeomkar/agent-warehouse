@@ -261,7 +261,8 @@ async def _signed_in(
     ctx: Context, host: fleet.Host, route: routes.Route, ready: Sequence[configure.Configured], asked: Asked
 ) -> dict[str, list[str]]:
     """The sign-in queue over the VMs and listed machines ready, inside deploy: the work after a sign-in that failed, by
-    key. A fleet that refuses the read skips the sign-ins, said with the login line, and the deploy goes on (§16.4)."""
+    key. A fleet that refuses the read skips the sign-ins, said with the login line, the VMs' with the host's flag and
+    each listed machine's with none, under its own key, and the deploy goes on (§16.4)."""
     import asyncio
 
     names = [each.name for each in ready]
@@ -269,10 +270,15 @@ async def _signed_in(
         requested = await asyncio.to_thread(fleet.requested, host, tuple(names), change=True)
         targets = adoption.kept(asked.decided, requested.targets)
     except fleet.Refused as refused:
-        later = Line("login", {"names": names}, host_flag=host.host_flag)
-        text = said(SKIPPED, {"why": getattr(refused, "sentence", None) or str(refused), "line": later})
-        left = line(later.verb, later.values, refused=False, host_flag=later.host_flag)
-        report.say(ctx, None, SIGN_INS, text, left)
+        why = getattr(refused, "sentence", None) or str(refused)
+        listed = {name.lower() for name in asked.machines}
+        vms = [each.name for each in ready if each.name.lower() not in listed]
+        later = [(None, Line("login", {"names": vms}, host_flag=host.host_flag))] if vms else []
+        mine = [each for each in ready if each.name.lower() in listed]
+        later += [(each.identity, Line("login", {"names": [each.name]}, host_flag="")) for each in mine]
+        for key, again in later:
+            left = line(again.verb, again.values, refused=False, host_flag=again.host_flag)
+            report.say(ctx, key, SIGN_INS, said(SKIPPED, {"why": why, "line": again}), left)
         return {}
     for target in targets:
         ctx.emit("stage", target.identity, login.STAGE, name=target.name)

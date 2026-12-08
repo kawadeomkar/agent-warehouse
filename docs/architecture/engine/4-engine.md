@@ -1766,10 +1766,13 @@ asking whether it runs, under its own settings (`configure.own_values`: `machine
 host's flag in its lines (`listed_refusal`'s line for `--host` beside one keeps `--only`); the bare `aw login` reads the
 pool's VMs alone. In `deploy`'s chain an adopted machine that configured goes into the same queue after the VMs', and
 one whose configure failed does not; the opening counts each machine's pages by its own settings and the secrets it is
-handed (`_own_pages`), which hold no Tailscale key. GitHub's count of the ten device-flow logins takes in every machine
-machines.yml lists, by a read that changes nothing (`requested(..., change=False)`, which needs no decision),
-read as a running one (its gh's kind of login), one not reached counted as unread, so that an
-eleventh flow is asked and the login GitHub would end is said, a machine's among them.
+handed (`_own_pages`), which hold no Tailscale key; where the sign-ins' read is refused, the line that signs in later
+names the VMs with the host's flag and each machine with none. GitHub's count of the ten device-flow logins takes in
+every machine machines.yml lists, by a read that changes nothing (`requested(..., change=False)`, which needs no
+decision), each under a key no VM's name can take (`MACHINE_KEY`; a VM of the machine's own name kept apart from it when
+it signs in), read as a running one (its gh's kind of login), one not reached, or every name where that read is
+refused, counted as unread, so that an eleventh flow is asked and the login GitHub would end is said, a machine's among
+them. Where machines.yml itself cannot be read, the number is not known (`UNCOUNTED`), and every flow is asked first.
 On a machine Claude's sign-in is F16's held `ssh` child as its account, GitHub's the device flow or the store's token,
 and Tailscale's the web login alone (16.10); the record a VM's web login writes has no place on a machine, whose join is
 its marker's alone. `tests/unit/test_aw_machine_signins.py` holds it.

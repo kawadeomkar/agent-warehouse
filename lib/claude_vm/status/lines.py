@@ -190,7 +190,7 @@ def _vault(facts: Facts, program: str) -> str:
 def _tailscale_needs_login(facts: Facts, program: str) -> str:
     """The NeedsLogin line. key_wanted is whether a key is filed under auto and key (never the key itself): the key is
     named as joining the VM only where one is filed and the VM never joined, and never on a listed machine
-    (key_not_allowed, the engine's alone), which no key joins (§16.10)."""
+    (key_not_allowed, which 2.x never sets), which no key joins (§16.10)."""
     configure, login, method = facts["configure_command"], facts["login_command"], facts["auth_method"]
     filed, key = facts["key_wanted"], _key(facts)
     if facts["sign_in_follows"] and method != "key":

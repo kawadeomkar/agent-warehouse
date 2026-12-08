@@ -212,6 +212,7 @@ def tailscale_found(part: model.Part, settings: model.Part, name: str, joined_be
             "first_join": no_login and not joined_before,
             "key_wanted": key_wanted,
             "key_refused_locally": locally,
+            "key_not_allowed": settings.get("key_not_allowed") is True,
             "key_held_back": no_login and joined_before and key_wanted,
             "join_ran": False,
             "join_stderr": "",
