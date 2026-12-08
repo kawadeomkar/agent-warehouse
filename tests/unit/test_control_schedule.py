@@ -236,7 +236,7 @@ async def test_a_tick_that_crashes_loses_nothing(tmp_path: Path) -> None:
 async def test_a_read_row_due_while_its_last_job_runs_is_not_started_twice(tmp_path: Path) -> None:
     """The read's plan takes no lock here, so that only the scheduler's own look keeps a second job from starting:
     while the row's job runs, ten periods pass and none starts; once it has ended, its end is recorded and one more
-    starts, due next past then."""
+    starts, due next past then; and the end of a job is recorded while the tick is held too."""
     async with _service(tmp_path) as service:
         await service.scheduler.put("status", names.READ_STATUS, due_at=1000, period=60)
         assert await service.scheduler.tick(service.api) == ["status"]
@@ -257,9 +257,34 @@ async def test_a_read_row_due_while_its_last_job_runs_is_not_started_twice(tmp_p
         ended = await service.rows("SELECT ended_at, state FROM jobs WHERE id = ?", first)
         service.units.end(str(second), "failed")
         await service.until(str(second), "failed")
-        await service.scheduler.tick(service.api)
+        service.seal.sealed = True
+        assert await service.scheduler.tick(service.api) == []
         assert ended == [(1600, "succeeded")]
         assert await service.row("status") == (second, 1600, 1600, "failed", 1660)
+
+
+def _open(job: str, state: str, connection: sqlite3.Connection) -> None:
+    connection.execute(
+        "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at) VALUES (?, 'expire', ?, ?, '{}', 0)",
+        (job, state, job),
+    )
+    connection.execute("UPDATE schedules SET job = ? WHERE name = 'x'", (job,))
+
+
+@pytest.mark.anyio
+async def test_a_row_whose_job_is_in_any_open_state_is_not_started_again(tmp_path: Path) -> None:
+    """A row's job admitted, running or cancelling holds its next start alike; once the job is closed, the row
+    starts."""
+    async with _service(tmp_path) as service:
+        await service.scheduler.put("x", "expire", due_at=1000, period=60)
+        held = []
+        for at, state in enumerate(jobs.OPEN, start=1):
+            await service.store.write(functools.partial(_open, f"000000000000000{at}", state))
+            held.append(await service.scheduler.tick(service.api))
+        closed = "UPDATE jobs SET state = 'cancelled', ended_at = 990 WHERE ended_at IS NULL"
+        await service.store.write(lambda connection: connection.execute(closed))
+        assert (held, await service.scheduler.tick(service.api)) == ([[]] * len(jobs.OPEN), ["x"])
+        assert service.expired == [1000]
 
 
 @pytest.mark.anyio
@@ -520,7 +545,7 @@ async def test_only_the_newest_failure_of_each_row_or_kind_since_its_success_is_
 
 def test_a_document_s_item_is_made_one_line_at_status_s_limits() -> None:
     """Each string of a document's item is made one line of plain text, its text cut where status cuts a field and its
-    command where status cuts a line."""
+    command where status cuts a line; and an item is known by its host, the same item of two hosts two."""
     said = {"level": "problem", "vm": "alpha", "source": "status", "subject": "alpha"}
     dirty = {**said, "text": "evil\x1b[2J\nsecond line\r\x07", "command": "aw status\nrm -rf ~"}
     long = {**said, "text": "x " * 300, "command": "y " * 300}
@@ -528,6 +553,8 @@ def test_a_document_s_item_is_made_one_line_at_status_s_limits() -> None:
     assert (items[0].line["text"], items[0].line["command"]) == ("evil second line", "aw status rm -rf ~")
     assert [len(str(items[1].line[field])) for field in ("text", "command")] == [model.FIELD_LIMIT, model.LINE_LIMIT]
     assert (attention.FIELD_LIMIT, attention.LINE_LIMIT) == (model.FIELD_LIMIT, model.LINE_LIMIT)
+    twice = attention.documented({host: {"attention": [dirty]} for host in ("pve", "pve2")})
+    assert len({item.kind for item in twice}) == 2
 
 
 TCP = (
