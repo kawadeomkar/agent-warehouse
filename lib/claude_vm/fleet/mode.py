@@ -6,12 +6,18 @@ with mark.py and record.py; nothing of claude_vm.engine, so that status may call
 
 from __future__ import annotations
 
+import dataclasses
+
 from claude_vm.fleet import mark as marks
 from claude_vm.fleet import record as records
 
 ANOTHER = (
     "error: the pool's mark names the fleet {mark}, where this computer's record ({file}) is the fleet {record}'s:"
     " nothing is copied into it, since a fleet's ID never changes"
+)
+HANDING = (
+    "error: the pool's mark names the control VM {mark}, where this computer's record ({file}) is handing the fleet"
+    " over to the control VM {handing}: nothing is copied into it, since a hand-over goes to one control VM"
 )
 NEWER = (
     "error: copying the pool's mark (controller={controller}) needs {file} at format {needs}, where this program writes"
@@ -29,7 +35,8 @@ BEHIND = {
 
 
 class Refused(ValueError):
-    """The mark cannot be copied into the record, another fleet's (both IDs named) or above FORMAT: nothing written."""
+    """The mark cannot be copied into the record: another fleet's or another control VM than its hand-over's (both
+    named), or above FORMAT. Nothing is written."""
 
 
 def _checked(record: records.FleetRecord, mark: marks.Mark) -> None:
@@ -40,19 +47,26 @@ def _checked(record: records.FleetRecord, mark: marks.Mark) -> None:
 
 
 def copy_mark(record: records.FleetRecord, mark: marks.Mark) -> records.FleetRecord:
-    """record with the mark's controller: record itself where it names it already; at CONTROLLED where the mark names a
-    control VM, the record's own format kept otherwise. Refused, naming both IDs, where the mark is another fleet's,
-    and where the copy's format is above record.FORMAT, which this program writes (NEWER)."""
+    """record with the mark's controller and its hand-over kept (none once it names that control VM with no machine
+    left): record itself where it names it already; at CONTROLLED where the mark names a control VM. Refused, naming
+    both, where the mark is another fleet's or names another control VM than the hand-over's (HANDING), and where the
+    copy's format is above record.FORMAT, which this program writes (NEWER)."""
     _checked(record, mark)
     if mark.fleet != record.fleet:
         raise Refused(ANOTHER.format(mark=mark.fleet, record=record.fleet, file=records.FILE))
     if mark.controller == record.controller:
         return record
+    handing = record.handing_over
+    if handing is not None and mark.controller not in (marks.NONE, handing.controller):
+        filled = {"mark": mark.controller, "file": records.FILE, "handing": handing.controller}
+        raise Refused(HANDING.format_map(filled))
     form = record.format if mark.controller == marks.NONE else max(record.format, records.CONTROLLED)
     if form > records.FORMAT:
         filled = {"controller": mark.controller, "file": records.FILE, "needs": form, "writes": records.FORMAT}
         raise Refused(NEWER.format_map(filled))
-    return records.FleetRecord(form, record.fleet, record.stores, mark.controller)
+    finished = handing is not None and mark.controller == handing.controller and not handing.machines
+    kept = None if finished else handing
+    return dataclasses.replace(record, format=form, controller=mark.controller, handing_over=kept)
 
 
 def behind(record: records.FleetRecord, mark: marks.Mark | None) -> str | None:

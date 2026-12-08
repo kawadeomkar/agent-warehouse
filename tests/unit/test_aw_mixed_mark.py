@@ -1,15 +1,15 @@
 """A mixed fleet's copy of the pool's mark in fleet.json (card J18: lib/claude_vm/fleet/mode.py, engine/init.py's
 mark_copied, engine/init_import.py, status's and init --check's line; docs/architecture/engine.md §16.9).
 
-In this process: copy_mark takes the mark's controller, at the add-on's format where it names one, and refuses another
-fleet's mark naming both IDs, and a copy above record.FORMAT until the add-on raises it; behind says one line of its
-fixed list only where the mark and the record name different controllers, each naming the same aw commands (none);
-mark_copied writes fleet.json only where the copy changes it, and nothing where it is refused; status's reader says
-behind's line beside the mark's refusal, and nothing where this computer has no record; mode.py imports nothing of
-claude_vm.engine; init --import, a stand-in mark through the test's own seam, copies it into the staged fleet.json
-before the rename, and a refused copy leaves the home byte for byte; and the invariant, with a test of its own:
-nothing that reads the comment (status/, status's entry, init --check's modules) names the copy or calls
-record.write or record.raised, and each command that changes the fleet's mode calls mark_copied.
+In this process: copy_mark takes the mark's controller, at the add-on's format where it names one, keeping a hand-over,
+and refuses another fleet's mark or another control VM than its hand-over's, naming both, and a copy above record.FORMAT
+until the add-on raises it; behind says one line of its fixed list only where the mark and the record name different
+controllers, each naming the same aw commands (none); mark_copied writes fleet.json only where the copy changes it, and
+nothing where it is refused; status's reader says behind's line beside the mark's refusal, and nothing where this
+computer has no record; mode.py imports nothing of claude_vm.engine; init --import, a stand-in mark through the test's
+own seam, copies it into the staged fleet.json before the rename, and a refused copy leaves the home byte for byte; and
+the invariant, with a test of its own: nothing that reads the comment (status/, status's entry, init --check's modules)
+names the copy or calls record.write or record.raised, and each command that changes the fleet's mode calls mark_copied.
 
 Through tools/aw, against E4's fake Proxmox, whose pool's comment carries the mark: init with a host on a fleet of
 machines alone (init --host, its first run with a host), and init --import, each leave fleet.json's controller the
@@ -116,6 +116,31 @@ def test_copy_mark_takes_the_mark_s_controller_and_refuses_another_fleet_naming_
     for held, found in ((first, mark.Mark(FLEET, mark.NONE).line), ({"fleet": FLEET}, mark.Mark(FLEET, mark.NONE))):
         with pytest.raises(TypeError):
             mode.copy_mark(held, found)  # type: ignore[arg-type]
+
+
+def test_copy_mark_keeps_a_hand_over_under_way_and_refuses_another_control_vm_than_its_own(home, monkeypatch) -> None:
+    # Card J15 (review 392's M1): the copy keeps the machines still to hand over, the record naming the control VM last
+    # (none once no machine is left), and refuses a mark naming another control VM than the hand-over's, naming both;
+    # at the add-on's format, as the copy's other tests run, and through init's mark_copied to fleet.json.
+    monkeypatch.setattr(record, "FORMAT", record.CONTROLLED)
+    listed = record.HandingOver(CONTROLLER, ("pi",))
+    handing = record.FleetRecord(record.CONTROLLED, FLEET, record.KNOWN, mark.NONE, listed)
+    client = record.FleetRecord(record.CONTROLLED, FLEET, record.KNOWN, CONTROLLER, listed)
+    done = record.FleetRecord(record.CONTROLLED, FLEET, record.KNOWN, mark.NONE, record.HandingOver(CONTROLLER, ()))
+    assert mode.copy_mark(handing, mark.Mark(FLEET, CONTROLLER)) == client
+    assert mode.copy_mark(done, mark.Mark(FLEET, CONTROLLER)) == _controlled()
+    assert mode.copy_mark(client, mark.Mark(FLEET, CONTROLLER)) is client
+    assert mode.copy_mark(client, mark.Mark(FLEET, mark.NONE)) == handing
+    for held in (handing, client):
+        with pytest.raises(mode.Refused) as refused:
+            mode.copy_mark(held, mark.Mark(FLEET, SECOND))
+        said = str(refused.value)
+        assert f"names the control VM {SECOND}, where this computer's record (fleet.json) is handing the fleet" in said
+        assert f" over to the control VM {CONTROLLER}: nothing is copied into it" in said
+    where = paths.home(REPO)
+    record.write(where, handing)
+    assert len(engine_init.mark_copied(where, mark.Mark(FLEET, CONTROLLER))) == 1
+    assert record.read(where) == client
 
 
 def test_behind_says_one_line_of_its_fixed_list_only_where_the_controllers_differ() -> None:

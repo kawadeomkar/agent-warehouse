@@ -369,8 +369,9 @@ names the fleet's controller, `none` or an ID (card J6a), and `handing_over` a h
 only to it and with a machine still to hand over, and below `CONTROLLED` none. Nothing of the base writes it: the
 add-on's `control` (card L20) will write it from the yes, with every machine to hand over, take a machine off the list
 once its marker names the controller, and name the controller in the record last, keeping the machines still to hand
-over; so the field is absent on a computer that is not handing over, and a hand-over will be finished when the record
-names the controller with no list, never when a loop ends (N-23 section 13, point 14). An export carries it whole with
+over, through `mode.py`'s copy of the pool's mark in a mixed fleet, which keeps it; so the field is absent on a computer
+that is not handing over, and a hand-over will be finished when the record names the controller with no list, never when
+a loop ends (N-23 section 13, point 14). An export carries it whole with
 `fleet.json`. `raised` keeps both; this program writes `FORMAT` 1, so it refuses the add-on's record by name, as any
 newer one. `read(where)` returns the record of the fleet at a home, or none before `init`;
 anything there that is no record is `Unreadable`, said by its path and what is wrong, never by what it holds, and a
@@ -439,9 +440,11 @@ adopted machines, a run on a machine makes no Proxmox call and goes by `fleet.js
 pool's comment through `may_change`; so the record keeps a copy of the mark's controller, written by exactly the
 commands that change the fleet's mode or bring a record in, and never by a read. `copy_mark(record, mark)` is the record
 with the mark's controller: the record itself where it names it already, at `CONTROLLED` where the mark names a control
-VM, and refused, nothing written, where the mark is another fleet's (naming both IDs) and where the copy's format is
-above `record.FORMAT`, the one this program writes, until the add-on raises it. Its callers hold the fleet's lock (or a
-staging folder of their own), read the mark and write `fleet.json` through `record.write`, only where the copy changes
+VM, its hand-over under way kept (card J15; none once the mark names that control VM with no machine left to hand over),
+and refused, nothing written, where the mark is another fleet's (naming both IDs), where it names another control VM
+than the hand-over's (naming both), and where the copy's format is above `record.FORMAT`, the one this program writes,
+until the add-on raises it. Its callers hold the fleet's lock (or a staging folder of their own), read the mark and
+write `fleet.json` through `record.write`, only where the copy changes
 it (`engine/init.py`'s `mark_copied`). On base-next they are two: every init whose host step read the mark (with the
 token given) or wrote or found it (the access script), a later run and a further host's included, the copy its write's
 last step; and `init --import`, each host's mark, read and held to the export's fleet, copied into the staged
