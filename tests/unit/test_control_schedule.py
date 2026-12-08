@@ -547,10 +547,10 @@ def test_a_document_s_item_is_made_one_line_at_status_s_limits() -> None:
     """Each string of a document's item is made one line of plain text, its text cut where status cuts a field and its
     command where status cuts a line; and an item is known by its host, the same item of two hosts two."""
     said = {"level": "problem", "vm": "alpha", "source": "status", "subject": "alpha"}
-    dirty = {**said, "text": "evil\x1b[2J\nsecond line\r\x07", "command": "aw status\nrm -rf ~"}
+    dirty = {**said, "text": "evil\x1b[2J\nsecond line\r\x07", "command": "free space\nrm -rf ~"}
     long = {**said, "text": "x " * 300, "command": "y " * 300}
     items = attention.documented({"pve": {"attention": [dirty, long]}})
-    assert (items[0].line["text"], items[0].line["command"]) == ("evil second line", "aw status rm -rf ~")
+    assert (items[0].line["text"], items[0].line["command"]) == ("evil second line", "free space rm -rf ~")
     assert [len(str(items[1].line[field])) for field in ("text", "command")] == [model.FIELD_LIMIT, model.LINE_LIMIT]
     assert (attention.FIELD_LIMIT, attention.LINE_LIMIT) == (model.FIELD_LIMIT, model.LINE_LIMIT)
     twice = attention.documented({host: {"attention": [dirty]} for host in ("pve", "pve2")})
