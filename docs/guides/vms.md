@@ -97,10 +97,10 @@ aw deploy big --cores 8 --memory 16G --disk 128G
 
 `--memory` is MiB, or takes `M` or `G`; `--disk` takes `G` or `T`. Each sizes every VM that run creates, and
 only one it creates: `aw deploy` and `aw deploy --only provision` take them, and a stage that creates nothing
-refuses them. A VM made that way keeps the size it was given in its record once it is finished, and its size is
-its own from then on: `aw status` does not call it a difference from your settings, and a repair keeps it - each part
-of it the repair does not give. A run that stopped before the VM was finished - a disk Proxmox refused, a start the
-node had no memory for, Ctrl-C - sized nothing: run `aw deploy` for it again with its size, or without one for your
+refuses them. A VM made that way has the size it was given written into its record once it is provisioned (started, its address
+read), and its size is its own from then on: `aw status` does not call it a difference from your settings, and a repair keeps it - each part
+of it the repair does not give. A run that stopped before the VM was provisioned - a disk Proxmox refused, a start
+the node had no memory for, Ctrl-C - recorded no size of its own: run `aw deploy` for it again with its size, or without one for your
 settings' size.
 
 A VM that exists is never resized. Given a size it does not have, the run refuses it, before anything about it
@@ -216,8 +216,11 @@ Every run converges: `aw deploy --only configure` can be re-run at any time to p
 unless `github_projects_update_existing: true`. Hardware and cloud-init settings are applied when the VM is
 created; to apply them again, repair the VMs for one run with `--set proxmox_vm_force_update=true`, a value no file
 keeps. That re-applies the settings to every VM the run covers, keeps each one's size as it was created, and starts
-each one, shut down or not - so narrow it with names (`aw deploy alpha --set proxmox_vm_force_update=true`). Where its
-cloud-init settings change, the VM's next boot makes new SSH host keys.
+each one, shut down or not - so narrow it with names (`aw deploy alpha --set proxmox_vm_force_update=true`). A repair
+keeps the SSH host keys of a VM whose first deploy finished: every configure has cloud-init keep them over a later
+cloud-init instance (`ssh_deletekeys: false`), so a new one its changed settings start makes no new keys. Only a VM
+that never finished its first deploy may come back from a repair with new keys, which the product then refuses
+([What the VM trusts](what-the-vm-trusts.md)).
 
 Otherwise a VM you have shut down stays shut down when you re-run `aw deploy` or `aw deploy --only provision`: it is
 reported as stopped and left, and the other VMs carry on. Start it in the Proxmox UI first, or give `--start` to have
@@ -263,7 +266,7 @@ aw deploy alpha                     # in one terminal
 aw deploy beta --only configure     # in another, side by side
 ```
 
-Each changing command takes three more options:
+`deploy`, `code`, `login`, `destroy` and `init` each take three more options (`aw install` takes `--detach` alone):
 
 - **`--detach`** starts the run in a session of its own and says its job's ID once it is under way, with the
   `aw logs <job> --follow` and `aw cancel <job>` lines; the run goes on after the terminal closes, for at most

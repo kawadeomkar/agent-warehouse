@@ -60,7 +60,7 @@ A template of yours also needs, on Proxmox:
 - A cloud-init drive, the guest agent enabled, and `net0` (or set `proxmox_nic`).
 - Its boot disk on `scsi0`, or `proxmox_vm_disk` set to the one it has, such as `virtio0`.
 - A CPU type with AVX2, such as `host`: without it, Claude Code hangs, and Proxmox's defaults lack it.
-- No cloud-init user set on the template. A clone would inherit it and pass for a configured VM.
+- No cloud-init user set on the template: a deploy refuses one that has it, naming the `qm set` line that removes it.
 
 ## Each thing is checked first
 

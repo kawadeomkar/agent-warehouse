@@ -32,7 +32,12 @@ and the [security model](../architecture/security-model.md) is how each is enfor
   holds and the VM cannot change, never under its address, and kept in the fleet's vault too, so that a second
   computer with the fleet's folder holds it. That first connection trusts whatever answers at the address the VM's
   guest agent reported, on your network. Every later connection - the product's, your editor's and your own `ssh
-  alpha` through its alias - is held to that key strictly; a key that changes is refused, and replacing it is yours.
+  alpha` through its alias - is held to that key strictly; a key that changes is refused, and replacing it is yours. Every configure has
+  cloud-init keep the VM's host keys over a later cloud-init instance (a repair, a rename, its cloud-init settings
+  changed in Proxmox), so a VM whose first deploy finished keeps the key it was pinned with: a changed key there means
+  another machine answers at its address, or another VM has its identity (a backup restored without `--unique`), and
+  is to be looked into before you replace it. Only a VM that never finished its first deploy may come back with new
+  keys.
 - Each program the product runs on a VM, the helper that reads what the VM holds and writes what a run carries, is
   sent over SSH on the program's standard input at each run and never installed: nothing of the product's stays on
   the VM to be changed between runs, and what the VM answers is read with bounds, as the VM's word.
