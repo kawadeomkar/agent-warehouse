@@ -27,10 +27,10 @@ from pathlib import Path
 
 import harness
 import pytest
-from aw_kit import AW, _run, environment, nested_aw, run_aw
+from aw_kit import AW, SWAPPED, _run, environment, nested_aw, run_aw
 from aw_machine import SSH_FOLDER, Machine, layer1_host, machine, ssh_stand_in
 from live_kit import ESCAPES
-from test_aw_adopt import MARKED, OWNER, _play, _three, made, worker_fleet  # noqa: F401
+from test_aw_adopt import OWNER, _play, _three, made, worker_fleet  # noqa: F401
 from test_aw_adopt import _given as _adopt_given
 from test_aw_adopt import _listed as _adopt_listed
 from test_aw_adopt import _no_terminal as _adopt_deploy
@@ -61,8 +61,8 @@ PROXMOX = (
     "address", "host", "token_user", "token_id", "token_secret_file", "storage", "bridge", "certificate", "pool",
     "print_commands",
 )  # fmt: skip
-# MARKED, and init_machines' sudo the stand-in's, which refuses one named by its path.
-HOSTLESS = MARKED.replace(
+# aw_kit's SWAPPED, its markers the test's, and init_machines' sudo the stand-in's, which refuses one named by its path.
+HOSTLESS = SWAPPED.replace(
     "sys.argv = sys.argv[2:]\n",
     "from claude_vm.engine import init_machines\n\ninit_machines.BECOME = 'sudo'\nsys.argv = sys.argv[2:]\n",
 )
@@ -111,7 +111,8 @@ def test_the_line_of_each_marker_read(monkeypatch) -> None:
         f" fleet is {FLEET}"
     )
     assert said["theirs"].fix == (
-        "to take it into this fleet, run aw deploy theirs at a terminal and type theirs when it asks"
+        f"a machine is in one fleet at a time, so taking it takes it from fleet {OTHER}: to take it into this fleet,"
+        " run aw deploy theirs at a terminal and type theirs when it asks"
     )
     assert said["odd"].text == f"odd: its marker cannot be read (permission); this fleet is {FLEET}"
     assert said["dir"].fix == "" and "a directory stands where its marker goes" in said["dir"].text
@@ -263,7 +264,7 @@ def _given(stood: dict[str, Machine], play: Path) -> dict[str, object]:
     return {
         "play": str(play),
         "connections": {identity: layer1_host(one) for identity, one in keyed.items()},
-        "roots": {identity: [str(one.directory / "slash"), *OWNER] for identity, one in keyed.items()},
+        "markers": {identity: [str(one.directory / "slash"), *OWNER] for identity, one in keyed.items()},
     }
 
 
@@ -317,7 +318,7 @@ def test_status_reads_and_login_refuses_a_machine_of_a_fleet_with_no_host(fake) 
     said = " ".join((ran.stdout + ran.stderr).split())
     # A listed machine's sign-ins are J10's: until then login refuses it, here as in a fleet with a host.
     assert ran.returncode == EXITS["refused"] and "the fleet has no host" not in said, said
-    assert "error: pi is a machine machines.yml lists, and login reaches the fleet's VMs alone until" in said, said
+    assert "error: pi is a machine machines.yml lists, and login reaches the fleet's VMs alone:" in said, said
     assert len(fake.calls()) == sent
 
 
