@@ -20,14 +20,15 @@ today's play's, its entry `system`'s alone: `ENTRY`), with where its value comes
   it, so that where none is set the role's own default applies where the role runs, those it works out from the
   machine's facts among them (`dev_tools_docker_manage_service`, `dev_tools_deb_arch`).
 
-`INTERNALS` names the role variables handed a fixed value, each with why: `common_user_password`, empty (review R2,
-L-3). Today it is made from the vault's `vault_vm_password` and matters only where `common_user_passwordless_sudo` is
-false, which guest/system.py refuses until F24 hands the password to Ansible's own become-password file on a pipe; no
-secret is ever in the variables file (guest/variables.py). F24 changes this line. `PLAY` is the play's own variable,
+`INTERNALS` names the role variables the engine hands the play itself, never by its variables, each with why:
+`common_user_password`, the VMs' password from the fleet's store (D7's `vm_password`), which layer 1 puts in the
+inventory as the run's own lookup beside `ansible_become_password` where the run holds one (guest/layer1.py's `ASKED`),
+so that no secret is ever in the variables file (guest/variables.py) and the role's default, empty, stands where it
+holds none. `PLAY` is the play's own variable,
 which its opening tasks read under any part: `configure_wait_for_cloud_init`, its row's value. `NAMES` is every name of
-the three, the one list of the names the system play's variables may hold: guest/system.py's `variables` writes no other
-and layer1.run's hold of the file takes no other, since an extra variable would outrank the play's own check, a register
-or a role's internal of any other name for every task.
+the play's own and the table's, the one list of the names the system play's variables may hold: guest/system.py's
+`variables` writes no other and layer1.run's hold of the file takes no other, since an extra variable would outrank the
+play's own check, a register, a role's internal or the inventory's lookup of any other name for every task.
 
 `role_variables(settings, target, parts, profile={})` returns the play's variables for one machine, the document
 guest/system.py's `variables` writes: `settings` is fleet/overrides.py's `resolve` for the machine's run (each name's
@@ -82,10 +83,9 @@ class Source:
 
 @dataclass(frozen=True)
 class Internal:
-    """A role variable handed a fixed value: the role whose it is, the value, and why."""
+    """A role variable the engine hands the play itself: the role whose it is, and why."""
 
     role: str
-    value: object
     why: str
 
 
@@ -175,14 +175,13 @@ ENTRY: Mapping[str, str] = MappingProxyType({"tailscale": "system"})
 # The parts of the play, each a role of it, in its order.
 PARTS = tuple(TABLE)
 
-# The role variables handed a fixed value, each with why.
+# The role variables the engine hands the play itself, never by its variables, each with why.
 INTERNALS: Mapping[str, Internal] = MappingProxyType(
     {
         "common_user_password": Internal(
             "common",
-            "",
-            "the password sudo asks for with passwordless sudo off, which the engine refuses until F24 hands it to"
-            " Ansible's become-password file on a pipe: no secret is ever in the play's variables",
+            "the password sudo asks for with passwordless sudo off, the VMs' password (vm_password) of the fleet's"
+            " store, which the play asks the run for (F24): no secret is ever in the play's variables",
         ),
     }
 )
@@ -190,11 +189,11 @@ INTERNALS: Mapping[str, Internal] = MappingProxyType(
 # The play's own variables, which its opening tasks read under any part.
 PLAY: Mapping[str, Source] = MappingProxyType({"configure_wait_for_cloud_init": _row("configure_wait_for_cloud_init")})
 
-# Every name the system play's variables may hold, and no other: the play's own, each role variable of the table and
-# each internal, the one list, written here once. guest/system.py's `variables` and layer1.run's hold refuse any other
+# Every name the system play's variables may hold, and no other: the play's own and each role variable of the table,
+# the one list, written here once. guest/system.py's `variables` and layer1.run's hold refuse any other
 # name: an extra variable outranks a play's vars, a task's vars, a set_fact and a register for every task, so a name of
 # the play's own check, of a register or of a role's internals would turn them off.
-NAMES: frozenset[str] = frozenset({*PLAY, *INTERNALS, *(name for role in TABLE.values() for name in role)})
+NAMES: frozenset[str] = frozenset({*PLAY, *(name for role in TABLE.values() for name in role)})
 
 
 class Refused(ValueError):
@@ -257,7 +256,10 @@ def _laid() -> frozenset[str]:
     """The names a profile may lay: each setting the play's variables are made from, and each option of its roles."""
     sources = [*PLAY.values(), *(source for role in TABLE.values() for source in role.values())]
     options = {name for role in TABLE.values() for name, source in role.items() if source.kind == OPTION}
-    return frozenset({source.setting for source in sources if source.kind in (SETTING, CHOSEN)} | options)
+    return frozenset(
+        {source.setting for source in sources if source.kind in (SETTING, CHOSEN) and source.setting is not None}
+        | options
+    )
 
 
 def _profile(profile: object) -> Mapping[str, object]:
@@ -279,7 +281,7 @@ def role_variables(
     profile: Mapping[str, object] = MappingProxyType({}),
 ) -> dict[str, object]:
     """The play's variables for the machine named target: its own, then each variable of the roles of parts, as TABLE
-    and INTERNALS make them from settings (fleet/overrides.py's resolve), profile laid where the person set nothing.
+    makes them from settings (fleet/overrides.py's resolve), profile laid where the person set nothing.
     Each value a copy; Refused, before anything is made, as the module says."""
     held = _settings(settings)
     name = _target(target)
@@ -310,7 +312,4 @@ def role_variables(
                 made[variable] = held[variable].value
             elif variable in laid:
                 made[variable] = laid[variable]
-        for variable, internal in INTERNALS.items():
-            if internal.role == role:
-                made[variable] = internal.value
     return copy.deepcopy(made)

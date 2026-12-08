@@ -436,7 +436,7 @@ def tree_size(path, held=False):
     total = 0
     if os.path.islink(path):
         return total
-    for root, _dirs, files in os.walk(path):
+    for root, _, files in os.walk(path):
         for name in files:
             try:
                 stat = os.lstat(os.path.join(root, name))

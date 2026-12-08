@@ -125,8 +125,9 @@ makes and `fleet/overrides.py`'s `typed` makes of every value a file or `--set` 
 name and never says it. A proxy that needs them is given as `HTTPS_PROXY` in the environment, read at `environment`,
 whose user and password the transport holds as a `Secret`. Of `urllib.request` it calls only the readers that take what
 they read as an argument (`proxy_bypass_environment`) or read the system's settings (macOS's `getproxies_macosx_sysconf`
-and `proxy_bypass_macosx_sysconf`). It never calls `getproxies` or `proxy_bypass` themselves, which read the process's
-own environment, and it never uses an opener.
+and `proxy_bypass_macosx_sysconf`), which typeshed does not declare, so each call's line silences Pyrefly's
+`missing-attribute` alone. It never calls `getproxies` or `proxy_bypass` themselves, which read the process's own
+environment, and it never uses an opener.
 
 `tests/unit/test_aw_transport.py` runs the transport against TLS servers it starts on loopback, with the certificates
 `tests/unit/pki.py` makes, and against a stand-in CONNECT proxy, which also refuses a tunnel, or drips its answer to the

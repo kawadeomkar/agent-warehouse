@@ -3,9 +3,9 @@
 
 aw status's entry (cli/status.py) hands `Pool` to today's engine (lib/claude_vm/status/engine.py's run) as the reader of
 the fleet, beside status_inputs' loader, as that engine's `Tagged` is today's: so tools/status keeps reading its
-tag-discovered fleet, and prints what it prints today. The engine's GET-only client makes every read (GETs, no redirect
-followed), and the model's functions make the report as they stand; what this reader says beyond them is a function of
-its own, added beside the old output, never a change to an old function's text.
+tag-discovered fleet, and prints what it prints today. Every read is a GET of the host's own client (`ask`,
+pve/client.py), and the model's functions make the report as they stand; what this reader says beyond them is a
+function of its own, added beside the old output, never a change to an old function's text.
 
 **What is the fleet's.** The pool's members (GET /pools?poolid=, type qemu), each one's configuration read once, before
 the VMs are drawn, and judged by pve/ownership.py's one rule (`Member.read`, `refusal`), with the other members that
@@ -15,22 +15,26 @@ fixed sentence (this reader reads no tag), with the destroy line that deletes it
 other in the rule's own sentence. A member whose configuration the token may not read is said as not read, never as
 failed. A member on a node that is down cannot be read, so it is never judged and never a VM of the report: one line
 says so. Every other member's configuration is read, a template's too, and the twins are found among them all by
-pve/ownership.py's twins, the engine's rule. A template is never a VM of the report.
+pve/ownership.py's twins, the engine's rule. A template is never a VM of the report, nor a golden image's build VM.
 
 **The record** gives what today's tags gave: whether its first deploy finished (its stage), its own list of
 repositories, whether it joined the tailnet before, and whether it was made with a size of its own (engine/record.py's
-`Record.sized`), against which its size is never drift. Drift is the three kinds the design names: an observed
-difference (today's), a deep diff (deploy --check's, card G20), and an unapplied change, whose digests differ, shown as
-"not known" while the record keeps no digest to compare (card F28). The template is judged by pve/template.py's
-`judge`, on the engine's record, never today's notes line.
+`Record.sized`), against which its size is never drift; and its mark that an agent's run made it, each JSON row's
+made_by_agent, which the agents' server counts against agents_vm_cap (cli/mcp_runs.py). Drift is the three kinds the
+design names: an observed difference (today's), a deep diff (deploy --check's, card G20), and an unapplied change, whose
+digests differ (the record's against guest/desired.py's of the settings and code now, `desired` given), said with
+the line that applies it, and "not known" while the record keeps no digest to compare (card F28). The template is
+judged by pve/template.py's `judge`, on the engine's record, never today's notes line.
 
 **Lines.** Every command a line names says aw: the model's and Tailscale's through the program they are given, and
 each of this module's through the printer (schema/printer.py), a whole line or a sentence `said` writes. New lines: a
-member not this fleet's; a VM whose record names a job this computer has no record of, which a run on another computer
-left; a job of this computer's that ended without its outcome (lost); a VM this computer has filed no host key for,
-whose SSH sections are not read, since status takes none, and which the first run that reaches it from here files; the
-node's other VMs not read under proxmox_audit_scope: pool. A storage's figure of its disks says what it counts where it
-counts less than every VM's.
+member not this fleet's; a VM whose record names another computer's run, a run from <computer> since <time> (card
+G22), or a job alone this computer has no record of, which a run on another computer left; a job of this computer's
+that ended without its outcome (lost); a VM this computer has filed no host key for, whose SSH sections are not read,
+since status takes none, and which the first run that reaches it from here files, or, where its record says one was
+filed before, the line that computer's file holds; the pool's mark where it refuses this computer's changes
+(fleet/mark.py's one rule); the node's other VMs not read under proxmox_audit_scope: pool. A storage's figure of its
+disks says what it counts where it counts less than every VM's.
 
 **The other VMs' disks.** Under proxmox_audit_scope: node a storage lists a VM's disk only where the token holds
 VM.Config.Disk on it, which the grant on /vms (VM.Audit) does not give: so of each VM outside the pool its configuration
@@ -39,32 +43,46 @@ for, and of it only each disk's storage and size are kept, made an entry of that
 counts the storage's figure as it does today. The figure is then a floor: an unused disk names no size, and a volume no
 configuration names (a deleted VM's, a snapshot's state) is never seen. Under pool they are not read at all.
 
-It writes nothing: the engine writes its cache, the run's log and ssh's sockets. Standard library, pve/, runs/job.py,
-schema/, ssh/hostkeys.py and today's text.py: none of claude_vm.engine, today's status, pydantic, Ansible
-or the MCP SDK (card G15's boundary, tests/unit/test_aw_cli_imports.py).
+It writes nothing: the engine writes its cache, the run's log and ssh's sockets. Standard library, pve/, the fleet's
+mark and record, the transport's error, runs/job.py, runs/computer.py's read, schema/, ssh/hostkeys.py and today's
+text.py: none of claude_vm.engine, today's status, pydantic, Ansible or the MCP SDK (card G15's boundary,
+tests/unit/test_aw_cli_imports.py).
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+import urllib.parse
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Final
 
+from claude_vm.fleet import mark
+from claude_vm.fleet.record import FleetRecord
 from claude_vm.pve import answers, ownership, template
+from claude_vm.pve import client as pve
 from claude_vm.pve import record as block
+from claude_vm.runs import computer
 from claude_vm.runs import job as jobs
 from claude_vm.schema import printer
-from claude_vm.schema.patterns import full
 from claude_vm.schema.words import Line
 from claude_vm.ssh import hostkeys
 from claude_vm.text import one_line
+from claude_vm.vendors.transport import TransportError
 
 # The levels of an item, worst first, and the exit each gives, as today's model ranks them (status/model.py's LEVELS and
 # status_report's exit): held equal by tests/unit/test_aw_status_pool.py.
 LEVELS: Final = ("unread", "problem", "todo")
 EXIT_OF: Final = {"unread": 2, "problem": 1}
+GET_SECONDS: Final = 10.0
+# §16.3
+CERTIFICATE_WAYS: Final = {
+    **dict.fromkeys(pve.MISNAMED, "proxmox_misnamed"),
+    pve.EXPIRED: "proxmox_expired",
+    pve.NOT_YET_VALID: "proxmox_clock",
+}
 # A VM's disks in its configuration: each bus's numbered slots, and the EFI and TPM disks.
 DISK_KEY: Final = re.compile(r"(?:scsi|virtio|sata|ide)[0-9]+|efidisk0|tpmstate0")
 # A disk's storage and size in its configuration's value (local-lvm:vm-9013-disk-0,size=32G): its volume's storage, the
@@ -76,19 +94,24 @@ COUNTING: Final = frozenset({"storage", "capacity"})
 # The key the document gains beside today's read_at and now: a control VM's age of what it shows, here the run's own
 # time, since nothing is older than the run.
 KNOWN_AT: Final = "known_at"
-# What a VM's row says of an unapplied change while its record keeps no digest of what it converged to (card F28).
+# What a VM's row says of an unapplied change: none, one, or not known while its record keeps no digest (card F28).
 NOT_KNOWN: Final = "not known"
+UNAPPLIED: Final = ("no", "yes")
+CHANGED_SINCE: Final = (
+    "the settings or layer 1's code changed since {name} last converged, so its system layer is not what they make it:"
+    " the line beside this converges it"
+)
 # What a storage's figure counts, where it counts less than every VM's.
 FLOOR: Final = "a floor: the VMs outside the pool are counted by their configurations, so a disk none names is not"
 POOL_ALONE: Final = "its disks' figure counts the pool's guests alone (proxmox_audit_scope: pool)"
-NOTHING: Final = {"count": 0, "vcpus": 0, "mem": 0, "running": 0, "nodes": []}
+NOTHING: Final[dict[str, object]] = {"count": 0, "vcpus": 0, "mem": 0, "running": 0, "nodes": []}
 
 
 @dataclass
 class _Read:
     """What was read of one member: its entry, its record's fields where the rule passed it, and why not."""
 
-    entry: dict
+    entry: dict[str, Any]
     fields: Mapping[str, Any] = field(default_factory=dict)
     refused: str = ""
 
@@ -97,9 +120,16 @@ def _plain(text: object, limit: int = 120) -> str:
     return one_line(str(text or ""), limit)
 
 
-def _item(level: str, vm: str, text: str, command: str = "") -> dict:
+def _item(level: str, vm: str, text: str, command: str = "") -> dict[str, str]:
     """An item of the report's attention, in the model's shape (status/model.py's _item)."""
     return {"level": level, "vm": vm, "source": "status", "subject": vm, "text": text, "command": command}
+
+
+def _json(value: Any) -> Any:
+    """A read's frozen data as JSON gives it, which the engine and the model read: dicts and lists."""
+    if isinstance(value, Mapping):
+        return {key: _json(one) for key, one in value.items()}
+    return [_json(one) for one in value] if isinstance(value, tuple) else value
 
 
 def _data(result: Mapping[str, Any]) -> Any:
@@ -120,7 +150,7 @@ def disks(config: Mapping[str, Any]) -> list[tuple[str, int]]:
     return found
 
 
-def _not_templates(entries: Sequence[dict]) -> list[dict]:
+def _not_templates(entries: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     """The entries that are no template, as today's not_templates has it."""
     return [entry for entry in entries if not int(entry.get("template") or 0)]
 
@@ -130,6 +160,8 @@ class Pool:
     cli/status_inputs.py's load gives under "pool"."""
 
     def __init__(self, given: Mapping[str, Any]) -> None:
+        self.client: pve.Proxmox = given["client"]
+        self.ours: FleetRecord | None = given["fleet"]
         self.pool = str(given["pool"])
         self.scope = str(given["scope"])
         self.base: template.Base = given["base"]
@@ -137,17 +169,42 @@ class Pool:
         self.custom = bool(given["custom"])
         self.known_hosts = str(given["known_hosts"])
         self.jobs = str(given["jobs"])
+        self.vault_keys: frozenset[str] = given["vault_keys"]
         self.host = str(given["host"])
         self.host_flag = str(given["host_flag"])
+        self.desired: Callable[[str], str] | None = given.get("desired")
         self.read: dict[int, _Read] = {}
-        self.configs: dict[int, dict] = {}
-        self.listing: list[dict] = []
+        self.configs: dict[int, dict[str, Any]] = {}
+        self.listing: list[dict[str, Any]] = []
         self.members_of: set[int] = set()
-        self.said: list[dict] = []
+        self.said: list[dict[str, str]] = []
         self.counted_outside = False
 
+    def sends(self) -> Callable[[str], dict[str, Any]]:
+        return self.ask
+
+    def ask(self, path: str) -> dict[str, Any]:
+        """GET path, its query with it, by the host's client: the result's status and JSON, or why there is none (msg);
+        and where nothing of the host can be read for it, that reason whole (unread) and its way's key (way)."""
+        where, _, query = path.partition("?")
+        try:
+            found = self.client.read(where, dict(urllib.parse.parse_qsl(query)), deadline=GET_SECONDS)
+        except pve.Denied as error:
+            return {"status": error.status, "msg": f"HTTP Error {error.status}"}
+        except pve.Refused as error:
+            return {"status": error.status, "msg": f"HTTP Error {error.status}: {error.reason}"}
+        except pve.Unverified as error:
+            way = CERTIFICATE_WAYS.get(error.code, "proxmox_certificate")
+            why = f"Proxmox's certificate did not verify: {error.reason}"
+            return {"msg": error.reason, "unread": why, "way": way}
+        except pve.TooOld as error:
+            return {"msg": str(error), "unread": str(error), "way": ""}
+        except (pve.ProxmoxError, TransportError, ValueError) as error:
+            return {"msg": _plain(error, 400)}
+        return {"status": 200, "json": {"data": _json(found.data)}}
+
     # --- which VMs are the fleet's -------------------------------------------------------------------------------
-    def members(self, run: Any, api: Any, data: Sequence[Any], waited: Any) -> list[dict] | None:
+    def members(self, run: Any, api: Any, data: Sequence[Any], waited: Any) -> list[dict[str, Any]] | None:
         """The pool's members the one rule passes, each as the listing has it; each it refuses said. None, said by
         run.unread, where the pool's members cannot be read."""
         self.listing = [one for one in data if isinstance(one, dict)]
@@ -164,10 +221,17 @@ class Pool:
                 ),
             )
             return None
-        members = [one for one in pool["members"] if isinstance(one, dict) and one.get("type", "qemu") == "qemu"]
-        self.members_of = {one.get("vmid") for one in members}
+        refused = mark.refusal(str(pool.get("comment") or ""), self.ours) if self.ours else None
+        if refused:
+            self.said.append(_item("problem", "proxmox", _plain(refused.removeprefix("error: "), 400)))
+        members = {
+            key: one
+            for one in pool["members"]
+            if isinstance(one, dict) and one.get("type", "qemu") == "qemu" and isinstance(key := one.get("vmid"), int)
+        }
+        self.members_of = set(members)
         by_vmid = {one.get("vmid"): one for one in self.listing}
-        entries = {one.get("vmid"): {**one, **by_vmid.get(one.get("vmid"), {})} for one in members}
+        entries = {key: {**one, **by_vmid.get(key, {})} for key, one in members.items()}
         # A member on a node that is down cannot be read, so it is never judged, and is never a VM of the report: one
         # line says so. Every other member's configuration is read, a template's too, so that the twins are found among
         # them all as the engine finds them (pve/ownership.py's twins); a template is never a VM of the report.
@@ -220,6 +284,8 @@ class Pool:
             if entry.get("template") or config.template:
                 continue
             member = ownership.Member.read(config, twins=twins.get(vmid, ()))
+            if ownership.image_vm(member):
+                continue
             why = ownership.refusal(member)
             if why:
                 self.said.append(self._not_ours(entry, member, why))
@@ -228,7 +294,7 @@ class Pool:
             owned.append(entry)
         return _not_templates(sorted(owned, key=lambda one: one.get("vmid") or 0))
 
-    def _not_ours(self, entry: Mapping[str, Any], member: ownership.Member, why: str) -> dict:
+    def _not_ours(self, entry: Mapping[str, Any], member: ownership.Member, why: str) -> dict[str, str]:
         """The line of a member the rule refuses: one with no record in a fixed sentence and the line that deletes it,
         any other in the rule's own words."""
         name = _plain(entry.get("name") or f"VMID {member.vmid}")
@@ -249,15 +315,15 @@ class Pool:
         )
         return _item("todo", name, f"{text}; the line beside this deletes it all the same", deletes)
 
-    def ready(self, item: Mapping[str, Any]) -> Future | None:
+    def ready(self, item: Mapping[str, Any]) -> Future[dict[str, Any]] | None:
         """A VM's configuration this reader read already, as a finished future in the engine's shape."""
         if item.get("kind") != "config" or item.get("vmid") not in self.configs:
             return None
-        done: Future = Future()
+        done: Future[dict[str, Any]] = Future()
         done.set_result({**self.configs[item["vmid"]], "item": item})
         return done
 
-    def later(self, run: Any, requested: Sequence[Mapping[str, Any]]) -> list[dict]:
+    def later(self, run: Any, requested: Sequence[Mapping[str, Any]]) -> list[dict[str, object]]:
         """Under proxmox_audit_scope: node, where a section counts them, each VM outside the pool's configuration, its
         disks' storages and sizes being all that is kept of it (contents)."""
         if self.scope != "node" or not COUNTING & set(run.sections):
@@ -276,10 +342,12 @@ class Pool:
             and one.get("status", "unknown") != "unknown"
         ]
 
-    def contents(self, run: Any, contents: list[dict], results: Sequence[Mapping[str, Any]]) -> list[dict]:
+    def contents(
+        self, run: Any, contents: list[dict[str, Any]], results: Sequence[Mapping[str, Any]]
+    ) -> list[dict[str, Any]]:
         """Each storage's disks, with each VM outside the pool's that the storage did not list, made from its
         configuration: a volume of that storage, its VMID and its size, and nothing else."""
-        outside: dict[tuple[str, str], list[dict]] = {}
+        outside: dict[tuple[str, str], list[dict[str, object]]] = {}
         for result in results:
             item = result.get("item") if isinstance(result, Mapping) else None
             if not isinstance(item, Mapping) or item.get("kind") != "outside" or result.get("status") != 200:
@@ -306,39 +374,50 @@ class Pool:
 
     # --- what a VM is -----------------------------------------------------------------------------------------------
     def _fields(self, entry: Mapping[str, Any]) -> Mapping[str, Any]:
-        found = self.read.get(entry.get("vmid"))  # type: ignore[arg-type]
+        number = entry.get("vmid")
+        found = self.read.get(number) if isinstance(number, int) else None
         return found.fields if found else {}
 
     def joined(self, run: Any, entry: Mapping[str, Any]) -> bool:
         """Whether the VM joined the tailnet before: its record's joined names tailscale."""
         return "tailscale" in tuple(self._fields(entry).get("joined") or ())
 
+    def _keyed(self, name: str) -> bool:
+        """Whether the record of the VM called name says its host key was filed, on any computer."""
+        return any(one.entry.get("name") == name and one.fields.get("keyed") for one in self.read.values())
+
     def unkeyed(self, run: Any, name: str, how: Mapping[str, Any], key_alias: str) -> tuple[str, str]:
         """Why the VM's SSH sections are not read, and the way on, where this computer has filed no host key for it:
-        status takes none, so it is not dialled."""
+        status takes none, so it is not dialled; where the known-hosts file cannot be read, that, with no way on."""
         known = str(how.get("known_hosts") or self.known_hosts)
         try:
             filed = bool(key_alias) and bool(hostkeys.kept(known, key_alias))
-        except (OSError, ValueError):
-            filed = False
+        except hostkeys.Refused as refused:
+            return f"{one_line(str(refused), None)}, so its SSH sections are not read", ""
         if filed:
             return "", ""
         # The way on is the printer's whole line, since a sentence around it would be cut where a report's fields are.
         files = printer.line("deploy", {"names": [name], "only": "provision"}, refused=False, host_flag=self.host_flag)
+        if self._keyed(name) and key_alias not in self.vault_keys:
+            return (
+                "its host key, filed before, is neither here nor in the fleet's vault, and no run takes one again",
+                f"on the computer that made it, {files}; then copy the fleet's folder here in place of this one",
+            )
         return (
             f"no host key of {_plain(name)} is filed here and status takes none, so its SSH sections are not read; the"
             " line beside this, the first run from here that reaches it, files it",
             files,
         )
 
-    def wanted(self, run: Any, vm_settings: Mapping[str, Any], entry: Mapping[str, Any], config: Any) -> dict:
-        """What the settings ask of the VM, its size its own where its record says it was made with one."""
+    def wanted(self, run: Any, vm_settings: Mapping[str, Any], entry: Mapping[str, Any], config: Any) -> dict[str, Any]:
+        """What the settings ask of the VM, its size its own where its record says it was made with one; never its disk,
+        which no repair resizes (engine/create.py)."""
         fields = self._fields(entry)
         sized = any(fields.get(part) for part in ("cores", "memory", "disk"))
-        return {**vm_settings["drift"], "sized": sized}
+        return {**{key: one for key, one in vm_settings["drift"].items() if key != "disk"}, "sized": sized}
 
     # --- the fleet and the report --------------------------------------------------------------------------------
-    def fleet(self, run: Any, fleet: dict, results: Sequence[Mapping[str, Any]]) -> dict:
+    def fleet(self, run: Any, fleet: dict[str, Any], results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         """The fleet as the model made it, each VM's row from its record: its first deploy, its own repositories and
         its unapplied change; nothing outside the pool said as outside it, since it is the pool that is read; under
         proxmox_audit_scope: pool, the other VMs present and empty; each storage's figure said where it counts less;
@@ -354,10 +433,11 @@ class Pool:
                 row["unfinished"] = fields.get("stage") != "finished"
                 repositories = fields.get("repositories")
                 row["own_repos"] = list(repositories) if repositories is not None else None
-            row["unapplied"] = NOT_KNOWN
+                row["made_by_agent"] = fields.get("made_by_agent") == block.YES
+            row["unapplied"] = self._unapplied(str(row.get("name") or ""), str(fields.get("converged") or ""))
             rows.append(row)
         fleet["vms"] = rows
-        fleet["pool_outside"], fleet["pool_read"] = [], True
+        fleet["pool_outside"], fleet["pool_read"] = list[dict[str, object]](), True
         counted = POOL_ALONE if self.scope == "pool" else FLOOR if self.counted_outside else ""
         if self.scope == "pool":
             fleet["others"] = dict(NOTHING)
@@ -367,7 +447,22 @@ class Pool:
             fleet["template"] = self._template(run, dict(fleet.get("template") or {}), results)
         return fleet
 
-    def _template(self, run: Any, shown: dict, results: Sequence[Mapping[str, Any]]) -> dict:
+    def _unapplied(self, name: str, converged: str) -> str:
+        """Whether the VM named name has a change to apply: its record's digest against the settings' and code's now
+        (guest/desired.py's), said with the line that applies it; not known where either is not known."""
+        if not name or not converged or self.desired is None:
+            return NOT_KNOWN
+        try:
+            wanted = self.desired(name)
+        except (ValueError, OSError):
+            return NOT_KNOWN
+        if wanted == converged:
+            return UNAPPLIED[0]
+        line = printer.line("deploy", {"names": [name], "only": "configure"}, refused=False, host_flag=self.host_flag)
+        self.said.append(_item("todo", name, CHANGED_SINCE.format(name=_plain(name)), line))
+        return UNAPPLIED[1]
+
+    def _template(self, run: Any, shown: dict[str, Any], results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         """The template's row, its drift pve/template.py's judgement of it on the engine's record: what differs, or
         nothing where it is as its settings would build it or is refused, which its own line says."""
         if shown.get("missing") or self.custom:
@@ -391,37 +486,38 @@ class Pool:
             self.said.append(_item("todo", "template", _plain(compared.said(), 400)))
         return shown
 
-    def _jobs(self, vms: Sequence[Mapping[str, Any]]) -> list[dict]:
-        """A line for each VM whose record names a job this computer has no record of, which a run on another computer
-        left, for each whose job here ended without saying how (lost), and for each whose record names a job that is
-        no job's ID (runs/job.py's pattern), which no logs line can name: anyone who may set the VM's notes writes
-        it."""
+    def _jobs(self, vms: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
+        """A line for each VM whose record names another computer's run (a run from <computer> since <time>, its job
+        line's: pve/record.py's claim), or a job alone that this computer has no record of, which a run on another
+        computer left; and for each whose job here ended without saying how (lost)."""
+        here_id = computer.read(Path(self.jobs).parent)
         items = []
         for vm in vms:
-            job = str(self._fields(vm).get("job") or "")
             name = str(vm.get("name") or "")
-            if not job or not name:
+            try:
+                held = block.claim(self._fields(vm).get("job"))
+            except ValueError:
                 continue
-            if not full("job_id", job):
-                text = f"its record names a job that is no job's ID ({_plain(job)}), so no run's logs can be named"
-                items.append(_item("problem", _plain(name), text))
+            if held is None or not name:
                 continue
+            job = held.job
             logs = Line("logs", {"job": job})
+            elsewhere = printer.said("{logs} on that computer says how it went", {"logs": logs})
+            if held.computer and held.computer_id != here_id:
+                text = f"{held.said()} is changing it (job {job}), or ended before it took its line away"
+                items.append(_item("todo", name, text, elsewhere))
+                continue
             try:
                 here = jobs.find(self.jobs, job)
                 state = jobs.state(here) if here is not None else None
             except (OSError, ValueError):
                 continue
-            if here is None:
-                items.append(
-                    _item(
-                        "todo",
-                        name,
-                        f"its record names job {job}, which a run on another computer left: that run may be changing"
-                        " it now, or ended before it took its line away",
-                        printer.said("{logs} on that computer says how it went", {"logs": logs}),
-                    )
+            if here is None and not held.computer:
+                text = (
+                    f"its record names job {job}, which a run on another computer left: that run may be changing it"
+                    " now, or ended before it took its line away"
                 )
+                items.append(_item("todo", name, text, elsewhere))
             elif state == "lost":
                 items.append(
                     _item(
@@ -433,7 +529,7 @@ class Pool:
                 )
         return items
 
-    def report(self, run: Any, report: dict) -> dict:
+    def report(self, run: Any, report: dict[str, Any]) -> dict[str, Any]:
         """The finished report, with this reader's lines beside the model's, ranked as the model ranks them, and the
         document's run time where a control VM gives an age."""
         report = dict(report)
@@ -463,7 +559,7 @@ class Pool:
         return report
 
 
-def ranked(items: Sequence[dict], vms: Sequence[Mapping[str, Any]]) -> list[dict]:
+def ranked(items: Sequence[Mapping[str, Any]], vms: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     """items once each and in the model's order: by level, worst first, then by the VM's place in the report."""
     seen: set[tuple[str, str, str]] = set()
     once = []

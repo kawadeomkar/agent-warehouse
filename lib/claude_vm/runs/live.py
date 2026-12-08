@@ -9,7 +9,9 @@ runs/view.py draws it, in one of three ways, decided once at its start:
   second for the spinner, the terminal's title saying where the run is; what is said above the region after each event
   (each report whole, each failure); and while it draws, standard error said above the region too, line by line, so
   that a line the run says there (runs/attached.py's `stopping` at a Ctrl-C, a warning) never lands inside it.
-- Where the stream is no terminal: what is said above, and a line as each step and stage ends (View.ended_lines).
+- Where the stream is no terminal: what is said above, and a line as each step and stage ends (View.ended_lines);
+  where it is the run's own text log, a detached run's, what is said above is not, nor under -v each event: each
+  event is there as its line already.
 - With any -v (cli/before.py's RunWords' verbosity): each event as one line, as it comes, and nothing drawn, as today
   any -v gives the stream.
 
@@ -66,7 +68,7 @@ import threading
 import time
 import weakref
 from collections.abc import Callable, Iterator, Mapping
-from typing import IO, Protocol
+from typing import IO, NoReturn, Protocol, override
 
 from claude_vm.runs import job as jobs
 from claude_vm.runs import model
@@ -94,6 +96,22 @@ QUIET_SECONDS = 10.0
 # The view of each job of this process's that has one, by the job's folder (as runs/job.py keys the jobs it holds), for
 # as long as the job hands it its events.
 _VIEWS: weakref.WeakValueDictionary[str, Live] = weakref.WeakValueDictionary()
+
+
+def _the_log(job: jobs.Job, stream: IO[str]) -> bool:
+    """Whether stream writes into the job's own text log, as a detached run's standard output does: each event is
+    there as its line already (runs/textlog.py), so the view says none of them again."""
+    from claude_vm.runs import textlog
+
+    log = textlog.of(job)
+    held = None if log is None else log.fd
+    if held is None:
+        return False
+    try:
+        mine, its = os.fstat(stream.fileno()), os.fstat(held)
+    except (OSError, ValueError, AttributeError, io.UnsupportedOperation):
+        return False
+    return (mine.st_dev, mine.st_ino) == (its.st_dev, its.st_ino)
 
 
 def _key(job: jobs.Job) -> str:
@@ -135,7 +153,16 @@ class Display:
         self._errors = errors
         self._gone: list[IO[str]] = []
 
-    def display(self, msg, color=None, stderr=False, screen_only=False, log_only=False, newline=True, caplevel=None):
+    def display(
+        self,
+        msg: str,
+        color: str | None = None,
+        stderr: bool = False,
+        screen_only: bool = False,
+        log_only: bool = False,
+        newline: bool = True,
+        caplevel: int | None = None,
+    ) -> None:
         if log_only:
             return
         out = self._errors if stderr else self._stream
@@ -149,7 +176,7 @@ class Display:
             if isinstance(error, BrokenPipeError):
                 _to_null(out)
 
-    def prompt_until(self, *args, **kwargs):
+    def prompt_until(self, *args: object, **kwargs: object) -> NoReturn:
         raise RuntimeError("a run asks its questions through runs/ask.py, which steps the region aside")
 
     do_var_prompt = prompt_until
@@ -170,18 +197,23 @@ class _Above(io.TextIOBase):
         self._partial = ""
 
     @property
-    def encoding(self):  # type: ignore[override]
+    @override
+    def encoding(self) -> str:  # §16.8  # pyrefly: ignore[bad-override]
         return getattr(self._real, "encoding", "utf-8")
 
+    @override
     def writable(self) -> bool:
         return True
 
+    @override
     def isatty(self) -> bool:
         return self._real.isatty()
 
+    @override
     def fileno(self) -> int:
         return self._real.fileno()
 
+    @override
     def write(self, text: str) -> int:
         with live_region.uninterrupted(), self._display._lock:
             lines = (self._partial + text).split("\n")
@@ -190,6 +222,7 @@ class _Above(io.TextIOBase):
                 self._said([(line, line) for line in lines])
         return len(text)
 
+    @override
     def flush(self) -> None:
         with contextlib.suppress(OSError, ValueError):
             self._real.flush()
@@ -260,8 +293,8 @@ class Live:
         if key in _VIEWS:
             raise RuntimeError(TWICE.format(job=job.id))
         record = job.read()
-        machines = record.get("machines") or []
-        making = record.get("making") or {}
+        machines = jobs.as_list(record.get("machines"))
+        making = jobs.as_mapping(record.get("making"))
         started = record.get("started")
         self.job = job
         self._stream = stream if stream is not None else sys.stdout
@@ -270,10 +303,10 @@ class Live:
         self._cancelled = cancelled
         named = dict(names or {})
         # A machine made by an earlier part of the run, joined, by its identity with its name (job.json's `names`).
-        named = {**{str(key): str(name) for key, name in dict(record.get("names") or {}).items()}, **named}
+        named = {**{str(key): str(name) for key, name in jobs.as_mapping(record.get("names")).items()}, **named}
         given = {str(machine): named.get(str(machine)) for machine in machines}
         # A machine the run is making with no identity yet, by its stand-in, with its name (job.json's `making`).
-        given.update({str(stand): str(name) for stand, name in dict(making).items()})
+        given.update({str(stand): str(name) for stand, name in making.items()})
         self.run = model.Run(declared, clock(), given)
         self.view = View(
             self.run,
@@ -284,6 +317,7 @@ class Live:
             check=check,
         )
         self.mode = STREAM if verbosity else LIVE if live_region.can_draw(self._stream) else LINES
+        self.into_log = _the_log(job, self._stream)
         self.display = Display(self._stream, self._errors)
         # The region, on the stream given (tui/live_region.py's Output would draw on sys.stdout): with no frame, where
         # the run is not drawn, it only wraps the display, which then prints as it is.
@@ -346,7 +380,8 @@ class Live:
 
     def _said_held(self) -> None:
         """What was kept while a question was up, said now, each line to its stream, in the order it came."""
-        held, self._held = self._held, []
+        held = self._held
+        self._held = []
         for coloured, plain, stderr in held:
             self._print([(coloured, plain)], stderr=stderr)
 
@@ -374,7 +409,7 @@ class Live:
             now = self._clock()
             self._look(now)
             name = self._name(event)
-            if self.mode == STREAM:
+            if self.mode == STREAM and not self.into_log:
                 line = streamed(event, name)
                 self._print([(line, line)])
             waited = self.run.waiting_for_you()
@@ -384,7 +419,7 @@ class Live:
                 said = f"{event.kind} {name or 'the run'}: {_text(event)}"
                 refused = REFUSED.format(event=one_line(said, None), error=one_line(str(error), None))
                 self._print([(refused, refused)], stderr=True)
-            if self.mode != STREAM:
+            if self.mode != STREAM and not self.into_log:
                 self._print(self.view.above(self._width(), self.color))
             ending = event.kind == "end" and event.machine is None
             if self.mode == LINES:

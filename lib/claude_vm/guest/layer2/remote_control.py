@@ -62,7 +62,8 @@ from claude_vm.ssh import runner
 # The settings this step reads, by name: the role's options passed through, each with the role's own default where
 # none is set (held equal to roles/claude_code/defaults/main.yml by tests/unit/test_aw_claude_settings.py), and the
 # rows; the vault's key is claude_settings.SECRET.
-OPTIONS = {"claude_code_install_method": "native", "claude_code_remote_control_service": "claude-remote-control"}
+SERVICE = "claude_code_remote_control_service"
+OPTIONS = {"claude_code_install_method": "native", SERVICE: "claude-remote-control"}
 ROWS = (
     "claude_code_remote_control",
     "claude_code_remote_control_name",
@@ -143,9 +144,14 @@ def remote_control_wanted(settings: Mapping[str, object]) -> bool:
     return settings.get("claude_code_remote_control") is True and claude_settings.api_key(settings) is None
 
 
-def blockers(on_disk: Mapping) -> list[str]:
+def unit(settings: Mapping[str, object]) -> str:
+    """The name of Remote Control's systemd unit: the setting SERVICE's where it is set, else the role's default."""
+    return str(settings.get(SERVICE) or OPTIONS[SERVICE])
+
+
+def blockers(on_disk: Mapping[str, object]) -> list[str]:
     """What in settings.json disables Remote Control, by name, as today's vars/main.yml lists it."""
-    env = on_disk.get("env") if isinstance(on_disk.get("env"), Mapping) else {}
+    env: Mapping[str, object] = given if isinstance(given := on_disk.get("env"), Mapping) else {}
     found = [name for name in env if name in BLOCKING_ENV]
     if "apiKeyHelper" in on_disk:
         found.append("apiKeyHelper")
@@ -159,7 +165,7 @@ def blockers(on_disk: Mapping) -> list[str]:
     return found
 
 
-def eligible(status: Mapping, blocked: list[str]) -> bool:
+def eligible(status: Mapping[str, object], blocked: list[str]) -> bool:
     """Whether Remote Control can start: signed in through claude.ai, no API key source of any kind, nothing in
     settings.json in the way."""
     return (
@@ -168,6 +174,47 @@ def eligible(status: Mapping, blocked: list[str]) -> bool:
         and not status.get("apiKeySource")
         and not blocked
     )
+
+
+async def auth(ctx: Context) -> tuple[str, Mapping[str, object]]:
+    """Claude Code's binary on ctx's machine as its account ("" where there is none) and what `claude auth status` said
+    of its login ({} where it said nothing readable), nothing changed. Failed where they could not be read."""
+    method = ctx.settings.get("claude_code_install_method", OPTIONS["claude_code_install_method"])
+    found = await ctx.run(_sh(AUTH, str(method)), limits=QUICK)
+    said = list(found.lines) if isinstance(found, runner.Done) and found.status == 0 else []
+    if not said or not said[0].startswith("bin "):
+        raise Failed(f"Claude Code's login could not be read on the machine: {_failure(found)}")
+    binary = said[0].removeprefix("bin ").strip()
+    if not binary:
+        return "", {}
+    ended = said[-1] if len(said) > 1 and said[-1].startswith("status ") else "status ?"
+    answer = "\n".join(said[1:-1]).strip()
+    status: Mapping[str, object] = {}
+    if ended == "status 0" and answer.startswith("{"):
+        try:
+            parsed = json.loads(answer)
+        except ValueError:
+            parsed = None
+        status = parsed if isinstance(parsed, dict) else {}
+    return _one_line("Claude Code's binary", binary), status
+
+
+async def in_the_way(ctx: Context) -> list[str]:
+    """What in the account's ~/.claude/settings.json disables Remote Control (blockers), read on ctx's machine, nothing
+    changed. Failed where the file is no JSON object."""
+    settings = await claude_settings.read_file(ctx, claude_settings.SETTINGS, claude_settings.SETTINGS_MODE)
+    on_disk: object = {}
+    if settings.there and settings.content.strip():
+        try:
+            on_disk = json.loads(settings.content)
+        except ValueError:
+            on_disk = None
+    if not isinstance(on_disk, dict):
+        raise Failed(
+            f"~/{claude_settings.SETTINGS} on the machine is not a JSON object: fix the file or move it aside, then"
+            " re-run"
+        )
+    return blockers(on_disk)
 
 
 def render(template: str, values: Mapping[str, object]) -> str:
@@ -352,44 +399,13 @@ class RemoteControl:
         title = _one_line("claude_code_remote_control_name", self._setting(ctx, "claude_code_remote_control_name"))
         mode = self._setting(ctx, "claude_code_remote_control_permission_mode")
         mode = _one_line("claude_code_remote_control_permission_mode", mode)
-        method = self._setting(ctx, "claude_code_install_method")
-
-        # Claude Code's binary and its login.
-        auth = await ctx.run(_sh(AUTH, str(method)), limits=QUICK)
-        said = list(auth.lines) if isinstance(auth, runner.Done) and auth.status == 0 else []
-        if not said or not said[0].startswith("bin "):
-            raise Failed(f"Claude Code's login could not be read on the machine: {_failure(auth)}")
-        binary = said[0].removeprefix("bin ").strip()
+        binary, status = await auth(ctx)
         if not binary:
             raise Failed(
                 f"`claude` is not on {account}'s PATH, so no systemd unit can start it: Claude Code's install"
                 " (claude-install) puts it there"
             )
-        binary = _one_line("Claude Code's binary", binary)
-        ended = said[-1] if len(said) > 1 and said[-1].startswith("status ") else "status ?"
-        answer = "\n".join(said[1:-1]).strip()
-        status: Mapping = {}
-        if ended == "status 0" and answer.startswith("{"):
-            try:
-                parsed = json.loads(answer)
-            except ValueError:
-                parsed = {}
-            status = parsed if isinstance(parsed, dict) else {}
-
-        # settings.json, and what in it is in the way.
-        settings = await claude_settings.read_file(ctx, claude_settings.SETTINGS, claude_settings.SETTINGS_MODE)
-        on_disk: object = {}
-        if settings.there and settings.content.strip():
-            try:
-                on_disk = json.loads(settings.content)
-            except ValueError:
-                on_disk = None
-        if not isinstance(on_disk, dict):
-            raise Failed(
-                f"~/{claude_settings.SETTINGS} on the machine is not a JSON object: fix the file or move it aside, then"
-                " re-run"
-            )
-        blocked = blockers(on_disk)
+        blocked = await in_the_way(ctx)
         can_start = eligible(status, blocked)
         signed_in = status.get("loggedIn") is True
         bridge = not signed_in and not blocked
@@ -406,8 +422,8 @@ class RemoteControl:
             raise Failed(
                 f"~/{CLAUDE_JSON} on the machine is not a JSON object: fix the file or move it aside, then re-run"
             )
-        projects = answered.get("projects") if isinstance(answered.get("projects"), Mapping) else {}
-        trusted = projects.get(target) if isinstance(projects.get(target), Mapping) else {}
+        projects: Mapping[str, object] = listed if isinstance(listed := answered.get("projects"), Mapping) else {}
+        trusted: Mapping[str, object] = held if isinstance(held := projects.get(target), Mapping) else {}
         seed = None
         if not (
             answered.get("hasCompletedOnboarding")
@@ -496,7 +512,13 @@ class RemoteControl:
         return Found(True, service, path, tuple(actions), report, nexts, seed, stay_up)
 
     def _not_started(
-        self, ctx: Context, account: str, status: Mapping, blocked: list[str], bridge: bool, lines: Mapping[str, str]
+        self,
+        ctx: Context,
+        account: str,
+        status: Mapping[str, object],
+        blocked: list[str],
+        bridge: bool,
+        lines: Mapping[str, str],
     ) -> tuple[str, dict[str, str]]:
         """What is in the way of Remote Control and what to run, as today's role says them, and the NEXT STEPS
         records."""

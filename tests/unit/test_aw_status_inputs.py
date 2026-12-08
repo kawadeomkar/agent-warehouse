@@ -17,6 +17,7 @@ reads by (lib/claude_vm/cli/status_pool.py, tests/unit/test_aw_status_pool.py), 
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import shlex
@@ -24,17 +25,20 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
-from fleet_fixture import HOST, refusing_ssh, whole_fleet
+from fleet_fixture import HOST, Template, refusing_ssh, whole_fleet
 from harness import ENGINE_POOL, ENGINE_TOKEN, ENGINE_USER, REPO, _env, fake_fleet
 from pki import proxmox_pki
+from test_aw_transport import _Tunnel
 
 from claude_vm import route
 from claude_vm.cli import status_inputs
 from claude_vm.fleet import overrides, paths, registry, sealed, vaultkey
 from claude_vm.secret import Secret
+from claude_vm.status import engine, found
 from claude_vm.status import settings as todays
 
 # The project's ansible.cfg's settings that today's status reads: how many machines a run reaches at once, and ssh's
@@ -64,7 +68,6 @@ SECRETS = {
     "vm_password": ("vault_vm_password", "unit-test-vm-password"),
 }
 MACHINE = "alpha"
-MACHINE_PASSWORD = "unit-test-alpha-password"
 # A setting of each file's - the fleet's settings.yml, the host's own, client.yml - by its row's name.
 SETTINGS = {
     "vm_cores": 4,
@@ -94,14 +97,25 @@ def pki(tmp_path):
     return proxmox_pki(tmp_path / "pki", key_usage=True)
 
 
+# Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
+EACH_WORKER = {"worker_fleet"}
+
+
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    """The fleet whole_fleet copies for this module's tests on this worker: a folder of its own, empty until the first
+    test that asks makes the fleet there (fleet_fixture.Template)."""
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
 @pytest.fixture
-def made(home, tmp_path, pki, engine_guard):
+def made(home, tmp_path, pki, engine_guard, worker_fleet):
     """E4's whole fleet against the fake, its host pve at the fake's own address, its route pinned direct; a refusing
     ssh first on PATH from then on."""
     directory = tmp_path / "fake"
     directory.mkdir()
     for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"])):
-        fleet = whole_fleet(home, base, directory, pki)
+        fleet = whole_fleet(home, base, directory, pki, template=worker_fleet)
         engine_guard.first_on_path(refusing_ssh(home))
         yield fleet
 
@@ -126,7 +140,6 @@ def _set_each(where: paths.Home) -> None:
     key = _key(where)
     for name, (_, value) in SECRETS.items():
         sealed.put(where, key, name, Secret(value))
-    sealed.put(where, key, "become_password", Secret(MACHINE_PASSWORD), machine=MACHINE)
 
 
 def _ssh_args(options: dict) -> str:
@@ -195,6 +208,7 @@ def _new(where: paths.Home, machines: list[str]) -> dict:
     # host's flag where the fleet has one host (tests/unit/test_aw_status_pool.py holds each in a report).
     printed = config["fleet"]["settings"].pop("lines")
     assert printed == status_inputs.lines("") and all(line.startswith("aw ") for line in printed.values())
+    assert config["fleet"]["settings"].pop("ways") == status_inputs.ways(HOST, "")
     return json.loads(json.dumps(config, sort_keys=True, default=str))
 
 
@@ -215,9 +229,8 @@ def _differences(fleet, root: Path) -> dict[str, tuple[object, object, str]]:
     control = str(paths.control_dir(os.environ))
     owned_1x = r"(?i)(^|[;,])(agent\-warehouse|claude\-on\-proxmox){}([;,]|\Z)"
     owned = r"(?i)(^|[;,])(agent\-warehouse){}([;,]|\Z)"
-    anchor = str(fleet.home / "fleet" / "hosts" / HOST / "proxmox-trust.pem")
     clean = "the clean slate: no name of 1.x's is read"
-    there = "the host's anchor is in its folder of the fleet"
+    client = "the host's client reads its API (pve/client.py), which alone holds the token and the certificate kept"
     one = "the one control directory, its ~ expanded (paths.control_dir)"
     return {
         "fleet.ssh_config_legacy": (str(user_home / ".ssh" / "claude-on-proxmox.conf"), "", clean),
@@ -227,10 +240,16 @@ def _differences(fleet, root: Path) -> dict[str, tuple[object, object, str]]:
         "vm.asked.github.marker_1x": ("./.config/claude-on-proxmox/gh-login", "", clean),
         "vm.asked.tailscale.marker_1x": ("/var/lib/claude-on-proxmox/tailscale-installed", "", clean),
         "vm.asked.tailscale.joined_1x": ("/var/lib/claude-on-proxmox/tailscale-joined", "", clean),
-        "fleet.ca_path": (str(root / "proxmox-trust.pem"), anchor, there),
-        "fleet.trust_file": (str(root / "proxmox-trust.pem"), anchor, there),
+        "fleet.url": (f"{fleet.base}/api2/json", ABSENT, client),
+        "fleet.headers.Authorization": (f"PVEAPIToken={ENGINE_USER}!{ENGINE_TOKEN}={fleet.secret}", ABSENT, client),
+        "fleet.validate": (True, ABSENT, client),
+        "fleet.ca_path": (str(root / "proxmox-trust.pem"), ABSENT, client),
+        "fleet.trust_file": (str(root / "proxmox-trust.pem"), ABSENT, client),
+        "fleet.timeout": (10.0, ABSENT, client),
+        "vm.github.token_name": (ABSENT, "github_token", "the vault's own name for the token, aw's"),
         "reach.control_dir": ("~/.ansible/cp", control, one),
         "hop.control_dir": ("~/.ansible/cp", control, one),
+        "hop.pinned": (ABSENT, True, "the new engine's hop: a probe's ProxyCommand makes no master (route.hop_argv)"),
         "fleet.template_wanted.build": (
             1,
             "1",
@@ -266,6 +285,12 @@ def _aw_lines(at: str = "vm", vm: str = status_inputs.PLACEHOLDER) -> dict[str, 
         f"aw deploy {vm} --only configure",
         "the line tailscale_report names to configure it again, printed whole, where today's writes its own",
     )
+    found[f"{at}.tailscale.key_name"] = (ABSENT, "tailscale_auth_key", "the vault's own name for the key, aw's")
+    found[f"{at}.tailscale.vault_command"] = (
+        ABSENT,
+        "aw vault tailscale_auth_key",
+        "the line tailscale_report names to file the key, printed whole, where today's writes just vault",
+    )
     return found
 
 
@@ -278,6 +303,21 @@ def _own_differences(new: dict, machines: list[str]) -> dict[str, tuple[object, 
     for prefix, reach in reaches:
         for key in ("own", "ssh_args"):
             found[f"{prefix}.{key}"] = (shared + reach[key], reach[key], why)
+    return found
+
+
+def _keys_differences(today: dict, new: dict) -> dict[str, tuple[object, object, str]]:
+    """Card G50: aw status compares the listed keys with the VM user's authorized_keys, sent with its probe as
+    `<type> <base64>`, never with Proxmox's copy, which configure never changes."""
+    why = "aw status reads the VM user's authorized_keys against the listed keys, never Proxmox's sshkeys (card G50)"
+    moved = (
+        ("vm.drift.sshkeys", today["vm"]["drift"]["sshkeys"], 0),
+        ("vm.asked.keys.listed", new["vm"]["asked"]["keys"]["listed"], 1),
+    )
+    found = {}
+    for at, value, side in moved:
+        for path, one in _flat(value).items():
+            found[f"{at}.{path}" if path else at] = (ABSENT, one, why) if side else (one, ABSENT, why)
     return found
 
 
@@ -302,11 +342,22 @@ def _compare(today: dict, new: dict, differences: dict, machines: list[str]) -> 
     assert (differing, unmet) == ({}, {})
 
 
+def test_a_probe_through_the_hop_makes_no_master_and_today_s_status_s_still_may() -> None:
+    # Review 270's finding 4.
+    given = {"host": "pve.invalid", "user": "root", "control_dir": "/tmp/cp"}
+    for pinned, master in ((True, "no"), (False, "auto")):
+        asked = SimpleNamespace(config={"hop": {**given, "pinned": pinned}}, fleet={"route": "host"}, over_ssh=True)
+        settled = engine.Run.settle_route(asked)
+        assert settled is not None
+        assert f"ControlMaster={master}" in route.hop_option(settled["hop"], "192.0.2.60", settled["policy"])
+
+
 def test_e4_s_fleet_is_today_s_settings_for_the_example_files_path_for_path(made, tmp_path) -> None:
     root = tmp_path / "today"
     today = _todays(root, _todays_inventory(root, made), [])
     new = _new(paths.home(REPO), [])
-    _compare(today, new, {**_differences(made, root), **_own_differences(new, [])}, [])
+    differences = {**_differences(made, root), **_own_differences(new, []), **_keys_differences(today, new)}
+    _compare(today, new, differences, [])
 
 
 def test_a_setting_of_each_file_and_each_secret_set_is_today_s_settings_path_for_path(made, tmp_path) -> None:
@@ -320,19 +371,19 @@ def test_a_setting_of_each_file_and_each_secret_set_is_today_s_settings_path_for
     machine = {
         "tailscale_hostname": MACHINE_SETTINGS["tailscale_hostname"],
         "ansible_ssh_common_args": _ssh_args(MACHINE_SETTINGS["vm_ssh_options"]),
-        "ansible_become_password": MACHINE_PASSWORD,
     }
     root = tmp_path / "today"
     today = _todays(root, _todays_inventory(root, made, more, {MACHINE: machine}), [MACHINE])
     new = _new(where, [MACHINE])
     assert new["per_vm"][MACHINE]["vm"]["tailscale"]["hostname"] == "alpha-box"
-    assert new["password"] == {"": SECRETS["vm_password"][1], MACHINE: MACHINE_PASSWORD}
+    assert new["password"] == dict.fromkeys(["", MACHINE], SECRETS["vm_password"][1])
     assert new["vm"]["tailscale"]["key_wanted"] and not new["vm"]["tailscale"]["key_refused_locally"]
     differences = _differences(made, root)
     forks = "run_forks is client.yml's; today's is the forks of Ansible's configuration"
     differences["fleet.forks"] = (20, SETTINGS["run_forks"], forks)
     differences.update(_own_differences(new, [MACHINE]))
     differences.update(_aw_lines(f"per_vm.{MACHINE}.vm", MACHINE))
+    differences.update(_keys_differences(today, new))
     _compare(today, new, differences, [MACHINE])
 
 
@@ -426,6 +477,26 @@ def test_a_vm_ssh_option_the_runner_refuses_is_refused_as_for_every_other_verb(m
     assert "unit-test" not in refused.value.sentence
 
 
+def test_the_run_s_environment_chooses_the_client_s_proxy_and_one_it_does_not_take_is_refused(made) -> None:
+    """network_proxy: environment, as every verb's client: a CONNECT proxy carries the reads, the token inside the
+    tunnel; a proxy of a scheme the transport does not take is status's Refused, in one sentence, never a traceback."""
+    where = paths.home(REPO)
+    environ = {key: value for key, value in os.environ.items() if "proxy" not in key.lower()}
+    tunnel = _Tunnel()
+    try:
+        config = status_inputs.load(where, None, status_inputs.Opts(), environ={**environ, "HTTPS_PROXY": tunnel.url})
+        with config["pool"]["client"] as client:
+            client.version()
+        assert [asked.split(b" ")[0] for asked in tunnel.asked] == [b"CONNECT"]
+        assert made.secret.encode() not in tunnel.carried
+    finally:
+        tunnel.close()
+    environ["HTTPS_PROXY"] = "socks5://127.0.0.1:9"
+    with pytest.raises(status_inputs.Refused) as refused:
+        status_inputs.load(where, None, status_inputs.Opts(), environ=environ)
+    assert "API cannot be reached as its files say" in refused.value.sentence and "socks5" in refused.value.sentence
+
+
 def test_a_host_the_vault_holds_no_token_for_is_refused_with_how_to_put_it(made) -> None:
     where = paths.home(REPO)
     sealed.remove(where, _key(where), "token", host=HOST)
@@ -435,7 +506,26 @@ def test_a_host_the_vault_holds_no_token_for_is_refused_with_how_to_put_it(made)
     assert made.secret not in refused.value.sentence
 
 
-def test_the_token_goes_into_the_api_s_header_alone_and_nothing_is_kept(made) -> None:
+def test_a_key_setting_of_another_type_than_its_row_s_is_status_s_refusal_before_the_vault_is_opened(
+    made, monkeypatch
+) -> None:
+    """A17e: status reads the two settings it hands vaultkey.open through overrides.vault_key, inside the try that says
+    overrides' refusals as its own, so a mistyped one is status's Refused in the reader's sentence and no vault is
+    opened. No file or --set reaches it (resolve refuses first): resolve is made to give one."""
+    resolve = overrides.resolve
+
+    def mistyped(*args, **kwargs):
+        values = resolve(*args, **kwargs)
+        return {**values, "vault_key_file": dataclasses.replace(values["vault_key_file"], value=5)}
+
+    monkeypatch.setattr(overrides, "resolve", mistyped)
+    monkeypatch.setattr(vaultkey, "open", lambda *args, **kwargs: pytest.fail("the vault was opened"))
+    with pytest.raises(status_inputs.Refused) as refused:
+        status_inputs.load(paths.home(REPO), None, status_inputs.Opts(), environ=os.environ)
+    assert refused.value.sentence == "vault_key_file takes a path and vault_key_command a list of words"
+
+
+def test_the_token_is_the_host_s_client_s_alone_and_nothing_is_kept(made) -> None:
     where = paths.home(REPO)
 
     def files() -> list[tuple[str, int]]:
@@ -443,11 +533,31 @@ def test_the_token_goes_into_the_api_s_header_alone_and_nothing_is_kept(made) ->
 
     before = files()
     config = status_inputs.load(where, None, status_inputs.Opts(), environ=os.environ)
-    header = f"PVEAPIToken={ENGINE_USER}!{ENGINE_TOKEN}={made.secret}"
-    assert config["fleet"]["headers"] == {"Authorization": header}
-    rest = {key: value for key, value in config.items() if key != "fleet"}
-    assert made.secret not in json.dumps({**rest, "fleet": {**config["fleet"], "headers": None}}, default=str)
+    assert made.secret not in json.dumps(config, default=str)
+    with config["pool"]["client"] as client:
+        assert client.version().major >= 9
     assert files() == before
+
+
+def test_the_tailscale_block_reaches_the_line_that_files_the_key_through_found_on_aw_s_road(made) -> None:
+    """Under key with no key filed, a VM never joined: aw status's block, through found.tailscale_found, names the
+    vault's own name for the key, never the ValueError of a block that lost key_name and vault_command (review 258,
+    1)."""
+    given = status_inputs.Opts(set=("vpn=tailscale", "tailscale_auth_method=key"))
+    block = status_inputs.load(paths.home(REPO), None, given, environ=os.environ)["vm"]["tailscale"]
+    assert block["key_wanted"] is False
+    signed_out = json.dumps({"BackendState": "NeedsLogin", "Self": {}})
+    part = {"package": "installed", "marker": "x", "status": {"rc": 0, "stdout": signed_out}}
+    said = found.tailscale_found(part, block, "alpha", False)
+    assert said["case"] == "NeedsLogin", said
+    assert "no tailscale_auth_key filed: put one in the vault (aw vault tailscale_auth_key)" in said["line"], said
+
+
+def test_gh_s_line_names_the_token_as_aw_s_vault_keeps_it(made) -> None:
+    given = status_inputs.Opts(set=("github_auth_method=token",))
+    block = status_inputs.load(paths.home(REPO), None, given, environ=os.environ)["vm"]["github"]
+    said = str(found.github_found({"found": True, "status": {"rc": 0, "stdout": "{}"}}, block, "alpha")["line"])
+    assert "so set github_token, then run aw deploy alpha" in said.replace(status_inputs.PLACEHOLDER, "alpha"), said
 
 
 def test_claude_code_s_method_and_unit_are_the_options_a_person_set(made) -> None:
@@ -459,4 +569,4 @@ def test_claude_code_s_method_and_unit_are_the_options_a_person_set(made) -> Non
     given = status_inputs.Opts(set=("claude_code_install_method=npm", "claude_code_remote_control_service=rc-alpha"))
     vm = status_inputs.load(where, None, given, environ=os.environ)["vm"]
     assert (vm["claude"]["method"], vm["claude"]["unit"]) == ("npm", "rc-alpha")
-    assert vm["asked"]["claude"] == {"unit": "rc-alpha"}
+    assert vm["asked"]["claude"] == {"unit": "rc-alpha", "npm": True}

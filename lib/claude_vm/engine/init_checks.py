@@ -42,7 +42,7 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from ..checks import proxmox_name, proxmox_names, proxmox_names_refused
-from ..fleet import hosts, mark, opened, overrides, paths
+from ..fleet import hosts, mark, opened, overrides, paths, sealed
 from ..hosts import model
 from ..pve import privileges
 from ..pve import template as judging
@@ -55,6 +55,7 @@ from . import access, routes, template
 if TYPE_CHECKING:
     from ..pve.client import Proxmox
     from ..runs.job import Job
+    from ..secret import Secret
 
 __all__ = ["NOTE", "OK", "PROBLEM", "STATES", "UNCHECKED", "Check", "Checked", "check", "run"]
 
@@ -153,7 +154,7 @@ class _Said:
     def __init__(self, job: Job) -> None:
         self.job = job
 
-    def emit(self, _kind: str, _machine: str | None, _text: str = "", **_data: object) -> None:
+    def emit(self, kind: str, machine: str | None, text: str = "", **data: object) -> None:
         return None
 
 
@@ -311,19 +312,11 @@ async def _api(at: _Run) -> bool:
 async def _pool(at: _Run) -> None:
     """The pool is there, and its mark names this fleet with controller=none (D2)."""
     from ..pve.answers import ProxmoxError
-    from ..pve.client import Denied
     from ..vendors.transport import TransportError
 
     pool = at.host.pool
     try:
         found = await at.call(at.client.pool, pool)
-    except Denied as error:
-        at.say(
-            PROBLEM,
-            f"the token may not read the pool {pool} ({_error(error)})",
-            at.fix("{init} at a terminal, with root SSH to the host, grants it there (answer y)"),
-        )
-        return
     except (ProxmoxError, TransportError, ValueError) as error:
         at.say(
             PROBLEM,
@@ -392,7 +385,7 @@ async def _node(at: _Run) -> str:
         result = await at.root_ssh(NODE_COMMAND)
         done = isinstance(result, runner.Done) and result.status == 0
         # One line, one name: held to the online nodes, which are held to Proxmox's format, as E5 holds it.
-        named = result.lines[0].strip() if done and len(result.lines) == 1 else ""
+        named = result.lines[0].strip() if isinstance(result, runner.Done) and done and len(result.lines) == 1 else ""
         if named not in online:
             if named:
                 seen = f"root SSH to {address} says it is {_name(one_line(named, 60), 'node')}"
@@ -676,6 +669,7 @@ async def _bridge(at: _Run, node: str, found: judging.Compared | None, bridges: 
 
 def _key(at: _Run) -> None:
     keys = at.host.values["vm_ssh_public_keys"].value or ()
+    assert isinstance(keys, (list, tuple))
     if keys:
         at.say(OK, f"the VMs get {len(keys)} SSH key{'' if len(keys) == 1 else 's'}")
         return
@@ -707,7 +701,7 @@ def _keep(at: _Run) -> None:
     home, name, environ = at.host.home, at.host.name, at.host.environ
     try:
         layers = overrides.read(home, name, environ=environ)
-        own = {} if layers.host is None else layers.host.settings
+        own: Mapping[str, object] = {} if layers.host is None else layers.host.settings
         digest = layers.host.digest if layers.host is not None else overrides.MISSING
         for setting, value in staged.items():
             if own.get(setting) in (None, ""):
@@ -766,21 +760,24 @@ async def check(
     job: Job,
     write: bool,
     staged: Mapping[str, object] | None = None,
+    key: Secret | None = None,
 ) -> tuple[Checked, str]:
     """The checks against the host called host ("" for the one a run reaches with none named), opened from the
     fleet's files as every workflow opens it, lenient as settings and vault are, since the node is the checks' to
     settle; and the host's flag a line names. staged, for a further host (card E10): the settings it sets for itself
     that its init gave and has not written, read by the checks as set (the host opened with them, as values of the
-    run) and written with what the checks settle once every check has passed (run's). A host that cannot be opened is
-    one `--` line: nothing is checked."""
+    run) and written with what the checks settle once every check has passed (run's). key: the vault's, as init's run
+    opened it, so that a key's command is not run again. A host that cannot be opened is one `--` line: nothing is
+    checked."""
     layout = hosts.Layout(home, environ)
     try:
         reached = hosts.reach(layout, model.Request(host=host, lenient=True))
         name = reached.host.name
         own_layers = overrides.read(home, name, environ=environ).host
         values = None if staged is None else overrides.resolve(home, name, dict(staged), environ=environ)
-        opened_host = opened.connect(home, reached, values, environ=environ)
-    except (hosts.Refused, opened.Refused, overrides.Refused, paths.Refused) as error:
+        vault = None if key is None else sealed.read(home, key) or {}
+        opened_host = opened.connect(home, reached, values, environ=environ, vault=vault)
+    except (hosts.Refused, opened.Refused, overrides.Refused, paths.Refused, sealed.Refused) as error:
         flag = host
         return Checked((Check(UNCHECKED, f"nothing is checked on the Proxmox host: {_error(error)}"),)), flag
     with opened_host:

@@ -3,10 +3,10 @@ client, by which `deploy` and `status` judge alike (docs/architecture/engine.md 
 
 Every VM of the fleet is a full clone of the base template, so the template is what each VM starts as.
 engine/template.py's `compare` reads the template through the API with the engine's one token and judges what it read
-here; `status`, which may not import the engine (card G15), reads it through its own client and judges it by these same
-functions (card G16), so both say the same outcome in the same lines, the record's UUID held here whichever reader read
-it, and each field's form by the reader (below). Nothing here reads or sends anything: it imports nothing of engine/
-and not the client (tests/unit/test_aw_engine_template.py).
+here; `status`, which may not import the engine (card G15), reads it through the same client class, made by
+fleet/opened.py's client_for, and judges it by these same functions (card G16), so both say the same outcome in the same
+lines, the record's UUID held here whichever reader read it, and each field's form by the reader (below). Nothing here
+reads or sends anything: it imports nothing of engine/ and not the client (tests/unit/test_aw_engine_template.py).
 
 `wanted(settings)` is what a build makes, field by field, in the fields today's lib/claude_vm/proxmox.py compares a
 template on (`TEMPLATE_FIELDS`): first the settings every clone inherits from it, its CPU type, OS type, bridge and
@@ -347,10 +347,21 @@ class Base:
             line=Line("deploy", {"only": "template"}, host_flag=host_flag),
         )
 
-    def compared(self, outcome: str, **more: object) -> Compared:
-        """What the judgement found of this template: outcome, with more of Compared's fields."""
+    def compared(
+        self, outcome: str, *, differences: tuple[str, ...] = (), why: tuple[str, ...] = (), identity: str = ""
+    ) -> Compared:
+        """What the judgement found of this template: outcome, with the differences, why, and the identity judged."""
         return Compared(
-            outcome, self.name, self.template_id, self.node, self.pool, rebuild=self.rebuild, line=self.line, **more
+            outcome,
+            self.name,
+            self.template_id,
+            self.node,
+            self.pool,
+            differences=differences,
+            why=why,
+            rebuild=self.rebuild,
+            line=self.line,
+            identity=identity,
         )
 
     def refused(self, why: str, identity: str = "") -> Compared:

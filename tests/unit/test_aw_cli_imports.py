@@ -35,6 +35,10 @@ and a sitecustomize, which the virtualenv has, as Ubuntu's and Homebrew's Python
 What a start loaded is the interpreter's, not the command's: a heavy module there fails the line all the same, and the
 rest of it is no import of the command's. A process whose start is recorded and whose exit is not (os._exit, a signal,
 an exec) fails its line: what it loaded is not known.
+
+help deploy and logs, whose warm time X69 found over the bar on macOS, are held to a list of every module they load too
+(LOADS), which does not grow: a module added to one is a cost on each run of it. The checkout's Python is found as a
+person who activated a virtualenv has it, python3 first on PATH, and the one Python a run starts is the program's.
 """
 
 from __future__ import annotations
@@ -68,14 +72,32 @@ class Quick(NamedTuple):
     """A quick command line: the words after aw; what it may import beyond the standard library and claude_vm, by the
     packages it may import; whether it is a refusal, which runs whatever the table's handlers, where any other line
     waits for its verb's; the exit status any line but a refusal ends with, against the fleet _fleet makes; and what of
-    the standard library it never loads (logs and cancel: asyncio, which only a run's ladder needs)."""
+    the standard library it never loads (logs and cancel: asyncio, which only a run's ladder needs); and, where loads is
+    given, every public module it may load, of the standard library by its top name, of claude_vm by its whole name."""
 
     words: tuple[str, ...]
     may: frozenset[str] = frozenset()
     refusal: bool = False
     exit: int = EXITS["done"]
     never: frozenset[str] = frozenset()
+    loads: frozenset[str] = frozenset()
 
+
+# Every public module help and logs load, with what Python 3.13's loads beside 3.14's (H46): a list that only goes down.
+# The standard library's private modules move with the Python, so of them one is named: what argparse's formatter loads
+# for a colour aw never prints.
+QUIET = frozenset({"_colorize"})
+LOADS = """annotationlib argparse ast bz2 collections compression contextlib copy copyreg dataclasses dis enum errno
+    fcntl fnmatch functools gettext glob grp importlib inspect io itertools keyword linecache locale lzma ntpath opcode
+    operator pathlib pwd re reprlib shlex shutil token tokenize types typing unicodedata warnings weakref zlib
+    claude_vm claude_vm.cli claude_vm.cli.before claude_vm.cli.dispatch claude_vm.cli.habits claude_vm.cli.main
+    claude_vm.cli.parse claude_vm.plugin claude_vm.schema claude_vm.schema.check claude_vm.schema.patterns
+    claude_vm.schema.printer claude_vm.schema.rules claude_vm.schema.words"""
+HELP_LOADS = frozenset(f"{LOADS} textwrap claude_vm.cli.help".split())
+LOGS_LOADS = frozenset(
+    f"""{LOADS} json claude_vm.fleet claude_vm.fleet.files claude_vm.fleet.paths claude_vm.fleet.record claude_vm.runs
+    claude_vm.runs.job claude_vm.runs.listing claude_vm.secret claude_vm.store claude_vm.text""".split()
+)
 
 # The YAML reader, which parses the fleet's files: its hosts', its settings', the overrides'.
 READER = "yaml"
@@ -94,7 +116,7 @@ QUICK: tuple[Quick, ...] = (
     # aw alone, which is help, and help of one verb.
     Quick(()),
     Quick(("help",)),
-    Quick(("help", "deploy")),
+    Quick(("help", "deploy"), never=QUIET, loads=HELP_LOADS),
     # The checkout aw runs from: argparse, which main.py imports at its top, is the standard library's.
     Quick(("--version",)),
     # A refusal: an option the verb has not got, a value outside its pattern, a verb the table has not got, a rule's
@@ -106,7 +128,7 @@ QUICK: tuple[Quick, ...] = (
     Quick(("deploy", "--only=provision", "--tags=common"), refusal=True),
     Quick(("code", "alpha", "beta"), refusal=True),
     # The jobs: a text file read, or tailed until its job ends; and the one job that runs stopped, or that one.
-    Quick(("logs",), never=frozenset({"asyncio"})),
+    Quick(("logs",), never=frozenset({"asyncio"}) | QUIET, loads=LOGS_LOADS),
     Quick(("logs", JOB), never=frozenset({"asyncio"})),
     Quick(("logs", JOB, "--follow"), never=frozenset({"asyncio"})),
     Quick(("cancel",), never=frozenset({"asyncio"})),
@@ -383,6 +405,11 @@ def _top(name: str) -> str:
     return name.split(".")[0]
 
 
+def _public(loaded: frozenset[str]) -> set[str]:
+    """loaded's public modules: claude_vm's by their whole names, any other's by its top name."""
+    return {name if _top(name) == "claude_vm" else _top(name) for name in loaded if not name.startswith("_")}
+
+
 def heavy(loaded: frozenset[str]) -> list[str]:
     """The modules of loaded that HEAVY names, or that are under one it names."""
     return sorted(name for name in loaded if any(name == top or name.startswith(f"{top}.") for top in HEAVY))
@@ -481,13 +508,13 @@ def processes(records: Path) -> tuple[Process, ...]:
 
 def modules_of(*words: str, home: Path, where: Path, handlers: Mapping[str, str] | None = None) -> Run:
     """Run aw with words through the launcher of a checkout made in where, made up with handlers where given, with the
-    hook's python as PYTHON: the run, and each Python of it as the hook recorded it. A run that wrote no record fails
-    the test: nothing was read."""
+    hook's python activated (python3 first on PATH, PYTHON unset): the run, and each Python of it as the hook recorded
+    it. A run that wrote no record fails the test: nothing was read."""
     checkout = _checkout(where, handlers or {})
     records = where / "modules"
     records.mkdir()
     python = _python(where, records)
-    ran = run_launcher(*words, home=home, launcher=checkout / "aw", env={"PYTHON": str(python)})
+    ran = run_launcher(*words, home=home, launcher=checkout / "aw", env={"PYTHON": ""}, first_on_path=(python.parent,))
     found = processes(records)
     if not found:
         pytest.fail(f"the hook wrote nothing, so nothing was read of what the run loaded:\n{ran.stderr}")
@@ -538,6 +565,8 @@ def faults(quick: Quick, run: Run) -> list[Fault]:
             found.append(Fault("vault", f"{named} loaded {VAULT}, which its line does not give it"))
         if each.exit is not None and (never := sorted(quick.never & {_top(name) for name in each.exit - each.start})):
             found.append(Fault("never", f"{named} loaded {never}, which its line never loads"))
+        if quick.loads and each.exit is not None and (grown := sorted(_public(each.exit - each.start) - quick.loads)):
+            found.append(Fault("grown", f"{named} loaded {grown}, which its line's list has not"))
     return found
 
 
@@ -616,8 +645,29 @@ def test_a_quick_command_imports_nothing_heavy(home, tmp_path, quick: Quick) -> 
     assert faults(quick, run) == []
 
 
-@pytest.mark.parametrize("whole", [True, False], ids=["the whole fleet", "its record alone"])
-@pytest.mark.parametrize("quick", [quick for quick in QUICK if quick.words[:1] in {(read,) for read in READS}], ids=_id)
+# Each read that takes a road of MADE_UP's handlers no other takes, against the whole fleet: logs with no job, a job and
+# --follow; cancel with no job and a job; host with no host to make current and one; settings with --all and without;
+# status. These take a road a kept read takes, with its allowance and its exit.
+ROAD_TAKEN = {
+    ("host", "--json", "--for", "alpha"),
+    ("settings", "tailscale"),
+    ("settings", "vm_cores"),
+    ("settings", "--changed"),
+    ("status", "--only", "vms"),
+}
+
+
+# Against the fleet's record alone, two: the kit's check of the exit is one line for all.
+@pytest.mark.parametrize(
+    ("quick", "whole"),
+    [
+        pytest.param(quick, whole, id=f"{_id(quick)}-{'the whole fleet' if whole else 'its record alone'}")
+        for whole in (True, False)
+        for quick in QUICK
+        if quick.words[:1] in {(read,) for read in READS}
+        and (quick.words not in ROAD_TAKEN if whole else quick.words in {("logs",), ("status",)})
+    ],
+)
 def test_a_read_is_held_to_its_work_past_its_first_check(home, tmp_path, quick: Quick, whole: bool) -> None:
     # A made-up handler reads what its read reads and refuses at its first check where the fleet lacks it; past the
     # check, it loads Jinja2, as a read's work would load what it loads. Against the fleet _fleet makes, it gets past
@@ -626,7 +676,8 @@ def test_a_read_is_held_to_its_work_past_its_first_check(home, tmp_path, quick: 
     verb = quick.words[0]
     with _fleet(quick.words, whole=whole, home=home, made=tmp_path / "fleet") as words:
         run = modules_of(*words, home=home, where=tmp_path, handlers={verb: f"made_up:{verb}"})
-    found = {fault.kind for fault in faults(quick, run)}
+    # Its modules are the made-up handler's, whatever the read's own list.
+    found = {fault.kind for fault in faults(quick._replace(loads=frozenset()), run)}
     if whole:
         assert run.ran.returncode == quick.exit, run.ran.stderr
         assert "heavy" in found and "exit" not in found, found
@@ -677,10 +728,8 @@ def test_the_hook_records_each_python_of_the_run_from_its_program_s_start(home, 
     # the program runs, so neither is counted as the command's.
     assert {HOOK_MODULE, "sitecustomize"} <= program.start
     assert [name for name in program.start if _top(name) == "claude_vm"] == []
-    # The launcher asks the Python which interpreter it is, and tools/env-run whether it is a virtualenv's, each a
-    # python -c: each is recorded too, loads nothing of the line's, and holds the line.
-    others = [each for each in run.processes if each is not program]
-    assert others and all(each.argv[:1] == ("-c",) and each.exit is not None for each in others), others
+    # An activated virtualenv is told by the launcher, which starts no Python to ask: the program's is the one.
+    assert run.processes == (program,)
     assert faults(Quick(("help",)), run) == []
 
 

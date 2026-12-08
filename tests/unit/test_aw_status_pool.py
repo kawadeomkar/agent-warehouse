@@ -15,28 +15,41 @@ nothing of the fleet's folder is written. What aw status imports is held by test
 from __future__ import annotations
 
 import ast
+import functools
 import hashlib
 import json
 import os
 import re
 import shlex
 import subprocess
+import threading
 import time
+import urllib.parse
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from aw_kit import run_launcher
-from aw_machine import machine, planted, ssh_stand_in
-from fleet_fixture import HOST, recorded, refusing_ssh, whole_fleet
+from aw_machine import _made_up_key, filed, machine, planted, ssh_stand_in
+from fleet_fixture import HOST, Template, recorded, refusing_ssh, whole_fleet
 from harness import ENGINE_POOL, ENGINE_TOKEN, ENGINE_USER, REPO, _env, _pve, _pve_requests, _pve_vm, fake_fleet
 from pki import proxmox_pki
 from test_aw_cli_imports import _checkout
-from test_status import status_command, status_root
+from test_aw_hostkeys import IDENTITY
+from test_aw_hostkeys import OTHER as UNKEPT
+from test_status import ED25519, status_command, status_root
+from test_status_vms import CASES
 
+from claude_vm import proxmox, trust
 from claude_vm.cli import parse, status_inputs, status_pool
-from claude_vm.fleet import overrides, paths
-from claude_vm.schema.words import VERBS
-from claude_vm.status import model
+from claude_vm.fleet import hosts, mark, overrides, paths
+from claude_vm.fleet import record as fleet_record
+from claude_vm.guest import keys as guest_keys
+from claude_vm.pve import client, privileges
+from claude_vm.pve import record as block
+from claude_vm.schema.words import EXITS, VERBS
+from claude_vm.status import engine, found, model, reach
+from claude_vm.vendors.transport import TimedOut
 
 # The fleet's VMs (harness.fake_fleet's): alpha and beta running, gamma stopped.
 FLEET_VMS = {9010: "alpha", 9011: "beta", 9012: "gamma"}
@@ -45,10 +58,14 @@ FLEET_VMS = {9010: "alpha", 9011: "beta", 9012: "gamma"}
 # one "unread" line of its own and one of the node's other VMs, never a row: the comparison holds it apart so.
 DOWN = (8001,)
 LISTED = list(FLEET_VMS.values())
+# A read of a running VM's system or file systems through its guest agent, as the fake's decided.log names its path.
+AGENT_READ = re.compile(r"/nodes/pve/qemu/(\d+)/agent/(get-osinfo|get-fsinfo)\Z")
 # The folder _aw's checkout is made under: long, as macOS's temporary folders are (lines.py names the program by it).
 LONG = "a-checkout-at-a-long-path-" * 4
 # The sections read through the API alone: no VM is dialled, so the two reports are the API's reads alone.
 API_ONLY = "vms,storage,capacity"
+# A fleet's ID, the one the pool's mark is held to, and another's.
+FLEET, ANOTHER = (f"{each * 8}-{each * 4}-4{each * 3}-8{each * 3}-{each * 12}" for each in "12")
 # What differs between tools/status's report and aw status's, by key, each with why: dropped from both before they are
 # compared.
 DIFFERENT = {
@@ -57,6 +74,7 @@ DIFFERENT = {
     "title": "names the moment each run read at",
     "known_at": "aw's document alone has it: the run's own time, a control VM's age of what it shows",
     "unapplied": "aw's rows alone have it: an unapplied change, not known while the record keeps no digest (F28)",
+    "made_by_agent": "aw's rows alone have it: the record's mark that an agent's run made the VM (I5)",
     "tags": "the tags taken off for aw status, which reads none",
     "uptime": "grows between the two runs",
     "created_ago": "grows between the two runs",
@@ -83,17 +101,39 @@ def pki(tmp_path):
     return proxmox_pki(tmp_path / "pki", key_usage=True)
 
 
-@pytest.fixture
-def made(home, tmp_path, pki, engine_guard):
-    """E4's whole fleet against the fake, its VMs tagged and its pool's members with their records; a refusing ssh
-    first on PATH from then on."""
+# Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
+EACH_WORKER = {"worker_fleet"}
+
+
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    """The fleet whole_fleet copies for this module's tests on this worker: a folder of its own, empty until the first
+    test that asks makes the fleet there (fleet_fixture.Template)."""
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
+def _made(home, tmp_path, pki, engine_guard, template, enforce=False):
     directory = tmp_path / "fake"
     directory.mkdir()
-    for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"])):
-        fleet = whole_fleet(home, base, directory, pki)
+    for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"]), enforce=enforce):
+        fleet = whole_fleet(home, base, directory, pki, template=template)
         recorded(base, FLEET_VMS, down=DOWN)
         engine_guard.first_on_path(refusing_ssh(home))
         yield fleet
+
+
+@pytest.fixture
+def made(home, tmp_path, pki, engine_guard, worker_fleet):
+    """E4's whole fleet against the fake, its VMs tagged and its pool's members with their records; a refusing ssh
+    first on PATH from then on."""
+    yield from _made(home, tmp_path, pki, engine_guard, worker_fleet)
+
+
+@pytest.fixture
+def held(home, tmp_path, pki, engine_guard, worker_fleet):
+    """made, with the fake holding the engine's token to the table of privileges (harness.fake_fleet's enforce): the
+    test fails at its end where a request of the token's was a call no row of the table names."""
+    yield from _made(home, tmp_path, pki, engine_guard, worker_fleet, enforce=True)
 
 
 def _aw(made, home, tmp_path, *words, env=None, first=None):
@@ -190,6 +230,9 @@ def test_the_pool_and_its_records_give_today_s_report_of_the_tagged_fleet(made, 
     # more for each minute it lives, and the two reports are read moments apart, often a minute apart.
     for vmid in (9011, 9012):
         _pve(made.base, "PUT", "fake/disk-ctime", vmid=vmid, ctime=int(time.time()) - 2 * 86400)
+    # Each disk as large as the settings ask: a smaller one is today's drift, and none of aw's, which resizes none.
+    for vmid in FLEET_VMS:
+        _pve(made.base, "PUT", f"nodes/pve/qemu/{vmid}/resize", disk="scsi0", size="32G")
     today = _today(made, tmp_path, "--json", "--only", API_ONLY)
     assert today.returncode in (0, 1, 2), today.stderr[-2000:]
     _untagged(made)
@@ -248,6 +291,41 @@ def _held_apart(made, old: dict, new: dict) -> list[dict]:
     return taken
 
 
+def _agent_reads_decided(directory: Path) -> set[tuple[int, str]]:
+    """Each VM and agent read, get-osinfo or get-fsinfo, that the fake in directory/pve decided a request of the
+    engine's token by, by its row held on the VM's path: its decided.log, which it writes under enforcement alone, and
+    for a token made through the API alone (test_aw_pve_writes.py's _decided)."""
+    log = directory / "pve" / "decided.log"
+    decided = set()
+    for entry in map(json.loads, log.read_text().splitlines() if log.exists() else ()):
+        read = AGENT_READ.match(entry["path"])
+        if read:
+            assert (entry["by"], privileges.CALLS[entry["row"]].route.rsplit("/", 1)[-1]) == ("path", read[2]), entry
+            decided.add((int(read[1]), read[2]))
+    return decided
+
+
+def test_the_running_vms_system_and_root_disk_are_shown_and_every_read_is_one_the_table_of_privileges_names(
+    held, home, tmp_path
+) -> None:
+    """aw status --json --only vms, as the agents' server's cap check runs it, reads each running VM's system and file
+    systems through its guest agent (get-osinfo, get-fsinfo) with the engine's token: alpha and beta, running, are
+    shown with their system and their root disk's use; the fake decided each read of each by its row on the VM, which
+    it does under enforcement alone (review 204's fault F1: the rows out and enforcement off passed without it); and
+    its own check at the fleet's end finds no request the table does not cover (experiment X63 found 216 such reads;
+    card B37)."""
+    _pve(held.base, "PUT", "fake/agent-ready-after", polls=0)
+    report = _report(_aw(held, home, tmp_path, "--json", "--only", "vms"))
+    running = {vm["name"]: vm for vm in report["vms"] if vm["status"] == "running"}
+    assert sorted(running) == ["alpha", "beta"]
+    for name, vm in running.items():
+        assert vm["os"]["pretty"] == "Ubuntu 24.04.3 LTS", (name, vm["os"])
+        assert vm["root"]["total"] == 31 * 1024**3 and vm["root"]["used"] == 11 * 1024**3, (name, vm["root"])
+    assert _agent_reads_decided(tmp_path / "fake") == {
+        (vmid, read) for vmid, name in FLEET_VMS.items() if name in running for read in ("get-osinfo", "get-fsinfo")
+    }
+
+
 def test_a_member_on_a_node_that_is_down_is_one_unread_line_and_never_a_vm_of_the_report(made, home, tmp_path) -> None:
     # 8000 and 8001 on pve2, which is down: neither is read, so neither is known to be this fleet's; 8000 has no tag
     # and no record, which no reader could tell, its node being down.
@@ -271,6 +349,26 @@ def test_every_request_is_a_get_and_nothing_of_the_fleet_s_folder_is_written(mad
     assert _tree(where.root, paths.status_cache(where)) == before_tree
     # Each VM's unapplied change is not known while its record keeps no digest it converged to.
     assert [vm["unapplied"] for vm in report["vms"]] == [status_pool.NOT_KNOWN] * len(LISTED)
+
+
+def test_an_unapplied_change_is_said_where_the_record_s_digest_is_not_the_one_the_settings_make_now() -> None:
+    pool = status_pool.Pool.__new__(status_pool.Pool)
+    pool.said, pool.host_flag, pool.desired = [], "", lambda name: "a" * 64
+    assert pool._unapplied("delta", "a" * 64) == "no" and pool._unapplied("delta", "") == status_pool.NOT_KNOWN
+    assert pool.said == []
+    assert pool._unapplied("delta", "b" * 64) == "yes"
+    [item] = pool.said
+    assert (item["level"], item["vm"]) == ("todo", "delta") and "since delta last converged" in item["text"]
+    assert shlex.split(item["command"]) == ["aw", "deploy", "delta", "--only", "configure"]
+
+    def refused(name: str) -> str:
+        raise ValueError("the settings hold no value of vm_user")
+
+    def gone(name: str) -> str:
+        raise FileNotFoundError("roles/common/tasks/tmux.yml")
+
+    for pool.desired in (None, refused, gone):
+        assert pool._unapplied("delta", "b" * 64) == status_pool.NOT_KNOWN and len(pool.said) == 1
 
 
 def test_every_line_names_aw_and_parses_back_through_the_one_check(made, home, tmp_path) -> None:
@@ -328,6 +426,17 @@ def test_a_copy_s_record_is_said_in_the_rule_s_own_words_and_a_vm_outside_the_po
     assert not [item for item in report["attention"] if item["vm"] == "epsilon"]
 
 
+def test_a_golden_s_build_vm_is_never_named(made, home, tmp_path) -> None:
+    name = "agent-warehouse-build-dddddddddddd"
+    _pve_vm(made.base, 9013, name)
+    uuid = _pve(made.base, "GET", "nodes/pve/qemu/9013/config")["data"]["smbios1"].removeprefix("uuid=").split(",")[0]
+    build = {"kind": "build", "uuid": uuid, "job": "2026112812000001", "key": "d" * 64, "built": "2026-11-28T12:00:00Z"}
+    _pve(made.base, "PUT", "nodes/pve/qemu/9013/config", description=block.render("", build))
+    _pve(made.base, "PUT", "pools", poolid=ENGINE_POOL, vms="9013")
+    ran = _aw(made, home, tmp_path, "--json", "--only", "vms")
+    assert [vm["name"] for vm in _report(ran)["vms"]] == LISTED and name not in ran.stdout, ran.stdout
+
+
 def test_two_members_that_carry_one_uuid_are_each_refused_as_twins(made, home, tmp_path) -> None:
     # delta given alpha's SMBIOS UUID and its record, as a restore without unique leaves them: neither is the fleet's
     # to change, since nothing tells them apart.
@@ -341,17 +450,20 @@ def test_two_members_that_carry_one_uuid_are_each_refused_as_twins(made, home, t
         assert said and said[0]["level"] == "problem" and f"with VMID {other}" in said[0]["text"], report["attention"]
 
 
-def test_a_record_s_job_that_is_no_job_id_is_a_problem_line_and_never_ends_the_run(made, home, tmp_path) -> None:
-    # Anyone who may set gamma's notes may write its record's job: one that is no job's ID names no logs line.
-    recorded(made.base, (9012,), job="not-a-job")
+def test_a_record_s_job_that_is_no_job_line_is_its_record_unread_and_never_ends_the_run(made, home, tmp_path) -> None:
+    # Anyone who may set gamma's notes may write its record's job: one that is no job line (pve/record.py's JOB, card
+    # G22) is a record neither reader reads, said as the engine says it, and the VM is never changed.
+    recorded(made.base, (9012,))
+    notes = _pve(made.base, "GET", "nodes/pve/qemu/9012/config")["data"]["description"]
+    planted = notes.replace(block.END, f"job: not-a-job\n{block.END}")
+    _pve(made.base, "PUT", "nodes/pve/qemu/9012/config", description=planted)
     ran = _aw(made, home, tmp_path, "--json", "--only", "vms")
     report = _report(ran)
-    # Never 3, a failed run: 0 or 1 by the fleet's own lines, or 2 where the one unread line is DOWN's (a node down).
-    unread = {item["vm"] for item in report["attention"] if item["level"] == "unread"}
-    assert ran.returncode == report["exit"] and (ran.returncode in (0, 1) or unread == {f"VMID {v}" for v in DOWN})
-    [item] = [item for item in report["attention"] if item["vm"] == "gamma" and "no job's ID" in item["text"]]
-    assert item["level"] == "problem" and "not-a-job" in item["text"] and not item["command"]
-    assert [vm["name"] for vm in report["vms"]] == LISTED
+    # Never 3, a failed run: 0, 1 or 2 by the fleet's own lines.
+    assert ran.returncode == report["exit"] and ran.returncode in (0, 1, 2)
+    [item] = [item for item in report["attention"] if item["vm"] == "gamma"]
+    assert item["level"] == "problem" and "job is a job's ID" in item["text"] and not item["command"]
+    assert [vm["name"] for vm in report["vms"]] == [name for name in LISTED if name != "gamma"]
 
 
 def test_a_template_that_carries_a_vm_s_uuid_makes_it_a_twin_as_the_engine_does(made, home, tmp_path) -> None:
@@ -377,6 +489,17 @@ def test_a_job_another_computer_left_on_a_vm_is_said_with_its_logs_line(made, ho
     report = _report(_aw(made, home, tmp_path, "--json", "--only", "vms"))
     [item] = [item for item in report["attention"] if item["vm"] == "gamma" and job in item["text"]]
     assert "a run on another computer left" in item["text"]
+    assert f"aw logs {job}" in item["command"] and item["level"] == "todo"
+
+
+def test_another_computer_s_run_on_a_vm_is_said_as_a_run_from_it_since_its_start(made, home, tmp_path) -> None:
+    # Card G22: the line a run of another computer leaves on gamma, its computer's ID none of this state folder's.
+    job = "0123456789abcdef"
+    line = f"{job} from laptop.local (computer 0a1b2c3d4e5f6071), pid 4242, since 2026-11-29T10:00:00Z"
+    recorded(made.base, (9012,), job=line)
+    report = _report(_aw(made, home, tmp_path, "--json", "--only", "vms"))
+    [item] = [item for item in report["attention"] if item["vm"] == "gamma" and job in item["text"]]
+    assert item["text"].startswith("a run from laptop.local since 2026-11-29T10:00:00Z is changing it")
     assert f"aw logs {job}" in item["command"] and item["level"] == "todo"
 
 
@@ -408,6 +531,351 @@ def test_a_vm_with_no_host_key_filed_here_is_never_dialled(made, home, tmp_path)
         assert said and said[0]["level"] == "unread", report["attention"]
         assert f"aw deploy {name} --only provision" in said[0]["command"], said
     assert alpha.calls() == []
+
+
+def test_a_machine_s_sign_ins_system_and_work_are_read_by_status_s_own_probe(made, home, tmp_path) -> None:
+    """aw status sends its probe to a VM whose key is filed here, and its sign-ins, its system and its work are read of
+    the machine itself: Claude Code's and gh's logins, the system its own files give, its checkout's commit on no
+    remote. The stand-in ssh refused the probe's sudo, named by its path, so no test read a machine's sections (X65)."""
+    ready = {key: CASES["ready"][key] for key in ("claude", "login", "units", "gh")}
+    alpha = machine(tmp_path / "machines", "alpha", projects=True, **ready)
+    planted(made.base, 9010, alpha)
+    recorded(made.base, (9010,))
+    filed(alpha, home.joinpath(*hosts.ALIASES).parent / status_inputs.KNOWN_HOSTS)
+    first = ssh_stand_in(tmp_path / "ssh", [alpha])
+    ran = _aw(made, home, tmp_path, "alpha", "--json", "--only", "sign-ins,system,work", first=first)
+    report = _report(ran)
+    assert ran.returncode == report["exit"], ran.stderr[-2000:]
+    [vm] = report["vms"]
+    ssh = vm["ssh"]
+    assert ssh["reached"] and ssh["claude"]["login_stored"] and ssh["claude"]["version"] == ready["claude"], ssh
+    assert ssh["github"]["signed_in"] and ssh["github"]["account"] == "octocat", ssh["github"]
+    assert ssh["system"]["load"] == [0.42, 0.31, 0.2] and ssh["system"]["upgrades"] == 0, ssh["system"]
+    assert ssh["work"]["repositories"][0]["commits_on_no_remote"] == 1, ssh["work"]
+    # Read as the VM user by the machine's own sudo, never this computer's.
+    assert [call["outcome"] for call in alpha.sudo_calls()] == ["ran"], alpha.sudo_calls()
+
+
+def test_a_claude_code_npm_installed_is_found_by_status_s_own_probe(made, home, tmp_path) -> None:
+    alpha = machine(tmp_path / "machines", "alpha", login=True)
+    package = alpha.directory / "lib" / "node_modules" / "@anthropic-ai" / "claude-code"
+    package.mkdir(parents=True)
+    (package / "package.json").write_text('{"version": "2.1.400"}')
+    (alpha.bin / "claude").unlink()
+    (alpha.bin / "claude").symlink_to(package / "cli.js")
+    planted(made.base, 9010, alpha)
+    recorded(made.base, (9010,))
+    filed(alpha, home.joinpath(*hosts.ALIASES).parent / status_inputs.KNOWN_HOSTS)
+    words = ("alpha", "--json", "--only", "sign-ins", "--set", "claude_code_install_method=npm")
+    report = _report(_aw(made, home, tmp_path, *words, first=ssh_stand_in(tmp_path / "ssh", [alpha])))
+    claude = report["vms"][0]["ssh"]["claude"]
+    assert claude["installed"] and claude["version"] == "2.1.400", claude
+    assert not [item for item in report["attention"] if "Claude Code is not installed" in item["text"]]
+
+
+@pytest.mark.parametrize("entry", [False, True], ids=["set", "this-computer-s-file"])
+def test_a_vm_s_cloud_init_keys_are_no_drift_on_aw_s_road(made, home, tmp_path, entry) -> None:
+    """Card G50: the account's keys are read of the VM (below), never Proxmox's cloud-init copy, which configure never
+    changes (X42: every VM said its keys differ). X50's fault 3, keys cut before they were compared, is gone with it;
+    the keys set, or this computer's key file of two lines (review 298, finding 1), give no drift either way."""
+    keys = [f"{ED25519}{'a' * 43} dev@mac", f"ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQ{'c' * 500} dev@laptop"]
+    for vmid, has in ((9010, keys), (9011, [keys[0], f"{keys[1]}2"])):
+        sent = urllib.parse.quote("\n".join(has), safe="")
+        _pve(made.base, "PUT", f"nodes/pve/qemu/{vmid}/config", sshkeys=sent)
+    words = () if entry else ("--set", f"vm_ssh_public_keys={json.dumps(keys)}")
+    if entry:
+        (home / ".ssh").mkdir(mode=0o700, exist_ok=True)
+        (home / ".ssh" / "id_ed25519.pub").write_text("\n".join(keys) + "\n")
+    report = _report(_aw(made, home, tmp_path, "--json", "--only", "vms", *words))
+    drift = {vm["name"]: vm["drift"]["cloud_init"] for vm in report["vms"][:2]}
+    assert "SSH keys" not in drift["alpha"] and "SSH keys" not in drift["beta"], drift
+    assert not [item for item in report["attention"] if "SSH keys" in item["text"]], report["attention"]
+
+
+def test_a_listed_key_missing_from_the_vm_user_s_account_is_said_with_its_configure_line(made, home, tmp_path) -> None:
+    """Card G50: the probe reads the account's authorized_keys and compares each listed key by its type and base64;
+    one there behind options and under another comment is there, one added by hand is no matter, one missing is said
+    by its fingerprint, with the configure that puts it there."""
+    held, gone, own = _made_up_key(), _made_up_key(), _made_up_key()
+    alpha = machine(tmp_path / "machines", "alpha")
+    planted(made.base, 9010, alpha)
+    recorded(made.base, (9010,))
+    filed(alpha, home.joinpath(*hosts.ALIASES).parent / status_inputs.KNOWN_HOSTS)
+    (alpha.home / ".ssh").mkdir(parents=True, exist_ok=True)
+    (alpha.home / ".ssh" / "authorized_keys").write_text(
+        f'no-pty,from="10.0.0.1" {held} other@comment\n{own} by-hand\n'
+    )
+    listed = [f"{held} dev@mac", f"{gone} dev@laptop"]
+    words = ("alpha", "--json", "--only", "access", "--set", f"vm_ssh_public_keys={json.dumps(listed)}")
+    report = _report(_aw(made, home, tmp_path, *words, first=ssh_stand_in(tmp_path / "ssh", [alpha])))
+    missing = guest_keys.parsed(gone).fingerprint
+    assert report["vms"][0]["ssh"]["keys"] == {"missing": [missing]}, report["vms"][0]["ssh"]
+    [item] = [item for item in report["attention"] if "vm_ssh_public_keys" in item["text"]]
+    assert item["level"] == "todo" and f"a key of vm_ssh_public_keys is not on its account ({missing})" in item["text"]
+    assert item["command"].endswith("aw deploy alpha --only configure"), item
+
+
+def test_the_keys_read_is_said_as_the_account_s_keys_or_as_not_read_and_today_s_reads_none() -> None:
+    fingerprint = guest_keys.parsed(_made_up_key()).fingerprint
+    settings = {"vpn": ""}
+    for user, keys in (
+        ({"keys": {"missing": [fingerprint]}}, {"missing": [fingerprint]}),
+        ({"keys": {"missing": []}}, {"missing": []}),
+        (
+            {"keys": {"missing": ["SHA256:short"]}},
+            {"unread": "its answer could not be read: its keys are not a list of fingerprints"},
+        ),
+        ({"keys": {"failed": True, "msg": "it took longer than 25 s"}}, {"unread": "it took longer than 25 s"}),
+        ({}, None),
+    ):
+        part = found.ssh_found({"user": user, "root": {}}, settings, "alpha", "192.0.2.9", [], False)
+        assert part.get("keys") == keys and "keys" not in part["unread"], part
+    road = {"lines": status_inputs.lines("")}
+    two = {"ssh": {"reached": True, "keys": {"missing": [fingerprint, guest_keys.parsed(_made_up_key()).fingerprint]}}}
+    [said] = [one for one in _said(road, two) if "vm_ssh_public_keys" in one]
+    assert said.startswith("2 keys of vm_ssh_public_keys are not on its account") and "--only configure" in said
+    unread = {"ssh": {"reached": True, "keys": {"unread": "it took longer than 25 s"}}}
+    assert "its account's authorized keys were not read: it took longer than 25 s " in _said(road, unread)
+    for nothing in ({"ssh": {"reached": True, "keys": {"missing": []}}}, {"ssh": {"reached": True}}):
+        assert not [one for one in _said(road, nothing) if "keys" in one]
+    # A repair's new cloud-init instance keeps an aw VM's host keys (card F22's drop-in): said so on aw's road alone.
+    drift = {"cloud_init": ["user"]}
+    command = model._drift_item({"name": "alpha"}, drift, road)["command"]
+    assert "runs as a new cloud-init instance)" in command and "regenerates" not in command, command
+    assert "which regenerates its SSH host keys)" in model._drift_item({"name": "alpha"}, drift, {})["command"]
+    # Reviews 304 and 308: a VM whose first deploy did not finish may have no drop-in yet (its image's or a configure
+    # of some parts may have written it), so a new instance may make it new keys.
+    unfinished = model._drift_item({"name": "alpha", "unfinished": True}, drift, road)["command"]
+    assert "which may regenerate its SSH host keys)" in unfinished, unfinished
+
+
+def test_a_vm_whose_key_was_filed_on_another_computer_is_told_how_this_one_takes_it(tmp_path) -> None:
+    # X50's faults 1 and 2: a run from here takes the fleet's key from its vault; where that holds none, none is taken.
+    reader = status_pool.Pool(_given(tmp_path) | {"vault_keys": frozenset({IDENTITY})})
+    reader.read[9010] = status_pool._Read({"vmid": 9010, "name": "alpha"}, {"keyed": block.YES})
+    said, way = reader.unkeyed(None, "alpha", {}, IDENTITY)
+    assert "the first run from here that reaches it, files it" in said and way == "aw deploy alpha --only provision"
+    said, way = reader.unkeyed(None, "alpha", {}, UNKEPT)
+    assert len(said) <= model.FIELD_LIMIT and "neither here nor in the fleet's vault" in said, said
+    assert way.startswith("on the computer that made it, aw deploy alpha --only provision;") and "folder" in way, way
+
+    # Another VM's record says nothing of one never keyed (review 298's finding 6).
+    reader.read[9011] = status_pool._Read({"vmid": 9011, "name": "beta"}, {})
+    said, way = reader.unkeyed(None, "beta", {}, UNKEPT)
+    assert "fleet's vault" not in said and way == "aw deploy beta --only provision", (said, way)
+
+
+def test_a_known_hosts_file_that_cannot_be_read_is_said_with_its_path_never_as_no_key_filed(tmp_path) -> None:
+    reader = status_pool.Pool(_given(tmp_path))
+    known = Path(reader.known_hosts)
+    known.write_text("")
+    known.chmod(0)
+    said, way = reader.unkeyed(None, "alpha", {}, IDENTITY)
+    assert said.startswith(f"{known} cannot be read (Permission denied)") and way == "", said
+
+
+def test_a_changed_host_key_is_put_in_its_line_s_place_and_never_taken_out_where_the_vault_would_give_it_back() -> None:
+    vm, ssh = {"name": "alpha", "key_alias": "agent-warehouse-x"}, {"refusal": "changed"}
+    _, way = model._ssh_refusal(vm, ssh, {"lines": {"configure": "aw deploy alpha"}, "known_hosts": "/k"})
+    assert "ssh-keygen -R" not in way and "on the line that begins agent-warehouse-x in /k" in way, way
+    # X42: a VM keeps its host keys over a rename once a configure or its image wrote card F22's drop-in.
+    said, way = model._ssh_refusal(vm, ssh, {"lines": {"configure": "aw deploy alpha"}, "known_hosts": "/k"})
+    renamed = "renamed before a configure or its image set it to keep its keys"
+    assert f"alpha was {renamed}," in said and f"If alpha was {renamed}, its" in way, (said, way)
+
+
+def test_a_pool_s_mark_that_refuses_this_computer_s_changes_is_a_problem_said(tmp_path) -> None:
+    # X25's fault 4: every change was refused, and status said nothing is wrong.
+    for comment, said in (
+        (mark.Mark(FLEET, mark.NONE).line, ""),
+        ("", "carries no mark of a fleet"),
+        (mark.Mark(ANOTHER, mark.NONE).line, "names another fleet"),
+        (mark.Mark(FLEET, ANOTHER).line, "this fleet has a control VM"),
+        (mark.Mark(FLEET, mark.NONE).line * 2, "mark"),
+    ):
+        reader = status_pool.Pool(_given(tmp_path))
+        answer = {"status": 200, "json": {"data": [{"comment": comment, "members": []}]}}
+        api = SimpleNamespace(later=lambda asked, answer=answer: answer)
+        assert reader.members(None, api, [], lambda future: future) == []
+        assert [item["level"] for item in reader.said] == (["problem"] if said else []), comment
+        assert all(said in item["text"] and "error" not in item["text"] for item in reader.said), reader.said
+
+
+# ------------------------------------------------------------------------------------------ the refusals ----
+
+
+def test_every_refusal_of_status_s_exits_as_the_parser_s_does(made, home, tmp_path) -> None:
+    """A refusal of aw status before it reads anything exits 1, EXITS' refused, as today's recipe's checks do: a section
+    it has not got (the parser's) and a host the fleet has not got (the handler's), each a path of its own."""
+    for words in (("--only", "nonsense"), ("--host", "elsewhere")):
+        ran = _aw(made, home, tmp_path, *words)
+        assert (ran.returncode, ran.stdout) == (EXITS["refused"], ""), (words, ran.stderr)
+        assert ran.stderr.startswith("error: "), ran.stderr
+
+
+# ------------------------------------------------------------------------------------------ the ways on ----
+
+# What a person of the new engine's fleet has not got: today's files and settings, and today's program.
+TODAY_S = re.compile(r"local\.yml|hosts\.yml|vault\.yml|ansible|inventory|\bjust\b|vault_|proxmox_api_")
+# What was read of alpha for each way on of a VM's, by its key in status_inputs.ways.
+READ = {
+    "keys": {"ssh": {"unreachable": "Permission denied (publickey).", "refusal": "denied"}},
+    "jump": {"ssh": {"unreachable": "timed out", "refusal": "timeout", "jump": "me@192.0.2.1"}},
+    "disk": {"api": {"state": "running", "root": {"used": 95 * 1024**3, "total": 100 * 1024**3}}},
+    "tailscale_key": {"ssh": {"reached": True, "tailscale": {"enabled": True, "case": "would-join"}}},
+}
+# Why Proxmox was not read, by its way's key: what the client raised, and what today's own GET says of the same.
+UNREAD: dict[str, tuple[Exception, dict]] = {
+    "proxmox_address": (TimedOut("no answer within 10 s"), {"msg": "Request failed: timed out"}),
+    "proxmox_token": (client.Denied(401, "GET version"), {"status": 401, "msg": "HTTP Error 401: no such token"}),
+    "proxmox_misnamed": (
+        client.Unverified("Hostname mismatch", 62),
+        {"msg": "Request failed: certificate verify failed: Hostname mismatch"},
+    ),
+    "proxmox_certificate": (
+        client.Unverified("unable to get local issuer certificate", 20),
+        {"msg": "Request failed: certificate verify failed: unable to get local issuer certificate"},
+    ),
+    "proxmox_expired": (
+        client.Unverified("certificate has expired", client.EXPIRED),
+        {"msg": "Request failed: certificate verify failed: certificate has expired"},
+    ),
+    "proxmox_clock": (
+        client.Unverified("certificate is not yet valid", client.NOT_YET_VALID),
+        {"msg": "Request failed: certificate verify failed: certificate is not yet valid"},
+    ),
+    "proxmox_privileges": (client.Denied(403, "GET nodes/pve/qemu/9010/config"), {"status": 403}),
+}
+# What each way on says on aw's road, in words of this test's own, by its key in status_inputs.ways. {on} is the host's
+# flag, where a fleet has more than one.
+SAYS = {
+    "keys": "aw settings vm_ssh_public_keys{on} shows them",
+    "jump": "check that jump in client.yml, for every VM or under machines for this one, or take it out",
+    "disk": "free space on alpha, or grow its disk in Proxmox (the VM's Hardware) and restart it",
+    "tailscale_key": "tailscale_auth_key joins it",
+    "proxmox_address": "check the address in fleet/hosts/nuc/host.yml",
+    "proxmox_token": "aw vault token --host nuc puts a wrong secret right",
+    "proxmox_privileges": "aw init --host nuc at a terminal",
+    "proxmox_misnamed": "or have aw init --host nuc keep the node's own certificate as the host's anchor",
+    "proxmox_expired": "renew it on the Proxmox host",
+    "proxmox_clock": "if this computer's clock is behind, set it right",
+    "proxmox_certificate": "aw init --host nuc reads the host's own",
+}
+
+
+def _answering(tmp_path: Path, failure: Exception) -> status_pool.Pool:
+    """The reader, its client failing each read with failure."""
+
+    def read(path, query, deadline):
+        assert deadline == 10, "a host that never answers holds the report no longer than today's"
+        raise failure
+
+    return status_pool.Pool({**_given(tmp_path), "client": SimpleNamespace(read=read)})
+
+
+def _unread(sends, settings: dict, vms: bool) -> dict:
+    """The fleet today's engine lands where every read is answered as sends says; with vms, where the listing is read
+    and a VM's configuration is not."""
+    landed: dict = {}
+    fleet = {"hosts": [], "ssh_config": False, "template_name": "", "storage": "", "tag_pattern": "none"}
+    run = SimpleNamespace(settings=settings, fleet=fleet, names=[], reader=engine.Tagged(), clean=lambda value: value)
+    run.screen = SimpleNamespace(land=lambda host, part: landed.update(part["fleet"]))
+    run.probes = lambda count: engine._pool(1)
+    refused = [{"item": {"kind": "config", "vmid": 9010}, **sends("nodes/pve/qemu/9010/config")}]
+    run.reach_each = lambda *args: (engine._denied(refused), [])
+    run.unread = functools.partial(engine.Run.unread, run)
+    listed = {"status": 200, "json": {"data": []}}
+    api = engine.Proxmox({}, (lambda path: listed) if vms else sends)
+    try:
+        # Where a read is refused it ends the run's connections, for good: never this process's, for the next test.
+        with pytest.MonkeyPatch.context() as patched:
+            patched.setattr(reach, "_over", threading.Event())
+            engine.Run.read_fleet(run, api)
+    finally:
+        api.pool.shutdown()
+    return landed
+
+
+def _said(settings: dict, parts: dict, **fleet) -> list[str]:
+    """Each thing to do and why of a report of alpha, read as parts, with the settings given."""
+    vm = {"name": "alpha", "read": True, "status": "running", "address": "192.0.2.9"}
+    whole = {"settings": {"editor_name": "VS Code", "aliases": None, **settings}, "vms": [vm], **fleet}
+    report = model.status_report({"localhost": {"fleet": whole}, "alpha": parts}, commands=model.LINE_LIMIT)
+    return [f"{item['text']} {item['command']}" for item in report["attention"]]
+
+
+def test_every_way_on_status_says_names_the_fleet_s_settings_and_today_s_its_own(tmp_path) -> None:
+    """Each way on that named a file or a setting of today's, in the model's words or the engine's, is said of the
+    fleet's on aw's road, its own and no other's (SAYS), and as before on today's: Proxmox's by the key the engine or
+    the reader gives, never by its words. Every way the settings give is reached."""
+    assert sorted([*READ, *UNREAD]) == sorted(SAYS)
+    for host in ("", "nuc"):
+        road = {"lines": status_inputs.lines(host), "ways": status_inputs.ways("nuc", host)}
+        assert set(road["ways"]) == set(SAYS)
+        for key, words in SAYS.items():
+            if key in READ:
+                aw, today = _said(road, READ[key]), "\n".join(_said({}, READ[key]))
+                assert TODAY_S.search(today), (key, today)
+            else:
+                failure, todays = UNREAD[key]
+                vms = key == "proxmox_privileges"
+                landed = _unread(_answering(tmp_path, failure).ask, road, vms)
+                aw = _said(landed["settings"], {}, proxmox=landed["proxmox"])
+                landed = _unread(lambda path, said=todays: said, {}, vms)
+                today = "\n".join(_said(landed["settings"], {}, proxmox=landed["proxmox"]))
+                assert landed["settings"]["proxmox_hint"][:100] in today, (key, today)
+            said = "\n".join(aw)
+            assert not TODAY_S.search(said), (key, said)
+            on = f" --host {host}" if host else ""
+            assert [each for each, words in SAYS.items() if words.format(on=on) in said] == [key], said
+
+
+def test_a_host_too_old_for_the_engine_is_said_so_and_never_as_no_answer(tmp_path) -> None:
+    landed = _unread(_answering(tmp_path, client.TooOld("8.4")).ask, {}, False)
+    assert landed["proxmox"]["unread"].startswith("this Proxmox host runs Proxmox VE 8.4"), landed
+
+
+def test_a_vm_with_no_host_key_filed_is_told_of_no_release_before_the_fleet_s_on_aw_s_road() -> None:
+    refused = {"ssh": {"unreachable": "Host key verification failed.", "refusal": "unknown"}}
+    road = {"lines": status_inputs.lines(""), "ways": status_inputs.ways("nuc", "")}
+    aw, today = "\n".join(_said(road, refused)), "\n".join(_said({}, refused))
+    assert "2.6" not in aw and "aw deploy alpha --only configure" in aw and not TODAY_S.search(aw), aw
+    assert "just deploy alpha --only ssh-config carries over one this machine kept by its address before 2.6" in today
+
+
+def test_a_disk_smaller_than_the_settings_ask_is_no_drift_where_no_repair_resizes_it(tmp_path) -> None:
+    wanted = {"drift": {"cores": 4, "disk": "64G"}, "sized_tag": ""}
+    asked = status_pool.Pool(_given(tmp_path)).wanted(None, wanted, {"vmid": 9010}, None)
+    drift = proxmox.proxmox_vm_drift({"cores": 2, "scsi0": "local-lvm:vm-9010-disk-0,size=32G"}, asked)
+    assert [one["setting"] for one in drift["hardware"]] == ["cores"], drift
+
+
+# ------------------------------------------------------------------------------------------ the certificate ----
+
+
+def test_a_host_held_to_its_kept_certificate_is_read_at_an_address_that_certificate_does_not_name(
+    home, tmp_path, engine_guard, worker_fleet
+) -> None:
+    """As every other verb reaches one, at its tailnet address above all; and once what is kept is another certificate,
+    nothing is sent and the way on says what reads the host's own."""
+    misnamed = proxmox_pki(tmp_path / "misnamed", key_usage=True, address="127.0.0.2")
+    other = proxmox_pki(tmp_path / "other", key_usage=True, name="Another Test CA")
+    for made in _made(home, tmp_path, misnamed, engine_guard, worker_fleet):
+        ran = _aw(made, home, tmp_path, "--json", "--only", "vms")
+        report = _report(ran)
+        assert ran.returncode == report["exit"] and not report["proxmox"].get("unread"), report["proxmox"]
+        assert sorted(vm["name"] for vm in report["vms"]) == sorted(LISTED)
+        layout = hosts.Layout(paths.home(REPO))
+        state = layout.state(HOST)
+        anchor = hosts.Anchor(other["node"], state.fields.trust_kind, trust.pem_fingerprint(other["node"]))
+        hosts.write(layout, HOST, state.digest, change=lambda raw: None, anchor=anchor)
+        sent = len(_pve_requests(tmp_path / "fake"))
+        ran = _aw(made, home, tmp_path, "--json", "--only", "vms")
+        report = _report(ran)
+        assert ran.returncode == 2 and report["proxmox"]["unread"].startswith("Proxmox's certificate did not verify")
+        way = SAYS["proxmox_certificate"].replace("nuc", HOST)
+        assert way in report["attention"][0]["command"], report["attention"]
+        assert len(_pve_requests(tmp_path / "fake")) == sent
 
 
 # ------------------------------------------------------------------------------------------ the scopes ----
@@ -460,6 +928,8 @@ def _given(tmp_path: Path) -> dict:
     line = Line("deploy", {"only": "template"})
     base = template.Base("agent-warehouse-template", 9000, "pve", ENGINE_POOL, False, line)
     return {
+        "client": None,
+        "fleet": fleet_record.first(FLEET),
         "host": HOST,
         "host_flag": "",
         "pool": ENGINE_POOL,
@@ -469,6 +939,7 @@ def _given(tmp_path: Path) -> dict:
         "custom": False,
         "known_hosts": str(tmp_path / "known_hosts"),
         "jobs": str(tmp_path / "jobs"),
+        "vault_keys": frozenset(),
     }
 
 

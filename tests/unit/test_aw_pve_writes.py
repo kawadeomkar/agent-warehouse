@@ -18,29 +18,33 @@ the fleet, a template, another run's build VM and one at another clone's VMID ar
 golden: the golden's record written on the build VM and read back, the Building made from that read and converted; one
 made before the write is Changed, and neither the golden nor a clone of it is made a template again. A write to a VM a
 clone or a deletion holds is Locked, and tried once; so is one that meets its configuration's file lock, and a clone's
-task that meets its source's lock names the source. A write whose answer is cut is the transport's Unknown, sent once. A
-task that fails raises with the last lines of its log, made plain; one that ends with warnings is a success, its
-warnings' lines kept; one that runs past its deadline raises then, and is not waited for longer, each poll held to what
-is left of it; one whose run stops before its end is read is Stopped, between polls or during one, and goes on on
-Proxmox, unfollowed, and a poll that fails once the run has stopped is Stopped only where the run's close made it fail
-(the transport's mark), its own failure, a refusal among them, raised as itself otherwise. The log of a task that has
-ended is read within what is left of the same deadline and never decides the outcome: where it cannot be read, a success
-is a success with no lines and a failure TaskFailed with none, the run's stop among what cuts the read. A deletion sends
-destroy-unreferenced-disks alone, and purge only where it is asked for. The rules with a test of their own: a PUT or a
-POST to a configuration's path with no digest, or with one that is not a digest, is refused before it is sent, the path
-read with its %-escapes decoded and sent as it was given, every one the fake was sent carried it (harness.fake_fleet's
-end, for every test of the new engine, reading the path decoded too), and every method that sends one sends digest (a
-syntax-tree test of the module); a configuration's write sends only the keys the table covers for it; both ways, every
-row of the table is one the fake decided a request of the client's by and every call the client makes has its rows, each
-method of the client driven against the fake under enforcement, its requests read from the fake's log and the rows each
-was decided by from its decided.log; and no error of a write, nor of a read, says the token's secret, even where
-Proxmox's words echo it.
-"""
+task that meets its source's lock names the source. Each refusal is read where a Proxmox VE 9.2 host said it in
+experiment 6: a start and a resize of a VM a backup holds are Locked from their task; a task ended with checksum
+mismatch is DigestMismatch, and one ended with a 403's words Denied, naming its path and privileges; a clone's UPID
+names its source, and its Task the new VM; a person's tag with a capital is sent back as it was, the engine's own
+lowercase alone; a digest that is not 40 lowercase hex characters is refused before anything is sent; and the client's
+waits fit the host's times. A write whose answer is cut is the transport's Unknown, sent once. A task that fails raises
+with the last lines of its log, made plain; one that ends with warnings is a success, its warnings' lines kept; one that
+runs past its deadline raises then, and is not waited for longer, each poll held to what is left of it; one whose run
+stops before its end is read is Stopped, between polls or during one, and goes on on Proxmox, unfollowed, and a poll
+that fails once the run has stopped is Stopped only where the run's close made it fail (the transport's mark), its own
+failure, a refusal among them, raised as itself otherwise. The log of a task that has ended is read within what is left
+of the same deadline and never decides the outcome: where it cannot be read, a success is a success with no lines and a
+failure TaskFailed with none, the run's stop among what cuts the read. A deletion sends destroy-unreferenced-disks
+alone, and purge only where it is asked for. The rules with a test of their own: a PUT or a POST to a configuration's
+path with no digest, or with one that is not a digest, is refused before it is sent, and so is any path with a %, a ? or
+a #; every one the fake was sent carried it (harness.fake_fleet's end, for every test of the new engine); every method
+that sends one sends digest (a syntax-tree test of the module), and the three read a path by one function, as Proxmox
+reads it; a configuration's write sends only the keys the table covers for it; both ways, every row of the table is one
+the fake decided a request of the client's by and every call the client makes has its rows, each method of the client
+driven against the fake under enforcement, its requests read from the fake's log and the rows each was decided by from
+its decided.log; and no error of a write, nor of a read, says the token's secret, even where Proxmox's words echo it."""
 
 from __future__ import annotations
 
 import ast
 import asyncio
+import copy
 import dataclasses
 import json
 import logging
@@ -70,6 +74,7 @@ from test_aw_pve_agent import _holding
 from test_aw_transport import _said, _Tunnel
 
 from claude_vm.pve import answers, ownership, pin, privileges
+from claude_vm.pve import client as pve_client
 from claude_vm.pve import record as block
 from claude_vm.pve.client import (
     DEADLINES,
@@ -77,8 +82,10 @@ from claude_vm.pve.client import (
     FILE,
     FILE_LOCK,
     LOCK,
+    PVE_TAG,
     REFUSED_STATUS,
     STALE,
+    TAG,
     TAKEN,
     Changed,
     Denied,
@@ -209,6 +216,7 @@ def fleet(tmp_path, pki):
         _pve(base, "PUT", "pools", poolid=ENGINE_POOL, vms="9000,9010")
         engine_grant(base, "/vms", "VM.Audit")
         engine_grant(base, "/storage/local-lvm", ",".join(sorted(privileges.needed("storage"))))
+        engine_grant(base, "/sdn/zones/localnetwork/vmbr0", ",".join(sorted(privileges.needed("bridge"))))
         token_id, secret = engine_token(tmp_path)
         yield Fleet(base, tmp_path, Token(token_id, Secret(secret)), pki)
 
@@ -296,6 +304,16 @@ def test_a_clone_whose_vmid_its_task_finds_taken_is_exists_in_each_of_proxmox_s_
     assert fleet.deletions() == []
 
 
+def test_a_clone_s_upid_names_its_source_and_its_task_is_the_new_vm_s(fleet) -> None:
+    """Experiment 6 (create/full): the UPID of a clone is qmclone with the source's VMID in its ID field, never the new
+    VM's, so the new VM's VMID is the one the call asked for, never one read from the UPID."""
+    with fleet.client() as client:
+        task = client.clone("pve", 9000, 9020, "delta", ENGINE_POOL)
+        assert client.follow(task).ok
+    assert task.upid.split(":")[5:7] == ["qmclone", "9000"]
+    assert (task.vmid, task.source) == (9020, 9000) and fleet.raw(9020)["name"] == "delta"
+
+
 # ------------------------------------------------------------------------------- a configuration's write ----
 
 
@@ -347,7 +365,7 @@ def test_a_writer_that_always_loses_raises_after_three_tries(fleet) -> None:
         _pve(fleet.base, "PUT", "nodes/pve/qemu/9010/config", cores=len(applied))
         return {"description": "never"}
 
-    with fleet.client() as client, pytest.raises(DigestMismatch):
+    with fleet.client() as client, pytest.raises(DigestMismatch, match="3 tries.*another run may be changing the VM"):
         client.edit_config(fleet.owned(9010), loses)
     assert len(applied) == EDITS == 3 and len(set(applied)) == 3
     assert len(fleet.sent("PUT", "nodes/pve/qemu/9010/config")) == 3
@@ -380,6 +398,24 @@ def test_tags_are_sent_comma_joined_and_read_back_in_either_spelling(fleet) -> N
     assert tags == ("agent-warehouse", "aw-made")
 
 
+def test_the_engine_s_tag_is_lowercase_and_a_person_s_is_sent_back_as_it_was(fleet) -> None:
+    """Experiment 6 (notes/tags): Proxmox reads a tag back lowercased under the default tag style, X6-Upper as x6-upper,
+    so the engine's own tag takes lowercase alone (TAG, and vm_label's rule, test_aw_fleet_registry.py). A person's tag,
+    which a case-sensitive tag style keeps, is sent back as it was, in Proxmox's own format (PVE_TAG, review 186's
+    medium 2); only words that are no tag are refused before anything is sent."""
+    with fleet.client() as client:
+        for tags in (["two words"], ["agent-warehouse", "-dash"], ["a;b"]):
+            with pytest.raises(ValueError):
+                client.edit_config(fleet.owned(9010), lambda config, tags=tags: {"tags": tags})
+        assert fleet.writes() == []
+        client.edit_config(fleet.owned(9010), lambda config: {"tags": ["Prod", "agent-warehouse"]})
+        (sent,) = fleet.sent("PUT", "nodes/pve/qemu/9010/config")
+        assert sent["tags"] == "Prod,agent-warehouse"
+        _pve(fleet.base, "PUT", "nodes/pve/qemu/9010/config", tags="X6-Upper")
+        assert client.config("pve", 9010).tags == ("x6-upper",)
+    assert TAG.fullmatch("x6-upper") and not TAG.fullmatch("X6-Upper") and PVE_TAG.fullmatch("X6-Upper")
+
+
 def test_a_key_removed_is_sent_in_delete(fleet) -> None:
     with fleet.client() as client:
         client.edit_config(fleet.owned(9010), lambda config: {"delete": ["ciuser", "onboot"]})
@@ -404,11 +440,15 @@ def test_a_write_while_a_deletion_holds_the_vm_is_locked_and_tried_once(fleet) -
 
 def test_a_write_during_a_running_clone_is_locked(fleet) -> None:
     """The engine's own clone joins the pool when its task ends, so until then its token holds nothing on the new VM
-    and Proxmox refuses it a write by its permission check, before the lock: Denied. Made a member while the clone
-    runs, as root may, the write meets the clone's lock: Locked, which once the task has ended is gone."""
+    and Proxmox refuses it a write by its permission check, before the lock: Denied (locks/new-vm-during-clone). Made a
+    member while the clone runs, as root may, the write meets the clone's lock: Locked, which once the task has ended
+    is gone (the source's reading: no case of experiment 6 wrote to a new VM while it was cloned)."""
     with fleet.client() as client:
         _pve(fleet.base, "PUT", "fake/task-polls", polls=50)
         clone = client.clone("pve", 9000, 9020, "delta", ENGINE_POOL)
+        # By its task's first poll its worker has written the configuration sent over Proxmox's placeholder
+        # (experiment 6).
+        _pve(fleet.base, "GET", f"nodes/pve/tasks/{clone.upid}/status")
         read = client.config("pve", 9020)
         assert read.lock == SAID["CLONE_LOCK"]
         with pytest.raises(Denied):
@@ -570,6 +610,72 @@ def test_a_write_that_meets_its_configuration_s_file_lock_at_the_call_is_locked_
         client.clone("pve", 9000, 9020, "delta", ENGINE_POOL)
     assert FILE_LOCK in TAKEN
     assert _file_locked(held.format(newid=9010), 9010) and not _file_locked(held.format(newid=9010), 901)
+
+
+@pytest.mark.parametrize("write", ["start", "resize"])
+def test_a_start_and_a_resize_of_a_locked_vm_are_locked_from_their_task(fleet, write) -> None:
+    """Experiment 6 (locked/backup): of a VM a backup holds, a start and a resize are each taken at the call, 200, and
+    fail in their task with VM is locked (backup); a configuration's write is refused at the call."""
+    _pve(fleet.base, "PUT", "nodes/pve/qemu/9010/config", lock="backup")
+    owned = fleet.owned(9010)
+    with fleet.client() as client:
+        task = client.start(owned) if write == "start" else client.resize(owned, "scsi0", "+1G")
+        with pytest.raises(Locked) as locked:
+            client.follow(task)
+        assert (locked.value.vmid, locked.value.lock) == (9010, "backup")
+        assert f"its {write} task" in str(locked.value)
+        with pytest.raises(Locked):
+            client.write_config(owned, {"cores": 3})
+    assert fleet.tasks()[task.upid]["error"] == SAID["LOCKED"].format(lock="backup")
+
+
+def test_a_task_ended_with_checksum_mismatch_is_digest_mismatch(fleet) -> None:
+    """Experiment 6 (notes/digest, locks/two-posts): a resize whose digest is stale by its task's end is taken at the
+    call and its task fails with checksum mismatch (file change by other user?), as a configuration's POST's does:
+    DigestMismatch, read as at the call, never a TaskFailed, and nothing written."""
+    before = fleet.raw(9010)["scsi0"]
+    _pve(fleet.base, "PUT", "fake/task-polls", polls=2)
+    with fleet.client() as client:
+        task = client.resize(fleet.owned(9010), "scsi0", "+1G")
+        _pve(fleet.base, "PUT", "fake/task-polls", polls=0)
+        _pve(fleet.base, "PUT", "nodes/pve/qemu/9010/config", cores=3)
+        with pytest.raises(DigestMismatch) as stale:
+            client.follow(task)
+    assert stale.value.vmid == 9010 and "its resize task" in str(stale.value)
+    assert fleet.tasks()[task.upid]["error"] == SAID["DIGEST_REFUSED"] and fleet.raw(9010)["scsi0"] == before
+
+
+def test_a_task_ended_with_a_403_s_words_is_denied_naming_its_path(tmp_path, pki) -> None:
+    """Experiment 6 (least/d-Datastore.AllocateSpace): a resize by a token without Datastore.AllocateSpace on the
+    disk's storage is taken at the call and its task ends 403 Permission check failed (<path>, <privileges>), a check
+    made in the task: Denied, naming the path and the privileges, never a TaskFailed. A 403 at the call is Denied by
+    its status alone, as before."""
+    certificate = (pki["cert"], pki["key"])
+    for base in fake_fleet(tmp_path, engine=True, certificate=certificate, enforce=True):
+        _pve(base, "PUT", "pools", poolid=ENGINE_POOL, vms="9000,9010")
+        engine_grant(base, "/vms", "VM.Audit")
+        held = privileges.needed("storage") - {"Datastore.AllocateSpace"}
+        engine_grant(base, "/storage/local-lvm", ",".join(sorted(held)))
+        engine_grant(base, "/sdn/zones/localnetwork/vmbr0", ",".join(sorted(privileges.needed("bridge"))))
+        token_id, secret = engine_token(tmp_path)
+        fleet = Fleet(base, tmp_path, Token(token_id, Secret(secret)), pki)
+        with fleet.client() as client:
+            task = client.resize(fleet.owned(9010), "scsi0", "+1G")
+            with pytest.raises(Denied) as denied:
+                client.follow(task)
+    assert (denied.value.status, denied.value.path, denied.value.privileges) == (
+        403,
+        "/storage/local-lvm",
+        "Datastore.AllocateSpace",
+    )
+    assert str(denied.value).endswith("to its resize task: Datastore.AllocateSpace on /storage/local-lvm")
+    assert copy.copy(denied.value).path == "/storage/local-lvm"
+    bare = pve_client.IN_TASK_DENIED.fullmatch(f"{SAID['PERMISSION_REFUSED_STATUS']} {SAID['PERMISSION_REFUSED_ANY']}")
+    assert bare and bare.group(1) is None
+    either = SAID["PERMISSION_REFUSED"].format(path="/vms/9010", privilege="VM.Config.Disk|VM.Config.CPU")
+    found = pve_client.IN_TASK_DENIED.fullmatch(SAID["IN_TASK"].format(status=403, why=either))
+    assert found and found.groups() == ("/vms/9010", "VM.Config.Disk|VM.Config.CPU")
+    assert not pve_client.IN_TASK_DENIED.fullmatch(SAID["IN_TASK"].format(status=500, why=either))
 
 
 def test_a_task_past_its_deadline_raises_and_is_not_waited_for_longer(fleet) -> None:
@@ -753,7 +859,7 @@ def test_a_follow_whose_run_is_already_stopping_asks_nothing(fleet) -> None:
 def test_a_follow_not_stopped_follows_its_task_to_its_end(fleet) -> None:
     _pve(fleet.base, "PUT", "fake/task-polls", polls=3)
     with fleet.client() as client:
-        task = client.start(fleet.owned(9010))
+        task = client.stop(fleet.owned(9010))
         status = client.follow(task, stop=threading.Event())
     assert status.ok and not status.running
 
@@ -820,9 +926,10 @@ def test_each_poll_of_a_task_is_held_to_what_is_left_of_its_deadline(pki) -> Non
     client._transport = waits = _Unanswered()
     task = answers.task(UPID, "pve", "start", 9010)
     began = time.monotonic()
-    with pytest.raises(TaskTimedOut):
+    with pytest.raises(TaskTimedOut) as late:
         client.follow(task, deadline=0.5)
     took = time.monotonic() - began
+    assert late.value.__context__ is None
     assert 0.5 <= took < 1.5, took
     assert waits.deadlines and all(left is not None and 0 < left <= 0.5 for left in waits.deadlines), waits.deadlines
 
@@ -1348,7 +1455,6 @@ def _sent_by_each_method(fleet: Fleet) -> dict[str, list[dict]]:
     fake logged it, by the method's name. A task is read that another made, whose owner the engine's token is not, so
     that its rows are checked: its owner needs nothing to read it."""
     engine_grant(fleet.base, "/nodes/pve", "Sys.Audit")
-    engine_grant(fleet.base, "/sdn/zones/localnetwork/vmbr0", ",".join(sorted(privileges.needed("bridge"))))
     _pve(fleet.base, "PUT", "fake/agent-ready-after", polls=0)
     others = _pve(fleet.base, "POST", "nodes/pve/qemu/9012/status/start")["data"]
     sent: dict[str, list[dict]] = {}
@@ -1367,11 +1473,14 @@ def _sent_by_each_method(fleet: Fleet) -> dict[str, list[dict]]:
             ("permissions", lambda: client.permissions(f"/pool/{ENGINE_POOL}")),
             ("read", lambda: client.read("nodes/pve/qemu/9010/rrddata", {"timeframe": "day"})),
             ("read", lambda: client.read("nodes/pve/qemu/9010/pending")),
+            ("read", lambda: client.read("nodes/pve/qemu/9010/agent/get-osinfo")),
+            ("read", lambda: client.read("nodes/pve/qemu/9010/agent/get-fsinfo")),
             ("read", lambda: client.read("nodes/pve/storage/local-lvm/content")),
             ("agent_interfaces", lambda: client.agent_interfaces("pve", 9010)),
             ("clone", lambda: made.append(client.clone("pve", 9000, 9020, "delta", ENGINE_POOL))),
             ("task_status", lambda: [client.task_status("pve", upid) for upid in (made[0].upid, others)]),
             ("task_log", lambda: [client.task_log("pve", upid) for upid in (made[0].upid, others)]),
+            ("clones_running", lambda: client.clones_running("pve", 9000)),
             *[
                 (
                     "write_config",
@@ -1480,9 +1589,8 @@ def _config_puts_without_digest(source: str) -> tuple[list[str], list[str]]:
         if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
             continue
         sent = [_sends(node) for node in ast.walk(function) if isinstance(node, ast.Call)]
-        # The path's text read as Proxmox reads a path, its %-escapes decoded (card B28).
         configs = [found for found in sent if found and found[0] in ("PUT", "POST")]
-        if any(urllib.parse.unquote(found[1]).rstrip("/").endswith("/config") for found in configs):
+        if any(pve_client._config_path(found[1]) for found in configs):
             putting.append(function.name)
             if not _says_digest(function):
                 without.append(function.name)
@@ -1500,11 +1608,9 @@ def test_every_method_that_sends_a_put_or_a_post_to_a_config_path_sends_digest()
     [
         "nodes/pve/qemu/9010/config",
         "nodes/pve/qemu/9010/config/",
-        # A configuration's path as Proxmox reads one, its %-escapes decoded (review/code/B22.md 7, card B28).
-        "nodes/pve/qemu/9010/confi%67",
-        "nodes/pve/qemu/9010/%63%6F%6e%66%69%67/",
-        # Decoded whole, an escaped / among them: the reading that refuses more.
-        "nodes/pve/qemu/9010%2Fconfig",
+        # Proxmox splits a path on runs of / (review/code/B28.md 3).
+        "nodes/pve/qemu/9010/config//",
+        "nodes/pve/qemu/9010//config",
     ],
 )
 def test_a_write_to_a_configuration_s_path_with_no_digest_is_refused_before_it_is_sent(fleet, method, path) -> None:
@@ -1534,28 +1640,136 @@ def test_every_configuration_write_the_client_sent_the_fake_carried_its_digest_a
             with Proxmox(base, pin.kept(pki["ca"]), Token(token_id, Secret(secret))) as client:
                 header = {"Authorization": (f"PVEAPIToken={token_id}=", Secret(secret))}
                 client._transport.request("PUT", "nodes/pve/qemu/9010/config", headers=header, form={"cores": "3"})
-                # A configuration's path %-escaped is one too, as the fake's routing and Proxmox read it (card B28).
-                for method in ("PUT", "POST"):
-                    client._transport.request(
-                        method, "nodes/pve/qemu/9010/confi%67", headers=header, form={"cores": "3"}
-                    )
+                # Spellings Proxmox routes to a configuration's write (review/code/B28.md 1 and 3, card B32).
+                for path in ("confi%67", "config%0A", "config?x=1", "config#x", "config//"):
+                    client._transport.request("PUT", f"nodes/pve/qemu/9010/{path}", headers=header, form={"cores": "3"})
+                client._transport.request("POST", "nodes/pve/qemu/9010/confi%67", headers=header, form={"cores": "3"})
                 # A write that is no configuration's is not one of them.
                 client._transport.request("POST", "nodes/pve/qemu/9012/status/start", headers=header)
     assert [(bare["method"], bare["path"], bare["params"]) for bare in digestless(tmp_path)] == [
         ("PUT", "/api2/json/nodes/pve/qemu/9010/config", {"cores": "3"}),
         ("PUT", "/api2/json/nodes/pve/qemu/9010/confi%67", {"cores": "3"}),
+        ("PUT", "/api2/json/nodes/pve/qemu/9010/config%0A", {"cores": "3"}),
+        ("PUT", "/api2/json/nodes/pve/qemu/9010/config", {"cores": "3", "x": "1"}),
+        ("PUT", "/api2/json/nodes/pve/qemu/9010/config", {"cores": "3"}),
+        ("PUT", "/api2/json/nodes/pve/qemu/9010/config//", {"cores": "3"}),
         ("POST", "/api2/json/nodes/pve/qemu/9010/confi%67", {"cores": "3"}),
     ]
 
 
-def test_a_path_with_a_percent_is_sent_as_it_was_given_and_a_write_there_with_its_digest_is_taken(fleet) -> None:
-    """The digest rule reads the path decoded, and only reads it: a path goes as it was given, never decoded and never
-    escaped again, so a % is no refusal of its own (card B28). The fake routes it as Proxmox does."""
+# Spellings of a configuration's path Proxmox routes to its write, and of others it does not, run as Perl from its own
+# source on a lane (review/code/B28.md 1 and 2).
+PROXMOX_CONFIG = [
+    "9010%2Fconfig",
+    "9010//config",
+    "9010/config",
+    "9010/config/",
+    "9010/config//",
+    "9010/confi%67",
+    "9010/%63onfig",
+    "9010/%63%6F%6e%66%69%67/",
+    "9010/config%2F",
+    "9010/config%0A",
+    "9010/config%0a",
+    "9010/confi%67%0A",
+    "9010/config/%0A",
+    "9010/config%2F%0A",
+    "9010/config?x=1",
+    "9010/config?",
+    "9010/config#x",
+    "9010/config#",
+]
+PROXMOX_OTHER = [
+    "9010/config/.",
+    "9010/config%252F",
+    "9010/config%00",
+    "9010/config;x",
+    "9010/CONFIG",
+    "9010/%C3%A7onfig",
+    "9010/config%0D",
+    "9010/config%20",
+    "9010/config%0A%0A",
+    "9010/resize",
+    "9010/status/start",
+]
+
+
+@pytest.mark.parametrize(
+    ("path", "config"), [(path, True) for path in PROXMOX_CONFIG] + [(path, False) for path in PROXMOX_OTHER]
+)
+def test_the_digest_rule_reads_a_path_as_proxmox_routes_it(path, config) -> None:
+    """Proxmox ends a path at its first ? or #, decodes it whole, drops one last newline (its pattern's bare $) and
+    splits it on runs of /: each spelling it routes to a configuration's write is one, and no other."""
+    assert pve_client._config_path(f"nodes/pve/qemu/{path}") is config
+
+
+# One case a method, which alone catches the refusal skipped for its method, and a character, which it catches with
+# the last case: every path takes the client's one check.
+@pytest.mark.parametrize(
+    ("path", "held", "method"),
+    [
+        # F14a, skipped for GET; '%' let through.
+        ("nodes/pve/qemu/9010/config%0A", "'%'", "GET"),
+        # Skipped for PUT; '?' let through.
+        ("nodes/pve/qemu/9010/config?x=1", "'?'", "PUT"),
+        # Skipped for POST, or for a path that is no configuration's; F14b, '#' let through.
+        ("nodes/pve/qemu/9010/status/current#x", "'#'", "POST"),
+        # Skipped for DELETE; the characters held named each, in order.
+        ("nodes/pve/qemu/9010/config%3F?x#", "'%' and '?' and '#'", "DELETE"),
+    ],
+)
+def test_a_path_with_a_percent_a_question_mark_or_a_hash_is_refused_by_name_with_nothing_sent(
+    fleet, method, path, held
+) -> None:
+    """Proxmox reads such a path otherwise than it is written, and a write there may reach a configuration's with no
+    digest (review/code/B28.md 1): refused whatever the method, with a digest or without, naming what it held and no
+    value. No path the client builds holds one."""
     with fleet.client() as client:
         digest = client.config("pve", 9010).digest
-        client._send("PUT", "nodes/pve/qemu/9010/confi%67", 9010, form={"description": "escaped", "digest": digest})
-        assert client.config("pve", 9010).description == "escaped"
-    assert fleet.writes() == [("PUT", "nodes/pve/qemu/9010/confi%67")]
+        before = len(fleet.asked())
+        for form in (None, {"description": "late"}, {"description": "late", "digest": digest}):
+            with pytest.raises(ValueError) as refused:
+                client._request(method, path, form=form)
+            assert str(refused.value) == (
+                "a path sent to Proxmox holds no '%', '?' or '#', which Proxmox reads otherwise than it is written:"
+                f" this one held {held}, and nothing was sent"
+            )
+            if method in ("PUT", "POST"):
+                with pytest.raises(ValueError, match="holds no '%'"):
+                    client._send(method, path, 9010, form=form)
+        assert len(fleet.asked()) == before
+        assert client.config("pve", 9010).description != "late"
+    assert fleet.writes() == []
+
+
+def test_the_digest_rule_is_one_function_every_reader_of_it_calls(fleet, monkeypatch, tmp_path) -> None:
+    """The client's refusal, the fleet's end (harness.digestless) and the scan of client.py each ask
+    client._config_path, and restate none of it: a reading changed there is changed in all three (review/code/B28.md
+    2). Here the rule is made to take a resize's path for a configuration's alone."""
+    asked = []
+
+    def rule(path: str) -> bool:
+        asked.append(path)
+        return path.rstrip("/").endswith("/resize")
+
+    monkeypatch.setattr(pve_client, "_config_path", rule)
+    with fleet.client() as client:
+        with pytest.raises(ValueError, match="sends the digest"):
+            client._request("PUT", "nodes/pve/qemu/9010/resize", form={"disk": "scsi0", "size": "+1G"})
+    assert "nodes/pve/qemu/9010/resize" in asked
+    log = tmp_path / "read" / "pve"
+    log.mkdir(parents=True)
+    sent = [
+        {"method": "PUT", "path": f"/api2/json/nodes/pve/qemu/9010/{last}", "params": {}, "agent": pin.USER_AGENT}
+        for last in ("config", "resize")
+    ]
+    log.joinpath("calls.log").write_text("".join(json.dumps(entry) + "\n" for entry in sent))
+    assert digestless(tmp_path / "read") == [sent[1]]
+    for source, found in (
+        ('def w(self, n, v):\n    self._send("PUT", f"nodes/{n}/qemu/{v}/resize", v)', (["w"], ["w"])),
+        ('def w(self, n, v):\n    self._send("PUT", f"nodes/{n}/qemu/{v}/config", v)', ([], [])),
+    ):
+        assert _config_puts_without_digest(source) == found
 
 
 @pytest.mark.parametrize(
@@ -1599,6 +1813,30 @@ def test_the_words_the_client_tells_proxmox_s_refusals_apart_by_are_the_fake_s()
     ):
         assert _taken(words, 9020) and not _taken(words, 902) and not _taken(words, 90200), words
     assert not _taken(SAID["LOCKED"].format(lock="clone"), 9020)
+
+
+def test_the_client_s_waits_and_tries_fit_the_host_s_times_in_experiment_6() -> None:
+    """Experiment 6 timed the host against the client's limits, and none changes: a clone's task ended in 1.7 s,
+    against DEADLINES' 600; an agent that is not there was answered in three seconds, within AGENT_READ's ten; a stale
+    digest is refused at the call, so EDITS' three reads stand. The file lock was held one second for a clone's new VM
+    and ten for a power task, each within every task's deadline."""
+    assert DEADLINES["clone"] == 600.0 and min(DEADLINES.values()) > 10
+    assert pve_client.AGENT_READ == 10.0 > 3 and EDITS == 3
+
+
+def test_a_digest_of_41_characters_is_refused_before_anything_is_sent(fleet) -> None:
+    """Experiment 6 (notes/digest; the schema): a digest is maxLength 40, the SHA-1 Proxmox gives, in lowercase hex. One
+    of 41 characters, or 64, is no digest: a configuration's write that sends one is refused before it is sent, and a
+    configuration answered with one is Malformed."""
+    assert SAID["DIGEST_MOST"] == 40 and answers.DIGEST is pve_client.DIGEST
+    assert answers.DIGEST.fullmatch("0" * 40) and fleet.read(9010).digest
+    with fleet.client() as client:
+        for digest in ("a" * 41, "a" * 64, "A" * 40, "a" * 39):
+            with pytest.raises(ValueError):
+                client._request("PUT", "nodes/pve/qemu/9010/config", form={"digest": digest, "cores": 2})
+            with pytest.raises(Malformed):
+                answers.config({**_made_up(9010), "digest": digest}, "pve", 9010, "net0")
+    assert fleet.asked() == []
 
 
 # ---------------------------------------------------------------------------------------------- the token ----

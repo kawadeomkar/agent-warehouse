@@ -26,7 +26,8 @@ a sentence. The mark says a configuration was read, not that the pool was, so in
 Member.read, engine/fleet.py's (and status's, card G16): a workflow owns a VM again through that reader, never through
 Member.read of one configuration (tests/unit/test_aw_ownership.py's scan).
 
-`owned(member)` returns an `Owned`, which nothing else makes: the VM a change may be made on, by its node and VMID, with
+`owned(member)` returns an `Owned`, which nothing else makes but card E18's two roads below, each marking its own
+(`Owned.road`): the VM a change may be made on, by its node and VMID, with
 its name, its SMBIOS UUID and the digest of the configuration the decision was made from. Made by hand it is a
 TypeError, and so is a copy made by `dataclasses.replace`; `NotOwned`, saying why, where `refusal` refuses the member.
 The client's writes of a VM (pve/client.py) and engine/record.py's writer take an Owned and refuse anything else, a
@@ -46,6 +47,19 @@ the golden's record.
 `build_refusal` says why not, as `refusal` does for `owned`. The two never make one another: an Owned is never
 converted, and a Building is never written as a VM of the fleet is.
 
+Two roads beside `owned` make an Owned of what is no VM of the fleet's, each for card E18 alone and never by loosening
+`owned`: `built(member, job=, clone=)`, the asking run's own build VM, at the VMID its own clone made, with no record
+yet but the one line its clone was sent with, naming the run's job (`build_notes`), so its first write is the build's
+record, or a build's or a golden's
+record naming its own UUID and the run's job, for the build's writes, its stop and its deletion where the build fails;
+and `aged(member)`, an image of this engine's whose age alone may delete it: a golden, a template whose record is a
+golden's, or a build VM a run left, whose record is a build's or a golden's, each naming its own UUID and carrying it
+alone. Its age is its caller's to judge, by today's `golden_collectable` and `build_leftovers`, from the same read, and
+the deletion holds the digest of that read; an aged Owned of a VM that is no template, a build VM a run left, which may
+run, is stopped too on the way to its deletion, the stop holding that digest as the deletion does, and a golden's never
+(`Owned.template`). `built_refusal` and `aged_refusal` say why not. A template's record is read
+as any member's is, which only these two read: `refusal` and `build_refusal` refuse a template first.
+
 Plain code: the standard library, and of the package pve/record.py's rules and pve/answers.py's records of what was read
 alone; nothing of engine/, and not the client, which imports it (tests/unit/test_aw_ownership.py).
 """
@@ -59,14 +73,22 @@ from . import record as block
 from .answers import Task, VmConfig
 
 __all__ = [
+    "BUILD_NOTES",
     "IDENTITY",
     "KIND",
+    "ROADS",
     "Building",
     "Member",
     "NotOwned",
     "Owned",
+    "aged",
+    "aged_refusal",
+    "build_notes",
     "build_refusal",
     "building",
+    "built",
+    "built_refusal",
+    "image_vm",
     "owned",
     "refusal",
 ]
@@ -81,9 +103,11 @@ GOLDEN = "golden"
 IDENTITY = "agent-warehouse-"
 # What an Owned made by anything but owned() is told.
 MADE_BY_OWNED = (
-    "an Owned is made by ownership.owned alone, from a member the one check passed: never by hand, nor by"
+    "an Owned is made by ownership.owned, built or aged alone, from a member its check passed: never by hand, nor by"
     " dataclasses.replace of one"
 )
+ROADS = ("owned", "built", "aged")
+BUILD_NOTES = "A golden image's build VM of the job {job}, which no fleet command reaches."
 # What a Building made by anything but building() is told.
 MADE_BY_BUILDING = (
     "a Building is made by ownership.building alone, from a build VM of the asking run's own: never by hand, nor by"
@@ -114,8 +138,9 @@ class Member:
     SMBIOS UUID as its configuration gives it ("" for none) and that configuration's digest ("" where it was not read);
     its kind (vm, a Proxmox VM) and whether it is a template; why its configuration or record could not be read (""
     where they were); what its record names - its kind ("" where its notes hold no record of this engine's), its UUID,
-    stage and job; and the VMIDs of the other members that carry its UUID. Whether a reader made it (Member.read) is
-    its mark, which no constructor takes and a copy's change leaves unset: owned() and building() ask it."""
+    stage and the job its job line names; the VMIDs of the other members that carry its UUID; and its notes where they
+    hold no record (built() alone reads them). Whether a reader made it (Member.read) is its mark, which no constructor
+    takes and a copy's change leaves unset: owned() and building() ask it."""
 
     name: str
     node: str
@@ -130,18 +155,20 @@ class Member:
     stage: str = ""
     job: str = ""
     twins: tuple[int, ...] = ()
+    notes: str = ""
     _read: bool = dataclasses.field(default=False, init=False, repr=False, compare=False)
 
     @classmethod
     def read(cls, config: VmConfig, *, unread: str = "", twins: tuple[int, ...]) -> Member:
         """The member a reader read: its name, node, VMID, SMBIOS UUID, digest and template flag from its configuration
-        as the client read it, and its record from its notes there, as pve/record.py's parse reads them (none for a
-        template, which is never a target), a record parse cannot read making it unread. unread, why the reader could
-        not use what it read where it knows (its own typed read refused the record, say), which only ever refuses it;
-        twins, the VMIDs of the other members of the pool that carry its UUID, which the reader read beside it: a
-        keyword with no default, since one configuration says nothing of the pool beside it, so that its reader says
-        what it read there, () where no other member carries the UUID. The one maker of a Member owned() and building()
-        judge, whichever reader asks: engine/fleet.py's reader of the pool alone in lib/, and status's (card G16)."""
+        as the client read it, and its record from its notes there, as pve/record.py's parse reads them (a template's
+        too, which only aged() reads: it is never a target), a record parse cannot read making it unread. unread, why
+        the reader could not use what it read where it knows (its own typed read refused the record, say), which only
+        ever refuses it; twins, the VMIDs of the other members of the pool that carry its UUID, which the reader read
+        beside it: a keyword with no default, since one configuration says nothing of the pool beside it, so that its
+        reader says what it read there, () where no other member carries the UUID. The one maker of a Member owned() and
+        building() judge, whichever reader asks: engine/fleet.py's reader of the pool alone in lib/, and status's (card
+        G16)."""
         if not isinstance(config, VmConfig):
             raise TypeError("a member is read from its configuration as the client read it, an answers.VmConfig")
         if not isinstance(unread, str):
@@ -149,7 +176,7 @@ class Member:
         if not isinstance(twins, tuple) or not all(isinstance(vmid, int) for vmid in twins):
             raise TypeError("a member's twins are the VMIDs that carry its UUID")
         found: dict[str, str | tuple[str, ...]] | None = None
-        if not unread and not config.template:
+        if not unread:
             whose = f"VM {config.vmid}'s"
             try:
                 found = block.parse(config.description)
@@ -168,8 +195,9 @@ class Member:
             recorded=str(fields.get("kind") or ""),
             record_uuid=str(fields.get("uuid") or ""),
             stage=str(fields.get("stage") or ""),
-            job=str(fields.get("job") or ""),
+            job=block.job_of(fields.get("job")),
             twins=twins,
+            notes=str(config.description or "") if found is None and not unread else "",
         )
         object.__setattr__(member, "_read", True)
         return member
@@ -182,26 +210,31 @@ class Member:
 
 @dataclasses.dataclass(frozen=True, init=False)
 class Owned:
-    """A VM of the fleet a change may be made on, which owned() alone makes: its name, its node and VMID, its SMBIOS
-    UUID and the digest of the configuration the one check passed it on. Every write of a VM's takes one (the module's
-    docstring)."""
+    """A VM a change may be made on, which owned() makes, or built() or aged() for a golden image's: its name, node,
+    VMID, SMBIOS UUID, the digest of the configuration its check passed it on, whether it is a template, and road, the
+    one that made it. Every write of a VM's takes one; the record's and the label's an owned() one alone, an aged() one
+    a deletion alone, and a stop on the way to it where it is no template (a build VM a run left)."""
 
     name: str
     node: str
     vmid: int
     uuid: str
     digest: str
+    template: bool
+    _road: str
 
     def __init__(self, *made: object, **given: object) -> None:
-        if given or len(made) != 2 or made[1] is not _MINT or not isinstance(made[0], Member):
+        if given or len(made) != 3 or made[1] is not _MINT or not isinstance(made[0], Member) or made[2] not in ROADS:
             raise TypeError(MADE_BY_OWNED)
         member = made[0]
+        object.__setattr__(self, "_road", made[2])
         for field, value in (
             ("name", member.name),
             ("node", member.node),
             ("vmid", member.vmid),
             ("uuid", member.uuid),
             ("digest", member.digest),
+            ("template", member.template),
         ):
             object.__setattr__(self, field, value)
 
@@ -214,6 +247,11 @@ class Owned:
     def said(self) -> str:
         """The VM as a sentence names it: its name and VMID."""
         return f"{self.name} (VMID {self.vmid})" if self.name else f"the VM with no name (VMID {self.vmid})"
+
+    @property
+    def road(self) -> str:
+        """The function that made it, one of ROADS: owned for a VM of the fleet, built and aged for an image's."""
+        return self._road
 
 
 @dataclasses.dataclass(frozen=True, init=False)
@@ -348,7 +386,7 @@ def owned(member: Member, *, job: str = "", clone: Task | None = None, unrecorde
     asking run's own job and its own clone's task, which own the first form of the clone it made (refusal());
     unrecorded, destroy's override alone (refusal()), whose Owned is a deletion's: engine/destroy.py asks for it, and
     engine/fleet.py carries it here, the one road in lib/ (tests/unit/test_aw_destroy.py's scan). The one gate every
-    change passes, and the one maker of an Owned."""
+    change passes, and the one maker of an Owned of the fleet's (built() and aged() make an image's)."""
     if not isinstance(member, Member):
         raise TypeError("owned() judges a Member, what a reader read of a member of the pool")
     why = refusal(member, job, clone, unrecorded=unrecorded)
@@ -356,7 +394,7 @@ def owned(member: Member, *, job: str = "", clone: Task | None = None, unrecorde
         raise NotOwned(why)
     if not member._read:
         raise TypeError(NOT_READ)
-    return Owned(member, _MINT)
+    return Owned(member, _MINT, "owned")
 
 
 def build_refusal(member: Member, job: str = "", clone: Task | None = None) -> str:
@@ -417,3 +455,92 @@ def building(member: Member, *, job: str, clone: Task) -> Building:
     if not member._read:
         raise TypeError(NOT_READ)
     return Building(member, _BUILDING)
+
+
+def build_notes(job: str) -> str:
+    """The one line of notes a build VM's clone is sent with for the run of job, which built() holds a VM with no
+    record to: ValueError for a job that is not one line of plain words."""
+    if not isinstance(job, str) or not job.strip() or job != job.strip() or any(not each.isprintable() for each in job):
+        raise ValueError("a build VM's notes name the run's job, one line of plain text")
+    return BUILD_NOTES.format(job=job)
+
+
+def built_refusal(member: Member, job: str = "", clone: Task | None = None) -> str:
+    """Why member is not the asking run's own build VM to write, stop or delete, "" where it is: no template, at the
+    VMID its own clone made (job and clone, as refusal() takes them), with no record yet, or a build's or a golden's
+    naming its own UUID and that run's job, carrying its UUID alone (the module's docstring)."""
+    said = member.said
+    if member.kind != KIND:
+        return f"{said} is no Proxmox VM, which is all this host's runs change"
+    if member.template:
+        return f"{said} is a template, which no build writes"
+    if member.unread:
+        return member.unread
+    if not _cloned(member, clone):
+        return f"{said} is not the VM the asking run's own clone made: no build writes it"
+    if not member.uuid:
+        return f"{said} has no SMBIOS UUID in its configuration, which is a VM's identity here"
+    if not member.recorded and not (job and member.notes.strip() == build_notes(job)):
+        return (
+            f"{said} holds no record, nor the one line the asking run's clone gave its build VM: it is no build VM of"
+            " this run's, and no build writes or deletes it"
+        )
+    if member.recorded:
+        if member.recorded not in (BUILD, GOLDEN):
+            return f"{said} holds a {member.recorded}'s record, which is no build's: no build writes it"
+        if not member.record_uuid or block.copied({"uuid": member.record_uuid}, member.uuid):
+            return f"{said}'s {member.recorded} record does not name its own UUID, so it is a copy of another's notes"
+        if not (job and member.job == job):
+            return f"{said} is the build VM of another run's job, or of none: no build of this run's writes it"
+    return _twins(member)
+
+
+def built(member: Member, *, job: str, clone: Task) -> Owned:
+    """The Owned the asking run's own build VM is written, stopped or deleted through: NotOwned, saying why, where
+    built_refusal() says it is not; TypeError for a member no reader made (Member.read)."""
+    if not isinstance(member, Member):
+        raise TypeError("built() judges a Member, what a reader read of a member of the pool")
+    why = built_refusal(member, job, clone)
+    if why:
+        raise NotOwned(why)
+    if not member._read:
+        raise TypeError(NOT_READ)
+    return Owned(member, _MINT, "built")
+
+
+def aged_refusal(member: Member) -> str:
+    """Why member is not an image of this engine's that its age alone may delete, "" where it is: a template whose
+    record is a golden's, or a VM that is no template whose record is a build's or a golden's, each naming its own UUID
+    and carrying it alone (the module's docstring). Its age is not judged here."""
+    said = member.said
+    if member.kind != KIND:
+        return f"{said} is no Proxmox VM, which is all this host's runs change"
+    if member.unread:
+        return member.unread
+    if member.recorded not in ((GOLDEN,) if member.template else (BUILD, GOLDEN)):
+        return (
+            f"{said} has no record of a golden's or a build's of this engine's in its notes, so this fleet did not"
+            " make it as one: it is never deleted by its age"
+        )
+    if not member.uuid or not member.record_uuid or block.copied({"uuid": member.record_uuid}, member.uuid):
+        return f"{said}'s {member.recorded} record does not name its own UUID, so it is a copy: it is never deleted"
+    return _twins(member)
+
+
+def image_vm(member: Member) -> bool:
+    """Whether member is a golden image's build VM of this engine's, whichever run's: no template, its record a build's
+    naming its own UUID. Every reader of the pool leaves it out by this one rule."""
+    return not member.template and member.recorded == BUILD and not aged_refusal(member)
+
+
+def aged(member: Member) -> Owned:
+    """The Owned an image of this engine's is deleted through once its age says so: NotOwned, saying why, where
+    aged_refusal() says it is not one; TypeError for a member no reader made (Member.read)."""
+    if not isinstance(member, Member):
+        raise TypeError("aged() judges a Member, what a reader read of a member of the pool")
+    why = aged_refusal(member)
+    if why:
+        raise NotOwned(why)
+    if not member._read:
+        raise TypeError(NOT_READ)
+    return Owned(member, _MINT, "aged")

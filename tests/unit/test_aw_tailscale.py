@@ -242,7 +242,7 @@ def test_a_vm_that_joined_before_is_not_sent_the_key_again(job, reach, method):
     if method == "auto":
         assert reports == [
             "alpha: Tailscale is installed but not signed in. aw login alpha --only tailscale signs it in from your"
-            " browser; vault_tailscale_auth_key is not sent again to a VM that joined before."
+            " browser; tailscale_auth_key is not sent again to a VM that joined before."
         ]
     assert nexts["tailscale"] == reports[0]
 
@@ -273,7 +273,7 @@ def test_a_refused_key_is_a_report_sent_once_and_its_marker_gone(job, reach, key
     assert _joined(made) is None and joined.seen == {made.identity: False}
     reports, nexts = _said(heard)
     assert reports == [
-        f"alpha: Tailscale refused vault_tailscale_auth_key ({why}) - it has expired, been used up or been revoked. Put"
+        f"alpha: Tailscale refused tailscale_auth_key ({why}) - it has expired, been used up or been revoked. Put"
         " a new one in the vault (reusable, pre-approved, tagged) and run aw deploy alpha --tags tailscale, or sign in"
         " by the browser: aw login alpha --only tailscale"
     ]
@@ -401,7 +401,7 @@ def quick(monkeypatch):
 
 
 LATE = (
-    "alpha: Tailscale did not join with vault_tailscale_auth_key (timeout waiting for Tailscale service to enter a"
+    "alpha: Tailscale did not join with tailscale_auth_key (timeout waiting for Tailscale service to enter a"
     ' Running state; check health with "tailscale status"). aw deploy alpha --tags tailscale tries again, or sign in by'
     " the browser: aw login alpha --only tailscale"
 )
@@ -437,7 +437,7 @@ def test_a_refusal_named_only_in_health_after_a_timeout_is_a_refusal_and_its_mar
     assert _joined(made) is None and joined.seen == {made.identity: False}
     [report] = _said(heard)[0]
     assert report.startswith(
-        "alpha: Tailscale refused vault_tailscale_auth_key (invalid key: API key does not exist) - it has expired,"
+        "alpha: Tailscale refused tailscale_auth_key (invalid key: API key does not exist) - it has expired,"
     ), report
 
 
@@ -712,7 +712,9 @@ def test_the_log_switch_is_a_drop_in_written_before_the_package_and_its_row_reac
 
 def test_the_play_reaches_the_entry_by_the_part_tailscale_alone_and_no_image_does():
     play = yaml.safe_load(system.PLAY.read_text())[0]
-    [imported] = [task for task in play["tasks"] if task["ansible.builtin.import_role"]["name"] == "tailscale"]
+    [imported] = [
+        task for task in play["tasks"] if task.get("ansible.builtin.import_role", {}).get("name") == "tailscale"
+    ]
     assert imported["ansible.builtin.import_role"] == {"name": "tailscale", "tasks_from": "system"}
     assert imported["tags"] == ["tailscale"]
     assert "tailscale" not in [role["role"] for role in play["roles"]]

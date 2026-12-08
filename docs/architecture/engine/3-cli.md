@@ -10,14 +10,16 @@ a question show; a line offered as the command to run holds none. A line the pri
 which only the code asks it for, is said by `main.py` as a refusal is, in the printer's sentence and with the words
 that it is the program's own fault, and exits 1, wherever it is raised, a handler's run included: where the run ends
 the process at once with a call still in a thread, so that the error never reaches `main`, the run says it in the same
-line (16.8). Never a traceback.
+line (16.8). Never a traceback. `aw --version` says what runs: in an installed program (`fleet/paths.py`'s `kind`) "aw
+v3.0.0, installed in `<folder>`, on Python 3.14.9", the release's tag and its folder's real path, and in a checkout "aw
+from the checkout `<folder>`, on Python 3.14.9", the interpreter's version from `sys.version_info`.
 It imports `schema/` and what it needs to answer at once. It imports `engine/` only inside the function that dispatches
 a verb that changes something, so a refusal, help or a read never loads it. It never imports Ansible, which the engine
 only ever runs as a child, nor `control/` or pydantic. `tools/aw` imports it, and so does the agents' server's own entry
 once it is built; that server runs `aw` as a child for every run.
 
 **Reading the words: `parse.py`.** `read(words)` takes the words typed after `aw`: first the words before the verb
-(`--attended`, the hidden `--detached-run`), then the verb, then its words and options, split by
+(`--attended`, the hidden `--detached-run` and `--emit`), then the verb, then its words and options, split by
 `argparse` into the table's slots for the one verb typed only. No verb is `help`, as `just` alone lists the recipes.
 `argparse` is set as the design requires: abbreviations off, so a prefix of an option is an option the verb has not
 got; its own help off; its errors raised rather than printed and exited on; its colours off from Python 3.14; and which
@@ -25,9 +27,10 @@ word that starts with `-` and a digit it takes for a negative number, and so for
 Python (`-1`, `-.5`, `-1.5`; any other is given with `=`), read where a word is parsed, each argument group testing an
 option string by its own matcher, as no option of the table looks like a number. An
 option is taken as `--long value` and as `--long=value`, which is how a value that starts with `-` is given, and is
-given once, but for `--set`, given once for each setting, and `-v`, counted. `--`, which elsewhere ends the options, is
-refused wherever it stands, before `argparse` sees it, in a sentence that says how a value that starts with `-` is
-given: no verb takes a word that starts with `-`, and `argparse`'s intermixed parse would drop it and read the words
+given once, but for `--set`, given once for each setting, and `-v`, counted, five times at most. `--`, which elsewhere
+ends the options, is refused wherever it stands, before `argparse` sees it, in a sentence that says how a value that
+starts with `-` is given: no verb takes a word that starts with `-`, and `argparse`'s intermixed parse would drop it and
+read the words
 after it as options all the same. That has `argparse`'s own two exceptions, on every Python: a word with a space in it
 (`--value '-1 x'`) and a lone `-` are taken as a word or a value, and each then meets its pattern. Every verb whose
 run is a job gets `--detach`, from the table's column, and no other verb has it. The values, only those given, then go
@@ -53,32 +56,42 @@ it is refused in today's sentences, and a Ctrl-C there exits 130.
 
 **The run's own words: `before.py`.** `RunWords` is one frozen record every handler receives first: `-v`'s count and
 the `--set` words as typed, from after the verb; `--detach`; `--attended=1`, the agents' server's word that someone is
-at the screen with no terminal; `--detached-run`; and `LOG_DIR` and `LOG_RETENTION_DAYS`, read from the environment as
-today. Nothing else is read from the environment: an exported `RUN_LOCK` or `ATTENDED` changes nothing, and no word
-makes a run take no lock (16.8).
+at the screen with no terminal; `--detached-run`; `--emit`, a host's read's (below); and `LOG_DIR` and
+`LOG_RETENTION_DAYS`, read from the environment as today. Nothing else is read from the environment: an exported
+`RUN_LOCK` or `ATTENDED` changes nothing, and no word makes a run take no lock (16.8).
 
 **The dispatch: `dispatch.py`.** The handler the verb's row names, `module:function` under `claude_vm`, is imported only
 when that verb runs and called with the run's own words and then the verb's values as keyword arguments; what it returns
 is the exit status. Before it, in this order: a Python that is no virtualenv's (`sys.prefix` is its base's) is refused
 for every verb, in a sentence that names `PYTHON`, since the project runs only from a virtualenv and the launcher runs
-whatever `PYTHON` names; an environment that lacks the packages the engine needs is refused, naming `aw install`, for
-every verb but `install` and `help`; a verb no card has built yet is refused naming the card that builds it and, where
-today's `justfile` has a recipe of that name, `just <verb>`, which does its work until the cutover; and a verb whose run
+whatever `PYTHON` names; an environment that lacks the packages the engine needs (`NEEDS`: `ansible`, `pyrage` and
+`certifi`, each found by its spec, never imported) is refused, naming `aw install`, for every verb but `install` and
+`help`; a verb no card has built yet is refused naming the card that builds it and, where today's `justfile` has a
+recipe of that name, `just <verb>`, which does its work until the cutover; and a verb whose run
 is a job, but `init` and `install`, which come before any fleet, is refused where the fleet's files do not exist, naming
 `aw init`, and says on standard error which fleet it drives where `AGENT_WAREHOUSE_HOME` or a `fleet_home` line chose
-it. A refusal is one line on standard error and exit status 1.
+it. So does, once and before its handler, a run of a verb that is no job but writes the fleet's files or a job's, as
+`words.py`'s `writes` says from its values: `settings` with `--value`, `--reset` or the word `edit`, `vault` but with
+`--list`, `host` with a name, and `cancel`, which records its stop in the job's record and signals its run; a read says
+nothing, and a write or a job in the checkout's own fleet or the installed program's nothing either, however it was
+reached: `AGENT_WAREHOUSE_HOME` naming the program's own home, as the agents' server sets it for every child, is no
+other fleet (`fleet/paths.py`'s `own`, by the file system's identity), so an agent's `settings_set` carries no
+warning of it. Then every verb but `help` is refused where the fleet's record numbers a store above what this program
+reads, or cannot be read; and where no store is above, a lower record is raised to this program's numbers
+(`fleet/record.py`'s `raised`, 16.9). `install` neither checks nor raises (16.9). A refusal is one line on standard
+error and exit status 1.
 
 **Help: `help.py`, and the command reference: `reference.py`.** `help` is a verb of the table whose handler is
 `help.py`'s `main`, so `aw help` runs as any verb does, and `aw` alone is `aw help`. It prints two levels, as
 `just help` does, from the one table, whole from the first day: a verb no card has built yet is listed and helped as
 today, and refused only when it runs. `aw help` lists every verb in the table's order, `help` first and then each group
 under its name, each with the words it takes and its doc; then the options given before any verb, but the hidden
-`--detached-run`, since the one check's refusal of such an option sends a person there; then a closing paragraph, with
-`-v` and `--set`, each named on the verbs whose row has it, and `LOG_DIR`. `aw help <verb>` prints the verb's usage line
-as today's command reference writes a recipe's (`aw deploy [<name>...]`), its doc, each option with its value's
-placeholder and its help (`-t, --tags <roles>`, the same `placeholder` a line's form writes, as the reference's rows
-do), `--detach` last on a verb whose run is a job, and then its words with their help. After the help of each option
-and of the words the table holds to a pattern comes what a value may be, in words and with an example
+`--detached-run` and `--emit`, since the one check's refusal of such an option sends a person there; then a closing
+paragraph, with `-v` and `--set`, each named on the verbs whose row has it, and `LOG_DIR`. `aw help <verb>` prints the
+verb's usage line as today's command reference writes a recipe's (`aw deploy [<name>...]`), its doc, each option with
+its value's placeholder and its help (`-t, --tags <roles>`, the same `placeholder` a line's form writes, as the
+reference's rows do), `--detach` last on a verb whose run is a job, and then its words with their help. After the help
+of each option and of the words the table holds to a pattern comes what a value may be, in words and with an example
 (`[a whole number from 1 to 999 with no leading 0, e.g. 8]`, 16.2), the option's own example and words where the table
 gives them (`--bridge <bridge>` says `e.g. vmbr1`, not a storage's name), never the pattern itself, as the refusal of a
 value outside it says it, but for the words of a verb that refuses any; an empty default, which says nothing, is not
@@ -100,15 +113,17 @@ printer's line, the program at its start), an option and the word after it where
 or a form's example (`e.g. 8`): a line is longer than the width only where one such piece stands alone on it. What a row
 says does not change, only where its lines break. The usage line is not wrapped, a form of the command whole; nor is a
 refusal, one line on standard error that a script and an agent read whole, nor the reference. A usage line shows a
-verb's word without brackets only where the table says the verb needs it (`Words.needed`: `code` and `release`), and
+verb's word without brackets only where the table says the verb needs it (`Words.needed`: `code`), and
 none for the words of a verb that refuses any (`Words.refused`). `reference.py`'s `commands()` writes the tables of the
 command reference from the same functions, in the form `tools/docs.py` writes them from the `justfile` today: a table
 for each group of verbs, `help` aside, with a row for each verb, each of its options and its words, and one of the
 options given before any verb, each cell escaped as `tools/docs.py` escapes one. The cell of a value the table holds to
 a pattern ends as help's row does, with what the value may be in words, and then gives the pattern itself, as its
-definition, in code: a code span, or an HTML code element with `&#124;` for each `|` where the pattern has one, as
-`tools/docs.py` writes a setting's value with one, since a `|` splits a GitHub table's cell and an escaped one inside a
-code span shows its backslash on the site. Nothing calls it before the cutover, which points `tools/docs.py` at it.
+definition, in code: a code span, or, where the pattern has a `|` or a backtick, an HTML code element with each `|`,
+backslash, `*`, `_` and backtick written as a character reference (`&#124;`, `&#92;`, `&#42;`, `&#95;`, `&#96;`),
+since a `|` splits a GitHub table's cell, an escaped one inside a code span shows its backslash on the site, and both
+renderers still read Markdown inside an HTML element. `tools/docs.py --from-table` calls it, with the `justfile`'s own tasks
+after it, and the cutover makes that the default (16.1).
 `help.py` imports the standard library and `schema/`, the printer among it; `reference.py` those and `help.py`; and
 `aw help` loads nothing of the engine.
 
@@ -121,18 +136,35 @@ as every other caller of `tools/env-run` does: nothing of the folder it is run f
 choice of `python3` there nor a module there that the question's Python would import. A Python of the person's own is
 asked in the checkout's folder which interpreter it is, so that the one run is the one found there, a bare name, a
 relative `PYTHON` (the checkout's, as for `just`) or a version manager's shim alike, and `tools/aw` runs with it by its
-absolute path under `-I`. The checkout's own environment named by a relative path (a relative `XDG_DATA_HOME`) is the
+absolute path under `-I`. Where a virtualenv's files say the answer the launcher tells it with no Python started (`told`), since each
+of the two questions costs a Python's start on every command: the `python3` the shell finds in the checkout's folder, or
+`PYTHON`, is an absolute path to a link, as a virtualenv's is; the folder above the link's own holds a `pyvenv.cfg`,
+where Python itself looks for one, which names its base Python's folder (`home`), and that folder is there; what the
+link leads to is a program and no script; and none of `PYTHONHOME`, `PYTHONPATH`, `PYTHONEXECUTABLE` and
+`__PYVENV_LAUNCHER__` is set. Everything else is asked: a relative name, a version manager's shim that is a script, a
+virtualenv's link to one, a link from outside a virtualenv, a Python copied into one. Two virtualenvs are told that a
+question would pass over for the checkout's own environment, since only starting the Python shows it: one whose base
+Python is there but does not start, where `aw` ends with Python's own words, and one made by hand whose link leads to a
+program that is no Python, which is run in its place. `tools/env-run --which` stays the one answer: a test holds the
+launcher to it for each other kind of Python. The checkout's own environment named by a relative path (a relative `XDG_DATA_HOME`) is the
 checkout's too, never the working folder's. A Python that cannot be run is the launcher's own sentence, never the
 shell's words for a failed `exec`, and so is a copy of the launcher outside its checkout, which finds none of its tools:
 link to it, never copy it. `install`'s one home is its function `install_env`: what `just install` does to the
 environment, a sync of a virtualenv of the person's own with `--inexact` and no download after
 `tools/stale_scripts.py`'s reinstall, or of the checkout's own exactly the lock's on the Python version `managed_python`
-names, which the `justfile`'s holds equal; then git's pre-commit hook, as `just init` puts it, but nowhere where
-`core.hooksPath` is set. It installs no Galaxy collection and moves nothing of 1.x. A virtualenv of the person's own
+names, which the `justfile`'s holds equal, a uv that made no Python there refused at once; in each sync uv
+writes the bytecode of every package in the environment, the person's own packages too, and removes nothing for it
+(`UV_COMPILE_BYTECODE`); then git's pre-commit hook, as `just init` puts it, but nowhere where `core.hooksPath` is set;
+and last the checkout's `lib/claude_vm` compiled by the environment's Python (`tools/bytecode.py`, which `just install`
+runs too), a module that does not compile failing it, named on one line, so that no read after an install pays for
+compiling (X69's quick commands, cold with no bytecode, were over their bar). Last, since a first use that fails there
+has made the environment and is not made again: the hook is in place by then. It installs no Galaxy collection and moves
+nothing of 1.x. A virtualenv of the person's own
 below Python 3.13, `pyproject.toml`'s floor, is refused before `uv` starts, as the Python named says its version, in
-`just install`'s sentence, and `tools/aw` refuses an interpreter below it before it imports anything of the checkout's,
-in the same sentence. It runs in three cases and no other: by itself, once, where the checkout's own environment does
-not exist yet, saying so on standard error before it runs the program; for `aw install --lock`, which writes `uv.lock`
+`just install`'s sentence, before `tools/env-run --bin` refuses it in the words of `just install`, and `tools/aw` refuses
+an interpreter below it before it imports anything of the checkout's, in the same sentence. It runs in three cases and no other: by itself, once, where the checkout's own environment does
+not exist yet, saying so on standard error before it runs the program (where `XDG_DATA_HOME` alone moved the folder
+away from the one the checkout has, it names both folders, in one sentence, before it makes another); for `aw install --lock`, which writes `uv.lock`
 and needs no environment; and for its one word of its own, `--install-env`, which `aw install`'s run passes it as a
 child carrying the job's marker, `AGENT_WAREHOUSE_JOB`, and which is refused, naming `aw install`, without it. It never
 installs into a virtualenv of the person's own unasked: the program names `aw install` where one lacks the packages. It
@@ -163,11 +195,175 @@ SIGINT (Ansible's children alone, 16.8) reaches, so the body waits on the run's 
 SIGINT, which `uv` takes as a clean stop, then awaits its end within the grace: the run is `cancelled`, exit 130, never
 a `uv` killed in mid-sync at the grace's end. Before any job, `--version`, `--newer`, `--rollback` and `--without` are refused in one sentence:
 they are the installed program's, after 3.0 (H14, H15), and a checkout takes a newer version by `git pull` and then
-`aw install`; an installed program is refused as not built yet (H14). It installs no Galaxy collection, writes
-nothing but what the child writes (the environment and the checkout's hook) and the run's job, and imports `runs/` and
-`asyncio` inside the handler alone.
+`aw install`; a checkout given `--from`, and an installed program, are the next paragraph's. It installs no Galaxy
+collection, writes nothing but what the child writes (the environment and the checkout's hook) and the run's job, and
+imports `runs/` and `asyncio` inside the handler alone. Where the fleet's record numbers the jobs in another format
+than this program writes, lower or higher, or is itself newer (16.9), `install`, here and in the installed program
+alike, writes no job of its own: it says so in one line, holds the fleet's lock exclusively (`runs/locks.py`'s
+`exclusive`), and runs with its job in a folder of its own outside the fleet and no text log. The run removes that
+folder at its end as it removes its own directory (`runs.Draft`'s `own_dir`, after the record's end), a SIGTERM's, a
+SIGHUP's and a `Ctrl-\`'s end included; a SIGKILL, which no process answers, leaves it in the temporary directory.
+A detached one is refused, since a detached run is followed by its job.
 `tests/unit/test_aw_install_checkout.py` holds it, with the launcher's two fixes and the floor, in checkouts the test
 makes with a stand-in `uv`.
+
+**The installed program and its releases: `install.py`'s `installed`.** An installed program is a release's tree in the
+data folder, `releases/<tag>/` of `${XDG_DATA_HOME:-~/.local/share}/agent-warehouse/`, holding the `release.json`
+`install` wrote there; `fleet/paths.py`'s `kind` tells it by both, its real path `<data>/releases/<tag>` holding its
+`release.json` (`sitting`, `<data>` named `agent-warehouse`), whatever `XDG_DATA_HOME` says when it runs, and
+`installed()` gives a release that data folder, so a release run under another `XDG_DATA_HOME` keeps its key and its
+releases; a checkout that gains a stray `release.json` stays a checkout and drives its own fleet, and the agents' server
+lifts its branch guard by the same rule (`cli/mcp_runs.py`'s `released`, which copies it without importing `fleet/`).
+Beside the releases stands the link `current`, which names the release `~/.local/bin/aw` starts: three lines, `current`
+resolved once to its release's real path (`cd -P`), then that release's interpreter (`.venv/bin/python`) on its
+`tools/aw` with `-I`, so that a living run, and every child it starts by `sys.executable` (`ansible-playbook` beside it,
+a detached run), keeps its release when `current` is switched under it. `aw install` there (but `--newer`, below) is a
+run under the fleet's lock like the checkout's, so it is refused while any run that changes something lives, and its
+steps are the run's
+children, in order; the releases and `current` are the computer's, not one fleet's, so past the choice of release it
+also holds a lock of their own, an exclusive `flock` of `releases/.lock` (`runs/locks.py`'s `releases`), and is refused
+while another install holds it. The `release_signers` of the program that runs is read before anything else, so nothing
+the run fetches or removes can change what it checks against, and is copied for the checks into a folder `mkdtemp` makes
+outside `releases/`, a path no tree leads to. Which release: `git ls-remote --tags` of the repository the running
+release's `release.json` names, the newest tag the `release` pattern takes (three numbers of at most 9 digits, so none
+is past Python's digit limit) with no prerelease, installed only where it is newer than the running release's version,
+as semver orders releases (a final release after its prereleases, prereleases by their identifiers, numbers by value
+before words); else the run checks the environment of the release `current` names, as a kept one's below, syncs it again
+where it is not whole and says so (where that fails, it says to run `aw install` again once uv can), and otherwise says
+there is no newer release and does nothing, so a repository that loses its newest tag cannot move anyone back, or the
+one `--version` names, with or without its `v`, older or newer, a kept whole release of that name being taken before the
+repository is asked, so a rollback costs no network. Where `releases/<tag>/` holds that tag's readable `release.json` it
+is a kept release: `current` naming it already, nothing is done but the check of its environment below; else it is
+checked as a fetched tree is, by its own `.git` and no network (its `HEAD` at the tag's commit, the tag against the
+running program's `release_signers`), and its tracked files as the tag has them (`git status --porcelain
+--untracked-files=no`, pinned as below, showing nothing), refused and left as it is where either fails, so a release
+whose key was retired, or whose files were changed, does not come back. Its environment is whole where the stamp a
+finished sync writes, `.venv/aw-synced`, which is taken away before any sync starts, is there and its `python -I -c
+pass` runs; else it is synced again. Then `current` is switched to it, nothing fetched, and a kept release is never
+removed. A link there, or a `release.json` of another tag, is refused in a sentence. A folder without a readable
+`release.json` is a leftover of a run that ended early and is removed, never where it is the tree of the program that
+runs (refused: run `aw install` from the installed program). The fetch: `git clone --no-local --no-checkout --depth 1
+--branch <tag>` into a staging folder beside it, `releases/.<tag>.<pid>/`, its `HEAD` held to the tag's commit, every
+git that writes the tree given `-c core.hooksPath=/dev/null -c core.fsmonitor=false`, so that no hook (the person's, or
+one a hooks folder of theirs or a relative `core.hooksPath` finds in the tree) and no monitor runs; git takes the
+environment's proxy itself. The check: `release.verify` against the running program's `release_signers` as read, through
+the copy, never the new tree's own, so each release vouches for the next and a change of key is signed by the old one.
+Only then is the tree checked out (`git checkout --force --detach` of the tag's commit), so that a filter or anything
+else the person's git config runs on a tree's files runs on a checked one alone, and the staging folder renamed to
+`releases/<tag>/`, before the sync, since a uv environment's scripts name its real path and would not survive a rename.
+The environment: `uv sync --locked --managed-python --python 3.14 --no-default-groups --group mcp --project <its real
+path>` (no `--group` with `--without mcp`; never `dev` or `docs`; `--project`, so that a `UV_PROJECT` of the person's
+names no other project), in the release's tree by its real path, into its own `.venv` by its real path
+(`UV_PROJECT_ENVIRONMENT`), so that nothing in it names `current`, with the bytecode of every package
+in it (`UV_COMPILE_BYTECODE`), and then the release's `lib/claude_vm` compiled by the release's Python, to which
+the running program gives the text of its own `tools/bytecode.py` (`-c`), so that it runs no script of the release it
+fetched; a module that does not compile fails the install as a failed sync does; its stamp written once both have
+finished. Then
+`release.json` (the tag and the repository) is written under a scratch name and renamed into the tree, last of its
+steps: it marks the release whole. On a refusal, or any step that fails, the staging folder or the unwhole
+`releases/<tag>/` is removed, and a write that fails (`OSError`) before the switch ends the run in a sentence, nothing
+switched. Then the launcher is written where no file is at `~/.local/bin/aw` (another file there, a link to a checkout's
+launcher or a dangling link among them, is left and said), and last `current` is switched by one rename of a link made
+beside it, so that a run killed at any step before leaves the release before running, and a run cancelled at any step
+before (a Ctrl-C during a kept release's check, or while an older release is asked what it reads, among them: the
+cancel is read again just before the launcher and the switch) ends `cancelled`, nothing switched; a sentence that
+cannot be printed after the switch fails nothing. The switch is what the run is for (`Context.done`, 16.8): a Ctrl-C
+after it, once or twice, or a closed window (a SIGHUP), during step 6 below among them, stops what is left and leaves the
+run recorded as done, and where one Ctrl-C cut step 6 short a sentence says that the switch stands, as does whatever
+`uv python upgrade` had done by then; a SIGTERM or a SIGQUIT after it is recorded `cancelled`, with the release installed. The release before is kept, and the
+run names it with the line that goes back to it, `aw install --version` of its tag, the printer's; after a first
+install, `--from`'s, the line is the installed program's (`aw` its first word) and the sentence names that program's
+launcher, since the clone's refuses `--version`, or gives no line where `~/.local/bin/aw` is another's file; nothing removes a release's folder yet, which the run says. Every child here, as `verify`'s, is handed the run's environment without its `GIT_` variables and with
+`PATH` cut to its absolute entries (`release.py`'s `cleaned`), since each runs in or on a tree a release brought. The
+trust in a release tree's `.git/config` rests on git having written it: this run's own `git clone`, and for a first
+install the person's clone, whose `origin` alone is read. **A first install** has no release before it: the person
+clones the tag, checks it with `git verify-tag` and the one signers line the documentation gives, and runs that clone's
+own `./aw install --from .`, which does the steps above from the fetch on, cloning the tag `HEAD` is at (one release's;
+where several name it, the one final release among them, which it says) from the clone itself and checking it against
+the clone's `release_signers`, and records the clone's `origin` as the repository later installs fetch from; the clone
+is left a checkout. An `origin` that names a user or a password (an SSH address's user alone excepted) is refused, in a
+sentence that does not say it, since `release.json` and the run's log would keep it; and where `current` names a release
+no older than the clone's, it is refused, and the sentence names the installed program's launcher, `~/.local/bin/aw`,
+and `aw install --version` of it, which goes back (neither, where another's file is there). The sentences that say to run a first install again name `install
+--from .`. `--from` names the tree of the `aw` that runs and no other, takes no `--version`, `--lock`, `--newer` or
+`--rollback`, and is refused to the installed program, as `--lock` is, a checkout's. **Step 6, the interpreter:** an
+install that ends done, a first install, an update, a release kept or `--version`'s, and one with nothing newer to
+install, then runs `uv python upgrade 3.14`, with nothing of the release's (`cleaned`'s environment, the data folder as
+its working folder), and says what changed from what uv said ("Installed Python 3.14.9", or "already on the latest
+supported patch release"); a nonzero exit (offline, a proxy) or a uv that does not start is one sentence on standard
+error and no failed install: the release is installed and the interpreter as it was. Both environments, a release's and
+a checkout's, are made by a minor request (`--python 3.14`), so they name uv's minor link and follow the upgrade with
+nothing synced again (X20a). It waits for no run, since an upgrade changes no running job, and nothing in the product
+removes a patch (`uv python uninstall`), now or as a later pruning: a run reads its patch's standard library for its
+life (16.8), and every checkout and the installed program of the account stand on uv's one folder, which no fleet's lock
+covers; the person removes an old patch with `uv python uninstall 3.14.<n>` when nothing runs. **`--newer`** changes
+nothing and takes no other option of the installed program's, nor `--detach`: a read has nothing to detach, and the
+pair is refused as the others are. It is answered before any run (`cli/newer.py`): no lock, no job and no log, so it
+answers while a run holds the fleet; its three children (`git ls-remote`, `uv python find` and `uv python list`) are
+started by `children.start_read` (16.8), unmarked, each in a session of its own on `/dev/null` with the signals at their
+defaults, so that a question one asks at the terminal fails at once in its own words; each is waited for within
+`release.py`'s 60 s, and its tree ended where it does not end in time, at a Ctrl-C, which exits 130, and at a SIGTERM, a
+SIGHUP or a SIGQUIT, taken as a Ctrl-C is, after which `aw` dies of the signal, as a run does; the first of them alone
+is taken, so that the second hangup a closed window sends does not stop the end the first began
+(`tests/unit/test_aw_install.py`). It says one line of the newest release among the repository's
+tags (`git ls-remote --tags`, as above) above the running one, its signature checked only when it is installed, or that
+there is none; and one of the interpreter, from `uv python find 3.14` and `uv python list 3.14 --output-format json`,
+which need no network: the installed version is the listed CPython 3.14 entry whose `path` (read from the working
+folder, as uv prints it) is the interpreter `find` resolves to, its age the build tag in the first line of `BUILD` in
+its install folder, and the newest known the highest patch listed, its age the tag in its download's URL, an entry
+with a `url` and no `path` being known and not installed; the line says what this uv knows, not what exists ("the
+newest this uv knows; a newer uv may know a newer patch"). A read that fails is said, and `--newer` exits 1.
+**`--rollback`** takes no other option either: it goes back to the newest whole release kept in `releases/` that is
+older than the one `current` names (than the release that runs, where `current` names none whole), as semver orders
+them, not to the release installed before, so a second `--rollback` goes further back; the switch names the release
+left and `aw install --version` of it, which returns there, and the help and the refusal of `--newer` and `--rollback`
+together say "the newest release kept older than" this one. It is checked and made ready as any kept release is, and switches
+`current` to it under the fleet's lock and the releases' own, with no network; with none kept it is refused. Before a
+switch to a release older than the one `current` names (than the release that runs, where `current` names none whole),
+`--rollback`'s or `--version`'s, the record of the fleet the run names (`fleet.json`, 16.9) is read where one is kept,
+that fleet's alone: another fleet of the account that a newer release raised is refused by the older release itself
+when it next drives it (`fleet/record.py`'s `refuse_newer`); and the older release's own Python is asked what it
+reads (`fleet/record.py`'s `FORMAT` and `KNOWN`, from its `lib/`); where the record keeps `fleet.json` or a store in a format above what it reads, the switch is refused in one
+sentence naming each, and the release that runs stays installed. A
+fleet's home inside the data folder's `releases/` or `checkouts/` is refused (`fleet/paths.py`), since `install`
+replaces the one and a cleanup
+removes the other. `tests/unit/test_aw_install.py` holds it, with releases the test signs with keys of its own in a bare
+repository of its own and a stand-in `uv`, the vault's key file beside `releases/` byte for byte after every case, the
+person's git config sending hooks into the tree among them; and `tests/unit/test_aw_release_signers.py` holds the
+tracked `release_signers` to the owner's one key.
+
+**A release's check: `release.py`.** A release is an annotated git tag the owner signs with an SSH key (`git tag -s`
+under `gpg.format=ssh`, at their own terminal); nothing is built, uploaded or copied, and the tree is the tag's tree.
+`verify(job, tree, tag, signers, env)` checks one: the tag, held first to the `release` pattern, is read as
+`refs/tags/<tag>`, so that no branch or other ref of that name stands in for it. git chooses the verifier from the
+signature's armour, never from `gpg.format`, which it reads only when signing: an SSH block goes to `gpg.ssh.program`
+with the allowed-signers file, an OpenPGP block to `gpg.openpgp.program` or `gpg.program`, an X.509 block to
+`gpg.x509.program`, each of which the person's `~/.gitconfig`, an include or the tree's configuration may name, and
+the signers file plays no part in the last two. So every git the check runs is given, with `-c`, which wins over every
+file: `gpg.ssh.allowedSignersFile` the signers file, `gpg.ssh.program` `ssh-keygen` (which git runs as
+`ssh-keygen -Y verify` under git's namespace, `git`), and `gpg.program`, `gpg.openpgp.program` and `gpg.x509.program`
+`/usr/bin/false`, which reads nothing and passes nothing. And before git is asked to verify, `git cat-file tag` reads
+the tag's object, and a tag whose signature block (the last armoured block, as git finds it) does not open with
+`-----BEGIN SSH SIGNATURE-----` is refused in a sentence of its own, an unsigned tag among them. Then `git verify-tag
+-v` checks it in the tree. Each child is the run's (`runs/children.py`, in a group of its own, on `/dev/null`), within
+`SECONDS`, past which its group is killed; each is handed the run's environment without any `GIT_` variable, so that no
+`GIT_DIR` points it at another repository and no `GIT_CONFIG_PARAMETERS` undoes its settings, and with `PATH` cut to
+its absolute entries (`os.defpath` where none is left): a child runs in the tree, where an empty or relative entry
+(a leading `:`, `bin`) would find the tree's own `git`, or git the tree's own `ssh-keygen`, and the pins name a program,
+not its file. The check still trusts the tree's own `.git/config` beyond the pins: one that makes the tree a partial
+clone has `git cat-file` fetch a missing object through a command of the config's choosing. What holds is that the
+person's own git wrote that file, never the release: in both of H14's trees, the clone `install` makes of a release's
+tag and the checkout the person cloned for a first install's `--from .`. It returns nothing where
+git passes the tag and the tag's own object names it `<tag>`, and otherwise one refusing sentence, git's own words and
+every value it names (the tree's and the signers file's paths, the name the tag's object gives) through
+`text.one_line`: a lightweight tag, an unsigned one, a key the file does not name, a line whose `namespaces` leaves out
+`git`, one whose `valid-after` is still to come or whose `valid-before` has passed. git checks those two dates at the
+tag's own date, which its signer writes, so a key is retired by taking its line out of the signers file a later
+release carries, never by `valid-before` alone. A signed tag under another tag's name (an older release offered as a
+newer one) is refused by its object's name. The tracked `release_signers` at the checkout's top is the file a release
+is checked against, one allowed-signers line a key, each allowing `git`; it holds the owner's one key (O4), entered
+by H14. `tests/unit/test_aw_release_signature.py` holds it, with Ed25519 keys and repositories the test makes,
+the system's own `git` and `ssh-keygen`, and a stand-in verifier that calls any OpenPGP or X.509 signature good.
 
 `tests/unit/test_aw_cli_parse.py` holds all of it: every option of every verb in both spellings, the refusals and that
 none says a value or has a usage block, a negative number by 3.13's rule and `argparse`'s two exceptions each held to
@@ -198,7 +394,7 @@ its own rule; the form of every value the table holds to a pattern, in words, fo
 and of the maps `tests/unit/test_aw_cli_words.py` writes by hand, with the example and the words they name, in help's
 row and in the refusal of a value outside it alike, `--attended` before any verb among them, and none for the words of a
 verb that refuses any, never the pattern itself, and no empty default; `--set`'s row naming its placeholder, never
-`name=value`; `release`'s rows saying one adopted machine; an option of a later card's left out; `[options]` in the
+`name=value`; an option of a later card's left out; `[options]` in the
 listing; help as wide as its terminal, `COLUMNS` first, between 72 and `WIDTH`, and `WIDTH` with none; with no terminal
 and at 80 columns, every row of the listing and of every verb joined again equal to the row unwrapped, its lines after
 the first at its text's column, and at every width from 72 to `WIDTH` no line broken inside a piece and none longer
@@ -213,8 +409,9 @@ verb has a handler and skipped by name until then, run through the launcher of a
 the test's own, load none of pydantic, Ansible, Jinja2, the MCP SDK or `engine/`, and nothing beyond the standard
 library and `claude_vm` but a YAML reader, for the reads of the fleet's files, and `pyrage`, for the two that open the
 vault, `settings --all` and `status`. What a run loaded is `sys.modules` at its exit, written by a hook of the test's
-own in the virtualenv it gives the launcher as `PYTHON`, since `-X importtime` lists no module the dispatch loads by
-`importlib`.
+own in the virtualenv it activates for the launcher, since `-X importtime` lists no module the dispatch loads by
+`importlib`. `help deploy` and `logs` are held to a list of every public module they load, which only gets shorter, and
+the parser's formatter asks for no colour, whose module `argparse` would load for text `aw` never prints.
 
 `aw status` runs today's status engine, `lib/claude_vm/status/engine.py`, in the command's own process, with settings
 worked out from the fleet's files in place of the ones `status/settings.py` asks Ansible for or keeps.
@@ -223,39 +420,81 @@ defaults under the fleet's `settings.yml`, the host's own file and `client.yml`,
 of them all, and the host's `host.yml`, its anchor and the vault's secrets. What `--set` gives is typed by
 `fleet/overrides.py`'s `run_values` before any file is read, so a name that is no setting's, a secret's row and a value
 of the wrong type are each refused first, never said back, and once the vault is open a value that is one of its
-secrets is refused too. The host is the one `fleet/hosts.py`'s `reach` picks; its token's secret is read from the vault
-at each run and goes into the API's one header, and its certificate is always checked: against the anchor the host
-keeps, else this computer's certificates. That header is the one the new engine writes outside the Proxmox client,
-for today's engine's reader, whose GETs alone, with no redirect followed, are every read aw status makes. Status's own
-ssh options open no shared
-connection, where today's did: only the SSH runner's `ensure` opens a master, so a probe rides one that is open. Nothing
+secrets is refused too. The host is the one `fleet/hosts.py`'s `reach` picks, and its API is read by the client every other verb opens it with
+(`fleet/opened.py`'s `client_for`, 16.5): the token goes on no connection whose certificate was not held to what the
+host keeps, and a host held to its own certificate is read at an address that certificate does not name. Its `read`
+alone is called, so every request aw status makes is a GET, and one that takes longer than 10 seconds is no answer.
+Status's own ssh options open no shared connection, where today's did: only the SSH runner's `ensure` opens a master, so a probe rides one that is open. Nothing
 of 1.x's is named, and nothing is kept but apt's answers for a VM, in the host's folder of the fleet's state
 (`fleet/paths.py`'s `status_cache`). `cli/status.py`'s `main` is the handler:
-a refusal is said before the engine starts, and the run then ends as a read that failed (3). The engine's `run` takes
+a refusal is said before the engine starts, and exits 1, as the parser's does (16.2). The engine's `run` takes
 the loader as a parameter, today's `settings.load` unless given, so `tools/status` passes nothing new; and every wait
 of its main thread on the API's answers and on the probes takes slices, as `_off_main`'s does, so a Ctrl-C lands within
 one even where a signal wakes no wait of a lock (macOS). `status_inputs` imports nothing of today's status, and
-`cli/status.py` takes one name of it, `run`. One host is read: reading every host at once, a child each as
-`tools/status` does, needs the table's word that starts the child, and is not built.
+`cli/status.py` takes two names of it, the engine's `run` and `status/hosts.py`'s.
+
+With more than one host, and neither `--host` nor a VM named, `aw status` reads every host at once, a child each, as
+`tools/status` does: the engine is not safe twice in one process. `status/hosts.py`'s `run` draws and merges them, as it
+does today's, given how a host's read is started and the program's name. A child is `aw --emit status --host <host>`
+with the run's `--only` and `--set`, started by `children.start_read` (16.8): it reads its host alone, as `aw status
+--host <host>` does, from that host's settings, anchor and token and into that host's folder of `status_cache`, and
+writes what lands, then its finished report, as JSON lines. The vault's key is opened once, by the run that draws, where
+a `vault_key_command` may ask at the terminal, and handed to each child on its standard input; so a vault that does not
+open, or a refused `--set`, is one refusal, exit 1. A host whose files cannot be used, or that does not answer, is said
+in its own part, and fails the run only as the current host. Where no host is this computer's current one they are read
+all the same, a line under the report's title says how to make one current, and only a run no host answered fails by it.
+A Ctrl-C ends every child and what it started, and exits 3, and so does the first SIGTERM, SIGHUP or SIGQUIT, before
+the first child starts and once every child has ended too, with no traceback; one the run was started with ignored stays
+ignored. A SIGQUIT is never left to its default, which would leave the reads running: it goes on as the first of SIGTERM
+and SIGHUP taken, and where both were ignored, as a SIGINT, each held off a child's start. The screen is finished before
+the run says it was interrupted, a signal while it is made, in the merge or as the reads are ended too, so that its
+erase at exit leaves the line. A child given no key on its standard input is refused: it never opens the vault itself.
 
 The engine takes the reader of the fleet as a parameter beside the loader, today's `Tagged` unless given, and the
 program its own messages name, `just` unless given, so `tools/status` passes nothing new and prints what it prints. aw
 status gives it `cli/status_pool.py`'s `Pool` and `aw`, and its settings give every command the model and the drawing
 name printed whole by the printer, with the host's flag (`status_inputs.lines`, read by `status/model.py`'s
-`printed_line`, each VM's name put in its place), so that no line of aw's is written by hand. The fleet is the pool's
+`printed_line`, each VM's name put in its place), so that no line of aw's is written by hand; and where today's words
+name a file or a setting of today's, `status_inputs.ways` gives the fleet's, read by `printed_line` too. Where Proxmox
+was not read, the way on is the one whose key came with the reason (`engine.py`'s `Run.unread`): the reader's own, of
+the client's error, or the engine's, never one told by the reason's words. A disk smaller than `vm_disk_size` is no
+difference to apply: no run resizes a VM's disk, which `engine/create.py` sizes at its making alone. Nor is Proxmox's
+copy of the keys (`sshkeys`), which configure never changes (card G50, from X42, where every VM said its keys
+differed): the probe reads the VM user's `authorized_keys` instead (its `keys` read, sent with the access section by
+`Run.asked`, today's settings asking none), and each key of `vm_ssh_public_keys` the account lacks, compared by its
+type and base64 alone, is a line naming its fingerprint, with the configure line that puts it there; no repair line is
+given for keys. A line lets a key in as `sshd` reads it: lines end at a newline alone, its options are read quote by
+quote, and a key behind `cert-authority`, `principals`, an option `sshd` does not know or a past `expiry-time` (ASCII
+digits alone), or in another key's comment, is not held. A repair's note says no more that a new cloud-init instance
+regenerates the host keys of a VM whose first deploy finished: the system play's drop-in keeps them (16.10). For one
+whose record's stage is not finished it says the keys may be regenerated, since no read says whether its image or a
+configure of some parts wrote the drop-in; and a changed key's line names a rename before a configure or the VM's image
+set it to keep its keys. The fleet is the pool's
 members, never a tag: each one's configuration is read before a VM is drawn and judged by `pve/ownership.py`'s one rule
 (`Member.read`, `refusal`), with the members that carry its UUID as its twins, templates among them, found by
 `ownership.twins`, the one function the engine's reader calls too, so that status and every verb that changes a VM never
 part; a member on a node that is down cannot be read, so it is never judged and never a VM of the report, only one
 "unread" line; a member the rule refuses is a line of its own (one with no record says it is not this fleet's, never
 changed, and gives the `destroy` line that deletes it under `destroy_allow_unrecorded`), and one whose configuration the
-token may not read is not read. A record's job that is no job's ID is a problem line, never a `logs` line. Its record
-gives what today's tags gave: its stage, its own repositories, whether it joined the tailnet, whether it was made with a
-size of its own; an unapplied change is shown "not known" while the record keeps no digest to compare, and the template
+token may not read is not read. A record's job that is no job's line (`pve/record.py`'s `JOB`, 16.4's `claims.py`)
+leaves the record unread, a problem line, never a `logs` line; another computer's run on a VM is said as a run from
+that computer since its start, with the `logs` line to run there. Its record gives what today's tags gave: its stage,
+its own repositories, whether it joined the tailnet, whether it was made with a size of its own, and whether an agent's
+run made it, each JSON row's `made_by_agent`; an unapplied change (`unapplied`) is "yes" where the record's
+`converged` is not the digest the host's settings and the code make now (`guest/desired.py`'s, given as `desired`),
+said with the `deploy --only configure` line that applies it, "no" where it is, and "not known" while the record keeps
+no digest to compare or the code is not read; a new token of the host's makes it "yes", until its next configure,
+for each VM whose digest holds the password (passwordless sudo off, where layer 1 runs at every configure), and the
+template
 is judged by `pve/template.py`'s `judge`. A VM this computer has filed no host key for is never dialled (status takes
-none): its SSH sections are one line, naming the run that files its key. A job a VM's record names that this computer
-has no record of is said as another computer's run, and one of this computer's that was lost as lost, each with its `aw
-logs` line. Under `proxmox_audit_scope: node` a storage lists another VM's disk only where the token holds
+none): its SSH sections are one line, naming the run that files its key; where its record says a key was filed before
+and the fleet's vault holds none, the line that puts it there, run on the computer that made it. A known-hosts file
+that cannot be read is said as that, with its path, never as a key not filed. Where the pool's mark
+refuses this
+computer's changes (`fleet/mark.py`'s `refusal`, every changing run's rule), that is a problem line too. A job a VM's
+record names that this computer has no record of is said as another computer's run, and one of this computer's that was
+lost as lost, each with its `aw logs` line. Under `proxmox_audit_scope: node` a storage lists another VM's disk only
+where the token holds
 `VM.Config.Disk` on it, which the grant on `/vms` does not give: so each VM outside the pool's configuration is read,
 after every read of the fleet's and only where the storage or capacity section is asked for, and only each disk's
 storage and size are kept of it, so the storage's figure is a floor, and says so. Under `pool` they are not read at all,
@@ -263,25 +502,25 @@ the node's other VMs are shown empty and one line says so. Every line a report s
 JSON document gains `known_at`, the run's own time.
 `tests/unit/test_aw_status_pool.py` holds it against the fake: the same report as `tools/status` on the same VMs, one
 fleet by its tags and the other by its pool and records, but for the commands, `known_at` and `unapplied`; GETs alone;
-each new line; two hosts; both scopes; and nothing of a VM outside the pool but its disks' sizes in the report, the
+each new line; each way on by its key; a host held to its kept certificate; two hosts; both scopes; and nothing of a VM outside the pool but its disks' sizes in the report, the
 JSON or the log.
 
 `tests/unit/test_aw_status_inputs.py` holds `load` equal to today's `settings.load`,
 difference by difference with why, for E4's fleet folder beside the example files and with a setting of each file's
 and each secret set, and the refusals; `tests/unit/test_aw_status_hosts.py` holds a fleet of two hosts, each read with
-its own API, token and settings; `tests/unit/test_aw_status_live.py` runs `aw status --json` against the fake beside
-`tools/status --json`, and a Ctrl-C while `read_fleet` waits on a probe and on the API's answers.
+its own API, token and settings, and both at once; `tests/unit/test_aw_status_live.py` runs `aw status --json` against
+the fake beside `tools/status --json`, and a Ctrl-C while `read_fleet` waits on a probe and on the API's answers.
 
 **The agents' tools: `cli/mcp_backend.py`.** The new backend of the agents' server, beside today's
 `lib/claude_vm/mcp/recipes.py` ([§7.12](../custom-code.md#712-libclaude_vmmcp--the-mcp-server)), which stays until the
-cutover: it is no module of `mcp/`, since nothing of today's imports the new side (16.1). `tools()` lists the sixteen
+cutover: it is no module of `mcp/`, since nothing of today's imports the new side (16.1). `tools()` lists the fifteen
 tools: one for each tool the table's column `tools` names (`settings` and `settings_set` both run `settings`, `hosts`
 runs `host`), and the server's own reads of the state folder's jobs, `log`, `jobs` and `job`, which run no verb. A
 tool's schema is a small function of its verb's row (16.2): one flat object, `additionalProperties` false, a property
 for each option and the verb's words whose fate for that tool is `property`, with exact JSON types (a string, a
 boolean, a list of strings for several words), the table's pattern as `^(?:<text>)$`, since a JSON Schema pattern is not
-anchored, and the table's help said through `said` with its form as the description; a word the verb needs (`code`'s,
-`release`'s) or its tool does (`agent_needed`: `destroy`'s names, `cancel`'s job) is required, and refused when none is
+anchored, and the table's help said through `said` with its form as the description; a word the verb needs (`code`'s)
+or its tool does (`agent_needed`: `destroy`'s names, `cancel`'s job) is required, and refused when none is
 given, so that no default is implied through an agent, and a tool whose verb's run is a job has the server's own `wait_seconds` beside them. The
 module holds no fate, reason or tool's name of its own: a fate the table does not write for a tool raises `Unfated`,
 naming the verb, the word and the tool. `command(tool, arguments, given)` is the command line a call runs, the
@@ -291,7 +530,8 @@ is a job), and in `given` those the server works out for each call (`--confirm`'
 (an empty one is the server's fault, `TypeError`, since `--confirm=` with no names would reach the default VM), the only
 words before the verb, since `aw` reads its settings from the fleet's files. A call is refused with `Refused`, before any
 child starts and in a sentence for the agent: an argument the tool does not take, with the table's reason (`--set`,
-`-v`, `--adopt`, `logs --follow`, which would wait until the job ends, and the rest); a verb's word that starts with
+`-v`, `--take-over`, `logs --follow`, which would wait until the job ends, and the rest), before `given` is looked at,
+so a `destroy` call that names `confirm` hears the table's sentence; a verb's word that starts with
 `-`, which `aw` would read as an option, while an option's value that does is written `--long=value`, one word; then
 what the one check refuses, its rules among them (`settings.5` refuses `settings edit` beside `--json`, which both settings
 tools give, so neither opens an editor on the person's screen), so that the printer's words that the program is at fault are never
@@ -327,7 +567,7 @@ Python's, `just`'s or Claude Code's, no `LOG_DIR`, and no proxy (`HTTPS_PROXY`, 
 case), since any project's settings set the session's environment and a proxy named there would carry the run's every
 request, the token's among them: a run of the server's reaches the network as `network_proxy` says, and a proxy that
 needs a user and password is a terminal's alone. Its standard input is `/dev/null`, its session its own, its signals at
-their defaults. It lists the reads alone: `status`, `settings` and `hosts`, today's tools with their bodies unchanged
+their defaults. It lists the reads, and the run tools below: `status`, `settings` and `hosts`, today's tools with their bodies unchanged
 and the table's schemas; `logs`, which takes the table's job; and `log`, which reads one job's text log through `aw
 logs <job>`, by the job's ID or by its log's name, whose job the list `aw logs` prints names (`job_of_log`), a part at
 a time as today's `log` does. Every result is today's `results.py`'s, under 40 000 characters with the note that text
@@ -339,3 +579,91 @@ could set, `ANSIBLE_ARGS` and the proxies among them, its standard input, sessio
 job and by a name, a part at a time, and the names refused; a warning on standard error; a change to what the server
 runs; the refusals of a command line; the variables equal to the engine's own; and, in a process of its own, that
 building the server and answering each read loads none of the engine's modules.
+
+**The run tools: `cli/mcp_runs.py`.** `deploy`, `login`, `code`, `install` and `init`, each with the table's schema,
+start `aw <verb> --detach` with the call's words as a child of the server's (standard input `/dev/null`, a session of
+its own, the signals at their defaults, today's allow list), `--attended` as today's server works it out, and one
+variable more, `AGENT_WAREHOUSE_MCP_SERVER`: the server's own ID, sixteen hex digits `Program` makes at the server's
+start, which the run takes out of its environment and writes as its job's starter, `{"kind": "mcp", "server": <id>}`
+(16.8's detached run). No person's command line gives it: `--detach` at a terminal writes `detach`. The child is also
+handed the write end of a pipe at its number, named in `AGENT_WAREHOUSE_MCP_CODE` (`pass_fds`), whose read end the
+server keeps for that job (`Program.handed`): the one way a GitHub device flow's one-time code leaves the run (card I8,
+16.4's `providers`, 16.8's `handed`) but, under `login_desktop`, the clipboard, never its record, its `waiting`, its
+text log, an event or a command line. The
+starter says the job's ID once the run holds its locks, and the call follows the job from the state folder, `--state`'s
+`jobs/`: each line its text log adds, from a byte offset, sent as progress, until the record's `waiting` names a wait
+for the person that this server has not said yet (a lock's wait, which names its `section`, is none), the run's end, or
+`wait_seconds`. A wait returns the job's ID and the offset to go on from, `job(id, since)`, past the wait's own line,
+which the text log holds before the record names the wait (16.8's events), and, where the wait says `handed` (GitHub's
+wait for the code the run wrote on that pipe), the newest line the pipe holds (`handed_over`) beside the wait's text, as
+today's `login` result gives the code, through `visible_text`'s note: a run's sign-ins wait one at a time, each line is
+written before its wait is named, and every line is read once, so an older line, whose wait ended unseen, is dropped and
+never shown at another. Where the run's starter is another server, or this one before a restart, the wait says that
+this server was not handed the code and how the run ends sooner (`FOREIGN`). The end returns what the log said in the
+call, each machine's outcome by its name, and `NEXT STEPS`, an end other than `succeeded` being the call's error, and
+the pipe's read end is closed, whatever it holds left unread; each start or follow of a run first closes the read end of
+every run whose job's state says it runs no more (`swept`), so that a run no call followed to its end holds none. A
+person's stop of the call (Esc, `x` in `/tasks`, today's `cancels.py`) stops a run this server started by `aw cancel
+<job>` run as a child and left to end it, and a stop before the job is said is the starter's Ctrl-C; any other end of
+the call leaves the run, which outlives the call and the server. `jobs` is `aw logs`'s list, and `job` follows any job
+of the state folder, once `aw logs` has read the store, which it refuses where it is newer than the program reads
+(`record.refuse_newer`), as `cancel` does; `cancel` stops only a job whose starter is this server by its ID, a
+terminal's or another server's (said as another server's, or this one's before it restarted, since a server's ID is
+made at its start) refused by name with the line that stops it at a terminal, and follows it from the log's
+end for 45 s (`CANCEL_FOLLOWED`): to the run's end, or else the answer that it is still running, with the `job` call
+that follows it on. Before any child starts, the refusals of today's server hold, said with `aw`'s lines: the branch
+guard (`main` with no tracked change, unless `aw mcp --any-branch`; none for a release, a clone of its tag, told by
+its `release.json` as `fleet/paths.py`'s `kind` tells it, 16.4), a change to what the server runs, `deploy`'s names
+and its host where more than one host may take a new VM (`aw host --json --for`), `code`'s session, and `install`'s and
+`init`'s human gate. **The cap on what agents create** (`cap_refusal`): before a `deploy` that may create a VM (names
+given, no `check`, `only` none or `provision`) the server reads `agents_vm_cap` (`aw settings agents_vm_cap --json`;
+default 5, and 0 is no cap, which reads nothing more) and the named host's VMs (`aw status --json --only vms`, with the
+call's `--host`, or the host `aw host --json --for` places the names on, else the current one), and counts, one by one,
+the rows whose `made_by_agent` is true (two names that differ only in case are two VMs, as the engine finds and makes a
+VM by its exact name): the mark the create writes in the VM's record from a job whose starter is a server's. The mark
+lands only after the clone, so the count also takes, from the state folder's records, each name the running deploys
+agents started on that host were asked for (the record's `inputs`, which `engine/deploy.py` writes before the run says
+its job) or are making (`making`) that no row has exactly, each once and none folded to lower case (`under_way`): one
+run asked for `Eta` and `eta` makes both under one lock, and a second run's `eta` beside a first's `Eta`, counted too,
+is one its lock would refuse anyway. The records are read before the VMs, so that a run that marks its VM and ends
+between the two reads is counted in one of them; and one lock of the server process's is held from the cap's reads until
+the run has said its job, so that calls to that server made at once, or one after another while a run goes on, each see
+the runs before them. The names are taken as the run takes them (`cli/habits.py`'s `names`: a word split at its commas,
+`_` read as `-`, each once), and each one no row and no run under way has exactly is one the run would create; where the
+count and those pass the cap the call is refused with the count, the cap and the setting's name, asking no one and
+starting nothing. The count is Proxmox's, so pruning the job folders leaves it, a VM destroyed lowers it, and one whose
+notes a person edited so that the mark is gone is a person's; it is the named host's alone, so another host that does
+not answer stops nothing, and a host whose VMs cannot be read refuses only a deploy that may create a VM there, saying
+why. A cap that is not a whole number refuses, naming the `aw settings` line that shows it. The setting is one no agent
+may change (its row's `agent` is false). Known limits: the lock is one server's, so two sessions' servers called within
+the same seconds may each read the count before either run is made, a lock in the state folder being for later; a marked
+VM on a node that is down is not read, so it is not counted until the node is back; another computer's runs under way
+are not in this state folder; and the cap guards the tools alone: an agent with a shell runs `aw deploy` as the person.
+`tests/unit/test_aw_mcp_jobs.py` holds it against a stand-in `aw` that is the program's own main
+with each changing verb's handler a scripted run through `runs.run`.
+
+**The two gates: `destroy` and `settings_set`.** Today's two gates, over the program (`mcp/confirm.py`'s code and
+messages, `mcp/server.py`'s `client_refusal`, `answered` and `Typed`, reused as they are). `destroy`, `settings_set`,
+`init` and `install` (`GATED_TOOLS`) carry `anthropic/requiresUserInteraction`, Claude Code's own prompt, which no hook
+of the calling project answers, and run only for Claude Code 2.1.309 or later; any other client is refused, with the
+line that runs it at a terminal. `destroy` and `settings_set` then ask in a dialog, a resolved first answer (`Resolve`)
+that shows what is at stake and wants a code with the names, since a project's `Elicitation` hook can answer a dialog;
+the body that starts the change runs only with that answer in hand, and a decline, a cancel or other words change
+nothing, said with the line for a terminal (`destroy_line`, `setting_line`, with `--reset` where the call asked for
+one), which names a host only where the call gave one or, for `destroy` with more than one host, the run was placed on
+one, never an empty `--host=`. `init`'s refusal of another client and `deploy`'s of a call that names no VM repeat the
+call's host too. Where the hosts' read after the answer places `destroy`'s VMs on another host than its dialog showed,
+nothing is deleted and the refusal says the host changed (`moved`), never that the code was wrong. `destroy`'s dialog
+names the VMs, hyphenated, with what each holds (`aw status --json --only vms,work`) and, with more than one host, the
+host `aw host --json --for` says the run reaches, which its code holds; the body starts `aw destroy <names>
+--confirm=<names> --detach` against that host and follows its job as every run tool does. A machine another run holds is the
+run's own refusal, said at once (16.8): no lock is read before the dialog. `settings_set` takes one setting, a value or `reset`, and reads it first through `aw settings <name> --json`
+(16.9): the read's `agent` says whether an agent may ask for it, the table's column `agent`, today's `ALLOWED`, and
+nothing else, so a name outside it is refused before any dialog with the program's own sentence, which names `aw
+settings <name> --value <value>` at a terminal, with the host's `--host` for a host's own setting and more than one
+host; a value outside the row's `values` (`claude_code_version`: a channel or
+a release) is refused, never said back. The dialog says the file the read names and the value now; the body runs `aw
+settings <name> --value <value> --json` (or `--reset`). The server keeps no list of settings of its own, and loads
+nothing of `fleet/`: the program it runs answers for the table it holds. `init` asks nothing and makes nothing on
+Proxmox (`--no-prompt`, fixed), and takes no secret or secret's file (`--token-secret-file` and `--print-commands`
+refused by the table). `tests/unit/test_aw_mcp_confirm.py` holds it, with `test_mcp_confirm.py`'s cases carried.

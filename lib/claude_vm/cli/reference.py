@@ -1,6 +1,6 @@
 """The command reference's tables, written from the one table (docs/architecture/engine.md §16.3): what the wiki's
 docs/reference/commands.md shows between its generated markers, in the form tools/docs.py's commands() writes them from
-the justfile today. The cutover points tools/docs.py at commands() (K's); until then only its test calls it.
+the justfile today. tools/docs.py --from-table calls commands(), and the cutover makes that its default.
 
 One table for each group of verbs, help aside as today's page leaves it: a row for each verb, its usage line and its
 doc, and under it a row for each of its options, --detach last on a verb whose run is a job, and one for the words it
@@ -10,9 +10,9 @@ Then a table of the options given before any verb, but the hidden one. The usage
 one, so a placeholder such as <name> reads as text on GitHub and on the site: tests/unit/test_aw_cli_help.py holds the
 two escapes equal. Where the table holds an option's value or the words to a pattern, the cell ends as help's row does,
 with what a value may be in words (the check's `form_of`, the item's own words and example where the table gives
-them), and then, as a definition, the pattern itself as code: a code span, or an HTML code element with each | written
-&#124; where the pattern has one, since a | splits a GitHub table's cell and \\| inside a code span shows its backslash
-on the site, as tools/docs.py writes a value with one.
+them), and then, as a definition, the pattern itself as code: a code span, or an HTML code element with each |, \\, *, _
+and ` written as a character reference where the pattern has a | or a `, since a | splits a GitHub table's cell, \\|
+inside a code span shows its backslash on the site, and Markdown is still read inside an HTML element.
 
 Standard library, schema/ (the printer among it) and help.py only.
 """
@@ -39,13 +39,16 @@ HELP = "help"
 VERB_HEAD = ("| Command | What it does |", "|---|---|")
 BEFORE_ANY = "Before the command"
 BEFORE_HEAD = ("| Option | What it does |", "|---|---|")
+# test: tests/unit/test_docs_table.py::test_every_row_of_the_commands_renders_whole_on_github
+IN_CODE = str.maketrans({"|": "&#124;", "\\": "&#92;", "*": "&#42;", "_": "&#95;", "`": "&#96;"})
 # What comes between a cell's form and its pattern.
 HELD_TO = ", held to "
 
 
 def escape(text: str) -> str:
     """HTML-escape text outside code spans, so `<name>` stays text in both renderers (tools/docs.py's escape)."""
-    out, last = [], 0
+    out: list[str] = []
+    last = 0
     for m in CODE.finditer(text):
         out += [html.escape(text[last : m.start()], quote=False), m.group(0)]
         last = m.end()
@@ -58,11 +61,10 @@ def cell(text: str) -> str:
 
 
 def code(text: str) -> str:
-    """text as code in a table's cell: a code span, or, where text has a |, an HTML code element with each | written
-    &#124;, as tools/docs.py writes a value with one, so the cell is neither split on GitHub nor shown with a backslash
-    on the site."""
-    if "|" in text:
-        return f"<code>{html.escape(text, quote=False).replace('|', '&#124;')}</code>"
+    """text as code in a table's cell: a code span, or, where text has a | or a backtick, an HTML code element with what
+    Markdown would read there written as character references (IN_CODE)."""
+    if "|" in text or "`" in text:
+        return f"<code>{html.escape(text, quote=False).translate(IN_CODE)}</code>"
     return f"`{text}`"
 
 

@@ -72,8 +72,16 @@ DISPATCHER = "helper"
 # The verbs whose sources are the helper's own files, each by its verb: the file of this package and the name the
 # script defines it under, the one the dispatcher's VERBS gives. Each script packs its own verb's sources alone, so that
 # the probe's script, which `just status`'s rule holds to reads, carries no writer.
-OWN = {"clones": ("clones.py", "clones"), "export": ("export.py", "export")}
+OWN = {
+    "clones": ("clones.py", "clones"),
+    "export": ("export.py", "export"),
+    "present": ("present.py", "present"),
+}
+# §16.10
+WITH_PROBE = frozenset({"present"})
 MODULES = {
+    "claude_config_info": ("agent_warehouse",),
+    "claude_config_carry": ("agent_warehouse",),
     "claude_sessions_info": ("agent_warehouse",),
     "claude_sessions_copy": ("agent_warehouse",),
     "git_checkouts_info": ("agent_warehouse", "git_checkouts"),
@@ -83,21 +91,27 @@ BASIC = "ansible.module_utils.basic"
 
 def sources(verb: str = "probe") -> dict[str, str]:
     """Every source the script for verb packs, by the module name the script defines it under, in that order: a verb
-    of OWN's, its file; of MODULES', helper/basic.py, its module_utils and today's module; any other, the probe's three;
-    each read where it is in this checkout, then the dispatcher. OSError where one cannot be read."""
+    of OWN's, its file, the probe's three before it for one of WITH_PROBE; of MODULES', helper/basic.py, its
+    module_utils and today's module; any other, the probe's three; each read where it is in this checkout, then the
+    dispatcher. OSError where one cannot be read."""
     utils = CHECKOUT / "playbooks" / "module_utils"
     if verb in OWN:
         file, name = OWN[verb]
-        packed = {name: (HELPER / file).read_text(encoding="utf-8")}
+        packed = _probe(utils) if verb in WITH_PROBE else {}
+        packed[name] = (HELPER / file).read_text(encoding="utf-8")
     elif verb in MODULES:
         packed = {BASIC: (HELPER / "basic.py").read_text(encoding="utf-8")}
         for name in MODULES[verb]:
             packed[f"ansible.module_utils.{name}"] = (utils / f"{name}.py").read_text(encoding="utf-8")
         packed[verb] = (CHECKOUT / "playbooks" / "library" / f"{verb}.py").read_text(encoding="utf-8")
     else:
-        packed = {f"ansible.module_utils.{name}": (utils / f"{name}.py").read_text(encoding="utf-8") for name in PROBE}
+        packed = _probe(utils)
     packed[DISPATCHER] = (HELPER / "main.py").read_text(encoding="utf-8")
     return packed
+
+
+def _probe(utils: Path) -> dict[str, str]:
+    return {f"ansible.module_utils.{name}": (utils / f"{name}.py").read_text(encoding="utf-8") for name in PROBE}
 
 
 def _literal(value: object) -> str:

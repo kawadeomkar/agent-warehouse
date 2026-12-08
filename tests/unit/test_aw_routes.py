@@ -48,7 +48,7 @@ from pathlib import Path
 import fleet_fixture
 import pytest
 from aw_machine import LOOPBACK, Machine, hop, hop_modes, machine, ssh_stand_in, unrouted
-from fleet_fixture import ROUTE, whole_fleet, with_port
+from fleet_fixture import ROUTE, Template, whole_fleet, with_port
 from harness import REPO, fake_fleet, repo_files
 from pki import proxmox_pki
 from test_aw_layout import NEW_MODULES
@@ -79,13 +79,24 @@ def pki(tmp_path):
     return proxmox_pki(tmp_path / "pki", key_usage=True)
 
 
+# Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
+EACH_WORKER = {"worker_fleet"}
+
+
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    """The fleet whole_fleet copies for this module's tests on this worker: a folder of its own, empty until the first
+    test that asks makes the fleet there (fleet_fixture.Template)."""
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
 @pytest.fixture
-def made_fleet(home, tmp_path, pki):
+def made_fleet(home, tmp_path, pki, worker_fleet):
     """A whole fleet against the fake, its host pve at the fake's own address, its route pinned direct."""
     directory = tmp_path / "fake"
     directory.mkdir()
     for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"])):
-        yield whole_fleet(home, base, directory, pki)
+        yield whole_fleet(home, base, directory, pki, template=worker_fleet)
 
 
 @pytest.fixture
@@ -152,7 +163,8 @@ def _set(name: str, value: object, host: str = "pve", machine_name: str | None =
     """One setting written into its home's file, as `aw settings --value` writes it."""
     where = paths.home(REPO)
     layers = overrides.read(where, host)
-    row_home = {"vm_ssh_route": layers.client, "vm_ssh_options": layers.client}.get(name, layers.host)
+    client = ("vm_ssh_route", "vm_ssh_options", routes.IDENTITY)
+    row_home = layers.client if name in client else layers.host
     overrides.set(where, name, value, host, row_home.digest, machine=machine_name)
 
 
@@ -215,7 +227,7 @@ def test_direct_settles_without_asking_ssh_and_gives_no_machine_the_hop(made_fle
         found = await _settled(run, short)
         assert (found.settled["route"], found.through, found.label, found.proxy_jump) == ("direct", False, "", "")
         [alpha] = await found.targets([_vm(stand_ins.alpha)])
-        assert alpha.hop is None and alpha.given == (("ServerAliveInterval", "5"),)
+        assert alpha.hop is None and alpha.given == (("ServerAliveInterval", "5"),) and alpha.identity_file is None
         assert alpha.control_dir == short / ".ansible" / "cp"
         assert await found.ready() is None
 
@@ -223,6 +235,20 @@ def test_direct_settles_without_asking_ssh_and_gives_no_machine_the_hop(made_fle
     # No ssh -G, no login, nothing to the host or to a machine: the route is said only where it goes through the host.
     assert unrouted(stand_ins.folder) == [] and stand_ins.pve.calls() == [] and stand_ins.alpha.calls() == []
     assert _reports(heard) == []
+
+
+def test_the_key_claude_ssh_identity_file_names_is_each_machine_s_identity_file(made_fleet, short, run, stand_ins):
+    # Card B38: a person with no agent logs in with the key file the setting names (§16.6).
+    _set(routes.IDENTITY, "/keys/mine")
+
+    async def body() -> runner.Target:
+        found = await _settled(run, short)
+        [alpha] = await found.targets([_vm(stand_ins.alpha)])
+        return alpha
+
+    alpha = asyncio.run(body())
+    assert alpha.identity_file == Path("/keys/mine")
+    assert f"IdentityFile={checks.vm_ssh_word(Path('/keys/mine'))}" in runner.options(alpha)
 
 
 @pytest.mark.parametrize(("dialled", "settled"), [(LAN, "direct"), (TAILNET, "host")])
@@ -537,6 +563,39 @@ def test_a_jump_every_vm_is_given_puts_the_login_off_and_never_makes_it(made_fle
     assert stand_ins.pve.calls() == []
 
 
+def test_a_hop_login_that_failed_is_kept_as_the_run_s_stop_and_never_tried_again() -> None:
+    # Review 259's finding 6: a login put off to the machines failed once, and each later machine was trying it again.
+    tried: list[object] = []
+
+    class Refusing:
+        async def ensure_hop(self, settled: object) -> None:
+            tried.append(settled)
+            raise connections.Unusable("ssh could not log in there")
+
+    found = routes.Route(
+        run=None,  # type: ignore[arg-type]
+        host="pve",
+        host_flag="",
+        settled=types.MappingProxyType({"route": "host", "hop": {}}),
+        connections=Refusing(),  # type: ignore[arg-type]
+        home=None,  # type: ignore[arg-type]
+        values={},
+        environ={},
+        lock=asyncio.Lock(),
+    )
+
+    async def twice() -> list[str]:
+        said = []
+        for _ in range(2):
+            with pytest.raises(routes.Unusable) as refused:
+                await found.login()
+            said.append(str(refused.value))
+        return said
+
+    assert asyncio.run(twice()) == ["ssh could not log in there"] * 2
+    assert len(tried) == 1 and found.stopped == "ssh could not log in there" and not found.logged_in
+
+
 def test_a_line_that_would_lose_the_product_s_options_is_refused_before_anything_connects(
     made_fleet, short, run, stand_ins
 ):
@@ -613,6 +672,22 @@ def test_a_stale_shared_connection_is_made_again_and_making_sure_fails_no_machin
     ]
 
 
+def test_a_first_use_makes_sure_of_the_hop_s_master_first(made_fleet, short, run, stand_ins):
+    # A VM's boot can outlast the master, and no machine's ProxyCommand makes one (review 265's finding 3): a golden
+    # build, whose layer 1 is a first use throughout, would log in to the hop again for every task.
+    _set(ROUTE, "host")
+    hop = route.hop_settings(user="root", host=LOOPBACK, port=22, control_dir=str(short / ".ansible" / "cp"))
+
+    async def body() -> None:
+        found = await _settled(run, short)
+        [at] = await found.targets([_vm(stand_ins.alpha)])
+        os.unlink(hop["socket"])
+        await found.first_use(at)
+
+    asyncio.run(body())
+    assert Path(hop["socket"]).read_text() == "live"
+
+
 def test_the_connections_notes_are_said_once_a_run(made_fleet, run, heard, stand_ins, tmp_path):
     # From a home whose control directory is too long for a socket's path: each connection logs in alone, said once.
     long_home = tmp_path / ("h" * 60)
@@ -667,7 +742,8 @@ def test_a_configure_through_a_stand_in_hop_passes_and_with_the_hop_refused_stop
         pytest.skip(f"this machine has no {layer1.PYTHON}, the machine's interpreter the inventory names")
     _set(ROUTE, "host")
     alpha = stand_ins.alpha
-    hostkeys.file(Path(runner.KNOWN_HOSTS).expanduser(), alpha.identity, hostkeys.parse(alpha.key))
+    key = hostkeys.parse(alpha.key)
+    hostkeys.file(Path(runner.KNOWN_HOSTS).expanduser(), alpha.identity, key, paths.state(paths.home(REPO)))
     play = tmp_path / "play.yml"
     play.write_text(json.dumps([{"hosts": "all", "gather_facts": False, "tasks": [PING]}]))
 
@@ -807,11 +883,13 @@ def test_every_harness_pins_the_route_direct(made_fleet, short):
         assert host.values[ROUTE].value == "direct"
 
 
-def test_every_fleet_a_test_makes_pins_the_route_before_anything_reads_it(home, tmp_path, pki, monkeypatch):
+def test_every_fleet_a_test_makes_pins_the_route_before_anything_reads_it(
+    home, tmp_path, pki, monkeypatch, worker_fleet
+):
     # Each maker of a fleet the new engine's tests have, read back as tests/unit/test_vm_route.py reads today's
     # harnesses (review 46, G7.md 6), each in a home of its own: whole_fleet's before aw init, which reads the fleet
-    # first, and with_port, which every init test writes its host with; H34's fleet of the quick commands; the host the
-    # certificate's tests keep; and the settings the template's tests read.
+    # first, and its copy of the worker's fleet (card A47); with_port, which every init test writes its host with; H34's
+    # fleet of the quick commands; the host the certificate's tests keep; and the settings the template's tests read.
     import test_aw_cli_imports
     import test_aw_engine_certificate
     import test_aw_engine_template
@@ -838,6 +916,11 @@ def test_every_fleet_a_test_makes_pins_the_route_before_anything_reads_it(home, 
     for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"])):
         made_one = whole_fleet(home, base, directory, pki)
     assert at_init == [pinned] and route_of(made_one.host) == pinned
+    own_home("copied")
+    (tmp_path / "copied-fake").mkdir()
+    for base in fake_fleet(tmp_path / "copied-fake", engine=True, certificate=(pki["cert"], pki["key"])):
+        made_two = whole_fleet(tmp_path / "copied", base, tmp_path / "copied-fake", pki, template=worker_fleet)
+    assert all(at == pinned for at in at_init) and route_of(made_two.host) == pinned
     with_port(8006, "nuc")
     assert route_of("nuc") == pinned
     own_home("quick")
@@ -852,6 +935,17 @@ def test_every_fleet_a_test_makes_pins_the_route_before_anything_reads_it(home, 
     assert test_aw_engine_template._settings()[ROUTE] == "direct" and route_of("lab") == pinned
 
 
+def test_whether_a_machine_could_take_a_shared_connection_is_its_target_s_own_answer() -> None:
+    answers = set()
+    for length in range(30, 80):
+        folder = Path("/" + "h" * length)
+        made = runner.machine("agent-warehouse-00000000-0000-4000-8000-00000000000a", "192.0.2.60", "dev", folder)
+        holds = types.SimpleNamespace(connections=types.SimpleNamespace(control_dir=folder))
+        assert routes.Route.shares(holds, "dev") is made.shared  # type: ignore[arg-type]
+        answers.add(made.shared)
+    assert answers == {True, False}
+
+
 # The scan: where a road to a machine's Target is taken. RUNNER defines it; CONNECTIONS marks it with its route.
 RUNNER = "claude_vm.ssh.runner"
 CONNECTIONS = "claude_vm.ssh.connections"
@@ -860,11 +954,12 @@ MAKERS = frozenset({"machine", "proxmox_host", "Target", "Hop"})
 # What gives a machine's Target its route, called on any object: the run's connections, and target_for, which marks it.
 GIVERS = frozenset({"target_for", "Connections"})
 # A Target's fields a replace may change only in ssh/connections.py: the route's - its hop, the person's options, the
-# mark and what it was decided from - and a first use's. A replace that names none of them changes no route: address is
-# left out, since other records of the engine's have one (a fleet's Target, a host's fields), and the runner refuses a
-# Target whose address, account, port or ssh program changed since the route marked it (runner.Target.routed_from), by
-# whatever spelling (test_the_runner_connects_to_no_target_changed_since_the_route_marked_it).
-CHANGES = frozenset({"hop", "given", "routed_as", "routed_from", "first_use", "known_hosts"})
+# mark and what it was decided from - a first use's, and whether it only rides its shared connection. A replace that
+# names none of them changes no route: address is left out, since other records of the engine's have one (a fleet's
+# Target, a host's fields), and the runner refuses a Target whose address, account, port or ssh program changed since
+# the route marked it (runner.Target.routed_from), by whatever spelling
+# (test_the_runner_connects_to_no_target_changed_since_the_route_marked_it).
+CHANGES = frozenset({"hop", "given", "routed_as", "routed_from", "first_use", "known_hosts", "rides"})
 # The route's mark and what it was decided from, which only connections.target_for sets.
 MARKS = frozenset({"routed_as", "routed_from"})
 # Each road a module of the new engine's takes as its own, by its file under lib/claude_vm/, the road and the function
@@ -873,6 +968,8 @@ OWN_ROADS = {
     ("ssh/connections.py", "maker", "target_for"): "the hop's ProxyCommand it gives a machine, a runner.Hop",
     ("ssh/connections.py", "replace", "target_for"): "the person's options, the hop and the route's mark it gives",
     ("ssh/connections.py", "replace", "first_use"): "a machine's Target made a first use, its mark carried",
+    ("ssh/connections.py", "replace", "checked"): "a golden's build VM past its first use, its mark carried",
+    ("ssh/connections.py", "replace", "riding"): "a golden's build VM that only rides its master, its mark carried",
     ("ssh/connections.py", "mark", "target_for"): "the one place a machine's Target is marked with its route",
     ("engine/routes.py", "maker", "host_target"): "the Proxmox host's own Target, for the hop and for root SSH",
     ("engine/routes.py", "maker", "targets"): "each machine's Target, unmarked, for target_for to give it its route",

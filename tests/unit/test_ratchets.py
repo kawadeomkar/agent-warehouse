@@ -133,11 +133,17 @@ PROXMOX_ELSEWHERE = {
     "lib/claude_vm/engine/record.py": 3,
     # The fleet as the new engine reads it: each member of the pool a target by its node and its VMID, and each read of
     # it, its configuration, its state and its guest agent, made by its VMID. The one check is pve/ownership.py's. A
-    # deletion's whole read lists the pool once more where a member was unread, and keeps only those it still names.
-    "lib/claude_vm/engine/fleet.py": 28,
+    # deletion's whole read lists the pool once more where a member was unread, and keeps only those it still names. A
+    # lost run's clone, read from its job record by its node, its VMID and its source's VMID, waited for and adopted at
+    # that VMID (card G24, review 187). Each running VM of the fleet's other hosts said by its name and VMID, for
+    # GitHub's count (card G12d, review 250).
+    "lib/claude_vm/engine/fleet.py": 41,
     # A VM made: the next VMID asked and cloned onto, the new member found at its task's VMID, and the sentences that
-    # name a VM or the template by it, as today's role's do, the clone whose answer was lost among them.
-    "lib/claude_vm/engine/create.py": 24,
+    # name a VM or the template by it, as today's role's do, the clone whose answer was lost among them; each clone's
+    # VMID written into the run's job record, taken out where Proxmox refused it or the run saw it end, and the clone
+    # of a run that no longer runs waited for at its VMID, or its task read once past its deadline (card G24, reviews
+    # 182 and 185).
+    "lib/claude_vm/engine/create.py": 34,
     # A VM deleted: read, owned again and looked for in the listing at its VMID; one started for its save waits for its
     # address by it, and is read at it before it is stopped again (G13).
     "lib/claude_vm/engine/destroy.py": 11,
@@ -149,16 +155,23 @@ PROXMOX_ELSEWHERE = {
     "lib/claude_vm/engine/aliases.py": 5,
     # aw code's window (card G17): the VM by name and VMID, as the editor's plan takes it.
     "lib/claude_vm/engine/code.py": 1,
+    # The golden image (card E18): the base, the goldens and the build VM read and written by node and VMID, today's
+    # golden_choice, build_leftovers and golden_collectable given the listing by VMID, each deletion's fresh read found
+    # at its VMID (review 118's L2), and each sentence naming a VMID.
+    "lib/claude_vm/engine/golden.py": 28,
     "lib/claude_vm/mcp/confirm.py": 4,
     "lib/claude_vm/refs.py": 3,
     "lib/claude_vm/run/model.py": 4,
+    # A run's job record keeps each clone it sends by its VMID and node, for a later run to find it by, and takes out
+    # one Proxmox refused at that VMID (card G24, review 182).
+    "lib/claude_vm/runs/job.py": 9,
     # The kinds of host, as literal data, each naming its own settings once by design: the resolver, just host and just
     # status read them there. With them, the internals made from the run's host that no settings file may set, the
     # two that say how its certificate is checked among them.
     "lib/claude_vm/hosts/kinds.py": 12,
     # aw status's reader of the pool: the pool's members, each one's configuration and the node's other VMs, read
     # from Proxmox's API by design, and the VM each answer is of (card G16).
-    "lib/claude_vm/cli/status_pool.py": 31,
+    "lib/claude_vm/cli/status_pool.py": 30,
     "lib/claude_vm/status/engine.py": 16,
     "lib/claude_vm/status/model.py": 18,
     # With whether the API's certificate is checked, which the report says of each host whether or not it reads it.

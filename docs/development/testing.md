@@ -5,12 +5,13 @@ What the suite runs, and how to run it. How it is built - the harness, each scen
 [CONTRIBUTING.md](https://github.com/kawadeomkar/agent-warehouse/blob/main/CONTRIBUTING.md).
 
 ```bash
-just lint                     # every linter: the lock, yamllint, ansible-lint (production), ruff, tools/comments, just --fmt --check, --syntax-check, the other pre-commit hooks
-just lint syntax              # one of them: lock, yaml, ansible, python, comments, just, syntax or hooks
+just lint                     # every linter: the lock, yamllint, ansible-lint (production), ruff, pyrefly, tools/comments, just --fmt --check, --syntax-check, the other pre-commit hooks
+just lint syntax              # one of them: lock, yaml, ansible, python, types, comments, just, syntax or hooks
 just test                     # just lint, then everything below but the last two: the local quality gate
 just test unit                # pytest over tests/unit/, a worker per CPU (plain pytest: one test at a time), no network
 just test unit --shard 2/6    # one of six shards of those, as CI splits them: the tests that share a run together
-just test engine              # only the new engine's tests, tests/unit/test_aw_*.py, which unit runs too: seconds
+just test engine              # only the new engine's tests, tests/unit/test_aw_*.py, which unit runs too: a quarter of an hour
+just test engine --shard 1/2  # one half of those, as CI splits them
 just test --short             # lint, the engine's tests and today's that read the tree: for a change to no file of main's but CLAUDE.md, docs/ and zensical.toml
 just test molecule            # every Molecule (Docker) scenario: the four below
 just test molecule --jobs 4   # the same, four at a time: each in a log of its own (needs the disk and memory for four)
@@ -39,8 +40,8 @@ folder your own `AGENT_WAREHOUSE_HOME` names, if you exported one. In a checkout
 opens no file there.
 
 The new engine's tests are the files `tests/unit/test_aw_*.py`, every test of which is marked `engine`, and
-`just test engine` runs them alone, in seconds. For a change that touches no file of `main`'s but `CLAUDE.md`,
-`docs/` and `zensical.toml`, and adds none to a folder today's product reads whole, `just test --short` lints and runs
+`just test engine` runs them alone, in about a quarter of an hour. For a change that touches no file of `main`'s but
+`CLAUDE.md`, `docs/` and `zensical.toml`, and adds none to a folder today's product reads whole, `just test --short` lints and runs
 them with the tests of today's suite that read the tree, in minutes, and refuses any other change, naming its files ([§11.1](../architecture/testing.md#111-unit--just-test-unit)). Write one with `tests/unit/aw_kit.py`: the `home` fixture for the
 test's own home, and `run_aw` (or `aw_at_a_terminal`) to run `tools/aw`, never a `subprocess` call of your own, which
 `tests/unit/test_aw_guards.py` refuses. A run inherits only the variables it names and fails its test if it calls a
@@ -56,9 +57,12 @@ run, a folder of the test's own directory either way; a test whose `PATH` finds 
 the stand-ins fails. A fixture wider than one test is made before that guard holds, so `tests/unit/test_aw_guards.py`
 refuses one its `WIDER_THAN_A_TEST` does not name with why. And an `aw` command a test file names, in a NEXT STEPS line
 say, is held to the one table of verbs and options (`tests/unit/test_commands.py`): a made-up option fails the suite.
-A test that starts a pytest of its own gives it `--basetemp` and a folder of the test's own, in the call's own words,
-or `tests/unit/test_aw_guards.py` refuses it: left to the temporary folder every pytest of your account shares, it
-would clean that folder beside the suite's own workers, and a race lost there changes what it prints.
+A test that starts a pytest of its own takes its command line from `harness.pytest_command(tmp_path, ...)`, or
+`tests/unit/test_aw_guards.py` refuses it: that gives the child no cache and `--basetemp`, a new folder made in the
+test's own, and refuses a folder in the checkout and words of your own for either. Left to the temporary folder every
+pytest of your account shares, a child cleans it as it ends, beside every other test's child, and a race lost there
+changes what it prints; and pytest deletes the folder `--basetemp` names as it starts, so one another test or the
+checkout holds would be deleted.
 
 At a terminal, `just lint` is drawn live, a row for each check, the running one's last line beside it and the
 ones to come listed; a check that fails prints its last lines above, and the summary names the checks it left
@@ -92,12 +96,39 @@ and `common_user_passwordless_sudo: false`. `just vagrant` exercises `configure.
 including the Docker service; qemu-guest-agent stays stopped there, since VirtualBox gives the VM no
 port for it.
 
+## The trials of the runs layer
+
+`tests/unit/test_aw_trials.py` tries the new engine's runs layer as it is built, with real children, and writes what
+it saw: it is how experiments 37, 39 and 40 are run on the code, not a check of it. Each test is marked `trial`, and
+`tests/unit/conftest.py` leaves every one out of a run unless `--trials` names a folder for their findings, so
+`just test unit`, `just test engine` and CI's gate never run one. Run them on a test machine, never on your own:
+
+    tools/env-run pytest tests/unit/test_aw_trials.py --trials <folder> -n auto --dist loadgroup
+
+Each trial starts a run as a verb does (`runs.run`), in a child process, with real children under it: an
+`ansible-playbook` started by layer 1 in a session of its own, its events on a pipe, its play a task that sleeps over
+the test-only local connection; and, against an `sshd` the test starts as your account on a free loopback port, with
+keys and a configuration in the test's own folder, a real `ssh` command, a held child and a forward. The trials of how
+a run ends (T-1) stop it with Ctrl-C once and twice, a closed pseudo-terminal, SIGTERM and SIGKILL, and read the
+process table 1, 30 and 36 seconds after; the trials of an Ansible child whose run is gone (T-3) kill the run under
+its play and watch what the play and its task's worker do; the trials of the locks (T-8) take C6's kernel locks from
+several processes at once. Each writes one JSON file into the folder, named after the test, before it asserts
+anything, so that a trial that fails still says what it found. The sshd's sessions run your login shell, but with the
+sshd's folder for their home (`SetEnv HOME`), so that the rc files the shell reads are that folder's, never yours,
+and each command starts with a `cd` there; the ssh that reaches it is given the options the product gives a
+machine's (`tests/unit/test_aw_ssh_runner.py` holds that in the gate). A remote command whose `ssh` has ended goes on,
+handed to init and out of the sshd's tree: the trials find each such far end by its session's environment, whose
+`SSH_CONNECTION` names the sshd's port and whose `HOME` is its folder, write what they found, and end it after the
+test, then fail where anything is still working in that folder. They need `ssh`, `ssh-keygen` and `sshd` in the system's folders, and skip where those are missing;
+they take a few minutes. CI runs them on Ubuntu and on macOS by hand alone, the job `trials`
+([§12](../architecture/ci.md)), and keeps the folder as an artifact.
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs lint and the unit tests, every Molecule scenario, a dependency review
 and, weekly, a canary against what the project installs from outside the repository. The new engine's
-tests (`just test engine`) run there on Ubuntu and on a hosted macOS runner, each on Python 3.13 and
-3.14, so a change is tried on macOS on a throwaway machine, never on your own. What each job does is
+tests (`just test engine`) run there in two halves on a hosted macOS runner, on Python 3.13 and 3.14, and on
+Ubuntu on 3.13 (on 3.14 the unit tests run them), so a change is tried on macOS on a throwaway machine, never on your own. What each job does is
 in [§12](../architecture/ci.md). No job needs a secret, so the full suite runs on pull requests
 from forks; keep it that way.
 
@@ -131,6 +162,11 @@ root() { ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o 
 root true
 ssh-keygen -lf "$HOME/root.known_hosts"
 ```
+
+OpenSSH reads the account's own `~/.ssh`, found from the password database, never `$HOME`'s: a `HOME` of the
+trial's own leaves the VM's `~/.ssh/config` and `~/.ssh/known_hosts` read, and filed into, as before. A trial that
+must leave them alone needs an `ssh` that names a config of its own (`-F`, with `UserKnownHostsFile` in it), or an
+account of its own.
 
 The first `root true` files the key. Before any other call, compare the fingerprint `ssh-keygen -lf` prints with the
 host's own, read at its console (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`), and stop if they differ.

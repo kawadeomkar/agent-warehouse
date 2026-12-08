@@ -279,6 +279,16 @@ def test_every_part_test_runs_is_a_stage_of_its_declaration_listed_in_its_order(
     assert ["lint", *listed.split(), "molecule"] == declared, (listed, declared)
 
 
+def test_lint_s_parts_are_its_declared_steps_in_their_order():
+    # A part the recipe runs with no step of the declaration's would be drawn as no row; its pattern takes each part.
+    text = (REPO / "justfile").read_text()
+    found = re.search(r"\[arg\('PARTS', pattern='([a-z|]+)'[^\n]*\n(?:\[[^\n]*\n)*lint ALL_HOOKS", text)
+    assert found, "the justfile has no lint recipe with its PARTS"
+    (listed,) = re.findall(r"for part in ([a-z \\\n]+?); do\n\s*if \[ \"\$part\" = just \]", text)
+    declared = [step.label for step in recipes.RECIPES["lint"].stages[0].steps]
+    assert found[1].split("|") == list(recipes.LINT) == listed.replace("\\", " ").split() == declared
+
+
 # Each live test, and what it must name to run a real playbook as that playbook's own tests run it: the runner, or
 # every path they pin. A live test that runs only stand-ins - deploy's, playbooks named as the real ones in a
 # directory of its own - takes nothing from the repository's playbooks/. Each pin is read from the test's code

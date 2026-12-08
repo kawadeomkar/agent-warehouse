@@ -117,7 +117,7 @@ def main(container: str) -> int:
     made = runner.machine(identity, ADDRESS, ACCOUNT, scenario / "cp", known_hosts=known_hosts)
     # Marked as a route settled straight at it marks one (connections.target_for): the runner's lines take no other.
     target = dataclasses.replace(made, routed_as="direct", routed_from=runner.decided_from(made))
-    hostkeys.file(known_hosts, identity, _key())
+    hostkeys.file(known_hosts, identity, _key(), paths.state(home))
     command = f"deploy {NAME} --only configure"
     job = jobs.create(paths.jobs_dir(home), "deploy", command, None, [identity], {"kind": "terminal"}, True)
     try:

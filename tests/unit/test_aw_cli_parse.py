@@ -14,7 +14,8 @@ virtualenv's is refused for every verb, naming PYTHON. A refusal imports no Ansi
 The launcher, run as a person runs it, through the kit: through a link in another folder, through a relative link in a
 folder that is itself a link, and from inside another checkout it runs its own checkout's tools/aw; the Python is the
 one the checkout's folder picks, never the working folder's - not a version manager's choice there, not another
-project's virtualenv, not a module planted there; with no environment yet it makes the checkout's own, with the
+project's virtualenv, not a module planted there - and, of every kind of Python, the one tools/env-run --which names,
+asked only where the launcher cannot tell it; with no environment yet it makes the checkout's own, with the
 stand-in uv given today's just install's words, once, puts the git hook in place and then runs the program; aw install
 --lock is uv lock alone; core.hooksPath set, no hook; --install-env only from a job; a virtualenv of the person's own is
 never installed into unasked; a Python that cannot be run, no uv and a uv that made no Python are its own sentences;
@@ -104,6 +105,7 @@ SAMPLES = {
     "ssh_fingerprint": "SHA256:" + "A" * 43,
     "release": "v3.0.0",
     "dependency_group": "mcp",
+    "release_tree": ".",
     "fleet_id": "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",
 }
 # What a refusal never has: argparse's own usage block.
@@ -207,13 +209,23 @@ def test_a_word_outside_its_pattern_is_refused_unsaid(verb: Verb) -> None:
     for word in (BAD, SAMPLES[verb.words.pattern] + "\n"):
         sentence = _refused([verb.name, word])
         _said_nothing_typed(sentence)
+        if verb.words.pattern == checks.JOB_ID:
+            # Experiment 63's W7: a job's ID is refused in its own words, its form and aw logs (check.py's NO_JOB).
+            assert sentence == checks.word_not_held(verb.name, verb.words) != said(verb.words.help), sentence
+            continue
         assert said(verb.words.help) in sentence, sentence
-        if verb.words.refused:
-            # mcp refuses any word: its refusal tells no form a word could take (review/code/H29.md 3).
-            assert sentence.endswith(f": {said(verb.words.help)}") and "[" not in sentence, sentence
-        else:
-            assert sentence.endswith(f" {checks.form_of(verb.words)}"), sentence
+        assert sentence.endswith(f" {checks.form_of(verb.words)}"), sentence
         assert PATTERNS[verb.words.pattern].text not in sentence and "[pattern: " not in sentence, sentence
+
+
+@pytest.mark.parametrize("verb", [verb for verb in VERBS.values() if verb.words and verb.words.refused])
+def test_any_word_of_a_verb_that_refuses_every_one_is_refused_by_its_own_rule_in_one_sentence(verb: Verb) -> None:
+    # init's and mcp's words have no pattern, so a control character is refused as any word is, by the verb's own rule,
+    # never in the check's sentence of a word outside its pattern (review/code/H24.md 1, H30.md 3).
+    assert verb.words is not None and verb.words.pattern is None
+    sentences = {_refused([verb.name, word]) for word in (TYPED, BAD, "a\x01b", f"<{verb.words.name}>")}
+    assert sentences == {checks.check(verb.name, {verb.words.field: TYPED})}, sentences
+    _said_nothing_typed(sentences.pop())
 
 
 @pytest.mark.parametrize(
@@ -228,8 +240,6 @@ def test_a_word_outside_its_pattern_is_refused_unsaid(verb: Verb) -> None:
         ["deploy", "--cores", "8", f"--cores={TYPED}"],
         ["deploy", "--check", "--check"],
         # A second name where one is taken, which no rule of today's says back (code's and help's do: H5's rules).
-        ["release", "alpha", "beta"],
-        ["release", "alpha,beta"],
         ["logs", "0123456789abcdef", "fedcba9876543210"],
         ["init", TYPED],
         ["install", TYPED],
@@ -241,6 +251,12 @@ def test_a_word_outside_its_pattern_is_refused_unsaid(verb: Verb) -> None:
         ["--attended"],
         [f"--detached-run={TYPED}", "deploy"],
         ["--no-lock", "deploy"],
+        # A value with a bell in it, a second ID after logs', the program's option before status, cancel's job.
+        ["deploy", "--cores", BAD],
+        ["deploy", BAD],
+        ["logs", "0123456789abcdef", TYPED],
+        [f"--attended={TYPED}", "status"],
+        ["cancel", BAD],
     ],
 )
 def test_a_refusal_is_one_sentence_of_the_project_s_that_says_nothing_typed(words: list[str]) -> None:
@@ -467,7 +483,15 @@ def _with_handler(name: str) -> Verb:
     return dataclasses.replace(VERBS[name], handler="engine.test:run")
 
 
-@pytest.mark.parametrize("verb", [verb for verb in VERBS.values() if verb.handler is None], ids=lambda verb: verb.name)
+def _unbuilt(name: str) -> Verb:
+    """name's row with no handler: a verb no card has built, as login was until G12 (review 127)."""
+    return dataclasses.replace(VERBS[name], handler=None)
+
+
+UNBUILT = [verb for verb in VERBS.values() if verb.handler is None] or [_unbuilt("login")]
+
+
+@pytest.mark.parametrize("verb", UNBUILT, ids=lambda verb: verb.name)
 def test_a_verb_no_card_has_built_names_its_card_and_just_only_where_today_has_it(monkeypatch, verb) -> None:
     monkeypatch.setattr(dispatch, "lacking", lambda: [])
     with pytest.raises(parse.Refused) as refused:
@@ -479,7 +503,7 @@ def test_a_verb_no_card_has_built_names_its_card_and_just_only_where_today_has_i
 
 def test_the_recipes_named_are_today_s() -> None:
     assert dispatch.JUST_RECIPES == TODAYS
-    assert {"cancel", "release"} <= set(VERBS) - TODAYS
+    assert {"cancel"} <= set(VERBS) - TODAYS
 
 
 def test_a_changing_verb_with_no_fleet_names_aw_init_and_says_which_fleet_it_drives(monkeypatch, home, capsys) -> None:
@@ -529,6 +553,213 @@ def test_a_fleet_a_client_yml_points_at_is_said_and_the_default_is_not(monkeypat
     assert "".join(said) == f"aw drives the fleet in {elsewhere}, which fleet_home in {client} names\n"
 
 
+# The runs of the verbs that are no job, each with whether it writes the fleet's files (words.py's writes).
+WRITES_OR_READS = [
+    ("settings", {"name": "vm_cores", "value": "6"}, True),
+    ("settings", {"name": "vm_cores", "value": ""}, True),
+    ("settings", {"name": "vm_cores", "reset": True}, True),
+    ("settings", {"name": "edit"}, True),
+    ("settings", {"name": "edit", "host": "lab"}, True),
+    ("settings", {"name": "vm_cores", "json": True}, False),
+    ("settings", {"all": True}, False),
+    ("settings", {}, False),
+    ("vault", {"name": "github_token"}, True),
+    ("vault", {"name": "github_token", "file": "secret"}, True),
+    ("vault", {"name": "token", "host": "lab", "remove": True}, True),
+    ("vault", {}, True),
+    ("vault", {"rotate": True}, True),
+    ("vault", {"list": True}, False),
+    ("vault", {"list": True, "host": "lab"}, False),
+    ("host", {"name": "lab"}, True),
+    ("host", {"name": "lab", "remove": True}, True),
+    ("host", {}, False),
+    ("host", {"json": True}, False),
+    ("status", {}, False),
+    ("logs", {}, False),
+    ("cancel", {"job": "0123456789abcdef"}, True),
+    ("cancel", {}, True),
+]
+
+
+@pytest.mark.parametrize(("name", "values", "writing"), WRITES_OR_READS, ids=lambda each: str(each))
+def test_a_write_of_a_verb_that_is_no_job_says_which_fleet_it_drives_once_and_a_read_none(
+    monkeypatch, home, capsys, tmp_path, name, values, writing
+) -> None:
+    """X48 (F18, X3): settings --value under fleet_home rewrote another home's settings.yml with no word of which.
+    Under AGENT_WAREHOUSE_HOME and under a pointer a write says the line, once, before its handler; a read says none;
+    and in the checkout's own fleet neither does, nor is any refused for a fleet with no files."""
+    assert not VERBS[name].changes and dispatch.writes(name, values) is writing
+    monkeypatch.setattr(dispatch, "lacking", lambda: [])
+    order: list[str] = []
+    monkeypatch.setattr(dispatch, "_load", lambda handler: lambda run, **given: order.append("handler") or 0)
+    said: list[str] = []
+
+    class Err:
+        def write(self, text: str) -> None:
+            said.append(text)
+            order.extend(["said"] if text.endswith("\n") else [])
+
+    # Under the variable, the kit's home, whose fleet has no files yet.
+    assert dispatch.dispatch(REPO, _with_handler(name), before.RunWords(), values, err=Err()) == 0
+    drives = f"aw drives the fleet in {paths.home(REPO).root}, which {paths.VARIABLE} names\n"
+    assert ("".join(said), order) == ((drives, ["said", "handler"]) if writing else ("", ["handler"]))
+    # Under a pointer, and in the checkout's own fleet.
+    checkout, elsewhere = tmp_path / "checkout", tmp_path / "elsewhere"
+    (checkout / ".git").mkdir(parents=True)
+    (checkout / "justfile").write_text("")
+    (checkout / ".aw" / "fleet").mkdir(parents=True)
+    (elsewhere / "fleet").mkdir(parents=True)
+    environ = {"HOME": str(tmp_path / "person")}
+    said.clear()
+    assert dispatch.dispatch(checkout, _with_handler(name), before.RunWords(), values, environ=environ, err=Err()) == 0
+    assert said == []
+    client = checkout / ".aw" / "client.yml"
+    client.write_text(f"fleet_home: {elsewhere}\n")
+    assert dispatch.dispatch(checkout, _with_handler(name), before.RunWords(), values, environ=environ, err=Err()) == 0
+    drives = f"aw drives the fleet in {elsewhere}, which fleet_home in {client} names\n"
+    assert "".join(said) == (drives if writing else "")
+    assert capsys.readouterr().err == ""
+
+
+def test_cancel_of_another_home_s_job_says_which_fleet_it_drives_before_its_handler(monkeypatch, tmp_path) -> None:
+    """Review 213, finding 2: cancel records its stop in the job's record of the home a pointer or the variable named,
+    and signals that home's run, so it says the line first, with a job named or none, as a write does."""
+    monkeypatch.setattr(dispatch, "lacking", lambda: [])
+    order: list[str] = []
+    monkeypatch.setattr(dispatch, "_load", lambda handler: lambda run, **given: order.append("handler") or 0)
+    checkout, elsewhere = tmp_path / "checkout", tmp_path / "elsewhere"
+    (checkout / ".git").mkdir(parents=True)
+    (checkout / "justfile").write_text("")
+    (checkout / ".aw").mkdir()
+    (checkout / ".aw" / "client.yml").write_text(f"fleet_home: {elsewhere}\n")
+    elsewhere.mkdir()
+    client = checkout / ".aw" / "client.yml"
+    for values in ({"job": "0123456789abcdef"}, {}):
+        said: list[str] = []
+        order.clear()
+
+        class Err:
+            def write(self, text: str, said: list[str] = said) -> None:
+                said.append(text)
+                order.extend(["said"] if text.endswith("\n") else [])
+
+        environ = {"HOME": str(tmp_path / "person")}
+        verb = _with_handler("cancel")
+        assert dispatch.dispatch(checkout, verb, before.RunWords(), values, environ=environ, err=Err()) == 0
+        assert "".join(said) == f"aw drives the fleet in {elsewhere}, which fleet_home in {client} names\n"
+        assert order == ["said", "handler"]
+
+
+@pytest.mark.parametrize("spelled", ["as it is", "with a slash", "through a link"])
+def test_the_variable_naming_the_program_s_own_home_says_no_line_for_a_write_or_a_job(
+    monkeypatch, tmp_path, spelled
+) -> None:
+    """Review 213, finding 1: the agents' server sets AGENT_WAREHOUSE_HOME to its registered home for every child, the
+    checkout's own .aw in the common case, so a line keyed to the variable alone came back with every settings_set as a
+    warning. The variable naming the program's own home, however spelled, is no other fleet: a write and a job say
+    nothing; naming another folder, both say it."""
+    monkeypatch.setattr(dispatch, "lacking", lambda: [])
+    monkeypatch.setattr(dispatch, "_load", lambda handler: lambda run, **given: 0)
+    checkout = tmp_path / "checkout"
+    (checkout / ".git").mkdir(parents=True)
+    (checkout / "justfile").write_text("")
+    (checkout / ".aw" / "fleet").mkdir(parents=True)
+    (tmp_path / "link").symlink_to(checkout / ".aw")
+    named = {
+        "as it is": str(checkout / ".aw"),
+        "with a slash": f"{checkout / '.aw'}/",
+        "through a link": str(tmp_path / "link"),
+    }
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "fleet").mkdir(parents=True)
+    runs = (("settings", {"name": "vm_cores", "value": "6"}), ("deploy", {"names": ["alpha"]}))
+    for folder, line in ((named[spelled], False), (str(elsewhere), True)):
+        environ = {"HOME": str(tmp_path / "person"), paths.VARIABLE: folder}
+        for name, values in runs:
+            said: list[str] = []
+
+            class Err:
+                def write(self, text: str, said: list[str] = said) -> None:
+                    said.append(text)
+
+            verb = _with_handler(name)
+            assert dispatch.dispatch(checkout, verb, before.RunWords(), values, environ=environ, err=Err()) == 0
+            drives = f"aw drives the fleet in {elsewhere}, which {paths.VARIABLE} names\n"
+            assert "".join(said) == (drives if line else ""), (name, folder)
+
+
+@pytest.mark.parametrize(("name", "values", "writing"), [case for case in WRITES_OR_READS if case[0] != "status"])
+def test_writes_is_what_the_handler_of_settings_vault_and_host_does_with_the_values(
+    monkeypatch, name, values, writing
+) -> None:
+    """words.py's writes restates the branches of three handlers, so each case is held to the branch its handler takes:
+    settings's write, reset or edit against show; vault's every branch but the list, rotate being D13's; host's lock,
+    the fleet's for its one write. cancel writes always: it records its stop in the job's record (review 213)."""
+    from claude_vm.fleet import settings_verb, vault_verb
+    from claude_vm.runs import lock_sets
+
+    taken: list[str] = []
+    if name == "settings":
+        for branch in ("write", "reset", "edit", "show"):
+            monkeypatch.setattr(settings_verb, branch, lambda run, *, _branch=branch, **given: taken.append(_branch))
+        settings_verb.settings(before.RunWords(), **values)
+        assert (taken[0] != "show") is writing, taken
+    elif name == "vault":
+        monkeypatch.setattr(vault_verb, "swept", lambda: None)
+        monkeypatch.setattr(vault_verb, "open_vault", lambda host: None)
+        for branch in ("listing", "edit", "removal", "put"):
+            monkeypatch.setattr(vault_verb, branch, lambda *given, _branch=branch: taken.append(_branch) or 0)
+        vault_verb.vault(before.RunWords(), **values)
+        assert (taken != ["listing"]) is writing, taken
+    elif name == "host":
+        assert (lock_sets.locks_for("host", values) == lock_sets.FLEET) is writing
+    else:
+        assert writing is (name == "cancel") and name not in ("settings", "vault", "host")
+
+
+def test_a_checkout_s_aw_linked_to_the_installed_home_stops_every_changing_verb_and_fleet_home_is_said(
+    monkeypatch, tmp_path
+) -> None:
+    """X48 (X6): a changing run of a checkout whose .aw is a link to the installed program's home put its job and lock
+    in that program's state folder, unsaid. Every changing verb is refused before its handler, in paths.home's
+    sentence; fleet_home naming that home reaches it, said (tests/unit/test_aw_fleet_paths.py holds the rest)."""
+    called: list[dict] = []
+    monkeypatch.setattr(dispatch, "lacking", lambda: [])
+    monkeypatch.setattr(dispatch, "_load", lambda handler: lambda run, **values: called.append(values) or 0)
+    checkout = tmp_path / "checkout"
+    (checkout / ".git").mkdir(parents=True)
+    (checkout / "justfile").write_text("")
+    config = tmp_path / "person" / ".config" / "agent-warehouse"
+    (config / "fleet").mkdir(parents=True)
+    environ = {"HOME": str(tmp_path / "person")}
+    said: list[str] = []
+
+    class Err:
+        def write(self, text: str) -> None:
+            said.append(text)
+
+    (checkout / ".aw").symlink_to(config)
+    client = checkout / ".aw" / "client.yml"
+    changing = [verb for verb in VERBS.values() if verb.changes]
+    assert {"deploy", "destroy", "init", "install"} <= {verb.name for verb in changing}
+    for verb in changing:
+        with pytest.raises(parse.Refused) as refused:
+            dispatch.dispatch(checkout, _with_handler(verb.name), before.RunWords(), {}, environ=environ, err=Err())
+        assert refused.value.sentence == (
+            f"error: {checkout / '.aw'} is a link to {config}, the installed program's home: a checkout's .aw reaches"
+            " no other home through a link, so take it out; to drive that fleet from this checkout, write fleet_home:"
+            f" {config} in {client}"
+        )
+    assert (called, said) == ([], [])
+    assert sorted(path.name for path in (tmp_path / "person").rglob("*")) == [".config", "agent-warehouse", "fleet"]
+    (checkout / ".aw").unlink()
+    (checkout / ".aw").mkdir()
+    client.write_text(f"fleet_home: {config}\n")
+    assert dispatch.dispatch(checkout, _with_handler("deploy"), before.RunWords(), {}, environ=environ, err=Err()) == 0
+    assert "".join(said) == f"aw drives the fleet in {config}, which fleet_home in {client} names\n"
+    assert called == [{}]
+
+
 def test_an_environment_without_the_packages_names_aw_install_but_for_install_and_help(monkeypatch, capsys) -> None:
     assert dispatch.lacking(("claude_vm", "no_such_module_of_aw")) == ["no_such_module_of_aw"]
     monkeypatch.setattr(dispatch, "lacking", lambda: ["ansible"])
@@ -559,34 +790,25 @@ def test_a_python_that_is_no_virtualenv_s_is_refused_for_every_verb_before_anyth
 
 def test_main_exits_1_on_a_refusal_and_says_the_habit_first(monkeypatch, capsys) -> None:
     monkeypatch.setattr(dispatch, "lacking", lambda: [])
-    assert main([str(REPO / "tools" / "aw"), "release", "my_vm"]) == EXITS["refused"] == 1
+    monkeypatch.setitem(VERBS, "login", _unbuilt("login"))
+    assert main([str(REPO / "tools" / "aw"), "login", "my_vm"]) == EXITS["refused"] == 1
     said = capsys.readouterr()
     assert said.out == ""
     assert said.err.splitlines() == [
         habits.HYPHENATED.format(name="my_vm", changed="my-vm"),
-        dispatch.not_built(VERBS["release"]),
+        dispatch.not_built(VERBS["login"]),
     ]
 
 
 # ---------------------------------------------------------------- tools/aw and the launcher, as a person runs them ----
 
-REFUSED = [
-    ("deploy", "--core", "8"),
-    ("deploy", "--cores", BAD),
-    ("deploy", BAD),
-    ("deploy", f"--bogus={TYPED}"),
-    ("deploy", f"--check={TYPED}"),
-    ("release", "alpha", TYPED),
-    ("init", TYPED),
-    (TYPED,),
-    (f"--attended={TYPED}", "status"),
-    ("release", "alpha"),
-    ("cancel", BAD),
-]
 
-
-@pytest.mark.parametrize("words", REFUSED, ids=lambda words: " ".join(words).replace("\x07", "^G"))
-def test_tools_aw_and_the_launcher_refuse_in_one_line_that_says_nothing_typed(home, words) -> None:
+# The parser's refusal through main's one except, a name holding TYPED: a process layer that says the typed words fails
+# it. Every spelling's sentence is held in-process by
+# test: tests/unit/test_aw_cli_parse.py::test_a_refusal_is_one_sentence_of_the_project_s_that_says_nothing_typed
+# and deploy --core 8's through the launcher by test_the_done_lines_are_said_as_the_card_says.
+def test_tools_aw_and_the_launcher_refuse_in_one_line_that_says_nothing_typed(home) -> None:
+    words = ("login", BAD)
     launched = run_launcher(*words, home=home, cwd=home, first_on_path=(on_path(home),))
     for ran in (run_aw(*words, home=home), launched):
         assert (ran.returncode, ran.stdout) == (1, ""), ran
@@ -595,16 +817,17 @@ def test_tools_aw_and_the_launcher_refuse_in_one_line_that_says_nothing_typed(ho
 
 
 def test_the_done_lines_are_said_as_the_card_says(home) -> None:
-    # aw on PATH is the launcher, so its sentences name aw, as in this process.
+    # aw on PATH is the launcher, so its sentences name aw, as in this process. Every verb is built since G12, so the
+    # not-built line is a stand-in row's, said in this process.
     path = (on_path(home),)
-    built = run_launcher("release", "alpha", home=home, cwd=REPO, first_on_path=path)
-    card = VERBS["release"].card
-    assert built.stderr == dispatch.not_built(VERBS["release"]) + "\n" and f"(card {card} builds it)" in built.stderr
+    unbuilt = _unbuilt("login")
+    sentence = dispatch.not_built(unbuilt)
+    assert sentence.startswith(f"error: aw login is not built yet (card {unbuilt.card} builds it)"), sentence
     core = run_launcher("deploy", "--core", "8", home=home, cwd=REPO, first_on_path=path)
     assert (core.returncode, core.stderr) == (1, checks.no_option("deploy", "--core") + "\n")
 
 
-@pytest.mark.parametrize("words", [("deploy", "--core", "8"), ("release", "alpha"), (TYPED,), ("deploy", BAD)])
+@pytest.mark.parametrize("words", [("deploy", "--core", "8"), ("login", "alpha"), (TYPED,), ("deploy", BAD)])
 def test_a_refusal_imports_no_ansible_and_no_module_of_the_engine(home, words) -> None:
     loaded = imports_of(*words, home=home)
     assert "claude_vm.cli.parse" in loaded
@@ -639,7 +862,7 @@ def _checkout(where: Path, name: str, *, program: str = "stand-in") -> Path:
     (checkout / "tools").mkdir(parents=True)
     _git(checkout, "init", "--quiet")
     shutil.copy2(LAUNCHER, checkout / "aw")
-    for tool in ("env-run", "git-hook", "stale_scripts.py"):
+    for tool in ("env-run", "git-hook", "stale_scripts.py", "bytecode.py"):
         shutil.copy2(REPO / "tools" / tool, checkout / "tools" / tool)
     shutil.copy2(REPO / "uv.lock", checkout / "uv.lock")
     (checkout / "justfile").write_text("# a justfile above, which aw never runs\n")
@@ -805,6 +1028,108 @@ def test_the_python_is_the_one_the_checkout_s_folder_picks_and_never_the_working
     assert Path(_ran(result)["prefix"]).resolve() == (checkout / "venv").resolve()
     assert (result.stderr, _uv_runs(tmp_path)) == ("", [])
     assert not (checkout / ".git" / "hooks" / "pre-commit").exists()
+
+
+# A tools/aw that says the Python it runs on, and a tools/env-run that notes it was asked and is today's.
+SAYS_PYTHON = "import sys\n\nprint(sys.executable)\n"
+NOTED = '#!/bin/sh\necho "$*" >> "$(dirname "$0")/asked"\nexec "$(dirname "$0")/env-run.today" "$@"\n'
+
+
+def _made_by_uv(where: Path, *, home: str | None = None, links_to: Path | None = None) -> Path:
+    """A virtualenv as uv lays one out, its pyvenv.cfg's home and what its python links to as given: its python3."""
+    base = Path(sys.base_prefix) / "bin" / f"python{sys.version_info.major}.{sys.version_info.minor}"
+    (where / "bin").mkdir(parents=True)
+    (where / "pyvenv.cfg").write_text(
+        (f"home = {base.parent}\n" if home is None else home)
+        + f"implementation = CPython\nuv = 0.13.5\nversion_info = {sys.version_info.major}.{sys.version_info.minor}\n"
+    )
+    (where / "bin" / "python").symlink_to(links_to or base)
+    (where / "bin" / "python3").symlink_to("python")
+    return where / "bin" / "python3"
+
+
+# Each kind of Python, and whether the launcher tells it, asking nothing; None where its sh decides: bash's
+# POSIX mode finds by an absolute path what dash finds by a relative one. The comment is what only that case holds, of
+# told or of the question after it.
+KINDS = {
+    "an activated virtualenv": True,
+    "one made by uv": True,
+    "PYTHON absolute": True,
+    "PYTHON relative": False,  # the checkout's, by the question
+    "a shim": False,  # the pyvenv.cfg
+    "a virtualenv's link to a shim": False,  # the script
+    "a link into a virtualenv": False,  # the pyvenv.cfg's folder, the link's and not its target's
+    "a Python that is none": False,  # the answer the checkout's own environment
+    "a virtualenv whose base is gone": False,  # the home that is a folder
+    "a Python copied into a virtualenv": False,  # the link
+    "two homes in its pyvenv.cfg": True,  # the first, which Python takes
+    "a relative folder on PATH": None,  # the checkout's folder, where python3 is looked for
+    # The variables, each by its own case.
+    "PYTHONHOME set": False,
+    "PYTHONPATH set": False,
+    "PYTHONEXECUTABLE set": False,
+    "__PYVENV_LAUNCHER__ set": False,
+}
+
+
+@pytest.mark.parametrize("kind", list(KINDS))
+def test_the_python_the_launcher_runs_is_the_one_env_run_names(home, tmp_path, monkeypatch, kind) -> None:
+    checkout = _checkout(tmp_path, "agrees")
+    (checkout / "tools" / "aw").write_text(SAYS_PYTHON)
+    (checkout / "tools" / "env-run").rename(checkout / "tools" / "env-run.today")
+    (checkout / "tools" / "env-run").write_text(NOTED)
+    (checkout / "tools" / "env-run").chmod(0o755)
+    bin_dir = tmp_path / "first"
+    bin_dir.mkdir()
+    env = {"PYTHON": ""}
+    match kind:
+        case "an activated virtualenv":
+            bin_dir = _virtualenv(tmp_path / "venv").parent
+        case "one made by uv":
+            bin_dir = _made_by_uv(tmp_path / "venv").parent
+        case "PYTHON absolute" | "PYTHON relative":
+            python = _made_by_uv(checkout / "venv")
+            env["PYTHON"] = str(python if kind == "PYTHON absolute" else python.relative_to(checkout))
+        case "a shim":
+            (checkout / ".python-version").write_text(f"{_made_by_uv(tmp_path / 'venv')}\n")
+            bin_dir = _picks_by_folder(tmp_path)
+        case "a virtualenv's link to a shim":
+            bin_dir = _made_by_uv(tmp_path / "venv", links_to=_picks_by_folder(tmp_path) / "python3").parent
+        case "a link into a virtualenv":
+            (bin_dir / "python3").symlink_to(_made_by_uv(tmp_path / "venv"))
+        case "a Python that is none":
+            (bin_dir / "python3").symlink_to(Path(sys.base_prefix) / "bin" / "python3")
+        case "a virtualenv whose base is gone":
+            bin_dir = _made_by_uv(tmp_path / "venv", home=f"home = {tmp_path}/gone/bin\n").parent
+        case "a Python copied into a virtualenv":
+            bin_dir = _made_by_uv(tmp_path / "venv").parent
+            (bin_dir / "python3").unlink()
+            shutil.copy2(bin_dir / "python", bin_dir / "python3")
+        case "a relative folder on PATH":
+            _made_by_uv(checkout / "venv")
+            later = _made_by_uv(tmp_path / "venv").parent
+            monkeypatch.setenv("PATH", f"venv/bin{os.pathsep}{later}{os.pathsep}{os.environ['PATH']}")
+        case "two homes in its pyvenv.cfg":
+            homes = f"home = {sys.base_prefix}/bin\nhome = {tmp_path}/gone/bin\n"
+            bin_dir = _made_by_uv(tmp_path / "venv", home=homes).parent
+        case _:
+            python = _made_by_uv(tmp_path / "venv")
+            bin_dir = python.parent
+            # Values that leave the answer as it is, on macOS too, where the last two name the Python that runs.
+            values = {"PYTHONHOME": sys.base_prefix, "PYTHONPATH": str(tmp_path / "no-modules")}
+            name = kind.removesuffix(" set")
+            env[name] = values.get(name, str(python))
+    given = environment(home, env, (bin_dir,))
+    # The checkout's own environment is there, so that a run that comes to it makes none.
+    data = subprocess.check_output([checkout / "tools" / "env-run.today", "--data"], env=given, text=True).strip()
+    _made_by_uv(Path(data) / "venv")
+    which = subprocess.check_output(["tools/env-run.today", "--which"], cwd=checkout, env=given, text=True)
+    answer = which.strip().partition(" ")[2]
+    says = [answer, "-I", "-c", "import sys; print(sys.executable)"]
+    expected = checkout.resolve() / subprocess.check_output(says, cwd=checkout, env=given, text=True).strip()
+    result = run_launcher("status", home=home, launcher=checkout / "aw", env=env, first_on_path=(bin_dir,))
+    assert (result.returncode, result.stdout, result.stderr) == (0, f"{expected}\n", "")
+    assert KINDS[kind] in (None, not (checkout / "tools" / "asked").exists())
 
 
 @pytest.mark.parametrize("python_set", [True, False], ids=["PYTHON set", "python3 a virtualenv's"])
@@ -1069,8 +1394,8 @@ def test_every_line_the_launcher_says_holds_a_path_and_the_program_as_they_are(h
         f"error: no {checkout / 'uv'}: install uv (https://docs.astral.sh/uv/getting-started/installation/), or name it"
         " with UV=",
     ]
-    # A uv that makes no environment: the second sentence, the environment by its path, the hook, the line that puts aw
-    # on PATH and the third sentence.
+    # A uv that makes no environment: the second sentence, the environment by its path, and the third sentence, at
+    # once: nothing is compiled and no hook put in place.
     makes_nothing = tmp_path / "makes-nothing" / "uv"
     makes_nothing.parent.mkdir()
     makes_nothing.write_text("#!/bin/sh\nexit 0\n")
@@ -1080,14 +1405,12 @@ def test_every_line_the_launcher_says_holds_a_path_and_the_program_as_they_are(h
     assert nothing.stderr.splitlines() == [
         made_first,
         installing,
-        "Installed git's pre-commit hook.",
-        on_path_hint,
         f"error: uv made no Python at {venv}/bin/python: run {program} install again, and read what it says",
     ]
-    # The stand-in uv makes it: the same lines but the hook's, now in place, and then the program runs.
+    # The stand-in uv makes it: the same lines, the hook and the line that puts aw on PATH, and then the program runs.
     made = run_launcher("status", home=home, launcher=checkout / "aw", **_managed(tmp_path))
     assert made.returncode == 0, made.stderr
-    assert made.stderr.splitlines() == [made_first, installing, on_path_hint]
+    assert made.stderr.splitlines() == [made_first, installing, "Installed git's pre-commit hook.", on_path_hint]
     assert _ran(made)["argv"][1:] == ["status"]
     # A Python named by a path in that folder that cannot be run.
     python = str(checkout / "no-python")

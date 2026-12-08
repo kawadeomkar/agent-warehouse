@@ -18,18 +18,25 @@ only in a run given --diff (F21's --check --diff), never for a task's own `diff:
 written as an event of its own (`fault`, the hook and the error's type, no words of it), so that a result never
 vanishes unseen, which Ansible's default of a warning for a failing callback would let happen.
 
-A result's message, its item and its output are written as the values they are: a string as a string, and a mapping or
-a list as one, never as JSON text inside a string, whose escaping (a quote, a backslash, a line break, a character
-outside ASCII) would hide a secret in it from the run's strike by its exact text. Each string, a mapping's keys among
-them, passes through `masked`, the one place F5a puts ansible-core 2.22's mask_secrets(): until then the identity. A
-string longer than STRING_MOST keeps its end from the first line break inside it, never a part of a line, so that no
-secret is cut in two before the run strikes it by its exact value; one with no line break there is left out, said by its
-length. The run strikes every string of the structure of every secret it opened and makes it plain, and only then makes
-the structure text (events.py): this module writes, and decides nothing of what a person reads.
+A result's message, its item and its output are written as the values they are: a string as a string, and a mapping or a
+list as one, never as JSON text inside a string, whose escaping (a quote, a backslash, a line break, a character outside
+ASCII) would hide a secret in it from the run's strike by its exact text. Each string Ansible handed over, a mapping's
+keys among them, passes through `masked`, ansible-core's mask_secrets(), which puts MASK for every secret Ansible
+registered (a become password read by the command line, a value a module's no_log argument received, a value given
+register_secret), wherever it is; this module's own words (OWN: an event's kind, a recap's count names, a fault's
+fields) are written as they are. A masking that fails writes MASK for that string, and is said once as a fault of its
+own (hook MASKING). A string longer than STRING_MOST keeps its end from the first line break inside it, never a part of
+a line, so that no secret is cut in two before the run strikes it by its exact value; one with no line break there is
+left out, said by its length. The run strikes every string of the structure of every secret it opened and makes it
+plain, and only then makes the structure text (events.py): this module writes, and decides nothing of what a person
+reads.
 
-Writing is under a lock, since Ansible calls a callback from its main thread and its results thread. A pipe whose
-reader has gone (EPIPE) ends the writing, and the play goes on, unheard and without a traceback; any other error writing
-is said once, as a warning in the child's own output.
+Writing is under a lock, since Ansible calls a callback from its main thread and its results thread. The first write
+that fails (EPIPE, its reader gone, or any other error, said once as a warning: no reader, no run) ends the writing and
+the play: from then on every hook the main thread calls raises KeyboardInterrupt, Ctrl-C's own end of a play, the
+failed one where it was the main thread's, the task in flight's result where it was the results thread's, and
+v2_runner_on_start, the last call before a task's worker is forked: no task starts past the one in flight. No signal
+is sent (docs/architecture/engine.md §16.10).
 """
 
 from __future__ import annotations
@@ -48,10 +55,22 @@ DOCUMENTATION = """
 import functools
 import json
 import os
+import re
 import threading
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING, Concatenate, override
 
 from ansible import context
+from ansible.module_utils.secrets import mask_secrets
 from ansible.plugins.callback import CallbackBase
+
+if TYPE_CHECKING:
+    from ansible.executor.stats import AggregateStats
+    from ansible.executor.task_result import CallbackTaskResult
+    from ansible.inventory.host import Host
+    from ansible.playbook.play import Play
+    from ansible.playbook.task import Task
+    from ansible.utils.display import Display
 
 # The variable that names the events pipe's descriptor: layer1.py's EVENTS_VARIABLE, which tests hold equal.
 VARIABLE = "AGENT_WAREHOUSE_EVENTS"
@@ -62,15 +81,55 @@ STRING_MOST = 256 * 1024
 # The most warnings of one result written, and the most links of an error's chain followed.
 WARNINGS_MOST = 20
 CHAIN_MOST = 10
+MASK = "$REDACTED$"
+MASKING = "mask_secrets"
+ESCAPE = re.compile(r"(?:\\x[0-9a-f]{2})+|\\(?:[\\'nrt]|u[0-9a-f]{4}|U00(?:0[0-9a-f]|10)[0-9a-f]{4})")
+OWN = ("event", "hook", "error", "hosts")
+_UNMASKED: list[str] = []
 
 
-def masked(text):
-    """text as it may leave this process: F5a passes it through ansible-core 2.22's mask_secrets(); until then, as it
-    is."""
-    return text
+def _whole(fd: int, data: memoryview) -> None:
+    """data written to fd whole. A loop of its own, never in _write's with, whose back edge CPython 3.13 leaves outside
+    the exception table: a raise there would leave the lock held (tests/unit/test_aw_back_edges.py)."""
+    while data:
+        data = data[os.write(fd, data) :]
 
 
-def _bounded(text):
+def _character(found: re.Match[str]) -> str:
+    """What an escape of repr's stands for: a string's characters, or a run of the bytes of UTF-8."""
+    read = found[0].encode().decode("unicode_escape")
+    try:
+        return read.encode("latin-1").decode()
+    except UnicodeError:
+        return read
+
+
+def _quotes(line: str) -> bool:
+    """Whether line holds a registered secret in the form repr gives it, which mask_secrets() does not know: one found
+    once its escapes are read that masking line as it is leaves, whole or in part."""
+    read = ESCAPE.sub(_character, line)
+    return read != line and mask_secrets(read) not in (read, ESCAPE.sub(_character, mask_secrets(line)))
+
+
+def masked(text: str) -> str:
+    """text as it may leave this process: each secret ansible-core registered in it, as a substring, MASK, and a line
+    that quotes one in repr's form MASK whole, or the text where a secret of several lines is in it too; MASK alone
+    where the masking fails, the error's type kept in _UNMASKED for the callback to say."""
+    try:
+        said = mask_secrets(text, mask_placeholder=MASK)
+        quoting = [_quotes(line) for line in text.split("\n")]
+        if not any(quoting):
+            return said
+        lines = said.split("\n")
+        if len(lines) != len(quoting):
+            return MASK
+        return "\n".join(MASK if quotes else line for quotes, line in zip(quoting, lines, strict=True))
+    except Exception as error:
+        _UNMASKED.append(type(error).__name__)
+        return MASK
+
+
+def _bounded(text: str) -> str:
     """text whole where it is short enough; else its end, from the first line break inside the STRING_MOST characters
     it ends with, after a line that says how much was left out; else that line alone."""
     if len(text) <= STRING_MOST:
@@ -82,7 +141,7 @@ def _bounded(text):
     return f"({len(text) - STRING_MOST + at + 1} characters left out)\n{tail[at + 1 :]}"
 
 
-def _text(value):
+def _text(value: object) -> str:
     """Ansible's own words of an error or a warning as one string: a string as it is, bytes decoded, anything else as
     JSON. Never a value of a result's, which is written as the value it is (_written)."""
     if isinstance(value, str):
@@ -92,7 +151,7 @@ def _text(value):
     return json.dumps(value, sort_keys=True, default=str)
 
 
-def _key(key):
+def _key(key: object) -> str | bool | int | float | None:
     """A mapping's key as JSON keeps one: a string masked, a number, a truth value or None as it is, anything else its
     text, masked."""
     if isinstance(key, str):
@@ -102,7 +161,7 @@ def _key(key):
     return masked(str(key))
 
 
-def _written(value):
+def _written(value: object) -> object:
     """value as JSON keeps it, with every string masked and bounded, at any depth: a mapping's keys masked, bytes
     decoded, a tuple or a set a list, and anything else JSON has no form for its text."""
     if isinstance(value, str):
@@ -118,7 +177,7 @@ def _written(value):
     return _bounded(masked(str(value)))
 
 
-def _error_text(summary):
+def _error_text(summary: object) -> str | None:
     """An error summary's words: each message of its chain, and a traceback where Ansible kept one; None for none."""
     event = getattr(summary, "event", None)
     parts = []
@@ -134,21 +193,23 @@ def _error_text(summary):
     return "\n".join(parts) or None
 
 
-def _role(task):
+def _role(task: Task) -> str | None:
     role = getattr(task, "_role", None)
     return role.get_name(include_role_fqcn=False) if role else None
 
 
-def _about(task):
+def _about(task: Task) -> dict[str, object]:
     """A task's name, without its role's prefix, and its part: the role it is in, or None."""
     part = _role(task)
-    name = task.get_name().strip()
+    name = task.get_name()
+    assert isinstance(name, str)
+    name = name.strip()
     if part and name.startswith(part + " : "):
         name = name[len(part) + 3 :]
     return {"task": name, "part": part}
 
 
-def _by_condition(found):
+def _by_condition(found: object) -> bool:
     """Whether a skipped result was a false condition's: Ansible's false_condition or its skip_reason for one, set
     only where a `when` was false; a loop's whole result where every item's was. A skip of check mode (a module that
     does not support it, a command it would have run) is none."""
@@ -160,17 +221,19 @@ def _by_condition(found):
     return isinstance(items, list) and bool(items) and all(_by_condition(each) for each in items)
 
 
-def _censored(result):
+def _censored(result: CallbackTaskResult) -> bool:
     """Whether Ansible censored result for no_log: its task's own, or its item's."""
     found = result.result
     return bool(result.task.no_log) or "censored" in found or bool(found.get("_ansible_no_log"))
 
 
-def _hook(method):
+def _hook[**P](
+    method: Callable[Concatenate[CallbackModule, P], None],
+) -> Callable[Concatenate[CallbackModule, P], None]:
     """A hook whose fault is written as an event, never raised into Ansible, which would only warn."""
 
     @functools.wraps(method)
-    def hook(self, *args, **kwargs):
+    def hook(self: CallbackModule, *args: P.args, **kwargs: P.kwargs) -> None:
         try:
             method(self, *args, **kwargs)
         except Exception as error:
@@ -186,39 +249,57 @@ class CallbackModule(CallbackBase):
     # Never one of the extra callbacks Ansible loads from a plugin folder by itself: the stdout one alone.
     CALLBACK_NEEDS_ENABLED = True
 
-    def __init__(self, display=None, options=None):
+    def __init__(self, display: Display | None = None, options: dict[str, object] | None = None) -> None:
         super().__init__(display=display, options=options)
         given = os.environ.get(VARIABLE, "")
         if not given.isdigit():
             raise RuntimeError(f"{VARIABLE} names no descriptor: the events pipe is the run's, handed over by layer 1")
-        self._fd = int(given)
+        self._fd: int | None = int(given)
         os.fstat(self._fd)
         os.set_inheritable(self._fd, False)
         self._lock = threading.Lock()
         self._diff = bool(context.CLIARGS.get("diff", False))
+        self._unmasked_said = False
+        self._stopped = False
 
     # ---------------------------------------------------------------- the pipe ----
 
-    def _write(self, event):
-        # The event's own fields as they are; every value written as JSON keeps it, its strings masked.
-        written = {field: _written(value) for field, value in event.items()}
+    def _write(self, event: Mapping[str, object]) -> None:
+        # What Ansible handed over masked, this module's own words (OWN) as they are.
+        written = {field: value if field in OWN else _written(value) for field, value in event.items()}
         line = json.dumps(written, ensure_ascii=True, separators=(",", ":"), default=str) + "\n"
-        data = memoryview(line.encode("ascii"))
         with self._lock:
+            self._held()
             if self._fd is None:
                 return
+            if _UNMASKED and not self._unmasked_said:
+                self._unmasked_said = True
+                said = {"event": "fault", "hook": MASKING, "error": _UNMASKED[0]}
+                line = json.dumps(said, ensure_ascii=True, separators=(",", ":")) + "\n" + line
             try:
-                while data:
-                    data = data[os.write(self._fd, data) :]
-            except BrokenPipeError:
-                self._fd = None
+                _whole(self._fd, memoryview(line.encode("ascii")))
             except OSError as error:
-                self._fd = None
-                self._display.warning(f"the events pipe could not be written ({error.strerror}): the play goes on")
+                self._stop(error)
+
+    def _stop(self, error: OSError) -> None:
+        """The writing and the play ended, once: KeyboardInterrupt in the main thread, now or at its next hook."""
+        self._fd = None
+        self._stopped = True
+        if not isinstance(error, BrokenPipeError):
+            self._display.warning(f"the events pipe could not be written ({error.strerror}): the play ends")
+        self._held()
+
+    def _held(self) -> None:
+        """Once stopped, KeyboardInterrupt in the main thread, which starts every task; nothing in another."""
+        # §16.10
+        if self._stopped and threading.current_thread() is threading.main_thread():
+            raise KeyboardInterrupt
 
     # ---------------------------------------------------------------- what a result says ----
 
-    def _result(self, kind, result, item=False, ignored=None):
+    def _result(
+        self, kind: str, result: CallbackTaskResult, item: bool = False, ignored: object = None
+    ) -> dict[str, object]:
         found = result.result
         event = {"event": kind, **_about(result.task)}
         censored = _censored(result)
@@ -249,53 +330,70 @@ class CallbackModule(CallbackBase):
             event["warnings"] = [each for each in warnings if each]
         return event
 
-    def _outcome(self, result, item=False):
+    def _outcome(self, result: CallbackTaskResult, item: bool = False) -> dict[str, object]:
         return self._result("changed" if result.result.get("changed", False) else "ok", result, item)
 
     # ---------------------------------------------------------------- the hooks ----
 
+    @override
     @_hook
-    def v2_playbook_on_play_start(self, play):
-        self._write({"event": "play", "name": play.get_name().strip()})
+    def v2_playbook_on_play_start(self, play: Play) -> None:
+        name = play.get_name()
+        assert isinstance(name, str)
+        self._write({"event": "play", "name": name.strip()})
 
+    @override
     @_hook
-    def v2_playbook_on_task_start(self, task, is_conditional):
+    def v2_playbook_on_task_start(self, task: Task, is_conditional: bool) -> None:
         self._write({"event": "task", **_about(task), "handler": False})
 
+    @override
     @_hook
-    def v2_playbook_on_handler_task_start(self, task):
+    def v2_playbook_on_handler_task_start(self, task: Task) -> None:
         self._write({"event": "task", **_about(task), "handler": True})
 
+    @override
+    def v2_runner_on_start(self, host: Host, task: Task) -> None:
+        self._held()
+
+    @override
     @_hook
-    def v2_runner_on_ok(self, result):
+    def v2_runner_on_ok(self, result: CallbackTaskResult) -> None:
         self._write(self._outcome(result))
 
+    @override
     @_hook
-    def v2_runner_on_failed(self, result, ignore_errors=False):
+    def v2_runner_on_failed(self, result: CallbackTaskResult, ignore_errors: bool = False) -> None:
         self._write(self._result("failed", result, ignored=ignore_errors))
 
+    @override
     @_hook
-    def v2_runner_on_skipped(self, result):
+    def v2_runner_on_skipped(self, result: CallbackTaskResult) -> None:
         self._write(self._result("skipped", result))
 
+    @override
     @_hook
-    def v2_runner_on_unreachable(self, result):
+    def v2_runner_on_unreachable(self, result: CallbackTaskResult) -> None:
         self._write(self._result("unreachable", result))
 
+    @override
     @_hook
-    def v2_runner_item_on_ok(self, result):
+    def v2_runner_item_on_ok(self, result: CallbackTaskResult) -> None:
         self._write(self._outcome(result, item=True))
 
+    @override
     @_hook
-    def v2_runner_item_on_failed(self, result):
+    def v2_runner_item_on_failed(self, result: CallbackTaskResult) -> None:
         self._write(self._result("failed", result, item=True))
 
+    @override
     @_hook
-    def v2_runner_item_on_skipped(self, result):
+    def v2_runner_item_on_skipped(self, result: CallbackTaskResult) -> None:
         self._write(self._result("skipped", result, item=True))
 
+    @override
     @_hook
-    def v2_runner_retry(self, result):
+    def v2_runner_retry(self, result: CallbackTaskResult) -> None:
         found = result.result
         event = {"event": "retry", **_about(result.task)}
         for key in ("attempts", "retries"):
@@ -307,8 +405,9 @@ class CallbackModule(CallbackBase):
             event["msg"] = found["msg"]
         self._write(event)
 
+    @override
     @_hook
-    def v2_on_file_diff(self, result):
+    def v2_on_file_diff(self, result: CallbackTaskResult) -> None:
         # Only a run given --diff, and never a task Ansible censored: a diff is a file's text as the machine holds it.
         if not self._diff or _censored(result):
             return
@@ -322,9 +421,10 @@ class CallbackModule(CallbackBase):
                 if said:
                     self._write({"event": "diff", **_about(result.task), "diff": said})
 
+    @override
     @_hook
-    def v2_playbook_on_stats(self, stats):
+    def v2_playbook_on_stats(self, stats: AggregateStats) -> None:
         hosts = {}
         for host in sorted(stats.processed):
-            hosts[host] = {key: int(value) for key, value in stats.summarize(host).items()}
+            hosts[_key(host)] = {key: int(value) for key, value in stats.summarize(host).items()}
         self._write({"event": "stats", "hosts": hosts})

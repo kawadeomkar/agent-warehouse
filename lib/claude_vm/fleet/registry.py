@@ -161,11 +161,11 @@ VERSION_FROM_AN_AGENT = ValueRule(r"stable|latest|[0-9]+\.[0-9]+\.[0-9]+", "stab
 
 # ---------------------------------------------------------------- what a value must be beyond its type ----
 
-# vm_label: one tag as Proxmox takes one (pve-common's pve-tag format), which a , or a ; would make two; held equal to
+# vm_label: one tag as Proxmox reads one back, lowercase, which a , or a ; would make two; held equal to
 # pve/client.py's TAG, which the writes send, by tests/unit/test_aw_fleet_registry.py.
 PROXMOX_TAG = ValueRule(
-    r"[A-Za-z0-9_][A-Za-z0-9_+.-]{0,99}",
-    "one Proxmox tag: letters, digits, _, +, . and -, starting with a letter, a digit or _",
+    r"[a-z0-9_][a-z0-9_+.-]{0,99}",
+    "one Proxmox tag: lowercase letters, digits, _, +, . and -, starting with a letter, a digit or _",
 )
 # github_username: a GitHub account's name as init --github-user takes one (schema/patterns.py's github_user, held
 # equal by the same test), or none.
@@ -190,7 +190,7 @@ def _fleet(
     default: object,
     group: str,
     description: str,
-    choices: tuple = (),
+    choices: tuple[str, ...] = (),
     scope: str = "global",
     *,
     secret: bool = False,
@@ -210,7 +210,7 @@ def _host(
     default: object,
     group: str,
     description: str,
-    choices: tuple = (),
+    choices: tuple[str, ...] = (),
     *,
     form: ValueRule | None = None,
 ) -> Row:
@@ -224,7 +224,7 @@ def _client(
     default: object,
     group: str,
     description: str,
-    choices: tuple = (),
+    choices: tuple[str, ...] = (),
     scope: str = "global",
     *,
     agent: bool = False,
@@ -321,10 +321,10 @@ ROWS: tuple[Row, ...] = (
         "proxmox_template",
         "Build a golden template for new VMs, with the toolchain already installed, and clone them from it: "
         "configure, which still runs every task, then finds most of its work done. A deploy that finds none clones "
-        "the template above, as without this, and then builds one once its VMs are ready and its editor open, about "
-        "two minutes more for the run, while code and login are refused on the VMs it is built from. A later deploy "
-        "that finds one has its VMs ready about a minute sooner, however many it creates. A golden is used for a week. "
-        "false clones the template above, and golden templates already made are deleted as they age.",
+        "the template above, as without this, and then builds one once its VMs are ready and its editor open, "
+        "measured at 2:40 to 3:21 more for the run, while code and login are refused on the VMs it is built from. A "
+        "later deploy that finds one has its VMs ready sooner, measured at 1:38, however many it creates. A golden is "
+        "used for a week. false clones the template above, and golden templates already made are deleted as they age.",
     ),
     _fleet(
         "proxmox_nic",
@@ -415,6 +415,15 @@ ROWS: tuple[Row, ...] = (
         "across rebuilds - every clone gets a new MAC.)",
     ),
     # GitHub.
+    _fleet(
+        "github_username",
+        "str",
+        "",
+        "github_projects",
+        "The GitHub account whose repositories are listed and cloned onto the VMs, which init writes from its "
+        "--github-user. Empty: none given yet.",
+        form=GITHUB_USER,
+    ),
     _fleet(
         "github_projects",
         "list[str]",
@@ -580,8 +589,9 @@ ROWS: tuple[Row, ...] = (
         "path",
         "",
         "common",
-        "The key each alias names (IdentityFile). Empty lets ssh pick, which finds the default key vm_ssh_public_keys "
-        "reads. ~ at its start is your home; a relative path is refused by name.",
+        "The key each alias names (IdentityFile) and the engine's own connections offer. Empty lets ssh pick, which "
+        "finds the default key vm_ssh_public_keys reads. ~ at its start is your home; a relative path is refused by "
+        "name.",
     ),
     _client(
         "claude_ssh_forward_agent",
@@ -1041,8 +1051,8 @@ ROWS: tuple[Row, ...] = (
 # ---------------------------------------------------------------- the settings the new engine adds ----
 
 # Settings today's example does not document: the new engine's own, the rows that keep today's behaviour where the
-# design had none (the owner's answers to O15), the label on a VM, a setting today's vault held that is no secret, and
-# two that the repository prints or documents for one run, which are kept in no file.
+# design had none (the owner's answers to O15), the label on a VM, and two that the repository prints or documents
+# for one run, which are kept in no file.
 ADDED: tuple[Row, ...] = (
     # The vault's key.
     _client(
@@ -1186,16 +1196,6 @@ ADDED: tuple[Row, ...] = (
         "another fleet's record names; a VM outside the pool stays out of reach and is refused, naming the pool. Off, "
         "such a VM is refused, so that a name collision cannot destroy a VM this fleet never made.",
     ),
-    # GitHub.
-    _fleet(
-        "github_username",
-        "str",
-        "",
-        "github_projects",
-        "The GitHub account whose repositories are listed and cloned onto the VMs, which init writes from its "
-        "--github-user. Empty: none given yet.",
-        form=GITHUB_USER,
-    ),
     # For one run alone.
     _run(
         "proxmox_vm_force_update",
@@ -1269,7 +1269,7 @@ def plain(value: object) -> object:
     prints of a default is this copy."""
     if isinstance(value, tuple):
         return [plain(item) for item in value]
-    if isinstance(value, MappingProxyType | dict):
+    if isinstance(value, (MappingProxyType, dict)):
         return {key: plain(item) for key, item in value.items()}
     return value
 

@@ -20,7 +20,6 @@ from __future__ import annotations
 import ast
 import contextlib
 import errno
-import fcntl
 import json
 import os
 import re
@@ -41,6 +40,7 @@ from test_aw_layout import _imported, _package
 
 from claude_vm.fleet import paths
 from claude_vm.runs import job as jobs
+from claude_vm.runs import locks
 from claude_vm.schema import patterns
 from claude_vm.secret import MARK, Secret
 from claude_vm.text import plain_text
@@ -53,13 +53,18 @@ SECRET = "unit-test-aw-job-secret"
 # tree, never to decide a state.
 PROCESS_TABLE: dict[str, str] = {
     "claude_vm/runs/attached.py": "a run's end: the tree under the run remembered at a Ctrl-C, and ended by end_under",
-    "claude_vm/runs/detached.py": "a starter's end of a run not under way: its tree ended by end, not its group",
+    "claude_vm/runs/detached.py": "a starter's end of a run not under way, and of busctl at any end of its wait: each"
+    " ended by end with its tree, not its group",
     "claude_vm/runs/stop.py": "a cancel's last step: the tree of a run its Ctrl-C did not end, read before the signal,"
     " ended by end_under while the job's lock is held",
 }
-# What reads a process's start or the process table, in any module of runs/: ps's start column, Linux's /proc, a
-# library of processes, today's MCP jobs' reading of a start (mcp/jobs.py's started, desktop.py's PS_ENV), a pidfd.
+# What reads a process's start or the process table, in any module of runs/: ps's start column, Linux's /proc but this
+# process's own cgroup (detached.py's session scope, experiment 58), a library of processes, today's MCP jobs' reading
+# of a start (mcp/jobs.py's started, desktop.py's PS_ENV), a pidfd.
 READS_A_PROCESS = re.compile(r"lstart|/proc\b|\bpsutil\b|\bPS_ENV\b|\bpidfd")
+# The one module that reads a file of /proc, and the one file: its own cgroup (§16.8's session line), never a path on.
+CGROUP_READER = "claude_vm/runs/detached.py"
+OWN_CGROUP = re.compile(r"/proc/self/cgroup(?![\w./-])")
 NEVER_IMPORTED = ("claude_vm.mcp", "claude_vm.desktop")
 
 # A run in a child process: it makes its job, says the job's ID (and a child's pid of its own where asked), waits for
@@ -224,6 +229,57 @@ def _free(lock: Path) -> bool:
 # ---------------------------------------------------------------- the folder and the record ----
 
 
+def test_a_clone_is_recorded_before_it_is_sent_and_its_upid_once_it_answers(jobs_dir, made) -> None:
+    """Card G24: a deploy's clone is found after its run is lost by what its job's record says (§16.4): the VMID and
+    its node before the call is sent, the UPID beside them once it answers, the time of the first write kept for the
+    same VMID, a new VMID written over it; each VM by its name, beside the others; a value of no clone's form refused,
+    nothing written. Only the run that made the job writes it: test_only_the_run_that_made_a_job_emits_listens_or_drops.
+    """
+    made.cloning("delta", vmid=9001, node="pve", source=9000)
+    first = made.read()["cloning"]["delta"]
+    assert {key: first[key] for key in ("vmid", "node", "source", "upid")} == {
+        "vmid": 9001,
+        "node": "pve",
+        "source": 9000,
+        "upid": "",
+    }
+    upid = "UPID:pve:00001000:00002000:6740A1B2:qmclone:9000:aw@pve!engine:"
+    made.cloning("delta", vmid=9001, node="pve", source=9000, upid=upid)
+    assert made.read()["cloning"]["delta"] == {**first, "upid": upid}
+    made.cloning("echo", vmid=9002, node="pve", source=9000)
+    made.cloning("delta", vmid=9003, node="pve", source=9000)
+    found = made.read()["cloning"]
+    assert sorted(found) == ["delta", "echo"] and (found["delta"]["vmid"], found["delta"]["upid"]) == (9003, "")
+    assert found["delta"]["at"] >= first["at"]
+    before = made.read()
+    for name, vmid, node, source, given in (
+        ("", 9001, "pve", 9000, ""),
+        ("delta", 99, "pve", 9000, ""),
+        ("delta", True, "pve", 9000, ""),
+        ("delta", 9001, "", 9000, ""),
+        ("delta", 9001, "pve", 99, ""),
+        ("delta", 9001, "pve", "9000", ""),
+        ("delta", 9001, "pve", 9000, "line\nbreak"),
+    ):
+        with pytest.raises(ValueError):
+            made.cloning(name, vmid=vmid, node=node, source=source, upid=given)
+    assert made.read() == before
+    # Only cloning() writes the field, with its checks: never update.
+    with pytest.raises(ValueError, match="by Job.cloning alone"):
+        made.update(cloning={"delta": {"vmid": "no"}})
+    assert made.read() == before
+
+
+def test_a_clone_proxmox_refused_is_taken_out_of_the_record_where_it_names_that_vmid(jobs_dir, made) -> None:
+    made.cloning("delta", vmid=9001, node="pve", source=9000)
+    made.cloning("echo", vmid=9002, node="pve", source=9000)
+    made.uncloned("delta", 9005)
+    assert sorted(made.read()["cloning"]) == ["delta", "echo"]
+    made.uncloned("delta", 9001)
+    made.uncloned("nothing", 9001)
+    assert list(made.read()["cloning"]) == ["echo"] and made.read()["cloning"]["echo"]["vmid"] == 9002
+
+
 def test_a_job_is_a_folder_of_its_own_its_files_kept_to_the_owner(jobs_dir, made) -> None:
     assert jobs.find(jobs_dir, made.id) is not None and patterns.full("job_id", made.id)
     assert made.folder == jobs_dir / made.id
@@ -249,7 +305,9 @@ def test_the_record_holds_what_the_run_is(jobs_dir) -> None:
     )
     try:
         record = json.loads(job.record.read_text())
-        assert list(record) == [name for name in jobs.FIELDS if name not in ("outcome", "exit", "ended", "why")]
+        assert list(record) == [
+            name for name in jobs.FIELDS if name not in ("unlogged", "outcome", "exit", "ended", "why")
+        ]
         assert record == {
             "id": job.id,
             "verb": "deploy",
@@ -269,6 +327,7 @@ def test_the_record_holds_what_the_run_is(jobs_dir) -> None:
             "directory": None,
             "log": None,
             "waiting": None,
+            "cloning": {},
             "next": [],
             "machine_outcomes": {},
         }
@@ -432,24 +491,26 @@ def test_the_pid_in_the_record_never_decides_a_state(jobs_dir, home) -> None:
     assert jobs.state(living) == "succeeded" and living.read()["pid"] == gone.pid
 
 
-def test_a_probe_of_a_run_s_own_lock_reads_running_and_keeps_the_lock(made, monkeypatch) -> None:
-    # The run's own job is read from the descriptor it holds, a shortcut that saves a probe and no rule: a second
-    # descriptor of the lock file, in the same process, is refused the lock, and its close does not let the run's lock
-    # go, since a flock belongs to its open file description (experiment 40 measured it on Linux, on NFSv3 and NFSv4.2
-    # as on a local disk; here, the lane's disk).
-    second = os.open(made.lock, os.O_RDONLY)
-    try:
-        with pytest.raises(BlockingIOError):
-            fcntl.flock(second, fcntl.LOCK_SH | fcntl.LOCK_NB)
-    finally:
-        os.close(second)
-    assert not _free(made.lock)
-    # Without the shortcut, state probes the run's own lock: running, and the lock still held after the probe's close.
-    held = made._held_here()
-    monkeypatch.delitem(jobs._HELD, jobs._key(made.folder))
-    assert jobs.state(made) == "running" and jobs.state(jobs.find(made.folder.parent, made.id)) == "running"
+def test_a_run_s_own_job_is_read_from_the_lock_it_holds_and_its_lock_file_never_opened_again(made, monkeypatch) -> None:
+    # The run's own job is read from the descriptor it holds, never by a probe of its lock: on macOS's NFS a second
+    # descriptor of the lock file is granted the lock, and its close lets the run's lock go (experiment 40's macOS half,
+    # X40a: c19, c06). So no question of the process's own job opens the file, whatever handle asks it.
+    opened: list[str] = []
+    open_ = os.open
+
+    def counting(path, *given, **named):
+        if os.path.realpath(os.fspath(path)) == os.path.realpath(made.lock):
+            opened.append(os.fspath(path))
+        return open_(path, *given, **named)
+
+    monkeypatch.setattr(os, "open", counting)
+    found = jobs.find(made.folder.parent, made.id)
+    assert found is not None
+    assert jobs.lock_held(made) and jobs.lock_held(found)
+    assert jobs.state(made) == "running" and jobs.state(found) == "running"
+    assert [job.id for job in jobs.listed(made.folder.parent)] == [made.id]
     monkeypatch.undo()
-    assert made._held_here() == held and not _free(made.lock)
+    assert opened == [] and not _free(made.lock)
 
 
 def test_only_the_run_that_made_a_job_emits_listens_or_drops(jobs_dir, home) -> None:
@@ -459,6 +520,8 @@ def test_only_the_run_that_made_a_job_emits_listens_or_drops(jobs_dir, home) -> 
         for act in (
             lambda: found.emit("report", "alpha", "x"),
             lambda: found.listen(print),
+            lambda: found.cloning("alpha", vmid=9001, node="pve", source=9000),
+            lambda: found.uncloned("alpha", 9001),
         ):
             with pytest.raises(RuntimeError, match="not this process's"):
                 act()
@@ -521,6 +584,149 @@ def test_a_listener_hears_each_event_in_order_and_the_record_keeps_what_an_agent
         "why": "one machine failed",
     }
     assert heard[-1][1].time <= record["ended"] <= time.time()
+
+
+def test_each_listener_hears_an_event_before_the_record_keeps_it_even_one_that_raises(made) -> None:
+    """The record keeps an event once every listener has heard it, a listener that raised among them: a reader that
+    finds a wait in the record finds its line in the text log already, so the offset an agent's call returns at a
+    deploy's wait is past the wait's own line, and the next `job(id, since)` never says the wait again (I3a: macOS's
+    runner read the record between its write and the log's)."""
+    seen: list[object] = []
+
+    def reading(event: jobs.Event) -> None:
+        seen.append(made.read()["waiting"])
+
+    def raising(event: jobs.Event) -> None:
+        raise RuntimeError("a view whose terminal has gone")
+
+    made.listen(reading)
+    made.listen(raising)
+    with pytest.raises(RuntimeError, match="terminal has gone"):
+        made.emit("waiting", "alpha", "Approve this machine", page="tailscale")
+    waiting = made.read()["waiting"]
+    assert seen == [None] and waiting == {
+        "page": "tailscale",
+        "machine": "alpha",
+        "text": "Approve this machine",
+        "since": waiting["since"],
+    }
+    with pytest.raises(RuntimeError, match="terminal has gone"):
+        made.emit("waiting", "alpha", "")
+    assert seen == [None, waiting] and made.read()["waiting"] is None
+
+
+class _CutAfterTheLast(list):
+    """The job's listeners, iterated as a list is, then a KeyboardInterrupt where the loop over them turns past the
+    last: the ladder's Abandoned, which a second Ctrl-C raises from its handler wherever the run's thread is."""
+
+    def __iter__(self) -> Iterator[jobs.Listener]:
+        yield from super().__iter__()
+        raise KeyboardInterrupt
+
+
+def test_an_end_at_once_between_the_listeners_and_the_record_still_leaves_the_event_in_the_record(
+    made, monkeypatch
+) -> None:
+    """An end at once raised once every listener has heard an event, before the record keeps it, still lets the record
+    keep it, and the run remembers the end it keeps: the end the listeners heard is the record's own, and the run's end
+    at once gives the machine no second (I3a: CI's ubuntu 3.14 lost a VM's end from the record under a second Ctrl-C,
+    test_aw_create.py's test_an_end_at_once_at_the_agent_s_wait_still_ends_the_vm_stopped)."""
+    heard: list[str] = []
+    made.emit("stage", "alpha", "provision")
+    monkeypatch.setattr(made, "_listeners", _CutAfterTheLast([lambda event: heard.append(event.text)]))
+    with pytest.raises(KeyboardInterrupt):
+        made.emit("end", "alpha", "stopped", outcome="cancelled")
+    assert heard == ["stopped"]
+    assert made.read()["machine_outcomes"] == {
+        "alpha": {"outcome": "cancelled", "stage": "provision", "why": "stopped"}
+    }
+    assert made.unended() == []
+
+
+def test_an_end_at_once_inside_the_record_s_write_leaves_the_machine_unended_for_the_run_s_end(
+    made, monkeypatch
+) -> None:
+    """An end at once raised while the record is written, which then keeps nothing of the event, leaves the run
+    remembering nothing of it either: the machine is still unended, so the run's end at once ends it in the record
+    (runs/attached.py's `_end`), and the record loses no machine's end (I3a)."""
+    made.emit("stage", "alpha", "provision")
+    written = jobs.store.replace
+
+    def cut(*args, **kwargs) -> None:
+        monkeypatch.setattr(jobs.store, "replace", written)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(jobs.store, "replace", cut)
+    with pytest.raises(KeyboardInterrupt):
+        made.emit("end", "alpha", "stopped", outcome="cancelled")
+    assert made.read()["machine_outcomes"] == {}
+    assert made.unended() == ["alpha"]
+    made.emit("end", "alpha", "stopped at once", outcome="cancelled")
+    assert made.read()["machine_outcomes"] == {
+        "alpha": {"outcome": "cancelled", "stage": "provision", "why": "stopped at once"}
+    }
+    assert made.unended() == []
+
+
+@pytest.mark.parametrize("raised", [RuntimeError("a view's error"), KeyboardInterrupt()], ids=["error", "Abandoned"])
+def test_a_listener_s_error_is_raised_from_the_record_s_own_where_the_record_s_write_fails_too(
+    made, monkeypatch, raised
+) -> None:
+    """A listener's error, the view's held second Ctrl-C (the ladder's Abandoned) among them, is the one emit raises
+    where the record's write then fails as well, the write's error its cause: neither is lost (I3a, review 144's
+    finding 1)."""
+
+    def raising(event: jobs.Event) -> None:
+        raise raised
+
+    def full(*args, **kwargs) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    made.emit("stage", "alpha", "provision")
+    made.listen(raising)
+    monkeypatch.setattr(jobs.store, "replace", full)
+    with pytest.raises(type(raised)) as caught:
+        made.emit("end", "alpha", "stopped", outcome="cancelled")
+    assert caught.value is raised
+    assert isinstance(caught.value.__cause__, OSError) and caught.value.__cause__.errno == errno.ENOSPC
+
+
+def test_an_end_at_once_just_after_the_record_s_write_gives_the_machine_no_second_end(made, monkeypatch) -> None:
+    """An end at once raised once the record has kept a machine's end, before the run remembers it, leaves the machine
+    out of what the run's end at once ends: the record already holds its end, which a second (runs/attached.py's
+    UNENDED) would replace, so `aw job`, `logs` and an agent would read `cancelled` for a machine whose own end said
+    otherwise (I3a, review 144's finding 2)."""
+    made.emit("stage", "alpha", "provision")
+    written = jobs.store.replace
+
+    def cut(*args, **kwargs) -> None:
+        written(*args, **kwargs)
+        monkeypatch.setattr(jobs.store, "replace", written)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(jobs.store, "replace", cut)
+    with pytest.raises(KeyboardInterrupt):
+        made.emit("end", "alpha", "deleted", outcome="succeeded")
+    assert made.read()["machine_outcomes"] == {
+        "alpha": {"outcome": "succeeded", "stage": "provision", "why": "deleted"}
+    }
+    assert made.unended() == []
+
+
+def test_a_machine_that_begins_a_stage_after_its_end_is_unended_until_it_ends_again(made) -> None:
+    """A whole deploy's VM ends its provision, then begins configure: that end is taken back, from the run and the
+    record, so a cut in configure gets the VM an end of its own that agrees with the run's exit (LOWS 83b-1)."""
+    made.emit("stage", "alpha", "provision")
+    made.emit("stage", "alpha", "provision", outcome="done")
+    made.emit("end", "alpha", "provisioned", outcome="succeeded")
+    assert made.unended() == [] and "alpha" in made.read()["machine_outcomes"]
+    made.emit("stage", "alpha", "configure")
+    assert made.unended() == ["alpha"] and made.read()["machine_outcomes"] == {}
+    made.emit("end", "alpha", "stopped", outcome="cancelled")
+    assert made.read()["machine_outcomes"] == {
+        "alpha": {"outcome": "cancelled", "stage": "configure", "why": "stopped"}
+    }
+    assert made.unended() == []
 
 
 def test_a_string_with_escape_sequences_is_plain_in_the_record_and_to_a_listener(jobs_dir) -> None:
@@ -680,21 +886,15 @@ def test_drop_removes_the_record_then_closes_the_lock_then_the_folder(jobs_dir, 
     assert made._held_here() is None
 
 
-def test_a_drop_unlinks_the_record_while_it_holds_the_folder_s_lock(made, monkeypatch) -> None:
-    # The lock every writer takes (store.locked, on the folder) is held across the unlink, not only asked before it: a
+def test_a_drop_unlinks_the_record_while_it_holds_the_record_s_short_lock(made, monkeypatch) -> None:
+    # The lock every writer takes (the record's short lock) is held across the unlink, not only asked before it: a
     # writer that read the record between the two would land a job.json again in a folder being removed.
     unlink, at_unlink = Path.unlink, []
+    short = locks._short_path(made.folder.parent.parent, made.record)
 
     def unlinking(path: Path, *given, **named) -> None:
         if path == made.record:
-            folder = os.open(made.folder, os.O_RDONLY)
-            try:
-                fcntl.flock(folder, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                at_unlink.append("free")
-            except BlockingIOError:
-                at_unlink.append("held")
-            finally:
-                os.close(folder)
+            at_unlink.append("held" if not _free(short) and locks._holding(short) else "free")
         unlink(path, *given, **named)
 
     monkeypatch.setattr(Path, "unlink", unlinking)
@@ -708,7 +908,7 @@ def test_a_drop_waits_for_a_writer_that_holds_the_record_and_leaves_no_job_json(
     # is left. Unlocked, the drop would take the folder from under the writer.
     found = jobs.find(jobs_dir, made.id)
     has_read, drop_waits = threading.Event(), threading.Event()
-    load, flock = jobs.Job._load, fcntl.flock
+    load, short = jobs.Job._load, locks.short
 
     def read_and_hold(job: jobs.Job) -> dict:
         record = load(job)
@@ -717,13 +917,13 @@ def test_a_drop_waits_for_a_writer_that_holds_the_record_and_leaves_no_job_json(
             assert drop_waits.wait(30), "the drop never asked the record's lock"
         return record
 
-    def flock_seen(descriptor: int, operation: int) -> None:
-        if threading.current_thread().name == "dropper" and operation == fcntl.LOCK_EX:
+    def short_asked(state: Path, target: Path) -> contextlib.AbstractContextManager[None]:
+        if threading.current_thread().name == "dropper":
             drop_waits.set()
-        flock(descriptor, operation)
+        return short(state, target)
 
     monkeypatch.setattr(jobs.Job, "_load", read_and_hold)
-    monkeypatch.setattr(fcntl, "flock", flock_seen)
+    monkeypatch.setattr(locks, "short", short_asked)
     writer, wrote = _in_a_thread("writer", lambda: found.update(stop={"by": "cancel", "at": 1.0}))
     assert has_read.wait(30), "the writer never read the record"
     dropper, dropped = _in_a_thread("dropper", lambda: jobs.drop(made))
@@ -829,15 +1029,15 @@ def test_a_job_is_dropped_once(made) -> None:
     )
 
 
-def test_a_drop_that_could_not_take_the_folder_s_lock_says_only_what_is_left(made, monkeypatch) -> None:
-    # The folder's lock refused (a descriptor limit): the record is not unlinked under it, but the folder's removal
-    # takes it, so nothing of the job is left, and the drop says nothing.
+def test_a_drop_that_could_not_take_the_record_s_short_lock_says_only_what_is_left(made, monkeypatch) -> None:
+    # The record's short lock refused (a descriptor limit): the record is not unlinked under it, but the folder's
+    # removal takes it, so nothing of the job is left, and the drop says nothing.
     @contextlib.contextmanager
-    def refused(_: Path) -> Iterator[None]:
+    def refused(_: Path, __: Path) -> Iterator[None]:
         raise OSError(errno.EMFILE, "Too many open files")
         yield
 
-    monkeypatch.setattr(jobs.store, "locked", refused)
+    monkeypatch.setattr(locks, "short", refused)
     assert jobs.drop(made) is None and not made.folder.exists() and made._held_here() is None
 
 
@@ -1032,7 +1232,11 @@ def _reads_a_process(rel: str, text: str) -> list[str]:
     """What a module of runs/ does that reads a process's start or the process table: by its text, and by its syntax
     tree a ps run, a pid probed with signal 0, and an import of the walk (unless PROCESS_TABLE lists the module) or
     of today's jobs and their reading of a start."""
-    found = [f"names {match[0]!r}" for match in READS_A_PROCESS.finditer(text)]
+    found = [
+        f"names {match[0]!r}"
+        for match in READS_A_PROCESS.finditer(text)
+        if not (rel == CGROUP_READER and OWN_CGROUP.match(text, match.start()))
+    ]
     tree = ast.parse(text)
     for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and re.fullmatch(r"ps(\s.*)?", node.value):
@@ -1071,6 +1275,7 @@ def test_no_module_of_runs_reads_a_process_s_start_or_the_process_table() -> Non
     [
         ("subprocess.run(['ps', '-o', 'lstart=', '-p', str(pid)])", ["names 'lstart'", "runs ps"]),
         ("open(f'/proc/{pid}/stat').read()", ["names '/proc'"]),
+        ("open('/proc/self/cgroup').read()", ["names '/proc'"]),
         ("subprocess.run(['ps', '-axo', 'pid,ppid'])", ["runs ps"]),
         ("os.kill(record['pid'], 0)", ["probes a pid"]),
         ("from claude_vm import proc", ["imports proc"]),
@@ -1087,15 +1292,30 @@ def test_the_scan_of_runs_sees_each_way_to_read_a_process(source, found) -> None
     assert _reads_a_process("claude_vm/runs/x.py", source) == found
 
 
+def test_the_scan_lets_only_the_session_line_s_module_read_its_own_cgroup() -> None:
+    # Review 310's low: the one module, the one file; a path that goes on from it, `..` among them, is a read.
+    let = [
+        source
+        for source in (
+            "CGROUP = '/proc/self/cgroup'",
+            "CGROUP = '/proc/self/cgroup/../stat'",
+            "CGROUP = '/proc/self/cgroup.d'",
+            "CGROUP = '/proc/self/cgroups'",
+            "CGROUP = '/proc/self/stat'",
+            "CGROUP = '/proc/1/cgroup'",
+        )
+        if _reads_a_process(CGROUP_READER, source) == []
+    ]
+    assert let == ["CGROUP = '/proc/self/cgroup'"]
+    assert _reads_a_process("claude_vm/runs/listing.py", "CGROUP = '/proc/self/cgroup'") == ["names '/proc'"]
+
+
 def test_importing_the_job_module_loads_no_pydantic_and_nothing_heavy(home) -> None:
     # logs, logs <job>, --follow and cancel read a job with the standard library alone.
     loaded = imports_of(module="claude_vm.runs.job", home=home)
-    assert {
-        "claude_vm.store",
-        "claude_vm.text",
-        "claude_vm.secret",
-        "claude_vm.fleet.paths",
-        "claude_vm.schema.patterns",
-    } <= loaded
+    assert {"claude_vm.store", "claude_vm.text", "claude_vm.secret", "claude_vm.schema.patterns"} <= loaded
+    # Nor anything of fleet/, which only a job's making and its changes import: the agents' server reads jobs, and
+    # loads none of fleet/ (test_aw_mcp_server.py's FORBIDDEN).
+    assert not {name for name in loaded if name.startswith("claude_vm.fleet")}, sorted(loaded)
     heavy = {name for name in loaded if name.split(".")[0] in ("pydantic", "ansible", "yaml", "asyncio", "subprocess")}
     assert heavy == set()

@@ -11,8 +11,10 @@ it is imported by, so a verb's module is taken from sys.modules, never from the 
   known_hosts (clones.py), run as the machine's account: one JSON document.
 - export: what of the account's Claude Code sessions a save reads, its transcripts' summaries and its auto memory
   folders (export.py), run as the machine's account: one JSON document.
-- claude_sessions_info, claude_sessions_copy, git_checkouts_info: today's module of playbooks/library by that name, its
-  own main given what it is asked as its parameters (basic.py): one JSON document, as Ansible would have returned.
+- present: layer 1's states, read as root for guest/desired.py's table (present.py): one JSON document.
+- claude_sessions_info, claude_sessions_copy, git_checkouts_info, claude_config_info, claude_config_carry: today's
+  module of playbooks/library by that name, its own main given what it is asked as its parameters (basic.py): one JSON
+  document, as Ansible would have returned.
 
 The script packs the sources of the verb it carries alone (guest/bundle.py's sources), so a verb's module is defined
 only in the script made for it.
@@ -27,22 +29,28 @@ import json
 import sys
 
 # Each verb, by the module the script defines for it, whose main(asked) runs it.
-MODULES = ("claude_sessions_info", "claude_sessions_copy", "git_checkouts_info")
-VERBS = {"probe": "ansible.module_utils.status_probe", "clones": "clones", "export": "export"}
+MODULES = (
+    "claude_sessions_info",
+    "claude_sessions_copy",
+    "git_checkouts_info",
+    "claude_config_info",
+    "claude_config_carry",
+)
+VERBS = {"probe": "ansible.module_utils.status_probe", "clones": "clones", "export": "export", "present": "present"}
 VERBS.update({name: name for name in MODULES})
 BASIC = "ansible.module_utils.basic"
 # The exit status of a verb not run: it, its words or what it was asked are not what it takes.
 REFUSED = 2
 
 
-def _refused(text):
+def _refused(text: str) -> int:
     """One line on standard error, the verb not run."""
     sys.stderr.write(f"helper: {text}\n")
     sys.stderr.flush()
     return REFUSED
 
 
-def main(entry, asked):
+def main(entry: object, asked: object) -> int:
     """The verb entry names, its words after it, run with asked: its exit status."""
     if not isinstance(entry, list) or not entry or not all(isinstance(word, str) for word in entry):
         return _refused("no verb given")

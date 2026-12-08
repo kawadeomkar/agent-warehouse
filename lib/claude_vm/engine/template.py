@@ -2,11 +2,11 @@
 
 Every VM of the fleet is a full clone of the base template, so the template is what each VM starts as. `deploy` asks
 `compare` whether it is what its settings would build; `status`, which may not import the engine (card G15), reads the
-same through its own client and judges it by the same functions, pve/template.py's (card G16), so both say the same
-outcome with the same lines: the judgement holds the record to the guest's own UUID whichever reader read it, and each
-field's form is the reader's, here engine/record.py's `read`. The judgement is there, in plain code with no client: what
-each outcome means, what a build makes (`wanted`, `BUILD`, `OPTIONS`) and what is said (`Compared`), which this module
-gives as the comparison's.
+same through the same client (fleet/opened.py's client_for) and judges it by the same functions, pve/template.py's (card
+G16), so both say the same outcome with the same lines: the judgement holds the record to the guest's own UUID whichever
+reader read it, and each field's form is the reader's, here engine/record.py's `read`. The judgement is there, in plain
+code with no client: what each outcome means, what a build makes (`wanted`, `BUILD`, `OPTIONS`) and what is said
+(`Compared`), which this module gives as the comparison's.
 
 `compare(client, settings, pool=, host_flag=)` reads the template through the API with the engine's one token, by GETs
 alone: the cluster's listing; where nothing is listed at the template's ID, what the token may read there; and the
@@ -77,7 +77,7 @@ import re
 import urllib.parse
 import uuid
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeGuard
 
 from .. import proxmox
 from ..fleet import hosts, paths
@@ -340,7 +340,7 @@ class _Host:
             raise Refused(f"Root SSH to the Proxmox host was refused: {one_line(str(error), SAID_MOST)}.") from None
 
 
-def _ok(result: runner.Result) -> bool:
+def _ok(result: runner.Result) -> TypeGuard[runner.Done]:
     return isinstance(result, runner.Done) and result.status == 0
 
 
@@ -410,17 +410,28 @@ async def _digest(settings: Mapping[str, object], image: _Image, environ: Mappin
         return given.lower()
     setting = str(settings["network_proxy"])
     tls_ca_file = settings["tls_ca_file"] or None
+    assert tls_ca_file is None or isinstance(tls_ca_file, str)
     key = settings.get("proxmox_template_image_key")
     fingerprint = settings.get("proxmox_template_image_fingerprint") or None
-    keyed = {"key": str(key), "fingerprint": None if fingerprint is None else str(fingerprint)} if key else {}
     try:
+        if signature and key:
+            return await asyncio.to_thread(
+                downloads.signed_digest,
+                given,
+                signature,
+                image.file_name,
+                key=str(key),
+                fingerprint=None if fingerprint is None else str(fingerprint),
+                tls_ca_file=tls_ca_file,
+                list_proxy=proxy.choose(setting, environ, given),
+                signature_proxy=proxy.choose(setting, environ, signature),
+            )
         if signature:
             return await asyncio.to_thread(
                 downloads.signed_digest,
                 given,
                 signature,
                 image.file_name,
-                **keyed,
                 tls_ca_file=tls_ca_file,
                 list_proxy=proxy.choose(setting, environ, given),
                 signature_proxy=proxy.choose(setting, environ, signature),
@@ -450,8 +461,10 @@ class _Made:
     def add(self, what: str, made_id: str) -> None:
         entry = {"what": what, "id": made_id, "by": hosts.MADE_BY[0]}
 
-        def change(raw: dict) -> None:
-            recorded = list(raw.get("made") or [])
+        def change(raw: dict[object, object]) -> None:
+            made = raw.get("made") or ()
+            assert isinstance(made, (list, tuple))
+            recorded = list(made)
             seen = {(each.get("what"), str(each.get("id"))) for each in recorded if isinstance(each, dict)}
             if (what, made_id) not in seen:
                 raw["made"] = [*recorded, entry]
@@ -532,9 +545,9 @@ async def _folder(at: _Host, image: _Image) -> None:
 
 def _first_word(result: runner.Result) -> str:
     """The first word a command printed, where it ended well: sha256sum's digest."""
-    if not _ok(result) or not result.lines:  # type: ignore[union-attr]
+    if not _ok(result) or not result.lines:
         return ""
-    words = result.lines[0].split()  # type: ignore[union-attr]
+    words = result.lines[0].split()
     return words[0] if words else ""
 
 
@@ -648,6 +661,8 @@ async def build(
         made = _Made(host.layout, host.name)
         made_uuid = str(uuid.uuid4())
         want = wanted(settings)
+        cores, memory = option(settings, "proxmox_template_cores"), option(settings, "proxmox_template_memory_mb")
+        assert isinstance(cores, int) and isinstance(memory, int)
         try:
             made_record = record.Record(
                 kind="template",
@@ -662,8 +677,8 @@ async def build(
                 name=base.name,
                 ostype=want["ostype"],
                 cpu=want["cpu"],
-                cores=option(settings, "proxmox_template_cores"),  # type: ignore[arg-type]
-                memory=option(settings, "proxmox_template_memory_mb"),  # type: ignore[arg-type]
+                cores=cores,
+                memory=memory,
                 bridge=want["bridge"],
                 uuid=made_uuid,
                 notes=block.render("", made_record.fields()),
@@ -739,9 +754,16 @@ async def _standing(ctx: Context, host: Host, target: runner.Target | None) -> t
     return at, "" if _ok(answered) else _why(answered)
 
 
-async def _ensured(
-    ctx: Context, host: Host, settings: Mapping[str, object], terminal: bool, target: runner.Target | None
-) -> Compared:
+async def foreseen(
+    ctx: Context,
+    host: Host,
+    settings: Mapping[str, object],
+    *,
+    terminal: bool,
+    target: runner.Target | None = None,
+) -> tuple[Compared, runner.Target | None]:
+    """The base template on host as ensure finds it, nothing built: usable, with None; or to be built, with the host's
+    root SSH it is built over. Refused where ensure would refuse it before its build."""
     import asyncio
 
     try:
@@ -752,8 +774,7 @@ async def _ensured(
     if not drive:
         raise Refused(found.without_drive(str(option(settings, "proxmox_template_storage"))))
     if found.usable:
-        report.say(ctx, None, STAGE, found.said(), "")
-        return found
+        return found, None
     if found.refused or found.custom:
         raise Refused(found.said())
     at, why = await _standing(ctx, host, target)
@@ -761,6 +782,16 @@ async def _ensured(
         raise Refused(found.unbuilt(host.name, why))
     if why or at is None:
         raise Refused(_no_way(found, host, why))
+    return found, at
+
+
+async def _ensured(
+    ctx: Context, host: Host, settings: Mapping[str, object], terminal: bool, target: runner.Target | None
+) -> Compared:
+    found, at = await foreseen(ctx, host, settings, terminal=terminal, target=target)
+    if at is None:
+        report.say(ctx, None, STAGE, found.said(), "")
+        return found
     try:
         return await build(ctx, host, settings, target=at)
     except Refused as error:

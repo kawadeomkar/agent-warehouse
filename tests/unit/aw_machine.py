@@ -2,14 +2,16 @@
 (docs/architecture/engine.md §16.10).
 
 - `machine(root, name, **state)` makes one under root: an identity made for the test (agent-warehouse-<a UUID>), a
-  made-up ed25519 host key of its own, an address from RFC 5737's documentation ranges, never one of a real network,
-  and a directory that holds `home/`, its HOME, made for a state as today's stand-in VMs make theirs
-  (tests/unit/test_status_vms.py's `_vms`, held equal by a test), `system/`, the files the probe reads, made by the
-  same `_tree`, `root/`, the home a command run under sudo is given, and `bin/`, the stand-ins a command finds first:
-  today's systemctl, dpkg-query and getent, tests/molecule's fake gh, tailscale and claude, a python3 that is the
-  test's own Python, and a sudo of its own. That sudo runs the command as the same user, with root/ as its HOME and its
-  secure_path as its PATH, and records each call's -n and -S in the machine's `sudo.log`; made with `sudo_password=`,
-  it refuses -n for want of one and on -S reads a line an attempt, up to sudo's three, each kept as a digest only.
+  made-up ed25519 host key of its own, an address from RFC 5737's documentation ranges, never one of a real network, and
+  a directory that holds `home/`, its HOME, made for a state as today's stand-in VMs make theirs
+  (tests/unit/test_status_vms.py's `_vms`, held equal by a test), `system/`, the files the probe reads, made by the same
+  `_tree`, `root/`, the home a command run under sudo is given, and `bin/`, the stand-ins a command finds first: today's
+  systemctl, dpkg-query and getent, tests/molecule's fake tailscale, a claude and a gh whose sign-ins behave as Claude
+  Code 2.1.333's and gh 2.106.0's do over a held child and whose every other call is tests/molecule's fake's
+  (tests/unit/aw_signins.py), a python3 that is the test's own Python, coreutils' timeout as the runner's far end uses
+  it, and a sudo of its own. That sudo runs the command as the same user, with root/ as its HOME and its secure_path
+  as its PATH, and records each call's -n and -S in the machine's `sudo.log`; made with `sudo_password=`, it refuses
+  -n for want of one and on -S reads a line an attempt, up to sudo's three, each kept as a digest only.
 - `ssh_stand_in(root, machines)` gives the folder of an `ssh` for the first place on a run's PATH
   (`engine_guard.first_on_path`, or `first_on_path=` for a run of the kit's). It reads B3's words as ssh reads them;
   refuses with status 255 an address no machine has, and words whose first StrictHostKeyChecking is neither yes nor
@@ -17,22 +19,35 @@
   HostKeyAlias (or the address), in the files of the first UserKnownHostsFile, as ssh checks it: one filed passes, none
   filed is refused under yes and filed under accept-new, another filed is refused, each in ssh's words; appends its
   words and the names of its environment's variables to that machine's `calls.log`; runs the command after the address
-  with /bin/sh -c in the machine's home, with no terminal, that HOME, its bin/ first on PATH, the test's own failing
-  stand-ins next and the system's folders last, and nothing else of the test's environment, the home's `.bashrc` read
-  first where it has one, as bash run by sshd reads it; and passes its standard input through untouched. -O check and
-  -O stop answer as a live master would; a forward (-L) is recorded and never opened. A ProxyCommand other than none,
-  the first given, is run as ssh runs one before the key is checked, its %-tokens expanded, and the connection goes on
-  only where it answers as an SSH server first does. ssh -G is answered by this computer's own ssh, by its path, given
-  the test's own configuration (-F with HOME's .ssh/config, or /dev/null, where the line gives no -F), which dials
-  nothing and reads nothing of the developer's - after the seconds a file slow-G beside it holds, or ended by a signal
-  where a file killed-G is there, as a person's Match exec may make it; it never runs this computer's ssh otherwise,
-  never reads or writes this computer's own ~/.ssh, and refuses a command that names a sudo by its path, which on a lane
-  would be this computer's own and run as root on the runner.
+  with /bin/sh -c in the machine's home as sshd runs one with no terminal, in a session of its own out of its own
+  process tree (a keeper forked away from it waits for the command and hands its status back on a pipe), on pipes it
+  holds, with that HOME, its bin/ first on PATH, the test's own failing stand-ins next and the system's folders last,
+  and nothing else of the test's environment, the home's `.bashrc` read first where it has one, as bash run by sshd
+  reads it; copies its standard input to the command's, and the command's output and error to its own until both end, so
+  that its own end, or an attached run's end of everything under it, closes the command's input, output and error and
+  sends it nothing (experiment X26: a command that never reads or writes them goes on); exits 255 at SIGHUP, SIGINT,
+  SIGQUIT and SIGTERM, as ssh's client loop does; and records the session by its leader's pid in the test's stand-ins
+  folder (aw_kit.SESSIONS), where `left(machine)` finds what still runs and engine_guard ends it once the test ends
+  (aw_kit.end_sessions). -O check and -O stop answer as a live master would; a forward (-L) is recorded and never
+  opened, but one with ExitOnForwardFailure=yes whose bind address `forward_held(machine, address)` named fails at
+  once, 255, as ssh fails at a port held there. A ProxyCommand other than none, the first given, is run as ssh runs one
+  before the key is checked, its %-tokens expanded, its standard error ssh's own, and the connection goes on only where
+  it answers as an SSH server first does. ssh -G is answered by
+  this computer's own ssh, by its path, given the test's own configuration (-F with HOME's .ssh/config, or /dev/null,
+  where the line gives no -F), which dials nothing and reads nothing of the developer's - after the seconds a file
+  slow-G beside it holds, or ended by a signal where a file killed-G is there, as a person's Match exec may make it; it
+  never runs this computer's ssh otherwise, never reads or writes this computer's own ~/.ssh, and refuses a command that
+  names a sudo by its path, which on a lane would be this computer's own and run as root on the runner. One
+  line alone is taken: aw status's probe, word for word as status/reach.py sends it, run by the machine's own sudo as
+  the account, in the test's own Python (STATUS_PROBE), which points what the probe reads at the machine's directory
+  and answers for apt itself, so that nothing of this computer's is read.
 - `hop(root)` makes a stand-in Proxmox host the hop to the machines (engine/routes.py), in the modes `hop_modes()` sets:
   its -O check and -O stop are answered from a file at the socket's path (live, or stale for a socket nothing listens
   at), its master's open writes that file or is refused as a login, and a forward through it (-W) meets the host
   refusing to forward, ssh failing to use it, a machine that says nothing, a login that never ends, or the machine's
   sshd's first words.
+- `unsigned(machine)` makes every login to the machine, or to a hop with no shared connection live, one its sshd
+  answers and the person's agent never signs.
 - `filed(machine, path)` files the machine's key under its identity in the known-hosts file at path, as B5 files one;
   `target(machine)` is the machine as B3's runner reaches it, its key checked strictly in the file `filed` writes by
   default, marked as a route marks one (runner.Target.routed_as, with what it was decided from): straight at it, or
@@ -48,7 +63,7 @@
 What this module's own code writes is under the test's own directory, and it reaches no network, this computer's
 ~/.ssh, ~/.claude, browser, clipboard or terminal. A machine is a directory, not a confinement: a command run on one
 can still write the computer's /tmp, reach a file by its absolute path, read its ancestors' environment through /proc
-and run the system's programs past its bin/ (on macOS, BSD tar and no timeout, sha256sum or flock), and a step's
+and run the system's programs past its bin/ (on macOS, BSD tar and no sha256sum or flock), and a step's
 absolute path written as root fails or lands on the computer itself. So each card points the absolute paths and URLs
 of its steps at the machine's directory (as `_vms` points today's role at markers/) or at a fake, and a command that
 needs GNU's tools brings a stand-in for each into the machine's bin/, or marks its macOS case with why. No test of the
@@ -72,17 +87,21 @@ import uuid
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
+import aw_signins
 import harness
 import pytest
-from aw_kit import stand_ins
+import servers
+from aw_kit import SESSIONS, in_sessions, sessions, stand_ins
 from harness import FAKES, GETENT, STAND_INS
 from test_status_vms import SYSTEMCTL, _tree
 from test_status_work import _commit, _git
 from test_tailscale import DPKG_QUERY
 
 from claude_vm import proxmox
+from claude_vm.cli import status_inputs
 from claude_vm.fleet import paths
 from claude_vm.ssh import runner
+from claude_vm.status import reach
 
 # RFC 5737's documentation ranges, the only addresses a stand-in machine is given: none is a real network's. The
 # machines take 203.0.113.0/24's in order, apart from the fake's own guests, which report 192.0.2.0/24's.
@@ -105,7 +124,7 @@ CONTROL = Path("/aw-machines/cp")
 SYSTEM_PATH = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
 # The stand-ins of a machine's bin/, by name: each a program of the machines' shared folder (PROGRAMS), linked, as
 # today's harness keeps one copy of each, since macOS scans each program it has not run before.
-TOOLS = ("systemctl", "dpkg-query", "getent", "gh", "tailscale", "claude", "sudo", "python3")
+TOOLS = ("systemctl", "dpkg-query", "getent", "gh", "tailscale", "claude", "sudo", "python3", "timeout")
 PROGRAMS = ".programs"
 SSH_FOLDER = ".ssh-stand-in"
 
@@ -121,6 +140,87 @@ SSH_FOLDER = ".ssh-stand-in"
 # folders) whatever the caller's was, USER and LOGNAME the target, SUDO_USER the account, and STAND_IN, the stand-ins'
 # own, kept; -E keeps the caller's variables but PATH, and --preserve-env=<names> those named. -l lists, -v validates,
 # -k and -K with no command end at once, and the long options are sudo's; -i and -s, a shell, are refused.
+# The stand-in timeout, coreutils' `timeout DURATION COMMAND...` as the runner's far end uses it (runner.bounded), on
+# every system, macOS's having none: the command run in a group of timeout's own, the signals timeout passes on passed
+# on to it and the group; at DURATION seconds SIGTERM sent to both and 124 the status; else the command's status, or
+# its signal raised again, as coreutils' does.
+# What the timeout stand-in's wrapper hands it for an LC_CTYPE the command was not given.
+UNSET = "//unset"
+TIMEOUT = r"""
+import os, signal, subprocess, sys
+
+env = dict(os.environ)
+if sys.argv[1] == "//unset":
+    env.pop("LC_CTYPE", None)
+else:
+    env["LC_CTYPE"] = sys.argv[1]
+del sys.argv[1]
+try:
+    seconds, command = float(sys.argv[1]), sys.argv[2:]
+except (IndexError, ValueError):
+    sys.stderr.write("timeout: invalid time interval\n")
+    sys.exit(125)
+if not command:
+    sys.stderr.write("timeout: missing operand\n")
+    sys.exit(125)
+try:
+    os.setpgid(0, 0)
+except OSError:
+    pass
+try:
+    child = subprocess.Popen(command, env=env)
+except OSError as error:
+    # As GNU timeout says it, in the C locale.
+    sys.stderr.write(f"timeout: failed to run command '{command[0]}': {error.strerror}\n")
+    sys.exit(127 if isinstance(error, FileNotFoundError) else 126)
+
+
+def ended(signum, frame=None):
+    child.send_signal(signum)
+    kept = signal.signal(signum, signal.SIG_IGN)
+    try:
+        os.killpg(os.getpgrp(), signum)
+    except OSError:
+        pass
+    signal.signal(signum, kept)
+
+
+for each in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT, signal.SIGQUIT):
+    signal.signal(each, ended)
+try:
+    status = child.wait(seconds if seconds > 0 else None)
+except subprocess.TimeoutExpired:
+    ended(signal.SIGTERM)
+    child.wait()
+    sys.exit(124)
+if status < 0:
+    signal.signal(-status, signal.SIG_DFL)
+    os.kill(os.getpid(), -status)
+sys.exit(status)
+"""
+
+# aw status's probe on a machine: the script on its standard input given to the bootstrap the line carried, argv[2],
+# what it is asked pointed at the machine's directory, argv[1], as today's _vms points tools/status's, and apt's
+# simulation, which would be this computer's, answered with nothing to install.
+STATUS_PROBE = r"""
+import io, json, os, sys
+
+machine, bootstrap = sys.argv[1:]
+program, asking = sys.stdin.read().rsplit("_last.main(json.loads(", 1)
+asked = json.loads(json.loads(asking.strip().removesuffix("))")))
+system = os.path.join(machine, "system")
+if "system" in asked:
+    asked["system"]["root"] = system
+if "tailscale" in asked:
+    each = asked["tailscale"]
+    each["foreign"] = [os.path.join(system, path.lstrip("/")) for path in each["foreign"]]
+    for key in ("marker", "joined"):
+        each[key] = os.path.join(machine, "home", "markers", os.path.basename(each[key]))
+apt = "_last.apt_key = lambda: 'none'\n_last.upgrades = lambda timeout: {'upgrades': 0, 'security': 0}\n"
+sys.stdin = io.StringIO(f"{program}{apt}_last.main(json.loads({json.dumps(json.dumps(asked))}))\n")
+exec(bootstrap, {"__name__": "__main__"})
+"""
+
 SUDO = r"""
 import hashlib, json, os, shutil, sys
 
@@ -284,7 +384,8 @@ os.execvpe(args[0], args, env)
 # machine's calls.log - its words, the names of its environment's variables and what it did - and a call to an address
 # no machine has, or one that asks ssh -G, a line of unrouted.log beside it.
 SSH = r'''
-import base64, binascii, fcntl, hashlib, hmac, json, os, pwd, re, shlex, subprocess, sys, termios, time
+import base64, binascii, hashlib, hmac, json, os, pwd, re, select, selectors, shlex, signal, subprocess, sys
+import threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 with open(os.path.join(HERE, "machines.json")) as table:
@@ -420,22 +521,124 @@ def take(path, name, kind, body):
         pass
 
 
-def no_terminal():
-    """The command's controlling terminal dropped before it starts, as sshd starts one with no terminal: /dev/tty then
-    fails at once. Its process group is kept, so that the runner's kill of the ssh's group ends it too. A Python whose
-    termios has no TIOCNOTTY leaves it, which the test of the terminal then says."""
-    request = getattr(termios, "TIOCNOTTY", None)
+def recorded():
+    """The command's session, its own as sshd starts one with no terminal (so /dev/tty fails at once), recorded by its
+    id, the command's own pid, in the test's sessions file before the command starts: the kit ends what is left in it
+    once the test ends (aw_kit.end_sessions)."""
+    with open(machine["sessions"], "a") as kept:
+        kept.write(json.dumps({"machine": machine["name"], "session": os.getpid()}) + "\n")
+
+
+def command_run(line, env, given):
+    """In the command's own process: a session of its own, recorded, its standard input, output and error the ends of
+    given, nothing else of this ssh's held, every signal at its default, then /bin/sh -c line in the machine's home.
+    Never returns."""
     try:
-        handle = os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY)
-    except OSError:
-        return
+        os.setsid()
+        recorded()
+        for at, fd in enumerate(given):
+            os.dup2(fd, at)
+        os.closerange(3, os.sysconf("SC_OPEN_MAX"))
+        for each in signal.valid_signals():
+            if each not in (signal.SIGKILL, signal.SIGSTOP):
+                try:
+                    signal.signal(each, signal.SIG_DFL)
+                except (OSError, ValueError):
+                    pass
+        os.chdir(machine["home"])
+        os.execve("/bin/sh", ["/bin/sh", "-c", line], env)
+    finally:
+        os._exit(127)
+
+
+def probed(line):
+    """line, or where it is aw status's probe, word for word, the machine's own running of it: its sudo, as the
+    account, whose home the probe reads as the user's, and the stand-in of the probe's Python."""
     try:
-        if request is not None:
-            fcntl.ioctl(handle, request)
+        words = shlex.split(line)
+    except ValueError:
+        return line
+    rest = words[: -len(PROBE)]
+    if words[-len(PROBE):] != PROBE or rest not in SUDOS:
+        return line
+    sudo = [os.path.join(machine["directory"], "bin", "sudo"), *rest[1:], "-u", machine["account"]] if rest else []
+    python = [sys.executable, "-I", "-B", os.path.join(HERE, "status-probe.py"), machine["directory"], PROBE[-1]]
+    return shlex.join([*sudo, *python])
+
+
+def detached(line, env, given, status):
+    """In this ssh's child: a keeper of the command forked out of this ssh's tree, as sshd's own process is on the
+    machine. The child makes a session of its own and ends at once, so the keeper is the system's (init's); the keeper
+    starts the command, holds nothing of this ssh's but status, waits for the command and writes its status there, a
+    signal's as its negative number. Never returns."""
+    try:
+        os.setsid()
+        if os.fork() == 0:
+            try:
+                command = os.fork()
+                if command == 0:
+                    command_run(line, env, given)
+                nothing = os.open(os.devnull, os.O_RDWR)
+                for at in (0, 1, 2):
+                    os.dup2(nothing, at)
+                os.closerange(3, status)
+                os.closerange(status + 1, os.sysconf("SC_OPEN_MAX"))
+                _, waited = os.waitpid(command, 0)
+                try:
+                    os.write(status, str(os.waitstatus_to_exitcode(waited)).encode())
+                except OSError:
+                    pass
+            finally:
+                os._exit(0)
+    finally:
+        os._exit(0)
+
+
+def killed(signum, frame=None):
+    """ssh's own end at SIGHUP, SIGINT, SIGQUIT or SIGTERM, as OpenSSH's client loop ends: 255, said only at
+    LogLevel VERBOSE or above."""
+    if verbose:
+        os.write(2, f"Killed by signal {signum}.\r\n".encode())
+    os._exit(255)
+
+
+def read(fd):
+    """What fd has, waited for where the caller made it nonblocking: ssh polls the ends it is handed, so neither their
+    flags nor one socket handed as both input and output end what it relays."""
+    while True:
+        try:
+            return os.read(fd, 65536)
+        except BlockingIOError:
+            select.select([fd], [], [])
+
+
+def written(fd, data):
+    """data written to fd whole, waited for where fd is nonblocking and full, as read() waits."""
+    while data:
+        try:
+            data = data[os.write(fd, data):]
+        except BlockingIOError:
+            select.select([], [fd], [])
+
+
+def relayed(fd):
+    """The local ssh's standard input copied to the command's until it ends, which closes the command's: as ssh sends
+    it over the channel and sshd writes it. What the command no longer reads is read and dropped, as sshd drops it."""
+    try:
+        while True:
+            data = read(0)
+            if not data:
+                break
+            if fd is not None:
+                try:
+                    written(fd, data)
+                except OSError:
+                    os.close(fd)
+                    fd = None
     except OSError:
         pass
-    finally:
-        os.close(handle)
+    if fd is not None:
+        os.close(fd)
 
 
 flags, valued, options, destination, command = words()
@@ -513,6 +716,9 @@ if control is not None:
         if held == "stale":
             said(f"Control socket connect({socket}): Connection refused\r", 255)
         said(f"Control socket connect({socket}): No such file or directory\r", 255)
+    if control == "check" and os.path.exists(os.path.join(machine["directory"], "unsigned")):
+        log(calls, "-O check")
+        said(f"Control socket connect({socket}): No such file or directory\r", 255)
     if control == "check":
         log(calls, "-O check")
         said(f"Master running (pid={os.getpid()})\r", 0)
@@ -522,20 +728,21 @@ if control is not None:
     log(calls, f"refused: -O {control}")
     said(f"stand-in ssh: -O {control} is not answered: a stand-in master answers check and stop alone", 255)
 # A ProxyCommand other than none, the first given: run as ssh runs one, its %-tokens expanded (%h the address, %p the
-# port, %r the account, %% a %), by /bin/sh with this ssh's environment, its standard error ssh's own; ssh goes on only
-# where its standard output begins as an SSH server's does, and otherwise says what ssh says of a proxy that closed
-# before the server spoke.
+# port, %r the account, %% a %), by /bin/sh with this ssh's environment, its standard error ssh's own, handed on as ssh
+# hands it, so that what the proxy leaves running holds it; ssh goes on only where its standard output begins as an SSH
+# server's does, and otherwise says what ssh says of a proxy that closed before the server spoke.
 proxy = first(options, "proxycommand")
 if proxy is not None and proxy.lower() != "none":
     tokens = {"h": address, "p": port, "r": account, "%": "%"}
     expanded = re.sub(r"%(.)", lambda found: tokens.get(found.group(1), found.group(0)), proxy)
+    sys.stderr.flush()
     try:
-        through = subprocess.run(["/bin/sh", "-c", expanded], stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+        through = subprocess.run(
+            ["/bin/sh", "-c", expanded], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=60
+        )
     except subprocess.TimeoutExpired:
         log(calls, "refused: its proxy said nothing")
         said("Connection timed out during banner exchange\r\nConnection to UNKNOWN port 65535 timed out", 255)
-    sys.stderr.write(through.stderr.decode("utf-8", "replace"))
-    sys.stderr.flush()
     if not through.stdout.startswith(b"SSH-"):
         log(calls, "refused: its proxy reached no SSH server")
         said("kex_exchange_identification: Connection closed by remote host\r\n"
@@ -588,6 +795,13 @@ if found == "new" and files:
 if account != machine["account"]:
     log(calls, "refused: another account")
     said(f"{account}@{address}: Permission denied (publickey).", 255)
+if os.path.exists(os.path.join(machine["directory"], "unsigned")) and (hop is None or master() != "live"):
+    log(calls, "unsigned")
+    if (first(options, "loglevel") or "").upper() == "DEBUG1":
+        sys.stderr.write("debug1: Remote protocol version 2.0, remote software version stand-in\n")
+        sys.stderr.write("debug1: Server accepts key: user@here ED25519 SHA256:stand-in agent\n")
+        sys.stderr.flush()
+    time.sleep(3600)
 if hop is not None and valued.get("W"):
     # A forward through the hop (-W): on its shared connection where one is live, else a login of its own, refused in
     # its mode; a ProxyCommand's (ControlMaster=auto) with none live becomes the master, as ssh's does.
@@ -652,7 +866,7 @@ if "N" in flags:
 if not command:
     log(calls, "refused: no command")
     said("stand-in ssh: no command given: a stand-in machine runs a command, never a shell", 255)
-line = " ".join(command)
+line = probed(" ".join(command))
 # A check that the line names no sudo by its path as a word - one whose last part starts with sudo (sudo-rs, sudo.ws),
 # but the machine's own, which its PATH finds - and no command -p, which takes the system's default PATH: it catches a
 # caller naming /usr/bin/sudo, as today's plays do, and not a shell that builds the path.
@@ -666,17 +880,71 @@ if by_path or default_path:
     log(calls, "refused: this computer's own sudo")
     said("stand-in ssh: refused: the command names a sudo by its path, or command -p, which would be this computer's"
          " own and run as root on it: a stand-in machine's sudo is the one its PATH finds", 255)
+# A port held on this computer at a forward's bind address (forward_held()): ssh, with ExitOnForwardFailure, fails as it
+# binds, at once, in its own words.
+forward_held = os.path.join(machine["directory"], "forward-held")
+if valued.get("L") and os.path.exists(forward_held) and (first(options, "exitonforwardfailure") or "").lower() == "yes":
+    with open(forward_held) as kept:
+        taken = kept.read().strip()
+    for spec in valued["L"]:
+        bind, _, rest = spec[1:].partition("]:") if spec.startswith("[") else spec.partition(":")
+        if bind == taken:
+            taken_port = rest.split(":")[0]
+            log(calls, f"refused: a forward's port is held, {spec}")
+            said(f"bind [{taken}]:{taken_port}: Address already in use\r\nchannel_setup_fwd_listener_tcpip: cannot"
+                 f" listen to port: {taken_port}\r\nCould not request local forwarding.", 255)
 log(calls, "forward, never opened" if valued.get("L") else "ran")
 env = {"HOME": machine["home"], "PATH": machine["path"], "STAND_IN": machine["home"]}
-stdin = subprocess.DEVNULL if "n" in flags else None
 # The home's .bashrc read first, where it has one, as Debian's and Ubuntu's bash reads it for a command sshd runs: what
 # it prints comes before anything of the command's.
 if os.path.isfile(os.path.join(machine["home"], ".bashrc")):
     line = '. "$HOME/.bashrc"\n' + line
-process = subprocess.Popen(["/bin/sh", "-c", line], cwd=machine["home"], env=env, stdin=stdin, preexec_fn=no_terminal)
-status = process.wait()
-# A command ended by a signal has no status ssh can pass on: 255, as ssh exits.
-sys.exit(255 if status < 0 else status)
+# As sshd runs a command with no terminal: in a session of its own, out of this ssh's process tree, on pipes this ssh
+# holds, so that this ssh's end, however it comes, closes the command's input, output and error and sends it nothing,
+# and nothing that ends this ssh's group or the run's tree reaches the command.
+reading, feeding = (None, None) if "n" in flags else os.pipe()
+output, output_end = os.pipe()
+error, error_end = os.pipe()
+status, status_end = os.pipe()
+nothing = os.open(os.devnull, os.O_RDONLY) if reading is None else None
+child = os.fork()
+if child == 0:
+    detached(line, env, (nothing if reading is None else reading, output_end, error_end), status_end)
+os.waitpid(child, 0)
+for each in (reading, nothing, output_end, error_end, status_end):
+    if each is not None:
+        os.close(each)
+verbose = (first(options, "loglevel") or "").upper() in ("VERBOSE", "DEBUG", "DEBUG1", "DEBUG2", "DEBUG3")
+for each in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGTERM):
+    if signal.getsignal(each) != signal.SIG_IGN:
+        signal.signal(each, killed)
+if feeding is not None:
+    threading.Thread(target=relayed, args=(feeding,), daemon=True).start()
+# The command's output and error copied to this ssh's until both end, as sshd closes the channel only then: a process
+# the command left that still holds either keeps this ssh waiting, as it keeps ssh. Where this ssh's own is closed,
+# the command's is closed too, and its next write fails.
+outputs = {output: 1, error: 2}
+watching = selectors.DefaultSelector()
+for each in outputs:
+    watching.register(each, selectors.EVENT_READ)
+while outputs:
+    for key, _ in watching.select():
+        data = os.read(key.fd, 65536)
+        if data:
+            try:
+                written(outputs[key.fd], data)
+            except OSError:
+                data = b""
+        if not data:
+            watching.unregister(key.fd)
+            os.close(key.fd)
+            del outputs[key.fd]
+answered = b""
+while chunk := os.read(status, 64):
+    answered += chunk
+# A command ended by a signal has no status ssh can pass on, nor one whose keeper was ended: 255, as ssh exits. Gone at
+# once, with its input's copy still waiting on this ssh's standard input, as ssh ends once the channel has closed.
+os._exit(int(answered) if answered and int(answered) >= 0 else 255)
 '''
 
 
@@ -730,6 +998,14 @@ class Machine:
         return harness._json_lines(self.directory / "sudo.log")
 
 
+def unbounded(word: str) -> str:
+    """A command line the runner handed ssh, as the command was given: the far end's bound (runner.bounded, `timeout`
+    and its seconds) taken off where the line has one."""
+    bound, _, rest = word.partition(" ")
+    seconds, _, command = rest.partition(" ")
+    return command if bound == "timeout" and seconds.isdigit() and command else word
+
+
 def _programs(root: Path) -> Path:
     """The machines' shared stand-ins under root, made on first use: one copy of each, which each machine's bin/
     links."""
@@ -741,17 +1017,23 @@ def _programs(root: Path) -> Path:
         "systemctl": SYSTEMCTL,
         "dpkg-query": DPKG_QUERY,
         "getent": GETENT,
-        "gh": (FAKES / "fake_gh.sh").read_text(),
+        **aw_signins.programs(folder, sys.executable),
         "tailscale": (FAKES / "fake_tailscale.sh").read_text(),
-        "claude": (FAKES / "fake_claude.sh").read_text(),
         "python": STAND_INS["python"],
         # The test's own Python, as a machine's python3: one Python on every system, never macOS's own 3.9. Plain, as
         # a machine's is: today's python wrapper would take its HOME from its own folder, bin/.
         "python3": f'#!/bin/sh\nexec "{sys.executable}" "$@"\n',
         # The machine's directory, from the path the link in its bin/ was run by, which the kernel hands the shell.
         "sudo": f'#!/bin/sh\nexec "{sys.executable}" -I "{folder / "sudo.py"}" "$(dirname "$(dirname "$0")")" "$@"\n',
+        # The command's LC_CTYPE handed over as it was, which Python's locale coercion would otherwise set for it.
+        "timeout": f'#!/bin/sh\nexec "{sys.executable}" -I "{folder / "timeout.py"}" "${{LC_CTYPE-{UNSET}}}" "$@"\n',
     }
     (folder / "sudo.py").write_text(SUDO)
+    (folder / "signins.py").write_text(Path(aw_signins.__file__).read_text())
+    (folder / "servers.py").write_text(Path(servers.__file__).read_text())
+    for fake in ("fake_claude.sh", "fake_gh.sh"):
+        (folder / fake).write_text((FAKES / fake).read_text())
+    (folder / "timeout.py").write_text(TIMEOUT)
     for name, text in texts.items():
         harness._executable(folder / name, text)
     return folder
@@ -875,9 +1157,8 @@ def machine(
         marker=marker,
         projects=projects,
     )
-    # The interpreter of a play over the local connection (layer1_host), and of fake_claude.sh's listener: today's
-    # wrapper, whose HOME and STAND_IN are the folder of the link, the home, and whose PATH starts with the machine's
-    # bin/, the folder beside it.
+    # The interpreter of a play over the local connection (layer1_host): today's wrapper, whose HOME and STAND_IN are
+    # the folder of the link, the home, and whose PATH starts with the machine's bin/, the folder beside it.
     (made.home / "python").symlink_to(programs / "python")
     _tree(made.system, **dict(tree or {}))
     digest = None if sudo_password is None else hashlib.sha256(sudo_password.encode()).hexdigest()
@@ -910,6 +1191,12 @@ def machine_path(made: Machine) -> str:
     return os.pathsep.join([str(made.bin), str(standing / ".refused"), str(standing / ".desktop"), *SYSTEM_PATH])
 
 
+def left(made: Machine) -> list[int]:
+    """Every process still running on made that the stand-in ssh started, by its pid: each one in a session it started
+    a command of made's in, as sshd starts one. The kit ends them once the test ends (aw_kit.end_sessions)."""
+    return in_sessions(sessions(_test_stand_ins(), made.name))
+
+
 def ssh_stand_in(root: Path, machines: Iterable[Machine]) -> Path:
     """The folder of the stand-in ssh for machines, under root, for the first place on a run's PATH: made again, with
     its table, at each call."""
@@ -927,10 +1214,17 @@ def ssh_stand_in(root: Path, machines: Iterable[Machine]) -> Path:
             "home": str(made.home),
             "account": made.account,
             "path": machine_path(made),
+            "sessions": str(_test_stand_ins() / SESSIONS),
         }
     (folder / "machines.json").write_text(json.dumps(table))
     # This computer's own ssh, by its path, for -G alone, which reads the test's own configuration and dials nothing.
-    (folder / "ssh.py").write_text(f"REAL = {shutil.which('ssh', path=os.defpath)!r}\n" + SSH)
+    own = {
+        "REAL": shutil.which("ssh", path=os.defpath),
+        "PROBE": [status_inputs.PYTHON, "-I", "-B", "-c", reach.BOOTSTRAP],
+        "SUDOS": [[], [status_inputs.BECOME_EXE, "-n", "-H"], [status_inputs.BECOME_EXE, "-S", "-p", "", "-H"]],
+    }
+    (folder / "ssh.py").write_text("".join(f"{name} = {value!r}\n" for name, value in own.items()) + SSH)
+    (folder / "status-probe.py").write_text(STATUS_PROBE)
     harness._executable(folder / "ssh", f'#!/bin/sh\nexec "{sys.executable}" -I "{folder / "ssh.py"}" "$@"\n')
     return folder
 
@@ -965,6 +1259,20 @@ def hop(
         made = dataclasses.replace(made, address=LOOPBACK)
     hop_modes(made, login=login, forward=forward)
     return made
+
+
+def unsigned(made: Machine) -> None:
+    """Every login to made from now on waits on an agent that never signs, as ssh's words at DEBUG1 show one; a hop's
+    live shared connection goes on."""
+    (made.directory / "unsigned").touch()
+
+
+def forward_held(made: Machine, address: str) -> None:
+    """A port held on this computer at address, 127.0.0.1 or ::1: a forward to made that binds it there fails as ssh
+    with ExitOnForwardFailure fails at once, 255, in ssh's words."""
+    if address not in ("127.0.0.1", "::1"):
+        pytest.fail(f"a forward binds 127.0.0.1 or ::1 here: {address!r}")
+    (made.directory / "forward-held").write_text(address)
 
 
 def hop_modes(made: Machine, *, login: str | None = None, forward: str | None = None) -> None:

@@ -87,7 +87,7 @@ def _alpha(tmp_path: Path) -> Machine:
     alpha = machine(tmp_path / "machines", "alpha")
     blob = (11).to_bytes(4, "big") + b"ssh-ed25519" + (32).to_bytes(4, "big") + b"\x02" * 32
     key = hostkeys.Key("ssh-ed25519", base64.b64encode(blob).decode())
-    hostkeys.file(target(alpha).known_hosts, alpha.identity, key)
+    hostkeys.file(target(alpha).known_hosts, alpha.identity, key, paths.state(paths.home(REPO)))
     return alpha
 
 
@@ -142,12 +142,25 @@ def test_the_play_runs_the_three_system_roles_under_today_s_tags_then_tailscale_
     roles = [{"role": part, "tags": [part]} for part in system.PARTS[:-1]]
     assert SYSTEM["roles"] == roles == _guest_play()["roles"][: len(roles)]
     # Tailscale's package alone, by its role's entry system, imported so that its tag reaches every task it includes;
-    # never main, which today's play runs (card F14). Then an image's part, under the tag image alone (card F20).
-    assert SYSTEM["tasks"] == [
+    # never main, which today's play runs (card F14). Then Claude's sign-in page writer (card F16), and an image's part,
+    # under the tag image alone (card F20). The cloud-init drop-in first, under every tag (card F22).
+    assert SYSTEM["tasks"][:2] == [DROP_IN_FOLDER, DROP_IN]
+    assert SYSTEM["tasks"][2:] == [
         {
             "name": "Install Tailscale where it is the VPN",
             "ansible.builtin.import_role": {"name": "tailscale", "tasks_from": "system"},
             "tags": ["tailscale"],
+        },
+        {
+            "name": "Put Claude's sign-in page writer on the machine",
+            "ansible.builtin.copy": {
+                "dest": "/usr/local/bin/aw-signin-page",
+                "content": '#!/bin/sh\nprintf \'\\n%s\\n\' "$1" > "/proc/$PPID/fd/1"\n',
+                "owner": "root",
+                "group": "root",
+                "mode": "0755",
+            },
+            "tags": ["common"],
         },
         {
             "name": "Put common's part of an image on the machine",
@@ -162,6 +175,56 @@ def test_the_play_runs_the_three_system_roles_under_today_s_tags_then_tailscale_
     ]
     assert not {"post_tasks", "handlers"} & set(SYSTEM)
     assert system.PLAY == REPO.resolve() / "playbooks" / "system.yml"
+
+
+# Card F22: the drop-in a later cloud-init instance reads, written where cloud-init's settings folder is.
+DROP_IN_FOLDER = {
+    "name": "Look for cloud-init's settings folder",
+    "ansible.builtin.stat": {"path": "/etc/cloud/cloud.cfg.d"},
+    "register": "system_cloud_cfg_d",
+    "tags": ["always"],
+}
+DROP_IN = {
+    "name": "Keep a later cloud-init instance from making new host keys or locking the password",
+    "ansible.builtin.copy": {
+        "dest": "/etc/cloud/cloud.cfg.d/99-agent-warehouse-instance.cfg",
+        "content": "# agent-warehouse: a later cloud-init instance keeps the SSH host keys\n"
+        "# and leaves the default user's password as it is.\n"
+        "ssh_deletekeys: false\n"
+        "system_info:\n"
+        "  default_user:\n"
+        "    lock_passwd: false\n",
+        "owner": "root",
+        "group": "root",
+        "mode": "0644",
+    },
+    "when": "system_cloud_cfg_d.stat.isdir | default(false)",
+    "tags": ["always"],
+}
+
+
+def test_every_converge_writes_the_drop_in_that_keeps_the_host_keys_and_the_password_at_a_later_instance() -> None:
+    """Card F22, from X42: without it a new cloud-init instance (sshkeys changed in Proxmox, a rename, a repair) made
+    all three host keys anew and locked the account's password; with it the keys were kept over five new instances.
+    Its two settings, as cloud-init reads the file; a cfg.d file sorted later outranks it key by key, and the role's
+    own (common_cloud_init_user_cfg, passwordless sudo off) sets lock_passwd alike, so neither undoes the other."""
+    [written] = [task for task in SYSTEM["tasks"] if task["name"] == DROP_IN["name"]]
+    copied = written["ansible.builtin.copy"]
+    assert yaml.safe_load(copied["content"]) == {
+        "ssh_deletekeys": False,
+        "system_info": {"default_user": {"lock_passwd": False}},
+    }
+    assert copied["dest"].startswith("/etc/cloud/cloud.cfg.d/") and copied["dest"].endswith(".cfg")
+    assert (copied["owner"], copied["group"], copied["mode"]) == ("root", "root", "0644")
+    # Under every tag: a configure of one part writes it too, and the converge of an image (whose generalise deletes
+    # the host keys, which cloud-init then makes for each clone) as well.
+    assert written["tags"] == ["always"] and "always" in DROP_IN_FOLDER["tags"]
+    role = yaml.safe_load((REPO / "roles" / "common" / "tasks" / "sudo.yml").read_text())
+    tasks = [inner for task in role for inner in task.get("block", [task])]
+    [kept] = [
+        task for task in tasks if task["name"] == "sudo | Keep a new cloud-init instance from giving the rule back"
+    ]
+    assert "lock_passwd: false" in kept["ansible.builtin.copy"]["content"]
 
 
 class Loaded(Exception):
@@ -364,10 +427,11 @@ def test_a_variables_file_that_points_inventory_file_at_a_forged_copy_fails_the_
 
 def test_a_variable_of_the_connection_the_play_or_a_role_sets_is_held_by_the_ratchet_s_scan() -> None:
     # The check reads the host's variables, and the play's own vars and its roles' are none of them: the play sets
-    # only the check's list, and the ratchet's scan holds every file the play reaches to setting no ansible_ variable.
+    # only the check's list and the wait's switch (card B38), and the ratchet's scan holds every file the play reaches
+    # to setting no ansible_ variable.
     import test_aw_layer1_ratchet as ratchet
 
-    assert list(SYSTEM["vars"]) == ["system_connection_variables"]
+    assert list(SYSTEM["vars"]) == ["system_connection_variables", "configure_wait_for_connection"]
     assert ratchet.setting_connection_variables() == []
 
 
@@ -423,17 +487,32 @@ def test_at_error_each_read_of_it_fails_its_task(made, tmp_path, monkeypatch) ->
         assert "untrusted template" in str(results[name].get("message", "")).lower(), results[name]
 
 
-# ---------------------------------------------------------------------------- what the engine cannot serve yet ----
+# ------------------------------------------------------------------------------- what the run cannot serve ----
 
 
-@pytest.mark.parametrize("value", [False, "false", 0, 1, None])
-def test_passwordless_sudo_turned_off_is_refused_by_name_before_anything_is_written(made, value) -> None:
+@pytest.mark.parametrize("become", [False, True])
+@pytest.mark.parametrize("value", ["false", 0, 1, None])
+def test_passwordless_sudo_that_is_no_boolean_is_refused_by_name_before_anything_is_written(made, value, become):
     path = rundir.path_for(made, "vars.json")
-    with pytest.raises(system.Refused, match="^common_user_passwordless_sudo is served as true alone for now: "):
-        system.variables(path, {"common_user_passwordless_sudo": value, "common_user": "dev"}, secrets=())
+    with pytest.raises(system.Refused, match="^common_user_passwordless_sudo is true or false\\Z"):
+        system.variables(path, {"common_user_passwordless_sudo": value}, secrets=(), become=become)
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("become", [False, None, 1, "yes"])
+def test_passwordless_sudo_off_with_no_password_to_become_root_with_is_refused_by_name(made, become) -> None:
+    path = rundir.path_for(made, "vars.json")
+    with pytest.raises(system.Refused, match="^common_user_passwordless_sudo is false, so sudo asks the VM user's"):
+        system.variables(path, {"common_user_passwordless_sudo": False}, secrets=(), become=become)
     assert not path.exists()
     # Said as the variables file's own refusal, which a caller of layer 1 already reads.
     assert issubclass(system.Refused, play_variables.Refused)
+
+
+def test_passwordless_sudo_off_is_served_where_the_run_holds_the_password(made) -> None:
+    document = {"common_user_passwordless_sudo": False, "common_user": "dev"}
+    path = system.variables(rundir.path_for(made, "vars.json"), document, secrets=(), become=True)
+    assert json.loads(path.read_text()) == play_variables.wrap(document)
 
 
 @pytest.mark.parametrize("document", [{"common_user_passwordless_sudo": True}, {"common_user": "dev"}, {}])
@@ -454,6 +533,7 @@ NOT_TAKEN = [
     "system_not_written",
     "system_connection_variables",
     "configure_base",
+    "configure_wait_for_connection",
     "configure_no_connection",
     "common_names_1x",
     "common_sshd_hardening",

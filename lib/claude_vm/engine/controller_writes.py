@@ -40,6 +40,7 @@ class Row:
 
 
 ENGINE = "lib/claude_vm/engine/"
+CLI = "lib/claude_vm/cli/"
 SSH = "lib/claude_vm/ssh/"
 FLEET = "lib/claude_vm/fleet/"
 RUNS = "lib/claude_vm/runs/"
@@ -64,14 +65,14 @@ ROWS: tuple[Row, ...] = (
         what="each VM's SSH host key, under the VM's identity (`agent-warehouse-<SMBIOS UUID>`), never its address",
         writer=(
             "the engine, once a VM's first connection took its key into a scratch file of the run's own: one line"
-            " appended under a short lock, never a line replaced (ssh/hostkeys.py's `file`); and your own ssh through"
-            " an alias, which takes a key at first use under the VM's identity alone"
+            " appended under a short lock, never a line replaced (ssh/hostkeys.py's `file`), or the key the fleet's"
+            " vault holds for a VM another computer made (engine/fleet_keys.py)"
         ),
-        when="every run that makes or first reaches a VM, and `ssh <vm>` through its alias",
+        when="every run that makes or first reaches a VM",
         removed_by=(
             "nothing: a deleted VM's key stays under its identity, which no VM made later has, so that any VM given it"
             " again is refused, never taken on first use. `ssh-keygen -R <identity> -f"
-            " ~/.ssh/agent-warehouse.known_hosts` takes one out"
+            " ~/.ssh/agent-warehouse.known_hosts` takes one out, and the next run files it again from the fleet's vault"
         ),
         sources=(f"{SSH}hostkeys.py", f"{ENGINE}aliases.py"),
     ),
@@ -133,7 +134,7 @@ ROWS: tuple[Row, ...] = (
         writer="Claude Code's own command line, when `aw mcp` runs it",
         when="only after `aw mcp`",
         removed_by="`aw mcp`'s removal, through the same command line",
-        card="I6",
+        sources=(f"{ENGINE}mcp.py",),
     ),
     Row(
         id="sessions_dir",
@@ -151,7 +152,10 @@ ROWS: tuple[Row, ...] = (
         " each host's folder (its `host.yml` and the API's certificate anchor), `settings.yml`, `machines.yml`, the"
         " vault and the fleet's mark",
         what="the fleet as `init` makes it and the settings, hosts and vault commands change it",
-        writer="`aw init`, `aw host`, `aw settings` and `aw vault`",
+        writer=(
+            "`aw init`, `aw host`, `aw settings` and `aw vault`, and a provision, which keeps a VM's host key in the"
+            " vault"
+        ),
         when="each of those runs",
         removed_by="you: the folder is yours, and the fleet folder the one you copy to a second computer",
         sources=(f"{FLEET}files.py", f"{FLEET}hosts.py", f"{FLEET}overrides.py"),
@@ -179,6 +183,16 @@ ROWS: tuple[Row, ...] = (
         where=paths.jobs_dir,
     ),
     Row(
+        id="computer",
+        path="the state folder's `computer` (fleet/paths.py's `computer_file`)",
+        what="this computer's own ID, which each line a run leaves on a machine names",
+        writer="the first run that changes a machine (runs/computer.py)",
+        when="once",
+        removed_by="nothing; a cleanup that removes the state folder, and the next run makes another",
+        sources=(f"{RUNS}computer.py",),
+        where=paths.computer_file,
+    ),
+    Row(
         id="logs",
         path=(
             "the state folder's `logs/` (fleet/paths.py's `logs_dir`) where LOG_DIR is not set and the fleet's home is"
@@ -194,9 +208,11 @@ ROWS: tuple[Row, ...] = (
     Row(
         id="locks",
         path="the state folder's lock files (fleet/paths.py's `locks_dir`)",
-        what="one empty file a lock - the fleet's, each machine's, the short sections' - held by the kernel",
-        writer="every run that takes a lock (runs/locks.py)",
-        when="every run but the ones that take none",
+        what="one empty file a lock - the fleet's, each machine's, the short sections', each short write's - held by"
+        " the kernel",
+        writer="every run that takes a lock, and every short write of a file of the fleet's, a job's record, the SSH"
+        " config or the known-hosts file (runs/locks.py)",
+        when="every run but the ones that take none, and every short write",
         removed_by="nothing: empty, and released when the run ends",
         sources=(f"{RUNS}locks.py",),
         where=paths.locks_dir,
@@ -206,7 +222,9 @@ ROWS: tuple[Row, ...] = (
         path="a run's own short-lived directory, `aw-run-<job>-<random>`, in the per-user temporary directory",
         what=(
             "what one run hands its children: layer 1's configuration and variables, a first connection's scratch"
-            " known-hosts file, and the aliases' text while ssh validates it"
+            " known-hosts file, and the aliases' text while ssh validates it; and layer 1's password socket, in a"
+            " folder of its own in /tmp, `aw-secrets-<job>-<random>`, where its path in the run's directory would be"
+            " too long for a socket"
         ),
         writer="every run (runs/rundir.py), and those of its steps",
         when="every run",
@@ -238,18 +256,20 @@ ROWS: tuple[Row, ...] = (
         id="vault_edit",
         path=(
             "the document `aw vault` opens with no name, `vault.yml` at 0600 in a folder of its own at 0700,"
-            " `aw-vault-<pid>-<random>`, in the per-user temporary directory"
+            " `aw-vault-<pid>-<random>`, in the person's runtime folder (`XDG_RUNTIME_DIR`), else `/dev/shm`, else the"
+            " per-user temporary directory"
         ),
         what=(
             "the vault's secrets in the clear, the fleet's or with `--host` that host's token, each under its"
-            " description: the one file that ever holds them so, which on a disk that is not encrypted can outlive"
-            " its deletion"
+            " description: the one file that ever holds them so, which in the temporary directory, on a disk that is"
+            " not encrypted, can outlive its deletion"
         ),
         writer="`aw vault` (fleet/vault_verb.py's `_edited_once`), and the editor it opens on it",
         when="each `aw vault` with no name, while the editor is open",
         removed_by=(
-            "the edit, with its folder, once the editor ends, however it ends; one an `aw` killed meanwhile left, the"
-            " next `aw vault`, once that pid is no process; the secrets go to the vault"
+            "the edit, with its folder, once the editor ends, however it ends; one an `aw` killed meanwhile left, its"
+            " guard, once that `aw` is gone; one whose guard was killed too, the next `aw vault`, once that pid is no"
+            " process, or the person's logout; the secrets go to the vault"
         ),
         sources=(f"{FLEET}vault_verb.py",),
     ),
@@ -265,6 +285,29 @@ ROWS: tuple[Row, ...] = (
         removed_by="each socket goes with its connection",
         sources=(f"{SSH}connections.py",),
         where=paths.control_dir,
+    ),
+    Row(
+        id="releases",
+        path="the installed program's releases, `~/.local/share/agent-warehouse/releases/<version>/` (under"
+        " `$XDG_DATA_HOME` where it is set), and the link `current` beside them",
+        what=(
+            "each release's tree, a clone of its signed tag, with its `release.json` and its own Python environment"
+            " (`.venv`), staged beside it as `.<version>.<pid>` until whole; `current` names the release the launcher"
+            " starts; `releases/.lock` is the lock an install holds"
+        ),
+        writer="`aw install` of the installed program, and a first install's `aw install --from .` (git and uv)",
+        when="each of those runs; the release before is kept, and a kept one is switched to without a fetch",
+        removed_by="you: nothing removes a release's folder yet, and never the one `current` names should go",
+        sources=(f"{CLI}install.py",),
+    ),
+    Row(
+        id="launcher",
+        path="`~/.local/bin/aw`",
+        what="the installed program's launcher: `current` resolved once, then its release's interpreter on its program",
+        writer="`aw install` of the installed program, where no file is there",
+        when="the first install, and any after it that finds none",
+        removed_by="you",
+        sources=(f"{CLI}install.py",),
     ),
 )
 

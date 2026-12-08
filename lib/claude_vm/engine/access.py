@@ -58,7 +58,7 @@ from __future__ import annotations
 
 import re
 import shlex
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from types import MappingProxyType
 from typing import ClassVar
@@ -75,6 +75,7 @@ from ..text import one_line
 __all__ = [
     "ACL_PATH",
     "ANSWERS",
+    "ANOTHERS",
     "AUDIT_ROLE",
     "CLONE_ROLE",
     "MISSING",
@@ -148,6 +149,8 @@ COMMENT_MOST = 4096
 # A person's own template, by the name proxmox_template_custom gives it: a name Proxmox gives a guest, a DNS name's
 # characters, from and to a letter or a digit, at most 63.
 TEMPLATE_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,61}[A-Za-z0-9])?")
+
+ANOTHERS = "carries a mark in its comment that is not this fleet's"
 
 # What check answers.
 MISSING, OWN = ANSWERS = ("missing", "own")
@@ -475,11 +478,10 @@ def _token(token: Token, found: Found, *, host_flag: str) -> Answer:
         beside = Line("init", {"token_id": PLACEHOLDER}, host_flag=host_flag)
         raise NotOwn(
             said(
-                "The token {token} of {user} carries a mark in its comment that is not this fleet's: another"
-                " fleet's, one naming a control VM, or one that does not read, and init never grants it on this"
-                " fleet's pool, since two fleets never share a token. {line}, with an ID of the fleet's own, makes one"
-                " beside it.",
-                {"token": token.name, "user": token.user, "line": beside},
+                "The token {token} of {user} {another}: another fleet's, one naming a control"
+                " VM, or one that does not read, and init never grants it on this fleet's pool, since two fleets never"
+                " share a token. {line}, with an ID of the fleet's own, makes one beside it.",
+                {"token": token.name, "user": token.user, "another": ANOTHERS, "line": beside},
             )
         )
     return Answer(OWN)
@@ -760,14 +762,13 @@ def _objects_function(entries: Sequence[_Entry], places: Mapping[str, str]) -> s
     return "\n".join([*lines, "}", ""])
 
 
-def _refusal(host: Host, changed: Mapping[str, object]) -> str:
-    """The sentence Host refuses host with, changed so."""
-    values = {each.name: getattr(host, each.name) for each in fields(host)}
+def _refusal(changed: str, made: Callable[[], Host]) -> str:
+    """The sentence Host refuses a host with, its field changed so (made)."""
     try:
-        Host(**{**values, **changed})
+        made()
     except Refused as refused:
         return str(refused)
-    raise RuntimeError(f"a host of {', '.join(changed)} so is not refused")
+    raise RuntimeError(f"a host of {changed} so is not refused")
 
 
 def _unreadable(comment: str) -> str:
@@ -788,15 +789,15 @@ def _sentence_function(host: Host, entries: Sequence[_Entry], *, host_flag: str)
     line in the token's for the host host_flag names."""
     listed = [entry.obj for entry in entries]
     cases = [
-        (f"refused-{key}", _printed(_refusal(host, changed)))
-        for key, changed in (
-            ("pool", {"pool": "1"}),
-            ("user", {"user": "x"}),
-            ("root", {"user": "root@pam"}),
-            ("token", {"token": "x"}),
-            ("storage", {"storage": "-"}),
-            ("bridge", {"bridges": ("-",)}),
-            ("scope", {"audit_scope": "-"}),
+        (f"refused-{key}", _printed(_refusal(changed, made)))
+        for key, changed, made in (
+            ("pool", "pool", lambda: replace(host, pool="1")),
+            ("user", "user", lambda: replace(host, user="x")),
+            ("root", "user", lambda: replace(host, user="root@pam")),
+            ("token", "token", lambda: replace(host, token="x")),
+            ("storage", "storage", lambda: replace(host, storage="-")),
+            ("bridge", "bridges", lambda: replace(host, bridges=("-",))),
+            ("scope", "audit_scope", lambda: replace(host, audit_scope="-")),
         )
     ]
     ours = record.first(host.fleet)

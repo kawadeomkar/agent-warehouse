@@ -209,7 +209,9 @@ def test_write_refuses_a_name_that_is_no_role_variable_s(made, name) -> None:
     assert _written(_vars(made).parent) == []
 
 
-@pytest.mark.parametrize("name", sorted(variables.FIXED))
+# Two names, one of each kind; FIXED's names themselves are held, in this file, by
+# test_the_fixed_names_are_the_locked_ansible_core_s_magic_variables_and_reserved_names
+@pytest.mark.parametrize("name", ["aw_name", "hostvars"])
 def test_write_and_held_refuse_each_name_ansible_gives_the_play_or_the_inventory_the_machine(
     made, tmp_path, name
 ) -> None:
@@ -705,7 +707,7 @@ def _key(fill: bytes = b"\x01" * 32) -> hostkeys.Key:
 def _alpha(tmp_path: Path) -> Machine:
     """A stand-in machine with its key filed under its identity, as G3 files a VM's before its first configure."""
     alpha = machine(tmp_path / "machines", "alpha")
-    hostkeys.file(target(alpha).known_hosts, alpha.identity, _key())
+    hostkeys.file(target(alpha).known_hosts, alpha.identity, _key(), paths.state(paths.home(REPO)))
     return alpha
 
 

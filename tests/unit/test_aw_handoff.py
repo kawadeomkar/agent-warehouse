@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import contextlib
 import json
 import os
 import shlex
@@ -22,14 +23,15 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from aw_machine import SSH_FOLDER, Machine
+from aw_machine import SSH_FOLDER, Machine, unbounded
+from fleet_fixture import Template
 from harness import REPO, load_module
 from pki import proxmox_pki
 from test_aw_code import Editors
 from test_aw_create import FIRST, Made, _making, _ok
 
 from claude_vm import sessions
-from claude_vm.engine import code, fleet, handoff
+from claude_vm.engine import carry, code, fleet, handoff
 from claude_vm.fleet import hosts, paths
 from claude_vm.guest import bundle
 from claude_vm.hosts.model import Request
@@ -102,9 +104,20 @@ def pki(tmp_path):
     return proxmox_pki(tmp_path / "pki", key_usage=True)
 
 
+# Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
+EACH_WORKER = {"worker_fleet"}
+
+
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    """The fleet whole_fleet copies for this module's tests on this worker: a folder of its own, empty until the first
+    test that asks makes the fleet there (fleet_fixture.Template)."""
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
 @pytest.fixture
-def made(home, tmp_path, pki) -> Iterator[Made]:
-    yield from _making(home, tmp_path, pki, True)
+def made(home, tmp_path, pki, worker_fleet) -> Iterator[Made]:
+    yield from _making(home, tmp_path, pki, True, worker_fleet)
 
 
 @pytest.fixture
@@ -169,7 +182,7 @@ def _code(world: World, *words: str, session: str = "", project: str = "", edito
     async def body() -> code.Failed | None:
         ctx = Ctx(job=made, cancelled=asyncio.Event(), emit=made.emit)
         reached = hosts.reach(hosts.Layout(home, environ), Request(host="", names=("delta",)))
-        with fleet.open_for_run(home, reached, words, environ) as host:
+        with fleet.open_for_run(home, reached, words, environ, aside=contextlib.nullcontext) as host:
             try:
                 await code.window(ctx, host, code.Asked("delta", project, editor, session))
             except code.Failed as failed:
@@ -198,7 +211,7 @@ def _vm_words(machine: Machine, since: int = 0) -> list[list[str]]:
     for call in machine.calls()[since:]:
         if call["outcome"] == "ran":
             argv = call["argv"]
-            found.append(argv[argv.index("rsync") :] if "--server" in argv else shlex.split(argv[-1]))
+            found.append(argv[argv.index("rsync") :] if "--server" in argv else shlex.split(unbounded(argv[-1])))
     return found
 
 
@@ -381,7 +394,7 @@ def test_the_bound_sends_the_newest_that_fit_and_says_the_rest(world) -> None:
 def test_with_the_sync_off_nothing_is_read_or_copied(world) -> None:
     world.session()
     since = len(world.machine.calls())
-    said = _done(_code(world, "claude_sessions_sync=false"))
+    said = _done(_code(world, "claude_sessions_sync=false", *(f"{name}=false" for name in carry.SWITCHES.values())))
     assert not world.copy_of().exists() and not (world.ours / "claude-sessions").exists()
     assert "Claude Code sessions" not in said
     assert not [words for words in _vm_words(world.machine, since) if words[:1] == ["/usr/bin/python3"] or
@@ -403,7 +416,7 @@ def test_every_command_on_the_vm_is_the_helper_rsync_s_server_or_one_the_module_
     world.session()
     since = len(world.machine.calls())
     _done(_code(world, editor="zed"))
-    scripts = set(code.READS.values()) | set(code.WRITES.values()) | {handoff.SESSION_DIR}
+    scripts = set(code.READS.values()) | set(code.WRITES.values()) | {handoff.SESSION_DIR, carry.CONFIG_DIR}
     for words in _vm_words(world.machine, since):
         if words[:2] == ["sh", "-c"]:
             assert words[2] in scripts, words
@@ -429,7 +442,7 @@ def test_session_resumes_in_the_claude_terminal_and_the_checkout_reaches_its_com
     [workspace] = world.ours.rglob("*.code-workspace")
     assert ID in workspace.read_text()
     assert f"The Claude Terminal resumes session {ID}".lower() in said.lower(), said
-    assert f"on feat/x at {world.commit[:12]}, where code moved it" in said.replace("just code", "code")
+    assert f"on feat/x at {world.commit[:12]}, where aw code moved it" in said
 
 
 def test_session_refusals_write_nothing(world) -> None:
@@ -486,6 +499,16 @@ def _claude(cwd: Path) -> subprocess.Popen:
 
 def _fetched(world: World) -> None:
     _git(world.checkout, "fetch", "--quiet", "origin")
+
+
+def test_session_asks_whether_remote_control_runs_of_the_unit_its_setting_names(world) -> None:
+    """claude_code_remote_control_service set (rc-alpha): `systemctl is-active` is asked of that unit, read through
+    remote_control.unit as code and destroy read it (card G40), never of the role's default."""
+    world.session()
+    since = len(world.machine.calls())
+    _done(_code(world, "claude_code_remote_control_service=rc-alpha", session=ID, editor="vscode"))
+    asked = [words for words in _vm_words(world.machine, since) if words[:2] == ["systemctl", "is-active"]]
+    assert asked == [["systemctl", "is-active", "--quiet", "rc-alpha"]], asked
 
 
 def test_session_s_branch_with_commits_of_the_vm_s_own_is_left_as_it_is(world) -> None:

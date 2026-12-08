@@ -25,11 +25,13 @@ second word in help.1's sentence. help and the reference import the standard lib
 among it, and aw help loads nothing of the engine. The reference gives a row for every verb but help, every option but
 a later card's and the words of each, and every option given before a verb but the hidden one, each held to a pattern
 with what a value may be in words and then the pattern as code, never split by a | nor shown with a backslash; and
-escapes a cell as tools/docs.py does.
+escapes a cell as tools/docs.py does. No sentence of the table, nor help's closing paragraph, names a file of today's
+checkout or takes the program that runs for a checkout, and one that names a checkout says its kind (H41).
 """
 
 from __future__ import annotations
 
+import dataclasses
 import io
 import os
 import re
@@ -48,7 +50,7 @@ from claude_vm.schema import check as checks
 from claude_vm.schema import printer, rules
 from claude_vm.schema.patterns import PATTERNS
 from claude_vm.schema.printer import said
-from claude_vm.schema.words import BEFORE, EXITS, LINES, SET, VERBOSE, VERBS, Option, Words, placeholder
+from claude_vm.schema.words import BEFORE, EXITS, LINES, SET, VERBOSE, VERBS, Agent, Option, Words, placeholder
 
 MODULES = ("claude_vm.cli.help", "claude_vm.cli.reference")
 # Of the new engine's own, what help and the reference may load: schema/, and these.
@@ -88,13 +90,15 @@ def _refused_whole(verb: str, word: str) -> bool:
 
 def _described(item: Option | Words) -> str:
     """A reference row's text: the help said and escaped and, where the value is held to a pattern, what it may be in
-    words, then the pattern itself as code, an HTML code element with &#124; for each | where it has one."""
+    words, then the pattern itself as code, an HTML code element where it has a |, with each |, backslash, * and _
+    written as a character reference."""
     text = reference.cell(said(item.help or "") + _form(item))
     if item.pattern is None:
         return text
     raw = PATTERNS[item.pattern].text
     assert not set("<>&`") & set(raw), raw
-    return f"{text}, held to " + (f"<code>{raw.replace('|', '&#124;')}</code>" if "|" in raw else f"`{raw}`")
+    written = "".join({"|": "&#124;", "\\": "&#92;", "*": "&#42;", "_": "&#95;"}.get(char, char) for char in raw)
+    return f"{text}, held to " + (f"<code>{written}</code>" if "|" in raw else f"`{raw}`")
 
 
 # A row's first line in aw help <verb>: its indent and its left side, then two spaces or more before its text.
@@ -215,6 +219,11 @@ def test_the_refusal_of_every_option_and_words_the_hand_written_map_names_ends_w
                 assert held is not None and sentence.endswith(f": {said(held.help)}"), sentence
                 assert "[" not in sentence, sentence
                 continue
+            if word.startswith("<") and name == checks.JOB_ID:
+                # Experiment 63's W7: a job's ID is refused in its own words, which name its form and an example.
+                assert sentence == checks.word_not_held(verb, VERBS[verb].words), sentence
+                assert PATTERNS[name].examples[0] in sentence, sentence
+                continue
             assert sentence.endswith(f" {_named_form(verb, word, name)}"), (verb, word, sentence)
 
 
@@ -229,31 +238,34 @@ def test_set_s_row_names_the_placeholder_it_prints_and_never_name_equals_value()
     assert "name=value" not in reference.commands() and "name=value" not in helps.listing()
 
 
-def test_release_s_rows_say_one_adopted_machine_never_a_vm() -> None:
-    # Its words and --confirm are held to a VM's patterns, which take several names: their form says one machine
-    # (review/code/H29.md 2).
-    rows = [row for row in _joined(helps.of("release")) if row.startswith("  ")]
-    formed = [row for row in rows if row.lstrip().startswith(("--confirm ", "<machine> "))]
-    assert len(formed) == 2 and all(f"[{WORDS_OF['release', '<machine>']}, e.g. alpha]" in row for row in formed)
-    assert [row for row in rows if "VM" in row or "commas" in row] == []
+ADOPTED = re.compile(r"(?i)adopt|--machines\b|machines\.yml|become_password|aw release\b")
 
 
-def test_an_option_of_a_later_card_is_left_out_of_help_and_the_reference_until_that_card() -> None:
-    # The installed program's update (H14, H15), which a checkout refuses: the table marks it, and help reads the mark.
+def test_help_and_the_reference_name_no_adopted_machine() -> None:
+    """H35: a machine that is not a Proxmox VM is 3.1's (O22), so 3.0's help and reference say none: release,
+    deploy --adopt and init --machines are rows J7, J13 and J14 put back."""
+    assert "release" not in VERBS
+    assert not [(name, option.long) for name, verb in VERBS.items() for option in verb.options
+                if option.long in ("adopt", "machines")]  # fmt: skip
+    pages = {"aw help": helps.listing(), "the reference": reference.commands()}
+    pages |= {f"aw help {name}": helps.of(name) for name in VERBS}
+    assert {page: found.group(0) for page, text in pages.items() if (found := ADOPTED.search(text))} == {}
+
+
+def test_an_option_of_a_later_card_is_left_out_of_help_and_the_reference_until_that_card(monkeypatch) -> None:
+    # No option is a later card's now: the installed program's, H14's and H15's, are shown. One marked so, as install's
+    # --newer was until H15, is left out of help and the reference, and the parser and the check take it all the same.
     later = {
         (name, option.long): option.until for name, verb in VERBS.items() for option in verb.options if option.until
     }
-    assert later == {
-        ("install", "version"): "H14",
-        ("install", "newer"): "H15",
-        ("install", "rollback"): "H15",
-        ("install", "without"): "H14",
-    }
-    for (name, long), _ in later.items():
-        assert f"--{long}" not in helps.of(name) and f"`--{long} " not in reference.commands(), long
-        assert f"`--{long}`" not in reference.commands(), long
-    assert "--lock" in helps.of("install")
-    # The parser and the check take them all the same: the verb refuses them.
+    assert later == {}
+    for long in ("version", "newer", "rollback", "without", "from", "lock"):
+        assert f"--{long}" in helps.of("install") and f"`--{long}" in reference.commands(), long
+    verb = VERBS["install"]
+    marked = tuple(dataclasses.replace(each, until="H15") if each.long == "newer" else each for each in verb.options)
+    monkeypatch.setitem(VERBS, "install", dataclasses.replace(verb, options=marked))
+    assert "--newer" not in helps.of("install") and "`--newer" not in reference.commands()
+    assert "--rollback" in helps.of("install")
     assert parse.read(["install", "--newer"]).values == {"newer": True}
 
 
@@ -270,7 +282,6 @@ USAGE_WORDS = {
     "status": ["[<name>...]"],
     "settings": ["[<name>]"],
     "destroy": ["[<name>...]"],
-    "release": ["<machine>"],
     "host": ["[<name>]"],
     "logs": ["[<job>]"],
     "cancel": ["[<job>]"],
@@ -290,7 +301,7 @@ def test_a_verb_that_needs_its_word_refuses_none_once_built() -> None:
     # Help shows <name> without brackets only where the verb needs it: once its handler is built, the one check refuses
     # it given none. code's is refused today, built or not, by its rule code.1, as today's page shows it.
     needed = [name for name, verb in VERBS.items() if verb.words is not None and verb.words.needed]
-    assert needed == ["code", "release"]
+    assert needed == ["code"]
     for name in needed:
         if VERBS[name].handler is not None:
             assert checks.check(name, {}) is not None, name
@@ -658,7 +669,10 @@ def test_a_pattern_in_the_reference_neither_splits_its_cell_nor_shows_a_backslas
     }
     assert piped & shown >= {"stage", "sign_in", "sections", "editor", "attended", "on_off"}
     for name in piped & shown:
-        assert f"<code>{PATTERNS[name].text.replace('|', '&#124;')}</code>" in text, name
+        refs = {"|": "&#124;", "\\": "&#92;", "*": "&#42;", "_": "&#95;", "`": "&#96;"}
+        refs |= {"&": "&amp;", "<": "&lt;", ">": "&gt;"}
+        written = "".join(refs.get(char, char) for char in PATTERNS[name].text)
+        assert f"<code>{written}</code>" in text, name
     assert reference.code("(a|b)?") == "<code>(a&#124;b)?</code>" and reference.code("[a-z]+") == "`[a-z]+`"
 
 
@@ -670,3 +684,65 @@ def test_the_reference_escapes_a_cell_as_tools_docs_does() -> None:
     texts += ["<name> & a | b", "`<code> | x` <y>", "<code>a|b</code> [x](<y>) `` ` ``", " padded "]
     for text in texts:
         assert (reference.escape(text), reference.cell(text)) == (docs.escape(text), docs.cell(text)), text
+
+
+# ---------------------------------------------------------------- wherever aw runs ----
+
+# The files of today's checkout, which a fleet of the new engine has in neither kind: its settings', its vault's and its
+# hosts' files, and its folder of run logs.
+TODAYS_FILES = re.compile(r"\b(?:local|vault|hosts)\.yml\b|(?<![\w/])\.logs\b")
+# What says a checkout as one kind of two: a checkout, in a checkout, a checkout's.
+A_CHECKOUT = re.compile(r"\ba checkout\b", re.IGNORECASE)
+# What takes the program that runs for a checkout.
+THIS_CHECKOUT = re.compile(r"\bthis checkout\b", re.IGNORECASE)
+
+
+def _why_of(where: str, agent: Agent) -> dict[str, str]:
+    fates = agent.items() if isinstance(agent, dict) else [("", agent)]
+    return {f"{where} {tool}".rstrip() + " why": fate.why for tool, fate in fates if fate.why}
+
+
+def sentences() -> dict[str, str]:
+    """Every sentence of the table a person or an agent reads, by where it stands: each verb's doc, its words' help,
+    each option's help (--detach's and those given before any verb among them), every fate's why, the reason no tool
+    runs a verb, and help's closing paragraph."""
+    found = {f"closing {at}": sentence for at, sentence in enumerate(helps.CLOSING)}
+    for option in BEFORE:
+        found |= {f"--{option.long}": option.help or ""} | _why_of(f"--{option.long}", option.agent)
+    for name, verb in VERBS.items():
+        found[f"{name} doc"] = verb.doc
+        if isinstance(verb.tools, str):
+            found[f"{name} tools"] = verb.tools
+        if verb.words is not None:
+            found[f"{name} <{verb.words.name}>"] = verb.words.help
+            found |= _why_of(f"{name} <{verb.words.name}>", verb.words.agent)
+        for option in checks.options_of(verb):
+            where = f"{name} {helps.shown(option)}"
+            found |= {where: option.help or ""} | _why_of(where, option.agent)
+    return found
+
+
+def unsaid(text: str) -> list[str]:
+    """What text names that is one kind's alone and does not say so: a file of today's checkout, a checkout it takes
+    the program for, or a checkout named with no word of its kind."""
+    found = TODAYS_FILES.findall(text) + THIS_CHECKOUT.findall(text)
+    if re.search(r"checkout", text, re.IGNORECASE) and not A_CHECKOUT.search(text):
+        found.append("checkout")
+    return found
+
+
+def test_no_sentence_of_the_table_names_a_file_of_today_s_checkout_or_takes_the_program_for_a_checkout() -> None:
+    """X20a found the installed program's aw help in the checkout's words (H41): help says what a verb does wherever
+    aw runs, so a sentence is said of the fleet (its settings, its vault, its jobs' logs), and one true of a checkout
+    alone says so, in a checkout, beside the installed program's own words where they differ."""
+    every = sentences()
+    named = {"init doc", "logs doc", "mcp --any-branch", "settings --value <value>", "deploy --detach why"}
+    named |= {"settings --value <value> settings why", "help tools", "--attended why"}
+    assert named <= every.keys(), sorted(every)
+    found = {where: unsaid(text) for where, text in every.items() if unsaid(text)}
+    assert not found, found
+    assert unsaid("Set up this checkout") == ["this checkout", "checkout"]
+    assert unsaid("its checkout brought") == ["checkout"]
+    listed = ["local.yml", "vault.yml", "hosts.yml", ".logs"]
+    assert unsaid("in local.yml, or vault.yml, hosts.yml and .logs/") == listed
+    assert unsaid("refused in a checkout, for its host.yml") == []

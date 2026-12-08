@@ -15,19 +15,24 @@ of today's MCP server (lib/claude_vm/mcp/environment.py) stays that server's own
 says, within STARTING seconds: each line it says before it is under way is said again on the starter's standard
 error, as it came (a refusal, a lock another run holds among them, which leaves no job, or a line the printer would not
 write); the line `started <job id>` ends the read, and the starter prints the job's ID and the two lines that follow it
-and stop it, each a whole line of the printer's, and exits 0. A run that ends before it is under way ends the starter
+and stop it, each a whole line of the printer's, then, on Linux where logind ends a session's processes at its end and
+the starter is in a session's scope, a line that says the run ends with the session (`at_the_session_s_end`), and exits
+0. A run that ends before it is under way ends the starter
 with its status, 1 where it said nothing and ended otherwise. With no `started` in time, or at a Ctrl-C of the
 starter's, the run is ended with everything under it (claude_vm.proc, never a signal to its group alone), and the
 starter says so and exits 1, or 130 for the Ctrl-C.
 
 The run. cli/dispatch.py calls `begin` where `--detached-run` was given, before the verb's handler; the handler's run
-goes through runs.run as any run does, which asks `running`: the job is made with the starter `detach` (an MCP server's
-own, where the server named itself, I3) and not attached, its locks taken by the run itself, its text log opened (the
+goes through runs.run as any run does, which asks `running`: the job is made with the starter `starter` gives, `detach`
+or the agents' server's own where the server named itself in SERVER, which `begin` takes out of the environment so that
+no child of the run carries it, and not attached, its locks taken by the run itself, its text log opened (the
 job's own folder where LOG_DIR is empty, which nobody could follow otherwise), and then `under_way` writes `started
 <id>` on its standard output and points its standard output and error at that log, or /dev/null where there is none.
 From there it runs with no terminal: it asks nothing (runs/ask.py), and signs in and opens pages only where
 `--attended 1` was given. A starter that has gone by then is no reason to stop: the run outlives it, the terminal and
-an MCP server.
+an MCP server. Where that server also named, in CODE, the write end of a pipe it holds the read end of, which the
+starter hands on (`handing`), `begin` takes it out of the environment too and `handed` gives the run its one writer of
+the line with a sign-in's code, the one way that code leaves a run the server started (card I8).
 
 The limit is the setting run_detached_limit, in minutes (120 by default, 0 for none), which a verb gives runs.run as
 seconds (`limit_of`), counted by the run itself on the monotonic clock from its ladder's start (runs/attached.py): at
@@ -40,11 +45,13 @@ Standard library only; select, subprocess and claude_vm.proc are imported inside
 from __future__ import annotations
 
 import contextlib
+import io
 import os
+import re
 import signal
 import sys
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Protocol, TextIO
 
 from claude_vm.runs import children
@@ -68,6 +75,24 @@ MOST = 65536
 LATE = "error: the detached run was not under way within {within:g} s of its start, and was ended with what it started"
 SILENT = "error: the detached run ended before it was under way ({how}), and said nothing"
 STOPPED = "aw: the detached run was ended before it was under way: Ctrl-C"
+NOT_STARTED = "aw: the detached run was not started: Ctrl-C"
+# §16.8
+AT_THE_SESSION_S_END = (
+    "aw: this computer ends a session's processes when the session ends (logind's KillUserProcesses), so this run"
+    " ends when you log out or this SSH session closes"
+)
+CGROUP = "/proc/self/cgroup"
+SESSION_SCOPE = re.compile(r"session-[^/]+\.scope")
+LOGIND = (
+    "busctl",
+    "get-property",
+    "org.freedesktop.login1",
+    "/org/freedesktop/login1",
+    "org.freedesktop.login1.Manager",
+    "KillUserProcesses",
+)
+ASKED_WITHIN = 5
+ANSWERS = {"b true": True, "b false": False}
 
 
 class _Started(Protocol):
@@ -84,17 +109,80 @@ class _Started(Protocol):
 
 # Whether this process is a detached run, which cli/dispatch.py's begin says once `--detached-run` was given.
 _RUNNING = False
+SERVER = "AGENT_WAREHOUSE_MCP_SERVER"
+_SERVER: str | None = None
+CODE = "AGENT_WAREHOUSE_MCP_CODE"
+_DESCRIPTOR = re.compile(r"[1-9][0-9]{0,5}")
+_HANDED: int | None = None
+UNHANDED = "the agents' server that started this run is gone, so no one could be given its code."
+
+
+class Unhanded(Exception):
+    """A line for the agents' server that its descriptor did not take whole: its reader is gone."""
+
+
+def handing(env: Mapping[str, str]) -> int | None:
+    """The descriptor env's CODE names, where its SERVER names an agents' server too: the write end of a pipe open in
+    this process, past the standard streams, by its number; else None."""
+    import fcntl
+    import stat
+
+    given = env.get(CODE, "")
+    if not (patterns.full("job_id", env.get(SERVER, "")) and _DESCRIPTOR.fullmatch(given) and int(given) > 2):
+        return None
+    try:
+        found, flags = os.fstat(int(given)), fcntl.fcntl(int(given), fcntl.F_GETFL)
+    except OSError:
+        return None
+    writes = flags & (os.O_WRONLY | os.O_RDWR) == os.O_WRONLY
+    return int(given) if stat.S_ISFIFO(found.st_mode) and writes else None
 
 
 def begin() -> None:
-    """This process is a detached run: runs.run makes its job detached and says when it is under way."""
-    global _RUNNING
+    """This process is a detached run: runs.run makes its job detached and says when it is under way. The agents'
+    server's ID, where SERVER gives one, and the descriptor it handed, where CODE names one (handing), are taken out of
+    the environment and kept for `starter` and `handed`, the descriptor closed to every child; a run a server started
+    names the program as the printer's own word, aw, in every line and its record's command."""
+    global _RUNNING, _SERVER, _HANDED
     _RUNNING = True
+    given = os.environ.pop(SERVER, None)
+    _SERVER = given if given is not None and patterns.full("job_id", given) else None
+    if _SERVER is not None:
+        # test: tests/unit/test_aw_detached.py::test_a_detached_run_ended_from_outside_says_so_in_words
+        printer.started_as(None)
+    _HANDED = handing({SERVER: _SERVER or "", CODE: os.environ.pop(CODE, "")})
+    if _HANDED is not None:
+        os.set_inheritable(_HANDED, False)
+        os.set_blocking(_HANDED, False)
+
+
+def handed() -> Callable[[str], None] | None:
+    """The writer of one line to the agents' server on the descriptor it handed this run (begin), or None where it
+    handed none: a line the descriptor does not take whole raises Unhanded."""
+    descriptor = _HANDED
+    if descriptor is None:
+        return None
+
+    def show(line: str) -> None:
+        view = memoryview(f"{line}\n".encode())
+        try:
+            while view:
+                view = view[os.write(descriptor, view) :]
+        except OSError:
+            raise Unhanded(UNHANDED) from None
+
+    return show
 
 
 def running() -> bool:
     """Whether this process is a detached run (begin)."""
     return _RUNNING
+
+
+def starter() -> dict[str, str]:
+    """A detached run's starter, as runs/job.py's record keeps it: the agents' server that named itself, else
+    detach."""
+    return {"kind": "detach"} if _SERVER is None else {"kind": "mcp", "server": _SERVER}
 
 
 def limit_of(minutes: object) -> float:
@@ -150,20 +238,30 @@ def detach(
     out: TextIO | None = None,
     err: TextIO | None = None,
 ) -> int:
-    """argv started as a detached run (children.start_detached), read until it says it is under way, within seconds:
-    then its job's ID and the lines that follow and stop it printed on out, and 0; each line it says before that said
-    again on err; a run that ended first, its status (1 where it said nothing and ended otherwise); none in time, the
-    run ended with its tree, said, and 1; a Ctrl-C meanwhile, the same, and 130."""
+    """argv started, once logind is asked (a Ctrl-C then starts nothing: 130), as a detached run handed the descriptor
+    handing finds in env, read until it says it is under way, within seconds: then its job's ID and the lines that
+    follow and stop it on out, and 0; each line it says before that said again on err; a run that ended first, its
+    status (1 where it said nothing and ended otherwise); none in time, the run ended with its tree, said, and 1; a
+    Ctrl-C meanwhile, the same, and 130."""
     said = sys.stdout if out is None else out
     told = sys.stderr if err is None else err
+    try:
+        # test: tests/unit/test_aw_detached.py::test_a_ctrl_c_while_logind_is_asked_starts_no_run_and_says_so
+        ending = at_the_session_s_end(sys.platform)
+    except KeyboardInterrupt:
+        _say(told, NOT_STARTED)
+        return EXITS["cancelled"]
+    handed_on = handing(env)
+    if handed_on is None:
+        env = {name: value for name, value in env.items() if name != CODE}
     reading, writing = os.pipe()
     try:
         try:
-            process = children.start_detached(argv, env, writing)
+            process = children.start_detached(argv, env, writing, pass_fds=() if handed_on is None else (handed_on,))
         finally:
             os.close(writing)
         try:
-            return _answered(process, reading, within, said, told)
+            return _answered(process, reading, within, said, told, ending)
         except KeyboardInterrupt:
             _end(process)
             _say(told, STOPPED)
@@ -172,7 +270,7 @@ def detach(
         os.close(reading)
 
 
-def _answered(process: _Started, reading: int, within: float, out: TextIO, err: TextIO) -> int:
+def _answered(process: _Started, reading: int, within: float, out: TextIO, err: TextIO, ending: str | None) -> int:
     import select
 
     end = time.monotonic() + within
@@ -199,6 +297,8 @@ def _answered(process: _Started, reading: int, within: float, out: TextIO, err: 
             job_id = _started(line)
             if job_id is not None:
                 _under_way_said(job_id, out)
+                if ending is not None:
+                    _say(err, ending)
                 return EXITS["done"]
             _say(err, _decoded(line))
             said = True
@@ -225,6 +325,52 @@ def _under_way_said(job_id: str, out: TextIO) -> None:
     print(job_id, file=out)
     print(printer.line("logs", {"job": job_id, "follow": True}, refused=False), file=out)
     print(printer.line("cancel", {"job": job_id}, refused=False), file=out, flush=True)
+
+
+def in_a_session_scope(cgroup: str) -> bool:
+    """Whether the text of /proc/self/cgroup puts this process in a session's scope: a line whose path ends in
+    session-<id>.scope, as logind names one."""
+    return any(SESSION_SCOPE.fullmatch(line.split(":", 2)[-1].rsplit("/", 1)[-1]) for line in cgroup.splitlines())
+
+
+def at_the_session_s_end(platform: str) -> str | None:
+    """The line --detach adds on Linux where logind ends a session's processes at its end (KillUserProcesses) and this
+    process is in a session's scope, which its run is then too; None where either is not so, logind does not answer,
+    or on another system."""
+    if not platform.startswith("linux"):
+        return None
+    try:
+        with open(CGROUP, encoding="utf-8", errors="replace") as found:
+            cgroup = found.read()
+    except OSError:
+        return None
+    if not in_a_session_scope(cgroup):
+        return None
+    return AT_THE_SESSION_S_END if ANSWERS.get(_logind().strip()) is True else None
+
+
+def _logind() -> str:
+    """logind's answer to whether it ends a session's processes at its end (busctl's `b true` or `b false`), "" where
+    it gives none within ASKED_WITHIN seconds; asked as a read no run starts (children.start_read), ended on any end
+    of the wait, a Ctrl-C's among them."""
+    import subprocess
+
+    from claude_vm import proc
+
+    try:
+        process = children.start_read(LOGIND, os.environ, "/")
+    except OSError:
+        return ""
+    with process:
+        try:
+            out, _ = process.communicate(timeout=ASKED_WITHIN)
+        except BaseException as error:
+            proc.end(process.pid)
+            process.wait()
+            if isinstance(error, subprocess.TimeoutExpired):
+                return ""
+            raise
+    return out.decode("ascii", "replace") if process.returncode == 0 else ""
 
 
 def _ended(process: _Started, *, said: bool, err: TextIO) -> int:
@@ -283,13 +429,16 @@ def under_way(job: Job) -> None:
             view = view[os.write(1, view) :]
     log = textlog.of(job)
     target = log.fd if log is not None else None
-    null = os.open(os.devnull, os.O_WRONLY) if target is None else None
+    null = None
+    if target is None:
+        target = null = os.open(os.devnull, os.O_WRONLY)
     try:
         for fd in (1, 2):
-            os.dup2(null if target is None else target, fd, inheritable=os.get_inheritable(fd))
+            os.dup2(target, fd, inheritable=os.get_inheritable(fd))
     finally:
         if null is not None:
             os.close(null)
     for stream in (sys.stdout, sys.stderr):
         with contextlib.suppress(Exception):
-            stream.reconfigure(line_buffering=True)
+            if isinstance(stream, io.TextIOWrapper):
+                stream.reconfigure(line_buffering=True)

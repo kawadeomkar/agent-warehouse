@@ -6,23 +6,25 @@ computer shares (`fleet/paths.py`'s `control_dir()`, `~/.ansible/cp`): short, as
 alone, outside every repository, and the one layer 1's Ansible child and the status probe use. It is given to
 `Connections`, made once a run, as an argument, so that a test gives one of its own, and held to its owner there: one
 `lstat` refuses a link, a directory of another account's, or one its group or others may write in, where anyone could
-put a socket at a machine's path before its master and be handed what is sent to it (`Unsafe`, with the `chmod` to
-run). A machine's socket is named by `checks.vm_control_name` from its identity, its address and its hop, so that a
-machine that reports a sibling's address never rides the sibling's master, on which no host key is checked again, and
-two hosts with one VM range never share one. Where its path would pass `route.SOCKET_MOST` bytes (a long home), the
-machine takes no shared connection (`runner.Target.shared`): each connection logs in alone, `ensure` opens nothing, and
-the run says so once (`notes`). So does a connection to the Proxmox host from such a home, whose socket is the hop's,
-too long as well; and the route through the host, one shared connection, is refused there (`LONG_HOP`).
+put a socket at a machine's path before its master and be handed what is sent to it (`Unsafe`, with the `chmod` to run).
+A machine's socket is named by `checks.vm_control_name` from its identity, its address and its road (the hop, a jump of
+its own, or none), so that a machine that reports a sibling's address never rides the sibling's master, on which no host
+key is checked again, and two hosts with one VM range, or two roads to one machine, never share one. Where its path
+would pass `route.SOCKET_MOST` bytes (a long home), the machine takes no shared connection (`runner.Target.shared`):
+each connection logs in alone, `ensure` opens nothing, and the run says so once (`notes`). So does a connection to the
+Proxmox host from such a home, whose socket is the hop's, too long as well; and the route through the host, one shared
+connection, is refused there (`LONG_HOP`).
 
 Three rules hold every master here. A machine's master is opened only by `ensure`, which starts it with
 `children.MASTER`, the one kind of child that carries no job's marker, in a session of its own: other runs may ride it
-after this one ends, and nothing that ends a run's children by its marker may end it. The hop's master is `route.py`'s:
-`ensure_hop` opens it with the engine's own environment, and so may any connection through the hop whose
-`ProxyCommand` finds none live - a bounded child, a first use, a forward - since that `ProxyCommand` carries
-`ControlMaster=auto`; such a master carries that child's job's marker. No run ever ends a master, the hop's or a
-machine's: it ends by itself, `PERSIST` after its last client, as today's do; two runs never ride one machine's master
-at once, since each holds that machine's lock (`runs/locks.py`). And `-O exit` is never sent, which would cut another
-run's sessions; `-O stop` only through `route.hop_stop`, for the hop.
+after this one ends, and nothing that ends a run's children by its marker may end it. The hop's master is `route.py`'s,
+opened by `ensure_hop`, and by `aw status` for its probes, with the engine's own environment: a machine's
+`ProxyCommand` carries `ControlMaster=no`, so where it finds none live it makes a connection of its own and never a
+master, which would carry its child's job's marker and a layer-1 child's mark, and be ended with them. No run ever ends
+a master, the hop's or a machine's, but that of a golden's build VM, which no other run reaches (`let_go`): it ends by
+itself, `PERSIST` after its last client, as today's do; two runs never
+ride one machine's master at once, since each holds that machine's lock (`runs/locks.py`). And `-O exit` is never sent,
+which would cut another run's sessions; `-O stop` only through `route.hop_stop`, for the hop.
 `ensure` never opens a master for a first use: its key is not filed yet, and a master opened then would carry later
 runs with no key checked; a first use is a connection of its own (`ControlPath=none`, the runner's). `first_use` makes
 a machine's Target one where the product's file holds no key for its identity, its scratch file fresh in the run's own
@@ -31,18 +33,20 @@ directory: what a changing verb's first connection to a machine calls, and `stat
 The route is `route.py`'s, called as it stands: `route` settles it by today's rule, `target_for` gives a machine the
 hop's `ProxyCommand` to its own address (`-W <address>:%p`) unless it brings a jump of its own, `held` asks the
 machine's own `ssh` which proxy it would take and refuses any other before anything connects, and `ensure_hop` makes
-sure of the hop's shared connection, the one place the hop's master is opened; `forward` makes the one forward of its
-own through the hop to a machine that takes it, which says whether the host forwards there (`route.hop_forward`). Those
-run `route.py`'s `ssh` children in a process group of their own (`process_group=0`), so that a terminal's first Ctrl-C,
-which the run takes as "finish the step", never kills one and has its silence read as an answer, and off the event loop
-(`asyncio.to_thread`), so that the run takes the Ctrl-C at once and its other tasks go on while one waits; `route`
-settles nothing where its `ssh -G` gave no answer (ended by a signal, out of its time, or exited with an error), and
-refuses the route through the host from a home so long that the hop's socket could not be bound; and every line the
-hop's own `ssh` is run with pins `ForwardX11=no` and `PermitLocalCommand=no` first (`route.hop_settings`' `pinned`), as
-the runner pins them for a machine. Nothing here ever dials a machine where the rule goes through the host. The engine
-settles its route once a run, and gives every machine its Target, through engine/routes.py alone: `target_for` marks
-each with the route it was given (`runner.Target.routed_as`) and what it was decided from (`routed_from`), and the
-runner connects to no machine's Target unmarked, nor to one changed since in what the route decided from.
+sure of the hop's shared connection, the one place the engine opens the hop's master (none where the route is direct);
+`forward` makes the one forward of its own through the hop to a machine that takes it, which says whether the host
+forwards there (`route.hop_forward`). Those run `route.py`'s `ssh` children in a process group of their own
+(`process_group=0`), so that a terminal's first Ctrl-C, which the run takes as "finish the step", never kills one and
+has its silence read as an answer, with every signal at its default and none blocked, as `children.start` starts a run's
+child, and off the event loop (`asyncio.to_thread`), so that the run takes the Ctrl-C at once and its other tasks go on
+while one waits; `route` settles nothing where its `ssh -G` gave no answer (ended by a signal, out of its time, or
+exited with an error), and refuses the route through the host from a home so long that the hop's socket could not be
+bound; and every line the hop's own `ssh` is run with pins `ForwardX11=no` and `PermitLocalCommand=no` first
+(`route.hop_settings`' `pinned`), as the runner pins them for a machine. Nothing here ever dials a machine where the
+rule goes through the host. The engine settles its route once a run, and gives every machine its Target, through
+engine/routes.py alone: `target_for` marks each with the route it was given (`runner.Target.routed_as`) and what it was
+decided from (`routed_from`), and the runner connects to no machine's Target unmarked, nor to one changed since in what
+the route decided from.
 
 Standard library only; asyncio is imported inside the coroutines that start a child.
 """
@@ -64,6 +68,9 @@ from claude_vm.runs import children, rundir
 from claude_vm.ssh import hostkeys, runner
 
 if TYPE_CHECKING:
+    from asyncio.subprocess import Process
+
+    from claude_vm.route import Verdict
     from claude_vm.runs.job import Job
 
 # How long a machine's master lives past its last client: today's, ansible.cfg's ControlPersist for a VM. The hop's is
@@ -104,8 +111,10 @@ LONG_HOP = (
     "VMs would be reached through {label}, on one shared connection whose socket, {socket}, would be longer than"
     " {most} bytes, the most a shared connection's socket may be"
 )
-# How route.py's children are started: in a process group of their own (Popen's process_group).
+# §16.6
 OWN_GROUP = 0
+# §16.6
+OWN_SIGNALS = children._default_signals
 
 
 def _owned(directory: Path) -> None:
@@ -142,6 +151,8 @@ def _login_said(settled: Mapping[str, object], said: str) -> str:
     computer's ssh_identity_file where route.py names an inventory's variable."""
     hop = settled["hop"]
     assert isinstance(hop, Mapping)
+    if route.unsigned(said):
+        return runner.NOT_SIGNED.format(at=hop["label"], why=said) + "."
     setting = settled.get("setting", "auto")
     tail = (
         " Where a VPN routes the VMs' network, or a jump of your own reaches them, set vm_ssh_route: direct: under"
@@ -160,13 +171,15 @@ def _login_said(settled: Mapping[str, object], said: str) -> str:
 @dataclasses.dataclass(frozen=True)
 class Master:
     """A master made sure of: `ok` where one answers at its socket, `opened` where this call opened it, and `said`,
-    why not, plain, where none answers. Where no master is used - a machine that takes no shared connection
-    (runner.Target.shared false: each of its connections logs in alone, as `notes` says), or the hop where the route is
-    direct - there is none to make sure of, and no Master: ensure and ensure_hop answer None."""
+    why not, plain, where none answers; `spoke`, with said, where the machine's sshd spoke all the same. Where no master
+    is used - a machine that takes no shared connection (runner.Target.shared false: each of its connections logs in
+    alone, as `notes` says), or the hop where the route is direct - there is none to make sure of, and no Master: ensure
+    and ensure_hop answer None."""
 
     ok: bool
     opened: bool
     said: str
+    spoke: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -191,7 +204,7 @@ def first_use(job: Job, target: runner.Target) -> runner.Target:
     directory (rundir.made), never by its address; target as it is where a key is filed. What a changing verb's first
     connection to a machine calls, and status, which takes no key, never. The caller files the key it took
     (hostkeys.taken, then hostkeys.file), and only then makes sure of the machine's master (ensure)."""
-    if not isinstance(target, runner.Target) or target.is_host or target.first_use:
+    if not isinstance(target, runner.Target) or target.is_host or target.first_use or target.known_hosts is None:
         raise runner.Refused("a first use is decided for a machine's Target that checks the product's known-hosts file")
     if hostkeys.kept(target.known_hosts, str(target.identity)):
         return target
@@ -200,6 +213,22 @@ def first_use(job: Job, target: runner.Target) -> runner.Target:
         raise runner.Refused(f"job {job.id} has no run directory, where a first use's scratch file goes: rundir.make")
     scratch = hostkeys.fresh(directory, str(target.identity))
     return dataclasses.replace(target, known_hosts=scratch, first_use=True)
+
+
+def checked(first: runner.Target) -> runner.Target:
+    """first, a first use's Target whose key was taken, as later connections reach it: that key checked strictly in the
+    same scratch file. For a machine that is nobody's, a golden's build VM, whose key is never filed."""
+    return dataclasses.replace(first, first_use=False)
+
+
+def riding(target: runner.Target) -> runner.Target:
+    """target reached over its shared connection alone, which the caller made sure of (ensure): never by a login."""
+    return dataclasses.replace(target, rides=True)
+
+
+def _signs(options: list[str]) -> list[str]:
+    """options at route.SIGNS, the level at which ssh says it asks the person's agent."""
+    return [f"LogLevel={route.SIGNS}" if word == "LogLevel=ERROR" else word for word in options]
 
 
 def _read(stream: IO[bytes]) -> str:
@@ -219,6 +248,23 @@ def _shown(lines: str) -> str:
     if shown.get("proxycommand", "none").lower() != "none":
         return f"ProxyCommand {shown['proxycommand']}"
     return ""
+
+
+async def _watched(process: Process, limit: float, until: str, errors: IO[bytes]) -> bool:
+    """Whether process was still running at limit seconds, or once errors held until: waited for till then. A loop of
+    its own, never in Connections._child's try, whose back edge CPython 3.13 leaves outside the exception table: a
+    raise there would leave the ssh running (tests/unit/test_aw_back_edges.py)."""
+    import asyncio
+
+    loop = asyncio.get_running_loop()
+    end = loop.time() + limit
+    while process.returncode is None:
+        left = end - loop.time()
+        if left <= 0 or (until and until in _read(errors)):
+            return True
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(process.wait(), min(POLL, left))
+    return False
 
 
 class Connections:
@@ -252,7 +298,7 @@ class Connections:
 
     # ------------------------------------------------------------ the route ----
 
-    async def route(self, setting: str, host: runner.Target, *, jump: str = "", name: str = "") -> dict:
+    async def route(self, setting: str, host: runner.Target, *, jump: str = "", name: str = "") -> dict[str, object]:
         """The run's route to host's machines, `{route, setting, hop, policy, addresses}` as route.py's callers keep
         it: route.hop_settings of the Proxmox host's own Target - its account, or the account `jump` (vm_ssh_jump)
         names, its port, key and ssh, its socket in the shared directory, labelled with the host's `name` - and
@@ -273,9 +319,17 @@ class Connections:
             raise runner.Refused(f"vm_ssh_route is one of {', '.join(route.ROUTES)}, not {setting!r}")
         return await asyncio.to_thread(self._settle, setting, host, jump, name)
 
-    def _settle(self, setting: str, host: runner.Target, jump: str, name: str) -> dict:
+    def _settle(self, setting: str, host: runner.Target, jump: str, name: str) -> dict[str, object]:
         # The hop's host key is the Proxmox host's own, taken at first use into the person's own known_hosts.
-        none = {"route": "direct", "setting": setting, "hop": {}, "policy": runner._policy(host), "addresses": []}
+        no_hop: dict[str, object] = {}
+        no_addresses: list[str] = []
+        none: dict[str, object] = {
+            "route": "direct",
+            "setting": setting,
+            "hop": no_hop,
+            "policy": runner._policy(host),
+            "addresses": no_addresses,
+        }
         if setting == "direct":
             return none
         try:
@@ -296,7 +350,9 @@ class Connections:
             if setting == "auto" and route.route_rule("auto", route.addresses_of(host.address)) == "direct":
                 return none
             raise
-        settled = route.route_settle(setting, hop, process_group=OWN_GROUP, signalled_settles=False)
+        settled = route.route_settle(
+            setting, hop, process_group=OWN_GROUP, preexec_fn=OWN_SIGNALS, signalled_settles=False
+        )
         if settled["route"] != "host":
             return {**none, "addresses": settled["addresses"]}
         if not route.socket_fits(hop["socket"]):
@@ -314,9 +370,10 @@ class Connections:
         and off the loop: `-O check` first, a dead socket file removed, the open of its master or nothing. Unusable,
         with route.login_said's sentence in the new engine's names, where it cannot be made: the run stops, and nothing
         dials a machine. None where the route is direct: no master is used, and none is made sure of. The one place
-        the hop's master is opened, so only where the route goes through the host. route.py
-        starts the hop's ssh with this process's own environment, which carries no job's marker: a run marks only its
-        children (children.start); while its open runs a run remembers nothing of its tree (children.opening)."""
+        a run opens the hop's master, only where the route goes through the host: a machine's ProxyCommand opens none
+        (route.hop_argv). route.py starts the hop's ssh with this process's own environment, which carries no job's
+        marker: a run marks only its children (children.start); while its open runs a run remembers nothing of its tree
+        (children.opening)."""
         import asyncio
 
         if not isinstance(settled, Mapping) or settled.get("route") not in route.ROUTES:
@@ -326,7 +383,15 @@ class Connections:
         hop = settled["hop"]
         if not isinstance(hop, Mapping) or os.path.dirname(str(hop.get("socket"))) != str(self.control_dir):
             raise runner.Refused(f"the hop's socket lives in the run's one control directory, {self.control_dir}")
-        held = await asyncio.to_thread(route.hop_held, dict(hop), str(settled["policy"]), process_group=OWN_GROUP)
+        held = await asyncio.to_thread(
+            route.hop_held,
+            dict(hop),
+            str(settled["policy"]),
+            {"open": runner.OPEN},
+            process_group=OWN_GROUP,
+            preexec_fn=OWN_SIGNALS,
+            signs=True,
+        )
         if not held["ok"]:
             raise Unusable(_login_said(settled, held["said"]))
         return Master(ok=True, opened=bool(held["opened"]), said="")
@@ -341,9 +406,11 @@ class Connections:
         hop = settled["hop"]
         if not isinstance(hop, Mapping) or os.path.dirname(str(hop.get("socket"))) != str(self.control_dir):
             raise runner.Refused(f"the hop's socket lives in the run's one control directory, {self.control_dir}")
-        return await asyncio.to_thread(route.hop_stop, dict(hop), str(settled["policy"]), process_group=OWN_GROUP)
+        return await asyncio.to_thread(
+            route.hop_stop, dict(hop), str(settled["policy"]), process_group=OWN_GROUP, preexec_fn=OWN_SIGNALS
+        )
 
-    async def forward(self, target: runner.Target, settled: Mapping[str, object]) -> dict:
+    async def forward(self, target: runner.Target, settled: Mapping[str, object]) -> Verdict:
         """One forward of its own through the hop to target's address at its port, as route.hop_forward makes it - a
         connection of its own (ControlPath=none), its standard input closed, at LogLevel=VERBOSE, under its hard limit -
         its ssh in a process group of its own and off the loop: what it says of the hop (route.forward_verdict's
@@ -367,6 +434,7 @@ class Connections:
             str(settled["policy"]),
             port=target.port,
             process_group=OWN_GROUP,
+            preexec_fn=OWN_SIGNALS,
         )
 
     # ------------------------------------------------------------ a machine's target ----
@@ -450,7 +518,9 @@ class Connections:
             return
         takes_hop = target.hop is not None
         words = [*runner.options(target), "-l", target.account, "-p", str(target.port), "--"]
-        shown = await asyncio.to_thread(route.ssh_shown, target.ssh, words, target.address, process_group=OWN_GROUP)
+        shown = await asyncio.to_thread(
+            route.ssh_shown, target.ssh, words, target.address, process_group=OWN_GROUP, preexec_fn=OWN_SIGNALS
+        )
         why = route.vm_route_refusal(dict(settled), target.address, takes_hop, shown)
         if why and shown["ok"] and not takes_hop and self._configured.get(self._key(target)):
             # The jump is the person's own configuration's, which the line does not name and so cannot outrank.
@@ -465,10 +535,10 @@ class Connections:
 
     # ------------------------------------------------------------ a machine's master ----
 
-    async def ensure(self, job: Job, target: runner.Target) -> Master | None:
+    async def ensure(self, job: Job, target: runner.Target, persist: str = PERSIST) -> Master | None:
         """target's master made sure of before anything rides it: `-O check` on its socket; where nothing answers, a
-        socket file that nothing listens at removed, and the master opened - `ControlMaster=yes`, `ControlPersist`,
-        `-N` and the rest of the runner's options - in a session of its own and without the job's marker
+        socket file that nothing listens at removed, and the master opened - `ControlMaster=yes`, `ControlPersist`
+        (persist), `-N` and the rest of the runner's options - in a session of its own and without the job's marker
         (`children.MASTER`), once, and checked once more. Never for a first use, whose key is not filed yet: a master
         opened then would carry later runs with no key checked. A machine through the hop rides the hop's master, made
         sure of first (ensure_hop). Nothing here ends a master. A machine that takes no shared connection
@@ -502,20 +572,54 @@ class Connections:
                 pass
             except OSError as error:
                 return Master(False, False, f"{socket}: {error.strerror or error}")
-        options = runner.options(target)
+        options = _signs(runner.options(target))
         at = options.index("ControlMaster=no")
-        options[at : at + 1] = ["ControlMaster=yes", "-o", f"ControlPersist={PERSIST}"]
-        opened = await self._child(
-            job, [target.ssh, *options, "-N", *place], route.LIMITS["open"], master=True, until=ALREADY
-        )
+        options[at : at + 1] = ["ControlMaster=yes", "-o", f"ControlPersist={persist}"]
+        opened = await self._child(job, [target.ssh, *options, "-N", *place], runner.OPEN, master=True, until=ALREADY)
         if (await self._child(job, check, route.LIMITS["check"])).status == 0:
             return Master(True, opened.status == 0, "")
         said = (
-            opened.said
-            or (f"no answer within {route.LIMITS['open']} s" if opened.killed else "")
+            route.login_words(opened.said, opened.killed, runner.OPEN)
+            or (f"no answer within {runner.OPEN:g} s" if opened.killed else "")
             or f"no connection answered at {socket} after ssh made one there (it exited {opened.status})"
         )
-        return Master(False, False, said)
+        return Master(False, False, said, route.spoke(opened.said))
+
+    async def let_go(self, job: Job, target: runner.Target) -> None:
+        """The master of a machine that is nobody's, a golden's build VM, ended once its last session is (`-O stop`),
+        and its socket removed: never any other machine's, whose master a later run rides."""
+        self._own(target)
+        if not target.shared:
+            return
+        place = ["-l", target.account, "-p", str(target.port), "--", target.address]
+        try:
+            await self._child(job, [target.ssh, *runner.options(target), "-O", "stop", *place], route.LIMITS["stop"])
+        finally:
+            socket_path(target).unlink(missing_ok=True)
+
+    async def jumped(self, job: Job, target: runner.Target) -> bool:
+        """Whether target, which takes no hop, brings a jump of the person's own, whatever the route; True where ssh
+        could not say."""
+        try:
+            return bool(route.ssh_jump(runner.given_words(target)) or await self._configured_jump(job, target))
+        except runner.Refused:
+            return True
+
+    async def take(self, job: Job, target: runner.Target, alone: bool = False) -> Master:
+        """The one login of a first use, or of a machine that takes no shared connection (ensure's None), or of any,
+        alone, to hear its jump's words, which a master's open hides: `true` run on a connection of its own within
+        runner.OPEN; ok where it ran, else said, why not. No master is opened."""
+        self._own(target)
+        if target.shared and not target.first_use and not alone:
+            raise runner.Refused("a machine that takes a shared connection logs in by its master's open (ensure)")
+        command = shlex.join(runner.bounded(["true"], runner.OPEN))
+        place = ["-l", target.account, "-p", str(target.port), "--", target.address]
+        ended = await self._child(job, [target.ssh, *_signs(runner.options(target)), *place, command], runner.OPEN)
+        if ended.status == 0:
+            return Master(True, False, "")
+        said = route.login_words(ended.said, ended.killed, runner.OPEN)
+        timed_out = f"no answer within {runner.OPEN:g} s" if ended.killed else "it did not answer"
+        return Master(False, False, said or timed_out, route.spoke(ended.said))
 
     async def _child(self, job: Job, argv: list[str], limit: float, *, master: bool = False, until: str = "") -> _Ended:
         """argv run as a child of job's run under a hard limit: an ssh of the runner's kind in a group of its own, or,
@@ -531,15 +635,7 @@ class Connections:
             process = await children.start(job, argv, own, self.env, asyncio.subprocess.DEVNULL, out, errors, kind)
             killed = False
             try:
-                loop = asyncio.get_running_loop()
-                end = loop.time() + limit
-                while process.returncode is None:
-                    left = end - loop.time()
-                    if left <= 0 or (until and until in _read(errors)):
-                        killed = True
-                        break
-                    with contextlib.suppress(TimeoutError):
-                        await asyncio.wait_for(process.wait(), min(POLL, left))
+                killed = await _watched(process, limit, until, errors)
             finally:
                 runner._kill(process)
                 await process.wait()

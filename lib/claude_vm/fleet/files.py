@@ -11,14 +11,14 @@ the folder asked for is, since it was not there to be chosen.
 
 `sweep(path)` takes out the scratch files `store.replace` left beside path where a write was killed between its
 scratch file and its rename, which nothing else would remove and which would travel with `fleet/`: its caller holds
-`store.locked(path)`, so that no write under way loses its scratch file.
+path's short lock (runs/locks.py's `short`), so that no write under way loses its scratch file.
 
 `write(path, text)` writes a file of the fleet's whole: its folder made by `folder`, then `store.replace`, which
 writes beside it, flushes and renames, so a reader finds the old file or the new one and never a part, a new file at
 `paths.FILE_MODE` (0600). A file that is there keeps its mode, and through a link the file it names is the one
 replaced, as `store.replace` does for today's settings: a file is one a person may keep elsewhere on purpose, a folder
-is everything beneath it. A caller that reads the file and writes it from what it read holds `store.locked` across
-both.
+is everything beneath it. A caller that reads the file and writes it from what it read holds the file's short lock
+(`locks.short`) across both.
 
 Every writer of a fleet's folders uses this module: `record.py`'s `fleet.json`, `sealed.py`'s `vault.age`,
 `overrides.py`'s folders of the overrides, `hosts.py`'s folders of a host, and `runs/job.py`'s and `runs/locks.py`'s
@@ -55,11 +55,11 @@ def _held(where: Path) -> None:
         raise Unsafe(f"error: {said} is not a folder, where a folder of the fleet's goes: nothing is written there")
 
 
-def folder(path: str | os.PathLike) -> Path:
+def folder(path: str | os.PathLike[str]) -> Path:
     """path as a folder of the fleet's, made where it is missing: it and each missing folder above it at DIR_MODE,
     from the top down. One that is there is held to be a folder itself, never a link (`Unsafe`), and keeps its mode.
-    Returns path, made absolute."""
-    where = Path(os.path.abspath(path))
+    Returns path, made absolute, its `..` read as the kernel reads it (after a link, the link's target's parent)."""
+    where = Path(path).absolute()
     missing: list[Path] = []
     here = where
     while True:
@@ -102,9 +102,9 @@ SCRATCH = ".{name}.*.tmp"
 MADE_BY_MKSTEMP = "[a-z0-9_]{8}"
 
 
-def sweep(path: str | os.PathLike) -> list[str]:
+def sweep(path: str | os.PathLike[str]) -> list[str]:
     """Take out each scratch file store.replace left beside path, where a write was killed before its rename; the
-    caller holds store.locked(path). Returns their names. Only a regular file of the name mkstemp gives a scratch is
+    caller holds path's short lock. Returns their names. Only a regular file of the name mkstemp gives a scratch is
     taken out; a scratch stays until the file's next write."""
     where = Path(os.path.abspath(path))
     made = re.compile(rf"\.{re.escape(where.name)}\.{MADE_BY_MKSTEMP}\.tmp")
@@ -121,7 +121,7 @@ def sweep(path: str | os.PathLike) -> list[str]:
     return taken
 
 
-def write(path: str | os.PathLike, text: str) -> None:
+def write(path: str | os.PathLike[str], text: str) -> None:
     """path written whole with text: its folder made by `folder`, then replaced as `store.replace` replaces a file, a
     new one at FILE_MODE and one that is there keeping its mode."""
     where = Path(os.path.abspath(path))

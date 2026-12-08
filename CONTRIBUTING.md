@@ -46,7 +46,7 @@ names, never reads your terminal, and fails its test if it calls a browser opene
 machine's `tailscale`, `gh` or `claude`.
 
 The new engine's tests, `tests/unit/test_aw_*.py`, share `tests/unit/aw_kit.py` the same way, and `just test engine`
-runs them alone, in seconds: the `home` fixture for the test's own home, and `run_aw` or `aw_at_a_terminal` for
+runs them alone, in about a quarter of an hour: the `home` fixture for the test's own home, and `run_aw` or `aw_at_a_terminal` for
 `tools/aw`, whose run also fails its test if it calls this machine's `ssh`, `ansible-playbook` or login keychain.
 `tests/unit/test_aw_guards.py` refuses a test that runs `tools/aw` any other way. The test's own process is guarded too,
 whatever its `monkeypatch` undoes: never set `PATH` there, and put a stand-in of your own first with
@@ -105,6 +105,10 @@ In the new engine a secret is a `Secret` (`lib/claude_vm/secret.py`), shown only
   most. Any other comment is prose, held to `tests/unit/comments.json`'s count, which only goes down; a workaround's
   comment is refused everywhere. [Comments](docs/development/comments.md) has the kinds and where each content goes;
   `just lint comments` runs the check.
+- **The new engine's code is typed**: `just lint types` holds it to Pyrefly's strict preset, configured in
+  `pyproject.toml`'s `[tool.pyrefly]`. A new file passes from its first commit; a file of the exemption list there
+  leaves it, and `EXEMPT` in `tests/unit/test_aw_types.py`, in the change that makes it pass, and none joins it
+  ([Toolchain](docs/architecture/toolchain.md)).
 - **Idempotence** is not optional. A task that reports `changed` on a second run will fail CI.
 - **A pattern that holds a value to a shape ends at the end of the text**: `\Z`, or Python's `fullmatch`, never `$`,
   which also matches just before a newline that ends the text, so `'^[a-z]+$'` takes `"web\n"`. Ansible's `match`,

@@ -21,7 +21,9 @@ a VM that is no template; a record still in its first form, which names no UUID 
 its own job, which the record names, and its own clone's task (`job`, `clone`: never read from the record judged),
 which writes the rest; a member whose configuration or record the token may not read, or that cannot be read; two
 members with one UUID, both (a restore without `unique` keeps its source's); and a template, which is never a target. A
-changing read gives each target it returns its Owned (`Target.owned`); a read that changes nothing gives none.
+changing read gives each target it returns its Owned (`Target.owned`); a read that changes nothing gives none. A
+golden image's build (card E18) judges a target by pve/ownership.py's other roads, through `built`, `building` and
+`aged` here, each of what its read read, as `owned` judges.
 
 **Names.** `requested(host, names, create=..., change=...)` holds each name before Proxmox is asked anything: today's
 pattern of a VM's name, and for a deploy that would create, the name Proxmox takes for a VM (pve/client.py's VM_NAME);
@@ -44,8 +46,10 @@ other host of the fleet whether a VM of each name no alias places is its own, re
 sentence, and saying and passing a host that does not answer.
 
 **State and address.** Whether a VM runs is read from the VM's own endpoint (`current`), never a listing's status, the
-cluster's or a pool's, which lags what a run itself just changed by up to ten seconds. A VM's address is taken from its
-guest agent alone, on its own network card (the MAC of `proxmox_nic`), through pve/agent.py's `address` (today's
+cluster's or a pool's, which lags what a run itself just changed by up to ten seconds; where that read is refused or
+fails, the VM reads as not running, with the sentence that says so (`Target.state_unread`), which a reader says in place
+of "stopped" (`Target.runs_unread`, with why a member's configuration was not read). A VM's address is taken from
+its guest agent alone, on its own network card (the MAC of `proxmox_nic`), through pve/agent.py's `address` (today's
 `checks.guest_ipv4`): one IPv4 address `ipaddress` parses, never 0.0.0.0, multicast or reserved. A VM whose address
 another running member the fleet owns reports too is left without one, and said: in a read, among every such member of
 the pool, the targets asked or not, so that a VM asked alone is never given its sibling's address; and in `address`, the
@@ -53,6 +57,10 @@ road for one VM a run just started, `Shared`. A token Proxmox refuses the agent'
 ends the read at once; anything else one VM's agent says leaves that VM without an address.
 
 `count_made_by_agent(host)` counts the members the fleet owns whose record says an agent's run made them (card I's cap).
+
+`elsewhere(host)` lists each other host of the fleet's pool once, with that host's own token, and gives its VMs the
+listing does not call stopped, and each host it could not read with why (GitHub's count, card G12d): a listing alone,
+judging no ownership.
 
 Every refusal is `Refused`, one sentence with no "error: " before it, which never says the token or a secret. Blocking,
 as the client is: a workflow calls these in a thread. Standard library, fleet/, pve/, schema/, vendors/transport.py,
@@ -62,16 +70,18 @@ engine/record.py and today's checks.py, hosts/ and text.py at import.
 from __future__ import annotations
 
 import dataclasses
+import math
+import time
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from .. import checks
 from ..fleet import hosts, mark, overrides, paths, sealed, vaultkey
 from ..fleet.opened import LOCALHOST, Host, Refused, client_for, connect, sentence
 from ..hosts import model
-from ..pve import agent, ownership
+from ..pve import agent, answers, ownership
 from ..pve.answers import Malformed, Pool, ProxmoxError, Resource, Task, VmConfig
-from ..pve.client import VM_NAME, Denied, NoAgent, NotRunning, Proxmox
+from ..pve.client import DEADLINES, VM_NAME, Denied, NoAgent, NotRunning, Proxmox
 from ..pve.client import Refused as Answered
 from ..pve.ownership import IDENTITY, KIND, Owned
 from ..schema.patterns import PATTERNS, full
@@ -79,13 +89,15 @@ from ..schema.printer import said
 from ..schema.words import Line
 from ..text import one_line
 from ..vendors.transport import TimedOut, TransportError, Unreachable
-from . import record
+from . import fleet_keys, record
 
 __all__ = [
     "IDENTITY",
     "KIND",
     "LOCALHOST",
+    "Elsewhere",
     "Host",
+    "Lost",
     "Missing",
     "NotOwned",
     "Owned",
@@ -94,8 +106,14 @@ __all__ = [
     "Shared",
     "Target",
     "address",
+    "aged",
+    "building",
+    "built",
     "connect",
     "count_made_by_agent",
+    "elsewhere",
+    "forks",
+    "lost_clones",
     "members",
     "open_for_run",
     "owned",
@@ -149,12 +167,14 @@ class Target:
     """A machine a run reads: a Proxmox VM (kind vm), its name, its identity (agent-warehouse-<its SMBIOS UUID>, ""
     where its configuration gives none), the host's name, its node and VMID, the account a run logs in as (vm_user), its
     address ("" for none: stopped, not answering, or one another member reports too), its record (None for none), and
-    whether it runs, from its own endpoint. Beside them, what refusal() reads: whether it is a template; why its
-    configuration or record could not be read ("" where they were); the VMIDs of the other members that carry its UUID;
-    the MAC of its own network card, which its address is read on; the address another member reported too; and the
-    digest of the configuration it was read from. It is for reading: a change is made on its Owned, which a changing
-    read gives it (owned, None in any other read) and owned() alone makes, from the Member its read made (member, which
-    no constructor takes and dataclasses.replace leaves None: see the module's docstring)."""
+    whether it runs, from its own endpoint (state_unread: why not, where that could not be read). Beside them, what
+    refusal() reads: whether it is a template; why its configuration or record could not be read ("" where they were);
+    the VMIDs of the other members that carry its UUID; the MAC of its own network card, which its address is read on;
+    the address another member reported too; the digest of the configuration it was read from; and its sizes as the
+    pool's listing gives them (maxcpu, maxmem, maxdisk; None where it gives none). It is for reading: a change is made
+    on its Owned, which a changing read gives it (owned, None in any other read) and owned() makes (built() and aged()
+    an image's), from the Member its read made (member, which no constructor takes and dataclasses.replace leaves None:
+    see the module's docstring)."""
 
     kind: str
     name: str
@@ -172,6 +192,10 @@ class Target:
     mac: str = ""
     shared: str = ""
     digest: str = ""
+    maxcpu: int | None = None
+    maxmem: int | None = None
+    maxdisk: int | None = None
+    state_unread: str = ""
     owned: Owned | None = None
     member: ownership.Member | None = dataclasses.field(default=None, init=False, repr=False, compare=False)
 
@@ -180,18 +204,111 @@ class Target:
         """The target as a sentence names it: its name and VMID."""
         return f"{self.name} (VMID {self.vmid})" if self.name else f"the VM with no name (VMID {self.vmid})"
 
+    @property
+    def runs_unread(self) -> str:
+        """Why whether it runs is not known: its state's sentence, or why its configuration was not read (no digest);
+        "" where its read says whether it runs."""
+        return self.state_unread or ("" if self.digest else self.unread)
+
 
 @dataclasses.dataclass(frozen=True)
 class Requested:
     """What requested found: the targets, in the pool's order, each with its Owned where the read was a changing one;
     the names a deploy would create, which no member carries; every line said and passed (a member left out and why, an
     address two report, a host that did not answer, the outside not looked at), in order; and whether a VM of each name
-    to create was looked for outside the pool."""
+    to create was looked for outside the pool; the name of every member of the pool the read listed (names); and each
+    member a read with no names left out, with the line that says why (left)."""
 
     targets: tuple[Target, ...]
     new: tuple[str, ...] = ()
     said: tuple[str, ...] = ()
     outside: bool = True
+    names: tuple[str, ...] = ()
+    lost: tuple[Lost, ...] = ()
+    left: tuple[tuple[Target, str], ...] = ()
+
+
+@dataclasses.dataclass(frozen=True)
+class Lost:
+    """A clone a job of this computer's that no longer runs recorded before it sent it (runs/job.py's `cloning`): the
+    job's ID, the VM's name, its node and VMID, the clone's UPID ("" where its call never answered), when it was
+    recorded, the job's state (ENDED) and the source's VMID; task, the clone's Task as that record keeps it, which owns
+    the first form it left where the job is lost (owned(), §16.4)."""
+
+    job: str
+    name: str
+    node: str
+    vmid: int
+    upid: str
+    at: float
+    state: str = "lost"
+    source: int = 0
+
+    @property
+    def task(self) -> Task:
+        return Task(self.node, self.upid, "clone", self.vmid)
+
+
+ENDED = ("lost", "failed", "cancelled")  # §16.4
+SKEW = 60.0  # §16.4
+
+
+def _a_vmid(value: object) -> int | None:
+    """value where it is a VMID Proxmox gives, else None."""
+    if isinstance(value, int) and not isinstance(value, bool) and answers.LEAST_VMID <= value <= answers.MOST_VMID:
+        return value
+    return None
+
+
+def _lost(job: str, name: str, entry: object, state: str = "lost") -> Lost | None:
+    """The Lost a job record's `cloning` entry for name is, None for one of no clone's form, its time among them: not
+    a finite number, or later than SKEW past now."""
+    if not isinstance(entry, Mapping):
+        return None
+    node, upid, at = (entry.get(key) for key in ("node", "upid", "at"))
+    vmid, source = _a_vmid(entry.get("vmid")), _a_vmid(entry.get("source"))
+    if vmid is None or source is None:
+        return None
+    if not isinstance(node, str) or not checks.proxmox_name(node, "node"):
+        return None
+    if not isinstance(upid, str) or (upid and not answers.UPID.fullmatch(upid)):
+        return None
+    if isinstance(at, bool) or not isinstance(at, (int, float)) or not math.isfinite(at) or at > time.time() + SKEW:
+        return None
+    return Lost(job, name, node, vmid, upid, float(at), state, source)
+
+
+def lost_clones(host: Host, names: Sequence[str]) -> tuple[Lost, ...]:
+    """Each clone of a name of names that a job of this computer's against host recorded before it sent it, where that
+    job no longer runs (ENDED: lost, its process gone with no end written, or ended failed or cancelled), newest job
+    first: what a clone in flight, or one a lost run left in its first form, is told by, where nothing on Proxmox tells
+    it from no VM (§16.4). Refused where this computer's jobs cannot be read."""
+    from ..runs import job as jobs
+
+    found: list[Lost] = []
+    try:
+        for each in jobs.listed(paths.jobs_dir(host.home)):
+            state = jobs.state(each)
+            if state not in ENDED:
+                continue
+            kept = each.read()
+            entries = kept.get("cloning")
+            if kept.get("host") != host.name or not isinstance(entries, Mapping):
+                continue
+            found += [lost for name in names if (lost := _lost(each.id, name, entries.get(name), state)) is not None]
+    except OSError as error:
+        raise Refused(f"this computer's jobs could not be read, so no lost run's clone is known ({error})") from None
+    return tuple(found)
+
+
+def _adopted(target: Target, lost: Sequence[Lost]) -> Owned:
+    """owned(target), or where it is a lost job's clone left in its first form, owned by that job and its clone as its
+    record keeps them (§16.4): NotOwned as owned() says it. A job that ended failed or cancelled adopts nothing."""
+    for each in lost:
+        if each.state == "lost" and (each.name, each.node, each.vmid) == (target.name, target.node, target.vmid):
+            if not refusal(target, each.job, each.task):
+                return owned(target, job=each.job, clone=each.task)
+    return owned(target)
 
 
 # ------------------------------------------------------------------------------------------ the one check ----
@@ -238,48 +355,109 @@ def owned(target: Target, *, job: str = "", clone: Task | None = None, unrecorde
         raise NotOwned(refused.sentence) from None
 
 
-def open_for_run(home: paths.Home, reached: hosts.Reached, words: Sequence[str], environ: Mapping[str, str]) -> Host:
-    """The host a run is against, opened with the vault opened once: each of the run's --set values (words) held to
-    every secret the vault holds, none of which the run's record may keep, before the settings are resolved with them
-    (deploy's and destroy's way: cards G3 and G5). Refused as connect() is, and overrides', sealed's and paths' own."""
+def built(target: Target, *, job: str, clone: Task) -> Owned:
+    """The Owned the run's own build VM is written, stopped or deleted through: pve/ownership.py's built, of what
+    target's read read; NotOwned, saying why; TypeError for a target no read made."""
+    try:
+        return ownership.built(_read(target), job=job, clone=clone)
+    except ownership.NotOwned as refused:
+        raise NotOwned(refused.sentence) from None
+
+
+def building(target: Target, *, job: str, clone: Task) -> ownership.Building:
+    """The Building the run's own build VM is made a template on: pve/ownership.py's building, of what target's read
+    read; NotOwned, saying why; TypeError for a target no read made."""
+    try:
+        return ownership.building(_read(target), job=job, clone=clone)
+    except ownership.NotOwned as refused:
+        raise NotOwned(refused.sentence) from None
+
+
+def aged(target: Target) -> Owned:
+    """The Owned an image of this engine's is deleted through by its age: pve/ownership.py's aged, of what target's
+    read read; NotOwned, saying why; TypeError for a target no read made."""
+    try:
+        return ownership.aged(_read(target))
+    except ownership.NotOwned as refused:
+        raise NotOwned(refused.sentence) from None
+
+
+def forks(host: Host) -> int:
+    """How many machines a run over several works on at once on host: the setting run_forks (runs/fleet_run.py)."""
+    most = host.values["run_forks"].value
+    assert isinstance(most, int)
+    return most
+
+
+def open_for_run(
+    home: paths.Home,
+    reached: hosts.Reached,
+    words: Sequence[str],
+    environ: Mapping[str, str],
+    *,
+    aside: vaultkey.Aside,
+) -> Host:
+    """The host a run is against, opened with the vault opened once, aside() (the run's live view's) around a key's
+    command at the terminal: each of the run's --set values (words) held to every secret the vault holds, none of which
+    the run's record may keep, before the settings are resolved with them (cards G3 and G5). Refused as connect() is,
+    and overrides', sealed's and paths' own."""
     name = reached.host.name
     first = overrides.run_values(words, secrets=(), environ=environ)
     values = overrides.resolve(home, name, first, environ=environ)
-    key = vaultkey.open(
-        home, key_file=values["vault_key_file"].value, key_command=values["vault_key_command"].value, environ=environ
-    )
+    key_file, key_command = overrides.vault_key(values)
+    key = vaultkey.open(home, key_file=key_file, key_command=key_command, environ=environ, aside=aside)
     vault = sealed.read(home, key) or {}
     run = overrides.run_values(words, secrets=tuple(vault.values()), environ=environ)
     values = overrides.resolve(home, name, run, environ=environ)
-    return connect(home, reached, values, environ=environ, vault=vault)
+    return connect(home, reached, values, environ=environ, vault=vault, vault_key=key)
+
+
+def key_ready(
+    home: paths.Home, values: Mapping[str, overrides.Value], environ: Mapping[str, str]
+) -> Callable[[], str | None]:
+    """What a detached run checks before its job is made (runs.Draft's ready): the sentence the vault's key's place or
+    mode is refused with (vaultkey.usable), its command never run, else None."""
+
+    def ready() -> str | None:
+        try:
+            key_file, key_command = overrides.vault_key(values)
+            vaultkey.usable(home, key_file=key_file, key_command=key_command, environ=environ)
+        except (overrides.Refused, vaultkey.Refused, paths.Refused) as error:
+            return f"error: {one_line(str(error), None).removeprefix('error: ')}"
+        return None
+
+    return ready
 
 
 # ----------------------------------------------------------------------------------------- the members ----
 
 
 def _pool(host: Host) -> Pool:
-    """The host's pool, with its comment and its members: Refused where Proxmox refuses the token for it, it is not
-    there, or the host does not answer."""
+    """The host's pool, with its comment and its members: Refused where Proxmox does not take the token, the pool is
+    not there, or the host does not answer."""
     try:
         return host.client.pool(host.pool)
     except Denied as error:
         raise Refused(
-            f"{error}: the token cannot read the pool {host.pool} on {host.name}, where the fleet's VMs are, so"
-            " nothing was read. Check the token's grant on the pool"
+            f"{error}: the token was not taken for the pool {host.pool} on {host.name}, where the fleet's VMs are,"
+            " so nothing was read. Check the token's secret, its expiry and its user's"
         ) from None
     except (ProxmoxError, TransportError) as error:
         raise Refused(f"the pool {host.pool} on {host.name} could not be read: {sentence(error)}") from None
 
 
-def _running(host: Host, node: str, vmid: int) -> bool:
-    """Whether the VM runs, from its own endpoint, never a listing's status, which lags what a run just changed."""
+def _running(host: Host, node: str, vmid: int, who: str) -> tuple[bool, str]:
+    """Whether the VM runs, from its own endpoint, never a listing's status, which lags what a run just changed; where
+    that read is refused or fails, False with the sentence that says so, naming it as who."""
     try:
-        return host.client.current(node, vmid).status == RUNNING
-    except (Denied, Answered, Malformed):
-        return False
+        return host.client.current(node, vmid).status == RUNNING, ""
+    except (Denied, Answered, Malformed) as error:
+        return False, f"whether {who} runs could not be read ({one_line(sentence(error), SAID_MOST)})"
 
 
-def _member(host: Host, entry: Resource, config: VmConfig | None, unread: str, twins: tuple[int, ...]) -> Target:
+def _member(
+    host: Host, entry: Resource, number: int, config: VmConfig | None, unread: str, twins: tuple[int, ...]
+) -> Target:
     """The target a pool's member is, from its configuration where it was read (config), else from the listing alone,
     unread saying why; twins, the VMIDs of the other members that carry its UUID, which _members read beside it. It
     carries the Member the one rule judges: pve/ownership.py's Member.read of the configuration with those twins, the
@@ -293,13 +471,16 @@ def _member(host: Host, entry: Resource, config: VmConfig | None, unread: str, t
             identity="",
             host=host.name,
             node=entry.node,
-            vmid=entry.vmid,
+            vmid=number,
             user=host.user,
             template=entry.template,
             unread=unread,
             twins=twins,
+            maxcpu=entry.maxcpu,
+            maxmem=entry.maxmem,
+            maxdisk=entry.maxdisk,
         )
-        unknown = ownership.Member(entry.name, entry.node, entry.vmid, template=entry.template, unread=unread)
+        unknown = ownership.Member(entry.name, entry.node, vmid=number, template=entry.template, unread=unread)
         object.__setattr__(target, "member", unknown)
         return target
     # Its SMBIOS UUID as Proxmox gives it (proxmox.smbios_uuid), the name its SSH host key is filed under.
@@ -310,6 +491,9 @@ def _member(host: Host, entry: Resource, config: VmConfig | None, unread: str, t
             found = record.read(config)
         except record.Unreadable as error:
             unread = f"{sentence(error)}: it is never changed or deleted"
+    running, state_unread = False, ""
+    if not config.template:
+        running, state_unread = _running(host, config.node, config.vmid, config.name or entry.name or "the VM")
     target = Target(
         kind=KIND,
         name=config.name or entry.name,
@@ -319,12 +503,16 @@ def _member(host: Host, entry: Resource, config: VmConfig | None, unread: str, t
         vmid=config.vmid,
         user=host.user,
         record=found,
-        running=False if config.template else _running(host, config.node, config.vmid),
+        running=running,
         template=config.template,
         unread=unread,
         twins=twins,
         mac=config.mac,
         digest=config.digest,
+        maxcpu=entry.maxcpu,
+        maxmem=entry.maxmem,
+        maxdisk=entry.maxdisk,
+        state_unread=state_unread,
     )
     object.__setattr__(target, "member", ownership.Member.read(config, unread=unread, twins=twins))
     return target
@@ -334,9 +522,9 @@ def _members(host: Host, pool: Pool) -> tuple[Target, ...]:
     """Every VM of the pool, as a target: its configuration read from its own endpoint, a member the token may not read
     (NoAccess on it, which the pool's listing still names) or that cannot be read said as such and never changed; and
     the VMIDs that carry one UUID marked on each of them."""
-    read: list[tuple[Resource, VmConfig | None, str]] = []
+    read: list[tuple[Resource, int, VmConfig | None, str]] = []
     for entry in pool.members:
-        if entry.type != QEMU or entry.vmid is None:
+        if entry.type != QEMU or (number := entry.vmid) is None:
             continue
         config, unread = None, ""
         try:
@@ -351,11 +539,11 @@ def _members(host: Host, pool: Pool) -> tuple[Target, ...]:
                 f"the configuration of {entry.name or 'the VM'} (VMID {entry.vmid}) could not be read"
                 f" ({one_line(sentence(error), SAID_MOST)}): it is never changed or deleted"
             )
-        read.append((entry, config, unread))
-    found = ownership.twins(config for _, config, _ in read if config is not None)
+        read.append((entry, number, config, unread))
+    found = ownership.twins(config for _, _, config, _ in read if config is not None)
     return tuple(
-        _member(host, entry, config, unread, found.get(config.vmid, ()) if config is not None else ())
-        for entry, config, unread in read
+        _member(host, entry, number, config, unread, found.get(config.vmid, ()) if config is not None else ())
+        for entry, number, config, unread in read
     )
 
 
@@ -513,30 +701,35 @@ def _named_after_a_host(host: Host, targets: Sequence[Target]) -> tuple[list[Tar
 
 def _every(
     host: Host, everyone: Sequence[Target], change: bool, unrecorded: bool = False
-) -> tuple[list[Target], list[str]]:
-    """Every VM of the pool but the templates, with no names given: one named after a host, one whose name another
-    member carries, and, for a changing run, one the run may not change, each left out and said."""
-    candidates, lines = _named_after_a_host(host, [target for target in everyone if not target.template])
+) -> tuple[list[Target], list[str], list[tuple[Target, str]]]:
+    """Every VM of the pool but the templates and the build VMs, with no names given: one named after a host, one whose
+    name another member carries, and, for a changing run, one the run may not change, each left out and said, and given
+    with the line that says it."""
+    machines = [target for target in everyone if not target.template and not ownership.image_vm(_read(target))]
+    candidates, lines = _named_after_a_host(host, machines)
+    left = [(target, lines[0]) for target in machines if target not in candidates]
     counts = Counter(target.name for target in candidates if target.name)
     twice = sorted({target.name for target in candidates if counts[target.name] > 1}, key=str.lower)
     if twice:
-        candidates = [target for target in candidates if target.name not in twice]
         lines.append(
             f"Left out: {', '.join(twice)}, each the name of more than one VM of the pool {host.pool}, and a VM is"
             " found by its name. Rename one of each in Proxmox."
         )
+        left += [(target, lines[-1]) for target in candidates if target.name in twice]
+        candidates = [target for target in candidates if target.name not in twice]
     if change:
         for target in [target for target in candidates if refusal(target, unrecorded=unrecorded)]:
             candidates.remove(target)
             lines.append(f"Left out: {refusal(target, unrecorded=unrecorded)}.")
-    return candidates, lines
+            left.append((target, lines[-1]))
+    return candidates, lines, left
 
 
 def _by_name(
     host: Host, everyone: Sequence[Target], names: Sequence[str], create: bool
 ) -> tuple[list[Target], list[str]]:
     """The one VM of the pool each name names, in the order given; and the names no member carries, which a deploy that
-    would create makes (Missing for any other run). Refused for a name two members carry."""
+    would create makes (Missing for any other run). Refused for a name two members carry, or a build VM's."""
     targets: list[Target] = []
     new: list[str] = []
     for name in dict.fromkeys(names):
@@ -547,6 +740,8 @@ def _by_name(
                 f"More than one VM of the pool {host.pool} on {host.name} is named {name} (VMID {vmids}), and a VM is"
                 " found by its name: rename one of them in Proxmox."
             )
+        if carry and ownership.image_vm(_read(carry[0])):
+            raise NotOwned(refusal(carry[0]))
         if carry:
             targets.append(carry[0])
         else:
@@ -572,10 +767,14 @@ def _by_name(
 # ----------------------------------------------------------------------------------- a deploy that creates ----
 
 
-def _outside(host: Host, everyone: Sequence[Target], new: Sequence[str]) -> tuple[bool, list[str]]:
+def _outside(
+    host: Host, everyone: Sequence[Target], new: Sequence[str], waited: Sequence[int] = ()
+) -> tuple[bool, list[str]]:
     """Whether each name to create was looked for among the host's VMs outside the pool, and the lines that say it was
     not, or that an entry listed with no name could not be read; Refused for a VM of such a name found there, as today's
-    role refuses an existing VM it does not own, and for a clone in flight there that names no VM yet."""
+    role refuses an existing VM it does not own, and for a clone in flight there that names no VM yet, but at a VMID of
+    waited, a clone of a name to create by a job that no longer runs, which the run waits for (§16.4)."""
+    held: Mapping[str, bool]
     try:
         held = host.client.permissions(EVERY_VM).privileges
     except (Denied, Answered, Malformed):
@@ -610,6 +809,8 @@ def _outside(host: Host, everyone: Sequence[Target], new: Sequence[str]) -> tupl
                 continue
         name = entry.name or (config.name if config is not None else "")
         lock = config.lock if config is not None else ""
+        if lock == CLONING and entry.vmid in waited:
+            continue
         if not name:
             if lock == CLONING:
                 raise Refused(
@@ -655,15 +856,55 @@ def _other(host: Host, name: str) -> tuple[Proxmox, str]:
     pool = values["proxmox_pool"].value
     if not pool:
         raise Refused(f"{name} names no pool (proxmox_pool)")
+    assert isinstance(pool, str)
     return client_for(name, fields, anchor, values, host.tokens, host.environ), pool
+
+
+def _others(host: Host) -> list[str]:
+    return [name for name in host.layout.folders() if name != host.name and not model.name_refusal(name)]
+
+
+@dataclasses.dataclass(frozen=True)
+class Elsewhere:
+    """The fleet's VMs on its other hosts that their listing does not call stopped, each (host, the VM as Target.said
+    says it), and each other host whose listing could not be read, (host, why)."""
+
+    running: tuple[tuple[str, str], ...] = ()
+    unread: tuple[tuple[str, str], ...] = ()
+
+
+def elsewhere(host: Host) -> Elsewhere:
+    """Each other host of the fleet's pool listed once, with that host's own token: its VMs but those the listing says
+    are stopped, as it says every template (a status it lags on or leaves out counts as running), and each host that
+    cannot be opened or read, with why. It judges no ownership."""
+    running: list[tuple[str, str]] = []
+    unread: list[tuple[str, str]] = []
+    for other in _others(host):
+        try:
+            client, pool = _other(host, other)
+        except Refused as refused:
+            unread.append((other, refused.sentence))
+            continue
+        try:
+            found = client.pool(pool)
+        except (ProxmoxError, TransportError) as error:
+            unread.append((other, sentence(error)))
+            continue
+        finally:
+            client.close()
+        for entry in found.members:
+            if entry.type == QEMU and entry.status != "stopped":
+                running.append((other, f"{entry.name or 'the VM with no name'} (VMID {entry.vmid})"))
+    return Elsewhere(tuple(running), tuple(unread))
 
 
 def _elsewhere(host: Host, names: Sequence[str]) -> list[str]:
     """Each other host of the fleet asked whether a VM of a name no alias places on a host is a member of its pool:
     Refused for one found there, with today's sentence; each host that does not answer said and passed."""
-    others = [name for name in host.layout.folders() if name != host.name and not model.name_refusal(name)]
+    others = _others(host)
     if not others:
         return []
+    placed: dict[str, str]
     try:
         placed = host.layout.origins(list(names))
     except hosts.Refused:
@@ -734,28 +975,28 @@ def requested(
         )
     chosen = tuple(names) or ((host.default_name,) if create else ())
     _hold(host, chosen, create)
+    lost = lost_clones(host, chosen) if create else ()
     lines: list[str] = []
     try:
         pool = _pool(host)
         if change:
-            try:
-                rule = mark.may_change(mark.parse(pool.comment), host.fleet)
-            except mark.Refused as error:
-                rule = str(error)
+            rule = mark.refusal(pool.comment, host.fleet)
             if rule is not None:
                 raise Refused(sentence(rule))
         everyone = _members(host, pool)
+        new: list[str] = []
+        left: list[tuple[Target, str]] = []
         if chosen:
             targets, new = _by_name(host, everyone, chosen, create)
         else:
-            (targets, lines), new = _every(host, everyone, change, unrecorded), []
+            targets, lines, left = _every(host, everyone, change, unrecorded)
         if change:
             targets = [
                 _kept(
                     target,
                     address=target.address,
                     shared=target.shared,
-                    owned=owned(target, unrecorded=True) if unrecorded else owned(target),
+                    owned=owned(target, unrecorded=True) if unrecorded else _adopted(target, lost),
                 )
                 for target in targets
             ]
@@ -773,8 +1014,11 @@ def requested(
                 " pool in Proxmox"
             )
         outside = True
+        now = time.time()
+        waiting = tuple(each for each in lost if each.name in new)
         if new:
-            outside, more = _outside(host, everyone, new)
+            recent = [each.vmid for each in waiting if now - each.at <= DEADLINES["clone"]]
+            outside, more = _outside(host, everyone, new, recent)
             lines += more
         if create:
             lines += _elsewhere(host, chosen)
@@ -782,4 +1026,7 @@ def requested(
         lines += more
     except (ProxmoxError, TransportError) as error:
         raise Refused(f"{host.name} could not be read: {sentence(error)}") from None
-    return Requested(addressed, tuple(new), tuple(lines), outside)
+    if addresses and (why := fleet_keys.taken(host, [target.identity for target in targets if target.identity])):
+        lines.append(why)
+    listed = tuple(each.name for each in everyone if each.name)
+    return Requested(addressed, tuple(new), tuple(lines), outside, listed, waiting, tuple(left))

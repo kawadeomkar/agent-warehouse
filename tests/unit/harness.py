@@ -51,6 +51,7 @@ import ssl
 import struct
 import subprocess
 import sys
+import tempfile
 import termios
 import time
 import urllib.parse
@@ -69,6 +70,8 @@ ANSIBLE_PLAYBOOK = Path(sys.executable).with_name("ansible-playbook")
 # ansible_facts, as ansible.cfg has it (test_gathered_facts.py), so the plays only
 # these tests run read facts as just's runs do.
 ANSIBLE_CFG = "[defaults]\ninject_facts_as_vars = false\n"
+# What ansible-core 2.22 prints in place of a secret it registered: a vaulted value, a no_log argument's.
+MASKED = "$REDACTED$"
 
 
 def ansible_config(directory: Path, extra: str = "") -> str:
@@ -522,6 +525,38 @@ def _default_signals() -> None:
         signal.signal(signum, signal.SIG_DFL)
 
 
+def pytest_command(folder: Path, *words: str) -> list[str]:
+    """The command line of a pytest a test starts, the one way a test starts one: this Python's, with no cache and
+    --basetemp a new folder made in folder, the test's own, then words. Raises ValueError, naming what it refuses, for
+    a folder in the checkout, or words that name a --basetemp, an @file of words or the cache."""
+    plugins = [word[2:].lstrip("=") for word in words if word.startswith("-p") and word != "-p"]
+    plugins += [after for word, after in zip(words, words[1:], strict=False) if word == "-p"]
+    taken = [word for word in words if word == "--basetemp" or word.startswith(("--basetemp=", "@"))]
+    taken += [plugin for plugin in plugins if "cacheprovider" in plugin and not plugin.startswith("no:")]
+    if taken:
+        raise ValueError(f"a child pytest takes no words of its own for its folder or its cache: {taken}")
+    if Path(folder).resolve().is_relative_to(REPO.resolve()):
+        raise ValueError(f"a child pytest's folder is its test's own, never {folder}, in the checkout")
+    temp = tempfile.mkdtemp(prefix="basetemp-", dir=folder)
+    blocked = ["-p", "no:cacheprovider", "-p", "no:_pytest.cacheprovider"]
+    return [sys.executable, "-m", "pytest", *blocked, "--basetemp", temp, *words]
+
+
+def _held(master: int) -> bytes:
+    """What a pseudo-terminal this side still holds open has queued for its reader once its process has ended: read
+    while any is there, before this side's close, which on macOS would throw the rest away."""
+    data = b""
+    while select.select([master], [], [], 0)[0]:
+        try:
+            chunk = os.read(master, 65536)
+        except OSError:
+            break
+        if not chunk:
+            break
+        data += chunk
+    return data
+
+
 def _drain(master: int, deadline: float) -> bytes:
     """What a pseudo-terminal still holds once its process has ended: read until the terminal says it is closed.
 
@@ -591,7 +626,11 @@ def _at_a_pseudo_terminal(
     Every test that runs something at a terminal goes through here: the
     sign-ins' and init's prompts (_run_at_a_terminal), the live outputs
     (test_status_live.py, test_deploy_live.py), and just code's Claude
-    terminal (test_code_session.py).
+    terminal (test_code_session.py). The terminal stays open on this side, as
+    a person's shell keeps theirs, until the run has ended and what it holds
+    is read (_held): on macOS a terminal's last close throws away what its
+    reader has not taken yet, so a reader behind at the run's end got none of
+    its last words there (card C44).
     """
     master, slave = pty.openpty()
     if size:
@@ -605,7 +644,6 @@ def _at_a_pseudo_terminal(
         stderr=slave,
         preexec_fn=_take_the_terminal,  # only signal, setsid and ioctl, safe beside xdist's thread
     )
-    os.close(slave)
     output, deadline = b"", time.monotonic() + timeout
     try:
         while True:
@@ -623,7 +661,10 @@ def _at_a_pseudo_terminal(
                     break
                 output += chunk
             elif process.poll() is not None:
-                rest = _drain(master, deadline)
+                rest = _held(master)
+                os.close(slave)
+                slave = -1
+                rest += _drain(master, deadline)
                 output += rest
                 if act is not None and rest:
                     act(rest, output, master, process)
@@ -634,6 +675,8 @@ def _at_a_pseudo_terminal(
     finally:
         if process.poll() is None:
             _end(process)
+        if slave != -1:
+            os.close(slave)
         os.close(master)
     return process.returncode, output
 
@@ -860,11 +903,12 @@ def _init_next(report: dict) -> dict:
 
 
 def _leaked(report: dict, secrets) -> list:
-    """Each of `secrets` the report holds. Module arguments reach a report only with ansible_inject_invocation on,
-    and a search of a run without them would find nothing whatever its tasks logged: the report must hold them."""
+    """Each of `secrets` the report holds, and MASKED where ansible-core masked a value it registered: nothing of a
+    test's run is vaulted, so a no_log value reached the output. Module arguments reach a report only with
+    ansible_inject_invocation on, and a search of a run without them would find nothing: the report must hold them."""
     text = json.dumps(report)
     assert '"invocation"' in text, "no module arguments in the report: run it with ansible_inject_invocation"
-    return [secret for secret in secrets if secret in text]
+    return [secret for secret in (*secrets, MASKED) if secret in text]
 
 
 # ------------------------------------------------------ the files themselves ---
@@ -1303,7 +1347,10 @@ def fake_fleet(
         yield base
     if enforce:
         unmatched = _json_lines(directory / "pve" / "unmatched.log")
-        assert unmatched == [], f"requests of the engine's token that no row of privileges.CALLS names: {unmatched}"
+        assert unmatched == [], (
+            "requests of the engine's token the table does not cover - a call no row names, a key no row covers, or a"
+            f" row (by its index) nothing places: {unmatched}"
+        )
     if engine:
         assert digestless(directory) == [], (
             f"writes of a VM's configuration the engine's client sent with no digest: {digestless(directory)}"
@@ -1312,25 +1359,26 @@ def fake_fleet(
 
 def digestless(directory: Path) -> list[dict]:
     """Every PUT or POST to a VM's configuration that the new engine's client (its user agent, pve/pin.py's) sent the
-    fake in directory with no digest: none may be (card B22). The fake's log keeps each path as it was sent, so it is
-    read here with its %-escapes decoded, as the fake's routing reads it and Proxmox does: .../confi%67 is a
-    configuration's path too (card B28)."""
-    from claude_vm.pve import pin
+    fake in directory with no digest: none may be (card B22). The fake's log keeps each path as it was sent, its query
+    and fragment cut off, and it is read here by the client's own rule, client._config_path, as Proxmox reads a path
+    (cards B28 and B32)."""
+    from claude_vm.pve import client, pin
 
     return [
         entry
         for entry in _pve_requests(directory)
         if entry["agent"] == pin.USER_AGENT
         and entry["method"] in ("PUT", "POST")
-        and urllib.parse.unquote(entry["path"]).rstrip("/").endswith("/config")
+        and client._config_path(entry["path"])
         and "digest" not in entry["params"]
     ]
 
 
 def _pve_engine(base: str, directory: Path) -> None:
     """The new engine's objects in the fake at base, made as an administrator makes them, the role holding what the
-    engine's table needs on its pool (privileges.needed); the token's ID and secret, which Proxmox says once, kept in
-    directory/pve/engine-token.json for engine_token."""
+    engine's table needs on its pool (privileges.needed), not init's other grants (engine/access.py's objects), which
+    a test makes with engine_grant where it needs one, so that a grant's absence is a test's to choose; the token's
+    ID and secret, which Proxmox says once, kept in directory/pve/engine-token.json for engine_token."""
     from claude_vm.pve import privileges
 
     full_id = f"{ENGINE_USER}!{ENGINE_TOKEN}"

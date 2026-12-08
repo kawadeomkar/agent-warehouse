@@ -31,7 +31,7 @@ from test_aw_configure import Swapped, _aw, _configured, _fed, _provisioned
 from test_aw_create import Made, _making, _ok
 
 from claude_vm.engine import configure, report
-from claude_vm.fleet import paths
+from claude_vm.fleet import paths, secrets
 from claude_vm.run import next_steps as todays
 from claude_vm.runs import job as jobs
 from claude_vm.runs import model, rundir
@@ -221,7 +221,7 @@ def _tailscale(**given: object) -> dict:
     ("given", "said"),
     [
         ({"sign_in_follows": True}, "{program} deploy signs it in next, in this run."),
-        ({}, "joins it on the next {program} deploy --only configure."),
+        ({"key_wanted": True}, "joins it on the next {program} deploy --only configure."),
     ],
 )
 def test_status_lines_name_the_program_by_its_parameter_just_by_default(given, said) -> None:
@@ -229,6 +229,61 @@ def test_status_lines_name_the_program_by_its_parameter_just_by_default(given, s
     assert said.format(program="just") in lines.tailscale_report(facts)["line"]
     assert said.format(program="aw") in lines.tailscale_report(facts, program="aw")["line"]
     assert "just" not in lines.tailscale_report(facts, program="aw")["line"]
+
+
+BROWSER = "Tailscale is installed but not signed in. LOGIN signs it in from your browser"
+NOT_SIGNED_IN = {
+    ("auto", True, False): f"{BROWSER}; vault_tailscale_auth_key joins it on the next just deploy --only configure.",
+    ("auto", True, True): f"{BROWSER}; vault_tailscale_auth_key is not sent again to a VM that joined before.",
+    ("auto", False, False): f"{BROWSER}.",
+    ("auto", False, True): f"{BROWSER}.",
+    ("web", False, False): f"{BROWSER}.",
+    ("key", True, False): (
+        "Tailscale is installed but not signed in. CONFIGURE joins it with vault_tailscale_auth_key"
+        " (tailscale_auth_method: key)."
+    ),
+    ("key", False, False): (
+        "Tailscale is installed but not signed in, and tailscale_auth_method is key with no vault_tailscale_auth_key"
+        " filed: put one in the vault (just vault), then CONFIGURE joins it; or, with tailscale_auth_method auto,"
+        " LOGIN signs it in from your browser."
+    ),
+    ("key", True, True): (
+        "Tailscale is installed but not signed in, and vault_tailscale_auth_key is not sent again to a VM that joined"
+        " before; with tailscale_auth_method auto, LOGIN signs it in from your browser."
+    ),
+    ("key", False, True): (
+        "Tailscale is installed but not signed in, and tailscale_auth_method key sends no key to a VM that joined"
+        " before, filed or not; with tailscale_auth_method auto, LOGIN signs it in from your browser."
+    ),
+}
+
+
+def test_the_not_signed_in_line_names_the_key_only_where_one_is_filed() -> None:
+    """Each row (the method, a key filed, joined before) whole: key_wanted is whether a key is filed under auto and key,
+    as found.py, the role's report.yml, aw status and the sign-in's flag give it, never the key. Card G42."""
+    for (method, filed, before), said in NOT_SIGNED_IN.items():
+        facts = _tailscale(auth_method=method, key_wanted=filed, joined_before=before, key_held_back=filed and before)
+        made = lines.tailscale_report(facts)
+        assert (made["case"], made["line"], made["left"]) == ("NeedsLogin", said, True), (method, filed, before)
+        vault = {"key_name": "tailscale_auth_key", "vault_command": "VAULT"}
+        line = str(lines.tailscale_report({**facts, **vault}, "aw")["line"])
+        assert "vault_" not in line and ("tailscale_auth_key" in line) is ("vault_tailscale_auth_key" in said), line
+
+
+def test_the_line_that_files_the_key_names_it_as_each_road_s_vault_keeps_it() -> None:
+    """Under key with none filed, a VM never joined: today's road names vault_tailscale_auth_key and just vault; aw's
+    the store's own name and the printer's aw vault line, given in the facts, a ValueError where none is (review 255,
+    2)."""
+    facts = _tailscale(auth_method="key")
+    said = lines.tailscale_report(facts)["line"]
+    assert "no vault_tailscale_auth_key filed: put one in the vault (just vault)" in said, said
+    with pytest.raises(ValueError, match="vault_command"):
+        lines.tailscale_report(facts, program="aw")
+    assert secrets.row("tailscale_auth_key") is not None
+    vault = printer.line("vault", {"name": "tailscale_auth_key"}, refused=False)
+    said = lines.tailscale_report({**facts, "key_name": "tailscale_auth_key", "vault_command": vault}, "aw")["line"]
+    assert "no tailscale_auth_key filed: put one in the vault (aw vault tailscale_auth_key)" in said, said
+    assert "just" not in said and "vault_tailscale_auth_key" not in said, said
 
 
 @pytest.mark.parametrize("backend", [{"check_without_package": True}, {"backend": "Running", "daemon_up": False}])
@@ -353,7 +408,8 @@ def pki(tmp_path):
 @pytest.fixture
 def made(home, tmp_path, pki) -> Iterator[Made]:
     """A whole fleet against the fake, as test_aw_create.py's."""
-    yield from _making(home, tmp_path, pki, True)
+    # aw init per test, no worker_fleet (card A49): four tests make a fleet here; a worker's template is an init too
+    yield from _making(home, tmp_path, pki, True, None)
 
 
 def _stopped(made: Made, *names: str) -> dict[str, int]:
@@ -388,8 +444,8 @@ def test_a_configure_of_two_machines_prints_a_summary_line_each_and_next_steps_i
         said = f'VM "{name}" (VMID {vmids[name]}) is stopped, so it was left as it is and not configured.'
         assert _summary_line(ran.stdout, name) == said, ran.stdout
     assert _block(ran.stdout) == [
-        "aw deploy delta --only provision --start",
-        "aw deploy echo --only provision --start",
+        "aw deploy delta --start",
+        "aw deploy echo --start",
     ], ran.stdout
 
 
@@ -399,10 +455,10 @@ def test_with_two_hosts_every_line_that_names_a_vm_names_its_host(made) -> None:
     with_port(int(made.base.rsplit(":", 1)[1]), "nuc")
     ran = _aw(made, "delta", "echo", "--only", "configure")
     _ok(ran)
-    assert "delta --only provision --start --host pve" in " ".join(ran.stdout.split()), ran.stdout
+    assert "delta --start --host pve" in " ".join(ran.stdout.split()), ran.stdout
     assert _block(ran.stdout) == [
-        "aw deploy delta --only provision --start --host pve",
-        "aw deploy echo --only provision --start --host pve",
+        "aw deploy delta --start --host pve",
+        "aw deploy echo --start --host pve",
     ], ran.stdout
 
 
@@ -411,12 +467,12 @@ def test_a_provision_that_leaves_a_vm_stopped_records_its_line_with_its_host_whe
     ran = made.deploy("delta")
     _ok(ran)
     assert "already exists and is stopped" in ran.stdout, ran.stdout
-    assert _block(ran.stdout) == ["aw deploy delta --only provision --start"], ran.stdout
+    assert _block(ran.stdout) == ["aw deploy delta --start"], ran.stdout
     # A second host of the fleet, set up as a person begins one: the fleet has two from here on.
     with_port(int(made.base.rsplit(":", 1)[1]), "nuc")
     ran = made.deploy("delta")
     _ok(ran)
-    assert _block(ran.stdout) == ["aw deploy delta --only provision --start --host pve"], ran.stdout
+    assert _block(ran.stdout) == ["aw deploy delta --start --host pve"], ran.stdout
 
 
 @pytest.fixture
@@ -449,7 +505,7 @@ def test_in_process_each_report_is_followed_by_its_record_and_the_view_says_each
         kinds = [event.kind for event in heard if event.machine == machine and event.kind in SAID]
         assert kinds == ["report", "next"] * (len(kinds) // 2), (machine, kinds)
     fed = _fed(heard)
-    assert fed.next_steps() == ["aw deploy echo --only provision --start"]
+    assert fed.next_steps() == ["aw deploy echo --start"]
     summary = View(fed, started_at=0.0).summary(2.0, 120, False)
     # Delta, configured whole, has nothing to say of itself; echo, left stopped, says so once.
     assert summary.count("DELTA") == 0 and summary.count("ECHO") == 1, summary

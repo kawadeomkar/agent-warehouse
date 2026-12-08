@@ -15,6 +15,7 @@ from typing import Any
 
 from .. import sessions
 from ..guest import bundle, remote
+from ..guest.layer2 import remote_control
 from ..schema.printer import said
 from ..schema.words import Line
 from ..ssh import runner
@@ -26,7 +27,6 @@ PYTHON = bundle.PYTHON
 INSTALLED = ("/usr/local/bin/claude", "/usr/bin/claude")
 SIZE = "256M"
 NO_BOUND = ("", "0", "false", "none")
-UNIT = "claude-remote-control"
 FOLDER_NAME = re.compile(r"[A-Za-z0-9._-]{1,100}")
 EXCEPTION = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,99}")
 PARTIAL = (23, 24)
@@ -111,6 +111,8 @@ class Handoff:
         self.there = ""
         self.dir = ""
         self.plan: dict[str, Any] = {}
+        self.listed: list[dict[str, Any]] = []
+        self.projects: list[dict[str, Any]] = []
         self.vm: dict[str, Any] = {}
         self.git_there: dict[str, Any] = {}
         self.commit = self.upstream = ""
@@ -244,9 +246,10 @@ class Handoff:
             "claude_sessions_info",
             {"path": self.here, "days": DAYS if self.sync else 0, "ids": ids, "repo_paths": True},
         )
-        listed = found.get("sessions") or []
+        listed = self.listed = found.get("sessions") or []
         dirs = await self.helper_here("git_checkouts_info", {"paths": sessions.claude_session_dirs(listed)})
         projects = await self.helper_there("git_checkouts_info", {"under": root}, READING)
+        self.projects = projects.get("checkouts") or []
         self.vm = await self.helper_there(
             "claude_sessions_info",
             {"path": self.there, "mirror": f"{self.dir}/mirror", "claude": candidates(self.there)},
@@ -255,7 +258,7 @@ class Handoff:
         self.plan = sessions.claude_sessions_plan(
             listed,
             dirs.get("checkouts") or [],
-            projects.get("checkouts") or [],
+            self.projects,
             self.vm.get("version") or "",
             found.get("repo_paths") or {},
             self.there,
@@ -301,7 +304,7 @@ class Handoff:
         self.commit, self.upstream = str(here["branch_head"]), str(here.get("upstream_branch") or "")
         asked = {"paths": [entry["checkout"]], "status": True, "branch": branch, "busy": True}
         self.git_there = (await self.helper_there("git_checkouts_info", asked, READING))["checkouts"][0]
-        unit = str(self.opening.settings.get("claude_code_remote_control_service") or UNIT)
+        unit = remote_control.unit(self.opening.settings)
         result = await self.on_machine("remote-control", [unit])
         self.remote_control = isinstance(result, runner.Done) and result.status == 0
         there = self.git_there
@@ -374,17 +377,18 @@ class Handoff:
             self._copied_or_refused()
             await self.forward()
 
-    async def rsync(self, files: Sequence[str]) -> tuple[int, str]:
-        """files, under this computer's projects folder, sent into the VM's mirror over the run's own ssh line: rsync's
-        exit status and what it said."""
+    async def rsync(self, files: Sequence[str], source: str = "", mirror: str = "") -> tuple[int, str]:
+        """files, under source (this computer's projects folder), sent into mirror (the sessions' on the VM) over the
+        run's own ssh line: rsync's exit status and what it said."""
         import asyncio
 
         from ..runs import children
 
         target: runner.Target = self.opening.reached
         shell = shlex.join([target.ssh, *runner.options(target), "-l", target.account, "-p", str(target.port), "--"])
-        argv = ["rsync", "-az", "-r", "--files-from=-", "--itemize-changes", "-e", shell, f"{self.here}/projects/",
-                f"{target.address}:{self.dir}/mirror/"]  # fmt: skip
+        source, mirror = source or f"{self.here}/projects", mirror or f"{self.dir}/mirror"
+        argv = ["rsync", "-az", "-r", "--files-from=-", "--itemize-changes", "-e", shell, f"{source}/",
+                f"{target.address}:{mirror}/"]  # fmt: skip
         pipe, job = asyncio.subprocess.PIPE, self.opening.ctx.job
         try:
             process = await children.start(

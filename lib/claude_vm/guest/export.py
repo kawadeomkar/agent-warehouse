@@ -16,13 +16,15 @@ import stat
 import tarfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import IO, TYPE_CHECKING, Protocol
 
 from claude_vm import sessions
 from claude_vm.guest import bundle, remote
 from claude_vm.ssh import runner
 
 if TYPE_CHECKING:
+    import asyncio
+
     from claude_vm.runs.job import Job
 
 SESSION_ID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
@@ -114,12 +116,19 @@ def _size(count: int) -> str:
     return f"{count} bytes"
 
 
+class _Readable(Protocol):
+    def read(self, size: int = -1, /) -> bytes: ...
+
+
+_Unpacked = tuple[int, list[dict[str, str]], int, set[str]]
+
+
 class _Header(tarfile.TarInfo):
     """An entry's header, refused in _proc_member, where tarfile reads each one, before it reads more of it than a
     header needs; a long header after another refused there too, but GNU tar's long name and long link, the one pair
     it writes."""
 
-    def _proc_member(self, tarfile_):
+    def _proc_member(self, tarfile_: tarfile.TarFile) -> tarfile.TarInfo:
         if self.type == tarfile.XGLTYPE:
             raise Stopped("the VM sent a global header, which its tar writes only when asked to")
         if self.type in LONG_HEADERS and self.size > MOST_HEADER:
@@ -132,7 +141,7 @@ class _Header(tarfile.TarInfo):
                 raise Stopped("the VM sent a header after a header, which its tar never writes")
             chain.append(self.type)
         try:
-            member = super()._proc_member(tarfile_)
+            member = super()._proc_member(tarfile_)  # §16.10  # pyrefly: ignore[missing-attribute]
         finally:
             if self.type in LONG_HEADERS:
                 chain.pop()
@@ -140,7 +149,9 @@ class _Header(tarfile.TarInfo):
             raise Stopped("the VM sent a sparse file, which its tar makes only when asked to")
         return member
 
-    def _proc_gnusparse_10(self, next_, pax_headers, tarfile_):
+    def _proc_gnusparse_10(
+        self, next_: tarfile.TarInfo, pax_headers: Mapping[str, str], tarfile_: tarfile.TarFile
+    ) -> None:
         raise Stopped("the VM sent a sparse file, which its tar makes only when asked to")
 
 
@@ -179,13 +190,15 @@ def _folder(top: str, parts: Sequence[str]) -> str:
     return path
 
 
-def unpack(stream, dest: str, names: Sequence[str], most: int = MOST_BYTES) -> tuple:
+def unpack(stream: _Readable, dest: str, names: Sequence[str], most: int = MOST_BYTES) -> _Unpacked:
     """The tar stream unpacked into the folder dest (there already, empty), plain files and folders alone, at names or
     inside a folder among them: (files, left_out, left_out_count, arrived). Past most bytes of files, or a bound
     above, Stopped."""
     wanted = {tuple(name.split("/")): name.endswith(".jsonl") for name in names}
-    files, written, entries, left_out, refused, arrived = 0, 0, 0, [], 0, set()
-    with tarfile.open(fileobj=stream, mode="r|", tarinfo=_Header) as archive:
+    files, written, entries, refused = 0, 0, 0, 0
+    left_out: list[dict[str, str]] = []
+    arrived: set[str] = set()
+    with tarfile.open(fileobj=stream, mode="r|", tarinfo=_Header) as archive:  # §16.10  # pyrefly: ignore[no-matching-overload]
         for member in archive:
             archive.members.clear()
             entries += 1
@@ -208,9 +221,10 @@ def unpack(stream, dest: str, names: Sequence[str], most: int = MOST_BYTES) -> t
                         raise Stopped(
                             f"the VM sent more than the {_size(most)} of files destroy_sessions_max_size allows"
                         )
-                    written += _write(
-                        _folder(dest, parts[:-1]), parts[-1], archive.extractfile(member), member.mtime, most - written
-                    )
+                    folder = _folder(dest, parts[:-1])
+                    data = archive.extractfile(member)
+                    assert data is not None
+                    written += _write(folder, parts[-1], data, member.mtime, most - written)
                     files += 1
                 elif member.issym() or member.islnk():
                     raise Refused("a link")
@@ -230,7 +244,7 @@ def unpack(stream, dest: str, names: Sequence[str], most: int = MOST_BYTES) -> t
     return files, left_out, refused, arrived
 
 
-def _write(folder: str, name: str, data, mtime: float, room: int) -> int:
+def _write(folder: str, name: str, data: IO[bytes], mtime: float, room: int) -> int:
     """data written to a new file name in folder, 0600, with mtime; never through a link, and never more than room
     bytes. The bytes written."""
     try:
@@ -255,7 +269,7 @@ class _Counted:
     """A stream that counts what is read from it, and stops at most: what the VM sends of entries left out, and of
     headers, is read too."""
 
-    def __init__(self, stream, most: int) -> None:
+    def __init__(self, stream: _Readable, most: int) -> None:
         self.stream, self.count, self.most = stream, 0, most
 
     def read(self, size: int = -1) -> bytes:
@@ -270,7 +284,9 @@ class _Pulled:
     """A held child's standard output, read from a thread as a file is: each read at most CHUNK bytes, within idle
     seconds of silence and by end, the loop's time whole seconds after the save began, Stopped past either."""
 
-    def __init__(self, held: runner.Held, loop, idle: float, whole: float, end: float) -> None:
+    def __init__(
+        self, held: runner.Held, loop: asyncio.AbstractEventLoop, idle: float, whole: float, end: float
+    ) -> None:
         self._held, self._loop, self._idle, self._whole, self._end = held, loop, idle, whole, end
 
     async def _next(self, size: int) -> bytes:
@@ -293,7 +309,7 @@ class _Pulled:
         return asyncio.run_coroutine_threadsafe(self._next(size), self._loop).result()
 
 
-def _whole(stream: _Counted, dest: str, names: Sequence[str], most: int) -> tuple:
+def _whole(stream: _Counted, dest: str, names: Sequence[str], most: int) -> _Unpacked:
     """unpack's of stream, then what follows the archive's end read to the stream's end, AFTER bytes at most."""
     found = unpack(stream, dest, names, most)
     extra = 0
@@ -309,7 +325,7 @@ def _whole(stream: _Counted, dest: str, names: Sequence[str], most: int) -> tupl
     return found
 
 
-def _said(result: runner.Result) -> str:
+def _said(result: runner.Result | remote.Answer) -> str:
     """What ssh and tar said on standard error, as ": <text>", or ""."""
     said = getattr(result, "said", "")
     return f": {said}" if said else ""
@@ -436,13 +452,15 @@ async def listed(
 
 def _listed_beside(folder: Path, vm: str, host: str | None, chosen: Mapping[str, object]) -> None:
     """sessions.json written in folder, 0600, a new file: each session saved and what continues it here."""
+    memory = chosen["memory"]
+    assert isinstance(memory, list)
     document = {
         "vm": vm,
         "host": host or None,
         "note": NOTE.format(vm=vm),
         "newest_version": chosen["newest"],
         "sessions": chosen["sessions"],
-        "memory": [f"{folder}/projects/{name}/memory" for name in chosen["memory"]],
+        "memory": [f"{folder}/projects/{name}/memory" for name in memory],
     }
     text = json.dumps(document, indent=4, sort_keys=True, ensure_ascii=False)
     try:

@@ -43,7 +43,8 @@ it, or one that is not one as `openssl` prints it.
   vendors' `context` is - so that neither opens the file `SSLKEYLOGFILE` names, as the standard library's ready-made
   context does as it is made, with OpenSSL's header, unless Python ignores the environment: a path that cannot be
   opened would refuse the client, and a FIFO nobody reads would hold it. `context` sets `keylog_filename` to none on
-  both kinds too, so no key of the one connection that carries the token is ever written, however Python was started.
+  both kinds too, so no key of the one connection that carries the token is ever written, however Python was started
+  (typeshed declares it a `str`, which `ssl` takes `None` beside, so that line silences Pyrefly's `bad-assignment`).
   `transport(url, pin, proxy)` makes the one connection a token goes
 on, so `pin.py` alone hands the transport a check of the peer (`PEER_CHECKS`), and it touches neither `http.client` nor
 a socket. It reads no setting and no variable: the anchor's text, the fingerprint, `tls_ca_file` and the proxy, which
@@ -61,8 +62,12 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   with nothing sent. No lock is held across the request, so a call made while another asks it waits for nothing but
   its own request, within its own deadline: two first calls at once, two VMs' first polls, may each ask it.
 - **What an answer is, by its status alone.** A 401 or a 403 is `Denied`, never by its words, since Proxmox names a VM
-  in its reasons ("VM 4013 is not running"); a workflow stops at it, since it holds for every VM. A 3xx is an answer,
-  never followed, and so is every other status but a 200: `Refused`, with its status and Proxmox's reason, the status
+  in its reasons ("VM 4013 is not running"); a workflow stops at it, since it holds for every VM. Proxmox VE 9.2 says
+  `401 Authentication failed!`, its body empty, for a wrong, expired or regenerated secret and for a user disabled or
+  past its own `expire`, and `401 No ticket` for no token. A check made in a task, a resize's
+  `Datastore.AllocateSpace`, is taken at the call and ends the task `403 Permission check failed (<path>,
+  <privileges>)`: `follow` reads those words as `Denied` too, naming the path and the privileges (`IN_TASK_DENIED`).
+  A 3xx is an answer, never followed, and so is every other status but a 200: `Refused`, with its status and Proxmox's reason, the status
   line's words that the transport's `Answer` carries, made one line of plain text. A 200 that is not Proxmox's JSON, or
   lacks what its record cannot be without, is `Malformed`. The transport's own errors pass as they are.
 - **A certificate that is not what the host keeps** - the transport's `Untrusted`, anchor or none, and the pin's
@@ -83,23 +88,36 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
 - **The reads**, each returning a frozen record of `answers.py`, built by a plain parsing function there:
   `resources(kind)` (`/cluster/resources` of a `vm`, `storage` or `node`: Proxmox's schema takes no `pool`, which its
   answer names but a request may not ask for, and no row reads the SDN's zones), `pool(poolid)` (its comment and
-  members), `config(node, vmid, nic)` (with its `digest`, its identity, the SMBIOS UUID, through
-  `proxmox.smbios_uuid`, and the MAC of `nic` through `proxmox.net_mac`), `current(node, vmid)` (the VM's own state
+  members), `config(node, vmid, nic, deadline)` (with its `digest`, its identity, the SMBIOS UUID, through
+  `proxmox.smbios_uuid`, the MAC of `nic` through `proxmox.net_mac`, and `agent`, whether its `agent` key turns a guest
+  agent on, read from either form: `1`, `enabled=1,fstrim_cloned_disks=1`), `current(node, vmid)` (the VM's own state
   now), `next_id()`, `node_status(node)` (its CPU threads and memory, for a VM's size: `Sys.Audit` on the node),
-  `task_status(node, upid)` and `task_log(node, upid)`, `storages(node)` and `bridges(node)` (as `init` asks them
-  today), `permissions(path)` (the token's privileges at an ACL path), and `read(path, query)` for the reads `status`
-  adds. A listing's status is the one the cluster last polled, up to ten seconds old, and is never read for what the
+  `task_status(node, upid)` and `task_log(node, upid)`, `clones_running(node, source)` (this token's own running
+  clones of source, which need no privilege), `storages(node)` and `bridges(node)` (as `init` asks them
+  today), `permissions(path)` (the token's privileges at an ACL path), and `read(path, query, deadline)` for `status`,
+  whose every read goes by it. A listing's status is the one the cluster last polled, up to ten seconds old, and is never read for what the
   same run changed: `resources`' docstring says so and names `current`.
 - **Proxmox's loose JSON.** 0 and 1 for booleans, numbers sent as strings and keys that come and go by version are read
   as they come; what a record does not name is kept as it was sent, frozen, a mapping read-only and a list a tuple. An
   answer nested deeper than `MOST_DEPTH` (100), which no answer of Proxmox's is, is `Malformed`, never a
   `RecursionError`: `json.loads`, in C, lets one reach past Python's recursion limit.
 - **"Gone" is no error of the client's.** A read of a VM that is not there is `Refused`, Proxmox's 500 naming its
-  configuration's file: a workflow knows a VM is gone from `resources("vm")`, never from those words.
+  configuration's file: a workflow knows a VM is gone from `resources("vm")`, never from those words. The host's words
+  for what is not there are kept as constants beside the refusals, read through the client by the workflows that say
+  them, each as Proxmox VE 9.2 said it in experiment 6: `NO_POOL` (`500 pool '<pool>' does not exist`), `NO_CONFIG`
+  (`500 Configuration file 'nodes/<node>/qemu-server/<vmid>.conf' does not exist`, for a token with `VM.Audit` on
+  `/vms`; a token without it is `Denied` for that VM, as for one outside its pool, so that nothing takes a VM for gone
+  from a `Denied`), `NO_HISTORY` (a new VM's `rrddata`, `500 RRD error: ...: No such file or directory`: no history yet)
+  and `ALREADY_RUNNING` (a start of a running VM, taken at the call and failed in its task, `VM <vmid> already
+  running`, the start a lost run sent).
 - **Held before anything is sent.** Every name and ID that goes into a path is held to the form Proxmox gives it (a
   node, a pool, a VMID from 100, a UPID, an ACL path, a network card, a path below the API with no `.` or `..` part
   and no query), so that none can reach another path or a query; so is every value a write sends (a VM's name, a disk
-  and its size, a tag, a digest).
+  and its size, a tag in Proxmox's own format, `PVE_TAG`, either case, so that a person's tag a VM carries, which a
+  case-sensitive tag style keeps as written, is sent back as it was; a digest, `DIGEST`, exactly 40 lowercase hex characters,
+  the schema's `maxLength: 40`, which `answers.config` reads a configuration's by too). The engine's own tag (the
+  setting `vm_label`, which `record.label` holds, and a build VM's) is `TAG`, lowercase alone, since Proxmox reads a
+  tag back lowercased under the datacenter's default tag style, so a tag the engine writes is the one it reads back.
 - **The writes, each sent once.** The transport sends no request but a `GET` twice, and one that left with no answer is
   its `Unknown`, passed as it is: a workflow settles it by reading the VM again, never by sending the write again.
   `clone(node, source, newid, name, pool, full, storage, description)` clones into the pool, a full clone by default,
@@ -110,7 +128,8 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   they are and refuses to delete a VM a person put under HA or replication, as it refuses today's deletion. `purge`,
   which would take the VMID out of each of them, is sent only where a caller asks for it. Each write of a VM the fleet
   has - its configuration's, a resize, a start, a shutdown, a stop, a deletion - takes the VM as an `Owned`, which the
-  one check alone makes (`ownership.py`, below), and refuses anything else, a target a read gave above all, before
+  one check alone makes (`ownership.py`, below; and for a golden image's, `built` and `aged`, an `aged` one taken by a
+  deletion alone, and by a stop on the way to it where it is no template), and refuses anything else, a target a read gave above all, before
   anything is sent; a clone, which makes a VM from a template at a VMID none holds, does not. Each holds the VM at the
   `Owned`'s VMID to the `Owned`, since between the read ownership was decided on and the write that VMID can be another
   VM's (a VM deleted and another cloned there): `write_config` sends the `Owned`'s own digest (below); `edit_config`,
@@ -137,7 +156,8 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   `write_config` of one `Owned` among them; `edit_config(vm,
   edit)` reads, holds what it read to the `Owned`'s SMBIOS UUID (`Changed` where another VM holds the VMID now), applies
   `edit` to it, writes with that read's digest, and on a mismatch reads and applies again, `EDITS` (three) times at
-  most, then raises. `changes` holds only the keys the table's rows for the
+  most, then raises, saying another run may be changing the VM (a provision and a configure add their line to run
+  again). `changes` holds only the keys the table's rows for the
   write cover (`privileges.keys`), each under the row of the privilege Proxmox checks it with (qemu-server's
   `check_vm_modify_config_perm`): a key outside them, a network card's or `startup` above all, is refused before
   anything is sent, and needs its row first. Tags are a list, sent comma-joined, and read back through `proxmox.proxmox_tags`, which takes
@@ -147,16 +167,28 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   no `digest` of the form Proxmox gives one (`DIGEST`) before anything is sent - an empty one among them, which
   Proxmox reads as none - and every test of the new engine that runs the fake
   (`harness.fake_fleet(engine=True)`) ends by reading the fake's request log, failing where a `PUT` or a `POST` of the
-  client's user agent to a configuration's path carried none. Both read a path as Proxmox reads it, its `%`-escapes
-  decoded, so that `.../confi%67` is a configuration's path too, and an escaped `/` counts as one; the path is still
-  sent as it was given, never decoded or escaped again, so a `%` is no refusal of its own.
-- **Proxmox's refusals of a write, typed.** Proxmox answers each with a 500, so its words tell them apart, each held
-  equal to the fake's constant, which experiment 6 corrects: `DigestMismatch`; `Locked` (a clone, a deletion or a backup
-  holds the VM, with Proxmox's word for the lock, or another task held its configuration's file longer than a write
-  waits, the lock `file`), which a workflow may try again - from a clone, its source's, at the call and in its task;
-  and a clone's `Exists`, whose VMID is
-  taken, at the call or in its task in any of Proxmox's three sentences (the file exists; the new VM's lock timed out
-  while another run's clone holds it; a container or another node's VM holds it). On `Exists` the workflow asks for the
+  client's user agent to a configuration's path carried none. Before either, `_request` refuses any path that holds a
+  `%`, a `?` or a `#`, whatever its method, naming the character and no value, with nothing sent: Proxmox ends a path
+  at its first `?` or `#`, decodes the rest whole and drops one last newline, so `.../config%0A`, `.../config?x=1` and
+  `.../config#x` would each reach a configuration's write, and no path the client builds needs one. A path is sent as
+  written, never escaped. Both lines read a path by one function, `_config_path`, as Proxmox reads it (ended at its
+  first `?` or `#`, decoded whole, one last newline dropped, then its trailing `/`s), which the fleet's end and the
+  syntax-tree scan call too.
+- **Proxmox's refusals of a write, typed.** Proxmox answers each with a 500, at the call or in the write's task, so its
+  words tell them apart, one function reading both (`_refusal`), each held equal to the fake's constant and to what a
+  Proxmox VE 9.2 host said in experiment 6 (VE 9.2.21, 2026-11-22). `DigestMismatch`, `checksum mismatch (file change by
+  other user?)`: at the call for a `PUT` of the configuration, the client's one configuration write; in the task for a
+  configuration `POST` or a resize whose digest is stale by its task's end. `Locked`, `VM is locked (<lock>)`: at the
+  call for a configuration write, in the task for a start and a resize, each taken at the call; and `file`, where the
+  VM's configuration file was held longer than its task waits, which the host gave a clone's new VM one second and a
+  power task ten: a shutdown or a stop sent within seconds of a start's end can fail so, and is sent again by the
+  workflow that sent it, never by the client, which sends a write once - from a clone, its source's, at the call and in
+  its task. A clone's `Exists`, whose VMID is taken, at the call (`unable to create VM <newid>: config file already
+  exists`, also where the token cannot see the VM there) or in its task: the loser of two clones racing for one VMID
+  fails after a second on the new VM's file lock, never with "already exists", and the VMID is the winner's either
+  way; the third sentence, a container's or another node's VM's, was not on the host and stays the source's reading
+  (`create_and_lock_config`). A clone's UPID names its source's VMID, not the new VM's, so `answers.task` takes the
+  new VM's from the call, never from a UPID. On `Exists` the workflow asks for the
   next free VMID again, and nothing is ever deleted at the VMID asked for, which on a host would be the VM of the run
   that came first. The new VM is proved by reading its own configuration once its task has ended, never by an ID a call
   returned. The engine's own clone joins the pool only when its task ends, so until then a write to it is `Denied`.
@@ -167,8 +199,10 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   `community.proxmox` takes it: its worker logged a warning and went on (a person's template with `iothread` on another
   controller logs one at its start). Its status then holds how many (`warnings`) and the last lines of its log
   (`lines`), for the workflow to say. A task still running at the deadline is `TaskTimedOut`; one that ended otherwise
-  is `Exists` or `Locked` as above, else `TaskFailed` with Proxmox's error and the last lines of its log, each one line
-  of plain text. The log is read once the task has ended, each page held to what is left of the same deadline and
+  is `Exists`, `Locked`, `DigestMismatch` or `Denied` as above, else `TaskFailed` with Proxmox's error and the last
+  lines of its log, each one line of plain text. `TASK_ENDED` names those five, every refusal `follow` reads from a task's
+  end: a workflow that tells a task that ended, refused, from one whose end is not known (`destroy`'s deletion, its
+  stop's paused units and its start's, `golden`'s build VM) takes `TASK_ENDED` for the first, never a list of its own. The log is read once the task has ended, each page held to what is left of the same deadline and
   `stop` read before it, and it never decides the outcome: the task's end is Proxmox's answer, already read, and its
   lines a courtesy. Where they cannot be read in that time, a read of them fails, or the run stops, a success is
   returned with no lines, and a failure is `TaskFailed` with none, whatever stopped the read; lines read before then
@@ -195,13 +229,15 @@ checks it on - `vm` (`/vms/<vmid>`, which a member of a pool also takes from the
 the VM a clone makes, named by its `newid`), `pool`, `storage`, `bridge` (`/sdn/zones/localnetwork/<bridge>`) or `node` -
 or no privilege and no kind for a call that needs none (the version, the next VMID, the token's own permissions). A
 call that needs several privileges has a row for each, and needs every one. The rows are Proxmox VE 9's names alone,
-read for each call from Proxmox's source, until a real host is read for them. A row says what Proxmox checks, in the
-three shapes its checks take:
+read for each call from Proxmox's source and corrected by what experiment 6 found on a Proxmox VE 9.2.21 host on
+2026-11-22 (below). A row says what Proxmox checks, in the three shapes its checks take:
 
 - **Either of two privileges.** A row's `privilege` may be a tuple of alternatives, any of which suffices: a node's
-  storages and a storage's disks take `Datastore.Audit` or `Datastore.AllocateSpace` (pve-storage's `check_any`), a
-  node's bridges `SDN.Use` or `SDN.Audit` (pve-manager's `check_sdn_bridge`), and of a configuration's keys
-  `nameserver` and `searchdomain` `VM.Config.Cloudinit` or `VM.Config.Network`.
+  storages take `Datastore.Audit` or `Datastore.AllocateSpace` (pve-storage's `check_any`; a storage's disks take
+  `Datastore.Audit` alone, below), a node's bridges `SDN.Use` or `SDN.Audit` (pve-manager's `check_sdn_bridge`), and of
+  a configuration's keys `nameserver` and `searchdomain` `VM.Config.Cloudinit` or `VM.Config.Network`, and each command
+  of the guest agent's the engine sends `VM.GuestAgent.Audit` or `VM.GuestAgent.Unrestricted` (qemu-server's
+  `register_command`, `any => 1`).
 - **Either of two paths.** A row's `on` may be a tuple of kinds, the privilege held on any of them sufficing: a clone's
   `VM.Allocate` is held on the pool it names or on its new VM's path (`pool`, then `new`), and with no pool named on the
   new VM's alone, as the call's declared check, an `or` of the two, asks it.
@@ -210,6 +246,60 @@ three shapes its checks take:
   its tags, its name and the general options; cloud-init's, `ipconfig0` to `ipconfig31` among them; the CPU's; the
   memory's - and a row with keys is checked only for a request that sends one of them. `keys(name)` is the keys the
   rows of a call cover, which the client holds every write to; a key no row covers has no privilege granted for it.
+  Before any key, Proxmox checks that the token holds any `VM.Config.*` on the VM: a row of no keys, its privilege
+  `CONFIG_ANY`'s eight in the order Proxmox's refusal names them, checked for every write, so a write with no key from
+  a token that holds none is the 403, never `update_vm_api`'s `no options specified`.
+
+**What experiment 6 found** (Proxmox VE 9.2.21, 2026-11-22; fifteen tokens each lacking one privilege of the role, the
+same calls made by each). Each of the fifteen privileges `needed` gives across the kinds is refused a call of the base
+without it, and no call of the base needs one more: `VM.Allocate`, `VM.Clone`, `VM.Audit`, `VM.Config.Options`,
+`VM.Config.Cloudinit`, `VM.Config.CPU`, `VM.Config.Memory`, `VM.Config.Disk`, `VM.PowerMgmt`, `VM.GuestAgent.Audit` and
+`Pool.Audit` on the pool; `Datastore.AllocateSpace` and `Datastore.Audit` on the storage; `SDN.Use` on the bridge;
+`Sys.Audit` on the node. `VM.Config.Network` is asked only by a write of `net0`, which the base never sends. What the
+rows say that the source alone did not:
+
+- **A clone's bridges.** A clone is refused without `SDN.Use` on each bridge its source's network cards are on, at the
+  call (`/sdn/zones/localnetwork/<bridge>`, the bridge's path on VE 9.2); a start is not. The fake places that row on
+  the source's cards' bridges, as it places a resize's storage on its VM's disk.
+- **The pool, read by its name.** `GET /pools` with `poolid`, the client's one form (`pool`), needs no privilege: any
+  token is answered the pool's comment, the mark included, and every member, none left out for `VM.Audit` or
+  `NoAccess`; a pool that does not exist is `500 pool '<pool>' does not exist` to a token that holds nothing on it or on
+  `/pool`. The listing with no `poolid`, which the client never sends, lists only the pools held with `Pool.Audit`,
+  which the fake answers by its own `POOLS_LISTED`. `Pool.Audit` stays in the role through the cluster's listing, whose
+  `pool` field it gives.
+- **A storage's disks.** The content listing is answered to either `Datastore.Audit` or `Datastore.AllocateSpace` on
+  the storage, but lists a VM's disk only where the token holds `Datastore.Audit` there and `VM.Config.Disk` on that
+  VM: so the row is `Datastore.Audit` alone, with a row `VM.Config.Disk` on `vm` by which each disk is listed (the fake
+  refuses the call to a token with `Datastore.AllocateSpace` alone, which the host answers with no disk). The engine's
+  token lists its pool's guests' disks and no other VM's; the node's storages listing keeps either privilege.
+- **A clone's storage.** With a target storage named, Proxmox checks `Datastore.AllocateSpace` on that storage alone;
+  with none named, or for a linked clone, on every storage its source's volumes are on. The engine names one. A
+  deletion checks no storage.
+- **`Pool.Allocate`** is not granted: the token is refused every write of its pool, its comment and its members
+  included. `VM.Clone` alone on a template outside the pool clones it.
+
+One row the experiment did not try, a gap named here: a clone's task found among the node's running tasks
+(`clones_running`, `GET /nodes/<node>/tasks`), which needs no privilege by Proxmox's source (`PVE/API2/Tasks.pm`: a
+token's own tasks to any token, every task of the node to one with `Sys.Audit` there, whose others the client leaves
+out). The host listed tasks once, to a token that held `Sys.Audit` on the node, by `vmid` and without `source=active`, so
+neither the listing to a token without it nor its filter by `source` was read there.
+
+Where each row comes from, beside what the host showed: the cluster's listing (`PVE/API2/Cluster.pm`) lists a guest only
+with `VM.Audit` on it and names its pool only with `Pool.Audit` on the pool, a storage with `Datastore.Audit`, and a node
+always, its figures only with `Sys.Audit`; a task's status and log ask `Sys.Audit` on its node only of a token that did
+not make the task, and the engine reads the tasks it made; a node's storages are listed where either `Datastore.*` is
+held (pve-storage's `PVE/API2/Storage/Status.pm`, `check_any`), its bridges where `SDN.Use` or `SDN.Audit` is
+(pve-manager's `PVE/API2/Network.pm`, `check_sdn_bridge`); a clone (`N-14` row 6) needs `VM.Clone` on its source,
+`VM.Allocate` on the pool it names or on its new VM's path, and `Datastore.AllocateSpace` on its storage (qemu-server's
+`clone_vm` and `check_storage_access_clone`); a write's `tags` are checked by a rule of their own
+(`assert_tag_permissions`), which under the datacenter's default, free tags, asks `VM.Config.Options`; a resize (`N-14`
+row 10) needs `VM.Config.Disk` on the VM and, in its task, `Datastore.AllocateSpace` on the storage its disk is on
+(`resize_vm`); a start, a shutdown and a stop `VM.PowerMgmt`; a template made and a deletion `VM.Allocate`; and what
+the guest agent reports, a VM's network cards for its address (`agent_interfaces`) and a running VM's system and file
+systems, which `status` reads of each (`get-osinfo` and `get-fsinfo`, rows of `read`), `VM.GuestAgent.Audit` on the
+VM, or its alternative `VM.GuestAgent.Unrestricted`, which `needed` leaves out, so the engine is never granted it
+(qemu-server's `PVE/API2/Qemu/Agent.pm`, `register_command`, for each command of its `$guest_agent_commands` that names
+`VM.GuestAgent.Audit`).
 
 A resize needs `Datastore.AllocateSpace` on the storage its disk is on, which its VM's configuration names. No call
 writes a pool, so of `Pool.*` the table names `Pool.Audit` alone, and the role on the pool holds no other: a new VM joins
@@ -226,8 +316,8 @@ but `lib/` on its path, enforces it when a test turns that on, and keeps no tabl
 token can and cannot do from the table `init` grants. The table is held by the checks the fake makes, not only by the
 routes the client sends: the fake records each row it decides a request by - held on the path the request names, read
 by its listing for its entries, or needing nothing - and places a `GET` row that neither the request's path nor its
-parameters name only where its route lists entries of that kind (its `LISTINGS`), refusing one it cannot place as a
-call no row names is refused, since nothing would check it. So a row added on a route the client already sends, which
+parameters name only where its route lists entries of that kind (its `LISTINGS`), and refuses one it cannot place, as
+it refuses a call no row names, since nothing would check it. So a row added on a route the client already sends, which
 would widen `init`'s role, fails a test unless the fake checks it. `tests/unit/test_aw_pve_privileges.py` holds every
 privilege to a list of Proxmox VE 9's, the module to the standard library, the rows' shape, `needed` to each row's
 first privilege on its first kind and to a literal set for every kind (a row that widens `init`'s role, which the fake
@@ -238,9 +328,12 @@ of a configuration's write to one row, and the fake and the harness to no privil
 deadline)`, asks what the VM's agent reports of its network cards (`network-get-interfaces`, `VM.GuestAgent.Audit`) on a
 transport of its own, whose reads wait `AGENT_READ` (10 s) where every other read waits 30, since Proxmox asks the VM
 before it answers. Its connections are pinned as the client's others are. It answers an `Interfaces` record; a VM
-that is not running is `NotRunning`, and one whose configuration turns no guest agent on `NoAgent` (Proxmox says so
-before whether it runs), each told by Proxmox's words on its 500 as the writes' refusals are, read as Proxmox's whole
-sentence and never found within its words, where a VM's could be; an agent that does not answer yet is `Refused`. The agent runs inside the VM, so
+that is not running is `NotRunning`, and one whose configuration has no `agent` key at all `NoAgent` (Proxmox says
+`No QEMU guest agent configured` for that alone, before whether it runs), each told by Proxmox's words on its 500 as
+the writes' refusals are, read as Proxmox's whole sentence and never found within its words, where a VM's could be; an
+agent that does not answer yet is `Refused`, `QEMU guest agent is not running`, which Proxmox VE 9.2 says after three
+seconds of an agent turned on and not started, and at once of a VM whose configuration says `agent: 0`: no wait can tell
+the two apart, so the wait reads the configuration first (below). The agent runs inside the VM, so
 all it reports is the VM's to choose: of its answer the record keeps each card's name and MAC and each address's
 address, type and prefix where each is a plain value, and nothing the VM nests deeper.
 
@@ -249,13 +342,17 @@ address, type and prefix where each is a plain value, and nothing the VM nests d
   what `ipaddress.IPv4Address` parses as one address a card answers at, never `0.0.0.0`, multicast, broadcast, the
   reserved range, or an address with a newline and a `ProxyCommand` after it. Of two good addresses on the card it
   takes the first, as today. An answer of any other shape is no address, never an error.
-- `wait_for_address(client, node, vmid, mac, deadline, cancelled)` is a coroutine that polls the agent, each poll the
+- `wait_for_address(client, node, vmid, mac, deadline, cancelled)` is a coroutine that reads the VM's configuration
+  first and raises `NoAgent` at once, its sentence naming the VM's `agent` setting, where the key is absent or off (`0`,
+  or `enabled=0` in its long form), with no call to the agent sent; a VM of the engine's meets it only where a person
+  turned the agent off, since the settings call writes `agent: enabled=1`. A read that is refused, runs out of time or
+  meets a connection refused or reset is not yet, and is made again. Only then does it poll the agent, each read the
   blocking client in a thread, held to what is left of the deadline and to the longest one agent call usefully runs
   (the client's `agent_call_most`, `AGENT_READ` and `pin.CONNECT`: 15 s), with pauses growing to today's five seconds
   (`PAUSES`; `DEADLINE`, 300 s, is today's 60 polls), until the card has an address. A new client's first poll asks
   the version within the same bound. It stops at once where waiting cannot help - `Denied` at the first 401 or 403,
   `NotRunning` for a VM that is not running, at the first poll or the first after it stopped, `NoAgent` for one with
-  no guest agent configured, whose sentence names the `agent` setting that turns one on, and `Unverified` (or the
+  no `agent` key, whose sentence names the `agent` setting that turns one on, and `Unverified` (or the
   transport's `Untrusted`) for a certificate that is not the host's. A connection refused or reset, the transport's
   `Unreachable`, is not yet, as a node's 595 is: pveproxy restarting, or the computer's network coming back, seconds
   after a start. At the deadline it raises `NoAddress`, which says what the last poll met. It ends with
@@ -332,7 +429,21 @@ asking run's own clone made; `build_refusal` says why not, as `refusal` does for
 golden among the copies, since its record names the golden's UUID. E18's order is today's: the golden's record
 written on the build VM, read back as a clone would read it, the `Building` made from that read, then the conversion,
 which holds the digest of the configuration that holds the golden's record. An `Owned` is never a `Building`, nor the
-other way.
+other way. Two roads beside `owned` make an `Owned` of an image, never by loosening it: `built(member, job=, clone=)`,
+the asking run's own build VM, at the VMID its own clone made, with no record yet but the one line of notes its clone
+carries, naming the run's job (`build_notes`), so that its base's record never reaches it and a VM with no record that
+another put at that VMID, a person's or another run's, is never its own, or a build's or a golden's naming its own UUID and the run's job, for its
+writes, its stop and its deletion where the build fails; and `aged(member)`, an image of this engine's that its age
+alone may delete, a template whose record is a golden's or a VM whose record is a build's or a golden's, each naming
+its own UUID and carrying it alone; `built_refusal` and `aged_refusal` say why not. `image_vm(member)` is the one rule of which members are build
+VMs, a build's record naming its own UUID on a VM that is no template: `engine/fleet.py` never gives one as a target, refusing it by name, and `status` leaves it out. Each `Owned` carries the road that
+made it (`Owned.road`): `engine/record.py`'s `write` and `label` take an `owned` one alone and its `image` a `built` one
+alone, and the client takes an `aged` one for `delete`, and for `stop` alone besides where it is no template (`Owned.template`),
+a build VM a run left, which may run and which Proxmox refuses to delete running: so no image's `Owned` is written as a
+VM of the fleet's, no old golden is changed or stopped, and the one other VM an `aged` `Owned` is made of, a build VM,
+is stopped only on its way to its deletion (`engine/golden.py`'s `_delete`, the one stop golden's code sends). The age is judged by the
+caller, from the same read, whose digest the deletion holds, and the stop too. `Member.read` reads a template's record too, which these alone
+read: `refusal` and `build_refusal` refuse a template first.
 `tests/unit/test_aw_ownership.py` holds each refusal, a record judged alike whichever reader read it, the records the
 typed reader refuses among them, the first form owned by its run's job and clone's task alone, an `Owned` made by
 `owned` alone and a `Building` by `building` alone of the asking run's own build VM, its record the build's or the
@@ -347,7 +458,7 @@ nothing of the engine, pydantic, Ansible, Jinja2 or the MCP SDK, so that `status
 
 **The base template judged: `template.py`.** What was read of the base template is judged here, in plain code with no
 client, so that `deploy`, through `engine/template.py`'s `compare` (16.4), and `status`, which may not import the
-engine and reads through a client of its own, judge it by the same functions and say the same lines. It imports nothing
+engine, judge it by the same functions and say the same lines. It imports nothing
 of `engine/` and not the client.
 
 - `wanted(settings)` is what a build makes, in the fields today's `lib/claude_vm/proxmox.py` compares a template on
@@ -420,7 +531,12 @@ token may not make is `Denied` by the fake as Proxmox refuses it: a clone into t
 `Exists` at the call and in each of the three sentences of a task, through the fake's `clone-race`, with no `DELETE` in
 its request log; two `edit_config` calls that both land, and a writer that always loses raising after three tries;
 `Locked` while a deletion or a clone holds the VM, by a configuration's file lock, and from a clone's task its
-source's; a clone whose answer a tunnel of the test's own cuts, `Unknown` with one request in the fake's log; a failed
+source's; each refusal where experiment 6's host said it - a start and a resize of a VM a backup holds `Locked` from
+their task, a resize whose digest went stale by its task's end `DigestMismatch`, one by a token without
+`Datastore.AllocateSpace` `Denied` from its task with the path and the privilege, a clone's UPID naming its source
+and its `Task` the new VM, a tag of the engine's with a capital refused and a person's sent back as it was, a digest of
+41 characters refused with nothing sent, and the host's
+words for a pool, a VM and a history that are not there and for a start of a running VM (`test_aw_pve_reads.py`); a clone whose answer a tunnel of the test's own cuts, `Unknown` with one request in the fake's log; a failed
 task with its log, one that ended with warnings a success with its warnings' lines (the fake's `task-warn`), one past
 its deadline, each poll held to what is left of it; a log that cannot be read once its task ended - each of the
 transport's errors and the client's, a host that holds it past the deadline, no deadline left, and the run stopping as
@@ -442,9 +558,10 @@ its record was written `Changed`, and neither it nor a clone of it made a templa
 part of its own
 `Malformed`. Its
 rules: a `PUT` or a `POST` to a configuration's path with no `digest`, or an empty one, is refused before it is sent,
-`%`-escaped spellings of the path among them, while a path with a `%` is sent as it was given, `harness.fake_fleet`'s
-end fails a test where the fake was sent one, the path read decoded there too, and every method that sends one sends
-`digest` (a syntax-tree test of the module); a configuration's write sends only
+`config//` among them, and a path with a `%`, a `?` or a `#` is refused by name whatever its method, nothing sent;
+`harness.fake_fleet`'s end fails a test where the fake was sent one, the spellings Proxmox routes to a configuration's
+write each read as one (a trailing `%0A`, a `?`, a `#`), and every method that sends one sends `digest` (a syntax-tree
+test of the module); the three read a path by the client's one function, a reading changed there changed in all three; a configuration's write sends only
 the keys the table covers for it; both ways, every row of the table is one the fake decided a request of the client's
 by (its `decided.log`, which `tests/unit/test_aw_fake_pve.py` holds whole, request by request, so that a row the fake
 logged and did not decide fails), a configuration's row by a write that sent one of its keys, and every call it makes
@@ -455,8 +572,9 @@ and warnings apart by match the fake's constants; and no error of a write or a r
 token's secret where Proxmox's words echo it. `tests/unit/test_aw_pve_agent.py` runs the wait against the fake in the
 same way, with what a VM's agent reports planted as its root would make it say: an agent that fails its first two
 polls; one that never answers, ended at the deadline and not later; a token without the agent's privilege, `Denied`
-with one request made; a stopped VM, and one that stops while it is waited for; a VM with no guest agent configured,
-`NoAgent` with one request made; a connection refused or reset, not yet, and a certificate that is not the host's, at
+with one request made; a stopped VM, and one that stops while it is waited for; a VM whose configuration turns no
+agent on (no `agent` key, running or not, `0`, `enabled=0`), `NoAgent` by name with no call to the agent, and one
+turned on in either form waited on; a connection refused or reset, not yet, and a certificate that is not the host's, at
 once; the agent's own connection pinned, another CA's certificate and another fingerprint each `Unverified` with no
 request of its; each poll held to `agent_call_most`, and a new client's first, the version included, to the wait's
 deadline; a poll a stopping run left on a host that holds it, ended within its bound with one request sent once the

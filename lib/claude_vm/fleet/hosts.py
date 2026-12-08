@@ -18,7 +18,7 @@ It holds:
   not there, the anchor `write` staged beside it (`STAGED`), which a write stopped before its last step left.
 
 `write(layout, name, expect, change=..., anchor=...)` is host.yml's one writer, and its anchor's: compare-and-swap on
-the digest of what the caller read (`Layout.state`), under `store.locked` on the host's folder, held to what the reader
+the digest of what the caller read (`Layout.state`), under host.yml's short lock, held to what the reader
 takes before anything is written and read back through `fields` and `anchor` after. Its anchor and the anchor's kind
 and fingerprint are written by it alone, in an order a run stopped at any point leaves readable: a new anchor is
 staged first and host.yml written before it is put in place, so that host.yml never names a kind with no anchor to
@@ -54,6 +54,7 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from claude_vm import store
 from claude_vm.fleet import files as fleet_files
@@ -327,11 +328,12 @@ def _digest(host: bytes | None, anchor: bytes | None) -> str:
     return made.hexdigest()
 
 
-def _host_file(raw: dict, lines: Mapping[tuple[str, ...], int], path: Path, name: str) -> HostFile:
+def _host_file(raw: dict[object, object], lines: Mapping[tuple[str, ...], int], path: Path, name: str) -> HostFile:
     """host.yml's mapping, read from path, each field held to what it takes: the HostFile it is. Refused, by its path
     and line and the field's name, never its value, where it holds what it may not or lacks what it must give."""
     settings = {row.name for row in registry.rows()}
-    kept: dict[str, object] = {}
+    # test: tests/unit/test_aw_fleet_hosts.py::test_each_field_s_reader_gives_the_type_host_file_holds_it_as
+    kept: dict[str, Any] = {}
     for key, value in raw.items():
         at = f"{path} line {lines.get((key,), 1) if isinstance(key, str) else 1}"
         if key not in FIELDS:
@@ -470,7 +472,9 @@ class Layout:
         folder = self.hosts_dir / name
         if not folder.is_dir():
             return State(None, None, MISSING)
-        with store.locked(folder / HOST_FILE):
+        from claude_vm.runs import locks
+
+        with locks.short(paths.state(self.home), folder / HOST_FILE, reading=True):
             return self._state(name)
 
     def _state(self, name: str) -> State:
@@ -500,8 +504,23 @@ class Layout:
         folder = f"{HOSTS_REL}/{name}"
         first = self.folders() == [name]
 
-        def unusable(problem: str, **known) -> model.Host:
-            return model.Host(name=name, folder=folder, first=first, problem=problem, **known)
+        def unusable(
+            problem: str,
+            *,
+            address: str | None = None,
+            local: dict[str, object] | None = None,
+            incomplete: bool = False,
+        ) -> model.Host:
+            return model.Host(
+                name=name,
+                folder=folder,
+                first=first,
+                kind=None if address is None else KIND,
+                address=address or "",
+                local=local or {},
+                problem=problem,
+                incomplete=incomplete,
+            )
 
         refusal = model.name_refusal(name)
         if refusal:
@@ -515,25 +534,25 @@ class Layout:
         try:
             self.anchor(name, fields)
         except Refused as refused:
-            return unusable(str(refused), kind=KIND, address=fields.address)
+            return unusable(str(refused), address=fields.address)
         try:
             own = overrides.read(self.home, name, environ=self.environ).host
             values = overrides.resolve(self.home, name, environ=self.environ)
         except (overrides.Refused, paths.Refused) as error:
-            return unusable(str(error), kind=KIND, address=fields.address)
+            return unusable(str(error), address=fields.address)
         local = {row.name: values[row.name].value for row in registry.rows() if row.scope == "host"}
-        known = {"kind": KIND, "address": fields.address, "local": local}
-        settings = {} if own is None else own.settings
+        settings: Mapping[str, object] = {} if own is None else own.settings
         missing = [setting for setting in KIND.always if settings.get(setting) in (None, "")]
         if missing:
             return unusable(
                 f"{self.hosts_dir / name / overrides.SETTINGS} does not set {', '.join(missing)}, which each host sets"
                 " for itself:"
                 f" {_init(name)} writes {_them(missing)}",
+                address=fields.address,
+                local=local,
                 incomplete=True,
-                **known,
             )
-        return model.Host(name=name, folder=folder, first=first, **known)
+        return model.Host(name=name, folder=folder, first=first, kind=KIND, address=fields.address, local=local)
 
     def every(self) -> list[model.Host]:
         """Every host, by its folder's name."""
@@ -587,7 +606,7 @@ class Layout:
             if (host is None or other.name != host.name) and not model.name_refusal(other.name)
         )
 
-    def defaults(self) -> dict:
+    def defaults(self) -> dict[str, object]:
         """The table's defaults of the rows of scope host, each a copy: what a host's setting is where nothing sets
         it."""
         return {
@@ -722,8 +741,8 @@ def _synced(folder: Path) -> None:
 
 def _commit(folder: Path, kind_now: bool, text: str | None, pem: str | None | _Unchanged, fingerprinted: bool) -> None:
     """Every write of a file hosts.py makes, in the one order a run stopped after any step leaves readable, its caller
-    holding the folder's lock: host.yml's new text (None: as it is), and the anchor (UNCHANGED, None for none, or its
-    new text). kind_now is whether host.yml gives a trust_kind now; fingerprinted whether the new one records a
+    holding host.yml's short lock: host.yml's new text (None: as it is), and the anchor (UNCHANGED, None for none, or
+    its new text). kind_now is whether host.yml gives a trust_kind now; fingerprinted whether the new one records a
     fingerprint. Each step is on disk, its folder synced, before the next.
 
     First a write a stopped run left is put right, as the reader already reads it: a staged anchor beside a kind and no
@@ -764,13 +783,13 @@ def _commit(folder: Path, kind_now: bool, text: str | None, pem: str | None | _U
 
 
 def _target(
-    raw: dict,
-    change: Callable[[dict], None] | None,
+    raw: dict[object, object],
+    change: Callable[[dict[object, object]], None] | None,
     held: Anchor | None | _Unchanged,
     anchor_now: str | None,
     path: Path,
     name: str,
-) -> tuple[dict, str | None, HostFile]:
+) -> tuple[dict[object, object], str | None, HostFile]:
     """What host.yml and the anchor become: host.yml's mapping once change and the anchor's kind and fingerprint are in
     it, the anchor's text, and the HostFile the reader will take it for. Refused, with nothing written, where change
     touches the anchor's kind or fingerprint, or the reader would refuse what would be written."""
@@ -798,23 +817,37 @@ def _target(
     return after, pem, meant
 
 
+def record_held(home: paths.Home) -> None:
+    """Refused, in fleet.json's sentence, where a newer program raised the hosts since the dispatch's check
+    (record.held): each writer of a host's folder calls it under host.yml's short lock (§16.9)."""
+    from claude_vm.fleet import record
+
+    try:
+        record.held(home, "hosts")
+    except record.Refused as refused:
+        raise Refused(str(refused).removeprefix("error: ")) from None
+
+
 def write(
     layout: Layout,
     name: str,
     expect: str,
     *,
-    change: Callable[[dict], None] | None = None,
+    change: Callable[[dict[object, object]], None] | None = None,
     anchor: Anchor | None | _Unchanged = UNCHANGED,
 ) -> str:
     """Write the host called name's host.yml, and its anchor: the one writer of both. change edits host.yml's mapping
     in place (any field but trust_kind and fingerprint, which are the anchor's); anchor is the Anchor to keep, None to
     keep none, or UNCHANGED. Compare-and-swap on expect, the digest of the host's files as the caller read them
     (Layout.state's, MISSING for a host not set up yet, whose folders it makes through fleet/files.py's folder, which
-    refuses a link where one goes, as it does for a host that is there); under store.locked on the host's folder;
+    refuses a link where one goes, as it does for a host that is there); under host.yml's short lock, the
+    record's hosts looked at again (record_held);
     host.yml written whole, with every field held to what the reader takes before anything is written, and the anchor
     with its kind and fingerprint in an order no stop after any step leaves the one without the other (_commit); then
     read back through fields and anchor. Never through a link. Refused, with nothing written, where the files changed
     since they were read or what would be written is not what the reader takes. Returns the digest after it."""
+    from claude_vm.runs import locks
+
     refusal = model.name_refusal(name)
     if refusal:
         raise Refused(f"that is no host's folder: {refusal}: nothing was written")
@@ -827,9 +860,11 @@ def write(
             raise Refused(changed)
         # A host not set up: what it would hold is held first, so that a refusal makes no folder.
         _target({}, change, held, None, path, name)
+    record_held(layout.home)
     _folders(layout, folder)
     _unlinked(folder)
-    with store.locked(path):
+    with locks.short(paths.state(layout.home), path):
+        record_held(layout.home)
         before = layout._state(name)
         if before.digest != expect:
             raise Refused(changed)

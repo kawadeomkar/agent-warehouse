@@ -419,6 +419,17 @@ async def body(ctx):
         asked.extend([echoes(), time.monotonic()])
         await asyncio.sleep(1.0)
         return 0
+    if way == "aside-quiet":
+        # A question that ends with the echo and the line mode off, as one would that never put them back.
+        view = live.Live.of(ctx.job)
+        with view.aside():
+            settings = termios.tcgetattr(0)
+            settings[3] &= ~(termios.ECHO | termios.ICANON)
+            termios.tcsetattr(0, termios.TCSANOW, settings)
+            asked.append(echoes())
+        asked.append(echoes())
+        await asyncio.sleep(1.0)
+        return 0
     if way == "burst":
         # Once the test says go, a report said above the region each turn with no pause, while the test reads nothing;
         # then the Ctrl-C it types, and the run stopped as for "stop".
@@ -455,18 +466,27 @@ sys.exit(runs.run(draft, body))
 
 # At a pseudo-terminal: the run as a child in the terminal's foreground group, and once it has ended, whether the
 # terminal echoes, how the run ended, and whether the terminal's settings are those it had before the run, as one line
-# of JSON. A Ctrl-C typed reaches both: this one takes it with a handler that does nothing, never SIG_IGN, which the run
-# would inherit (as tests/unit/test_aw_attached.py's).
+# of JSON, with the fields that differ. A Ctrl-C typed reaches both: this one takes it with a handler that does nothing,
+# never SIG_IGN, which the run would inherit (as tests/unit/test_aw_attached.py's).
+# The settings are compared but PENDIN, the kernel's own mark on macOS: a change that turns the line mode back on sets
+# it, whatever the settings made say, and only a read of the terminal clears it, so a run that puts back the settings
+# it found after a question left the line mode off reads back with it; Linux never sets it.
 WATCHES = r"""
 import json, signal, subprocess, sys, termios
 signal.signal(signal.SIGINT, lambda *_: None)
-before = termios.tcgetattr(0)
+def read():
+    settings = termios.tcgetattr(0)
+    settings[3] &= ~termios.PENDIN
+    return settings
+before = read()
 run = subprocess.Popen(sys.argv[1:])
 status = run.wait()
-after = termios.tcgetattr(0)
-print(json.dumps({"echo": bool(after[3] & termios.ECHO), "status": status, "same": after == before}), flush=True)
+after = read()
+apart = [[field, repr(was), repr(now)] for field, (was, now) in enumerate(zip(before, after)) if was != now]
+said = {"echo": bool(after[3] & termios.ECHO), "status": status, "same": after == before, "apart": apart}
+print(json.dumps(said), flush=True)
 """
-WATCHED = re.compile(rb'\{"echo": (true|false), "status": (-?\d+), "same": (true|false)\}')
+WATCHED = re.compile(rb'\{"echo": (true|false), "status": (-?\d+), "same": (true|false), "apart": ')
 # The run's Python: isolated, as every run of the engine's is, and in UTF-8 whatever the locale (-I ignores PYTHONUTF8).
 CHILD = [sys.executable, "-I", "-X", "utf8", "-c", RUN]
 # A canned run's pauses: a moment between two events, and a longer one where the run would be at work, for the
@@ -809,6 +829,19 @@ def test_a_question_has_the_region_aside_found_by_the_runs_job(home, tmp_path) -
     later = [then for then in again if then > ended]
     assert later and later[0] - ended >= live.live_region.SETTLE_SECONDS - 0.05, (later[:1], ended)
     assert "Go on? yes" in ran.transcript.split("\n")
+
+
+def test_a_question_that_ends_with_the_echo_off_leaves_the_terminal_as_found_after_the_run(home, tmp_path) -> None:
+    # The view's end puts back the settings the region read once the question ended, which such a question left
+    # changed; the ladder puts the terminal back as the run found it after the run's end is said, so its are the last
+    # (review/code/C11.md, "For C10"). _at_a_terminal holds every setting to those before the run, but macOS's PENDIN,
+    # which its kernel sets as the line mode comes back on (WATCHES).
+    _events(tmp_path, canned.ONE_TO_CONFIGURE)
+    seen = _at_a_terminal(home, tmp_path, "aside-quiet")
+    ran, kept = seen.ran, seen.kept
+    assert seen.watched == {"echo": True, "status": 0}, ran.text
+    ran.assert_drawn_and_gone()
+    assert kept is not None and kept["asked"] == [False, False], kept
 
 
 def test_piped_into_a_reader_that_leaves_early_a_run_ends_with_its_own_status(home, tmp_path) -> None:
@@ -1161,3 +1194,21 @@ def test_a_run_of_one_stage_is_drawn_as_its_steps_off_a_terminal_too(home, monke
     assert re.search(r"^✓ configure / common +3\.0 s$", said.out, re.M), said.out
     assert "agent-warehouse  deploy alpha · done in 3 s" in said.out
     assert re.search(r"^ ✓ common +3\.0 s$", said.out, re.M), said.out
+
+
+def test_a_view_that_writes_into_its_run_s_own_text_log_says_no_event_the_log_holds(home, tmp_path) -> None:
+    # Experiment 63's W8: a detached run's standard output is its text log, where each event is its line already.
+    from claude_vm.runs import textlog
+
+    with _job() as made:
+        log = textlog.start(made, textlog.Logs(tmp_path / "logs"), "deploy", True)
+        assert log is not None
+        try:
+            assert not live._the_log(made, io.StringIO())
+            with open(log.path, "a", encoding="utf-8") as into:
+                assert live.Live(made, DEPLOY, into).into_log
+                made.emit("stage", "alpha", "provision")
+                made.emit("report", "alpha", "said once")
+            assert log.path.read_text().count("said once") == 1, log.path.read_text()
+        finally:
+            textlog.finish(made)

@@ -39,6 +39,8 @@ from pathlib import Path
 
 from claude_vm.fleet import files, paths
 from claude_vm.runs import job as jobs
+from claude_vm.runs import prune
+from claude_vm.runs.whole import HOLD
 from claude_vm.schema import patterns
 from claude_vm.text import one_line, plain_text
 
@@ -67,25 +69,27 @@ _OPEN: dict[str, TextLog] = {}
 class Logs:
     """Where a run's text log goes and how long logs are kept, as the run is given them: folder None where LOG_DIR is
     empty (a run at a terminal writes none, a detached one writes into its job's folder); retention LOG_RETENTION_DAYS
-    as given, the prune's to read; part the part of the log's name, or None."""
+    as given, the prune's to read; part the part of the log's name, or None; home the fleet's home a LOG_DIR given is
+    held against where it is used (`_kept`), or None."""
 
     folder: Path | None
     retention: str = RETENTION_DAYS
     part: str | None = None
+    home: paths.Home | None = None
 
 
 def logs(home: paths.Home, run: object, *, part: str | None = None, cwd: str | None = None) -> Logs:
     """The run's Logs, from its own words (cli/before.py's RunWords: log_dir and log_retention_days, None where the
     environment does not set them) and the fleet's home: LOG_DIR as given, from cwd (the folder the run started in)
-    where it is relative; else a checkout's `.logs/` where the home is the checkout's own, and the state folder's
-    `logs/` for any other."""
+    where it is relative, with the home it is held against where it is used (`_kept`); else a checkout's `.logs/` where
+    the home is the checkout's own, and the state folder's `logs/` for any other."""
     given = getattr(run, "log_dir", None)
     kept = getattr(run, "log_retention_days", None)
     retention = kept if isinstance(kept, str) else RETENTION_DAYS
     if isinstance(given, str):
         if not given:
             return Logs(None, retention, part)
-        return Logs(Path(os.path.join(cwd or os.getcwd(), given)), retention, part)
+        return Logs(Path(os.path.join(cwd or os.getcwd(), given)), retention, part, home)
     return Logs(default_folder(home), retention, part)
 
 
@@ -118,26 +122,86 @@ def name(started: float, verb: str, part: str | None = None, again: int = 1) -> 
     return f"{stamp}-{verb}{f'-{part}' if part else ''}{f'-{again}' if again > 1 else ''}.log"
 
 
-def _kept(folder: Path) -> None:
-    """folder made where it is missing (fleet/files.py's folder: never through a link), and kept at 0700, as
-    tools/run-logged keeps LOG_DIR; an error is raised."""
+@dataclass(frozen=True)
+class Held:
+    """A folder a run's log goes in, held from its check on: its real path then, and a descriptor of the folder itself,
+    which the prune and the log go through (§16.8). Its holder closes the descriptor."""
+
+    path: Path
+    fd: int
+
+
+def _refused(folder: Path, home: paths.Home, path: Path) -> None:
+    other = paths.another_home(path, home)
+    if other is not None:
+        own = plain_text(str(default_folder(home)))
+        raise paths.Refused(
+            f"LOG_DIR {plain_text(str(folder))} is inside {plain_text(str(other))}, another fleet's: nothing is written"
+            f" or pruned there, and this fleet's own logs go to {own} where LOG_DIR is unset"
+        )
+
+
+def _kept(folder: Path, home: paths.Home | None = None) -> Held:
+    """folder made where it is missing (fleet/files.py's folder) and held by a descriptor, never through a link, kept at
+    0700 as tools/run-logged keeps LOG_DIR. paths.Refused where folder, or the real path it is held at, lies in another
+    home's places than home's (paths.another_home); files.Unsafe where that real path is not the folder held; any other
+    error raised. The caller closes the descriptor."""
+    if home is not None:
+        _refused(folder, home, folder)
     files.folder(folder)
-    os.chmod(folder, paths.DIR_MODE)
+    try:
+        fd = os.open(folder, prune.HOLDING)
+    except OSError as error:
+        raise files.Unsafe(
+            f"error: LOG_DIR {plain_text(str(folder))} cannot be held as a folder of its own ({_why(error)}): nothing"
+            " is written or pruned there"
+        ) from None
+    try:
+        real = Path(os.path.realpath(folder))
+        if home is not None:
+            _refused(folder, home, real)
+        _still(Held(real, fd), folder)
+        os.fchmod(fd, paths.DIR_MODE)
+    except BaseException:
+        os.close(fd)
+        raise
+    return Held(real, fd)
 
 
-def _open(folder: Path, started: float, verb: str, part: str | None) -> tuple[Path, int]:
+def _why(error: OSError) -> str:
+    return plain_text(error.strerror or str(error))
+
+
+def _still(held: Held, folder: Path) -> None:
+    try:
+        same = os.path.samestat(os.fstat(held.fd), os.stat(held.path))
+    except OSError:
+        same = False
+    if not same:
+        raise files.Unsafe(
+            f"error: LOG_DIR {plain_text(str(folder))} was moved or replaced while the run held it: nothing is written"
+            " or pruned there"
+        )
+
+
+def _open(held: Held, started: float, verb: str, part: str | None, folder: Path) -> tuple[Path, int]:
+    """A new log's file opened in the folder held, through its descriptor, and the folder then held to be still at its
+    real path (files.Unsafe, the file taken out again), so that the record never names a file elsewhere."""
     for again in range(1, TRIES + 1):
-        path = folder / name(started, verb, part, again)
+        named = name(started, verb, part, again)
         try:
-            held = os.open(path, OPENING, paths.FILE_MODE)
+            fd = os.open(named, OPENING, paths.FILE_MODE, dir_fd=held.fd)
         except FileExistsError:
             continue
         try:
-            os.fchmod(held, paths.FILE_MODE)
+            os.fchmod(fd, paths.FILE_MODE)
+            _still(held, folder)
         except BaseException:
-            os.close(held)
+            os.close(fd)
+            with contextlib.suppress(OSError):
+                os.unlink(named, dir_fd=held.fd)
             raise
-        return path, held
+        return held.path / named, fd
     raise FileExistsError(f"no free name for a log in {folder}: {TRIES} runs of {verb} in one second")
 
 
@@ -146,12 +210,22 @@ def _warn(sentence: str) -> None:
         print(f"warning: {sentence}", file=sys.stderr, flush=True)
 
 
+def _whole(fd: int, view: memoryview) -> None:
+    """view written to fd whole. A loop of its own, never in TextLog._write's with, whose back edge CPython 3.13 leaves
+    outside the exception table: a raise there would leave the lock held (tests/unit/test_aw_back_edges.py)."""
+    while view:
+        view = view[os.write(fd, view) :]
+
+
 class TextLog:
     """One run's text log: a listener of its job's events, and the one descriptor it writes through."""
 
-    def __init__(self, path: Path, held: int, names: Mapping[str, str] | None = None) -> None:
+    def __init__(
+        self, path: Path, held: int, names: Mapping[str, str] | None = None, folder: int | None = None
+    ) -> None:
         self.path = path
         self._held: int | None = held
+        self._folder = folder
         self._lock = threading.Lock()
         # Each machine's name by the key its events name it by, a stand-in's before its join, then its identity's.
         self.names: dict[str, str] = dict(names or {})
@@ -170,7 +244,7 @@ class TextLog:
 
     def lines(self, event: jobs.Event) -> list[str]:
         """The lines a person reads of one event: its time, its kind, its machine by name, its text a line each, and
-        what it carries on the first, each value on one line."""
+        what it carries on the first, each value on one line; none for a NEXT STEPS line taken away (its text empty)."""
         machine = event.machine
         if machine is not None:
             given = event.data.get("name")
@@ -180,6 +254,8 @@ class TextLog:
                     self.names[machine] = known
             elif isinstance(given, str) and given and machine not in self.names:
                 self.names[machine] = given
+        if event.kind == "next" and not event.text:
+            return []
         said = self.names.get(machine, machine) if machine is not None else None
         head = f"{_clock(event.time)} {event.kind}{f' {one_line(said, None)}' if said is not None else ''}"
         # A join's text is the stand-in it joins, never said: its identity is.
@@ -205,15 +281,13 @@ class TextLog:
 
     def _write(self, lines: list[str]) -> None:
         data = "".join(f"{line}\n" for line in lines).encode("utf-8", "replace")
-        with self._lock:
+        with HOLD, self._lock:  # §16.8
             if self._held is None:
                 return
-            view = memoryview(data)
-            while view:
-                view = view[os.write(self._held, view) :]
+            _whole(self._held, memoryview(data))
 
     def _broken(self, error: Exception) -> None:
-        with self._lock:
+        with HOLD, self._lock:  # §16.8
             if self._held is None:
                 return
             with contextlib.suppress(OSError):
@@ -221,23 +295,32 @@ class TextLog:
             self._held = None
         _warn(f"the run's text log {self.path} could not be written ({error}): the run goes on without it")
 
-    def close(self) -> None:
-        """The descriptor closed; anything heard after is not written."""
-        with self._lock:
+    def close(self, drop: bool = False) -> None:
+        """The descriptor closed; anything heard after is not written. drop: the file taken out too, through its
+        folder's descriptor (§16.8), which is closed with it."""
+        with HOLD, self._lock:  # §16.8
             if self._held is not None:
                 with contextlib.suppress(OSError):
                     os.close(self._held)
                 self._held = None
+            folder, self._folder = self._folder, None
+        if folder is not None:
+            with contextlib.suppress(OSError):
+                if drop:
+                    os.unlink(self.path.name, dir_fd=folder)
+            with contextlib.suppress(OSError):
+                os.close(folder)
 
 
 def _clock(when: float) -> str:
     return time.strftime(CLOCK, time.localtime(when))
 
 
-def start(job: jobs.Job, given: Logs, verb: str, attached: bool) -> TextLog | None:
+def start(job: jobs.Job, given: Logs, verb: str, attached: bool, held: Held | None = None) -> TextLog | None:
     """The run's text log opened, listening to its job's events, its first line the job and its command, and its path
     written into the record's `log`; None where the run writes none (LOG_DIR empty at a terminal) or it cannot be made,
-    which is said on standard error, the run going on without it."""
+    which is said on standard error, and for a LOG_DIR given in the record's `unlogged`, the run going on. held:
+    given.folder as runs.run held it (`_kept`), the log opened through it alone; held here where it is not given."""
     folder = given.folder
     if folder is None:
         if attached:
@@ -247,24 +330,43 @@ def start(job: jobs.Job, given: Logs, verb: str, attached: bool) -> TextLog | No
     started = record.get("started")
     when = started if isinstance(started, (int, float)) and not isinstance(started, bool) else time.time()
     try:
-        if folder != job.folder:
-            _kept(folder)
-        path, held = _open(folder, when, verb, given.part)
+        mine = _holding(job, folder) if held is None else Held(held.path, os.dup(held.fd))
     except (OSError, ValueError) as error:
-        _warn(f"no text log for this run: {plain_text(str(error))}")
-        return None
+        return _gave_up(job, given, plain_text(str(error)), error)
+    try:
+        path, fd = _open(mine, when, verb, given.part, folder)
+    except (OSError, ValueError) as error:
+        os.close(mine.fd)
+        return _gave_up(job, given, plain_text(str(error)), error)
     names = {**_mapping(record.get("making")), **_mapping(record.get("names"))}
-    log = TextLog(path, held, names)
+    log = TextLog(path, fd, names, mine.fd)
     try:
         job.update(log=str(path))
     except (OSError, jobs.Gone) as error:
         log.close()
-        _warn(f"no text log for this run: its record cannot name it ({plain_text(str(error))})")
-        return None
+        return _gave_up(job, given, f"its record cannot name it ({plain_text(str(error))})", error)
     log.note(f"job {job.id}: {record.get('command') or verb}")
     job.listen(log)
     _OPEN[jobs._key(job.folder)] = log
     return log
+
+
+def _holding(job: jobs.Job, folder: Path) -> Held:
+    if folder != job.folder:
+        return _kept(folder)
+    return Held(folder, os.open(folder, prune.HOLDING))
+
+
+def _gave_up(job: jobs.Job, given: Logs, said: str, error: BaseException) -> None:
+    _warn(f"no text log for this run: {said}")
+    if given.folder is not None:
+        unlogged(job, error)
+
+
+def unlogged(job: jobs.Job, error: BaseException) -> None:
+    """Why a run given a LOG_DIR keeps no log, into its record's `unlogged` (§16.8); never raising."""
+    with contextlib.suppress(Exception):
+        job.update(unlogged=plain_text(str(error)).removeprefix("error: "))
 
 
 def _mapping(value: object) -> dict[str, str]:
@@ -291,7 +393,4 @@ def finish(job: jobs.Job) -> None:
     log = _OPEN.pop(jobs._key(job.folder), None)
     if log is None:
         return
-    log.close()
-    if log.path.parent != job.folder and not os.path.lexists(job.record):
-        with contextlib.suppress(OSError):
-            os.unlink(log.path)
+    log.close(drop=log.path.parent != job.folder and not os.path.lexists(job.record))

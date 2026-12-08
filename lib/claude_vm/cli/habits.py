@@ -188,17 +188,19 @@ def _at_a_terminal(stdin: TextIO) -> bool:
 def _ask(fills: Mapping[str, str], stdin: TextIO, stream: TextIO, environ: Mapping[str, str]) -> str:
     """The answer to the question, from stdin: chosen from a menu where the terminal can draw one, else typed as today.
     The terminal's interrupt key is KeyboardInterrupt."""
-    from claude_vm.tui import choose
+    from claude_vm.tui import choose, typed
 
     one = bool(fills["stage"])
     stream.write(ASKED.format_map(fills) + "\n")
     if choose.can_choose(stdin, stream, environ):
-        options = [{"value": "s", "text": AS_STAGE.format_map(fills), "note": ""}] if one else []
-        options += [
-            {"value": "v", "text": AS_VMS.format_map(fills), "note": ""},
-            {"value": "", "text": RUN_NOTHING, "note": ""},
-        ]
-        menu = {"title": "", "label": "", "options": options, "chosen": len(options) - 1}
+        options: list[choose.Option] = [{"value": "s", "text": AS_STAGE.format_map(fills), "note": ""}] if one else []
+        options.extend(
+            [
+                {"value": "v", "text": AS_VMS.format_map(fills), "note": ""},
+                {"value": "", "text": RUN_NOTHING, "note": ""},
+            ]
+        )
+        menu: choose.Menu = {"title": "", "label": "", "options": options, "chosen": len(options) - 1}
         stream.flush()
         try:
             answer = choose.ask(menu, stdin, stream)
@@ -214,7 +216,7 @@ def _ask(fills: Mapping[str, str], stdin: TextIO, stream: TextIO, environ: Mappi
     stream.write(f"  {AS_VMS.format_map(fills)}\n")
     stream.write(TYPED.format_map(fills))
     stream.flush()
-    return stdin.readline().strip()
+    return typed.read(stdin).strip()
 
 
 def stage(

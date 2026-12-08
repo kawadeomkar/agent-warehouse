@@ -112,6 +112,7 @@ USER = ("GitHub user:", "", (), False)
 # A choice whose words and note came from a machine: an OSC (the title), an erase of the screen, a colour, a newline.
 NODES = [Choice("pve", "pve\x1b]0;owned\x07 node\x1b[2J\nsecond", "lacks\x1b[45m Sys.Audit\nthere"), Choice("nuc")]
 NODE = ("Which node?", "", NODES, False)
+USE = ("Use pve?", "", YES_NO, False, "y")
 QUESTIONS = {
     "yes-no": [TAILSCALE],
     "menu-ctrl-c": [TAILSCALE],
@@ -128,6 +129,8 @@ QUESTIONS = {
     "line-paste": [ADDRESS],
     "hidden-paste": [KEY],
     "node": [NODE],
+    "opens": [NODE, NODE, USE, USE],
+    "opens-typed": [USE, USE, USE],
     "held-ctrl-c": [ADDRESS],
     "held-term": [ADDRESS],
 }
@@ -221,9 +224,9 @@ async def body(ctx):
         await asyncio.sleep(0.2)
     answers = []
 
-    async def asked(text, default, choices, hidden):
+    async def asked(text, default, choices, hidden, enter=""):
         began = time.monotonic()
-        answer = await ask(ctx, text, default, choices, hidden, machine="alpha")
+        answer = await ask(ctx, text, default, choices, hidden, machine="alpha", enter=enter)
         answers.append({**kept(answer), "default": answer is default, "took": time.monotonic() - began})
         (folder / "answers.json").write_text(json.dumps(answers))
 
@@ -875,10 +878,33 @@ def test_where_the_menu_cannot_be_drawn_a_choice_is_typed_and_asked_once_more(ho
     assert choose.HINT not in text and SYNC_ON not in text
 
 
+def test_enter_and_esc_at_a_menu_are_the_answer_that_changes_nothing_and_its_words_say_what_each_does(
+    home, tmp_path
+) -> None:
+    """A question whose default is none of its choices opens on leaving it, and Enter and Esc both leave it; only one
+    given what Enter takes opens there, and Esc still leaves it. Each says what its keys do."""
+    plan = [(HINT, [key], True) for key in (b"\r", b"\x1b", b"\r", b"\x1b")]
+    ran = _at_a_terminal(home, tmp_path, "opens", plan)
+    _done(ran)
+    assert ran.answers is not None and [answer["value"] for answer in ran.answers] == ["", "", "y", ""], ran.answers
+    assert ran.text.count("Which node? left for later") == 2, ran.text
+    assert ran.text.count("Enter, or Esc: left for later.") == 2, ran.text
+    assert ran.text.count('Enter: "yes". Esc: left for later.') == 2, ran.text
+
+
+def test_a_typed_choices_enter_is_what_its_menus_enter_is_and_a_second_wrong_one_is_too(home, tmp_path) -> None:
+    prompt = b"A number or a name, Enter for yes: "
+    plan = [(prompt, [key], False) for key in (b"\n", b"\x04", b"maybe\n", b"maybe\n")]
+    ran = _at_a_terminal(home, tmp_path, "opens-typed", plan, term="dumb")
+    _done(ran)
+    assert ran.answers is not None and [answer["value"] for answer in ran.answers] == ["y", "", "y"], ran.answers
+    assert "That is not one of them either, so it takes yes." in ran.text, ran.text
+
+
 def test_a_choices_words_and_note_from_a_machine_reach_the_screen_as_plain_text(home, tmp_path) -> None:
     # Its words hold an OSC (the title), an erase of the screen and a newline, its note a colour and a newline: the
     # menu draws them plain, on one line each, moves over them and leaves its one line with nothing of itself behind.
-    ran = _at_a_terminal(home, tmp_path, "node", [(HINT, [b"\x1b[B", b"\x1b[A", b"\r"], True)])
+    ran = _at_a_terminal(home, tmp_path, "node", [(HINT, [b"\x1b[A", b"\x1b[A", b"\r"], True)])
     _done(ran)
     assert ran.answers is not None and [answer["value"] for answer in ran.answers] == ["pve"], ran.answers
     screen = VT(100, 30)
@@ -887,7 +913,8 @@ def test_a_choices_words_and_note_from_a_machine_reach_the_screen_as_plain_text(
     assert b"\x1b[45m" not in ran.raw and "lacks Sys.Audit there" in ran.text, ran.text
     lines = screen.transcript()
     asked = lines.index("Which node?")
-    assert lines[asked + 1] == "Which node? pve node second", lines
+    assert lines[asked + 1] == "Enter, or Esc: left for later.", lines
+    assert lines[asked + 2] == "Which node? pve node second", lines
     assert not [line for line in lines if choose.HINT in line or line.strip() in ("second", "there")], lines
     assert "Which node?: pve node second" in [event["text"] for event in ran.of("step")]
 
@@ -947,6 +974,8 @@ def test_a_question_without_a_default_cannot_be_built() -> None:
         ({"choices": ("y", "y")}, ValueError, "a value of their own"),
         ({"choices": (1,)}, TypeError, "a Choice or a str"),
         ({"choices": YES_NO, "default": "maybe"}, ValueError, "one of its values, or none"),
+        ({"choices": YES_NO, "enter": "maybe"}, ValueError, "what Enter takes is one of"),
+        ({"enter": "y"}, ValueError, "what Enter takes is one of"),
     ],
 )
 def test_a_question_is_held_to_its_form(given, error, words) -> None:
@@ -976,6 +1005,7 @@ def test_a_choices_words_and_note_are_one_line_of_plain_text_and_its_value_is_gi
     assert [(each["text"], each["note"]) for each in menu["options"]] == [
         ("pve node second", "lacks Sys.Audit there"),
         ("nuc", ""),
+        (asking.LEAVE, ""),
     ]
     assert choose.collapsed(menu, "pve") == "Which node? pve node second"
     assert (question.said("pve"), question.picked("pve node second"), question.picked("nuc")) == (
@@ -1416,6 +1446,30 @@ CUT = [
     (b"\x1bO", [], b"\x1bO"),
     (b"\x1bO1x", [b"\x1bO1", b"x"], b""),
 ]
+
+
+class _Typed:
+    """A terminal's reads in turn, then an OSError: a read the end of the run cuts short."""
+
+    def __init__(self, reads: list[bytes]) -> None:
+        self.reads = iter(reads)
+
+    async def typed(self, fd: int) -> bytes:
+        for read in self.reads:
+            return read
+        raise OSError("the terminal has gone")
+
+
+def test_what_was_typed_before_a_raise_is_what_the_questions_end_reads() -> None:
+    """_typed adds each read to the line _line's finally reads, so a raise before it returns leaves that end what was
+    typed, as when the loop was _line's own (review 263)."""
+    got = bytearray()
+    asyncio.run(asking._typed(_Typed([b"ab", b"c\n", b"left"]), 0, got))
+    assert got == b"abc\n"
+    got = bytearray()
+    with pytest.raises(OSError, match="gone"):
+        asyncio.run(asking._typed(_Typed([b"ab", b"c"]), 0, got))
+    assert got == b"abc"
 
 
 @pytest.mark.parametrize(("typed", "keys", "left"), CUT)

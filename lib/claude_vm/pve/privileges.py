@@ -3,8 +3,8 @@ Proxmox checks it on, as Proxmox checks it (docs/architecture/engine.md §16.5).
 
 init grants from it (needed: E1 makes the engine's role of it), the permission check names what the token lacks of it
 (E6), and the fake Proxmox (tests/molecule/fake_pve_api.py) enforces it when a test turns that on (for_request), so
-that a test proves what the engine's token can and cannot do from the same table init grants. Experiment 6 corrects
-it from a real host (E14). Proxmox VE 9's names only: the engine speaks to no older host (O9).
+that a test proves what the engine's token can and cannot do from the same table init grants. Experiment 6 corrected
+it on a Proxmox VE 9.2.21 host, 2026-11-22 (E14). Proxmox VE 9's names only: the engine speaks to no older host (O9).
 
 Each row is one privilege of one call: a call that needs several has a row for each, and needs every one. A row's kind
 says where Proxmox checks it:
@@ -19,21 +19,23 @@ says where Proxmox checks it:
 - node, /nodes/<node>.
 
 Where Proxmox takes either of two privileges, or either of two paths, the row says so: its privilege, or its kind, is
-then a tuple of the alternatives, any of which suffices (a node's storages and a storage's disks take Datastore.Audit
-or Datastore.AllocateSpace, a node's bridges SDN.Use or SDN.Audit, a clone's VM.Allocate the pool's path or the new
+then a tuple of the alternatives, any of which suffices (a node's storages take Datastore.Audit or
+Datastore.AllocateSpace, a node's bridges SDN.Use or SDN.Audit, a clone's VM.Allocate the pool's path or the new
 VM's). The first of them is the one init grants and the permission check asks for: needed() takes it alone, so a
 second way Proxmox lets a token through widens no role.
 
-A configuration's write is checked key by key, each key with the privilege of its group (qemu-server's
-check_vm_modify_config_perm): its rows each carry the keys they cover, and a row with keys is checked only for a
-request that sends one of them, or deletes one; a key no row of its call covers is one the engine does not send
-(keys(), which the client holds every write to), and the fake refuses it.
+A configuration's write is checked first for any of CONFIG_ANY on its VM, by a row of no keys, then key by key, each
+key with the privilege of its group (qemu-server's check_vm_modify_config_perm): its other rows each carry the keys
+they cover, and a row with keys is checked only for a request that sends one of them, or deletes one; a key no row of
+its call covers is one the engine does not send (keys(), which the client holds every write to), and the fake refuses
+it.
 
-A row with no privilege needs none (the version, the next free VMID, the token's own permissions). Where the call's
-path names the object a row is checked on, for_request gives the concrete ACL path; where it does not, the call names
-it in its parameters (a clone's pool, its new VM and its storage, a pool read by its poolid) or its VM's configuration
-does (the storage of the disk a resize grows), or the call lists such objects, each listed only where the row's
-privilege is held on it (GET /cluster/resources, a node's storages and bridges, the pools): Proxmox's own code says
+A row with no privilege needs none (the version, a pool read by its poolid, the next free VMID, the token's own
+tasks and permissions). Where the call's path names the object a row is checked on, for_request gives the concrete ACL
+path; where it does not, the call names it in its parameters (a clone's pool, its new VM and its storage) or its VM's
+configuration does (a clone's bridges, its source's network cards'; the storage of the disk a resize grows), or the
+call lists such objects, each listed only where the row's privilege is held on it (GET /cluster/resources, a node's
+storages and bridges, a storage's disks, each by its VM): Proxmox's own code says
 which, and so does the fake's, which refuses a row it can place in none of these ways and records each row it decides a
 request by, so that a test holds every row to a check the fake makes (tests/unit/test_aw_pve_writes.py).
 
@@ -49,7 +51,7 @@ from __future__ import annotations
 
 import dataclasses
 
-__all__ = ["CALLS", "KINDS", "Call", "for_request", "keys", "needed"]
+__all__ = ["CALLS", "CONFIG_ANY", "KINDS", "Call", "for_request", "keys", "needed"]
 
 # Where a row of each kind is checked, by the name its object has in a call's route or its parameters.
 KINDS = {
@@ -95,66 +97,55 @@ class Call:
 
 
 CONFIG = "/nodes/{node}/qemu/{vmid}/config"
+CONTENT = "/nodes/{node}/storage/{storage}/content"
+CLONE = "/nodes/{node}/qemu/{vmid}/clone"
+AGENT = ("VM.GuestAgent.Audit", "VM.GuestAgent.Unrestricted")
+# §16.5
+CONFIG_ANY = (
+    "VM.Config.Disk",
+    "VM.Config.CDROM",
+    "VM.Config.CPU",
+    "VM.Config.Memory",
+    "VM.Config.Network",
+    "VM.Config.HWType",
+    "VM.Config.Options",
+    "VM.Config.Cloudinit",
+)
 
-# Filled from N-14's table of calls for Proxmox VE 9, with the calls the base makes once they are built: the client's
-# reads (card B2), its writes (card B4) and the guest agent's (card B6), each privilege read from Proxmox's source.
-# What a storage's listing of its disks needs on a VM to list one of that VM's (PVE/API2/Storage/Content.pm's index,
-# which leaves out each volume of a guest the token may not configure the disks of): VM.Config.Disk on /vms/<vmid>,
-# which the grant on /vms (VM.Audit) does not give. So status counts the disks of a VM outside the pool by its
-# configuration (lib/claude_vm/cli/status_pool.py), and the fake lists them so (tests/molecule/fake_pve_api.py).
-LISTS_A_DISK = "VM.Config.Disk"
-
+# §16.5
 CALLS = (
-    # The reads every workflow makes (client.py).
     Call("version", "GET", "/version", None, None),
-    # The cluster's listing, of the types its schema takes that the engine asks for (vm, storage and node): a guest
-    # listed only with VM.Audit on it, and its pool named only with Pool.Audit on the pool; a storage with
-    # Datastore.Audit; a node always, its figures only with Sys.Audit (PVE/API2/Cluster.pm).
     Call("resources", "GET", "/cluster/resources", "VM.Audit", "vm"),
     Call("resources", "GET", "/cluster/resources", "Datastore.Audit", "storage"),
     Call("resources", "GET", "/cluster/resources", "Pool.Audit", "pool"),
     Call("resources", "GET", "/cluster/resources", "Sys.Audit", "node"),
-    # The pool named by poolid, with its members; with none, the pools listed (pve-manager's PVE/API2/Pool.pm).
-    Call("pool", "GET", "/pools", "Pool.Audit", "pool"),
+    # §16.5
+    Call("pool", "GET", "/pools", None, None),
     Call("config", "GET", CONFIG, "VM.Audit", "vm"),
     Call("current", "GET", "/nodes/{node}/qemu/{vmid}/status/current", "VM.Audit", "vm"),
     Call("next_id", "GET", "/cluster/nextid", None, None),
     Call("node_status", "GET", "/nodes/{node}/status", "Sys.Audit", "node"),
-    # A task's: Proxmox asks Sys.Audit on its node only of a token that is not the task's owner (PVE/API2/Tasks.pm),
-    # and the engine reads the tasks it made.
     Call("task_status", "GET", "/nodes/{node}/tasks/{upid}/status", "Sys.Audit", "node"),
     Call("task_log", "GET", "/nodes/{node}/tasks/{upid}/log", "Sys.Audit", "node"),
-    # A node's storages for VM disks, each listed where Datastore.Audit or Datastore.AllocateSpace is held on it
-    # (pve-storage's PVE/API2/Storage/Status.pm, check_any); its bridges, each where SDN.Use or SDN.Audit is held on it
-    # (pve-manager's PVE/API2/Network.pm, check_sdn_bridge): SDN.Use first, which a clone's bridge needs too.
+    # §16.5
+    Call("clones_running", "GET", "/nodes/{node}/tasks", None, None),
     Call("storages", "GET", "/nodes/{node}/storage", ("Datastore.Audit", "Datastore.AllocateSpace"), "storage"),
     Call("bridges", "GET", "/nodes/{node}/network", ("SDN.Use", "SDN.Audit"), "bridge"),
-    # The token's own, which needs nothing (PVE/API2/AccessControl.pm).
     Call("permissions", "GET", "/access/permissions", None, None),
-    # What status adds through read(): a VM's day of history, its pending changes, and a storage's disks, which take
-    # Datastore.Audit or Datastore.AllocateSpace on the storage (PVE/API2/Storage/Content.pm, any).
     Call("read", "GET", "/nodes/{node}/qemu/{vmid}/rrddata", "VM.Audit", "vm"),
     Call("read", "GET", "/nodes/{node}/qemu/{vmid}/pending", "VM.Audit", "vm"),
-    Call(
-        "read",
-        "GET",
-        "/nodes/{node}/storage/{storage}/content",
-        ("Datastore.Audit", "Datastore.AllocateSpace"),
-        "storage",
-    ),
-    # A clone (N-14 row 6): VM.Clone on its source; VM.Allocate on the pool it names or on the new VM's own path, either
-    # of which suffices, and with no pool named the new VM's alone (the call's declared check, an or of the two);
-    # Datastore.AllocateSpace on the storage its disk goes to, the one named or its source's (qemu-server's clone_vm and
-    # check_storage_access_clone).
-    Call("clone", "POST", "/nodes/{node}/qemu/{vmid}/clone", "VM.Clone", "vm"),
-    Call("clone", "POST", "/nodes/{node}/qemu/{vmid}/clone", "VM.Allocate", ("pool", "new")),
-    Call("clone", "POST", "/nodes/{node}/qemu/{vmid}/clone", "Datastore.AllocateSpace", "storage"),
-    # A VM's configuration, written synchronously (N-14 row 9): Proxmox checks each key it is sent, or deletes, with the
-    # privilege of its group (qemu-server's check_vm_modify_config_perm), and the client sends the keys of these rows
-    # alone: the record's notes, its tags, its name and the general options; cloud-init's, of which nameserver and
-    # searchdomain take VM.Config.Network as well; the CPU's; the memory's. tags are checked by a rule of their own
-    # (assert_tag_permissions, not read from its source here), which under the datacenter's default, free tags, asks
-    # VM.Config.Options.
+    Call("read", "GET", "/nodes/{node}/qemu/{vmid}/agent/get-osinfo", AGENT, "vm"),
+    Call("read", "GET", "/nodes/{node}/qemu/{vmid}/agent/get-fsinfo", AGENT, "vm"),
+    # §16.5
+    Call("read", "GET", CONTENT, "Datastore.Audit", "storage"),
+    Call("read", "GET", CONTENT, "VM.Config.Disk", "vm"),
+    # §16.5
+    Call("clone", "POST", CLONE, "VM.Clone", "vm"),
+    Call("clone", "POST", CLONE, "VM.Allocate", ("pool", "new")),
+    Call("clone", "POST", CLONE, "Datastore.AllocateSpace", "storage"),
+    Call("clone", "POST", CLONE, "SDN.Use", "bridge"),
+    # §16.5
+    Call("write_config", "PUT", CONFIG, CONFIG_ANY, "vm"),
     Call("write_config", "PUT", CONFIG, "VM.Config.Options", "vm", ("description", "tags", "name", "onboot", "agent")),
     Call(
         "write_config",
@@ -174,22 +165,14 @@ CALLS = (
     ),
     Call("write_config", "PUT", CONFIG, "VM.Config.CPU", "vm", ("cores",)),
     Call("write_config", "PUT", CONFIG, "VM.Config.Memory", "vm", ("memory", "balloon")),
-    # A disk grown (N-14 row 10): VM.Config.Disk on the VM, and in its task Datastore.AllocateSpace on the storage the
-    # disk is on (qemu-server's resize_vm).
     Call("resize", "PUT", "/nodes/{node}/qemu/{vmid}/resize", "VM.Config.Disk", "vm"),
     Call("resize", "PUT", "/nodes/{node}/qemu/{vmid}/resize", "Datastore.AllocateSpace", "storage"),
-    # A VM started, shut down or stopped (N-14 rows 11 and 20): VM.PowerMgmt.
     Call("start", "POST", "/nodes/{node}/qemu/{vmid}/status/start", "VM.PowerMgmt", "vm"),
     Call("shutdown", "POST", "/nodes/{node}/qemu/{vmid}/status/shutdown", "VM.PowerMgmt", "vm"),
     Call("stop", "POST", "/nodes/{node}/qemu/{vmid}/status/stop", "VM.PowerMgmt", "vm"),
-    # A VM made a template, and a VM deleted with its disks (N-14 rows 21 and 22): VM.Allocate.
     Call("to_template", "POST", "/nodes/{node}/qemu/{vmid}/template", "VM.Allocate", "vm"),
     Call("delete", "DELETE", "/nodes/{node}/qemu/{vmid}", "VM.Allocate", "vm"),
-    # What a started VM's guest agent reports of its network cards, for its address (N-14 row 13): VM.GuestAgent.Audit,
-    # or VM.GuestAgent.Unrestricted, which the engine is never granted (qemu-server's PVE/API2/Qemu/Agent.pm).
-    Call(
-        "agent_interfaces", "GET", "/nodes/{node}/qemu/{vmid}/agent/network-get-interfaces", "VM.GuestAgent.Audit", "vm"
-    ),
+    Call("agent_interfaces", "GET", "/nodes/{node}/qemu/{vmid}/agent/network-get-interfaces", AGENT, "vm"),
 )
 
 

@@ -1,14 +1,16 @@
 """aw logs: the jobs, newest first; one job's text log; and that log followed until its job ends
 (docs/architecture/engine.md §16.8).
 
-`logs` is the handler words.py's row of logs names. With no job, every job newest first (job.py's listed), each with
-its ID, its state (job.py's state: derived from its record and its own lock, never written), when it started, how long
-it ran or has run, its command and its text log's path: a lost job is said so and its record is left as it is. With a
-job, by its ID, its text log as written, every line made plain. With --follow, its log and then each line added, read
-as the file grows, until the job's lock is free (the run writes its end before the lock goes, so what is read after
-it is the whole log), then its outcome and each machine's, said by name (the record's `names`, and `making` for one
-the run was still making, never a stand-in's key); Ctrl-C stops the following, says the job goes on, and exits 130.
-With --save, where its log already is on this computer: a run's log is written as it goes, so nothing is fetched.
+`logs` is the handler words.py's row of logs names. With no job, every job newest first (job.py's listed), each with its
+ID, its state (job.py's state: derived from its record and its own lock, never written), when it started, how long it
+ran or has run, its command (at a terminal, cut to what the other columns leave it: its whole form is its log's first
+line) and its text log's path: a lost job is said so and its record is left as it is. With a job, by its ID, its text
+log as written, every line made plain, and for a lost job job.py's LOST after it. With --follow, its log and then each
+line added, read as the file grows, until the job's lock is free (the run writes its end before the lock goes, so what
+is read after it is the whole log), then its outcome and each machine's, said by name (the record's `names`, and
+`making` for one the run was still making, never a stand-in's key); Ctrl-C stops the following, says the job goes on,
+and exits 130. With --save, where its log already is on this computer: a run's log is written as it goes, so nothing is
+fetched.
 
 A job whose lock cannot be read is said so, by its ID, never as lost and never as free. A fleet's record (fleet.json)
 whose jobs store is newer than this program reads is refused by name before any job is read (fleet/record.py's
@@ -96,9 +98,25 @@ def _row(job: jobs.Job, state: str, now: float) -> tuple[str, ...]:
     )
 
 
-def _table(rows: list[tuple[str, ...]]) -> list[str]:
-    widths = [max(len(row[at]) for row in rows) for at in range(len(COLUMNS))]
+def _table(rows: list[tuple[str, ...]], columns: int | None = None) -> list[str]:
+    """The rows aligned in columns two spaces apart; at a terminal of columns, each command cut to what the other
+    columns leave it, at least as wide as its heading."""
+    at = COLUMNS.index("COMMAND")
+    if columns is not None:
+        others = sum(max(len(row[each]) for row in rows) for each in range(len(COLUMNS)) if each != at)
+        most = max(len(COLUMNS[at]), columns - others - 2 * (len(COLUMNS) - 1))
+        rows = [(*row[:at], one_line(row[at], most), *row[at + 1 :]) for row in rows]
+    widths = [max(len(row[each]) for row in rows) for each in range(len(COLUMNS))]
     return ["  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip() for row in rows]
+
+
+def _columns() -> int | None:
+    """The width of the terminal standard output is, None where it is none or says none (0, a size never set)."""
+    try:
+        columns = os.get_terminal_size(sys.stdout.fileno()).columns if sys.stdout.isatty() else None
+    except (OSError, ValueError, AttributeError):
+        return None
+    return columns or None
 
 
 def _listed(jobs_dir: Path) -> int:
@@ -114,8 +132,10 @@ def _listed(jobs_dir: Path) -> int:
     if len(rows) == 1:
         print(f"No jobs in {plain_text(str(jobs_dir))}.")
         return EXITS["done"]
-    for line in _table(rows):
+    for line in _table(rows, _columns()):
         print(line)
+    if any(row[1] == "lost" for row in rows[1:]):
+        print(f"\n{jobs.LOST_LISTED}")
     return EXITS["done"]
 
 
@@ -133,6 +153,14 @@ def _names(found: Mapping[str, Any]) -> dict[str, str]:
 def _log_of(found: Mapping[str, Any]) -> str | None:
     log = found.get("log")
     return log if isinstance(log, str) and log else None
+
+
+def _unlogged(found: Mapping[str, Any]) -> str:
+    """Why a job keeps no text log: its LOG_DIR refused, as its record's `unlogged` says, or LOG_DIR empty."""
+    why = found.get("unlogged")
+    if isinstance(why, str) and why:
+        return f"its run's LOG_DIR was refused ({one_line(why, None)})"
+    return "its run had LOG_DIR empty"
 
 
 def _say(data: bytes, rest: bytearray) -> None:
@@ -179,7 +207,10 @@ def _ended(job: jobs.Job) -> None:
     exit_status = found.get("exit")
     said = f"Job {job.id} {state}" + (f", exit {exit_status}" if isinstance(exit_status, int) else "")
     why = found.get("why")
-    print(f"{said}: {one_line(why, None)}" if isinstance(why, str) and why else f"{said}.")
+    if state == "lost":
+        print(jobs.LOST.format(id=job.id))
+    else:
+        print(f"{said}: {one_line(why, None)}" if isinstance(why, str) and why else f"{said}.")
     named = _names(found)
     outcomes = found.get("machine_outcomes")
     for machine, each in (outcomes if isinstance(outcomes, dict) else {}).items():
@@ -198,10 +229,9 @@ def _held(job: jobs.Job) -> bool:
         raise Refused(f"error: job {job.id}'s lock cannot be read ({_why(error)}): it cannot be followed") from None
 
 
-def _followed(job: jobs.Job, path: str | None) -> int:
+def _followed(job: jobs.Job, path: str | None, unlogged: str) -> int:
     if path is None:
-        unlogged = f"Job {job.id} keeps no text log (its run had LOG_DIR empty): its outcome is said once it ends."
-        print(unlogged, file=sys.stderr)
+        print(f"Job {job.id} keeps no text log ({unlogged}): its outcome is said once it ends.", file=sys.stderr)
         while _held(job):
             time.sleep(POLL)
         _ended(job)
@@ -259,23 +289,27 @@ def logs(run: Any, *, job: str | None = None, follow: bool = False, save: bool =
         if found is None:
             listing = printer.line("logs", {}, refused=False)
             raise Refused(f"error: there is no job {job} in {plain_text(str(jobs_dir))}: {listing} lists the jobs")
-        path = _log_of(found.read())
+        kept = found.read()
+        path = _log_of(kept)
         if save:
             if path is None:
-                raise Refused(f"error: job {found.id} keeps no text log: its run had LOG_DIR empty")
+                raise Refused(f"error: job {found.id} keeps no text log: {_unlogged(kept)}")
             print(f"Job {found.id}'s log is kept on this computer already, at {plain_text(path)}")
             return EXITS["done"]
         if follow:
             try:
-                return _followed(found, path)
+                return _followed(found, path, _unlogged(kept))
             except KeyboardInterrupt:
                 sys.stdout.flush()
                 again = printer.line("logs", {"job": found.id, "follow": True}, refused=False)
                 print(f"\nStopped following job {found.id}: it goes on. Follow it again: {again}", file=sys.stderr)
                 return EXITS["cancelled"]
         if path is None:
-            raise Refused(f"error: job {found.id} keeps no text log: its run had LOG_DIR empty")
-        return _printed(path, found)
+            raise Refused(f"error: job {found.id} keeps no text log: {_unlogged(kept)}")
+        printed = _printed(path, found)
+        if _state(found)[0] == "lost":
+            print(jobs.LOST.format(id=found.id))
+        return printed
     except Refused as refused:
         print(str(refused), file=sys.stderr)
         return EXITS["refused"]

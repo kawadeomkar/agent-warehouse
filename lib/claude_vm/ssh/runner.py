@@ -24,8 +24,11 @@ sentence and never waits at a terminal it cannot reach, and `ControlMaster=no`: 
 in the shared directory (`connections.py`'s `ensure`), or connects alone where none lives, and is never a master itself.
 It authenticates by public key alone (`PreferredAuthentications=publickey`), the Proxmox host's connection too: GSSAPI
 and host-based authentication are added only if someone asks. A machine is named by its identity alone, its key checked
-strictly in the product's own file, which `ssh` can neither add to nor replace; a first use takes the key into a
-scratch file instead, under the identity and never the address, for the caller to file, on a connection of its own
+strictly in the product's own file, which `ssh` can neither add to nor replace, and in no global known-hosts file
+(`GlobalKnownHostsFile=/dev/null`, pinned on a machine's line where a `Host *` of the person's or the computer's
+configuration could name one); a `KnownHostsCommand` such a file names is the person's own, since `none` for it needs
+OpenSSH 8.5. A first use takes the key into a scratch file instead, under the identity and never the address, for the
+caller to file, on a connection of its own
 (`ControlPath=none`): a master of the identity and the address that still lives would carry it, and `ssh` would write no
 key. A machine whose socket's path in the shared directory would pass `route.SOCKET_MOST` bytes (a long home) takes no
 shared connection either (`Target.shared`): each of its connections logs in alone. A connection to the Proxmox host
@@ -37,23 +40,24 @@ through the host is settled, and from such a home that route is refused (`connec
 own, hands it bytes on its standard input, and reads its standard output a line at a time under a bound for one line,
 one for the whole, a deadline, and a time to say anything at all, and, where the caller sets one, a bound on its lines;
 its standard error is kept to a fixed size; on a breach its group is killed. `hold` starts the same command line and
-keeps it, its standard input open for a line written later and bytes after it, and its output read while it runs: the
-sign-ins' children, a helper call's where sudo is handed a password, and a save's tar, whose output is read as bytes
-(`Held.read`). `forward` holds an `ssh` with the caller's `-L` specs, a connection of its own whose far end is the
-command `sleep` for the caller's deadline, so that where the run that holds it was killed and could end it no more it
-ends by itself, once its deadline has passed and the connections through it have closed; nothing is recorded on the
-machine.
+keeps it, its standard input open for a line written later and bytes after it, and its output and its standard
+error read while it runs: the sign-ins' children, a helper call's where sudo is handed a password, and a save's tar,
+whose output is read as bytes (`Held.read`). `forward` holds an `ssh` with the caller's `-L` specs, a connection of
+its own whose far end is `cat` on a standard input the run holds open and never writes, bounded by `timeout` for the
+caller's deadline, so that it ends on both sides the moment the run ends, however it ends, and at its deadline where
+the connection outlives the run; nothing is recorded on the machine.
 `ansible_vars` gives layer 1's Ansible child the same options, so that its `ssh`, `sftp` and `scp` ride the same master.
 Every string a result holds is made plain (`text.plain_text`).
 
 Ending the local `ssh` - a breach, a cancel, `end` - never ends the command on the machine: with no terminal on the
-session, `sshd` sends it no signal, so a command that neither reads nor writes goes on. A caller whose command changes
-something bounds it on the machine (`timeout`) or reads its state again. An exit status of 255 is `ssh`'s own failure,
-or the command's own 255, or a signal that ended the command, which `ssh` cannot pass on: `Unreachable` keeps the lines
-the command printed, and cannot say which it was. A command that ran and printed nothing reads as a machine never
-reached, and one that printed may go on after a connection lost, so `Unreachable` never says that a command did not
-run: a caller whose command changes something, above all one that must run once, reads the machine's state again before
-it tries the machine again.
+session, `sshd` sends it no signal, so a command that neither reads nor writes goes on. So `run` bounds each command at
+its far end by its own limit, and `hold` by its deadline where it has one: `timeout` for those seconds, rounded up, so
+that the local end, ended first, is the one the caller sees, and the far end ends where nothing here can end it. An exit
+status of 255 is `ssh`'s own failure, or the command's own 255, or a signal that ended the command, which `ssh` cannot
+pass on: `Unreachable` keeps the lines the command printed, and cannot say which it was. A command that ran and printed
+nothing reads as a machine never reached, and one that printed may go on after a connection lost, so `Unreachable` never
+says that a command did not run: a caller whose command changes something, above all one that must run once, reads the
+machine's state again before it tries the machine again.
 
 A secret reaches a child only on its standard input: a `Secret` is revealed in `_bytes` alone, never in a word or a
 variable. Only the address is a value a machine supplied, held to one IPv4 address; nothing else of a machine's reaches
@@ -70,16 +74,18 @@ import os
 import re
 import shlex
 import signal
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+import sys
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
 from claude_vm import checks, route, text
 from claude_vm.runs import children
 from claude_vm.secret import Secret
 
 if TYPE_CHECKING:
-    from asyncio import StreamReader, StreamWriter
+    from asyncio import AbstractEventLoop, StreamReader, StreamWriter, Task
     from asyncio.subprocess import Process
 
     from claude_vm.runs.job import Job
@@ -112,6 +118,8 @@ START_SECONDS = 20
 # it); today's limits on a connection and on its silence; a key and nothing else; no terminal; and ssh's own words kept
 # to its errors (the hop's ssh keeps INFO, which route.py reads).
 FIRST = ("ControlMaster=no", "BatchMode=yes", "ForwardX11=no", "PermitLocalCommand=no")
+MACHINE_FIRST = ("GlobalKnownHostsFile=/dev/null",)  # §16.6
+NO_LOGIN = "ProxyCommand=false"  # §16.6
 THEN = (
     f"ConnectTimeout={CONNECT_SECONDS}",
     "ServerAliveInterval=15",
@@ -149,7 +157,7 @@ REFUSED_OPTIONS = {
 # (SessionType, RemoteCommand), the computer's X display handed to the machine (ForwardX11 and its two), a program
 # run here for each connection (PermitLocalCommand, LocalCommand), and a library loaded here (PKCS11Provider, with
 # SmartcardDevice, OpenSSH's other name for it, and SecurityKeyProvider). The three newer ones are refused rather than
-# pinned, which would break an ssh older than 8.7.
+# pinned, which would break an ssh older than 8.7, but on a forward, which pins two (_pinned, §16.6).
 UNDOING_OPTIONS = {
     "stdinnull": "StdinNull",
     "forkafterauthentication": "ForkAfterAuthentication",
@@ -205,6 +213,7 @@ _ROUTED_FROM_SAID = {
 
 # The longest a forward is held, in seconds: a sign-in's wait on a person, a few minutes, well within it.
 FORWARD_MOST = 24 * 60 * 60
+NO_INPUT = "a forward takes no input: its standard input is held open and never written, and nothing was sent"
 
 # The way out of a refused setting of the Proxmox host's: where the new engine keeps each one.
 HOST_WAY_OUT = (
@@ -248,7 +257,8 @@ class Target:
     a machine's Target no route has marked, which the runner makes no command line of (options), and for the host.
     `routed_from` is what the route decided the mark from (decided_from, as target_for read it), given with the mark and
     carried with it: a Target whose fields of ROUTED_FROM are no longer those is refused as it is made, and again where
-    a command line is made of one changed by other means; () unmarked."""
+    a command line is made of one changed by other means; () unmarked. `rides`: the shared connection alone carries its
+    commands, and one that is lost fails them, with no login made again (§16.6)."""
 
     identity: str | None
     address: str
@@ -260,6 +270,7 @@ class Target:
     hop: Hop | None = None
     given: tuple[tuple[str, str], ...] = ()
     first_use: bool = False
+    rides: bool = False
     ssh: str = SSH_PROGRAM
     routed_as: str = ""
     routed_from: tuple[tuple[str, object], ...] = dataclasses.field(default=(), repr=False)
@@ -415,6 +426,7 @@ def _host_refusal(target: Target) -> None:
         or target.hop is not None
         or target.given
         or target.first_use
+        or target.rides
         or target.routed_as
         or target.routed_from
     ):
@@ -516,8 +528,13 @@ def _given(given: object) -> tuple[tuple[str, str], ...]:
 
 
 def _control_name(target: Target) -> str:
-    """What a machine's socket is named by: its identity, its address and its hop (checks.vm_control_name)."""
-    return checks.vm_control_name(target.identity, target.address, target.hop.name if target.hop else "")
+    """What a machine's socket is named by: its identity, its address and its road - the hop, or a jump of its own -
+    (checks.vm_control_name), so that a master is used only by the road that made it (§16.6)."""
+    if target.hop is not None:
+        road = target.hop.name
+    else:
+        road = route.ssh_jump(given_words(target)) or ("own" if target.routed_as == "own" else "")
+    return checks.vm_control_name(target.identity, target.address, road)
 
 
 def _host_socket(target: Target) -> str:
@@ -554,6 +571,7 @@ def _changed(target: Target) -> list[str]:
     now = decided_from(target)
     if target.routed_from == now:
         return []
+    then: dict[str, object]
     try:
         then = dict(target.routed_from)
     except (TypeError, ValueError):
@@ -599,24 +617,25 @@ def given_words(target: Target) -> list[str]:
 
 def _pinned(target: Target, forward: bool) -> list[str]:
     """The options every ssh here carries after its socket. A forward keeps its -L whatever a person's
-    ClearAllForwardings says, fails where a port cannot be bound, and binds each loopback family it is given, as
-    today's forward does whatever a person's AddressFamily says."""
+    ClearAllForwardings says, fails where a port cannot be bound, binds each loopback family it is given whatever a
+    person's AddressFamily says, and runs its far end on its input whatever their SessionType or StdinNull says."""
     pinned = [*FIRST, f"StrictHostKeyChecking={_policy(target)}", *THEN]
     pinned += ["ClearAllForwardings=no"] if forward else ["ClearAllForwardings=yes"]
     pinned += LAST
     if forward:
-        pinned += ["ExitOnForwardFailure=yes", "AddressFamily=any"]
+        pinned += ["ExitOnForwardFailure=yes", "AddressFamily=any", "SessionType=default", "StdinNull=no"]
     return [word for option in pinned for word in ("-o", option)]
 
 
 def options(target: Target, forward: bool = False) -> list[str]:
     """Every option of target's connection, in the order ssh is given them: the product's, then the hop's, then the
-    person's. A forward's is a connection of its own (ControlPath=none) that fails where a port cannot be bound and
-    keeps its forwards whatever a person's ClearAllForwardings says; so is a first use's, which a master that still
-    lives for the identity and the address would otherwise carry, so that ssh wrote no key into its scratch file; and
-    so is every connection of a machine whose socket's path would be too long (Target.shared). The Proxmox host's
-    connections ride the hop's, and past its socket's length each logs in alone, as a machine's does. A machine's
-    Target is one the route marked (_routed)."""
+    person's; before them all, for one that only rides, the ProxyCommand that fails, which ssh takes over any later jump
+    and runs only where no shared connection answers. A forward's is a connection of its own (ControlPath=none) that
+    fails where a port cannot be bound and keeps its forwards whatever a person's ClearAllForwardings says; so is a
+    first use's, which a master that still lives for the identity and the address would otherwise carry, so that ssh
+    wrote no key into its scratch file; and so is every connection of a machine whose socket's path would be too long
+    (Target.shared). The Proxmox host's connections ride the hop's, and past its socket's length each logs in alone, as
+    a machine's does. A machine's Target is one the route marked (_routed)."""
     if target.is_host:
         # What made the Target a host's is held again: one whose identity was set to None in place after it was made
         # a machine's would otherwise skip the route's mark and dial by its first use.
@@ -627,6 +646,9 @@ def options(target: Target, forward: bool = False) -> list[str]:
         _routed(target)
         socket = f"{target.control_dir}/{_control_name(target)}-%r-%p"
         words = shlex.split(checks.vm_ssh_args(target.identity, target.known_hosts))
+        words += [word for option in MACHINE_FIRST for word in ("-o", option)]
+        if target.rides:
+            words = ["-o", NO_LOGIN, *words]
     alone = forward or target.first_use or not target.shared
     words += ["-o", "ControlPath=none" if alone else f"ControlPath={socket}"]
     words += _pinned(target, forward)
@@ -662,18 +684,25 @@ def shown_argv(target: Target) -> list[str]:
     return [target.ssh, "-G", *options(target), *_place(target)]
 
 
+def bounded(command: Sequence[str], seconds: float) -> list[str]:
+    """command bounded at its far end: `timeout` for seconds, rounded up, then command, which is held first; seconds a
+    finite number more than 0."""
+    _command(command)
+    if not isinstance(seconds, (int, float)) or isinstance(seconds, bool) or not 0 < seconds < math.inf:
+        raise Refused("a far end's bound is a number of seconds, more than 0")
+    return ["timeout", str(math.ceil(seconds)), *command]
+
+
 def _far_end(seconds: object) -> list[str]:
-    """What a forward runs at its far end: sleep for seconds, rounded up, so that the local end, ended at seconds, ends
-    it first, and the far end ends it where nothing here can."""
+    """What a forward runs at its far end: cat on the standard input the run holds, bounded by seconds (bounded)."""
     if not isinstance(seconds, (int, float)) or isinstance(seconds, bool) or not 0 < seconds <= FORWARD_MOST:
         raise Refused(f"a forward's deadline is a number of seconds, more than 0 and at most {FORWARD_MOST}")
-    return ["sleep", str(math.ceil(seconds))]
+    return bounded(["cat"], seconds)
 
 
 def forward_argv(target: Target, specs: Sequence[str], seconds: float) -> list[str]:
     """The command line of a forward to target for seconds: ssh, a forward's options, each of specs as one -L, and the
-    far end's command, sleep for seconds, which ends the forward by itself where the run that held it was killed, once
-    the connections through it have closed."""
+    far end's command (_far_end), which ends the forward on both sides once the run's end closes its standard input."""
     if isinstance(specs, (str, bytes)) or not isinstance(specs, Sequence) or not specs:
         raise Refused("a forward is given one -L spec or more")
     for spec in specs:
@@ -787,11 +816,52 @@ class Unreachable:
 
 Result = Done | Cut | Silent | TimedOut | Unreachable
 
+# §16.6
+OPEN = 45.0
+_KEY_REFUSED = re.compile(r"Permission denied \([\w@.,-]+\)|: Too many authentication failures")
+KEY_NOT_TAKEN = (
+    "{name} at {address} answered and let in no key this computer's ssh offered it: add your key to your ssh-agent, or"
+    " set claude_ssh_identity_file to the key's file"
+)
+
+
+def key_refused(said: str) -> bool:
+    """Whether ssh said that the machine's sshd answered and let in none of the keys offered it (OpenSSH's
+    `Permission denied` with the ways the sshd takes, or its limit of tries met): a refusal no wait changes, where a
+    refused connection or a time-out is a machine still booting."""
+    return isinstance(said, str) and _KEY_REFUSED.search(said) is not None
+
+
+NOT_SIGNED = "{at} answered, but {why}: touch or confirm your key, then run it again"
+
+
+_KEY_CHANGED = re.compile(r"REMOTE HOST IDENTIFICATION HAS CHANGED")
+
+
+def key_changed(said: str) -> bool:
+    """Whether ssh refused the machine's host key as another than the one filed for it, which no wait changes."""
+    return isinstance(said, str) and _KEY_CHANGED.search(said) is not None
+
+
+def ended_at_once(name: str, address: str, why: str, held: tuple[Path | str, str] | None = None) -> str:
+    """The sentence for a login to a machine that answered and that no wait changes: its key refused (key_refused), no
+    signature from the person's agent (route.unsigned), or, where held names the known-hosts file and the identity it
+    was checked under, its host key changed (key_changed, hostkeys.met's sentence); "" for any other."""
+    if held is not None and key_changed(why):
+        from claude_vm.ssh import hostkeys
+
+        return f"{name} at {address}: {hostkeys.met(*held, why)}"
+    if route.unsigned(why):
+        return NOT_SIGNED.format(at=f"{name} at {address}", why=why)
+    return KEY_NOT_TAKEN.format(name=name, address=address) if key_refused(why) else ""
+
+
 # How much of a child's output is read at a time, and how long a child ended with SIGTERM has before SIGKILL.
 CHUNK = 64 * 1024
 END_GRACE = 2.0
 # How long what a child said on its standard error is waited for once it has ended.
 SAID_GRACE = 1.0
+UNREAPED_GRACE = 0.2  # §16.6
 
 
 Input = bytes | str | Secret | Sequence[bytes | str | Secret] | None
@@ -817,20 +887,79 @@ def _bytes(given: Input) -> bytes:
         elif isinstance(part, str):
             out += part.encode()
         else:
+            assert isinstance(part, bytes)
             out += part
     return bytes(out)
 
 
 def _kill(process: Process, signum: int = signal.SIGKILL) -> None:
-    """process's group signalled, while process has not been reaped: the group is its own (children.GROUP), and its pid
-    is no other process's until it is."""
+    """process's group signalled, while process has not been reaped (its returncode unset, and os.waitid's look not
+    finding it reaped where there is one): the group is its own (children.GROUP), and its pid is no other process's
+    until it is (§16.6)."""
     if process.returncode is not None:
         return
+    try:
+        os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+    except ChildProcessError:
+        return
+    except AttributeError:
+        pass
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(process.pid, signum)
 
 
-async def _within(awaitable, seconds: float):
+def _caught(process: Process) -> bool:
+    """Whether process exits within UNREAPED_GRACE and is found not yet reaped, its pid and so its group's id no new
+    process's: its group then sent SIGKILL once more where a signal ended it. Never where asyncio's child watcher
+    reaps on a thread of its own (children.reaps_in_a_thread, §16.6)."""
+    if children.reaps_in_a_thread(sys.platform, sys.version_info[:3]):
+        return False
+    try:
+        waitid = os.waitid
+    except AttributeError:
+        return False
+    until = time.monotonic() + UNREAPED_GRACE
+    while process.returncode is None:
+        try:
+            exited = waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        except ChildProcessError:
+            return False
+        if exited is not None:
+            if exited.si_code != os.CLD_EXITED:
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.killpg(process.pid, signal.SIGKILL)
+            return True
+        if time.monotonic() >= until:
+            return False
+        time.sleep(0.001)
+    return False
+
+
+async def _reaped(process: Process, caught: bool | None = None) -> None:
+    """process waited for, its group sent SIGKILL once more where a signal ended it: before its reap where _caught
+    finds it so (caught, or looked for now where None), else once it is reaped, only where no process has its pid and
+    the group still has a member, a child that missed the group's signal (§16.6)."""
+    if process.returncode is None:
+        if caught is None:
+            caught = _caught(process)
+        returncode = await process.wait()
+        if not caught and returncode < 0 and not _alive(process.pid) and _alive(process.pid, group=True):
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(process.pid, signal.SIGKILL)
+
+
+def _alive(pid: int, *, group: bool = False) -> bool:
+    """Whether a process has pid, or with group a process is in the group pid: one of another account's counts."""
+    try:
+        (os.killpg if group else os.kill)(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+async def _within[T](awaitable: Awaitable[T], seconds: float) -> T:
     """awaitable's result, or TimeoutError once seconds have passed."""
     import asyncio
 
@@ -864,26 +993,69 @@ async def _send(stream: StreamWriter | None, given: Input) -> None:
             await stream.wait_closed()
 
 
-async def _said(stream: StreamReader | None, most: int) -> bytes:
-    """A child's standard error read to its end, the first most bytes kept: it never blocks on a full pipe."""
-    if stream is None:
-        return b""
-    kept = bytearray()
-    while chunk := await stream.read(CHUNK):
-        kept += chunk[: max(most - len(kept), 0)]
-    return bytes(kept)
+class _Said:
+    """A child's standard error read to its end, so it never blocks on a full pipe: its first most bytes kept, each
+    line of them given by next() as it comes, plain, the line that reaches most cut there; kept() what was kept,
+    plain and stripped."""
+
+    def __init__(self, stream: StreamReader | None, most: int) -> None:
+        import asyncio
+
+        self._most = most
+        self._kept = bytearray()
+        self._start = 0
+        self._given: asyncio.Queue[str | None] = asyncio.Queue()
+        self.reading = asyncio.ensure_future(self._read(stream))
+
+    async def _read(self, stream: StreamReader | None) -> None:
+        try:
+            await self._each(stream)
+        finally:
+            self._line(len(self._kept), len(self._kept))
+            self._given.put_nowait(None)
+
+    async def _each(self, stream: StreamReader | None) -> None:
+        """Each chunk of stream kept, to its end. A loop of its own, never in _read's try, whose back edge CPython 3.13
+        leaves outside the exception table: a raise there would leave next() waiting for good
+        (tests/unit/test_aw_back_edges.py)."""
+        while stream is not None and (chunk := await stream.read(CHUNK)):
+            self._keep(chunk[: max(self._most - len(self._kept), 0)])
+
+    def _keep(self, chunk: bytes) -> None:
+        self._kept += chunk
+        while (at := self._kept.find(b"\n", self._start)) >= 0:
+            self._line(at, at + 1, whole=True)
+        if len(self._kept) >= self._most:
+            self._line(len(self._kept), len(self._kept))
+
+    def _line(self, end: int, after: int, whole: bool = False) -> None:
+        if whole or self._start < end:
+            raw = bytes(self._kept[self._start : end])
+            self._given.put_nowait(text.plain_text(raw.decode("utf-8", "replace")))
+        self._start = after
+
+    async def next(self) -> str | None:
+        """The next line kept, or None once the stream has ended."""
+        line = await self._given.get()
+        if line is None:
+            self._given.put_nowait(None)
+        return line
+
+    def kept(self) -> str:
+        """What was kept, plain, as a result says it."""
+        return text.plain_text(bytes(self._kept).decode("utf-8", "replace")).strip()
 
 
-async def _collected(saying) -> str:
-    """What a child said on its standard error, plain, once it has ended: waited for SAID_GRACE at most."""
+async def _collected(said: _Said) -> str:
+    """What a child said on its standard error, plain, once it has ended: read to its end for SAID_GRACE at most, and
+    what was kept by then."""
     import asyncio
 
     try:
-        said = await asyncio.wait_for(asyncio.shield(saying), SAID_GRACE)
+        await asyncio.wait_for(asyncio.shield(said.reading), SAID_GRACE)
     except TimeoutError:
-        saying.cancel()
-        said = b""
-    return text.plain_text(said.decode("utf-8", "replace")).strip()
+        said.reading.cancel()
+    return said.kept()
 
 
 class _Output:
@@ -966,17 +1138,38 @@ async def run(
     env: Mapping[str, str],
     started: Callable[[Process], None] | None = None,
 ) -> Result:
-    """command run on target as a child of job's run, under limits: started through children.start in a process group
-    of its own with env and the job's marker, entered in the run's registry as an ssh child; started(process) called;
-    stdin written, drained and closed; its standard output read a line at a time; on a breach its group killed. Every
-    value is held before anything starts."""
-    return await _ran(job, argv(target, command), stdin, limits, env, started)
+    """command run on target as a child of job's run, under limits, its far end bounded by limits.seconds (bounded):
+    started through children.start in a process group of its own with env and the job's marker, entered in the run's
+    registry as an ssh child; started(process) called; stdin written, drained and closed; its standard output read a
+    line at a time; on a breach its group killed. Every value is held before anything starts."""
+    if not isinstance(limits, Limits):
+        raise Refused("limits is a Limits")
+    return await _ran(job, argv(target, bounded(command, limits.seconds)), stdin, limits, env, started)
 
 
 async def shown(job: Job, target: Target, env: Mapping[str, str]) -> Result:
     """What this computer's ssh resolves for target (shown_argv), run as run runs a command, under SHOWN: a Done whose
     lines are ssh's own `name value` lines, or how it failed."""
     return await _ran(job, shown_argv(target), None, SHOWN, env)
+
+
+async def _read_out(
+    output: _Output, loop: AbstractEventLoop, deadline: float, quiet: float | None
+) -> tuple[bool, bool]:
+    """output read to its end, or till deadline (quiet, where given, while it has said nothing): whether it timed out,
+    and whether it was silent past quiet."""
+    timed_out = silent = False
+    while True:
+        until = deadline if quiet is None or output.spoke else min(deadline, quiet)
+        try:
+            line = await output.next(until - loop.time())
+        except TimeoutError:
+            silent = not output.spoke and quiet is not None and quiet < deadline
+            timed_out = not silent
+            break
+        if line is None:
+            break
+    return timed_out, silent
 
 
 async def _ran(
@@ -1002,33 +1195,25 @@ async def _ran(
         deadline = loop.time() + limits.seconds
         quiet = None if limits.silent is None else loop.time() + limits.silent
         sending = asyncio.ensure_future(_send(process.stdin, stdin))
-        saying = asyncio.ensure_future(_said(process.stderr, limits.said))
+        saying = _Said(process.stderr, limits.said)
         output = _Output(process.stdout, limits)
-        timed_out = silent = False
-        while True:
-            until = deadline if quiet is None or output.spoke else min(deadline, quiet)
-            try:
-                line = await output.next(until - loop.time())
-            except TimeoutError:
-                silent = not output.spoke and quiet is not None and quiet < deadline
-                timed_out = not silent
-                break
-            if line is None:
-                break
+        # test: tests/unit/test_aw_back_edges.py::test_no_back_edge_out_of_the_exception_table_skips_a_cleanup
+        timed_out, silent = await _read_out(output, loop, deadline, quiet)
         if not (timed_out or silent or output.cut):
             try:
                 await _within(process.wait(), deadline - loop.time())
             except TimeoutError:
                 timed_out = True
         _kill(process)
-        await process.wait()
+        await _reaped(process)
         said = await _collected(saying)
         return _result(process, output, said, timed_out=timed_out, silent=silent)
     finally:
         # However the call ends - a breach, its caller cancelled, started raising - nothing of it is left running.
         _kill(process)
-        await process.wait()
-        pending = [task for task in (sending, saying) if task is not None and not task.done()]
+        await _reaped(process)
+        reading = None if saying is None else saying.reading
+        pending = [task for task in (sending, reading) if task is not None and not task.done()]
         for task in pending:
             task.cancel()
         if pending:
@@ -1048,22 +1233,40 @@ class Held:
 
         loop = asyncio.get_running_loop()
         self.process = process
+        self._input = process.stdin
         self._output = _Output(process.stdout, limits)
-        self._saying = asyncio.ensure_future(_said(process.stderr, limits.said))
+        self._said = _Said(process.stderr, limits.said)
         self._timed_out = False
+        self._reaping: Task[None] | None = None
         self._timer = None if deadline is None else loop.call_later(deadline, self._expire)
 
     def _expire(self) -> None:
         if self.process.returncode is None:
             self._timed_out = True
             _kill(self.process)
+            self._ending()
+
+    def _ending(self, killed: bool = True):
+        """The one task that waits for the child's reap and sends its group the second signal (_reaped), made at the
+        first end that asks for it; killed, the child sent SIGKILL just now, is looked for before its reap (_caught)."""
+        import asyncio
+
+        if self._reaping is None:
+            self._reaping = asyncio.ensure_future(_reaped(self.process, killed and _caught(self.process)))
+        return self._reaping
+
+    def _stdin(self, done: str) -> StreamWriter:
+        """The child's standard input, which every writer here takes from this alone; Ended where the child has ended or
+        its input is closed or not held, nothing done (done: sent, or written)."""
+        stream = self._input
+        if stream is None or stream.is_closing() or self.process.returncode is not None:
+            raise Ended(f"the held child has ended, or its standard input is closed: nothing was {done}")
+        return stream
 
     async def send(self, line: str | Secret) -> None:
         """One line written to the child's standard input, a Secret's value revealed only there; Ended where the child
         has ended or its input is closed or not held."""
-        stream = self.process.stdin
-        if stream is None or stream.is_closing() or self.process.returncode is not None:
-            raise Ended("the held child has ended, or its standard input is closed: nothing was sent")
+        stream = self._stdin("sent")
         if not isinstance(line, (str, Secret)):
             raise Refused("a line sent is text or a Secret")
         data = _bytes(line)
@@ -1084,14 +1287,27 @@ class Held:
         its input is closed or not held."""
         if isinstance(data, Secret) or not isinstance(data, bytes):
             raise Refused("what is written to a held child is bytes, never a Secret or text: a Secret is a line sent")
-        stream = self.process.stdin
-        if stream is None or stream.is_closing() or self.process.returncode is not None:
-            raise Ended("the held child has ended, or its standard input is closed: nothing was written")
+        stream = self._stdin("written")
         try:
             stream.write(data)
             await stream.drain()
         except (BrokenPipeError, ConnectionResetError):
             raise Ended("the held child has ended: nothing more was written") from None
+
+    async def feed(self, given: Input) -> None:
+        """given, a command's own input as run takes one, a Secret's value revealed only here, written to the child's
+        standard input and drained, once the child has answered the line sent; Ended as write's."""
+        _input(given)
+        stream = self._stdin("written")
+        data = _bytes(given)
+        try:
+            if data:
+                stream.write(data)
+                await stream.drain()
+        except (BrokenPipeError, ConnectionResetError):
+            raise Ended("the held child has ended: nothing more was written") from None
+        finally:
+            del data
 
     async def read(self, size: int) -> bytes:
         """At most size bytes of the child's standard output as they come, b"" at its end: an output that is no lines
@@ -1108,10 +1324,19 @@ class Held:
             yield line
         if self._output.cut is not None:
             _kill(self.process)
+            await self._ending()
+
+    async def errors(self) -> AsyncIterator[str]:
+        """What the child says on its standard error, a line at a time, plain, from its start, those not yet read
+        first: of its first Limits.said bytes, the line that reaches that bound cut there; result()'s said is their
+        join, stripped. It runs to the stream's end, which result() ends SAID_GRACE after the child: read it beside
+        result(), not before it."""
+        while (line := await self._said.next()) is not None:
+            yield line
 
     async def close(self) -> None:
         """The child's standard input closed: it reads its end."""
-        stream = self.process.stdin
+        stream = self._input
         if stream is not None and not stream.is_closing():
             stream.close()
             with contextlib.suppress(BrokenPipeError, ConnectionResetError):
@@ -1124,49 +1349,72 @@ class Held:
 
         if self._timer is not None:
             self._timer.cancel()
-        if self.process.returncode is None:
+        if self.process.returncode is None and self._reaping is None:
             _kill(self.process, signal.SIGTERM)
             try:
-                await asyncio.wait_for(self.process.wait(), END_GRACE)
+                await asyncio.wait_for(asyncio.shield(self._ending(killed=False)), END_GRACE)
             except TimeoutError:
                 _kill(self.process)
-                await self.process.wait()
+        if self._reaping is not None:
+            await self._reaping
 
     async def result(self) -> Result:
         """How the child ended, once it has: what is left of its output read under the same limits, then its status."""
         async for _ in self.lines():
             pass
+        if self._reaping is not None:
+            await self._reaping
         await self.process.wait()
         if self._timer is not None:
             self._timer.cancel()
-        said = await _collected(self._saying)
+        said = await _collected(self._said)
         return _result(self.process, self._output, said, timed_out=self._timed_out)
 
 
-async def _held(
+class Forwarded(Held):
+    """A held forward (forward): its standard input a pipe held open and never written, whose end its far end reads,
+    kept from its process (process.stdin is None); every writer refused (_stdin), close() its end."""
+
+    def __init__(self, process: Process, limits: Limits, deadline: float | None) -> None:
+        super().__init__(process, limits, deadline)
+        process.stdin = None
+
+    @override
+    def _stdin(self, done: str) -> StreamWriter:
+        raise Refused(NO_INPUT)
+
+
+def _deadline(deadline: object) -> None:
+    if deadline is not None and (
+        not isinstance(deadline, (int, float)) or isinstance(deadline, bool) or not 0 < deadline < math.inf
+    ):
+        raise Refused("a held child's deadline is a finite number of seconds, more than 0, or none")
+
+
+async def _held[H: Held](
     job: Job,
     words: list[str],
-    stdin: object,
+    stdin: int,
     limits: Limits,
     env: Mapping[str, str],
     started: Callable[[Process], None] | None,
     deadline: float | None,
-) -> Held:
+    kind: type[H],
+) -> H:
     import asyncio
 
     if not isinstance(limits, Limits):
         raise Refused("limits is a Limits")
-    if deadline is not None and (not isinstance(deadline, (int, float)) or isinstance(deadline, bool) or deadline <= 0):
-        raise Refused("a held child's deadline is a number of seconds, more than 0, or none")
+    _deadline(deadline)
     pipe = asyncio.subprocess.PIPE
     process = await children.start(job, words, children.GROUP, env, stdin, pipe, pipe, children.SSH)
     try:
         if started is not None:
             started(process)
-        return Held(process, limits, deadline)
+        return kind(process, limits, deadline)
     except BaseException:
         _kill(process)
-        await process.wait()
+        await _reaped(process)
         raise
 
 
@@ -1181,10 +1429,12 @@ async def hold(
 ) -> Held:
     """command started on target as run starts it, and held: its standard input open for a line written later, its
     output read while it runs under limits' bounds for a line and the whole, ended at deadline seconds (the caller's),
-    or by the caller, or at the run's end."""
+    its far end bounded by them (bounded), or by the caller, or at the run's end."""
     import asyncio
 
-    return await _held(job, argv(target, command), asyncio.subprocess.PIPE, limits, env, started, deadline)
+    _deadline(deadline)
+    words = argv(target, command if deadline is None else bounded(command, deadline))
+    return await _held(job, words, asyncio.subprocess.PIPE, limits, env, started, deadline, Held)
 
 
 async def forward(
@@ -1195,14 +1445,11 @@ async def forward(
     started: Callable[[Process], None] | None = None,
     *,
     deadline: float,
-) -> Held:
-    """A held ssh to target with each of specs as a -L, ExitOnForwardFailure=yes, made as a connection of its own
-    (ControlPath=none), since a forward asked of a shared master would outlive the run on it. It is ended at deadline
-    seconds, which a forward requires, by its caller or at the run's end; and its far end is sleep for deadline, so that
-    where the run was killed and nothing here can end it, it ends by itself once its deadline has passed and the
-    connections through it have closed: ssh ends once its command has and no forwarded connection is open. Its standard
-    input is /dev/null: nothing is sent to it."""
+) -> Forwarded:
+    """A held ssh to target with each of specs as a -L (forward_argv), a connection of its own, ended at deadline
+    seconds, which a forward requires, by its caller or at the run's end; its standard input a pipe the Forwarded holds
+    and never writes, so that its far end ends with the run however the run ends (§16.6)."""
     import asyncio
 
     words = forward_argv(target, specs, deadline)
-    return await _held(job, words, asyncio.subprocess.DEVNULL, LIMITS, env, started, deadline)
+    return await _held(job, words, asyncio.subprocess.PIPE, LIMITS, env, started, deadline, Forwarded)

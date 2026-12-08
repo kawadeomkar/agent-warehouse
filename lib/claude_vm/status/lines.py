@@ -13,10 +13,17 @@ default, so that what they say does not change, and aw from the new engine, unti
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 from ..text import one_line, plain_text
 
+# What a line is said from: a role's report hands it through Ansible's filter (filter_plugins/status.py) as Jinja made
+# each value, and found.py and layer 2 make it; each line reads the facts it names.
+type Facts = Mapping[str, Any]
 
-def github_too_old_said(auth):
+
+def github_too_old_said(auth: object) -> str:
     """What follows gh's own words when it could not report its state: a gh too old for --json, the only one that
     fails it."""
     fix = (
@@ -28,7 +35,7 @@ def github_too_old_said(auth):
     return f"`gh auth status --json` needs gh 2.81.0 or newer. {fix}"
 
 
-def github_login_report(facts):
+def github_login_report(facts: Facts) -> dict[str, object]:
     """How gh is signed in, as {"line", "left"}: the line login_report.yml says, and whether NEXT STEPS records it - a
     gh too old to say where gh is the role's business, a device-flow login without the workflow scope, a sign-out that
     nothing in this run ends. A command that ends the line has no full stop after it: one would be pasted along."""
@@ -43,6 +50,7 @@ def github_login_report(facts):
     }
     out = "not signed in to GitHub, so only public repositories are cloned and git push fails there."
     both = facts["token_wanted"] and facts["token_set"]
+    token = facts.get("token_name") or "vault_github_token"
     if not facts["gh_found"]:
         line = "gh is not installed (dev_tools_install_gh), so there is nothing to sign in."
     elif facts["status_rc"] != 0:
@@ -63,14 +71,14 @@ def github_login_report(facts):
     elif not auth:
         line = "not signed in to GitHub, and this project leaves gh alone there (github_auth: false)."
     elif both and facts["role_follows"]:
-        line = f"{out} vault_github_token is set, and the role signs gh in with it next, in this run."
+        line = f"{out} {token} is set, and the role signs gh in with it next, in this run."
     elif both:
         line = (
-            f"{out} vault_github_token is set, so configuration signs gh in with it, or says what stops it: "
+            f"{out} {token} is set, so configuration signs gh in with it, or says what stops it: "
             + facts["configure_command"]
         )
     elif facts["auth_method"] == "token":
-        line = f"{out} github_auth_method is token, so set vault_github_token, then run {facts['configure_command']}"
+        line = f"{out} github_auth_method is token, so set {token}, then run {facts['configure_command']}"
     else:
         line = (
             f"{out} Run {facts['login_command']} to sign in by the device flow; that run clones the private"
@@ -100,7 +108,7 @@ TAILSCALE_OPEN = frozenset(
 )
 
 
-def _tailscale_case(facts):
+def _tailscale_case(facts: Facts) -> str:
     """Which of the report's lines applies: a case of its own, else the backend's state."""
     backend, check = facts["backend"], facts["check_mode"]
     needs_login = backend == "NeedsLogin"
@@ -128,26 +136,31 @@ def _tailscale_case(facts):
     return backend
 
 
-def _tailscale_refused(facts):
-    configure, or_browser = facts["configure_command"], ""
+def _key(facts: Facts) -> str:
+    """The name the caller's vault keeps the key under (key_name), else today's."""
+    return str(facts.get("key_name") or "vault_tailscale_auth_key")
+
+
+def _tailscale_refused(facts: Facts) -> str:
+    configure, or_browser, key = facts["configure_command"], "", _key(facts)
     if facts["auth_method"] != "key":
         or_browser = f", or sign in by the browser: {facts['login_command']}"
     why = facts["refused_why"]
     if facts["key_refused_locally"]:
         return (
-            f"Tailscale refused vault_tailscale_auth_key ({why}): an OAuth client secret needs the tags it may apply"
+            f"Tailscale refused {key} ({why}): an OAuth client secret needs the tags it may apply"
             f" in tailscale_advertise_tags. Set them and run {configure}"
         )
     if why:
         return (
-            f"Tailscale refused vault_tailscale_auth_key ({why}) - it has expired, been used up or been revoked. Put"
+            f"Tailscale refused {key} ({why}) - it has expired, been used up or been revoked. Put"
             f" a new one in the vault (reusable, pre-approved, tagged) and run {configure}{or_browser}"
         )
     said = one_line(facts["join_stderr"], None) or "no reason given"
-    return f"Tailscale did not join with vault_tailscale_auth_key ({said}). {configure} tries again{or_browser}"
+    return f"Tailscale did not join with {key} ({said}). {configure} tries again{or_browser}"
 
 
-def _tailscale_expired(facts):
+def _tailscale_expired(facts: Facts) -> str:
     if facts["expired_elsewhere"]:
         return (
             "signed out of Tailscale (its key expired). It was signed in outside this project, so it is left as it"
@@ -163,29 +176,54 @@ def _tailscale_expired(facts):
     )
 
 
-def _tailscale_needs_login(facts, program):
+def _vault(facts: Facts, program: str) -> str:
+    """The command that files the key: the caller's vault_command, else, for today's just alone, its own; ValueError on
+    any other program's road where the caller gives none, as _again's."""
+    given = facts.get("vault_command")
+    if given:
+        return str(given)
+    if program != "just":
+        raise ValueError(f"{program}'s lines name the vault's own name for the key: give key_name and vault_command")
+    return "just vault"
+
+
+def _tailscale_needs_login(facts: Facts, program: str) -> str:
+    """The NeedsLogin line. key_wanted is whether a key is filed under auto and key (never the key itself): the key is
+    named as joining the VM only where one is filed and the VM never joined."""
     configure, login, method = facts["configure_command"], facts["login_command"], facts["auth_method"]
+    filed, key = facts["key_wanted"], _key(facts)
     if facts["sign_in_follows"] and method != "key":
         return f"Tailscale is installed; {program} deploy signs it in next, in this run."
     if method == "key" and facts["key_held_back"]:
         return (
-            "Tailscale is installed but not signed in, and vault_tailscale_auth_key is not sent again to a VM that"
+            f"Tailscale is installed but not signed in, and {key} is not sent again to a VM that"
             f" joined before; with tailscale_auth_method auto, {login} signs it in from your browser."
+        )
+    if method == "key" and facts["joined_before"]:
+        return (
+            "Tailscale is installed but not signed in, and tailscale_auth_method key sends no key to a VM that joined"
+            f" before, filed or not; with tailscale_auth_method auto, {login} signs it in from your browser."
+        )
+    if method == "key" and not filed:
+        vault = _vault(facts, program)
+        return (
+            f"Tailscale is installed but not signed in, and tailscale_auth_method is key with no {key} filed: put"
+            f" one in the vault ({vault}), then {configure} joins it; or, with tailscale_auth_method auto, {login}"
+            " signs it in from your browser."
         )
     if method == "key":
         return (
-            f"Tailscale is installed but not signed in. {configure} joins it with vault_tailscale_auth_key"
-            " (tailscale_auth_method: key)."
+            f"Tailscale is installed but not signed in. {configure} joins it with {key} (tailscale_auth_method: key)."
         )
     after = "."
     if facts["key_held_back"]:
-        after = "; vault_tailscale_auth_key is not sent again to a VM that joined before."
-    elif method == "auto":
-        after = f"; vault_tailscale_auth_key joins it on the next {program} deploy --only configure."
+        after = f"; {key} is not sent again to a VM that joined before."
+    elif method == "auto" and filed:
+        after = f"; {key} joins it on the next {program} deploy --only configure."
     return f"Tailscale is installed but not signed in. {login} signs it in from your browser{after}"
 
 
-def _again(facts, program):
+def _again(facts: Facts, program: str) -> str:
     """The command that configures the VM again, for check mode's two lines: the caller's reconfigure_command, else, for
     today's just alone, the line written here. Check mode's alone: just status reads no run in check mode, and names no
     such command. On any other program's road the caller gives it, made by the printer with the host's flag: ValueError
@@ -200,7 +238,7 @@ def _again(facts, program):
     return f"just deploy {facts['name']} --only configure"
 
 
-def _tailscale_line(case, facts, program):
+def _tailscale_line(case: str, facts: Facts, program: str) -> str:
     """One line: how the VM is on Tailscale, and the command that does the next thing where there is one. What the VM
     reports - its name, its tailnet - goes through plain_text, since the VM's user chooses it. The tailnet is said so
     that a login someone else approved first shows by a name the user knows; not under a control server of the user's
@@ -265,7 +303,7 @@ def _tailscale_line(case, facts, program):
     if case == "refused":
         return _tailscale_refused(facts)
     if case == "would-join":
-        return f"Tailscale would join with vault_tailscale_auth_key; check mode sends nothing. {configure} joins it."
+        return f"Tailscale would join with {_key(facts)}; check mode sends nothing. {configure} joins it."
     if case == "page-pending":
         return (
             f"not signed in to Tailscale yet - the page stays valid for 7 days and {vm} joins by itself once you"
@@ -276,7 +314,7 @@ def _tailscale_line(case, facts, program):
     return f"Tailscale is {backend}."
 
 
-def tailscale_report(facts, program="just"):
+def tailscale_report(facts: Facts, program: str = "just") -> dict[str, object]:
     """How the VM is on Tailscale, as {"case", "line", "left"}. ``left`` is whether NEXT STEPS records the line: a page
     waiting, a login expired, a key refused, a node stopped or still connecting, an approval or a sign-in to come, a
     name taken or tags missing; never a node that runs as it should, or a Tailscale this role leaves alone. program is

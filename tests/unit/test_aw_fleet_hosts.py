@@ -16,6 +16,8 @@ import ast
 import hashlib
 import re
 from pathlib import Path
+from types import UnionType
+from typing import Union, get_args, get_origin, get_type_hints
 
 import pytest
 import yaml
@@ -268,6 +270,7 @@ def test_a_host_without_a_setting_each_host_sets_for_itself_is_refused_in_its_ow
     # settings and vault reach it, to put that right.
     lenient = reach(_layout(), Request(host="nuc", lenient=True))
     assert lenient.host.incomplete and lenient.host.problem == said_of_nuc
+    assert lenient.host.local["proxmox_storage"] == "local-lvm", "an incomplete host keeps what it does set"
     # An empty value is no value of its own.
     (nuc / "settings.yml").write_text(yaml.safe_dump({"proxmox_node": "", "proxmox_bridge": "vmbr0", **ALWAYS}))
     assert "does not set proxmox_node, which" in str(_refused(Request(host="nuc")))
@@ -434,6 +437,17 @@ def test_each_field_of_host_yml_is_held_and_its_value_never_said(home, field: st
     (folder / "host.yml").write_text(yaml.safe_dump({**_fields(), field: value}))
     refused = str(_refused(Request(host="nuc")))
     assert f"{folder / 'host.yml'} line" in refused and words in refused and ODD not in refused, refused
+
+
+def test_each_field_s_reader_gives_the_type_host_file_holds_it_as() -> None:
+    """HostFile is made from the fields each HELD reader gave, keyed by the field's name, which no type says: so each
+    reader's return is the type of its field, or of a member of its union, one reader a field."""
+    fields = get_type_hints(hosts.HostFile)
+    assert set(hosts.HELD) == set(fields) == set(hosts.FIELDS), set(hosts.HELD) ^ set(fields)
+    for name, reader in hosts.HELD.items():
+        given = get_type_hints(reader)["return"]
+        members = get_args(fields[name]) if get_origin(fields[name]) in (Union, UnionType) else (fields[name],)
+        assert given == fields[name] or given in members, (name, given, fields[name])
 
 
 @pytest.mark.parametrize(
@@ -696,7 +710,7 @@ def test_no_module_of_the_new_engine_reads_a_host_s_today_s_files() -> None:
 
 
 def test_an_aw_run_loads_neither_today_s_layout_nor_its_vault_reader() -> None:
-    # hosts/choose.py names today's Layout for its annotations alone, and the adapter gives its rules a layout of its
+    # hosts/choose.py names a Layout protocol for its annotations alone, and the adapter gives its rules a layout of its
     # own: an import of the hosts adapter, as an aw run's, in a fresh interpreter loads neither hosts/layout.py nor the
     # vault reader it imports, which the new road never reads.
     loaded = _python(

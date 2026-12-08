@@ -6,7 +6,7 @@ made up. Each that a setting makes is the row today's wiring reaches it from (in
 and the roles' defaults, read by lib/claude_vm/wiring.py), and every variable today's wiring reaches from a row is that
 row's here, tailscale_wanted vpn's choice; each the role's own option is one fleet/passthrough.py passes through, and
 every option of the roles passed through is one here; the machine's name makes the hostname; and the internal
-password is empty, refused wherever a run could set it.
+password is never the play's variable, refused wherever a run could set it.
 
 The function's output, for the registry's defaults and for four sets of overrides (the rows the play reads, twice, with
 their switches set apart; every option of its roles set, the fact-made defaults among them; and values given for one run
@@ -19,8 +19,8 @@ layer 1 gives it. The comparison tells true from 1, and its cases set every two 
 at least, so that a row read in another's place is a difference. The comparison asks Ansible in the test alone; the
 module imports the standard library and the patterns.
 
-The names the play's variables may hold are one list, made from the table: the play's own, each role variable and each
-internal, every one of which the function makes when every option is set.
+The names the play's variables may hold are one list, made from the table: the play's own and each role variable, every
+one of which the function makes when every option is set, and never an internal.
 """
 
 from __future__ import annotations
@@ -141,7 +141,7 @@ def test_each_setting_is_the_row_today_s_wiring_reaches_the_variable_from_and_no
         assert source.kind == SETTING and registry.row(str(source.setting)).home == "run"
     assert set(PLAY) == {"configure_wait_for_cloud_init"}
     # Each setting's row is read for the whole fleet: one value for every machine of the run.
-    for _name, row in ours:
+    for _, row in ours:
         assert registry.row(row).scope == "global", row
 
 
@@ -159,12 +159,14 @@ def test_each_option_is_one_passed_through_and_every_option_of_the_play_s_roles_
     assert passthrough.refusal("common_hostname") == passthrough.PER_MACHINE
 
 
-def test_the_internal_password_is_empty_with_its_reason_and_refused_wherever_a_run_could_set_it(where) -> None:
+def test_the_internal_password_is_never_the_play_s_variable_and_refused_wherever_a_run_could_set_it(where) -> None:
     internal = INTERNALS["common_user_password"]
     assert set(INTERNALS) == {"common_user_password"}
-    assert (internal.role, internal.value) == ("common", "")
-    assert "F24" in internal.why and "pipe" in internal.why
-    assert wiring.role_variables(_settings(where), NAME, ROLES)["common_user_password"] == ""
+    assert internal.role == "common"
+    assert "F24" in internal.why and "vm_password" in internal.why
+    # Handed the play by layer 1's inventory alone, as the run's lookup (test_aw_layer1_become.py): never a variable.
+    assert "common_user_password" not in wiring.role_variables(_settings(where), NAME, ROLES)
+    assert "common_user_password" not in system.NAMES
     # Never a setting: --set and the fleet's file refuse it by name, as the vault's.
     said = f"common_user_password {passthrough.SECRET}"
     with pytest.raises(overrides.Refused) as refused:
@@ -208,9 +210,10 @@ def test_a_variable_made_here_is_refused_in_the_settings_by_its_name(where, name
         assert wiring.made_here(held) is None, held
 
 
-def test_the_names_the_play_s_variables_may_hold_are_its_own_each_role_variable_and_each_internal_once() -> None:
-    every = [*PLAY, *INTERNALS, *(name for role in ROLES for name in TABLE[role])]
+def test_the_names_the_play_s_variables_may_hold_are_its_own_and_each_role_variable_once_never_an_internal() -> None:
+    every = [*PLAY, *(name for role in ROLES for name in TABLE[role])]
     assert len(every) == len(set(every))
+    assert not wiring.NAMES & set(INTERNALS)
     assert type(wiring.NAMES) is frozenset and wiring.NAMES == set(every)
     # The one list, which the play's writer and layer 1's hold read: guest/system.py names it beside the play.
     assert system.NAMES is wiring.NAMES
@@ -241,8 +244,8 @@ def test_the_variables_are_the_play_s_then_each_role_s_made_by_the_table(where) 
     assert made["common_timezone"] == "Europe/Paris"
     options = {name for role in ROLES for name, source in TABLE[role].items() if source.kind == OPTION}
     assert {name for name in made if name in options} == {"common_timezone"}
-    # The play's own first, then each role's variables in the table's order, the internal after its role's.
-    order = [*PLAY, *(name for role in ROLES for name in (*TABLE[role], *_internals(role)) if name in made)]
+    # The play's own first, then each role's variables in the table's order.
+    order = [*PLAY, *(name for role in ROLES for name in TABLE[role] if name in made)]
     assert list(made) == order
     # Every value is a copy: what the caller changes of it changes nothing of the settings.
     made["common_extra_packages"].append("htop")
@@ -250,15 +253,11 @@ def test_the_variables_are_the_play_s_then_each_role_s_made_by_the_table(where) 
     assert settings["vm_extra_packages"].value == ["jq"] and settings["vm_ssh_public_keys"].value == [THIS_KEY]
 
 
-def _internals(role: str) -> list[str]:
-    return [name for name, internal in INTERNALS.items() if internal.role == role]
-
-
 def test_the_parts_asked_for_give_their_roles_variables_alone_in_the_play_s_order(where) -> None:
     settings = _settings(where)
     made = wiring.role_variables(settings, NAME, ["dev_tools", "common"])
     assert [name for name in made if name not in PLAY] == [
-        *(name for name in (*TABLE["common"], *_internals("common")) if name in made),
+        *(name for name in TABLE["common"] if name in made),
         *(name for name in TABLE["dev_tools"] if name in made),
     ]
     assert not [name for name in made if name.startswith("vscode_server_")]
@@ -481,7 +480,8 @@ def _another(option: passthrough.Option) -> object:
         option.name
     )
     if option.name == "common_user_passwordless_sudo":
-        # Served as true alone until F24 (guest/system.py), and set to it: an option handed is still the person's.
+        # Served as false only where the run holds the VMs' password (guest/system.py): set to true here, an option
+        # handed is still the person's.
         return True
     if option.type == "bool":
         return not default if isinstance(default, bool) else False

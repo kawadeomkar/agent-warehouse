@@ -75,7 +75,7 @@ import pytest
 import yaml
 from aw_kit import imports_of, run_aw
 from aw_machine import SYSTEM_PATH, Machine, filed, machine, ssh_stand_in, target
-from fleet_fixture import HOST, STORAGE, pinned, refusing_ssh, whole_fleet, with_port
+from fleet_fixture import HOST, STORAGE, Template, pinned, refusing_ssh, whole_fleet, with_port
 from harness import (
     ENGINE_POOL,
     FAKES,
@@ -91,7 +91,7 @@ from pki import proxmox_pki
 from signing import Signer
 
 from claude_vm import proxmox
-from claude_vm.engine import deploy, template
+from claude_vm.engine import template
 from claude_vm.engine.record import Record
 from claude_vm.fleet import hosts, overrides, paths
 from claude_vm.pve import commands, pin
@@ -105,9 +105,9 @@ from claude_vm.secret import Secret
 from claude_vm.ssh import runner
 
 REPO = Path(__file__).resolve().parents[2]
-# The module's certificate authority, which signs the fake's certificate, and the image vendor's key of the build's
-# tests: cheap enough to make again on each worker (tests/unit/conftest.py).
-EACH_WORKER = {"pki", "signer"}
+# The module's certificate authority, which signs the fake's certificate, the image vendor's key of the build's tests,
+# and the folder of the fleet whole_fleet copies: cheap enough to make again on each worker (tests/unit/conftest.py).
+EACH_WORKER = {"pki", "signer", "worker_fleet"}
 # The fake's template (tests/molecule/fake_pve_api.py's VMS), as the settings' defaults name it.
 TEMPLATE = 9000
 NAME = "ubuntu-24.04-cloudinit"
@@ -283,7 +283,7 @@ class Fleet:
 
     def judged(self, settings: dict[str, object]) -> template.Compared:
         """What status says (card G16), which may not import the engine: pve/template.py's judgement alone, given the
-        listing and the template's configuration as read (status makes the same answers from its own client's reads,
+        listing and the template's configuration as read (status makes the same answers from its reads by the client,
         by pve/answers.py's parsers) and the record's fields as pve/record.py's plain parse gives them, as they are:
         never engine/record.py's read, and nothing checked of them first."""
         base = judging.Base.of(settings, pool=ENGINE_POOL, host_flag="")
@@ -645,7 +645,7 @@ def test_through_the_plain_reader_a_copy_of_another_vm_s_record_is_refused_as_co
 
 def test_the_judgement_imports_nothing_of_the_engine_nor_the_client(home) -> None:
     # So that status may import it (card G15's boundary keeps claude_vm.engine, pydantic, ansible and the MCP SDK out of
-    # aw status, and status reads through a client of its own).
+    # aw status, which reads through fleet/opened.py's client_for alone).
     module = "claude_vm.pve.template"
     added = imports_of(module=module, home=home) - imports_of(module="claude_vm", home=home)
     assert module in added, sorted(added)
@@ -1642,12 +1642,19 @@ class Deploying:
         return made[0]
 
 
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    """The fleet whole_fleet copies for this module's tests on this worker: a folder of its own, empty until the first
+    test that asks makes the fleet there (fleet_fixture.Template)."""
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
 @pytest.fixture
-def deploying(home, tmp_path, pki):
+def deploying(home, tmp_path, pki, worker_fleet):
     directory = tmp_path / "fake"
     directory.mkdir()
     for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"]), enforce=True):
-        whole_fleet(home, base, directory, pki)
+        whole_fleet(home, base, directory, pki, template=worker_fleet)
         engine_grant(base, "/vms", "VM.Audit")
         token_id, secret = engine_token(directory)
         found = Fleet(base, directory, Token(token_id, Secret(secret)), pki)
@@ -1689,7 +1696,7 @@ def test_a_run_with_no_terminal_and_no_root_ssh_refuses_before_anything_is_creat
     # Nothing was created: the fake saw no write, and root SSH was asked once, in batch mode, to run nothing.
     assert deploying.writes() == [] and deploying.sent()
     asked = deploying.asked()
-    assert len(asked) == 1 and asked[0][-1] == "true" and "BatchMode=yes" in asked[0], asked
+    assert len(asked) == 1 and asked[0][-1] == "timeout 30 true" and "BatchMode=yes" in asked[0], asked
     # NEXT STEPS' line is the command the sentence ends with, the printer's whole line (G6, review 77), and the run
     # held the fleet's lock alone, exclusively: it names no machine.
     record = deploying.record()
@@ -1735,13 +1742,6 @@ def test_a_cut_build_s_vm_at_the_id_is_handed_on_as_the_run_s_line_never_built_o
     [step] = deploying.record()["next"]
     assert (step["matter"], step["line"]) == ("template", "aw deploy --only template")
     assert deploying.writes() == [] and deploying.asked() == []
-
-
-def test_another_stage_this_card_does_not_build_is_still_refused_by_g3_s_sentence(deploying) -> None:
-    assert deploy.not_yet({"only": "template"}) is None
-    output = _ran(deploying.deploy("deploy", "--check"), EXITS["refused"])
-    assert "error: aw deploy --check is not built yet (card G20 builds it)" in output
-    assert deploying.sent() == [] and deploying.asked() == []
 
 
 class _Unlisted:

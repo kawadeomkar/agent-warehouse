@@ -12,8 +12,13 @@ from __future__ import annotations
 import json
 import subprocess
 from dataclasses import dataclass, field
+from typing import Any
 
 from claude_vm.mcp.config import Config
+
+# JSON as `just --dump` and a recipe's --json give it, or a tool's input schema as MCP sends it: each value read by its
+# key where it is used (§7.12).
+type Json = dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -119,7 +124,7 @@ def settings(config: Config) -> dict[str, str]:
     }
 
 
-def dump(config: Config, env: dict[str, str]) -> dict:
+def dump(config: Config, env: dict[str, str]) -> Json:
     """The justfile as `just --dump` gives it, as JSON."""
     out = subprocess.run(
         [config.just, "--justfile", str(config.checkout / "justfile"), "--dump", "--dump-format", "json"],
@@ -136,18 +141,18 @@ def dump(config: Config, env: dict[str, str]) -> dict:
     return json.loads(out.stdout)
 
 
-def prop(parameter: dict) -> str:
+def prop(parameter: Json) -> str:
     """A parameter's property name: its long option's, or its own name's, lowercase with _ for -."""
     return (parameter.get("long") or parameter["name"]).lower().replace("-", "_")
 
 
-def words(parameter: dict) -> bool:
+def words(parameter: Json) -> bool:
     """A recipe's words, its * parameter: a list where its name is plural, one word where it is singular (just code's
     NAME), as the justfile names them."""
     return parameter["kind"] in ("star", "plus") and parameter["name"].endswith("S")
 
 
-def _pattern(parameter: dict) -> dict:
+def _pattern(parameter: Json) -> Json:
     """just's pattern matches the whole value: anchored the same way here, each of them where a parameter has two."""
     patterns = [f"^(?:{pattern})$" for pattern in parameter.get("pattern") or []]
     if not patterns:
@@ -157,7 +162,7 @@ def _pattern(parameter: dict) -> dict:
     return {"allOf": [{"pattern": pattern} for pattern in patterns]}
 
 
-def schema(recipe: dict, tool: str) -> dict:
+def schema(recipe: Json, tool: str) -> Json:
     """The input schema of the tool that runs recipe: a property for each parameter but those LEFT_OUT and FIXED."""
     properties = {}
     for parameter in recipe["parameters"]:
@@ -173,7 +178,7 @@ def schema(recipe: dict, tool: str) -> dict:
         else:
             properties[name] = {"type": "string", "description": description, **_pattern(parameter)}
     properties |= {name: OWN[name] for name in TOOLS[tool].own}
-    schema = {"type": "object", "properties": properties, "additionalProperties": False}
+    schema: Json = {"type": "object", "properties": properties, "additionalProperties": False}
     for name in TOOLS[tool].required:
         schema.setdefault("required", []).append(name)
         if properties[name]["type"] == "array":
@@ -187,7 +192,7 @@ def schema(recipe: dict, tool: str) -> dict:
 NO_SOURCE = {"STARTED_IN": ""}
 
 
-def command(config: Config, recipe: dict, tool: str, arguments: dict, extra: dict[str, str] | None = None) -> list[str]:
+def command(config: Config, recipe: Json, tool: str, arguments: Json, extra: dict[str, str] | None = None) -> list[str]:
     """just's argv for one call: the justfile, every setting at the server's value, no source (NO_SOURCE) and then
     extra (ATTENDED), the recipe, then its options as --long=value (a flag bare), in the recipe's order, the fixed ones
     among them, then its words, each one word."""
@@ -216,11 +221,11 @@ def command(config: Config, recipe: dict, tool: str, arguments: dict, extra: dic
     return argv + tail
 
 
-def describe(recipe: dict, extra: str = "") -> str:
+def describe(recipe: Json, extra: str = "") -> str:
     """A tool's description: the recipe's [doc], then what the server adds."""
     doc = (recipe.get("doc") or "").rstrip(".")
     return f"{doc}. {extra}".strip() if extra else f"{doc}."
 
 
-def recipe_of(dumped: dict, tool: str) -> dict:
+def recipe_of(dumped: Json, tool: str) -> Json:
     return dumped["recipes"][TOOLS[tool].recipe]

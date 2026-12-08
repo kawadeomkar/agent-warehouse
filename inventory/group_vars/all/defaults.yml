@@ -300,7 +300,7 @@ vm_ssh_public_keys: >-
 # Each setting's description: local.yml.example, under GitHub.
 # default('', true) on each vault value: one left empty in the vault is None,
 # which has no length.
-github_username: "{{ vault_github_username | default('', true) }}"
+github_username: ""
 github_token: "{{ vault_github_token | default('', true) }}"
 github_projects: []
 github_auth: true
@@ -363,7 +363,7 @@ tailscale_auth_method: auto
 tailscale_login_auto_start: true
 tailscale_api_auth_method: auto
 tailscale_api_token: "{{ vault_tailscale_api_token | default('', true) }}"
-tailscale_oauth_client_id: "{{ vault_tailscale_oauth_client_id | default('', true) }}"
+tailscale_oauth_client_id: ""
 tailscale_oauth_client_secret: "{{ vault_tailscale_oauth_client_secret | default('', true) }}"
 tailscale_ssh: false
 tailscale_accept_routes: false

@@ -16,12 +16,12 @@
 - that job's short-lived directory (runs/rundir.py), which a killed run leaves and nothing else removes: only where
   the record names one of its form, `aw-run-<that job's ID>-…`, a directory and never a link, this account's own.
 
-Each path is held, before it goes, to be what it is said to be: a log inside LOG_DIR and a job's folder inside the
-jobs folder, each by its real path (`_inside`), and a run's directory by its job's name and this account's ownership.
-So the vault's key file, client.yml and the
-fleet's folder, which lie outside every one of them, are never reached, whatever a record says. A job whose lock cannot
-be read (a descriptor limit, a folder's mode, a disk's error) is said, by its ID, and kept: never read as free, never
-as lost. Nothing is ever raised: what cannot be read or removed is left as it is.
+Each path is held, before it goes, to be what it is said to be: a log read and removed through a descriptor of
+LOG_DIR's folder, never by its path, a job's folder inside the jobs folder by its real path (`_inside`), and a run's
+directory by its job's name and this account's ownership. So the vault's key file, client.yml and the fleet's folder,
+which lie outside every one of them, are never reached, whatever a record says. A job whose lock cannot be read (a
+descriptor limit, a folder's mode, a disk's error) is said, by its ID, and kept: never read as free, never as lost.
+Nothing is ever raised: what cannot be read or removed is left as it is.
 
 Standard library only, with the job's reader and the run directory's name.
 """
@@ -46,6 +46,8 @@ DAY = 86400
 LOG_NAME = re.compile(r"[0-9][^/]*-[^/]*\.log")
 # A run's directory's name for one job: the prefix, the job's ID, a hyphen and mkdtemp's own letters.
 RUN_DIRECTORY = re.compile(r"[A-Za-z0-9_]+")
+# §16.8
+HOLDING = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 
 
 @dataclass
@@ -75,7 +77,7 @@ def _inside(path: Path, folder: Path) -> bool:
     return os.path.dirname(os.path.realpath(path)) == os.path.realpath(folder)
 
 
-def _entries(folder: Path) -> list[os.DirEntry]:
+def _entries(folder: Path | int) -> list[os.DirEntry[str]]:
     try:
         with os.scandir(folder) as found:
             return list(found)
@@ -93,24 +95,36 @@ def _logs(log_dir: Path, days: int, now: float, pruned: Pruned) -> None:
         return
     if not stat.S_ISDIR(held.st_mode):
         return
-    for entry in _entries(log_dir):
+    try:
+        fd = os.open(log_dir, HOLDING)
+    except OSError:
+        return
+    try:
+        _held_logs(log_dir, fd, days, now, pruned)
+    finally:
+        os.close(fd)
+
+
+def _held_logs(log_dir: Path, fd: int, days: int, now: float, pruned: Pruned) -> None:
+    """The old logs at the top of the folder fd holds, each read and removed through fd, never by a path: log_dir is
+    the folder's path, for what is said alone."""
+    for entry in _entries(fd):
         if not LOG_NAME.fullmatch(entry.name):
             continue
-        path = log_dir / entry.name
         try:
-            found = os.lstat(path)
+            found = os.lstat(entry.name, dir_fd=fd)
         except OSError:
             continue
-        if not stat.S_ISREG(found.st_mode) or not _older(found.st_mtime, days, now) or not _inside(path, log_dir):
+        if not stat.S_ISREG(found.st_mode) or not _older(found.st_mtime, days, now):
             continue
         try:
-            os.unlink(path)
+            os.unlink(entry.name, dir_fd=fd)
         except OSError:
             continue
-        pruned.logs.append(path)
+        pruned.logs.append(log_dir / entry.name)
 
 
-def _age(job: jobs.Job, record: dict, folder: os.stat_result) -> float:
+def _age(job: jobs.Job, record: jobs.Record, folder: os.stat_result) -> float:
     """When the job last did anything: its end, else its record's last change, else its folder's."""
     ended = record.get("ended")
     if isinstance(ended, (int, float)) and not isinstance(ended, bool):
@@ -172,16 +186,21 @@ def _jobs(jobs_dir: Path, days: int, now: float, pruned: Pruned) -> None:
             pruned.jobs.append(job.id)
 
 
-def prune(log_dir: Path | None, jobs_dir: Path, retention: str, *, now: float | None = None) -> Pruned:
+def prune(
+    log_dir: Path | None, jobs_dir: Path, retention: str, *, now: float | None = None, held: int | None = None
+) -> Pruned:
     """The logs of log_dir (None: none) and the jobs of jobs_dir older than retention days deleted, with the
-    directories their runs left; a retention that is no whole number prunes nothing and says so."""
+    directories their runs left; a retention that is no whole number prunes nothing and says so. held: a descriptor of
+    log_dir's folder as the run held it (textlog's `_kept`), the logs then read and removed through it alone."""
     pruned = Pruned()
     days = days_of(retention)
     if days is None:
         pruned.said.append("warning: LOG_RETENTION_DAYS must be a number of days; nothing pruned")
         return pruned
     when = time.time() if now is None else now
-    if log_dir is not None:
+    if log_dir is not None and held is not None:
+        _held_logs(Path(log_dir), held, days, when, pruned)
+    elif log_dir is not None:
         _logs(Path(log_dir), days, when, pruned)
     _jobs(Path(jobs_dir), days, when, pruned)
     return pruned

@@ -31,10 +31,13 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import base64
+import hashlib
 import json
 import os
 import pwd
 import shutil
+import struct
 import subprocess
 import sys
 import types
@@ -43,7 +46,7 @@ from pathlib import Path
 
 import pytest
 import tomllib
-from aw_machine import filed, machine, ssh_stand_in, target
+from aw_machine import filed, machine, ssh_stand_in, target, unbounded
 from harness import REPO
 from test_status_vms import CASES, EDITORS, _calls, _files, _vms
 
@@ -91,7 +94,10 @@ STARTERS = (
 # network. On a lane: docker pull python:3.10-slim.
 FLOOR = (3, 10)
 IMAGE = "python:3.10-slim"
-VERBS_SAID = "the verbs are claude_sessions_copy, claude_sessions_info, clones, export, git_checkouts_info, probe"
+VERBS_SAID = (
+    "the verbs are claude_config_carry, claude_config_info, claude_sessions_copy, claude_sessions_info, clones,"
+    " export, git_checkouts_info, present, probe"
+)
 # ruff's rules that would write the helper's folder past FLOOR, which lib/**'s py313 would otherwise apply there.
 PAST_THE_FLOOR = {"UP017", "B905"}
 
@@ -596,7 +602,8 @@ def test_the_script_sent_through_the_runner_prints_today_s_document(tmp_path, en
     assert document["user"]["claude"]["login"] is True and document["user"]["github"]["kind"] == "pat", document
     # The verb and what it was asked travel inside the script: the line ssh was given holds the bootstrap alone.
     first = alpha.calls()[0]
-    assert first["argv"] == runner.argv(target(alpha), bundle.command(python))[1:]
+    given = runner.argv(target(alpha), bundle.command(python))[1:]
+    assert [*first["argv"][:-1], unbounded(first["argv"][-1])] == given
     assert not [word for word in first["argv"] if "probe" in word or str(alpha.system) in word], first["argv"]
 
 
@@ -741,6 +748,94 @@ def test_the_bundle_s_run_starts_only_allowed_reads_and_opens_every_file_to_read
     assert [one for one in others if one[0] != "os.posix_spawn" or not _a_read(list(one[1][1]))] == []
 
 
+def _ed25519(fill: int) -> str:
+    """An ed25519 public key line of the test's own, `<type> <base64>`: the type's name and 32 bytes of fill."""
+    blob = struct.pack(">I", 11) + b"ssh-ed25519" + struct.pack(">I", 32) + bytes([fill]) * 32
+    return f"ssh-ed25519 {base64.b64encode(blob).decode()}"
+
+
+def _fingerprint(line: str) -> str:
+    return "SHA256:" + base64.b64encode(hashlib.sha256(base64.b64decode(line.split()[1])).digest()).decode().rstrip("=")
+
+
+LISTED, ADDED, BY_HAND = _ed25519(1), _ed25519(2), _ed25519(3)
+
+
+@pytest.mark.parametrize(
+    ("held", "listed", "missing"),
+    [
+        (f"{LISTED} dev@mac\n", [LISTED], []),
+        (f"{LISTED} dev@mac\n", [LISTED, ADDED], [ADDED]),
+        (f"{LISTED} dev@mac\n{ADDED} dev@laptop\n", [LISTED], []),
+        (f"{LISTED} renamed@elsewhere\n", [LISTED], []),
+        (f"{LISTED} dev@mac\n{BY_HAND} by-hand\n", [LISTED, ADDED], [ADDED]),
+        (f'no-pty,command="echo a b" {LISTED} dev@mac\n# {ADDED}\n', [LISTED, ADDED], [ADDED]),
+        (None, [LISTED, ADDED], [LISTED, ADDED]),
+        ("", [], []),
+        # Review 304's finding 7: where sshd lets the key in by no line, it is not held.
+        (f"cert-authority {LISTED} ca\n", [LISTED], [LISTED]),
+        (f'expiry-time="20200101" {LISTED} old\n', [LISTED], [LISTED]),
+        (f'expiry-time="29991231" {LISTED} later\n', [LISTED], []),
+        (f"{BY_HAND} {LISTED}\n", [LISTED], [LISTED]),
+        (f'command="echo {LISTED}",no-pty {ADDED} quoted\n', [LISTED, ADDED], [LISTED]),
+        # Review 308's findings 2 and 3: a line ends at a newline alone, as sshd's getline ends it; a key behind
+        # principals, an option sshd does not read, or an expiry-time in digits other than ASCII's is not let in.
+        (f"{BY_HAND} note\f{LISTED}\n", [LISTED], [LISTED]),
+        (f"{BY_HAND} note\u2028{LISTED}\n", [LISTED], [LISTED]),
+        (f'principals="dev" {LISTED}\n', [LISTED], [LISTED]),
+        (f"no-pty,bogus {LISTED}\n", [LISTED], [LISTED]),
+        ('expiry-time="\u0662\u0660\u0662\u0660\u0660\u0661\u0660\u0661" ' + f"{LISTED}\n", [LISTED], [LISTED]),
+        (f'restrict,pty,no-user-rc,from="*.example.org" {LISTED}\n', [LISTED], []),
+    ],
+    ids=[
+        "same",
+        "key-added",
+        "key-taken-off",
+        "comment-changed",
+        "added-by-hand",
+        "options",
+        "no-file",
+        "none-listed",
+        "cert-authority",
+        "expired",
+        "not-yet-expired",
+        "in-another-key-s-comment",
+        "in-a-quoted-option",
+        "after-a-form-feed",
+        "after-a-line-separator",
+        "principals",
+        "an-unknown-option",
+        "expiry-in-other-digits",
+        "options-sshd-reads",
+    ],
+)
+def test_the_keys_read_names_each_listed_key_the_account_lacks_by_type_and_base64(tmp_path, held, listed, missing):
+    """Card G50: aw status's read of the VM user's authorized_keys, against vm_ssh_public_keys as status_inputs sends
+    them (`<type> <base64>`): a line commented out holds no key."""
+    if held is not None:
+        (tmp_path / ".ssh").mkdir()
+        (tmp_path / ".ssh" / "authorized_keys").write_text(held, encoding="utf-8")
+    found = _carried_probe().authorized({"listed": listed}, str(tmp_path))
+    assert found == {"missing": [_fingerprint(one) for one in missing]}
+
+
+def test_the_cloud_init_read_runs_its_one_allowed_read_once_and_hands_back_what_it_said(tmp_path) -> None:
+    """Card G49: the new engine's configure asks cloud-init's own word on a converged VM, never waiting on it."""
+    python, home = _vm(tmp_path, "ready")
+    program = tmp_path / "vms" / "bin" / "cloud-init"
+    program.write_text('#!/bin/sh\nprintf \'{"errors": ["%s"]}\\n\' "$*"\nexit 1\n')
+    program.chmod(0o755)
+    record = tmp_path / "audit.log"
+    asked = {"user": pwd.getpwuid(os.getuid()).pw_name, "limit": 25, "cloud_init": {}}
+    ran = _ran([python, "-I", "-B", "-c", _audited(record)], bundle.script(["probe"], asked))
+    assert (ran.returncode, ran.stderr) == (0, b""), ran.stderr.decode()[-3000:]
+    said = json.loads(ran.stdout.decode().splitlines()[-1])["user"]["cloud_init"]
+    assert said == {"rc": 1, "stdout": '{"errors": ["status --format json"]}', "stderr": ""}, said
+    programs = [list(args[1]) for event, args in _events(record) if event == "subprocess.Popen"]
+    assert [argv for argv in programs if argv[0] == "cloud-init"] == [["cloud-init", "status", "--format", "json"]]
+    assert [argv for argv in programs if not _a_read(argv)] == []
+
+
 @pytest.mark.parametrize(
     ("argv", "read"),
     [
@@ -758,6 +853,9 @@ def test_the_bundle_s_run_starts_only_allowed_reads_and_opens_every_file_to_read
         (["git", "--no-optional-locks", "-C", "/p", "worktree", "add", "x"], False),
         (["git", "--no-optional-locks", "-C", "/p", "diff", "--name-status"], False),
         (["git", "-C", "/p", "status"], False),
+        (["cloud-init", "status", "--format", "json"], True),
+        (["cloud-init", "status", "--wait"], False),
+        (["cloud-init", "clean"], False),
     ],
 )
 def test_a_read_is_one_of_allowed_s_or_git_s(argv: list[str], read: bool) -> None:

@@ -33,7 +33,7 @@ The installer script is never used: it verifies no signature.
 --depth=0 --json` is read for `@anthropic-ai/claude-code`; where it is absent it is installed with `npm install -g`,
 given the version only where `claude_code_version` is an exact one, so that stable and latest install once and an exact
 version moves it, as today's `state: present` does; and what npm then lists is held to what was asked (guest/npm.py
-reads the list, as guest/states.py does for status). A version is held
+reads the list). A version is held
 to stable, latest or a release's pattern before anything runs: npm installs any spec given as a version - another
 package, a repository, a tarball's address - as root.
 
@@ -238,7 +238,7 @@ class ClaudeInstall:
             raise Failed(f"Claude Code's launcher could not be read on the machine: {_failure(result)}")
         if list(result.lines) == ["absent"]:
             return Installed(method, wanted, None)
-        said = dict(line.partition(" ")[::2] for line in result.lines[:2])
+        said = {key: value for key, _, value in (line.partition(" ") for line in result.lines[:2])}
         target, versions = said.get("target", ""), said.get("versions", "")
         name = target.rpartition("/")[2]
         if not (versions and target == f"{versions}/{name}" and RELEASE.fullmatch(name)):
@@ -284,10 +284,8 @@ class ClaudeInstall:
 
     # ------------------------------------------------------------ the difference ----
 
-    def difference(self, state: object) -> Difference | None:
+    def difference(self, state: Installed) -> Difference | None:
         """The release installed and the one wanted, where apply would install one; None where it would not."""
-        if not isinstance(state, Installed):
-            raise TypeError("claude-install's difference is of its own probe's state, an Installed")
         wanted = state.wanted if state.wanted not in CHANNELS else f"the {state.wanted} channel's release"
         if state.version is None:
             return Difference(f"Claude Code ({state.method})", "not installed", wanted)
@@ -300,11 +298,10 @@ class ClaudeInstall:
 
     # ------------------------------------------------------------ the apply ----
 
-    async def apply(self, ctx: Context, state: object) -> bool:
+    async def apply(self, ctx: Context, state: Installed) -> bool:
         """The release wanted installed where the difference names one: whether anything was."""
         if self.difference(state) is None:
             return False
-        assert isinstance(state, Installed)
         if state.method == "npm":
             await self._npm(ctx, state)
         else:
@@ -335,7 +332,7 @@ class ClaudeInstall:
     async def _platform(self, ctx: Context) -> str:
         result = await ctx.run(["uname", "-m"], limits=QUICK)
         answered = isinstance(result, runner.Done) and result.status == 0 and result.lines
-        machine = result.lines[0].strip() if answered else ""
+        machine = result.lines[0].strip() if isinstance(result, runner.Done) and answered else ""
         if not machine:
             raise Failed(f"the machine's platform could not be read (uname -m): {_failure(result)}")
         return PLATFORMS.get(machine, machine)

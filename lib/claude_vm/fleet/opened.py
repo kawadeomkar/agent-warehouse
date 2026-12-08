@@ -4,9 +4,10 @@
 `connect(home, reached)` opens the host a run is against (hosts.py's `reach` chose it): `fleet.json`'s record, the vault
 opened with its key as vaultkey.py finds it, the host's token's secret from it, and one client (pve/client.py) pinned as
 the host keeps its anchor (pve/pin.py's `kept`), through the proxy the setting `network_proxy` gives. It sends nothing;
-a `Host` closes its client. `client_for` makes another host's client the same way, for a run that asks the fleet's other
-hosts. Where the host's files say no client that can be made - its address, its anchor, the file of certificates
-`tls_ca_file` names (vendors/trust.py's `Unusable`), its proxy - it is `Refused`, in one sentence, never a traceback.
+a `Host` closes its client. `client_for` makes a host's client the same way: status's, and another host's for a run that
+asks the fleet's other hosts. Where the host's files say no client that can be made - its address, its anchor, the file
+of certificates `tls_ca_file` names (vendors/trust.py's `Unusable`), its proxy - it is `Refused`, in one sentence, never
+a traceback.
 
 A `Host` keeps what the route to its machines is settled from (engine/routes.py): the fleet's home, host.yml as it was
 read and the run's values, read-only. It keeps the environment its settings were read from, the fleet's hosts read from
@@ -86,7 +87,11 @@ class Host:
     # The VMs' console password (the vault's vm_password), None where the vault holds none: sent as cloud-init's
     # cipassword when a VM is created (card G3), never said.
     password: Secret | None = dataclasses.field(default=None, repr=False)
-    secrets: Mapping[str, Secret] = dataclasses.field(default_factory=lambda: MappingProxyType({}), repr=False)
+    secrets: Mapping[str, Secret] = dataclasses.field(
+        default_factory=lambda: MappingProxyType[str, Secret]({}), repr=False
+    )
+    # test: tests/unit/test_aw_fleet_keys.py::test_a_host_s_repr_holds_nothing_of_the_vault_s_key
+    vault_key: Secret | None = dataclasses.field(default=None, repr=False)
 
     def __enter__(self) -> Host:
         return self
@@ -158,13 +163,15 @@ def client_for(
     # The address and port as a URL has them: an IPv6 address in brackets.
     at = f"[{fields.address}]" if ":" in fields.address else fields.address
     url = f"https://{at}:{fields.api_port}"
+    ca_file, proxy_setting = values["tls_ca_file"].value, values["network_proxy"].value
+    assert isinstance(ca_file, str) and isinstance(proxy_setting, str)
     try:
-        pinned = pin.kept(anchor, fields.fingerprint if anchor is not None else "", values["tls_ca_file"].value or None)
-        through = proxy.choose(values["network_proxy"].value, environ, url)
+        pinned = pin.kept(anchor, fields.fingerprint if anchor is not None else "", ca_file or None)
+        through = proxy.choose(proxy_setting, environ, url)
         token = Token(f"{fields.token_user}!{fields.token_id}", secret)
+        return Proxmox(url, pinned, token, through)
     except (ValueError, OSError, Unusable) as error:
         raise Refused(f"{name}'s API cannot be reached as its files say: {sentence(error)}") from None
-    return Proxmox(url, pinned, token, through)
 
 
 def _named_hosts(layout: hosts.Layout) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -182,12 +189,13 @@ def connect(
     *,
     environ: Mapping[str, str] | None = None,
     vault: Mapping[str, Secret] | None = None,
+    vault_key: Secret | None = None,
 ) -> Host:
     """The host reached is, opened: see the module's docstring. values is every setting's value for the run against it
-    (overrides.resolve's), read here where it is not given. vault is the vault's map where the caller opened it already
-    (a run that held its --set values to the vault's secrets first), so that its key is asked for once; read here where
-    it is not given. Refused, in one sentence, where the fleet has no record, the vault cannot be opened or holds no
-    token for the host, the host names no pool, or its files say no API that can be reached. Sends nothing."""
+    (overrides.resolve's), vault the vault's map and vault_key its key, where the caller opened it already, so that the
+    key is asked for once; read here where no vault is given. Refused, in one sentence, where the fleet has no record,
+    the vault cannot be opened or holds no token for the host, the host names no pool, or its files say no API that can
+    be reached. Sends nothing."""
     env = os.environ if environ is None else environ
     name = reached.host.name
     layout = hosts.Layout(home, env)
@@ -197,16 +205,16 @@ def connect(
         fleet = fleet_record.read(home)
         if fleet is None:
             raise Refused(
-                said("the fleet has no record of its own (fleet.json) yet: {init} writes it", {"init": Line("init")})
+                said(
+                    "the fleet has no record of its own (fleet.json) yet: {init} writes it, once it is given the API"
+                    " token's secret or makes the token",
+                    {"init": Line("init")},
+                )
             )
         if vault is None:
-            key = vaultkey.open(
-                home,
-                key_file=values["vault_key_file"].value,
-                key_command=values["vault_key_command"].value,
-                environ=env,
-            )
-            vault = sealed.read(home, key) or {}
+            key_file, key_command = overrides.vault_key(values)
+            vault_key = vaultkey.open(home, key_file=key_file, key_command=key_command, environ=env)
+            vault = sealed.read(home, vault_key) or {}
         tokens = _tokens(vault)
         kept = _fleets(vault)
         password = vault.get(secrets.entry("vm_password"))
@@ -221,13 +229,15 @@ def connect(
                 {"name": name, "init": Line("init", {"host": name})},
             )
         )
+    nic, user, default_name = values["proxmox_nic"].value, values["vm_user"].value, values["vm_default_name"].value
+    assert isinstance(pool, str) and isinstance(nic, str) and isinstance(user, str) and isinstance(default_name, str)
     return Host(
         name=name,
         client=client_for(name, reached.fields, reached.anchor, values, tokens, env),
         pool=pool,
-        nic=values["proxmox_nic"].value,
-        user=values["vm_user"].value,
-        default_name=values["vm_default_name"].value,
+        nic=nic,
+        user=user,
+        default_name=default_name,
         aliases=values["claude_ssh_config"].value is not False,
         fleet=fleet,
         layout=layout,
@@ -240,4 +250,5 @@ def connect(
         tokens=MappingProxyType(tokens),
         password=password if isinstance(password, Secret) else None,
         secrets=MappingProxyType(kept),
+        vault_key=vault_key,
     )

@@ -6,7 +6,7 @@ cases, reached through B3's runner and the stand-in ssh; the machine's python3 i
 of the test's where a machine's root has put another program in its place.
 
 - The bounds: an answer over the size bound, or past the bound on its lines, refused whole within the call's time; its
-  parse ended within the call's time; a verb out of its time ended with its tree (proc.py's) and the lines it sent
+  parse ended within the call's time; a verb out of its time ended with its tree on the machine and the lines it sent
   before kept; nothing said within its time, and an address no machine has, not reached; a value with a control
   character, a key too, made one plain line; NaN, Infinity, a number past a float and a nesting past the bound refused;
   a machine whose python3 does not run the bootstrap refused; what a shell prints at login before the bootstrap's line
@@ -15,7 +15,7 @@ of the test's where a machine's root has put another program in its place.
   no password is ever on the argument list of the ssh child, and none of them is in any file of the machine's.
 - sudo, by N-23 section 13, point 5: -n first; a sudo that asks nothing never receives the password and its source is
   never asked; one that asks, in sudo's words or sudo-rs's, is sent it once, with -S, its line alone and the script
-  only once the program runs; a wrong one costs one attempt and is sent to no machine again in the run, which says so
+  only once the program runs; a wrong one costs one attempt and is sent to the machine no more in the run, which says so
   once, however its session ended (by itself, by the call's time, with none to say anything in) and however many calls
   were under way side by side; a refusal for another reason sends none; a sudo password is a Secret, given as the
   run's Password, and a Secret never follows the helper as the verb's input; and a password a machine says back - on
@@ -45,11 +45,11 @@ from pathlib import Path
 
 import pytest
 from aw_kit import environment, searched_for
-from aw_machine import Machine, filed, machine, ssh_stand_in, target
+from aw_machine import Machine, filed, left, machine, ssh_stand_in, target, unbounded
 from harness import REPO, _executable
 from test_status_vms import CASES, EDITORS
 
-from claude_vm import proc, text
+from claude_vm import text
 from claude_vm.fleet import paths
 from claude_vm.guest import bundle, remote, states
 from claude_vm.runs import job as jobs
@@ -373,14 +373,15 @@ def test_a_verb_out_of_its_time_is_ended_with_its_tree(tmp_path, engine_guard, j
     # gh hangs: it says its own pid and the probe's, its parent, and waits.
     (alpha.bin / "gh").unlink()
     _executable(alpha.bin / "gh", f'#!/bin/sh\necho "$$ $PPID" > "{pids}"\nexec sleep 300\n')
-    ssh: list = []
     tree: list[int] = []
 
     async def run() -> remote.Outcome:
         async def watch() -> None:
             while not pids.exists() or not pids.read_text().endswith("\n"):
                 await asyncio.sleep(0.05)
-            tree.extend(proc.descendants(ssh[0].pid))
+            # The far end's tree as on a VM: the session the machine's sshd started the command in, never under the
+            # local ssh.
+            tree.extend(left(alpha))
 
         watching = asyncio.ensure_future(watch())
         try:
@@ -393,7 +394,6 @@ def test_a_verb_out_of_its_time_is_ended_with_its_tree(tmp_path, engine_guard, j
                 python="python3",
                 env=dict(os.environ),
                 limits=runner.Limits(seconds=4),
-                started=ssh.append,
             )
         finally:
             await asyncio.wait_for(watching, 10)
@@ -402,12 +402,13 @@ def test_a_verb_out_of_its_time_is_ended_with_its_tree(tmp_path, engine_guard, j
     assert answer == remote.NotAnswered("it took longer than 4 s", reached=True, lines=({"started": True},)), answer
     gh, probe = (int(word) for word in pids.read_text().split())
     assert gh in tree and probe in tree, (gh, probe, tree)
-    left = list(tree)
+    still = list(tree)
     until = time.monotonic() + 10
-    while left and time.monotonic() < until:
-        left = [pid for pid in left if _alive(pid)]
+    while still and time.monotonic() < until:
+        still = [pid for pid in still if _alive(pid)]
         time.sleep(0.05)
-    assert left == [], f"left running of the verb's tree: {left}"
+    assert still == [], f"left running of the verb's tree: {still}"
+    assert left(alpha) == []
 
 
 def _alive(pid: int) -> bool:
@@ -456,7 +457,10 @@ def test_a_python3_that_does_not_run_the_bootstrap_is_refused(tmp_path, engine_g
 def test_a_verb_it_does_not_take_is_the_dispatcher_s_one_line(tmp_path, engine_guard, job) -> None:
     alpha = _reached(tmp_path, engine_guard)
     answer = _helper(job, alpha, "nosuch", stdin=b"\nnever said = (\n")
-    verbs = "claude_sessions_copy, claude_sessions_info, clones, export, git_checkouts_info, probe"
+    verbs = (
+        "claude_config_carry, claude_config_info, claude_sessions_copy, claude_sessions_info, clones, export,"
+        " git_checkouts_info, present, probe"
+    )
     assert answer == remote.Answer(2, (), f'helper: no verb "nosuch": the verbs are {verbs}'), answer
 
 
@@ -531,7 +535,10 @@ def test_no_word_nothing_asked_nothing_of_its_input_and_no_password_is_on_ssh_s_
         as_root=True,
         password=remote.Password(lambda: Secret(RIGHT)),
     )
-    verbs = "claude_sessions_copy, claude_sessions_info, clones, export, git_checkouts_info, probe"
+    verbs = (
+        "claude_config_carry, claude_config_info, claude_sessions_copy, claude_sessions_info, clones, export,"
+        " git_checkouts_info, present, probe"
+    )
     assert answer == remote.Answer(2, (), f'helper: no verb "canary-verb": the verbs are {verbs}'), answer
     # Two connections: sudo -n, refused for want of the password, then -S with it.
     calls = alpha.calls()
@@ -543,8 +550,11 @@ def test_no_word_nothing_asked_nothing_of_its_input_and_no_password_is_on_ssh_s_
     assert [word for word in words if any(canary in word for canary in canaries)] == [], words
     assert searched_for(canaries, alpha.directory) == []
     # The command line is the machine's interpreter given the bootstrap, as root by sudo in the C locale, alone.
-    assert calls[0]["argv"][-1] == runner.argv(target(alpha), remote.command("python3", "sudo"))[-1]
-    assert calls[1]["argv"][-1] == runner.argv(target(alpha), remote.command("python3", "sudo", password=True))[-1]
+    assert unbounded(calls[0]["argv"][-1]) == runner.argv(target(alpha), remote.command("python3", "sudo"))[-1]
+    assert (
+        unbounded(calls[1]["argv"][-1])
+        == runner.argv(target(alpha), remote.command("python3", "sudo", password=True))[-1]
+    )
 
 
 def test_a_secret_never_follows_the_helper_as_its_input(tmp_path, engine_guard, job) -> None:

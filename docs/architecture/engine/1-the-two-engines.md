@@ -7,9 +7,14 @@ The rule is one-way, and `tests/unit/test_aw_layout.py` holds both halves of it.
   `tools/aw` itself, and `tools/comments`, which names the new engine's files to hold them to the comment rule),
   and no module of `lib/claude_vm/` outside the new subpackages, names `tools/aw` or imports a
   module of the new engine. A Python file is read as a syntax tree: its imports, the relative ones resolved, the
-  strings it holds, and the module it hands to `plugin.filters`. Any other file is read as text, so `ansible.cfg`,
-  which every run of today's reads, never names the new engine's Ansible folder: only the configuration the engine
-  writes for its own Ansible child does. The test's allow list is empty, and only the cutover fills it.
+  strings it holds, and the module it hands to `plugin.filters`, each placed at the function or class of the file's
+  top level that holds it, or at the file where none does. Any other file is read as text, so `ansible.cfg`, which
+  every run of today's reads, never names the new engine's Ansible folder: only the configuration the engine writes
+  for its own Ansible child does. Before the cutover the test's allow list holds three functions of one file, the
+  readers behind `tools/docs.py`'s `--from-table` (the one table, the settings table and the engine's list of what
+  it writes on the computer), each importing the new engine inside itself; a naming anywhere else in the file fails,
+  so `just docs`, which runs it without the switch, loads none of it. The cutover makes those readers the default
+  and fills the rest of the list.
 - **The new engine reuses only what it names.** Of today's `lib/claude_vm/`, the new subpackages and `tools/aw` import
   only the modules and packages in the test's `REUSED`, each with the reason it is reused, at the top of a file or
   inside a function. `records` and `refs` are not among them, since the table of verbs and the printer of a command
@@ -23,6 +28,11 @@ The rule is one-way, and `tests/unit/test_aw_layout.py` holds both halves of it.
   `status` and `vpn` build their records; `run.model` and `run.recipes`, which `tui.run` draws; and `vault`, an
   ansible-vault file read without Ansible, which `hosts` and `status`'s settings read. None of them is `ansible`, by any
   road.
+- **No package the cutover removes, and no pydantic.** No module of the new subpackages, `secret.py`, `tools/aw` or
+  `tools/aw-mcp` imports `proxmoxer` or `requests`, which leave with today's product, or `httpx2`, which only the MCP
+  SDK brings; only `control/` imports pydantic, which the base does not use. `tests/unit/test_aw_guards.py` holds it.
+  Of the product's own dependencies `certifi` is imported by `vendors/trust.py` alone, and of the standard library
+  `urllib.request` by `vendors/proxy.py` alone (16.7).
 
 `tools/aw` is the program, on the model of `tools/mcp`. Run as `python -I`, it puts this checkout's `lib/` first on
 `sys.path`, checks with `plugin.own` that the `claude_vm` imported is this checkout's, and runs

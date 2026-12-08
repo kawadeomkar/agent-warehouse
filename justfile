@@ -429,12 +429,17 @@ init ADDRESS='' ON='' TOKEN_USER='' TOKEN_ID='' TOKEN_SECRET_FILE='' GITHUB_USER
 # writes the path the environment was synced by into every command, so a sync
 # through a link into it (the .venv make venv once made) left them naming the
 # link, and a sync that installs nothing rewrites none - and the sync
-# reinstalls those, then checks that none is left. ansible-galaxy installs the
-# collections requirements.yml pins, into this checkout's own folder for them,
+# reinstalls those, then checks that none is left. Each sync has uv write the
+# bytecode of every package in the environment, the person's own packages too,
+# and removes nothing for it; tools/bytecode.py then compiles the checkout's
+# lib/claude_vm by the environment's Python, so that no read after an install
+# compiles, and a module that does not compile fails it, named on one line.
+# ansible-galaxy installs the collections requirements.yml pins, into this
+# checkout's own folder for them,
 # with --no-cache: its response cache writes an empty entry before each request,
 # and the retry after one that failed (a 502, a timeout) reads that entry and
 # stops with "Missing expected 'results' in ansible-galaxy cache" (ansible-core
-# 2.21), never asking Galaxy again. Both change nothing when they are
+# 2.22), never asking Galaxy again. Both change nothing when they are
 # current, so this is also the command to run after a pull, and what CI runs.
 [arg('LOCK', long='lock', value='lock', help='Update uv.lock after editing a pin in pyproject.toml, installing nothing (uv from PATH)')]
 [doc("Install the locked Python packages and the Galaxy collections: into your virtualenv, or this checkout's own")]
@@ -468,24 +473,28 @@ install LOCK='':
       version=$("$named" --version 2>&1 | sed -n 1p)
       case "$version" in
       "Python "[0-2].* | "Python 3."[0-9].* | "Python 3.1"[0-2].*)
-        echo "error: [$named] is $version, and this project needs Python 3.13 or later, as its program aw does: make a virtualenv of Python 3.13 or later and activate it or name it with PYTHON, or bring none - PYTHON unset and python3 no virtualenv's - and just install makes this checkout's own with uv." >&2
+        echo "error: [$named] is $version, and this project needs Python 3.13 or later, as its program aw and ansible-core 2.22 do: make a virtualenv of Python 3.13 or later and activate it or name it with PYTHON, or bring none - PYTHON unset and python3 no virtualenv's - and just install makes this checkout's own with uv." >&2
         exit 1
         ;;
       esac
       python=$("$named" -c 'import sys; print(sys.executable)')
       prefix=$("$python" -c 'import sys; print(sys.prefix)')
       reinstall=$("$python" -I tools/stale_scripts.py)
-      UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT="$prefix" {{ quote(UV) }} sync --locked --inexact --python "$python" $reinstall
+      UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT="$prefix" {{ quote(UV) }} sync --locked --inexact --python "$python" $reinstall
       [ -z "$reinstall" ] || "$python" -I tools/stale_scripts.py --check
       ;;
     *)
       venv=${which#managed }
       venv=${venv%/bin/python}
       echo "Installing into this checkout's own environment, $venv: PYTHON is unset and python3 is no virtualenv."
-      UV_PYTHON_DOWNLOADS=automatic UV_PROJECT_ENVIRONMENT="$venv" {{ quote(UV) }} sync --locked --managed-python --python {{ managed_python }}
+      UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=automatic UV_PROJECT_ENVIRONMENT="$venv" {{ quote(UV) }} sync --locked --managed-python --python {{ managed_python }}
+      python=$venv/bin/python
       {{ find_bin }}
       ;;
     esac
+    # The checkout's own code, which the environment's packages do not hold, compiled by the Python that reads it, as
+    # aw install does it (tools/bytecode.py).
+    "$python" -I tools/bytecode.py lib/claude_vm
     # Collections already at their pins are said here: ansible-galaxy's own "Nothing to do" for them advises --force,
     # an option of its own that just install does not take. tools/check collections asks it offline, as every recipe
     # that runs Ansible does, and it installs only when one is not.
@@ -1143,8 +1152,8 @@ mcp ANY_BRANCH='' SCREEN='' BROWSER='' PROJECT_DIR='' REMOVE='' SHOW='' VAULT_PA
 # names. The justfile's own formatting is checked only by the just CI pins,
 # since another version may format it otherwise; lint says so when it skips.
 [arg('ALL_HOOKS', long='all-hooks', value='yes', help="hooks: run every pre-commit hook, the ones lint's other parts cover too")]
-[arg('PARTS', pattern='lock|yaml|ansible|python|comments|just|syntax|hooks', help='lock (uv.lock against pyproject.toml), yaml (yamllint --strict), ansible (ansible-lint, production profile), python (ruff check and format --check), comments (tools/comments: each comment of a kind a check reads, the new engine held to tests/unit/comments.json), just (just --fmt --check), syntax (--syntax-check on every playbook), hooks (the pre-commit hooks the others do not cover)')]
-[doc('Every linter: the lock, YAML, Ansible, Python, comments, the justfile, playbook syntax, pre-commit hooks')]
+[arg('PARTS', pattern='lock|yaml|ansible|python|types|comments|just|syntax|hooks', help='lock (uv.lock against pyproject.toml), yaml (yamllint --strict), ansible (ansible-lint, production profile), python (ruff check and format --check), types (pyrefly check: its strict preset over the new engine and the reused modules that pass, but for the files that [tool.pyrefly] in pyproject.toml exempts), comments (tools/comments: each comment of a kind a check reads, the new engine held to tests/unit/comments.json), just (just --fmt --check), syntax (--syntax-check on every playbook), hooks (the pre-commit hooks the others do not cover)')]
+[doc('Every linter: the lock, YAML, Ansible, Python, types, comments, the justfile, playbook syntax, pre-commit hooks')]
 [group('develop')]
 [no-exit-message]
 [positional-arguments]
@@ -1173,7 +1182,7 @@ lint ALL_HOOKS='' *PARTS:
     plan=
     # The checks in the order they run, the line broken after "just" so that no line reads as a just command; the
     # justfile's format only where it is checked, by the just CI pins - a step listed and never run reads as a stop.
-    for part in lock yaml ansible python comments just \
+    for part in lock yaml ansible python types comments just \
       syntax hooks; do
       if [ "$part" = just ] && [ {{ quote(just_version()) }} != {{ quote(just_pin) }} ]; then continue; fi
       if runs "$part"; then plan="$plan $part"; fi
@@ -1190,6 +1199,7 @@ lint ALL_HOOKS='' *PARTS:
       check python "$bin/ruff" check .
       check python "$bin/ruff" format --check .
     fi
+    if runs types; then check types "$bin/pyrefly" check --config pyproject.toml --python-interpreter-path "$bin/python"; fi
     if runs comments; then check comments "$bin/python" -I tools/comments; fi
     if runs just; then
       if [ {{ quote(just_version()) }} = {{ quote(just_pin) }} ]; then
@@ -1226,8 +1236,8 @@ lint ALL_HOOKS='' *PARTS:
 [arg('SHORT', long='short', value='yes', help="The short set, for a change that touches no file of main's but CLAUDE.md, docs/ and zensical.toml, and adds none to a folder today's product reads whole, any other refused naming the file (tools/check short): lint, the new engine's tests and the tests of today's suite that read the tree (tests/unit/conftest.py's TREE), in minutes where unit takes half an hour; a set of its own, with no part or other option")]
 [arg('JOBS', long='jobs', pattern='[1-9]?', help="Run the Molecule scenarios this many at a time, the longest first, each one's whole output in a log of its own and a line as each ends; one at a time without it, as their images share one disk (just test molecule --jobs 4)")]
 [arg('ROLES', long='role', pattern='[a-z_,]*', help="Only these roles' scenarios, comma-separated: on its own it means the role part (just test --role common,claude_code)")]
-[arg('SHARD', long='shard', pattern='([1-9][0-9]*/[1-9][0-9]*)?', help='Only the I-th of N shards of the unit tests, each group of tests whole, as CI splits them: on its own it means the unit part (just test unit --shard 2/3)')]
-[arg('PARTS', pattern='unit|engine|molecule|role|integration|provision|system', help="unit (pytest over tests/unit/, a worker per CPU, no network), engine (only the new engine's tests, tests/unit/test_aw_*.py, which unit runs too: seconds, no Docker), molecule (every Molecule scenario: role, integration, provision, system), role (the roles' own scenarios), integration (the full configure playbook against a Docker container), provision (provision.yml and discover.yml against a fake Proxmox API), system (the new engine's system play, playbooks/system.yml, converged in a Docker container by its layer-1 child)")]
+[arg('SHARD', long='shard', pattern='([1-9][0-9]*/[1-9][0-9]*)?', help='Only the I-th of N shards of the unit tests, or of the engine part alone, each group of tests whole, as CI splits them: on its own it means the unit part (just test unit --shard 2/3, just test engine --shard 1/2)')]
+[arg('PARTS', pattern='unit|engine|molecule|role|integration|provision|system', help="unit (pytest over tests/unit/, a worker per CPU, no network), engine (only the new engine's tests, tests/unit/test_aw_*.py, which unit runs too: a quarter of an hour, no Docker), molecule (every Molecule scenario: role, integration, provision, system), role (the roles' own scenarios), integration (the full configure playbook against a Docker container), provision (provision.yml and discover.yml against a fake Proxmox API), system (the new engine's system play, playbooks/system.yml, converged in a Docker container by its layer-1 child)")]
 [doc('Lint, then every test: unit and Molecule (the local quality gate)')]
 [group('develop')]
 [no-exit-message]
@@ -1247,9 +1257,12 @@ test ROLES='' SHARD='' JOBS='' SHORT='' *PARTS:
       [ "${shard%/*}" -le "${shard#*/}" ] || { echo "error: --shard takes I/N with I no more than N (got: [$shard])" >&2; exit 1; }
       [ -z "$roles" ] || { echo "error: --shard splits the unit tests and --role narrows the role scenarios: one at a time" >&2; exit 1; }
       for part in "$@"; do
-        [ "$part" = unit ] || { echo "error: --shard splits the unit tests, which $part is not: just test unit --shard $shard" >&2; exit 1; }
+        case "$part" in
+        unit | engine) ;;
+        *) echo "error: --shard splits the unit tests, which $part is not: just test unit --shard $shard" >&2; exit 1 ;;
+        esac
       done
-      set -- unit
+      [ "$#" -gt 0 ] || set -- unit
     fi
     if [ -n "$roles" ]; then
       case ",$roles," in *,,*) echo "error: --role names roles separated by single commas (got: [$roles])" >&2; exit 1 ;; esac
@@ -1329,7 +1342,7 @@ test ROLES='' SHARD='' JOBS='' SHORT='' *PARTS:
     fi
     # The new engine's tests alone: those conftest.py marks engine, every test of tests/unit/test_aw_*.py.
     if runs engine; then
-      part engine --read pytest -- "$bin/pytest" -p live_pytest tests/unit -m engine -n auto --dist loadgroup
+      part engine --read pytest -- "$bin/pytest" -p live_pytest tests/unit -m engine -n auto --dist loadgroup ${shard:+--shard "$shard"}
     fi
     # The short set, after lint: the new engine's tests and today's that read the tree (conftest.py's TREE), one run.
     if runs short; then

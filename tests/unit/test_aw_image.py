@@ -30,6 +30,7 @@ from pathlib import Path
 import pytest
 import test_golden
 import yaml
+from aw_kit import searched_for
 from aw_machine import machine, target
 from harness import REPO
 
@@ -162,7 +163,8 @@ def test_the_generalise_play_is_today_s_scrub_as_it_stands_after_root_s_temporar
     tasks = _listed(tmp_path, image.GENERALIZE)
     shown = [line for line in tasks if line.startswith(("golden_generalize | ", "golden_identity | "))]
     assert shown == list(_named(REPO / golden.SCRUB[0])), tasks
-    assert layer1.PLAY_NAMES[image.GENERALIZE] == image.GENERALIZE_NAMES == {"vm_user", "claude_vm_golden_container"}
+    names = {"vm_user", "claude_vm_golden_container", "claude_vm_golden_build_uuid"}
+    assert layer1.PLAY_NAMES[image.GENERALIZE] == image.GENERALIZE_NAMES == names
 
 
 def _named(path: Path):
@@ -246,10 +248,18 @@ def test_the_image_s_variables_hold_no_machine_s_name(where, made) -> None:
     assert not set(document) & {name for role in ("vscode_server", "tailscale") for name in wiring.TABLE[role]}
 
 
-def test_a_setting_the_engine_cannot_serve_is_refused_for_an_image_too(where, made) -> None:
-    settings = _settings(where, "common_user_passwordless_sudo=false")
-    with pytest.raises(system.Refused, match="common_user_passwordless_sudo"):
-        image.variables(rundir.path_for(made, "image.json"), settings, secrets=())
+def test_an_image_builds_with_passwordless_sudo_off_and_holds_nothing_of_the_password(where, made) -> None:
+    """No image step reads common_user_passwordless_sudo (roles/common/tasks/image.yml leaves sudo to configure), so an
+    image is built with it false, whatever the vault holds, and each VM's configure serves it from vm_password; refusing
+    it kept nothing out of an image (review 137, F24.md 2, the coordinator's ruling of 2026-11-30)."""
+    password = Secret("f24-made-up-vm-password")
+    off, on = _settings(where, "common_user_passwordless_sudo=false"), _settings(where)
+    written = image.variables(rundir.path_for(made, "image.json"), off, secrets=(password,))
+    document = json.loads(written.read_text())
+    assert not {system.PASSWORDLESS, "common_user_password", "ansible_become_password"} & set(document)
+    assert searched_for([password], written) == []
+    assert image.key(off, secrets=(password,)) == image.key(on, secrets=(password,))
+    assert "sudo.yml" not in {path.name for path in image.files()}
 
 
 def test_two_builds_of_the_same_settings_give_the_same_key(where) -> None:
@@ -425,6 +435,8 @@ def _generalised(
 
     monkeypatch.setattr(layer1, "run", run)
     at = target(alpha)
+    if not given.get("container"):
+        given.setdefault("uuid", "0b5f5bbc-4a1f-4c1e-9d6b-6f1c2d3e4f50")
     done = asyncio.run(image.generalize(made, at, name="alpha", host_flag="", env={"PATH": "/bin"}, **given))
     return done, runs
 
@@ -439,9 +451,11 @@ def _unwrapped(document: dict) -> dict:
 
 
 def test_the_generalise_play_scrubs_the_account_s_home_through_layer_1(monkeypatch, made, tmp_path) -> None:
-    ended, [ran] = _generalised(monkeypatch, made, tmp_path, _ended())
+    uuid = "0b5f5bbc-4a1f-4c1e-9d6b-6f1c2d3e4f50"
+    ended, [ran] = _generalised(monkeypatch, made, tmp_path, _ended(), uuid=uuid)
     assert ended.status == 0 and ran["play"] == image.GENERALIZE
-    assert ran["variables"] == {"vm_user": ran["account"]}
+    # The machine's SMBIOS UUID, which the scrub holds it to before each deletion (tasks/golden_identity.yml).
+    assert ran["variables"] == {"vm_user": ran["account"], "claude_vm_golden_build_uuid": uuid}
     assert ran["name"] == "alpha" and "test_connection" not in ran and "test_collections" not in ran
 
 
@@ -449,6 +463,12 @@ def test_a_container_is_told_the_scrub_by_its_switch(monkeypatch, made, tmp_path
     _, [ran] = _generalised(monkeypatch, made, tmp_path, _ended(), container=True)
     assert set(ran["variables"]) == {"vm_user", "claude_vm_golden_container"}
     assert ran["variables"]["claude_vm_golden_container"] is True
+
+
+def test_an_empty_uuid_is_refused_and_never_made_the_container_s_switch(monkeypatch, made, tmp_path) -> None:
+    # The switch lets every command of the scrub past: an identity unknown must stop it, never turn its check off.
+    with pytest.raises(ValueError, match="no SMBIOS UUID"):
+        _generalised(monkeypatch, made, tmp_path, _ended(), uuid="")
 
 
 @pytest.mark.parametrize(

@@ -1,14 +1,16 @@
 """The vault: one age file of named secrets, encrypted whole (lib/claude_vm/fleet/sealed.py and secrets.py;
 docs/architecture/engine.md §16.9).
 
-The closed list of names, each with its scope and kind, and the entry a host's or a machine's own is kept under. A
+The closed list of names, each with its scope and kind, and the entry a host's own is kept under. A
 put, a read and a removal with keys the test makes, the file armored age at 0600 beside `fleet.json`; a file sealed to
 another key refused with one sentence, and a file changed by one byte, at any byte, refused and never opened; an unknown
 name refused, by its name only where it has a name's shape, the value never in the message; a value outside its kind
 refused; two writers under the lock lose neither change; a write of the whole map from what its caller read is refused
 where another call's put or removal came between, and that change kept; a writer killed before its rename leaves the old
-file; a newer format refused by the vault's name, and a vault whose own number differs from `fleet.json`'s refused by
-name. A key that no longer opens the file reads nothing and writes nothing.
+file; a newer format refused by the vault's name. `fleet.json`'s number is the most the vault may be in (D26, from
+X48b's second run: a newer program's first run raises the record over a vault an older one wrote, and converts nothing):
+a vault at or below it is read and its next write puts it at that number, and one above it is refused by name with the
+way out of the program that runs. A key that no longer opens the file reads nothing and writes nothing.
 
 The invariant with its own test: the plaintext is never on disk. After each case every file under the test's own
 directory, its home among them, is read for every fake secret and every key the case used, and none is in anything the
@@ -34,6 +36,7 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from types import MappingProxyType
 
 import pyrage
 import pytest
@@ -42,7 +45,7 @@ from harness import REPO
 from pyrage import x25519
 
 from claude_vm import init
-from claude_vm.fleet import overrides, paths, record, registry, sealed, secrets
+from claude_vm.fleet import paths, record, registry, sealed, secrets
 from claude_vm.fleet.record import FleetRecord
 from claude_vm.schema import patterns
 from claude_vm.secret import Secret
@@ -54,7 +57,6 @@ FLEET = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 NAMES = (
     "token",
     "vm_password",
-    "become_password",
     "anthropic_api_key",
     "github_token",
     "tailscale_auth_key",
@@ -73,6 +75,9 @@ NOT_A_UUID = "00000000-0000-4000-8000-00000000D7D7"
 NOT_A_WORD = "made-up token 0000"
 API_TOKEN = "tskey-api-made-up-0000-0000"
 FAKES = (TOKEN, PASSWORD, WORD, AUTH_KEY, OTHER_WORD, NOT_A_UUID, NOT_A_WORD, API_TOKEN)
+# A machine's identity and a made-up host key of it, as the vault holds them.
+MACHINE = "agent-warehouse-0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0"
+HOST_KEYS = {MACHINE: ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAA"]}
 # The two writers' tokens, one for each of thirty hosts on each side.
 WRITERS = 30
 WRITTEN = {f"token@{side}{n}": f"00000000-0000-4000-8000-{side}{n:011d}" for side in "ab" for n in range(WRITERS)}
@@ -85,7 +90,7 @@ def _where() -> paths.Home:
 
 def _nowhere(root: Path, values: list[str]) -> None:
     """No file under root holds any of values in clear."""
-    for folder, _dirs, names in os.walk(root):
+    for folder, _, names in os.walk(root):
         for name in names:
             found = Path(folder) / name
             if found.is_symlink() or not found.is_file():
@@ -163,15 +168,14 @@ def test_the_list_is_closed_and_each_name_has_its_scope_kind_and_description() -
     assert scopes == {
         **dict.fromkeys(NAMES, "global"),
         "token": "host",
-        "become_password": "machine",
     }
     kinds = {each.name: each.kind for each in secrets.ROWS}
     assert kinds["token"] == "uuid" and kinds["tailscale_auth_key"] == "auth_key"
-    assert kinds["vm_password"] == kinds["become_password"] == "password"
+    assert kinds["vm_password"] == "password"
     settings = {each.name for each in registry.rows()}
     for each in secrets.ROWS:
         assert patterns.full("secret_name", each.name), each.name
-        assert each.description.strip() and each.scope in registry.SCOPES and each.kind in secrets.KINDS
+        assert each.description.strip() and each.scope in secrets.SCOPES and each.kind in secrets.KINDS
         # A secret is never a setting, so settings and the vault never name one thing two ways.
         assert each.name not in settings, each.name
         assert secrets.row(each.name) is each
@@ -200,12 +204,29 @@ def test_claude_setup_token_is_no_name_of_the_list(fleet, key: Secret, seen) -> 
     assert _refused(refused, seen) == f"error: {sealed.path(fleet)} holds what the vault never keeps: {sentence[7:]}"
 
 
+def test_an_adopted_machine_s_secret_is_none_the_vault_keeps(fleet, key: Secret, seen) -> None:
+    """H35: adopted machines are 3.1's (O22), so the vault keeps no secret of one, nor a scope for one."""
+    name = "become_password"
+    assert name not in secrets.names() and secrets.row(name) is None and secrets.SCOPES == ("global", "host")
+    sentence = f"error: {name} is no secret the vault keeps: it keeps {', '.join(NAMES)}"
+    for entry in (name, f"{name}@pi"):
+        with pytest.raises(secrets.Refused) as refused:
+            secrets.parsed(entry)
+        assert _refused(refused, seen) == sentence
+    sealed.create(fleet, key)
+    _seal_by_hand(fleet, key, json.dumps({"format": 1, "secrets": {f"{name}@pi": PASSWORD}}).encode())
+    with pytest.raises(sealed.Unreadable) as refused:
+        sealed.read(fleet, key)
+    assert _refused(refused, seen) == f"error: {sealed.path(fleet)} holds what the vault never keeps: {sentence[7:]}"
+
+
 @pytest.mark.parametrize(
     ("given", "why"),
     [
         (("Token", "host", "uuid", "x"), "a secret's name is"),
         (("token\n", "host", "uuid", "x"), "a secret's name is"),
         (("token", "fleet", "uuid", "x"), "scope is one of"),
+        (("become_password", "machine", "password", "x"), "scope is one of"),
         (("token", "host", "text", "x"), "kind is one of"),
         (("token", "host", "uuid", " "), "has a description"),
     ],
@@ -215,10 +236,9 @@ def test_a_row_is_held_as_it_is_made(given, why) -> None:
         secrets.Row(*given)
 
 
-def test_the_kinds_and_a_machine_s_name_are_held_equal_to_where_they_come_from() -> None:
+def test_the_kinds_are_held_equal_to_where_they_come_from() -> None:
     assert secrets.KINDS["uuid"].pattern == init._UUID.pattern
     assert secrets.KINDS["auth_key"].pattern == init._AUTH_KEY.pattern
-    assert secrets.MACHINE == overrides.MACHINE.pattern
 
 
 @pytest.mark.parametrize(
@@ -243,10 +263,9 @@ def test_each_kind_takes_its_values_whole_and_refuses_the_rest(kind, taken, refu
 def test_an_entry_is_a_name_or_its_owner_s_and_reads_back() -> None:
     assert secrets.entry("github_token") == "github_token"
     assert secrets.entry("token", host="lab2") == "token@lab2"
-    assert secrets.entry("become_password", machine="pi-4.lan") == "become_password@pi-4.lan"
-    for made in ("github_token", "token@lab2", "become_password@pi-4.lan"):
+    for made in ("github_token", "token@lab2"):
         each, owner = secrets.parsed(made)
-        assert secrets.entry(each.name, **({} if owner is None else {each.scope: owner})) == made
+        assert secrets.entry(each.name, **({} if owner is None else {"host": owner})) == made
 
 
 @pytest.mark.parametrize(
@@ -258,17 +277,11 @@ def test_an_entry_is_a_name_or_its_owner_s_and_reads_back() -> None:
         (API_TOKEN, {}, "error: that is no secret's name"),
         ("n" * 65, {}, "error: that is no secret's name"),
         ("token", {}, "error: token is each host's own: name the host it is for"),
-        ("token", {"machine": "pi"}, "error: token is each host's own, never a machine's"),
         ("token", {"host": "Lab"}, "error: the host token is for is not a host's name"),
         ("token", {"host": "lab\n"}, "error: the host token is for is not a host's name"),
         ("token", {"host": ""}, "error: the host token is for is not a host's name"),
         ("token", {"host": WORD + "@x"}, "error: the host token is for is not a host's name"),
-        ("become_password", {}, "error: become_password is each adopted machine's own: name the machine"),
-        ("become_password", {"host": "lab"}, "error: become_password is each adopted machine's own, never a host's"),
-        ("become_password", {"machine": "pi/4"}, "error: the machine become_password is for is no machine's name"),
-        ("become_password", {"machine": "pi\n"}, "error: the machine become_password is for is no machine's name"),
-        ("github_token", {"host": "lab"}, "error: github_token is one for the whole fleet"),
-        ("github_token", {"machine": "pi"}, "error: github_token is one for the whole fleet"),
+        ("github_token", {"host": "lab"}, "error: github_token is one for the whole fleet, never a host's own"),
     ],
 )
 def test_an_entry_is_refused_by_name_only_where_it_has_a_name_s_shape(name, owner, said, seen) -> None:
@@ -296,23 +309,23 @@ def test_a_put_a_read_and_a_removal(fleet, key: Secret) -> None:
     assert sealed.read(fleet, key) == {}
     sealed.put(fleet, key, "github_token", Secret(WORD))
     sealed.put(fleet, key, "token", Secret(TOKEN), host="lab2")
-    sealed.put(fleet, key, "become_password", Secret(PASSWORD), machine="pi")
+    sealed.put(fleet, key, "vm_password", Secret(PASSWORD))
     sealed.put(fleet, key, "tailscale_auth_key", Secret(AUTH_KEY))
     assert _revealed(sealed.read(fleet, key)) == {
         "github_token": WORD,
         "token@lab2": TOKEN,
-        "become_password@pi": PASSWORD,
+        "vm_password": PASSWORD,
         "tailscale_auth_key": AUTH_KEY,
     }
     sealed.put(fleet, key, "github_token", Secret(OTHER_WORD))
-    assert sealed.remove(fleet, key, "become_password", machine="pi") is True
+    assert sealed.remove(fleet, key, "vm_password") is True
     assert _revealed(sealed.read(fleet, key)) == {
         "github_token": OTHER_WORD,
         "token@lab2": TOKEN,
         "tailscale_auth_key": AUTH_KEY,
     }
     before = sealed.path(fleet).read_bytes()
-    assert sealed.remove(fleet, key, "become_password", machine="pi") is False
+    assert sealed.remove(fleet, key, "vm_password") is False
     assert sealed.path(fleet).read_bytes() == before, "a removal of what is not there writes nothing"
     sealed.write(fleet, key, {"vm_password": Secret(PASSWORD)}, expect=sealed.read(fleet, key))
     assert _revealed(sealed.read(fleet, key)) == {"vm_password": PASSWORD}
@@ -386,7 +399,8 @@ def test_the_file_is_one_armored_age_file_of_the_whole_map_at_0600_beside_fleet_
     text = found.read_text(encoding="ascii")
     assert text.startswith("-----BEGIN AGE ENCRYPTED FILE-----\n")
     assert text.endswith("-----END AGE ENCRYPTED FILE-----\n")
-    assert _plaintext(fleet, key) == {"format": 1, "secrets": {"anthropic_api_key": WORD, "token@lab2": TOKEN}}
+    secret = {"anthropic_api_key": WORD, "token@lab2": TOKEN}
+    assert _plaintext(fleet, key) == {"format": 2, "secrets": secret, "host_keys": {}}
     # The whole map in one ciphertext to one recipient: the age header under the armor holds one X25519 stanza, beside
     # the stanza of random grease age adds to every header.
     binary = base64.b64decode("".join(text.splitlines()[1:-1]))
@@ -620,7 +634,7 @@ def test_a_write_holds_each_name_to_the_list_and_each_value_to_its_kind(fleet, k
         (WORD, WORD, {}, "error: that is no secret's name"),
         ("token", TOKEN, {}, "error: token is each host's own"),
         ("token", NOT_A_UUID, {"host": "lab"}, "error: that value of token@lab is not a UUID"),
-        ("become_password", PASSWORD + "\n", {"machine": "pi"}, "error: that value of become_password@pi is not"),
+        ("vm_password", PASSWORD + "\n", {}, "error: that value of vm_password is not"),
         ("tailscale_auth_key", API_TOKEN, {}, "error: that value of tailscale_auth_key is not a key as Tailscale"),
         ("tailscale_api_token", NOT_A_WORD, {}, "error: that value of tailscale_api_token is not one word"),
     ],
@@ -636,15 +650,19 @@ def test_a_put_holds_its_name_and_its_value_and_writes_nothing_it_refuses(
     assert sealed.path(fleet).read_bytes() == before
 
 
-# ---------------------------------------------------------------- the format's one number ----
+# ---------------------------------------------------------------- the record's number and the vault's own ----
 
 
-def test_a_newer_vault_is_refused_by_name_before_anything_is_decrypted(fleet, key: Secret, seen) -> None:
+def test_a_newer_vault_is_refused_by_name_before_anything_is_decrypted(
+    fleet, key: Secret, seen, monkeypatch, tmp_path
+) -> None:
+    # A program that is neither a checkout nor a release says the release's way out (test_aw_record_held.py's own).
+    monkeypatch.setattr(record, "PROGRAM_ROOT", tmp_path)
     sealed.create(fleet, key)
     before = sealed.path(fleet).read_bytes()
-    record.write(fleet, FleetRecord(1, FLEET, {**record.KNOWN, "vault": 2}))
+    record.write(fleet, FleetRecord(1, FLEET, {**record.KNOWN, "vault": 3}))
     sentence = (
-        "error: this fleet keeps its vault in format 2, where this program reads 1 at most: run the release of"
+        "error: this fleet keeps its vault in format 3, where this program reads 2 at most: run the release of"
         " agent-warehouse that wrote it, or a newer one"
     )
     for attempt in (
@@ -673,17 +691,113 @@ def test_a_newer_fleet_record_is_refused_as_newer(fleet, key: Secret, seen) -> N
     assert "is not a fleet's record" in _refused(refused, seen)
 
 
-def test_a_vault_whose_own_number_differs_from_fleet_json_s_is_refused_by_name(fleet, key: Secret, seen) -> None:
-    _seal_by_hand(fleet, key, json.dumps({"format": 2, "secrets": {"github_token": WORD}}).encode())
+# Each row: fleet.json's number for the vault, the most this program reads of it (record.KNOWN), and the vault's own
+# format; a vault at or below the record's number is read and written at it, one above it refused, with the way out of
+# the program that runs: WAYS' by whether it is a checkout.
+NUMBERS = [
+    pytest.param(1, 1, 1, False, id="at-the-record"),
+    pytest.param(2, 2, 1, False, id="below-a-raised-record"),
+    pytest.param(3, 3, 1, False, id="two-below"),
+    pytest.param(2, 2, 2, False, id="at-the-record-with-host-keys"),
+    pytest.param(1, 1, 2, False, id="above-the-record"),
+    pytest.param(2, 3, 3, True, id="above-the-record-not-what-it-reads"),
+]
+WAYS = {
+    False: "run the release of agent-warehouse that wrote it, or a newer one",
+    True: "pull this checkout (git pull) to the commit that wrote it, or a later one",
+}
+
+
+@pytest.mark.parametrize(("number", "most", "own", "checkout"), NUMBERS)
+def test_a_vault_at_or_below_fleet_json_s_number_is_read_and_written_at_it_and_one_above_is_refused(
+    fleet, key: Secret, seen, monkeypatch, tmp_path, number: int, most: int, own: int, checkout: bool
+) -> None:
+    program = tmp_path / "program"
+    program.mkdir()
+    if checkout:
+        (program / ".git").mkdir()
+        (program / "justfile").write_text("")
+    monkeypatch.setattr(record, "PROGRAM_ROOT", program)
+    monkeypatch.setattr(record, "KNOWN", MappingProxyType({**record.KNOWN, "vault": most}))
+    stores = {**record.KNOWN, "vault": number}
+    record.path(fleet).write_text(json.dumps({"format": 1, "fleet": FLEET, "stores": stores}))
+    kept = record.path(fleet).read_bytes()
+    # Every write carries the host keys on, which a vault below format 2 has none of.
+    kept_keys = {"host_keys": HOST_KEYS if own >= 2 else {}} if number >= 2 else {}
+    held = {"host_keys": HOST_KEYS} if own >= 2 else {}
+    document = json.dumps({"format": own, "secrets": {"github_token": WORD}, **held}).encode()
+    _seal_by_hand(fleet, key, document)
     before = sealed.path(fleet).read_bytes()
+    if own <= number:
+        assert _revealed(sealed.read(fleet, key)) == {"github_token": WORD}
+        assert sealed.path(fleet).read_bytes() == before
+        was, other, new = {"github_token": WORD}, {"anthropic_api_key": OTHER_WORD}, _key(seen)
+        secret = {entry: Secret(value) for entry, value in (was | other).items()}
+        mine = {"github_token": secret["github_token"]}
+        for named, write, holds, opener in (
+            ("put", lambda: sealed.put(fleet, key, *other, secret["anthropic_api_key"]), was | other, key),
+            ("write", lambda: sealed.write(fleet, key, secret, expect=mine), was | other, key),
+            ("remove", lambda: sealed.remove(fleet, key, "github_token"), {}, key),
+            ("reseal", lambda: sealed.reseal(fleet, key, new, then=lambda: None), was, new),
+        ):
+            _seal_by_hand(fleet, key, document)
+            write()
+            assert _plaintext(fleet, opener) == {"format": number, "secrets": holds, **kept_keys}, named
+        assert record.path(fleet).read_bytes() == kept
+        return
     sentence = (
-        f"error: {sealed.path(fleet)} holds the vault in format 2, where fleet.json numbers it 1: the two are one"
-        " number, so nothing is read or written"
+        f"error: {sealed.path(fleet)} holds the vault in format {own}, where fleet.json numbers it {number} at most, so"
+        f" nothing is read or written: {WAYS[checkout]}"
     )
-    for attempt in (lambda: sealed.read(fleet, key), lambda: sealed.put(fleet, key, "github_token", Secret(WORD))):
-        with pytest.raises(sealed.Unreadable) as refused:
+    for attempt in (
+        lambda: sealed.read(fleet, key),
+        lambda: sealed.put(fleet, key, "github_token", Secret(WORD)),
+        lambda: sealed.write(fleet, key, {}, expect={"github_token": Secret(WORD)}),
+        lambda: sealed.remove(fleet, key, "github_token"),
+    ):
+        with pytest.raises(sealed.Newer) as refused:
             attempt()
         assert _refused(refused, seen) == sentence
+    assert sealed.path(fleet).read_bytes() == before
+    assert record.path(fleet).read_bytes() == kept
+
+
+@pytest.mark.parametrize(
+    ("document", "opens"),
+    [
+        pytest.param({"format": 1, "secrets": {}}, True, id="a-vault"),
+        pytest.param({"format": 2, "secrets": {}}, True, id="rewritten-by-a-newer-program"),
+        pytest.param({"format": 1, "secrets": {"nonesuch": "x"}}, True, id="an-entry-this-program-does-not-know"),
+        pytest.param(None, False, id="no-age-file"),
+    ],
+)
+def test_a_key_opens_whatever_vault_it_decrypts_whatever_the_record_says(fleet, key, seen, document, opens) -> None:
+    """A rotation deletes its new key's file on a no: one for a vault that key decrypts would be the vault lost."""
+    assert not sealed.opens(fleet, key)
+    if document is None:
+        sealed.path(fleet).write_text("no age file")
+    else:
+        _seal_by_hand(fleet, key, json.dumps(document).encode())
+    record.path(fleet).write_text("no record")
+    assert sealed.opens(fleet, key) is opens
+    assert not sealed.opens(fleet, _key(seen))
+
+
+def test_a_host_key_is_kept_once_in_its_form_and_only_in_a_format_that_holds_it(fleet, key: Secret) -> None:
+    sealed.create(fleet, key)
+    [line] = HOST_KEYS[MACHINE]
+    for machine, keys in (("192.0.2.9", [line]), (MACHINE, []), (MACHINE, [f"{MACHINE} {line}"])):
+        with pytest.raises(sealed.Refused, match="no host key under a machine's identity"):
+            sealed.keep_host_keys(fleet, key, machine, keys)
+    assert sealed.keep_host_keys(fleet, key, MACHINE, [line]) is True
+    assert sealed.keep_host_keys(fleet, key, MACHINE, [line + "AAAA"]) is False
+    assert sealed.host_keys(fleet, key) == {MACHINE: (line,)} and sealed.read(fleet, key) == {}
+    stores = {**record.KNOWN, "vault": 1}
+    record.path(fleet).write_text(json.dumps({"format": 1, "fleet": FLEET, "stores": stores}))
+    _seal_by_hand(fleet, key, b'{"format": 1, "secrets": {}}')
+    before = sealed.path(fleet).read_bytes()
+    with pytest.raises(sealed.Refused, match="in format 1, which holds no host keys"):
+        sealed.keep_host_keys(fleet, key, MACHINE, [line])
     assert sealed.path(fleet).read_bytes() == before
 
 
@@ -692,8 +806,8 @@ def test_every_write_is_at_fleet_json_s_number_and_leaves_fleet_json_as_it_is(fl
     sealed.create(fleet, key)
     sealed.put(fleet, key, "github_token", Secret(WORD))
     sealed.remove(fleet, key, "github_token")
-    assert sealed.FORMAT == record.KNOWN["vault"] == record.read(fleet).stores["vault"] == 1
-    assert _plaintext(fleet, key)["format"] == 1
+    assert record.KNOWN["vault"] == record.read(fleet).stores["vault"] == 2
+    assert _plaintext(fleet, key)["format"] == 2
     assert record.path(fleet).read_bytes() == written
 
 
@@ -720,6 +834,20 @@ def test_every_write_is_at_fleet_json_s_number_and_leaves_fleet_json_as_it_is(fl
             "holds github_token, whose value is not one word",
         ),
         (b'{"format": 1, "secrets": {"github_token": 42}}', "holds github_token, whose value is not one word"),
+        (b'{"format": 1, "secrets": {}, "host_keys": {}}', "the map of secrets, and nothing else"),
+        (b'{"format": 2, "secrets": {}}', "the map of secrets and the map of host keys, and nothing else"),
+        *[
+            (json.dumps({"format": 2, "secrets": {}, "host_keys": given}).encode(), "a host key, or its machine, that")
+            for given in (
+                [],
+                {"192.0.2.9": HOST_KEYS[MACHINE]},
+                {MACHINE + "\n": HOST_KEYS[MACHINE]},
+                {MACHINE: []},
+                {MACHINE: HOST_KEYS[MACHINE][0]},
+                {MACHINE: ["command=x " + HOST_KEYS[MACHINE][0]]},
+                {MACHINE: [HOST_KEYS[MACHINE][0] + "\n"]},
+            )
+        ],
     ],
 )
 def test_a_vault_that_opens_and_holds_what_is_no_vault_s_is_refused_without_saying_it(

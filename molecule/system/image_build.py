@@ -77,7 +77,7 @@ def main(container: str) -> int:
     known_hosts = scenario / "known_hosts"
     made = runner.machine(identity, converge.ADDRESS, converge.ACCOUNT, scenario / "cp", known_hosts=known_hosts)
     target = dataclasses.replace(made, routed_as="direct", routed_from=runner.decided_from(made))
-    hostkeys.file(known_hosts, identity, converge._key())
+    hostkeys.file(known_hosts, identity, converge._key(), paths.state(home))
     connection = {"ansible_connection": "community.docker.docker", "ansible_host": container, "ansible_user": "root"}
     command = f"deploy {converge.NAME}"
     job = jobs.create(paths.jobs_dir(home), "deploy", command, None, [identity], {"kind": "terminal"}, True)

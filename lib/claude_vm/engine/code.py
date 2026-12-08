@@ -15,32 +15,38 @@ files it; a home on the VM (the password database's, read as its account) or a p
 Claude terminal on; a folder that is not there, said with what the projects directory holds; and `code`'s own
 directory that is a link or has one on the way below the projects directory, resolves outside it (`RESOLVED`), or is
 inside a checkout (a `.git` in any folder from the first below the projects directory down to it), wherever
-anything goes into it. The schema refuses more than one name and a `--project` that is not one folder name before the
-handler runs (schema/rules.py's `code.2` and `check.project.2`).
+anything goes into it; and, with `claude_settings_sync` on, a `claude_settings_sync_keys` that names a setting code
+never carries (engine/carry.py's `refused`), before anything is read. The schema refuses more than one name and a
+`--project` that is not one folder name before the handler runs (schema/rules.py's `code.2` and `check.project.2`).
 
-**Then, in order**: the session handoff's reads (engine/handoff.py), which with `--session` settle the folder; the
-alias refreshed (`aliases.one`); the editor found on this computer, by its row's commands on
-PATH (each asked `--version` where the row says what it must answer, the first that does taken), and for the family
-that reads them (`SETTINGS_FAMILY`) the extension it lacks installed through its own command line (the one write here
-beyond the alias) and its settings read, never written, so that the plan says whether `task.allowAutomaticTasks` will
-ask; for a plan that writes a task file, its first line read for the marker - and the plan made, and refused where it
-refuses; then the writes on the
-VM, as its account, every one in `code`'s own directory: that directory where anything goes into it (0755 where new,
-one that exists keeping its mode), the plan's directories (the same), the helpers it names (files of playbooks/files/,
-copied unchanged, 0644) and the plan's files, each written only where its bytes or its mode differ, into a file beside
-it then renamed into place; then the window, the registry's command, started to outlive the run
+**Then, in order**: the session handoff's reads (engine/handoff.py), which with `--session` settle the folder, and the
+carry's beside them (engine/carry.py); the alias refreshed (`aliases.one`); the editor found on this computer, by its
+row's commands on PATH (each asked `--version` where the row says what it must answer, the first that does taken), and
+for the family that reads them (`SETTINGS_FAMILY`) the extension it lacks installed through its own command line (the
+one write here beyond the alias) and its settings read, never written, so that the plan says whether
+`task.allowAutomaticTasks` will ask; for a plan that writes a task file, its first line read for the marker - and the
+plan made, and refused where it refuses; then the writes on the VM, as its account, every one in `code`'s own directory:
+that directory where anything goes into it (0755 where new, one that exists keeping its mode); the handoff's copies,
+then the carry's; the session notes where they are on (`editor_session_notes`, with the Claude terminal or for an editor
+whose window runs no task), those there read for their live section, kept as it is, the rest rendered from
+vm_session.md.j2 by jinja2 alone with `aw` the program (`PRODUCT`, the product's name as text, as controller_writes.py's
+list says it: files read on the VM later, never this run's lines) (`notes_text`), written as `session/<name>-session.md`
+(0600, its directory 0700 where new); the plan's directories (as code's own), the helpers it names (files of
+playbooks/files/, copied unchanged, 0644) and the plan's files, each written only where its bytes or its mode differ,
+into a file beside it then renamed into place; then the window, the registry's command, started to outlive the run
 (runs/children.py's `outlive`), and what the plan says of it reported. Nothing sets a trust, answers an editor's or
 Claude Code's security question, or writes a setting of an editor's.
 
 Every command run on the VM is one of `READS` or `WRITES`, by name, each a fixed script or program given its values as
 arguments (tests/unit/test_aw_code.py holds it, from what the stand-in machine was sent); every command run here is one
-of `HERE`'s, the window's aside; the handoff's are its own. The notes (G19) and the carry (G18a) are not written here.
+of `HERE`'s, the window's aside; the handoff's and the carry's are their own.
 
 **Inside `deploy`** (`window(..., in_deploy=True)`, which card G10 composes into the chain) every failure of the window
 is said with the `code` line that opens it later - for a VM found stopped, the deploy that starts it - and stops
 nothing: the stage ends skipped.
 
-Standard library, editors/ and the engine's modules at import; asyncio inside the coroutines.
+Standard library, editors/ and the engine's modules at import; asyncio inside the coroutines; jinja2 inside
+notes_text.
 """
 
 from __future__ import annotations
@@ -62,6 +68,7 @@ from ..editors.vscode import HELPERS as FAMILY_HELPERS
 from ..editors.zed import TASKS
 from ..fleet import hosts, overrides, paths, sealed
 from ..guest import layer1
+from ..guest.layer2 import remote_control
 from ..hosts import model
 from ..pve.answers import ProxmoxError
 from ..runs.stages import DEPLOY, Declared, Stage
@@ -71,7 +78,7 @@ from ..schema.words import EXITS, Line
 from ..ssh import runner
 from ..text import one_line, plain_text
 from ..vendors.transport import TransportError
-from . import aliases, fleet, handoff, report, routes
+from . import aliases, carry, claims, controller_writes, fleet, handoff, report, routes
 from .configure import home_of
 
 if TYPE_CHECKING:
@@ -80,9 +87,22 @@ if TYPE_CHECKING:
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 # The helpers' files, copied unchanged: playbooks/files/.
 FILES = PROGRAM_ROOT / "playbooks" / "files"
-# deploy's editor stage, and of its steps those built: the notes are G19's.
+NOTES_TEMPLATE = PROGRAM_ROOT / "playbooks" / "templates" / "vm_session.md.j2"
+PRODUCT = "aw"
+# deploy's editor stage, and of its steps those built.
 STAGE = "editor"
-BUILT = ("find", "reach", "read-sessions", "folder", "alias", "editor-here", "directory", "copy-sessions", "window")
+BUILT = (
+    "find",
+    "reach",
+    "read-sessions",
+    "folder",
+    "alias",
+    "editor-here",
+    "directory",
+    "copy-sessions",
+    "notes",
+    "window",
+)
 _DEPLOYS = DEPLOY.stage(STAGE)
 assert _DEPLOYS is not None
 DECLARED = Declared(
@@ -91,6 +111,7 @@ DECLARED = Declared(
 # The NEXT STEPS matter of the window, and of a VM a deploy left stopped.
 MATTER = "editor"
 STOPPED_MATTER = "vm"
+RUNS_UNREAD = "Not opening {name}: {why}; {again} tries it again."
 # The helpers any editor's task runs, every one the plan may name: the shared one (code.yml's code_shared_helpers), then
 # the family's that starts its terminal (its vars file's code_helpers, its module's HELPERS), held to both by the test.
 SHARED_HELPERS = ("claude-start.sh",)
@@ -145,6 +166,9 @@ if line=$(head -n 1 -- "$1" 2>/dev/null); then echo there; printf '%s\\n' "$line
 # code's own directory $2 as it resolves on the VM, under the projects directory $1: "link" and each of $2 and the
 # folders after it (those from the first below the projects directory down to $2) that is a link, "root" and $1
 # resolved, and, where $2 is there, "real" and $2 resolved; tab-separated.
+NOTES = """if [ -f "$1" ] && [ ! -L "$1" ]; then echo there; cat -- "$1"; echo; else echo absent; fi
+"""
+LIVE = re.compile(r"<!-- agent-warehouse:live -->.*?<!-- /agent-warehouse:live -->", re.S)
 RESOLVED = """set -u
 root=$1; ours=$2; shift 2
 for d in "$ours" "$@"; do
@@ -187,6 +211,7 @@ READS = {
     "resolved": RESOLVED,
     "checkouts": CHECKOUTS,
     "first-line": FIRST_LINE,
+    "notes": NOTES,
 }
 WRITES = {"directory": DIRECTORY, "file": FILE}
 # Every command code runs here, by name, beside the window's (the registry's own): the editor's command asked its
@@ -212,12 +237,14 @@ class Failed(Exception):
 @dataclasses.dataclass(frozen=True)
 class Asked:
     """What a run of code asks: the VM's name, --project's folder ("" for the whole projects directory), --editor's
-    key ("" for the editor setting's) and --session's ID ("" without)."""
+    key ("" for the editor setting's), --session's ID ("" without), --take-over and the settings --set gave."""
 
     name: str
     project: str = ""
     editor: str = ""
     session: str = ""
+    take_over: bool = False
+    given: tuple[str, ...] = ()
 
 
 def _values(values: Mapping[str, object]) -> dict[str, object]:
@@ -243,9 +270,12 @@ def editor_of(asked: Asked, settings: Mapping[str, object]) -> str:
 
 
 def before(asked: Asked, settings: Mapping[str, object]) -> str:
-    """What is refused before anything is read: the editor (editor_of) and the managed SSH file switched off. The
-    editor's key."""
+    """What is refused before anything is read: the editor (editor_of), the managed SSH file switched off and a setting
+    to carry that is never carried (carry.refused). The editor's key."""
     key = editor_of(asked, settings)
+    never = carry.refused(settings)
+    if never:
+        raise Failed(never)
     if settings.get("claude_ssh_config") is False:
         raise Failed(
             "claude_ssh_config is false, so this project keeps no SSH alias for the VM and has nothing to hand"
@@ -341,8 +371,10 @@ class Opening:
     """One window's run: the VM found, reached, its folder settled, its alias written, the editor's plan made and
     applied, and the window opened, each a step of the run's editor stage."""
 
-    def __init__(self, ctx: Context, host: fleet.Host, asked: Asked, key: str) -> None:
-        self.ctx, self.host, self.asked, self.key = ctx, host, asked, key
+    def __init__(
+        self, ctx: Context, host: fleet.Host, asked: Asked, key: str, route: routes.Route | None = None
+    ) -> None:
+        self.ctx, self.host, self.asked, self.key, self.route = ctx, host, asked, key, route
         self.editor = EDITORS[key]
         self.settings = _values(host.values)
         self.machine: str | None = None
@@ -351,12 +383,31 @@ class Opening:
         self.reached: runner.Target | None = None
         self.project = asked.project
         self.handoff = handoff.Handoff(self, asked.session)
+        self.carry = carry.Carry(self)
 
     # ------------------------------------------------------------ what is said ----
 
     @property
     def editor_name(self) -> str:
         return str(self.editor["name"])
+
+    async def _stand_back(self, target: fleet.Target) -> None:
+        """Another computer's line on the VM met by machine_claims' rule (claims.stand_back): said, or Failed."""
+        import asyncio
+
+        try:
+            mine = await asyncio.to_thread(claims.this, self.ctx.job)
+        except fleet.Refused as refused:
+            raise Failed(refused.sentence) from None
+        rule, over, line = str(self.settings["machine_claims"]), self.asked.take_over, self.takes_over()
+        try:
+            met = claims.stand_back(self.asked.name, target.record, mine, rule, over, line)
+        except claims.Claimed as claimed:
+            settings = self.asked.given
+            sentence = claims.said(self.asked.name, claimed.met, rule, over, line, writes=False, settings=settings)
+            raise Failed(sentence) from None
+        if met:
+            report.say(self.ctx, self.machine, MATTER, met, "")
 
     def again(self) -> Line:
         """The code line that opens this window again: its --project, and --editor where it is not the setting's."""
@@ -367,9 +418,13 @@ class Opening:
             values["editor"] = self.asked.editor
         return Line("code", values, host_flag=self.host.host_flag)
 
+    def takes_over(self) -> Line:
+        """The run's own line with --take-over: what machine_claims: refuse offers (claims.again)."""
+        asked = {"project": self.asked.project, "editor": self.asked.editor, "session": self.asked.session}
+        return claims.again("code", asked, self.host.host_flag, name=self.asked.name)
+
     def start(self) -> Line:
-        return Line("deploy", {"names": [self.asked.name], "only": "provision", "start": True},
-                    host_flag=self.host.host_flag)  # fmt: skip
+        return Line("deploy", {"names": [self.asked.name], "start": True}, host_flag=self.host.host_flag)
 
     def step(self, key: str, outcome: str | None = None, why: str = "") -> None:
         """A step of the editor stage begun, or ended so, for the VM (the run's own before it is found)."""
@@ -506,6 +561,9 @@ class Opening:
         why = fleet.refusal(target)
         if why:
             raise Failed(f"Not opening {name}: {why}")
+        if target.runs_unread:
+            values = {"name": name, "why": one_line(target.runs_unread, None), "again": self.again()}
+            raise Failed(said(RUNS_UNREAD, values))
         if not target.running:
             raise Failed(
                 said(
@@ -515,6 +573,7 @@ class Opening:
                 ),
                 matter=STOPPED_MATTER,
             )
+        await self._stand_back(target)
         if not target.address:
             raise Failed(
                 said(
@@ -536,7 +595,7 @@ class Opening:
         (its workspace still empty), where the editor reaches the VM (the alias's HostName) and the home ("" unread)."""
         self.step("reach")
         try:
-            route = await routes.settle(self.ctx, self.host)
+            route = self.route if self.route is not None else await routes.settle(self.ctx, self.host)
             [reached] = await route.targets([target])
             await route.ensure(reached)
         except routes.Refused as refused:
@@ -546,7 +605,7 @@ class Opening:
         alias = aliases.Alias(target.name, target.address, target.user, target.identity)
         where = aliases.hostname(alias, rules)
         home = ""
-        if not str(self.settings.get("vm_projects_dir") or "") or self.handoff.on:
+        if not str(self.settings.get("vm_projects_dir") or "") or self.handoff.on or self.carry.on:
             done = await self.read("home", [target.user], where)
             if done.status != 0:
                 raise self.ssh_failed(done, where)
@@ -555,15 +614,20 @@ class Opening:
         return route, rules, alias, where, home
 
     async def read_sessions(self, home: str) -> None:
-        """The handoff's reads, refused where it refuses: with --session, its checkout becomes the folder."""
+        """The handoff's reads, refused where it refuses: with --session, its checkout becomes the folder. Then the
+        carry's."""
         self.step("read-sessions")
-        if self.handoff.on:
+        if self.handoff.on or self.carry.on:
             terminal = self.settings.get("editor_claude_terminal") is not False
             root = sessions.projects_dir(self.settings.get("vm_projects_dir"), home)
             files_dir = sessions.just_code_dir(root, self.settings.get("editor_files_dir") or "")
             try:
-                cap = self.handoff.before(terminal, bool(self.editor.get("window_tasks")))
-                self.project = await self.handoff.read(home, root, files_dir, self.asked.project, cap) or self.project
+                if self.handoff.on:
+                    cap = self.handoff.before(terminal, bool(self.editor.get("window_tasks")))
+                    found = await self.handoff.read(home, root, files_dir, self.asked.project, cap)
+                    self.project = found or self.project
+                if self.carry.on:
+                    await self.carry.read(home, root, files_dir)
             except handoff.Stopped as stopped:
                 raise Failed(stopped.sentence, refused=stopped.refused) from None
         self.step("read-sessions", "done")
@@ -571,8 +635,8 @@ class Opening:
     async def folder(self, home: str, where: str) -> dict[str, Any]:
         """The folder to open and code's own directory, settled and held to their rules, and looked for on the VM: the
         projects directory (root), the folder (target), code's directory (files_dir) and the folders below the projects
-        directory down to it (below), the Claude terminal (terminal), and whether anything goes into code's directory
-        (writes) and whether the editor's task does (task_written)."""
+        directory down to it (below), the Claude terminal (terminal), whether anything goes into code's directory
+        (writes), the editor's task (task_written) and the session notes (notes), and where the notes go."""
         self.step("folder")
         name = self.asked.name
         root = sessions.projects_dir(self.settings.get("vm_projects_dir"), home)
@@ -584,8 +648,11 @@ class Opening:
         under = below(files_dir, root)
         helper = posixpath.join(files_dir, HELPERS, START_HELPER)
         task_written = terminal and claude == "listed" and bool(under) and bool(HELPER_PATH.fullmatch(helper))
-        writes = (terminal and claude == "started") or task_written or bool(self.handoff.plan.get("sessions"))
-        sessions_on = self.handoff.on
+        notes_on = self.settings.get("editor_session_notes") is not False
+        notes = (terminal or not self.editor.get("window_tasks")) and notes_on
+        writes = (terminal and claude == "started") or task_written or notes or bool(self.handoff.plan.get("sessions"))
+        writes = writes or self.carry.writes
+        sessions_on = self.handoff.on or self.carry.on
         if not _plain_absolute(root):
             raise Failed(
                 f'vm_projects_dir is a path on the VM, and must be one plain absolute one, not "{plain_text(root)}":'
@@ -636,6 +703,9 @@ class Opening:
             "terminal": terminal,
             "writes": writes,
             "task_written": task_written,
+            "notes": notes,
+            "notes_dir": f"{files_dir}/session",
+            "notes_file": f"{files_dir}/session/{name}-session.md",
         }
 
     async def resolved(self, root: str, files_dir: str, folders: Sequence[str], where: str) -> None:
@@ -735,32 +805,37 @@ class Opening:
             return None
         return lines[1] if lines[0] == "there" and len(lines) > 1 else ""
 
-    def plan(self, target: fleet.Target, settled: Mapping[str, Any], where: str, probe: Mapping[str, object]) -> dict:
+    def plan(
+        self, target: fleet.Target, settled: Mapping[str, Any], where: str, probe: Mapping[str, object]
+    ) -> dict[str, Any]:
         """The editor's plan of the window, from code.yml's inputs, as the registry returns it: unchanged."""
         setting = str(self.settings.get("editor") or "")
         flag = f" --editor {self.key}" if self.key != setting else ""
+        scopes = self.settings.get("github_login_scopes") or ()
+        assert isinstance(scopes, (list, tuple))
         inputs = {
-            "vm": {"name": target.name, "vmid": target.vmid},
+            "vm": vm_of(target),
             "target": settled["target"],
             "root": settled["root"],
             "files_dir": settled["files_dir"],
             "project": self.project,
             "reach": where,
             "terminal": settled["terminal"],
-            "notes": False,
+            "notes": settled["notes"],
+            "notes_file": settled["notes_file"],
+            "notes_dir": settled["notes_dir"],
+            "program": PRODUCT,
             "task_written": settled["task_written"],
             "editor_flag": flag,
             "host_flag": f" --host {self.host.host_flag}" if self.host.host_flag else "",
             "helpers": list(HELPER_NAMES),
             "probe": dict(probe),
             "remote_control": self.settings.get("claude_code_remote_control") is not False,
-            "github_signed_in": self.settings.get("github_projects_auth") is not False
-            and str(self.settings.get("github_projects_auth_method") or "auto") != "token",
+            "github_signed_in": self.settings.get("github_auth") is not False
+            and str(self.settings.get("github_auth_method") or "auto") != "token",
             "clone_protocol": str(self.settings.get("github_projects_clone_protocol") or "https"),
-            "login_scopes": ",".join(str(each) for each in self.settings.get("github_projects_login_scopes") or ()),
-            "remote_control_unit": str(
-                self.settings.get("claude_code_remote_control_service") or "claude-remote-control"
-            ),
+            "login_scopes": ",".join(str(each) for each in scopes),
+            "remote_control_unit": remote_control.unit(self.settings),
             "timezone": zone(self.host.environ),
             **self.handoff.inputs(settled["root"], settled["target"]),
         }
@@ -769,7 +844,7 @@ class Opening:
         except ValueError as error:
             raise Failed(f"{self.editor_name}'s window could not be planned: {one_line(str(error), 300)}") from None
 
-    async def editor_here(self, target: fleet.Target, settled: Mapping[str, Any], where: str) -> dict:
+    async def editor_here(self, target: fleet.Target, settled: Mapping[str, Any], where: str) -> dict[str, Any]:
         """The editor on this computer, and the plan of its window, refused where it refuses; given the
         extension it lacks, for SETTINGS_FAMILY's."""
         self.step("editor-here")
@@ -791,16 +866,23 @@ class Opening:
         self.step("editor-here", "done")
         return plan
 
-    async def directory(self, settled: Mapping[str, Any]) -> None:
-        """code's own directory on the VM, where anything goes into it: 0755 where new, one there keeping its mode."""
+    async def directory(self, settled: Mapping[str, Any], plan: Mapping[str, Any], where: str) -> None:
+        """code's own directory on the VM, where anything goes into it: 0755 where new, one there keeping its mode; then
+        every path the notes and the plan write in it looked at, a link at any stopping them all (no_links)."""
         self.step("directory")
+        files_dir = settled["files_dir"]
         if settled["writes"]:
-            await self.write("directory", [settled["files_dir"], "0755"])
+            await self.write("directory", [files_dir, "0755"])
+        paths = [settled["notes_dir"], settled["notes_file"]] if settled["notes"] else []
+        paths += [posixpath.join(files_dir, each["path"]) for each in plan["vm_writes"]]
+        paths += [posixpath.join(files_dir, HELPERS, name) for name in HELPER_NAMES if name in plan["helpers"]]
+        if paths:
+            await self.no_links(paths, where)
         self.step("directory", "done")
 
-    async def window(self, settled: Mapping[str, Any], plan: Mapping[str, Any], where: str) -> None:
-        """The plan applied - its directories, the helpers it names and its files, in code's own directory - and the
-        window opened by the registry's command, then what the plan says of it."""
+    async def window(self, settled: Mapping[str, Any], plan: Mapping[str, Any]) -> None:
+        """The plan applied - its directories, the helpers it names and its files, in code's own directory, each path
+        looked at by the directory step - and the window opened by the registry's command, then what the plan says."""
         import asyncio
         import time
 
@@ -809,11 +891,6 @@ class Opening:
         self.step("window")
         files_dir = settled["files_dir"]
         writes = list(plan["vm_writes"])
-        helpers = [posixpath.join(files_dir, HELPERS, name) for name in HELPER_NAMES if name in plan["helpers"]]
-        # Every path the plan writes, looked at before the first is written: a link at any of them stops them all.
-        paths = [posixpath.join(files_dir, each["path"]) for each in writes] + helpers
-        if paths:
-            await self.no_links(paths, where)
         for each in writes:
             if each["kind"] == "directory":
                 await self.write("directory", [posixpath.join(files_dir, each["path"]), each["mode_if_new"]])
@@ -836,18 +913,77 @@ class Opening:
             await asyncio.sleep(0.05)
         if process.returncode not in (None, 0):
             raise Failed(f"`{launch[0]}` ended with exit {process.returncode}, so no window opened.", refused=False)
-        text = " ".join(each for each in (*plan["report"], self.handoff.said(), *plan["report_end"]) if each).strip()
+        parts = (*plan["report"], self.handoff.said(), self.carry.said(), *plan["report_end"])
+        text = " ".join(each for each in parts if each).strip()
         report.say(self.ctx, self.machine, MATTER, text, "")
         self.step("window", "done")
 
     async def copy_sessions(self) -> None:
-        """The handoff's writes: the copies, and with --session the checkout's fast-forward."""
+        """The handoff's writes: the copies, and with --session the checkout's fast-forward. Then the carry's."""
         self.step("copy-sessions")
         try:
-            await self.handoff.write(lambda text: report.say(self.ctx, self.machine, MATTER, text, ""))
+
+            def say(text: str) -> None:
+                report.say(self.ctx, self.machine, MATTER, text, "")
+
+            await self.handoff.write(say)
+            await self.carry.write()
         except handoff.Stopped as stopped:
             raise Failed(stopped.sentence, refused=stopped.refused) from None
         self.step("copy-sessions", "done")
+
+    async def notes(
+        self, target: fleet.Target, settled: Mapping[str, Any], plan: Mapping[str, Any], through: bool, where: str
+    ) -> None:
+        """The session notes, where they are on: the live section of those there kept, the rest rendered for target
+        (notes_text), the directory 0700 where new and the file 0600, both in code's own directory."""
+        self.step("notes")
+        if settled["notes"]:
+            found = await self.read("notes", [settled["notes_file"]], where)
+            if found.status != 0 or found.lines[:1] not in (("there",), ("absent",)):
+                raise self.ssh_failed(found, where)
+            kept = LIVE.search("\n".join(found.lines[1:]))
+            values = self.notes_values(target, settled, plan, through, kept.group(0) if kept else "")
+            await self.write("directory", [settled["notes_dir"], "0700"])
+            await self.write("file", [settled["notes_file"], "0600"], notes_text(values).encode())
+        self.step("notes", "done")
+
+    def notes_values(
+        self, target: fleet.Target, settled: Mapping[str, Any], plan: Mapping[str, Any], through: bool, live: str
+    ) -> dict[str, object]:
+        """vm_session.md.j2's values, by code.yml's names, for target: the program PRODUCT, the writes on this
+        computer the engine's own list's (controller_writes.py, its rows built), the live section live."""
+        vm: dict[str, object] = {**vm_of(target), "node": target.node, "address": target.address}
+        vm.update({key: getattr(target, key) for key in ("maxcpu", "maxmem", "maxdisk") if getattr(target, key)})
+        vm["key_alias"] = target.identity
+        host_flag = f" --host {self.host.host_flag}" if self.host.host_flag else ""
+        setting = str(self.settings.get("editor") or "")
+        return {
+            "code_program": PRODUCT,
+            "claude_vm_names": [target.name],
+            "claude_vm_addressed": [vm],
+            "hostvars": {target.name: {"claude_vm_ssh_via": self.host.name if through else ""}},
+            "claude_host_flag": host_flag,
+            "claude_ssh_origin": self.host.name,
+            "code_editor": self.key,
+            "code_editor_name": self.editor_name,
+            "code_editor_tasks": bool(self.editor.get("window_tasks")),
+            "code_editor_claude": str(self.editor.get("claude_terminal") or "none"),
+            "code_editor_flag": ("" if self.key == setting else f" --editor {self.key}") + host_flag,
+            "code_claude_task_there": bool(plan.get("claude_task")),
+            "vm_user": target.user,
+            "code_root": settled["root"],
+            "code_target": settled["target"],
+            "code_notes_dir": settled["notes_dir"],
+            "code_notes_live": live,
+            "code_remote_control_unit": remote_control.unit(self.settings),
+            "claude_code_remote_control": self.settings.get("claude_code_remote_control") is not False,
+            "github_auth": self.settings.get("github_auth") is not False,
+            "tailscale_wanted": self.settings.get("vpn") == "tailscale",
+            "code_here_home": self.host.environ.get("HOME", ""),
+            "claude_ssh_known_hosts_file": str(runner.KNOWN_HOSTS),
+            **written_here(),
+        }
 
     async def run(self) -> None:
         target = await self.find()
@@ -856,24 +992,66 @@ class Opening:
         settled = await self.folder(home, where)
         await self.alias(route, rules, target, settled["root"])
         plan = await self.editor_here(target, settled, where)
-        await self.directory(settled)
+        await self.directory(settled, plan, where)
         await self.copy_sessions()
-        await self.window(settled, plan, where)
+        await self.notes(target, settled, plan, route.through, where)
+        await self.window(settled, plan)
 
 
-async def window(ctx: Context, host: fleet.Host, asked: Asked, *, in_deploy: bool = False) -> bool:
-    """asked's VM opened in the editor, its editor stage run: True once the window opened. Failed for what stopped it,
-    said by the stage's end; inside deploy (in_deploy) said instead with the line that opens it later, and False, the
-    stage skipped and nothing else stopped."""
+def vm_of(target: fleet.Target) -> dict[str, object]:
+    """target as the editors' plan and the notes name it: its name and its VM ID."""
+    return {"name": target.name, "vmid": target.vmid}
+
+
+def written_here() -> dict[str, object]:
+    """The notes' list of what is written on this computer, by code.yml's names: controller_writes.py's rows that are
+    built, each its place, what, writer, when and what takes it out, and its lines beside them."""
+    fields = ("path", "what", "writer", "when", "removed_by")
+    rows = [{field: getattr(row, field) for field in fields} for row in controller_writes.ROWS if not row.card]
+    return {"code_controller_writes": rows, "code_controller_also": list(controller_writes.ALSO)}
+
+
+def notes_text(values: Mapping[str, object]) -> str:
+    """vm_session.md.j2 rendered with values as code.yml's lookup renders it, by jinja2 alone: Ansible's bool filter,
+    its vars lookup reading values, and its undefined, which an attribute of extends and printing refuses."""
+    import jinja2
+
+    def lookup(kind: str, name: str, default: object = "") -> object:
+        return values.get(name, default)
+
+    def boolean(value: object) -> bool:
+        return value if isinstance(value, bool) else str(value).strip().lower() in ("1", "on", "t", "true", "y", "yes")
+
+    class Undefined(jinja2.ChainableUndefined, jinja2.StrictUndefined):
+        pass
+
+    environment = jinja2.Environment(trim_blocks=True, keep_trailing_newline=True, undefined=Undefined)
+    environment.filters["bool"] = boolean
+    return environment.from_string(NOTES_TEMPLATE.read_text(), globals={"lookup": lookup}).render(values)
+
+
+async def window(
+    ctx: Context, host: fleet.Host, asked: Asked, *, in_deploy: bool = False, route: routes.Route | None = None
+) -> bool:
+    """asked's VM opened in the editor, its editor stage run, over route (settled where None): True once the window
+    opened. Failed for what stopped it, said by the stage's end; inside deploy (in_deploy) said instead with the line
+    that opens it later, and False, the stage skipped and nothing else stopped."""
     try:
-        opening = Opening(ctx, host, asked, before(asked, _values(host.values)))
+        opening = Opening(ctx, host, asked, before(asked, _values(host.values)), route)
     except Failed as failed:
         if not in_deploy:
             raise
         report.say(ctx, None, MATTER, failed.sentence, "")
         return False
     try:
-        await opening.run()
+        try:
+            await opening.run()
+        except (ProxmoxError, TransportError) as error:
+            raise Failed(f"{host.name} could not be read: {fleet.sentence(error)}", refused=False) from None
+        except OSError as error:
+            if not in_deploy:
+                raise
+            raise Failed(f"{asked.name}: {one_line(str(error), None)}", refused=False) from None
     except Failed as failed:
         why = one_line(failed.sentence, None)
         if in_deploy:
@@ -898,10 +1076,6 @@ async def window(ctx: Context, host: fleet.Host, asked: Asked, *, in_deploy: boo
             return False
         opening.failed(why)
         raise
-    except (ProxmoxError, TransportError) as error:
-        failed = Failed(f"{host.name} could not be read: {fleet.sentence(error)}", refused=False)
-        opening.failed(failed.sentence)
-        raise failed from None
     ctx.emit("stage", opening.machine, STAGE, outcome="done")
     ctx.emit("end", opening.machine, "opened", outcome="succeeded")
     return True
@@ -917,9 +1091,10 @@ def run(given: Any, **values: object) -> int:
     run, under the VM's lock. The exit status: 0 once the window opened, 1 for a
     refusal before anything was written, 2 for a failure after, 130 for a run a person cancelled."""
     environ = dict(os.environ)
-    asked = Asked(str(values.get("name") or ""), str(values.get("project") or ""), str(values.get("editor") or ""),
-                  str(values.get("session") or ""))  # fmt: skip
     words = tuple(str(word) for word in getattr(given, "set", ()) or ())
+    asked = Asked(str(values.get("name") or ""), str(values.get("project") or ""), str(values.get("editor") or ""),
+                  str(values.get("session") or ""), values.get("take_over") is True,
+                  claims.given({"set": list(words)}))  # fmt: skip
     try:
         home = paths.home(PROGRAM_ROOT, environ)
         layout = hosts.Layout(home, environ)
@@ -948,7 +1123,7 @@ def run(given: Any, **values: object) -> int:
     async def body(ctx: Context) -> int:
         import asyncio
 
-        live.Live(
+        view = live.Live(
             ctx.job,
             DECLARED,
             verbosity=verbosity if isinstance(verbosity, int) else 0,
@@ -957,7 +1132,7 @@ def run(given: Any, **values: object) -> int:
             host=host_name,
         )
         try:
-            host = await asyncio.to_thread(fleet.open_for_run, home, reached, words, environ)
+            host = await asyncio.to_thread(fleet.open_for_run, home, reached, words, environ, aside=view.aside)
         except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused) as error:
             return _refused(fleet.sentence(error))
         with host:
@@ -981,5 +1156,6 @@ def run(given: Any, **values: object) -> int:
         lock_machines=[(host_name, asked.name)],
         lock_policy=locks.policy_of(str(settings["run_lock"].value)),
         logs=textlog.logs(home, given),
+        ready=fleet.key_ready(home, settings, environ),
     )
     return runs.run(draft, body)

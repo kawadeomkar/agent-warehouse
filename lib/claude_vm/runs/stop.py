@@ -6,6 +6,7 @@ fleet's paths and record, the printer of a command and text; it takes no lock.
 
 from __future__ import annotations
 
+import _signal  # pyrefly: ignore[missing-import]
 import os
 import signal
 import sys
@@ -42,6 +43,10 @@ CLOSING = (
     " everything it started (SIGKILL)"
 )
 STILL_HELD = "error: job {id} still holds its lock {settle} s after its SIGKILL: pid {pid} is no process of its run's"
+# §16.8
+NAMED = "{id} ({command}, {starter})"
+STARTERS = {"terminal": "started at a terminal", "detach": "started detached", "mcp": "started by an agents' server"}
+UNKNOWN = "its starter not known"
 UNSEEN = "warning: the processes under job {id}'s run cannot be read ({why}): if it must be ended, what left it is not"
 
 
@@ -73,6 +78,8 @@ def _terminal() -> str | None:
 
 
 def _said(job: jobs.Job, state: str | None) -> str:
+    if state == "lost":
+        return jobs.LOST.format(id=job.id)
     found = job.read()
     status = found.get("exit")
     tail = f", exit {status}" if isinstance(status, int) and not isinstance(status, bool) else ""
@@ -115,10 +122,10 @@ def _usable(pid: object) -> bool:
     return isinstance(pid, int) and not isinstance(pid, bool) and pid > 1
 
 
-def _recorded(job: jobs.Job, jobs_dir: Path) -> tuple[dict, dict]:
-    stop = {"by": BY, "at": time.time(), "terminal": _terminal(), "pid": os.getpid()}
+def _recorded(job: jobs.Job, jobs_dir: Path) -> tuple[jobs.Record, dict[str, object]]:
+    stop: dict[str, object] = {"by": BY, "at": time.time(), "terminal": _terminal(), "pid": os.getpid()}
 
-    def change(record: dict) -> dict:
+    def change(record: jobs.Record) -> jobs.Record:
         if record.get("stop") or record.get("outcome") in jobs.OUTCOMES or not _usable(record.get("pid")):
             return record
         return {**record, "stop": stop} if jobs.lock_held(job) else record
@@ -134,7 +141,7 @@ def _recorded(job: jobs.Job, jobs_dir: Path) -> tuple[dict, dict]:
         raise listing.Refused(f"error: job {job.id}'s stop cannot be recorded: {_why(error)}") from None
 
 
-def _withdrawn(job: jobs.Job, stop: dict) -> None:
+def _withdrawn(job: jobs.Job, stop: dict[str, object]) -> None:
     try:
         job._change(lambda record: {**record, "stop": None} if record.get("stop") == stop else record)
     except (jobs.Gone, OSError):
@@ -146,7 +153,7 @@ def _not_stopped(job: jobs.Job, jobs_dir: Path) -> int:
     if state is None:
         raise listing.Refused(_no_such(job.id, jobs_dir))
     if state == "lost":
-        print(f"Job {job.id} is lost: its run ended without saying how, and nothing is left to stop.")
+        print(jobs.LOST.format(id=job.id))
         return EXITS["done"]
     if state not in RUNNING:
         print(f"Job {job.id} has ended already: {state}.")
@@ -170,8 +177,9 @@ def _send(job: jobs.Job, pid: int, signum: int) -> None:
 def _killed(job: jobs.Job, pid: int, remembered: dict[int, str]) -> None:
     from claude_vm import proc
 
-    held = signal.pthread_sigmask(signal.SIG_BLOCK, proc.HELD)
+    held = _signal.pthread_sigmask(signal.SIG_BLOCK, ())
     try:
+        _signal.pthread_sigmask(signal.SIG_BLOCK, proc.HELD)
         try:
             os.kill(pid, signal.SIGSTOP)
         except (ProcessLookupError, PermissionError):
@@ -181,7 +189,7 @@ def _killed(job: jobs.Job, pid: int, remembered: dict[int, str]) -> None:
         finally:
             _send(job, pid, signal.SIGKILL)
     finally:
-        signal.pthread_sigmask(signal.SIG_SETMASK, held)
+        _signal.pthread_sigmask(signal.SIG_SETMASK, held)
 
 
 def _freed(job: jobs.Job, within: float) -> bool:
@@ -193,7 +201,17 @@ def _freed(job: jobs.Job, within: float) -> bool:
     return True
 
 
-def _stopped(job: jobs.Job, jobs_dir: Path) -> int:
+def _named_by(record: jobs.Record, job: jobs.Job) -> str:
+    """The job as a bare cancel's line says it: its ID, its command and what started it."""
+    starter = record.get("starter")
+    kind = starter.get("kind") if isinstance(starter, dict) else None
+    started = STARTERS.get(kind, UNKNOWN) if isinstance(kind, str) else UNKNOWN
+    command = record.get("command")
+    said = one_line(command, None) if isinstance(command, str) and command else "-"
+    return NAMED.format(id=job.id, command=said, starter=started)
+
+
+def _stopped(job: jobs.Job, jobs_dir: Path, *, bare: bool = False) -> int:
     from claude_vm import proc
 
     record, stop = _recorded(job, jobs_dir)
@@ -202,9 +220,10 @@ def _stopped(job: jobs.Job, jobs_dir: Path) -> int:
         not record.get("stop") or record.get("outcome") in jobs.OUTCOMES or not _usable(record.get("pid"))
     ):
         return _not_stopped(job, jobs_dir)
-    pid = int(record["pid"])
+    pid = record["pid"]
+    assert isinstance(pid, int)
     try:
-        remembered = proc.snapshot(pid)
+        remembered: dict[int, str] = proc.snapshot(pid)
     except proc.Blind as error:
         print(UNSEEN.format(id=job.id, why=_why(error)), file=sys.stderr)
         remembered = {}
@@ -216,7 +235,8 @@ def _stopped(job: jobs.Job, jobs_dir: Path) -> int:
         if ours:
             _withdrawn(job, stop)
         raise
-    print((STOPPING if ours else ALREADY).format(id=job.id, grace=GRACE), file=sys.stderr, flush=True)
+    said = _named_by(record, job) if bare else job.id
+    print((STOPPING if ours else ALREADY).format(id=said, grace=GRACE), file=sys.stderr, flush=True)
     if _freed(job, GRACE + SETTLE):
         print(_said(job, _state(job)))
         return EXITS["done"]
@@ -247,7 +267,7 @@ def cancel(run: Any, *, job: str | None = None) -> int:
         if _state(found) not in RUNNING:
             return _not_stopped(found, jobs_dir)
         try:
-            return _stopped(found, jobs_dir)
+            return _stopped(found, jobs_dir, bare=job is None)
         except KeyboardInterrupt:
             sys.stdout.flush()
             follow = printer.line("logs", {"job": found.id, "follow": True}, refused=False)

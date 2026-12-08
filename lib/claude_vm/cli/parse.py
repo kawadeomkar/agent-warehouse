@@ -1,20 +1,22 @@
 """The command line read against the one table of verbs and options (docs/architecture/engine.md §16.3).
 
-`read(words)` takes the words typed after aw: the words before the verb (words.py's BEFORE), the verb, and its words
-and options, split by `argparse` into the table's slots, for the one verb typed only, and held by the one check
+`read(words)` takes the words typed after aw: the words before the verb (words.py's BEFORE), the verb, and its words and
+options, split by `argparse` into the table's slots, for the one verb typed only, and held by the one check
 (lib/claude_vm/schema/check.py). It returns what was given, or raises `Refused` with one sentence of the project's own:
-argparse's own error text, usage block and exit status never reach a person, and no sentence says a value back.
+argparse's own error text, usage block and exit status never reach a person, and no sentence says a value of free text
+back.
 
 `argparse` is set as the design requires: abbreviations off (a prefix of an option is an option the verb has not got),
-its own help off (aw help is H6's, from the table), errors raised rather than printed and exited on, and its colours
-off from Python 3.14, where they would write escape codes into a file; and which word that starts with - it takes for
-a negative number, and so for an option's value, is Python 3.13's rule on every Python. An option is taken as `--long
+its own help off (aw help is H6's, from the table), errors raised rather than printed and exited on, and its colours off
+from Python 3.14, where they would write escape codes into a file; and which word that starts with - it takes for a
+negative number, and so for an option's value, is Python 3.13's rule on every Python. An option is taken as `--long
 value` and as `--long=value`, which is how a value that starts with - is given; an option is given once, but `--set`,
-given once for each setting, and `-v`, counted. Every verb whose run is a job takes `--detach` (words.py's `changes`),
-and no other. `--`, which elsewhere ends the options, is refused wherever it stands, before argparse sees it: no verb
-takes a word that starts with -, a value that does is given as `--option=value`, and argparse's intermixed parse would
-drop it and read the words after it as options all the same. argparse's own two exceptions hold on every Python: a word
-with a space in it, and a lone -, are taken as a word or a value, each then held to its pattern.
+given once for each setting, and `-v`, counted, five times at most. Every verb whose run is a job takes `--detach`
+(words.py's `changes`), and no other. `--`, which elsewhere ends the options, is refused wherever it stands, before
+argparse sees it: no verb takes a word that starts with -, a value that does is given as `--option=value`, and
+argparse's intermixed parse would drop it and read the words after it as options all the same. argparse's own two
+exceptions hold on every Python: a word with a space in it, and a lone -, are taken as a word or a value, each then held
+to its pattern.
 
 Standard library only: a refusal imports nothing the engine needs.
 """
@@ -24,7 +26,9 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import NoReturn, override
 
 from claude_vm.schema import check as checks
 from claude_vm.schema.words import BEFORE, VERBS, Option, Verb, placeholder
@@ -42,8 +46,6 @@ _TWICE = "_given twice"
 # The word that ends the options elsewhere, which aw refuses: argparse's intermixed parse takes it and drops it, and
 # reads the words after it as options all the same.
 END_OF_OPTIONS = "--"
-# Python 3.14's argparse colours its text unless told not to; earlier ones have no such switch.
-_PLAIN = {"color": False} if sys.version_info >= (3, 14) else {}
 # Which word argparse takes for a negative number, and so for an option's value where a verb has no option that looks
 # like one: Python 3.13's -<digits> and -[<digits>].<digits>, on every Python. 3.14 takes any word that starts with -
 # and a digit (-\.?\d, read with match), so --value -1x was a value there and a refusal on 3.13; a value that starts
@@ -73,22 +75,47 @@ class _Unreadable(Exception):
     """argparse's own error, which only reaches a person as the project's sentence."""
 
 
+class _Unshown(argparse.HelpFormatter):
+    """The formatter argparse makes to check an option as it is added: aw prints none of its text, so it has no colour,
+    whose module 3.14's loads (§16.3)."""
+
+    def _set_color(self, *_: object, **__: object) -> None:
+        pass
+
+
 class _Parser(argparse.ArgumentParser):
-    def __init__(self, **kwargs) -> None:
-        super().__init__(**kwargs)
+    def __init__(self, prog: str) -> None:
+        if sys.version_info >= (3, 14):
+            super().__init__(
+                prog=prog,
+                allow_abbrev=False,
+                add_help=False,
+                exit_on_error=False,
+                color=False,
+                formatter_class=_Unshown,
+            )
+        else:
+            super().__init__(prog=prog, allow_abbrev=False, add_help=False, exit_on_error=False)
         # Read where a word is parsed, which is where the rule is needed. An option string is tested as it is added by
         # each argument group's own matcher, argparse's, which this leaves as it is: no option of the table looks like a
         # number.
         self._negative_number_matcher = _NEGATIVE_NUMBER
 
-    def error(self, message: str):  # type: ignore[override]
+    @override
+    def error(self, message: str) -> NoReturn:
         raise _Unreadable(message)
 
 
 class _Once(argparse.Action):
     """A value, given once."""
 
-    def __call__(self, parser, namespace, values, option_string=None):
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: str | Sequence[object] | None,
+        option_string: str | None = None,
+    ) -> None:
         if getattr(namespace, self.dest, None) is not None:
             raise argparse.ArgumentError(self, _TWICE)
         setattr(namespace, self.dest, values)
@@ -97,10 +124,16 @@ class _Once(argparse.Action):
 class _Flag(argparse.Action):
     """A flag, given once."""
 
-    def __init__(self, option_strings, dest, **kwargs):
-        super().__init__(option_strings, dest, nargs=0, default=None, **kwargs)
+    def __init__(self, option_strings: Sequence[str], dest: str) -> None:
+        super().__init__(option_strings, dest, nargs=0, default=None)
 
-    def __call__(self, parser, namespace, values, option_string=None):
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: str | Sequence[object] | None,
+        option_string: str | None = None,
+    ) -> None:
         if getattr(namespace, self.dest, None):
             raise argparse.ArgumentError(self, _TWICE)
         setattr(namespace, self.dest, True)
@@ -112,7 +145,7 @@ def _spellings(option: Option) -> list[str]:
 
 def _parser(verb: str, options: tuple[Option, ...], takes_words: bool) -> tuple[_Parser, dict[str, Option]]:
     """The parser of one verb's words, or of the words before any verb, with each option argparse names an error by."""
-    parser = _Parser(prog=checks.command(verb), allow_abbrev=False, add_help=False, exit_on_error=False, **_PLAIN)
+    parser = _Parser(checks.command(verb))
     named: dict[str, Option] = {}
     for option in options:
         spellings = _spellings(option)

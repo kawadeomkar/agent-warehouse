@@ -7,13 +7,14 @@ what each run was given (its words, its environment, its standard input, its ses
 prints the same canned reports as test_mcp_server.py's engine; the just and uv the registration names are stand-ins
 that say when they were reached, which no read does. Nothing reaches a real aw, Ansible, Proxmox or Claude Code.
 
-What it holds: the tools are the reads, each with the table's schema; a JSON read returns today's result for the same
-report, the head and the data note inside it; a run's words are on its command line, its environment the allow list
-with the fleet's home and the key file the registration names and nothing of the session's (ANSIBLE_ARGS and the
-proxies among it), its standard input /dev/null, its session its own and its signals at their defaults; logs and log
-read a job's log by its ID and by its log's name, a part at a time; a warning on standard error reaches the result;
-the server never exits early, and answers a command line aw mcp would not write, and a change to what it runs, per
-call; and the server's own process imports nothing of the engine, the Proxmox client or the fleet's files.
+What it holds: the tools are the reads, the run tools, jobs and job, each with the table's schema; a JSON read returns
+today's result for the same report, the head and the data note inside it; a run's words are on its command line, its
+environment the allow list with the fleet's home and the key file the registration names and nothing of the session's
+(ANSIBLE_ARGS and the proxies among it), its standard input /dev/null, its session its own and its signals at their
+defaults; logs and log read a job's log by its ID and by its log's name, a part at a time; a warning on standard error
+reaches the result; the server never exits early, and answers a command line aw mcp would not write, and a change to
+what it runs, per call; and the server's own process imports nothing of the engine, the Proxmox client or the fleet's
+files.
 """
 
 from __future__ import annotations
@@ -38,11 +39,16 @@ from claude_vm.mcp import environment
 from claude_vm.mcp.results import NOTE, json_result
 from claude_vm.mcp.server import HOSTS_KEEP, LOG_NAME, Server
 from claude_vm.runs import listing, textlog
+from claude_vm.schema import printer
 from claude_vm.schema.patterns import PATTERNS
 
 SERVER = REPO / "tools" / "aw-mcp"
 LIB = REPO / "lib"
 READS = {"status", "settings", "hosts", "logs", "log"}
+# The tools that change something, and those that follow and stop a job (cli/mcp_runs.py, test_aw_mcp_jobs.py), destroy
+# and settings_set behind their dialog (test_aw_mcp_confirm.py).
+RUNS = {"deploy", "login", "code", "install", "init", "destroy", "settings_set", "cancel"}
+SERVED = READS | RUNS | {"jobs", "job"}
 # test_mcp_server.py's report, with a line a VM could have written.
 REPORT = {
     "exit": 1,
@@ -280,11 +286,11 @@ def _never_reached(world: dict) -> None:
 def test_the_tools_are_the_reads_with_the_table_s_schemas(world) -> None:
     talked = _talk(_args(world), _env(world))
     tools = talked["tools"]
-    assert set(tools) == READS
+    assert set(tools) == SERVED
     made = {tool.name: tool for tool in mcp_backend.tools()}
     for name, tool in tools.items():
         assert tool.input_schema == made[name].schema, name
-        assert tool.annotations.read_only_hint, name
+        assert tool.annotations.read_only_hint == (name not in RUNS), name
     status = tools["status"].input_schema
     assert status["properties"]["names"]["items"]["pattern"] == f"^(?:{PATTERNS['vm_name'].text})$"
     assert "json" not in status["properties"]
@@ -293,6 +299,14 @@ def test_the_tools_are_the_reads_with_the_table_s_schemas(world) -> None:
     # Listing the tools ran nothing: no just --dump, no aw.
     assert _runs(world) == []
     _never_reached(world)
+
+
+def test_a_read_that_gives_no_report_is_said_by_its_command(world) -> None:
+    # Review 119, 1: the read's own line names it, as the printer writes it with the current host, never a crash.
+    (world["root"] / "canned" / "status.json").write_text("not a report\n")
+    (result,) = _talk(_args(world), _env(world), ("status", {}))["results"]
+    text = _text(result)
+    assert result.is_error and f"{printer.line('status', {}, refused=True, host_flag='')}: exit 1" in text, text
 
 
 def test_status_returns_the_report_as_json_with_the_head_and_the_note_inside(world) -> None:
@@ -456,8 +470,10 @@ def test_the_server_never_exits_early_and_answers_each_call_with_why(world, tmp_
         "vault password": _args(world, vault_password_file="/nonexistent/pass"),
     }
     started = time.monotonic()
-    talked = _talk(lines[which], _env(world), ("status", {}), ("logs", {}), ("log", {"job": JOB}))
-    assert set(talked["tools"]) == READS
+    # Review 159, 3: and the two gated tools, whose words are checked only once the registration is.
+    gated = ("destroy", {"names": ["alpha"]}), ("settings_set", {"name": "vm_cores", "value": "3"})
+    talked = _talk(lines[which], _env(world), ("status", {}), ("logs", {}), ("log", {"job": JOB}), *gated)
+    assert set(talked["tools"]) == SERVED
     for result in talked["results"]:
         assert result.is_error and said in _text(result), _text(result)
         assert "just mcp" not in _text(result)
@@ -467,7 +483,7 @@ def test_the_server_never_exits_early_and_answers_each_call_with_why(world, tmp_
 
 
 @pytest.mark.parametrize("changed", ["justfile", "lib/claude_vm/module.py"])
-def test_a_change_to_what_the_server_runs_makes_every_read_say_restart(world, changed) -> None:
+def test_a_change_to_what_the_server_runs_makes_every_read_and_run_say_restart(world, changed) -> None:
     async def calls() -> list:
         from mcp import Client, StdioServerParameters
         from mcp_types import Implementation
@@ -476,6 +492,9 @@ def test_a_change_to_what_the_server_runs_makes_every_read_say_restart(world, ch
         params = StdioServerParameters(command=command[0], args=command[1:], env=_env(world))
         path = world["checkout"] / changed
         reads = [("status", {}), ("settings", {}), ("hosts", {}), ("logs", {}), ("log", {"job": JOB})]
+        # Review 119, 2: and each run tool, before anything starts.
+        reads += [("deploy", {"names": ["alpha"]}), ("login", {"names": ["alpha"]}), ("code", {"name": "alpha"})]
+        reads += [("install", {}), ("init", {})]
         async with Client(params, client_info=Implementation(name="claude-code", version="2.1.319")) as client:
             await client.list_tools()
             path.write_text(path.read_text() + "\n# changed\n")
@@ -528,7 +547,7 @@ def test_the_server_imports_nothing_of_the_engine_the_proxmox_client_or_the_flee
     )
     assert out.returncode == 0, out.stderr[-2000:]
     found = json.loads(out.stdout.splitlines()[-1])
-    assert set(found["listed"]) == READS and found["errors"] == [False] * len(calls)
+    assert set(found["listed"]) == SERVED and found["errors"] == [False] * len(calls)
     # Each read ran aw: the engine's modules were the children's to load.
     assert len(_runs(world)) == len(calls) + 1
     assert all(run["stdin_null"] for run in _runs(world))
@@ -566,12 +585,12 @@ def test_a_log_s_name_is_a_text_log_s_and_its_job_is_found_in_the_list() -> None
 def test_a_run_s_state_folder_is_the_registered_one_and_its_key_the_terminal_s(world, tmp_path) -> None:
     # An installed release, and a terminal whose XDG folders are none of the defaults: its home is the installed one,
     # whose state folder and key file fleet/paths.py places by those folders, never inside the home.
-    release = tmp_path / "release"
-    release.mkdir()
-    (release / "release.json").write_text("{}\n")
     folders = {name: tmp_path / "xdg" / name.lower() for name in ("XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME")}
     for folder in folders.values():
         (folder / "agent-warehouse").mkdir(parents=True)
+    release = folders["XDG_DATA_HOME"] / "agent-warehouse" / "releases" / "v3.0.0"
+    release.mkdir(parents=True)
+    (release / "release.json").write_text("{}\n")
     terminal = paths.home(release, {"HOME": str(world["home"])} | {name: str(path) for name, path in folders.items()})
     assert terminal.how == "installed" and not paths.inside(terminal.state, terminal.root)
     registered = {**world, "fleet": terminal.root, "state": terminal.state}
@@ -641,11 +660,21 @@ def test_the_server_gives_the_variables_to_a_run_alone_and_opens_no_file() -> No
     assert sorted(given) == sorted(GIVEN)
 
 
+def _metadata(parameter: inspect.Parameter) -> tuple:
+    return getattr(parameter.annotation, "__metadata__", ())
+
+
 def test_each_tool_takes_its_schema_s_properties_and_refuses_any_other_argument(world) -> None:
     registered, config, refusal = mcp_serve.configured(_args(world))
     server = Server(config, refusal, _env(world), backend=mcp_serve.Program(registered))
+    from mcp.server.mcpserver import Resolve
+
     for tool in mcp_serve.tools(server):
-        assert set(inspect.signature(tool.fn).parameters) == set(tool.parameters["properties"]), tool.name
+        # destroy's and settings_set's answer is the dialog's, resolved before the body: no argument of the call's.
+        parameters = inspect.signature(tool.fn).parameters.values()
+        resolved = {each.name for each in parameters if any(isinstance(meta, Resolve) for meta in _metadata(each))}
+        taken = set(inspect.signature(tool.fn).parameters) - {tool.context_kwarg} - resolved
+        assert taken == set(tool.parameters["properties"]), tool.name
     # Over stdio: an argument the schema has no property for, a fate the table refuses among them, is said with the
     # table's own sentence, and nothing runs.
     calls = [
@@ -654,6 +683,9 @@ def test_each_tool_takes_its_schema_s_properties_and_refuses_any_other_argument(
         ("status", {"json": False}),
         ("settings", {"name": "vm_cores", "value": "3"}),
         ("logs", {"follow": True, "job": JOB}),
+        # Review 159, 2: destroy's confirm is the server's to give, yet the sentence is the table's, not the server's.
+        ("destroy", {"names": ["alpha"], "confirm": "alpha"}),
+        ("destroy", {"names": ["alpha"], "bogus": 1}),
     ]
     results = _talk(_args(world), _env(world), *calls)["results"]
     for (name, arguments), result in zip(calls, results, strict=True):
@@ -661,6 +693,7 @@ def test_each_tool_takes_its_schema_s_properties_and_refuses_any_other_argument(
         with pytest.raises(mcp_backend.Refused) as refused:
             mcp_backend.command(name, extra, {"attended": "0"})
         assert result.is_error and str(refused.value) in _text(result), (name, _text(result))
+        assert "TypeError" not in _text(result) and "where the table asks for" not in _text(result), _text(result)
     assert _runs(world) == []
     _never_reached(world)
 

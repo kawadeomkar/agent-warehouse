@@ -24,10 +24,11 @@ import json as json_text
 import os
 import shutil
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from claude_vm import store, wire
+from claude_vm import wire
 from claude_vm.fleet import hosts, overrides, paths
 from claude_vm.hosts import choose, model
 from claude_vm.hosts.kinds import FLEET_KINDS
@@ -79,6 +80,7 @@ def _names(given: object) -> tuple[str, ...]:
     """The VMs --for names: a comma-separated value, or the names the parser gave."""
     if isinstance(given, str):
         return tuple(name for name in given.split(",") if name)
+    assert given is None or isinstance(given, Iterable), given
     return tuple(str(name) for name in given or ())
 
 
@@ -155,9 +157,11 @@ def asked(layout: hosts.Layout, name: str) -> int | None:
     refusal = _unremovable(layout, name)
     if refusal is not None:
         return _refused(refusal)
+    from claude_vm.tui import typed
+
     print(said(ASK, {"folder": f"{layout.hosts_rel}/{name}", "name": name}), end="", file=sys.stderr, flush=True)
     try:
-        answer = sys.stdin.readline().rstrip("\n")
+        answer = typed.read(sys.stdin).rstrip("\n")
     except KeyboardInterrupt:
         print(f"\n{NOT_DELETED}", file=sys.stderr)
         return EXITS["cancelled"]
@@ -177,8 +181,11 @@ def removal(layout: hosts.Layout, name: str) -> int:
         return _refused(refusal)
     # Under the lock host.yml's one writer takes, so that no write of the host's is under way as its folder goes.
     try:
-        with store.locked(folder / hosts.HOST_FILE):
+        with locks.short(paths.state(layout.home), folder / hosts.HOST_FILE):
+            hosts.record_held(layout.home)
             shutil.rmtree(folder)
+    except hosts.Refused as refused:
+        return _refused(str(refused))
     except OSError as error:
         return _refused(said(UNREMOVED, {"folder": shown, "why": error.strerror or type(error).__name__}))
     vault = Line("vault", host_flag=name)

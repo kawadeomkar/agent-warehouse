@@ -89,6 +89,15 @@ def _spelt(*names: str) -> frozenset[str]:
 
 # What runs a command of the machine's rather than converge a state.
 COMMANDS = _spelt("command", "shell", "raw", "script", "expect")
+# What ends the engine's shared connection to the machine, every later login of the run then one of its own (card B38):
+# wait_for_connection and reboot reset the connection (ssh -O stop on its control path), meta's reset_connection by
+# name.
+WAITS = _spelt("wait_for_connection")
+RESETS = WAITS | _spelt("reboot")
+META = _spelt("meta")
+# The one wait the system play holds, its opening block's, by its file and name, and the play's switch that gates it.
+SWITCH = "configure_wait_for_connection"
+GATED = (("playbooks/system.yml", "Wait until Ansible can run on the VM"), f"{SWITCH} | default(true) | bool")
 # Where a task sets a variable by name: a fact, an include of variables, a host added with variables of its own.
 SET_FACT = _spelt("set_fact")
 INCLUDE_VARS = _spelt("include_vars")
@@ -425,17 +434,20 @@ REASONS: dict[tuple[str, str], tuple[str, str, dict]] = {
         },
     ),
     ("playbooks/tasks/golden_generalize.yml", "golden_generalize | Empty the journal"): (
-        "journalctl --rotate --vacuum-time: the journal has no module",
-        "ansible.builtin.command",
+        "journalctl --rotate --vacuum-time, held to the machine's UUID as each deletion is: the journal has no module",
+        "ansible.builtin.shell",
         {
-            "argv": ["journalctl", "--rotate", "--vacuum-time=1s"],
+            "cmd": "{{ golden_generalize_held }} journalctl --rotate --vacuum-time=1s || :",
         },
     ),
     ("playbooks/tasks/golden_generalize.yml", "golden_generalize | Empty the logs"): (
-        "every log truncated to nothing in one find, where a module would take each file by name",
-        "ansible.builtin.command",
+        (
+            "every log truncated to nothing in one find, held to the machine's UUID as each deletion is, where a "
+            "module would take each file by name"
+        ),
+        "ansible.builtin.shell",
         {
-            "argv": ["find", "/var/log", "-type", "f", "-name", "*.log", "-exec", "truncate", "-s", "0", "{}", "+"],
+            "cmd": "{{ golden_generalize_held }} find /var/log -type f -name '*.log' -exec truncate -s 0 {} +",
         },
     ),
     ("playbooks/tasks/golden_generalize.yml", "golden_generalize | Hand the free blocks back"): (
@@ -471,6 +483,13 @@ LOOKUPS = {
         "playbooks/system.yml",
         "{{ (lookup('ansible.builtin.file', ansible_inventory_sources | first) | from_json)['all']['hosts'] }}",
     ): "the inventory layer 1 wrote, read back by its own source, for the check of the connection",
+    ("playbooks/system.yml", "{% raw %}{{ lookup('aw_secret', 'become') }}{% endraw %}"): "the run's lookup of the"
+    " become password as layer 1 writes it in the inventory (layer1.ASKED), its text and never a call, for the check",
+    (
+        "playbooks/system.yml",
+        "{{ lookup('aw_secret', 'become') if system_asked_by else '' }}",
+    ): "the run's answer, asked of the run over its own socket where the inventory names the lookup, for the check of"
+    " the connection (F24)",
     (
         "playbooks/tasks/remote_tmp.yml",
         "{{ lookup('ansible.builtin.config', 'remote_tmp', plugin_type='shell', plugin_name='sh') }}",
@@ -1029,6 +1048,23 @@ def outside(play: Path = PLAY, repo: Path = REPO) -> dict[tuple[str, str], str]:
     return _keyed(pairs, "tasks outside ansible.builtin")
 
 
+def resetting(play: Path = PLAY, repo: Path = REPO) -> dict[tuple[str, str], str]:
+    """Each task the play reaches that ends the engine's shared connection, by its file and name: a reboot, a meta of
+    reset_connection, and a wait_for_connection but the opening one, under the play's switch alone (GATED)."""
+    found = walk(play, repo)
+    pairs = []
+    for path, task in found.entries:
+        if any(key in task for key in BLOCK):
+            continue
+        action, args, _ = _parsed(task)
+        key = (_where(path, repo), task.get("name", ""))
+        if action in META and args.get("_raw_params") == "reset_connection":
+            pairs.append((key, f"{action}: reset_connection"))
+        elif action in RESETS and not (action in WAITS and (key, task.get("when")) == GATED):
+            pairs.append((key, action))
+    return _keyed(pairs, "tasks that end the connection")
+
+
 def unreasoned(found: dict, reasons: dict) -> list[str]:
     """What found, commands() of a play, does that reasons does not hold: a command with no reason, a reason for a
     command no longer reached, and a command whose module or arguments are not those its reason is held to."""
@@ -1184,6 +1220,14 @@ def test_every_module_the_play_reaches_is_ansible_builtin() -> None:
 
 def test_nothing_the_play_reaches_sets_an_ansible_variable() -> None:
     assert [said for play in PLAYS for said in setting_connection_variables(play)] == []
+
+
+def test_nothing_the_system_play_reaches_ends_the_engine_s_shared_connection() -> None:
+    """Review 275's finding 4: the engine's master carries every login of layer 1, one signature of the person's agent
+    for the run; a reset anywhere the play reaches, or its opening wait let run, makes each later task log in alone."""
+    [play] = yaml.safe_load(PLAY.read_text())
+    assert play["vars"][SWITCH] is False
+    assert resetting() == {}
 
 
 def test_nothing_the_play_reaches_runs_or_writes_on_this_computer_but_the_lookups_listed() -> None:
@@ -1480,6 +1524,23 @@ def test_a_command_anywhere_the_play_reaches_is_found(tmp_path: Path, task: dict
     }
     found = commands(_planted(tmp_path, changes), tmp_path)
     assert list(found) == [("roles/one/tasks/deep.yml", "c")] and found[("roles/one/tasks/deep.yml", "c")][0] == module
+
+
+def test_a_task_that_ends_the_connection_is_found_but_the_opening_wait_under_the_switch(tmp_path: Path) -> None:
+    (where, name), gate = GATED
+    wait = {"name": name, "ansible.builtin.wait_for_connection": {"timeout": 300}}
+    gated = {where: _with(pre_tasks=[{**wait, "when": gate}])}
+    roads = [
+        # A reset at the end of a role's tasks, as review 275 put one at the end of common's.
+        (_in_one(PING, {"name": "r", "ansible.builtin.meta": "reset_connection"}), (ONE, "r")),
+        ({"roles/one/handlers/main.yml": [{"name": "r", "reboot": {}}]}, ("roles/one/handlers/main.yml", "r")),
+        # The opening wait with its switch's gate gone, and the gate's very words on a wait elsewhere.
+        ({where: _with(pre_tasks=[{"name": "b", "block": [wait]}])}, (where, name)),
+        (gated | _in_one({**wait, "when": gate}), (ONE, name)),
+        (gated, None),
+    ]
+    for at, (changes, found) in enumerate(roads):
+        assert list(resetting(_planted(tmp_path / str(at), changes), tmp_path / str(at))) == ([found] if found else [])
 
 
 def test_a_module_outside_ansible_builtin_is_found_by_any_spelling(tmp_path: Path) -> None:

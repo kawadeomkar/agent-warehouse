@@ -6,13 +6,13 @@ Without the fake: layer 2's steps by part, each of its part, in the order they r
 machines, each VM made first by G3's `aw deploy --only provision`, in this process with the system play swapped for a
 play of one task a part over F3's local connection (test_aw_configure.py's Swapped), the steps of claude_code and
 github_projects stand-ins of the test's own that record their order and change a machine once, and Tailscale's join the
-real step on the stand-in's tailscale: a configure with no --tags runs every part in today's order and reaches
-finished, keyed, its join recorded in the VM's notes from the login the step saw and its alias written; a second
-configure changes nothing and writes nothing; Tailscale's failure, its package's or its join's, leaves the VM finished
-and aliased, said with the line that retries it once the alias is written, and still said and kept where the alias
-then fails; a node logged out by hand whose record says it joined is never sent the key again, since "joined before"
-is the record's; the vault's fleet secrets struck from a run of layer 2's parts alone; with vpn none, neither
-Tailscale's package nor its join runs, and nothing is recorded joined.
+real step on the stand-in's tailscale: a configure with no --tags runs every part in today's order and reaches finished,
+keyed, its join recorded in the VM's notes from the login the step saw and its alias written; a second configure changes
+nothing and writes nothing but the run's line on the VM and its clearing (card G22); Tailscale's failure, its package's
+or its join's, leaves the VM finished and aliased, said with the line that retries it once the alias is written, and
+still said and kept where the alias then fails; a node logged out by hand whose record says it joined is never sent the
+key again, since "joined before" is the record's; the vault's fleet secrets struck from a run of layer 2's parts alone;
+with vpn none, neither Tailscale's package nor its join runs, and nothing is recorded joined.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from types import MappingProxyType, SimpleNamespace
 
 import pytest
 from aw_machine import SSH_FOLDER, Machine
+from fleet_fixture import Template
 from harness import REPO
 from pki import proxmox_pki
 from test_aw_configure import TOUCHED, Swapped, _provisioned, _tasks
@@ -34,8 +35,9 @@ from test_aw_tailscale import ON_STDIN
 from test_tailscale import KEYS, NODE
 
 from claude_vm.engine import aliases, configure, fleet
-from claude_vm.fleet import hosts, overrides, paths
-from claude_vm.guest import system
+from claude_vm.engine.record import Record
+from claude_vm.fleet import hosts, overrides, paths, sealed
+from claude_vm.guest import desired, system
 from claude_vm.guest.layer2 import step, tailscale
 from claude_vm.hosts.model import Request
 from claude_vm.runs import job as jobs
@@ -102,9 +104,20 @@ def pki(tmp_path):
     return proxmox_pki(tmp_path / "pki", key_usage=True)
 
 
+# Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
+EACH_WORKER = {"worker_fleet"}
+
+
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    """The fleet whole_fleet copies for this module's tests on this worker: a folder of its own, empty until the first
+    test that asks makes the fleet there (fleet_fixture.Template)."""
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
 @pytest.fixture
-def made(home, tmp_path, pki) -> Iterator[Made]:
-    yield from _making(home, tmp_path, pki, True)
+def made(home, tmp_path, pki, worker_fleet) -> Iterator[Made]:
+    yield from _making(home, tmp_path, pki, True, worker_fleet)
 
 
 @pytest.fixture
@@ -182,7 +195,7 @@ def _configured(job: jobs.Job, machine: Machine, plan: configure.Plan, vpn: str 
             return host.environ, await configure.configure(ctx, host, ("delta",), plan)
 
     environ, (done,) = asyncio.run(body())
-    return done, aliases.Files.of(environ).config
+    return done, aliases.Files.of(environ, paths.state(paths.home(REPO))).config
 
 
 def _steps(heard: list[jobs.Event], since: int = 0) -> list[jobs.Event]:
@@ -208,9 +221,45 @@ def test_layer_2_s_steps_are_today_s_order_each_of_its_part() -> None:
         configure.layer_2("common")
 
 
+def test_the_join_field_s_one_writer_adds_and_sets_the_stage_and_keyed_only_where_given(monkeypatch) -> None:
+    """configure.record_joined, which configure's record and Tailscale's sign-in both write by (card G12c): the VPNs
+    added after the record's own, never one cleared, the stage and keyed set only where given, keyed never cleared, and
+    nothing sent where the record already says it all."""
+    unfinished = Record(kind="vm", uuid="0b0e8a54-3c1a-4f0e-9d2b-6a7c1e2f3a4b", stage="unfinished")
+    finished = dataclasses.replace(unfinished, stage="finished", keyed=True, joined=("tailscale",))
+    rows = [
+        (unfinished, ("tailscale",), {}, ("unfinished", False, ("tailscale",))),
+        (finished, (), {}, None),
+        (dataclasses.replace(finished, keyed=False), ("tailscale",), {"stage": "finished"}, None),
+        (unfinished, ("tailscale",), {"stage": "finished", "keyed": True}, ("finished", True, ("tailscale",))),
+        (unfinished, (), {"stage": "finished", "keyed": True}, ("finished", True, ())),
+        (finished, ("tailscale",), {"stage": "finished", "keyed": True}, None),
+        (None, ("tailscale",), {"stage": "finished", "keyed": True}, None),
+    ]
+    for now, vpns, fields, then in rows:
+        gave: list[Record | None] = []
+
+        def write(client, owned, change, now=now, gave=gave):
+            assert (client, owned) == ("client", "owned")
+            gave.append(change(now))
+
+        monkeypatch.setattr("claude_vm.engine.record.write", write)
+        configure.record_joined("client", "owned", vpns, **fields)
+        [new] = gave
+        assert (None if new is None else (new.stage, new.keyed, new.joined)) == then, (now, vpns, fields)
+
+
 def test_a_configure_runs_every_part_in_today_s_order_and_records_finished_keyed_and_joined(
-    made, job, heard, parts
+    made, job, heard, parts, monkeypatch
 ) -> None:
+    called: list[tuple[tuple[str, ...], dict]] = []
+    joined = configure.record_joined
+
+    def spied(client, owned, vpns, **fields) -> None:
+        called.append((tuple(vpns), fields))
+        joined(client, owned, vpns, **fields)
+
+    monkeypatch.setattr(configure, "record_joined", spied)
     [(vmid, machine)] = _provisioned(made, "delta").values()
     parts.machines[machine.identity] = machine
     _logged_in(machine)
@@ -224,14 +273,42 @@ def test_a_configure_runs_every_part_in_today_s_order_and_records_finished_keyed
     record = made.record(vmid)
     assert (record.stage, record.keyed, record.joined) == ("finished", True, ("tailscale",))
     assert parts.joins[-1].seen == {machine.identity: True}
-    assert len(made.writes(sent)) == 1
+    # With its digest (card F28), nothing read of it here.
+    assert called == [(("tailscale",), {"stage": "finished", "keyed": True, "converged": (record.converged, "")})]
+    assert len(record.converged) == 64 and record.present == ""
+    # The record's one write, between the run's line on it and its clearing (card G22: tests/unit/test_aw_claims.py).
+    assert len(made.writes(sent)) == 3 and made.record(vmid).job == ""
     assert "Host delta" in config.read_text()
     again = len(heard)
     sent = len(made.sent())
     done, _ = _configured(job, machine, configure.Plan.read())
     assert (done.outcome, done.stage, done.late) == ("succeeded", "finished", "")
     changed = [event.text for event in _steps(heard, again) if event.text in ORDER and event.data.get("changed")]
-    assert changed == [] and made.writes(sent) == []
+    # The run's line, its digests cleared before layer 1 runs (nothing was read of it), recorded after, the line
+    # cleared.
+    assert changed == [] and len(made.writes(sent)) == 4 and made.record(vmid).job == ""
+
+
+@pytest.mark.parametrize("vpn", ["tailscale", "none"])
+def test_a_whole_configure_records_the_vm_as_its_last_layer_1_child_left_it_before_the_join(
+    made, job, parts, monkeypatch, vpn
+) -> None:
+    # Review 305's H1: present is read after the run's last layer-1 child, Tailscale's package where vpn is tailscale,
+    # and before its join; a read that follows the machine sees every part that child touched and no join yet.
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    parts.machines[machine.identity] = machine
+    _logged_in(machine)
+    touched = [part for part in system.PARTS if vpn == "tailscale" or part != "tailscale"]
+
+    async def read(job, target, user, ask, *, due, **given):
+        now = [part for part in system.PARTS if (machine.home / TOUCHED.format(part=part)).exists()]
+        return desired.Found({"common": {"touched": now, "joined": any(each.seen for each in parts.joins)}}, ())
+
+    monkeypatch.setattr(desired, "ask", lambda document, wait: desired.Ask(parts={"common": {}}))
+    monkeypatch.setattr(desired, "read", read)
+    done, _ = _configured(job, machine, configure.Plan.read(), vpn=vpn)
+    assert (done.outcome, done.stage, done.late) == ("succeeded", "finished", "")
+    assert made.record(vmid).present == desired.seen({"common": {"touched": touched, "joined": False}})
 
 
 @pytest.mark.parametrize("where", ["package", "join"])
@@ -253,6 +330,8 @@ def test_tailscale_s_failure_is_said_and_late_and_the_vm_still_finished_and_alia
     assert _started(heard)[-2:] == ["home", "alias"]
     record = made.record(vmid)
     assert (record.stage, record.keyed) == ("finished", True) and record.joined == ()
+    # Review 303: Tailscale's late failure records no digest, so the next configure runs layer 1 and its package.
+    assert (record.converged, record.present) == ("", "")
     assert "Host delta" in config.read_text()
     assert _reports(heard).count(done.late) == 1
     [then] = [event for event in heard if event.kind == "next" and event.data.get("matter") == "tailscale"]
@@ -308,14 +387,19 @@ def test_a_failed_step_of_claude_code_fails_the_vm_before_github_projects_and_ta
 
 
 def test_a_keyed_vm_whose_key_is_gone_is_never_taken_at_first_use_again_by_provision(made) -> None:
+    """Gone from the fleet's vault too: it is a copy made before the VM."""
+    vault = sealed.path(paths.home(REPO))
+    older = vault.read_bytes()
     [(vmid, machine)] = _provisioned(made, "delta").values()
+    vault.write_bytes(older)
     filed = made.home / ".ssh" / "agent-warehouse.known_hosts"
     filed.write_text("".join(line + "\n" for line in made.filed() if line != machine.line))
     calls, sent = len(machine.calls()), len(made.sent())
     ran = made.deploy("delta")
     _ok(ran, EXITS["failed"])
     said = " ".join((ran.stdout + ran.stderr).split())
-    assert "delta's SSH host key was filed before" in said and "cat /etc/ssh/ssh_host_ed25519_key.pub" in said
+    assert "delta's SSH host key was filed before" in said and "copy the fleet's folder" in said
+    assert "cat /etc/ssh/ssh_host_ed25519_key.pub" in said
     assert "✓ host key" not in ran.stdout
     assert len(machine.calls()) == calls and made.writes(sent) == [] and machine.line not in made.filed()
 

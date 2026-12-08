@@ -34,9 +34,11 @@ import json
 import os
 import select
 import termios
+from collections.abc import Awaitable, Callable, Iterable, Mapping
+from typing import IO, TypedDict
 
 from . import screen
-from .live_region import SYNC_OFF, SYNC_ON, can_draw, change, put_back, uninterrupted
+from .live_region import SYNC_OFF, SYNC_ON, Settings, can_draw, change, put_back, uninterrupted
 
 # The mark of a prompt whose answers ride along: a NUL each side, so no key a person types is ever it.
 MARKER = b"\x00agent-warehouse:choices\x00"
@@ -66,8 +68,25 @@ class Interrupted(Exception):
     """The terminal's interrupt key, Ctrl-C, typed at the menu."""
 
 
+class Option(TypedDict):
+    """One answer of a menu: the value given back, its text and a note beside it."""
+
+    value: str
+    text: str
+    note: str
+
+
+class Menu(TypedDict):
+    """A menu as menu_of holds it to its shape."""
+
+    title: str
+    label: str
+    options: list[Option]
+    chosen: int
+
+
 # --- the menu as data ---------------------------------------------------------------------------------------------
-def marked(menu):
+def marked(menu: Mapping[str, object]) -> list[bytes]:
     """prompt_until's complete_input for a menu: Enter's two bytes, then MARKER and the menu as JSON. menu is
     {"title", "label", "options": [{"value", "text", "note"}], "chosen"}: the title the collapsed line says, the
     prompt's last words, each answer - the value given back, its text and a note beside it - and the one marked
@@ -75,7 +94,7 @@ def marked(menu):
     return [b"\r", b"\n", MARKER + json.dumps(menu, sort_keys=True).encode()]
 
 
-def menu_of(complete_input):
+def menu_of(complete_input: Iterable[object] | None) -> Menu | None:
     """The menu a prompt's complete_input carries, held to its shape, or None: a prompt like any other."""
     for entry in complete_input or ():
         if not isinstance(entry, bytes) or not entry.startswith(MARKER):
@@ -101,7 +120,7 @@ def menu_of(complete_input):
     return None
 
 
-def question(msg, menu):
+def question(msg: object, menu: Menu) -> str:
     """What is said above the menu: the prompt's text without its last words and their colon, which the menu takes
     the place of."""
     text = str(msg)
@@ -111,7 +130,7 @@ def question(msg, menu):
     return text.rstrip("\n")
 
 
-def collapsed(menu, value):
+def collapsed(menu: Menu, value: object) -> str:
     """The one line the menu leaves: the title and the answer's text, or that it is left for later."""
     answer = next((o["text"] for o in menu["options"] if o["value"] == value), "") if value else ""
     said = answer or "left for later"
@@ -122,7 +141,7 @@ def collapsed(menu, value):
 
 
 # --- the keys -----------------------------------------------------------------------------------------------------
-def step(menu, chosen, key):
+def step(menu: Menu, chosen: int, key: str) -> tuple[str, int | str]:
     """Where a key leaves the menu: ("move", index), ("choose", value), ("later", ""), or ("stay", chosen)."""
     options = menu["options"]
     last = len(options) - 1
@@ -149,7 +168,7 @@ def step(menu, chosen, key):
     return "stay", chosen
 
 
-def key_of(sequence):
+def key_of(sequence: bytes) -> str:
     """A sequence read as a key: one of SEQUENCES', Esc alone, or the character typed."""
     if sequence in SEQUENCES:
         return SEQUENCES[sequence]
@@ -161,14 +180,14 @@ def key_of(sequence):
 
 
 # --- the frame ----------------------------------------------------------------------------------------------------
-def frame(menu, chosen, cols, rows):
+def frame(menu: Menu, chosen: int, cols: int, rows: int) -> list[screen.Line]:
     """The menu's lines, each cut short of cols so none wraps: a window of the answers around the one marked, as many
     as the terminal's rows leave room for, then the hint."""
     options = menu["options"]
     room = max(1, min(len(options), rows - 3))
     top = 0 if chosen < room else chosen - room + 1
     width = max(len(o["text"]) for o in options)
-    lines = []
+    lines: list[screen.Line] = []
     for index in range(top, top + room):
         option = options[index]
         marker, style = ("› ", "c") if index == chosen else ("  ", "")
@@ -182,7 +201,7 @@ def frame(menu, chosen, cols, rows):
 
 
 # --- at the terminal ----------------------------------------------------------------------------------------------
-def can_choose(stdin, stdout, environ=None):
+def can_choose(stdin: IO[str], stdout: IO[str], environ: Mapping[str, str] | None = None) -> bool:
     """Whether a menu can be asked here: stdin a terminal of this process's foreground, and stdout one that can draw."""
     try:
         fd = stdin.fileno()
@@ -192,7 +211,7 @@ def can_choose(stdin, stdout, environ=None):
     return foreground and can_draw(stdout, environ)
 
 
-def raw(settings):
+def raw(settings: Settings) -> Settings:
     """The terminal's settings while a menu is up, from those found: no echo, no line, no signal keys, no flow control,
     a carriage return read as typed, and each key read as it comes."""
     quiet = list(settings)
@@ -203,7 +222,7 @@ def raw(settings):
     return quiet
 
 
-def interrupt_of(settings):
+def interrupt_of(settings: Settings) -> bytes:
     """The bytes the terminal's interrupt key, Ctrl-C, is read as once raw has turned its signal off."""
     interrupt = settings[6][termios.VINTR]
     return interrupt if isinstance(interrupt, bytes) else bytes([interrupt])
@@ -213,18 +232,18 @@ class Shown:
     """The menu on the screen, from the cursor down: drawn in place, one write per redraw in synchronized output, each
     line cut short of the terminal's width; drawn again where the terminal's size changed; and erased."""
 
-    def __init__(self, menu, stdout, color):
+    def __init__(self, menu: Menu, stdout: IO[str], color: bool) -> None:
         self.menu, self.stdout, self.color = menu, stdout, color
         self.drawn = 0  # the lines on the screen
-        self.size = None  # the terminal's (cols, rows) when it was last drawn
+        self.size: tuple[int, ...] | None = None  # the terminal's (cols, rows) when it was last drawn
 
-    def _size(self):
+    def _size(self) -> tuple[int, ...] | None:
         try:
             return tuple(os.get_terminal_size(self.stdout.fileno()))
         except (OSError, ValueError):
             return None
 
-    def draw(self, chosen):
+    def draw(self, chosen: int) -> None:
         cols, rows = self._size() or (80, 24)
         lines = [screen.render(line, self.color) for line in frame(self.menu, chosen, cols, rows)]
         up = f"\x1b[{self.drawn - 1}A" if self.drawn > 1 else ""
@@ -233,7 +252,7 @@ class Shown:
         self.drawn = len(lines)
         self.size = (cols, rows)
 
-    def resized(self, chosen):
+    def resized(self, chosen: int) -> None:
         """Drawn again where the terminal's size is not what it was drawn for; left where it cannot be read."""
         now = self._size()
         if now is not None and now != self.size:
@@ -246,7 +265,7 @@ class Shown:
             self.drawn = 0
 
 
-def _end_of(typed, at):
+def _end_of(typed: bytes, at: int) -> int | None:
     """Where the escape sequence that starts at `at` ends, by _keys's rule: a CSI at its final byte, an SS3 after the
     one byte that follows its O, any other after its second byte; None where typed ends first."""
     kind = typed[at + 1 : at + 2]
@@ -262,10 +281,11 @@ def _end_of(typed, at):
     return at + 2
 
 
-def split(typed):
+def split(typed: bytes) -> tuple[list[bytes], bytes]:
     """What a read gave, as the keys _keys would have read one at a time: each byte, and each escape sequence whole;
     and what is left of a sequence typed has not yet ended (b"" where none is), which the next read may end."""
-    keys, at = [], 0
+    keys: list[bytes] = []
+    at = 0
     while at < len(typed):
         if typed[at : at + 1] != b"\x1b":
             keys.append(typed[at : at + 1])
@@ -279,17 +299,17 @@ def split(typed):
     return keys, b""
 
 
-def _keys(fd):
+def _keys(fd: int) -> bytes | None:
     """The next key's bytes: one byte, or an escape sequence whole; b"" at the end of the input; None when nobody
     typed for IDLE_SECONDS."""
-    ready, _, _ = select.select([fd], [], [], IDLE_SECONDS)
+    ready, _, _ = select.select([fd], (), (), IDLE_SECONDS)
     if not ready:
         return None
     first = os.read(fd, 1)
     if first != b"\x1b":
         return first
     sequence = first
-    while select.select([fd], [], [], SEQUENCE_SECONDS)[0]:
+    while select.select([fd], (), (), SEQUENCE_SECONDS)[0]:
         sequence += os.read(fd, 1)
         # A CSI ends at its final byte, an SS3 after the one byte that follows its O.
         if sequence[1:2] == b"O" and len(sequence) == 3:
@@ -301,7 +321,7 @@ def _keys(fd):
     return sequence
 
 
-def ask(menu, stdin, stdout, color=True):
+def ask(menu: Menu, stdin: IO[str], stdout: IO[str], color: bool = True) -> str:
     """Ask the menu at the terminal and return the chosen answer's value, or "" to decide later. Raises Interrupted
     at the terminal's interrupt key. The terminal is left as it was found, and the menu erased."""
     stdin_fd = stdin.fileno()
@@ -312,29 +332,44 @@ def ask(menu, stdin, stdout, color=True):
     termios.tcflush(stdin_fd, termios.TCIFLUSH)
     termios.tcsetattr(stdin_fd, termios.TCSANOW, raw(settings))
     try:
-        chosen = menu["chosen"]
-        shown.draw(chosen)
-        while True:
-            sequence = _keys(stdin_fd)
-            if sequence is None:
-                shown.resized(chosen)
-                continue
-            if sequence == b"":
-                return ""
-            if sequence == interrupt:
-                raise Interrupted
-            what, then = step(menu, chosen, key_of(sequence))
-            if what == "move" and then != chosen:
-                chosen = then
-                shown.draw(chosen)
-            elif what in ("choose", "later"):
-                return then
+        return _answered(menu, stdin_fd, shown, interrupt)
     finally:
         shown.erase()
         termios.tcsetattr(stdin_fd, termios.TCSADRAIN, settings)
 
 
-async def asked(menu, read, stdin, stdout, color=True, above=""):
+def _answered(menu: Menu, stdin_fd: int, shown: Shown, interrupt: bytes) -> str:
+    """ask's answer, the menu drawn and its keys read from stdin_fd. A loop of its own, never in ask's try, whose back
+    edge CPython 3.14 can leave outside the try's exception table (tests/unit/test_aw_back_edges.py)."""
+    chosen = menu["chosen"]
+    shown.draw(chosen)
+    while True:
+        sequence = _keys(stdin_fd)
+        if sequence is None:
+            shown.resized(chosen)
+            continue
+        if sequence == b"":
+            return ""
+        if sequence == interrupt:
+            raise Interrupted
+        what, then = step(menu, chosen, key_of(sequence))
+        if what == "move" and then != chosen:
+            assert isinstance(then, int)
+            chosen = then
+            shown.draw(chosen)
+        elif what in ("choose", "later"):
+            assert isinstance(then, str)
+            return then
+
+
+async def asked(
+    menu: Menu,
+    read: Callable[[float], Awaitable[bytes | None]],
+    stdin: IO[str],
+    stdout: IO[str],
+    color: bool = True,
+    above: str = "",
+) -> str:
     """ask, with the keys read by read(seconds), a coroutine function of the caller's: what was typed since the last
     read, b"" at the end of the input, or None where nothing was typed within seconds. The same menu, keys and answers,
     and the same end: Interrupted at the terminal's interrupt key, read as a byte, the menu erased and the terminal left
@@ -357,33 +392,43 @@ async def asked(menu, read, stdin, stdout, color=True, above=""):
         if above:
             stdout.write(above)
             stdout.flush()
-        chosen = menu["chosen"]
-        shown.draw(chosen)
-        left = b""  # the start of a sequence a read has not yet ended
-        while True:
-            got = await read(SEQUENCE_SECONDS if left else IDLE_SECONDS)
-            if got is None and not left:
-                shown.resized(chosen)
-                continue
-            if got is None:
-                # Nothing ended it in time: Esc alone, or a sequence the menu has no use for.
-                keys, left = [left], b""
-            elif got == b"":
-                return ""
-            else:
-                keys, left = split(left + got)
-            for sequence in keys:
-                if sequence == interrupt:
-                    raise Interrupted
-                what, then = step(menu, chosen, key_of(sequence))
-                if what == "move" and then != chosen:
-                    chosen = then
-                    shown.draw(chosen)
-                elif what in ("choose", "later"):
-                    return then
+        return await _answered_by(menu, read, shown, interrupt)
     finally:
         with uninterrupted():
             try:
                 shown.erase()
             finally:
                 put_back(stdin_fd, termios.TCSAFLUSH, settings)
+
+
+async def _answered_by(
+    menu: Menu, read: Callable[[float], Awaitable[bytes | None]], shown: Shown, interrupt: bytes
+) -> str:
+    """asked's answer, the menu drawn and its keys read through read. A loop of its own, never in asked's try, whose
+    back edge CPython 3.14 can leave outside the try's exception table (tests/unit/test_aw_back_edges.py)."""
+    chosen = menu["chosen"]
+    shown.draw(chosen)
+    left = b""  # the start of a sequence a read has not yet ended
+    while True:
+        got = await read(SEQUENCE_SECONDS if left else IDLE_SECONDS)
+        if got is None and not left:
+            shown.resized(chosen)
+            continue
+        if got is None:
+            # Nothing ended it in time: Esc alone, or a sequence the menu has no use for.
+            keys, left = [left], b""
+        elif got == b"":
+            return ""
+        else:
+            keys, left = split(left + got)
+        for sequence in keys:
+            if sequence == interrupt:
+                raise Interrupted
+            what, then = step(menu, chosen, key_of(sequence))
+            if what == "move" and then != chosen:
+                assert isinstance(then, int)
+                chosen = then
+                shown.draw(chosen)
+            elif what in ("choose", "later"):
+                assert isinstance(then, str)
+                return then

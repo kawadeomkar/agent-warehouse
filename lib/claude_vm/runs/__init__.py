@@ -25,8 +25,9 @@ pydantic, and never today's claude_vm.ansible. Imported by cli/ and engine/; not
 
 from __future__ import annotations
 
+import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -45,18 +46,19 @@ DETACHED_LIMIT = 120 * 60.0
 @dataclass(frozen=True)
 class Draft:
     """The job a verb's run makes, as runs/job.py's create takes it: where the jobs are, the verb, the command as typed
-    with no secret, the host, the machines by identity, what started it, whether it runs at a terminal, and its
-    resolved inputs; and what its locks are taken from, as runs/locks.py's take takes them: the verb's values as the
-    dispatch hands them (only what was given), from which lock_sets.locks_for works out the kind with the verb's row
-    of the table, the machines it names by their host and name, in the words' order, the default VM's among them, and
-    the policy (locks.policy_of: the setting run_lock's). The values are always given: a draft without them could
-    take the locks of other words. names is the name a person chose for each of machines, by identity, which the
-    record keeps; logs where the run's text log goes and how long logs are kept (runs/textlog.py's logs), None for a
-    run that writes none and prunes nothing (a detached one writes its log in its job's folder all the same);
-    detached_limit how long the run may last where it is detached, in seconds, the setting run_detached_limit's
-    minutes (detached.limit_of), 0 for no limit, and the setting's default where a verb gives none. starter and
-    attached are a run's at a terminal: a detached run's job is made with the starter `detach` and not attached,
-    whatever a verb gives, but an MCP server's starter, which names the server."""
+    with no secret, the host, the machines by identity, what started it, whether it runs at a terminal, and its resolved
+    inputs; and what its locks are taken from, as runs/locks.py's take takes them: the verb's values as the dispatch
+    hands them (only what was given), from which lock_sets.locks_for works out the kind with the verb's row of the
+    table, the machines it names by their host and name, in the words' order, the default VM's among them, and the
+    policy (locks.policy_of: the setting run_lock's). The values are always given: a draft without them could take the
+    locks of other words. names is the name a person chose for each of machines, by identity, which the record keeps;
+    logs where the run's text log goes and how long logs are kept (runs/textlog.py's logs), None for a run that writes
+    none and prunes nothing (a detached one writes its log in its job's folder all the same); detached_limit how long
+    the run may last where it is detached, in seconds, the setting run_detached_limit's minutes (detached.limit_of), 0
+    for none, the setting's default where a verb gives none. starter and attached are a run's at a terminal: a detached
+    run's job is made with detached.starter's, and not attached, whatever a verb gives. own_dir, a folder the run owns
+    outside the fleet holding its jobs_dir, is removed at the run's end, a signal's end included. ready: a detached
+    run's check before its job is made (fleet.key_ready), a refusal or None."""
 
     jobs_dir: Path
     verb: str
@@ -72,6 +74,8 @@ class Draft:
     names: Mapping[str, str] | None = field(default=None, kw_only=True)
     logs: Logs | None = field(default=None, kw_only=True)
     detached_limit: float = field(default=DETACHED_LIMIT, kw_only=True)
+    own_dir: Path | None = field(default=None, kw_only=True)
+    ready: Callable[[], str | None] | None = field(default=None, kw_only=True)
 
 
 def run(draft: Draft, body: Body) -> int:
@@ -82,13 +86,14 @@ def run(draft: Draft, body: Body) -> int:
     before anything is made. A run that writes a text log prunes first, once its locks are taken (runs/prune.py), and
     then opens its log (runs/textlog.py), each saying on standard error what it could not do, never stopping the run;
     the log is closed once the run has ended."""
+    import _signal  # pyrefly: ignore[missing-import]
     import contextlib
     import signal
     import time
 
     from claude_vm.runs import attached, detached, lock_sets, locks, rundir
     from claude_vm.runs import job as jobs
-    from claude_vm.schema.words import VERBS
+    from claude_vm.schema.words import EXITS, VERBS
 
     row = VERBS.get(draft.verb)
     if row is None or not row.changes:
@@ -99,12 +104,18 @@ def run(draft: Draft, body: Body) -> int:
         raise ValueError("a detached run's limit is a number of seconds, 0 for none")
     away = detached.running()
     starter = draft.starter
-    if away and starter.get("kind") != "mcp":
-        starter = {"kind": "detach"}
+    if away:
+        starter = detached.starter()
     at_a_terminal = draft.attached and not away
+    if away and draft.ready is not None:
+        refusal = draft.ready()
+        if refusal is not None:
+            print(refusal, file=sys.stderr)
+            return EXITS["refused"]
     # Held off while the ladder's handlers are not yet set: in between, a signal would leave the job made, never ended.
-    found = signal.pthread_sigmask(signal.SIG_BLOCK, attached.TAKEN)
+    found = _signal.pthread_sigmask(signal.SIG_BLOCK, ())
     try:
+        _signal.pthread_sigmask(signal.SIG_BLOCK, attached.TAKEN)
         made = jobs.create(
             draft.jobs_dir,
             draft.verb,
@@ -143,21 +154,21 @@ def run(draft: Draft, body: Body) -> int:
                     print(f"warning: job {made.id}'s record cannot say its deadline: {error}", file=sys.stderr)
             detached.under_way(made)
         try:
-            return attached.run(made, body, mask=found, limit=ending)
+            return attached.run(made, body, mask=found, limit=ending, own_dir=draft.own_dir, away=away)
         finally:
             from claude_vm.runs import textlog
 
             textlog.finish(made)
     finally:
-        signal.pthread_sigmask(signal.SIG_SETMASK, found)
+        _signal.pthread_sigmask(signal.SIG_SETMASK, found)
 
 
 def _logged(made: Job, draft: Draft, at_a_terminal: bool | None = None) -> None:
     """The prune, then the run's text log, for a run that writes one: LOG_DIR's, or a detached run's own in its job's
-    folder where LOG_DIR is empty or its verb gave no logs (then with no prune). LOG_DIR is held to be a folder of its
-    own (textlog's _kept: never a link) before anything in it is pruned: one that is refused has nothing in it pruned
-    and gets no log, and the jobs are pruned still. What could not be done is said on standard error, and the run goes
-    on. at_a_terminal: whether the run is at a terminal, the draft's attached where it is not given."""
+    folder where LOG_DIR is empty or its verb gave no logs (then with no prune). LOG_DIR is held once, here, by a
+    descriptor (textlog's _kept), which the prune and the log go through; one that cannot be held gets neither, its
+    record's `unlogged` says why, and the jobs are pruned still. What could not be done is said on standard error, and
+    the run goes on. at_a_terminal: whether the run is at a terminal, the draft's attached where it is not given."""
     from claude_vm.runs import prune, textlog
 
     if at_a_terminal is None:
@@ -172,17 +183,23 @@ def _logged(made: Job, draft: Draft, at_a_terminal: bool | None = None) -> None:
     if logs is None or (logs.folder is None and at_a_terminal):
         return
     folder = logs.folder
+    held = None
     if folder is not None:
         try:
-            textlog._kept(folder)
+            held = textlog._kept(folder, logs.home)
         except Exception as error:  # a LOG_DIR refused is pruned through never, and the run goes on with no log
             print(f"warning: no text log for this run: {error}", file=sys.stderr)
+            textlog.unlogged(made, error)
             for said in prune.prune(None, draft.jobs_dir, logs.retention).said:
                 print(said, file=sys.stderr)
             return
     try:
-        for said in prune.prune(folder, draft.jobs_dir, logs.retention).said:
+        fd = None if held is None else held.fd
+        for said in prune.prune(folder, draft.jobs_dir, logs.retention, held=fd).said:
             print(said, file=sys.stderr)
-        textlog.start(made, logs, draft.verb, at_a_terminal)
+        textlog.start(made, logs, draft.verb, at_a_terminal, held)
     except Exception as error:  # neither stops the run: its record is written whatever its log
         print(f"warning: no text log for this run: {error}", file=sys.stderr)
+    finally:
+        if held is not None:
+            os.close(held.fd)

@@ -49,8 +49,9 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING
+import time
+from collections.abc import Callable, Mapping, Sequence
+from typing import TYPE_CHECKING, TypedDict
 
 from claude_vm import checks
 from claude_vm.runs import job as jobs
@@ -84,6 +85,10 @@ RECAP = ("ok", "changed", "unreachable", "failures", "skipped", "rescued", "igno
 NOT_READ = "an event of the play could not be read, and is left out"
 TOO_LONG = "an event of the play was longer than {most} bytes, and is left out"
 NOT_WRITTEN = "an event of the play could not be written by its callback ({error} in {hook})"
+NOT_MASKED = (
+    "a string of the play could not be masked by ansible-core's {hook}() ({error}), and was written as $REDACTED$"
+)
+MASKING = "mask_secrets"
 # The strings each kind of result may carry: field, bound, whether its end is kept, and whether the callback writes it
 # as the value it is, a structure among them (a result's own), or always a string (Ansible's own words, the diff).
 TEXTS = (
@@ -97,6 +102,14 @@ TEXTS = (
 
 # What check mode makes of a task.
 VERDICTS = ("would change", "would not change", "not evaluated")
+
+
+class _Task(TypedDict):
+    task: str
+    part: str | None
+    kinds: set[str]
+    unrun: bool
+    diffs: list[str]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -133,7 +146,8 @@ def _count(value: object) -> int | None:
 
 class Heard:
     """What one layer-1 child writes on its events pipe, handed to job's emit as `step` events of machine, its
-    identity, with name, the name a person chose for it, beside it, every secret of redacted struck from each."""
+    identity, with name, the name a person chose for it, beside it, every secret of redacted struck from each; `at`,
+    the monotonic time it was made or last read a whole line; `ssh_said`, what ssh said of a machine not reached."""
 
     def __init__(self, job: jobs.Job, machine: str, name: str, redacted: Sequence[Secret] = ()) -> None:
         if not isinstance(job, jobs.Job):
@@ -152,7 +166,9 @@ class Heard:
         self._redacted = tuple(redacted)
         self._counted = {"failed": 0, "unreachable": 0, "changed": 0}
         self._recap: dict[str, int] | None = None
-        self._tasks: list[dict] = []
+        self._tasks: list[_Task] = []
+        self.at = time.monotonic()
+        self.ssh_said: Callable[[], str] = str
 
     # ---------------------------------------------------------------- what a string becomes ----
 
@@ -219,20 +235,27 @@ class Heard:
             return
         if kind == "fault":
             hook, error = self.clean(event.get("hook"), NAME_MOST), self.clean(event.get("error"), NAME_MOST)
-            self._step(NOT_WRITTEN.format(error=error or "an error", hook=hook or "a hook"), status=STATUS[kind])
+            sentence = NOT_MASKED if hook == MASKING else NOT_WRITTEN
+            self._step(sentence.format(error=error or "an error", hook=hook or "a hook"), status=STATUS[kind])
             return
         if kind == "play":
             self._step(self.clean(event.get("name"), NAME_MOST), status=STATUS[kind])
             return
         task = self.clean(event.get("task"), NAME_MOST)
-        data: dict[str, object] = {"status": STATUS[kind], "part": self.clean(event.get("part"), NAME_MOST) or None}
+        part = self.clean(event.get("part"), NAME_MOST) or None
+        data: dict[str, object] = {"status": STATUS[kind], "part": part}
         data["task"] = task
         if kind == "task":
             data["handler"] = event.get("handler") is True
-            self._tasks.append({"task": task, "part": data["part"], "kinds": set(), "unrun": False, "diffs": []})
+            self._tasks.append({"task": task, "part": part, "kinds": set(), "unrun": False, "diffs": []})
             self._step(task, **data)
             return
         self._result(kind, event, data)
+        if kind == "unreachable" and (words := self.clean(self.ssh_said())):
+            for field in ("message", "exception"):
+                said, ssh, _ = str(data.get(field, "")).partition(" ssh: ")
+                if ssh or field == "message":
+                    data[field] = f"{said}{ssh or ' '}{words}".strip()
         self._tally(kind, task, data, unrun=kind == "skipped" and event.get("condition") is not True)
         self._step(task, **data)
 
@@ -244,8 +267,9 @@ class Heard:
         current = self._tasks[-1]
         current["unrun"] = current["unrun"] or unrun
         if kind == "diff":
-            if data.get("diff"):
-                current["diffs"].append(data["diff"])
+            diff = data.get("diff")
+            if isinstance(diff, str) and diff:
+                current["diffs"].append(diff)
         elif kind != "retry":
             current["kinds"].add(kind)
 
@@ -321,6 +345,7 @@ class Heard:
         while True:
             try:
                 line = await stream.readuntil(b"\n")
+                self.at = time.monotonic()
             except asyncio.IncompleteReadError:
                 # The pipe's end; a line the child did not finish there is no event, and was never one to say.
                 break

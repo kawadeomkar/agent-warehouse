@@ -22,18 +22,19 @@ and every sentence says it quoted, as `quoted` quotes any word: a line's first w
 sentence, which only this module and check.py's `command` name.
 
 The values are a verb's as the parser gives them, or as its handler receives them: `default_vm`, which the habits add
-where a verb that takes several names was given none, is said by naming none, and a value that is off (None, a flag
-not given, a count of 0, an empty list) is not said. Each is held as the one check holds it, but for the rules between
-options (check.py's `formed`): of its option's kind, held by its pattern, not the placeholder the printer writes for
-it, and the verb's words as many as it takes. A value that is not raises Unwritten with the check's sentence, which
-never says the value, and so does a word that starts with -, which the parser would read as an option, and a value or
-a word that holds a character of Unicode's categories Cc, Cf, Cs, Zl or Zp, which a terminal would act on or not show as
-it is (a C1 control, a bidi override, a lone surrogate, a line separator). A rule between options is the run's to say,
-so a line may name a run that a rule refuses: deploy's question names the stage before its answer meets the rules. A
-value or a verb's words given as `PLACEHOLDER` are named by the name help gives them (words.py's `placeholder`): <name>,
-<name>... for several, and an option's value as <cores>, never quoted. Such a line is a form, which shows a command's
-shape (aw destroy <name>... --confirm <names>), and so is a line whose value of free text is masked (`refused`, below):
-a line offered as the command to run holds none, and the one check refuses a placeholder given back to aw.
+where a verb that takes several names was given none, is said by naming none, and a value that is off (None, a flag not
+given, a count of 0, an empty list) is not said. Each is held as the one check holds it, but for the rules between
+options (check.py's `formed`): of its option's kind, held by its pattern, not the placeholder the printer writes for it,
+holding no character of Unicode's categories Cc, Cf, Cs, Zl or Zp, which a terminal would act on or not show as it is (a
+C1 control, a bidi override, a lone surrogate, a line separator: `shown`, which the check holds every value to), and the
+verb's words as many as it takes. A value that is not raises Unwritten with the check's sentence, which never says the
+value, and so does a word that starts with -, which the parser would read as an option. A rule between options is the
+run's to say, so a line may name a run that a rule refuses: deploy's question names the stage before its answer meets
+the rules. A value or a verb's words given as `PLACEHOLDER` are named by the name help gives them (words.py's
+`placeholder`): <name>, <name>... for several, and an option's value as <cores>, never quoted. Such a line is a form,
+which shows a command's shape (aw destroy <name>... --confirm <names>), and so is a line whose value of free text is
+masked (`refused`, below): a line offered as the command to run holds none, and the one check refuses a placeholder
+given back to aw.
 
 A form writes its placeholders last: the verb's words, then each option in the table's order, whose value is a
 placeholder or is masked, after every part with a real value, the host's flag among them (aw host --remove <name>, aw
@@ -60,8 +61,9 @@ line reaches the host its own command does; None is Unwritten there, so no calle
 --host means "run against this host" take one: those, and settings, vault and init.
 
 `refused`, which every caller says: a line made from the values of a run that was refused, or that nothing has taken
-yet, prints each value of free text a person may paste a secret into by mistake, --set's and settings --value's, as
-its placeholder, so a secret pasted there is never said back. The table holds no option whose value is a secret.
+yet, prints each value of free text a person may paste a secret into by mistake as its placeholder, so a secret pasted
+there is never said back: --set's and settings --value's, and init --token-secret-file's and vault --file's, where the
+secret itself may be pasted in place of the file that holds it. The table holds no option whose value is a secret.
 
 The printer holds a line to the one check, and the check's sentences, and the rules', name their commands through the
 printer: each of the three imports the others as a module, never a name from one, so any of them may be imported first
@@ -87,10 +89,8 @@ STARTED_AS = "AGENT_WAREHOUSE_STARTED_AS"
 # What the habits add to a verb's values (lib/claude_vm/cli/habits.py), which a line says by its words alone: no names,
 # for the default VM or for every VM, as the verb takes none.
 HABITS_OWN = ("default_vm",)
-# The fields of the options whose value is free text a person may paste a secret into by mistake: --set, on every verb
-# that takes it, whose run layer refuses a secret's name there (D5), and settings --value, which refuses a secret's
-# value (D10). A line made from values no run has taken prints each as its placeholder.
-FREE_TEXT = ("set", "value")
+# §16.2
+FREE_TEXT = ("set", "value", "token_secret_file", "file")
 # The option a host's flag gives; and the verbs beside those whose row has the shared --host whose --host means "run
 # against this host", as host's does not (it says which host a run would reach, with --json).
 HOST = "host"
@@ -123,8 +123,9 @@ def own_fault(unwritten: Unwritten) -> str:
     return f"{unwritten} ({OWN_FAULT})"
 
 
-def _shown(text: str) -> bool:
-    """Whether a terminal shows text as it is: no character of UNSHOWN's categories."""
+def shown(text: str) -> bool:
+    """Whether a terminal shows text as it is: no character of UNSHOWN's categories. The one check holds every value
+    to it (check.py), so a value it takes is one a line can say."""
     return all(unicodedata.category(character) not in UNSHOWN for character in text)
 
 
@@ -139,7 +140,7 @@ def started_as(said: str | None) -> None:
     """Make the program every line starts with what the launcher said: aw where aw on PATH is this launcher, else what
     the person typed to start it; aw where it said nothing, or a word no line could print as it is."""
     global _program
-    _program = said if said and _shown(said) and not said.startswith("-") else PROGRAM
+    _program = said if said and shown(said) and not said.startswith("-") else PROGRAM
 
 
 def program() -> str:
@@ -167,13 +168,6 @@ def _off(option: Option | None, value: object) -> bool:
     return option.kind == "repeatable" and value == []
 
 
-def _unshown(verb: str, option: Option) -> str:
-    return (
-        f"error: {checks.command(verb)} {checks.spelled(option)} takes no value with a character a terminal does not"
-        " show as it is, so no line says it"
-    )
-
-
 def _option(verb: str, option: Option, value: object, masked: bool) -> list[tuple[str, bool]]:
     """The words that give option its value, each with whether a shell must have it quoted, held by the one check
     before: a value as --long value, or --long=value where it starts with - or is empty; masked or a placeholder, the
@@ -190,9 +184,8 @@ def _option(verb: str, option: Option, value: object, masked: bool) -> list[tupl
         if item is PLACEHOLDER or masked:
             words += [(spelled, False), (placeholder(option), False)]
         elif not isinstance(item, str):
-            raise Unwritten(checks.formed(verb, {option.field: value}) or _unshown(verb, option))
-        elif not _shown(item):
-            raise Unwritten(_unshown(verb, option))
+            held = checks.formed(verb, {option.field: value})
+            raise Unwritten(held or f"error: {checks.command(verb)} {checks.spelled(option)} takes no such value")
         elif item == "" or item.startswith("-"):
             words.append((f"{spelled}={item}", True))
         else:
@@ -305,11 +298,6 @@ def _verb_words(verb: str, row: Verb, typed: object) -> list[tuple[str, bool]]:
     given = [typed] if isinstance(typed, str) else list(typed) if isinstance(typed, list) else []
     if any(word.startswith("-") for word in given):
         raise Unwritten(f"error: {checks.command(verb)} takes no {words.name} that starts with -")
-    if not all(_shown(word) for word in given):
-        raise Unwritten(
-            f"error: {checks.command(verb)} takes no {words.name} with a character a terminal does not show as it is,"
-            " so no line says it"
-        )
     return [(word, True) for word in given]
 
 
@@ -340,8 +328,19 @@ def line(
     """argv's line as one string a person pastes into a POSIX shell or zsh: each word a shell would read otherwise
     quoted (`quoted`), the program among them, a value given as --long=value quoted after its =, and a placeholder as it
     is."""
+    return _joined(_words(verb, values, host_flag, before, refused))
+
+
+def as_aw(named: Line) -> str:
+    """The line said writes for named, aw its first word however the program was started: the words an agent types in
+    any project, which a permission rule matches (§16.4)."""
+    words = _words(named.verb, named.values, named.host_flag, None, True)
+    return _joined([(PROGRAM, True), *words[1:]])
+
+
+def _joined(words: list[tuple[str, bool]]) -> str:
     out = []
-    for word, quote in _words(verb, values, host_flag, before, refused):
+    for word, quote in words:
         if not quote:
             out.append(word)
         elif word.startswith("-") and "=" in word:
@@ -352,7 +351,7 @@ def line(
     return " ".join(out)
 
 
-class _Fields(dict):
+class _Fields(dict[str, object]):
     """A sentence's fields, each filled when the sentence names it: a Line with the line printed for it, refused, since
     a sentence's lines are made from the values of a refused run or from none; the program with the program, quoted
     as a line's first word is; anything else as given."""

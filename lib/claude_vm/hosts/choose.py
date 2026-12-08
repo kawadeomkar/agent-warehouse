@@ -5,14 +5,35 @@ person. Writes nothing."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
+from typing import Protocol
 
 from .model import SHARED_HOSTS, Choice, Host, HostList, HostRow, Note, Refused, Request, Where
 
-if TYPE_CHECKING:
-    # The layout is the caller's, and named here only for the annotations: so the new engine, whose fleet/hosts.py
-    # takes these rules over a layout of its own, loads neither today's layout nor the vault reader it imports.
-    from .layout import Layout
+
+class Layout(Protocol):
+    """What these rules read of a checkout's hosts: today's hosts/layout.py's Layout has it, and so has the new
+    engine's fleet/hosts.py's, which takes these rules over a layout of its own and loads neither today's layout nor
+    the vault reader it imports."""
+
+    @property
+    def hosts_rel(self) -> str: ...
+
+    def first(self) -> Host | None: ...
+
+    def folders(self) -> list[str]: ...
+
+    def every(self) -> list[Host]: ...
+
+    def many(self) -> bool: ...
+
+    def current_name(self) -> str: ...
+
+    def named(self, name: str, why: str, lenient: bool = False) -> Host: ...
+
+    def defaults(self) -> Mapping[str, object]: ...
+
+    def origins(self, names: list[str]) -> dict[str, str]: ...
 
 
 # The runs that write a VM's alias, as a warning names them: today's recipes, where a layout names none of its own (the
@@ -123,7 +144,7 @@ def listing(layout: Layout, asked: Where | None = None) -> HostList:
     """Every host from its files alone, no vault opened: what just host shows, and its --json, with ``asked``, the run
     a caller asked about."""
     try:
-        every = layout.every()
+        every: list[Host] = layout.every()
         current = pick(layout) if every else None
     except Refused as refused:
         try:

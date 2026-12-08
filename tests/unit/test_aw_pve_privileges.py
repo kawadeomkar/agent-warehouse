@@ -49,6 +49,7 @@ VE9 = {
     "VM.Config.CPU",
     "VM.Config.Cloudinit",
     "VM.Config.Disk",
+    "VM.Config.HWType",
     "VM.Config.Memory",
     "VM.Config.Network",
     "VM.Config.Options",
@@ -63,7 +64,9 @@ PRIVILEGE = re.compile(rf"\b(?:{GROUPS})\.[A-Z][A-Za-z]*(?:\.[A-Z][A-Za-z]*)*")
 # The privilege names the fake's code says outside today's whole role (ROLE), each as often as it does: today's
 # answers to today's tokens, as the fake gave them at main (2e9f42d6) - privileges() and the agent's 403 for the
 # noagent token, the listings' filters, a storage's disks - with GET /pools' Pool.Audit (card A4) and a node's status's
-# Sys.Audit with its 403 (card B2). What a call needs of a made token is the table's, never a name added here.
+# Sys.Audit with its 403 (card B2). What a call needs of a made token is the table's, never a name added here, but
+# for the checks Proxmox makes on a call the engine never sends, which the fake answers as the host did
+# (DECLARED_AUDIT: card A21; POOLS_LISTED: card E14).
 TODAYS = Counter(
     {
         "Datastore.AllocateSpace": 1,
@@ -77,6 +80,8 @@ TODAYS = Counter(
     }
 )
 PLACEHOLDERS = {"node", "vmid", "upid", "storage", "bridge", "pool"}
+# Either privilege Proxmox takes for a command of the guest agent (qemu-server's register_command, any => 1).
+GUEST_AGENT = ("VM.GuestAgent.Audit", "VM.GuestAgent.Unrestricted")
 
 
 def _names(path: Path, skipped: tuple[str, ...] = ()) -> Counter:
@@ -129,9 +134,10 @@ def test_the_table_imports_nothing_outside_the_standard_library() -> None:
 
 
 def test_the_fake_and_the_harness_hold_no_privilege_name_of_their_own() -> None:
-    """The fake reads the table and keeps none: outside today's whole role, its code names only what it named for
-    today's tokens; and the harness names none, the engine's role being made from the table."""
-    assert _names(FAKES / "fake_pve_api.py", ("ROLE",)) == TODAYS
+    """The fake reads the table and keeps none: outside today's whole role and Proxmox's declared checks, its code
+    names only what it named for today's tokens; and the harness names none, the engine's role being made from the
+    table."""
+    assert _names(FAKES / "fake_pve_api.py", ("ROLE", "DECLARED_AUDIT", "POOLS_LISTED")) == TODAYS
     assert _names(REPO / "tests" / "unit" / "harness.py") == Counter()
     assert "from claude_vm.pve import privileges" in (FAKES / "fake_pve_api.py").read_text()
 
@@ -174,9 +180,13 @@ def test_every_row_is_one_call_s_privilege_on_a_kind_or_none_at_all() -> None:
 
 
 def test_a_configuration_s_write_covers_each_key_it_sends_once_and_only_its_rows_carry_keys() -> None:
-    """Proxmox checks a configuration's write key by key (qemu-server's check_vm_modify_config_perm): each row of the
-    write covers the keys of one group, no key is covered twice, and no other call's rows carry keys."""
-    written = [call for call in CALLS if call.name == "write_config"]
+    """Proxmox checks a configuration's write first for any VM.Config.* on the VM (experiment 6, least/ro: CONFIG_ANY,
+    in the order its refusal names them), by the write's one row of no keys, then key by key (qemu-server's
+    check_vm_modify_config_perm): each other row of the write covers the keys of one group, no key is covered twice,
+    and no other call's rows carry keys."""
+    first, *written = [call for call in CALLS if call.name == "write_config"]
+    assert (first.privileges, first.kinds, first.keys) == (privileges.CONFIG_ANY, ("vm",), ())
+    assert len(privileges.CONFIG_ANY) == 8 and all(name.startswith("VM.Config.") for name in privileges.CONFIG_ANY)
     assert written and all(call.keys for call in written)
     assert all(not call.keys for call in CALLS if call.name != "write_config")
     covered = [key for call in written for key in call.keys]
@@ -213,11 +223,18 @@ def test_a_request_is_its_call_s_rows_each_with_the_acl_path_its_own_path_names(
         ("VM.Clone", ("vm",), ("/vms/9000",)),
         ("VM.Allocate", ("pool", "new"), (None, None)),
         ("Datastore.AllocateSpace", ("storage",), (None,)),
+        ("SDN.Use", ("bridge",), (None,)),
     ]
     (status,) = for_request("GET", "/nodes/pve/status")
     assert status[1] == ("/nodes/pve",)
-    (disks,) = for_request("GET", "/nodes/pve/storage/local-lvm/content")
-    assert (disks[0].privileges, disks[1]) == (("Datastore.Audit", "Datastore.AllocateSpace"), ("/storage/local-lvm",))
+    # A storage's disks: Datastore.Audit on the storage its path names, each disk listed by VM.Config.Disk on its VM.
+    disks = for_request("GET", "/nodes/pve/storage/local-lvm/content")
+    assert [(call.privileges, call.kinds, at) for call, at in disks] == [
+        (("Datastore.Audit",), ("storage",), ("/storage/local-lvm",)),
+        (("VM.Config.Disk",), ("vm",), (None,)),
+    ]
+    # The pool read by its poolid needs nothing (experiment 6, least/d-Pool.Audit).
+    assert [(call.privilege, at) for call, at in for_request("GET", "/pools")] == [(None, ())]
     # A listing's rows name no path: each entry is held to them, any of a row's privileges letting it through.
     listed = for_request("GET", "/cluster/resources")
     assert {call.on for call, _ in listed} == {"vm", "storage", "pool", "node"} and {at for _, at in listed} == {
@@ -233,13 +250,14 @@ def test_a_request_is_its_call_s_rows_each_with_the_acl_path_its_own_path_names(
     # resize, on the VM and the storage its configuration names.
     write = for_request("PUT", "/nodes/pve/qemu/9010/config")
     assert [call.privileges for call, _ in write] == [
+        privileges.CONFIG_ANY,
         ("VM.Config.Options",),
         ("VM.Config.Cloudinit",),
         ("VM.Config.Cloudinit", "VM.Config.Network"),
         ("VM.Config.CPU",),
         ("VM.Config.Memory",),
     ]
-    assert {at for _, at in write} == {("/vms/9010",)} and all(call.keys for call, _ in write)
+    assert {at for _, at in write} == {("/vms/9010",)} and all(call.keys for call, _ in write[1:])
     resize = for_request("PUT", "/nodes/pve/qemu/9010/resize")
     assert [(call.privilege, at) for call, at in resize] == [
         ("VM.Config.Disk", ("/vms/9010",)),
@@ -252,7 +270,10 @@ def test_a_request_is_its_call_s_rows_each_with_the_acl_path_its_own_path_names(
         ("POST", "/nodes/pve/qemu/9010/template", "VM.Allocate"),
         ("DELETE", "/nodes/pve/qemu/9010", "VM.Allocate"),
         # What a VM's guest agent reports of its network cards, for its address.
-        ("GET", "/nodes/pve/qemu/9010/agent/network-get-interfaces", "VM.GuestAgent.Audit"),
+        ("GET", "/nodes/pve/qemu/9010/agent/network-get-interfaces", GUEST_AGENT),
+        # What a running VM's guest agent reports of its system and its file systems, which status shows.
+        ("GET", "/nodes/pve/qemu/9010/agent/get-osinfo", GUEST_AGENT),
+        ("GET", "/nodes/pve/qemu/9010/agent/get-fsinfo", GUEST_AGENT),
     ]:
         assert [(call.privilege, at) for call, at in for_request(method, path)] == [(privilege, ("/vms/9010",))], path
 
@@ -260,7 +281,7 @@ def test_a_request_is_its_call_s_rows_each_with_the_acl_path_its_own_path_names(
 @pytest.mark.parametrize(
     ("method", "path"),
     [
-        ("GET", "/nodes/pve/qemu/9010/agent/get-osinfo"),
+        ("GET", "/nodes/pve/qemu/9010/agent/get-host-name"),
         ("POST", "/nodes/pve/qemu/9010/agent/ping"),
         ("POST", "/nodes/pve/qemu/9010/status/reboot"),
         ("DELETE", "/nodes/pve/qemu/9010/config"),
@@ -278,6 +299,33 @@ def test_a_request_is_its_call_s_rows_each_with_the_acl_path_its_own_path_names(
 )
 def test_a_call_no_row_names_has_none(method: str, path: str) -> None:
     assert for_request(method, path) == ()
+
+
+def test_every_read_status_makes_of_a_fleet_s_vms_is_a_row_and_its_agent_s_are_read_s_on_the_vm() -> None:
+    """status reads, of each VM it lists, its configuration and its agent's network cards, and of each running one its
+    guest agent's report of its system and its file systems (status/engine.py's second wave), each by the engine's
+    token: every one is a call with its rows, the agent's three VM.GuestAgent.Audit or VM.GuestAgent.Unrestricted on the
+    VM, as Proxmox checks them (qemu-server's PVE/API2/Qemu/Agent.pm), of which the role on the pool holds the first. A
+    read with no row is refused by the fake's enforcement and fails the test that sent it at its fleet's end (experiment
+    X63, card B37)."""
+    from claude_vm.status import engine
+
+    vms = [
+        {"name": "alpha", "node": "pve", "vmid": 9010, "status": "running"},
+        {"name": "gamma", "node": "pve", "vmid": 9012, "status": "stopped"},
+    ]
+    storages = [{"node": "pve", "storage": "local-lvm"}]
+    items = engine._second_wave(vms, {"node": "pve", "vmid": 9000}, storages, {"alpha", "gamma"})
+    sent = {"/" + item["path"].split("?")[0] for item in items if not item.get("skip")}
+    assert [path for path in sorted(sent) if not for_request("GET", path)] == []
+    agent = sorted(path for path in sent if "/agent/" in path)
+    assert agent == [
+        f"/nodes/pve/qemu/9010/agent/{call}" for call in ("get-fsinfo", "get-osinfo", "network-get-interfaces")
+    ]
+    for path in agent[:2]:
+        rows = [(call.name, call.privileges, call.kinds, at) for call, at in for_request("GET", path)]
+        assert rows == [("read", GUEST_AGENT, ("vm",), ("/vms/9010",))], path
+    assert "VM.GuestAgent.Audit" in needed("pool") and "VM.GuestAgent.Unrestricted" not in needed("pool")
 
 
 def test_needed_is_what_the_rows_check_on_a_kind_and_on_a_pool_what_its_members_take_from_it() -> None:

@@ -14,9 +14,11 @@ The context (`Context`) is one machine's in one run: the run's job, the machine'
 events name it by (its identity), the settings (each name's value, the run's resolved ones), the environment every
 child is started with, and the cancel flag (the run's `cancelled`, an object whose `is_set()` says the run is
 stopping). `run(command, ...)` is the SSH runner's one bounded call on the machine, as its account or, with `as_root`,
-through the machine's sudo by its path under `sudo -n` (`become_exe`, the stand-in's by name in a test): where sudo
-wants a password, the call fails, since a VM the product makes has a passwordless sudo and no secret follows a step's
-command. `emit(kind, text, **data)` is one event of the run about the machine.
+through the machine's sudo by its path (`become_exe`, the stand-in's by name in a test) as guest/remote.py's
+`run_as_root` runs it: `sudo -n`, and where sudo wants a password, the run's `password` (remote.Password, the vault's
+vm_password) on standard input alone to `sudo -S -p ''`, and the step's input only once the shell sudo ran has read
+the call's word; where none is held, sudo did not take it, or the shell ran nothing, the call fails.
+`emit(kind, text, **data)` is one event of the run about the machine.
 
 `run_steps(ctx, steps)` runs a machine's steps in their order: for each, unless the run is stopping, a `step` event
 begins it, its probe reads the state and its apply brings the machine to its settings, and a `step` event ends it,
@@ -40,10 +42,12 @@ from __future__ import annotations
 import dataclasses
 import re
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from claude_vm.guest import remote
+from claude_vm.schema.printer import said
 from claude_vm.schema.rules import CONFIGURE_ROLES
+from claude_vm.schema.words import Line
 from claude_vm.secret import struck_all
 from claude_vm.ssh import runner
 
@@ -78,17 +82,27 @@ class Cancelled(Protocol):
     def is_set(self) -> bool: ...
 
 
-class Step(Protocol):
-    """A step of layer 2: see the module's docstring."""
+class Step[S](Protocol):
+    """A step of layer 2, S its probe's state: see the module's docstring."""
 
     name: str
     part: str
 
-    async def probe(self, ctx: Context) -> object: ...
+    async def probe(self, ctx: Context) -> S: ...
 
-    async def apply(self, ctx: Context, state: object) -> bool: ...
+    async def apply(self, ctx: Context, state: S) -> bool: ...
 
-    def difference(self, state: object) -> Difference | None: ...
+    def difference(self, state: S) -> Difference | None: ...
+
+
+# §16.10
+type AnyStep = Step[Any]
+
+
+def held[S](one: Step[S]) -> AnyStep:
+    """one, for a list of steps: a step whose probe returns a state its own apply or difference does not take fails
+    the type check here."""
+    return one
 
 
 @dataclasses.dataclass(frozen=True)
@@ -104,6 +118,7 @@ class Context:
     cancelled: Cancelled
     stage: str | None = None
     become_exe: str = remote.SUDO
+    password: remote.Password | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.target, runner.Target) or self.target.identity is None:
@@ -114,6 +129,8 @@ class Context:
             raise runner.Refused("a step's settings are each name's value, keyed by the name")
         if not callable(getattr(self.cancelled, "is_set", None)):
             raise runner.Refused("a step's cancel flag says whether the run is stopping (is_set)")
+        if self.password is not None and not isinstance(self.password, remote.Password):
+            raise runner.Refused("a step's sudo password is the run's Password (remote.Password), or None")
 
     def emit(self, kind: str, text: str, **data: object) -> None:
         """One event of the run about this machine."""
@@ -127,25 +144,38 @@ class Context:
             raise runner.Refused("a step's command is a list of words")
         if not as_root:
             return words
-        return [remote.ENV, remote.LOCALE, self.become_exe, "-n", "-H", "--", *words]
+        return remote.root_command(words, self.become_exe)
 
     async def run(
         self, command: Sequence[str], *, as_root: bool = False, limits: runner.Limits, stdin: runner.Input = b""
     ) -> runner.Result:
         """command run once on the machine through the SSH runner, under limits, stdin its standard input (a Secret's
-        value read by the runner alone): see command. Failed where sudo wants a password, which a step never sends."""
-        result = await runner.run(self.job, self.target, self.command(command, as_root), stdin, limits, dict(self.env))
-        if as_root and isinstance(result, runner.Done) and result.status != 0 and _wants_a_password(result.said):
-            raise Failed(
-                f"sudo on the machine asks {self.target.account} for a password, and a step sends none: a VM this"
-                " engine makes has a passwordless sudo"
-            )
-        return result
+        value read by the runner alone): see command, and with as_root, remote.run_as_root under the run's password.
+        Failed where it did not run."""
+        words = self.command(command)
+        if not as_root:
+            return await runner.run(self.job, self.target, words, stdin, limits, dict(self.env))
+        env, password = dict(self.env), self.password
+        found = await remote.run_as_root(
+            self.job, self.target, words, stdin, limits, env, password=password, become_exe=self.become_exe
+        )
+        if not isinstance(found, remote.NotRun):
+            return found
+        raise Failed(not_run(found, self.target.account, password))
 
 
-def _wants_a_password(said: str) -> bool:
-    """Whether sudo refused under -n for want of a password, in sudo's words or sudo-rs's."""
-    return any(remote.WANTS_A_PASSWORD.fullmatch(line.strip()) for line in said.splitlines())
+def not_run(found: remote.NotRun, account: str, password: remote.Password | None) -> str:
+    """Why a command as root on the machine did not run (remote.run_as_root's NotRun), in a sentence: the shell sudo
+    ran was not given its word, sudo did not take account's password, or it asks one and none is held."""
+    if not found.sudo:
+        return f"nothing ran as root on the machine: {found.said}"
+    if password is not None and password.refused:
+        return f"sudo on the machine did not take {account}'s password, the vault's vm_password: {found.said}"
+    return said(
+        "sudo on the machine asks {account} for a password, and the fleet's vault holds no vm_password to give it:"
+        " {vault} puts it",
+        {"account": account, "vault": Line("vault", {"name": "vm_password"})},
+    )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -164,7 +194,7 @@ class Checked:
 VERDICTS = ("would change", "would not change", "would apply", "not evaluated")
 
 
-async def check_steps(ctx: Context, steps: Sequence[Step]) -> tuple[Checked, ...]:
+async def check_steps(ctx: Context, steps: Sequence[AnyStep]) -> tuple[Checked, ...]:
     """steps answered on ctx's machine from their probes and differences, none applied: see the module's docstring."""
     made = []
     for step in _held(steps):
@@ -197,7 +227,7 @@ class Ran:
     why: str = ""
 
 
-def _held(steps: object) -> tuple[Step, ...]:
+def _held(steps: object) -> tuple[AnyStep, ...]:
     """steps as run_steps takes them: a sequence of steps, each named as a step is and of a part of a configure, no
     name twice."""
     if isinstance(steps, (str, bytes)) or not isinstance(steps, Sequence):
@@ -215,14 +245,14 @@ def _held(steps: object) -> tuple[Step, ...]:
     return tuple(steps)
 
 
-def _event(ctx: Context, step: Step, **data: object) -> None:
+def _event(ctx: Context, step: AnyStep, **data: object) -> None:
     extra: dict[str, object] = {"part": step.part, **data}
     if ctx.stage is not None:
         extra["stage"] = ctx.stage
     ctx.emit("step", step.name, **extra)
 
 
-async def run_steps(ctx: Context, steps: Sequence[Step]) -> Ran:
+async def run_steps(ctx: Context, steps: Sequence[AnyStep]) -> Ran:
     """steps run on ctx's machine in their order, each probed and applied, the first that fails stopping the machine:
     see the module's docstring."""
     held = _held(steps)

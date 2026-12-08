@@ -32,24 +32,25 @@ moves to the identity, each in its place. From then on the stand-in names nothin
 that names it is refused, and so is a join of a stand-in joined already, of a key that is no stand-in or none this run
 is making, and to an identity the run has named before; each before anything is written or heard.
 
-Standard library only; the jobs folder is made as every folder of the fleet's is (fleet/files.py), and `store`
-replaces the record whole under a lock on its folder, so two writers (the run, and a `cancel` recording a stop) lose
-neither change. Only `create` writes a record from nothing, and only it writes the job's ID, its pid and its start. A
-change reads the record strictly: where it is gone (the job dropped) or is no record, the change is refused with
-`Gone`, and any other error of the read is raised as itself, never said as a job that is gone. `drop` unlinks the
-record under the same lock, so a writer either lands its change before the drop or is refused after it, and says what
-it could not remove. A reader is never refused: from the record's unlink on, `state` says there is no such job (None),
-as `find` and `listed` pass over it.
+Standard library only; the jobs folder is made as every folder of the fleet's is (fleet/files.py, imported by `create`
+and a change alone, so that a reader of a job, the agents' server among them, loads nothing of fleet/), and `store`
+replaces the record whole under its short lock (runs/locks.py's `short`, imported by a change alone), so two writers
+(the run, and a `cancel` recording a stop) lose neither change. Only `create` writes a record from nothing, and only it
+writes the job's ID, its pid and its start. A change reads the record strictly: where it is gone (the job dropped) or is
+no record, the change is refused with `Gone`, and any other error of the read is raised as itself, never said as a job
+that is gone. `drop` unlinks the record under the same lock, so a writer either lands its change before the drop or is
+refused after it, and says what it could not remove. A reader is never refused: from the record's unlink on, `state`
+says there is no such job (None), as `find` and `listed` pass over it.
 """
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import fcntl
 import json
 import os
 import re
-import secrets
 import shutil
 import stat
 import time
@@ -58,7 +59,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from claude_vm import store
-from claude_vm.fleet import files, paths
 from claude_vm.schema import patterns
 from claude_vm.secret import Secret, struck_all
 from claude_vm.text import plain_text
@@ -78,6 +78,15 @@ STAND_IN = re.compile(r"making:[0-9a-f]{16}")
 # The outcomes a run or a machine ends with, written; and every state a reader tells, derived. `declined`: the person's
 # answer ended it (runs/attached.py's Context.decline), never a failure.
 OUTCOMES = ("succeeded", "failed", "cancelled", "declined")
+# §16.8
+LOST = (
+    "Job {id} is lost: its run ended without saying how, and nothing is left to stop; its machines may have been"
+    " changed after it was lost."
+)
+LOST_LISTED = (
+    "A job that reads lost ended without saying how, and its machines may have been changed after it was lost: its log"
+    " says how far it went."
+)
 STATES = ("running", "cancelling", *OUTCOMES, "lost")
 # What started a run: a terminal, `--detach`, or an MCP server, named by that server's own ID.
 STARTERS = ("terminal", "detach", "mcp")
@@ -100,7 +109,9 @@ FIELDS = (
     "stop",  # a stop asked for, {"by": who, "at": when}, or None
     "directory",  # the run's short-lived directory
     "log",  # the run's plain-text log
+    "unlogged",  # §16.8
     "waiting",  # what it waits for, {"machine", "text", "since", ...}, or None
+    "cloning",  # §16.8
     "next",  # NEXT STEPS: [{"machine", "matter", "line"}], a line removed once nothing is left
     "machine_outcomes",  # each machine's end: {machine: {"outcome", "stage", "why"}}
     "outcome",  # the run's outcome, at its end
@@ -111,13 +122,9 @@ FIELDS = (
 
 # What only `create` writes: the job's ID, and the run's process and start, which a person reads and `cancel` signals.
 CREATED = ("id", "pid", "started")
+OWN_WRITER = ("cloning",)  # §16.8
 
-# The jobs this process made, by their folder's real path, each with the descriptor that holds its lock: only the
-# process that made a job emits its events or drops it, and `state` reads its own job from what it holds, a shortcut
-# that saves a probe. A probe would read the same: closing a second descriptor of a lock file does not let the first's
-# lock go, since a flock belongs to its open file description, as experiment 40 measured on Linux, on NFSv3 and
-# NFSv4.2 as on a local disk (macOS's half is not measured yet).
-_HELD: dict[str, int] = {}
+_HELD: dict[str, int] = {}  # §16.8
 
 
 class Gone(LookupError):
@@ -138,6 +145,12 @@ class Event:
 
 
 Listener = Callable[[Event], None]
+Record = dict[str, object]
+
+
+def a_stop(by: str) -> dict[str, object]:
+    """A stop for the record's `stop`: who asked it, and when by the computer's clock."""
+    return {"by": by, "at": time.time()}
 
 
 def _plain(value: object) -> object:
@@ -160,6 +173,16 @@ def _plain(value: object) -> object:
     raise TypeError(f"a job's record holds JSON's values, not a {type(value).__name__}")
 
 
+def as_mapping(value: object) -> dict[object, object]:
+    """value, a field of a record read, where it is a mapping; else {}."""
+    return value if isinstance(value, dict) else {}
+
+
+def as_list(value: object) -> list[object]:
+    """value, a field of a record read, where it is a list; else []."""
+    return value if isinstance(value, list) else []
+
+
 def _key(folder: Path) -> str:
     return os.path.realpath(folder)
 
@@ -168,9 +191,16 @@ def _is_id(name: object) -> bool:
     return isinstance(name, str) and patterns.full("job_id", name)
 
 
+def _word(value: object) -> bool:
+    """Whether value is one plain word: a str of no white space, made plain as it is."""
+    return isinstance(value, str) and value.split() == [value] and plain_text(value) == value
+
+
 def stand_in() -> str:
     """A new stand-in key, for a machine a run is about to make: the key its events name until a `join` event joins it
     to the identity its clone gives it. Its first event carries the name a person chose (`name=`)."""
+    import secrets
+
     return f"making:{secrets.token_hex(8)}"
 
 
@@ -195,6 +225,7 @@ class Job:
         self._named: set[str] = set()
         # Every machine an end of this run's has named, by the key it named it by.
         self._ended: set[str] = set()
+        self._apart: set[str] = set()
         # The run's redaction list: every secret the run opened, struck from every event it emits.
         self._redacted: list[Secret] = []
 
@@ -217,7 +248,7 @@ class Job:
         """The descriptor holding this job's lock, where this process made the job; else None."""
         return _HELD.get(_key(self.folder))
 
-    def _load(self) -> dict:
+    def _load(self) -> Record:
         """The record as it is on disk, read strictly: FileNotFoundError or NotADirectoryError where there is none
         (not yet written, or the job dropped), ValueError where what is there is no record (it does not parse, is not a
         mapping, is nested past what Python's parser takes, or is a directory), and any other error of the read as
@@ -233,7 +264,7 @@ class Job:
             raise ValueError(f"job {self.id}'s record is not a mapping")
         return record
 
-    def read(self) -> dict:
+    def read(self) -> Record:
         """The record as it is on disk; {} where there is none (not yet written, or the job dropped) or it cannot be
         read: a reader is never refused."""
         try:
@@ -241,17 +272,25 @@ class Job:
         except (OSError, ValueError):
             return {}
 
-    def _change(self, change: Callable[[dict], dict], *, first: bool = False) -> dict:
-        """The record read, changed and replaced whole, under the lock on its folder: of two writers, neither loses
+    def _short(self) -> contextlib.AbstractContextManager[None]:
+        """The record's short lock, in the locks/ beside the jobs folder."""
+        from claude_vm.runs import locks
+
+        return locks.short(self.folder.parent.parent, self.record)
+
+    def _change(self, change: Callable[[Record], Record], *, first: bool = False) -> Record:
+        """The record read, changed and replaced whole, under its short lock: of two writers, neither loses
         the other's change. Only `create` writes a record from nothing (`first`). Any other change reads it strictly:
         where it is gone, or is no record, `Gone` is raised and nothing is written, so a writer that comes after a
         drop's unlink, which takes the same lock, lands no `job.json` in a folder being removed; any other error of the
         read (a descriptor limit, a disk's error, NFS's ESTALE) is raised as itself, never said as a job that is
         gone."""
+        from claude_vm.fleet import paths
+
         try:
-            with store.locked(self.record):
+            with self._short():
                 if first:
-                    record = {}
+                    record: Record = {}
                 else:
                     try:
                         record = self._load()
@@ -267,13 +306,16 @@ class Job:
             raise Gone(f"job {self.id} has no folder: it was dropped") from None
         return record
 
-    def update(self, **fields: object) -> dict:
+    def update(self, **fields: object) -> Record:
         """fields written into the record, and the record as written. Every string is made plain, and a Secret is
-        refused before anything is written; the fields `create` alone writes are refused; a job whose record is gone
-        or is no record raises `Gone`, and any other error reading it is raised as itself."""
+        refused before anything is written; the fields `create` alone writes, or one method alone (OWN_WRITER), are
+        refused; a job whose record is gone or is no record raises `Gone`, any other error reading it as itself."""
         fixed = sorted(name for name in fields if name in CREATED)
         if fixed:
             raise ValueError(f"a job's {', '.join(fixed)} is written by create alone, never changed")
+        own = sorted(name for name in fields if name in OWN_WRITER)
+        if own:
+            raise ValueError(f"a job's {', '.join(own)} is written by Job.{own[0]} alone, never by update")
         unknown = sorted(name for name in fields if name not in FIELDS)
         if unknown:
             raise ValueError(f"a job's record has no field {', '.join(unknown)} that may be written")
@@ -281,17 +323,64 @@ class Job:
         assert isinstance(given, dict)
         return self._change(lambda record: {**record, **given})
 
+    def cloning(self, name: str, *, vmid: int, node: str, source: int, upid: str = "") -> Record:
+        """The clone of the VM name, of source onto vmid on node, written into this run's record before it is sent, and
+        its UPID once its call answers ("" before), under `cloning`, the time of its first write kept (`at`); the record
+        as written. Only the run that made the job writes it; a value of no clone's form is refused, nothing written."""
+        if self._held_here() is None:
+            raise RuntimeError(f"job {self.id} is not this process's: only the run that made a job records its clones")
+        if not all(_word(each) for each in (name, node)):
+            raise ValueError("a clone is recorded by the VM's name, on its node, each one plain word")
+        if not all(isinstance(each, int) and not isinstance(each, bool) and each >= 100 for each in (vmid, source)):
+            raise ValueError("a clone's VMID and its source's are each a whole number of 100 or more")
+        if upid != "" and not _word(upid):
+            raise ValueError("a clone's UPID is one plain word, or empty before its call answers")
+
+        def change(record: Record) -> Record:
+            kept = record.get("cloning")
+            entries = dict(kept) if isinstance(kept, dict) else {}
+            before = entries.get(name)
+            same = isinstance(before, dict) and before.get("vmid") == vmid and before.get("node") == node
+            at = before.get("at") if same and isinstance(before, dict) else time.time()
+            entries[name] = {"vmid": vmid, "node": node, "source": source, "upid": upid, "at": at}
+            return {**record, "cloning": entries}
+
+        return self._change(change)
+
+    def uncloned(self, name: str, vmid: int) -> Record:
+        """The clone of the VM name taken out of this run's record (`cloning`) where it names vmid, as one Proxmox
+        refused, so that nothing was sent; the record as written. Only the run that made the job writes it."""
+        if self._held_here() is None:
+            raise RuntimeError(f"job {self.id} is not this process's: only the run that made a job records its clones")
+
+        def change(record: Record) -> Record:
+            kept = record.get("cloning")
+            entries = dict(kept) if isinstance(kept, dict) else {}
+            before = entries.get(name)
+            if isinstance(before, dict) and before.get("vmid") == vmid:
+                del entries[name]
+            return {**record, "cloning": entries}
+
+        return self._change(change)
+
     def unended(self) -> list[str]:
-        """The machines this run's events gave a stage that no end of its has named, by the key their events name them
-        by now (a stand-in joined, by its identity), in the order of their first stage: what the run's end at once
-        leaves without an end of its own (runs/attached.py)."""
-        return [machine for machine in self._stages if machine not in self._ended]
+        """The machines this run's events gave a stage that no end of its has named since it began, by the key their
+        events name them by now (a stand-in joined, by its identity), and whose end the record does not hold, in the
+        order of their first stage: what the run's end at once leaves without an end of its own (runs/attached.py)."""
+        outcomes = self.read().get("machine_outcomes")
+        kept = outcomes if isinstance(outcomes, dict) else {}
+        return [machine for machine in self._stages if machine not in self._ended and machine not in kept]
 
     def listen(self, listener: Listener) -> None:
         """listener is handed every event this job's run emits from now on, after those registered before it."""
         if self._held_here() is None:
             raise RuntimeError(f"job {self.id} is not this process's: only the run that made a job hears its events")
         self._listeners.append(listener)
+
+    def apart(self, machine: str) -> None:
+        """machine is none of the run's (a golden template's build VM): from now on each event that names it is the
+        run's own, of no machine."""
+        self._apart.add(machine)
 
     def redact(self, *secrets: Secret) -> None:
         """Each of secrets added to the run's redaction list, once: struck from every event this job's run emits from
@@ -320,10 +409,11 @@ class Job:
         return value
 
     def emit(self, kind: str, machine: str | None, text: str, **data: object) -> Event:
-        """One event of this run: checked, made plain, kept in the record where its kind is one an agent or `logs`
-        reads (`waiting`, `next`, an `end`, a `join`, and the first event of a machine not yet made), then handed to
-        each listener in order, every secret of the run's redaction list struck from its text and its data, each
-        listener hearing it whatever one before it raised, and the first error raised after the last. Refused
+        """One event of this run: checked, made plain, handed to each listener in order, then kept in the record
+        where its kind is one an agent or `logs` reads (`waiting`, `next`, an `end`, a `join`, and the first event of a
+        machine not yet made) whatever a listener raised, every secret of the run's redaction list struck from its text
+        and its data, and the first error of a listener raised once the record keeps it (from the write's own, where
+        that fails). Refused
         before anything is written or heard: a kind not in KINDS, a Secret anywhere in
         it, an end with no outcome, a machine not yet made first named with no name, an event that names a stand-in
         joined already, and a join the module refuses."""
@@ -338,6 +428,8 @@ class Job:
             raise TypeError(f"an event's machine is a str or None, not a {type(machine).__name__}")
         if not isinstance(text, str):
             raise TypeError(f"an event's text is a str, not a {type(text).__name__}")
+        if machine in self._apart:
+            machine = None
         carried = self._struck(_plain(self._struck(data)))
         assert isinstance(carried, dict)
         about = plain_text(machine) if machine is not None else None
@@ -345,36 +437,50 @@ class Job:
         assert isinstance(said, str)
         event = Event(time.time(), kind, about, said, carried)
         change = self._recorded(event)
-        if change is not None:
-            self._change(change)
-        if kind == "join":
-            assert event.machine is not None
-            del self._making[event.text]
-            self._joined[event.text] = event.machine
-            if event.text in self._stages:
-                self._stages[event.machine] = self._stages.pop(event.text)
-        elif is_stand_in(event.machine) and event.machine not in self._making:
-            assert event.machine is not None
-            self._making[event.machine] = str(event.data["name"])
-        if event.machine is not None:
-            self._named.add(event.machine)
-        if kind == "stage" and event.machine is not None:
-            self._stages[event.machine] = event.text
-        if kind == "end" and event.machine is not None:
-            self._ended.add(event.machine)
         # Every listener hears it, whatever one before it raised: the first error is raised once the last has heard.
         failed: BaseException | None = None
-        for listener in self._listeners:
-            try:
-                listener(event)
-            except BaseException as error:
-                if failed is None:
-                    failed = error
+        try:
+            for listener in self._listeners:
+                try:
+                    listener(event)
+                except BaseException as error:
+                    if failed is None:
+                        failed = error
+        finally:
+            if change is not None:
+                try:
+                    self._change(change)  # §16.8
+                except BaseException as error:
+                    if failed is None:
+                        raise
+                    raise failed from error
+            self._noted(event)
         if failed is not None:
             raise failed
         return event
 
-    def _recorded(self, event: Event) -> Callable[[dict], dict] | None:
+    def _noted(self, event: Event) -> None:
+        """What this run remembers of event, once the record keeps what it keeps of it."""
+        machine = event.machine
+        if event.kind == "join":
+            assert machine is not None
+            del self._making[event.text]
+            self._joined[event.text] = machine
+            if event.text in self._stages:
+                self._stages[machine] = self._stages.pop(event.text)
+        elif is_stand_in(machine) and machine not in self._making:
+            assert machine is not None
+            self._making[machine] = str(event.data["name"])
+        if machine is not None:
+            self._named.add(machine)
+        if event.kind == "stage" and machine is not None:
+            self._stages[machine] = event.text
+            if "outcome" not in event.data:
+                self._ended.discard(machine)
+        if event.kind == "end" and machine is not None:
+            self._ended.add(machine)
+
+    def _recorded(self, event: Event) -> Callable[[Record], Record] | None:
         """How event changes the record, checked before anything is written; None where the record keeps nothing of
         it. A machine not yet made is named first by an event that says its name, which the record's `making` takes;
         a stand-in joined already names nothing."""
@@ -397,13 +503,13 @@ class Job:
 
         stand, named = machine, name
 
-        def making(record: dict) -> dict:
-            made = {**record, "making": {**(record.get("making") or {}), stand: named}}
+        def making(record: Record) -> Record:
+            made = {**record, "making": {**as_mapping(record.get("making")), stand: named}}
             return change(made) if change is not None else made
 
         return making
 
-    def _join(self, event: Event) -> Callable[[dict], dict]:
+    def _join(self, event: Event) -> Callable[[Record], Record]:
         """How a join changes the record, checked before anything is written: the identity (its machine) joins
         `machines`, the stand-in (its text) leaves `making`, its name is kept under the identity in `names`, and what
         the record keeps under the stand-in, its outcome, its NEXT STEPS lines and the run's wait (a section's too), is
@@ -426,21 +532,21 @@ class Job:
         def moved(key: object) -> object:
             return identity if key == stand else key
 
-        def joined(record: dict) -> dict:
-            making = {key: name for key, name in (record.get("making") or {}).items() if key != stand}
-            outcomes = record.get("machine_outcomes") or {}
+        def joined(record: Record) -> Record:
+            making = {key: name for key, name in as_mapping(record.get("making")).items() if key != stand}
+            outcomes = as_mapping(record.get("machine_outcomes"))
             steps = [
                 {**step, "machine": identity} if isinstance(step, dict) and step.get("machine") == stand else step
-                for step in record.get("next") or []
+                for step in as_list(record.get("next"))
             ]
             waiting = record.get("waiting")
             if isinstance(waiting, dict) and waiting.get("machine") == stand:
                 waiting = {**waiting, "machine": identity}
             return {
                 **record,
-                "machines": [*(record.get("machines") or []), identity],
+                "machines": [*as_list(record.get("machines")), identity],
                 "making": making,
-                "names": {**(record.get("names") or {}), identity: name},
+                "names": {**as_mapping(record.get("names")), identity: name},
                 "machine_outcomes": {moved(key): ended for key, ended in outcomes.items()},
                 "next": steps,
                 "waiting": waiting,
@@ -448,10 +554,19 @@ class Job:
 
         return joined
 
-    def _kept(self, event: Event) -> Callable[[dict], dict] | None:
-        """How an event of a kind the record keeps changes it (`waiting`, `next`, an `end`), checked before anything
-        is written; None for a kind the record keeps nothing of."""
+    def _kept(self, event: Event) -> Callable[[Record], Record] | None:
+        """How an event of a kind the record keeps changes it (`waiting`, `next`, an `end`, and a stage begun by a
+        machine that had ended, which takes that end back), checked before anything is written; None for a kind the
+        record keeps nothing of."""
         machine, text, data = event.machine, event.text, dict(event.data)
+        if event.kind == "stage" and machine in self._ended and "outcome" not in data:
+            begun = machine
+
+            def again(record: Record) -> Record:
+                outcomes = as_mapping(record.get("machine_outcomes"))
+                return {**record, "machine_outcomes": {key: kept for key, kept in outcomes.items() if key != begun}}
+
+            return again
         if event.kind == "waiting":
             if text:
                 waiting = {**data, "machine": machine, "text": text, "since": event.time}
@@ -463,7 +578,7 @@ class Job:
                 return lambda record: {**record, "waiting": None}
             mine = (data["section"], machine)
 
-            def cleared(record: dict) -> dict:
+            def cleared(record: Record) -> Record:
                 found = record.get("waiting")
                 if isinstance(found, dict) and (found.get("section"), found.get("machine")) == mine:
                     return {**record, "waiting": None}
@@ -475,9 +590,10 @@ class Job:
             if not isinstance(matter, str) or not matter:
                 raise ValueError("a NEXT STEPS line names its matter: emit('next', machine, line, matter=...)")
 
-            def next_steps(record: dict) -> dict:
-                steps, found = [], False
-                for step in record.get("next") or []:
+            def next_steps(record: Record) -> Record:
+                steps: list[object] = []
+                found = False
+                for step in as_list(record.get("next")):
                     if isinstance(step, dict) and (step.get("machine"), step.get("matter")) == (machine, matter):
                         found = True
                         if text:
@@ -497,8 +613,11 @@ class Job:
                 stage = data.get("stage", self._stages.get(machine))
                 ended = {"outcome": outcome, "stage": stage, "why": text}
 
-                def machine_end(record: dict) -> dict:
-                    return {**record, "machine_outcomes": {**(record.get("machine_outcomes") or {}), machine: ended}}
+                def machine_end(record: Record) -> Record:
+                    return {
+                        **record,
+                        "machine_outcomes": {**as_mapping(record.get("machine_outcomes")), machine: ended},
+                    }
 
                 return machine_end
             status = data.get("exit")
@@ -516,7 +635,7 @@ class Job:
 
 
 def create(
-    jobs_dir: str | os.PathLike,
+    jobs_dir: str | os.PathLike[str],
     verb: str,
     command: str,
     host: str | None,
@@ -533,6 +652,10 @@ def create(
     name a person chose for each of machines, by its identity, which the record's `names` keeps beside the joins', so
     that `logs` and an agent say a machine by its name; a name for no machine given is refused. Every value is checked
     before anything is made."""
+    import secrets
+
+    from claude_vm.fleet import files, paths
+
     if not isinstance(verb, str) or not verb:
         raise ValueError("a job names its verb")
     if not isinstance(command, str):
@@ -562,7 +685,7 @@ def create(
         not isinstance(server, str) or server.split() != [server] or plain_text(server) != server
     ):
         raise ValueError("an MCP server's ID is one plain word")
-    record = {
+    fields: Record = {
         "id": "",
         "verb": verb,
         "command": command,
@@ -581,10 +704,11 @@ def create(
         "directory": None,
         "log": None,
         "waiting": None,
+        "cloning": {},
         "next": [],
         "machine_outcomes": {},
     }
-    record = _plain(record)
+    record = _plain(fields)
     assert isinstance(record, dict)
     jobs = files.folder(jobs_dir)
     for _ in range(8):
@@ -628,12 +752,12 @@ def locks_held() -> dict[int, str]:
 
 
 def lock_held(job: Job) -> bool:
-    """Whether the job's lock is held, which is whether its run's process lives: by this process where it made the job
-    (a shortcut: a probe would find the same), else as a shared lock tried without waiting finds it, let go at once
-    where it was taken. A lock file that is gone (FileNotFoundError, NotADirectoryError: the job dropped) is free; any
-    other error opening or trying it is raised as itself, never read as a free lock: a descriptor limit, a folder's
-    mode or a disk's error says nothing of the run. What a stop waits on: `state` reads a written outcome whatever the
-    lock, so it cannot tell a run that has written its end from one that has ended."""
+    """Whether the job's lock is held, which is whether its run's process lives: by this process where it made the job,
+    from what it holds and never by a probe of its own lock, else as a shared lock tried without waiting finds it, let
+    go at once where it was taken. A lock file that is gone (FileNotFoundError, NotADirectoryError: the job dropped) is
+    free; any other error opening or trying it is raised as itself, never read as a free lock: a descriptor limit, a
+    folder's mode or a disk's error says nothing of the run. What a stop waits on: `state` reads a written outcome
+    whatever the lock, so it cannot tell a run that has written its end from one that has ended."""
     if job._held_here() is not None:
         return True
     try:
@@ -660,28 +784,31 @@ def state(job: Job) -> str | None:
     cannot be read is read as {}, as `read` reads it."""
     held = lock_held(job)
     try:
-        record = job._load()
+        record: Record = job._load()
     except (FileNotFoundError, NotADirectoryError):
         return None
     except (OSError, ValueError):
         record = {}
-    if record.get("outcome") in OUTCOMES:
-        return record["outcome"]
+    outcome = record.get("outcome")
+    if isinstance(outcome, str) and outcome in OUTCOMES:
+        return outcome
     if held:
         return "cancelling" if record.get("stop") else "running"
     return "lost"
 
 
-def find(jobs_dir: str | os.PathLike, job_id: str) -> Job | None:
+def find(jobs_dir: str | os.PathLike[str], job_id: str) -> Job | None:
     """The job of that ID, which is sixteen hex digits and nothing else; None where there is none, or its record is
-    not written yet. Read strictly, as pathlib did before Python 3.14: no record is a record that is not there (no
-    such file, a folder that is no directory, a loop of links) or is no file; any other error of the look (a folder
-    whose mode forbids it, a disk's error) is raised as itself, never said as no such job, where Python 3.14's
-    Path.is_file() takes every error for no file."""
+    not written yet (no such file, a folder that is no directory, a loop of links, no file). Any other error of the
+    look (a folder whose mode forbids it, a disk's error, which Python 3.14's Path.is_file() would take for no file) is
+    raised as itself, never said as no such job; so is a job's folder that is a link, which is never followed."""
     if not _is_id(job_id):
         return None
     job = Job(Path(jobs_dir) / job_id)
     try:
+        if stat.S_ISLNK(os.lstat(job.folder).st_mode):
+            said = plain_text(str(job.folder))
+            raise OSError(f"{said} is a link, which is never followed: no job is read through it")
         found = os.stat(job.record)
     except (FileNotFoundError, NotADirectoryError):
         return None
@@ -692,11 +819,11 @@ def find(jobs_dir: str | os.PathLike, job_id: str) -> Job | None:
     return job if stat.S_ISREG(found.st_mode) else None
 
 
-def listed(jobs_dir: str | os.PathLike) -> list[Job]:
-    """Every job, newest first. A folder with no record, not yet written or being dropped, is passed over, and a job
-    that vanishes while it is read is never an error."""
+def listed(jobs_dir: str | os.PathLike[str]) -> list[Job]:
+    """Every job, newest first. A folder with no record, not yet written or being dropped, or that is a link, is
+    passed over, and a job that vanishes while it is read is never an error."""
     try:
-        names = [entry.name for entry in os.scandir(jobs_dir)]
+        names = [entry.name for entry in os.scandir(jobs_dir) if not entry.is_symlink()]
     except OSError:
         return []
     found = []
@@ -734,7 +861,7 @@ def drop(job: Job) -> str | None:
         )
     kept: OSError | None = None
     try:
-        with store.locked(job.record):
+        with job._short():
             job.record.unlink()
     except FileNotFoundError:
         pass

@@ -72,8 +72,8 @@ CONNECTION = "ansible_"
 NAME = re.compile(r"[a-z][a-z0-9_]*")
 # The names no play's variable takes, but those that begin CONNECTION, which are refused for that: the name the
 # inventory gives the machine a person chose (layer1.py's NAME_VARIABLE, which this module cannot import, since layer1
-# imports it); every magic variable ansible-core 2.21.6 gives a host, a play and a role's task (Host.get_magic_vars and
-# VariableManager.get_vars), hostvars among them, which it gives every play; and every name its get_reserved_names()
+# imports it); every magic variable the locked ansible-core gives a host, a play and a role's task (Host.get_magic_vars
+# and VariableManager.get_vars), hostvars among them, which it gives every play; and every name its get_reserved_names()
 # returns, the keywords of a play, a role, a block and a task, and the globals of its templates. Held equal to the
 # locked ansible-core's by tests/unit/test_aw_variables.py, so that a release that adds one fails there.
 FIXED = frozenset(
@@ -360,7 +360,7 @@ def _content(document: Mapping[str, object], *, secrets: Iterable[Secret], names
 
 
 def write(
-    path: str | os.PathLike, document: Mapping[str, object], *, secrets: Iterable[Secret], names: Iterable[str]
+    path: str | os.PathLike[str], document: Mapping[str, object], *, secrets: Iterable[Secret], names: Iterable[str]
 ) -> Path:
     """document written to path as the play's variables file, every string wrapped and each rule above held, its names
     among names, the names the play takes, at MODE, whole: a file of its own beside path, then put in its place, so that
@@ -417,7 +417,7 @@ def _nesting(content: str) -> None:
             opened -= 1
 
 
-def held(path: str | os.PathLike, names: Iterable[str]) -> Path:
+def held(path: str | os.PathLike[str], names: Iterable[str]) -> Path:
     """path, a variables file held to what `write` makes: JSON, a mapping of the names the play takes (names), none
     the connection's, every string wrapped, and nothing else `write` refuses. Refused, before any child reads it, with
     what is wrong and never a value of it."""

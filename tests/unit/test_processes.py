@@ -9,6 +9,7 @@ idle for good - 46 of them after a suite that hung (2026-10-27). A kill must fin
 from __future__ import annotations
 
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -16,7 +17,7 @@ import time
 from pathlib import Path
 
 import pytest
-from harness import ANSIBLE_PLAYBOOK, REPO, _default_signals, _end, _env, _inventory, _processes
+from harness import ANSIBLE_PLAYBOOK, REPO, _default_signals, _end, _env, _inventory, _processes, pytest_command
 
 processes = _processes()
 
@@ -40,6 +41,33 @@ WAITS = """- hosts: all
       ansible.builtin.pause:
         seconds: 120
 """
+
+# macOS's ps -E, stood in for where Linux's /proc gives the environments: each process's command, then its environment
+# as at its exec, word after word and unquoted; every other call of ps is the real one's.
+MACOS_PS = """import os, subprocess, sys
+real, args = {real!r}, sys.argv[1:]
+if not any(arg.startswith("-") and "E" in arg for arg in args):
+    os.execv(real, [real, *args])
+shown = subprocess.run([real, "-axww", "-o", "pid=,args="], capture_output=True, text=True, errors="replace").stdout
+for line in shown.splitlines():
+    pid = line.split(None, 1)[0]
+    try:
+        with open(f"/proc/{{pid}}/environ", "rb") as environ:
+            words = [word.decode(errors="replace") for word in environ.read().split(bytes(1)) if word]
+    except OSError:
+        words = []
+    print(" ".join([line.rstrip(), *words]))
+"""
+
+
+def macos_ps(folder: Path) -> Path:
+    """folder, holding a ps that answers -E as macOS's does (MACOS_PS), to put first on PATH: proc.carrying's macOS
+    road, held on Linux."""
+    folder.mkdir(parents=True, exist_ok=True)
+    script = folder / "ps"
+    script.write_text(f"#!{sys.executable} -I\n" + MACOS_PS.format(real=shutil.which("ps")))
+    script.chmod(0o755)
+    return folder
 
 
 def _alive(pid: int) -> bool:
@@ -201,6 +229,34 @@ def test_a_remembered_pid_is_signalled_only_while_the_process_of_that_start_is_a
         bystander.wait()
 
 
+@pytest.mark.parametrize("road", ["/proc", "ps -E"])
+def test_carrying_finds_a_mark_as_each_system_shows_it_a_whole_word_each_with_its_start(tmp_path, monkeypatch, road):
+    # Review 262's finding 1 and 265's 6: a decoy whose value or name holds the mark's text is never taken for it.
+    if not os.path.isfile(processes.ENVIRON.format(pid="self")):
+        pytest.skip("the stand-in ps reads Linux's /proc; here the real ps -E is the road the layer-1 case takes")
+    name, value = "AGENT_WAREHOUSE_LAYER1", os.urandom(8).hex()
+    if road == "ps -E":
+        monkeypatch.setattr(processes, "ENVIRON", str(tmp_path / "none" / "{pid}"))
+        monkeypatch.setenv("PATH", f"{macos_ps(tmp_path / 'bin')}{os.pathsep}{os.environ['PATH']}")
+    sleeping = [sys.executable, "-c", "import time; time.sleep(120)"]
+    given = ({name: value}, {name: value + "0"}, {"X" + name: value})
+    started = [subprocess.Popen(sleeping, env={**os.environ, **each}) for each in given]
+    try:
+        found = processes.carrying(name, value)
+        table = processes._table()
+        assert found == {started[0].pid: table[started[0].pid][1]}, found
+    finally:
+        for each in started:
+            each.kill()
+            each.wait()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="macOS's ps takes -E")
+def test_carrying_says_none_where_no_proc_and_no_ps_shows_an_environment(tmp_path, monkeypatch):
+    monkeypatch.setattr(processes, "ENVIRON", str(tmp_path / "none" / "{pid}"))
+    assert processes.carrying("AGENT_WAREHOUSE_LAYER1", "0") is None
+
+
 def test_what_a_root_long_gone_left_is_ended_by_its_starts_and_never_by_its_pid(tmp_path):
     # An MCP job's stop ends its tree 30 s after the SIGINT, by when the run may have ended and its pid be another
     # process's: only what was remembered, each still the process of its start, is ended - the orphaned grandchild, and
@@ -266,6 +322,26 @@ def test_a_table_that_cannot_be_read_is_said_and_the_group_still_ended(tmp_path,
     _until(lambda: not _alive(grandchild), "the grandchild gone")
 
 
+# A process with no child of its own reads the tree under it: the ps that read the table is the one process it could
+# list, and never does; the table holds every other process, this one's parent among them.
+OWN_TABLE = (
+    "import json, os, sys\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "from claude_vm import proc\n"
+    "found = [proc.descendants(os.getpid()) for _ in range(20)]\n"
+    "table = proc._table()\n"
+    "print(json.dumps({'found': found, 'parent': os.getppid() in table, 'own': os.getpid() in table}))\n"
+)
+
+
+def test_descendants_never_lists_the_ps_that_read_the_table(tmp_path):
+    # C16's trials found it under a run's own tree, which then ended by a pid another process might have had by then.
+    out = subprocess.run(
+        [sys.executable, "-I", "-c", OWN_TABLE, str(REPO / "lib")], capture_output=True, text=True, check=True
+    ).stdout
+    assert out.strip() == f'{{"found": {[[]] * 20}, "parent": true, "own": true}}', out
+
+
 def test_the_handler_raises_once_and_lets_a_second_signal_go(tmp_path):
     import interrupts
 
@@ -308,18 +384,7 @@ def test_a_pytest_process_ended_by_a_kill_or_a_hangup_ends_its_run_whole(tmp_pat
     env = dict(os.environ, PYTHONPATH=str(REPO / "tests" / "unit"))
     process = subprocess.Popen(
         [
-            sys.executable,
-            "-m",
-            "pytest",
-            "-p",
-            "no:cacheprovider",
-            "-c",
-            str(REPO / "pyproject.toml"),
-            "--rootdir",
-            str(REPO),
-            "--basetemp",
-            str(tmp_path / "basetemp"),
-            "-q",
+            *pytest_command(tmp_path, "-c", str(REPO / "pyproject.toml"), "--rootdir", str(REPO), "-q"),
             *(["-n", str(workers)] if workers else []),
             str(suite),
         ],

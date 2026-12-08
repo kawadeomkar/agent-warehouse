@@ -21,7 +21,7 @@ holds today's role.
   download changed on the machine between its download and its install is never run.
 - A second run of either method applies nothing; an exact version moves it; the difference names the release
   installed and the one wanted; a platform the release has no binary for is refused; and guest.states reports the
-  version installed, natively and by npm.
+  version installed.
 - npm, against a stand-in npm on the machine, as root through its sudo: installed once, a second run applying
   nothing, an exact version moving it, stable and latest never given to npm as a version; npm not answering, a sudo
   that wants a password and a version npm would read as another spec each a named failure, nothing installed.
@@ -497,29 +497,6 @@ def test_the_difference_names_the_release_installed_and_the_one_wanted(job, alph
     )
 
 
-def test_guest_states_reports_an_npm_install_and_its_version(job, alpha, vendor):
-    given = _status_settings(alpha)
-    settings = {**given, "claude": {**given["claude"], "method": "npm"}}
-
-    def claude() -> tuple[bool, str]:
-        records = asyncio.run(
-            states.read(
-                job, target(alpha), ["claude"], settings=settings, name="alpha", python="python3", env=dict(os.environ)
-            )
-        )
-        return records["claude"]["installed"], records["claude"]["version"]
-
-    _stand_in(alpha, "npm", NO_NPM)
-    assert claude() == (False, "")
-    _stand_in(alpha, "npm", NPM)
-    assert claude() == (False, "")
-    npm_next = {"claude_code_install_method": "npm", "claude_code_version": NEXT}
-    assert _install(job, alpha, vendor, **npm_next).outcome == "succeeded"
-    assert claude() == (True, NEXT)
-    # Read as the machine's user: status asks nothing of sudo for it.
-    assert [call["sudo"] for call in _npm_calls(alpha) if call["args"][:1] == ["ls"]][-1] is False
-
-
 def test_guest_states_reports_the_version_installed(job, alpha, vendor):
     vendor.release()
     assert _install(job, alpha, vendor).outcome == "succeeded"
@@ -588,7 +565,8 @@ def test_a_sudo_that_wants_a_password_is_a_named_failure_and_is_sent_none(tmp_pa
     engine_guard.first_on_path(ssh_stand_in(root, [made]))
     _stand_in(made, "npm", NPM)
     ran = _install(job, made, vendor, claude_code_install_method="npm")
-    assert ran.outcome == "failed" and "asks dev for a password, and a step sends none" in ran.why, ran
+    assert ran.outcome == "failed", ran
+    assert "asks dev for a password, and the fleet's vault holds no vm_password" in ran.why, ran
     assert [each["n"] for each in made.sudo_calls()] == [True] and _npm_calls(made) == []
 
 

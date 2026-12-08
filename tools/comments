@@ -16,6 +16,7 @@ import tokenize
 from pathlib import Path
 
 NEW = ("schema", "cli", "engine", "pve", "ssh", "vendors", "runs", "fleet", "guest", "control")
+NEW_FILES = ("secret.py", "tui/typed.py")
 TODAY = ("playbooks/", "roles/", "lib/", "filter_plugins/", "callback_plugins/", "inventory/", "tools/")
 EXEMPT = re.compile(r"(?:.*\.example|(?:.*/)?(?:defaults/main|vars/main|argument_specs)\.yml)\Z")
 COUNTS = "tests/unit/comments.json"
@@ -24,7 +25,7 @@ CAP = 5
 WORKAROUND = re.compile(r"\b(?:workaround|hack|for now|temporary|until|flaky|race|retry|sleep)\b", re.I)
 CODES = r"[A-Z]+[0-9]+(?:, ?[A-Z]+[0-9]+)*"
 DIRECTIVE = re.compile(
-    rf"(?:noqa: {CODES}|ruff: noqa: {CODES}|type: ignore\[[\w-]+(?:, ?[\w-]+)*\]|pragma: no cover"
+    rf"(?:noqa: {CODES}|ruff: noqa: {CODES}|(?:type|pyrefly): ignore\[[\w-]+(?:, ?[\w-]+)*\]|pragma: no cover"
     r"|fmt: (?:off|on|skip))\Z"
 )
 SECTION = re.compile(r"§(\d+(?:\.\d+)*)\Z")
@@ -59,7 +60,7 @@ def is_new(path: str) -> bool:
     """Whether a checkout's file, by its path from the top, is the new engine's."""
     parts = path.split("/")
     if parts[:2] == ["lib", "claude_vm"] and len(parts) > 2:
-        return parts[2] in NEW or parts[2] == "secret.py"
+        return parts[2] in NEW or "/".join(parts[2:]) in NEW_FILES
     return path.startswith("tools/aw") or path == "tools/comments"
 
 
@@ -131,7 +132,7 @@ def docstrings(tree: ast.Module) -> list[tuple[int, int]]:
     for node in ast.walk(tree):
         first = node.body[0] if isinstance(node, kinds) and node.body else None
         if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) and isinstance(first.value.value, str):
-            if first.end_lineno - first.lineno + 1 > CAP:
+            if (first.end_lineno or first.lineno) - first.lineno + 1 > CAP:
                 found.append((first.lineno, first.col_offset + 1))
     return found
 
@@ -170,7 +171,8 @@ def check(root: Path, paths: list[str], whole: bool) -> list[tuple[str, int, int
     counts_file = root / COUNTS
     allowed = json.loads(counts_file.read_text(encoding="utf-8")) if counts_file.is_file() else {}
     known = sections(root)
-    out, counted = [], {}
+    out: list[tuple[str, int, int, str]] = []
+    counted: dict[str, int] = {}
     for path in paths:
         try:
             text = (root / path).read_text(encoding="utf-8")

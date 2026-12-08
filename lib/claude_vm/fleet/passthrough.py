@@ -36,6 +36,7 @@ import functools
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
+from typing import Any
 
 from claude_vm import wiring
 from claude_vm.fleet import registry
@@ -128,6 +129,7 @@ LEFT_OUT = MappingProxyType(
         "proxmox_vm_tags": "is no setting: a VM is the fleet's by its pool and its record, never by a tag",
         "proxmox_vm_tags_1x": "is no setting: a VM is the fleet's by its pool and its record, never by a tag",
         "tailscale_enabled": "is set by the run from vpn, the setting that chooses the VPN",
+        "tailscale_oauth_client_id": SECRET,
         "tailscale_wanted": "is set by the run from vpn, the setting that chooses the VPN",
         "tailscale_off_setting": "is set by the run: the setting its messages name is vpn, which chooses the VPN",
         "proxmox_vm_template_name": "is chosen by the run: the template a VM is cloned from follows the template's"
@@ -176,7 +178,7 @@ class _Table:
     described: Mapping[str, str]
 
 
-def _entry_points(read: Mapping[str, object]) -> dict[str, str]:
+def _entry_points(read: Mapping[str, Mapping[str, Any] | None]) -> dict[str, str]:
     """Each option of a role's spec, as wiring.argument_specs read it, with the first entry point that lists it, main
     first, as wiring.specs merges them."""
     found: dict[str, str] = {}

@@ -33,7 +33,7 @@ from claude_vm.schema.words import BEFORE, FATES, VERBS, Fate, Option, Words, fa
 
 MODULE = "claude_vm.cli.mcp_backend"
 SOURCE = Path(mcp_backend.__file__)
-# The sixteen tools, by the verb each runs; None for the server's own reads of the state folder's jobs.
+# The fifteen tools, by the verb each runs; None for the server's own reads of the state folder's jobs.
 TOOLS = {
     "status": "status",
     "settings": "settings",
@@ -50,7 +50,6 @@ TOOLS = {
     "destroy": "destroy",
     "init": "init",
     "install": "install",
-    "release": "release",
 }
 # The verbs no tool runs.
 NO_TOOL = {"help", "vault", "mcp"}
@@ -58,7 +57,6 @@ NO_TOOL = {"help", "vault", "mcp"}
 # deletes, which its --confirm, given by the server, must name.
 NEEDS = {
     "code": {"name": "alpha"},
-    "release": {"name": "alpha"},
     "destroy": {"names": ["alpha"]},
     "cancel": {"job": "3f9a0c1e7b2d4a58"},
 }
@@ -149,7 +147,7 @@ def _unfated() -> list[str]:
 def test_the_tools_are_the_tables_and_the_servers_own_reads() -> None:
     listed = tools()
     assert {tool.name: tool.verb for tool in listed} == TOOLS
-    assert len(listed) == len(TOOLS) == 16
+    assert len(listed) == len(TOOLS) == 15
     assert mcp_backend.runs() == {tool: verb for tool, verb in TOOLS.items() if verb is not None}
     for tool in listed:
         assert tool.schema == schema(tool.name)
@@ -257,7 +255,7 @@ def test_each_word_a_tool_does_not_take_is_refused_before_any_child_starts(monke
             item = _items(tool).get(field) or next(option for option in BEFORE if option.field == field)
             _refusal(tool, {**NEEDS.get(tool, {}), field: _sample(item)})
             tried += 1
-    # --set and -v on each verb that takes them, the four of hosts, init's and install's, --adopt and the rest.
+    # --set and -v on each verb that takes them, the four of hosts, init's and install's, --take-over and the rest.
     assert tried >= 40, tried
     assert _refusal("deploy", {"set": ["vm_cores=4"]}).endswith(printer.said(words.SET_REFUSED))
     assert _refusal("logs", {"job": "1", "follow": True}).endswith(printer.said(words.FOLLOW_REFUSED))
@@ -268,6 +266,16 @@ def test_each_word_a_tool_does_not_take_is_refused_before_any_child_starts(monke
     for own in ("log", "jobs", "job", "vault", "nothing"):
         with pytest.raises(Refused):
             command(own, {})
+
+
+def test_no_tool_runs_or_takes_what_is_an_adopted_machine_s() -> None:
+    """H35: a machine that is not a Proxmox VM is 3.1's (O22): no tool releases one, none takes --adopt or --machines,
+    and no tool's description or property says adopt."""
+    made = tools()
+    assert [tool.name for tool in made if tool.name == "release" or tool.verb == "release"] == []
+    taken = {(tool.name, field) for tool in made for field in tool.schema["properties"]}
+    assert [pair for pair in taken if pair[1] in ("adopt", "machines")] == []
+    assert [tool.name for tool in made if re.search(r"(?i)adopt", f"{tool.description} {tool.schema}")] == []
 
 
 def test_a_value_with_a_space_is_one_word() -> None:
@@ -349,13 +357,13 @@ def test_a_call_is_held_by_the_one_check_before_the_printer() -> None:
         ("code", {"name": ["alpha", "beta"]}),
         ("settings_set", {"name": "editor", "value": "zed", "reset": True}),
         ("status", {"names": ["alpha"], "only": "nothing"}),
+        # A character a terminal does not show as it is, which no line could say: the check's too (X24 F3).
+        ("settings_set", {"name": "editor", "value": "a\u202eb"}),
     ):
         refusal = _refusal(tool, arguments)
         assert refusal.startswith("error: ") and printer.OWN_FAULT not in refusal, (tool, refusal)
         assert refusal == check.check(TOOLS[tool], {**arguments, **_fixed(tool)}), (tool, refusal)
-    # One the check takes and the printer will not write: a character a terminal does not show as it is.
-    refusal = _refusal("settings_set", {"name": "editor", "value": "a‮b"})
-    assert "a terminal does not show" in refusal and printer.OWN_FAULT not in refusal
+    assert "a terminal does not show" in refusal, refusal
 
 
 def _fixed(tool: str) -> dict[str, object]:
@@ -460,7 +468,7 @@ def test_no_fate_is_written_in_the_module() -> None:
     # The scan sees each road a fate of the module's own would take.
     planted = (
         "from claude_vm.schema.words import JSON, refused\n"
-        "LEFT = {'deploy': ('adopt',)}\n"
+        "LEFT = {'deploy': ('take_over',)}\n"
         "GIVEN = {'json': True}\n"
         "WHY = refused('a reason')\n"
         "from claude_vm.schema import words\n"

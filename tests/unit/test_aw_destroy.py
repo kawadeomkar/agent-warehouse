@@ -19,8 +19,8 @@ the disks deleted with the VM (destroy-unreferenced-disks, no purge) and the pro
 From tests/unit/test_destroy_live.py: the declined deletion said in today's words, and a VM Proxmox would not delete
 said not deleted while the other is. Its own: `aw destroy alpha --confirm=alpha` deleting the VM and its disks, the stop
 before; `--confirm` with a name that differs refused, naming it, in the command's own process too; the names typed under
-destroy_confirm: names; the refusal while destroy_save_sessions or destroy_release is on, before anything is sent; the
-refusal while a member of the pool cannot be read; a VM outside the pool refused, naming the pool; a stop that met
+destroy_confirm: names; the refusal while a member of the pool cannot be read; a VM outside the pool refused,
+naming the pool; a stop that met
 Proxmox's file lock sent once more; a VM owned again after its stop, whose configuration the stop changed, and held to
 the VM confirmed; and a Ctrl-C during the deletion, which finishes it and says so.
 """
@@ -42,7 +42,7 @@ from types import SimpleNamespace
 
 import pytest
 from aw_kit import aw_at_a_terminal, run_aw
-from fleet_fixture import whole_fleet
+from fleet_fixture import Template, whole_fleet
 from harness import ENGINE_POOL, ENGINE_TOKEN, ENGINE_USER, REPO, _pve, _pve_requests, _pve_vm, fake_fleet
 from pki import proxmox_pki
 
@@ -60,7 +60,7 @@ from claude_vm.schema.words import EXITS, VERBS
 DESTROY = REPO / "lib" / "claude_vm" / "engine" / "destroy.py"
 ALPHA, BETA, GAMMA = 9010, 9011, 9012
 TOKEN = f"{ENGINE_USER}!{ENGINE_TOKEN}"
-# The two settings whose work cards G13 and G14 build, off for a run of this card's.
+# The save and the release off: a run of the deletion alone (tests/unit/test_aw_release.py holds the release).
 OFF = ("--set", "destroy_save_sessions=false", "--set", "destroy_release=false")
 UNRECORDED = ("--set", "destroy_allow_unrecorded=true")
 FILE_LOCK = "can't lock file '/var/lock/qemu-server/lock-{vmid}.conf' - got timeout"
@@ -262,12 +262,23 @@ def _vm(fake: Fake, vmid: int, name: str, *, running: bool = False, pool: bool =
         _join(fake, vmid)
 
 
-def _fleet(home: Path, tmp_path: Path, pki: dict, directory_name: str = "fake"):
+# Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
+EACH_WORKER = {"worker_fleet"}
+
+
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    """The fleet whole_fleet copies for this module's tests on this worker: a folder of its own, empty until the first
+    test that asks makes the fleet there (fleet_fixture.Template)."""
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
+def _fleet(home: Path, tmp_path: Path, pki: dict, directory_name: str = "fake", *, template: Template):
     directory = tmp_path / directory_name
     directory.mkdir()
     for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"]), enforce=True):
         _pve(base, "PUT", "fake/agent-ready-after", polls=0)
-        made = whole_fleet(home, base, directory, pki)
+        made = whole_fleet(home, base, directory, pki, template=template)
         found = Fake(base, directory, home)
         for vmid, name in ((ALPHA, "alpha"), (BETA, "beta"), (GAMMA, "gamma")):
             _join(found, vmid)
@@ -276,10 +287,10 @@ def _fleet(home: Path, tmp_path: Path, pki: dict, directory_name: str = "fake"):
 
 
 @pytest.fixture
-def fake(home, tmp_path, pki):
+def fake(home, tmp_path, pki, worker_fleet):
     """A whole fleet against the fake: alpha and beta running and gamma stopped, each a member of the pool with a record
     of its own."""
-    for found, _ in _fleet(home, tmp_path, pki):
+    for found, _ in _fleet(home, tmp_path, pki, template=worker_fleet):
         yield found
 
 
@@ -328,21 +339,6 @@ def test_a_stopped_vm_is_deleted_with_no_stop(fake) -> None:
     _ok(fake.destroy("gamma", "--confirm=gamma"))
     assert [entry["method"] for entry in fake.writes()] == ["DELETE"]
     assert GAMMA not in fake.listed()
-
-
-@pytest.mark.parametrize(
-    "settings",
-    [(), ("--set", "destroy_save_sessions=false")],
-    ids=["both", "release"],
-)
-def test_while_destroy_release_is_on_the_run_is_refused_naming_its_card_and_nothing_is_sent(fake, settings) -> None:
-    sent = len(fake.calls())
-    ran = fake.destroy("alpha", "--confirm=alpha", settings=settings)
-    _ok(ran, EXITS["refused"])
-    for word in ("card G14", "and destroy_release is on", "nothing was deleted", "set destroy_release to false"):
-        assert word in _flat(ran.stderr), ran.stderr
-    assert "G13" not in ran.stderr and "destroy_save_sessions" not in ran.stderr
-    assert len(fake.calls()) == sent and ALPHA in fake.listed()
 
 
 def test_with_no_terminal_and_no_confirm_the_answer_is_no_said_as_the_person_s(fake) -> None:
@@ -448,6 +444,25 @@ def test_one_vm_of_two_failing_is_said_not_deleted_and_the_other_is_deleted(fake
     assert ALPHA not in fake.listed() and GAMMA in fake.listed()
 
 
+def test_a_vm_not_deleted_offers_its_own_line_as_asked_and_names_each_set_never_its_value(fake) -> None:
+    """The line a VM not deleted offers is its own as the run was asked, --confirm with its name alone, and each setting
+    the run's --set gave is named after it, machine_claims among them, never a value: run as printed once the cause is
+    gone, with those values, it deletes the VM (review 157, low 1)."""
+    _pve(fake.base, "PUT", f"nodes/pve/qemu/{GAMMA}/config", protection=1)
+    settings = (*OFF, "--set", "machine_claims=refuse")
+    ran = fake.destroy("alpha", "gamma", "--confirm=alpha,gamma", settings=settings)
+    _ok(ran, EXITS["failed"])
+    said = _said(ran)
+    printed = set(re.findall(r"so it is still there: run (aw destroy \S.*?) again once that is fixed\.", said))
+    assert printed == {"aw destroy gamma --confirm gamma"}, said
+    names = "destroy_save_sessions, destroy_release, machine_claims"
+    assert f"once that is fixed. Give that line its --set values again: {names}." in said, said
+    assert "=false" not in said and "=refuse" not in said, said
+    _pve(fake.base, "PUT", f"nodes/pve/qemu/{GAMMA}/config", protection=0)
+    _ok(fake.destroy(*printed.pop().split()[2:], settings=settings))
+    assert GAMMA not in fake.listed()
+
+
 def test_a_stop_proxmox_s_file_lock_refused_is_sent_once_more(fake) -> None:
     _pve(fake.base, "PUT", "fake/task-fail", type="qmstop", error=FILE_LOCK.format(vmid=ALPHA))
     _ok(fake.destroy("alpha", "--confirm=alpha"))
@@ -462,6 +477,29 @@ def test_a_stop_that_fails_otherwise_is_not_sent_again_and_nothing_is_deleted(fa
     assert "alpha: not deleted - its deletion failed (" in _said(ran) and "the node is busy" in _said(ran), _said(ran)
     assert len([entry for entry in fake.writes() if entry["path"].endswith("/status/stop")]) == 1
     assert fake.deletions() == [] and ALPHA in fake.listed()
+
+
+@pytest.mark.parametrize(
+    ("error", "said"),
+    [
+        (
+            "403 Permission check failed (/storage/local-lvm, Datastore.Allocate)",
+            "Datastore.Allocate on /storage/local-lvm",
+        ),
+        ("checksum mismatch (file change by other user?)", f"VM {GAMMA}'s configuration changed since it was read"),
+    ],
+    ids=["a 403", "a stale digest"],
+)
+def test_a_deletion_whose_task_ended_refused_is_said_failed_never_its_end_unread(fake, error, said) -> None:
+    """Review 186's medium 1: a deletion whose task ended with a 403's words (Denied) or a stale digest's
+    (DigestMismatch), refusals follow reads from a task's end (client.TASK_ENDED), ended: said failed with Proxmox's
+    refusal, never "its deletion's end could not be read", and the VM is kept."""
+    _pve(fake.base, "PUT", "fake/task-fail", type="qmdestroy", error=error)
+    ran = fake.destroy("gamma", "--confirm=gamma")
+    _ok(ran, EXITS["failed"])
+    told = _said(ran)
+    assert "gamma: not deleted - its deletion failed (" in told and said in told, told
+    assert "could not be read" not in told and GAMMA in fake.listed()
 
 
 def test_at_a_terminal_the_question_names_the_vms_and_anything_but_yes_deletes_nothing(fake) -> None:

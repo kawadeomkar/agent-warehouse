@@ -5,12 +5,14 @@ and a kill (docs/architecture/engine.md §16.8).
 
 - Ctrl-C, once: the run's `cancelled` and `stopping` are set, which a workflow checks between its steps and a blocking
   call in a thread is handed; the stop is recorded, so the job reads `cancelling`; the tree under this process is
-  remembered, each process with its start, before anything is signalled; each Ansible child's process group gets
-  SIGINT, but one started inside a shield, which gets it once that shield is done; and a line says the run is stopping.
-  A phase in `shield(reason)`, one that cannot be cancelled, is finished first, and the line says so. A question up
-  (`typed`) ends there: the first Ctrl-C at a prompt ends the run, never left waiting for an answer. Once the body has
-  ended and every child it started with it, what is left is ended at once; STOP_GRACE seconds after the Ctrl-C,
-  whatever still runs is ended, and the body with it. The record says `cancelled`, and the process exits 130.
+  remembered, each process with its start, before anything is signalled; each Ansible child's process group gets SIGINT,
+  but one started inside a shield, which gets it once that shield is done; and a line says the run is stopping and that
+  a step under way on a machine may still finish there. A phase in `shield(reason)`, one that cannot be cancelled, is
+  finished first, and the line says so. A question up (`typed`) ends there: the first Ctrl-C at a prompt ends the run,
+  never left waiting for an answer. Where an Ansible child ran at the Ctrl-C, once none lives and no shield is up, the
+  rest of the tree is ended; once the body has ended and every child it started with it, what is left is ended at once;
+  STOP_GRACE seconds after the Ctrl-C, whatever still runs is ended, and the body with it. The record says `cancelled`,
+  and the process exits 130.
 - Ctrl-C, twice: the tree is ended at once, from the signal's handler itself, so that a step stuck in the loop cannot
   hold it.
 - SIGHUP or SIGTERM, a closed window or a kill: the tree is ended with that signal, the record says `cancelled` with
@@ -30,6 +32,9 @@ and a kill (docs/architecture/engine.md §16.8).
   cancelled - but the process lives on to its end, the record says `failed` with the deadline as why, and it exits as
   a failed run does. A stop asked before it (a Ctrl-C's, a cancel's) has its grace cut short there instead, and stays
   the run's end.
+- Once the body said its work is done, by `Context.done`, the record says what that status is at a Ctrl-C, a SIGHUP
+  (which the process still dies of) and a detached run's limit alike; a SIGTERM or SIGQUIT is recorded as ever, but
+  for one after a SIGHUP, since the first signal from outside is the one the run takes.
 
 While the run lives, a child the terminal stopped for asking a question there (runs/children.py's asking: SIGTTIN or
 SIGTTOU, a passphrase, a host key to accept or a second factor asked by the `ssh` of a person's own ProxyJump, a
@@ -37,11 +42,11 @@ question of `git`'s or `sudo`'s; route.py's `ssh` too, in a group of its own) is
 its program, the leader of the group the terminal stopped, and, where that is `ssh`, what to do; and it is ended with
 what is under it: a run answers no question at the terminal, and a child stopped there would hold its step to the
 run's end. The step that waited on it sees it killed, its machine's failure. A program that made a process group of
-its own under one is not seen: it is no child of the run's for waitid to read, and the run reads no process table for
-it. Nothing the engine starts makes one, but a program of the person's own ssh configuration may (a ProxyCommand under
-GNU `timeout` without --foreground): its step then waits in silence until its own bound ends it, or a Ctrl-C does, and
-fails as a silence, not as a question. A child meant to outlive the run (children.outlive: the editor, a page's opener)
-is never ended: it is left out of every tree the ladder remembers and ends.
+its own under one is not seen: it is no child of the run's for children.stopped_by to read, and the run reads no
+process table for it. Nothing the engine starts makes one, but a program of the person's own ssh configuration may (a
+ProxyCommand under GNU `timeout` without --foreground): its step then waits in silence until its own bound ends it, or
+a Ctrl-C does, and fails as a silence, not as a question. A child meant to outlive the run (children.outlive: the
+editor, a page's opener) is never ended: it is left out of every tree the ladder remembers and ends.
 
 On every path but SIGKILL every child of the registry has ended or been ended before the loop closes, since asyncio
 kills an `ansible-playbook` it still holds when its loop closes and leaves the playbook's detached task workers running;
@@ -61,9 +66,10 @@ daemonises out of the tree, so no end here reaches it, where under a subreaper o
 connection.
 
 The tree is the process table's (claude_vm.proc), read with the interrupts held off, and only to end it: nothing here
-decides a job's state from it. No thread blocks a signal: a process forked from a thread starts with that thread's
-mask, which stays through exec, so a program a call in a thread starts (route.py's `ssh`, a vendor's tool) would never
-take a Ctrl-C, a hangup or a kill. A signal the kernel hands another thread still runs its handler in the run's thread,
+decides a job's state from it. No thread that starts a program blocks a signal (the live region's spinner, which starts
+none, holds the interrupts off, as claude_vm.proc says): a process forked from a thread starts with that thread's mask,
+which stays through exec, so a program a call in a thread starts (route.py's `ssh`, a vendor's tool) would never take a
+Ctrl-C, a hangup or a kill. A signal the kernel hands another thread still runs its handler in the run's thread,
 wherever that is; so while the table is read and what it leads to signalled, and while the run takes its outcome and
 writes its record, the handler only takes note, and each signal noted is handled as it came once that is done
 (`_held`): the hold is real whatever thread is alive, a body's own pool and asyncio's watcher on macOS among them. No
@@ -73,8 +79,10 @@ SIGTERM or SIGHUP is what the run dies of, as anywhere else. While the ladder ru
 stay off the person's terminal: an end Python drops (an Abandoned raised in a fork's hook) and the loop's reports of
 what the ladder ended or left (a task left pending, a callback a cut left half done), which the run's text log
 (runs/textlog.py) takes. An error of the ladder's own callbacks (a Ctrl-C's stop, the grace's end, the wake) is never
-one of them: each says its own, in a line of aw's own. Standard library only; asyncio, termios and claude_vm.proc are
-imported inside the functions that use them.
+one of them: each says its own, in a line of aw's own, and so does a tree the handler could not read or end. Standard
+library only; asyncio and termios are imported inside the functions that use them, and what the handler runs
+(claude_vm.proc and route.py) as the ladder is made, before its handler is set, never inside an import the handler
+interrupted.
 """
 
 from __future__ import annotations
@@ -82,21 +90,22 @@ from __future__ import annotations
 import contextlib
 import itertools
 import os
+import shutil
 import signal
 import sys
 import threading
-import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterator, Mapping, Set
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 from claude_vm.runs import children, rundir
 from claude_vm.runs import job as jobs
+from claude_vm.runs.whole import HOLD
 from claude_vm.schema import printer
-from claude_vm.schema.words import EXITS
-from claude_vm.text import plain_text
+from claude_vm.schema.words import EXITS, Line
+from claude_vm.text import one_line, plain_text
 from claude_vm.tui import live_region
 
 if TYPE_CHECKING:
@@ -119,8 +128,18 @@ THREADS = "aw-run"
 TYPED = 4096
 
 # The lines a Ctrl-C says, on standard error.
-STOPPING = "aw: stopping: what the run started has {grace} s to end, then it is ended; Ctrl-C again ends it now"
-FINISHING = "aw: stopping once {reason} is finished: Ctrl-C again ends it now"
+STOPPING = (
+    "stopping: what the run started has {grace} s to end, then it is ended, but a step under way on a machine may still"
+    " finish there; {again} again ends it now"
+)
+FINISHING = (
+    "stopping once {reason} is finished, but a step under way on a machine may still finish there; {again} again ends"
+    " it now"
+)
+# §16.8
+SAID = "aw: {said}"
+STOPPED_BY = "aw: stopped by {cancel} from {where}: {said}"
+AGAIN_AT_A_TERMINAL = "Ctrl-C"
 # What is said where the run's work did not end once it was cancelled, and is left as it is.
 LEFT = "aw: the run's work did not end within {settle} s of being stopped, and is left unfinished"
 # How often the run looks for a child the terminal has stopped, and what it says of one.
@@ -135,9 +154,11 @@ ASKED_BY_SSH = (
     ". Hold the key in an agent (ssh-add), give a ProxyJump of yours what it asks for in its own settings, or connect"
     " through it once by hand to accept its host key; then run it again"
 )
-# What a question is read from: a terminal or a pipe, which Linux's epoll can wait on. A regular file or /dev/null it
-# refuses, where macOS's kqueue would take either and the read end at once.
-UNASKABLE = "a question is read from a terminal or a pipe: descriptor {fd} is {what}, which nothing can be typed into"
+# What a question is read from: a terminal, a pipe or a socket, which Linux's epoll can wait on. A regular file or
+# /dev/null it refuses: macOS's kqueue refuses /dev/null, and would wait for good on a file read to its end.
+UNASKABLE = (
+    "a question is read from a terminal, a pipe or a socket: descriptor {fd} is {what}, which nothing can be typed into"
+)
 # What the ladder says where one of its own callbacks failed.
 OWN_ERROR = "aw: the run's own {what} failed: {error}"
 # Why a run ended as it did, in its record.
@@ -151,8 +172,14 @@ BY_LIMIT = "the deadline: run_detached_limit's {limit} came"
 LIMITED = "aw: the run's limit of {limit} (run_detached_limit) came: it is stopped"
 # Who stopped a run, in its record's stop.
 BY_TERMINAL = "terminal"
+BY_CANCEL = "cancel"
+# §16.8
+FROM_OUTSIDE = "ended by {signal} from outside (the session it was started in ended, or a kill)"
+# §16.8
+BY_A_CANCEL = {BY_CTRL_C: "stopped by {cancel}", BY_CTRL_C_TWICE: "stopped by {cancel}, then ended at once by a second"}
 
 Body = Callable[["Context"], Awaitable["int | None"]]
+_LENT: dict[object, tuple[int, list[Any] | None]] = {}
 
 
 class Abandoned(KeyboardInterrupt):
@@ -181,24 +208,31 @@ class _Threads(ThreadPoolExecutor):
         self._numbers = itertools.count(1)
         self._shut = False
 
-    def submit(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future:
-        future: Future = Future()
-        with self._guard:
-            if self._shut:
-                raise RuntimeError("cannot schedule new futures after shutdown")
-            thread = threading.Thread(
-                target=self._call, args=(future, fn, args, kwargs), name=f"{THREADS}-{next(self._numbers)}", daemon=True
-            )
-            self._calling.add(thread)
-        try:
-            thread.start()
-        except BaseException:
+    @override
+    def submit[**P, T](self, fn: Callable[P, T], /, *args: P.args, **kwargs: P.kwargs) -> Future[T]:
+        future: Future[T] = Future()
+        with HOLD:  # §16.8
             with self._guard:
-                self._calling.discard(thread)
-            raise
+                if self._shut:
+                    raise RuntimeError("cannot schedule new futures after shutdown")
+                thread = threading.Thread(
+                    target=self._call,
+                    args=(future, fn, args, kwargs),
+                    name=f"{THREADS}-{next(self._numbers)}",
+                    daemon=True,
+                )
+                self._calling.add(thread)
+            try:
+                thread.start()
+            except BaseException:
+                with self._guard:
+                    self._calling.discard(thread)
+                raise
         return future
 
-    def _call(self, future: Future, fn: Callable[..., Any], args: tuple, kwargs: dict) -> None:
+    def _call[T](
+        self, future: Future[T], fn: Callable[..., T], args: tuple[object, ...], kwargs: dict[str, object]
+    ) -> None:
         # A thread starts with its maker's mask, which a call made while the run's thread holds the interrupts off (its
         # close) would carry into every program it starts: none blocked, before anything of the call runs.
         signal.pthread_sigmask(signal.SIG_SETMASK, ())
@@ -219,6 +253,7 @@ class _Threads(ThreadPoolExecutor):
         with self._guard:
             return len(self._calling)
 
+    @override
     def shutdown(self, wait: bool = True, *, cancel_futures: bool = False) -> None:
         """No call is taken from now on; none still running is waited for, whatever wait says."""
         with self._guard:
@@ -235,7 +270,7 @@ class _Up:
 
 class Context:
     """What a verb's body is given: its job (for the SSH runner and children.start), `cancelled` and `stopping`,
-    `shield`, `typed`, `emit`, `decline`, the children the run still holds, and the run's directory."""
+    `shield`, `typed`, `emit`, `decline`, `done`, the children the run still holds, and the run's directory."""
 
     def __init__(self, job: jobs.Job, directory: Path | None, ladder: _Ladder) -> None:
         import asyncio
@@ -262,6 +297,14 @@ class Context:
             raise TypeError(f"a run declined says why in a str, not a {type(why).__name__}")
         self._ladder.declined = why
 
+    def done(self, status: int) -> None:
+        """The run's work is done, its exit status this one: a Ctrl-C from here on, once or twice, a SIGHUP or a
+        detached run's limit stops what the body still does, and the record says what status does. A SIGTERM or a
+        SIGQUIT is recorded as ever, but for one after a SIGHUP: the first signal from outside is the one taken."""
+        if isinstance(status, bool) or not isinstance(status, int):
+            raise TypeError(f"a run's work done gives its exit status, an int, not a {type(status).__name__}")
+        self._ladder.done = status
+
     def live(self, kind: str | None = None) -> list[children.Child]:
         """The children the run started that still run, of that kind or of every kind (runs/children.py)."""
         return children.live(self.job, kind)
@@ -287,11 +330,11 @@ class Context:
 
     async def typed(self, fd: int = 0, most: int = TYPED) -> bytes:
         """What the person types on fd, read on the loop, never in a thread: the bytes there once fd can be read - a
-        line in a terminal's cooked mode, a key in raw mode - or b"" at its end, where fd is a terminal or a pipe. Any
-        other descriptor - a regular file, /dev/null, as standard input is in a detached run or under `< file` - is
-        refused before anything waits, ValueError in a sentence of aw's own (UNASKABLE): Linux's epoll cannot wait on
-        it, and macOS's kqueue would end the read at once, so the two systems would differ. A question is up while it
-        waits: the first Ctrl-C ends the run there, as the owner's answer 4 says, the read raising
+        line in a terminal's cooked mode, a key in raw mode - or b"" at its end, where fd is a terminal, a pipe or a
+        socket. Any other descriptor - a regular file, /dev/null, as standard input is in a detached run or given a
+        file - is refused before anything waits, ValueError in a sentence of aw's own (UNASKABLE): Linux's epoll cannot
+        wait on it, and macOS's kqueue refuses /dev/null and would wait for good on a file read to its end. A question
+        is up while it waits: the first Ctrl-C ends the run there, as the owner's answer 4 says, the read raising
         asyncio.CancelledError and the run stopping, rather than waiting on for an answer. A prompt that reads the
         terminal raw, where Ctrl-C is a byte, sends this process SIGINT for it. Never begun once the run is stopping:
         asyncio.CancelledError. One question at a time on a descriptor: a second, while the first waits, is
@@ -366,7 +409,7 @@ def asked_line(program: str) -> str:
     return said + ASKED_BY_SSH if program == children.SSH else said
 
 
-def _terminal() -> tuple[int, list] | None:
+def _terminal() -> tuple[int, list[int | list[bytes | int]]] | None:
     """Standard input's terminal settings as the run found them, to put back at its end; None for no terminal, and for
     a run started in the background, where the settings are the shell's own of the moment, never the run's to put
     back."""
@@ -381,7 +424,7 @@ def _terminal() -> tuple[int, list] | None:
     return None
 
 
-def _put_back(found: tuple[int, list] | None, discard: bool) -> None:
+def _put_back(found: tuple[int, list[int | list[bytes | int]]] | None, discard: bool) -> None:
     """The terminal's settings as the run found them, the echo among them, after the run's last words: where anything
     changed them, drained (TCSADRAIN), so that the terminal has read those words first; and for a run a Ctrl-C or the
     ladder stopped (discard), flushed (TCSAFLUSH) whatever they are, so that the keys typed meanwhile and not read are
@@ -397,13 +440,63 @@ def _put_back(found: tuple[int, list] | None, discard: bool) -> None:
         live_region.put_back(fd, termios.TCSAFLUSH if discard else termios.TCSADRAIN, settings, last=True)
 
 
+def hand(tty: int, group: int, settings: list[Any] | None = None, *, flush: bool = False) -> None:
+    """group made tty's foreground, settings put back where given, and with flush what was typed and not read thrown
+    away, SIGTTOU blocked in this thread meanwhile so that a process in the background may do each; a group gone
+    already is let be."""
+    import termios
+
+    held = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTTOU})
+    try:
+        with contextlib.suppress(OSError):
+            os.tcsetpgrp(tty, group)
+        if settings is not None:
+            with contextlib.suppress(termios.error):
+                termios.tcsetattr(tty, termios.TCSANOW, settings)
+        if flush:
+            with contextlib.suppress(termios.error):
+                termios.tcflush(tty, termios.TCIFLUSH)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, held)
+
+
+@contextlib.contextmanager
+def lent(tty: int) -> Iterator[None]:
+    """tty's to hand to a child inside (hand: fleet/vaultkey.py's key command), its foreground and settings as found
+    given back to this process after, what was typed at the child and not read thrown away: by the lender, lent till
+    it has, or by the run's end where it ends first (_taken_back, then _put_back's), so that an ended child's group is
+    never left with the terminal, nor the shell with its keys (§16.8)."""
+    import termios
+
+    try:
+        settings: list[Any] | None = termios.tcgetattr(tty)
+    except termios.error:
+        settings = None
+    lending = object()
+    _LENT[lending] = (tty, settings)
+    try:
+        yield
+    finally:
+        try:
+            hand(tty, os.getpgrp(), settings, flush=True)
+        finally:
+            _LENT.pop(lending, None)
+
+
+def _taken_back() -> None:
+    """Each terminal lent and not yet given back (lent), given back to this process as found: at the run's end, on the
+    main thread, before its settings are put back (_put_back)."""
+    for tty, settings in list(_LENT.values()):
+        hand(tty, os.getpgrp(), settings)
+
+
 def _flush() -> None:
     for stream in (sys.stdout, sys.stderr):
         with contextlib.suppress(Exception):
             stream.flush()
 
 
-def _die_of(signum: int) -> None:
+def die_of(signum: int) -> None:
     """The process ended by signum, at its default, as a shell expects to see a kill, a hangup or a quit end it: for
     SIGQUIT with no core, since the run has ended its tree and written its record, and a core of the run's own Python is
     nobody's to read."""
@@ -476,7 +569,12 @@ class _Ladder:
     def __init__(self, job: jobs.Job) -> None:
         import asyncio
 
+        # test: tests/unit/test_aw_attached.py::test_what_the_handler_runs_is_imported_before_it_is_set
+        from claude_vm import proc, route
+
+        self.handled_with = (proc, route)
         self.job = job
+        self.pid = os.getpid()
         self.threads = _Threads()
         self.loop = asyncio.new_event_loop()
         try:
@@ -488,10 +586,12 @@ class _Ladder:
         except BaseException:
             self.loop.close()
             raise
-        self.task: asyncio.Task | None = None
+        self.task: asyncio.Task[int | None] | None = None
+        self.own_dir: Path | None = None
         self.interrupts = 0
         # Why the person's answer ended the run, where the body said so (Context.decline).
         self.declined: str | None = None
+        self.done: int | None = None
         # The signal that ended the run at once while its body ran: SIGINT for a second Ctrl-C, or one of OUTSIDE.
         self.cut: int | None = None
         # One of OUTSIDE, whenever it came, and when: what the process dies of once its record is written.
@@ -518,10 +618,12 @@ class _Ladder:
         self.blind: list[str] = []
         # The children the terminal stopped that were said and ended, and the task that looks for them.
         self.asked: set[children.Child] = set()
-        self.watching: asyncio.Task | None = None
+        self.watching: asyncio.Task[None] | None = None
         # A detached run's limit, in seconds, and whether the run was stopped at it.
         self.limit: float | None = None
         self.limited = False
+        self.late_end: KeyboardInterrupt | SystemExit | None = None
+        self.away = False
 
     # ---------------------------------------------------------------- the handler, and what it starts ----
 
@@ -529,7 +631,9 @@ class _Ladder:
         """The handler of TAKEN, in the run's thread. A first Ctrl-C is the loop's to handle; a second, and OUTSIDE's
         (SIGHUP, SIGTERM, SIGQUIT), end the tree here and, while the body runs, raise Abandoned, so that nothing stuck
         holds the end. While the interrupts are held (_held) it only takes note, whatever thread the kernel handed the
-        signal to."""
+        signal to. In a child forked from the run and not yet exec'd, which a signal reaches first, it does nothing."""
+        if os.getpid() != self.pid:
+            return
         if self.holding:
             self.noted.append(signum)
             return
@@ -547,25 +651,27 @@ class _Ladder:
                 return
             if self.interrupts > 2:
                 return
-            self.end_tree(signal.SIGKILL)
+            ended_with = signal.SIGKILL
         else:
             if self.dies_of is not None:
                 return
             self.dies_of = signum
             self.dies_at = self.loop.time()
             # A quit ends the tree as a kill does: SIGQUIT's default would have each child write a core.
-            self.end_tree(signal.SIGTERM if signum == signal.SIGQUIT else signum)
+            ended_with = signal.SIGTERM if signum == signal.SIGQUIT else signum
+        if not ending:
+            if self.cut is None:
+                self.cut = signum
+            self._soon(self.wake, "end at once")
+        self.end_tree(ended_with)
         # An end at once, which the terminal's hold waits for no more: a question in the background stops for the
         # terminal no more (SIGTTOU), where an end that raises nothing here (closing) would leave it stopped for good.
         live_region.ending()
         if ending:
             return
-        if self.cut is None:
-            self.cut = signum
-        self._soon(self.wake, "end at once")
         # Only out of the loop: anywhere else the run's own code is about to take note of the end.
         if self.loop.is_running():
-            raise Abandoned(signum)
+            HOLD.end_at_once(Abandoned(signum))
 
     # The hold of the terminal (tui/live_region.py) leaves this handler in place: it throws the keys typed away itself.
     setattr(signalled, live_region.DISCARDS, True)
@@ -590,14 +696,16 @@ class _Ladder:
         handed another thread still runs here, only taking note meanwhile, so that no end begins inside another half
         way. Once the outermost hold ends, each signal noted is handled as it came. Never around the loop: a body's code
         run inside a hold, and what it started, would take the interrupts blocked."""
-        held = signal.pthread_sigmask(signal.SIG_BLOCK, TAKEN)
         self.holding += 1
+        held = None
         try:
+            held = signal.pthread_sigmask(signal.SIG_BLOCK, TAKEN)
             yield
         finally:
             try:
-                # One blocked meanwhile reaches the handler here, which still only takes note.
-                signal.pthread_sigmask(signal.SIG_SETMASK, held)
+                if held is not None:
+                    # One blocked meanwhile reaches the handler here, which still only takes note.
+                    signal.pthread_sigmask(signal.SIG_SETMASK, held)
             finally:
                 self.holding -= 1
             self._take_noted()
@@ -627,6 +735,9 @@ class _Ladder:
                 self.remembered.update(proc.snapshot(os.getpid(), leaving=leaving))
             except proc.Blind as error:
                 self.blind.append(str(error))
+            # test: tests/unit/test_aw_attached.py::test_an_end_at_once_whose_tree_cannot_be_ended_still_ends_the_run
+            except Exception as error:
+                self.blind.append(f"the run's tree could not be read: {_named(error)}")
 
     def end_tree(self, signum: int) -> None:
         """Everything under this process signalled, and what was remembered of it, never this process, nor a child
@@ -635,7 +746,12 @@ class _Ladder:
 
         with self._held():
             self.remember()
-            proc.end_under(os.getpid(), self.remembered, signum, blind=self.blind.append, leaving=children.outliving())
+            try:
+                leaving = children.outliving()
+                proc.end_under(os.getpid(), self.remembered, signum, blind=self.blind.append, leaving=leaving)
+            # test: tests/unit/test_aw_attached.py::test_an_end_at_once_whose_tree_cannot_be_ended_still_ends_the_run
+            except Exception as error:
+                self.blind.append(f"the run's tree could not be ended: {_named(error)}")
 
     def _shielded(self, child: children.Child) -> bool:
         """Whether child began inside a shield still up."""
@@ -656,14 +772,36 @@ class _Ladder:
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(child.pid, signal.SIGINT)
 
-    def _record_stop(self) -> None:
+    def _record_stop(self) -> dict[str, Any] | None:
         """The stop in the job's record, so it reads `cancelling` through the grace; a stop already recorded (a
-        cancel's) is kept."""
-        stop = {"by": BY_TERMINAL, "at": time.time()}
+        cancel's) is kept. The record's stop, None where it could not be recorded."""
+        stop = jobs.a_stop(BY_TERMINAL)
         try:
-            self.job._change(lambda record: record if record.get("stop") else {**record, "stop": stop})
+            record = self.job._change(lambda record: record if record.get("stop") else {**record, "stop": stop})
         except Exception as error:
             self.blind.append(f"the stop could not be recorded in job {self.job.id}'s record: {plain_text(str(error))}")
+            return None
+        kept = record.get("stop")
+        return kept if isinstance(kept, dict) else None
+
+    def stopping_line(self, stop: Mapping[str, Any] | None) -> str:
+        """What a first stop says: who stopped the run where a cancel did, from its terminal, else its pid; what ends
+        it now, Ctrl-C at a terminal and a second cancel for a detached run, which has none."""
+        again = Line("cancel", {"job": self.job.id}) if self.away else AGAIN_AT_A_TERMINAL
+        if self.shields:
+            said = printer.said(FINISHING, {"reason": plain_text(self.shields[0].reason), "again": again})
+        else:
+            said = printer.said(STOPPING, {"grace": STOP_GRACE, "again": again})
+        if stop is None or stop.get("by") != BY_CANCEL:
+            return printer.said(SAID, {"said": said})
+        terminal, pid = stop.get("terminal"), stop.get("pid")
+        if isinstance(terminal, str) and terminal:
+            where = one_line(terminal, None)
+        elif isinstance(pid, int) and not isinstance(pid, bool):
+            where = f"pid {pid}"
+        else:
+            where = "another process"
+        return printer.said(STOPPED_BY, {"cancel": Line("cancel"), "where": where, "said": said})
 
     def stop(self) -> None:
         """Ctrl-C, once: cancelled and stopping set, the tree remembered, the stop recorded, SIGINT to each Ansible
@@ -671,21 +809,33 @@ class _Ladder:
         if self.ctx.cancelled.is_set() or self.cut is not None or self.task is None or self.task.done():
             return
         self.ctx.cancelled.set()
-        self.ctx.stopping.set()
+        with HOLD:  # §16.8
+            self.ctx.stopping.set()
         self.remember()
-        self._record_stop()
+        stop = self._record_stop()
         self._interrupt(self._due())
         # At a question the line begins on a line of its own, below what the person was typing.
         at = "\n" if self.reading else ""
-        if self.shields:
-            _say(at + FINISHING.format(reason=plain_text(self.shields[0].reason)))
-        else:
-            _say(at + STOPPING.format(grace=STOP_GRACE))
+        _say(at + self.stopping_line(stop))
         self.deadline = self.loop.time() + STOP_GRACE
         self.loop.call_at(self.deadline, self._own, self.grace_over, "end of the grace")
+        # test: tests/unit/test_aw_install_checkout.py::test_a_ctrl_c_stops_uv_at_once_and_the_run_is_cancelled
+        if children.live(self.job, children.ANSIBLE):
+            self.ansible_ended()
         for waiting in list(self.reading.values()):
             # The first Ctrl-C at a prompt ends the run there (the owner's answer 4): no answer is waited for.
             waiting.cancel("the run was stopped at its question")
+
+    def ansible_ended(self) -> None:
+        """For a run with an Ansible child at the first Ctrl-C: once none lives and no shield is up, the grace over for
+        the rest of the tree, which is ended; looked at again every POLL seconds until then. The body is left to its
+        own end, and a run with no Ansible child to its body's own stop of what it started."""
+        if self.cut is not None or self.closing or self.overdue:
+            return
+        if self.shields or children.live(self.job, children.ANSIBLE):
+            self.loop.call_later(POLL, self._own, self.ansible_ended, "end once Ansible has")
+            return
+        self.end_tree(signal.SIGKILL)
 
     def shield_done(self) -> None:
         """A shield ended: the Ansible children it held have the Ctrl-C's SIGINT now, and an overdue grace ends."""
@@ -721,23 +871,25 @@ class _Ladder:
         self.wake()
 
     def wake(self) -> None:
-        self.ctx.stopping.set()
+        with HOLD:  # §16.8
+            self.ctx.stopping.set()
         if not self.now.done():
             self.now.set_result(None)
 
     async def watch(self) -> None:
-        """For as long as the loop runs: each child the terminal has stopped for asking a question there
-        (children.asking: the registry's, and route.py's `ssh` in a group of its own), said at once and ended, its tree
-        and its group. A process that made a group of its own under one, which the terminal stops alone, is not looked
-        for: it is no child of this process's for waitid to read, and the watch reads no process table. Once only for
-        each; one the loop's look cannot read is said at the end, and the look ends."""
+        """For as long as the loop runs, every ASKING_POLL: each child the terminal has stopped for asking a question
+        there (children.asking: the registry's, and route.py's `ssh` in a group of its own), said at once and ended, its
+        tree and its group, once only for each. A look that fails is said at the end and not made again, and the loop is
+        still woken every ASKING_POLL, so that a handler due as the loop's wait begins runs within it. A process that
+        made a group of its own under one is not looked for: the watch reads no process table (§16.8)."""
         import asyncio
 
         from claude_vm import proc
 
+        looking = True
         while True:
             try:
-                for child, _signum in children.asking(self.job):
+                for child, _ in children.asking(self.job) if looking else ():
                     if child in self.asked:
                         continue
                     self.asked.add(child)
@@ -746,7 +898,7 @@ class _Ladder:
                         proc.end(child.pid, signum=signal.SIGKILL, blind=self.blind.append)
             except Exception as error:
                 self.blind.append(f"a child stopped at the terminal could not be looked for: {plain_text(str(error))}")
-                return
+                looking = False
             await asyncio.sleep(ASKING_POLL)
 
     def _unwatch(self) -> None:
@@ -757,7 +909,8 @@ class _Ladder:
         if watching is None or watching.done():
             return
         watching.cancel()
-        with contextlib.suppress(Exception):
+        # test: tests/unit/test_aw_attached.py::test_a_body_s_own_end_at_the_loop_s_close_still_records_the_run
+        with contextlib.suppress(Exception, asyncio.CancelledError):
             self.loop.run_until_complete(asyncio.wait({watching}, timeout=SETTLE))
 
     # ---------------------------------------------------------------- the run ----
@@ -807,15 +960,25 @@ class _Ladder:
     def _drive(self, make: Callable[[], Coroutine[Any, Any, None]]) -> None:
         """make()'s coroutine run on the loop to its end. An Abandoned from a handler, or the body's own
         KeyboardInterrupt or SystemExit, leaves the loop wherever it was raised: the loop goes on, the coroutine made
-        again where it was the one that raised."""
+        again where it was the one that raised. A loop the raise left marked running is first closed as its own
+        run_forever closes it."""
         task = self.loop.create_task(make())
         while True:
             try:
+                # test: tests/unit/test_aw_attached.py::test_a_second_end_at_once_in_the_drive_still_ends_the_run
+                self._unmark()
                 self.loop.run_until_complete(task)
                 return
             except (KeyboardInterrupt, SystemExit):
                 if task.done():
                     task = self.loop.create_task(make())
+
+    def _unmark(self) -> None:
+        """A loop a raise left marked running closed as its own run_forever closes it, its stale mark alone: no frame of
+        the loop is live where this is called."""
+        if self.loop.is_running():
+            # §16.8
+            self.loop._run_forever_cleanup()  # pyrefly: ignore[missing-attribute]
 
     def _left(self) -> None:
         """The body's work still pending once settled - one that would not take its cancel - said in a line of aw's
@@ -834,26 +997,36 @@ class _Ladder:
     def _outcome(self) -> tuple[str, int, str, BaseException | None]:
         cancelled = EXITS["cancelled"]
         raised = self._raised()
-        if self.limited:
+        stopped = self.cut is not None or self.ctx.cancelled.is_set()
+        if stopped and self.done is not None and self.dies_of in (None, signal.SIGHUP):
+            return self._returned(self.done)
+        if self.limited and self.done is None:
             return "failed", EXITS["failed"], BY_LIMIT.format(limit=_span(self.limit or 0)), None
         if self.cut == signal.SIGINT:
             return "cancelled", cancelled, BY_CTRL_C_TWICE, None
         if self.cut is not None:
-            return "cancelled", 128 + self.cut, signal.Signals(self.cut).name, None
+            signum = self.dies_of or self.cut
+            return "cancelled", 128 + signum, signal.Signals(signum).name, None
         if self.ctx.cancelled.is_set():
             return "cancelled", cancelled, BY_CTRL_C, None
         task = self.task
         if task is None or not task.done() or task.cancelled():
             return "failed", 1, "the run's work ended unfinished", None
+        if raised is None:
+            returned = self._returned(task.result())
+            if self.late_end is None or returned[0] != "succeeded":
+                return returned
+            # §16.8
+            raised = self.late_end
         if isinstance(raised, KeyboardInterrupt):
             return "cancelled", cancelled, BY_CTRL_C, None
-        status: object
         if isinstance(raised, SystemExit):
-            status = raised.code if isinstance(raised.code, int) else 0 if raised.code is None else 1
-        elif raised is not None:
-            return "failed", 1, f"an error the run did not handle: {type(raised).__name__}: {raised}", raised
-        else:
-            status = task.result()
+            return self._returned(raised.code if isinstance(raised.code, int) else 0 if raised.code is None else 1)
+        return "failed", 1, f"an error the run did not handle: {type(raised).__name__}: {raised}", raised
+
+    def _returned(self, status: object) -> tuple[str, int, str, BaseException | None]:
+        """The outcome of a status the body ended with, returned or its SystemExit's code."""
+        cancelled = EXITS["cancelled"]
         if status is None:
             status = 0
         if not isinstance(status, int) or isinstance(status, bool):
@@ -869,11 +1042,25 @@ class _Ladder:
 
     def outcome(self) -> tuple[str, int, str, BaseException | None]:
         """The run's outcome, its exit status, why, and the error to raise again. A SIGTERM or SIGHUP after a Ctrl-C,
-        which the process dies of, is what the record says over the Ctrl-C."""
+        which the process dies of, is what the record says over the Ctrl-C; a stop a cancel recorded is said as the
+        cancel's (BY_A_CANCEL), and a detached run's signal from outside as one (FROM_OUTSIDE)."""
         found = self._outcome()
         if self.dies_of is not None and found[0] == "cancelled" and found[2] in (BY_CTRL_C, BY_CTRL_C_TWICE):
-            return "cancelled", 128 + self.dies_of, signal.Signals(self.dies_of).name, None
+            found = "cancelled", 128 + self.dies_of, signal.Signals(self.dies_of).name, None
+        if found[0] == "cancelled" and found[2] in BY_A_CANCEL and self._a_cancel_s():
+            # test: tests/unit/test_aw_attached.py::test_a_stop_a_cancel_recorded_is_said_as_the_cancel_s
+            return found[0], found[1], printer.said(BY_A_CANCEL[found[2]], {"cancel": Line("cancel")}), found[3]
+        if self.away and found[0] == "cancelled" and found[2] in {signal.Signals(each).name for each in OUTSIDE}:
+            # test: tests/unit/test_aw_detached.py::test_a_detached_run_ended_from_outside_says_so_in_words
+            return found[0], found[1], FROM_OUTSIDE.format(signal=found[2]), found[3]
         return found
+
+    def _a_cancel_s(self) -> bool:
+        """Whether the stop the job's record holds is a cancel's (runs/stop.py writes it before its signal)."""
+        with contextlib.suppress(Exception):
+            stop = self.job.read().get("stop")
+            return isinstance(stop, dict) and stop.get("by") == BY_CANCEL
+        return False
 
     def _close_loop(self) -> None:
         """The loop closed, once the body's asynchronous generators still suspended are closed, for SETTLE seconds at
@@ -881,14 +1068,29 @@ class _Ladder:
         and asyncio's report of it goes to the loop's handler (_unsaid)."""
         import asyncio
 
-        with contextlib.suppress(Exception):
+        # test: tests/unit/test_aw_attached.py::test_a_loop_left_marked_running_at_the_close_is_still_closed
+        self._unmark()
+        # test: tests/unit/test_aw_attached.py::test_a_body_s_own_end_at_the_loop_s_close_still_records_the_run
+        with contextlib.suppress(Exception, asyncio.CancelledError):
             closing = self.loop.create_task(self.loop.shutdown_asyncgens())
             self.loop.run_until_complete(asyncio.wait({closing}, timeout=SETTLE))
         self.loop.close()
 
+    def _closed(self, step: Callable[[], None]) -> None:
+        """step, one of the close's before the record: an end at once out of it let go, its end already taken; a body's
+        own KeyboardInterrupt or SystemExit out of it kept, the first, which _outcome reads as the body's end where the
+        body returned 0 or nothing."""
+        # test: tests/unit/test_aw_attached.py::test_a_body_s_own_end_at_the_loop_s_close_still_records_the_run
+        try:
+            step()
+        except (KeyboardInterrupt, SystemExit) as raised:
+            if not isinstance(raised, Abandoned) and self.late_end is None:
+                self.late_end = raised
+
     def _end(self, outcome: str, status: int, why: str) -> None:
-        """The run's directory removed, then its exit record written: the last thing a run does, but for putting the
-        terminal's settings back (_put_back) once what the record's end said is on the screen."""
+        """The run's directory removed, then its exit record written, then the folder it owns (own_dir), its job's
+        among them, removed: the last thing a run does, but for putting the terminal's settings back (_put_back) once
+        what the record's end said is on the screen."""
         try:
             if not rundir.remove(self.job):
                 _say(f"aw: the run's directory could not be removed whole (job {self.job.id})")
@@ -910,11 +1112,13 @@ class _Ladder:
             _say(f"aw: the end of the run could not be written into job {self.job.id}'s record: {error}")
         for said in self.blind:
             _say(f"aw: {said}")
+        if self.own_dir is not None:
+            shutil.rmtree(self.own_dir, ignore_errors=True)
 
     async def _body(self, body: Body) -> int | None:
         return await body(self.ctx)
 
-    def run(self, body: Body, mask: set[signal.Signals] | None, limit: float | None = None) -> int:
+    def run(self, body: Body, mask: Set[int] | None, limit: float | None = None, *, away: bool = False) -> int:
         found = _terminal()
         # The body called inside its task: whatever it raises, even as it is called, is the run's to end on.
         self.task = self.loop.create_task(self._body(body))
@@ -923,6 +1127,7 @@ class _Ladder:
         error: BaseException | None = None
         unraisable = sys.unraisablehook
         sys.unraisablehook = _dropping(unraisable)
+        self.away = away
         try:
             for signum in TAKEN:
                 # One ignored on the way in - nohup's SIGHUP, or SIGINT for a job a shell started with & - stays so.
@@ -934,6 +1139,7 @@ class _Ladder:
                 signal.pthread_sigmask(signal.SIG_SETMASK, mask)
             if limit:
                 # Counted on the loop's clock, the monotonic one, from here.
+                # test: tests/unit/test_aw_detached.py::test_the_limit_counts_time_awake_only
                 self.limit = limit
                 self.loop.call_later(limit, self._own, self.at_the_limit, "stop at the limit")
             self._drive(self.until_done)
@@ -947,8 +1153,9 @@ class _Ladder:
                 # The loop's last runs, unheld: what of the body's runs there (a task left pending, a generator's
                 # close) runs with no signal blocked, as everything it starts does, and a signal meanwhile is the
                 # handler's at once, which from here only ends the tree and takes note of what to die of (closing).
-                self._unwatch()
-                self._close_loop()
+                # test: tests/unit/test_aw_attached.py::test_an_end_at_once_in_the_close_still_records_the_run
+                self._closed(self._unwatch)
+                self._closed(self._close_loop)
                 # The record held as a read of the table is: a signal meanwhile, in whichever thread, is noted, then
                 # handled once the record is written, which takes note of what to die of.
                 with self._held():
@@ -957,7 +1164,8 @@ class _Ladder:
                         self._end(outcome, status, why)
                     finally:
                         # After the run's last words, which its end said (the summary, NEXT STEPS).
-                        _put_back(found, outcome == "cancelled" or self.interrupts > 0)
+                        _taken_back()
+                        _put_back(found, outcome == "cancelled" or self.interrupts > 0 or self.cut is not None)
             finally:
                 # Then the handlers the run found are put back.
                 for signum, handler in previous.items():
@@ -965,7 +1173,7 @@ class _Ladder:
                     signal.signal(signum, signal.SIG_DFL if handler is None else handler)
                 sys.unraisablehook = unraisable
         if self.dies_of is not None:
-            _die_of(self.dies_of)
+            die_of(self.dies_of)
             return 128 + self.dies_of
         if self.threads.calling() or _joined_at_exit():
             # Python would wait for the thread at its exit: up to a call's whole deadline, or for good.
@@ -973,6 +1181,10 @@ class _Ladder:
         if error is not None:
             raise error
         return status
+
+
+def _named(error: BaseException) -> str:
+    return plain_text(f"{type(error).__name__}: {error}")
 
 
 def _span(seconds: float) -> str:
@@ -990,15 +1202,23 @@ def _never_began(job: jobs.Job, error: BaseException) -> None:
         error.add_note(left)
 
 
-def run(job: jobs.Job, body: Body, *, mask: set[signal.Signals] | None = None, limit: float | None = None) -> int:
+def run(
+    job: jobs.Job,
+    body: Body,
+    *,
+    mask: Set[int] | None = None,
+    limit: float | None = None,
+    own_dir: Path | None = None,
+    away: bool = False,
+) -> int:
     """body run in this process, on one asyncio loop, with a Context for job, which this process made; ended as the
     ladder says, and its exit status: 0, the status the body returned, or 130 for a run a person cancelled. A run ended
-    by SIGHUP or SIGTERM dies of it, and an error the body did not handle is raised again, each once the record says
-    so; where a call is still running in a thread then, the process ends at once with the status, the error said. A
-    ladder that cannot be built leaves no job and no directory. The run's thread is the main thread, the only one a
-    signal's handler runs in. mask, where it is given, is the signal mask put back once the ladder's handlers are set:
-    runs.run's, which held TAKEN off from before the job was made, so that a signal in between is the ladder's to
-    take. limit, a detached run's, is how many seconds it may last, None or 0 for no limit."""
+    by SIGHUP or SIGTERM dies of it, and an error the body did not handle is raised again, each once the record says so;
+    a call still running in a thread then ends the process at once with the status, the error said. A ladder that cannot
+    be built leaves no job and no directory. The run's thread is the main thread, the only one a signal's handler runs
+    in. mask, if given, is the signal mask put back once the handlers are set (runs.run's, TAKEN held off since before
+    the job was made). limit: a detached run's seconds, None or 0 for none. own_dir, a folder the run owns that holds
+    its job, is removed once the record says the run's end. away: the run is detached (FROM_OUTSIDE, no Ctrl-C)."""
     if job._held_here() is None:
         raise RuntimeError(f"job {job.id} is not this process's: only the run that made a job runs it")
     try:
@@ -1006,4 +1226,5 @@ def run(job: jobs.Job, body: Body, *, mask: set[signal.Signals] | None = None, l
     except BaseException as error:
         _never_began(job, error)
         raise
-    return ladder.run(body, mask, limit)
+    ladder.own_dir = own_dir
+    return ladder.run(body, mask, limit, away=away)

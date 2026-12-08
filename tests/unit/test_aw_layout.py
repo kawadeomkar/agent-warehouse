@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -18,16 +19,15 @@ from aw_kit import run_aw
 from harness import repo_files, repo_texts
 from test_claude_vm import _core_modules
 
-from claude_vm.cli.dispatch import not_built
 from claude_vm.schema.check import no_such_command
-from claude_vm.schema.words import VERBS
 
 REPO = Path(__file__).resolve().parents[2]
 LIB = REPO / "lib"
 AW = REPO / "tools" / "aw"
 
-# The new engine's subpackages of lib/claude_vm/, and secret.py beside them.
+# The new engine's subpackages of lib/claude_vm/, and secret.py beside them; tui/typed.py is its own in today's tui.
 NEW = ("schema", "cli", "engine", "pve", "ssh", "vendors", "runs", "fleet", "guest", "control")
+NEW_FILES = ("secret.py", "tui/typed.py")
 NEW_MODULES = (*NEW, "secret")
 
 # What the new engine imports of today's lib/claude_vm/: a module by its dotted name under claude_vm, or a package
@@ -37,11 +37,12 @@ NEW_MODULES = (*NEW, "secret")
 # imports, though REUSED's modules bring some of them in (REACHED).
 REUSED = {
     "plugin": "tools/aw checks with plugin.own that the claude_vm imported is this checkout's",
-    "store": "a file replaced whole under a lock on its folder: the fleet's files, the settings, a job's record",
+    "store": "a file replaced whole and atomically (store.replace), never its folder's lock (store.locked): the"
+    " fleet's files, the settings, a job's record",
     "text": "what a machine printed made plain before a message quotes it, or a run's event or record keeps it",
     "trust": "which certificate makes the Proxmox API verify, for init's anchor and the client's pin",
-    "proxmox": "a guest agent's output, a VM's tags, a refused token, a settings drift, and the alias blocks of the"
-    " managed SSH config and their prune, read as today",
+    "proxmox": "a guest agent's output, a VM's tags, a refused token, a settings drift, the alias blocks of the"
+    " managed SSH config and their prune, and a golden's choice, its leftovers and its collection, read as today",
     "route": "how this machine reaches a host's VMs, and the hop's ssh under hard limits, for the SSH runner and"
     " a run's watch of what stops at the terminal; whether ssh offers the hop its key, for the aliases",
     "checks": "a guest agent's address, a name ssh would take for another host, a name Proxmox gives, and an"
@@ -77,8 +78,17 @@ REACHED = {
     "vault": "an ansible-vault file read without Ansible, and its lenient YAML, which hosts and status.settings read",
 }
 
-# Files of today's product that may name the new engine, each with why: empty until the cutover's changes fill it.
-ALLOWED: dict[str, str] = {}
+# What of today's product may name the new engine, each with why: a file, or a function or class of a Python file's
+# top level as <file>::<name>. The cutover's changes fill it.
+_DOCS_READER = (
+    "a reader behind tools/docs.py's --from-table, the cutover's, which imports the new engine inside itself: just docs"
+    " runs without the switch and loads none of it"
+)
+ALLOWED: dict[str, str] = {
+    "tools/docs.py::commands_from_table": _DOCS_READER,
+    "tools/docs.py::settings_from_table": _DOCS_READER,
+    "tools/docs.py::controller_writes_from": _DOCS_READER,
+}
 
 # The settings every ansible-playbook run of today's reads, where the engine's Ansible folder is never named: its
 # child's own configuration names it.
@@ -107,7 +117,7 @@ NAMES_NEW = re.compile(
 def _is_new(path: Path) -> bool:
     rel = path.relative_to(REPO)
     if rel.parts[:2] == ("lib", "claude_vm") and len(rel.parts) > 2:
-        return rel.parts[2] in NEW or rel.parts[2] == "secret.py"
+        return rel.parts[2] in NEW or "/".join(rel.parts[2:]) in NEW_FILES
     # tools/comments, the comment rule's check, is the new engine's too: it names the new engine's files.
     return str(rel).startswith("tools/aw") or str(rel) == "tools/comments"
 
@@ -166,16 +176,32 @@ def _within(module: str, names: tuple[str, ...] | dict[str, str]) -> bool:
 
 
 def _names_the_new_engine(path: Path, text: str) -> bool:
-    """Whether a file of today's names tools/aw or imports a module of the new engine: a Python file read as a syntax
-    tree (its imports, relative ones included; its strings; a filter's module handed to plugin.filters), any other as
-    text."""
-    if not _is_python(path, text):
-        return bool(NAMES_NEW.search(text))
+    """Whether a file of today's names tools/aw or imports a module of the new engine."""
+    return bool(_where_named(path, text))
+
+
+def _where_named(path: Path, text: str) -> list[str]:
+    """Where a file of today's names tools/aw or imports a module of the new engine: a Python file read as a syntax
+    tree (its imports, relative ones included; its strings; a filter's module handed to plugin.filters), each function
+    or class of its top level that does as <file>::<name> and its module level as <file>; any other file as text."""
+    rel = str(path.relative_to(REPO))
     try:
-        tree = ast.parse(text)
+        tree = ast.parse(text) if _is_python(path, text) else None
     except SyntaxError:
-        return bool(NAMES_NEW.search(text))
-    if any(_within(module, NEW_MODULES) for module in _imported(tree, _package(path), every=True)):
+        tree = None
+    if tree is None:
+        return [rel] if NAMES_NEW.search(text) else []
+    scoped = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+    found = {
+        f"{rel}::{node.name}" if isinstance(node, scoped) else rel
+        for node in tree.body
+        if _node_names_the_new_engine(node, _package(path))
+    }
+    return sorted(found)
+
+
+def _node_names_the_new_engine(tree: ast.AST, package: str | None) -> bool:
+    if any(_within(module, NEW_MODULES) for module in _imported(tree, package, every=True)):
         return True
     for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and NAMES_NEW.search(node.value):
@@ -268,24 +294,23 @@ def test_the_import_cost_test_walks_every_new_subpackage() -> None:
 def test_aw_version_names_this_checkout(tmp_path, home) -> None:
     # From another working directory, by its absolute path, and from the checkout by a relative one: the line names
     # the checkout tools/aw is in, never the directory it was started from.
+    said = f"aw from the checkout {REPO}, on Python {'.'.join(str(part) for part in sys.version_info[:3])}\n"
     for cwd, program in ((tmp_path, AW), (REPO, "tools/aw")):
         result = run_aw("--version", home=home, cwd=cwd, program=program)
-        assert (result.returncode, result.stdout, result.stderr) == (0, f"aw from the checkout {REPO}\n", ""), cwd
+        assert (result.returncode, result.stdout, result.stderr) == (0, said, ""), cwd
 
 
 @pytest.mark.parametrize(
     ("words", "said"),
     [
-        (("mcp",), not_built(VERBS["mcp"])),
-        (("release", "alpha"), not_built(VERBS["release"])),
         (("hunter2",), no_such_command()),
     ],
 )
 def test_aw_refuses_what_is_not_built_in_one_sentence_that_repeats_nothing(tmp_path, home, words, said) -> None:
-    # Until a card builds a verb: its parser and dispatch are tests/unit/test_aw_cli_parse.py's.
+    # Every verb is built since G12: the not-built sentence is tests/unit/test_aw_cli_parse.py's, on a stand-in row.
     result = run_aw(*words, home=home, cwd=tmp_path)
     assert (result.returncode, result.stdout, result.stderr) == (1, "", said + "\n")
-    assert "alpha" not in said and "hunter2" not in said
+    assert "hunter2" not in said
 
 
 # ---------------------------------------------------------------- the rule between the two engines ----
@@ -295,7 +320,7 @@ def test_nothing_of_today_names_tools_aw_or_imports_the_new_engine() -> None:
     texts = _today_texts()
     read = {path for path, _ in texts}
     assert len(texts) > 300 and {REPO / "justfile", TODAYS_CFG, REPO / "Vagrantfile"} <= read, len(texts)
-    found = sorted(str(path.relative_to(REPO)) for path, text in texts if _names_the_new_engine(path, text))
+    found = sorted(where for path, text in texts for where in _where_named(path, text))
     assert [path for path in found if path not in ALLOWED] == [], "today's product must not reach the new engine"
     assert [path for path in ALLOWED if path not in found] == [], "it no longer does: take it out of ALLOWED"
 
@@ -351,6 +376,23 @@ def test_reused_and_reached_name_modules_of_today_and_never_ansible() -> None:
 )
 def test_the_scan_of_today_sees_each_way_in(source, where, names) -> None:
     assert _names_the_new_engine(REPO / where, source) is names
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        ("def f():\n    from claude_vm.cli import reference\n\ndef g():\n    pass", ["tools/x.py::f"]),
+        ("def g():\n    subprocess.run(['python', '-c', 'import claude_vm.fleet.registry'])", ["tools/x.py::g"]),
+        ("class C:\n    def m(self):\n        import claude_vm.engine", ["tools/x.py::C"]),
+        ('"""Reads lib/claude_vm/schema/words.py."""\ndef f():\n    pass', ["tools/x.py"]),
+        ("import claude_vm.cli\ndef f():\n    import claude_vm.fleet", ["tools/x.py", "tools/x.py::f"]),
+        ("def f():\n    from claude_vm import plugin", []),
+    ],
+)
+def test_the_scan_says_which_function_of_today_s_names_the_new_engine(source, found) -> None:
+    """ALLOWED admits a function of a file and no more: a naming at the module level, or in another function, is the
+    file's or that function's, and so not allowed by an entry for the first."""
+    assert _where_named(REPO / "tools" / "x.py", source) == found
 
 
 @pytest.mark.parametrize(

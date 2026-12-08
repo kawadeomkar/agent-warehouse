@@ -71,10 +71,13 @@ WHOLE = Record(
     image=DIGEST,
     image_url="https://cloud-images.ubuntu.com/minimal/releases/noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img",
     packages=("qemu-guest-agent", "libc6"),
+    key="e" * 64,
+    built="2026-11-28T12:00:00Z",
     joined=("tailscale",),
     converged="0" * 64,
+    present="f" * 64,
     made_by_agent=True,
-    job="3f9a0c1e7b2d4a58 pid 4242 on laptop since 2026-11-23T10:00:00Z",
+    job="3f9a0c1e7b2d4a58 from laptop (computer 0a1b2c3d4e5f6071), pid 4242, since 2026-11-23T10:00:00Z",
 )
 # Today's record line, as the fake's template carries it and every clone of it inherits: a person's text here.
 TODAY = proxmox.TEMPLATE_RECORD_1X + " build=1; sha256=" + "0" * 64
@@ -337,6 +340,7 @@ def test_writing_the_list_changes_that_line_alone() -> None:
         ({"joined": ("wireguard",)}, "names each VPN once"),
         ({"joined": ("tailscale", "tailscale")}, "names each VPN once"),
         ({"job": "a‮b"}, "job"),
+        ({"job": "3f9a0c1e7b2d4a58 pid 4242 on laptop"}, "job is a job's ID, with the run's computer"),
         ({"repositories": ("../x",)}, "repositories"),
     ],
 )
@@ -743,7 +747,6 @@ def test_over_a_record_of_another_kind_read_since_the_vm_was_owned_nothing_is_wr
 
 
 def test_notes_past_8192_characters_are_refused_before_anything_is_sent(fleet) -> None:
-    _pve(fleet.base, "PUT", "fake/notes-limit", bytes=block.MOST)
     fleet.plant(description="x" * (block.MOST - 20))
     with fleet.client() as client, pytest.raises(TooLong) as refused:
         record.write(client, fleet.owned(), lambda current: _made(fleet.identity()))
@@ -752,7 +755,6 @@ def test_notes_past_8192_characters_are_refused_before_anything_is_sent(fleet) -
 
 
 def test_a_write_of_the_most_notes_proxmox_takes_lands(fleet) -> None:
-    _pve(fleet.base, "PUT", "fake/notes-limit", bytes=block.MOST)
     made = _made(fleet.identity())
     fleet.plant(description="x" * (block.MOST - len(block.render("", made.fields())) - 2))
     with fleet.client() as client:
@@ -767,12 +769,12 @@ def test_the_label_written_is_the_setting_vm_label_s_value_beside_a_person_s_tag
     with fleet.client() as client:
         record.label(client, fleet.owned(), default)
         assert client.config("pve", 9010).tags == ("agent-warehouse", "mine")
-        # Carried already, in any case: nothing is sent.
-        for again in (default, "Agent-Warehouse"):
-            record.label(client, fleet.owned(), again)
+        # Carried already: nothing is sent.
+        record.label(client, fleet.owned(), default)
         record.label(client, fleet.owned(), "lab-fleet")
         assert client.config("pve", 9010).tags == ("agent-warehouse", "lab-fleet", "mine")
-        for refused in ("two words", "", "a,b", "a;b", "-dash"):
+        # A capital: Proxmox reads a tag back lowercased (experiment 6), so it would be written again every run.
+        for refused in ("two words", "", "a,b", "a;b", "-dash", "Agent-Warehouse"):
             with pytest.raises(ValueError, match="vm_label is one Proxmox tag"):
                 record.label(client, fleet.owned(), refused)
     puts = fleet.puts()
@@ -794,6 +796,8 @@ NAMES_A_DESCRIPTION = {
     " it: no VM's, and nothing sent",
     "lib/claude_vm/fleet/settings_verb.py": "the settings verb's reads, which print what a setting or an option does as"
     " its description, for a person to read: no VM's, and nothing sent",
+    "lib/claude_vm/engine/golden.py": "the build VM's clone, which carries pve/ownership.py's one line naming the run's"
+    " job and no record, so that it never carries its base's: its first write is engine/record.py's image (card E18)",
     "lib/claude_vm/engine/create.py": "the clone, which carries the record's first form, rendered by pve/record.py,"
     " as its notes from the call on (card G24): the first write of the new VM's is engine/record.py's",
     "lib/claude_vm/pve/template.py": "a template's record handed to today's proxmox_template_drift as the line of notes"
@@ -801,6 +805,8 @@ NAMES_A_DESCRIPTION = {
     " (tests/unit/test_aw_engine_template.py)",
     "lib/claude_vm/cli/mcp_serve.py": "the agents' server's tools, each with the description a model reads, sent to"
     " no VM",
+    "lib/claude_vm/cli/mcp_runs.py": "the agents' server's run tools, each with the description a model reads, sent"
+    " to no VM",
     "lib/claude_vm/cli/mcp_backend.py": "the agents' tools' JSON Schemas, each property with the description a model"
     " reads: no VM's, and nothing sent",
     "lib/claude_vm/pve/commands.py": "qm create of the base template over root SSH, the record its build made as its"

@@ -25,8 +25,9 @@ from ansible.module_utils.testing import patch_module_args
 from claude_vm.fleet import paths
 
 ROOT = Path(__file__).resolve().parents[2]
-# The new engine's test kit, whose fixture `home` every test may ask for (tests/unit/aw_kit.py).
-pytest_plugins = ("aw_kit",)
+# The new engine's test kit, whose fixture `home` every test may ask for (tests/unit/aw_kit.py), and the oracle that
+# holds the Proxmox client's requests to Proxmox VE 9.2's schema where its extract is made (tests/unit/pve_schema.py).
+pytest_plugins = ("aw_kit", "pve_schema")
 # The new engine's tests: every test of a file named so, which `just test engine` runs alone (-m engine).
 ENGINE_FILES = "test_aw_"
 # The tests of today's suite that read the tree, whose result a new file or a changed page can change, marked `tree`:
@@ -47,6 +48,9 @@ TREE = {
     # Every tracked file, for the live output's variable: a new module of the engine's could name it.
     "test_deploy_live.py::test_no_other_test_or_scenario_draws_a_run",
     "test_docs.py",
+    # The engine's list of what it writes on the computer, the table of verbs and the settings table, as the cutover's
+    # readers of tools/docs.py render them.
+    "test_docs_table.py",
     "test_gathered_facts.py",
     # Every file of tests/unit/, for a golden template turned on.
     "test_golden.py::test_golden_templates_stay_off_wherever_a_test_or_the_vagrantfile_runs_a_deploy",
@@ -128,11 +132,13 @@ SESSION_HOME = pytest.StashKey[str]()
 
 
 # The names the session watches at the top of a folder of the developer's: every name paths owns, and the names
-# beneath the state folder, which are at the top of the installed program's state folder (WHOLE). In a checkout's own
-# .aw/, its fleet's files, client.yml and the key alone (CHECKOUT): not its state folder, which the developer's own aw
-# run from that checkout writes its jobs, locks and logs into while a suite runs, and which can be made again
-# (review/code/D1.md, finding 11). The installed program's folders stay watched whole until H14 decides for them.
+# beneath the state folder, which are at the top of the installed program's state folder (WHOLE); in the installed
+# program's data folder, its releases and the link current as well (INSTALLED). In a checkout's own .aw/, its fleet's
+# files, client.yml and the key alone (CHECKOUT). No state folder, the installed program's nor a checkout's: the
+# developer's own aw writes its jobs, locks and logs there while a suite runs, and it can be made again
+# (review/code/D1.md, finding 11, decided by H14).
 WHOLE = (*paths.OWN, *paths.BENEATH_STATE)
+INSTALLED = (*WHOLE, paths.RELEASES, paths.CURRENT)
 CHECKOUT = tuple(name for name in paths.OWN if name != paths.STATE)
 
 
@@ -175,18 +181,18 @@ def _main_worktree(root: Path) -> Path | None:
 
 def developers_folders(environ, root: Path = ROOT) -> dict[Path, tuple[str, ...]]:
     """The developer's own fleet folders, which no test touches, each with the names watched there: the installed
-    program's three (the config, the state and the data folder's agent-warehouse/) whole, this checkout's .aw/ and the
-    main worktree's but for their state folders, and the folder AGENT_WAREHOUSE_HOME names where the developer
-    exported it, whole unless it is one of those .aw/ folders. Each by its name alone: no file of theirs is opened, so
-    no fleet_home is followed."""
-    watched = dict.fromkeys(paths.installed(environ), WHOLE)
-    watched[root / paths.CHECKOUT_HOME] = CHECKOUT
+    program's config and data folders (agent-warehouse/ in each) whole, this checkout's .aw/ and the main worktree's,
+    and the folder AGENT_WAREHOUSE_HOME names where the developer exported it, but for their state folders, which the
+    developer's own runs write while a suite runs (review/code/D1.md, finding 11, decided by H14). Each by its name
+    alone: no file of theirs is opened, so no fleet_home is followed."""
+    config, _, data = paths.installed(environ)
+    watched = {config: WHOLE, data: INSTALLED, root / paths.CHECKOUT_HOME: CHECKOUT}
     main = _main_worktree(root)
     if main is not None:
         watched[main / paths.CHECKOUT_HOME] = CHECKOUT
     if environ.get(paths.VARIABLE):
         try:
-            watched.setdefault(paths.home(root, environ).root, WHOLE)
+            watched.setdefault(paths.home(root, environ).root, CHECKOUT)
         except paths.Refused:
             pass  # A home paths refuses is one the new engine never writes in.
     return watched
@@ -201,6 +207,7 @@ def watch_the_developers_folders(config, environ, root: Path = ROOT) -> None:
 
 
 def pytest_configure(config):
+    config.addinivalue_line("markers", "trial: a trial of the runs layer with real children, run only with --trials")
     # A kill or a hangup ends this process as Ctrl-C would, in the controller and in every worker: the test running
     # gets a KeyboardInterrupt, its run and everything under it ended by the harness on the way out, where the default
     # ended the process at once and left them (tests/unit/interrupts.py).
@@ -371,6 +378,9 @@ def pytest_addoption(parser):
     # Registered only when this conftest is an initial one: `pytest tests/unit`, as just test unit runs it.
     # A bare `pytest --shard` is refused as an unknown option, never run as the whole suite.
     parser.addoption("--shard", metavar="I/N", help="run only the I-th of N shards, each group of tests whole")
+    # The trials of the runs layer, marked `trial`, are left out of every run but one given a folder for their findings
+    # (tests/unit/test_aw_trials.py; docs/development/testing.md).
+    parser.addoption("--trials", metavar="FOLDER", help="run the tests marked trial too, their findings written here")
 
 
 @functools.cache
@@ -423,8 +433,14 @@ def pytest_collection_modifyitems(config, items):
     join nothing. Only this project's fixtures count: pytest's own tmp_path rests on a session-scoped one, made per
     worker anyway. First, so that xdist's own hook, which turns the marks into groups, sees them, and pytest's own,
     which selects by -m, sees the new engine's tests marked `engine` (every test of a file ENGINE_FILES names) and the
-    tests of today's that read the tree marked `tree` (TREE).
+    tests of today's that read the tree marked `tree` (TREE). Before all of it, the tests marked `trial` are left out
+    (deselected), but where --trials names a folder for their findings: no shard, no -m and no gate runs one.
     """
+    if not config.getoption("--trials", None):
+        trials = [item for item in items if item.get_closest_marker("trial") is not None]
+        if trials:
+            config.hook.pytest_deselected(items=trials)
+            items[:] = [item for item in items if item.get_closest_marker("trial") is None]
     for item in items:
         if item.path.name.startswith(ENGINE_FILES):
             item.add_marker(pytest.mark.engine)

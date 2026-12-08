@@ -14,8 +14,7 @@ No context logs its session's keys under SSLKEYLOGFILE, or opens the file it nam
 two first calls at once each within their own deadline, and a host below 9 is refused before any other. A redirect is an
 answer; a 401 or a 403 is Denied by its status alone; a node that is down fails its own reads alone; an answer nested
 deeper than any of Proxmox's is Malformed. The rules at the end hold the token to one class: PVEAPIToken is written in
-one module of the new engine (and, while today's status engine sends aw status's GETs, in the settings it is handed:
-HEADER_FOR_TODAY), no method returns the token, and no error says it.
+one module of the new engine, no method returns the token, and no error says it.
 """
 
 from __future__ import annotations
@@ -34,10 +33,12 @@ import types
 from pathlib import Path
 
 import pytest
+from aw_kit import owned_as_recorded
 from harness import (
     ENGINE_POOL,
     ENGINE_TOKEN,
     ENGINE_USER,
+    FAKES,
     REPO,
     _pve,
     _pve_requests,
@@ -51,13 +52,18 @@ from test_aw_transport import _new_engine, _rel, _said, _Tunnel
 from claude_vm import proxmox, trust
 from claude_vm.pve import answers, pin, privileges
 from claude_vm.pve.client import (
+    ALREADY_RUNNING,
     EXPIRED,
     MISNAMED,
+    NO_CONFIG,
+    NO_HISTORY,
+    NO_POOL,
     NOT_YET_VALID,
     Denied,
     Malformed,
     Proxmox,
     Refused,
+    TaskFailed,
     Token,
     TooOld,
     Unverified,
@@ -283,6 +289,52 @@ def test_the_token_s_permissions_on_the_pool(fleet) -> None:
     assert all(held.privileges.values())
 
 
+def test_the_host_s_words_for_what_is_not_there_are_read_through_the_client(fleet, tmp_path, pki) -> None:
+    """Experiment 6 (reads/*, auth/pool-writes, power/start-then-shutdown): Proxmox VE 9.2's words for what is not
+    there, which the workflows that say them read through the client's constants: a pool, to a token that holds nothing
+    on it or on /pool, 500 pool '<pool>' does not exist; a VM, for a token with VM.Audit on /vms, 500 Configuration file
+    '...<vmid>.conf' does not exist, where a token without it is Denied, as for a VM outside its pool, so that nothing
+    takes a VM for gone from a Denied; a new VM's rrddata, 500 RRD error: ...: No such file or directory, no history
+    yet; and a start of a running VM, taken at the call and failed in its task, VM <vmid> already running."""
+    said = {
+        target.id: node.value.value
+        for node in ast.parse((FAKES / "fake_pve_api.py").read_text()).body
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+    assert NO_HISTORY.fullmatch(said["RRD_MISSING"].format(vmid=9020))
+    assert ALREADY_RUNNING.fullmatch(said["ALREADY_RUNNING"].format(vmid=9011))
+    _members(fleet, 9010)
+    _pve(fleet.base, "PUT", "fake/rrd-missing", vmid=9010)
+    with fleet.client() as client:
+        with pytest.raises(Refused) as pool:
+            client.pool("x6-nopool")
+        with pytest.raises(Refused) as config:
+            client.config("pve", 9699)
+        with pytest.raises(Refused) as history:
+            client.read("nodes/pve/qemu/9010/rrddata", {"timeframe": "day", "cf": "AVERAGE"})
+        with pytest.raises(TaskFailed) as started:
+            client.follow(client.start(owned_as_recorded(client.config("pve", 9010))))
+    found = NO_POOL.fullmatch(pool.value.reason)
+    assert pool.value.status == 500 and found and found.group(1) == "x6-nopool"
+    found = NO_CONFIG.fullmatch(config.value.reason)
+    assert config.value.status == 500 and found and found.groups() == ("pve", "9699")
+    assert history.value.status == 500 and NO_HISTORY.fullmatch(history.value.reason)
+    found = ALREADY_RUNNING.fullmatch(started.value.error)
+    assert found and found.group(1) == "9010"
+    scoped = tmp_path / "pool-scoped"
+    scoped.mkdir()
+    certificate = (pki["cert"], pki["key"])
+    for base in fake_fleet(scoped, engine=True, certificate=certificate, enforce=True):
+        token_id, secret = engine_token(scoped)
+        with Proxmox(base, pin.kept(pki["ca"]), Token(token_id, Secret(secret))) as client:
+            for vmid in (9699, 9011):
+                with pytest.raises(Denied) as denied:
+                    client.config("pve", vmid)
+                assert denied.value.status == 403
+
+
 def test_any_other_read_status_adds_its_data_frozen(fleet) -> None:
     with fleet.client() as client:
         history = client.read("nodes/pve/qemu/9010/rrddata", {"timeframe": "day", "cf": "AVERAGE"})
@@ -309,6 +361,8 @@ def test_any_other_read_status_adds_its_data_frozen(fleet) -> None:
         ("task_log", ("pve", "UPID:pve:00000001:00000000:00000000:qmstart:1:root/../x@pam:")),
         ("task_log", ("pve", "UPID:pve:00000001:00000000:00000000:qm?x:1:root@pam:")),
         ("storages", ("pve", "images&enabled=0")),
+        ("clones_running", ("../pve", 9000)),
+        ("clones_running", ("pve", 99)),
         ("permissions", ("vms",)),
         ("read", ("../version",)),
         ("read", ("nodes/pve/qemu/9010/rrddata?cf=MAX",)),
@@ -605,6 +659,26 @@ class _SlowVersion:
         raise TimedOut("no answer within the call's deadline")
 
 
+class _SilentReads:
+    """A transport that answers /version, and every other request only once its call's deadline has passed."""
+
+    def request(self, method, path, deadline=None, **kwargs) -> Answer:
+        if path == "version":
+            return VERSION
+        time.sleep(deadline if deadline is not None else 5.0)
+        raise TimedOut("no answer within the call's deadline")
+
+
+def test_a_read_given_a_deadline_ends_within_it(pki) -> None:
+    """status's reads (cli/status_pool.py's GET_SECONDS): a host that never answers holds a report no longer."""
+    client = Proxmox("https://127.0.0.1:9", pin.kept(pki["ca"]), Token(f"{ENGINE_USER}!{ENGINE_TOKEN}", Secret(CANARY)))
+    client._transport = _SilentReads()
+    start = time.monotonic()
+    with pytest.raises(TimedOut):
+        client.read("nodes/pve/qemu/9010/pending", deadline=1.0)
+    assert time.monotonic() - start < 1.5
+
+
 def test_two_first_calls_at_once_each_ask_the_version_within_their_own_deadline(pki) -> None:
     """review/code/B22.md 6: a new client's first two calls at once, two VMs' first polls, each held to a second. Each
     ends within its own second, never waiting for the other's request first, and each asks the version itself."""
@@ -643,6 +717,12 @@ def test_a_host_below_9_is_refused_before_any_other_request(tmp_path, pki) -> No
 
 
 def test_a_node_that_is_down_fails_its_own_reads_alone_and_the_listing_still_answers(fleet) -> None:
+    """Each read's declared check is made first, as pveproxy makes it before it proxies to the node (experiment 6):
+    the node's status, with no Sys.Audit there, is the 403 a node that is up gives."""
+    with fleet.client() as client, pytest.raises(Denied) as denied:
+        client.node_status("pve2")
+    assert denied.value.status == 403
+    engine_grant(fleet.base, "/nodes/pve2", "Sys.Audit")
     with fleet.client() as client:
         for read, args in [("config", ("pve2", 8001)), ("current", ("pve2", 8001)), ("node_status", ("pve2",))]:
             with pytest.raises(Refused) as refused:
@@ -783,19 +863,9 @@ def test_proxmox_s_loose_json_is_read_as_it_comes() -> None:
 # ------------------------------------------------------------------------------------------- the token ----
 
 
-# Each module of the new engine beside the client that writes the header, with why. Card G15's aw status runs today's
-# status engine, whose own reader (status/engine.py's Api) sends GETs alone, each with the header its settings give it.
-HEADER_FOR_TODAY = {
-    "lib/claude_vm/cli/status_inputs.py": "aw status's settings for today's status engine: the header made once a run,"
-    " in _fleet, of the vault's secret: aw status reads through today's engine's GET-only reader (card G16 kept its"
-    " reads there, its reader of the pool beside them), until a card moves them to the client and the row goes",
-}
-
-
 def test_pveapitoken_is_written_in_one_module_of_the_new_engine() -> None:
     writing = [_rel(path) for path in _new_engine() if "PVEAPIToken" in path.read_text()]
-    assert sorted(writing) == sorted([_rel(CLIENT), *HEADER_FOR_TODAY])
-    assert all(why.strip() for why in HEADER_FOR_TODAY.values())
+    assert writing == [_rel(CLIENT)]
 
 
 def _returns_the_token(tree: ast.AST) -> list[int]:

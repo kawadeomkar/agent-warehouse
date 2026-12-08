@@ -755,7 +755,18 @@ VM with a file in `inventory/host_vars/` is rendered as itself.
 options, port and key, BatchMode, the same ControlPersist, or `docker exec` or the local interpreter for a host of the
 inventory that says so. Once a run has ended (`end_all`), every connection still open is killed and none is made:
 each is started and recorded in one step under the lock `end_all` takes, as `route.py`'s ssh is, so that one being
-started as the run ends is waited for and killed with the rest. The script sent is
+started as the run ends is waited for and killed with the rest. `end_all` takes that lock and kills with the
+interrupts held off (`proc.py`'s hold, [§7.10](#710-libclaude_vm--the-controllers-python-as-one-package)), its loop a
+function of its own. A mask is a thread's own, so every thread of the probes' pools holds them off from its start
+(`engine.py`'s `_pool`, `proc.held`), and what such a thread starts, a connection or `route.py`'s `ssh`, takes them
+unblocked (`proc.unheld`): a second Ctrl-C then waits for the hold's end and never lands between the lock's take and
+the end's. `end_all` waits 2 s for the lock at most and ends a copy of the connections whether or not it took it, so
+that a lock an earlier raise left held never hangs the end after it. `hosts.py` starts and stores each host's read,
+and its reader, in one step inside that hold, the reader keeping its mask, and its reads of every host are a function
+its `try` calls, so that its Ctrl-C handler ends the children whatever point the Ctrl-C comes at (CPython 3.14
+leaves a loop's back edge out of the exception table:
+[§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run),
+`tests/unit/test_aw_back_edges.py`). The script sent is
 the probe and the two files of `playbooks/module_utils/` it imports, held in memory under their own names. Root
 through `ansible_become_exe` by its path: `sudo -n`, and only where that is refused the VM user's password on stdin.
 The first line of what is sent after a password is a mark the bootstrap looks for, so a `sudo` that asks for none,
@@ -816,7 +827,7 @@ good, and runs at exit, Ctrl-C included.
   stream. A forked worker's display goes over the queue to the process that started the region, which alone
   draws.
 - **Prompts.** `Display.prompt_until` (a `pause`) prints its prompt through `display` and only then takes
-  `Display`'s lock to read the keys (ansible-core 2.21), and a `vars_prompt` reads with `input()`
+  `Display`'s lock to read the keys (ansible-core 2.22), and a `vars_prompt` reads with `input()`
   (`Display.do_var_prompt`). Both are wrapped: the region erases and pauses itself before the prompt and draws
   again once it returns and the run has worked half a second more (`SETTLE_SECONDS`), so questions one after
   another - `just init`'s - show no frame between them; the spinner draws nothing meanwhile. A program's own
@@ -831,13 +842,16 @@ good, and runs at exit, Ctrl-C included.
   engine's ladder). For a prompt and at the end the settings are put back exactly as found - at the new engine's
   run's end with `NOFLSH` kept on until its summary and NEXT STEPS are said (`finish(kept=True)`, then
   `release()`). Each change is made only while the process is the terminal's foreground, SIGTTOU held off, so
-  that a run a shell put in the background leaves the shell's settings and is not stopped again by one; and each
+  that a run a shell put in the background leaves the shell's settings and is not stopped again by one (`_unstopped`
+  holds it and puts it back by `_signal`'s own call, with no Python frame between where a handler could raise, so no
+  raise leaves SIGTTOU blocked in the thread); and each
   change back (`put_back`) with a Ctrl-C, a SIGTERM, a SIGHUP, a Ctrl-Z and a `Ctrl-\` held off till it is made
   (`uninterrupted`). A Ctrl-Z while the region or a question holds the terminal, at its default, is the hold's too: the
   region erased, the settings put back as found and what was typed and not read thrown away with them (`TCSAFLUSH`),
   so that none of it reaches the shell's line or its history, then the stop; once the process goes on in the
   foreground (`fg`) its mode is made again, the region drawn below the shell's lines and a question's words written
-  again. A `Ctrl-\` at its default the same before the quit; a handler of the program's own (the new engine's ladder,
+  again; in a process forked from the hold's and not yet exec'd it does nothing, so such a child is never stopped by
+  it. A `Ctrl-\` at its default the same before the quit; a handler of the program's own (the new engine's ladder,
   which ends the run on it as on a SIGTERM) is left in place. A
   change of the terminal's settings that a signal interrupts is made again (`set_terminal`):
   `TCSADRAIN` waits for the output to drain, a signal whose handler raises nothing (a first Ctrl-C, a hold's note,
@@ -867,7 +881,9 @@ line (`collapsed`), to the screen and the log.
   terminal, `TERM=dumb`, a run with `-v`, which has no engine - goes to Ansible's own prompt. A Ctrl-C at the menu
   raises what `prompt_until` raises, so `pause`'s continue-or-abort follows.
 - **The keys**, read from stdin, never `/dev/tty`, with the terminal's echo, line editing and signal keys off and
-  set back however the menu ends: up and down in both cursor modes, Home and End, a digit for the answer it numbers,
+  set back however the menu ends (the loop that reads them a function of its own, which the `try` that sets them back
+  calls, since CPython 3.14 can leave a loop's back edge out of the `try`'s exception table:
+  [§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)): up and down in both cursor modes, Home and End, a digit for the answer it numbers,
   an answer's first letter (`y` and `n` for a yes or no), Enter to choose, Esc to decide later. A long list scrolls
   in a window, the hint saying where the marked answer is; the terminal's size is read at each redraw, since
   `prompt_until` runs in Ansible's results thread, where no SIGWINCH handler can be set.
@@ -948,7 +964,11 @@ is drawn as one run, its parts in turn:
   the pipe to its end, so the child's last words reach the log, marks its task stopped (`■`) and exits 130; a second
   Ctrl-C ends everything the child started and reads no more of it: its group, and every process the part found
   under the child before the first Ctrl-C went out (`lib/claude_vm/proc.py`, which reads the table `ps`
-  prints, each process with its start, so a pid another process has by then is left alone), since one in a
+  prints, each process with its start, so a pid another process has by then is left alone, and leaves out the `ps`
+  itself, which has ended by then, with the interrupts held off around one call by `_signal`'s own call, the block
+  inside the `try` that puts the mask back, so that a handler raising in the hold leaves none blocked; the part's
+  poller and the live region's spinner are started inside it and keep its mask, so that a second Ctrl-C reaches no
+  thread but the part's own, as `proc.py` says of every process that takes the hold), since one in a
   session of its own - ansible-core's task worker, detached by `WorkerProcess._detach`; a nested run's part -
   outlives the group, and a child that ended at the first leaves them under PID 1 or a subreaper, where no walk
   from it finds them; `proc.end_under`, which ends what is under a process and never the process, is the new engine's
@@ -1450,12 +1470,13 @@ host's `group_vars/all/` come second, so they outrank the shared ones. Every pla
 host. `hosts/current` names the current host; `hosts/` is git-ignored and refused by `tests/check_no_local_files.sh`.
 
 - **One core, one adapter.** The rules are a core in `lib/claude_vm/hosts/` that reads and decides and never
-  writes: `layout.py` reads the files into `Host` records; `choose.py` answers which host a run is against, reading
-  no vault, no environment and no password script, and lists the hosts as `just host` shows them; `resolve.py` runs
-  every check a run's host must pass, in their order, the vault check among them (`vault_check`, a decision and the
-  key a check that passed is kept under), and `every`, each host as `just status` reads it; `setup.py` plans
-  `just init --host`, the switch and the removal; `model.py` holds the records, frozen and checked (§7.10). `tools/host`
-  is its one adapter: it reads the arguments into a `Request`, prints what the core decided - shell for a recipe to
+  writes: `layout.py` reads the files into `Host` records; `choose.py` answers which host a run is against, over any
+  layout that has what its `Layout` protocol names, reading no vault, no environment and no password script, and lists
+  the hosts as `just host` shows them; `resolve.py` runs every check a run's host must pass, in their order, the vault
+  check among them (`vault_check`, a decision and the key a check that passed is kept under), and `every`, each
+  host as `just status` reads it; `setup.py` plans `just init --host`, the switch and the removal; `model.py` holds the
+  records, frozen and checked (§7.10). `tools/host` is its one adapter: it reads the arguments into a `Request`,
+  prints what the core decided - shell for a recipe to
   `eval`, JSON, a table - and performs every write, `hosts/current` and `hosts/.checked.json` through `store.py` and
   a host's files `O_EXCL`. It says each note on standard error at one of three moments: a `--host` beside another
   host's VM as soon as the host is chosen, a vault nothing here opens when the check runs, the routing note last, once
@@ -1507,8 +1528,8 @@ host. `hosts/current` names the current host; `hosts/` is git-ignored and refuse
   host, each is refused in every file a run reads. The kind's always-written settings (for Proxmox, the node,
   storage, bridge, API user, token ID, port, certificate checking and template VMID) are refused missing from the
   host's `local.yml`, naming `just init --host`; and a setting of one network (`vm_ipconfig`, `vm_nameservers`,
-  `proxmox_template_custom`, `claude_ssh_host_domain`) the shared `local.yml` sets and the host's does not is refused,
-  naming the line to add.
+  `proxmox_template_custom`, `claude_ssh_host_domain`, `vm_ssh_route`) the shared `local.yml` sets and the host's
+  does not is refused, naming the line to add.
 - **The other hosts stay protected.** With one host in each run's inventory, two guards would lose sight of the
   others: `claude_vm_inventory_hosts` and `claude_vm_inventory_addresses` add `claude_hosts_other`, so no VM is named
   after another host and no alias takes its address. Destroy forgets no VM's key, and never one by an address.
@@ -1691,7 +1712,9 @@ that takes, and runs nothing of Ansible's.
   `Match exec`: each is checked against the door, started and recorded in one step under the lock `end_all` takes, which
   shuts the door under it. Each of those ends, and the kill at a limit, ends today's callers' ssh by its pid alone,
   since it shares their own process group, and one the new engine starts in a process group of its own
-  (`process_group=0`) with that group, the program a `Match exec` started with it - one it put in the background too,
+  (`process_group=0`, and `preexec_fn` to put its signals at their defaults, as it starts each child of its own, so
+  that an `ssh` asking at the terminal is stopped by SIGTTIN or SIGTTOU even where the engine was started with them
+  ignored) with that group, the program a `Match exec` started with it - one it put in the background too,
   which outlives an `ssh -G` that has exited, since a leader not yet reaped is still ended with its group (`_kill`
   decides by `returncode`, never by `poll()`, which would reap it) (`leading` lists those, which the new engine's run
   watches for a stop at the terminal, [§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)).
@@ -1739,8 +1762,9 @@ VM's checkout of it ([§4.9](lifecycle.md#49-playbookscodeyml)). Who decides wha
 Which files git does not track may go, in order:
 
 1. **Never** (tier 0, `NEVER`): this project's own secrets and this machine's records - the patterns of
-   `tests/check_no_local_files.sh` less three (`docs/`, which is what a sync is for; `.env` and `*.log`, which are
-   tier 1) and with the whole of `.cache/` - and any file that starts as an Ansible vault or a private key does.
+   `tests/check_no_local_files.sh` less five (`docs/`, which is what a sync is for; `.env` and `*.log`, which are
+   tier 1; Claude Code's `.claude/settings.local.json`, which a sync carries, and `.claude/worktrees/`, which it leaves
+   as repositories) and with the whole of `.cache/` - and any file that starts as an Ansible vault or a private key does.
    Applied to every repository: a fork or a copy of this project is covered without being recognised. A wholly
    ignored, or wholly new, folder that holds one anywhere inside is left whole. `tests/unit/test_repo_sync.py`
    holds the list to the guard over the same names, and counts the guard's patterns.

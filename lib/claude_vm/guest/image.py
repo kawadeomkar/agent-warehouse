@@ -11,7 +11,7 @@ import json
 import sys
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from claude_vm import golden
 from claude_vm.guest import system, wiring
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
     from claude_vm.fleet.overrides import Value
     from claude_vm.guest.layer1 import Ended
-    from claude_vm.guest.layer2.step import Step
+    from claude_vm.guest.layer2.step import AnyStep
     from claude_vm.runs.job import Event, Job
     from claude_vm.ssh import runner
 
@@ -36,7 +36,8 @@ SOURCES = {"claude_code": {"claude_code_user": "vm_user"}}
 GENERALIZE = REPO / "playbooks" / "generalize.yml"
 ACCOUNT_VARIABLE = "vm_user"
 CONTAINER_VARIABLE = "claude_vm_golden_container"
-GENERALIZE_NAMES = frozenset({ACCOUNT_VARIABLE, CONTAINER_VARIABLE})
+UUID_VARIABLE = "claude_vm_golden_build_uuid"
+GENERALIZE_NAMES = frozenset({ACCOUNT_VARIABLE, CONTAINER_VARIABLE, UUID_VARIABLE})
 OPENING = ("vars", "pre_tasks")
 FAILING = ("failed", "unreachable")
 WORDS = ("message", "stderr", "stdout")
@@ -58,21 +59,23 @@ class Steps:
     play: Path
     tags: tuple[str, ...]
     parts: tuple[str, ...]
-    layer2: tuple[Step, ...]
+    layer2: tuple[AnyStep, ...]
 
 
 def build_steps() -> Steps:
     """The steps of an image: the system play's image entries of common and dev_tools, then Claude Code's install."""
     from claude_vm.guest.layer2 import claude_install
+    from claude_vm.guest.layer2.step import held
 
-    return Steps(system.PLAY, (TAG,), PARTS, (claude_install.ClaudeInstall(),))
+    return Steps(system.PLAY, (TAG,), PARTS, (held(claude_install.ClaudeInstall()),))
 
 
 def _document(settings: Mapping[str, Value]) -> dict[str, object]:
-    """The image mode's play variables: role_variables of PARTS, less every one made from a machine's name."""
+    """The image mode's play variables: role_variables of PARTS, less every one made from a machine's name and
+    passwordless sudo, which no image step reads and each machine's configure serves."""
     made = wiring.role_variables(settings, UNNAMED, PARTS)
     named = {name for part in PARTS for name, source in wiring.TABLE[part].items() if source.kind == wiring.MACHINE}
-    return {name: value for name, value in made.items() if name not in named}
+    return {name: value for name, value in made.items() if name not in named | {system.PASSWORDLESS}}
 
 
 def option_names(role: str, repo: Path = REPO) -> tuple[str, ...]:
@@ -161,7 +164,8 @@ def image_mode(repo: Path = REPO) -> dict[str, object]:
 
 
 def _imported(items: object) -> list[str]:
-    return [task[name] for task in golden.tasks(items) for name in IMPORTS if isinstance(task.get(name), str)]
+    walked = golden.tasks(cast("list[dict[str, object]] | None", items))
+    return [task[name] for task in walked for name in IMPORTS if isinstance(task.get(name), str)]
 
 
 def files(repo: Path = REPO) -> list[Path]:
@@ -222,25 +226,32 @@ async def generalize(
     env: Mapping[str, str],
     started: Callable[[Process], None] | None = None,
     container: bool = False,
+    uuid: str = "",
 ) -> Ended:
     """target made a machine of no one by GENERALIZE through layer1.run, its account's home scrubbed, the scrub's
-    container switch set where container. Failed where the play did not run whole, said by the last failing task's own
-    words as the job heard them, else by the last line the child printed; layer1.run's refusals as they are."""
+    container switch set where container, else the SMBIOS UUID it must show, uuid, which the scrub holds it to (§16.10).
+    Failed where the play did not run whole, said by the last failing task's own words as the job heard them, of target
+    or, where it is apart (Job.apart), of no machine, else by the last line the child printed; layer1.run's refusals as
+    they are. An empty uuid beside no container is a ValueError: never the container's switch, which holds nothing."""
     from claude_vm.guest import layer1
     from claude_vm.runs import rundir
 
+    if not container and not uuid:
+        raise ValueError(f"no SMBIOS UUID to hold {name}'s scrub to, and no container: nothing is scrubbed")
     failing: list[str] = []
     hearing = True
 
     def heard(event: Event) -> None:
         data = event.data
-        if hearing and event.kind == "step" and event.machine == target.identity and not data.get("ignored"):
+        if hearing and event.kind == "step" and event.machine in (target.identity, None) and not data.get("ignored"):
             if data.get("status") in FAILING:
                 failing.append(_failure(data, event.text))
 
     document: dict[str, object] = {ACCOUNT_VARIABLE: target.account}
     if container:
         document[CONTAINER_VARIABLE] = True
+    else:
+        document[UUID_VARIABLE] = uuid
     path = rundir.path_for(job, f"generalize-{target.identity}.json")
     written = play_variables.write(path, document, secrets=job.redacted, names=GENERALIZE_NAMES)
     job.listen(heard)

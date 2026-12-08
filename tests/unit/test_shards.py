@@ -11,13 +11,12 @@ import ast
 import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
+from harness import pytest_command
 
 REPO = Path(__file__).resolve().parents[2]
-PYTEST = Path(sys.executable).with_name("pytest")
 
 
 # Made once for the module: its tests read the three shards of 3, each a collection of the whole suite. Every test
@@ -26,14 +25,13 @@ _COLLECTED: dict[tuple[str, ...], list[str]] = {}
 
 
 def _collected(tmp_path: Path, *args: str) -> list[str]:
-    """The node IDs a run of tests/unit with args would run, collected once, the first time with a temporary folder in
+    """The node IDs a run of tests/unit with args would run, collected once, the first time by a pytest started in
     tmp_path, the test's own."""
     if args not in _COLLECTED:
         # Nothing of this run's own pytest, an xdist worker's included.
         env = {name: value for name, value in os.environ.items() if not name.startswith("PYTEST")}
         result = subprocess.run(
-            [str(PYTEST), "-p", "no:cacheprovider", "-o", "addopts=", "--basetemp", str(tmp_path / "basetemp")]
-            + ["--collect-only", "-q", "tests/unit", *args],
+            pytest_command(tmp_path, "-o", "addopts=", "--collect-only", "-q", "tests/unit", *args),
             cwd=REPO,
             env=env,
             capture_output=True,
@@ -56,6 +54,14 @@ def test_the_shards_run_every_test_exactly_once(everything, count, tmp_path) -> 
     assert all(shards), [len(shard) for shard in shards]
     ran = [test for shard in shards for test in shard]
     assert sorted(ran) == sorted(everything)
+
+
+def test_the_engine_s_halves_run_every_one_of_its_tests_exactly_once(everything, tmp_path) -> None:
+    # As CI's engine job runs them: just test engine --shard 1/2, and 2/2.
+    halves = [_collected(tmp_path, "-m", "engine", "--shard", f"{index}/2") for index in (1, 2)]
+    assert all(halves), [len(half) for half in halves]
+    engine = [test for test in everything if test.startswith("tests/unit/test_aw_")]
+    assert sorted(test for half in halves for test in half) == sorted(engine)
 
 
 def _taking(module: str, fixture: str) -> set[str]:
@@ -127,8 +133,8 @@ def test_xdist_puts_each_group_in_its_tests_ids_and_on_one_worker(tmp_path) -> N
     (tmp_path / "test_grouped.py").write_text(GROUPED)
     env = {name: value for name, value in os.environ.items() if not name.startswith("PYTEST")}
     result = subprocess.run(
-        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-o", "addopts=", "-n", "2", "--dist", "loadgroup"]
-        + ["--basetemp", str(tmp_path / "basetemp"), "--color=no", "-v", "test_grouped.py"],
+        pytest_command(tmp_path, "-o", "addopts=", "-n", "2", "--dist", "loadgroup")
+        + ["--color=no", "-v", "test_grouped.py"],
         cwd=tmp_path,
         env=env,
         capture_output=True,

@@ -40,7 +40,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from aw_machine import Machine, layer1_host, machine, ssh_stand_in, target
+from aw_machine import Machine, layer1_host, machine, ssh_stand_in, target, unbounded
 from aw_machine import filed as file_key
 from harness import REPO
 
@@ -395,7 +395,7 @@ def test_remove_takes_the_key_s_lines_and_leaves_the_rest_its_mode_and_a_link(ma
     assert (alpha.home / ".ssh").is_symlink() is linked and (alpha.home / ".ssh").is_dir()
     assert alpha.played == [keys.PLAY]
     # The account's file was read over the runner, before and after, by its path from the account's home.
-    cats = [call["argv"][-1] for call in alpha.calls() if call["outcome"] == "ran"]
+    cats = [unbounded(call["argv"][-1]) for call in alpha.calls() if call["outcome"] == "ran"]
     assert cats == ["cat -- .ssh/authorized_keys"] * 2, cats
 
 
@@ -447,7 +447,8 @@ def test_a_key_on_no_line_listed_or_offered_is_refused_with_nothing_changed(made
         config.unlink(missing_ok=True)
     assert path.read_text() == before and alpha.played == []
     # A refusal before the file is read reads nothing on the machine.
-    assert [call["argv"][-1] for call in alpha.calls() if call["outcome"] == "ran"] == ["cat -- .ssh/authorized_keys"]
+    ran = [unbounded(call["argv"][-1]) for call in alpha.calls() if call["outcome"] == "ran"]
+    assert ran == ["cat -- .ssh/authorized_keys"]
 
 
 def test_a_keys_file_that_cannot_be_read_fails_with_nothing_changed(made, alpha) -> None:
@@ -965,6 +966,8 @@ SSHKEYS = {
     "lib/claude_vm/pve/client.py": "how the client encodes the value a write is given, percent-encoded whole",
     "lib/claude_vm/pve/privileges.py": "the privilege a settings call needs, in the one table",
     "lib/claude_vm/cli/status_inputs.py": "status's own read of what a VM should hold, compared and never written",
+    "lib/claude_vm/engine/golden.py": "the build VM's settings call, and the keys a golden is stripped of before it is"
+    " a template (card E18): never a VM of the fleet's",
 }
 NEW_ENGINE = ("schema", "cli", "engine", "pve", "ssh", "vendors", "runs", "fleet", "guest", "control")
 
@@ -1025,11 +1028,11 @@ def test_the_scan_sees_sshkeys_named_in_a_workflow() -> None:
 def test_remove_key_is_a_configure_s_alone_and_its_fingerprint_is_held() -> None:
     fingerprint = _fingerprint(A)
     for values in ({"only": "provision"}, {"names": ["delta"]}, {"only": "template"}):
-        sentence = deploy.not_yet({**values, "remove_key": fingerprint})
+        sentence = deploy.refusal({**values, "remove_key": fingerprint})
         assert sentence is not None and "--remove-key takes a key off" in sentence and "--only configure" in sentence
         assert fingerprint not in sentence
-    assert deploy.not_yet({"only": "configure", "remove_key": fingerprint}) is None
-    assert deploy.not_yet({"names": ["delta"], "tags": "common", "remove_key": fingerprint}) is None
+    assert deploy.refusal({"only": "configure", "remove_key": fingerprint}) is None
+    assert deploy.refusal({"names": ["delta"], "tags": "common", "remove_key": fingerprint}) is None
     assert configure.Plan.read(None, False, fingerprint).remove_key == fingerprint
     assert configure.Plan.read().remove_key == ""
     with pytest.raises(ValueError, match="ssh-keygen -l prints"):
@@ -1060,7 +1063,8 @@ def made_fleet(home, tmp_path):
     from pki import proxmox_pki
     from test_aw_create import _making
 
-    yield from _making(home, tmp_path, proxmox_pki(tmp_path / "pki", key_usage=True), True)
+    # aw init per test, no worker_fleet (card A49): one test makes a fleet here; a worker's template is an init too
+    yield from _making(home, tmp_path, proxmox_pki(tmp_path / "pki", key_usage=True), True, None)
 
 
 @pytest.fixture

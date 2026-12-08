@@ -55,6 +55,12 @@ def _home() -> paths.Home:
     return paths.home(REPO)
 
 
+def _neither(monkeypatch: pytest.MonkeyPatch, folder: Path) -> None:
+    """The program a refusal names as neither a checkout nor a release: the release's way out, which
+    tests/unit/test_aw_record_held.py holds beside the other two."""
+    monkeypatch.setattr(record, "PROGRAM_ROOT", folder)
+
+
 def _mode(path: Path) -> int:
     return stat.S_IMODE(path.stat().st_mode)
 
@@ -92,13 +98,13 @@ def test_a_record_reads_back_as_written_and_its_file_is_the_owner_s_alone() -> N
     where = _home()
     assert record.read(where) is None and not where.root.exists(), "a read makes nothing"
     written = record.first(FLEET)
-    assert written == FleetRecord(1, FLEET, {"vault": 1, "settings": 1, "hosts": 1, "jobs": 1})
+    assert written == FleetRecord(1, FLEET, {"vault": 2, "settings": 1, "hosts": 1, "jobs": 1})
     record.write(where, written)
     found = record.path(where)
     assert found == paths.fleet_dir(where) / "fleet.json"
     assert record.read(where) == written
     assert found.read_text() == (
-        '{\n  "format": 1,\n  "fleet": "' + FLEET + '",\n  "stores": {\n    "vault": 1,\n    "settings": 1,\n'
+        '{\n  "format": 1,\n  "fleet": "' + FLEET + '",\n  "stores": {\n    "vault": 2,\n    "settings": 1,\n'
         '    "hosts": 1,\n    "jobs": 1\n  }\n}\n'
     )
     assert [_mode(each) for each in (where.root, found.parent, found)] == [0o700, 0o700, 0o600]
@@ -109,7 +115,7 @@ def test_a_record_s_numbers_cannot_be_changed_by_a_reader() -> None:
     made = record.first(FLEET)
     with pytest.raises(TypeError):
         made.stores["jobs"] = 2  # type: ignore[index]
-    assert record.KNOWN == {"vault": 1, "settings": 1, "hosts": 1, "jobs": 1} and record.STORES == tuple(record.KNOWN)
+    assert record.KNOWN == {"vault": 2, "settings": 1, "hosts": 1, "jobs": 1} and record.STORES == tuple(record.KNOWN)
 
 
 @pytest.mark.parametrize(
@@ -199,7 +205,8 @@ def test_a_folder_text_that_is_not_utf_8_and_a_file_too_large_are_no_record(home
         record.read(where)
 
 
-def test_a_record_in_a_newer_format_is_refused_by_name_and_never_read(home) -> None:
+def test_a_record_in_a_newer_format_is_refused_by_name_and_never_read(home, monkeypatch, tmp_path) -> None:
+    _neither(monkeypatch, tmp_path)
     where = _home()
     found = record.path(where)
     found.parent.mkdir(parents=True)
@@ -214,7 +221,8 @@ def test_a_record_in_a_newer_format_is_refused_by_name_and_never_read(home) -> N
     assert isinstance(refused.value, record.Unreadable)
 
 
-def test_a_store_in_a_newer_format_is_refused_by_its_name_to_a_caller_that_reads_it() -> None:
+def test_a_store_in_a_newer_format_is_refused_by_its_name_to_a_caller_that_reads_it(monkeypatch, tmp_path) -> None:
+    _neither(monkeypatch, tmp_path)
     assert record.refuse_newer(record.first(FLEET), record.KNOWN) is None
     jobs_newer = FleetRecord(1, FLEET, {**record.KNOWN, "jobs": 2})
     assert record.refuse_newer(jobs_newer, record.KNOWN) == (
@@ -223,11 +231,11 @@ def test_a_store_in_a_newer_format_is_refused_by_its_name_to_a_caller_that_reads
     )
     assert record.refuse_newer(jobs_newer, {"jobs": 1}) == record.refuse_newer(jobs_newer, record.KNOWN)
     # A caller that reads the vault alone is not refused for the jobs, nor one that reads the jobs' newer format.
-    assert record.refuse_newer(jobs_newer, {"vault": 1}) is None
+    assert record.refuse_newer(jobs_newer, {"vault": 2}) is None
     assert record.refuse_newer(jobs_newer, {"jobs": 2}) is None
     both = FleetRecord(1, FLEET, {"vault": 3, "settings": 1, "hosts": 1, "jobs": 2})
     assert record.refuse_newer(both, record.KNOWN) == (
-        "error: this fleet keeps its vault in format 3, where this program reads 1 at most and its jobs in format 2,"
+        "error: this fleet keeps its vault in format 3, where this program reads 2 at most and its jobs in format 2,"
         " where this program reads 1 at most: run the release of agent-warehouse that wrote them, or a newer one"
     )
     for known in ({"machines": 1}, {"jobs": 0}, {"jobs": True}):
@@ -261,8 +269,8 @@ def test_a_write_never_changes_the_fleet_s_id(home) -> None:
     [
         ({**record.KNOWN, "jobs": 2}, "keeps its jobs in format 2, which the record to be written would lower or drop"),
         (
-            {**record.KNOWN, "vault": 2, "control": 1},
-            "keeps its vault in format 2 and its control in format 1, which the record to be written would lower",
+            {**record.KNOWN, "vault": 3, "control": 1},
+            "keeps its vault in format 3 and its control in format 1, which the record to be written would lower",
         ),
     ],
 )
@@ -332,7 +340,7 @@ def test_two_writers_of_fleet_json_under_the_lock_lose_neither_change(home) -> N
             if each.poll() is None:
                 each.kill()
                 each.wait()
-    assert record.read(where) == FleetRecord(1, FLEET, {"vault": 61, "settings": 1, "hosts": 1, "jobs": 61})
+    assert record.read(where) == FleetRecord(1, FLEET, {"vault": 62, "settings": 1, "hosts": 1, "jobs": 61})
     assert sorted(path.name for path in record.path(where).parent.iterdir()) == ["fleet.json"]
 
 
@@ -530,6 +538,44 @@ def test_a_link_where_a_folder_of_the_fleet_s_goes_is_refused_and_nothing_is_mad
         files.folder(plain)
     with pytest.raises(files.Unsafe, match="a file stands where one of the folders above it goes"):
         files.folder(plain / "below")
+
+
+def test_a_link_reached_through_dot_dot_after_a_link_is_refused_as_the_kernel_reads_the_path(
+    tmp_path, monkeypatch
+) -> None:
+    """Review 210, finding 1: `L/../logs`, L a link to `state/jobs`, is `state/logs` to the kernel, a link here; read
+    as text first it was `<cwd>/logs`, made anew, and the folder written through was the link's target."""
+    elsewhere = tmp_path / "elsewhere"
+    (tmp_path / "state" / "jobs").mkdir(parents=True)
+    elsewhere.mkdir()
+    (tmp_path / "state" / "logs").symlink_to(elsewhere)
+    (tmp_path / "L").symlink_to(tmp_path / "state" / "jobs")
+    monkeypatch.chdir(tmp_path)
+    for given in (tmp_path / "L" / ".." / "logs", "L/../logs"):
+        with pytest.raises(files.Unsafe, match="is a link, where a folder of the fleet's goes"):
+            files.folder(given)
+    assert list(elsewhere.iterdir()) == [] and not (tmp_path / "logs").exists()
+
+
+def test_a_folder_named_whole_is_made_from_a_working_folder_that_was_removed(tmp_path) -> None:
+    """Review 214, finding 2: a whole path never asks for the working folder, so a process whose working folder was
+    removed still makes a folder of the fleet's (every run's jobs folder among them), where asking failed it."""
+    gone, wanted = tmp_path / "gone", tmp_path / "state" / "jobs"
+    gone.mkdir()
+    script = (
+        "import os, sys\nsys.path.insert(0, sys.argv[1])\nfrom claude_vm.fleet import files\n"
+        "os.rmdir(os.getcwd())\nprint(files.folder(sys.argv[2]))\n"
+    )
+    ran = subprocess.run(
+        [sys.executable, "-I", "-c", script, str(REPO / "lib"), str(wanted)],
+        cwd=gone,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert (ran.returncode, ran.stdout) == (0, f"{wanted}\n"), ran.stderr
+    assert wanted.is_dir() and not gone.exists()
+    assert stat.S_IMODE(wanted.stat().st_mode) == paths.DIR_MODE
 
 
 def test_a_link_above_the_folder_is_the_person_s_and_followed(tmp_path) -> None:

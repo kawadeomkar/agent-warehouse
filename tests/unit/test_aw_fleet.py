@@ -41,7 +41,7 @@ import socket
 from pathlib import Path
 
 import pytest
-from fleet_fixture import mark_pool, whole_fleet, with_port
+from fleet_fixture import Template, mark_pool, whole_fleet, with_port
 from harness import (
     ENGINE_POOL,
     ENGINE_ROLE,
@@ -55,6 +55,7 @@ from harness import (
     fake_fleet,
 )
 from pki import proxmox_pki
+from pyrage import x25519
 
 from claude_vm import proxmox
 from claude_vm.engine import fleet
@@ -65,6 +66,7 @@ from claude_vm.hosts.model import Request
 from claude_vm.pve import answers, ownership, pin, privileges
 from claude_vm.pve import record as block
 from claude_vm.pve.client import Changed
+from claude_vm.secret import Secret
 
 FLEET = REPO / "lib" / "claude_vm" / "engine" / "fleet.py"
 OWNERSHIP = REPO / "lib" / "claude_vm" / "pve" / "ownership.py"
@@ -96,15 +98,26 @@ def pki(tmp_path):
     return proxmox_pki(tmp_path / "pki", key_usage=True)
 
 
+# Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
+EACH_WORKER = {"worker_fleet"}
+
+
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    """The fleet whole_fleet copies for this module's tests on this worker: a folder of its own, empty until the first
+    test that asks makes the fleet there (fleet_fixture.Template)."""
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
 @pytest.fixture
-def fake(home, tmp_path, pki):
+def fake(home, tmp_path, pki, worker_fleet):
     """A whole fleet against the fake: alpha and beta running and gamma stopped, each a member of the pool with a
     record of its own, its tags today's label and nothing more."""
     directory = tmp_path / "fake"
     directory.mkdir()
     for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"]), enforce=True):
         _pve(base, "PUT", "fake/agent-ready-after", polls=0)
-        made = whole_fleet(home, base, directory, pki)
+        made = whole_fleet(home, base, directory, pki, template=worker_fleet)
         found = Fake(base, directory, made)
         for vmid, name in ((ALPHA, "alpha"), (BETA, "beta"), (GAMMA, "gamma")):
             _join(found, vmid)
@@ -160,6 +173,13 @@ def _refused(*names: str, **how) -> str:
     return refused.value.sentence
 
 
+def test_a_read_says_the_fleet_s_keys_were_not_taken_where_its_vault_does_not_open(fake) -> None:
+    with _host() as host:
+        shut = dataclasses.replace(host, vault_key=Secret(str(x25519.Identity.generate())))
+        found = fleet.requested(shut, change=False)
+    assert [line for line in found.said if line.startswith("The fleet's SSH host keys were not taken")], found.said
+
+
 def _by_name(found: fleet.Requested) -> dict[str, fleet.Target]:
     return {target.name: target for target in found.targets}
 
@@ -198,6 +218,19 @@ def test_a_fleet_wide_read_takes_every_recorded_member_with_its_identity_state_a
     assert {target.owned for target in _requested(change=False).targets} == {None}
 
 
+def test_a_golden_s_build_vm_is_never_a_target_nor_said_and_is_refused_by_name(fake) -> None:
+    """login and destroy find their VMs by this read (card G21): a build VM running beside them is none."""
+    _vm(fake, 9020, "agent-warehouse-build-dddddddddddd")
+    build = {"kind": "build", "uuid": _uuid(fake, 9020), "job": "2026112812000001", "key": "d" * 64}
+    notes = block.render("", {**build, "built": "2026-11-28T12:00:00Z"})
+    _pve(fake.base, "PUT", "nodes/pve/qemu/9020/config", description=notes)
+    for change in (False, True):
+        found = _requested(change=change)
+        assert sorted(_by_name(found)) == ["alpha", "beta", "gamma"] and found.said == (), found.said
+        with pytest.raises(fleet.NotOwned, match="holds a build's record"):
+            _requested("agent-warehouse-build-dddddddddddd", change=change)
+
+
 def test_the_reads_send_nothing_but_gets(fake) -> None:
     engine_grant(fake.base, "/vms", "VM.Audit")
     _requested()
@@ -218,6 +251,10 @@ def test_a_vm_named_after_a_host_is_left_out_of_a_fleet_wide_read_and_said(fake)
     found = _requested()
     assert sorted(_by_name(found)) == ["alpha", "beta", "gamma"]
     assert len(found.said) == 1 and found.said[0].startswith("Left out: pve, localhost, members of the pool aw-fleet")
+    assert [(target.said, line) for target, line in found.left] == [
+        ("pve (VMID 9013)", found.said[0]),
+        ("localhost (VMID 9014)", found.said[0]),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -299,6 +336,10 @@ def test_a_name_two_members_carry_is_refused_named_and_left_out_fleet_wide(fake)
         "Left out: delta, each the name of more than one VM of the pool aw-fleet, and a VM is found by its name. Rename"
         " one of each in Proxmox.",
     )
+    assert [(target.said, line) for target, line in found.left] == [
+        ("delta (VMID 9013)", found.said[0]),
+        ("delta (VMID 9014)", found.said[0]),
+    ]
 
 
 # ------------------------------------------------------------------------------------------ what is owned ----
@@ -385,12 +426,22 @@ def test_a_member_the_token_may_not_read_is_said_and_never_changed(fake) -> None
     found = _requested()
     assert sorted(_by_name(found)) == ["alpha", "gamma"]
     assert found.said[0].startswith("Left out: the token may not read the configuration of beta (VMID 9011)")
+    assert [(target.said, line) for target, line in found.left] == [("beta (VMID 9011)", found.said[0])]
     with pytest.raises(fleet.NotOwned) as refused:
         _requested("beta")
     assert "never changed or deleted" in refused.value.sentence
     # Nothing takes it for gone: a run that changes nothing still has it, unread.
     target = _by_name(_requested(change=False))["beta"]
-    assert target.unread and target.record is None
+    assert target.unread and target.record is None and target.runs_unread == target.unread
+
+
+def test_a_member_whose_state_cannot_be_read_reads_as_not_running_and_says_why(fake) -> None:
+    _pve(fake.base, "PUT", "fake/refuse", suffix=f"qemu/{BETA}/status/current", methods="GET")
+    beta = _by_name(_requested(change=False))["beta"]
+    assert not beta.running and not beta.unread
+    assert beta.state_unread.startswith("whether beta runs could not be read ("), beta.state_unread
+    assert beta.runs_unread == beta.state_unread
+    assert _by_name(_requested(change=False))["beta"].state_unread == ""
 
 
 def test_an_unreadable_record_is_never_changed(fake) -> None:
@@ -399,6 +450,8 @@ def test_an_unreadable_record_is_never_changed(fake) -> None:
     with pytest.raises(fleet.NotOwned) as refused:
         _requested("beta")
     assert "VM 9011's" in refused.value.sentence and "never changed or deleted" in refused.value.sentence
+    beta = _by_name(_requested(change=False))["beta"]
+    assert beta.unread and beta.digest and beta.runs_unread == ""
 
 
 def test_owned_is_the_one_check_and_raises_for_a_target_it_refuses(fake, monkeypatch) -> None:
@@ -429,7 +482,7 @@ def test_an_owned_is_made_by_owned_alone_and_never_by_hand_or_a_copy_s_change(fa
         lambda: dataclasses.replace(alpha.owned, vmid=BETA),
         lambda: copy.replace(alpha.owned, vmid=BETA),
     ):
-        with pytest.raises(TypeError, match="made by ownership.owned alone"):
+        with pytest.raises(TypeError, match="made by ownership.owned, built or aged alone"):
             made()
     with pytest.raises(dataclasses.FrozenInstanceError):
         alpha.owned.vmid = BETA
@@ -622,6 +675,16 @@ def test_a_token_refused_the_guest_agent_ends_the_read_at_once(fake) -> None:
     assert len(asked) == 1
 
 
+def test_a_token_proxmox_does_not_take_is_said_at_the_pool_s_read_with_what_takes_a_token(fake) -> None:
+    """The pool's read by its poolid needs no privilege (experiment 6, auth/pool-writes; card E14): its Denied is a
+    token not taken, so the sentence sends the person to the token's secret, its expiry and its user, never a grant."""
+    _pve(fake.base, "PUT", f"access/users/{ENGINE_USER}", enable=0)
+    sentence = _refused()
+    assert sentence.startswith("Proxmox did not take the token (401) to GET "), sentence
+    assert f": the token was not taken for the pool {ENGINE_POOL} on " in sentence
+    assert sentence.endswith("Check the token's secret, its expiry and its user's") and "grant" not in sentence
+
+
 # -------------------------------------------------------------------------------- a deploy that would create ----
 
 
@@ -680,10 +743,12 @@ def test_an_entry_listed_with_no_name_is_read_by_its_configuration_before_a_crea
 def test_a_clone_in_flight_listed_with_no_name_is_refused_though_its_name_cannot_be_read(fake) -> None:
     engine_grant(fake.base, "/vms", "VM.Audit")
     _pve(fake.base, "PUT", "fake/task-polls", polls=1000)
-    _pve(fake.base, "POST", "nodes/pve/qemu/9000/clone", newid=9020, name="delta", pool=ENGINE_POOL)
+    upid = _pve(fake.base, "POST", "nodes/pve/qemu/9000/clone", newid=9020, name="delta", pool=ENGINE_POOL)["data"]
     _pve(fake.base, "PUT", "fake/unnamed", vmid=9020)
     try:
-        # Its configuration names it, as the fake's clone does: said as the clone in flight of that name.
+        # By its task's first poll its worker has written the configuration sent over Proxmox's placeholder
+        # (experiment 6), which names it: said as the clone in flight of that name.
+        _pve(fake.base, "GET", f"nodes/pve/tasks/{upid}/status")
         assert _refused("delta", create=True).startswith('A VM named "delta" (VMID 9020) is being cloned')
         # Proxmox's own holds its lock and no name yet, until the worker writes the rest: it may be any name's.
         _pve(fake.base, "PUT", "fake/unnamed", vmid=9020, configuration=1)
@@ -783,6 +848,26 @@ def test_a_file_of_certificates_that_cannot_be_used_is_said_on_each_road_never_a
     assert "tls_ca_file" in refused.value.sentence
 
 
+def test_the_other_hosts_give_their_machines_not_stopped_and_a_host_not_read_with_why(fake, nuc) -> None:
+    """GitHub's count of the fleet's other hosts (card G12d): each pool listed once with its host's own token, a
+    stopped VM left out; a host whose listing is refused, or that cannot be opened, named with why, nothing of it
+    counted. Each VM by its name and VMID, so that two of one name are two (review 250, 1 and 3)."""
+    for vmid in (9021, 9022, 9023):
+        _pve_vm(nuc, vmid, "echo", running=True, agent_polls=0)
+        _pve(nuc, "PUT", "fake/pool-member", vmid=vmid, pool=ENGINE_POOL)
+    _pve(nuc, "PUT", "fake/unnamed", vmid=9023)
+    running = (("nuc", "echo (VMID 9021)"), ("nuc", "echo (VMID 9022)"), ("nuc", "the VM with no name (VMID 9023)"))
+    with _host() as host:
+        assert fleet.elsewhere(host) == fleet.Elsewhere(running)
+        _pve(nuc, "PUT", "fake/refuse", suffix="pools", methods="GET")
+        [(other, why)] = fleet.elsewhere(host).unread
+        assert other == "nuc" and "refused by the fixture" in why, why
+    _anchorless("nuc")
+    with _host() as host:
+        found = fleet.elsewhere(host)
+    assert found.running == () and [other for other, _ in found.unread] == ["nuc"] and found.unread[0][1], found
+
+
 def test_an_opened_host_s_repr_holds_nothing_of_the_environment(fake, monkeypatch) -> None:
     # A proxy that needs a password is given in HTTPS_PROXY, as every secret a person exported is in the environment.
     mark = "pw-g28-repr-mark"
@@ -875,13 +960,18 @@ def test_requested_returns_a_target_for_a_change_through_owned_and_the_one_rule_
     }
     assert "owned" in called
     # The one check is pve/ownership.py's refusal, which owned raises: nothing here holds a record to the VM it is in,
-    # and there no function but refusal reads the UUID a record names (and build_refusal, which judges a build VM by
-    # the same rule), nor makes an Owned but owned, nor a Building but building, each through its own type's
-    # constructor alone.
-    assert _reading("uuid") == set() and _reading("record_uuid", OWNERSHIP) == {"refusal", "build_refusal"}
+    # and there no function but refusal reads the UUID a record names (and build_refusal, built_refusal and
+    # aged_refusal, which judge a build VM and an image by the same rule), nor makes an Owned but owned, built and
+    # aged (card E18), nor a Building but building, each through its own type's constructor alone.
+    assert _reading("uuid") == set() and _reading("record_uuid", OWNERSHIP) == {
+        "refusal",
+        "build_refusal",
+        "built_refusal",
+        "aged_refusal",
+    }
     tree = ast.parse(OWNERSHIP.read_text())
     scopes = [("", tree.body), *((node.name, node.body) for node in tree.body if isinstance(node, ast.ClassDef))]
-    for key, maker, made in (("_MINT", "owned", "Owned"), ("_BUILDING", "building", "Building")):
+    for key, makers, made in (("_MINT", ("owned", "built", "aged"), "Owned"), ("_BUILDING", ("building",), "Building")):
         making = {
             (scope, function.name)
             for scope, body in scopes
@@ -889,7 +979,7 @@ def test_requested_returns_a_target_for_a_change_through_owned_and_the_one_rule_
             if isinstance(function, ast.FunctionDef)
             and any(isinstance(node, ast.Name) and node.id == key for node in ast.walk(function))
         }
-        assert making == {(made, "__init__"), ("", maker)}, (key, making)
+        assert making == {(made, "__init__"), *(("", maker) for maker in makers)}, (key, making)
 
 
 def test_nothing_here_reads_a_label_or_the_listing_s_status_for_a_decision() -> None:
@@ -899,5 +989,5 @@ def test_nothing_here_reads_a_label_or_the_listing_s_status_for_a_decision() -> 
         node.lineno for node in ast.walk(tree) if isinstance(node, ast.Constant) and node.value in ("vm_label", "tags")
     ]
     assert labels == [] and named == []
-    # A VM's state is read from its own endpoint, in _running alone.
-    assert _reading("status") == {"_running"}
+    # A VM's state is read from its own endpoint, in _running; another host's, which no run here changes, its listing's.
+    assert _reading("status") == {"_running", "elsewhere"}

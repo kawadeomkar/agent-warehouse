@@ -12,38 +12,48 @@ terminal; a no_log task that fails leaves its message and its exception text in 
 where the same task without no_log has both; a secret of the run's redaction list, printed by a task, named in a task's
 name and split by an escape sequence, is in no event, no text log, no record and nothing the child printed; a secret
 holding what JSON escapes, in a message or a loop's item that is a mapping or a list, is struck in every form; of two
-secrets one inside the other the longer is struck whole; one machine's steps and its end carry the one key, its
-identity, that the run's record names, with the name a person chose beside it; a control sequence reaches the text log
-as plain text; a diff is written only in a run given --diff, and never for a no_log task;
-the pipe closed by its reader ends the writing and the play goes on without a traceback; a listener that fails ends the
-child; and the reader's own rules - a line that is no event, one too long, a line cut at the pipe's end, the counts, the
-fields kept - on lines of the test's own.
-"""
+secrets one inside the other the longer is struck whole; a value Ansible itself holds secret, in no redaction list or
+the become password the run's own lookup registers (aw_secret), is
+masked by ansible-core's mask_secrets() in a play's and a task's name, a message and an exception, on the pipe, in
+emit's events and in the run's own text log, and is the mask alone where the masking fails, said once; the callback's
+own words are never masked, so a short registered value leaves every event and the recap's counts whole; one machine's
+steps and its end carry the one key, its identity, that the run's record names, with the name a person chose beside it;
+a control sequence reaches the text log as plain text; a diff is written only in a run given --diff, and never for a
+no_log task; the pipe closed by its reader, or by a kill -9 of a parent that holds it, ends the play after the task in
+flight, with no task past it and nothing of its tree left, in rounds with the stop at any hook; the first failed write
+makes every hook of the main thread from then on raise KeyboardInterrupt, with no signal sent; a listener that fails
+ends the child; and the reader's own rules - a line that is no event, one too long, a line cut at
+the pipe's end, the counts, the fields kept - on lines of the test's own."""
 
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import importlib.util
 import json
 import os
+import random
 import select
 import signal
 import subprocess
+import sys
+import threading
 import time
 from pathlib import Path
 
 import pytest
 from aw_kit import searched_for
-from aw_machine import Machine, layer1_host, target
+from aw_machine import Machine, layer1_host, machine, target
 from harness import REPO
-from test_aw_layer1 import _alpha, _play, _still
+from test_aw_layer1 import _alpha, _filed, _play, _still
 
 from claude_vm import proc
 from claude_vm.fleet import paths
 from claude_vm.guest import events, layer1
-from claude_vm.runs import children, rundir
+from claude_vm.runs import children, rundir, textlog
 from claude_vm.runs import job as jobs
 from claude_vm.secret import MARK, Secret, struck_all
+from claude_vm.ssh import runner
 
 CALLBACK_FILE = layer1.CALLBACKS / f"{layer1.CALLBACK}.py"
 # The canned values of these tests: one of the run's redaction list, one a no_log task fails with, and one a task
@@ -58,6 +68,28 @@ LINED = "f5-line\nbreak-BB"
 ACCENTED = "f5-\u00fcn\u00efc\u00f8d\u00e9-CC"
 MIXED = 'f5-"mix\\ed\n\u00e9-DD'
 ESCAPED = (QUOTED, LINED, ACCENTED, MIXED)
+# Made-up values Ansible itself holds secret: one given register_secret, one a module's no_log argument receives, one
+# the become password the run's own lookup gives (aw_secret, card F24a), and one registered in this process.
+HELD = "f5a-canned-held-by-ansible"
+TAKEN = "f5a-canned-taken-as-no-log"
+BECOME = "f5a-canned-become-password"
+IN_PROCESS = "f5a-canned-in-process"
+HALF = "f47-canned-half"
+QUOTED_HELD = HALF + "q\"\\\u00e9'"
+# A module beside a play whose one argument is no_log, as ansible.builtin.user's password is: Ansible registers what it
+# receives.
+TAKES = """#!/usr/bin/python
+from ansible.module_utils.basic import AnsibleModule
+
+
+def main():
+    module = AnsibleModule(argument_spec={"token": {"type": "str", "no_log": True}})
+    module.exit_json(changed=False)
+
+
+if __name__ == "__main__":
+    main()
+"""
 # A machine's identity, as the reader's own tests key its events.
 IDENTITY = "agent-warehouse-00000000-0000-4000-8000-00000000f005"
 # How long a play here may take.
@@ -161,20 +193,59 @@ def _command(name: str, made_machine: Machine, script: str, **more) -> dict:
 # ---------------------------------------------------------------- the pipe as the child wrote it ----
 
 
+class _Serving:
+    """layer1's own socket at path, answering become with value, served on an event loop of a thread of its own."""
+
+    def __init__(self, path: Path, value: str) -> None:
+        self.loop = asyncio.new_event_loop()
+        self.thread = threading.Thread(target=self.loop.run_forever, daemon=True)
+        self.thread.start()
+        made = asyncio.run_coroutine_threadsafe(layer1._serve(path, {layer1.BECOME: Secret(value)}), self.loop)
+        self.server = made.result(PLAY_MOST)
+
+    def close(self) -> None:
+        async def closed() -> None:
+            self.server.close()
+            await self.server.wait_closed()
+
+        asyncio.run_coroutine_threadsafe(closed(), self.loop).result(PLAY_MOST)
+        self.loop.call_soon_threadsafe(self.loop.stop)
+        self.thread.join(PLAY_MOST)
+        self.loop.close()
+
+
+def _prepared(job: jobs.Job, made_machine: Machine, asked: bool = False) -> tuple[Path, Path]:
+    """Layer 1's configuration and inventory of one host, written into job's run directory, as layer 1 writes them."""
+    directory = rundir.made(job)
+    assert directory is not None
+    config = directory / layer1.CONFIG
+    config.write_text(layer1.configuration_text(directory))
+    inventory = directory / "inventory.yml"
+    document = layer1.inventory_document(target(made_machine), "alpha", layer1_host(made_machine), asked)
+    inventory.write_text(json.dumps(document))
+    return config, inventory
+
+
 class Raw:
     """ansible-playbook started by the test as layer 1 starts it - its configuration, inventory, environment and
-    words - with the events pipe's read end the test's own."""
+    words - with the events pipe's read end the test's own; given become, the run's socket answering it."""
 
-    def __init__(self, job: jobs.Job, made_machine: Machine, play: Path, folder: Path, *, events_pipe: bool = True):
-        directory = rundir.made(job)
-        assert directory is not None
-        config = directory / layer1.CONFIG
-        config.write_text(layer1.configuration_text(directory))
-        inventory = directory / "inventory.yml"
-        document = layer1.inventory_document(target(made_machine), "alpha", layer1_host(made_machine))
-        inventory.write_text(json.dumps(document))
+    def __init__(
+        self,
+        job: jobs.Job,
+        made_machine: Machine,
+        play: Path,
+        folder: Path,
+        *,
+        events_pipe: bool = True,
+        become: str | None = None,
+    ):
+        asked = become is not None
+        config, inventory = _prepared(job, made_machine, asked)
+        secrets = config.parent / "aw-secrets-raw.sock" if asked else None
+        self.serving = _Serving(secrets, become) if secrets is not None and become is not None else None
         self.reading, writing = os.pipe()
-        env = layer1.environment(dict(os.environ), config, writing)
+        env = layer1.environment(dict(os.environ), config, writing, secrets=secrets)
         if not events_pipe:
             del env[layer1.EVENTS_VARIABLE]
         self.printed = folder / "printed.txt"
@@ -218,6 +289,9 @@ class Raw:
             if self.child.poll() is None:
                 proc.end(self.child.pid)
                 self.child.wait()
+            if self.serving is not None:
+                self.serving.close()
+                self.serving = None
 
     def lines(self) -> list[dict]:
         return [json.loads(line) for line in self.data.splitlines() if line]
@@ -567,32 +641,229 @@ def test_a_task_s_own_diff_keyword_writes_no_diff_in_a_run_not_given_diff(made, 
 # ---------------------------------------------------------------- the pipe's end ----
 
 
-@pytest.mark.parametrize("when", ["before the play", "in the play"])
-def test_the_pipe_closed_by_its_reader_ends_the_writing_and_the_play_goes_on_without_a_traceback(
-    made, root, tmp_path, when
-) -> None:
-    alpha = _alpha(root)
-    play = _play(
-        tmp_path,
-        {"name": "ping", "ansible.builtin.ping": {}},
-        _command("wait", alpha, "n=0; while [ ! -e go ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done; test -e go"),
-        _command("after", alpha, "touch after"),
+INTERRUPTED = "User interrupted execution"
+# The exit status ansible-core's command line gives a KeyboardInterrupt (ExitCode.KEYBOARD_INTERRUPT).
+INTERRUPTED_STATUS = 99
+
+
+def _waiting_play(folder: Path, made_machine: Machine) -> Path:
+    """A first task, one that waits for the file go in the machine's home (it says it began with waiting), and two after
+    it, the first of which leaves the file after."""
+    return _play(
+        folder,
+        _command("first", made_machine, "touch first"),
+        _command(
+            "wait",
+            made_machine,
+            "touch waiting; n=0; while [ ! -e go ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done; test -e go",
+        ),
+        _command("after", made_machine, "touch after"),
         {"name": "says after", "ansible.builtin.debug": {"msg": "after"}},
     )
+
+
+def _waited(path: Path) -> None:
+    deadline = time.monotonic() + PLAY_MOST
+    while not path.exists():
+        if time.monotonic() > deadline:
+            pytest.fail(f"{path.name} did not appear within {PLAY_MOST} s")
+        time.sleep(0.05)
+
+
+def _gone(remembered: dict[int, str]) -> list[int]:
+    """The remembered processes still running after PLAY_MOST seconds at most; none once every one has ended."""
+    deadline = time.monotonic() + PLAY_MOST
+    while (left := _still(remembered)) and time.monotonic() < deadline:
+        pass
+    return left
+
+
+def _started(pid: int) -> str:
+    return subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+
+
+@pytest.mark.parametrize("when", ["before the play", "in the play"])
+def test_the_pipe_closed_by_its_reader_ends_the_play_after_the_task_in_flight(made, root, tmp_path, when) -> None:
+    """The first write that fails ends the play as a Ctrl-C does: before the play, no task runs; in it, the task in
+    flight runs to its end and no task starts after it (X39). The child's tree is gone when it has ended."""
+    alpha = _alpha(root)
+    play = _waiting_play(tmp_path, alpha)
     if when == "before the play":
         (alpha.home / "go").touch()
     raw = Raw(made, alpha, play, tmp_path)
     if when == "before the play":
         raw.close()
+        remembered = {raw.child.pid: _started(raw.child.pid)}
     else:
         assert raw.read(until=lambda data: b'"task":"wait"' in data) is False
+        _waited(alpha.home / "waiting")
+        remembered = {raw.child.pid: _started(raw.child.pid), **proc.snapshot(raw.child.pid)}
         raw.close()
         (alpha.home / "go").touch()
-    assert raw.ended() == 0, raw.printed.read_text()
-    # The play went on to its end, and said nothing of the pipe: no traceback, no failing callback.
-    assert (alpha.home / "after").exists()
-    printed = raw.printed.read_text()
-    assert "Traceback" not in printed and "callback" not in printed.lower() and "pipe" not in printed, printed
+    printed = raw.printed
+    assert raw.ended() == INTERRUPTED_STATUS, printed.read_text()
+    assert not (alpha.home / "after").exists()
+    assert (alpha.home / "first").exists() is (when == "in the play")
+    said = printed.read_text()
+    assert INTERRUPTED in said and "Traceback" not in said and "pipe" not in said, said
+    assert _gone(remembered) == []
+
+
+HOLDER = r"""
+import json, os, subprocess, sys
+spec = json.loads(sys.argv[1])
+reading, writing = os.pipe()
+env = dict(spec["env"], **{spec["variable"]: str(writing)})
+with open(spec["printed"], "wb") as out:
+    child = subprocess.Popen(
+        spec["argv"], env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, pass_fds=(writing,),
+        start_new_session=True,
+    )
+os.close(writing)
+with open(spec["pid"] + ".part", "w") as said:
+    said.write(str(child.pid))
+os.rename(spec["pid"] + ".part", spec["pid"])
+with open(spec["heard"], "ab", buffering=0) as heard:
+    while chunk := os.read(reading, 65536):
+        heard.write(chunk)
+sys.exit(child.wait())
+"""
+
+
+@pytest.mark.parametrize("holder", ["killed", "alive"])
+def test_a_child_whose_reader_dies_with_its_parent_s_kill_9_ends_after_the_task_in_flight(
+    made, root, tmp_path, holder
+) -> None:
+    """X39's case: the run that holds the pipe's read end and started the child in a session of its own dies of
+    kill -9 while a task runs. The orphan ends at that task's end, starts no task after it and leaves nothing of its
+    tree; with its run alive, the same play runs to its end."""
+    alpha = _alpha(root)
+    play = _waiting_play(tmp_path, alpha)
+    config, inventory = _prepared(made, alpha)
+    env = layer1.environment(dict(os.environ), config, 0)
+    printed, heard, said = tmp_path / "printed.txt", tmp_path / "heard.jsonl", tmp_path / "child.pid"
+    spec = {
+        "argv": layer1.argv(inventory, play),
+        "env": env,
+        "variable": layer1.EVENTS_VARIABLE,
+        "printed": str(printed),
+        "heard": str(heard),
+        "pid": str(said),
+    }
+    parent = subprocess.Popen([sys.executable, "-c", HOLDER, json.dumps(spec)], start_new_session=True)
+    try:
+        _waited(said)
+        _waited(alpha.home / "waiting")
+        child = int(said.read_text())
+        remembered = {child: _started(child), **proc.snapshot(child)}
+        assert len(remembered) >= 2, remembered
+        if holder == "killed":
+            os.kill(parent.pid, signal.SIGKILL)
+            assert parent.wait(PLAY_MOST) == -signal.SIGKILL
+        (alpha.home / "go").touch()
+        if holder == "alive":
+            assert parent.wait(PLAY_MOST) == 0, printed.read_text()
+        assert _gone(remembered) == [], printed.read_text()
+    finally:
+        if parent.poll() is None:
+            parent.kill()
+            parent.wait()
+    text = printed.read_text()
+    assert "Traceback" not in text, text
+    if holder == "killed":
+        assert not (alpha.home / "after").exists() and INTERRUPTED in text, text
+    else:
+        assert (alpha.home / "after").exists() and INTERRUPTED not in text, text
+        assert [json.loads(line)["event"] for line in heard.read_bytes().splitlines()][-1] == "stats"
+
+
+ROUNDS = 40
+AT_ONCE = 4
+GROUPS = 8
+ITEMS = 3
+_CREATING = threading.Lock()
+
+
+def _rounds_play(folder: Path, made_machine: Machine, prefix: str) -> tuple[Path, list[str]]:
+    """GROUPS pairs of tasks, a command and a loop of ITEMS commands, whose items Ansible's results thread hands the
+    callback; each leaves a mark named prefix, its task and its item. The play and its tasks' names in order."""
+    tasks = []
+    for group in range(1, GROUPS + 1):
+        tasks.append(_command(f"m{group}", made_machine, f"touch {prefix}m{group}."))
+        looped = _command(f"l{group}", made_machine, f"touch {prefix}l{group}.{{{{ item }}}}")
+        tasks.append({**looped, "loop": list(range(ITEMS))})
+    return _play(folder, *tasks), [task["name"] for task in tasks]
+
+
+def _a_round(made_machine: Machine, folder: Path, number: int, seed: int) -> None:
+    chosen = random.Random(seed)
+    prefix = f"r{number}-"
+    play, order = _rounds_play(folder, made_machine, prefix)
+    with _CREATING:
+        job = jobs.create(
+            paths.jobs_dir(paths.home(REPO)), "deploy", "deploy alpha", "pve", ["alpha"], {"kind": "terminal"}, True
+        )
+        rundir.make(job)
+    try:
+        raw = Raw(job, made_machine, play, folder)
+        stop_after = chosen.randint(1, 20)
+        assert raw.read(until=lambda data: data.count(b"\n") >= stop_after) is False
+        time.sleep(chosen.uniform(0, 0.25))
+        os.kill(raw.child.pid, signal.SIGSTOP)
+        try:
+            os.set_blocking(raw.reading, False)
+            try:
+                while chunk := os.read(raw.reading, 65536):
+                    raw.data += chunk
+            except BlockingIOError:
+                pass
+            raw.close()
+            remembered = {raw.child.pid: _started(raw.child.pid), **proc.snapshot(raw.child.pid)}
+        finally:
+            os.kill(raw.child.pid, signal.SIGCONT)
+        try:
+            raw.child.wait(PLAY_MOST)
+        except subprocess.TimeoutExpired:
+            shown = subprocess.run(
+                ["ps", "-o", "pid,ppid,stat,args", "-p", ",".join(str(pid) for pid in remembered)],
+                capture_output=True,
+                text=True,
+            ).stdout
+            raw.ended()
+            said = raw.printed.read_text()
+            pytest.fail(f"round {number} (seed {seed}): no end within {PLAY_MOST} s\n{shown}\n{said}")
+        status = raw.ended()
+        whole = raw.data[: raw.data.rfind(b"\n") + 1]
+        read = [json.loads(line) for line in whole.splitlines()]
+        tasks = [event["task"] for event in read if event["event"] == "task"]
+        last = order.index(tasks[-1]) if tasks else -1
+        past = [name for name in order[last + 1 :] if list(made_machine.home.glob(f"{prefix}{name}.*"))]
+        said = raw.printed.read_text()
+        where = f"round {number} (seed {seed}), stopped after {stop_after} lines at {tasks[-1:]}"
+        assert status == INTERRUPTED_STATUS and INTERRUPTED in said and "Traceback" not in said, f"{where}: {said}"
+        assert past == [], f"{where}: tasks past the one in flight ran: {past}"
+        assert _gone(remembered) == [], where
+    finally:
+        rundir.remove(job)
+        jobs.drop(job)
+
+
+def test_in_rounds_with_the_stop_at_any_hook_no_task_starts_past_the_one_in_flight(home, root, tmp_path) -> None:
+    """ROUNDS plays, AT_ONCE at a time, each frozen (SIGSTOP) at a random moment, its pipe read whole and closed, then
+    let go: the failed write lands on a play's or a task's start, a result in the main thread or a loop's item in the
+    results thread, while a worker is forked or runs. Every one ends interrupted, with no task past the last whose
+    start was written (in flight) and nothing of its tree left. A SIGINT of the callback's to its own process hung
+    plays for good: Ansible's handler of it ends the worker at once, holding the results queue's write lock, on which
+    the play's cleanup then waits."""
+    alpha = _alpha(root)
+    seeds = random.Random().sample(range(10**6), ROUNDS)
+    with concurrent.futures.ThreadPoolExecutor(AT_ONCE) as pool:
+        ran = [
+            pool.submit(_a_round, alpha, tmp_path / f"round-{number}", number, seed)
+            for number, seed in enumerate(seeds)
+        ]
+        for each in ran:
+            each.result()
 
 
 def test_a_listener_that_fails_ends_the_child_with_its_tree_and_its_error_is_raised(made, root, tmp_path) -> None:
@@ -628,6 +899,156 @@ def test_a_listener_that_fails_ends_the_child_with_its_tree_and_its_error_is_rai
 # ---------------------------------------------------------------- the callback, by itself ----
 
 
+# ---------------------------------------------------------------- what Ansible holds secret ----
+
+
+def _held_play(folder: Path, made_machine: Machine) -> Path:
+    """A play that gives Ansible a secret three ways and names each in a play's or a task's name, a message and an
+    exception: HELD through register_secret, TAKEN as a module's no_log argument, and BECOME as the become password,
+    the run's own lookup's (aw_secret, which the inventory names it by); then fails with a list of QUOTED_HELD, and
+    without no_log and with it, quoting the first three."""
+    _raises_beside(folder)
+    (folder / "library").mkdir(parents=True, exist_ok=True)
+    (folder / "library" / "aw_takes.py").write_text(TAKES)
+    every = "{{ held }} {{ taken }} {{ ansible_become_password }}"
+    play = folder / "play.yml"
+    play.write_text(
+        json.dumps(
+            [
+                {
+                    "name": "plays {{ held }}",
+                    "hosts": "all",
+                    "gather_facts": False,
+                    "vars": {
+                        "held": "{{ '" + HELD + "' | register_secret }}",
+                        "taken": TAKEN,
+                        "canned": QUOTED_HELD,
+                        "quoted": "{{ canned | register_secret }}",
+                    },
+                    "tasks": [
+                        {"name": "takes it", "aw_takes": {"token": "{{ taken }}"}},
+                        _command("becomes", made_machine, "id -u", become=True),
+                        {"name": "names {{ held }}", "ansible.builtin.debug": {"msg": "says {{ held }}"}},
+                        {"name": "names {{ taken }}", "ansible.builtin.debug": {"msg": "says {{ taken }}"}},
+                        {
+                            "name": "names {{ ansible_become_password }}",
+                            "ansible.builtin.debug": {"msg": "says {{ ansible_become_password }}"},
+                        },
+                        {
+                            "name": "fails with a list",
+                            "ansible.builtin.fail": {"msg": ["{{ quoted }}"]},
+                            "ignore_errors": True,
+                        },
+                        {"name": "raises them", "aw_raise": {"say": every}, "ignore_errors": True},
+                        {
+                            "name": "raises them hidden",
+                            "aw_raise": {"say": every},
+                            "no_log": True,
+                            "ignore_errors": True,
+                        },
+                    ],
+                }
+            ]
+        )
+    )
+    return play
+
+
+def test_a_name_templated_from_what_ansible_holds_secret_reaches_emit_and_the_text_log_masked(
+    made, root, tmp_path
+) -> None:
+    """What Ansible itself knows to be secret is masked by the callback before the pipe, beside the run's own strike
+    by value: HELD and TAKEN are in no redaction list here, and BECOME, which the run's strike would put as its own
+    mark, is said as Ansible's mask, so masked is what stands between each and the events, the text log and the record.
+    A no_log task that fails quotes them in no exception."""
+    alpha = _filed(machine(root, "alpha", sudo_password=BECOME))
+    log = textlog.start(made, textlog.Logs(tmp_path / "logs"), "deploy", True)
+    assert log is not None
+    heard = _heard(made, tmp_path / "text.log")
+    try:
+        ended = _run(made, alpha, _held_play(tmp_path, alpha), verbosity=1, become=Secret(BECOME))
+    finally:
+        log.close()
+    assert ended.status == 0, ended.said
+    mask = _callback_module().MASK
+    [play] = [event for event in heard if event.data.get("status") == "play"]
+    assert play.text == f"plays {mask}"
+    named = [event for event in heard if event.data.get("status") == "task" and event.text.startswith("names ")]
+    assert [event.text for event in named] == [f"names {mask}"] * 3
+    said = [event for event in heard if event.data.get("status") == "ok" and str(event.text).startswith("names ")]
+    assert [(event.data["task"], event.data["message"]) for event in said] == [(f"names {mask}", f"says {mask}")] * 3
+    [raised] = [event for event in heard if event.data.get("status") == "failed" and event.text == "raises them"]
+    assert f"{mask} {mask} {mask}" in raised.data["message"] and f"{mask} {mask} {mask}" in raised.data["exception"]
+    [listed] = [event for event in heard if event.data.get("status") == "failed" and event.text == "fails with a list"]
+    assert listed.data["message"] == f'["{mask}"]'
+    assert listed.data["exception"] == f"Task failed.\nAction failed.\n{mask}"
+    [hidden] = [event for event in heard if event.data.get("status") == "failed" and event.text == "raises them hidden"]
+    assert hidden.data.get("censored") is True and not {"message", "exception"} & set(hidden.data)
+    written = log.path.read_text()
+    assert f"names {mask}" in written and f"says {mask}" in written
+    dumped = _dumped(heard, tmp_path / "events.json")
+    directory = rundir.made(made)
+    assert directory is not None
+    every = (HELD, TAKEN, BECOME, HALF)
+    assert searched_for(every, dumped, log.path, tmp_path / "text.log", made.folder, directory) == []
+    assert not [secret for secret in every if secret in ended.said], ended.said
+
+
+def test_what_ansible_holds_secret_is_masked_on_the_pipe_as_the_child_wrote_it(made, root, tmp_path) -> None:
+    """The grep of every event for every canned secret, as F5's is, read raw from the pipe: the masking is the
+    callback's, before the run's reader strikes anything."""
+    alpha = _filed(machine(root, "alpha", sudo_password=BECOME))
+    raw = Raw(made, alpha, _held_play(tmp_path, alpha), tmp_path, become=BECOME)
+    assert raw.read() is True
+    assert raw.ended() == 0, raw.printed.read_text()
+    assert not [secret for secret in (HELD, TAKEN, BECOME, HALF) if secret.encode() in raw.data]
+    mask = _callback_module().MASK
+    names = [line.get("task") or line.get("name") for line in raw.lines() if line["event"] in ("play", "task")]
+    assert names.count(f"names {mask}") == 3 and f"plays {mask}" in names, names
+    printed = raw.printed.read_text()
+    assert not [secret for secret in (HELD, TAKEN, BECOME) if secret in printed]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [QUOTED_HELD, 'f47-"in\\side\\', 'f47-"line\nbreak', "f47-'\"\x1b\x7f", 'f47-"\u200b\\\U000e0001'],
+    ids=["both quotes", "a last backslash", "a line break", "a control character", "past the first plane"],
+)
+def test_a_line_that_quotes_a_secret_as_repr_does_is_the_mask_and_the_others_stay(value) -> None:
+    """mask_secrets() knows a secret as it is and as JSON escapes it alone, and an exception's text quotes a message
+    that is a list through repr, bytes too. The lines beside it, an escape of no secret's in them, are as they were."""
+    from ansible.module_utils import secrets as ansible_secrets
+
+    callback = _callback_module()
+    beside = f"Action failed on {['f47 plain', chr(92), chr(39) + chr(34)]}."
+    said = f"{beside}\n{[value]}\n{value.encode()}\n{beside}"
+    assert callback.masked(said) == said
+    ansible_secrets.register_secret(value)
+    assert callback.masked(said) == f"{beside}\n{callback.MASK}\n{callback.MASK}\n{beside}"
+
+
+def test_a_secret_inside_another_never_leaves_the_rest_of_the_longer_one_where_repr_quotes_it() -> None:
+    """Review 296: the shorter one masked first broke the longer one up, and its other parts stayed readable. A secret
+    of several lines, masked, leaves no line to set beside the text's: the text is the mask whole."""
+    from ansible.module_utils import secrets as ansible_secrets
+
+    callback = _callback_module()
+    inner, outer, lines = "f47-inner", "f47-a\"b'f47-inner\\tail99", "f47-one\nf47-two"
+    ansible_secrets.register_secrets([inner, outer, lines])
+    assert callback.masked(f"beside\n{[outer]}") == f"beside\n{callback.MASK}"
+    assert callback.masked(f"{lines}\n{[outer]}") == callback.MASK
+    assert callback.masked(f"{lines}\nsays {inner} \\\\") == f"{callback.MASK}\nsays {callback.MASK} \\\\"
+    assert callback._UNMASKED == []
+
+
+def test_a_secret_that_is_a_letter_of_the_mask_s_own_leaves_the_words_beside_it(monkeypatch) -> None:
+    callback = _callback_module()
+    monkeypatch.setattr(
+        callback, "mask_secrets", lambda text, mask_placeholder="-": text.replace("E", mask_placeholder)
+    )
+    assert callback.masked("says E \\\\") == f"says {callback.MASK} \\\\"
+
+
 def _callback_module():
     spec = importlib.util.spec_from_file_location("aw_events_under_test", CALLBACK_FILE)
     assert spec is not None and spec.loader is not None
@@ -640,6 +1061,7 @@ def test_the_callback_and_the_reader_agree_on_the_variable_and_the_kinds() -> No
     callback = _callback_module()
     assert callback.VARIABLE == layer1.EVENTS_VARIABLE
     assert callback.KINDS == events.KINDS
+    assert callback.MASKING == events.MASKING and callback.MASK in events.NOT_MASKED
     assert CALLBACK_FILE.is_file() and callback.CallbackModule.CALLBACK_NAME == layer1.CALLBACK
 
 
@@ -679,38 +1101,219 @@ def _drained(reading: int) -> list[dict]:
     return [json.loads(line) for line in data.splitlines() if line]
 
 
-def test_every_string_the_callback_writes_passes_through_masked(monkeypatch) -> None:
-    # F5a puts mask_secrets() there: until then the identity, and every string goes through it.
+def test_every_string_ansible_hands_the_callback_passes_through_masked_and_its_own_words_do_not(monkeypatch) -> None:
     callback, made_callback, reading, writing = _in_process(monkeypatch)
     try:
         assert callback.masked(VISIBLE) == VISIBLE
         monkeypatch.setattr(callback, "masked", lambda text: text.upper())
         made_callback.v2_playbook_on_play_start(_Named(VISIBLE))
-        assert _drained(reading) == [{"event": "PLAY", "name": VISIBLE.upper()}]
+        assert _drained(reading) == [{"event": "play", "name": VISIBLE.upper()}]
     finally:
         os.close(reading)
         os.close(writing)
 
 
-def test_a_fault_of_a_hook_is_written_as_an_event_and_a_closed_pipe_ends_the_writing(monkeypatch) -> None:
+def test_masked_is_the_locked_ansible_core_s_mask_secrets_over_every_secret_it_registered(monkeypatch) -> None:
+    """The pin's own check: the locked ansible-core has mask_secrets(), masked calls it, and a value registered in this
+    process is masked wherever it is, inside another word too, as Ansible masks it."""
+    from ansible.module_utils import secrets as ansible_secrets
+
+    callback, made_callback, reading, writing = _in_process(monkeypatch)
+    try:
+        assert callback.mask_secrets is ansible_secrets.mask_secrets
+        ansible_secrets.register_secret(IN_PROCESS)
+        assert callback.masked(f"x {IN_PROCESS} y{IN_PROCESS}z") == f"x {callback.MASK} y{callback.MASK}z"
+        made_callback.v2_playbook_on_play_start(_Named(f"plays {IN_PROCESS}"))
+        assert _drained(reading) == [{"event": "play", "name": f"plays {callback.MASK}"}]
+    finally:
+        os.close(reading)
+        os.close(writing)
+
+
+class _Stats:
+    """Ansible's stats of one host, as the recap hook reads them."""
+
+    processed = {IDENTITY: 1}
+
+    def summarize(self, host: str) -> dict:
+        return {"ok": 2, "changed": 1, "unreachable": 0, "failures": 1, "skipped": 0, "rescued": 0, "ignored": 0}
+
+
+def _read_back(made: jobs.Job, lines: list[dict]) -> tuple[list[jobs.Event], events.Heard]:
+    heard: list[jobs.Event] = []
+    made.listen(heard.append)
+    reader = events.Heard(made, IDENTITY, "alpha")
+    for line in lines:
+        reader.hand(json.dumps(line).encode() + b"\n")
+    return heard, reader
+
+
+def test_a_masking_that_fails_writes_the_mask_is_said_once_and_leaves_the_kinds_and_the_recap_whole(
+    made, monkeypatch
+) -> None:
+    """mask_secrets() raises where its matching fails, never saying the value: each string Ansible handed over is
+    written as the mask alone, so that nothing it holds secret is written unmasked; the callback's own words (the kind,
+    the recap's count names) stay whole, so the reader still hears the recap and configure, which says NO_RECAP only
+    where no recap was heard, does not blame a look-alike callback; and the failure is said once, as itself."""
+    callback, made_callback, reading, writing = _in_process(monkeypatch)
+
+    def fails(text, **given):
+        raise RuntimeError("secret masking failed")
+
+    try:
+        monkeypatch.setattr(callback, "mask_secrets", fails)
+        made_callback.v2_playbook_on_play_start(_Named(VISIBLE))
+        made_callback.v2_playbook_on_play_start(_Named(VISIBLE))
+        made_callback.v2_playbook_on_stats(_Stats())
+        lines = _drained(reading)
+    finally:
+        os.close(reading)
+        os.close(writing)
+    mask = callback.MASK
+    assert lines == [
+        {"event": "fault", "hook": callback.MASKING, "error": "RuntimeError"},
+        {"event": "play", "name": mask},
+        {"event": "play", "name": mask},
+        {"event": "stats", "hosts": {mask: _Stats().summarize(IDENTITY)}},
+    ]
+    heard, reader = _read_back(made, lines)
+    assert [(event.text, event.data["status"]) for event in heard[:3]] == [
+        (events.NOT_MASKED.format(hook=callback.MASKING, error="RuntimeError"), "fault"),
+        (mask, "play"),
+        (mask, "play"),
+    ]
+    assert reader.counts == events.Counts(failed=1, unreachable=0, changed=1, recap=True)
+
+
+def test_a_short_registered_value_in_the_callback_s_own_words_leaves_the_kinds_and_the_recap_whole(
+    made, root, tmp_path
+) -> None:
+    """ansible-core masks a registered value wherever it is, inside a word too: a value as short as "e" is in every
+    kind of event and every count's name, which are the callback's own words and are written whole, so the reader
+    hears every event and reads the recap's counts right; a name Ansible handed over is masked."""
+    alpha = _alpha(root)
+    play = tmp_path / "play.yml"
+    play.write_text(
+        json.dumps(
+            [
+                {
+                    "name": "plays {{ 'e' | register_secret }}",
+                    "hosts": "all",
+                    "gather_facts": False,
+                    "tasks": [
+                        _command("changes", alpha, "true"),
+                        {"name": "stops", "ansible.builtin.fail": {"msg": "stopped"}},
+                    ],
+                }
+            ]
+        )
+    )
+    heard = _heard(made, tmp_path / "text.log")
+    ended = _run(made, alpha, play)
+    assert ended.status != 0
+    assert ended.counts == events.Counts(failed=1, unreachable=0, changed=1, recap=True)
+    statuses = _statuses(heard)
+    assert "unreadable" not in statuses and statuses[0] == "play" and statuses[-1] == "recap", statuses
+    assert statuses.count("task") == 2 and statuses.count("failed") == 1, statuses
+    mask = _callback_module().MASK
+    assert heard[0].text == f"plays {mask}" and heard[-1].data["counts"]["changed"] == 1
+
+
+def test_a_fault_of_a_hook_is_written_as_an_event_never_raised_into_ansible(monkeypatch) -> None:
     _, made_callback, reading, writing = _in_process(monkeypatch)
     try:
         # A result that is none: the hook's fault, its type alone, never raised into Ansible.
         made_callback.v2_runner_on_ok(object())
         assert _drained(reading) == [{"event": "fault", "hook": "v2_runner_on_ok", "error": "AttributeError"}]
+    finally:
         os.close(reading)
-        reading = -1
-        previous = signal.signal(signal.SIGPIPE, signal.SIG_IGN)
-        try:
-            made_callback.v2_playbook_on_play_start(_Named("after the close"))
-            made_callback.v2_playbook_on_play_start(_Named("and after that"))
-        finally:
-            signal.signal(signal.SIGPIPE, previous)
-        assert made_callback._fd is None
+        os.close(writing)
+
+
+class _Recorded:
+    """Every SIGINT this process takes, recorded and nothing raised; SIGPIPE ignored, as Python has it."""
+
+    def __enter__(self) -> list[int]:
+        self.sent: list[int] = []
+        self.previous = signal.signal(signal.SIGINT, lambda signum, frame: self.sent.append(signum))
+        self.piped = signal.signal(signal.SIGPIPE, signal.SIG_IGN)
+        return self.sent
+
+    def __exit__(self, *raised: object) -> None:
+        signal.signal(signal.SIGINT, self.previous)
+        signal.signal(signal.SIGPIPE, self.piped)
+
+
+@pytest.mark.parametrize("failing", ["EPIPE", "EBADF"])
+def test_the_first_failed_write_raises_in_the_main_thread_and_so_does_every_later_hook_with_no_signal_sent(
+    monkeypatch, failing
+) -> None:
+    """Before the stop, v2_runner_on_start writes nothing and raises nothing. The first write that fails, its reader
+    gone (EPIPE) or another error (EBADF, said once as a warning), raises KeyboardInterrupt in the main thread, and so
+    does every hook it calls later, a task's start and the start of its worker among them, with nothing written. No
+    SIGINT: Ansible's handler of one ends the worker in flight at once, which can leave the play hung for good."""
+    _, made_callback, reading, writing = _in_process(monkeypatch)
+    warned: list[str] = []
+    monkeypatch.setattr(made_callback._display, "warning", warned.append)
+    try:
+        made_callback.v2_runner_on_start(None, None)
+        made_callback.v2_playbook_on_play_start(_Named("before the stop"))
+        assert [event["event"] for event in _drained(reading)] == ["play"]
+        if failing == "EPIPE":
+            os.close(reading)
+            reading = -1
+        else:
+            os.close(writing)
+            writing = -1
+        with _Recorded() as sent:
+            with pytest.raises(KeyboardInterrupt):
+                made_callback.v2_playbook_on_play_start(_Named("the failed write"))
+            assert made_callback._fd is None
+            later = (
+                lambda: made_callback.v2_playbook_on_task_start(_Named("the next task"), False),
+                lambda: made_callback.v2_playbook_on_handler_task_start(_Named("a handler")),
+                lambda: made_callback.v2_runner_on_start(None, None),
+                lambda: made_callback.v2_playbook_on_play_start(_Named("the next play")),
+            )
+            for hook in later:
+                with pytest.raises(KeyboardInterrupt):
+                    hook()
+            assert sent == []
+        assert len(warned) == (failing == "EBADF")
+        if reading >= 0:
+            assert _drained(reading) == []
     finally:
         for left in (reading, writing):
             if left >= 0:
                 os.close(left)
+
+
+def test_a_failed_write_in_the_results_thread_returns_and_the_main_thread_s_next_hook_raises(monkeypatch) -> None:
+    """Ansible hands a loop's items and a retry to the callback from its results thread, where no KeyboardInterrupt
+    ends the play: the failed write there returns, and so do the thread's later hooks, with no signal sent; the main
+    thread's next hook, the task in flight's result or a later task's start, raises."""
+    _, made_callback, reading, writing = _in_process(monkeypatch)
+    os.close(reading)
+    raised: list[BaseException] = []
+
+    def results_thread() -> None:
+        try:
+            made_callback.v2_playbook_on_play_start(_Named("an item's result"))
+            made_callback.v2_playbook_on_play_start(_Named("and the next"))
+        except BaseException as error:
+            raised.append(error)
+
+    try:
+        with _Recorded() as sent:
+            thread = threading.Thread(target=results_thread)
+            thread.start()
+            thread.join(PLAY_MOST)
+            assert raised == [] and made_callback._fd is None
+            with pytest.raises(KeyboardInterrupt):
+                made_callback.v2_runner_on_start(None, None)
+            assert sent == []
+    finally:
+        os.close(writing)
 
 
 def test_a_string_past_the_callback_s_bound_keeps_its_end_from_a_line_break_never_a_part_of_a_line() -> None:
@@ -734,6 +1337,54 @@ def test_a_string_past_the_callback_s_bound_keeps_its_end_from_a_line_break_neve
 
 def _line(**event) -> bytes:
     return json.dumps(event).encode() + b"\n"
+
+
+def test_layer_1_s_quiet_bound_is_counted_again_from_each_line_its_play_says(made, monkeypatch) -> None:
+    """Review 275's finding 5: a play that speaks is never ended for silence however long it runs in all; once it falls
+    silent, QUIET from its last line ends it (layer1._heeded over Heard.at)."""
+    monkeypatch.setattr(layer1, "QUIET", 0.3)
+
+    async def heeded() -> float:
+        reader = asyncio.StreamReader(limit=events.LINE_MOST)
+        heard = events.Heard(made, IDENTITY, "alpha")
+        heeding = asyncio.ensure_future(heard.read(reader))
+        waiting = asyncio.get_running_loop().create_future()
+
+        async def speak() -> float:
+            for _ in range(8):
+                await asyncio.sleep(0.1)
+                reader.feed_data(_line(event="play", name="a play"))
+            return time.monotonic()
+
+        speaking = asyncio.ensure_future(speak())
+        assert await layer1._heeded(heard, heeding, waiting)
+        ended = time.monotonic()
+        last = await speaking
+        reader.feed_eof()
+        await heeding
+        return ended - last
+
+    assert asyncio.run(heeded()) >= 0.25
+
+
+def test_a_task_that_runs_past_the_open_limit_with_a_quiet_log_is_never_ended_for_its_login(
+    made, tmp_path, monkeypatch
+) -> None:
+    """Review 290's finding 5: only a login still waiting on the agent is ended at runner.OPEN, never a task whose ssh
+    has long been let in and says nothing more."""
+    monkeypatch.setattr(layer1, "LOOK", 0.01)
+    monkeypatch.setattr(runner, "OPEN", 0.1)
+    log = tmp_path / "ssh.log"
+
+    async def heeded(last: str) -> str:
+        log.write_text(f"debug1: Server accepts key: one\n{last}")
+        loop = asyncio.get_running_loop()
+        heeding, waiting = loop.create_future(), loop.create_future()
+        loop.call_later(0.5, waiting.set_result, 0)
+        return await layer1._heeded(events.Heard(made, IDENTITY, "alpha"), heeding, waiting, layer1._Login(log))
+
+    assert asyncio.run(heeded("debug1: Sending command: sleep\n")) == ""
+    assert asyncio.run(heeded("")) == runner.NOT_SIGNED
 
 
 def test_a_line_that_is_no_event_is_said_as_one_that_could_not_be_read(made) -> None:

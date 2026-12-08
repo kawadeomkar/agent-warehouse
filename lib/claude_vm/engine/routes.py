@@ -15,7 +15,9 @@ that cannot be used stops the run (`Unusable`, a `Refused`), with the sentence t
 dials a machine: there is no fallback either way.
 
 `Route.targets(machines)` is the one function that makes a machine's SSH arguments, a `runner.Target` for each: its
-identity, its one address, the account a run logs in as, this computer's `ssh_executable`, the person's own
+identity, its one address, the account a run logs in as, this computer's `ssh_executable` and the key its
+`claude_ssh_identity_file` names (none where it names none: then ssh offers what the person's agent and files hold),
+the person's own
 `vm_ssh_options` for it (client.yml's for that machine, else for every machine, else the run's), and, where the route
 goes through the host and the machine brings no jump of its own - a `ProxyJump`, a `-J` or a `ProxyCommand` other than
 `none` among those options, or in what `ssh -G` resolves for its address from the person's own `~/.ssh/config` - the
@@ -35,10 +37,10 @@ and no module of the new engine but this one and ssh/'s own makes a `Target` or 
 changes a `Target`'s route after it was made (tests/unit/test_aw_routes.py holds it, by a scan).
 
 `Route.ready()` makes sure of the hop's shared connection again before a step that reaches many machines at once, and
-after a wait on a person, wherever the login was made: `-O check`, and an open where none answers; it fails no
-machine, since a hop that is gone shows as each machine not answering. The run says once, as its report, how the
-machines are reached through the host, each machine reached by a jump of its own, and each of the connections' notes (a
-socket's path too long for a shared connection). Every `ssh` for the hop itself is route.py's, under its limits, in a
+after a wait on a person or a VM's boot, wherever the login was made: `-O check`, and an open where none answers; it
+fails no machine, since a hop that is gone shows as each machine not answering. The run says once, as its report, how
+the machines are reached through the host, each machine reached by a jump of its own, and each of the connections' notes
+(a socket's path too long for a shared connection). Every `ssh` for the hop itself is route.py's, under its limits, in a
 process group of its own and off the loop; never `-O exit`. `Route.proxy_jump` is the hop as an alias's `ProxyJump`
 names it, only once its login was made: an alias gains it only through a hop that was checked.
 
@@ -50,9 +52,9 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Mapping, Sequence
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
-from .. import route
+from .. import checks, route
 from ..fleet import overrides, paths
 from ..schema.printer import said
 from ..schema.words import Line
@@ -63,7 +65,7 @@ from . import fleet, report
 if TYPE_CHECKING:
     import asyncio
 
-    from ..runs.attached import Context
+    from ..runs.job import Job
 
 __all__ = ["Refused", "Route", "Unusable", "host_target", "settle"]
 
@@ -71,6 +73,7 @@ __all__ = ["Refused", "Route", "Unusable", "host_target", "settle"]
 # a machine's connections.
 SETTING = "vm_ssh_route"
 OPTIONS = "vm_ssh_options"
+IDENTITY = "claude_ssh_identity_file"  # §16.6
 # What one forward through the hop says of it: the host refused to forward, or ssh could not use it as a hop, stops
 # the run; a machine that said nothing, or a login for the forward that did not finish, is said and stops nothing.
 STOPS = ("prohibited", "failed")
@@ -118,14 +121,15 @@ def host_target(
     ssh_user and ssh_port), this computer's key for it and its ssh program (ssh_identity_file and ssh_executable, the
     runner's own default where none is named), its socket in the one control directory (paths.control_dir).
     runner.Refused, as the runner says it, for a value it does not take."""
-    program = values["ssh_executable"].value
+    program, identity = values["ssh_executable"].value, values["ssh_identity_file"].value
+    assert (program is None or isinstance(program, str)) and (identity is None or isinstance(identity, str))
     return runner.proxmox_host(
         address,
         account,
         paths.control_dir(environ),
         port=port,
-        identity_file=values["ssh_identity_file"].value or None,
-        **(dict(ssh=program) if program else {}),
+        identity_file=identity or None,
+        ssh=program or runner.SSH_PROGRAM,
     )
 
 
@@ -136,7 +140,14 @@ def _words(options: object) -> list[str]:
     return [word for name, value in pairs for word in ("-o", f"{name}={value}")]
 
 
-async def settle(run: Context, host: fleet.Host) -> Route:
+class Run(report.Run, Protocol):
+    """What a route is settled for: a run that emits its report, with its job (runs/attached.py's Context)."""
+
+    @property
+    def job(self) -> Job: ...
+
+
+async def settle(run: Run, host: fleet.Host) -> Route:
     """The run's route to host's machines, settled once (see the module's docstring): Unusable, with the sentence that
     names vm_ssh_route, where it cannot be settled or the hop's login made at its start fails; Refused where the host's
     settings or the control directory are not what a connection is made from. Says the route's line once, where it goes
@@ -182,7 +193,7 @@ class Route:
     settled route (`{route, setting, hop, policy, addresses}`), the run's connections, and what each machine's own
     options are read from. Made by settle alone."""
 
-    run: Context
+    run: Run
     host: str
     host_flag: str
     settled: Mapping[str, object]
@@ -194,7 +205,7 @@ class Route:
     lock: asyncio.Lock
     logged_in: bool = False
     forwarded: bool = False
-    # The sentence of a forward's verdict that stopped the run: every later targets raises it again.
+    # The sentence of a forward's verdict, or a hop login's, that stopped the run: every later targets raises it again.
     stopped: str = ""
     said: list[str] = dataclasses.field(default_factory=list)
     again: Mapping[str, object] | None = None
@@ -235,16 +246,20 @@ class Route:
     async def login(self) -> None:
         """The hop's login, made once a run where the route goes through the host: its shared connection made sure of
         (connections.ensure_hop, route.hop_held as it stands). Unusable, with route.login_said's sentence in this
-        engine's names, where it cannot be made."""
+        engine's names, where it cannot be made: kept as the run's stop (`stopped`), which no later machine tries
+        again."""
         if not self.through:
             return
         async with self.lock:
             if self.logged_in:
                 return
+            if self.stopped:
+                raise Unusable(self.stopped)
             try:
                 await self.connections.ensure_hop(self.settled)
             except connections.Unusable as unusable:
-                raise Unusable(one_line(str(unusable), None)) from None
+                self.stopped = one_line(str(unusable), None)
+                raise Unusable(self.stopped) from None
             self.logged_in = True
 
     async def _forward(self, name: str, target: runner.Target) -> None:
@@ -255,6 +270,7 @@ class Route:
         (`stopped`), and every later targets raises it again: Unusable is the run's stop, even where a caller caught
         it, and a targets that waited on the lock while another's forward was refused raises it too."""
         why = None
+        verdict: Mapping[str, object] = {}
         async with self.lock:
             if not self.forwarded:
                 verdict = await self.connections.forward(target, self.settled)
@@ -270,7 +286,7 @@ class Route:
         if why in SAYS:
             self.say(one_line(route.forward_said(dict(self.settled), name, target.address, verdict), None))
 
-    def _prohibited(self, machine: str, verdict: Mapping) -> str:
+    def _prohibited(self, machine: str, verdict: Mapping[str, object]) -> str:
         return PROHIBITED.format(
             label=self.label,
             machine=machine,
@@ -278,7 +294,7 @@ class Route:
             tail=TAIL if self.settled.get("setting") == "auto" else "",
         )
 
-    async def verdict(self, target: runner.Target) -> dict:
+    async def verdict(self, target: runner.Target) -> route.Verdict:
         """One forward of its own through the hop to target, a machine that takes it and did not answer (§16.4, a
         destroy's save): route.forward_verdict's `{usable, why, said, banner}`, nothing stopped by it."""
         return await self.connections.forward(target, self.settled)
@@ -296,14 +312,21 @@ class Route:
                     self.again = {"ok": False, "said": one_line(str(unusable), None)}
         return self.again
 
-    def kept(self, name: str, address: str, verdict: Mapping, held: Mapping | None = None, again=None) -> str:
+    def kept(
+        self,
+        name: str,
+        address: str,
+        verdict: Mapping[str, object],
+        held: Mapping[str, object] | None = None,
+        again: Mapping[str, object] | None = None,
+    ) -> str:
         """Why a machine that did not answer through the hop is kept, the road still what fails (route.vm_kept_said, a
         refused forward in this engine's words); "" where the fault is the machine's own."""
         if verdict.get("why") == "prohibited":
             return self._prohibited(f"{name} at {address}", verdict).rstrip(".")
         return route.vm_kept_said(dict(self.settled), name, address, dict(verdict), held, again)
 
-    def gone(self, via: bool, verdict: Mapping | None = None) -> str:
+    def gone(self, via: bool, verdict: Mapping[str, object] | None = None) -> str:
         """What a machine let go unreached adds (route.vm_gone_said): through the hop, what its forward showed; under
         direct, the setting that goes through the host; "" where it brings its own jump or was not asked."""
         return route.vm_gone_said(dict(self.settled), "hop" if via else "", dict(verdict) if verdict else None)
@@ -322,31 +345,62 @@ class Route:
 
     # ------------------------------------------------------------ a machine's first use ----
 
-    def first_use(self, target: runner.Target) -> runner.Target:
+    async def first_use(self, target: runner.Target) -> runner.Target:
         """target, one targets made, as this run's first use of its machine where the product's known-hosts file holds
         no key under its identity (connections.first_use: a fresh scratch file in the run's directory, taken under the
-        identity, never by address); target as it is where one is filed. Called once a machine a run: the Target it
-        gives is reused for every attempt while the machine's sshd comes up. The caller files the key it took
-        (hostkeys.taken, then hostkeys.file), and only then calls ensure."""
+        identity, never by address); target as it is where one is filed. Called once a machine a run, after its boot,
+        which the hop's master may not have outlived: made sure of first (ready). The Target is reused for every attempt
+        while its sshd comes up; the caller files the key taken (hostkeys.taken, hostkeys.file), then calls ensure."""
+        if target.hop is not None:
+            await self.ready()
         return connections.first_use(self.run.job, target)
 
-    async def ensure(self, target: runner.Target) -> connections.Master | None:
+    async def take(self, target: runner.Target, alone: bool = False) -> connections.Master:
+        """The one login of a first use, of a machine ensure answered None for, or of any, alone (Connections.take)."""
+        return await self.connections.take(self.run.job, target, alone)
+
+    async def jumped(self, target: runner.Target) -> bool:
+        """Whether target brings a jump of the person's own (Connections.jumped)."""
+        return await self.connections.jumped(self.run.job, target)
+
+    def checked(self, first: runner.Target) -> runner.Target:
+        """A golden's build VM past its first use, its key checked in the run's scratch file (connections.checked)."""
+        return connections.checked(first)
+
+    def riding(self, target: runner.Target) -> runner.Target:
+        """A golden's build VM reached over its shared connection alone, never by a login (connections.riding)."""
+        return connections.riding(target)
+
+    async def ensure(self, target: runner.Target, persist: str = connections.PERSIST) -> connections.Master | None:
         """target's master made sure of before anything rides it (Connections.ensure), never for a first use: once its
         key is filed. None where it takes no shared connection; a Master, its `ok` false and `said` why, where none
         answers."""
-        return await self.connections.ensure(self.run.job, target)
+        return await self.connections.ensure(self.run.job, target, persist)
+
+    async def let_go(self, target: runner.Target) -> None:
+        """The master of a golden's build VM ended, its socket removed (Connections.let_go)."""
+        await self.connections.let_go(self.run.job, target)
+
+    def shares(self, account: str) -> bool:
+        """Whether a machine reached as account, at ssh's own port, can take a shared connection here: its socket's path
+        fits (runner.Target.shared), asked before there is a machine."""
+        return route.socket_fits(f"{self.connections.control_dir}/{checks.vm_control_name('', '')}-{account}-22")
 
     # ------------------------------------------------------------ a machine's SSH arguments ----
 
-    def _options(self, machine: fleet.Target) -> object:
+    def _options(self, machine: fleet.Target) -> Mapping[str, str]:
         """The person's own options for machine's connections: the run's, given for every machine; else client.yml's
         for that machine, else for every machine."""
         if self.values[OPTIONS].layer == overrides.RUN:
-            return self.values[OPTIONS].value
-        try:
-            return overrides.resolve(self.home, self.host, machine=machine.name, environ=self.environ)[OPTIONS].value
-        except overrides.Refused as refused:
-            raise Refused(f"{machine.said}'s {OPTIONS} cannot be read: {one_line(str(refused), None)}") from None
+            given = self.values[OPTIONS].value
+        else:
+            try:
+                own = overrides.resolve(self.home, self.host, machine=machine.name, environ=self.environ)
+            except overrides.Refused as refused:
+                raise Refused(f"{machine.said}'s {OPTIONS} cannot be read: {one_line(str(refused), None)}") from None
+            given = own[OPTIONS].value
+        assert isinstance(given, Mapping)
+        return given
 
     def _settled_for(self, machine: fleet.Target) -> Mapping[str, object]:
         """The route machine is reached by: the run's, for a Proxmox VM; straight to its address for any other kind,
@@ -364,7 +418,8 @@ class Route:
         forward come after every machine is held, so a machine refused there leaves nothing reached."""
         if self.stopped:
             raise Unusable(self.stopped)
-        program = self.values["ssh_executable"].value
+        program, identity = self.values["ssh_executable"].value, self.values[IDENTITY].value
+        assert (program is None or isinstance(program, str)) and (identity is None or isinstance(identity, str))
         made: list[runner.Target] = []
         for machine in machines:
             if not machine.address:
@@ -375,7 +430,8 @@ class Route:
                     machine.address,
                     machine.user,
                     self.connections.control_dir,
-                    **(dict(ssh=program) if program else {}),
+                    identity_file=identity or None,
+                    ssh=program or runner.SSH_PROGRAM,
                 )
                 made.append(
                     await self.connections.target_for(

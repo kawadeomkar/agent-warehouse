@@ -21,6 +21,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from claude_vm import proc
 from claude_vm.desktop import PS_ENV
@@ -46,6 +47,10 @@ def started(pid: int) -> str:
     return " ".join(out.stdout.split())
 
 
+# A job's record as job.json holds it, JSON's values, each read by its key where it is used (§7.12).
+type Record = dict[str, Any]
+
+
 @dataclass
 class Job:
     folder: Path
@@ -58,19 +63,19 @@ class Job:
     def output(self) -> Path:
         return self.folder / "output.txt"
 
-    def read(self) -> dict:
+    def read(self) -> Record:
         try:
             return json.loads((self.folder / "job.json").read_text())
         except (OSError, ValueError):
             return {}
 
-    def write(self, record: dict) -> None:
+    def write(self, record: Record) -> None:
         # A scratch file of this process's own: two writers never replace each other's.
         scratch = self.folder / f"job.json.{os.getpid()}.tmp"
         scratch.write_text(json.dumps(record))
         os.replace(scratch, self.folder / "job.json")
 
-    def update(self, **fields) -> dict:
+    def update(self, **fields: object) -> Record:
         """fields written into the record, and the record as written. Under a lock: the server and the supervisor both
         write it, and a write between another's read and its write would be lost."""
         with open(self.folder / "job.lock", "a") as held:
@@ -202,15 +207,15 @@ def stop(job: Job, reason: str) -> None:
     interrupt(job.update(stopped=reason))
 
 
-def interrupt(record: dict) -> None:
+def interrupt(record: Record) -> None:
     """SIGINT to the record's run's group, as a terminal's Ctrl-C, while it is the process of its start; the whole tree
     ended after STOP_GRACE if it is still there - ansible-core's task workers leave the group (custom-code.md §7.10) -
     read before the SIGINT, since a run that ends at it leaves them under PID 1, where nothing leads to them."""
     pid, since = record.get("pid"), record.get("since")
-    if not pid or started(pid) != since:
+    if not pid or started(pid) != since or not isinstance(since, str):
         return
     try:
-        remembered = proc.snapshot(pid)
+        remembered: dict[int, str] = proc.snapshot(pid)
     except proc.Blind:
         remembered = {}
     with contextlib.suppress(ProcessLookupError, PermissionError):

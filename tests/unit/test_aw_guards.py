@@ -10,8 +10,12 @@ programs goes first only by first_on_path, held to the test's own directory, and
 one test, which runs outside the guard, is named in WIDER_THAN_A_TEST with why. No test runs tools/aw but through
 tests/unit/aw_kit.py, whose runs inherit that list of names, start with the stand-ins first on PATH, and fail their test
 when one was reached; a test's env= never lifts one. A secret the engine holds is a `Secret`, never said, and only the
-modules REVEALS names read its value. And every pytest a test of the suite starts, the engine's or today's, has a
-temporary folder of its own (--basetemp), so that no other pytest's clean-up of the shared one changes what it says.
+modules REVEALS names read its value. No module of the engine imports a package the cutover removes, or pydantic but
+control/, and the packages a verb needs are the product's own dependencies but those two. And every pytest a test of
+the suite starts, the engine's or today's, starts through harness.pytest_command, with a new temporary folder of its
+own (--basetemp) and no cache, so that no other pytest's clean-up changes what it says and none deletes another's.
+An HTTP server a unit test makes is servers.py's, bound with no lookup of its address's name, wherever its class or
+maker is named or imported by name.
 """
 
 from __future__ import annotations
@@ -19,12 +23,17 @@ from __future__ import annotations
 import ast
 import copy
 import dataclasses
+import functools
+import http.server
+import importlib
+import inspect
 import io
 import json
 import logging
 import os
 import pickle
 import re
+import resource
 import shutil
 import socket
 import subprocess
@@ -35,10 +44,15 @@ from pathlib import Path
 import aw_kit
 import harness
 import pytest
+import tomllib
 from aw_kit import AW, ENTRY, Offline, aw_at_a_terminal, environment, imports_of, run_aw, searched_for, stand_ins
 from harness import PASSED_ON, REPO, repo_files
+from servers import Server, ThreadingServer
+from test_aw_children import _dotted, _names
+from test_aw_layout import NEW
+from test_aw_transport import _imports
 
-from claude_vm.fleet import paths
+from claude_vm.fleet import paths, vault_verb, vaultkey
 from claude_vm.secret import MARK, Secret
 
 UNIT = REPO / "tests" / "unit"
@@ -48,6 +62,8 @@ SECRET = "unit-test-aw-secret-value"
 
 # The modules that read a Secret's value, each with why: the one place it is sent on.
 REVEALS: dict[str, str] = {
+    "lib/claude_vm/guest/desired.py": "the VMs' password and the host's token, read in keyed alone into an HMAC, whose"
+    " digest alone leaves it (card F28)",
     "lib/claude_vm/vendors/transport.py": "a request's header or form value, a token's above all, read in _plain alone",
     "lib/claude_vm/ssh/runner.py": "a child's standard input, a password or a sign-in's code above all, read in _bytes"
     " alone and written to the child",
@@ -56,19 +72,33 @@ REVEALS: dict[str, str] = {
     "lib/claude_vm/engine/init.py": "the token's secret given, compared in _same alone with the one the vault holds for"
     " its host, so that init never writes over it; and a hidden answer typed at init's question, held to its kind in"
     " _kind_of alone and wrapped again at once (card E5): never sent on, written or said",
+    "lib/claude_vm/cli/status.py": "the vault's key, read in _across alone and written to each host's read it starts,"
+    " on its standard input (card G44): never in a file, a command's words or said",
     "lib/claude_vm/cli/status_inputs.py": "aw status's settings, handed to today's status engine as its own were: the"
-    " token's secret in the API's one header (_fleet), the VM user's or a machine's own sudo password, read when the"
+    " VM user's sudo password, read when the"
     " engine asks for one and sent on the probe's standard input alone (password_of), and Tailscale's key read for its"
     " kind alone (_vm), never kept or said",
     "lib/claude_vm/fleet/settings_verb.py": "each secret the vault holds, read in _hunted alone for its length, so that"
-    " a write looks for none shorter than four characters in a value, as today's tools/settings does: never sent on,"
-    " written or said",
+    " a write looks for none shorter than four characters in a value, as today's tools/settings does, and the key that"
+    " opened it, read there for its data, which no value may hold: never sent on, written or said",
     "lib/claude_vm/fleet/vault_verb.py": "the vault's values, read in _plain alone: written into the editor's document,"
     " the one file that holds them in the clear, at 0600 in a folder of its own and deleted once the editor ends, and"
     " compared with what the editor left (card D11): never sent on, in a command's words or said",
+    "lib/claude_vm/guest/layer1.py": "the become password of a machine whose sudo asks (card F24), read in _become"
+    " alone to hold it to one line, and in _serve's answer alone, written on the socket of the run's directory to the"
+    " run's own user, for a name the run declared for the child: never in a file, a command's words or said",
     "lib/claude_vm/guest/remote.py": "the VM user's sudo password, read in _forms alone, once a run at its first ask,"
     " to make the forms a machine may say it back in, each wrapped again at once as a Secret and struck from what the"
     " machine said (card F33): never sent on, written or said",
+    "lib/claude_vm/guest/signin/github.py": "the one-time code of GitHub's device flow (card F18), read in attend"
+    " alone for the one line that shows it, given to the caller's show (in a run the agents' server started, written"
+    " on the descriptor it handed, runs/detached.py's handed, card I8) or, only where the job is attached and its"
+    " standard input and error are a terminal, written on its standard error, and in _copy alone, written to a"
+    " clipboard program's standard input under login_desktop: never in an event, a file, a detached run's text log or"
+    " a command's words",
+    "lib/claude_vm/guest/signin/__init__.py": "a Claude sign-in's pasted code (card F17), read in pasted alone for the"
+    " space around it, taken off, and wrapped again at once, so that a blank code is no answer: never sent on, written"
+    " or said",
     "lib/claude_vm/guest/layer2/claude_settings.py": "the vault's anthropic_api_key, read in api_key for whether one"
     " is set and in managed alone, where it goes into settings.json's env as today's settings.yml puts it, struck from"
     " every event of the run before the probe reads anything, and sent on the step's standard input alone (write_file)"
@@ -77,6 +107,9 @@ REVEALS: dict[str, str] = {
     " _digest alone for the digest the marker holds, struck from every event of the run before the probe reads anything"
     " and sent on gh auth login's standard input alone, as the runner's Secret (card F12): never in a command's words,"
     " a file or said",
+    "lib/claude_vm/engine/release.py": "the store's github_token, read in github alone for its digest, compared with"
+    " the digest of the token gh holds on the machine, which the machine computes, to say whose token it signed out"
+    " with (card G14): never sent on, written or said",
     "lib/claude_vm/guest/layer2/tailscale.py": "the store's tailscale_auth_key, read in _key alone for whether one is"
     " set and whether it is an OAuth client's secret, struck from every event of the run before the probe reads"
     " anything and sent on tailscale up's standard input alone, as the runner's Secret, once (card F14): never in a"
@@ -97,11 +130,15 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     "test_aw_pve_reads.py::other_pki": "another such authority, of another subject, made the same way",
     "test_aw_pve_reads.py::misnamed_pki": "another such authority, whose node's certificate names another address than"
     " the fake's, made the same way",
+    "test_aw_access_objects.py::pki": "a certificate authority made in process with cryptography, for the fake"
+    " Proxmox: it starts nothing and reaches nothing",
     "test_aw_pve_writes.py::pki": "a certificate authority made in process with cryptography, for the fake Proxmox: it"
     " starts nothing and reaches nothing",
     "test_aw_record.py::pki": "a certificate authority made in process with cryptography, for the fake Proxmox: it"
     " starts nothing and reaches nothing",
     "test_aw_engine_template.py::pki": "a certificate authority made in process with cryptography, for the fake"
+    " Proxmox: it starts nothing and reaches nothing",
+    "test_aw_engine_golden.py::pki": "a certificate authority made in process with cryptography, for the fake"
     " Proxmox: it starts nothing and reaches nothing",
     "test_aw_engine_template.py::signer": "an RSA key made in process with cryptography, the image vendor's stand-in"
     " that signs the build's checksum list: it starts nothing and reaches nothing",
@@ -124,6 +161,33 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     "test_aw_tailscale_api.py::pki": "a certificate authority made in process with cryptography, for the fake"
     " Tailscale's TLS: it starts nothing and reaches nothing",
     "test_aw_tailscale_api.py::other_pki": "another such authority, of another subject, made the same way",
+    "test_aw_aliases.py::worker_fleet": "a folder of pytest's own for the worker, and nothing in it: the fleet"
+    " fleet_fixture.whole_fleet copies into each test's home is made there by the first test that asks, under that"
+    " test's guard, its fake ended there (card A47): it starts nothing and reaches nothing",
+    "test_aw_create.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_destroy.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_dry_run.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_engine_init.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_engine_init_checks.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_engine_template.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_fleet.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_fleet_deploy.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_mcp_cap.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_routes.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_status_hosts.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_status_inputs.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_status_live.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_status_pool.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_carry.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_claims.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_code.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_deploy.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_configure.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_configure_parts.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_destroy_save.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_handoff.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_release.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_fleet_keys.py::worker_fleet": "the same folder, for this module's tests, made the same way",
 }
 
 
@@ -148,6 +212,7 @@ def pytest_collection_finish(session):
             {
                 "file": item.path.name,
                 "engine": item.get_closest_marker("engine") is not None,
+                "trial": item.get_closest_marker("trial") is not None,
                 "home": [defs[-1].func.__module__, defs[-1].scope] if defs else None,
             }
         )
@@ -156,17 +221,14 @@ def pytest_collection_finish(session):
 """
 
 
-def test_every_engine_test_is_marked_and_runs_in_its_own_home(tmp_path) -> None:
-    # Collected as the suite collects them, by tests/unit/conftest.py's hook: every test_aw_*.py file on the branch,
-    # those written before the marker included, and a 2.x file that must stay unmarked.
-    files = _engine_files()
-    assert UNIT / "test_aw_guards.py" in files and UNMARKED.exists(), files
+def _probed(tmp_path: Path, files: list[Path], *given: str) -> list[dict]:
+    """What a collection of files saw, as the suite collects them, with given's words beside: PROBE's list."""
+    tmp_path.mkdir(parents=True, exist_ok=True)
     (tmp_path / "aw_probe.py").write_text(PROBE)
     env = {name: value for name, value in os.environ.items() if name in PASSED_ON or name.startswith("LC_")}
     collected = subprocess.run(
-        [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", "-p", "aw_probe"]
-        + ["--basetemp", str(tmp_path / "basetemp"), "-c", str(REPO / "pyproject.toml"), "--rootdir", str(REPO)]
-        + [*map(str, files), str(UNMARKED)],
+        harness.pytest_command(tmp_path, "--collect-only", "-q", "-p", "aw_probe", *given)
+        + ["-c", str(REPO / "pyproject.toml"), "--rootdir", str(REPO), *map(str, files)],
         cwd=tmp_path,
         env={**env, "AW_PROBE": str(tmp_path / "seen.json")},
         stdin=subprocess.DEVNULL,
@@ -175,8 +237,17 @@ def test_every_engine_test_is_marked_and_runs_in_its_own_home(tmp_path) -> None:
         timeout=300,
         check=False,
     )
-    assert collected.returncode == 0, collected.stdout + collected.stderr
-    seen = json.loads((tmp_path / "seen.json").read_text())
+    assert collected.returncode in (0, 5), collected.stdout + collected.stderr
+    return json.loads((tmp_path / "seen.json").read_text())
+
+
+def test_every_engine_test_is_marked_and_runs_in_its_own_home(tmp_path) -> None:
+    # Collected as the suite collects them, by tests/unit/conftest.py's hook: every test_aw_*.py file on the branch,
+    # those written before the marker included, and a 2.x file that must stay unmarked; the trials too, which only a
+    # run given --trials collects.
+    files = _engine_files()
+    assert UNIT / "test_aw_guards.py" in files and UNMARKED.exists(), files
+    seen = _probed(tmp_path, [*files, UNMARKED], "--trials", str(tmp_path / "trials"))
     assert {item["file"] for item in seen} == {path.name for path in files} | {UNMARKED.name}
     engine = [item for item in seen if item["file"] != UNMARKED.name]
     assert [item for item in engine if not item["engine"]] == [], "every test of a test_aw_*.py file is marked engine"
@@ -184,6 +255,21 @@ def test_every_engine_test_is_marked_and_runs_in_its_own_home(tmp_path) -> None:
     # conftest.py's own aw_home, made for each test: never one a file defines over it, nor one shared by a module.
     homes = [item for item in engine if item["home"] != ["conftest", "function"]]
     assert homes == [], "use conftest.py's aw_home: never define one in a test file, nor give it another scope"
+
+
+TRIALS = UNIT / "test_aw_trials.py"
+
+
+def test_the_trials_are_left_out_of_every_run_but_one_given_a_folder_for_their_findings(tmp_path) -> None:
+    # No shard, no -m engine and no gate collects a test marked trial: only a run given --trials, which collects each
+    # of them marked trial and engine, so that the engine's guard holds them too (docs/development/testing.md).
+    asked = _probed(tmp_path / "with", [TRIALS, UNMARKED], "--trials", str(tmp_path / "trials"))
+    trials = [item for item in asked if item["file"] == TRIALS.name]
+    assert trials and all(item["trial"] and item["engine"] for item in trials), trials
+    assert [item for item in asked if item["file"] == UNMARKED.name and item["trial"]] == []
+    for given in ((), ("-m", "engine"), ("-m", "trial")):
+        seen = _probed(tmp_path / "-".join(("without", *given)), [TRIALS, UNMARKED], *given)
+        assert [item for item in seen if item["trial"]] == [], given
 
 
 # The tests of today's suite that failed when the faults a short-set change can make were planted and the whole suite
@@ -204,6 +290,11 @@ FOUND: dict[str, set[str]] = {
         "test_docs.py::test_every_heading_reaches_its_built_page",
         "test_docs.py::test_every_page_renders_the_same_on_github_and_on_the_site",
         "test_docs.py::test_every_mermaid_fence_becomes_a_diagram",
+    },
+    "a row taken out of the engine's list of what it writes on the computer, and a pattern of the table's that a"
+    " code element renders short": {
+        "test_docs_table.py::test_the_section_holds_every_row_of_today_s_list_and_the_engine_s_new_ones",
+        "test_docs_table.py::test_every_row_of_the_commands_renders_whole_on_github",
     },
     "a page under docs/ that does not exist, named in a new module": {
         "test_docs.py::test_every_docs_page_the_repository_names_exists",
@@ -332,8 +423,8 @@ def test_every_test_a_planted_fault_failed_is_marked_tree_as_tree_names_it_and_n
     (tmp_path / "tree_probe.py").write_text(TREE_PROBE)
     env = {name: value for name, value in os.environ.items() if name in PASSED_ON or name.startswith("LC_")}
     collected = subprocess.run(
-        [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", "-p", "tree_probe"]
-        + ["--basetemp", str(tmp_path / "basetemp"), "-c", str(REPO / "pyproject.toml"), "--rootdir", str(REPO)]
+        harness.pytest_command(tmp_path, "--collect-only", "-q", "-p", "tree_probe", "-c", str(REPO / "pyproject.toml"))
+        + ["--rootdir", str(REPO)]
         + [str(UNIT / name) for name in sorted(files)]
         + [str(UNTREED)],
         cwd=tmp_path,
@@ -415,9 +506,23 @@ def test_the_home_is_the_tests_own_and_so_are_home_and_the_xdg_folders(home, aw_
     assert home == aw_home == tmp_path / "aw-home" and home.is_dir()
     for name in (paths.VARIABLE, "HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
         assert Path(os.environ[name]).is_relative_to(home), name
+    runtime = Path(os.environ["XDG_RUNTIME_DIR"])
+    assert runtime == aw_kit.runtime(home) and runtime.parent == tmp_path and (runtime.stat().st_mode & 0o777) == 0o700
     # The engine's own resolver, in this process, finds the fleet there.
     where = paths.home(REPO)
     assert where.root == home and paths.state(where).is_relative_to(home) and paths.key_file(where).is_relative_to(home)
+
+
+def test_an_engine_test_s_own_process_is_never_made_undumpable_and_its_shm_is_its_own(home, engine_guard) -> None:
+    """The kit stands in for vaultkey.undumpable in an engine test's own process, recording each caller, so that the
+    core limit and the dumpable flag its later tests' children start with stay as the process found them; and
+    vault_verb.SHM is the test's own (aw_kit.shm), so that an aw vault in this process sweeps nothing of this
+    machine's."""
+    before = resource.getrlimit(resource.RLIMIT_CORE)
+    vaultkey.undumpable()
+    assert engine_guard.undumpable == [sys._getframe().f_code.co_name]
+    assert resource.getrlimit(resource.RLIMIT_CORE) == before
+    assert vault_verb.SHM == str(aw_kit.shm(home)) and aw_kit.shm(home).parent == home.parent
 
 
 # ---------------------------------------------------------------- an engine test's own process ----
@@ -456,13 +561,12 @@ def test_keeps_the_sessions_variable_and_path():
 
 def _child_pytest(tmp_path: Path, files: dict[str, str], env: dict[str, str]) -> subprocess.CompletedProcess:
     """files, each a test file of tmp_path's, run by a pytest of its own under this suite's conftest.py, with env for
-    its whole session and a temporary folder in tmp_path: its status and what it said."""
+    its whole session, started by harness.pytest_command: its status and what it said."""
     for name, source in files.items():
         (tmp_path / name).write_text(source)
     return subprocess.run(
-        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-p", "conftest", "-c", str(REPO / "pyproject.toml")]
-        + ["--basetemp", str(tmp_path / "basetemp"), "--rootdir", str(tmp_path)]
-        + [str(tmp_path / name) for name in files],
+        harness.pytest_command(tmp_path, "-p", "conftest", "-c", str(REPO / "pyproject.toml"))
+        + ["--rootdir", str(tmp_path), *(str(tmp_path / name) for name in files)],
         cwd=tmp_path,
         env=env,
         stdin=subprocess.DEVNULL,
@@ -697,10 +801,16 @@ KIT = {"run_aw", "aw_at_a_terminal", "imports_of", "run_launcher"}
 KIT_NAMES = ("AW", "LAUNCHER")
 # tools/aw in a string: alone, at the end of a path, or in a command line.
 NAMES_AW = re.compile(r"(?<![\w-])tools/aw(?![\w.-])")
+# Python as a program, by its name or a path to it.
+PYTHON = re.compile(r"(?:\S*/)?python[0-9.]*\Z")
 
 
 def _callee(node: ast.Call) -> str:
-    return getattr(node.func, "attr", getattr(node.func, "id", ""))
+    return _callee_name(node.func)
+
+
+def _callee_name(node: ast.AST) -> str:
+    return getattr(node, "attr", getattr(node, "id", ""))
 
 
 def _parts(node: ast.AST) -> list[str | None]:
@@ -764,18 +874,37 @@ def _bound(
             return bound
 
 
+def _argv_of_aw(node: ast.AST, bound: set[str]) -> bool:
+    """Whether node is a list or tuple written out whose program is Python (sys.executable, or a python by its name)
+    and a later word of which names tools/aw: an argv that runs it, whatever it is handed to."""
+    if not isinstance(node, (ast.List, ast.Tuple)) or not node.elts:
+        return False
+    first, *rest = node.elts
+    python = isinstance(first, ast.Constant) and isinstance(first.value, str) and PYTHON.match(first.value)
+    return bool(python or _callee_name(first) == "executable") and any(_names_aw(word, bound) for word in rest)
+
+
 def _runs_aw(source: str) -> list[int]:
     """The lines where source starts tools/aw other than through the kit: a call that starts a program, given
-    anything that names it."""
+    anything that names it; or an argv that runs it (_argv_of_aw), handed to a call or a stand-in's plan alike, but
+    one a comparison reads."""
     tree = ast.parse(source)
     bound = _bound(ast.walk(tree))
+    compared = {
+        id(each) for node in ast.walk(tree) if isinstance(node, ast.Compare) for each in (node.left, *node.comparators)
+    }
     return sorted(
-        node.lineno
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and (_callee(node) in STARTS or _callee(node).startswith(STARTS_LIKE))
-        and _callee(node) not in KIT
-        and any(_names_aw(arg, bound) for arg in [*node.args, *(keyword.value for keyword in node.keywords)])
+        {
+            node.lineno
+            for node in ast.walk(tree)
+            if (
+                isinstance(node, ast.Call)
+                and (_callee(node) in STARTS or _callee(node).startswith(STARTS_LIKE))
+                and _callee(node) not in KIT
+                and any(_names_aw(arg, bound) for arg in [*node.args, *(keyword.value for keyword in node.keywords)])
+            )
+            or (id(node) not in compared and _argv_of_aw(node, bound))
+        }
     )
 
 
@@ -789,7 +918,7 @@ def test_no_test_runs_tools_aw_but_through_the_kit() -> None:
         for path in files
         if path.name != "aw_kit.py" and (lines := _runs_aw(path.read_text()))
     }
-    assert found == {}, "run tools/aw through aw_kit's run_aw, aw_at_a_terminal or imports_of"
+    assert found == {}, "run tools/aw through aw_kit's run_aw, aw_at_a_terminal or imports_of, or nested_aw's argv"
 
 
 @pytest.mark.parametrize(
@@ -820,6 +949,15 @@ def test_no_test_runs_tools_aw_but_through_the_kit() -> None:
         ('subprocess.run(["git", "ls-files", "tools"])', False),
         ("pytest.mark.parametrize('source', [\"COMMAND = ['tools/aw', 'deploy']\"])", False),
         ('subprocess.run(["ls", "tools/awful"])', False),
+        ('put = [sys.executable, "-I", str(REPO / "tools" / "aw"), "vault"]\nfirst = {"run": put}', True),
+        ('_editor(tmp_path, home, {"run": ("python3", "-I", str(REPO / "tools/aw"), "status")})', True),
+        ('from aw_kit import AW\nplan = [{"run": [sys.executable, "-I", "-c", CODE, str(AW), "vault"]}]', True),
+        ('step = {"run": ["/usr/bin/python3.14", "tools/aw", "help"]}', True),
+        ('put = nested_aw("vault", "vm_password", "--file", str(file), home=home)\nfirst = {"run": put}', False),
+        ('assert ran.args[:3] == [sys.executable, "-I", str(AW)]', False),
+        ('assert main([str(REPO / "tools" / "aw"), "status"]) == 0', False),
+        ('step = {"run": [sys.executable, "-I", str(REPO / "tools" / "check")]}', False),
+        ('words = ["python3", "-m", "pytest", "tests/aw"]', False),
     ],
 )
 def test_the_scan_for_a_run_of_tools_aw_sees_each_way(source, runs) -> None:
@@ -828,20 +966,35 @@ def test_the_scan_for_a_run_of_tools_aw_sees_each_way(source, runs) -> None:
 
 # ---------------------------------------------------------------- a child pytest's temporary folder ----
 
-# A pytest a test starts makes its temporary folders under /tmp/pytest-of-<user>, beside the suite's own workers' and
-# every other test's child's, and cleans out the old ones there as it starts. Two clean-ups at once lose a race now and
-# then, and the loser's summary gains "1 warning", which a test that matches the summary takes for a fault. So each is
-# given --basetemp, a folder of the test's own, among the call's own words, never through a name, which the scan could
-# not hold to what the call is given. pytest a call starts: the word alone, a path that ends in it, or `-m pytest` in a
-# command line.
-RUNS_PYTEST = re.compile(r"(?<![\w-])-m\s+pytest(?![\w.-])")
-BASETEMP = re.compile(r"(?<![\w-])--basetemp(?![\w-])")
-# The files that start a pytest of their own today.
-STARTERS = ("test_aw_guards.py", "test_aw_fleet_paths.py", "test_processes.py", "test_shards.py", "test_test_live.py")
+# A pytest left to /tmp/pytest-of-<user> cleans out the old folders there as it ends, beside every other test's child,
+# and a race lost there adds "1 warning" to its summary; and pytest deletes the folder --basetemp names as it starts, so
+# a child given one another test or the checkout holds deletes it. So a test starts pytest only through
+# harness.pytest_command, which gives it a new folder in the test's own and no cache, and names neither itself. What
+# starts one: a call that starts a program, given anything that names pytest as one; an argv whose program is pytest,
+# or that runs it with -m; a command line in a string that runs it, on any line of a script; pytest.main, its
+# run_module or pytester's runs, in the test's own process or a -c program's. A start the scan cannot see: a program's
+# name built in pieces, one passed to a helper of another file that does not name pytest, or `just test` run by a test.
+RUNS_PYTEST = re.compile(r"(?<![\w-])-m\s*py\.?test(?![\w.-])")
+# pytest as a command line's program, quoted or not: its first word, or the word after a line break or a shell's ;,
+# &, |, (, `, { or !, or after a shell's -c, or after if, elif, while, until, then, do, else, exec, env, nohup, nice,
+# command, env-run, time, xargs or timeout, each with its options and timeout its time, with any variables set before.
+PYTEST_FIRST = re.compile(
+    r"(?:\A|[\n;&|(`{!]|(?<![\w-])(?:-c|if|elif|while|until|then|do|else|exec|env|nohup|nice|command|env-run|time"
+    r"|xargs|timeout)(?=\s)(?:\s+-\S+(?:\s+[^\s-]\S*)?)*(?:\s+\d\S*)?)"
+    r"\s*(?:\w+=\S*\s+)*[\"']?(?:\S*/)?py\.?test(?=[\"'](?!\w)|[\s;&|)`}]|\Z)"
+)
+# pytest run in a Python program a string holds, a -c program's.
+IN_TEXT = re.compile(r"(?<![\w.])(?:pytest\.(?:console_)?main|console_main)\(|\brun_module\(\s*[\"']py\.?test[\"']")
+# A word that would give a child a --basetemp or the cache of its own, past the helper's.
+OWN_FOLDER = re.compile(
+    r"(?<![\w-])--basetemp(?![\w-])|(?<![\w-])-p\s*=?\s*(?!no:)[\w.]*cacheprovider\b|\A[\w.]*cacheprovider\Z"
+)
+IN_PROCESS = {"runpytest", "runpytest_subprocess", "runpytest_inprocess", "inline_run"}
+HELPER = "pytest_command"
 
 
 def _is_pytest(text: str) -> bool:
-    return text.rsplit("/", 1)[-1] == "pytest" or RUNS_PYTEST.search(text) is not None
+    return RUNS_PYTEST.search(text) is not None or PYTEST_FIRST.search(text) is not None
 
 
 def _names_pytest(node: ast.AST, bound: set[str]) -> bool:
@@ -854,24 +1007,37 @@ def _names_pytest(node: ast.AST, bound: set[str]) -> bool:
     )
 
 
-def _says_basetemp(node: ast.AST) -> bool:
-    """Whether node holds --basetemp in a string of its own, never through a name."""
-    return any(
-        isinstance(inner, ast.Constant) and isinstance(inner.value, str) and BASETEMP.search(inner.value) is not None
-        for inner in ast.walk(node)
+def _is_word(node: ast.AST, word: str) -> bool:
+    return isinstance(node, ast.Constant) and node.value == word
+
+
+def _argv_of_pytest(node: ast.AST, bound: set[str]) -> bool:
+    """Whether node is a list or tuple written out whose program is pytest, or that runs it after -m."""
+    if not isinstance(node, (ast.List, ast.Tuple)) or not node.elts:
+        return False
+    words = node.elts
+    after_m = [word for before, word in zip(words, words[1:], strict=False) if _is_word(before, "-m")]
+    return any(_names_pytest(word, bound) for word in [words[0], *after_m]) or any(
+        isinstance(word, ast.Constant) and isinstance(word.value, str) and RUNS_PYTEST.search(word.value)
+        for word in words
     )
 
 
-def _texts(tree: ast.AST) -> list[tuple[int, str]]:
-    """Each string of tree with its line, an f-string whole (each value as {}): never a docstring, nor a decorator's
-    words, which are a test's cases (this file's own scans') and not a command line it runs."""
-    skipped: set[int] = set()
+def _in_process(node: ast.Call, bound: set[str]) -> bool:
+    on = getattr(node.func, "value", None)
+    module = [*node.args[:1], *(word.value for word in node.keywords if word.arg == "mod_name")]
+    return (
+        _callee(node) in IN_PROCESS
+        or (_callee(node) in ("main", "console_main") and getattr(on, "id", "") == "pytest")
+        or (_callee(node) == "run_module" and any(_names_pytest(word, bound) for word in module))
+    )
+
+
+def _texts(tree: ast.AST, skipped: set[int]) -> list[tuple[int, str]]:
+    """Each string of tree with its line, an f-string whole (each value as {}), none of skipped's."""
+    skipped = set(skipped)
     for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            skipped |= {id(inner) for decorator in node.decorator_list for inner in ast.walk(decorator)}
-        elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
-            skipped.add(id(node.value))
-        elif isinstance(node, ast.JoinedStr):
+        if isinstance(node, ast.JoinedStr):
             skipped |= {id(value) for value in node.values}
     texts = []
     for node in ast.walk(tree):
@@ -883,6 +1049,23 @@ def _texts(tree: ast.AST) -> list[tuple[int, str]]:
             pieces = [value.value if isinstance(value, ast.Constant) else "{}" for value in node.values]
             texts.append((node.lineno, "".join(pieces)))
     return texts
+
+
+def _skipped(tree: ast.AST, but: str) -> set[int]:
+    """What the scan leaves out: docstrings, decorators' words, which are a test's cases (this file's own scans') and
+    not what it runs, a pattern re.compile is given, and the function named but, the one way."""
+    skipped: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == but:
+            skipped |= {id(inner) for inner in ast.walk(node)}
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            skipped |= {id(inner) for decorator in node.decorator_list for inner in ast.walk(decorator)}
+        elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+            skipped.add(id(node.value))
+        elif isinstance(node, ast.Call) and _callee(node) == "compile" and getattr(node.func, "value", None):
+            if getattr(node.func.value, "id", "") == "re":
+                skipped |= {id(inner) for word in node.args[:1] for inner in ast.walk(word)}
+    return skipped
 
 
 # What holds names of its own: a name bound in one is not another's, so a loop's `tool` over "pytest" in one test does
@@ -907,51 +1090,73 @@ def _scopes_in(node: ast.AST) -> Iterator[ast.AST]:
             yield from _scopes_in(child)
 
 
-def _pytest_runs(source: str) -> dict[int, bool]:
-    """Each line where source starts pytest, and whether with --basetemp: a call that starts a program, given anything
-    that names pytest, a name bound to it in that scope or one around it among them, and whether one of its own words
-    is --basetemp; a command line in a string, a stand-in's script or a shell's, that runs `-m pytest`, and whether it
-    holds --basetemp itself."""
+def _pytest_starts(source: str, but: str = "") -> list[int]:
+    """The lines where source starts pytest, outside the function named but: a call that starts a program given
+    anything that names pytest, a name bound to it in that scope or one around it among them; an argv written out
+    whose program is pytest or that runs it with -m; pytest.main, its run_module or pytester's runs; a string that
+    runs it, as a command line or a Python program; and a word that names a --basetemp or brings the cache back."""
     tree = ast.parse(source)
-    runs: dict[int, bool] = {}
+    skipped = _skipped(tree, but)
+    starts: set[int] = set()
 
     def look(scope: ast.AST, outer: frozenset[str]) -> None:
         own = [scope, *_own(scope)]
         bound = _bound(own, _names_pytest, (), outer)
         for node in own:
+            if id(node) in skipped:
+                continue
             if isinstance(node, ast.Call) and (_callee(node) in STARTS or _callee(node).startswith(STARTS_LIKE)):
-                words = [*node.args, *(keyword.value for keyword in node.keywords)]
-                if any(_names_pytest(word, bound) for word in words):
-                    runs[node.lineno] = runs.get(node.lineno, True) and any(_says_basetemp(word) for word in words)
+                if any(_names_pytest(word, bound) for word in [*node.args, *(word.value for word in node.keywords)]):
+                    starts.add(node.lineno)
+            if (isinstance(node, ast.Call) and _in_process(node, bound)) or _argv_of_pytest(node, bound):
+                starts.add(node.lineno)
         for inner in _scopes_in(scope):
             look(inner, frozenset(bound))
 
     look(tree, frozenset())
-    for line, text in _texts(tree):
-        if RUNS_PYTEST.search(text):
-            runs[line] = runs.get(line, True) and BASETEMP.search(text) is not None
-    return runs
+    for line, text in _texts(tree, skipped):
+        if IN_TEXT.search(text) or OWN_FOLDER.search(text) or (re.search(r"\s", text) and _is_pytest(text)):
+            starts.add(line)
+    return sorted(starts)
 
 
-def test_every_pytest_a_test_starts_has_a_temporary_folder_of_its_own() -> None:
+def test_no_test_starts_pytest_but_through_the_harness() -> None:
     files = [path for path in repo_files("tests", untracked=True) if path.suffix == ".py"]
-    runs = {str(path.relative_to(REPO)): found for path in files if (found := _pytest_runs(path.read_text()))}
-    # Each file known to start one is seen to, so that a scan that stopped seeing them would not pass for finding none.
-    assert {f"tests/unit/{name}" for name in STARTERS} <= set(runs), sorted(runs)
-    without = {name: sorted(line for line, kept in found.items() if not kept) for name, found in runs.items()}
-    left = {name: lines for name, lines in without.items() if lines}
-    assert left == {}, "give each pytest a test starts --basetemp, a folder of the test's own, in the call's own words"
+    assert UNIT / "harness.py" in files, len(files)
+    # The scan sees the one way, so that a scan that stopped seeing pytest would not pass for finding none.
+    assert _pytest_starts((UNIT / "harness.py").read_text()), "the scan sees harness.pytest_command start pytest"
+    found = {
+        str(path.relative_to(REPO)): lines
+        for path in files
+        if (lines := _pytest_starts(path.read_text(), HELPER if path == UNIT / "harness.py" else ""))
+    }
+    assert found == {}, "start each pytest with harness.pytest_command(tmp_path, ...), and give it no folder or cache"
 
 
 @pytest.mark.parametrize(
-    ("source", "without"),
+    ("source", "starts"),
     [
         ('subprocess.run([sys.executable, "-m", "pytest", "-q", str(suite)])', True),
-        ('subprocess.run([sys.executable, "-m", "pytest", "--basetemp", str(tmp_path / "temp"), str(suite)])', False),
-        ('subprocess.run([sys.executable, "-m", "pytest", f"--basetemp={tmp_path / \'temp\'}", str(suite)])', False),
+        ('subprocess.run([sys.executable, "-m", "pytest", "--basetemp", "/tmp/shared", str(suite)])', True),
+        ('subprocess.run([sys.executable, "-m", "pytest", "--basetemp", str(REPO / ".cache"), str(suite)])', True),
+        ('subprocess.run([sys.executable, "-m", "pytest", str(suite)], env={"X": "--basetemp"})', True),
+        ('subprocess.run(harness.pytest_command(tmp_path, "-q", str(suite)), cwd=tmp_path)', False),
+        ('subprocess.Popen([*harness.pytest_command(tmp_path), "-n", "2", str(suite)], start_new_session=True)', False),
         ('PYTEST = Path(sys.executable).with_name("pytest")\nsubprocess.run([str(PYTEST), "--collect-only"])', True),
         ('argv = [sys.executable, "-m", "pytest", "--basetemp", str(temp)]\nsubprocess.run(argv)', True),
+        ('def _argv(temp):\n    return [sys.executable, "-m", "pytest", "--basetemp", str(temp)]', True),
+        ('_spawn([sys.executable, "-m", "pytest", str(suite)])', True),
+        (
+            'class Run:\n    ARGV = (sys.executable, "-m", "pytest")\n'
+            "    def go(self):\n        subprocess.run(self.ARGV)",
+            True,
+        ),
         ('subprocess.Popen(["/usr/bin/pytest", "-n", "2"], start_new_session=True)', True),
+        ('subprocess.run(["py.test", "-q"])', True),
+        ('subprocess.run([sys.executable, "-m", "py.test"])', True),
+        ('subprocess.run([sys.executable, "-mpytest"])', True),
+        ('pytest.main(["-q", str(suite)])', True),
+        ('pytester.runpytest_subprocess("-q")', True),
         ('for tool in ("ruff", "pytest"):\n    subprocess.run([tool, "--version"])', True),
         (
             'def test_one():\n    for tool in ("ruff", "pytest"):\n        pass\n'
@@ -964,19 +1169,300 @@ def test_every_pytest_a_test_starts_has_a_temporary_folder_of_its_own() -> None:
             True,
         ),
         ('subprocess.check_output("python3 -m pytest -q tests", shell=True)', True),
+        ('subprocess.run("pytest -q tests", shell=True)', True),
+        ('subprocess.run("tools/env-run pytest -q", shell=True)', True),
+        ('_stand_in(bin, "pytest", \'set -e\\npytest "$@"\')', True),
+        ('subprocess.run("if true; then pytest -q; fi", shell=True)', True),
+        ('subprocess.run("for f in a b; do pytest $f; done", shell=True)', True),
+        ('subprocess.run("if false; then :; else pytest -q; fi", shell=True)', True),
+        ('subprocess.run("timeout 60 pytest -q", shell=True)', True),
+        ('subprocess.run("time pytest -q", shell=True)', True),
+        ('subprocess.run("xargs pytest < tests.txt", shell=True)', True),
+        ('subprocess.run("echo `pytest --version`", shell=True)', True),
+        ('subprocess.run("{ pytest -q; }", shell=True)', True),
+        ('subprocess.run("! pytest -q", shell=True)', True),
+        ('subprocess.run("true && pytest -q", shell=True)', True),
+        ('subprocess.run("false || pytest -q", shell=True)', True),
+        ('subprocess.run([sys.executable, "-c", "import pytest, sys; sys.exit(pytest.main([\'-q\']))"])', True),
+        ('subprocess.run([sys.executable, "-c", "from pytest import console_main; console_main()"])', True),
+        ('subprocess.run([sys.executable, "-c", "import runpy; runpy.run_module(\'pytest\')"])', True),
+        ('runpy.run_module("pytest", run_name="__main__")', True),
+        ('runpy.run_module(mod_name="pytest")', True),
+        ('subprocess.run(harness.pytest_command(tmp_path) + ["--basetemp", str(REPO / ".cache")])', True),
+        ('subprocess.run([*harness.pytest_command(tmp_path), f"--basetemp={REPO}"])', True),
+        ('subprocess.run(harness.pytest_command(tmp_path, "-p", "cacheprovider"))', True),
+        ('subprocess.run(harness.pytest_command(tmp_path, "-pcacheprovider"))', True),
+        ('subprocess.run(harness.pytest_command(tmp_path, "-p", "no:cacheprovider"))', False),
+        ('subprocess.run("if pytest -q; then :; fi", shell=True)', True),
+        ('subprocess.run("if false; then :; elif pytest -q; then :; fi", shell=True)', True),
+        ('subprocess.run("while pytest -q; do :; done", shell=True)', True),
+        ('subprocess.run("until pytest -q; do :; done", shell=True)', True),
+        ('subprocess.run("env -i PATH=/usr/bin pytest -q", shell=True)', True),
+        ('subprocess.run("nice pytest -q", shell=True)', True),
+        ('subprocess.run("timeout -k 5 60 pytest -q", shell=True)', True),
+        ('subprocess.run("exec -a x pytest -q", shell=True)', True),
+        ('subprocess.run("xargs -n1 pytest < tests.txt", shell=True)', True),
+        ('_stand_in(bin, "pytest", "#!/bin/sh\\nif pytest -q; then exit 0; fi")', True),
+        ('_stand_in(bin, "pytest", \'exec "pytest" "$@"\')', True),
+        ('_stand_in(bin, "pytest", \'exec "/venv/bin/pytest" "$@"\')', True),
+        ('_stand_in(bin, "pytest", f\'exec "{venv}/bin/pytest" "$@"\')', True),
+        ("subprocess.run(\"sh -c 'pytest -q'\", shell=True)", True),
+        ("subprocess.run('sh -c \"pytest -q\"', shell=True)", True),
+        ('subprocess.run([sys.executable, "-c", "import pytest; pytest.console_main()"])', True),
+        ("pytest.console_main()", True),
+        ('assert ran, "if the run fails, pytest says why"', False),
+        ('NOTE = "nice to have: pytest-xdist, if pytests run"', False),
+        ('assert counted, "pytest\'s count"', False),
+        ('runpy.run_module("json.tool")', False),
+        (r'OWN = re.compile(r"(?<![\w-])--basetemp(?![\w-])|pytest\.main\(")', False),
+        ('message = "the suite\\npytest-xdist runs it, as we do pytests"', False),
         ('os.execv(sys.executable, [sys.executable, "-m", "pytest"])', True),
         ('harness._at_a_pseudo_terminal([sys.executable, "-m", "pytest", str(suite)], cwd, env)', True),
-        ('_stand_in(bin, "pytest", f\'exec "{sys.executable}" -m pytest "$@" {args}\')', True),
-        ('_stand_in(bin, "pytest", f\'exec "{sys.executable}" -m pytest "$@" --basetemp "{temp}"\')', False),
+        ('_stand_in(bin, "pytest", f\'exec "{sys.executable}" -m pytest "$@" --basetemp "{temp}"\')', True),
+        ('_stand_in(bin, "pytest", \'exec pytest "$@"\')', True),
+        ('_stand_in(bin, "pytest", f\'exec {shlex.join(harness.pytest_command(root))} "$@"\')', False),
         ('subprocess.run([sys.executable, "-c", "import pytest, live_pytest"])', False),
         ('_stand_in(tmp_path / "bin", "pytest")', False),
+        ('TOOLS = ("ansible-lint", "pytest")', False),
         ('subprocess.run(["git", "ls-files", "tests/unit/test_pytest_runs.py"])', False),
+        ('subprocess.run(["uv", "pip", "show", "pytest-xdist"])', False),
         ('def run():\n    """As python -m pytest would."""', False),
         ('@pytest.mark.parametrize("line", ["python -m pytest x"])\ndef test_line(line):\n    pass', False),
+        ('@pytest.mark.parametrize("argv", [["python3", "-m", "pytest"]])\ndef test_argv(argv):\n    pass', False),
+        (f'def {HELPER}(folder):\n    return [sys.executable, "-m", "pytest", "--basetemp", str(folder)]', True),
     ],
 )
-def test_the_scan_for_a_pytest_without_its_own_folder_sees_each_way(source, without) -> None:
-    assert any(not kept for kept in _pytest_runs(source).values()) is without
+def test_the_scan_for_a_pytest_started_but_through_the_harness_sees_each_way(source, starts) -> None:
+    assert bool(_pytest_starts(source)) is starts
+
+
+def test_the_scan_leaves_out_the_harness_s_one_way_alone() -> None:
+    source = f'def {HELPER}(folder):\n    return [sys.executable, "-m", "pytest"]\nsubprocess.run(["pytest"])'
+    assert (_pytest_starts(source), _pytest_starts(source, HELPER)) == ([2, 3], [3])
+
+
+@pytest.mark.parametrize(
+    ("folder", "words", "refused"),
+    [
+        ("the test's", ("--basetemp", "/tmp/shared"), "--basetemp"),
+        ("the test's", ("--basetemp=/tmp/shared",), "--basetemp=/tmp/shared"),
+        ("the test's", ("-p", "cacheprovider"), "cacheprovider"),
+        ("the test's", ("-pcacheprovider",), "cacheprovider"),
+        ("the test's", ("-p=_pytest.cacheprovider",), "_pytest.cacheprovider"),
+        ("the test's", ("@words.txt",), "@words.txt"),
+        ("the checkout", (), ""),
+        ("the checkout's .cache", ("-q",), ""),
+        ("a link to the checkout", (), ""),
+        ("a way up to the checkout", (), ""),
+    ],
+)
+def test_the_helper_refuses_a_folder_not_the_test_s_own_and_the_cache(tmp_path, folder, words, refused) -> None:
+    """A --basetemp among the words, or in an @file pytest reads words from, wins over the helper's and deletes what
+    it names, a cacheprovider brings the cache back, and a folder in the checkout, however it is reached, leaves a
+    child's files there. The refusal names what it refused, never the test's own folder."""
+    (tmp_path / "link").symlink_to(REPO)
+    where = {
+        "the test's": tmp_path,
+        "the checkout": REPO,
+        "the checkout's .cache": REPO / ".cache",
+        "a link to the checkout": tmp_path / "link",
+        "a way up to the checkout": tmp_path / os.path.relpath(REPO, tmp_path),
+    }[folder]
+    with pytest.raises(ValueError) as refusal:
+        harness.pytest_command(where, *words)
+    said = str(refusal.value)
+    assert (refused in said and str(tmp_path) not in said) if refused else str(where) in said, said
+    assert [*tmp_path.glob("basetemp-*"), *where.glob("basetemp-*")] == []
+
+
+CHILD_TEMP = """
+import os
+import pathlib
+
+
+def test_says_its_folder(tmp_path):
+    pathlib.Path(os.environ["SEEN"]).write_text(str(tmp_path))
+"""
+
+
+@pytest.mark.parametrize("plugins", ["_pytest.cacheprovider"])
+def test_a_child_pytest_has_a_new_folder_in_the_test_s_own_and_no_cache(tmp_path, plugins) -> None:
+    """pytest deletes the folder --basetemp names, so each child's is new, made in the test's own; and it reads and
+    writes no cache, the cache blocked by both its names, so PYTEST_PLUGINS naming it in the child's env brings none."""
+    (tmp_path / "test_child.py").write_text(CHILD_TEMP)
+    (tmp_path / "kept").write_text("another's")
+    first, second = (harness.pytest_command(tmp_path, "-q") for _ in range(2))
+    folders = [next(Path(word) for word in argv if word.startswith(str(tmp_path))) for argv in (first, second)]
+    assert folders[0] != folders[1] and [folder.parent for folder in folders] == [tmp_path] * 2, folders
+    assert first[0] == sys.executable and first[3:5] == ["-p", "no:cacheprovider"], first
+    env = {name: value for name, value in os.environ.items() if name in PASSED_ON or name.startswith("LC_")}
+    ran = subprocess.run(
+        [*first, "--rootdir", str(tmp_path), str(tmp_path / "test_child.py")],
+        cwd=tmp_path,
+        env={**env, "SEEN": str(tmp_path / "seen"), "PYTEST_PLUGINS": plugins},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert Path((tmp_path / "seen").read_text()).is_relative_to(folders[0])
+    assert (tmp_path / "kept").read_text() == "another's" and not (tmp_path / ".pytest_cache").exists()
+
+
+# ---------------------------------------------------------------- a test's HTTP servers ----
+
+ONE_WAY = UNIT / "servers.py"
+
+
+def _reached(dotted: str) -> object:
+    """What a dotted name of the standard library stands for; None for any other, which the scan never imports: a
+    module first imported here would keep this test's home and environment for the worker's later tests."""
+    module, _, name = dotted.rpartition(".")
+    if module.split(".")[0] not in sys.stdlib_module_names:
+        return None
+    try:
+        return getattr(importlib.import_module(module), name, None)
+    except ImportError:
+        return None
+
+
+def _looks_up(found: object) -> bool:
+    """Whether it is a server http.server's bind binds, which asks socket.getfqdn, or a function that makes one by
+    default."""
+    if isinstance(found, type):
+        return issubclass(found, http.server.HTTPServer)
+    try:
+        defaults = [parameter.default for parameter in inspect.signature(found).parameters.values()]
+    except (TypeError, ValueError):
+        return False
+    return any(isinstance(default, type) and _looks_up(default) for default in defaults)
+
+
+@functools.cache
+def _serves(dotted: str) -> bool:
+    return _looks_up(_reached(dotted))
+
+
+def _named(node: ast.AST, names: dict[str, str]) -> str | None:
+    """The dotted name a name or attribute stands for, its head in names or a constant module imported by a call."""
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if isinstance(node, ast.Name) and node.id in names:
+        head = names[node.id]
+    elif (
+        isinstance(node, ast.Call)
+        and _dotted(node.func, names) in {"importlib.import_module", "pytest.importorskip"}
+        and [type(arg) for arg in node.args] == [ast.Constant]
+        and isinstance(node.args[0].value, str)
+    ):
+        head = node.args[0].value
+    else:
+        return None
+    return ".".join([head, *reversed(parts)])
+
+
+def _kept(tree: ast.AST, names: dict[str, str]) -> dict[str, str]:
+    """names with each plain name an assignment keeps a module, or another dotted name, in."""
+    kept = dict(names)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            dotted = _named(node.value, kept)
+            for target in targets:
+                if dotted is not None and isinstance(target, ast.Name):
+                    kept.setdefault(target.id, dotted)
+    return kept
+
+
+def _mentions(tree: ast.AST, names: dict[str, str]) -> set[int]:
+    """The nodes of an annotation and of isinstance's or issubclass's classes, which make no server."""
+    roots: list[ast.AST] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.arg) and node.annotation:
+            roots.append(node.annotation)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.returns:
+            roots.append(node.returns)
+        elif isinstance(node, ast.AnnAssign):
+            roots.append(node.annotation)
+        elif isinstance(node, ast.Call) and _dotted(node.func, names) in {"isinstance", "issubclass"}:
+            roots.extend(node.args[1:])
+    return {id(inner) for root in roots for inner in ast.walk(root)}
+
+
+def _servers(source: str) -> list[int]:
+    """The lines where source names, or imports by name, what _looks_up holds."""
+    tree = ast.parse(source)
+    names = _kept(tree, _names(tree))
+    mentions = _mentions(tree, names)
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            dotted = [f"{node.module}.{alias.name}" for alias in node.names]
+        elif isinstance(node, (ast.Name, ast.Attribute)) and id(node) not in mentions:
+            dotted = [_named(node, names) or ""]
+        else:
+            continue
+        if any(name and _serves(name) for name in dotted):
+            found.add(node.lineno)
+    return sorted(found)
+
+
+def test_every_http_server_a_unit_test_makes_is_servers_py_s() -> None:
+    """http.server's own bind asks socket.getfqdn for its address's name, a reverse lookup of 127.0.0.1 that took
+    about 17.5 s a server on macOS's runner (card F46). The scan refuses the standard library's classes that bind so
+    (http.server.HTTPServer and its subclasses) and its functions that make one by default (wsgiref's make_server),
+    where a module names one or imports one by name, so a class a helper hands on is seen at the helper's import. An
+    annotation and isinstance make no server, and socketserver's own servers look nothing up. No scan sees a name built
+    at run time (getattr or import_module of a variable), or a module handed on but by an assignment to a plain name.
+    The fakes a unit test starts as scripts, tests/molecule's, keep their own servers: harness.FAKE_START starts them
+    with getfqdn answering at once, and the Molecule scenarios run them in Linux containers."""
+    files = [path for path in repo_files("tests/unit", untracked=True) if path.suffix == ".py"]
+    assert ONE_WAY in files and _servers(ONE_WAY.read_text()), "the scan sees servers.py make its servers"
+    found = {
+        str(path.relative_to(REPO)): lines
+        for path in files
+        if path != ONE_WAY and (lines := _servers(path.read_text()))
+    }
+    assert found == {}, "make a test's HTTP server with servers.Server or servers.ThreadingServer"
+
+
+@pytest.mark.parametrize(
+    ("source", "makes"),
+    [
+        ('from http.server import ThreadingHTTPServer\nThreadingHTTPServer(("127.0.0.1", 0), H)', True),
+        ("import http.server\nclass S(http.server.HTTPServer):\n    pass", True),
+        ('from wsgiref.simple_server import WSGIServer\nWSGIServer(("127.0.0.1", 0), H)', True),
+        ('import wsgiref.simple_server as simple\nsimple.make_server("127.0.0.1", 0, app)', True),
+        ("from http.server import ThreadingHTTPServer as ThreadingHTTPServer", True),
+        ('import importlib\nimportlib.import_module("http.server").HTTPServer(("127.0.0.1", 0), H)', True),
+        ('import pytest\nweb = pytest.importorskip("http.server")\nweb.HTTPServer(("127.0.0.1", 0), H)', True),
+        ('import http.server\nserver: http.server.HTTPServer = http.server.HTTPServer(("127.0.0.1", 0), H)', True),
+        ('import socketserver as ss\nss.TCPServer(("127.0.0.1", 0), H)', False),
+        ("import http.server\ndef serve(server: http.server.HTTPServer) -> None:\n    pass", False),
+        ("import http.server\ndef serve() -> http.server.HTTPServer:\n    pass", False),
+        ("import http.server\nserver: http.server.HTTPServer", False),
+        ("import http.server\nisinstance(server, http.server.HTTPServer)", False),
+        ("from http.server import BaseHTTPRequestHandler\nclass H(BaseHTTPRequestHandler):\n    pass", False),
+        ('from servers import ThreadingServer\nThreadingServer(("127.0.0.1", 0), H)', False),
+        ('NAME = "http.server.HTTPServer"', False),
+    ],
+)
+def test_the_scan_for_a_server_sees_each_way(source, makes) -> None:
+    assert bool(_servers(source)) is makes
+
+
+@pytest.mark.parametrize("kind", [Server, ThreadingServer])
+def test_a_server_of_servers_py_binds_with_no_lookup_of_its_address_s_name(monkeypatch, kind) -> None:
+    def looked_up(name: str = "") -> str:
+        raise AssertionError(f"the server looked up {name!r}")
+
+    monkeypatch.setattr(socket, "getfqdn", looked_up)
+    with kind(("127.0.0.1", 0), http.server.BaseHTTPRequestHandler) as server:
+        assert server.server_name == "127.0.0.1" and server.server_port == server.server_address[1] > 0
 
 
 # ---------------------------------------------------------------- the kit's runs ----
@@ -984,7 +1470,8 @@ def test_the_scan_for_a_pytest_without_its_own_folder_sees_each_way(source, with
 
 def test_run_aw_runs_the_program_and_says_what_it_said(home) -> None:
     ran = run_aw("--version", home=home)
-    assert (ran.returncode, ran.stdout, ran.stderr) == (0, f"aw from the checkout {REPO}\n", "")
+    python = ".".join(str(part) for part in sys.version_info[:3])
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, f"aw from the checkout {REPO}, on Python {python}\n", "")
     # Isolated, by its absolute path, from the home.
     assert ran.args[:3] == [sys.executable, "-I", str(AW)]
     # Text on its standard input, which today's aw reads none of.
@@ -1005,10 +1492,20 @@ def test_a_run_inherits_the_names_listed_and_the_home_s_alone(home, monkeypatch)
     for name in ("SSH_AUTH_SOCK", "GH_TOKEN", "GIT_CONFIG_GLOBAL", "ANSIBLE_HOME", "PYTHONPATH", "CLAUDE_CONFIG_DIR"):
         monkeypatch.setenv(name, "/developer/own")
     env = environment(home)
-    kit = {paths.VARIABLE, "HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "BROWSER"}
+    kit = {
+        paths.VARIABLE,
+        "HOME",
+        "XDG_CONFIG_HOME",
+        "XDG_STATE_HOME",
+        "XDG_DATA_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_RUNTIME_DIR",
+        "BROWSER",
+    }
     assert [name for name in env if name not in PASSED_ON | kit and not name.startswith("LC_")] == []
     assert env[paths.VARIABLE] == env["HOME"] == str(home)
-    assert all(Path(env[name]).is_relative_to(home) for name in kit - {"BROWSER"})
+    assert all(Path(env[name]).is_relative_to(home) for name in kit - {"BROWSER", "XDG_RUNTIME_DIR"})
+    assert env["XDG_RUNTIME_DIR"] == str(aw_kit.runtime(home))
 
 
 @pytest.mark.parametrize("tool", [*harness.DESKTOP_TOOLS, *harness.GUARDED_TOOLS, *harness.REFUSED_TOOLS])
@@ -1070,7 +1567,7 @@ def test_aw_at_a_terminal_runs_the_program_at_a_terminal_of_its_own(home) -> Non
 
 
 def test_imports_of_lists_what_a_run_loaded(home) -> None:
-    loaded = imports_of("--version", home=home)
+    loaded = imports_of("help", home=home)
     assert ENTRY in loaded and "claude_vm.fleet" not in loaded
     assert not {name for name in loaded if name.split(".")[0] in ("ansible", "yaml", "asyncio", "subprocess")}
 
@@ -1259,3 +1756,68 @@ def test_only_the_modules_reveals_names_read_a_secret_s_value() -> None:
 )
 def test_the_scan_for_reveal_sees_each_way(source, reads) -> None:
     assert bool(_reveals(source)) is reads
+
+
+# What no module of the new engine imports, each with the folders that may: proxmoxer and requests leave at the cutover,
+# httpx2 comes only with the MCP SDK, and pydantic is the add-on's (docs/architecture/engine/1-the-two-engines.md).
+LEAVING = {"proxmoxer": (), "requests": (), "httpx2": (), "pydantic": ("lib/claude_vm/control/",)}
+# The two dependencies the cutover removes; the rest the engine needs, each by its top-level module.
+CUTOVER = ("proxmoxer", "requests")
+TOP_LEVEL = {"ansible-core": "ansible"}
+
+
+def _engine_python() -> list[Path]:
+    """The new engine's Python: its subpackages of lib/claude_vm/, secret.py, tools/aw and tools/aw-mcp."""
+    kept = []
+    for listed in repo_files("lib/claude_vm", "tools/aw", "tools/aw-mcp", untracked=True):
+        parts = listed.relative_to(REPO).parts
+        if parts[0] == "tools" or parts == ("lib", "claude_vm", "secret.py"):
+            kept.append(listed)
+        elif listed.suffix == ".py" and len(parts) > 3 and parts[2] in NEW:
+            kept.append(listed)
+    return kept
+
+
+def _leaving(source: str) -> set[str]:
+    """The packages of LEAVING source imports, at the top or in a function, by import or import_module."""
+    names = _imports(ast.parse(source))
+    return {package for package in LEAVING if any(name.split(".")[0] == package for name in names)}
+
+
+def test_no_module_of_the_new_engine_imports_a_package_the_cutover_removes_or_pydantic_but_control() -> None:
+    files = _engine_python()
+    assert {AW, REPO / "tools" / "aw-mcp", REPO / "lib" / "claude_vm" / "control" / "__init__.py"} <= set(files)
+    found = [
+        (str(path.relative_to(REPO)), package)
+        for path in files
+        for package in sorted(_leaving(path.read_text()))
+        if not str(path.relative_to(REPO)).startswith(LEAVING[package])
+    ]
+    assert found == []
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        ("import requests", {"requests"}),
+        ("import requests.adapters as adapters", {"requests"}),
+        ("from proxmoxer import ProxmoxAPI", {"proxmoxer"}),
+        ("from httpx2 import Client", {"httpx2"}),
+        ("def model():\n    from pydantic import BaseModel", {"pydantic"}),
+        ("importlib.import_module('pydantic.fields')", {"pydantic"}),
+        ("import requests_toolbelt\nfrom pydantic_core import core_schema", set()),
+        ("from .requests import send", set()),
+        ("name = 'requests'", set()),
+    ],
+)
+def test_the_scan_for_a_package_that_leaves_sees_each_way(source, found) -> None:
+    assert _leaving(source) == found
+
+
+def test_the_engine_needs_each_package_the_product_depends_on_but_the_two_the_cutover_removes() -> None:
+    from claude_vm.cli import dispatch
+
+    pinned = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]["dependencies"]
+    names = {re.match(r"[A-Za-z0-9_.-]+", pin).group(0) for pin in pinned}
+    assert set(CUTOVER) <= names
+    assert {TOP_LEVEL.get(name, name) for name in names - set(CUTOVER)} == set(dispatch.NEEDS)

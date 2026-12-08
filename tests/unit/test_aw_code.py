@@ -5,26 +5,29 @@ directory, and here, the editor's own command lines - a new one failing by name,
 runner; the helpers, today's lists (code.yml's and playbooks/vars/vscode.yml's) and playbooks/files/' files; the
 folders a checkout is looked for in, the time zone, the editor's command found on PATH, the home and the folder's
 refusals, said with what the projects directory holds; the editor and the managed file refused before anything is read;
+VS Code's plan following github_auth, github_auth_method, github_login_scopes and Remote Control's unit as set;
 and inside deploy, a window that failed said with the line that opens it later, or the deploy that starts the VM, and
 the stage skipped, never failed.
 
 On a whole fleet folder against the fake Proxmox, the VM made by G3's `aw deploy --only provision` and reached at F30's
 stand-in machine (tests/unit/aw_machine.py), with stand-ins of the editors' commands first on PATH that record how they
 were started, and never the developer's editor. Through `aw code` as a person runs it: Zed's window opened with the
-alias and the folder (`aw code delta --editor zed`), its task file, its helper and code's directory written on the VM,
-and every command the VM was sent one of the module's; VS Code's, the Remote - SSH extension installed where it lacks it
-and never again, the person's settings read and never written; and each refusal before anything is written - a stopped
-VM with the line that starts it, code's directory inside a checkout, a folder that is not there with the projects there,
-the managed file off, more than one name and a --project that is not one folder - with no write on the VM, no alias
-and no editor started. Every run here has claude_sessions_sync off (OFF): the handoff is test_aw_handoff.py's. At a
-terminal (test_code_live.py's cases, which stays as it is for today's `just code`): the window drawn by its steps with
-its VM, and opened; and a VM that is not there, said under the step it failed in.
+alias and the folder (`aw code delta --editor zed`), its task file, its helper, the session notes and code's directory
+written on the VM, and every command the VM was sent one of the module's; VS Code's, the Remote - SSH extension
+installed where it lacks it and never again, the person's settings read and never written; and each refusal before
+anything is written - a stopped VM with the line that starts it, code's directory inside a checkout, a folder that is
+not there with the projects there, the managed file off, more than one name and a --project that is not one folder -
+with no write on the VM, no alias and no editor started. Every run here has claude_sessions_sync and the carry's
+switches off (OFF): the handoff is test_aw_handoff.py's, the carry test_aw_carry.py's. At a terminal
+(test_code_live.py's cases, which stays as it is for today's `just code`): the window drawn by its steps with its VM,
+and opened; and a VM that is not there, said under the step it failed in.
 """
 
 from __future__ import annotations
 
 import ast
 import asyncio
+import json
 import os
 import shlex
 import stat
@@ -36,19 +39,21 @@ from types import SimpleNamespace
 import pytest
 import yaml
 from aw_kit import aw_at_a_terminal, run_aw
-from aw_machine import SSH_FOLDER, Machine
+from aw_machine import SSH_FOLDER, Machine, unbounded
+from fleet_fixture import Template
 from harness import REPO, _pve
 from pki import proxmox_pki
 from test_aw_create import FIRST, Made, _making, _ok
 
 from claude_vm.editors import common, registry
 from claude_vm.editors.vscode import HELPERS as FAMILY_HELPERS
-from claude_vm.engine import aliases, code
+from claude_vm.engine import aliases, carry, code, fleet
+from claude_vm.fleet import paths
 from claude_vm.ssh import runner
 
 CODE_PY = REPO / "lib" / "claude_vm" / "engine" / "code.py"
 WINDOW = (200, 40)
-OFF = ("--set", "claude_sessions_sync=false")
+OFF = tuple(word for name in ("claude_sessions_sync", *carry.SWITCHES.values()) for word in ("--set", f"{name}=false"))
 # Zed's version line, as the real one says it.
 ZED_SAYS = "Zed 1.26.2 - /Applications/Zed.app"
 # An editor's command: each call one line of the log, its name and its words split by tabs, then what it answers.
@@ -66,9 +71,10 @@ exit 0
 
 
 def test_every_command_code_runs_is_one_of_its_named_reads_or_writes_and_a_new_one_fails_by_name() -> None:
-    # On the VM: the home's read, the folder's, the checkouts' and a file's first line; the writes, a directory and a
-    # file, each given its path as an argument. Here: the editor's version, VS Code's extensions and the install.
-    assert set(code.READS) == {"home", "folder", "resolved", "checkouts", "first-line"}
+    # On the VM: the home's read, the folder's, the checkouts', a file's first line and the session notes there; the
+    # writes, a directory and a file, each given its path as an argument. Here: the editor's version, VS Code's
+    # extensions and the install.
+    assert set(code.READS) == {"home", "folder", "resolved", "checkouts", "first-line", "notes"}
     assert set(code.WRITES) == {"directory", "file"}
     assert code.READS["home"] == ("getent", "passwd")
     assert code.HERE == {
@@ -118,7 +124,7 @@ def test_the_steps_are_deploy_s_editor_stage_s_in_its_order_and_each_one_code_be
     declared = [step.key for step in code.DECLARED.stages[0].steps]
     deploys = [step.key for step in code.DEPLOY.stage("editor").steps]
     assert declared == [key for key in deploys if key in code.BUILT] and set(declared) == set(code.BUILT)
-    assert set(deploys) - set(declared) == {"notes"}
+    assert declared == deploys
     tree = ast.parse(CODE_PY.read_text())
     begun = {
         node.args[0].value
@@ -232,9 +238,9 @@ def _host(**values: object) -> SimpleNamespace:
     )
 
 
-def _opening(asked: code.Asked, answers: dict[str, list[str]], **values: object) -> code.Opening:
+def _opening(asked: code.Asked, answers: dict[str, list[str]], *, key: str = "zed", **values: object) -> code.Opening:
     """An Opening whose reads on the VM answer from answers, by name, and record what they were given."""
-    opening = code.Opening(_Ctx(), _host(**values), asked, "zed")  # type: ignore[arg-type]
+    opening = code.Opening(_Ctx(), _host(**values), asked, key)  # type: ignore[arg-type]
     opening.asked_reads = []  # type: ignore[attr-defined]
 
     async def read(name: str, words, reach: str) -> runner.Done:
@@ -247,6 +253,38 @@ def _opening(asked: code.Asked, answers: dict[str, list[str]], **values: object)
 
 def _folder(opening: code.Opening, home: str = "/home/dev") -> dict:
     return asyncio.run(opening.folder(home, "203.0.113.10"))
+
+
+TARGET = fleet.Target("vm", "delta", "", "pve", "pve", 100, "dev")
+SIGNED_IN = "Signed in to GitHub."
+
+
+def _plan(**values: object) -> tuple[str, dict]:
+    """VS Code's plan of delta's window under the settings values, as text, and the session notes' values beside it."""
+    opening = _opening(code.Asked("delta"), {"folder": ["dir"]}, key="vscode", **values)
+    settled = _folder(opening)
+    probe = {"which": ["/usr/bin/code"], "settings_file": "", "settings_exists": False, "settings_text": ""}
+    plan = opening.plan(TARGET, settled, "203.0.113.10", probe)
+    assert not plan["refusals"], plan["refusals"]
+    return json.dumps(plan), opening.notes_values(TARGET, settled, plan, False, "")
+
+
+def test_code_s_plan_says_the_github_sign_in_and_the_remote_control_unit_the_settings_set() -> None:
+    """Each by the settings table's name (card G40): github_auth, github_auth_method and github_login_scopes, which the
+    role's github_projects_auth and its siblings are set through, and claude_code_remote_control_service, the role's
+    option passed through, whose default is layer 2's (remote_control.unit)."""
+    plan, notes = _plan()
+    assert SIGNED_IN in plan and "/etc/systemd/system/claude-remote-control.path" in plan
+    assert (notes["github_auth"], notes["code_remote_control_unit"]) == (True, "claude-remote-control")
+    plan, notes = _plan(github_auth=False)
+    assert SIGNED_IN not in plan and notes["github_auth"] is False
+    assert SIGNED_IN not in _plan(github_auth_method="token")[0]
+    assert SIGNED_IN in _plan(github_auth_method="web")[0]
+    assert "workflow,admin:org" in _plan(github_login_scopes=["workflow", "admin:org"])[0]
+    assert "workflow,admin:org" not in _plan(github_login_scopes=[])[0]
+    plan, notes = _plan(claude_code_remote_control_service="rc-alpha")
+    assert "/etc/systemd/system/rc-alpha.path" in plan and "claude-remote-control" not in plan
+    assert notes["code_remote_control_unit"] == "rc-alpha"
 
 
 def test_the_folder_settled_and_code_s_directory_looked_for_in_a_checkout() -> None:
@@ -267,8 +305,8 @@ def test_the_folder_settled_and_code_s_directory_looked_for_in_a_checkout() -> N
     with pytest.raises(code.Failed) as failed:
         _folder(found)
     assert "is inside the checkout /home/dev/projects/.agent-warehouse" in failed.value.sentence
-    # The Claude terminal off and nothing else going into the directory: nothing is looked for.
-    off = _opening(code.Asked("delta"), {"folder": ["dir"]}, editor_claude_terminal=False)
+    # The Claude terminal and the notes off and nothing else going into the directory: nothing is looked for.
+    off = _opening(code.Asked("delta"), {"folder": ["dir"]}, editor_claude_terminal=False, editor_session_notes=False)
     assert not _folder(off)["writes"]
     assert [name for name, _ in off.asked_reads] == ["folder"]  # type: ignore[attr-defined]
 
@@ -352,7 +390,7 @@ def test_inside_deploy_a_window_that_failed_is_said_with_the_code_line_and_stops
         (
             "delta is stopped.",
             code.STOPPED_MATTER,
-            "To start it and finish the deploy: aw deploy delta --only provision --start",
+            "To start it and finish the deploy: aw deploy delta --start",
         ),
     ):
         monkeypatch.setattr(code.Opening, "run", failing(sentence, matter))
@@ -383,9 +421,20 @@ def pki(tmp_path):
     return proxmox_pki(tmp_path / "pki", key_usage=True)
 
 
+# Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
+EACH_WORKER = {"worker_fleet"}
+
+
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    """The fleet whole_fleet copies for this module's tests on this worker: a folder of its own, empty until the first
+    test that asks makes the fleet there (fleet_fixture.Template)."""
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
 @pytest.fixture
-def made(home, tmp_path, pki) -> Iterator[Made]:
-    yield from _making(home, tmp_path, pki, True)
+def made(home, tmp_path, pki, worker_fleet) -> Iterator[Made]:
+    yield from _making(home, tmp_path, pki, True, worker_fleet)
 
 
 # An editor's command no test may start: each name the editors list gives one, first on the PATH a run inherits, after
@@ -451,7 +500,7 @@ def _sent(machine: Machine, since: int = 0) -> list[tuple[str, list[str]]]:
     for call in machine.calls()[since:]:
         if call["outcome"] != "ran":
             continue
-        words = shlex.split(call["argv"][-1])
+        words = shlex.split(unbounded(call["argv"][-1]))
         if words[:2] == list(code.READS["home"]):
             found.append(("home", words[2:]))
         elif words[:2] == ["sh", "-c"] and words[2] in scripts and words[3] == "sh":
@@ -462,7 +511,7 @@ def _sent(machine: Machine, since: int = 0) -> list[tuple[str, list[str]]]:
 
 
 def _config(made: Made) -> str:
-    managed = aliases.Files.of({"HOME": str(made.home)}).config
+    managed = aliases.Files.of({"HOME": str(made.home)}, paths.state(paths.home(REPO))).config
     return managed.read_text() if managed.exists() else ""
 
 
@@ -492,8 +541,9 @@ def test_zed_s_window_opens_with_the_alias_and_the_folder_and_writes_only_in_cod
     assert sorted(path.name for path in root.iterdir()) == [".agent-warehouse"]
     sent = _sent(machine, since)
     reads = ["home", "folder", "resolved", "checkouts", "first-line"]
-    # code's directory, then every path the plan writes looked at for a link before the first is written.
-    writes = ["directory", "resolved"] + ["directory"] * 2 + ["file"] * 2
+    # code's directory, then every path the notes and the plan write looked at for a link before the first is written,
+    # then the notes read and written, then the plan's writes.
+    writes = ["directory", "resolved", "notes", "directory", "file"] + ["directory"] * 2 + ["file"] * 2
     assert [name for name, _ in sent] == reads + writes
     for name, words in sent:
         if name in code.WRITES:
@@ -550,7 +600,8 @@ def test_a_task_file_of_someone_else_s_is_left_as_it_is_and_said(made, tmp_path,
         assert stat.S_IMODE(tasks.stat().st_mode) == mode
         tasks.chmod(0o644)
         assert tasks.read_text() == '[{"label": "mine"}]\n'
-        assert f"{tasks.parent.parent}/.zed/tasks.json is not just code's, so it was left as it is" in _said(ran)
+        left = f"{tasks.parent.parent}/.zed/tasks.json is not {code.printer.PROGRAM} code's, so it was left as it is"
+        assert left in _said(ran)
     finally:
         tasks.chmod(0o644)
 
@@ -594,7 +645,7 @@ def test_the_directory_s_and_the_file_s_writes_refuse_a_link_and_write_nothing_t
     assert _script(code.WRITES["file"], str(tmp_path / "ours.json"), "0644", stdin="ours\n") == "written\n"
 
 
-@pytest.mark.parametrize("inner", ["helpers", ".zed"])
+@pytest.mark.parametrize("inner", ["helpers", ".zed", "session"])
 def test_a_link_inside_code_s_directory_stops_every_write_of_the_window(made, tmp_path, inner) -> None:
     machine = _ready(made)
     root = machine.home / "projects"
@@ -613,8 +664,28 @@ def test_a_link_inside_code_s_directory_stops_every_write_of_the_window(made, tm
     _ok(ran, 2)
     assert f"{ours}/{inner} on delta is a link inside code's own directory" in _said(ran)
     assert list(led.iterdir()) == [] and sorted(path.name for path in ours.iterdir()) == [inner]
-    assert [name for name, _ in _sent(machine, since) if name == "file"] == []
+    # Looked at before the notes are read, so nothing is read through the link either.
+    assert [name for name, _ in _sent(machine, since) if name in ("file", "notes")] == []
     assert [each for each in editors.started() if each[1] != "--version"] == []
+
+
+def test_a_vm_whose_state_was_not_read_is_refused_with_why_never_as_stopped(monkeypatch) -> None:
+    """A target whose state was not read (fleet.Target.runs_unread) is refused with that why before the stopped check,
+    in process: the refusal's road through aw code is the stopped one's, below (card G12d, review 250, 6)."""
+    why = "whether delta runs could not be read (Proxmox answered 500: refused)"
+    target = SimpleNamespace(name="delta", identity="id-delta", record=None, runs_unread=why, running=False)
+    found = SimpleNamespace(said=(), targets=(target,))
+    monkeypatch.setattr(code.fleet, "requested", lambda host, names, *, change: found)
+    monkeypatch.setattr(code.fleet, "refusal", lambda target: "")
+    opening = _opening(code.Asked("delta", editor="zed"), {})
+
+    async def stood_back(target: object) -> None:
+        return None
+
+    opening._stand_back = stood_back  # type: ignore[method-assign]
+    with pytest.raises(code.Failed) as failed:
+        asyncio.run(opening.find())
+    assert failed.value.sentence == f"Not opening delta: {why}; aw code delta --editor zed tries it again."
 
 
 def test_a_stopped_vm_is_refused_with_the_line_that_starts_it_and_never_reached(made, tmp_path) -> None:
@@ -622,7 +693,7 @@ def test_a_stopped_vm_is_refused_with_the_line_that_starts_it_and_never_reached(
     _pve(made.base, "POST", f"nodes/pve/qemu/{FIRST}/status/stop")
     since = len(machine.calls())
     said = _refused_before_any_write(made, machine, Editors(tmp_path / "e", extension=True), "delta", "--editor", "zed")
-    assert "delta is stopped, so there is nothing to connect to: aw deploy delta --only provision --start" in said
+    assert "delta is stopped, so there is nothing to connect to: aw deploy delta --start" in said
     assert "run this again, aw code delta --editor zed." in said and len(machine.calls()) == since
 
 

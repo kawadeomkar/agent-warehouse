@@ -41,7 +41,7 @@ import shutil
 import stat
 import subprocess
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import certifi
@@ -50,6 +50,7 @@ import yaml
 from aw_machine import Machine, filed, machine, ssh_stand_in, target
 from harness import FAKES, GIT_ENV, REPO, _bare_repos, _start, load_module
 from pki import proxmox_pki
+from servers import ThreadingServer
 from test_aw_guest_helper import FLOOR, FLOOR_CHECK, _floor_python, _ran, _starting_functions
 from test_github_auth import CANNED, NOREPLY, TOKENS, USERNAME
 
@@ -695,7 +696,7 @@ def test_a_redirect_is_the_answer_and_the_token_never_reaches_where_it_points():
         def log_message(self, *args):
             pass
 
-    servers = [ThreadingHTTPServer(("127.0.0.1", 0), Elsewhere)]
+    servers = [ThreadingServer(("127.0.0.1", 0), Elsewhere)]
     other = f"http://127.0.0.1:{servers[0].server_address[1]}"
 
     class Moved(Elsewhere):
@@ -704,7 +705,7 @@ def test_a_redirect_is_the_answer_and_the_token_never_reaches_where_it_points():
             self.send_header("Location", f"{other}/user")
             self.end_headers()
 
-    servers.append(ThreadingHTTPServer(("127.0.0.1", 0), Moved))
+    servers.append(ThreadingServer(("127.0.0.1", 0), Moved))
     api = f"http://127.0.0.1:{servers[1].server_address[1]}"
     for server in servers:
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -1132,3 +1133,55 @@ def test_no_token_reaches_an_event_an_argument_or_the_run_s_folder(job, reach, a
         _run(job, made, _settings(url, token, vm_name=made.name, **over))
     assert _there(machines[0][0]) == ["pub-one", "pub-two", "secret"]
     assert _leaks(job, heard, *(made for made, _, _ in machines)) == []
+
+
+DONE = {
+    "folder": True,
+    "known_hosts": False,
+    "cloned": ["octo/one"],
+    "skipped_existing": [],
+    "leftovers": [],
+    "pulled": [],
+    "not_cloned": [{"name": "octo/two", "rc": 128, "said": "fatal: not found"}],
+    "not_pulled": [],
+    "left": [{"name": "octo/three", "rc": None, "said": "it has local changes"}],
+}
+
+
+@pytest.mark.parametrize(
+    "failure", [{"name": "octo/two", "said": "fatal"}, {"name": "octo/two", "rc": "128", "said": ""}]
+)
+def test_the_verb_s_document_is_of_its_kind_only_where_each_failure_holds_git_s_status_or_none(failure):
+    """The step says each failure the verb names by git's exit status where it gave none to say: a failure with no
+    rc, or one that is no whole number, makes the document not the verb's."""
+    assert clones._answered(DONE)
+    assert not clones._answered({**DONE, "not_cloned": [failure]})
+    assert not clones._answered({**DONE, "left": [failure]})
+
+
+LISTED = {
+    "name": "one",
+    "full_name": "octo/one",
+    "clone_url": "https://github.com/octo/one.git",
+    "ssh_url": "git@github.com:octo/one.git",
+    "default_branch": "main",
+}
+
+
+@pytest.mark.parametrize(
+    ("given", "said"),
+    [
+        ({"name": 5}, "its name is not a folder name"),
+        ({"clone_url": ["https://github.com/octo/one.git"]}, "the listing gives no clone_url or branch"),
+        ({"default_branch": 5}, "the listing gives no clone_url or branch"),
+        ({"ssh_url": 5}, None),
+    ],
+)
+def test_a_listed_value_of_the_wrong_type_is_refused_by_the_listing_s_sentence_or_left_out_as_an_origin(given, said):
+    """A name, URL or branch that is no string is refused as an empty one is; an origin that is no string is not one
+    the clone may have."""
+    requests, refused = verb.plan([{**LISTED, **given}], "/work", "clone_url")
+    if said is not None:
+        assert requests == [] and refused == [{"name": "octo/one", "rc": None, "said": said}]
+    else:
+        assert refused == [] and [request["origins"] for request in requests] == [[LISTED["clone_url"]]]

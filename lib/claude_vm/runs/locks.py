@@ -38,8 +38,9 @@ names no one holder: runs on machines of this fleet are under way. The names of 
 record.
 
 `exclusive(state, command)` holds the fleet's lock exclusively for one write of a verb that is no run (`host <name>`,
-`vault --rotate`): its command, as typed, is written as the holder's record for a person who reads the file, and the
-lock is let go at the block's end. A refusal never names that command: the record stays when the write ends, and the
+`vault --rotate`), or for the whole of an `install` whose job goes outside the fleet (cli/install.py): its command,
+as typed, is written as the holder's record for a person who reads the file, and the lock is let go at the block's
+end. A refusal never names that command: the record stays when the write ends, and the
 fleet's lock is also held, for microseconds, by holders that write no record of their own (`changing_run_lives`'s probe,
 a run in the moment before it writes its job's ID), so a refused run is told that the fleet is held for one write or by
 a run that is starting or ending, and no line to cancel it, since there may be no job.
@@ -50,8 +51,19 @@ wait once the run is stopping; once it is taken it clears that wait alone, never
 outside any shield (attached.Context.shield): a Ctrl-C sets the run's stop inside a shield too, and ends the wait the
 shield was there to outlast. It waits by trying again every POLL seconds, since a thread blocked in flock cannot be
 cancelled: so the sections keep no queue, and a stream of clones can keep a template's build waiting, which the
-sections' shortness makes acceptable. The writes of the managed SSH config, the known-hosts file, the overrides and the
-vault are short sections too, under store.locked, which their owners take.
+sections' shortness makes acceptable. A process enters a section by one entry of its own first, so the file's lock
+only ever stands between processes: its shared entries share one descriptor and one hold, counted, and an exclusive
+entry waits for the count to reach 0, as shared ones wait for it. Both are taken whole (runs/whole.py), and let go with
+no point where an end at once can be raised before the descriptor's close.
+
+`short(state, target)` is the short lock of one read and write of a file (the settings, the hosts' files, the fleet's
+record, client.yml, the SSH config, the known-hosts file, a job's record): a lock file of its own in locks/, named from
+the target's real path, waited for, this process's other threads first, all of it whole (runs/whole.py). Never a file
+beside the target, and never a folder's flock, which macOS's NFS takes and keeps nothing by.
+
+A process never opens a lock file it holds a second time (on macOS's NFS the second open is granted and its close lets
+the first go): the files it holds are kept by their identity, a probe of one answers from what it holds, a second take
+of one is refused, and its holder's record is read through the descriptor that holds it.
 
 Standard library only, with job.py, lock_sets.py, fleet/paths.py, the patterns, text.py and the printer of a command
 (schema/printer.py); asyncio is imported inside `section`.
@@ -61,18 +73,21 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import hashlib
 import json
 import os
 import re
 import stat
+import threading
 import time
-from collections.abc import AsyncIterator, Iterator, Sequence
+from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from claude_vm.fleet import files, paths
 from claude_vm.runs import job as jobs
 from claude_vm.runs import lock_sets
+from claude_vm.runs.whole import HOLD
 from claude_vm.schema import patterns, printer
 from claude_vm.text import plain_text
 
@@ -88,11 +103,14 @@ MACHINES, FLEET_KIND, NONE = KINDS
 POLICIES = ("machine", "fleet")
 # The fleet's lock file, and the start of a machine's.
 FLEET = "fleet"
+RELEASES_LOCK = ".lock"
 MACHINE = "machine-"
 # The host of an adopted machine, which no Proxmox host may be named (hosts/model.py's RESERVED).
 ADOPTED = "machines"
 # A short section's lock file: a word lock_sets.py names, a dash and the host's name (lock_sets.section_name).
 SECTION = re.compile(rf"(?:{'|'.join(lock_sets.SECTIONS)})-(?:{patterns.PATTERNS['current_host'].text})")
+SHORT = "short-"
+SHORT_DIGEST = 32
 # How each lock is held, as the record names it.
 HOW = {fcntl.LOCK_SH: "shared", fcntl.LOCK_EX: "exclusive"}
 # How often a section that waits tries again.
@@ -108,6 +126,24 @@ _TAKEN: dict[str, list[tuple[str, int, int]]] = {}
 # The descriptors of the fleet's lock `exclusive` holds and of the sections this process is in, each with the lock's
 # name, for as long as each block lasts.
 _IN_BLOCKS: dict[int, str] = {}
+_HOLDING: dict[tuple[int, int], tuple[int, int]] = {}  # §16.8
+_INSIDE: dict[str, threading.Lock] = {}  # §16.8
+_ENTERED: dict[str, _Entered] = {}  # §16.8
+_SHORT_BY: dict[str, int] = {}  # §16.8
+
+
+class _Entered:
+    """A section this process is in, by its file's real path: its entries, the descriptor they share once the first has
+    opened it, and how its lock is held and by which identity once the first has taken it."""
+
+    __slots__ = ("count", "held", "how", "known")
+    count: int
+    held: int | None
+    how: int
+    known: tuple[int, int] | None
+
+    def __init__(self) -> None:
+        self.count, self.held, self.how, self.known = 1, None, 0, None
 
 
 class Held(Exception):
@@ -173,16 +209,59 @@ def _state_of(job: jobs.Job) -> Path:
     return job.folder.parent.parent
 
 
-def _folder(state: str | os.PathLike) -> Path:
+def _folder(state: str | os.PathLike[str]) -> Path:
     """The state folder's locks/, made as every folder of the fleet's is (fleet/files.py's folder): at DIR_MODE where
     it is missing, and refused where a link stands in its place."""
     return files.folder(Path(state) / paths.LOCKS)
 
 
-def _open(path: Path) -> int:
-    """A lock file opened for writing, as an exclusive lock needs on NFS: made at 0600 where it is missing, put back to
-    0600 where it is not, and refused where it is a link. Non-inheritable, as Python opens every descriptor."""
-    held = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, paths.FILE_MODE)
+def _inode(found: os.stat_result) -> tuple[int, int]:
+    return found.st_dev, found.st_ino
+
+
+def _holding(path: Path) -> tuple[int, int] | None:
+    """The descriptor by which this process holds path's lock, and how, found by the file's identity, which a stat
+    reads without opening it; None where it holds none."""
+    try:
+        key = _inode(os.stat(path, follow_symlinks=False))
+    except OSError:
+        return None
+    holding = _HOLDING.get(key)
+    with contextlib.suppress(OSError):
+        if holding is None or _inode(os.fstat(holding[0])) == key:
+            return holding
+    _HOLDING.pop(key, None)
+    return None
+
+
+def _hold(held: int, how: int) -> tuple[int, int]:
+    key = _inode(os.fstat(held))
+    _HOLDING[key] = (held, how)
+    return key
+
+
+def _close(held: int) -> None:
+    """A lock file's descriptor closed, and forgotten as held where it held one."""
+    with contextlib.suppress(OSError):
+        key = _inode(os.fstat(held))
+        if _HOLDING.get(key, (None,))[0] == held:
+            del _HOLDING[key]
+    os.close(held)
+
+
+def _inside(path: Path) -> threading.Lock:
+    """The in-process lock of a short lock's file, by its real path: what this process's threads take before it."""
+    return _INSIDE.setdefault(os.path.realpath(path), threading.Lock())
+
+
+def _open(path: Path, *, make: bool = True) -> int:
+    """A lock file opened for writing, as an exclusive lock needs on NFS: made at 0600 where it is missing (but for
+    make=False: FileNotFoundError), put back to 0600 where it is not, and refused where it is a link or this process
+    holds its lock already. Non-inheritable."""
+    if _holding(path) is not None:
+        raise RuntimeError(f"this process holds {described(path.name)} already: it never opens that lock file again")
+    made = os.O_CREAT if make else 0
+    held = os.open(path, os.O_RDWR | made | os.O_NOFOLLOW | os.O_CLOEXEC, paths.FILE_MODE)
     try:
         if stat.S_IMODE(os.fstat(held).st_mode) != paths.FILE_MODE:
             os.fchmod(held, paths.FILE_MODE)
@@ -201,7 +280,7 @@ def _try(held: int, how: int) -> bool:
     return True
 
 
-def _write(held: int, record: dict) -> None:
+def _write(held: int, record: Mapping[str, object]) -> None:
     """The holder's record: one line at offset 0, never truncated, so that a reader that takes the first line never
     reads what a longer record before it left after it."""
     line = (json.dumps(record, sort_keys=True) + "\n").encode()
@@ -210,10 +289,12 @@ def _write(held: int, record: dict) -> None:
         written += os.pwrite(held, line[written:], written)
 
 
-def _record(path: Path) -> dict:
-    """The first line of a lock file, as its holder wrote it; {} where it cannot be read or is no record."""
+def _record(path: Path) -> dict[str, object]:
+    """The first line of a lock file, as its holder wrote it, through the descriptor that holds it where this process
+    does; {} where it cannot be read or is no record."""
+    holding = _holding(path)
     try:
-        reading = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        reading = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC) if holding is None else holding[0]
     except OSError:
         return {}
     try:
@@ -221,7 +302,8 @@ def _record(path: Path) -> dict:
     except OSError:
         return {}
     finally:
-        os.close(reading)
+        if holding is None:
+            os.close(reading)
     try:
         record = json.loads(first)
     except ValueError:
@@ -230,8 +312,11 @@ def _record(path: Path) -> dict:
 
 
 def _held_exclusively(path: Path) -> bool:
-    """Whether another holds path's lock exclusively: a shared lock tried without waiting is refused, and let go at
-    once where it is taken."""
+    """Whether path's lock is held exclusively: by this process, as it holds it, or by another, where a shared lock
+    tried without waiting is refused, and let go at once where it is taken."""
+    holding = _holding(path)
+    if holding is not None:
+        return holding[1] == fcntl.LOCK_EX
     try:
         probe = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
     except OSError:
@@ -248,7 +333,7 @@ def _when(started: float) -> str:
     return f"{time.strftime('%a %b', moment)} {moment.tm_mday} {time.strftime('%H:%M:%S %Y', moment)} UTC"
 
 
-def _running(state: Path, name: str, record: dict) -> tuple[str, str, str] | None:
+def _running(state: Path, name: str, record: Mapping[str, object]) -> tuple[str, str, str] | None:
     """The job a lock's record names, its command and its start as a sentence says it, where that job still runs by its
     own lock and its record names the lock; None for anything else: no job, one that is starting or ending, a record
     that vanished while it was read, or a start that is no time a clock can say. An error reading the job, its folder
@@ -319,7 +404,7 @@ def _wanted(kind: str, names: Sequence[str], policy: str) -> list[tuple[str, int
 
 def _let_go(key: str) -> None:
     for _, held, _ in reversed(_TAKEN.pop(key, [])):
-        os.close(held)
+        _close(held)
 
 
 def take(job: jobs.Job, kind: str, machines: Sequence[tuple[str, str]], policy: str) -> list[str]:
@@ -348,6 +433,9 @@ def take(job: jobs.Job, kind: str, machines: Sequence[tuple[str, str]], policy: 
         folder = _folder(state) if wanted else None
         for name, how in wanted:
             assert folder is not None
+            if _holding(folder / name) is not None:
+                refused = (name, how)
+                break
             held = _open(folder / name)
             try:
                 got = _try(held, how)
@@ -358,6 +446,7 @@ def take(job: jobs.Job, kind: str, machines: Sequence[tuple[str, str]], policy: 
                 os.close(held)
                 refused = (name, how)
                 break
+            _hold(held, how)
             taken.append((name, held, how))
             if how == fcntl.LOCK_EX:
                 _write(held, {"job": job.id})
@@ -377,29 +466,57 @@ def take(job: jobs.Job, kind: str, machines: Sequence[tuple[str, str]], policy: 
 
 
 @contextlib.contextmanager
-def exclusive(state: str | os.PathLike, command: str) -> Iterator[None]:
-    """The fleet's lock, exclusively, for one write of a verb that is no run (host <name>, vault --rotate): command, as
-    typed, written as the holder's record (no job, no pid) for a person who reads the file, and the lock let go at the
-    block's end. Held where any run, or another such write, holds the fleet's lock."""
+def exclusive(state: str | os.PathLike[str], command: str) -> Iterator[None]:
+    """The fleet's lock, exclusively, for one write of a verb that is no run (host <name>, vault --rotate), or for the
+    whole of an install whose job goes outside the fleet (cli/install.py's _ran): command, as typed, written as the
+    holder's record (no job, no pid) for a person who reads the file, and the lock let go at the block's end. Held
+    where any run, or another such write, holds the fleet's lock."""
     if not isinstance(command, str) or not command.strip():
         raise ValueError("an exclusive write names its command, as typed")
     where = Path(state)
-    held = _open(_folder(where) / FLEET)
+    path = _folder(where) / FLEET
+    if _holding(path) is not None:
+        raise _refusal(where, FLEET, fcntl.LOCK_EX, f"`{_one_line(command)}`")
+    held = _open(path)
     _IN_BLOCKS[held] = described(FLEET)
     try:
         if not _try(held, fcntl.LOCK_EX):
             raise _refusal(where, FLEET, fcntl.LOCK_EX, f"`{_one_line(command)}`")
+        _hold(held, fcntl.LOCK_EX)
         _write(held, {"command": _one_line(command)})
         yield
     finally:
         del _IN_BLOCKS[held]
-        os.close(held)
+        _close(held)
 
 
-def changing_run_lives(state: str | os.PathLike) -> bool:
+@contextlib.contextmanager
+def releases(folder: str | os.PathLike[str]) -> Iterator[bool]:
+    """The lock of the installed program's releases, folder's RELEASES_LOCK, which are the computer's and no fleet's
+    (cli/install.py), a folder that is there: taken exclusively without waiting, True, or False where another holds
+    it; let go at the block's end, and never handed to a child."""
+    path = Path(folder) / RELEASES_LOCK
+    if _holding(path) is not None:
+        yield False
+        return
+    held = _open(path)
+    _IN_BLOCKS[held] = "the installed program's releases"
+    try:
+        got = _try(held, fcntl.LOCK_EX)
+        if got:
+            _hold(held, fcntl.LOCK_EX)
+        yield got
+    finally:
+        del _IN_BLOCKS[held]
+        _close(held)
+
+
+def changing_run_lives(state: str | os.PathLike[str]) -> bool:
     """Whether any run holds the fleet's lock, or an exclusive write does: an exclusive lock tried without waiting is
-    refused, and let go at once where it is taken. A run whose kind is none (deploy --check) holds none, and is not
-    seen."""
+    refused, and let go at once where it is taken; this process's own, as it holds it. A run whose kind is none
+    (deploy --check) holds none, and is not seen."""
+    if _holding(Path(state) / paths.LOCKS / FLEET) is not None:
+        return True
     try:
         probe = os.open(Path(state) / paths.LOCKS / FLEET, os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC)
     except FileNotFoundError:
@@ -423,16 +540,42 @@ async def section(ctx: Context, name: str, *, shared: bool = False, machine: str
         words = ", ".join(lock_sets.SECTIONS)
         raise ValueError(f"{name!r} is no short section's name: one of {words}, a dash and a host's name")
     _key(ctx.job)
-    held = _open(_folder(_state_of(ctx.job)) / name)
-    _IN_BLOCKS[held] = described(name)
+    path = _folder(_state_of(ctx.job)) / name
+    inside = os.path.realpath(path)
+    how = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
+    entry: _Entered | None = None
+
+    def taken() -> bool:
+        nonlocal entry
+        with HOLD:
+            if entry is None:
+                found = _ENTERED.get(inside)
+                if found is None:
+                    found = _ENTERED[inside] = _Entered()
+                elif shared and found.how == fcntl.LOCK_SH:
+                    found.count += 1
+                else:
+                    return False
+                entry = found
+            held = entry.held
+            if held is None:
+                held = entry.held = _open(path)
+                _IN_BLOCKS[held] = described(name)
+            if not entry.how and _try(held, how):
+                entry.known = _hold(held, how)
+                entry.how = how
+            return bool(entry.how)
+
     try:
-        how = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
-        if not _try(held, how):
+        if not taken():
             import asyncio
 
-            ctx.emit("waiting", machine, f"waiting for another run to leave {described(name)}", section=name)
+            who = "another run" if entry is not None else "this run"
+            ctx.emit("waiting", machine, f"waiting for {who} to leave {described(name)}", section=name)
             try:
-                while not _try(held, how):
+                while True:
+                    if taken():
+                        break
                     if ctx.cancelled.is_set():
                         raise asyncio.CancelledError(f"the run is stopping: it no longer waits for {described(name)}")
                     await asyncio.sleep(POLL)
@@ -442,8 +585,16 @@ async def section(ctx: Context, name: str, *, shared: bool = False, machine: str
                 ctx.emit("waiting", machine, "", section=name)
         yield
     finally:
-        del _IN_BLOCKS[held]
-        os.close(held)
+        # test: tests/unit/test_aw_whole.py::test_a_raise_at_any_point_of_a_section_leaves_nothing_held
+        if entry is not None:
+            entry.count -= 1
+            if not entry.count:
+                del _ENTERED[inside]
+                if entry.known in _HOLDING:
+                    del _HOLDING[entry.known]
+                if entry.held is not None:
+                    del _IN_BLOCKS[entry.held]
+                    os.close(entry.held)
 
 
 def locks_held() -> dict[int, str]:
@@ -452,3 +603,43 @@ def locks_held() -> dict[int, str]:
     held = {each: f"the lock of {described(name)}" for taken in _TAKEN.values() for name, each, _ in taken}
     held.update({each: f"the lock of {name}" for each, name in _IN_BLOCKS.items()})
     return held
+
+
+def _short_path(state: str | os.PathLike[str], target: str | os.PathLike[str], *, make: bool = True) -> Path:
+    """target's short lock file in state's locks/, named from target's real path; locks/ made unless make is False."""
+    digest = hashlib.sha256(os.fsencode(os.path.realpath(target))).hexdigest()[:SHORT_DIGEST]
+    return (_folder(state) if make else Path(state) / paths.LOCKS) / f"{SHORT}{digest}"
+
+
+@contextlib.contextmanager
+def short(state: str | os.PathLike[str], target: str | os.PathLike[str], *, reading: bool = False) -> Iterator[None]:
+    """target's short lock, for one read and write of it: a lock file of its own in state's locks/, named from target's
+    real path, taken exclusively and waited for, this process's other threads before it; let go at the block's end.
+    reading makes nothing: where no write has made the lock file, the block runs without it. Refused, never waited
+    for, where this thread holds it already."""
+    path = _short_path(state, target, make=not reading)
+    key = os.path.realpath(path)
+    if _SHORT_BY.get(key) == threading.get_ident():
+        raise RuntimeError(f"this thread holds the short lock of {plain_text(str(target))} already")
+    inside = _inside(path)
+    # test: tests/unit/test_aw_whole.py::test_a_raise_at_any_point_of_a_short_lock_leaves_nothing_held
+    with HOLD, inside:
+        _SHORT_BY[key] = threading.get_ident()
+        try:
+            try:
+                held = _open(path, make=not reading)
+            except FileNotFoundError:
+                if not reading:
+                    raise
+                yield
+                return
+            _IN_BLOCKS[held] = f"the short lock of {plain_text(str(target))}"
+            try:
+                fcntl.flock(held, fcntl.LOCK_EX)
+                _hold(held, fcntl.LOCK_EX)
+                yield
+            finally:
+                del _IN_BLOCKS[held]
+                _close(held)
+        finally:
+            del _SHORT_BY[key]

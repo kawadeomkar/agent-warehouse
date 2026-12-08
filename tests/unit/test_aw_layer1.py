@@ -11,10 +11,13 @@ none of today's filter_plugins/, and runs in the run's directory, so a task file
 caller's ANSIBLE_*, PYTHON* and an exported stdout callback never reach the child, whose environment is the allow list
 and the engine's own; a target that is no machine's, a first use's, one with no key filed, an inventory name that is not
 an identity, and every other value that is not one are refused before anything is written or started; SIGINT to the
-child's group ends it, and proc.end leaves nothing of it; a call cancelled ends the child with its tree; and the host's
-ansible_ssh_common_args start with the runner's own, StrictHostKeyChecking=yes against the product's known-hosts file,
-which ssh -G shows holding over a Host * that loosens them, in the very words Ansible gave ssh. The rules with a test of
-their own: the argument list never holds key=value after -e, and no product code passes the test-only connection.
+child's group ends it, and proc.end leaves nothing of it; a call cancelled ends the child with its tree; a SIGKILL of
+the child alone as its task begins ends, once the grace is over, every process that carries the child's mark (read by
+/proc on Linux, by ps -E on macOS, and here also by a ps that answers as macOS's does), its detached task worker among
+it; and the host's ansible_ssh_common_args start with the runner's own, StrictHostKeyChecking=yes against the product's
+known-hosts file, which ssh -G shows holding over a Host * that loosens them, in the very words Ansible gave ssh. The
+rules with a test of their own: the argument list never holds key=value after -e, and no product code passes the
+test-only connection.
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ import signal
 import stat
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -39,6 +43,7 @@ import pytest
 import yaml
 from aw_machine import Machine, layer1_host, machine, ssh_stand_in, target
 from harness import REPO, repo_files
+from test_processes import macos_ps
 
 from claude_vm import checks, proc
 from claude_vm.fleet import paths
@@ -51,14 +56,15 @@ from claude_vm.text import plain_text
 
 LAYER1 = REPO / "lib" / "claude_vm" / "guest" / "layer1.py"
 # What the generated configuration sets, as ansible-config reads it back: every setting it changes but those whose
-# values are paths of the run's own (CONFIG_FILE, DEFAULT_LOCAL_TMP, and the plugin folders and the collections' path
-# that name its empty folder, IN_THE_EMPTY_FOLDER), which the test reads apart.
+# values are paths of the run's own (CONFIG_FILE, ANSIBLE_HOME, DEFAULT_LOCAL_TMP, and the plugin folders and the
+# collections' path that name its empty folder, IN_THE_EMPTY_FOLDER), which the test reads apart.
 EXPECTED = {
     "ANSIBLE_PIPELINING": True,
     "COLLECTIONS_SCAN_SYS_PATH": False,
     "DEFAULT_CALLBACK_PLUGIN_PATH": [str(layer1.CALLBACKS)],
     "DEFAULT_FILTER_PLUGIN_PATH": [str(layer1.FILTERS)],
     "DEFAULT_FORKS": 1,
+    "DEFAULT_LOOKUP_PLUGIN_PATH": [str(layer1.LOOKUPS)],
     "DEFAULT_ROLES_PATH": [str(layer1.ROLES)],
     "DEFAULT_STDOUT_CALLBACK": layer1.CALLBACK,
     "INJECT_FACTS_AS_VARS": False,
@@ -74,7 +80,6 @@ IN_THE_EMPTY_FOLDER = (
     "DEFAULT_CONNECTION_PLUGIN_PATH",
     "DEFAULT_HTTPAPI_PLUGIN_PATH",
     "DEFAULT_INVENTORY_PLUGIN_PATH",
-    "DEFAULT_LOOKUP_PLUGIN_PATH",
     "DEFAULT_MODULE_PATH",
     "DEFAULT_MODULE_UTILS_PATH",
     "DEFAULT_NETCONF_PLUGIN_PATH",
@@ -133,7 +138,8 @@ def root(tmp_path: Path) -> Path:
 def _filed(made_machine: Machine) -> Machine:
     """made_machine's own key filed under its identity in the known-hosts file its target checks, as G3 files a VM's:
     the stand-in ssh checks it there, as ssh does."""
-    hostkeys.file(target(made_machine).known_hosts, made_machine.identity, hostkeys.parse(made_machine.key))
+    key = hostkeys.parse(made_machine.key)
+    hostkeys.file(target(made_machine).known_hosts, made_machine.identity, key, paths.state(paths.home(REPO)))
     return made_machine
 
 
@@ -222,6 +228,8 @@ def test_the_generated_configuration_read_back_is_the_fixed_expectation(made) ->
     )
     settings = {entry["name"]: entry for entry in json.loads(shown.stdout) if "name" in entry}
     assert settings.pop("CONFIG_FILE")["value"] == str(config)
+    ansible_home = settings.pop("ANSIBLE_HOME")
+    assert (ansible_home["value"], ansible_home["origin"]) == (str(directory / layer1.ANSIBLE_HOME), str(config))
     local_tmp = settings.pop("DEFAULT_LOCAL_TMP")
     # Ansible makes a folder of its own for each process under the configured one.
     assert Path(local_tmp["value"]).parent == directory / layer1.LOCAL_TMP, local_tmp
@@ -337,7 +345,10 @@ def test_the_run_s_configuration_names_no_folder_of_collections_but_a_test_s_own
     assert _keys((directory / layer1.CONFIG).read_text())["collections_path"] == [str(given)]
 
 
-def test_a_vars_plugin_under_the_caller_s_home_is_never_run(made, root, tmp_path) -> None:
+def test_a_play_runs_no_vars_plugin_of_the_caller_s_home_and_leaves_its_ansible_folder_as_it_was(
+    made, root, tmp_path
+) -> None:
+    """ansible-core makes its home, and a folder in it, at every play: the run's own, never the person's ~/.ansible."""
     # Ansible runs a vars plugin it finds in its default folders without its being enabled: one in the caller's
     # ~/.ansible/plugins/vars would loosen the key's checking (review 22, F3.md 1). The configuration names its folders.
     home = Path(os.environ["HOME"])
@@ -351,10 +362,14 @@ def test_a_vars_plugin_under_the_caller_s_home_is_never_run(made, root, tmp_path
         f"        open({str(mark)!r}, 'w').write('ran')\n"
         "        return {'ansible_host_key_checking': False}\n"
     )
+    before = sorted((home / ".ansible").rglob("*"))
     alpha = _alpha(root)
     ended = _run(made, target(alpha), _play(tmp_path, PING), test_connection=layer1_host(alpha))
     assert ended.status == 0, ended.said
     assert not mark.exists()
+    assert sorted((home / ".ansible").rglob("*")) == before
+    directory = rundir.made(made)
+    assert directory is not None and list((directory / layer1.ANSIBLE_HOME).iterdir()) != []
 
 
 # Filters of today's filter_plugins/ the child must not know: one that opens a connection from here, and two others.
@@ -459,6 +474,7 @@ def test_a_play_of_one_ping_runs_through_layer1_on_a_stand_in_its_child_in_the_r
     assert (directory / layer1.CONFIG).read_text() == layer1.configuration_text(directory)
     inventory = f"{layer1.INVENTORY_PREFIX}{alpha.identity}{layer1.INVENTORY_SUFFIX}"
     assert [name for name in _written(made) if not name.startswith(layer1.LOCAL_TMP)] == [
+        layer1.ANSIBLE_HOME,
         layer1.NONE,
         inventory,
         layer1.CONFIG,
@@ -653,12 +669,25 @@ ASLEEP = 600
 ENDS_WITHIN = 30
 
 
-def _waiting(alpha: Machine) -> dict:
-    """A task that says it has begun, then waits: a Ctrl-C sent then lands while nothing forks."""
+def _reports(heard: list[jobs.Event]) -> list[str]:
+    return [event.text for event in heard if event.kind == "report"]
+
+
+# A process a task leaves in a session of its own, its parent gone, whose pid it files.
+ORPHAN = (
+    "import subprocess, sys; kept = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep({asleep})'],"
+    " start_new_session=True, stdin=-3, stdout=-3, stderr=-3); open('orphan', 'w').write(str(kept.pid))"
+)
+
+
+def _waiting(alpha: Machine, orphan: bool = False) -> dict:
+    """A task that says it has begun, then waits: a Ctrl-C sent then lands while nothing forks. With orphan, it leaves
+    ORPHAN's process first."""
+    left = f"{shlex.join([sys.executable, '-c', ORPHAN.format(asleep=ASLEEP)])} && " if orphan else ""
     return {
         "name": "wait",
         "ansible.builtin.command": {
-            "argv": ["/bin/sh", "-c", f"touch started && exec sleep {ASLEEP}"],
+            "argv": ["/bin/sh", "-c", f"{left}touch started && exec sleep {ASLEEP}"],
             "chdir": str(alpha.home),
         },
     }
@@ -728,9 +757,12 @@ def test_sigint_to_the_child_s_group_ends_it_and_proc_end_leaves_no_process(made
     assert children.live(made) == []
 
 
-def test_a_call_cancelled_ends_the_child_with_its_tree(made, root, tmp_path) -> None:
+def test_a_call_cancelled_ends_the_child_with_its_tree_and_what_left_it(made, root, tmp_path) -> None:
+    # Review 270's finding 5: what left a live child's tree is found by the mark alone.
+    heard: list[jobs.Event] = []
+    made.listen(heard.append)
     alpha = _alpha(root)
-    play = _play(tmp_path, _waiting(alpha))
+    play = _play(tmp_path, _waiting(alpha, orphan=True))
 
     async def scenario():
         held: dict[str, object] = {}
@@ -740,6 +772,9 @@ def test_a_call_cancelled_ends_the_child_with_its_tree(made, root, tmp_path) -> 
             await _begun(alpha, running)
             process = held["process"]
             remembered.update(proc.snapshot(process.pid))
+            orphan = int((alpha.home / "orphan").read_text())
+            assert orphan not in remembered
+            remembered[orphan] = proc._table()[orphan][1]
             running.cancel()
             done, _ = await asyncio.wait([running], timeout=ENDS_WITHIN)
             assert running in done, f"a cancelled call did not end its child within {ENDS_WITHIN} s"
@@ -754,6 +789,185 @@ def test_a_call_cancelled_ends_the_child_with_its_tree(made, root, tmp_path) -> 
     assert process.returncode is not None and len(remembered) >= 2, remembered
     assert left == []
     assert children.live(made) == []
+    assert _reports(heard) == []
+
+
+def test_a_play_that_fails_by_itself_leaves_what_it_started_unsaid(made, root, tmp_path) -> None:
+    # Review 273's finding 2: only a child a signal ended, or whose events pipe is held, is looked for by its mark.
+    heard: list[jobs.Event] = []
+    made.listen(heard.append)
+    alpha = _alpha(root)
+    start = shlex.join([sys.executable, "-c", ORPHAN.format(asleep=ASLEEP)])
+    fails = {"argv": ["/bin/sh", "-c", f"{start} && exit 3"], "chdir": str(alpha.home)}
+    play = _play(tmp_path, {"name": "fail", "ansible.builtin.command": fails})
+    ended = _run(made, target(alpha), play, test_connection=layer1_host(alpha))
+    orphan = int((alpha.home / "orphan").read_text())
+    try:
+        assert ended.status > 0 and orphan in proc._table()
+        assert _reports(heard) == []
+    finally:
+        os.kill(orphan, signal.SIGKILL)
+
+
+@pytest.mark.parametrize(
+    ("road", "worker"),
+    [("this system's own", False), ("ps -E", False), ("this system's own", True)],
+    ids=["this system's own", "ps -E", "its worker killed too"],
+)
+def test_a_sigkill_of_the_child_ends_what_carries_its_mark(
+    made, root, tmp_path, monkeypatch, engine_guard, road, worker
+):
+    # F3's finding 2, review 262's 1: the kill lands as the task's worker begins, which no tree read before saw; the
+    # mark found by /proc on Linux, by ps -E on macOS, and here by a ps that answers as macOS's does. Review 270's 1:
+    # the worker killed too closes the events pipe at once, and its task's programs run on.
+    if road == "ps -E":
+        if not os.path.isfile(proc.ENVIRON.format(pid="self")):
+            pytest.skip("the stand-in ps reads Linux's /proc; here the real ps -E is this system's own road")
+        monkeypatch.setattr(proc, "ENVIRON", str(tmp_path / "none" / "{pid}"))
+        engine_guard.first_on_path(macos_ps(tmp_path / "bin"))
+    monkeypatch.setattr(layer1, "EVENTS_GRACE", 0.2)
+    heard: list[jobs.Event] = []
+    made.listen(heard.append)
+    alpha = _alpha(root)
+    play = _play(tmp_path, _waiting(alpha))
+
+    async def scenario():
+        held: dict[str, object] = {}
+        remembered: dict[int, str] = {}
+        running = _waiting_run(made, alpha, play, held)
+        try:
+            await _begun(alpha, running)
+            process = held["process"]
+            remembered.update(proc.snapshot(process.pid))
+            workers = [pid for pid, (parent, _) in proc._table().items() if parent == process.pid] if worker else []
+            for pid in (process.pid, *workers):
+                os.kill(pid, signal.SIGKILL)
+            done, _ = await asyncio.wait([running], timeout=ENDS_WITHIN)
+            assert running in done, f"a SIGKILL of the child did not end the call within {ENDS_WITHIN} s"
+            return dict(remembered), running.result(), _still(remembered)
+        finally:
+            await _ended_left(held, remembered, running)
+
+    remembered, ended, left = asyncio.run(scenario())
+    assert ended.status == -signal.SIGKILL and len(remembered) >= 2, remembered
+    assert left == [], (ended, left)
+    assert _reports(heard) == [layer1.LEFT_ENDED.format(name="alpha")]
+    assert children.live(made) == []
+
+
+def test_a_call_cancelled_once_its_child_was_killed_ends_what_it_left(made, root, tmp_path, monkeypatch) -> None:
+    # Review 265's finding 1: a hard stop of the run inside the grace, the task's worker orphaned by the child's SIGKILL
+    # and so under neither the child nor this process. The grace is long, so that only the call's end can end it.
+    monkeypatch.setattr(layer1, "EVENTS_GRACE", ASLEEP)
+    alpha = _alpha(root)
+    play = _play(tmp_path, _waiting(alpha))
+
+    async def scenario():
+        held: dict[str, object] = {}
+        remembered: dict[int, str] = {}
+        running = _waiting_run(made, alpha, play, held)
+        try:
+            await _begun(alpha, running)
+            process = held["process"]
+            remembered.update(proc.snapshot(process.pid))
+            os.kill(process.pid, signal.SIGKILL)
+            async with asyncio.timeout(ENDS_WITHIN):
+                await process.wait()
+            assert not running.done()
+            running.cancel()
+            done, _ = await asyncio.wait([running], timeout=ENDS_WITHIN)
+            assert running in done and running.cancelled()
+            return dict(remembered), _still(remembered)
+        finally:
+            await _ended_left(held, remembered, running)
+
+    remembered, left = asyncio.run(scenario())
+    assert len(remembered) >= 2 and left == [], (remembered, left)
+
+
+@pytest.mark.parametrize(
+    ("reads", "held", "left", "running"),
+    [
+        ([{1: "a"}, {2: "b"}, {}], False, (1, 2), False),
+        ([{3: "c"}] * layer1.ENDS, False, (3,), True),
+        ([{1: "a"}, None], False, (1,), True),
+        ([{}], True, (), True),
+        ([None], True, (), True),
+        ([None], False, (), True),
+    ],
+    ids=["read again", "never gone", "blind after an end", "held by another", "no environment shown", "let go unseen"],
+)
+def test_what_may_still_run_is_said_unless_a_read_after_the_last_end_finds_no_mark(
+    monkeypatch, reads, held, left, running
+) -> None:
+    # Review 265's findings 2 and 4; and the pipe let go says nothing of a program, which never held it (review 270).
+    asked = iter(reads)
+    monkeypatch.setattr(proc, "carrying", lambda name, mark: next(asked))
+    monkeypatch.setattr(proc, "end_left", list)
+    monkeypatch.setattr(layer1, "EVENTS_GRACE", 0.01)
+
+    async def scenario():
+        heeding = asyncio.get_running_loop().create_future()
+        if not held:
+            heeding.set_result(None)
+        return await layer1._left(heeding, "mark")
+
+    assert asyncio.run(scenario()) == (left, running)
+
+
+def test_a_call_cancelled_says_what_could_not_be_ended(made, root, tmp_path, monkeypatch) -> None:
+    # Review 270's finding 9: a hard stop's last words say what may still run; a listener's failure then changes none
+    # of the call's end.
+    monkeypatch.setattr(layer1, "_end_marked", lambda mark: ((), True))
+    heard: list[jobs.Event] = []
+
+    def listen(event: jobs.Event) -> None:
+        heard.append(event)
+        if event.kind == "report":
+            raise OSError("the log is gone")
+
+    made.listen(listen)
+    alpha = _alpha(root)
+    play = _play(tmp_path, _waiting(alpha))
+
+    async def scenario() -> bool:
+        held: dict[str, object] = {}
+        running = _waiting_run(made, alpha, play, held)
+        try:
+            await _begun(alpha, running)
+            running.cancel()
+            await asyncio.wait([running], timeout=ENDS_WITHIN)
+            return running.cancelled()
+        finally:
+            await _ended_left(held, {}, running)
+
+    assert asyncio.run(scenario())
+    assert _reports(heard) == [layer1.LEFT_RUNNING.format(name="alpha")]
+
+
+def test_what_the_child_left_is_reported_where_its_run_went_well_too(made, root, tmp_path, monkeypatch) -> None:
+    # Review 265's finding 5: every caller of run, its success included. The pipe is held, as a process left holds it,
+    # until what is left was looked for.
+    real, looked = events.Heard.read, threading.Event()
+
+    async def read(self, reader):
+        counts = await real(self, reader)
+        await asyncio.to_thread(looked.wait, ENDS_WITHIN)
+        return counts
+
+    def end_marked(mark):
+        looked.set()
+        return (4242,), True
+
+    monkeypatch.setattr(events.Heard, "read", read)
+    monkeypatch.setattr(layer1, "_end_marked", end_marked)
+    monkeypatch.setattr(layer1, "EVENTS_GRACE", 0.2)
+    heard: list[jobs.Event] = []
+    made.listen(heard.append)
+    alpha = _alpha(root)
+    ended = _run(made, target(alpha), _play(tmp_path, PING), test_connection=layer1_host(alpha))
+    assert ended.status == 0, ended
+    assert _reports(heard) == [layer1.LEFT_RUNNING.format(name="alpha")]
 
 
 # ---------------------------------------------------------------- the connection ----

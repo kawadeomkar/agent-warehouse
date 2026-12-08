@@ -36,7 +36,7 @@ from types import SimpleNamespace
 import pytest
 from aw_kit import run_aw
 from aw_machine import ssh_stand_in
-from fleet_fixture import whole_fleet
+from fleet_fixture import Template, whole_fleet
 from harness import ENGINE_POOL, REPO, _pve, _pve_vm, engine_grant, fake_fleet
 from pki import proxmox_pki
 from test_vm_names import FROM_THE_HOST, PLAYBOOKS, _playbook
@@ -83,7 +83,7 @@ def job(home):
 @pytest.fixture
 def files(home) -> Files:
     """The SSH files under the test's own home."""
-    return Files.of({"HOME": str(home)})
+    return Files.of({"HOME": str(home)}, paths.state(paths.home(REPO)))
 
 
 @pytest.fixture
@@ -217,7 +217,8 @@ def test_each_alias_names_its_key_under_its_identity_in_the_product_s_file(job, 
     assert alpha["hostkeyalias"] == IDENTITY and "hostkeyalias" not in beta
     assert alpha["userknownhostsfile"] == beta["userknownhostsfile"] == str(files.known_hosts)
     assert (alpha["checkhostip"], alpha["updatehostkeys"], alpha["forwardagent"]) == ("no", "false", "no")
-    assert alpha["stricthostkeychecking"] == "accept-new"
+    # A key the person's own ssh took at first use would go from that file in the fleet's vault.
+    assert alpha["stricthostkeychecking"] == "true" and beta["stricthostkeychecking"] == "accept-new"
     # The write files no key: the product's file and the person's own are left as they were.
     assert not files.known_hosts.exists() and not (files.config.parent / "known_hosts").exists()
 
@@ -250,15 +251,15 @@ def test_identity_file_agent_forwarding_and_options_are_written_when_set(job, fi
 def test_a_changed_key_is_refused_whatever_a_host_star_of_the_user_s_says(job, files, ssh, home, tmp_path) -> None:
     # ssh takes the first value it reads, and the managed file is read before the user's own entries.
     _write(job, files, [ALPHA], _rules(ssh, home, include=False))
-    assert "    StrictHostKeyChecking accept-new\n" in files.config.read_text()
+    assert "    StrictHostKeyChecking yes\n" in files.config.read_text()
     both = tmp_path / "both.conf"
     both.write_text(files.config.read_text() + "Host *\n    StrictHostKeyChecking no\n    ForwardAgent yes\n")
     said = _resolve(ssh, home, both)
-    assert said["stricthostkeychecking"] == "accept-new" and said["forwardagent"] == "no"
+    assert said["stricthostkeychecking"] == "true" and said["forwardagent"] == "no"
 
 
-def test_host_key_checking_may_be_made_stricter_through_the_options(job, files, ssh, home) -> None:
-    _write(job, files, [ALPHA], _rules(ssh, home, include=False, options={"StrictHostKeyChecking": "yes"}))
+def test_host_key_checking_is_never_made_looser_through_the_options(job, files, ssh, home) -> None:
+    _write(job, files, [ALPHA], _rules(ssh, home, include=False, options={"StrictHostKeyChecking": "accept-new"}))
     assert files.config.read_text().count("StrictHostKeyChecking") == 1
     assert _resolve(ssh, home, files.config)["stricthostkeychecking"] == "true"
 
@@ -623,6 +624,7 @@ def _host(home: Path, ssh: str, others: tuple[str, ...] = ()) -> SimpleNamespace
         reached_by=("pve", "127.0.0.1"),
         host_flag=" --host pve" if others else "",
         environ={"HOME": str(home)},
+        home=paths.home(REPO),
         values={"ssh_executable": SimpleNamespace(value=ssh)},
     )
 
@@ -672,19 +674,31 @@ def _record(base: str, vmid: int, name: str) -> None:
     _pve(base, "PUT", f"nodes/pve/qemu/{vmid}/config", description=notes)
 
 
+# Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
+EACH_WORKER = {"worker_fleet"}
+
+
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    """The fleet whole_fleet copies for this module's tests on this worker: a folder of its own, empty until the first
+    test that asks makes the fleet there (fleet_fixture.Template)."""
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
 @pytest.fixture
-def fake(home, tmp_path, pki):
+def fake(home, tmp_path, pki, worker_fleet):
     """A whole fleet against the fake: alpha and beta running and gamma stopped, each a member of the pool with a record
     of its own; and the stand-in ssh's folder, for each run's PATH."""
     directory = tmp_path / "fake"
     directory.mkdir()
     for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"]), enforce=True):
         _pve(base, "PUT", "fake/agent-ready-after", polls=0)
-        whole_fleet(home, base, directory, pki)
+        whole_fleet(home, base, directory, pki, template=worker_fleet)
         for name, vmid in VMIDS.items():
             _pve(base, "PUT", "fake/pool-member", vmid=vmid, pool=ENGINE_POOL)
             _record(base, vmid, name)
-        yield SimpleNamespace(base=base, home=home, ssh=ssh_stand_in(tmp_path, []), files=Files.of({"HOME": str(home)}))
+        files = Files.of({"HOME": str(home)}, paths.state(paths.home(REPO)))
+        yield SimpleNamespace(base=base, home=home, ssh=ssh_stand_in(tmp_path, []), files=files)
 
 
 def _deploy(fake, *words: str) -> subprocess.CompletedProcess[str]:
@@ -719,7 +733,8 @@ def test_aw_deploy_only_ssh_config_gives_the_file_today_s_refresh_gives_for_the_
     managed.unlink()
     ran = _deploy(fake, "--set", "claude_ssh_config_include=false")
     _ok(ran)
-    assert managed.read_text() == today
+    # Today's alias takes a VM's key at first use, which the engine's never does: its vault would keep that key.
+    assert managed.read_text() == today.replace("StrictHostKeyChecking accept-new", "StrictHostKeyChecking yes")
     said = _said(ran)
     assert "2 aliases refreshed in" in said
     assert "Not refreshed, no address (stopped, booting, or without the agent): gamma" in said
@@ -827,12 +842,12 @@ def test_a_write_that_met_the_file_changed_works_its_text_out_again_from_the_new
     real = engine_aliases.swap
     raced: list[Path] = []
 
-    def racing(path, before, after):
+    def racing(path, before, after, **named):
         # Another run's write lands between this one's read and its swap, once.
         if path == files.config and not raced:
             raced.append(path)
             _planted(files, "theirs", "nuc")
-        return real(path, before, after)
+        return real(path, before, after, **named)
 
     monkeypatch.setattr(engine_aliases, "swap", racing)
     _write(job, files, [BETA], _rules(ssh, home))

@@ -5,7 +5,9 @@
 asked - `system`, `claude`, `github`, `work`, `tailscale`, by the names each has in the probe's answer - and returns
 what today's `lib/claude_vm/status/found.py` makes of it (`ssh_found`), the parts not asked left out: so that a
 layer-2 step and status say each state by one definition, today's, which `tests/unit/test_status_vms.py` holds equal
-to the roles' own tasks. `settings` is one machine's, in the shape status keeps (status/settings.py's `VM`, the
+to the roles' own tasks, but for one: GitHub's refusal, which layer 2 and the sign-in take from `HTTP 401` alone
+(guest/layer2/github.py's REFUSED), while status still reads today's rule, `HTTP 40[13]` (found.py's `unchecked`),
+until the cutover (card K28). `settings` is one machine's, in the shape status keeps (status/settings.py's `VM`, the
 probe's ask under `asked`).
 
 The probe runs as root only where a part root reads is asked (Tailscale's): then through `sudo`, by remote.py's rule,
@@ -15,11 +17,6 @@ within what is left of `limits.seconds`, the whole read's time. Every other read
 today's shape (status/reach.py's `read`): its reads, `{"unreachable": True, "msg": ...}` or
 `{"failed": True, "msg": ...}`, and a verb out of its time keeps the reads it sent before apt's simulation, the
 upgrades said not read.
-
-Where the machine's settings name npm as Claude Code's method (`claude.method`), the claude part is read once more,
-as the machine's user: npm's global list (guest/npm.py), since the probe reads the native launcher alone; the record
-says it installed, with its version, where the list has Claude Code's package, and not installed where it has none or
-npm does not answer.
 
 found.py is reused as it stands, a name taken from it and never the module: today's `status` makes a TLS context
 elsewhere, so this module is one tests/unit/test_aw_vendor_trust.py's CONTEXTS names, with why. Standard library and
@@ -34,7 +31,7 @@ from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING
 
 from claude_vm.fleet import paths
-from claude_vm.guest import bundle, npm, remote
+from claude_vm.guest import bundle, remote
 from claude_vm.ssh import runner
 from claude_vm.status.found import ssh_found
 
@@ -51,6 +48,7 @@ SECTIONS = {"system": "system", "work": "work", "claude": "sign-ins", "github": 
 # The marker the github_projects role writes on a machine where gh's login is its own, holding the token's digest: the
 # probe's github part reads it (status's ask, github's marker) to tell that login from one made by hand.
 GITHUB_MARKER = paths.ON_A_MACHINE + "/gh-login"
+GITHUB_DEVICE_MARKER = paths.ON_A_MACHINE + "/gh-device-login"
 
 
 def _parts(parts: Iterable[str]) -> frozenset[str]:
@@ -69,7 +67,7 @@ def asked(ask: Mapping[str, object], parts: Iterable[str]) -> dict[str, object]:
     return {key: value for key, value in ask.items() if key in chosen or key in ALWAYS}
 
 
-def _document(outcome: remote.Outcome) -> dict:
+def _document(outcome: remote.Outcome) -> dict[str, object]:
     """The probe's answer in today's shape (status/reach.py's read): its last whole document; or, where it ended
     without one, the reads it sent before apt's simulation with the upgrades said not read; or why not."""
     if isinstance(outcome, remote.NotAnswered) and not outcome.reached:
@@ -107,7 +105,7 @@ async def document(
     limits: runner.Limits = runner.LIMITS,
     python: str = bundle.PYTHON,
     become_exe: str = remote.SUDO,
-) -> dict:
+) -> dict[str, object]:
     """What the probe read on target for ask, the probe's ask (asked's): as root where a part of AS_ROOT is asked,
     and where sudo refuses that, as the user once more within what is left of limits.seconds, root's part said not
     read; in today's shape."""
@@ -144,12 +142,14 @@ async def document(
     return found
 
 
-def _narrowed(records: dict, chosen: frozenset[str]) -> dict:
+def _narrowed(records: dict[str, object], chosen: frozenset[str]) -> dict[str, object]:
     """ssh_found's records with the parts not asked left out, and the VPN with Tailscale's."""
     kept = {**records, **{part: None for part in PARTS if part not in chosen}}
     if "tailscale" not in chosen:
         kept["vpn"] = None
-    kept["unread"] = {part: why for part, why in records["unread"].items() if part in chosen}
+    unread = records["unread"]
+    assert isinstance(unread, dict)
+    kept["unread"] = {part: why for part, why in unread.items() if part in chosen}
     return kept
 
 
@@ -167,7 +167,7 @@ async def read(
     limits: runner.Limits = runner.LIMITS,
     python: str = bundle.PYTHON,
     become_exe: str = remote.SUDO,
-) -> dict:
+) -> dict[str, object]:
     """found.py's records of parts on target, the machine name: ssh_found's, with settings, the machine's in status's
     shape, host the address its lines name and joined_before whether its Tailscale had a login (from Proxmox), each
     part not asked None and left out of what was not read."""
@@ -186,21 +186,4 @@ async def read(
         become_exe=become_exe,
     )
     sections = sorted({SECTIONS[part] for part in chosen})
-    records = _narrowed(ssh_found(found, settings, name, host, sections, joined_before), chosen)
-    claude = settings.get("claude")
-    if records.get("claude") is not None and isinstance(claude, Mapping) and claude.get("method") == "npm":
-        records["claude"] = {**records["claude"], **await _npm_installed(job, target, env, limits)}
-    return records
-
-
-async def _npm_installed(job: Job, target: runner.Target, env: Mapping[str, str], limits: runner.Limits) -> dict:
-    """Claude Code as npm's global list has it, read as the machine's user: whether it is installed, and its
-    version."""
-    result = await runner.run(job, target, list(npm.LIST), b"", limits, dict(env))
-    version = None
-    if isinstance(result, runner.Done) and result.status in npm.LISTED:
-        try:
-            version = npm.version(result.lines)
-        except ValueError:
-            version = None
-    return {"installed": version is not None, "version": version or ""}
+    return _narrowed(ssh_found(found, settings, name, host, sections, joined_before), chosen)

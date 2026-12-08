@@ -16,6 +16,15 @@ never fails on what it reads, a holder's start no clock can say among it, and na
 record may hold after it. A signal between the job and the ladder's handlers ends the run as the ladder says, and what
 a refused run's drop left is said.
 
+What differs within one process, as macOS's NFS takes a flock (X40a): a lock this process holds is never opened again,
+by a probe, a read of its record or a second take, which is refused; two tasks of one run in one section exclusively go
+one after the other, and two shared go side by side in one hold by one descriptor, a build waiting for both and a clone
+for the build, even while the build still waits for another run, so two clones of one run in create's own clone follow
+side by side while another run finds nextid free (review 228's finding 2); and the short writes take a short lock of
+their own, a lock file in the locks folder named from the target's real path, never a folder's flock (no module of the
+new engine calls store.locked, by a scan), and two writers under one keep both changes, in two processes and in two
+threads.
+
 The rules with a test of their own: no child of a run holds a lock (the child of a killed run, and C2's refusal of each
 lock's descriptor); no module of runs/ keeps a pid or reads a process to decide a lock; only this module and job.py
 take a flock, by any import of it, or a POSIX lock, and only this module names the locks' folder, by paths' names or
@@ -33,6 +42,7 @@ import contextlib
 import datetime
 import errno
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -40,25 +50,32 @@ import signal
 import statistics
 import subprocess
 import sys
+import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
 
 import harness
 import pytest
 from aw_kit import environment
-from harness import REPO, repo_files
+from harness import ENGINE_TOKEN, ENGINE_USER, REPO, repo_files
+from test_aw_hostkeys import IDENTITY, ONE
 from test_aw_job import _reads_a_process
 from test_aw_layout import NEW
+from test_aw_whole import _descriptors_of
 from test_processes import _until
 
 from claude_vm import runs
-from claude_vm.fleet import paths
+from claude_vm.engine import aliases, create
+from claude_vm.fleet import hosts as fleet_hosts
+from claude_vm.fleet import overrides, paths, record, sealed
 from claude_vm.hosts import model as hosts
-from claude_vm.runs import children, lock_sets, locks
+from claude_vm.pve import record as block
+from claude_vm.runs import children, computer, lock_sets, locks
 from claude_vm.runs import job as jobs
 from claude_vm.schema import patterns, printer
+from claude_vm.ssh import hostkeys
 
 LIB = REPO / "lib"
 LOCKS_PY = LIB / "claude_vm" / "runs" / "locks.py"
@@ -137,6 +154,16 @@ def after(module, name, then):
     setattr(module, name, wrapped)
 
 
+def before(module, name, first):
+    real = getattr(module, name)
+
+    def wrapped(*args, **kwargs):
+        first(*args)
+        return real(*args, **kwargs)
+
+    setattr(module, name, wrapped)
+
+
 signum = getattr(signal, spec.get("signal", "SIGINT"))
 if spec.get("signal_at") == "made":
     after(jobs, "create", lambda *_: os.kill(os.getpid(), signum))
@@ -154,6 +181,9 @@ after(jobs, "drop", lambda left, job: say(dropped=job.id, left=left))
 if spec.get("pause_after_write"):
     # A pause after each lock held exclusively and its record written, so that two runs started together interleave.
     after(locks, "_write", lambda *_: time.sleep(spec["pause_after_write"]))
+if spec.get("pause_before_let_go"):
+    # A pause before a run lets go of what it took, so that a run refused part way holds its first lock a while too.
+    before(locks, "_let_go", lambda *_: time.sleep(spec["pause_before_let_go"]))
 if spec.get("stuck") == "refused":
     # The job's folder read-only once its directory is made: the drop of a refused run cannot unlink its record.
     after(rundir, "make", lambda made, job: os.chmod(job.folder, 0o500))
@@ -354,8 +384,7 @@ def own_job(state: Path) -> Iterator[jobs.Job]:
     try:
         yield made
     finally:
-        for _, held, _ in locks._TAKEN.pop(jobs._key(made.folder), []):
-            os.close(held)
+        locks._let_go(jobs._key(made.folder))
         if made._held_here() is not None:
             jobs.drop(made)
 
@@ -443,7 +472,8 @@ def test_two_runs_on_two_machines_go_side_by_side_each_holding_its_own(start, st
     # Each lock file is the state folder's, at 0600 in a folder at 0700.
     folder = state / paths.LOCKS
     assert oct(folder.stat().st_mode & 0o777) == oct(paths.DIR_MODE)
-    assert sorted(path.name for path in folder.iterdir()) == ["fleet", "machine-pve@alpha", "machine-pve@beta"]
+    runs = sorted(path.name for path in folder.iterdir() if not path.name.startswith(locks.SHORT))
+    assert runs == ["fleet", "machine-pve@alpha", "machine-pve@beta"]
     assert {oct(path.stat().st_mode & 0o777) for path in folder.iterdir()} == {oct(paths.FILE_MODE)}
 
 
@@ -487,7 +517,7 @@ def test_a_vm_an_adopted_machine_and_one_name_on_two_hosts_take_different_locks(
         "adopted": ["fleet:shared", "machine-machines@pi:exclusive"],
         "elsewhere": ["fleet:shared", "machine-nuc@alpha:exclusive"],
     }
-    again = start("again", machines=[("machines", "pi")], command="aw release pi")
+    again = start("again", machines=[("machines", "pi")], command="aw deploy pi")
     holder = started["adopted"].first("taken")["taken"]
     assert (
         again.first("refused")["refused"] == f"error: the adopted machine pi is {_named(holder, 'aw deploy pi', state)}"
@@ -536,7 +566,8 @@ def test_a_machine_s_name_is_one_lock_in_either_case(start, state) -> None:
     assert again.wait() == 1
     first.go(0)
     assert first.wait() == 0
-    assert sorted(path.name for path in (state / paths.LOCKS).iterdir()) == ["fleet", "machine-pve@alpha"]
+    made = sorted(path.name for path in (state / paths.LOCKS).iterdir() if not path.name.startswith(locks.SHORT))
+    assert made == ["fleet", "machine-pve@alpha"]
 
 
 def test_a_machine_named_twice_is_one_lock_taken_once(own_job, state) -> None:
@@ -792,12 +823,22 @@ def test_twenty_runs_at_once_on_one_machine_let_exactly_one_through(start, state
 
 def test_two_runs_over_the_same_machines_in_opposite_orders_never_both_refuse(start, state, tmp_path) -> None:
     # Taken in the order of the files' names, whatever order they were given in, so that of two runs over overlapping
-    # machines one always goes on (C6.md 2). A pause after each lock held lets the two interleave: taken in the order
-    # given, each would take its first machine and both be refused at their second.
+    # machines one always goes on (C6.md 2). A pause after each lock held lets the two interleave, and a pause before a
+    # refused run lets go keeps its first lock held while the other tries it: taken in the order given, each takes its
+    # first machine and both are refused at their second, every round (review/code/C7.md 3). The outcome, one through
+    # and one refused, holds the order by itself; the taken run's list of locks holds it again, in the order taken.
     for at in range(5):
         go = tmp_path / f"start{at}"
         pair = [
-            start(f"{tag}{at}", machines=given, start_at=str(go), pause_after_write=0.3, steps=[{}], command=command)
+            start(
+                f"{tag}{at}",
+                machines=given,
+                start_at=str(go),
+                pause_after_write=0.3,
+                pause_before_let_go=0.3,
+                steps=[{}],
+                command=command,
+            )
             for tag, given, command in (
                 ("ab", [("pve", "a"), ("pve", "b")], "aw deploy a b"),
                 ("ba", [("pve", "b"), ("pve", "a")], "aw deploy b a"),
@@ -1150,7 +1191,7 @@ def test_a_child_is_never_handed_one_of_the_run_s_locks(own_job, state) -> None:
                         DEVNULL,
                         DEVNULL,
                         children.PROGRAM,
-                        (descriptor,),
+                        pass_fds=(descriptor,),
                     )
                 assert name in str(raised.value)
                 refused.add(name)
@@ -1281,6 +1322,8 @@ FOLDER_NAMES = ("LOCKS", "locks_dir")
 FOLDER = "locks"
 # What joins a path from its parts, of which the folder's literal name may be one.
 JOINS = ("join", "joinpath", "Path", "PurePath", "PosixPath")
+# The module that names the state folder's parts, the locks' folder among them, by their own constants.
+PATHS_PY = "fleet/paths.py"
 # What takes a POSIX lock, which nothing of the new engine takes: every lock is a flock.
 POSIX_LOCKS = re.compile(r"F_(OFD_)?SETLKW?(64)?|lockf")
 
@@ -1315,7 +1358,7 @@ def _flocks_and_lock_folders(rel: str, source: str) -> set[str]:
             found.add("a POSIX lock")
         if isinstance(node, ast.Attribute) and node.attr in FOLDER_NAMES and ast.unparse(node.value) in modules:
             found.add("the locks' folder")
-        if isinstance(node, ast.Name) and (node.id in names or (rel.endswith("fleet/paths.py") and node.id == "LOCKS")):
+        if isinstance(node, ast.Name) and (node.id in names or (rel.endswith(PATHS_PY) and node.id == "LOCKS")):
             found.add("the locks' folder")
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
             if _the_folder(node.left) or _the_folder(node.right):
@@ -1327,6 +1370,8 @@ def _flocks_and_lock_folders(rel: str, source: str) -> set[str]:
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in skipped:
             if re.search(rf"(^|/){FOLDER}(/|\Z)", node.value) and "/" in node.value:
                 found.add("the locks' folder")
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and _the_folder(node.value) and not rel.endswith(PATHS_PY):
+            found.add("the locks' folder")
     return found
 
 
@@ -1353,8 +1398,12 @@ def _flocks_and_lock_folders(rel: str, source: str) -> set[str]:
         ("os.path.join(state, 'locks')", {"the locks' folder"}),
         ("Path(state, 'locks', 'fleet')", {"the locks' folder"}),
         ("path = f'{state}/locks/fleet'", {"the locks' folder"}),
+        # The folder by a constant of a module's own, which only paths.py may hold (review/code/C7.md 4).
+        ("_FOLDER = 'locks'\nfolder = Path(state) / _FOLDER", {"the locks' folder"}),
+        ("FOLDER: str = 'locks'", {"the locks' folder"}),
         # A record's field and a docstring are no folder.
         ("held = record.get('locks')", set()),
+        ("record = {'locks': []}", set()),
         ('"""The state folder\'s locks/ holds them."""', set()),
     ],
 )
@@ -1378,19 +1427,264 @@ def test_only_the_locks_and_the_job_take_a_flock_and_only_the_locks_name_their_f
     assert posix == set(), "every lock is a flock: a POSIX lock is the process's, and a close of any descriptor ends it"
 
 
-# What removes a file or a folder, or puts another file at a name: a lock file is never removed (C6.md 1).
-REMOVES = {"unlink", "remove", "rmtree", "rmdir", "removedirs", "rename", "renames", "replace"}
+# What removes a file or a folder, takes it from its name or puts another file at a name, or writes another over it: a
+# lock file is never removed (C6.md 1), nor moved (review/code/C7.md 4), nor copied over (review/code/C24.md 2).
+REMOVES = {
+    "unlink",
+    "remove",
+    "rmtree",
+    "rmdir",
+    "removedirs",
+    "rename",
+    "renames",
+    "replace",
+    "move",
+    "copyfile",
+    "copy",
+    "copy2",
+}
+# The modules a function of REMOVES may be imported from under a name of a module's own.
+REMOVERS_FROM = ("os", "shutil", "pathlib")
+
+
+def _assigned(tree: ast.AST) -> list[tuple[str, ast.AST | None]]:
+    """Each name a module binds by an assignment, with the value bound."""
+    found: list[tuple[str, ast.AST | None]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            found += [(target.id, node.value) for target in node.targets if isinstance(target, ast.Name)]
+        elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and isinstance(node.target, ast.Name):
+            found.append((node.target.id, node.value))
+    return found
+
+
+def _removers(tree: ast.AST) -> set[str]:
+    """The names a module calls a function of REMOVES by: its own, one imported from os, shutil or pathlib under
+    another (from shutil import rmtree as wipe), and one bound to such a function (wipe = shutil.rmtree)."""
+    names = set(REMOVES)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module in REMOVERS_FROM:
+            names |= {alias.asname or alias.name for alias in node.names if alias.name in REMOVES}
+    assigned = _assigned(tree)
+    grown = True
+    while grown:
+        grown = False
+        for name, value in assigned:
+            removes = (isinstance(value, ast.Attribute) and value.attr in REMOVES) or (
+                isinstance(value, ast.Name) and value.id in names
+            )
+            if name not in names and removes:
+                names.add(name)
+                grown = True
+    return names
+
+
+def _a_removal(node: ast.AST, removers: set[str]) -> bool:
+    """Whether node calls a function of REMOVES: a method by its name, or a function by any name the module has for
+    one."""
+    if not isinstance(node, ast.Call):
+        return False
+    func = node.func
+    return (isinstance(func, ast.Attribute) and func.attr in REMOVES) or (
+        isinstance(func, ast.Name) and func.id in removers
+    )
+
+
+def _removing(source: str) -> list[tuple[int, str]]:
+    """Each call of source that removes, moves or writes over a file, by its line and what it calls."""
+    tree = ast.parse(source)
+    removers = _removers(tree)
+    return [(node.lineno, ast.unparse(node.func)) for node in ast.walk(tree) if _a_removal(node, removers)]
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        ("os.unlink(path)", [(1, "os.unlink")]),
+        ("path.unlink(missing_ok=True)", [(1, "path.unlink")]),
+        ("shutil.rmtree(folder)", [(1, "shutil.rmtree")]),
+        ("os.replace(other, path)", [(1, "os.replace")]),
+        ("shutil.move(path, elsewhere)", [(1, "shutil.move")]),
+        ("from shutil import copyfile\ncopyfile(other, path)", [(2, "copyfile")]),
+        ("shutil.copy(other, path)", [(1, "shutil.copy")]),
+        ("shutil.copy2(other, path)", [(1, "shutil.copy2")]),
+        # A remover under a name of the module's own (review/code/C24.md 1).
+        ("from os import unlink as drop\ndrop(path)", [(2, "drop")]),
+        ("drop = os.unlink\ndrop(path)", [(2, "drop")]),
+        ("drop = Path.unlink\nagain = drop\nagain(path)", [(3, "again")]),
+        ("os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)", []),
+        ("from os import open as opened\nopened(path, os.O_RDWR)", []),
+    ],
+)
+def test_the_scan_sees_a_file_removed_moved_or_written_over(source, found) -> None:
+    assert _removing(source) == found
 
 
 def test_the_locks_remove_no_file() -> None:
-    # A flock is held on the file, not on its name: a file unlinked under its holder lets the next run create one
-    # and take the same lock beside the first. Only this module names the locks' folder, so nothing else reaches one.
-    removing = [
-        (node.lineno, ast.unparse(node.func))
-        for node in ast.walk(ast.parse(LOCKS_PY.read_text()))
-        if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) in REMOVES
-    ]
-    assert removing == []
+    # A flock is held on the file, not on its name: a file unlinked or moved under its holder lets the next run create
+    # one and take the same lock beside the first. Only this module names the locks' folder, so nothing else reaches
+    # one.
+    assert _removing(LOCKS_PY.read_text()) == []
+
+
+# What paths.py makes the folders that hold every lock file by: the state folder, and the locks' folder beneath it.
+HOLDING = ("state", "locks_dir")
+# What paths.py makes a fleet's home by, whose field `state` is the state folder (paths.state gives it).
+HOME, STATE_FIELD = "home", "state"
+# A type annotation that names paths.py's Home, however it is spelt.
+A_HOME = re.compile(r"\bHome\b")
+# What a path is wrapped in, or a method of it gives, that still names the same folder.
+SAME_FOLDER = ("Path", "PurePath", "PosixPath", "str", "fspath", "realpath", "abspath", "resolve", "absolute")
+
+
+def _imported_from(rel: str, node: ast.ImportFrom) -> str:
+    """The module an import of the file rel (lib/claude_vm/...) names, a relative one made absolute."""
+    if not node.level:
+        return node.module or ""
+    package = rel.removesuffix(".py").split("/")[1:-1]
+    return ".".join([*package[: len(package) - node.level + 1], *([node.module] if node.module else [])])
+
+
+def _homes_annotated(tree: ast.AST) -> set[str]:
+    """The names a module annotates as a Home: an argument's, or a name's own annotation."""
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.arg) and node.annotation is not None and A_HOME.search(ast.unparse(node.annotation)):
+            found.add(node.arg)
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            if A_HOME.search(ast.unparse(node.annotation)):
+                found.add(node.target.id)
+    return found
+
+
+def _removes_a_folder_of_the_locks(rel: str, source: str) -> list[int]:
+    """The lines of each call of the file rel that removes, moves or writes over the state folder or the locks' folder
+    as paths.py makes them (an attribute of the module, however it is imported, a name imported from it, or a Home's
+    state), given whole, wrapped as a path or a string, or by a name the module binds to one; the remover by any name
+    the module has for it."""
+    tree = ast.parse(source)
+    modules, names, homes_made = set(), set(), set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and _imported_from(rel, node) == "claude_vm.fleet":
+            modules |= {alias.asname or alias.name for alias in node.names if alias.name == "paths"}
+        if isinstance(node, ast.ImportFrom) and _imported_from(rel, node) == "claude_vm.fleet.paths":
+            names |= {alias.asname or alias.name for alias in node.names if alias.name in HOLDING}
+            homes_made |= {alias.asname or alias.name for alias in node.names if alias.name == HOME}
+        if isinstance(node, ast.Import):
+            modules |= {alias.asname or alias.name for alias in node.names if alias.name == "claude_vm.fleet.paths"}
+    bound: set[str] = set()
+    homes = _homes_annotated(tree)
+
+    def a_home(node: ast.AST | None) -> bool:
+        if isinstance(node, ast.Name):
+            return node.id in homes
+        if not isinstance(node, ast.Call):
+            return False
+        func = node.func
+        if isinstance(func, ast.Attribute) and func.attr == HOME and ast.unparse(func.value) in modules:
+            return True
+        return isinstance(func, ast.Name) and func.id in homes_made
+
+    def holding(node: ast.AST | None) -> bool:
+        if isinstance(node, ast.Name):
+            return node.id in bound
+        if isinstance(node, ast.Attribute) and node.attr == STATE_FIELD:
+            return a_home(node.value)
+        if not isinstance(node, ast.Call):
+            return False
+        func = node.func
+        if isinstance(func, ast.Attribute) and func.attr in HOLDING and ast.unparse(func.value) in modules:
+            return True
+        if isinstance(func, ast.Name) and func.id in names:
+            return True
+        if getattr(func, "attr", getattr(func, "id", "")) not in SAME_FOLDER:
+            return False
+        if isinstance(func, ast.Attribute) and not node.args:
+            return holding(func.value)
+        return bool(node.args) and holding(node.args[0])
+
+    assigned = _assigned(tree)
+    grown = True
+    while grown:
+        grown = False
+        for name, value in assigned:
+            if name not in homes and a_home(value):
+                homes.add(name)
+                grown = True
+            if name not in bound and holding(value):
+                bound.add(name)
+                grown = True
+    removers = _removers(tree)
+    found = []
+    for node in ast.walk(tree):
+        if not _a_removal(node, removers):
+            continue
+        assert isinstance(node, ast.Call)
+        given = [*node.args, *(keyword.value for keyword in node.keywords)]
+        if isinstance(node.func, ast.Attribute):
+            given.append(node.func.value)
+        if any(holding(each) for each in given):
+            found.append(node.lineno)
+    return found
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        ("from claude_vm.fleet import paths\nshutil.rmtree(paths.state(home))", [2]),
+        # A remover under a name of the module's own, and a Home's state (review/code/C24.md 1).
+        ("from shutil import rmtree as wipe\nfrom claude_vm.fleet import paths\nwipe(paths.state(home))", [3]),
+        ("from claude_vm.fleet import paths\nwipe = shutil.rmtree\nwipe(paths.state(home))", [3]),
+        ("from claude_vm.fleet import paths\ndef clean(home: paths.Home):\n    shutil.rmtree(home.state)", [3]),
+        ("from claude_vm.fleet.paths import Home\ndef clean(where: Home | None):\n    os.rmdir(where.state)", [3]),
+        ("from claude_vm.fleet import paths\nwhere = paths.home(root)\nshutil.rmtree(where.state)", [3]),
+        ("from claude_vm.fleet.paths import home\nshutil.rmtree(home(root).state)", [2]),
+        ("from claude_vm.fleet import paths\nwhere = paths.home(root)\nthere = where.state\nthere.rmdir()", [4]),
+        ("shutil.rmtree(record.state)", []),
+        ("def clean(home):\n    shutil.rmtree(home.state)", []),
+        ("from ..fleet import paths\nshutil.rmtree(paths.state(home))", [2]),
+        ("from ..fleet.paths import locks_dir\nos.rmdir(locks_dir(home))", [2]),
+        ("from claude_vm.fleet import paths\nwhere = paths.state(home)\nshutil.rmtree(where)", [3]),
+        ("from claude_vm.fleet import paths\nwhere = paths.state(home)\nthere = Path(where)\nthere.rmdir()", [4]),
+        ("from claude_vm.fleet import paths as p\nPath(p.state(home)).resolve().rmdir()", [2]),
+        ("import claude_vm.fleet.paths\nos.rmdir(claude_vm.fleet.paths.locks_dir(home))", [2]),
+        ("from claude_vm.fleet.paths import locks_dir\nshutil.move(str(locks_dir(home)), elsewhere)", [2]),
+        ("from claude_vm.fleet.paths import state as s\nos.replace(other, s(home))", [2]),
+        # A folder beneath them is no folder of the locks: a job's, the logs'.
+        ("from claude_vm.fleet import paths\nshutil.rmtree(paths.jobs_dir(home) / job_id)", []),
+        ("from claude_vm.fleet import paths\nshutil.rmtree(paths.state(home) / 'logs')", []),
+        ("from claude_vm.fleet import paths\nwhere = paths.state(home)\nprint(where)", []),
+        ("shutil.rmtree(state)", []),
+    ],
+)
+def test_the_scan_sees_the_state_folder_or_the_locks_folder_removed(source, found) -> None:
+    assert _removes_a_folder_of_the_locks("lib/claude_vm/engine/x.py", source) == found
+
+
+def test_a_relative_import_is_read_from_the_file_s_own_package() -> None:
+    def imported(rel: str, line: str) -> str:
+        [node] = ast.parse(line).body
+        assert isinstance(node, ast.ImportFrom)
+        return _imported_from(rel, node)
+
+    assert imported("lib/claude_vm/engine/x.py", "from ..fleet import paths") == "claude_vm.fleet"
+    assert imported("lib/claude_vm/fleet/x.py", "from . import paths") == "claude_vm.fleet"
+    assert imported("lib/claude_vm/fleet/x.py", "from .paths import state") == "claude_vm.fleet.paths"
+    assert imported("lib/claude_vm/fleet/__init__.py", "from .paths import state") == "claude_vm.fleet.paths"
+    assert imported("lib/claude_vm/guest/helper/x.py", "from ...fleet import paths") == "claude_vm.fleet"
+
+
+def test_no_module_of_the_new_engine_removes_the_state_folder_or_the_locks_folder() -> None:
+    # The rule's second half (C6.md 1, review/code/C7.md 4): a lock file is never removed, nor locks/, nor the state
+    # folder that holds it, from any module, since a flock is held on the file and a run beside a removed one makes a
+    # new file of the same name and takes the same lock.
+    found = {}
+    for path in _new_modules():
+        rel = path.relative_to(REPO).as_posix()
+        lines = _removes_a_folder_of_the_locks(rel, path.read_text())
+        if lines:
+            found[rel] = lines
+    assert found == {}
 
 
 def test_a_machine_s_lock_is_named_from_its_host_and_its_name_alone() -> None:
@@ -1540,3 +1834,691 @@ def test_a_flock_refusal_is_the_only_error_read_as_held(tmp_path) -> None:
     with pytest.raises(OSError) as raised:
         locks._try(closed, fcntl.LOCK_EX)
     assert raised.value.errno == errno.EBADF
+
+
+# ---------------------------------------------------------------- what differs within one process (X40a) ----
+
+# A file's short lock held by a process of the test's, as a write of the fleet's files holds it, until the test closes
+# standard input.
+SHORT_HELD = r"""
+import sys
+sys.path.insert(0, sys.argv[1])
+from claude_vm.runs import locks
+with locks.short(sys.argv[2], sys.argv[3]):
+    print("held", flush=True)
+    sys.stdin.read()
+"""
+
+# A counter in a file read, raised by one and written back, so many times, each under the file's short lock.
+COUNTED = r"""
+import sys, time
+sys.path.insert(0, sys.argv[1])
+from pathlib import Path
+from claude_vm.runs import locks
+state, counter = sys.argv[2], Path(sys.argv[3])
+for _ in range(int(sys.argv[4])):
+    with locks.short(state, counter):
+        now = int(counter.read_text())
+        time.sleep(0.002)
+        counter.write_text(str(now + 1))
+"""
+
+
+@contextlib.contextmanager
+def _opens_of(*watched: Path) -> Iterator[list[str]]:
+    """Every os.open of one of watched, by its real path, while the block runs."""
+    real = {os.path.realpath(path) for path in watched}
+    opened: list[str] = []
+    open_ = os.open
+
+    def counting(path, *given, **named):
+        if os.path.realpath(os.fspath(path)) in real:
+            opened.append(os.fspath(path))
+        return open_(path, *given, **named)
+
+    os.open = counting
+    try:
+        yield opened
+    finally:
+        os.open = open_
+
+
+def test_a_lock_this_process_holds_is_never_opened_again_by_a_probe_a_read_or_a_second_take(own_job, state) -> None:
+    # On macOS's NFS a flock is the process's: a second descriptor of a held lock file takes it again, and its close
+    # lets the first go (X40a, c19 and c06). So the process that holds a lock answers every question of it from what it
+    # holds: its holder's record read through the held descriptor, whether it is held exclusively, whether a changing
+    # run lives, and a second take of it refused, as it is on every other system, without opening the file.
+    assert locks.take(own_job, locks.MACHINES, [("pve", "alpha")], "machine") == [
+        "fleet:shared",
+        "machine-pve@alpha:exclusive",
+    ]
+    fleet, alpha = state / paths.LOCKS / locks.FLEET, state / paths.LOCKS / "machine-pve@alpha"
+    second = jobs.create(state / paths.JOBS, "deploy", "aw deploy alpha", "pve", [], {"kind": "terminal"}, True)
+    try:
+        with _opens_of(fleet, alpha) as opened:
+            assert locks._record(alpha) == {"job": own_job.id}
+            assert locks._held_exclusively(alpha) and not locks._held_exclusively(fleet)
+            assert locks.changing_run_lives(state)
+            named = locks._refusal(state, "machine-pve@alpha", fcntl.LOCK_EX, "this run")
+            assert named.job == own_job.id and named.lock == "machine-pve@alpha"
+            with pytest.raises(locks.Held) as refused:
+                locks.take(second, locks.MACHINES, [("pve", "alpha")], "machine")
+            assert refused.value.lock == locks.FLEET and second.read()["locks"] == []
+            with pytest.raises(locks.Held, match="runs on machines of this fleet are under way"):
+                locks.take(second, locks.MACHINES, [], "machine")
+            with pytest.raises(locks.Held, match="runs on machines of this fleet are under way"):
+                with locks.exclusive(state, "aw host nuc"):
+                    pytest.fail("the fleet was taken again by the process that holds it")
+            with pytest.raises(RuntimeError, match="never opens that lock file again"):
+                locks._open(alpha)
+            assert jobs.lock_held(own_job) and jobs.state(own_job) == "running"
+        assert opened == []
+    finally:
+        jobs.drop(second)
+    assert not _free(alpha) and not _free(fleet)
+
+
+def test_an_exclusive_write_and_the_releases_answer_for_their_own_lock_without_opening_it(state, tmp_path) -> None:
+    fleet = state / paths.LOCKS / locks.FLEET
+    with locks.exclusive(state, "aw host nuc"):
+        with _opens_of(fleet) as opened:
+            # X40a's c06: the holder of an exclusive asks whether a changing run lives.
+            assert locks.changing_run_lives(state)
+            assert locks._record(fleet) == {"command": "aw host nuc"}
+            with pytest.raises(locks.Held, match="held for one write"):
+                with locks.exclusive(state, "aw vault --rotate"):
+                    pytest.fail("the fleet was taken again by the process that holds it")
+        assert opened == []
+        assert not _free(fleet)
+    releases = tmp_path / "releases"
+    releases.mkdir()
+    with locks.releases(releases) as first:
+        assert first
+        with _opens_of(releases / locks.RELEASES_LOCK) as opened, locks.releases(releases) as again:
+            assert not again
+        assert opened == []
+        assert not _free(releases / locks.RELEASES_LOCK)
+    assert _free(releases / locks.RELEASES_LOCK)
+
+
+def _free(path: Path) -> bool:
+    """Whether another process finds path's lock free to take exclusively."""
+    tried = subprocess.run(
+        [sys.executable, "-I", "-c", TRY, str(path)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    return tried.stdout.strip() == "free"
+
+
+@contextlib.contextmanager
+def _flock_of_the_process() -> Iterator[None]:
+    """fcntl.flock as macOS's NFS takes it (X40a, c19): a lock the process holds by one descriptor is taken again by
+    another without conflict."""
+    flock, held = fcntl.flock, set()
+
+    def taken(descriptor: int, operation: int) -> None:
+        found = os.fstat(descriptor)
+        key = (found.st_dev, found.st_ino)
+        if operation & fcntl.LOCK_UN:
+            held.discard(key)
+        elif key in held:
+            return
+        flock(descriptor, operation)
+        if not operation & fcntl.LOCK_UN:
+            held.add(key)
+
+    fcntl.flock = taken
+    try:
+        yield
+    finally:
+        fcntl.flock = flock
+
+
+def test_two_tasks_of_one_run_in_one_section_go_one_after_the_other(own_job) -> None:
+    # On macOS's NFS two tasks of one process would both take a section's flock, and the first to leave would let the
+    # other's go: a section's in-process entry comes first, so the file's lock only ever stands between processes.
+    ctx = SimpleNamespace(job=own_job, emit=own_job.emit, cancelled=asyncio.Event())
+    seen: list[tuple[str, str]] = []
+    before = dict(locks.locks_held())
+
+    async def inside(task: str) -> None:
+        async with locks.section(ctx, TEMPLATE):  # type: ignore[arg-type]
+            seen.append((task, "in"))
+            await asyncio.sleep(0.2)
+            seen.append((task, "out"))
+
+    async def both() -> None:
+        await asyncio.gather(inside("a"), inside("b"))
+
+    with _flock_of_the_process():
+        asyncio.run(both())
+    assert seen in ([("a", "in"), ("a", "out"), ("b", "in"), ("b", "out")],
+                    [("b", "in"), ("b", "out"), ("a", "in"), ("a", "out")]), seen  # fmt: skip
+    assert locks.locks_held() == before
+
+
+def test_shared_entries_of_one_run_share_one_hold_and_an_exclusive_one_waits_for_them_and_they_for_it(own_job) -> None:
+    """Two clones of one run in the template's section side by side, by one descriptor, the last one out letting it go;
+    a build of the same run waits for both, and a clone that comes during the build waits for it (review 228's finding
+    2: before, shared entries went one after the other)."""
+    waited: list[str] = []
+
+    def emit(kind: str, machine: str | None, text: str, **_: object) -> None:
+        if kind == "waiting" and text and machine is not None:
+            waited.append(machine)
+
+    ctx = SimpleNamespace(job=own_job, emit=emit, cancelled=asyncio.Event())
+    path = locks._folder(locks._state_of(own_job)) / TEMPLATE
+    before = dict(locks.locks_held())
+    inside: dict[str, int] = {}
+    leave = {task: asyncio.Event() for task in "abcd"}
+
+    async def enter(task: str, shared: bool) -> None:
+        async with locks.section(ctx, TEMPLATE, shared=shared, machine=task):  # type: ignore[arg-type]
+            inside[task] = len(_descriptors_of(path))
+            await leave[task].wait()
+            del inside[task]
+
+    async def until(what: Callable[[], bool], said: str) -> None:
+        for _ in range(250):
+            if what():
+                return
+            await asyncio.sleep(0.02)
+        pytest.fail(said)
+
+    async def scene() -> None:
+        tasks = {task: asyncio.create_task(enter(task, True)) for task in "ab"}
+        await until(lambda: set(inside) == {"a", "b"}, "the two clones side by side")
+        assert inside == {"a": 1, "b": 1} and waited == []
+        assert not await asyncio.to_thread(_free, path)
+        tasks["c"] = asyncio.create_task(enter("c", False))
+        await until(lambda: waited == ["c"], "the build waiting for the clones")
+        leave["a"].set()
+        await tasks["a"]
+        assert not await asyncio.to_thread(_free, path), "the first clone out let the other's lock go"
+        await asyncio.sleep(0.1)
+        assert set(inside) == {"b"}
+        leave["b"].set()
+        await until(lambda: set(inside) == {"c"}, "the build once the clones are out")
+        tasks["d"] = asyncio.create_task(enter("d", True))
+        await until(lambda: waited == ["c", "d"], "a clone waiting for the build")
+        await asyncio.sleep(0.1)
+        assert set(inside) == {"c"} and inside["c"] == 1
+        leave["c"].set()
+        await until(lambda: set(inside) == {"d"}, "the clone once the build is out")
+        leave["d"].set()
+        await asyncio.gather(*tasks.values())
+
+    with _flock_of_the_process():
+        asyncio.run(scene())
+    assert locks.locks_held() == before and locks._ENTERED == {} and _descriptors_of(path) == []
+    assert _free(path)
+
+
+# How long a clone's follow waits for the other's before it is taken to follow alone.
+FREE = 5
+
+
+def test_a_shared_entry_waits_for_an_exclusive_one_of_its_run_still_waiting_for_another_run(own_job) -> None:
+    """Another process holds the template; a build of this run waits for it, then a clone of this run comes: the clone
+    never counts in beside the build still waiting, and goes in once the build is out (review 231's finding 1). And a
+    task that holds a section exclusively and enters it shared waits for itself till the run's stop: each wait says
+    whose entry it waits behind, another run's or this run's own."""
+    said: list[tuple[str, str]] = []
+
+    def emit(kind: str, machine: str | None, text: str, **_: object) -> None:
+        if kind == "waiting" and text and machine is not None:
+            said.append((machine, text))
+
+    ctx = SimpleNamespace(job=own_job, emit=emit, cancelled=asyncio.Event())
+    path = locks._folder(locks._state_of(own_job)) / TEMPLATE
+    before = dict(locks.locks_held())
+    seen: list[tuple[str, str]] = []
+
+    async def enter(task: str, shared: bool) -> None:
+        async with locks.section(ctx, TEMPLATE, shared=shared, machine=task):  # type: ignore[arg-type]
+            seen.append((task, "in"))
+            await asyncio.sleep(0.2)
+            seen.append((task, "out"))
+
+    async def until(count: int, what: str) -> None:
+        for _ in range(250):
+            if len(said) >= count:
+                return
+            await asyncio.sleep(0.02)
+        pytest.fail(what)
+
+    holder = subprocess.Popen(
+        [sys.executable, "-I", "-c", HOLD, str(path), ""], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+    )
+    assert holder.stdin is not None and holder.stdout is not None
+
+    async def scene() -> None:
+        build = asyncio.create_task(enter("build", False))
+        await until(1, "the build waiting for the other process")
+        clone = asyncio.create_task(enter("clone", True))
+        await until(2, "the clone waiting for the build")
+        await asyncio.sleep(0.1)
+        assert seen == []
+        holder.stdin.close()
+        await asyncio.gather(build, clone)
+
+    try:
+        assert holder.stdout.readline().strip() == "held"
+        asyncio.run(scene())
+    finally:
+        if not holder.stdin.closed:
+            holder.stdin.close()
+        holder.wait(30)
+    assert seen == [("build", "in"), ("build", "out"), ("clone", "in"), ("clone", "out")], seen
+
+    async def again() -> None:
+        async with locks.section(ctx, TEMPLATE, machine="held"):  # type: ignore[arg-type]
+            asyncio.get_running_loop().call_later(0.3, ctx.cancelled.set)
+            with pytest.raises(asyncio.CancelledError):
+                async with locks.section(ctx, TEMPLATE, shared=True, machine="again"):  # type: ignore[arg-type]
+                    pytest.fail("a task counted a shared entry in beside its own exclusive one")
+
+    ctx.cancelled = asyncio.Event()
+    asyncio.run(again())
+    assert said == [
+        ("build", "waiting for another run to leave the section template-pve"),
+        ("clone", "waiting for this run to leave the section template-pve"),
+        ("again", "waiting for this run to leave the section template-pve"),
+    ]
+    assert locks.locks_held() == before and locks._ENTERED == {} and _descriptors_of(path) == []
+
+
+class _Cloning:
+    """A host's client for create's clone, a stand-in: the next free VMID, a clone sent onto it, and a follow of its
+    task that waits until the other clone of the run follows too (at most FREE seconds), then reads, from another
+    process, whether nextid is free and the template held, and the template's descriptors in this one; and at each
+    clone's call, whether nextid is free: one read at a time, since a probe holds the lock it tries for a moment."""
+
+    def __init__(self, nextid: Path, template: Path) -> None:
+        self.nextid, self.template, self.free = nextid, template, 100
+        self.together, self.read = threading.Barrier(2, timeout=FREE), threading.Barrier(2, timeout=FREE)
+        self.probing = threading.Lock()
+        self.seen: dict[int, tuple[bool, bool, int] | str] = {}
+        self.sent: dict[int, bool] = {}
+
+    def next_id(self) -> int:
+        return self.free
+
+    def clone(self, node: str, source: int, newid: int, *_: object, **__: object) -> SimpleNamespace:
+        with self.probing:
+            self.sent[newid] = _free(self.nextid)
+        self.free = newid + 1
+        return SimpleNamespace(upid=f"UPID:{node}:{newid}", vmid=newid, node=node)
+
+    def follow(self, task: SimpleNamespace, *_: object) -> SimpleNamespace:
+        try:
+            self.together.wait()
+        except threading.BrokenBarrierError:
+            self.seen[task.vmid] = "followed alone"
+            return SimpleNamespace(warnings=0)
+        with self.probing:
+            self.seen[task.vmid] = (_free(self.nextid), _free(self.template), len(_descriptors_of(self.template)))
+        self.read.wait()
+        return SimpleNamespace(warnings=0)
+
+
+def test_two_clones_of_one_run_follow_side_by_side_and_another_run_finds_nextid_free_meanwhile(
+    own_job, monkeypatch
+) -> None:
+    # Review 228's finding 2, in create's own clone: the second clone waited for the template while it held nextid,
+    # so it went after the first's whole follow, and every other run's create on the host waited as long for nextid.
+    folder = locks._folder(locks._state_of(own_job))
+    client = _Cloning(folder / NEXTID, folder / TEMPLATE)
+    values = {"proxmox_storage": SimpleNamespace(value="")}
+    host = SimpleNamespace(client=client, name="pve", pool="aw-pool", values=values)
+    source = SimpleNamespace(template_id=9000, node="pve")
+
+    @contextlib.asynccontextmanager
+    async def shield(*_: object) -> AsyncIterator[None]:
+        yield
+
+    async def owned(self: create.Making, task: object) -> None:
+        return None
+
+    monkeypatch.setattr(create.Making, "_own", owned)
+    judged: list[tuple[bool, ...]] = []
+    held = (client.nextid, client.template)
+    monkeypatch.setattr(
+        create, "judged_again", lambda host, source: judged.append(tuple(p.exists() and not _free(p) for p in held))
+    )
+    ctx = SimpleNamespace(
+        job=own_job, emit=lambda *_, **__: None, cancelled=asyncio.Event(), stopping=threading.Event(), shield=shield
+    )
+    before = dict(locks.locks_held())
+    mine = block.Claim(own_job.id)
+    route = SimpleNamespace(stopped="")
+    making = [
+        create.Making(ctx, host, route, create.Plan(), source, name, name, mine=mine)  # type: ignore[arg-type]
+        for name in ("alpha", "beta")
+    ]
+
+    async def both() -> None:
+        await asyncio.gather(*(each._clone() for each in making))
+
+    asyncio.run(both())
+    assert client.seen == {100: (True, False, 1), 101: (True, False, 1)}, client.seen
+    # Review 259's finding 3: each clone sent inside nextid's hold, which the last to clone holds alone.
+    assert client.sent == {100: False, 101: False}, client.sent
+    assert judged == [(True, True)] * 2, judged
+    assert locks.locks_held() == before and locks._ENTERED == {}
+
+
+def test_a_stop_the_route_kept_while_a_clone_waited_for_nextid_sends_nothing(own_job, monkeypatch) -> None:
+    # Review 262's finding 2: a VM past _made's look at the stop waits for nextid while another VM's forward stops the
+    # route. And finding 4: the template changed meanwhile, CHANGED's line names the --set values it leaves out.
+    folder = locks._folder(locks._state_of(own_job))
+    client = _Cloning(folder / NEXTID, folder / TEMPLATE)
+    values = {"proxmox_storage": SimpleNamespace(value="")}
+    host = SimpleNamespace(client=client, name="pve", pool="aw-pool", values=values, host_flag="")
+    source = SimpleNamespace(template_id=9000, node="pve")
+    waited: list[str] = []
+
+    def emit(kind: str, machine: str | None, text: str, **_: object) -> None:
+        if kind == "waiting" and text:
+            waited.append(text)
+
+    ctx = SimpleNamespace(job=own_job, emit=emit, cancelled=asyncio.Event(), stopping=threading.Event())
+    route = SimpleNamespace(stopped="")
+    plan = create.Plan(asked={"names": ["alpha"], "set": ["vm_cores=4"]})
+    mine = block.Claim(own_job.id)
+    making = create.Making(ctx, host, route, plan, source, "alpha", "alpha", mine=mine)  # type: ignore[arg-type]
+    changed: list[str | None] = ["the base template's disk changed"]
+    monkeypatch.setattr(create, "judged_again", lambda host, source: changed[0])
+    with pytest.raises(create.Failed) as failed:
+        asyncio.run(making._clone())
+    assert failed.value.sentence.endswith("give them again (vm_cores)."), failed.value.sentence
+    changed[0] = None
+
+    async def scene() -> None:
+        async with locks.section(ctx, NEXTID, machine="beta"):  # type: ignore[arg-type]
+            cloning = asyncio.create_task(making._clone())
+            for _ in range(250):
+                if waited:
+                    break
+                await asyncio.sleep(0.02)
+            assert waited, "the clone did not wait for nextid"
+            route.stopped = "the host refused to forward"
+        with pytest.raises(create.Failed, match="alpha: the host refused to forward"):
+            await cloning
+
+    asyncio.run(scene())
+    assert client.sent == {} and client.free == 100, client.sent
+    assert locks._ENTERED == {}
+
+
+def test_a_stop_the_route_kept_while_a_clone_was_recorded_sends_nothing(own_job, monkeypatch) -> None:
+    # Review 265's finding 7: the clone recorded, not sent, and its record taken out again. The record's write is the
+    # last wait before the clone is sent (review 270's 6).
+    folder = locks._folder(locks._state_of(own_job))
+    client = _Cloning(folder / NEXTID, folder / TEMPLATE)
+    route = SimpleNamespace(stopped="")
+
+    def cloning(name: str, **fields: object) -> jobs.Record:
+        route.stopped = "the host refused to forward"
+        return recorded(name, **fields)  # type: ignore[arg-type]
+
+    @contextlib.asynccontextmanager
+    async def shield(*_: object) -> AsyncIterator[None]:
+        yield
+
+    recorded = own_job.cloning
+    monkeypatch.setattr(own_job, "cloning", cloning)
+    monkeypatch.setattr(create, "judged_again", lambda host, source: None)
+    values = {"proxmox_storage": SimpleNamespace(value="")}
+    host = SimpleNamespace(client=client, name="pve", pool="aw-pool", values=values, host_flag="")
+    source = SimpleNamespace(template_id=9000, node="pve")
+    ctx = SimpleNamespace(
+        job=own_job, emit=lambda *_, **__: None, cancelled=asyncio.Event(), stopping=threading.Event(), shield=shield
+    )
+    mine = block.Claim(own_job.id)
+    making = create.Making(ctx, host, route, create.Plan(), source, "alpha", "alpha", mine=mine)  # type: ignore[arg-type]
+    with pytest.raises(create.Failed, match="alpha: the host refused to forward"):
+        asyncio.run(making._clone())
+    assert client.sent == {} and own_job.read()["cloning"] == {}
+    assert locks._ENTERED == {}
+
+
+def test_a_short_lock_is_a_lock_file_of_its_own_in_the_locks_folder_named_from_the_target_s_real_path(
+    state, tmp_path
+) -> None:
+    folder = tmp_path / "person"
+    folder.mkdir()
+    (tmp_path / "linked").symlink_to(folder)
+    target = folder / "config"
+    before = sorted(os.listdir(folder))
+    assert not (state / paths.LOCKS).exists()
+    with locks.short(state, tmp_path / "linked" / "config"):
+        made = sorted((state / paths.LOCKS).iterdir())
+        assert [path.name for path in made] == [f"short-{_digest(target)}"]
+        assert oct(made[0].stat().st_mode & 0o777) == oct(0o600) and made[0].stat().st_size == 0
+        assert not _free(made[0])
+        # One target is one lock, however its path is spelled.
+        assert locks._holding(locks._short_path(state, target)) is not None
+        with pytest.raises(RuntimeError, match="holds the short lock"):
+            with locks.short(state, target):
+                pytest.fail("a thread took the short lock it holds again")
+    assert sorted(os.listdir(folder)) == before, "a short lock left a file beside its target"
+    assert _free(made[0]) and locks._holding(made[0]) is None
+    # A link where its lock file goes is never followed.
+    other = folder / "other"
+    lock = state / paths.LOCKS / f"short-{_digest(other)}"
+    lock.symlink_to(tmp_path / "elsewhere")
+    with pytest.raises(OSError) as raised, locks.short(state, other):
+        pytest.fail("a lock was taken through a link")
+    assert raised.value.errno == errno.ELOOP and not (tmp_path / "elsewhere").exists()
+
+
+def test_a_short_lock_asked_for_a_read_makes_nothing(tmp_path) -> None:
+    """A reader's short lock makes neither the locks folder nor its file: where no write has made them, the block
+    runs without it, so a reader before a refusal (init's of a home that is a link) leaves nothing written."""
+    state, target = tmp_path / "state", tmp_path / "host.yml"
+    with locks.short(state, target, reading=True):
+        assert not state.exists()
+    state.mkdir()
+    with locks.short(state, target, reading=True):
+        assert list(state.iterdir()) == []
+    assert list(state.iterdir()) == []
+    with locks.short(state, target):
+        pass
+    with locks.short(state, target, reading=True):
+        assert locks._holding(locks._short_path(state, target)) is not None
+
+
+def _digest(target: Path) -> str:
+    """A short lock file's name's digest, worked out here on its own: of the target's real path."""
+    return hashlib.sha256(os.path.realpath(target).encode()).hexdigest()[:32]
+
+
+def test_two_writers_in_two_processes_under_one_short_lock_keep_both_changes(home, state, tmp_path) -> None:
+    counter = tmp_path / "counter"
+    counter.write_text("0")
+    writers = [
+        subprocess.Popen(
+            [sys.executable, "-I", "-c", COUNTED, str(LIB), str(state), str(counter), "60"], env=environment(home)
+        )
+        for _ in range(2)
+    ]
+    assert [writer.wait(timeout=120) for writer in writers] == [0, 0]
+    assert counter.read_text() == "120"
+
+
+def test_two_threads_of_one_process_under_one_short_lock_keep_both_changes(state, tmp_path) -> None:
+    counter = tmp_path / "counter"
+    counter.write_text("0")
+
+    def counting() -> None:
+        for _ in range(60):
+            with locks.short(state, counter):
+                now = int(counter.read_text())
+                time.sleep(0.002)
+                counter.write_text(str(now + 1))
+
+    with _flock_of_the_process():
+        threads = [threading.Thread(target=counting) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(120)
+    assert counter.read_text() == "120"
+
+
+def _short_writes(state: Path, tmp_path: Path, own_job: jobs.Job) -> dict[str, tuple[Path, Callable[[], object]]]:
+    """Each short write of the new engine, with the file whose short lock it takes."""
+    where = paths.home(REPO)
+    layout = fleet_hosts.Layout(where)
+    host_yml = layout.hosts_dir / "pve" / fleet_hosts.HOST_FILE
+    config, known = tmp_path / "ssh" / "agent-warehouse.conf", tmp_path / "ssh" / "agent-warehouse.known_hosts"
+
+    def host() -> str:
+        fields = {"address": "127.0.0.1", "api_port": 8006, "token_user": ENGINE_USER, "token_id": ENGINE_TOKEN}
+        return fleet_hosts.write(layout, "pve", fleet_hosts.MISSING, change=lambda raw: raw.update(fields))
+
+    def vault() -> int:
+        with sealed._locked(where) as number:
+            return number
+
+    return {
+        "a job's record": (own_job.record, lambda: own_job.update(stop={"by": "aw cancel", "at": 1.0})),
+        "this computer's ID": (state / paths.COMPUTER, lambda: computer.own(state)),
+        "fleet.json": (record.path(where), lambda: record.write(where, record.first(record.new_id()))),
+        "the vault": (record.path(where), vault),
+        "settings.yml": (
+            paths.fleet_dir(where) / overrides.SETTINGS,
+            lambda: overrides.set(where, "vm_cores", 4, None, overrides.MISSING),
+        ),
+        "client.yml": (paths.client_file(where), lambda: overrides.set_current(where, "pve", overrides.MISSING)),
+        "host.yml": (host_yml, host),
+        "host.yml read": (host_yml, lambda: layout.state("pve")),
+        "the SSH config": (config, lambda: aliases.swap(config, None, "Host x\n", state=state)),
+        "the known-hosts file": (known, lambda: hostkeys.file(known, IDENTITY, ONE, state)),
+    }
+
+
+SHORT_WRITES = (
+    "a job's record",
+    "this computer's ID",
+    "fleet.json",
+    "the vault",
+    "settings.yml",
+    "client.yml",
+    "host.yml",
+    "host.yml read",
+    "the SSH config",
+    "the known-hosts file",
+)
+
+
+@pytest.mark.parametrize("write", SHORT_WRITES)
+def test_each_short_write_waits_while_another_process_holds_its_short_lock(
+    home, state, tmp_path, own_job, write
+) -> None:
+    # A write of the fleet's files reads the file and writes it from what it read: a second writer between the two
+    # would lose the first's change. Each takes its file's short lock (never store.locked, a flock on its folder, which
+    # macOS's NFS takes and keeps nothing by: X40a's c09), so it waits for a writer of another process.
+    writes = _short_writes(state, tmp_path, own_job)
+    if write != "fleet.json":
+        record.write(paths.home(REPO), record.first(record.new_id()))
+    if write == "host.yml read":
+        writes["host.yml"][1]()
+    target, writing = writes[write]
+    holder = subprocess.Popen(
+        [sys.executable, "-I", "-c", SHORT_HELD, str(LIB), str(state), str(target)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        env=environment(home),
+    )
+    done: dict[str, object] = {}
+
+    def writer() -> None:
+        try:
+            done["returned"] = writing()
+        except Exception as error:
+            done["raised"] = error
+
+    try:
+        assert holder.stdout is not None and holder.stdout.readline().strip() == "held"
+        thread = threading.Thread(target=writer, daemon=True)
+        thread.start()
+        thread.join(0.5)
+        assert thread.is_alive() and done == {}, f"{write} went on while another process held its short lock: {done}"
+        assert holder.stdin is not None
+        holder.stdin.close()
+        assert holder.wait(timeout=30) == 0
+        thread.join(30)
+        assert not thread.is_alive() and "raised" not in done, done
+    finally:
+        if holder.poll() is None:
+            holder.kill()
+            holder.wait(timeout=30)
+        for stream in (holder.stdin, holder.stdout):
+            if stream is not None and not stream.closed:
+                stream.close()
+    assert not [name for name in locks.locks_held().values() if name.startswith("the short lock")]
+
+
+def _takes_store_s_lock(source: str) -> list[int]:
+    """The lines of source that take store's folder lock: store.locked by any import of store, or locked imported from
+    it, called or named."""
+    tree = ast.parse(source)
+    stores, names = {"claude_vm.store"}, set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and (node.module == "claude_vm" or (node.level and not node.module)):
+            stores |= {alias.asname or alias.name for alias in node.names if alias.name == "store"}
+        if isinstance(node, ast.ImportFrom) and (node.module or "").endswith("store") and node.module != "claude_vm":
+            names |= {alias.asname or alias.name for alias in node.names if alias.name == "locked"}
+        if isinstance(node, ast.Import):
+            stores |= {alias.asname or alias.name for alias in node.names if alias.name == "claude_vm.store"}
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr == "locked" and ast.unparse(node.value) in stores:
+            found.add(node.lineno)
+        if isinstance(node, ast.Name) and node.id in names:
+            found.add(node.lineno)
+        if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "getattr" and len(node.args) >= 2:
+            on, what = node.args[0], node.args[1]
+            if ast.unparse(on) in stores and isinstance(what, ast.Constant) and what.value == "locked":
+                found.add(node.lineno)
+    return sorted(found)
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        ("from claude_vm import store\nwith store.locked(p):\n    pass", [2]),
+        ("from claude_vm import store as kept\nkept.locked(p)", [2]),
+        ("from .. import checks, store\nstore.locked(p)", [2]),
+        ("import claude_vm.store as kept\nkept.locked(p)", [2]),
+        ("import claude_vm.store\nclaude_vm.store.locked(p)", [2]),
+        ("from claude_vm.store import locked\nlocked(p)", [2]),
+        ("from claude_vm.store import locked as held\nwith held(p):\n    pass", [2]),
+        ("from ..store import locked\nlocked(p)", [2]),
+        ("from claude_vm import store\ngetattr(store, 'locked')(p)", [2]),
+        # What stays: a file replaced whole, a short lock, another thing's locked.
+        ("from claude_vm import store\nstore.replace(p, 'x')", []),
+        ("from claude_vm.runs import locks\nwith locks.short(state, p):\n    pass", []),
+        ("job.locked(p)", []),
+    ],
+)
+def test_the_scan_sees_store_s_folder_lock_taken(source, found) -> None:
+    assert _takes_store_s_lock(source) == found
+
+
+def test_no_module_of_the_new_engine_takes_store_s_folder_lock() -> None:
+    # store.locked is a flock on a folder, which macOS's NFS takes without an error and keeps nothing by (X40a, c09):
+    # today's product keeps it until the cutover, and the new engine takes a short lock of runs/locks.py's instead.
+    taking = {}
+    for path in [*_new_modules(), LIB / "claude_vm" / "secret.py"]:
+        lines = _takes_store_s_lock(path.read_text())
+        if lines:
+            taking[path.relative_to(REPO).as_posix()] = lines
+    assert taking == {}

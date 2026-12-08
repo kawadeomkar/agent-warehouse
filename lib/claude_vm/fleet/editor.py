@@ -1,7 +1,8 @@
 """The person's editor on one file, in the foreground at their terminal: VISUAL's command, else EDITOR's, else vi,
 waited for, and the file read back once it ends (docs/architecture/engine/9-fleet.md §16.9). While it runs a Ctrl-C or
-a Ctrl-\\ is the editor's alone, and a SIGTERM or a SIGHUP is passed on to it and raised as Stopped once it has ended.
-Every refusal is a Refused, one sentence, with nothing written. Standard library only: subprocess when it runs."""
+a Ctrl-\\ is the editor's alone, and a SIGTERM or a SIGHUP is passed on to it and raised as Stopped once it has ended,
+or at once around a question of the program's own (Held.at_once).
+Every refusal is a Refused, one sentence, with nothing written. Standard library only."""
 
 from __future__ import annotations
 
@@ -20,9 +21,10 @@ KILLED = "error: the editor was ended by signal {number}: nothing was written"
 NOT_TEXT = "error: what the editor left is not UTF-8 text: nothing was written"
 NO_DOCUMENT = "error: the editor left no document to read ({why}): nothing was written"
 NOT_A_COMMAND = "error: {variable} cannot be read as a command ({why}): nothing was opened"
-STOPPED = "The command was stopped while the editor was open: nothing was written."
+STOPPED = "The command was stopped while its document was open: nothing was written."
 LEFT_TO_IT = (signal.SIGINT, signal.SIGQUIT)
 PASSED_ON = (signal.SIGTERM, signal.SIGHUP)
+AT_DEFAULT = (*LEFT_TO_IT, signal.SIGPIPE, signal.SIGXFSZ)
 VIMS = re.compile(r"(?:[gmr]?vim(?:x|diff)?|[gmr]?view|vim\.[A-Za-z0-9_]+|nvim(?:-qt)?)\Z")
 FOREGROUND = re.compile(r"[gm](?:vim|view)\Z")
 KEEPS_NOTHING = ("-i", "NONE", "-n", "-c", "setlocal noundofile nobackup")
@@ -33,7 +35,8 @@ class Refused(Exception):
 
 
 class Stopped(KeyboardInterrupt):
-    """The command was ended by a signal, `number`, while the editor ran: raised once the editor has ended."""
+    """The command was ended by a signal, `number`, while its document was open: raised once the editor has ended, or
+    at once at a question (Held.at_once)."""
 
     def __init__(self, number: int) -> None:
         super().__init__(number)
@@ -82,13 +85,27 @@ class Held:
 
     def __init__(self) -> None:
         self.stops: list[int] = []
-        self.child: Any = None
+        self.child: int | None = None
+        self.raising = False
 
     def note(self, number: int, _frame: object) -> None:
         self.stops.append(number)
         if self.child is not None:
             with contextlib.suppress(ProcessLookupError):
-                self.child.send_signal(number)
+                os.kill(self.child, number)
+        if self.raising:
+            raise Stopped(number)
+
+    @contextlib.contextmanager
+    def at_once(self) -> Iterator[None]:
+        """Stopped raised in the block for a stop noted already, or as one comes: around a question to the person."""
+        self.raising = True
+        try:
+            if self.stops:
+                raise Stopped(self.stops[0])
+            yield
+        finally:
+            self.raising = False
 
 
 @contextlib.contextmanager
@@ -109,6 +126,24 @@ def held() -> Iterator[Held]:
             signal.signal(each, signal.SIG_DFL if handler is None else handler)
     if hold.stops:
         raise Stopped(hold.stops[0])
+
+
+def _quitting(_number: int, _frame: object) -> None:
+    raise KeyboardInterrupt
+
+
+@contextlib.contextmanager
+def quit_as_ctrl_c() -> Iterator[None]:
+    """SIGQUIT, a Ctrl-\\, raised as a KeyboardInterrupt for the block, as a Ctrl-C is, the handler found put back at
+    its end; in the main thread alone."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    previous = signal.signal(signal.SIGQUIT, _quitting)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGQUIT, signal.SIG_DFL if previous is None else previous)
 
 
 @contextlib.contextmanager
@@ -139,24 +174,36 @@ def edited(path: Path, words: Sequence[str], hold: Held | None = None) -> str:
     return text
 
 
-def _edited(path: Path, words: Sequence[str], hold: Held) -> str:
-    import subprocess
+def _inherited() -> list[tuple[int, int]]:
+    """A close for each descriptor but the standard streams that a child would inherit."""
+    closes = []
+    for name in os.listdir("/dev/fd"):
+        with contextlib.suppress(OSError):
+            if int(name) > 2 and os.get_inheritable(int(name)):
+                closes.append((os.POSIX_SPAWN_CLOSE, int(name)))
+    return closes
 
-    try:
-        child = subprocess.Popen([*words, str(path)])
-    except OSError as error:
-        raise Refused(NO_EDITOR.format(why=error.strerror or error)) from None
-    hold.child = child
-    try:
-        if hold.stops:
-            child.send_signal(hold.stops[0])
-        with _left_to_it():
-            ended = child.wait()
-    finally:
-        if child.poll() is None:
-            child.kill()
-            child.wait()
-        hold.child = None
+
+def _edited(path: Path, words: Sequence[str], hold: Held) -> str:
+    reaped = False
+    with _left_to_it():
+        try:
+            child = os.posix_spawnp(
+                words[0], [*words, str(path)], os.environ, file_actions=_inherited(), setsigdef=AT_DEFAULT
+            )
+        except OSError as error:
+            raise Refused(NO_EDITOR.format(why=error.strerror or error)) from None
+        hold.child = child
+        try:
+            if hold.stops:
+                os.kill(child, hold.stops[0])
+            ended = os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
+            reaped = True
+        finally:
+            hold.child = None
+            if not reaped:
+                os.kill(child, signal.SIGKILL)
+                os.waitpid(child, 0)
     if hold.stops:
         raise Stopped(hold.stops[0])
     if ended < 0:

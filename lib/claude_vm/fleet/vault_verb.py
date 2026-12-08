@@ -1,8 +1,8 @@
 """aw vault: each secret of the closed list set or not set, one put, typed hidden at the terminal or from a file, or
-taken out, and with no name every secret in the person's editor (docs/architecture/engine/9-fleet.md §16.9). Each
-write is one write of the whole vault through sealed.py, under the short lock it takes, and no lock of a run; no
-value is said, and the editor's document, at 0600 in a folder of its own, is deleted once the editor ends. Standard
-library and fleet/ at import; the editor through editor.py, the terminal's settings through tui/live_region.py."""
+taken out, with no name every secret in the person's editor, and --rotate the vault sealed to a new key (§16.9). Each
+write is one write of the whole vault through sealed.py, under its short lock; no value is said, and the editor's
+document, at 0600 in a folder of its own, is deleted once the editor ends, or by its guard once this process is gone.
+Standard library, fleet/, the locks and the printer at import; the editor, the guard and the terminal when used."""
 
 from __future__ import annotations
 
@@ -11,14 +11,15 @@ import re
 import shutil
 import stat
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from claude_vm.fleet import editor, hosts, overrides, paths, sealed, secrets, vaultkey
 from claude_vm.hosts import model
-from claude_vm.schema import patterns
+from claude_vm.runs import lock_sets, locks
+from claude_vm.schema import patterns, printer
 from claude_vm.schema.printer import said
 from claude_vm.schema.words import EXITS, PLACEHOLDER, Line
 from claude_vm.secret import Secret
@@ -31,15 +32,22 @@ MOST = 8192
 DOCUMENT = "vault.yml"
 PREFIX = "aw-vault-"
 LEFT = re.compile(r"aw-vault-([1-9][0-9]{0,9})-[a-z0-9_]+\Z")
+SHM = "/dev/shm"
+GUARD = "import shutil, sys; sys.stdin.buffer.read(); shutil.rmtree(sys.argv[1], ignore_errors=True)"
 
-MISSING = "error: {vault} missing. Run: {init}"
-ROTATE = "error: {rotate} is not built yet (card D13 builds it)"
+MISSING = "error: {vault} missing. Run: {init}, with the API token's secret"
+ROTATED = (
+    "The vault is sealed to a new key, in {file}: the old key opens it no more, so keep a copy of this one where you"
+    " kept the old. The old key is kept in {old}: delete it once no other vault opens with it."
+)
+ROTATED_NAMED = (
+    " Anything else that read the old key from {file}, which vault_key_file names, finds the new one there now."
+)
 NO_TERMINAL = "error: {vault} opens your editor, at a terminal: none is here, so nothing was opened"
 NO_VALUE = (
     "error: {put} reads the value hidden at a terminal, and none is here: give it in a file, {from_file};"
     " nothing was written"
 )
-MACHINE = "error: {name} is each adopted machine's own, and this version adopts no machine: nothing was written"
 NO_HOST = "error: {name} is each host's own, and the fleet has no host yet to keep it: nothing was written"
 EMPTY = "error: nothing was typed, and a secret is never empty: nothing was written ({remove} takes one out)"
 TYPED_NOT_TEXT = "error: what was typed is not UTF-8 text: nothing was written"
@@ -49,6 +57,10 @@ FILE_NOT_TEXT = "error: the file --file names is not UTF-8 text: nothing was wri
 OPEN_TO_OTHERS = (
     "warning: other accounts can read or write the file --file names (mode {mode}): the secret is in the vault now,"
     " so delete the file, or chmod 600 it"
+)
+NO_GUARD = (
+    "error: the guard that deletes the document should this command be killed could not be started ({why}):"
+    " nothing was opened"
 )
 UNDELETED = "warning: {folder} could not be deleted ({why}), and it holds the secrets in the clear: delete it"
 SWEPT = (
@@ -121,9 +133,18 @@ def _terminal() -> int | None:
     return ask.terminal()
 
 
-def open_vault(host: str | None) -> Opened:
-    """The vault opened with the key the settings name (vaultkey.open), the host --host names or else the fleet's
-    current one reached as the settings verb reaches it. Refused where the vault's file is missing, said as MISSING."""
+@dataclass(frozen=True)
+class _Keyed:
+    home: paths.Home
+    key_file: str | None
+    key_command: tuple[str, ...]
+    host: str | None
+    missing: str
+
+
+def _keyed(host: str | None) -> _Keyed:
+    """Where the vault's key is found, by the settings of the host --host names or else the fleet's current one,
+    reached as the settings verb reaches it. Refused where the vault's file is missing, said as MISSING."""
     environ = os.environ
     home = paths.home(PROGRAM_ROOT, environ)
     vault = sealed.path(home)
@@ -137,10 +158,16 @@ def open_vault(host: str | None) -> Opened:
         for note in reached.notes:
             print(f"{note.level}: {note.text}", file=sys.stderr)
     name = None if reached is None else reached.host.name
-    values = overrides.resolve(home, name, environ=environ)
-    key = vaultkey.open(
-        home, key_file=values["vault_key_file"].value, key_command=values["vault_key_command"].value, environ=environ
-    )
+    key_file, key_command = overrides.vault_key(overrides.resolve(home, name, environ=environ))
+    return _Keyed(home, key_file, tuple(key_command), name, missing)
+
+
+def open_vault(host: str | None) -> Opened:
+    """The vault opened with the key the settings name (vaultkey.open), found as _keyed finds it. Refused where the
+    vault's file is missing, said as MISSING."""
+    keyed = _keyed(host)
+    home, name, missing = keyed.home, keyed.host, keyed.missing
+    key = vaultkey.open(home, key_file=keyed.key_file, key_command=keyed.key_command, environ=os.environ)
     opened = sealed.read(home, key)
     if opened is None:
         raise _Refused(missing)
@@ -157,8 +184,6 @@ def _row(name: str, host: str | None) -> secrets.Row:
     if each is None or each.scope == "global":
         secrets.entry(name, host=host)
     assert each is not None
-    if each.scope == "machine":
-        raise _Refused(MACHINE.format(name=each.name))
     return each
 
 
@@ -174,13 +199,10 @@ def _state(each: secrets.Row, opened: Opened) -> str:
     """Whether each is set, by the entries the vault holds, never a value."""
     if each.scope == "global":
         return "set" if secrets.entry(each.name) in opened.secrets_map else "not set"
-    if each.scope == "host":
-        if opened.host is None:
-            return "not set: the fleet has no host yet"
-        there = secrets.entry(each.name, host=opened.host) in opened.secrets_map
-        return f"{'set' if there else 'not set'} for the host {opened.host}"
-    owners = sorted(str(owner) for row, owner in map(secrets.parsed, opened.secrets_map) if row is each)
-    return f"set for {', '.join(owners)}" if owners else "not set"
+    if opened.host is None:
+        return "not set: the fleet has no host yet"
+    there = secrets.entry(each.name, host=opened.host) in opened.secrets_map
+    return f"{'set' if there else 'not set'} for the host {opened.host}"
 
 
 def listing(opened: Opened) -> int:
@@ -204,7 +226,8 @@ def _from_file(given: str) -> str:
         mode = os.fstat(fd).st_mode
         if stat.S_ISDIR(mode):
             raise _Refused(FILE_UNREAD.format(why=os.strerror(errno.EISDIR)))
-        chunks, size = [], 0
+        chunks: list[bytes] = []
+        size = 0
         while size <= MOST and (chunk := os.read(fd, MOST + 1 - size)):
             chunks.append(chunk)
             size += len(chunk)
@@ -233,7 +256,7 @@ def _typed(fd: int, prompt: str) -> str:
     (tui/live_region.py's change and put_back, as runs/ask.py's hidden answer)."""
     import termios
 
-    from claude_vm.tui import live_region
+    from claude_vm.tui import live_region, typed
 
     found = termios.tcgetattr(fd)
     mode = list(found)
@@ -242,8 +265,7 @@ def _typed(fd: int, prompt: str) -> str:
     got = b""
     try:
         _write(prompt)
-        while not got.endswith(b"\n") and (more := os.read(fd, 4096)):
-            got += more
+        got = typed.line(fd)
     finally:
         with live_region.uninterrupted():
             try:
@@ -271,7 +293,8 @@ def put(name: str, host: str | None, file: str | None) -> int:
         value = _from_file(file)
     else:
         assert fd is not None
-        value = _typed(fd, ASK.format(secret=_said(each, owner)))
+        with editor.quit_as_ctrl_c():
+            value = _typed(fd, ASK.format(secret=_said(each, owner)))
     if not value:
         remove = Line("vault", {"name": each.name, "remove": True}, host_flag=host or "")
         return _refused(said(EMPTY, {"remove": remove}))
@@ -359,45 +382,97 @@ def _lives(pid: int) -> bool:
     return True
 
 
-def swept() -> None:
-    """Each folder in the temporary directory an aw vault killed while its editor was open left: by its name, LEFT,
-    the person's own, a folder at 0700, whose pid is no process now; deleted, and said."""
+def _private(folder: str) -> bool:
+    """Whether folder is a folder at 0700 this account owns."""
+    try:
+        found = os.stat(folder)
+    except OSError:
+        return False
+    return stat.S_ISDIR(found.st_mode) and found.st_uid == os.getuid() and stat.S_IMODE(found.st_mode) == 0o700
+
+
+def _places(environ: Mapping[str, str] | None = None) -> list[Path]:
+    """Where the document's folder is made, the first, and where swept looks: XDG_RUNTIME_DIR of environ (this
+    process's unless given) where it is an absolute path to a folder at 0700 this account owns, a link followed to the
+    folder it names, SHM where this account can write there, then the per-user temporary directory; each once, by its
+    real path."""
     import tempfile
 
-    root = Path(tempfile.gettempdir())
-    try:
-        names = sorted(os.listdir(root))
-    except OSError:
-        return
-    for name in names:
-        found = LEFT.fullmatch(name)
-        if found is None or int(found.group(1)) == os.getpid():
-            continue
-        folder = root / name
+    found: list[Path] = []
+    runtime = (os.environ if environ is None else environ).get("XDG_RUNTIME_DIR", "")
+    if os.path.isabs(runtime) and _private(runtime):
+        found.append(Path(runtime))
+    if os.path.isdir(SHM) and os.access(SHM, os.W_OK | os.X_OK):
+        found.append(Path(SHM))
+    found.append(Path(tempfile.gettempdir()))
+    unique: dict[str, Path] = {}
+    for each in found:
+        unique.setdefault(os.path.realpath(each), each)
+    return list(unique.values())
+
+
+def swept() -> None:
+    """Each folder in each of _places an aw vault left whose guard was killed with it, or its orphaned editor made
+    again: by its name, LEFT, the person's own, a folder and no link, whatever its mode, whose pid is no process now;
+    deleted, and said."""
+    for root in _places():
         try:
-            mode = os.lstat(folder)
+            names = sorted(os.listdir(root))
         except OSError:
             continue
-        own = stat.S_ISDIR(mode.st_mode) and mode.st_uid == os.getuid() and stat.S_IMODE(mode.st_mode) == 0o700
-        if not own or _lives(int(found.group(1))):
-            continue
-        try:
-            shutil.rmtree(folder)
-        except OSError as error:
-            print(UNDELETED.format(folder=plain_text(str(folder)), why=error.strerror), file=sys.stderr)
-        else:
-            print(SWEPT.format(folder=plain_text(str(folder))), file=sys.stderr)
+        for name in names:
+            found = LEFT.fullmatch(name)
+            if found is None or int(found.group(1)) == os.getpid():
+                continue
+            folder = root / name
+            try:
+                mode = os.lstat(folder)
+            except OSError:
+                continue
+            own = stat.S_ISDIR(mode.st_mode) and mode.st_uid == os.getuid()
+            if not own or _lives(int(found.group(1))):
+                continue
+            try:
+                shutil.rmtree(folder)
+            except OSError as error:
+                print(UNDELETED.format(folder=plain_text(str(folder)), why=error.strerror), file=sys.stderr)
+            else:
+                print(SWEPT.format(folder=plain_text(str(folder))), file=sys.stderr)
+
+
+def _guard(folder: Path) -> Callable[[], None]:
+    """A guard started on folder (GUARD), which deletes it once the write end of its pipe, which this process alone
+    holds, is closed: by the call returned, which then waits for it, or by the kernel however this process ends.
+    _Refused, NO_GUARD, where it cannot be started."""
+    from claude_vm.runs import children
+
+    end, held = os.pipe()
+    try:
+        guard = children.start_guard([sys.executable, "-I", "-c", GUARD, str(folder)], os.environ, end)
+    except OSError as error:
+        os.close(held)
+        raise _Refused(NO_GUARD.format(why=error.strerror or error)) from None
+    finally:
+        os.close(end)
+
+    def release() -> None:
+        os.close(held)
+        guard.wait()
+
+    return release
 
 
 def _edited_once(text: str, words: Sequence[str]) -> str:
-    """text in a file at 0600 in a folder of its own named for this process, the editor run on it, and what it left;
-    the folder deleted once the editor ends, however it ends, with a SIGTERM or SIGHUP held off till then
-    (editor.held)."""
+    """text in a file at 0600 in a folder of its own named for this process, in the first of _places, under a guard
+    (_guard), the editor run on it, and what it left; the folder deleted once the editor ends, however it ends, with a
+    SIGTERM or SIGHUP held off till then (editor.held), then the guard let go of."""
     import tempfile
 
     with editor.held() as hold:
-        folder = Path(tempfile.mkdtemp(prefix=f"{PREFIX}{os.getpid()}-"))
+        folder = Path(tempfile.mkdtemp(prefix=f"{PREFIX}{os.getpid()}-", dir=_places()[0]))
+        release: Callable[[], None] | None = None
         try:
+            release = _guard(folder)
             path = folder / DOCUMENT
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as out:
@@ -409,6 +484,8 @@ def _edited_once(text: str, words: Sequence[str]) -> str:
                 shutil.rmtree(folder)
             except OSError as error:
                 print(UNDELETED.format(folder=plain_text(str(folder)), why=error.strerror), file=sys.stderr)
+            if release is not None:
+                release()
 
 
 def _applied(current: Mapping[str, Secret], found: Sequence[tuple[str, Secret | None]]) -> dict[str, Secret]:
@@ -427,6 +504,8 @@ def edit(host: str | None) -> int:
     the whole vault, compare-and-swap on the map last read (sealed.write). A line refused is said by its number, and
     a write another command made meanwhile (sealed.Changed) by MEANWHILE, the vault read again; either way the
     document is offered again as left. Refused with no terminal, before anything is read."""
+    from claude_vm.tui import typed
+
     if _terminal() is None:
         return _refused(said(NO_TERMINAL, {"vault": Line("vault", host_flag=host or "")}))
     words = editor.private(editor.command())
@@ -452,8 +531,9 @@ def edit(host: str | None) -> int:
                 current, refusals, question = reread, [MEANWHILE], AGAIN_MEANWHILE
         for each in refusals:
             print(f"error: {each}", file=sys.stderr)
-        _write(question)
-        answer = sys.stdin.readline()
+        with editor.quit_as_ctrl_c():
+            _write(question)
+            answer = typed.read(sys.stdin)
         if not answer or answer.strip().lower() in ("n", "no"):
             print(NOTHING, file=sys.stderr)
             return EXITS["refused"]
@@ -463,14 +543,47 @@ def edit(host: str | None) -> int:
     return EXITS["done"]
 
 
+def rotation(host: str | None) -> int:
+    """--rotate: the vault sealed to a new key by vaultkey.rotate, the fleet's lock held exclusively meanwhile, so
+    that no run lives while it rotates and none starts. Held, raised, where a run holds the fleet. Cut short once the
+    vault is sealed to the new key, where that key is is said, exit 130 for a Ctrl-C and 2 for any other raise."""
+    keyed = _keyed(host)
+    named = {"key_file": keyed.key_file, "key_command": keyed.key_command, "environ": os.environ}
+    vaultkey.rotatable(keyed.home, **named, program_root=PROGRAM_ROOT)
+    typed = printer.line("vault", {"rotate": True}, refused=False)
+    rotated = None
+    try:
+        with locks.exclusive(paths.state(keyed.home), typed):
+            rotated = vaultkey.rotate(keyed.home, **named, program_root=PROGRAM_ROOT)
+        print(_rotated(keyed, rotated))
+    except vaultkey.Resealed as cut:
+        print(str(cut), file=sys.stderr)
+        return EXITS["cancelled"] if cut.interrupted else EXITS["failed"]
+    except KeyboardInterrupt:
+        if rotated is None:
+            raise
+        print(_rotated(keyed, rotated))
+        return EXITS["cancelled"]
+    return EXITS["done"]
+
+
+def _rotated(keyed: _Keyed, rotated: tuple[Path, Path]) -> str:
+    """ROTATED for the key file and the old key's file rotated gives, with ROTATED_NAMED where vault_key_file names
+    the key file, which something else may read too."""
+    file = plain_text(str(rotated[0]))
+    said_ = ROTATED.format(file=file, old=plain_text(str(rotated[1])))
+    named = vaultkey.place(keyed.home, keyed.key_file, environ=os.environ) != paths.key_file(keyed.home)
+    return said_ + ROTATED_NAMED.format(file=file) if named else said_
+
+
 def vault(run: Any, **given: Any) -> int:
     """aw vault's handler, as words.py's row names it: --list lists, a name puts one or with --remove takes it out, no
-    name opens the editor, and --rotate is D13's. Returns the exit status."""
+    name opens the editor, and --rotate seals the vault to a new key. Returns the exit status."""
     name, host = given.get("name") or None, given.get("host") or None
-    if given.get("rotate") is True:
-        return _refused(said(ROTATE, {"rotate": Line("vault", {"rotate": True})}))
     swept()
     try:
+        if lock_sets.locks_for("vault", {"rotate": given.get("rotate") is True}) == lock_sets.FLEET:
+            return rotation(host)
         if given.get("list") is True:
             return listing(open_vault(host))
         if name is None:

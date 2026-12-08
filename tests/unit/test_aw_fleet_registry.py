@@ -3,7 +3,7 @@
 Every row is well formed: a type the reader knows, never a text (a role's option of several lines alone), choices that
 hold its default, a scope and a home that agree with each other, a group and a description of one line that names no
 command as text, and its marks for a secret and an agent; a computed default is one of the module's named functions,
-reading only rows and what `GIVEN` names; no two rows share a name; today's documented settings the engine keeps are 93
+reading only rows and what `GIVEN` names; no two rows share a name; today's documented settings the engine keeps are 94
 rows, and the five older names and the four that left have none; `ADDED` holds the settings the engine adds, each where
 the card placed it, and `CONNECTION` this computer's three SSH rows; a row that names a secret is never one an agent may
 change, and one that would be cannot be built; an agent may give claude_code_version a channel or a release alone; a row
@@ -147,7 +147,7 @@ def test_no_two_rows_share_a_name() -> None:
 
 
 def test_today_s_documented_settings_the_engine_keeps_are_93_rows_and_the_other_nine_have_none() -> None:
-    assert len(ROWS) == 93
+    assert len(ROWS) == 94
     for name in (*OLDER, OLDER_VPN, *LEFT):
         with pytest.raises(KeyError):
             registry.row(name)
@@ -270,7 +270,6 @@ PLACED = {
     "vm_first_boot_upgrade": ("bool", "global", "fleet", True, ()),
     "destroy_confirm": ("str", "global", "fleet", "yes", ("yes", "names")),
     "destroy_allow_unrecorded": ("bool", "global", "fleet", False, ()),
-    "github_username": ("str", "global", "fleet", "", ()),
     "proxmox_vm_force_update": ("bool", "global", "run", False, ()),
     "configure_wait_for_cloud_init": ("bool", "global", "run", True, ()),
 }
@@ -352,8 +351,10 @@ def test_five_rows_are_held_to_more_than_their_type_by_one_rule_each() -> None:
     }
     assert registry.PROXMOX_TAG.pattern == pve_client.TAG.pattern
     assert registry.GITHUB_USER.pattern == patterns.PATTERNS["github_user"].text
-    for tag in ("a,b", "a;b", "a b", "-a", "", "a" * 101):
+    for tag in ("a,b", "a;b", "a b", "-a", "", "a" * 101, "Agent-warehouse", "X6-Upper"):
         assert not registry.PROXMOX_TAG.allows(tag), tag
+    # Proxmox reads a tag back lowercased (experiment 6), so a label with a capital would be written again every run.
+    assert registry.PROXMOX_TAG.allows("agent-warehouse")
     # A pool: from a letter, no /, which makes a nested pool on Proxmox VE 9.2, no space or colon, at most 64
     # characters; or none, the fleet's own. engine/access.py's POOL_NAME and POOL_RULE are this one rule, never a copy.
     for pool in ("", "aw-fleet", "dev.vms_1", "P" + "p" * 63):

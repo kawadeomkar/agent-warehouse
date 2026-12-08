@@ -60,15 +60,26 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
-# The privileges each version knows, enough to refuse the one it does not:
-# Proxmox VE 9 dropped VM.Monitor for VM.GuestAgent.*.
+# The privileges each version knows: on Proxmox VE 9.2, the 47 a host's Administrator role lists (experiment 6, card
+# A21), VE 9 having dropped VM.Monitor for VM.GuestAgent.*.
 COMMON = (
-    "VM.Allocate VM.Clone VM.Config.CPU VM.Config.Cloudinit VM.Config.Disk VM.Config.Memory VM.Config.Network"
-    " VM.Config.Options VM.Config.HWType VM.Config.CDROM VM.PowerMgmt VM.Audit VM.Console VM.Backup VM.Snapshot"
-    " VM.Migrate Datastore.AllocateSpace Datastore.Audit Datastore.Allocate SDN.Use SDN.Audit SDN.Allocate"
-    " Sys.Audit Sys.Modify Permissions.Modify User.Modify Pool.Audit Pool.Allocate"
+    "Datastore.Allocate Datastore.AllocateSpace Datastore.AllocateTemplate Datastore.Audit Group.Allocate"
+    " Mapping.Audit Mapping.Modify Mapping.Use Permissions.Modify Pool.Allocate Pool.Audit Realm.Allocate"
+    " Realm.AllocateUser SDN.Allocate SDN.Audit SDN.Use Sys.AccessNetwork Sys.Audit Sys.Console Sys.Incoming"
+    " Sys.Modify Sys.PowerMgmt Sys.Syslog User.Modify VM.Allocate VM.Audit VM.Backup VM.Clone VM.Config.CDROM"
+    " VM.Config.CPU VM.Config.Cloudinit VM.Config.Disk VM.Config.HWType VM.Config.Memory VM.Config.Network"
+    " VM.Config.Options VM.Console VM.Migrate VM.PowerMgmt VM.Replicate VM.Snapshot VM.Snapshot.Rollback"
 ).split()
-BY_MAJOR = {8: ["VM.Monitor"], 9: ["VM.GuestAgent.Audit", "VM.GuestAgent.Unrestricted"]}
+BY_MAJOR = {
+    8: ["VM.Monitor"],
+    9: [
+        "VM.GuestAgent.Audit",
+        "VM.GuestAgent.FileRead",
+        "VM.GuestAgent.FileSystemMgmt",
+        "VM.GuestAgent.FileWrite",
+        "VM.GuestAgent.Unrestricted",
+    ],
+}
 
 # The options each pveum command takes here, as Proxmox names them: any other is refused as an unsupported call, never
 # ignored, which would answer as though Proxmox had done what it asked. A token is made with what today's script and
