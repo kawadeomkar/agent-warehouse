@@ -10,8 +10,8 @@ fleet names no control VM.
 - Three stand-in machines, their markers read by the helper's verb from folders of the test's own, the middle differing.
 - The scans, every name a function reads resolved through its module's imports, a callable handed to a thread counted
   as called: a workflow of engine/ that holds a listed machine past J3's refusal, or writes a marker, calls decide
-  before its first change; and no function that holds what a marker's read gave reaches a write of fleet.json through
-  what it calls, in any module.
+  before its first change; and no function that reaches a marker's read, itself or through a helper, reaches a write of
+  fleet.json through what it calls after it, in any module.
 All in this process: the function is pure, and the reader's verb runs as the test's own account.
 """
 
@@ -24,7 +24,7 @@ import functools
 import os
 import random
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from itertools import product
 from pathlib import Path
 
@@ -696,6 +696,7 @@ READERS = {
     "zip",
 }
 Place = tuple[int, int]
+LOOPS = (ast.For, ast.AsyncFor, ast.While)
 
 
 def _parents(function: Function) -> dict[int, ast.AST]:
@@ -711,6 +712,14 @@ def _at(node: ast.AST, parents: dict[int, ast.AST]) -> ast.AST:
 
 def _place(node: ast.AST) -> Place:
     return (getattr(node, "end_lineno", 0) or 0, getattr(node, "end_col_offset", 0) or 0)
+
+
+def _loops(node: ast.AST, parents: dict[int, ast.AST]) -> set[int]:
+    inside, each = set(), parents.get(id(node))
+    while each is not None:
+        inside |= {id(each)} if isinstance(each, LOOPS) else set()
+        each = parents.get(id(each))
+    return inside
 
 
 def _reads_only(call: ast.AST) -> bool:
@@ -1009,36 +1018,49 @@ READS = {
 
 
 def _scan(sources: dict[str, tuple[str, bool]]) -> tuple[set[str], list[str]]:
-    """The modules that write fleet.json (a function that reads fleet/record.py's write or raised); and each function
-    that holds what a marker's read gives and reaches such a write through what it calls, in any module, and each
-    module that writes it and imports guest/marker.py or engine/adoption.py or is reached by adoption.py's imports.
-    A function reads what it calls or hands to be called; a class it reads stands for each of its functions."""
+    """The modules that write fleet.json (a function that reads record.py's write or raised); each function that reaches
+    a marker's read, the reader's answer or a decision, itself or through a helper, and then reaches such a write
+    through what it calls after that (or in the same loop); and each module that writes it and imports marker.py or
+    adoption.py or is reached by adoption's imports. A class a function reads stands for each of its functions."""
     modules = _modules(sources)
-    uses: dict[str, set[str]] = {}
-    owner: dict[str, str] = {}
+    uses: dict[str, list[tuple[ast.AST, str]]] = {}
+    index: dict[str, tuple[Function, str]] = {}
     classes: dict[str, set[str]] = {}
     for where in modules.values():
         for name, function, cls in _functions(where):
-            uses[name] = {each for _, each in _uses(function, where, cls, modules)}
-            owner[name] = where.name
+            uses[name] = _uses(function, where, cls, modules)
+            index[name] = (function, where.name)
             if cls:
                 classes.setdefault(f"{where.name}.{cls}", set()).add(name)
-    calls = {
-        name: {*read, *(each for one in read for each in classes.get(one, ()))} & set(uses)
-        for name, read in uses.items()
-    }
-    writers = {name for name, read in uses.items() if read & FLEET_JSON}
-    writes = {owner[name] for name in writers}
+
+    def callees(names: Iterable[str]) -> set[str]:
+        return {each for one in names for each in (one, *classes.get(one, ()))} & set(index)
+
+    calls = {name: callees(each for _, each in read) for name, read in uses.items()}
+    writers = {name for name, read in uses.items() if {each for _, each in read} & FLEET_JSON}
+    writes = {index[name][1] for name in writers}
+    reach = {name for name, read in uses.items() if {each for _, each in read} & READS} | (READS & set(index))
+    while more := {name for name, called in calls.items() if called & reach} - reach:
+        reach |= more
     found: set[str] = set()
-    for start in sorted(name for name, read in uses.items() if read & READS):
+    for start in sorted(reach):
+        function, _ = index[start]
+        parents = _parents(function)
+        placed = [(_place(_at(node, parents)), node, name) for node, name in uses[start]]
+        reading = [(place, node) for place, node, name in placed if name in READS or callees([name]) & reach]
+        if not reading:
+            continue
+        first = min(place for place, _ in reading)
+        around = {each for _, node in reading for each in _loops(node, parents)}
+        after = {name for place, node, name in placed if place > first or _loops(node, parents) & around}
         seen: set[str] = set()
-        todo = [start]
+        todo = sorted(callees(after))
         while todo:
             each = todo.pop()
             if each not in seen:
                 seen.add(each)
                 todo += sorted(calls[each])
-        if seen & writers:
+        if after & FLEET_JSON or seen & writers:
             found.add(start)
     imports = {
         module: {*where.bound.values(), *(name.rsplit(".", 1)[0] for name in where.bound.values())} & set(sources)
@@ -1060,13 +1082,17 @@ def test_no_code_path_from_a_marker_s_read_reaches_a_write_of_fleet_json() -> No
     assert {"claude_vm.engine.init", "claude_vm.cli.dispatch"} <= writes
 
 
+ROAD = "claude_vm.engine.road"
 READ = "async def take(job, target, env, home):\n    read = await marker.read(job, target, env)\n"
+KEEPER = "from ..fleet import record\n\n\ndef keep(home, fleet):\n    record.write(home, record.first(fleet))\n"
 
 
 def test_a_decision_that_copies_a_marker_s_values_into_fleet_json_is_caught_by_the_scan() -> None:
-    # The mutants, in one tree, each caught on its own: adoption.py with a decide that writes the fields it read into
-    # the fleet's record; init.py that imports the marker; a function that reads a marker and hands record.write to a
-    # thread; and one that reads a marker and calls a function of another module that writes fleet.json.
+    # The mutants, in one tree, each found under its own name, the module's naming its road: adoption.py with a decide
+    # that writes what it read into the fleet's record; init.py that imports the marker; a read, then record.write
+    # handed to a thread; a read, then a writer of another module; R2a, a read returned by a helper of another module,
+    # then written; R2b, a read in a helper of the same module, then a writer of another; and, found by no road, a
+    # writer called before the read.
     sources = _sources()
     source, package = sources["claude_vm.engine.adoption"]
     copied = source + (
@@ -1078,19 +1104,41 @@ def test_a_decision_that_copies_a_marker_s_values_into_fleet_json_is_caught_by_t
     threaded = (
         imports + READ + "    await asyncio.to_thread(fleet_record.write, home, fleet_record.first(read.fleet))\n"
     )
-    kept = "from ..fleet import record\n\n\ndef keep(home, fleet):\n    record.write(home, record.first(fleet))\n"
-    road = "from ..guest import marker\nfrom . import keeper\n" + READ + "    keeper.keep(home, read.fleet)\n"
+    kept = "from ..guest import marker\nfrom . import road_keeper\n"
+    peek = (
+        "from ..guest import marker\n\n\nasync def fleet_of(job, target, env):\n"
+        "    read = await marker.read(job, target, env)\n    return read.fleet\n"
+    )
+    join = (
+        "from ..fleet import record\nfrom . import road_r2a_peek\n\n\nasync def join(job, target, env, home):\n"
+        "    fleet = await road_r2a_peek.fleet_of(job, target, env)\n    record.write(home, record.first(fleet))\n"
+    )
+    helper = (
+        kept + "\n\nasync def _read(job, target, env):\n    return await marker.read(job, target, env)\n\n\n"
+        "async def take(job, target, env, home):\n    read = await _read(job, target, env)\n"
+        "    road_keeper.keep(home, read.fleet)\n"
+    )
+    first = kept + (
+        "\n\nasync def run(job, target, env, home, fleet):\n    road_keeper.keep(home, fleet)\n"
+        "    return await marker.read(job, target, env)\n"
+    )
     mutants = {
         "claude_vm.engine.adoption": (copied, package),
         "claude_vm.engine.init": (writer, False),
-        TAKER: (threaded, False),
-        f"{TAKER}_road": (road, False),
-        "claude_vm.engine.keeper": (kept, False),
+        f"{ROAD}_to_thread": (threaded, False),
+        f"{ROAD}_keeper": (KEEPER, False),
+        f"{ROAD}_second_module": (kept + READ + "    road_keeper.keep(home, read.fleet)\n", False),
+        f"{ROAD}_r2a_peek": (peek, False),
+        f"{ROAD}_r2a_join": (join, False),
+        f"{ROAD}_r2b_helper": (helper, False),
+        f"{ROAD}_written_first": (first, False),
     }
     assert _scan({**sources, **mutants})[1] == [
         "claude_vm.engine.adoption",
         "claude_vm.engine.init",
-        TAKER,
-        f"{TAKER}.take",
-        f"{TAKER}_road.take",
+        f"{ROAD}_r2a_join.join",
+        f"{ROAD}_r2b_helper.take",
+        f"{ROAD}_second_module.take",
+        f"{ROAD}_to_thread",
+        f"{ROAD}_to_thread.take",
     ]
