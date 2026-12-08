@@ -25,6 +25,7 @@ import asyncio
 import base64
 import contextlib
 import dataclasses
+import errno
 import json
 import os
 import re
@@ -33,9 +34,10 @@ import socket
 import stat
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -194,12 +196,19 @@ def _listing(*blobs: bytes) -> bytes:
 
 @contextlib.contextmanager
 def _agent(
-    *blobs: bytes, answer: bytes | None = None, silent: bool = False, step: float = 0.0, listening: bool = True
+    *blobs: bytes,
+    answer: bytes | None = None,
+    silent: bool = False,
+    step: float = 0.0,
+    listening: bool = True,
+    mode: int | None = None,
+    full: bool = False,
 ) -> Iterator[str]:
     """A stand-in agent holding blobs, at a socket of the test's own in a folder of its own under /tmp (a socket's path
     is short): it answers each request of identities as an agent does, or with answer's bytes in its place, a byte each
-    step seconds where step is given; silent, it reads the request and keeps the connection, saying nothing; and with
-    listening False the socket is there and nothing listens at it."""
+    step seconds where step is given; silent, it reads the request and keeps the connection, saying nothing; with
+    listening False the socket is there and nothing listens at it; mode, the socket's mode made that; and full, it
+    listens with a backlog of none, accepts nothing, and the test's own clients fill its backlog."""
     directory = tempfile.mkdtemp(prefix="aw-agent-", dir="/tmp")
     path = os.path.join(directory, "agent")
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -226,15 +235,27 @@ def _agent(
                     connection.sendall(said[at : at + 1] if step else said)
 
     thread = threading.Thread(target=serve, daemon=True)
-    if listening:
+    if full:
+        server.listen(0)
+        for _ in range(64):
+            client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            kept.append(client)
+            client.setblocking(False)
+            try:
+                client.connect(path)
+            except OSError:
+                break
+    elif listening:
         server.listen()
         server.settimeout(0.1)
         thread.start()
+    if mode is not None:
+        os.chmod(path, mode)
     try:
         yield path
     finally:
         stop.set()
-        if listening:
+        if thread.is_alive():
             thread.join(5)
         for each in kept:
             each.close()
@@ -313,10 +334,14 @@ def test_the_keys_offered_are_the_ones_ssh_shows_it_uses(tmp_path) -> None:
 SENT = b"what-the-agent-sent"
 FAILURE = struct.pack(">IB", 1, keys.AGENT_FAILURE)
 # Each answer a socket at SSH_AUTH_SOCK gives, by the road it takes through agent_keys: what agent_keys gives for it
-# (None, the list, or what it did, said), with AGENT_SECONDS 0.1.
+# (None, the list, or what it did, said). WAITING, the rows that wait AGENT_SECONDS out, set to 0.1 for them alone.
 ANSWERS = {
     "none listening": ({"listening": False}, None),
     "a list": ({}, "listed"),
+    # Any other socket error refuses, though ssh takes it for no agent (review 378, M1).
+    "mode 000": ({"mode": 0}, f"failed ({os.strerror(errno.EACCES)})"),
+    # A connect that would wait is held under AGENT_SECONDS (review 378, L1); macOS refuses it as nothing listening.
+    "a full backlog": ({"full": True}, None if sys.platform == "darwin" else f"failed ({os.strerror(errno.EAGAIN)})"),
     "silence": ({"silent": True}, "did not answer within 0.1 s"),
     "a byte at a time": ({"answer": _listing(_blob(C)), "step": 0.03}, "did not answer within 0.1 s"),
     "closed": ({"answer": b""}, "did not answer"),
@@ -328,6 +353,28 @@ ANSWERS = {
     ),
     "past AGENT_MOST": ({"answer": struct.pack(">I", keys.AGENT_MOST + 1) + SENT}, "answered malformed"),
 }
+WAITING = frozenset({"silence", "a byte at a time"})
+
+
+def _bounded(call: Callable[..., object], *given: object) -> object:
+    """call(*given) in a thread of its own, held to 5 s: one that waits on past AGENT_SECONDS fails the test, never
+    hangs it."""
+    ended: list[tuple[bool, object]] = []
+
+    def run() -> None:
+        try:
+            ended.append((True, call(*given)))
+        except Exception as error:
+            ended.append((False, error))
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join(5)
+    assert ended, f"{call} still waited after 5 s"
+    returned, value = ended[0]
+    if not returned:
+        raise value
+    return value
 
 
 @pytest.mark.parametrize("case", ANSWERS)
@@ -335,18 +382,21 @@ def test_an_agent_is_none_its_list_or_unread_and_only_unread_refuses(case, monke
     """agent_keys tells no agent (nothing listening), its list, and an agent there that did not list its keys apart;
     offered_by says the third as unread, by the variable naming it and what it did, never a byte it sent; and refusal
     refuses a key no identity holds for it alone, with the way out (review 374 of J17, H1)."""
-    monkeypatch.setattr(keys, "AGENT_SECONDS", 0.1)
+    if case in WAITING:
+        monkeypatch.setattr(keys, "AGENT_SECONDS", 0.1)
+    if case == "mode 000" and os.geteuid() == 0:
+        pytest.skip("root connects through a socket of mode 000")
     given, did = ANSWERS[case]
     with _agent(_blob(C), **given) as agent:
         env = {"HOME": str(tmp_path), "SSH_AUTH_SOCK": agent}
         if did is None or did == "listed":
-            assert keys.agent_keys(agent) == (None if did is None else (_blob(C),))
+            assert _bounded(keys.agent_keys, agent) == (None if did is None else (_blob(C),))
         else:
             with pytest.raises(keys.Unanswered) as raised:
-                keys.agent_keys(agent)
+                _bounded(keys.agent_keys, agent)
             assert str(raised.value) == did
-        found = keys.offered_by(env)
-        said = keys.refusal(_fingerprint(9), (), env)
+        found = _bounded(keys.offered_by, env)
+        said = _bounded(keys.refusal, _fingerprint(9), (), env)
     if did is None or did == "listed":
         assert found.unread == () and found.without_agent == "" and said is None, (found, said)
         return
