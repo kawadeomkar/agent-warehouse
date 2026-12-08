@@ -317,15 +317,19 @@ def test_at_a_terminal_the_typed_name_alone_takes_each_marker_it_is_asked_for_af
     # is named for removal; a machine with no marker adopted on J7's y. Each line, which says what it takes the machine
     # from, is said before its marker is written (on the y's road too). A marker written while either question waits
     # is not taken by the answer and is decided again as the run was asked: another fleet's made a third's, another
-    # fleet's removed (not adopted by the name, as a y would), and a marker written while the y waits (review 382, H1).
+    # fleet's removed (not adopted by the name, as a y would), and a marker written while the y waits (review 382, H1);
+    # by J6a's token, the bytes read, another fleet's rewritten with the same IDs and an unreadable one replaced by
+    # other unreadable bytes (review 381, M3).
     named = ("pi", "nas", "box", "old", "held", "gone", "swap", "vanish", "caps", "ctl", "nbsp", "fresh", "late")
+    named += ("same", "bytes")
     machines = _listed(made, *named)
     engine_guard.first_on_path(made.root / SSH_FOLDER)
     _stood(monkeypatch, machines)
     mine = _fleet_id()
     ours = f"adopted as held on 2026-12-01\nfleet={mine}\n".encode() + HELD_BY
     others = {name: _three(name, OTHER) for name in ("pi", "nas", "box", "swap", "vanish", "caps", "ctl", "nbsp")}
-    _planted(machines, **others, old=UNKNOWN, held=ours)
+    others["same"] = f"adopted as same on 2026-01-02\nfleet={OTHER}\ncontroller=none\n".encode()
+    _planted(machines, **others, old=UNKNOWN, held=ours, bytes=UNKNOWN)
     _marker(machines["gone"]).mkdir(parents=True)
     heard: list[jobs.Event] = []
     job.listen(heard.append)
@@ -352,11 +356,15 @@ def test_at_a_terminal_the_typed_name_alone_takes_each_marker_it_is_asked_for_af
         "nbsp": "\u00a0nbsp",
         "fresh": "y",
         "late": "y",
+        "same": "same",
+        "bytes": "bytes",
     }
     meanwhile = {
         "swap": lambda at: at.write_bytes(_three("swap", THIRD)),
         "vanish": lambda at: at.unlink(),
         "late": lambda at: _planted(machines, late=_three("late", OTHER)),
+        "same": lambda at: at.write_bytes(_three("same", OTHER)),
+        "bytes": lambda at: at.write_bytes(UNKNOWN + b"and more\n"),
     }
     questions: dict[str, str] = {}
 
@@ -391,6 +399,9 @@ def test_at_a_terminal_the_typed_name_alone_takes_each_marker_it_is_asked_for_af
     assert [decisions[name].state for name in left] == [adoption.State.OTHER] * len(left)
     assert _marker(machines["swap"]).read_bytes() == _three("swap", THIRD) and not _marker(machines["vanish"]).exists()
     assert _marker(machines["late"]).read_bytes() == _three("late", OTHER)
+    assert _marker(machines["same"]).read_bytes() == _three("same", OTHER)
+    assert _marker(machines["bytes"]).read_bytes() == UNKNOWN + b"and more\n"
+    assert [decisions[name].state for name in ("same", "bytes")] == [adoption.State.OTHER, adoption.State.UNREADABLE]
     stale = "{}: its marker changed while the question was asked, so the answer takes nothing; it is decided again."
     assert all(stale.format(name) in _reports(heard) for name in meanwhile), _reports(heard)
     assert f"fleet {THIRD}" in decisions["swap"].sentence, decisions["swap"].sentence

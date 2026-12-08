@@ -431,7 +431,7 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
         if asking and first.question in (adoption.Question.YES, adoption.Question.NAME):
             changing = configure.changes(host, target, asked.configuring.system_parts)
             listed = "\n".join(f"  - {each}" for each in changing)
-            shown = _token(read)
+            shown = adoption.token_of(read)
             if first.question is adoption.Question.NAME:
                 given = await _typed(ctx, fleet_id, read, target, way, listed)
             else:
@@ -444,7 +444,7 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
                     _stopped(ctx, target.identity, NOT_REACHED.format(name=target.name, why=now.why))
                     failed += 1
                     continue
-                if _token(now) != shown:
+                if adoption.token_of(now) != shown:
                     report.say(ctx, target.identity, "vm", STALE.format(name=target.name), "")
                     read, given = now, way
         decision = adoption.decide(fleet_id, read, given, machine=target.name)
@@ -487,13 +487,6 @@ async def _typed(
     if answer == target.name:
         return adoption.Asked.TYPED
     return adoption.Asked.YES if answer.casefold() in YES else way
-
-
-def _token(read: marker.Absent | marker.Fields | marker.Unreadable) -> object:
-    """A question's token: taken of the read the question shows, and of a read again at an answer that would take the
-    machine (the name, or a y), which takes it only where the two are equal (§16.4). The read itself; J6a's
-    adoption.token_of takes its place."""
-    return read
 
 
 def _stopped(ctx: Context, machine: str, text: str) -> None:
