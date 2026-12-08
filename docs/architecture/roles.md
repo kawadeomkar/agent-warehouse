@@ -83,7 +83,7 @@ with `force: true` (which also covers a VM restarted between the two calls) and
 `destroy_unreferenced_disks: true` (a disk that still carries the VMID but that the configuration no
 longer lists goes with the VM - these VMs are deleted often, and the tag check has already
 established the VMID is this project's). No SSH host key is forgotten: the VM's is filed under its identity, which no
-VM made later has, so it only refuses any other VM given it ([§4.5](lifecycle.md#45-playbooksdestroyyml--confirm-release-delete)).
+VM made later has, so it only refuses any other VM given it ([§4.5](lifecycle.md#45-aw-destroy-confirm-save-release-delete)).
 There are no cached facts to clear: the project has no fact cache ([§13](toolchain.md)).
 
 **`vars/main.yml`** holds the role's lazily-evaluated internals — see [§6.3](variables.md#63-computed-internals).
@@ -494,7 +494,7 @@ group. An answer is the one proof of an attended run, and it is per VM: the sign
 `claude_code_login_answered` (a code entered, or the browser come back) or `claude_code_login_skipped`
 (Enter, no terminal, or a browser that never came back) on the VM itself, and `just deploy` runs GitHub's
 device flow and Tailscale's web login, which wait for a browser, never for the second
-([§4.7](lifecycle.md#47-deployyml), §5.6).
+([§4.7](lifecycle.md#47-aw-deploy-the-whole-chain), §5.6).
 
 ### Failures under `serial: 1`
 
@@ -539,7 +539,7 @@ organisation that disabled Remote Control - leaves no path unit behind to start 
 
 `just status` reads, and never runs `claude`: whether `claude auth status`
 can refresh a login's token, and so write, is still to be checked on a real VM, and `just status` changes
-nothing ([§4.6](lifecycle.md#46-toolsstatus--read-only-drawn-live)). It reads where the native
+nothing ([§4.6](lifecycle.md#46-aw-status-read-only-drawn-live)). It reads where the native
 installer's `~/.local/bin/claude` link points - its version, the target's name - whether
 `~/.claude/.credentials.json` is there (the file's being there, never what it holds), and Remote Control's
 service and path unit with `systemctl show`, which reads a unit and starts nothing. `just status` then says the login as
@@ -611,7 +611,7 @@ Remote Control's decision (§5.5): derived from what the VM holds, never from a 
    `GH_TOKEN`: each stays whatever the vault says. A device-flow login the role made leaves a marker
    of its own, `gh-device-login` (the digest of the token that sign-in stored), apart from this one so
    that its logout rules stay the vault token's: `just destroy`'s `release` entry point reads it to say
-   where that token is revoked ([§4.5](lifecycle.md#45-playbooksdestroyyml--confirm-release-delete)).
+   where that token is revoked ([§4.5](lifecycle.md#45-aw-destroy-confirm-save-release-delete)).
    It does not revoke it: GitHub ends every GitHub CLI sign-in of the account with it.
 4. **Make gh git's credential helper** with `gh auth setup-git --hostname github.com`, once:
    gh writes `credential.https://github.com.helper` twice, an empty entry that cuts any inherited
@@ -794,7 +794,7 @@ a client setting).
 
 ## 5.8 `tailscale` — join the VM to a tailnet
 
-Runs last in `configure.yml`, in a rescued block ([§4.4](lifecycle.md#44-playbooksconfigureyml)).
+Runs last in `configure.yml`, in a rescued block ([§4.4](lifecycle.md#44-a-vm-configured-layer-1-and-layer-2)).
 The design rests on facts established against Tailscale 1.104.1 - its source, a probe that never
 logged in, and a Headscale run on an internal Docker network - and recorded with their sources in the
 plan's research record.
@@ -933,7 +933,7 @@ plan's research record.
   delete the device, and record a clause in `tailscale_release_said` - whatever Tailscale the VM has,
   since the VM itself is going.
 - **Off** (`unmanaged.yml`), only with the installed marker - `configure.yml` runs the role at all, off, only
-  where its `stat` finds the marker ([§4.4](lifecycle.md#44-playbooksconfigureyml)) - says that the Tailscale
+  where its `stat` finds the marker ([§4.4](lifecycle.md#44-a-vm-configured-layer-1-and-layer-2)) - says that the Tailscale
   this project installed is left as it is, unmanaged, and changes nothing: no logout, no device deleted, no
   package or repository removed, not even its 1.x names moved. Choosing a VPN and removing one are separate:
   through 2.0, off logged the node out and removed what the role installed, and a `local.yml` that relied on

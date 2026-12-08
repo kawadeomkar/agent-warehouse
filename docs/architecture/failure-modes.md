@@ -11,7 +11,7 @@ second fails with `Unable to clone vm beta`. A clone that asks Proxmox for its V
 strategy every later task waits for every host's clone, so each VM's settings, start and boot waited
 for the last clone of the fleet (5 VMs with 10 s clones and 30 s boots, against the fake: 100 s,
 all five started at 68 s). So `provision.yml` gives each new VM of a fleet its own VMID in play 1
-(see [§4.2](lifecycle.md#42-playbooksprovisionyml--three-plays)), and the throttle is 0 for a clone that has
+(see [§4.2](lifecycle.md#42-a-vm-made-the-clone-its-record-its-start-and-its-host-key)), and the throttle is 0 for a clone that has
 one, and for a VM that exists and skips the clone, which would otherwise queue behind a running one.
 The same fleet then takes 57 s. `strategy: free` is not an alternative: it does not shorten the
 run, since the last VM still boots after every clone, and the throttle does not even hold under it,
@@ -52,7 +52,7 @@ once it is known to be the run's: `qm destroy <vmid>` on the host.
 
 ## `add_host` bypasses the play's host loop
 
-Covered in [§4.2](lifecycle.md#42-playbooksprovisionyml--three-plays).
+Covered in [§4.2](lifecycle.md#42-a-vm-made-the-clone-its-record-its-start-and-its-host-key).
 
 ## A 403 looks like a slow boot
 
@@ -134,7 +134,7 @@ An unanchored search for `agent-warehouse` also claims
 A VM's key is kept under its identity (`agent-warehouse-<SMBIOS UUID>`), never its address, so a lease handed to
 another VM, or a VM made again at an old VMID, meets no stale key: each VM's identity is new. A deleted VM's key
 is kept: no VM made later has its identity, so it only refuses one given it by hand or a backup restored without
-`--unique` ([§4.5](lifecycle.md#45-playbooksdestroyyml--confirm-release-delete)). What is left is a VM renamed in
+`--unique` ([§4.5](lifecycle.md#45-aw-destroy-confirm-save-release-delete)). What is left is a VM renamed in
 Proxmox, which its next boot gives new host keys (cloud-init takes it for a new instance): its session notes and
 `just status` say the `ssh-keygen -R agent-warehouse-<uuid> -f ~/.ssh/agent-warehouse.known_hosts` that clears it, and
 the carry-over's mark keeps the key this machine kept by address before 2.6 from coming back. Two runs at once from
@@ -181,7 +181,7 @@ that fails at any step deletes its VM under the build interlock, and a VM alread
 started under 30 minutes ago is another run's, so this run leaves it alone, and one of the same key means this run
 builds none; an older one was left by a run cut short, and the next deploy deletes it, whether golden templates are on
 or off. Two runs that start in the same second can both build: both are correct, selection takes the
-newest, and the other goes by age ([§4.14](lifecycle.md#414-playbooksgoldenyml--the-golden-template-new-vms-clone)).
+newest, and the other goes by age ([§4.14](lifecycle.md#414-the-golden-template-new-vms-clone)).
 
 ## A golden Proxmox will not delete
 

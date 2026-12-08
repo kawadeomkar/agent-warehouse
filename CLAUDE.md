@@ -159,7 +159,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   under either; only provisioning writes them under the new tag (`proxmox_vm_tags_1x`), so a reader
   that takes one prefix alone hands the key to a VM 1.x recorded.
 - **A golden template holds nothing of one VM's, and is never trusted.** Read
-  [§4.14](docs/architecture/lifecycle.md#414-playbooksgoldenyml--the-golden-template-new-vms-clone) and
+  [§4.14](docs/architecture/lifecycle.md#414-the-golden-template-new-vms-clone) and
   [§7.13](docs/architecture/custom-code.md#713-libclaude_vmgoldenpy--what-a-golden-template-is-built-from) first.
     - Configure runs every task on a VM cloned from one: nothing skips on an image's say-so, so a mistake in an image
       can leave a VM less ready, never wrong.
@@ -269,7 +269,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       would share the file.
 - **The sign-in plays prompt one VM at a time, and a failed sign-in never ends a deploy.** Read
   [Failures under `serial: 1`](docs/architecture/roles.md#failures-under-serial-1) and
-  [§4.11](docs/architecture/lifecycle.md#411-playbooksloginyml) first.
+  [§4.11](docs/architecture/lifecycle.md#411-aw-login-the-sign-in-queue) first.
     - They run `serial: 1` whenever they can prompt (names given, or `just deploy`) and all at once for a bare
       report, and the flows' one-VM guards read `ansible_play_batch` - `ansible_play_hosts` ignores serial.
     - Under serial a failed VM is a whole batch failed, which ends the run, so the plays rescue a failure, say
@@ -390,7 +390,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       [§16.9](docs/architecture/engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)).
 - **The project writes exactly four things outside the repo on the controller, and has VS Code's own CLI
   write a fifth, and Claude Code's own CLI a sixth.** Read [On the controller](docs/architecture/security-model.md#on-the-controller) and
-  [§4.8](docs/architecture/lifecycle.md#48-playbooksssh_configyml-and-playbookstasksssh_configyml) first.
+  [§4.8](docs/architecture/lifecycle.md#48-the-ssh-aliases-and-the-known-hosts-file) first.
     - `playbooks/vars/controller_writes.yml` is the one list of them, with the editor's own records of the windows it
       opens and what the tools keep for themselves: every VM's session notes show it and the security model renders
       it. `tests/unit/test_controller_writes.py` finds each row's write where it is made, and fails on a place its
@@ -416,7 +416,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       (`tests/unit/test_aw_hostkeys.py`, [§16.6](docs/architecture/engine/6-ssh.md#166-ssh--the-runner-over-openssh)).
 - **Where this machine reaches the Proxmox host but not its VMs' network, every connection to a VM goes through the
   host's sshd, and never falls back to dialling the VM.** Read
-  [§4.15](docs/architecture/lifecycle.md#415-playbookstasksvm_routeyml--through-the-proxmox-host) and
+  [§4.15](docs/architecture/lifecycle.md#415-through-the-proxmox-host-the-route) and
   [§7.17](docs/architecture/custom-code.md#717-libclaude_vmroutepy--how-this-machine-reaches-a-hosts-vms) first.
     - `vm_ssh_route` is read from a `local.yml` alone, never a hosts file, never inherited by another host, and refused
       to the MCP server's `settings_set`. The hop is the hypervisor, an account on it at most (`vm_ssh_jump`), every
@@ -438,7 +438,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
 - **`just code` writes in one directory of its own on the VM, the session copies, the rest of Claude Code it
   carries, the repository sync and one fast-forward aside, and never answers VS Code's, Zed's or Claude Code's security
   questions.** Read
-  [§4.9](docs/architecture/lifecycle.md#49-playbookscodeyml),
+  [§4.9](docs/architecture/lifecycle.md#49-aw-code-one-vms-window-with-the-sessions-and-the-repository),
   [§7.6](docs/architecture/custom-code.md#76-filter_pluginssessionspy-and-playbookslibrary--the-session-handoff)
   and [In the editor](docs/architecture/security-model.md#in-the-editor) first.
     - It writes in `<projects>/.agent-warehouse/`, beside the repositories and never in one: a directory inside
@@ -555,7 +555,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
     - A sync never fails a deploy: what it cannot carry is left and said - a failed rsync with its last words, a write
       the VM refuses - never a traceback, and the window opens.
 - **`just destroy` saves what of a VM's Claude Code sessions exists only there before releasing it.** Read
-  [§4.5](docs/architecture/lifecycle.md#45-playbooksdestroyyml--confirm-release-delete) first.
+  [§4.5](docs/architecture/lifecycle.md#45-aw-destroy-confirm-save-release-delete) first.
     - `tasks/session_save.yml` (`destroy_save_sessions`, on by default) keeps each session with a message that is
       not a copy still as written, and every auto memory folder.
     - Nothing the VM sends is trusted: a folder or ID not named as Claude Code names them is left out, and
@@ -674,8 +674,8 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       environment.
     - A declared refusal (destroy's unconfirmed deletion) is said as the person's answer, never as a failure.
 - **`just init` writes only what is still a placeholder, only at a terminal or as given, and the vault only
-  encrypted.** Read [§4.12](docs/architecture/lifecycle.md#412-playbooksinit_settingsyml) and
-  [§4.13](docs/architecture/lifecycle.md#413-playbooksinit_checkyml) first.
+  encrypted.** Read [§4.12](docs/architecture/lifecycle.md#412-aw-init-the-fleet-and-what-it-makes-on-the-host) and
+  [§4.13](docs/architecture/lifecycle.md#413-aw-init---check-and-the-apis-certificate) first.
     - `playbooks/init_settings.yml` runs with its own inventory, `playbooks/inventory/init.yml` (never in
       `playbooks/` itself, where the syntax check and ansible-lint take it for a playbook), and asks through
       `tasks/init_ask.yml` only while a value is the example's or unset; an answer is held to its kind by
@@ -727,7 +727,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       Proxmox host a local stand-in or a refusing `ssh`, never a real one (`tests/unit/test_init_check.py`), and
       the host's certificates as files of its own (`init_trust_paths`), the step off but where a test gives them.
 - **`just init`'s offer to make the API token is the one change the project makes on Proxmox outside its
-  template and VMs, and only on a `y`.** Read [§4.12](docs/architecture/lifecycle.md#412-playbooksinit_settingsyml)
+  template and VMs, and only on a `y`.** Read [§4.12](docs/architecture/lifecycle.md#412-aw-init-the-fleet-and-what-it-makes-on-the-host)
   and [Proxmox access](docs/getting-started/proxmox-access.md#letting-aw-init-set-it-up) first.
     - `tasks/init_access.yml` runs `tools/proxmox-access.sh` on the first `proxmox` host over root SSH as
       `/bin/sh -s` with the script on stdin, never a copy left there; `--list` and `--dry-run` change nothing,
@@ -746,7 +746,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       has a refusing `ssh` first on PATH, and the offer's a local stand-in host (`test_init_settings.py` holds
       both).
 - **`just status` is read-only information, and must never change anything.** Read
-  [§4.6](docs/architecture/lifecycle.md#46-toolsstatus--read-only-drawn-live) and
+  [§4.6](docs/architecture/lifecycle.md#46-aw-status-read-only-drawn-live) and
   [§7.7](docs/architecture/custom-code.md#77-libclaude_vmstatus-and-toolsstatus--just-status)
   first.
     - Not the VMs (reads over SSH only: no sign-in, no start or stop, no install, never `claude` itself until a
@@ -961,18 +961,18 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   copy inside a role publishes only the first VM of a fleet. `provision.yml`'s third play loops `add_host` from
   localhost over the facts the role left, and publishes only a VM whose `proxmox_vm_address` is non-empty. Do
   not move it back into `proxmox_vm`
-  ([§4.2](docs/architecture/lifecycle.md#42-playbooksprovisionyml--three-plays)).
+  ([§4.2](docs/architecture/lifecycle.md#42-a-vm-made-the-clone-its-record-its-start-and-its-host-key)).
 - **No VM may be named after a host of the inventory** (`claude_vm_inventory_hosts`: `localhost`, and the
   Proxmox host, `pve` in `hosts.yml.example`): `add_host` merges a VM into the host of its name, and a VM named
   `pve` once had `just status` send the API token to the address its own agent reported. `tasks/vm_names.yml`
   refuses such a name given before Proxmox is asked anything; fleet-wide, `vms_not_named` leaves such a VM out
   of discovery and the aliases, said, and `just status` shows it from the listing alone.
-  `tests/unit/test_vm_names.py` runs both against the fake ([§4.3](docs/architecture/lifecycle.md#43-playbooksdiscoveryml)).
+  `tests/unit/test_vm_names.py` runs both against the fake ([§4.3](docs/architecture/lifecycle.md#43-the-fleet-read-back-the-pool-and-the-records)).
 - **`provision.yml` is three plays on purpose**: placeholder hosts, the role across them so the multi-minute
   agent waits fan out over `forks`, then the publish. A loop over `include_role` would serialise the waiting
-  ([§4.2](docs/architecture/lifecycle.md#42-playbooksprovisionyml--three-plays)).
+  ([§4.2](docs/architecture/lifecycle.md#42-a-vm-made-the-clone-its-record-its-start-and-its-host-key)).
 - **`destroy.yml` has the same shape**
-  ([§4.5](docs/architecture/lifecycle.md#45-playbooksdestroyyml--confirm-release-delete)). Before anything
+  ([§4.5](docs/architecture/lifecycle.md#45-aw-destroy-confirm-save-release-delete)). Before anything
   starts it refuses a name two VMs carry, since the release finds a VM by name. It starts a stopped VM only for a
   release or a save (`claude_vm_reaching`), asks the VMs it started for their address whatever the listing says
   (`claude_vm_just_started`), and stops such a VM again when the run fails before deleting it or its deletion
@@ -988,11 +988,11 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   may join under the VM's own (`tailscale_sibling_labels`). The pre-check honours
   `proxmox_vm_allow_untagged_delete` but never admits a template, and deletion runs in parallel: `absent.yml`
   writes nothing here, its VM's host key kept under its identity
-  ([§4.8](docs/architecture/lifecycle.md#48-playbooksssh_configyml-and-playbookstasksssh_configyml)).
+  ([§4.8](docs/architecture/lifecycle.md#48-the-ssh-aliases-and-the-known-hosts-file)).
 - **`deploy.yml` configures only what provisioning published** (`claude_vm_discovery: false`): discovery without
   `vm_name` means every tagged VM, and provisioning without it the one default VM. `just deploy --only configure`,
   `--check` and `--only ssh-config`, `just status` and `just login` stay fleet-wide without names
-  ([§4.7](docs/architecture/lifecycle.md#47-deployyml)).
+  ([§4.7](docs/architecture/lifecycle.md#47-aw-deploy-the-whole-chain)).
 - **A stopped VM is left stopped, and not waited on**: started only with `proxmox_vm_start_existing`;
   `present.yml` sets `proxmox_vm_stopped` from the lookup's `status` and skips the agent wait, which Proxmox's
   500 for a stopped VM would stretch to its whole budget
@@ -1035,7 +1035,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   the build steps changes what a template is, or the templates already built never get it.
   `tests/molecule/fake_pve_api.py`'s template is one this version builds, which `test_filters.py` holds, or every
   scenario's deploy would try to rebuild it
-  ([§4.1](docs/architecture/lifecycle.md#41-playbookstemplateyml--built-and-rebuilt-when-it-differs)).
+  ([§4.1](docs/architecture/lifecycle.md#41-the-base-template-built-and-rebuilt-when-it-differs)).
 - **Assert what sshd will apply to the editor's connection, not the file we wrote**: `roles/vscode_server` reads
   `sshd -T -C user=<vm_user>,addr=...`, since plain `sshd -T` skips `Match` blocks; nothing is restarted before
   the check, so do not add a `flush_handlers` back. Keep each drop-in with its owner: `10-` is `common`'s
@@ -1050,7 +1050,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   the rule ([§5.3](docs/architecture/roles.md#53-common--os-baseline)).
 - **The alias play reads a fact the configure play set last**: `claude_vm_workspace`, from a `getent` of
   `vm_user` tagged `always`, so a host that failed a role never gets an alias, and the workspace is the VM
-  user's real home ([§4.4](docs/architecture/lifecycle.md#44-playbooksconfigureyml)).
+  user's real home ([§4.4](docs/architecture/lifecycle.md#44-a-vm-configured-layer-1-and-layer-2)).
 - **NEXT STEPS is recorded by each report, never read off the output.** Each report is followed straight away by
   a `set_stats` record under its owner's `*_next` stat, `{vm: {matter: line}}`, made from the facts its message
   is built from: the line while something is left, `''` once nothing is. `callback_plugins/agent_warehouse.py`
@@ -1073,7 +1073,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   `proxmox_nic` for each VM's address (`playbooks/tasks/vm_addresses.yml`), and the `proxmox_access_denied`
   filter for "the token was refused" - which anchors 401/403 to proxmoxer's status position, because Proxmox
   names the VM in the error text and `VM 4013 is not running` otherwise reads as a 401
-  ([§4.3](docs/architecture/lifecycle.md#43-playbooksdiscoveryml)).
+  ([§4.3](docs/architecture/lifecycle.md#43-the-fleet-read-back-the-pool-and-the-records)).
 
 ## Things that have bitten this repo
 

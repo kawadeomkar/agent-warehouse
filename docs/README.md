@@ -61,8 +61,9 @@ Where things are in the repository is the [file map](architecture/file-map.md).
 
 ## Architecture
 
-[How it is built, and why](architecture/README.md): the identity model, the variable layers, convergence,
-failure modes, the security model and the tests. Read it before changing behaviour. The engine, part by part, is
+[How it is built, and why](architecture/README.md): the identity model, each verb's workflow, the variable layers,
+convergence, failure modes, the security model and the tests. Read it before changing behaviour. The engine, part by
+part, is
 [its own section](architecture/engine.md).
 
 ## Development

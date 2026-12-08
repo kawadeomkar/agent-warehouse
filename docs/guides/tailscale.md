@@ -200,4 +200,4 @@ so otherwise - or the new VM joins as `alpha-1`; a configure that finds the name
   [Secrets: Tailscale](../reference/settings.md#secrets-in-the-vault)
 - Role: [`tailscale`](../reference/roles/tailscale.md)
 - How it works: [§5.8](../architecture/roles.md#58-tailscale--join-the-vm-to-a-tailnet), and the sign-in
-  playbook in [§4.10](../architecture/lifecycle.md#410-playbookstailscale_loginyml)
+  playbook in [§4.10](../architecture/lifecycle.md#410-tailscale-the-join-and-the-web-login)

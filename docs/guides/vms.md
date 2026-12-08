@@ -283,6 +283,6 @@ aw deploy beta --only configure     # in another, side by side
 ## See also
 
 - Settings: [VMs](../reference/settings.md#proxmox_vm) and [the template](../reference/settings.md#proxmox_template)
-- How it works: the record, the pool and each verb's run in
+- How it works: the identity model in [§3](../architecture/README.md#3-the-identity-model); the record, the pool and each verb's run in
   [§16.4](../architecture/engine/4-engine.md#164-engine--the-workflows-one-module-a-verb), the locks and a detached run
   in [§16.8](../architecture/engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)

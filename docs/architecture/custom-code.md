@@ -64,7 +64,7 @@ of `hosts` (`claude_vm_inventory_names`: the inventory's hosts, their `ansible_h
 a dot (it could be a host's own name, `github.com`) in a name that is not one of `chosen`
 (`claude_vm_names_chosen`, the names the person gave). The managed file is included ahead of the user's own
 config, so such an alias would take this machine's own connections to that host
-([§4.8](lifecycle.md#48-playbooksssh_configyml-and-playbookstasksssh_configyml)).
+([§4.8](lifecycle.md#48-the-ssh-aliases-and-the-known-hosts-file)).
 **`ssh_alias_refusals(vms, hosts, chosen)`** is the same over a list, each refused VM as `{name, why,
 unnamed}`, `unnamed` where only the dot stops it: what a fleet-wide refresh leaves out and says.
 **`ssh_hostname(vm, domain)`** — where a VM's alias points, its `HostName`: `<name>.<domain>` where the network
@@ -99,14 +99,14 @@ and port, local address and port), or the loopback address where there is none (
 `common` and `vscode_server` both ask sshd with it ([§5.7](roles.md#57-vscode_server--what-an-editors-remote-server-needs-on-the-host)).
 **`vms_not_named(vms, names)`** — the listing without the VMs named one of `names`, in order, a VM
 without a name kept: how discovery and the alias refresh leave out a VM named after a host of the
-inventory, which `add_host` would merge into it ([§4.3](lifecycle.md#43-playbooksdiscoveryml)).
+inventory, which `add_host` would merge into it ([§4.3](lifecycle.md#43-the-fleet-read-back-the-pool-and-the-records)).
 **`built_template(vms, name)`** — the built template named `name` in a listing, or `{}`: the first qemu VM
 of that name whose `template` is set, never a VM that merely shares the name, nor a container's template.
 How `just deploy` decides whether to build one and reads its node and config, how `just init` checks for
 one, and which one `just status` reads and reports. **`duplicate_names(vms)`** — the names more than one VM
 of a listing carries, sorted as Jinja's `sort` sorts them, a VM without a name none of them: Proxmox lets
 two VMs share a name, so discovery and the alias refresh refuse such a name among the tagged VMs, and
-destroy one it was given ([§4.5](lifecycle.md#45-playbooksdestroyyml--confirm-release-delete)).
+destroy one it was given ([§4.5](lifecycle.md#45-aw-destroy-confirm-save-release-delete)).
 **`proxmox_tags(tags)`** — a VM's tags as a list of whole tags, each trimmed, an empty one left out, their
 case as given: split on `;`, as Proxmox joins them on the wire, or `,`, as `proxmox_kvm` sends them and
 some versions echo them back ([§3](README.md#3-the-identity-model)). The one parser of them:
@@ -120,7 +120,7 @@ send, from its config as Proxmox reads it and the settings the role works out (`
 disk only when smaller, compared in bytes, since Proxmox stores 1024G as 1T and cannot shrink a disk),
 and `cloud_init`, the names of the cloud-init settings that differ (user, SSH keys, network, DNS). A
 config not read has none. `just status` says each as a thing to do, with the `proxmox_vm_force_update`
-run that sends them and what else it does ([§4.6](lifecycle.md#46-toolsstatus--read-only-drawn-live)).
+run that sends them and what else it does ([§4.6](lifecycle.md#46-aw-status-read-only-drawn-live)).
 
 Covered by the unit tests in `tests/unit/test_filters.py`, and `proxmox_vm_drift` by
 `tests/unit/test_status.py`.
@@ -471,8 +471,8 @@ only records, names it - so nothing a test pins is drawn.
 ## 7.6 `filter_plugins/sessions.py` and `playbooks/library/` — the session handoff
 
 What `just code` carries of this machine's Claude Code sessions to a VM
-([§4.9](lifecycle.md#49-playbookscodeyml), **The session handoff**), and what `just destroy` brings
-back of a VM's own before deleting it ([§4.5](lifecycle.md#45-playbooksdestroyyml--confirm-release-delete)).
+([§4.9](lifecycle.md#49-aw-code-one-vms-window-with-the-sessions-and-the-repository), **The session handoff**), and what `just destroy` brings
+back of a VM's own before deleting it ([§4.5](lifecycle.md#45-aw-destroy-confirm-save-release-delete)).
 The filters'
 code is `lib/claude_vm/sessions.py`'s (§7.10), and a refusal is a `ValueError`.
 Four modules, each in `playbooks/library/` beside the playbook that runs them, read and write the
@@ -731,7 +731,7 @@ Proxmox GETs (`Proxmox`, eight at a time, each result in the shape a `uri` task 
 and the order of it all - through the Proxmox host, the route settled before the probes, the hop's login by the first
 VM that takes it, each VM's line asked of its ssh before its probe, and the hop's words after them for a VM that did
 not answer (`settle_route`, `hop_login`, `through`, `held_to_route`, `recheck`;
-[§4.6](lifecycle.md#46-toolsstatus--read-only-drawn-live)). The login's line, which a pool thread writes into the
+[§4.6](lifecycle.md#46-aw-status-read-only-drawn-live)). The login's line, which a pool thread writes into the
 settings, may land after the fleet first does: the fleet is landed again on the main thread once the probes are
 joined. A VM's options that cannot be split into words are its own line, never the run's end, and a Ctrl-C ends every
 probe (`reach.end_all`) and every ssh of the hop's (`route.end_all`) before the run ends at once. Nothing that starts
@@ -747,7 +747,7 @@ standard output and the report to the log, without even `tools/run-logged`'s lin
 since whatever reads the report reads standard error for what the run warned of.
 
 **`status/settings.py`** — the settings, asked of Ansible in this process (its `VariableManager` and templar, as
-`tools/settings` asks them), or from the snapshot [§4.6](lifecycle.md#46-toolsstatus--read-only-drawn-live) describes: nothing of Ansible's precedence is written again.
+`tools/settings` asks them), or from the snapshot [§4.6](lifecycle.md#46-aw-status-read-only-drawn-live) describes: nothing of Ansible's precedence is written again.
 What is the same for every VM is rendered once for a placeholder host, whose name is replaced in what comes back; a
 VM with a file in `inventory/host_vars/` is rendered as itself.
 
@@ -1540,7 +1540,7 @@ host. `hosts/current` names the current host; `hosts/` is git-ignored and refuse
   a refusal said as data. It is a preview, not a reservation: a front end that shows a host for a person to confirm
   passes it to the run as `--host`. `--remove` deletes a host's folder after
   its name is typed at a terminal - never the current host's or the first's, and never its VMs.
-- **`just init --host <name>`** sets one up (`tools/check host init`, [§4.12](lifecycle.md#412-playbooksinit_settingsyml)),
+- **`just init --host <name>`** sets one up (`tools/check host init`, [§4.12](lifecycle.md#412-aw-init-the-fleet-and-what-it-makes-on-the-host)),
   and `just init` alone works on the current host, as every command does. For a host in `hosts/`, a value for the
   shared files (`--github-user`, `--tailscale`) is refused, and so is an exported token secret, which the first
   deploy's guide exports for the first host: `--token-secret-file` gives a host's own. Nor is one set up while the
@@ -1548,7 +1548,7 @@ host. `hosts/current` names the current host; `hosts/` is git-ignored and refuse
   --host`** and **`just settings`** reach a host leniently (`--lenient`): one that lacks a setting it sets for itself,
   since they are how that is put right.
 - **`just status`** reads every host at once, a child process each, drawn as one report
-  ([§4.6](lifecycle.md#46-toolsstatus--read-only-drawn-live)); with `--host`, one host. It reads a host in `hosts/`
+  ([§4.6](lifecycle.md#46-aw-status-read-only-drawn-live)); with `--host`, one host. It reads a host in `hosts/`
   through its sources as `-i`, so that its files key the settings kept, every vault loaded (`--vault-file` each), and
   the other hosts handed to it as to every run (`--host-extra`, kept with the settings, unlike `-e`), and keeps each
   host's settings in a folder of its own, `.cache/status/<host>/`; the token's vault name is kept with the snapshot.
@@ -1610,7 +1610,7 @@ stand-in for the download server over TLS.
 ## 7.16 `lib/claude_vm/trust.py` — the certificate the Proxmox API is checked against
 
 `just init` keeps the certificate that makes the API's verify, before the token is sent anywhere
-(`playbooks/init_check.yml`, [§4.13](lifecycle.md#413-playbooksinit_checkyml)), and every request reads it after
+(`playbooks/init_check.yml`, [§4.13](lifecycle.md#413-aw-init---check-and-the-apis-certificate)), and every request reads it after
 (`proxmox_api_validate` and `proxmox_api_ca_path` in the inventory defaults). Which certificate that is depends on
 the host, so it is tried, never assumed: every Python the project runs on (3.13 or later) verifies with
 `VERIFY_X509_STRICT`, which refuses a CA without `keyUsage` - every Proxmox VE 8 host's, and every 9 host's made before
@@ -1735,7 +1735,7 @@ that takes, and runs nothing of Ansible's.
   of the lines sftp and scp are given, which Ansible ends with extra args of their own; an ssh that cannot be asked
   with `-G` at all is named as the program, never met with advice about a jump; a failure of any is the result's, in
   words, never an exception. `tasks/vm_route.yml` and `tasks/vm_route_held.yml` are where the runs reach it
-  ([§4.15](lifecycle.md#415-playbookstasksvm_routeyml--through-the-proxmox-host)). `vm_route_vms` says which VMs about
+  ([§4.15](lifecycle.md#415-through-the-proxmox-host-the-route)). `vm_route_vms` says which VMs about
   to be published go through the hop and which bring a jump, and `route_said`, `login_said`, `forward_said`,
   `unheld_said`, `vm_unanswered`, `vm_kept_said` and `vm_gone_said` put each into words, what ssh said through
   `one_line`, its last lines and never a banner. `vm_kept_said` is `just destroy`'s rule too: a VM unreachable through
@@ -1750,7 +1750,7 @@ files and the publishers by `tests/unit/test_vm_route.py`.
 ## 7.18 `lib/claude_vm/repo_sync.py` and `git_sync_info` — the repository sync
 
 `just deploy` and `just code`, given `--project` and started from a checkout of the same repository, carry it to the
-VM's checkout of it ([§4.9](lifecycle.md#49-playbookscodeyml)). Who decides what:
+VM's checkout of it ([§4.9](lifecycle.md#49-aw-code-one-vms-window-with-the-sessions-and-the-repository)). Who decides what:
 
 | Decided | By | Why there |
 |---|---|---|
