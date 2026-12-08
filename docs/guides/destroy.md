@@ -15,7 +15,8 @@ configuration no longer lists included.
 ## The question
 
 Before anything is changed, a CONFIRM DELETION block names the VMs, their disks, and the host where the fleet has more
-than one, and asks you to type `yes`; anything else, an empty answer included, deletes nothing. With `destroy_confirm:
+than one, and asks you to type `yes`; `yes` or `true`, in capitals or not, deletes, and anything else, an empty answer included,
+deletes nothing. With `destroy_confirm:
 names` (`aw settings destroy_confirm --value names`), the stricter choice, you type the names of the VMs it deletes in
 place of `yes`.
 
