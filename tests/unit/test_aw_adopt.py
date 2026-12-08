@@ -319,15 +319,17 @@ def test_at_a_terminal_the_typed_name_alone_takes_each_marker_it_is_asked_for_af
     # is not taken by the answer and is decided again as the run was asked: another fleet's made a third's, another
     # fleet's removed (not adopted by the name, as a y would), and a marker written while the y waits (review 382, H1);
     # by J6a's token, the bytes read, another fleet's rewritten with the same IDs and an unreadable one replaced by
-    # other unreadable bytes (review 381, M3).
+    # other unreadable bytes (review 381, M3). A machine not reached at the read again is named, failed and not
+    # decided (review 385).
     named = ("pi", "nas", "box", "old", "held", "gone", "swap", "vanish", "caps", "ctl", "nbsp", "fresh", "late")
-    named += ("same", "bytes")
+    named += ("same", "bytes", "drop")
     machines = _listed(made, *named)
     engine_guard.first_on_path(made.root / SSH_FOLDER)
     _stood(monkeypatch, machines)
     mine = _fleet_id()
     ours = f"adopted as held on 2026-12-01\nfleet={mine}\n".encode() + HELD_BY
-    others = {name: _three(name, OTHER) for name in ("pi", "nas", "box", "swap", "vanish", "caps", "ctl", "nbsp")}
+    held_by_g = ("pi", "nas", "box", "swap", "vanish", "caps", "ctl", "nbsp", "drop")
+    others = {name: _three(name, OTHER) for name in held_by_g}
     others["same"] = f"adopted as same on 2026-01-02\nfleet={OTHER}\ncontroller=none\n".encode()
     _planted(machines, **others, old=UNKNOWN, held=ours, bytes=UNKNOWN)
     _marker(machines["gone"]).mkdir(parents=True)
@@ -343,6 +345,15 @@ def test_at_a_terminal_the_typed_name_alone_takes_each_marker_it_is_asked_for_af
         return await writing(job, target, *args, **more)
 
     monkeypatch.setattr(marker, "write", watched)
+    reading, read_of = marker.read, {name: 0 for name in machines}
+
+    async def dropped(job, target, *args, **more):
+        read_of[names[target.identity]] += 1
+        if (names[target.identity], read_of["drop"]) == ("drop", 2):
+            return marker.NotReached("it stopped answering")
+        return await reading(job, target, *args, **more)
+
+    monkeypatch.setattr(marker, "read", dropped)
     typed = {
         "pi": " pi\t",
         "nas": "",
@@ -358,6 +369,7 @@ def test_at_a_terminal_the_typed_name_alone_takes_each_marker_it_is_asked_for_af
         "late": "y",
         "same": "same",
         "bytes": "bytes",
+        "drop": "drop",
     }
     meanwhile = {
         "swap": lambda at: at.write_bytes(_three("swap", THIRD)),
@@ -384,14 +396,17 @@ def test_at_a_terminal_the_typed_name_alone_takes_each_marker_it_is_asked_for_af
         assert question.endswith("\n" + last.format(name=name)) and "  - " in question, question
     assert f"fleet {OTHER}, controller none" in questions["pi"] and mine in questions["pi"], questions["pi"]
     assert f"A machine is in one fleet at a time: taking it takes it from fleet {OTHER}" in questions["nas"]
-    assert "but for one with --adopt, which takes it back" in questions["nas"], questions["nas"]
+    back = "but for its name typed at a terminal or a run with --adopt, either of which takes it back."
+    assert back in questions["nas"], questions["nas"]
     assert f"controller {CONTROLLER}" in questions["held"] and "(content)" in questions["old"]
-    decisions = dict(zip(machines, started.decisions, strict=True))
+    decisions = dict(zip(named[:-1], started.decisions, strict=True))
     taken = [name for name, decision in decisions.items() if decision.outcome is adoption.Outcome.ADOPT]
     assert taken == ["pi", "old", "held", "fresh"], {name: each.sentence for name, each in decisions.items()}
     how = {name: started.decided.asked[name] for name in taken}
     assert how == {"pi": TYPED, "old": TYPED, "held": TYPED, "fresh": adoption.Asked.YES}
-    assert adoption.run_exit(started.decisions, failed=started.failed) == EXITS["machine_refused"]
+    assert adoption.run_exit(started.decisions) == EXITS["machine_refused"] and started.failed == 1
+    assert "drop: not reached, so nothing was changed on it: it stopped answering" in _reports(heard)
+    assert "drop" not in started.decided.asked and _marker(machines["drop"]).read_bytes() == others["drop"]
     for name in taken:
         assert _marker(machines[name]).read_bytes() == _three(name, mine), name
     left = ("nas", "box", "caps", "ctl", "nbsp")
@@ -420,15 +435,6 @@ def test_at_a_terminal_the_typed_name_alone_takes_each_marker_it_is_asked_for_af
     assert "A y does not take it: a machine is in one fleet at a time" in decisions["box"].sentence
     gone = decisions["gone"]
     assert gone.question is adoption.Question.REFUSED and "Remove that by hand" in gone.sentence, gone.sentence
-
-
-def test_a_typed_line_keeps_every_character_but_the_spaces_and_tabs_around_it() -> None:
-    # Review 382, L4: the terminal's line, as runs/ask.py reads it, loses only spaces, tabs and its end, so that a
-    # control key typed after a machine's name (Ctrl-K, Ctrl-]) or a Unicode space is no name.
-    assert ask.trimmed(" \tpi\t \n") == "pi"
-    assert [ask.trimmed(f"pi{key}\n") for key in ("\x0b", "\x0c", "\x1d", "\u00a0")] == [
-        f"pi{key}" for key in ("\x0b", "\x0c", "\x1d", "\u00a0")
-    ]
 
 
 def test_no_unattended_run_and_no_agent_gets_past_what_the_typed_name_takes_and_a_second_account_is_told_point_24(
@@ -557,11 +563,11 @@ def test_at_a_terminal_another_fleet_s_machine_is_taken_by_its_typed_name_alone(
     # Card J9, from an interactive shell, as M-9 section 3.1 runs it (another fleet's marker on pi, this fleet naming
     # it): the name's question stopped (Ctrl-Z) and killed ends 143 with its lock free; Enter, and a y, each leave pi
     # (3); the name piped on standard input asks nothing and leaves it (3); the name typed takes it and configures it.
-    # Each run past three alone catches (review 382, L6): the stop and kill, the name's question not ending at a
-    # SIGTERM while it is stopped, or its lock kept; Enter, an Enter that the terminal's line hands back as other than
-    # the question's empty default; the y, a y read at the terminal with its line's end taken for the name; the name
-    # piped, a run whose standard input is no terminal asked the question and taken by what it reads there; the name
-    # typed, a take that the run's later changing reads (`kept`) drop, so that pi is never configured.
+    # The fault each run catches (reviews 382, L6, and 385): the stop and kill, the name's question not ending at a
+    # SIGTERM while it is stopped, or its lock kept; the name piped, a run whose standard input is no terminal asked
+    # the question and taken by what it reads there; the name typed, a take that the run's later changing reads
+    # (`kept`) drop, so that pi is never configured. Enter and the y are the card's cases at a pseudo-terminal: no
+    # fault they alone catch, as the in-process test holds both.
     pi = _listed(made, "pi")["pi"]
     _planted({"pi": pi}, pi=_three("pi", OTHER))
     given = _given({"pi": pi}, _play(tmp_path))

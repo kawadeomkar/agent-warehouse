@@ -85,7 +85,8 @@ TAKE = (
 )
 TAKES = {
     adoption.State.OTHER: "A machine is in one fleet at a time: taking it takes it from fleet {fleet}, whose runs"
-    " refuse {name} from then on, but for one with --adopt, which takes it back.",
+    " refuse {name} from then on, but for its name typed at a terminal or a run with --adopt, either of which takes it"
+    " back.",
     adoption.State.CONTROLLER: "Taking it takes it from that control VM, which refuses {name} from then on.",
     adoption.State.UNREADABLE: "Taking it replaces what stands at its marker's name.",
 }

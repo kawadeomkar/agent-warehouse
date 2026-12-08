@@ -721,7 +721,7 @@ the VMs' password; a write that fails is named, the machine said not taken, and 
 (`Decided`: the fleet, each marker as read, how each was asked) goes with the run, and every later changing read keeps
 only what it changes or adopts (`adoption.kept`, which keeps every VM): the decision is made once, at the start, so a
 take by another fleet while the run configures does not stop it, and two fleets that write one machine's marker between
-one's read again and its write leave the last write.
+one's last read of the marker (at the start, or again at an answer) and its write leave the last write.
 For a listed machine the template and the provision say it has nothing to create, and its configure is G4's and G9's
 under its profile, as its own account, with its own settings (`machines/<name>` among them) and the VMs' password for
 sudo: no record, no claim, no Proxmox (`Configuring._machine`). Its sign-ins, its Tailscale and its alias are cards
