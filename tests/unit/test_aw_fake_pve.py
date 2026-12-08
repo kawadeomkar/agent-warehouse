@@ -92,7 +92,8 @@ def _call(base: str, method: str, endpoint: str, auth: tuple[str, str] = TODAYS,
         with urllib.request.urlopen(request, timeout=10, context=unverified) as answer:
             return answer.status, json.loads(answer.read() or b"{}").get("data")
     except urllib.error.HTTPError as refused:
-        return refused.code, refused.reason
+        with refused:
+            return refused.code, refused.reason
 
 
 def _ok(base: str, method: str, endpoint: str, auth: tuple[str, str] = TODAYS, **params) -> object:
