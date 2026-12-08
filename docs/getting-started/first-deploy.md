@@ -87,8 +87,8 @@ person may edit the settings files by hand:
 the file it is kept in, is in the [settings reference](../reference/settings.md); `aw settings` shows the value each
 has now and where it was set, and `aw settings <name> --value <value>` sets one in its file.
 
-**The vault's key.** The vault is one file, encrypted whole with a random age key, which `aw init` makes once its
-checks pass: a file at mode 0600 that holds the key alone, never in `fleet/`, which you copy and may publish, nor in
+**The vault's key.** The vault is one file, encrypted whole with a random age key, which the first `aw init` that
+holds the token's secret writes, before its checks, and keeps when they fail: a file at mode 0600 that holds the key alone, never in `fleet/`, which you copy and may publish, nor in
 the state folder, which a cleanup may remove. In a checkout it is `.aw/vault-key`; for an installed program, in its
 data folder, `~/.local/share/agent-warehouse/vault-key`, beside its home in `~/.config/agent-warehouse/` and its
 state in `~/.local/state/agent-warehouse/`. A run finds the key, in this order:
@@ -160,7 +160,8 @@ is to be denied, never answered "Always Allow". Over SSH the login keychain is l
 stores it, and the command is `[secret-tool, lookup, service, agent-warehouse-vault]`.
 
 The command is asked before the key file, and a command that fails is a refusal, with nothing after it tried. See
-that it opens the vault with the key file moved aside, and only then delete the file:
+that it opens the vault with the key file moved aside, and only then delete the file, once you keep the backup of
+the key that [What to back up](#the-fleets-files-and-where-they-are) asks for: the keychain is not one.
 
 ```bash
 mv .aw/vault-key .aw/vault-key.aside
@@ -254,6 +255,6 @@ when you cancelled it. The usual snags on a first run:
 | `aw deploy --only template` cannot refresh the package lists | An enterprise repository enabled on the host without a subscription: [Package repositories](requirements.md#package-repositories) |
 | The token is refused (401 or 403) | The token's user and ID in the host's `host.yml`, its secret (`aw vault token`), and the role's privileges (`aw init --check`): [The API token](proxmox-access.md#the-api-token) |
 | A VM never reports an address | The role's guest-agent privilege, `VM.GuestAgent.Audit`: [The guest agent's privilege](proxmox-access.md#the-guest-agents-privilege) |
-| A VM is created but its label is refused | Datacenter → Options → User Tag Access: [User Tag Access](proxmox-access.md#user-tag-access) |
+| A VM is created but its label is refused | Datacenter → Options → User Tag Access, allowed before the first deploy; a VM made meanwhile is finished by the next `aw deploy` but carries no label until you add it in Proxmox: [User Tag Access](proxmox-access.md#user-tag-access) |
 | The clone fails, or the disk cannot be created | `proxmox_storage` (an install on ZFS has `local-zfs`, not `local-lvm`) and `proxmox_node`, which must be the node that holds the template: [Requirements](requirements.md#storage) |
 | A sign-in fails | The run names the command that retries it - `aw login` with the VM's name and `--only` the sign-in - and the rest of the deploy goes on |

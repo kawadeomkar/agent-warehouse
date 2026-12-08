@@ -64,8 +64,8 @@ Proxmox:
 - **The pool does not overlap the static addresses** you gave the Proxmox node(s) at install time.
 
 On your computer's side, a run works on up to `run_forks` VMs at a time - 20 by default - so a fleet larger than
-that is cloned, booted and configured in waves. Raise it for one run with `--set run_forks=30`
-(`aw deploy --only provision --set run_forks=30`); the hypervisor is the real limit.
+that is cloned, booted and configured in waves. Raise it with `--set run_forks=30` on the run that names the VMs
+(`aw deploy <name>... --set run_forks=30`), for that run alone; the hypervisor is the real limit.
 
 Expect a VM's address to change when you rebuild it. A DHCP reservation in your router pins an
 address to a MAC, and that only lasts as long as the VM: Proxmox gives every clone a new random MAC

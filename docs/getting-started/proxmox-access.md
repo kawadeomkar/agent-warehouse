@@ -160,9 +160,10 @@ The engine gives each VM it makes one label in Proxmox's list, the tag `vm_label
 default), and a golden template's build VM the tag `<label>-build`, so that you see the product's VMs there. Nothing
 is decided from them. One datacenter setting can refuse them: if **Datacenter → Options → User Tag Access** (a
 separate option from Tag Style) is `list` or `existing` rather than the default `free`, a token that is not root's
-cannot apply a tag outside the list, and a run that creates a VM fails when it writes the label. Either leave the
-setting at `free`, or add `agent-warehouse` and `agent-warehouse-build` (or your `vm_label`'s two) to the allowed
-list, and run the same `aw deploy` again.
+cannot apply a tag outside the list, and a run that creates a VM fails when it writes the label. So, before the
+first `aw deploy`, either leave the setting at `free`, or add `agent-warehouse` and `agent-warehouse-build` (or your
+`vm_label`'s two) to the allowed list. A VM whose label was refused is finished by the next `aw deploy` once the tag
+is allowed, but that run writes no label: the VM carries none until you add it in its *Tags* in Proxmox.
 
 ### What `aw init` checks
 
