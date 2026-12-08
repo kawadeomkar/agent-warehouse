@@ -1007,7 +1007,10 @@ malformed or too large, or any socket error but nothing listening, which ssh wou
 too, the agent's sentence saying what it did and never what it sent, with the way out: unlock it, or, where the key is
 in no agent, run without it (its variable unset, or `IdentityAgent none` in `~/.ssh/config` or as `-o` in
 `vm_ssh_options`); a `.pub` put beside it is offered for an identity file alone. Nothing listening at the agent's socket
-is no agent, as it is to ssh, and so is a full backlog on macOS, which answers `ECONNREFUSED` there. A locked OpenSSH
+is no agent, as it is to ssh. A full backlog refuses: Linux answers it `EAGAIN` at once, and macOS 26 lets the connect
+wait, which ends at `AGENT_SECONDS`; a macOS that answers it `ECONNREFUSED` takes it for no agent, the one road on which
+an agent that is there reads as none. A path longer than a socket's address may be (104 bytes on macOS, 108 on Linux)
+refuses too: its connect fails with no error number. A locked OpenSSH
 agent lists no keys, so it refuses nothing, as ssh offers nothing from it. `deploy` refuses a listed key, and one the run's own environment offers, before the run. A computer that is lost has the one procedure: its key out of `vm_ssh_public_keys`, then `--remove-key` from
 another computer.
 

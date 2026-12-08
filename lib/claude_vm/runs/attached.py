@@ -741,11 +741,14 @@ class _Ladder:
 
     def end_tree(self, signum: int) -> None:
         """Everything under this process signalled, and what was remembered of it, never this process, nor a child
-        meant to outlive the run (children.outliving) or what is under it; the interrupts held off throughout."""
+        meant to outlive the run (children.outliving) or what is under it; the interrupts held off throughout. The tree
+        is remembered first for a signal it may outlive, never for SIGKILL."""
         from claude_vm import proc
 
         with self._held():
-            self.remember()
+            # test: tests/unit/test_aw_attached.py::test_an_end_with_sigkill_reads_the_process_table_once
+            if signum != signal.SIGKILL:
+                self.remember()
             try:
                 leaving = children.outliving()
                 proc.end_under(os.getpid(), self.remembered, signum, blind=self.blind.append, leaving=leaving)
