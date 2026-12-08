@@ -740,18 +740,21 @@ class _Ladder:
                 self.blind.append(f"the run's tree could not be read: {_named(error)}")
 
     def end_tree(self, signum: int) -> None:
-        """Everything under this process signalled, and what was remembered of it, never this process, nor a child
-        meant to outlive the run (children.outliving) or what is under it; the interrupts held off throughout. The tree
-        is remembered first for a signal it may outlive, never for SIGKILL."""
+        """Everything under this process signalled, what was remembered of it and what carries the job's mark, never
+        this process, nor a child meant to outlive the run (children.outliving) or what is under it; the interrupts held
+        off throughout. The tree is remembered first for a signal it may outlive, never for SIGKILL."""
         from claude_vm import proc
 
         with self._held():
-            # test: tests/unit/test_aw_attached.py::test_an_end_with_sigkill_reads_the_process_table_once
+            # test: tests/unit/test_aw_attached.py::test_a_kill_stops_then_kills_and_a_sigterm_end_remembers_first
             if signum != signal.SIGKILL:
                 self.remember()
             try:
                 leaving = children.outliving()
-                proc.end_under(os.getpid(), self.remembered, signum, blind=self.blind.append, leaving=leaving)
+                marked = (children.MARKER, self.job.id)
+                proc.end_under(
+                    os.getpid(), self.remembered, signum, blind=self.blind.append, leaving=leaving, marked=marked
+                )
             # test: tests/unit/test_aw_attached.py::test_an_end_at_once_whose_tree_cannot_be_ended_still_ends_the_run
             except Exception as error:
                 self.blind.append(f"the run's tree could not be ended: {_named(error)}")

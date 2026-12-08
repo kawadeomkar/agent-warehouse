@@ -965,7 +965,8 @@ is drawn as one run, its parts in turn:
   Ctrl-C ends everything the child started and reads no more of it: its group, and every process the part found
   under the child before the first Ctrl-C went out (`lib/claude_vm/proc.py`, which reads the table `ps`
   prints, each process with its start, so a pid another process has by then is left alone, and leaves out the `ps`
-  itself, which has ended by then, with the interrupts held off around one call by `_signal`'s own call, the block
+  itself, which has ended by then; a kill stops what it found first and reads the table again for what was forked
+  meanwhile, until a read finds nothing new, so a worker forked between the read and the kill goes too; with the interrupts held off around one call by `_signal`'s own call, the block
   inside the `try` that puts the mask back, so that a handler raising in the hold leaves none blocked; the part's
   poller and the live region's spinner are started inside it and keep its mask, so that a second Ctrl-C reaches no
   thread but the part's own, as `proc.py` says of every process that takes the hold), since one in a

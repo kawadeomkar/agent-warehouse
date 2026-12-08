@@ -1329,7 +1329,7 @@ def test_route_s_ssh_in_a_group_of_its_own_is_watched_and_said_asking_and_one_in
 
 
 def test_a_kill_s_handler_reads_route_s_ssh_without_the_lock_its_own_thread_may_hold(made) -> None:
-    """A Ctrl-Z's handler (the terminal's hold) and a kill's or a second Ctrl-C's (the ladder's, whose end of the tree
+    """A Ctrl-Z's handler (the terminal's hold) and a SIGHUP's or a SIGTERM's (the ladder's, whose end of the tree
     remembers it first inside its own hold of the interrupts: _held, children.opening, children.outliving and the
     process table, as the ladder's remember does on one made without its loop, and the watch's children.watched) run in
     the run's thread wherever it is, inside route.py's lock too, which the watch once took every ASKING_POLL. One that

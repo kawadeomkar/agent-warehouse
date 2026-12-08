@@ -55,7 +55,7 @@ from test_processes import HOLDS, _by_argv, _until
 
 from claude_vm import proc
 from claude_vm.fleet import paths
-from claude_vm.runs import attached, rundir
+from claude_vm.runs import attached, children, rundir
 from claude_vm.runs import job as jobs
 
 LIB = REPO / "lib"
@@ -1320,8 +1320,8 @@ def test_ctrl_c_once_lets_the_body_stop_and_gives_what_ignores_it_the_grace(home
 def test_ctrl_c_once_ends_the_rest_of_the_tree_soon_after_its_last_ansible_child(home, jobs_dir, tmp_path) -> None:
     """X37: the grace is Ansible's, to finish its task; an ssh step or a forward holds nothing a graceful end would
     save, so once no Ansible child lives the rest of the tree is ended, never held to the whole grace. Soon is under the
-    product's SETTLE: a loaded macOS runner's reads of ps took 1.02 s and 1.15 s to the run's end (A54), and a tree held
-    a SETTLE or the grace fails."""
+    product's SETTLE: a loaded macOS runner took 1.02 s and 1.15 s to the run's end (A54), and a tree held a SETTLE or
+    the grace fails."""
     with _run(home, tmp_path, jobs_dir, "after-ansible", attached.STOP_GRACE) as (process, said):
         os.kill(process.pid, signal.SIGINT)
         _until(lambda: STOPPING in (tmp_path / "err").read_bytes(), "the run's first Ctrl-C taken")
@@ -1337,22 +1337,30 @@ def test_ctrl_c_once_ends_the_rest_of_the_tree_soon_after_its_last_ansible_child
     assert process.returncode == 130
 
 
-def test_an_end_with_sigkill_reads_the_process_table_once(jobs_dir, monkeypatch) -> None:
-    """A54: an end's time is its reads of ps, slow on a loaded macOS runner. An end with SIGKILL reads the table once,
-    since nothing it signals lives on for a later end to find; one with a signal the tree may outlive remembers it
-    first, for that later end."""
-    walks: list[str] = []
-    table = proc._table
-    monkeypatch.setattr(proc, "_table", lambda: walks.append("ps") or table())
-    monkeypatch.setattr(proc, "_signal", lambda *_given: None)
+def test_a_kill_stops_then_kills_and_a_sigterm_end_remembers_first(jobs_dir, monkeypatch) -> None:
+    """A54 and A55: an end's time is its reads of ps, slow on a loaded macOS runner. An end with SIGKILL remembers
+    nothing, since nothing it signals lives on for a later end to find: it stops the tree, reads again for what was
+    forked meanwhile, then kills (proc.py). The job's mark finds a worker whose parent has gone (runs/children.py's
+    MARKER). An end with a signal the tree may outlive remembers it first, and stops nothing."""
+    child, orphan = 2**22 + 1, 2**22 + 2
+    table = {child: (os.getpid(), "a start"), orphan: (1, "a start")}
+    reads: list[str] = []
+    marks: list[tuple[str, ...]] = []
+    sent: list[tuple[list[int], int]] = []
+    monkeypatch.setattr(proc, "_table", lambda: reads.append("ps") or dict(table))
+    monkeypatch.setattr(proc, "_carrying", lambda *mark: marks.append(mark) or [orphan])
+    monkeypatch.setattr(proc, "_signal", lambda pids, _groups, signum, *_: sent.append((list(pids), signum)))
     job = jobs.create(jobs_dir, "deploy", "deploy alpha", "pve", ["alpha"], {"kind": "terminal"}, True)
     try:
         ladder = attached._Ladder(job)
         try:
             ladder.end_tree(signal.SIGKILL)
-            assert len(walks) == 1, walks
+            assert (len(reads), marks) == (2, [(children.MARKER, job.id)] * 2), (reads, marks)
+            assert sent == [([child, orphan], signal.SIGSTOP), ([child, orphan], signal.SIGKILL)], sent
+            reads.clear()
+            sent.clear()
             ladder.end_tree(signal.SIGTERM)
-            assert len(walks) == 3, walks
+            assert len(reads) == 2 and sent == [([child, orphan], signal.SIGTERM)], (reads, sent)
         finally:
             ladder.loop.close()
             rundir.remove(job)

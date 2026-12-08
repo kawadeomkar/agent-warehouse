@@ -414,3 +414,114 @@ def test_a_pytest_process_ended_by_a_kill_or_a_hangup_ends_its_run_whole(tmp_pat
     assert process.returncode == 2 and "KeyboardInterrupt" in text, text
     _until(lambda: not any(_alive(pid) for pid in held), "every playbook and its task's worker gone")
     assert not _by_argv(str(suite / "waits"))
+
+
+# A child that forks, as fast as it can, a grandchild that leads a session of its own and waits, as ansible-core's task
+# worker does, keeping the last twenty: the folder it is given is in every one's command line.
+FORKS = (
+    "import os, signal, sys, time\n"
+    "kept = []\n"
+    "open(os.path.join(sys.argv[1], 'forking'), 'w').close()\n"
+    "while True:\n"
+    "    pid = os.fork()\n"
+    "    if pid == 0:\n"
+    "        os.setsid()\n"
+    "        time.sleep(120)\n"
+    "        os._exit(0)\n"
+    "    kept.append(pid)\n"
+    "    if len(kept) > 20:\n"
+    "        os.kill(kept[0], signal.SIGKILL)\n"
+    "        os.waitpid(kept.pop(0), 0)\n"
+)
+# A run's root: it forks a child that forks a worker leading a session of its own and exits at once, so the worker is
+# PID 1's before any end reads the table; then it waits. The folder it is given is in every one's command line.
+DETACHES = (
+    "import os, sys, time\n"
+    "child = os.fork()\n"
+    "if child == 0:\n"
+    "    if os.fork() == 0:\n"
+    "        os.setsid()\n"
+    "        time.sleep(120)\n"
+    "    os._exit(0)\n"
+    "os.waitpid(child, 0)\n"
+    "open(os.path.join(sys.argv[1], 'detached'), 'w').close()\n"
+    "time.sleep(120)\n"
+)
+
+
+def _left_running(folder: Path, but: int | None = None) -> list[int]:
+    """Every process whose command line names folder and that has not ended (a zombie has), but one."""
+    found = []
+    for pid in _by_argv(str(folder)):
+        state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+        if pid != but and state and not state.startswith("Z"):
+            found.append(pid)
+    return found
+
+
+def _gone(folder: Path, but: int | None = None) -> list[int]:
+    """What _left_running finds still running a moment after an end: none, where the end reached all of it."""
+    deadline = time.monotonic() + 3
+    while (found := _left_running(folder, but)) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    for pid in found:
+        processes.end(pid)
+    return found
+
+
+def test_a_kill_stops_the_tree_first_so_a_worker_forked_meanwhile_is_ended_too(tmp_path):
+    """review/code/A54-380.md L5: an end read the table, then signalled, so a worker forked between the two into a
+    session of its own was PID 1's by the kill and lived on. A kill stops what it found first, reads again until a read
+    finds nothing new, then kills."""
+    child = subprocess.Popen([sys.executable, "-c", FORKS, str(tmp_path)], process_group=0)
+    try:
+        _until(lambda: (tmp_path / "forking").exists(), "the child forking")
+        time.sleep(0.1)
+        processes.end(child.pid)
+    finally:
+        child.kill()
+        child.wait()
+    assert _gone(tmp_path) == []
+
+
+def test_a_kill_under_a_run_ends_a_worker_its_parent_left_by_the_mark_it_carries(tmp_path):
+    """review/code/A54-380.md L5: a worker whose parent exited before the end is PID 1's, under no process the end
+    reads; it carries the run's mark (runs/children.py's MARKER), and the end finds it by that."""
+    env = {**os.environ, "A55_MARK": tmp_path.name}
+    root = subprocess.Popen([sys.executable, "-c", DETACHES, str(tmp_path)], process_group=0, env=env)
+    try:
+        _until(lambda: (tmp_path / "detached").exists(), "the worker detached")
+        processes.end_under(root.pid, signum=signal.SIGKILL, marked=("A55_MARK", tmp_path.name))
+        assert root.poll() is None
+    finally:
+        root.kill()
+        root.wait()
+    assert _gone(tmp_path, root.pid) == []
+
+
+def test_a_sigterm_end_stops_nothing_and_reads_the_table_once(tmp_path, monkeypatch):
+    """The stop is for SIGKILL alone: a SIGTERM or a SIGHUP end gives the tree its grace, which a stopped process could
+    not take, and what ignores it is killed by a later end that stops first."""
+    child = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import signal, sys, time\n"
+            "signal.signal(signal.SIGTERM, lambda *_: (time.sleep(0.2), sys.exit(3)))\n"
+            "print('ready', flush=True)\n"
+            "time.sleep(120)\n",
+        ],
+        process_group=0,
+        stdout=subprocess.PIPE,
+    )
+    reads = []
+    table = processes._table
+    monkeypatch.setattr(processes, "_table", lambda: reads.append("ps") or table())
+    try:
+        assert child.stdout is not None and child.stdout.readline() == b"ready\n"
+        processes.end(child.pid, signum=signal.SIGTERM)
+        assert child.wait(timeout=10) == 3
+        assert reads == ["ps"]
+    finally:
+        child.kill()
+        child.wait()
