@@ -26,10 +26,11 @@ the job's record, and one while the settings call's answer is held (the fake's h
 run resizing the VM (the first checkpoint's findings 1 and 2); a Ctrl-C during the resize's own read, and during the
 read before the start, sending neither, and a second Ctrl-C or a SIGTERM at the agent's wait ending the VM stopped all
 the same, by the ladder's end (review 83's findings 1 and 2); a VM with a console password and no key made; a stopped VM
-left stopped, and started with --start; a new VM larger than the fake's node refused before anything is sent, and one
-made where the node's status could not be read, said; a size given at the create recorded in capital form, refused for
-the VM once it exists and kept on a repair, which never resizes and refuses a larger disk; --repos given, added to, and
-refused for a VM that follows the setting.
+left stopped, and started with --start; a label Proxmox refused at the create given by a later run, said where refused
+again; a new VM larger than the fake's node refused before anything is sent, and one made where the node's status could
+not be read, said; a size given at the create recorded in capital form, refused for the VM once it exists and kept on a
+repair, which never resizes and refuses a larger disk; --repos given, added to, and refused for a VM that follows the
+setting.
 
 A clone a run that was lost sent (card G24, experiment 6's T-9): the clone's VMID in the job's record before its call is
 sent, its UPID once it answers; a run killed with SIGKILL before its clone's call answered, and after, its clone slowed
@@ -671,6 +672,28 @@ def test_a_person_s_capital_tag_its_template_passes_on_is_sent_back_as_it_was_be
         for entry in made.sent()
         if entry["path"].endswith(f"/qemu/{FIRST}/config") and "tags" in entry["params"]
     ]
+    assert tags == ["Prod,agent-warehouse"], tags
+
+
+def test_a_label_proxmox_refused_at_the_create_is_given_by_a_later_run_and_said_where_refused_again(made) -> None:
+    """Review 396: only the create wrote the label, so a VM whose label Proxmox refused (no User Tag Access) was
+    finished by the next run and never labelled. A later run labels a VM that lacks it, nothing else of its tags
+    changed."""
+    _pve(made.base, "PUT", f"nodes/pve/qemu/{TEMPLATE}/config", tags="Prod", **{"fake-verbatim-tags": 1})
+    made.stand_in("one", FIRST)
+    refused = {"suffix": f"qemu/{FIRST}/config", "methods": "PUT", "param": "tags"}
+    _pve(made.base, "PUT", "fake/refuse", **refused)
+    _ok(made.deploy("delta"), EXITS["failed"])
+    assert made.record(FIRST).stage == "unfinished" and made.config(FIRST)["tags"] == "Prod"
+    # Refused again: said, and the VM finished all the same.
+    _pve(made.base, "PUT", "fake/refuse", **refused)
+    ran = made.deploy("delta")
+    _ok(ran)
+    assert "delta is not labelled agent-warehouse in Proxmox" in " ".join((ran.stdout + ran.stderr).split())
+    assert made.record(FIRST).provisioned and made.config(FIRST)["tags"] == "Prod"
+    sent = len(made.sent())
+    _ok(made.deploy("delta"))
+    tags = [entry["params"]["tags"] for entry in made.writes(sent) if "tags" in entry["params"]]
     assert tags == ["Prod,agent-warehouse"], tags
 
 

@@ -29,7 +29,9 @@ run that stopped before it was provisioned, resumed from where that run left it.
 4. The new member owned by this run's job and its own clone's task (fleet.owned), its SMBIOS UUID read - a VM with none
    is refused, naming what to set - and its record written (stage unfinished, no provisioned, its own list of
    repositories where --repos gives one, the agent's mark where an agent's run made it); then, in a call of its own,
-   the label vm_label. The VM's events, named until now by the run's stand-in key, are joined to its identity.
+   the label vm_label. The VM's events, named until now by the run's stand-in key, are joined to its identity. A VM
+   that lacks the label, one whose label Proxmox refused at its create among them, is given it by any later run's
+   converge, nothing else of its tags changed; refused again, that is said, and the VM goes on.
 5. The settings call, through the client's edit_config, which holds the VM's UUID: today's parameters (settings_call).
 6. The root disk resized to its size, at the VM's create alone: a repair never resizes, since Proxmox cannot shrink a
    disk a person grew, and writes a size back in other units.
@@ -54,8 +56,10 @@ part of it the run does not give. --repos gives a list to a VM the run creates, 
 finished VM that follows github_projects is refused it; nor is a provisioned VM resized on a repair, so a --disk larger
 than its disk is refused there. A failure fails that VM alone, and the others go on. One after the record's write
 (step 4) leaves a member without provisioned that the next run resumes; one before it - a clone whose answer was lost,
-whose follow failed or whose record could not be written - leaves the clone, where it landed, in its first form, which
-no later run may own: every later run's refusal says to delete it in Proxmox (pve/ownership.py).
+whose follow failed or whose record could not be written - leaves the clone, where it landed, in its first form. This
+computer's next deploy of the name takes it up where the run that sent it was lost, by that run's job record
+(fleet.py's _adopted, then _adopt here); a run that ended failed or stopped leaves nothing to take up, and every later
+run's refusal of the clone says to delete it in Proxmox (pve/ownership.py).
 
 Blocking calls of the client run in threads, a follow handed the run's stopping event, but the clone's, inside its
 shield. asyncio is imported where it is used, as every module of the engine does.
@@ -193,6 +197,10 @@ TOO_LARGE = (
 NODE_UNREAD = "{node}'s CPU threads and memory could not be read, so no new VM's size is held to them: {why}"
 NODE_UNSAID = "its status gave neither"
 GIB = 1024**3
+UNLABELLED = (
+    "{name} is not labelled {label} in Proxmox, which refused the tag ({why}): it is the fleet's by its pool and its"
+    " record all the same, and the next run gives it the label again."
+)
 KEPT_HERE = (
     "{name}'s SSH host key, as this computer files it, is not in the fleet's vault, so no other computer of the fleet's"
     " takes it: {why}."
@@ -543,8 +551,8 @@ class Making:
                         raise Failed(f"{self.name}: {self.route.stopped}")
                     newid = await self.call(client.next_id)
                     # Sent, a clone cannot be undone: a stop waits for its task's end and its record's write, or it
-                    # would land in its first form, which no later run may own. Entered once both sections are held,
-                    # and never once the run is stopping, when nothing is sent.
+                    # would land in its first form, which no later run takes up after a stop. Entered once both
+                    # sections are held, and never once the run is stopping, when nothing is sent.
                     await shared.enter_async_context(self.ctx.shield(f"the clone of {self.name}"))
                     try:
                         await self.call(self.ctx.job.cloning, self.name, vmid=newid, node=node, source=template_id)
@@ -740,6 +748,14 @@ class Making:
         self.claimed = True
         await self.call(record.label, self.host.client, owned, str(self.values["vm_label"]))
 
+    async def _labelled(self, owned: fleet.Owned, label: str) -> None:
+        """label given to owned, which lacks it (record.label); said where Proxmox refuses it, and the VM goes on."""
+        try:
+            await self.call(record.label, self.host.client, owned, label)
+        except (Denied, Answered) as refused:
+            text = UNLABELLED.format(name=self.name, label=label, why=fleet.sentence(refused))
+            report.say(self.ctx, self.key, "vm", text, "")
+
     async def _read(self) -> fleet.Target:
         """The VM read again, as a changing read gives it: the target with its Owned, and its address where it runs."""
         requested = await self.call(fleet.requested, self.host, (self.name,), change=True)
@@ -776,6 +792,10 @@ class Making:
         owned = target.owned
         assert owned is not None
         self.owned = owned
+        label = str(self.values["vm_label"])
+        if label not in config.tags:
+            await self._claim()
+            await self._labelled(owned, label)
         if needs:
             await self._claim()
             await self._configure(owned, found, size, config)
