@@ -1140,7 +1140,8 @@ def listed_refusal(
                 "it": "it" if len(mine) == 1 else "them",
             },
         )
-    plain = Line(verb, {"names": mine}, host_flag="")
+    only = {"only": values["only"]} if verb == "login" and values.get("only") else {}
+    plain = Line(verb, {"names": mine, **only}, host_flag="")
     for option in (*SIZED, "start"):
         if values.get(option) not in (None, False, ""):
             what = "sizes a new VM" if option in SIZED else "starts a VM Proxmox holds"

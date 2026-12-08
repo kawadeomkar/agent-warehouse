@@ -62,7 +62,7 @@ INSTRUCTIONS_MODE = "0644"
 QUICK = runner.Limits(seconds=30.0, silent=None)
 # §16.10
 MARKED = "claude_code_key_marked"
-RUN_SET = {"vm_name": None, "claude_code_key_marked": False}
+RUN_SET: dict[str, object] = {"vm_name": None, "claude_code_key_marked": None}
 KEY_MARKER = states.CLAUDE_KEY_MARKER.removeprefix("~/")
 KEY_MARKER_MODE = "0600"
 FORGET = 'rm -f -- "$HOME/$1"'
@@ -189,7 +189,11 @@ def digest(value: str) -> str:
 
 
 def _marked(ctx: Context) -> bool:
-    value = ctx.settings.get(MARKED, False)
+    """Whether the run's machine is a listed one, whose key is removed only where the product's marker records it: a
+    setting the run must hand, so that a road that hands none never removes an owner's key (§16.10)."""
+    if MARKED not in ctx.settings:
+        raise Failed(f"the run's settings hold no {MARKED}, which the Claude Code settings read")
+    value = ctx.settings[MARKED]
     if not isinstance(value, bool):
         raise Failed(f"{MARKED} is true or false")
     return value
@@ -332,13 +336,14 @@ class ClaudeSettings:
         key = api_key(ctx.settings)
         if key is not None:
             ctx.job.redact(key)
+        marked = _marked(ctx)
         instructions = _setting(ctx, "claude_code_global_instructions")
         instructions = "" if instructions is None else instructions
         if not isinstance(instructions, str):
             raise Failed("claude_code_global_instructions is the text of a CLAUDE.md")
         settings = await read_file(ctx, SETTINGS, SETTINGS_MODE)
         marker, owners = None, False
-        if _marked(ctx):
+        if marked:
             marker, owners, wanted = await self._owner(ctx, settings, wanted, key)
         settings_wanted, changes = planned(settings, wanted, keep=owners)
         on_disk = await read_file(ctx, INSTRUCTIONS, INSTRUCTIONS_MODE) if instructions else File(False)

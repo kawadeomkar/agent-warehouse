@@ -360,7 +360,7 @@ def test_a_line_that_says_to_run_again_is_the_run_s_own(asked, provisions, confi
     --take-over: a bare deploy's inside the chain, never one stage's, and an --only provision's with its options."""
     plan = create.Plan(asked=asked)
     making = create.Making(Run(), _host(), None, plan, None, "delta", "delta")  # type: ignore[arg-type]
-    target = SimpleNamespace(name="delta", identity="id-delta")
+    target = SimpleNamespace(name="delta", identity="id-delta", kind="vm")
     of, failures = configure.Plan(asked=asked), configure.Failures()
     configuring = configure.Configuring(Run(), _host(), None, of, target, failures)  # type: ignore[arg-type]
     for found, want in ((making.line(), provisions), (configuring.line(), configures)):
@@ -414,7 +414,7 @@ def test_once_a_configure_took_its_key_off_its_line_to_run_again_names_no_remove
 def test_a_write_refused_at_every_try_says_the_run_s_own_line_to_run_again() -> None:
     """X50's fault 4: the refusal was Proxmox's alone, with no line."""
     asked = {"names": ["delta"], "only": "provision", "set": ["vm_cores=4"]}
-    target = SimpleNamespace(name="delta", identity="id-delta", record=None)
+    target = SimpleNamespace(name="delta", identity="id-delta", record=None, kind="vm")
     open_route = SimpleNamespace(stopped="")
     making = create.Making(Run(), _host(), open_route, create.Plan(asked=asked), None, "delta", "delta")  # type: ignore[arg-type]
     making.target = target  # type: ignore[assignment]
@@ -483,7 +483,7 @@ def test_a_configure_beside_another_computer_s_line_writes_its_own_once_that_one
 
 def test_inside_the_chain_a_cloud_init_failure_says_to_destroy_then_deploy_again() -> None:
     # No record: a VM with no converge recorded, whose failure is a first boot's (card G49).
-    target = SimpleNamespace(name="delta", identity="id-delta", record=None)
+    target = SimpleNamespace(name="delta", identity="id-delta", record=None, kind="vm")
     failures = configure.Failures()
     failures.found["id-delta"] = (configure.CLOUD_INIT_TASK, "")
     plan = configure.Plan(asked={"names": ["delta"]})

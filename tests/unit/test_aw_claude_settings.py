@@ -273,6 +273,7 @@ def _settings(**over: object) -> dict[str, object]:
         "claude_code_remote_control_permission_mode": "default",
         "claude_code_remote_control_spawn": "same-dir",
         "vm_name": "alpha",
+        "claude_code_key_marked": False,
         **over,
     }
 

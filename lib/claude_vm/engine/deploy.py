@@ -11,6 +11,7 @@ import os
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from ..fleet import hosts, overrides, paths, sealed
@@ -165,15 +166,17 @@ def signing(settings: Mapping[str, object], asked: Asked) -> bool:
     return settings.get("deploy_sign_in") is True and (asked.terminal or asked.attended)
 
 
-def pages(settings: Mapping[str, object], secrets: Mapping[str, object], *, machines: bool = False) -> tuple[str, ...]:
-    """The sign-ins that open a page in the browser, by the settings and the vault's secrets alone, in today's order:
-    Claude's with no API key, GitHub's device flow, Tailscale's web login, whatever key is filed where listed machines
-    are signed in, since none is sent to one (§16.4)."""
+PAGES = ("Claude", "GitHub", "Tailscale")
+
+
+def pages(settings: Mapping[str, object], secrets: Mapping[str, object]) -> tuple[str, ...]:
+    """The sign-ins that open a page in the browser, by a machine's settings and the vault's secrets it is handed
+    alone, in today's order: Claude's with no API key, GitHub's device flow, Tailscale's web login (§16.4)."""
     github = settings.get("github_auth_method") == "web" or (
         settings.get("github_auth_method") == "auto" and "github_token" not in secrets
     )
     tailscale = settings.get("tailscale_auth_method") == "web" or (
-        settings.get("tailscale_auth_method") == "auto" and ("tailscale_auth_key" not in secrets or machines)
+        settings.get("tailscale_auth_method") == "auto" and "tailscale_auth_key" not in secrets
     )
     return tuple(
         name
@@ -186,6 +189,13 @@ def pages(settings: Mapping[str, object], secrets: Mapping[str, object], *, mach
     )
 
 
+def _own_pages(host: fleet.Host, target: fleet.Target) -> tuple[str, ...]:
+    """The pages a listed machine's sign-ins open, by its own settings (configure.own_values) and the secrets it is
+    handed (configure.own_secrets), which hold no Tailscale key (§16.4)."""
+    values = {name: value.value for name, value in configure.own_values(host, target).items()}
+    return pages(values, configure.own_secrets(host, target))
+
+
 def _listed(words: Sequence[str]) -> str:
     return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
 
@@ -196,14 +206,15 @@ def opening(
     secrets: Mapping[str, object],
     sign_in: bool,
     project: str = "",
-    machines: Sequence[str] = (),
+    machines: Mapping[str, Sequence[str]] = MappingProxyType({}),
 ) -> str:
     """What the chain says once its template is settled, before the minutes of configuring (§16.4): the VMs, the listed
-    machines it configures alone (machines), the sign-ins that open a page where it signs in, the editor where it opens
-    one VM, on project where one is given, and that it waits there."""
-    asked = pages(settings, secrets, machines=bool(machines)) if sign_in and (names or machines) else ()
+    machines it configures alone (machines, each with the pages its own settings open), the sign-ins that open a page
+    where it signs in, the editor where it opens one VM, on project where one is given, and that it waits there."""
+    found = {*(pages(settings, secrets) if names else ()), *(name for each in machines.values() for name in each)}
+    asked = tuple(name for name in PAGES if name in found) if sign_in else ()
     doing = [f"provisioning and configuring {_listed(names)}"] if names else []
-    doing += [f"configuring {_listed(machines)}"] if machines else []
+    doing += [f"configuring {_listed(list(machines))}"] if machines else []
     text = f"Then {' and '.join(doing)}, which takes several minutes"
     if asked:
         text += f", then signing in to {_listed(asked)}"
@@ -328,7 +339,8 @@ async def chain(ctx: Context, host: fleet.Host, asked: Asked, route: routes.Rout
     import asyncio
 
     found = await asyncio.to_thread(fleet.requested, host, asked.chosen, create=True, change=True, addresses=False)
-    adopted = [target.name for target in adoption.kept(asked.decided, found.targets) if target.kind == fleet.MACHINE]
+    machines = [target for target in adoption.kept(asked.decided, found.targets) if target.kind == fleet.MACHINE]
+    adopted = [target.name for target in machines]
     vms = [name for name in asked.chosen if name.lower() not in {each.lower() for each in asked.machines}]
     route = route if route is not None else await routes.settle(ctx, host, vms=bool(vms))
     if vms:
@@ -339,7 +351,8 @@ async def chain(ctx: Context, host: fleet.Host, asked: Asked, route: routes.Rout
     sign_in = signing(settings, asked)
     kept = Kept()
     ctx.job.listen(kept)
-    said_first = opening(vms, settings, host.secrets, sign_in, asked.project, machines=adopted)
+    own = {each.name: _own_pages(host, each) if sign_in else () for each in machines}
+    said_first = opening(vms, settings, host.secrets, sign_in, asked.project, machines=own)
     report.say(ctx, None, "vm", said_first, "")
     choices: list[golden.Choice] = []
     made = await create.provisioned(ctx, host, vms, asked.plan, route=route, choices=choices) if vms else {}

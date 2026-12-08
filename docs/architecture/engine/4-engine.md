@@ -756,10 +756,12 @@ take by another fleet while the run configures does not stop it, and two fleets 
 one's last read of the marker (at the start, or again at an answer) and its write leave the last write.
 For a listed machine the template and the provision say it has nothing to create, and its configure is G4's and G9's
 under its profile, as its own account, with its own settings (`machines/<name>` among them) and the VMs' password for
-sudo: no record, no claim, no Proxmox (`Configuring._machine`), Tailscale last, the store's key never sent to it (16.10);
-its sign-ins follow as a VM's do (card J10, below). Its alias is card J12's; the editor opens no listed machine.
-`--adopt` (deploy.16) is taken only beside names, in a deploy that configures (`deploy.13` refuses it beside `--check`), and an agent's tool refuses it. The run's status is the chain's,
-or where that is done, `run_exit` of the machines' decisions, a refused machine 3 though the rest went on.
+sudo: no record, no claim, no Proxmox (`Configuring._machine`), Tailscale last, the store's key never handed to it
+(16.10), its lines naming no host (`configure.flag_of`; its late Tailscale line the web login's); its sign-ins follow as
+a VM's do (card J10, below). Its alias is card J12's; the editor opens no listed machine. `--adopt` (deploy.16) is taken
+only beside names, in a deploy that configures (`deploy.13` refuses it beside `--check`), and an agent's tool refuses
+it. The run's status is the chain's, or where that is done, `run_exit` of the machines' decisions, a refused machine 3
+though the rest went on.
 `tests/unit/test_aw_adopt.py` holds it on F30's stand-in machine, listed: from a shell, a question stopped and killed
 ends 143 with its lock free, Enter refuses, `y` adopts and configures in one command, and for another fleet's machine
 the same stop, Enter and a `y` leave it, its name piped asks nothing, and its name typed takes and configures it; with no
@@ -1761,8 +1763,13 @@ the `aw deploy <machine>` line, its end failed; one not reached is said with the
 changing read keeps what that decided (`adoption.kept`), and its status, where the queue's is done, is `run_exit` of
 the decisions (3 for a refusal, 2 for one not reached). The queue reaches a listed machine as configure does, never
 asking whether it runs, under its own settings (`configure.own_values`: `machines/<name>` and the run's) and with no
-host's flag in its lines; the bare `aw login` reads the pool's VMs alone. In `deploy`'s chain an adopted machine that
-configured goes into the same queue after the VMs' (the opening counts Tailscale's page for it whatever key is filed).
+host's flag in its lines (`listed_refusal`'s line for `--host` beside one keeps `--only`); the bare `aw login` reads the
+pool's VMs alone. In `deploy`'s chain an adopted machine that configured goes into the same queue after the VMs', and
+one whose configure failed does not; the opening counts each machine's pages by its own settings and the secrets it is
+handed (`_own_pages`), which hold no Tailscale key. GitHub's count of the ten device-flow logins takes in every machine
+machines.yml lists, by a read that changes nothing (`requested(..., change=False)`, which needs no decision),
+read as a running one (its gh's kind of login), one not reached counted as unread, so that an
+eleventh flow is asked and the login GitHub would end is said, a machine's among them.
 On a machine Claude's sign-in is F16's held `ssh` child as its account, GitHub's the device flow or the store's token,
 and Tailscale's the web login alone (16.10); the record a VM's web login writes has no place on a machine, whose join is
 its marker's alone. `tests/unit/test_aw_machine_signins.py` holds it.

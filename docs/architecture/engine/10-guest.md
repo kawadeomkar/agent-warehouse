@@ -962,8 +962,10 @@ step as `tailscale_joined_before`, a setting it requires: a run that hands none 
 read), under a method that takes it and never an OAuth client's secret with no tags; and only to a VM at all
 (`tailscale_key_allowed`, required as well, which configure sets for a VM read from Proxmox alone, the rule of
 2.x's `tailscale_auth_key_allowed`): a listed machine (card J10), where nothing its root cannot change keeps whether it
-joined, has the store's key never read, is told none is filed, and is offered the web login alone, the method key with
-no login failing with the sentence that names it; under
+joined, is never handed the store's key (`configure.own_secrets` leaves it out of its settings, and the sign-in's
+`Tailscale.context` tells it none is filed without reading one), and is offered the web login alone, the method key
+with no login failing with the sentence that names it, and NEXT STEPS' line (`key_not_allowed`, the engine's fact)
+saying the same; under
 the method key, a VM that had a login and has none fails, naming why; a Tailscale or a login the role did not make is
 reported and left; a node that has a login is never handed the key, since one Tailscale no longer accepts logs it out
 (tailscale#19501); a sign-in of the role's that ended after its run (the marker `pending`, a login now) is recorded as
@@ -1145,12 +1147,14 @@ writer gives only through Linux's `/proc`, are skipped elsewhere.
 made writes `~/.config/agent-warehouse/claude-login` (`guest/states.py`'s `CLAUDE_MARKER`), mode 0600, as the
 machine's account: the account `claude auth status` names after it, so that a release ends only a login the product
 made (`engine/signin_claude.py`'s `mark`); a marker not written fails that sign-in, saying so. On a listed machine
-(`claude_code_key_marked`, which configure sets for one) `claude-settings` takes an `ANTHROPIC_API_KEY` in
+(`claude_code_key_marked`, which configure sets, true for one alone, and which a run that hands none fails by name
+before the machine is read) `claude-settings` takes an `ANTHROPIC_API_KEY` in
 settings.json as the product's only where `~/.config/agent-warehouse/claude-api-key` holds its SHA-256 or it is the
 vault's: one it did not write is the owner's, neither removed nor written over, and said, with Remote Control held back
 by it; the marker is written with the vault's key and removed with the product's own. Each name is reserved in
 `fleet/paths.py`'s `RESERVED_ON_A_MACHINE`. `tests/unit/test_aw_machine_signins.py` holds the three markers after the
-three sign-ins on a listed stand-in machine, the key never sent to it and an owner's API key left in place.
+three sign-ins on a listed stand-in machine, the claude marker's mode, the key never revealed in the run nor sent to it,
+and an owner's API key left in place.
 
 **Claude's sign-in at this computer.** `claude.py`'s `attend(attempt, run, attended=)` is the person's part of a waiting
 attempt, today's `browser_login.yml` from the page read to the wait, with the run's own Context (`run`) for its one

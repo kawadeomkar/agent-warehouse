@@ -290,7 +290,8 @@ def test_the_pool_counted_is_every_machine_by_name_read_once_a_run_and_handed_to
         return (reached,)
 
     monkeypatch.setattr(signin_github.fleet, "requested", requested)
-    provider = signin_github.GitHub(SimpleNamespace(host_flag="nuc"), SimpleNamespace(targets=targets))
+    monkeypatch.setattr(signin_github.fleet, "listed_names", lambda home, names: ())
+    provider = signin_github.GitHub(SimpleNamespace(host_flag="nuc", home=None), SimpleNamespace(targets=targets))
     pool = asyncio.run(provider.counted())
     no_address = (
         "new is running and reported no address, so there is nothing to connect to: aw status --host nuc shows the"

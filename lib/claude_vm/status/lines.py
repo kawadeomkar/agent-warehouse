@@ -189,11 +189,18 @@ def _vault(facts: Facts, program: str) -> str:
 
 def _tailscale_needs_login(facts: Facts, program: str) -> str:
     """The NeedsLogin line. key_wanted is whether a key is filed under auto and key (never the key itself): the key is
-    named as joining the VM only where one is filed and the VM never joined."""
+    named as joining the VM only where one is filed and the VM never joined, and never on a listed machine
+    (key_not_allowed, the engine's alone), which no key joins (§16.10)."""
     configure, login, method = facts["configure_command"], facts["login_command"], facts["auth_method"]
     filed, key = facts["key_wanted"], _key(facts)
     if facts["sign_in_follows"] and method != "key":
         return f"Tailscale is installed; {program} deploy signs it in next, in this run."
+    if method == "key" and facts.get("key_not_allowed"):
+        return (
+            f"Tailscale is installed but not signed in, and tailscale_auth_method is key, but {key} is never sent to a"
+            " machine machines.yml lists, so no key joins it; set tailscale_auth_method to auto or web, and"
+            f" {login} signs it in from your browser."
+        )
     if method == "key" and facts["key_held_back"]:
         return (
             f"Tailscale is installed but not signed in, and {key} is not sent again to a VM that"

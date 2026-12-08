@@ -61,11 +61,13 @@ class Tailscale:
 
     def context(self, target: login.Target) -> step.Context:
         """target's step Context without the store's Tailscale key, which a sign-in never sends, told whether one is
-        filed (tailscale.FILED) and whether it is an OAuth client's (tailscale.FILED_CLIENT), its kind alone."""
+        filed (tailscale.FILED) and whether it is an OAuth client's (tailscale.FILED_CLIENT), its kind alone; on a
+        machine the key may not reach (tailscale.ALLOWED false), neither, the key never read (§16.10)."""
         held = target.ctx.settings.get(tailscale.SECRET)
+        allowed = target.ctx.settings.get(tailscale.ALLOWED) is not False
         settings = {name: value for name, value in target.ctx.settings.items() if name != tailscale.SECRET}
-        settings[tailscale.FILED] = isinstance(held, Secret)
-        settings[tailscale.FILED_CLIENT] = tailscale.client_filed(target.ctx.settings)
+        settings[tailscale.FILED] = allowed and isinstance(held, Secret)
+        settings[tailscale.FILED_CLIENT] = allowed and tailscale.client_filed(target.ctx.settings)
         return dataclasses.replace(target.ctx, settings=settings)
 
     async def state(self, target: login.Target) -> login.State:

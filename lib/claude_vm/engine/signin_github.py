@@ -37,6 +37,7 @@ BROKE = "{name}: GitHub's sign-in failed: {why} {login} signs it in later."
 UNNAMED = "it runs with no name, and a machine is reached by its name, so it could not be read."
 ELSEWHERE = "{host} is another host of the fleet, and this run does not read the gh of its machines"
 UNLISTED = "{host} could not be read, so which of its machines run is not known: {why}"
+LISTED = "the machines machines.yml lists"
 LATE = "{name} is signed in to GitHub, but configuring its repositories failed: {why} {deploy} does it again."
 
 
@@ -147,11 +148,11 @@ class GitHub:
         return login.Ended(login.STOPPED if target.ctx.cancelled.is_set() else login.SKIPPED)
 
     async def counted(self) -> Mapping[str, runner.Target | str | None]:
-        """Every machine of the pool by name (one with none by its target.said), as GitHub's count takes it: its runner
-        Target asked of the route one machine at a time, the sentence of why a running one has none (no address yet, the
-        route's refusal), why whether it runs or its record was not read, None where it is stopped; a member the read
-        left out under its target.said; each other host's machine not stopped, ELSEWHERE, and one whose listing was not
-        read, UNLISTED, each counted as unread; read once a run, {} with no host."""
+        """Every machine of the pool and of machines.yml (card J10) by name (one with none by its target.said), as
+        GitHub's count takes it: its runner Target asked of the route one at a time, why a running one has none (no
+        address, the route's refusal, LISTED's file unread) or its state was not read, None where it is stopped; a
+        member the read left out under its target.said; each other host's machine not stopped (ELSEWHERE) or not
+        listed (UNLISTED), counted as unread; read once a run, {} with no host."""
         import asyncio
 
         if self.pool is not None:
@@ -188,6 +189,18 @@ class GitHub:
                     pool[key] = refused.sentence
         for each, why in requested.left:
             pool[each.said] = each.runs_unread or ((each.unread or why) if each.running else None)
+        try:
+            names = await asyncio.to_thread(fleet.listed_names, host.home, ())
+            read = await asyncio.to_thread(fleet.requested, host, names, change=False) if names else None
+        except fleet.Refused as refused:
+            read, pool[LISTED] = None, refused.sentence
+        for each in read.targets if read is not None else ():
+            try:
+                [pool[each.name]] = await route.targets([each])
+            except routes.Unusable:
+                raise
+            except routes.Refused as refused:
+                pool[each.name] = refused.sentence
         for other, name in others.running:
             pool[f"{name} on {other}"] = ELSEWHERE.format(host=other)
         for other, why in others.unread:

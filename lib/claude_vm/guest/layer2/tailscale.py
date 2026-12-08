@@ -552,6 +552,7 @@ def facts(found: Found, want: Wanted, joined: Joined, *, set_cmd: Sequence[str] 
         "key_wanted": want.key_wanted,
         "key_refused_locally": want.refused_locally,
         "key_held_back": found.no_login and want.joined_before and want.key_wanted,
+        "key_not_allowed": not want.allowed,
         "join_ran": joined.ran,
         "join_stderr": joined.said,
         "refused_why": why,

@@ -26,7 +26,7 @@ from ..ssh import runner
 from ..text import one_line
 from ..vendors.transport import TransportError
 from . import adoption, claims, fleet, report, routes
-from .configure import SUDO, own_values, settings_of
+from .configure import SUDO, flag_of, own_values, settings_of
 
 if TYPE_CHECKING:
     from ..runs.attached import Context
@@ -322,11 +322,6 @@ def _line(line: Line) -> str:
     return printer.line(line.verb, dict(line.values), refused=False, host_flag=line.host_flag)
 
 
-def _flag(host: fleet.Host, target: fleet.Target) -> str:
-    """The host's flag a line names target with: none for a listed machine, which no host reaches."""
-    return "" if target.kind == fleet.MACHINE else host.host_flag
-
-
 def _again(name: str, only: str | None, host_flag: str) -> Line:
     return Line("login", {"names": [name], **({"only": only} if only else {})}, host_flag=host_flag)
 
@@ -343,7 +338,7 @@ async def reach(
     failed: dict[str, str] = {}
 
     def unreached(target: fleet.Target, why: str) -> None:
-        line = _again(target.name, only, _flag(host, target))
+        line = _again(target.name, only, flag_of(host, target))
         told = runner.ended_at_once(target.name, target.address, why)
         values = {"name": target.name, "why": full_stop(told or one_line(why, 300)), "line": line}
         sentence = said(NOT_LET_IN if told else UNREACHED, values)
@@ -356,7 +351,7 @@ async def reach(
         if not target.name:
             report.say(run, target.identity, matter, UNNAMED.format(name=target.said), "")
             continue
-        login = _again(target.name, only, _flag(host, target))
+        login = _again(target.name, only, flag_of(host, target))
         if target.runs_unread:
             values = {"name": target.name, "why": one_line(target.runs_unread, 300), "login": login}
             sentence = said(RUNS_UNREAD, values)
@@ -418,7 +413,7 @@ def targets(
         ctx = step.Context(
             run.job, runner_target, target.identity, settings, dict(host.environ), run.cancelled, None, SUDO, password
         )
-        made.append(Target(target.name, target.identity, ctx, run, _flag(host, target), target, attended))
+        made.append(Target(target.name, target.identity, ctx, run, flag_of(host, target), target, attended))
     return made
 
 

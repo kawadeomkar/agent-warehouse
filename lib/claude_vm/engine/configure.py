@@ -74,6 +74,7 @@ from typing import TYPE_CHECKING
 from .. import sessions
 from ..fleet import overrides, registry
 from ..guest import keys, layer1, remote, system, wiring
+from ..guest.layer2 import tailscale as vpn_join
 from ..pve.client import DigestMismatch, ProxmoxError
 from ..runs.stages import Declared, Stage, Step
 from ..schema import printer
@@ -460,14 +461,28 @@ def own_values(host: fleet.Host, target: fleet.Target) -> Mapping[str, overrides
     return host.values if target.kind != fleet.MACHINE else listed_settings(host, target)
 
 
+def flag_of(host: fleet.Host, target: fleet.Target) -> str:
+    """The host's flag a line names target with: none for a listed machine, which no host reaches and whose lines
+    listed_refusal refuses with --host."""
+    return "" if target.kind == fleet.MACHINE else host.host_flag
+
+
+def own_secrets(host: fleet.Host, target: fleet.Target) -> Mapping[str, Secret]:
+    """The vault's secrets target is handed: the host's, less the store's Tailscale key for a listed machine, which no
+    road reads for one (§16.10)."""
+    if target.kind != fleet.MACHINE:
+        return host.secrets
+    return {name: value for name, value in host.secrets.items() if name != vpn_join.SECRET}
+
+
 def settings_of(
     host: fleet.Host, target: fleet.Target, values: Mapping[str, overrides.Value] | None = None
 ) -> dict[str, object]:
     """What layer 2's steps and the sign-ins read of target, a VM of host: the host's settings (values, a listed
     machine's own, where given), a row's default made for the machine, the vault's secrets, and the VM's own name, host
-    flag and record's fields (the module's step 6); the store's Tailscale key allowed only to a VM, whose record in
-    Proxmox keeps whether it joined, and an API key removed on a listed machine only where this product's marker
-    records it (§16.10)."""
+    flag and record's fields (the module's step 6); the store's Tailscale key handed and allowed only to a VM, whose
+    record in Proxmox keeps whether it joined, and an API key removed on a listed machine only where this product's
+    marker records it (§16.10)."""
     import inspect
 
     values = host.values if values is None else values
@@ -479,11 +494,11 @@ def settings_of(
             continue
         if value is not None and value.layer == overrides.DEFAULT and value.value is None:
             found[row.name] = default(machine=target.name)
-    found.update(host.secrets)
+    found.update(own_secrets(host, target))
     held = target.record
     found.update(
         vm_name=target.name,
-        host_flag="" if target.kind == fleet.MACHINE else host.host_flag,
+        host_flag=flag_of(host, target),
         tailscale_joined_before=held is not None and TAILSCALE in held.joined,
         tailscale_key_allowed=target.kind != fleet.MACHINE,
         claude_code_key_marked=target.kind == fleet.MACHINE,
@@ -523,6 +538,11 @@ class Configuring:
         return self.target.name
 
     @property
+    def host_flag(self) -> str:
+        """The host's flag this machine's lines name: none for a listed machine (flag_of)."""
+        return flag_of(self.host, self.target)
+
+    @property
     def key(self) -> str:
         return self.target.identity
 
@@ -559,7 +579,7 @@ class Configuring:
         asked = {**(self.plan.asked or {"only": STAGE})}
         if self.key_removed:
             asked.pop("remove_key", None)
-        return claims.rerun("deploy", asked, self.host.host_flag, names=[self.name])
+        return claims.rerun("deploy", asked, self.host_flag, names=[self.name])
 
     def again(self, sentence: str, fields: Mapping[str, object]) -> str:
         """sentence filled, which names line(), with the --set values that line leaves out (claims.given_again)."""
@@ -578,10 +598,10 @@ class Configuring:
         return bool(asked) and not asked.get("only") and not asked.get("tags")
 
     def takes_over(self) -> Line:
-        return claims.again("deploy", self.plan.asked, self.host.host_flag, names=[self.name])
+        return claims.again("deploy", self.plan.asked, self.host_flag, names=[self.name])
 
     def provision_line(self, **more: object) -> Line:
-        return Line("deploy", {"names": [self.name], "only": "provision", **more}, host_flag=self.host.host_flag)
+        return Line("deploy", {"names": [self.name], "only": "provision", **more}, host_flag=self.host_flag)
 
     async def call[**P, T](self, function: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
         import asyncio
@@ -653,7 +673,7 @@ class Configuring:
         if target.runs_unread:
             raise Failed(self.again(RUNS_UNREAD, {"name": self.name, "why": target.runs_unread, "line": self.line()}))
         if not target.running and not self.plan.start:
-            start = Line("deploy", {"names": [self.name], "start": True}, host_flag=self.host.host_flag)
+            start = Line("deploy", {"names": [self.name], "start": True}, host_flag=self.host_flag)
             filled = {"name": self.name, "vmid": target.vmid, "start": start, "line": self.line()}
             then = self.line() if self.plan.remove_key else start
             left = printer.line(then.verb, then.values, refused=False, host_flag=then.host_flag)
@@ -663,7 +683,7 @@ class Configuring:
             return
         # Before anything connects to it: its key filed under its identity, which the route's Target is checked
         # against (runner.KNOWN_HOSTS), or the line that files it.
-        layer1.key_filed(runner.KNOWN_HOSTS, target.identity, self.name, self.host.host_flag, keyed=found.keyed)
+        layer1.key_filed(runner.KNOWN_HOSTS, target.identity, self.name, self.host_flag, keyed=found.keyed)
         await self._claim()
         ended, cut = asyncio.Event(), False
         later = asyncio.create_task(self._claim_later(ended))
@@ -782,9 +802,12 @@ class Configuring:
             report.say(self.ctx, self.key, "vm", text, "")
 
     def _say_late(self) -> None:
-        """Tailscale's failure said, with the line that retries it, once the steps after it ended, well or not."""
+        """Tailscale's failure said, with the line that retries it, once the steps after it ended, well or not: on a
+        listed machine, which no key joins, the web login's."""
         if self.late:
-            again = Line("deploy", {"names": [self.name], "tags": TAILSCALE}, host_flag=self.host.host_flag)
+            again = Line("deploy", {"names": [self.name], "tags": TAILSCALE}, host_flag=self.host_flag)
+            if self.target.kind == fleet.MACHINE:
+                again = Line("login", {"names": [self.name], "only": TAILSCALE}, host_flag="")
             left = printer.line(again.verb, again.values, refused=False, host_flag=again.host_flag)
             report.say(self.ctx, self.key, TAILSCALE, self.late, left)
 
@@ -882,7 +905,7 @@ class Configuring:
         return False
 
     def _left_said(self) -> str:
-        again = Line("deploy", {"names": [self.name], "tags": ",".join(CONFIGURE_ROLES)}, host_flag=self.host.host_flag)
+        again = Line("deploy", {"names": [self.name], "tags": ",".join(CONFIGURE_ROLES)}, host_flag=self.host_flag)
         return said(LEFT_AS_IT_IS, {"name": self.name, "again": again})
 
     def _profile(self) -> dict[str, object]:
@@ -970,7 +993,7 @@ class Configuring:
                         account,
                         self.plan.remove_key,
                         name=self.name,
-                        host_flag=self.host.host_flag,
+                        host_flag=self.host_flag,
                         env=dict(self.host.environ),
                         listed=tuple(listed),
                         redacted=self.secrets,
@@ -1014,7 +1037,7 @@ class Configuring:
             system.PLAY,
             written,
             name=self.name,
-            host_flag=self.host.host_flag,
+            host_flag=self.host_flag,
             env=dict(self.host.environ),
             tags=parts,
             become=become,
@@ -1089,7 +1112,7 @@ class Configuring:
                 CLOUD_INIT_AGAIN if self.provisions else CLOUD_INIT,
                 {
                     "name": self.name,
-                    "destroy": Line("destroy", {"names": [self.name]}, host_flag=self.host.host_flag),
+                    "destroy": Line("destroy", {"names": [self.name]}, host_flag=self.host_flag),
                     "provision": self.provision_line(),
                     "line": self.line(),
                     "wait": CLOUD_INIT_WAIT,
