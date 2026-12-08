@@ -8,7 +8,9 @@ run that stopped before it was provisioned, resumed from where that run left it.
 1. Before anything is created: a VM with no key in vm_ssh_public_keys and no console password (the vault's
    vm_password) is refused with today's sentence; one with a password and no key is made, as today. So is one whose
    common_user_passwordless_sudo is false with no vm_password, which no configure could become root on
-   (guest/system.py's unserved).
+   (guest/system.py's unserved). The node the VMs are cloned onto is read once a run (node_room), and each new VM
+   whose cores or memory, the run's size or the settings', are more than the node's CPU threads or memory is refused
+   (too_large); its disk is not compared. A node whose status cannot be read is said, and nothing is refused for it.
 2. The source is engine/template.py's comparison: this engine's base template as its settings would build it, or one
    of the person's own that proxmox_template_custom names (only read and cloned). Any other is never cloned: the
    sentence says why, and the `deploy --only template` line that builds it, or says why it cannot. Nor is one with no
@@ -71,7 +73,7 @@ from ..fleet import overrides, paths
 from ..guest import system
 from ..pve import agent
 from ..pve import record as block
-from ..pve.answers import Task, VmConfig
+from ..pve.answers import NodeStatus, Task, VmConfig
 from ..pve.client import DEADLINES, Denied, DigestMismatch, Exists, ProxmoxError, Stopped, TaskFailed, TaskTimedOut
 from ..pve.client import Locked as SourceLocked
 from ..pve.client import Refused as Answered
@@ -184,6 +186,13 @@ LEFT_STOPPED = (
     'VM "{name}" (VMID {vmid}) already exists and is stopped. Re-running does not start a VM that was shut down, so it'
     " was left as it is, with no address. Start it in Proxmox, or run {line}, which starts it and finishes its deploy."
 )
+TOO_LARGE = (
+    "{name}: {node} has {cpus} CPU threads and {memory} GiB of memory: a VM of {cores} cores and {size} GiB could never"
+    " start there, and none was created. {line} says what it holds and what is free."
+)
+NODE_UNREAD = "{node}'s CPU threads and memory could not be read, so no new VM's size is held to them: {why}"
+NODE_UNSAID = "its status gave neither"
+GIB = 1024**3
 KEPT_HERE = (
     "{name}'s SSH host key, as this computer files it, is not in the fleet's vault, so no other computer of the fleet's"
     " takes it: {why}."
@@ -328,6 +337,30 @@ def settings_call(
     return changes
 
 
+def too_large(name: str, size: Size, values: Mapping[str, object], node: NodeStatus, line: Line) -> str:
+    """The refusal of a new VM name of size, the settings' vm_cores and vm_memory_mb where it gives none, on node, whose
+    CPU threads and memory are both known, naming line for its capacity: "" where it fits. Its disk is not compared."""
+    assert node.cpus is not None and node.memory_total is not None
+    cores = size.cores if size.cores is not None else int(str(values["vm_cores"]))
+    memory = size.memory_mb if size.memory_mb is not None else int(str(values["vm_memory_mb"]))
+    if cores <= node.cpus and memory * 1024**2 <= node.memory_total:
+        return ""
+    filled = {"name": name, "node": node.node, "cpus": node.cpus, "memory": f"{node.memory_total / GIB:.1f}"}
+    return said(TOO_LARGE, {**filled, "cores": cores, "size": f"{memory / 1024:.1f}", "line": line})
+
+
+def node_room(host: fleet.Host, node: str) -> tuple[NodeStatus | None, str]:
+    """node's status, read once, which each new VM's size is held to; or None and the sentence that says why it is
+    not, where it cannot be read or gives no CPU threads or memory."""
+    try:
+        found = host.client.node_status(node)
+    except (ProxmoxError, TransportError) as error:
+        return None, NODE_UNREAD.format(node=node, why=fleet.sentence(error))
+    if found.cpus is None or found.memory_total is None:
+        return None, NODE_UNREAD.format(node=node, why=NODE_UNSAID)
+    return found, ""
+
+
 # ---------------------------------------------------------------- one VM ----
 
 
@@ -375,6 +408,7 @@ class Making:
     claimed: bool = False
     image: str = ""
     choice: golden.Choice | None = None
+    room: NodeStatus | None = None
 
     # ------------------------------------------------------------ saying it ----
 
@@ -454,6 +488,7 @@ class Making:
             raise Failed(f"{self.name}: {self.route.stopped}")
         try:
             if self.target is None:
+                self._fits()
                 await self._clone()
                 if self.ctx.cancelled.is_set():
                     # A stop the clone's shield held off: the VM, owned and recorded, is left for the next run.
@@ -470,6 +505,15 @@ class Making:
             raise Failed(f"{self.name}: {fleet.sentence(error)}") from None
         except ValueError as error:
             raise Failed(f"{self.name}: {one_line(str(error), None)}") from None
+
+    def _fits(self) -> None:
+        """Failed where the VM this run creates is larger than its node (too_large); not where none was read."""
+        if self.room is None:
+            return
+        capacity = Line("status", {"only": "capacity"}, host_flag=self.host.host_flag)
+        refused = too_large(self.name, self.plan.size, self.values, self.room, capacity)
+        if refused:
+            raise Failed(refused)
 
     # ------------------------------------------------------------ steps 3 and 4: the clone ----
 
@@ -1096,10 +1140,13 @@ async def provisioned(
     for line in requested.said:
         report.say(ctx, None, "fleet", line, "")
     route = route if route is not None else await routes.settle(ctx, host)
-    source, key = None, ""
+    source, key, room = None, "", None
     if requested.new:
         reachable(host)
         source = await asyncio.to_thread(source_of, host)
+        room, unread = await asyncio.to_thread(node_room, host, source.node)
+        if unread:
+            report.say(ctx, None, "vm", unread, "")
         if golden.on(host):
             try:
                 key = await asyncio.to_thread(golden.digest, host)
@@ -1109,7 +1156,10 @@ async def provisioned(
     makings = [
         Making(ctx, host, route, plan, None, target.name, target.identity, target=target, mine=mine)
         for target in requested.targets
-    ] + [Making(ctx, host, route, plan, source, name, jobs.stand_in(), mine=mine, image=key) for name in requested.new]
+    ] + [
+        Making(ctx, host, route, plan, source, name, jobs.stand_in(), mine=mine, image=key, room=room)
+        for name in requested.new
+    ]
     keyed = {making.key: making for making in makings}
     named = {making.key: making.name for making in makings}
     ended = await fleet_run.each(ctx, list(keyed), lambda key: keyed[key].run(), fleet.forks(host), names=named)
