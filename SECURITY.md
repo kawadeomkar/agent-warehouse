@@ -151,7 +151,7 @@ restate them are not treated as vulnerabilities:
   vault's encryption then protects only what leaves the machine without the password. A password kept in
   the system's keychain, with a script that asks it, takes it out of backups and of the reach of anything
   that only reads files
-  ([Keeping the vault password in your keychain](docs/getting-started/first-deploy.md#keeping-the-vault-password-in-your-keychain));
+  ([Keeping the vault's key in your keychain](docs/getting-started/first-deploy.md#keeping-the-vaults-key-in-your-keychain));
   a process that can run commands as you can still ask the keychain for it.
 - **One GitHub login for every VM.** A token in the vault is every VM's, and a device-flow login leaves a
   token on its VM that does not expire, with gh's scopes (`repo`, `read:org`, `gist`): the agent on any VM can

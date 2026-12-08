@@ -728,7 +728,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       the host's certificates as files of its own (`init_trust_paths`), the step off but where a test gives them.
 - **`just init`'s offer to make the API token is the one change the project makes on Proxmox outside its
   template and VMs, and only on a `y`.** Read [§4.12](docs/architecture/lifecycle.md#412-playbooksinit_settingsyml)
-  and [Proxmox access](docs/getting-started/proxmox-access.md#letting-just-init-set-it-up) first.
+  and [Proxmox access](docs/getting-started/proxmox-access.md#letting-aw-init-set-it-up) first.
     - `tasks/init_access.yml` runs `tools/proxmox-access.sh` on the first `proxmox` host over root SSH as
       `/bin/sh -s` with the script on stdin, never a copy left there; `--list` and `--dry-run` change nothing,
       and the question shows the dry run's `pveum` commands before the script runs.
