@@ -46,10 +46,10 @@ from aw_kit import Layer1, environment, nested_aw, run_aw, stand_ins
 from aw_machine import SSH_FOLDER, Machine, also_takes, layer1_host, machine, ssh_stand_in
 from fleet_fixture import Template
 from harness import REPO
-from live_kit import ESCAPES
 from pki import proxmox_pki
 from test_aw_configure import TOUCHED, _tasks
 from test_aw_create import _making, _open
+from vt import VT
 
 from claude_vm.engine import adoption, configure, create, deploy, fleet, template
 from claude_vm.fleet import hosts, overrides, paths
@@ -541,7 +541,11 @@ def test_at_a_terminal_a_stopped_question_ends_143_enter_refuses_and_y_adopts_an
         steps += [(prompt, RUN), (QUESTION, answer), (prompt, b'echo "ended=$?"\n')]
     output, _ = harness._in_a_shell(shell, env, [*steps, (prompt, b"exit\n")], timeout=400)
     harness._fail_if_the_desktop_was_reached(stand_ins(made.home))
-    said = " ".join(ESCAPES.sub("", output.decode(errors="replace")).replace("\r", "").split())
+    # What the person read (J7c): a line said above the region is wrapped to the terminal's width, and the region may
+    # be drawn again between its rows, which the screen shows whole and the bytes do not; _in_a_shell's window.
+    screen = VT(100, 30)
+    screen.feed(output)
+    said = " ".join("\n".join(screen.transcript()).split())
     assert b"stuck=1" not in output and b"gone=1" in output and b"Terminated" in output, said
     assert [int(each) for each in ENDED.findall(output)] == [EXITS["machine_refused"], EXITS["done"]], said[-3000:]
     records = [each.read() for each in jobs.listed(paths.jobs_dir(paths.home(REPO)))]
@@ -583,7 +587,10 @@ def test_at_a_terminal_another_fleet_s_machine_is_taken_by_its_typed_name_alone(
     steps += [(prompt, PIPED), ended, (prompt, RUN), (TYPE_PI, b"pi\n"), ended]
     output, _ = harness._in_a_shell(shell, env, [*steps, (prompt, b"exit\n")], timeout=400)
     harness._fail_if_the_desktop_was_reached(stand_ins(made.home))
-    said = " ".join(ESCAPES.sub("", output.decode(errors="replace")).replace("\r", "").split())
+    # What the person read, as in the test above (J7c).
+    screen = VT(100, 30)
+    screen.feed(output)
+    said = " ".join("\n".join(screen.transcript()).split())
     assert b"stuck=1" not in output and b"gone=1" in output and b"Terminated" in output, said
     statuses = list(ENDED.finditer(output))
     assert [int(each[1]) for each in statuses] == [EXITS["machine_refused"]] * 3 + [EXITS["done"]], said[-3000:]
