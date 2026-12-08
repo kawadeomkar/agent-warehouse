@@ -11,7 +11,7 @@ fleet names no control VM.
 - The scans, every name a function reads resolved through its module's imports, a callable handed to a thread counted
   as called: a workflow of engine/ that holds a listed machine past J3's refusal, or writes a marker, calls decide
   before its first change; and no function that reaches a marker's read, itself or through a helper, reaches a write of
-  fleet.json through what it calls after it, in any module.
+  fleet.json through what it calls after it, in any module. Each names the roads it does not follow.
 All in this process: the function is pure, and the reader's verb runs as the test's own account.
 """
 
@@ -722,6 +722,12 @@ def _loops(node: ast.AST, parents: dict[int, ast.AST]) -> set[int]:
     return inside
 
 
+def _params(function: Function) -> set[str]:
+    every = [*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs]
+    every += [each for each in (function.args.vararg, function.args.kwarg) if each is not None]
+    return {each.arg for each in every} - {"self", "cls"}
+
+
 def _reads_only(call: ast.AST) -> bool:
     """A read that changes nothing: fleet.requested asked with change=False."""
     return isinstance(call, ast.Call) and any(
@@ -730,24 +736,30 @@ def _reads_only(call: ast.AST) -> bool:
     )
 
 
-def _undecided_in(function: Function, uses: list[tuple[ast.AST, str]], sources: set[str]) -> bool:
-    """Whether a function holds a listed machine's target past J3's refusal, or writes or removes a marker, and does
-    not call decide before its first change: a marker's writer or remover read, or any call but a read handed a target
-    (directly, by a walrus, through a name bound to one), or made on an object one of whose attributes holds one."""
+def _undecided_in(
+    function: Function, uses: list[tuple[ast.AST, str]], sources: set[str], deciders: set[str], given: set[str]
+) -> bool:
+    """Whether a function holds a listed machine's target past J3's refusal (or given, its parameters), or writes or
+    removes a marker, and does not decide before its first change: a marker's writer or remover read, or any call but
+    a read handed a target (directly, by a walrus, through a name bound to one), or made on an object one of whose
+    attributes holds one. A decision is a call of decide or of one of deciders."""
     named = {id(node): name for node, name in uses}
     parents = _parents(function)
     calls = [node for node in ast.walk(function) if isinstance(node, ast.Call)]
     effective = {id(call): _effective(call, named) for call in calls}
-    gated = {id(inner) for call in calls if effective[id(call)][0] == GATE for inner in ast.walk(call)}
+    gated: set[int] = set()
+    for call in (call for call in calls if effective[id(call)][0] == GATE):
+        kept = {id(inner) for each in ast.walk(call) if isinstance(each, ast.NamedExpr) for inner in ast.walk(each)}
+        gated |= {id(inner) for inner in ast.walk(call)} - kept
     listed = {
         id(_at(node, parents))
         for node, name in uses
         if name in sources and id(node) not in gated and not (name == REQUESTED and _reads_only(_at(node, parents)))
     }
     writes = [_place(_at(node, parents)) for node, name in uses if name in CHANGERS]
-    if not listed and not writes:
+    if not listed and not writes and not given:
         return False
-    held: set[str] = set()
+    held = set(given)
 
     def holds(node: ast.AST) -> bool:
         return any(id(each) in listed or _dotted(each) in held for each in ast.walk(node))
@@ -769,15 +781,16 @@ def _undecided_in(function: Function, uses: list[tuple[ast.AST, str]], sources: 
         head, dot, _ = (_dotted(call.func) or "").partition(".")
         return bool(dot) and any(name == head or name.startswith(f"{head}.") for name in held)
 
+    readers = READERS | deciders
     handed = [
         _place(call)
         for call in calls
         if id(call) not in listed
         and id(call) not in gated
-        and effective[id(call)][0] not in READERS
+        and effective[id(call)][0] not in readers
         and (any(holds(each) for each in effective[id(call)][1]) or on_held(call))
     ]
-    decided = [_place(_at(node, parents)) for node, name in uses if name in DECIDES]
+    decided = [_place(_at(node, parents)) for node, name in uses if name in DECIDES | deciders]
     first = min([*writes, *handed], default=None)
     return not decided or (first is not None and first < min(decided))
 
@@ -797,18 +810,33 @@ def _refused(source: str) -> bool:
 
 
 def _undecided(sources: dict[str, tuple[str, bool]]) -> list[str]:
-    """Each function of every module given but fleet.py that holds a listed machine's target past J3's refusal, or
-    writes or removes a marker, and does not decide before its first change. A listed target is what fleet.listed
-    gives, and, unless _refused finds requested's refusal word for word, what fleet.requested gives a changing read."""
+    """Each function of the modules given but fleet.py that holds a listed machine's target past J3's refusal (what
+    listed gives, and a changing read of requested unless _refused), or writes or removes a marker, and does not decide
+    before its first change: call decide, or a function it resolves that decides before it changes what it is handed.
+    Not followed: getattr by a literal name, a module-level alias, a callable kept on an object, a method of another
+    object or of a base class; a decision counts where it is named (a lambda, a default, a comprehension's element)."""
     modules = _modules(sources)
     fleet = sources.get(FLEET)
     taken = {LISTED} | (set() if fleet is not None and _refused(fleet[0]) else {REQUESTED})
-    return [
-        f"{name}:{function.lineno}"
+    every = [
+        (name, function, _uses(function, where, cls, modules))
         for where in modules.values()
         if where.name != FLEET
         for name, function, cls in _functions(where)
-        if _undecided_in(function, _uses(function, where, cls, modules), taken)
+    ]
+    deciders: set[str] = set()
+    while more := {
+        name
+        for name, function, uses in every
+        if name not in deciders
+        and {each for _, each in uses} & (DECIDES | deciders)
+        and not _undecided_in(function, uses, taken, deciders, _params(function))
+    }:
+        deciders |= more
+    return [
+        f"{name}:{function.lineno}"
+        for name, function, uses in every
+        if _undecided_in(function, uses, taken, deciders, set())
     ]
 
 
@@ -821,7 +849,7 @@ def _engine() -> dict[str, tuple[str, bool]]:
 
 def test_every_workflow_that_holds_a_listed_machine_decides_before_its_first_change() -> None:
     # Every module of engine/ but fleet.py, which makes a listed machine's target (listed) and refuses a changing read
-    # of one (requested): tests/unit/test_aw_machine_targets.py holds that refusal, and this scan sees each road.
+    # of one (requested): tests/unit/test_aw_machine_targets.py holds that refusal, and the scan the roads it names.
     sources = _engine()
     assert _refused(sources[FLEET][0])
     assert _undecided(sources) == []
@@ -883,6 +911,7 @@ WRITES = "    await marker.write(job, target, data, env)"
 GATED = "    return fleet.listed_refusal(verb, values, fleet.listed(home, names))"
 THREAD = "    targets = await asyncio.to_thread(fleet.listed, home, names)"
 CLASS = ["class Run:", "    async def run(self, home, names):"]
+HELPER = ["    async def _decided(self, target):", "        read = await marker.read(self.job, target, self.env)"]
 SCANNED = [
     pytest.param(
         [LISTED_RUN, "    machines = fleet.listed(home, names)", "    for target in machines:", CONFIGURED],
@@ -927,6 +956,16 @@ SCANNED = [
         id="bound by a walrus and handed on before the decision",
     ),
     pytest.param(
+        [
+            "def run(verb, values, home, names):",
+            "    fleet.listed_refusal(verb, values, targets := fleet.listed(home, names))",
+            "    for target in targets:",
+            CONFIGURED,
+        ],
+        True,
+        id="bound by a walrus inside the gate",
+    ),
+    pytest.param(
         ["from ..guest.marker import write as put", WRITER, "    await put(job, target, data, env)"],
         True,
         id="a marker's writer under an alias",
@@ -957,6 +996,30 @@ SCANNED = [
         ],
         True,
         id="R1a2: a target kept on another object, changed by its method before the decision",
+    ),
+    pytest.param(
+        [
+            *CLASS,
+            "        for target in fleet.listed(home, names):",
+            "            found = await self._decided(target)",
+            "            await configured(target)",
+            *HELPER,
+            "        return adoption.decide(F, read, asked, machine=target.name)",
+        ],
+        False,
+        id="R1i: a decision made in a helper of the class, before the change",
+    ),
+    pytest.param(
+        [
+            *CLASS,
+            "        for target in fleet.listed(home, names):",
+            "            found = await self._decided(target)",
+            *HELPER,
+            "        await configured(target)",
+            "        return adoption.decide(F, read, asked, machine=target.name)",
+        ],
+        True,
+        id="R1i, changed first: a helper that changes the machine before it decides",
     ),
     pytest.param(
         [LISTED_RUN, EACH, "        read = await marker.read(job, target, env)", DECIDED, CONFIGURED],
@@ -1021,7 +1084,8 @@ def _scan(sources: dict[str, tuple[str, bool]]) -> tuple[set[str], list[str]]:
     """The modules that write fleet.json (a function that reads record.py's write or raised); each function that reaches
     a marker's read, the reader's answer or a decision, itself or through a helper, and then reaches such a write
     through what it calls after that (or in the same loop); and each module that writes it and imports marker.py or
-    adoption.py or is reached by adoption's imports. A class a function reads stands for each of its functions."""
+    adoption.py or is reached by adoption's imports. Not followed: getattr by a literal name, a module-level alias, a
+    callable kept on an object, a method of another object or of a base class, a write around record.py."""
     modules = _modules(sources)
     uses: dict[str, list[tuple[ast.AST, str]]] = {}
     index: dict[str, tuple[Function, str]] = {}

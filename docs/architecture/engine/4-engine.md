@@ -650,11 +650,17 @@ Every machine is decided alone, and a refusal changes nothing on that machine wh
 `tests/unit/test_aw_adoption.py` holds the table cell by cell, every class of marker by every way of asking, 20,000
 fuzzed markers, the mutants, and two scans that resolve every name a function reads through its module's imports and
 count a callable handed to `asyncio.to_thread` or `self.call` as called. A workflow of `engine/` that holds a listed
-machine's target past `fleet.listed_refusal` (and, once `fleet.requested` no longer refuses a changing read of a listed
-machine, a changing read's targets), or writes or removes a marker, calls `decide` before its first change, a target
-handed on directly, by a walrus or through a name included. No function that reads a marker, takes the reader's answer
-or decides from it reaches a write of `fleet.json` through what it calls, in any module, and no module that imports
-`guest/marker.py` or `adoption.py` writes it.
+machine's target past `fleet.listed_refusal` (and, once `fleet.requested`'s refusal of a changing read of a listed
+machine is changed at all, a changing read's targets), or writes or removes a marker, calls `decide` before its first
+change: a target handed on directly, by a walrus (inside the refusal too), through a name, or kept on an attribute of
+the object a method is then called on. The decision is a call of `decide` in that function, or of a function the scan
+resolves that decides before it changes what it is handed. No function that reaches a marker's read, the reader's
+answer or a decision, itself or through a helper, reaches a write of `fleet.json` through what it calls after that (or
+in the same loop), in any module, and no module that imports `guest/marker.py` or `adoption.py` writes it. Neither scan
+follows a `getattr` by a literal name, a module-level alias, a callable kept on an object, or a method of another object
+or of a base class; the second does not see a write of `fleet.json` that goes around `fleet/record.py`, and the first
+counts a decision where it is named, so one in a lambda, a default or a comprehension's element counts though it has
+not run. A workflow keeps to the roads they follow, or widens a scan in the same change.
 
 **The route to the machines: `routes.py`.** A run settles how it reaches its host's machines once, and every
 connection it makes holds to that: `settle(run, host)` is today's rule, `route.py` as it stands, called through
