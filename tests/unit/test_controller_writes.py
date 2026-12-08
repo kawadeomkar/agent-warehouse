@@ -67,8 +67,9 @@ def test_every_row_says_where_what_who_when_and_what_takes_it_out():
 
 
 # The rows whose write moved to the new engine with the flip (K14), the recipe that made it gone: aw mcp registers the
-# server (lib/claude_vm/engine/mcp.py). Each is made nowhere in today's code, and its sources are the new engine's.
-MOVED = {"mcp"}
+# server (lib/claude_vm/engine/mcp.py). Each is made nowhere in today's code but the new engine, and its row keeps the
+# 2.x sources, since today's files may not name the new engine (test_aw_layout.py) and K26 deletes the list.
+MOVED = {"mcp": "lib/claude_vm/engine/mcp.py"}
 
 
 def test_every_place_that_makes_a_row_s_write_is_one_of_its_sources():
@@ -76,12 +77,13 @@ def test_every_place_that_makes_a_row_s_write_is_one_of_its_sources():
     for row in WRITES:
         made = {path for path, text in code if re.search(MADE_BY[row["id"]], text)} - set(NOT_HERE)
         if row["id"] in MOVED:
-            assert made == set(), row["id"]
-            made = {
+            engine = {
                 str(path.relative_to(REPO))
                 for path, text in repo_texts(untracked=True)
                 if str(path.relative_to(REPO)).startswith(NEW_ENGINE) and re.search(MADE_BY[row["id"]], text)
             }
+            assert made == set() and engine == {MOVED[row["id"]]}, (row["id"], made, engine)
+            continue
         assert made == set(row["sources"]), (row["id"], "name each place in its row's sources, or the row is stale")
 
 
