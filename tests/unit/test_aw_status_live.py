@@ -233,7 +233,7 @@ def test_a_ctrl_c_while_read_fleet_waits_ends_the_run_within_a_slice(made, tmp_p
         timeout=120,
         check=False,
     )
-    assert done.returncode == 3, done.stderr[-2000:]
+    assert done.returncode == 130, done.stderr[-2000:]
     assert "interrupted" in done.stderr
     [after] = re.findall(r"landed after ([0-9.]+) s", done.stderr)
     assert float(after) < 3, done.stderr[-2000:]

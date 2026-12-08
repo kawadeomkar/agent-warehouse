@@ -1,4 +1,4 @@
-"""aw mcp's handler: the agents' server, tools/aw-mcp, registered with Claude Code through its own command line, every
+"""aw mcp's handler: the agents' server, tools/mcp, registered with Claude Code through its own command line, every
 value an argument of the registered command and none an environment variable (§16.4)."""
 
 from __future__ import annotations
@@ -117,7 +117,7 @@ def register(
         assert claude is not None
         return _said(_run([claude, "mcp", "remove", "--scope", scope, NAME], where, environ), out, err)
     _checks(asked, root, python, claude, environ)
-    command = [python, "-I", str(root / "tools" / "aw-mcp"), *_arguments(asked, root, python, environ)]
+    command = [python, "-I", str(root / "tools" / "mcp"), *_arguments(asked, root, python, environ)]
     if asked.show:
         _show(scope, command, out)
         return EXITS["done"]

@@ -595,12 +595,11 @@ refused with no child started; a value with a space one word, a word with a lead
 exactly typed and anchored; the descriptions the table's; the check before the printer; and a scan that no fate is
 written in the module.
 
-**The agents' server over the program: `cli/mcp_serve.py` and `tools/aw-mcp`.** The server's reads answered by `aw`
-run as a child, through one seam in today's `lib/claude_vm/mcp/server.py`: its `Server` takes a backend, today's
-`Recipes` by default, and asks it a read's command line, its environment, its name in a sentence, the vault's refusal
-and each tool's schema, so that `tools/mcp` and every 2.x registration run as before (the 2.x
-`tests/unit/test_mcp_server.py` and `tests/unit/test_mcp_hosts.py` hold it), while `tools/aw-mcp` builds the same
-`Server` with `Program`, this module's; nothing of `mcp/` imports the new side (16.1). Its configuration is the
+**The agents' server over the program: `cli/mcp_serve.py` and `tools/mcp`.** The server's reads answered by `aw`
+run as a child, through one seam in today's `lib/claude_vm/mcp/server.py`: its `Server` takes a backend, and asks it a
+read's command line, its environment, its name in a sentence, the vault's refusal and each tool's schema. Since the
+flip (K14) `tools/mcp` builds it with `Program`, this module's, its one backend, and a 2.x registration is refused per
+call naming `aw mcp` (`tests/unit/test_aw_mcp_server.py` holds it); nothing of `mcp/` imports the new side (16.1). Its configuration is the
 registered command's arguments alone: today's, read by `mcp/config.py`'s `parse` unchanged, and six of its own, each
 `--name=value`: `--program`, the executable `aw` every read runs; `--fleet-home`, given to each run as
 `AGENT_WAREHOUSE_HOME`; `--state`, the state folder, for the server's own reads of the jobs; `--vault-key-file`,
@@ -625,7 +624,7 @@ logs <job>`, by the job's ID or by its log's name, whose job the list `aw logs` 
 a time as today's `log` does. Every result is today's `results.py`'s, under 40 000 characters with the note that text
 from the machines is data. The server process imports nothing of `engine/`, `pve/` or `fleet/`, nor Ansible.
 `tests/unit/test_aw_mcp_server.py` drives it over stdio with a stand-in `aw` that records what each run was given and
-prints the canned reports of `tests/unit/test_mcp_server.py`, and holds the same results for them: the tools and their
+prints the canned reports the 2.x server's tests printed, and holds the same results for them: the tools and their
 schemas; the report with the head and the note; each run's words, its environment against every variable a session
 could set, `ANSIBLE_ARGS` and the proxies among them, its standard input, session and signals; `logs` and `log` by a
 job and by a name, a part at a time, and the names refused; a warning on standard error; a change to what the server

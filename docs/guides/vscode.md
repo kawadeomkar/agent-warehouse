@@ -594,7 +594,7 @@ they are. `editor_session_notes: false` turns them off.
 
 ## See also
 
-- Settings: [Editor and SSH](../reference/settings.md#editor-and-ssh)
+- Settings: [Editor and SSH](../reference/settings.md#common)
 - Role: [`vscode_server`](../reference/roles/vscode_server.md)
 - How it works: the aliases in [§4.8](../architecture/lifecycle.md#48-playbooksssh_configyml-and-playbookstasksssh_configyml),
   `just code`, its workspace file and the session notes in

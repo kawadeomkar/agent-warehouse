@@ -1320,7 +1320,8 @@ def test_an_interrupt_ends_every_ssh_of_the_hop_s_before_the_run_ends_at_once(mo
     monkeypatch.setattr(engine.os, "_exit", gone)
     with pytest.raises(SystemExit) as stopped:
         engine._end_for_an_interrupt(None)
-    assert stopped.value.code == 3 and ended == ["reach", "route"]
+    # 130 since the flip (K14; decision 9), as every cancelled run exits.
+    assert stopped.value.code == 130 and ended == ["reach", "route"]
 
 
 # A run's ssh of the hop's, started where a Ctrl-C meets it: the route settled under auto (its ssh -G), or after the
@@ -1413,7 +1414,8 @@ def test_a_ctrl_c_as_an_ssh_of_the_hop_s_starts_ends_it_before_the_run_ends_at_o
         if pid_file.exists():
             pids = (int(pid_file.read_text()),)
         assert pids, ran.stderr
-        assert ran.returncode == 3 and "just status: interrupted" in ran.stderr, ran.stderr
+        # A cancelled status exits 130 since the flip (K14; decision 9), as every cancelled run does.
+        assert ran.returncode == 130 and "just status: interrupted" in ran.stderr, ran.stderr
         assert _until_gone(*pids), f"the hop's ssh the Ctrl-C met ({meets}) was left running after the run had ended"
     finally:
         _end(*pids)

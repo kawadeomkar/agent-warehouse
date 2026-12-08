@@ -113,7 +113,7 @@ code_controller_writes:
     when: "only after `just mcp`"
     removed_by: "`just mcp --remove`"
     sources:
-      - justfile
+      - lib/claude_vm/engine/mcp.py
     invariant: "`~/.claude.json`"
   - id: sessions_dir
     path: "`destroy_sessions_dir`"

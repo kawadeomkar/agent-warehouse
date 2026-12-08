@@ -1133,7 +1133,7 @@ def _end_for_an_interrupt(screen: Screen | None) -> NoReturn:
         screen.out.finish()
     print(f"{_SAID_AS[0]} status: interrupted", file=sys.stderr)
     sys.stdout.flush()
-    os._exit(3)
+    os._exit(130)
 
 
 # What gives a run its settings: settings.load, today's, or aw status's, which hands it the settings it worked out.

@@ -41,7 +41,7 @@ if [ -n "${ANSIBLE_LOG_PATH:-}" ]; then
     esac
   fi
   # Said once a run: the second command of a run finds the file the first made.
-  # On stderr: stdout is the run's own, which just status --json prints JSON on.
+  # On stderr: stdout is the run's own, which tools/status --json prints JSON on.
   # Not under that --json (STATUS_QUIET): whatever reads its report reads stderr
   # for what the run warned of, which this is not.
   test -e "$ANSIBLE_LOG_PATH" || [ -n "${STATUS_QUIET:-}" ] || echo "Logging this run to $ANSIBLE_LOG_PATH" >&2

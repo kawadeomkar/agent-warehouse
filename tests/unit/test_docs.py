@@ -33,6 +33,8 @@ import yaml
 from harness import load_module, repo_files, repo_texts
 from markdown_it import MarkdownIt
 
+from claude_vm import wiring
+
 REPO = Path(__file__).resolve().parents[2]
 DOCS = REPO / "docs"
 ROOT_PAGES = ["README.md", "CONTRIBUTING.md", "SECURITY.md", "CLAUDE.md"]
@@ -174,9 +176,9 @@ def test_every_setting_that_reaches_a_role_is_in_an_example_file():
     missing = [
         source
         for source in sorted(feeds)
-        if gen.set_by(source, feeds, role_specs)
+        if wiring.set_by(source, feeds, role_specs)
         and source not in documented | from_vault | set(not_settings)
-        and not gen.role_of(source, role_specs)  # a role variable is on its role's page
+        and not wiring.role_of(source, role_specs)  # a role variable is on its role's page
     ]
     assert missing == [], "add these to inventory/group_vars/all/local.yml.example (or the vault example)"
 

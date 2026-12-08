@@ -63,7 +63,7 @@ from claude_vm.schema import printer
 from claude_vm.schema.patterns import full
 from claude_vm.schema.words import Line
 
-SERVER = REPO / "tools" / "aw-mcp"
+SERVER = REPO / "tools" / "mcp"
 IDENTITY = "agent-warehouse-4c4c4544-0042-3510-8051-b4c04f4e4b33"
 OTHER = "0123456789abcdef"
 PAGE = "Approve this machine at the sign-in page the browser opened"

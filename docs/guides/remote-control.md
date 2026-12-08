@@ -185,8 +185,8 @@ key set through `claude_code_settings.env` is yours, and stays. The VM then need
 
 ## See also
 
-- Settings: [Claude Code](../reference/settings.md#claude-code) and
-  [Secrets: Claude Code](../reference/settings.md#secrets-claude-code)
+- Settings: [Claude Code](../reference/settings.md#claude_code) and
+  [Secrets: Claude Code](../reference/settings.md#secrets-in-the-vault)
 - Role: [`claude_code`](../reference/roles/claude_code.md)
 - How it works: [§5.5](../architecture/roles.md#55-claude_code--install-claude-code), from
   [Remote Control](../architecture/roles.md#remote-control) on

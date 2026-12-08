@@ -234,7 +234,7 @@ Pushing an API key to a VM that was built without one is the common case: see
 
 ## See also
 
-- Settings: [VMs](../reference/settings.md#vms) and [Proxmox](../reference/settings.md#proxmox)
+- Settings: [VMs](../reference/settings.md#proxmox_vm) and [Proxmox](../reference/settings.md#proxmox_vm)
 - Roles: [`proxmox_vm`](../reference/roles/proxmox_vm.md) and
   [`proxmox_template`](../reference/roles/proxmox_template.md)
 - How it works: names, VMIDs, addresses and the tag in

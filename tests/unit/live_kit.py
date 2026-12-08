@@ -5,7 +5,7 @@ A run here is a real ansible-playbook with the stdout callback ansible.cfg names
 environment the harness's (PASSED_ON) and a HOME of the test's own, the Galaxy collections still found where they
 are: a live test runs whole playbooks, whose localhost is this machine, so nothing it starts may reach the
 developer's ~/.ssh, ~/.claude or ~/.ansible. Every playbook a live test runs is also run through the runner its own
-tests use, with every path they pin (tests/unit/test_live_recipes.py holds that).
+tests use, with every path they pin (tests/unit/test_test_live.py holds that).
 
 What a person sees is the VT's screen and scrollback; what the run keeps is its log. Ran checks a drawn run left
 nothing of its region behind, never wrapped a frame and wrote nothing unknown, and helps compare its log with the

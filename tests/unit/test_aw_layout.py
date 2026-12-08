@@ -82,13 +82,15 @@ REACHED = {
 # What of today's product may name the new engine, each with why: a file, or a function or class of a Python file's
 # top level as <file>::<name>. The cutover's changes fill it.
 _DOCS_READER = (
-    "a reader behind tools/docs.py's --from-table, the cutover's, which imports the new engine inside itself: just docs"
-    " runs without the switch and loads none of it"
+    "a reader of tools/docs.py's, which writes its reference page from the new engine's tables since the flip (K14),"
+    " importing the new engine inside itself"
 )
 ALLOWED: dict[str, str] = {
     "tools/docs.py::commands_from_table": _DOCS_READER,
     "tools/docs.py::settings_from_table": _DOCS_READER,
     "tools/docs.py::controller_writes_from": _DOCS_READER,
+    "tools/mcp": "the agents' server's entry, which aw mcp registers: since the flip (K14) it starts the new engine's "
+    "server (cli/mcp_serve.py), its one backend",
 }
 
 # The settings every ansible-playbook run of today's reads, where the engine's Ansible folder is never named: its

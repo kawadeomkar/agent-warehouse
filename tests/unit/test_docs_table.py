@@ -1,19 +1,16 @@
-"""tools/docs.py's readers of the new engine's tables, behind --from-table, which the cutover makes the default.
+"""tools/docs.py's readers of the new engine's tables, which write the reference pages since the flip (K14).
 
 K26 deletes playbooks/vars/controller_writes.yml on the strength of the first test: the section made from the engine's
 own list (lib/claude_vm/engine/controller_writes.py) holds every row of today's list, and the rows the new engine adds
 to it. The commands come from the one table through cli/reference.py, the writer help shares, then the repository's
 own tasks from the justfile; the settings from the settings table and the vault's named secrets. Text from a source is
-escaped as today's readers escape it. A run without the switch loads nothing of the new engine, so just docs, which
-tests/unit/test_docs.py holds, is today's; test_aw_layout.py holds that the three readers alone name the new engine
-(docs/architecture/engine.md §16.1).
+escaped as today's readers escape it. tests/unit/test_docs.py holds every page up to date; test_aw_layout.py holds
+that the three readers alone name the new engine (docs/architecture/engine.md §16.1).
 """
 
 from __future__ import annotations
 
 import re
-import subprocess
-import sys
 from html.parser import HTMLParser
 
 import pytest
@@ -41,8 +38,6 @@ LEFT_OUT = {
     "~/.cache/molecule": "a contributor's tool, the repository's scenarios",
 }
 HOME_PATH = re.compile(r"~/[\w./-]*\w")
-# Any module of the new engine, as python -X importtime names one.
-NEW_ENGINE = re.compile(r"\bclaude_vm\.(schema|cli|engine|pve|ssh|vendors|runs|fleet|guest|control|secret)\b")
 GITHUB = MarkdownIt("commonmark").enable("table")
 
 
@@ -222,28 +217,3 @@ def test_a_setting_s_description_is_escaped_as_today(docs) -> None:
     for name in placeholders:
         line = next(line for line in made.splitlines() if line.startswith(f"| `{name}` |"))
         assert "&lt;" in _cells(line)[5] and not re.search(r"<[a-z]", re.sub(r"`[^`]*`", "", _cells(line)[5])), name
-
-
-def _imports(*args: str) -> tuple[subprocess.CompletedProcess, set[str]]:
-    result = subprocess.run(
-        [sys.executable, "-X", "importtime", str(REPO / "tools" / "docs.py"), "--check", *args],
-        cwd=REPO,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=600,
-    )
-    return result, {m.group(0) for m in NEW_ENGINE.finditer(result.stderr)}
-
-
-def test_the_switch_alone_reads_the_new_engine() -> None:
-    """Without --from-table tools/docs.py loads nothing of the new engine and finds every page up to date; with it,
-    the three sections it reads from the tables differ from today's pages, and no role page does."""
-    today, loaded = _imports()
-    assert today.returncode == 0 and loaded == set(), today.stderr[-2000:]
-    switched, loaded = _imports("--from-table")
-    assert switched.returncode == 1 and {"claude_vm.cli", "claude_vm.engine", "claude_vm.fleet"} <= loaded
-    said = next(line for line in switched.stderr.splitlines() if line.startswith("Out of date: "))
-    assert "roles/" not in said and "Run just docs" not in said and "commit none of it" in said, said
-    pages = ("docs/reference/commands.md", "docs/reference/settings.md", "docs/architecture/security-model.md")
-    assert all(page in said for page in pages), said

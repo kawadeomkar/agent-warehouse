@@ -7,8 +7,8 @@ command extends the shared engine only through a declaration: anything a declara
 here and new code in the engine, never code of one command's own (docs/architecture/custom-code.md §7.8).
 
 Pure data: nothing here reads, writes or imports anything of the project's. Imported as claude_vm.run.recipes
-(docs/architecture/custom-code.md §7.10). A test holds every name a declaration matches to the playbook it names
-(tests/unit/test_live_recipes.py).
+(docs/architecture/custom-code.md §7.10). tests/unit/test_test_live.py holds lint's and test's declarations to the
+justfile's tasks.
 """
 
 from __future__ import annotations
