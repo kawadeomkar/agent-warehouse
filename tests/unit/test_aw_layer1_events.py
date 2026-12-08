@@ -679,7 +679,10 @@ def _gone(remembered: dict[int, str]) -> list[int]:
 
 
 def _started(pid: int) -> str:
-    return subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    """pid's start as proc reads one: lstart's five words in C's locale, one space between."""
+    asked = ["ps", "-o", "lstart=", "-p", str(pid)]
+    shown = subprocess.run(asked, capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"})
+    return " ".join(shown.stdout.split())
 
 
 @pytest.mark.parametrize("when", ["before the play", "in the play"])

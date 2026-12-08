@@ -186,14 +186,15 @@ def _first(words: list[str]) -> dict[str, str]:
 
 
 def _still(remembered: dict[int, str]) -> list[int]:
-    """The remembered processes still at their pids, each the process of its start, once a moment has let an end
-    land."""
+    """The remembered processes still at their pids, each the process of its start, read as proc reads one (lstart's
+    five words in C's locale, one space between), once a moment has let an end land."""
     deadline = time.monotonic() + 10
     while True:
         found = []
         for pid, started in remembered.items():
-            shown = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True)
-            if shown.returncode == 0 and shown.stdout.strip() == started:
+            asked = ["ps", "-o", "lstart=", "-p", str(pid)]
+            shown = subprocess.run(asked, capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"})
+            if shown.returncode == 0 and " ".join(shown.stdout.split()) == started:
                 found.append(pid)
         if not found or time.monotonic() > deadline:
             return found

@@ -8,12 +8,12 @@ idle for good - 46 of them after a suite that hung (2026-10-27). A kill must fin
 
 from __future__ import annotations
 
-import contextlib
 import os
 import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -435,13 +435,18 @@ FORKS = (
     "        os.waitpid(kept.pop(0), 0)\n"
 )
 # A run's root: it forks a child that forks a worker leading a session of its own and exits at once, so the worker is
-# PID 1's before any end reads the table; then it waits. The folder it is given is in every one's command line.
+# PID 1's before any end reads the table; the worker starts a program in a session of its own again, without the
+# worker's environment, which writes `unmarked`; then each waits. The folder it is given is in every one's command line.
 DETACHES = (
     "import os, sys, time\n"
     "child = os.fork()\n"
     "if child == 0:\n"
     "    if os.fork() == 0:\n"
     "        os.setsid()\n"
+    "        if os.fork() == 0:\n"
+    "            os.setsid()\n"
+    '            waits = \'import sys, time; open(sys.argv[1] + "/unmarked", "w").close(); time.sleep(120)\'\n'
+    "            os.execve(sys.executable, [sys.executable, '-c', waits, sys.argv[1]], {})\n"
     "        time.sleep(120)\n"
     "    os._exit(0)\n"
     "os.waitpid(child, 0)\n"
@@ -502,13 +507,15 @@ def test_a_kill_stops_the_tree_first_so_a_worker_forked_meanwhile_is_ended_too(t
 
 def test_a_kill_under_a_run_ends_a_worker_its_parent_left_by_the_mark_it_carries(tmp_path):
     """review/code/A54-380.md L5: a worker whose parent exited before the end is PID 1's, under no process the end
-    reads; it carries the run's mark (runs/children.py's MARKER), and the end finds it by that. The mark's value is this
-    run's own, as a job's id is: another session's end at once ends none of this one's."""
+    reads; it carries the run's mark (runs/children.py's MARKER), and the end finds it by that, with what is under it:
+    a program it started without the mark, in a group of its own. The mark's value is this run's own, as a job's id
+    is: another session's end at once ends none of this one's."""
     mark = os.urandom(8).hex()
     env = {**os.environ, "A55_MARK": mark}
     root = subprocess.Popen([sys.executable, "-c", DETACHES, str(tmp_path)], process_group=0, env=env)
     try:
         _until(lambda: (tmp_path / "detached").exists(), "the worker detached")
+        _until(lambda: (tmp_path / "unmarked").exists(), "the worker's program started")
         processes.end_under(root.pid, signum=signal.SIGKILL, marked=("A55_MARK", mark))
         assert root.poll() is None
     finally:
@@ -547,9 +554,9 @@ def test_a_sigterm_end_stops_nothing_and_reads_the_table_once(tmp_path, monkeypa
 
 def test_a_kill_whose_second_read_fails_kills_what_it_stopped(tmp_path, monkeypatch):
     """review/code/A55-386.md L1: a read of the table that cannot be made in the stop's rounds ends them, and what was
-    stopped is killed, never left stopped."""
+    stopped is killed, never left stopped, with nothing raised on the kill's thread."""
     child = subprocess.Popen([sys.executable, "-c", FORKS, str(tmp_path)], process_group=0)
-    reads = []
+    reads, raised = [], []
     table = processes._table
 
     def failing():
@@ -561,42 +568,89 @@ def test_a_kill_whose_second_read_fails_kills_what_it_stopped(tmp_path, monkeypa
     try:
         _until(lambda: (tmp_path / "forking").exists(), "the child forking")
         monkeypatch.setattr(processes, "_table", failing)
+        monkeypatch.setattr(threading, "excepthook", raised.append)
         processes.end(child.pid)
         monkeypatch.undo()
-        assert len(reads) == 2 and _stopped(tmp_path) == []
+        assert len(reads) == 2 and raised == [] and _stopped(tmp_path) == []
     finally:
+        monkeypatch.undo()
         child.kill()
         child.wait()
         for pid in _left_running(tmp_path):
             processes.end(pid)
 
 
-def test_a_handler_raising_in_the_kill_leaves_nothing_stopped(tmp_path, monkeypatch):
-    """review/code/A55-386.md L2: a signal's handler that raises while the kill goes out cuts the end short in the main
-    thread, where Python runs it; the kill goes out from a thread of its own, so what was stopped is killed all the
-    same."""
+def test_a_kill_whose_thread_cannot_start_stops_nothing_and_kills_from_the_caller(tmp_path, monkeypatch):
+    """review/code/A55-388.md H1: the stop, the reads and the kill run on a thread started before anything is stopped;
+    where it cannot start (`can't start new thread`, at the task limit a fork storm reaches), nothing is stopped and the
+    kill goes out from the caller."""
     child = subprocess.Popen([sys.executable, "-c", FORKS, str(tmp_path)], process_group=0)
-    raised: list[int] = []
-    killpg = os.killpg
+    start = threading.Thread.start
+
+    def refused(thread):
+        if thread.name == "proc-end":
+            raise RuntimeError("can't start new thread")
+        start(thread)
+
+    try:
+        _until(lambda: (tmp_path / "forking").exists(), "the child forking")
+        monkeypatch.setattr(threading.Thread, "start", refused)
+        processes.end(child.pid)
+        monkeypatch.undo()
+        assert child.wait(timeout=10) == -signal.SIGKILL
+        assert _stopped(tmp_path) == []
+    finally:
+        monkeypatch.undo()
+        child.kill()
+        child.wait()
+        for pid in _left_running(tmp_path):
+            processes.end(pid)
+
+
+@pytest.mark.parametrize("where", ["the thread's making", "the thread's start", "the join"])
+def test_a_raise_before_the_kill_leaves_nothing_stopped(tmp_path, monkeypatch, where):
+    """review/code/A55-386.md L2 and A55-388.md H1: a signal's handler that raises in the caller, where Python runs it,
+    before the kill's thread has started or while the caller waits on it, cuts the end short there: where the thread
+    never started, nothing was stopped and the caller kills; where it did, it stops and kills all the same."""
+    child = subprocess.Popen([sys.executable, "-c", FORKS, str(tmp_path)], process_group=0)
+    made, start, table, reads = threading.Thread.__init__, threading.Thread.start, processes._table, []
+    caller = threading.main_thread().ident
 
     def handler(*_):
         raise RuntimeError("a handler's raise")
 
-    def raising(group, signum):
-        if signum == signal.SIGKILL and not raised:
-            raised.append(group)
+    def making(thread, *args, **kwargs):
+        if kwargs.get("name") == "proc-end":
             signal.raise_signal(signal.SIGUSR1)
-        killpg(group, signum)
+        made(thread, *args, **kwargs)
+
+    def starting(thread):
+        if thread.name == "proc-end":
+            signal.raise_signal(signal.SIGUSR1)
+        start(thread)
+
+    def reread():
+        reads.append("ps")
+        if len(reads) == 2:
+            signal.pthread_kill(caller, signal.SIGUSR1)
+        return table()
 
     previous = signal.signal(signal.SIGUSR1, handler)
     try:
         _until(lambda: (tmp_path / "forking").exists(), "the child forking")
-        monkeypatch.setattr(os, "killpg", raising)
-        with contextlib.suppress(RuntimeError):
+        if where == "the thread's making":
+            monkeypatch.setattr(threading.Thread, "__init__", making)
+        elif where == "the thread's start":
+            monkeypatch.setattr(threading.Thread, "start", starting)
+        else:
+            monkeypatch.setattr(processes, "_table", reread)
+        with pytest.raises(RuntimeError, match="a handler's raise"):
             processes.end(child.pid)
         monkeypatch.undo()
-        assert raised and _stopped(tmp_path) == []
+        assert child.wait(timeout=10) == -signal.SIGKILL
+        assert _stopped(tmp_path) == []
     finally:
+        monkeypatch.undo()
         signal.signal(signal.SIGUSR1, previous)
         child.kill()
         child.wait()

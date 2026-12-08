@@ -19,17 +19,21 @@ group or this one's: the new engine's run ends what it started, and goes on to s
 or left meanwhile, stopping that too, until a read finds nothing new or one cannot be made, then kills: a stopped
 process forks nothing and exits no parent, and a worker forked between a read and a kill into a session of its own was
 PID 1's by the kill, out of reach. After `ROUNDS` reads, what the last found is killed unstopped. Nothing stopped is
-continued: SIGKILL ends it stopped, sent from a thread of its own, which runs no handler, so a handler's raise leaves
-none stopped. A SIGTERM or SIGHUP end stops nothing, since a stopped process could take no grace; what outlives it is
-killed by a later end. `end_under` also ends each process carrying a mark it is given (`carrying`'s), with what is under
-it, as layer1's end does: a worker whose parent exited before the end is under no process the end reads. The
-environments are read once an end, at its first read, and on macOS in the same ps as the table. The interrupts are held
-off while the table is read and the tree signalled, since a second one - a hangup moments after a kill - would otherwise
-end the end itself. `_held_off` holds them around a call: blocked and put back by `_signal`'s own call, which changes
-the mask before it runs a handler due, the block inside the `try` that puts it back and that `try`'s body one call, so
-that a handler that raises anywhere in the hold leaves none of them blocked in the thread, for every program it starts
-after. A loop stays out of the `try` itself: CPython 3.14's exception table leaves out the backward jump an `if` with no
-`else` ends a loop's body with, where a handler's raise passes the `finally` by.
+continued: SIGKILL ends it stopped. The stop, the reads and the kill run on a thread of their own, started before
+anything is stopped, which runs no handler: a handler's raise in the caller cuts none of it short. Where that thread
+cannot start (a task limit a fork storm reaches), or a raise comes before it has, nothing is stopped and the kill goes
+out from the caller. A SIGTERM or SIGHUP end stops nothing, since a stopped process could take no grace; what outlives
+it is killed by a later end. `end_under` also ends each process carrying a mark it is given (`carrying`'s), with what is
+under it, as layer1's end does: a worker whose parent exited before the end is under no process the end reads. On macOS
+a word of a process's arguments that is the mark reads as carrying it too (ps -E prints the environment after them): the
+value is the job's own, random, so a process whose arguments name it was handed it by the run. The environments are read
+once an end, at its first read, and on macOS in the same ps as the table. The interrupts are held off while the table is
+read and the tree signalled, since a second one - a hangup moments after a kill - would otherwise end the end itself.
+`_held_off` holds them around a call: blocked and put back by `_signal`'s own call, which changes the mask before it
+runs a handler due, the block inside the `try` that puts it back and that `try`'s body one call, so that a handler that
+raises anywhere in the hold leaves none of them blocked in the thread, for every program it starts after. A loop stays
+out of the `try` itself: CPython 3.14's exception table leaves out the backward jump an `if` with no `else` ends a
+loop's body with, where a handler's raise passes the `finally` by.
 
 A mask is a thread's own: a signal sent to the process goes to any thread that does not block it, and Python then runs
 its handler in the main thread wherever that is, inside the hold too. So in a process whose main thread takes this hold
@@ -96,7 +100,8 @@ def _ps(command: str) -> str:
 
 def _listed(out: str, mark: str | None = None) -> tuple[dict[int, tuple[int, str]], list[int]]:
     """ps's lines after the pid it ran as, which they leave out: each process's parent and start (its five words, one
-    space between), and the pids whose words after the start hold mark as a whole word."""
+    space between), and the pids whose words after the start hold mark as a whole word, of the environment or of the
+    arguments before it (the module's docstring)."""
     own, _, out = out.partition("\n")
     table: dict[int, tuple[int, str]] = {}
     marked: list[int] = []
@@ -227,14 +232,38 @@ def _ended(
     spared: frozenset[int] = frozenset(),
 ) -> list[int]:
     """find(table)'s pids, their groups and groups signalled with signum, but this process's group and spared; for
-    SIGKILL, where the table was read, each stopped first (_stopped). The pids signalled."""
+    SIGKILL, where the table was read and found something, each stopped first (_stopped) and killed after, both on a
+    thread of its own (_killed), started before anything is stopped. Where that thread cannot start, or a raise comes
+    before it has, nothing is stopped: the signal goes out from here, as it does for any other end. The pids
+    signalled."""
     pids = find(table or {})
+    if signum != signal.SIGKILL or table is None or not (pids or groups):
+        _signal(pids, groups, signum, spared)
+        return pids
     try:
-        if signum == signal.SIGKILL and table is not None and (pids or groups):
-            _stopped(find, pids, groups, spared)
-    finally:
-        _signalled(pids, groups, signum, spared)
+        thread = threading.Thread(target=_killed, args=(find, pids, groups, spared), name="proc-end")
+        _held_off(thread.start)
+    except BaseException as error:
+        _signal(pids, groups, signum, spared)
+        if isinstance(error, RuntimeError) and "start new thread" in str(error):
+            return pids
+        raise
+    thread.join()
     return pids
+
+
+def _killed(
+    find: Callable[[dict[int, tuple[int, str]]], list[int]],
+    pids: list[int],
+    groups: set[int],
+    spared: frozenset[int],
+) -> None:
+    """On the end's own thread, which runs no signal's handler: pids stopped (_stopped), then killed whatever came
+    between."""
+    try:
+        _stopped(find, pids, groups, spared)
+    finally:
+        _signal(pids, groups, signal.SIGKILL, spared)
 
 
 def _stopped(
@@ -256,14 +285,6 @@ def _stopped(
         pids.extend(more)
         if not more:
             return
-
-
-def _signalled(pids: list[int], groups: set[int], signum: int, spared: frozenset[int]) -> None:
-    """_signal on a thread of its own, started in the hold, which runs no signal's handler: one raising in this thread
-    cuts no end short, so none of a tree stopped is left so."""
-    thread = threading.Thread(target=_signal, args=(pids, groups, signum, spared), name="proc-end")
-    _held_off(thread.start)
-    thread.join()
 
 
 def _held_off[T](call: Callable[[], T]) -> T:
