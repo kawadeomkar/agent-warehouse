@@ -1,13 +1,15 @@
 """An account's key lines on a machine: each listed by its fingerprint (`list`), and the lines of some keys taken out
-of every file sshd reads for the account (`remove`), by the helper's verbs keylines-files, keylines-list and
-keylines-remove through guest/remote.py's helper alone (docs/architecture/engine.md §16.10). Never a line's text: a
-fingerprint, an ID held to its pattern, a fixed word, an errno's name, or remote.py's sentence."""
+of every file sshd reads for the account (`remove`), by the helper's verbs keylines-connection, keylines-files,
+keylines-list and keylines-remove through guest/remote.py's helper alone (docs/architecture/engine.md §16.10). Never a
+line's text: a fingerprint, an ID held to its pattern, a fixed word, an errno's name, or remote.py's sentence."""
 
 from __future__ import annotations
 
 import builtins
 import dataclasses
 import errno
+import ipaddress
+import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
@@ -21,7 +23,7 @@ if TYPE_CHECKING:
 
     from claude_vm.runs.job import Job
 
-FILES, LIST, REMOVE = "keylines-files", "keylines-list", "keylines-remove"
+CONNECTION, FILES, LIST, REMOVE = "keylines-connection", "keylines-files", "keylines-list", "keylines-remove"
 DEFAULT = (".ssh/authorized_keys", ".ssh/authorized_keys2")
 SSHD, DEFAULTED = "sshd", "default"
 LIMITS = runner.Limits(seconds=20)
@@ -29,6 +31,8 @@ FILES_MOST = 16
 NAME_MOST = 1024
 NUMBER_MOST = 1 << 20
 LATE = 9
+ADDRESS = re.compile(r"[0-9A-Fa-f:.]{2,45}")
+PORT = re.compile(r"[1-9][0-9]{0,4}")
 TIMEOUT = "timeout"
 BAD_ANSWER = "it answered as the key lines' verbs never do"
 NOT_THE_ACCOUNTS = "not-the-account-s"
@@ -135,8 +139,8 @@ def _left(name: str, each: File) -> str:
     return f"{each.file} on {name} was not changed ({each.why}): any line of the key there still logs in"
 
 
-def _one(outcome: remote.Outcome) -> builtins.list[object] | NotReached:
-    """The verb's one line's files, a list; NotReached for every other outcome."""
+def _answered_line(outcome: remote.Outcome) -> dict[str, object] | NotReached:
+    """The verb's one line, a mapping; NotReached for every other outcome."""
     if isinstance(outcome, remote.NotAnswered):
         return NotReached(outcome.why)
     if isinstance(outcome, remote.NotRun):
@@ -144,7 +148,15 @@ def _one(outcome: remote.Outcome) -> builtins.list[object] | NotReached:
     if outcome.status == LATE and not outcome.lines:
         return NotReached(TIMEOUT)
     line = outcome.lines[0] if outcome.status == 0 and len(outcome.lines) == 1 else None
-    found = line.get("files") if isinstance(line, dict) and set(line) == {"files"} else None
+    return line if isinstance(line, dict) else NotReached(BAD_ANSWER)
+
+
+def _one(outcome: remote.Outcome) -> builtins.list[object] | NotReached:
+    """The verb's one line's files, a list; NotReached for every other outcome."""
+    line = _answered_line(outcome)
+    if isinstance(line, NotReached):
+        return line
+    found = line.get("files") if set(line) == {"files"} else None
     return found if isinstance(found, builtins.list) else NotReached(BAD_ANSWER)
 
 
@@ -261,6 +273,34 @@ def files_outcome(outcome: remote.Outcome) -> tuple[tuple[str, ...], str] | NotR
     return tuple(words), SSHD
 
 
+def _address(given: object) -> bool:
+    if not isinstance(given, str) or not ADDRESS.fullmatch(given):
+        return False
+    try:
+        ipaddress.ip_address(given)
+    except ValueError:
+        return False
+    return True
+
+
+def connection_outcome(outcome: remote.Outcome) -> dict[str, str] | None | NotReached:
+    """The account's connection keylines-connection gave, its addr and laddr each an IPv4 or IPv6 address and its
+    lport a port number; None where it has none; NotReached for anything else."""
+    found = _answered_line(outcome)
+    if isinstance(found, NotReached):
+        return found
+    given = found.get("connection", False) if set(found) == {"connection"} else False
+    if given is None:
+        return None
+    if not isinstance(given, dict) or set(given) != {"addr", "laddr", "lport"}:
+        return NotReached(BAD_ANSWER)
+    lport = given["lport"]
+    held = isinstance(lport, str) and PORT.fullmatch(lport) is not None and int(lport) <= 65535
+    if not (held and _address(given["addr"]) and _address(given["laddr"])):
+        return NotReached(BAD_ANSWER)
+    return {"addr": given["addr"], "laddr": given["laddr"], "lport": lport}
+
+
 async def _offered(job: Job, target: runner.Target, env: Mapping[str, str]) -> ssh_keys.Offered:
     """What this computer's ssh offers target: the run's own environment's keys and those ssh -G names for it."""
     alone = ssh_keys.offered_by(env, None, target.identity_file)
@@ -283,7 +323,13 @@ async def _files(
     started: Callable[[Process], None] | None,
     stand_in: str | None,
 ) -> tuple[tuple[str, ...], str] | NotReached:
+    on = {"limits": limits, "env": env, "python": python, "started": started}
+    given = connection_outcome(await remote.helper(job, target, CONNECTION, asked={}, as_root=False, **on))
+    if isinstance(given, NotReached):
+        return given
     asked: dict[str, object] = {"account": target.account}
+    if given is not None:
+        asked["connection"] = given
     if stand_in is not None:
         asked["sshd"] = stand_in
     outcome = await remote.helper(
@@ -314,8 +360,8 @@ async def list(
     stand_in: str | None = None,
 ) -> Listed | NotReached:
     """Every key line of the files sshd reads for target's account, read by keylines-list as the account; the files
-    asked of sshd -T by keylines-files as root (password the run's), else DEFAULT. stand_in, a test's alone: a stand-in
-    sshd's path."""
+    asked of sshd -T by keylines-files as root (password the run's) for the connection keylines-connection read, else
+    DEFAULT. stand_in, a test's alone: a stand-in sshd's path."""
     own = await _offered(job, target, env)
     found = await _files(job, target, env, password, python, become_exe, limits, started, stand_in)
     if isinstance(found, NotReached):

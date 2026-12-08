@@ -14,8 +14,9 @@ it is imported by, so a verb's module is taken from sys.modules, never from the 
 - present: layer 1's states, read as root for guest/desired.py's table (present.py): one JSON document.
 - marker-read, marker-write, marker-remove: the adoption marker read as the machine's account, written from standard
   input and removed as root (marker.py): one JSON line, and the verb's own exit status.
-- keylines-files, keylines-list, keylines-remove: the files sshd reads an account's keys from, asked of sshd -T as root;
-  each key line of them by its fingerprint; and some keys' lines taken out, as the account (keylines.py): one JSON line.
+- keylines-connection, keylines-files, keylines-list, keylines-remove: the account's connection, as the account; the
+  files sshd reads its keys from for it, asked of sshd -T as root; each key line of them by its fingerprint; and some
+  keys' lines taken out, as the account (keylines.py): one JSON line.
 - claude_sessions_info, claude_sessions_copy, git_checkouts_info, claude_config_info, claude_config_carry,
   git_sync_info, git_sync_apply: today's module of playbooks/library by that name, its own main given what it is
   asked as its parameters (basic.py): one JSON document, as Ansible would have returned.
@@ -48,6 +49,7 @@ STEPS = {
     "marker-read": ("marker", "read"),
     "marker-write": ("marker", "write"),
     "marker-remove": ("marker", "remove"),
+    "keylines-connection": ("keylines", "connection"),
     "keylines-files": ("keylines", "files"),
     "keylines-list": ("keylines", "list"),
     "keylines-remove": ("keylines", "remove"),

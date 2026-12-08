@@ -1,7 +1,7 @@
-"""The helper's verbs keylines-files, keylines-list and keylines-remove: the files sshd reads an account's keys from,
-as root by sshd -T; each key line of them by its fingerprint, as the account; and the lines of some keys taken out,
-each file replaced whole under a lock on its folder (docs/architecture/engine.md §16.10). Each prints one JSON line and
-exits DONE, or BAD; LATE, with no line, once DEADLINE has passed. Python 3.10 and the standard library alone.
+"""The helper's verbs keylines-connection, keylines-files, keylines-list and keylines-remove: the account's connection;
+the files sshd reads its keys from for it, as root by sshd -T; each key line of them by its fingerprint, as the account;
+the lines of some keys taken out, each file replaced whole under a lock on its folder (docs/architecture/engine.md
+§16.10). Each prints one JSON line and exits DONE, or BAD; LATE, with no line, once DEADLINE has passed. Python 3.10.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ import binascii
 import errno
 import fcntl
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -50,6 +51,8 @@ FILE = re.compile(rf"[!-~]{{1,{NAME_MOST}}}")
 UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 COMMENT = re.compile(f"agent-warehouse:fleet=({UUID}):controller=({UUID})")
 TOKENS = re.compile(r"%(.?)", re.S)
+ADDRESS = re.compile(r"[0-9A-Fa-f:.]{2,45}")
+PORT = re.compile(r"[1-9][0-9]{0,4}")
 # §16.10
 RSA_SHA2 = frozenset({"rsa-sha2-256", "rsa-sha2-512"})
 _TYPE = r"(?:ssh|ecdsa|sk)-[!-~]+|rsa-sha2-(?:256|512)"
@@ -314,12 +317,53 @@ def removed(word: str, home: str, account: str, remove: frozenset[str], keep: fr
     return {**answer, "left": taken} if taken else answer
 
 
-def files(account: str, sshd: str = SSHD) -> dict[str, object]:
-    """AuthorizedKeysFile's words as sshd -T says them for the account's sessions, run as root: an empty list for
-    none; an error where sshd did not say them."""
+def address(given: object) -> str | None:
+    """given where it is an IPv4 or IPv6 address, written as such and nothing else."""
+    if not isinstance(given, str) or not ADDRESS.fullmatch(given):
+        return None
+    try:
+        ipaddress.ip_address(given)
+    except ValueError:
+        return None
+    return given
+
+
+def port(given: object) -> str | None:
+    """given where it is a port number, 1 to 65535, in digits alone."""
+    return given if isinstance(given, str) and PORT.fullmatch(given) and int(given) <= 65535 else None
+
+
+def held_connection(given: object) -> dict[str, str] | None:
+    """given where it is a connection's addr, laddr and lport, each held to its form."""
+    if not isinstance(given, dict) or set(given) != {"addr", "laddr", "lport"}:
+        return None
+    held = {"addr": address(given["addr"]), "laddr": address(given["laddr"]), "lport": port(given["lport"])}
+    return {name: value for name, value in held.items() if value is not None} if all(held.values()) else None
+
+
+def connection(value: str | None) -> dict[str, object]:
+    """The connection SSH_CONNECTION's value names, run as the account: its client's address (addr), and the address
+    and port it reached (laddr, lport); None where there is none or it is not four such words."""
+    words = (value or "").split(" ")
+    if len(words) != 4 or port(words[1]) is None:
+        return {"connection": None}
+    return {"connection": held_connection({"addr": words[0], "laddr": words[2], "lport": words[3]})}
+
+
+def spec_for(account: str, given: Mapping[str, str] | None) -> str:
+    """sshd -T -C's words for the account's sessions over the connection given, held; the loopback where none."""
+    if given is None:
+        return f"user={account},host={LOOPBACK},addr={LOOPBACK}"
+    addr, laddr, lport = given["addr"], given["laddr"], given["lport"]
+    return f"user={account},host={addr},addr={addr},laddr={laddr},lport={lport}"
+
+
+def files(account: str, sshd: str = SSHD, given: Mapping[str, str] | None = None) -> dict[str, object]:
+    """AuthorizedKeysFile's words as sshd -T says them for the account's sessions over the connection given, run as
+    root: an empty list for none; an error where sshd did not say them."""
     import subprocess
 
-    spec = f"user={account},host={LOOPBACK},addr={LOOPBACK}"
+    spec = spec_for(account, given)
     try:
         ran = subprocess.run(
             [sshd, "-T", "-C", spec],
@@ -347,19 +391,25 @@ def _held(given: object, pattern: re.Pattern[str], most: int) -> list[str] | Non
     return given if all(isinstance(each, str) and pattern.fullmatch(each) for each in given) else None
 
 
-def where(verb: str, asked: object) -> tuple[str, str, list[str], frozenset[str], frozenset[str]] | None:
-    """What verb was asked, held to its shape: the account; files' sshd (a test's alone); list's and remove's files;
-    remove's fingerprints to remove and to keep. None for anything else."""
+def where(
+    verb: str, asked: object
+) -> tuple[str, str, list[str], frozenset[str], frozenset[str], dict[str, str] | None] | None:
+    """What verb was asked, held to its shape: the account; files' sshd (a test's alone) and connection (held, None
+    where none was given); list's and remove's files; remove's fingerprints to remove and to keep. None for anything
+    else."""
     if not isinstance(asked, dict) or not isinstance(asked.get("account"), str):
         return None
     account, sshd = asked["account"], asked.get("sshd", SSHD)
     if not ACCOUNT.fullmatch(account):
         return None
     if verb == "files":
-        shape = {"account", "sshd"} if "sshd" in asked else {"account"}
+        given = held_connection(asked["connection"]) if "connection" in asked else None
+        shape = {"account"} | {name for name in ("sshd", "connection") if name in asked}
         if set(asked) != shape or not isinstance(sshd, str) or not sshd.startswith("/"):
             return None
-        return account, sshd, [], frozenset(), frozenset()
+        if "connection" in asked and given is None:
+            return None
+        return account, sshd, [], frozenset(), frozenset(), given
     shape = {"account", "files"} if verb == "list" else {"account", "files", "remove", "keep"}
     if verb not in ("list", "remove") or set(asked) != shape:
         return None
@@ -368,7 +418,7 @@ def where(verb: str, asked: object) -> tuple[str, str, list[str], frozenset[str]
     keep = _held(asked.get("keep", []), FINGERPRINT, KEYS_MOST)
     if words is None or remove is None or keep is None:
         return None
-    return account, SSHD, words, frozenset(remove), frozenset(keep)
+    return account, SSHD, words, frozenset(remove), frozenset(keep), None
 
 
 def _late(signum: int, frame: object) -> None:
@@ -388,16 +438,20 @@ def _answered(status: int, line: Mapping[str, object]) -> int:
 
 
 def main(verb: str, asked: object, home: str | None = None) -> int:
-    """verb, files, list or remove, run under DEADLINE with what it was asked (where), home the account's own
-    (HOME where None): its exit status, after its one line."""
+    """verb, connection, files, list or remove, run under DEADLINE with what it was asked (where), home the account's
+    own (HOME where None): its exit status, after its one line."""
     signal.signal(signal.SIGALRM, _late)
     signal.setitimer(signal.ITIMER_REAL, DEADLINE)
+    if verb == "connection":
+        if asked != {}:
+            return _answered(BAD, {"error": "bad-request"})
+        return _answered(DONE, connection(os.environ.get("SSH_CONNECTION")))
     found = where(verb, asked)
     if found is None:
         return _answered(BAD, {"error": "bad-request"})
-    account, sshd, words, remove, keep = found
+    account, sshd, words, remove, keep, given = found
     if verb == "files":
-        return _answered(DONE, files(account, sshd))
+        return _answered(DONE, files(account, sshd, given))
     home = home or os.path.expanduser("~")
     if verb == "list":
         return _answered(DONE, {"files": [listed(word, home, account) for word in words]})

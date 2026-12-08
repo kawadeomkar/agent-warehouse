@@ -11,8 +11,10 @@ of the product passes: test_aw_marker.py's scan) where the person's side is held
   `authorized_keys` a link; options and a new comment in front, removed by the key; the comment removed; the line
   twice; another key carrying the controller's comment, kept; a FIFO, refused at once. Every byte of every other line
   kept, CRLF and bytes of no encoding among them.
-- Point 19: a copy in `authorized_keys2` removed as well; an `AuthorizedKeysFile` set elsewhere, read from `sshd -T`;
-  the default files where sudo refuses; a file root owns holding the line, refused and named, the line still there.
+- Point 19: a copy in `authorized_keys2` removed as well; an `AuthorizedKeysFile` set elsewhere, read from `sshd -T`
+  for the account's own connection (SSH_CONNECTION, read as the account and held to its form), a real `sshd`'s
+  `Match Address`, `LocalAddress` and `LocalPort` blocks among them; the default files where sudo refuses; a file
+  root owns holding the line, refused and named, the line still there.
 - Point 20: this computer's key refused by fingerprint even under the product's comment, and kept by the verb whatever
   it is asked; a stripped comment, listed by its fingerprint as not this computer's, removed only by that fingerprint
   with the machine's typed name.
@@ -28,6 +30,10 @@ import base64
 import errno
 import json
 import os
+import pwd
+import shlex
+import shutil
+import socket
 import stat
 import struct
 import subprocess
@@ -373,19 +379,52 @@ def test_a_write_that_fails_or_a_file_changed_under_it_leaves_the_file_whole_and
     assert path.read_bytes() == before + b"# the owner's edit\n" and _left(path.parent) == ["authorized_keys"]
 
 
+GIVEN = {"addr": "192.0.2.7", "laddr": "2001:db8::3", "lport": "2222"}
+
+
+@pytest.mark.parametrize(
+    ("value", "found"),
+    [
+        ("192.0.2.7 50000 2001:db8::3 2222", GIVEN),
+        ("::ffff:192.0.2.7 1 198.51.100.3 22", {"addr": "::ffff:192.0.2.7", "laddr": "198.51.100.3", "lport": "22"}),
+        (None, None),
+        ("", None),
+        ("192.0.2.7 50000 198.51.100.3", None),
+        ("192.0.2.7 50000 198.51.100.3 22 x", None),
+        ("192.0.2.7,laddr=10.0.0.1 50000 198.51.100.3 22", None),
+        ("192.0.2.7 50000 198.51.100.3 22\nMatch", None),
+        ("192.0.2.7\n 50000 198.51.100.3 22", None),
+        ("fe80::1%eth0 50000 fe80::2 22", None),
+        ("192.0.2.7 50000 198.51.100.3 65536", None),
+        ("192.0.2.7 50000 198.51.100.3 0", None),
+        ("192.0.2.7 x 198.51.100.3 22", None),
+        ("192.0.2.300 50000 198.51.100.3 22", None),
+        ("host.example 50000 198.51.100.3 22", None),
+    ],
+)
+def test_the_account_s_connection_is_read_from_ssh_connection_and_held_to_its_form(value, found) -> None:
+    assert verb.connection(value) == {"connection": found}
+    if found is not None:
+        assert verb.held_connection(found) == found
+
+
 def test_where_takes_each_verb_s_shape_and_nothing_else() -> None:
     files, remove = {"account": ACCOUNT, "files": [WORD]}, {"remove": [_fp(CTL)], "keep": []}
-    assert verb.where("files", {"account": ACCOUNT}) == (ACCOUNT, verb.SSHD, [], frozenset(), frozenset())
-    assert verb.where("files", {"account": ACCOUNT, "sshd": "/t/sshd"}) == (
-        ACCOUNT,
-        "/t/sshd",
-        [],
-        frozenset(),
-        frozenset(),
-    )
-    assert verb.where("list", files) == (ACCOUNT, verb.SSHD, [WORD], frozenset(), frozenset())
-    assert verb.where("remove", {**files, **remove}) == (ACCOUNT, verb.SSHD, [WORD], {_fp(CTL)}, frozenset())
+    none: tuple[list[str], frozenset[str], frozenset[str], None] = ([], frozenset(), frozenset(), None)
+    assert verb.where("files", {"account": ACCOUNT}) == (ACCOUNT, verb.SSHD, *none)
+    assert verb.where("files", {"account": ACCOUNT, "sshd": "/t/sshd"}) == (ACCOUNT, "/t/sshd", *none)
+    assert verb.where("files", {"account": ACCOUNT, "connection": GIVEN}) == (ACCOUNT, verb.SSHD, *none[:3], GIVEN)
+    assert verb.where("list", files) == (ACCOUNT, verb.SSHD, [WORD], frozenset(), frozenset(), None)
+    assert verb.where("remove", {**files, **remove}) == (ACCOUNT, verb.SSHD, [WORD], {_fp(CTL)}, frozenset(), None)
+    assert verb.spec_for(ACCOUNT, None) == f"user={ACCOUNT},host=127.0.0.1,addr=127.0.0.1"
+    assert verb.spec_for(ACCOUNT, GIVEN) == f"user={ACCOUNT},host=192.0.2.7,addr=192.0.2.7,laddr=2001:db8::3,lport=2222"
     for name, asked in (
+        ("connection", {"account": ACCOUNT}),
+        ("files", {"account": ACCOUNT, "connection": None}),
+        ("files", {"account": ACCOUNT, "connection": {**GIVEN, "addr": "192.0.2.7,laddr=10.0.0.1"}}),
+        ("files", {"account": ACCOUNT, "connection": {**GIVEN, "lport": "22\n"}}),
+        ("files", {"account": ACCOUNT, "connection": {**GIVEN, "user": "root"}}),
+        ("list", {**files, "connection": GIVEN}),
         ("files", {"account": "dev,addr=1.2.3.4"}),
         ("files", {"account": ACCOUNT, "sshd": "sshd"}),
         ("files", {"account": ACCOUNT, "files": [WORD]}),
@@ -429,7 +468,7 @@ def test_the_verbs_run_on_python_3_10(tmp_path) -> None:
     floor, env = _floor_python(tmp_path / "empty")
     packed = bundle.sources(keylines.LIST)
     assert list(packed) == ["keylines", bundle.DISPATCHER] and packed["keylines"] == VERB_FILE.read_text()
-    assert all(bundle.sources(each) == packed for each in (keylines.FILES, keylines.REMOVE))
+    assert all(bundle.sources(each) == packed for each in (keylines.CONNECTION, keylines.FILES, keylines.REMOVE))
     checked = _ran([*floor, "-I", "-B", "-c", FLOOR_CHECK], json.dumps(packed), env)
     assert (checked.returncode, checked.stderr) == (0, b""), checked.stderr.decode()[-3000:]
     assert json.loads(checked.stdout) == {"version": list(FLOOR), "outside": []}
@@ -443,14 +482,16 @@ os.makedirs(os.path.join(home, ".ssh"))
 with open(os.path.join(home, ".ssh", "authorized_keys"), "w") as made:
     made.write({content!r})
 found = [verb.removed(".ssh/authorized_keys", home, "dev", frozenset([{_fp(CTL)!r}]), frozenset())]
-found += [verb.listed(".ssh/authorized_keys", home, "dev"), verb.files("dev", "/nonexistent/sshd")]
+found += [verb.listed(".ssh/authorized_keys", home, "dev"), verb.files("dev", "/nonexistent/sshd", {GIVEN!r})]
+found += [verb.connection("192.0.2.7 50000 2001:db8::3 2222")]
 print(json.dumps(found))
 """
     ran = _ran([*floor, "-I", "-B", "-c", program], VERB_FILE.read_text(), env)
     assert (ran.returncode, ran.stderr) == (0, b""), ran.stderr.decode()[-3000:]
-    removed, listed, files = json.loads(ran.stdout)
+    removed, listed, files, connection = json.loads(ran.stdout)
     assert removed == {"file": WORD, "state": "removed", "removed": 1}
     assert [line["fingerprint"] for line in listed["lines"]] == [_fp(PERSON)] and files == {"error": "sshd"}
+    assert connection == {"connection": GIVEN}
 
 
 # ---------------------------------------------------------------- the person's side, in-process ----
@@ -536,6 +577,24 @@ def test_the_files_are_sshd_s_or_the_default_where_sudo_refuses_or_sshd_says_not
     assert keylines.files_outcome(remote.NotRun("python3: not found", False)) == keylines.NotReached(
         "python3: not found"
     )
+
+
+def test_the_connection_is_taken_only_in_its_form() -> None:
+    assert keylines.connection_outcome(_answer({"connection": GIVEN})) == GIVEN
+    assert keylines.connection_outcome(_answer({"connection": None})) is None
+    bad = keylines.NotReached(keylines.BAD_ANSWER)
+    for line in (
+        {"connection": {**GIVEN, "addr": "192.0.2.7,laddr=10.0.0.1"}},
+        {"connection": {**GIVEN, "laddr": "198.51.100.3\nMatch"}},
+        {"connection": {**GIVEN, "lport": "70000"}},
+        {"connection": {**GIVEN, "lport": 22}},
+        {"connection": {**GIVEN, "user": "root"}},
+        {"connection": "192.0.2.7 50000 198.51.100.3 22"},
+        {"connection": None, "files": []},
+        [GIVEN],
+    ):
+        assert keylines.connection_outcome(_answer(line)) == bad, line
+    assert keylines.connection_outcome(_answer({"connection": None}, 6)) == bad
 
 
 def test_a_removal_is_refused_before_anything_changes(monkeypatch, job) -> None:
@@ -624,6 +683,8 @@ def _keys_in(alpha: Machine, name: str, text: str) -> Path:
 
 def test_listed_and_removed_in_the_files_sshd_names_for_the_account(tmp_path, engine_guard, job) -> None:
     alpha = _reached(tmp_path, engine_guard)
+    with (alpha.home / ".bashrc").open("a") as bashrc:
+        bashrc.write("export SSH_CONNECTION='192.0.2.7 50000 2001:db8::3 2222'\n")
     sshd, log = _sshd(tmp_path, "authorizedkeysfile .ssh/keys.d/%%u .ssh/authorized_keys2")
     named = _keys_in(alpha, f".ssh/keys.d/{alpha.account}", f"{P}\n{C}\n")
     second = _keys_in(alpha, ".ssh/authorized_keys2", f"{_key(CTL, 'a copy')}\n")
@@ -650,7 +711,7 @@ def test_listed_and_removed_in_the_files_sshd_names_for_the_account(tmp_path, en
     )
     assert removed.said("alpha") == (keylines.STILL_OPEN,)
     assert (named.read_text(), second.read_text(), unread.read_text()) == (f"{P}\n", "", f"{C}\n")
-    assert log.read_text().splitlines() == ["-T", "-C", f"user={alpha.account},host=127.0.0.1,addr=127.0.0.1"]
+    assert log.read_text().splitlines() == ["-T", "-C", verb.spec_for(alpha.account, GIVEN)]
     assert [entry["n"] for entry in alpha.sudo_calls()] == [True, True]
 
 
@@ -678,9 +739,11 @@ def test_a_stripped_comment_is_removed_only_by_its_fingerprint_with_the_typed_na
     identity.with_name("id_work.pub").write_text(_key(PERSON, "work") + "\n")
     path = _keys_in(alpha, ".ssh/authorized_keys", f"{_key(PERSON, PRODUCT)}\n{_key(CTL)}\n{_key(OTHER)}\n")
     at = target(alpha, identity_file=identity)
-    on = {"env": _env(), "python": "python3", "become_exe": "sudo", "stand_in": str(_sshd(tmp_path, "")[0])}
+    sshd, log = _sshd(tmp_path, "")
+    on = {"env": _env(), "python": "python3", "become_exe": "sudo", "stand_in": str(sshd)}
     listed = asyncio.run(keylines.list(job, at, **on))
     assert isinstance(listed, keylines.Listed) and listed.source == keylines.DEFAULTED, listed
+    assert log.read_text().splitlines() == ["-T", "-C", f"user={alpha.account},host=127.0.0.1,addr=127.0.0.1"]
     assert [(line.line, line.fingerprint, line.form, line.own) for line in listed.lines] == [
         (1, _fp(PERSON), True, True),
         (2, _fp(CTL), False, False),
@@ -691,3 +754,74 @@ def test_a_stripped_comment_is_removed_only_by_its_fingerprint_with_the_typed_na
     removed = asyncio.run(keylines.remove(job, at, typed=keylines.Typed("alpha", (_fp(CTL),)), name="alpha", **on))
     assert isinstance(removed, keylines.Removed) and removed.files[0] == keylines.File(WORD, "removed", count=1)
     assert path.read_text() == f"{_key(PERSON, PRODUCT)}\n{_key(OTHER)}\n"
+
+
+# ---------------------------------------------------------------- a real sshd, on a lane ----
+
+SSHD_HERE = Path(verb.SSHD)
+SSH_HERE, KEYGEN_HERE = shutil.which("ssh", path=os.defpath), shutil.which("ssh-keygen", path=os.defpath)
+MATCHED = {
+    "Address": "Match Address 10.9.9.9\n  AuthorizedKeysFile .ssh/not-this\nMatch Address 127.0.0.3\n",
+    "LocalAddress": "Match LocalAddress 127.0.0.2\n",
+    "LocalPort": "Match LocalPort {port}\n",
+}
+
+
+def _free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.2", 0))
+        return probe.getsockname()[1]
+
+
+def _listening(port: int) -> bool:
+    with socket.socket() as probe:
+        return probe.connect_ex(("127.0.0.2", port)) == 0
+
+
+@pytest.mark.skipif(
+    not (sys.platform == "linux" and SSHD_HERE.is_file() and SSH_HERE and KEYGEN_HERE),
+    reason="no OpenSSH server here: a lane has one",
+)
+def test_a_real_sshd_s_match_blocks_resolve_for_the_connection_the_account_came_in_on(tmp_path) -> None:
+    """The account logs in to a real sshd at 127.0.0.2 from 127.0.0.3; keylines-connection reads its SSH_CONNECTION,
+    and sshd -T, asked for it, takes each kind of Match block's AuthorizedKeysFile, where the loopback alone gave the
+    global one or failed."""
+    account, port = pwd.getpwuid(os.getuid()).pw_name, _free_port()
+    for name in ("host", "client"):
+        subprocess.run([str(KEYGEN_HERE), "-q", "-t", "ed25519", "-N", "", "-f", str(tmp_path / name)], check=True)
+    common = f"HostKey {tmp_path / 'host'}\nPidFile none\nUsePAM no\nStrictModes no\nLogLevel ERROR\n"
+    served = tmp_path / "sshd_config"
+    keys_file = tmp_path / "client.pub"
+    served.write_text(f"Port {port}\nListenAddress 127.0.0.2\n{common}AuthorizedKeysFile {keys_file}\n")
+    with (tmp_path / "sshd.log").open("wb") as said:
+        started = [str(SSHD_HERE), "-D", "-e", "-f", str(served)]
+        server = subprocess.Popen(started, stdin=subprocess.DEVNULL, stderr=said)
+    try:
+        until = time.monotonic() + 10
+        while not _listening(port):
+            assert time.monotonic() < until and server.poll() is None, (tmp_path / "sshd.log").read_text()
+            time.sleep(0.05)
+        options = ["-F", "/dev/null", "-i", str(tmp_path / "client"), "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes"]
+        options += ["-o", "IdentityAgent=none", "-o", "UserKnownHostsFile=/dev/null", "-o", "StrictHostKeyChecking=no"]
+        command = shlex.join(bundle.command("python3", None, keylines.CONNECTION))
+        ran = subprocess.run(
+            [str(SSH_HERE), *options, "-b", "127.0.0.3", "-p", str(port), f"{account}@127.0.0.2", command],
+            input=bundle.script([keylines.CONNECTION], {}).encode(),
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
+    assert ran.returncode == 0, (ran.stdout + ran.stderr).decode()[-2000:] + (tmp_path / "sshd.log").read_text()
+    found = json.loads(ran.stdout.decode().splitlines()[-1])["connection"]
+    assert found == {"addr": "127.0.0.3", "laddr": "127.0.0.2", "lport": str(port)}, found
+    for kind, block in MATCHED.items():
+        config = tmp_path / f"sshd_config.{kind}"
+        config.write_text(f"{common}AuthorizedKeysFile .ssh/global\n{block.format(port=port)}")
+        config.write_text(f"{config.read_text()}  AuthorizedKeysFile .ssh/{kind}\n")
+        sshd = _executable(tmp_path / f"sshd.{kind}", f'#!/bin/sh\nexec {SSHD_HERE} -f {config} "$@"\n')
+        assert verb.files(account, str(sshd), found) == {"files": [f".ssh/{kind}"]}, kind
+        loopback = {"error": "sshd"} if kind == "LocalPort" else {"files": [".ssh/global"]}
+        assert verb.files(account, str(sshd)) == loopback, kind

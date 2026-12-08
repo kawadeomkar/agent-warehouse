@@ -212,15 +212,19 @@ F30's stand-in machines and in its own process; the `marker` scenario holds root
 **A machine's key lines** (card J17, the add-on's: built on base-next, and nothing of 3.0 calls it). A controller logs
 in to an adopted machine with a key line on the person's account, which the add-on's hand-over adds (card L20) and a
 take by typed name, `release`, the retire and the take-over remove (cards J13a, J16, L26): each through
-`lib/claude_vm/guest/keylines.py` and three verbs of the helper, `lib/claude_vm/guest/helper/keylines.py`, sent by
+`lib/claude_vm/guest/keylines.py` and four verbs of the helper, `lib/claude_vm/guest/helper/keylines.py`, sent by
 `remote.py`'s `helper` alone under a wall clock of 20 seconds a call (`LIMITS`), each answering one JSON line and
 ending itself after 5 seconds with 9 and no line, as the marker's verbs do. Which files: every file sshd reads for the
-account, which a copy in `.ssh/authorized_keys2` showed (experiment M-5): `keylines-files`, as root through `sudo`
-(`sudo -n`, and the run's password only where it gives one), runs `/usr/sbin/sshd -T -C
-user=<account>,host=127.0.0.1,addr=127.0.0.1` and answers `AuthorizedKeysFile`'s words, so that a `Match` block for the
-account is read, and one for an address is read for the loopback, since `sudo` drops `SSH_CONNECTION`; where `sudo`
-refuses or sshd says nothing, the default, `.ssh/authorized_keys` and `.ssh/authorized_keys2` (`DEFAULT`), and the
-outcome says which (`source`). The other two run as the account, no `sudo`: each word is expanded as sshd expands it
+account, which a copy in `.ssh/authorized_keys2` showed (experiment M-5). `keylines-connection`, as the account, reads
+the connection's `SSH_CONNECTION` before `sudo` drops it: the client's address, and the address and port it reached,
+each held to its form (an IPv4 or IPv6 address, a port number; anything else is no connection), so no comma or newline
+reaches sshd. `keylines-files`, as root through `sudo` (`sudo -n`, and the run's password only where it gives one),
+holds them again and runs `/usr/sbin/sshd -T -C user=<account>,host=<addr>,addr=<addr>,laddr=<laddr>,lport=<lport>`
+(the loopback's `host` and `addr` alone where there is no connection, as `checks.py`'s `sshd_match_spec`), and answers
+`AuthorizedKeysFile`'s words, so that a `Match` block for the account, its address, or the local address and port is
+read as for the connection this run came in on. A `Match` block for another address (a controller's) is not read, nor
+an `AuthorizedKeysCommand`. Where `sudo` refuses or sshd says nothing, the default, `.ssh/authorized_keys` and
+`.ssh/authorized_keys2` (`DEFAULT`), and the outcome says which (`source`). The other two run as the account, no `sudo`: each word is expanded as sshd expands it
 (`%%`, `%h`, `%u`, `%U`; any other token refuses that file, `token`), joined to the home where it is not absolute, and
 its links followed (`realpath`), so a linked `~/.ssh` or `authorized_keys` keeps its link and its target is what is read
 and replaced. A line's key is read as sshd reads it, and as `lib/claude_vm/guest/keys.py`'s `parsed` does (a test holds
@@ -247,7 +251,7 @@ line goes, nothing is written. A removal ends no open connection: the outcome's 
 ending the sessions is card L26's. The add's own rules (no options, a commented-out copy taken as the owner's no, a
 missing file made 0600 and `~/.ssh` 0700, a newline given to a last line first) are card L20's, on the writer
 `rewritten` holds the lock and the replace for. `tests/unit/test_aw_keylines.py` holds it in its own process, on a
-Python 3.10, and on F30's stand-in machines.
+Python 3.10, on F30's stand-in machines, and with a real `sshd` on a lane for the `Match` blocks.
 
 **A save of a machine's sessions.** `lib/claude_vm/guest/export.py`'s `save(job, target, folder, vm=, manifest=, ...)`
 saves what of a machine's Claude Code sessions exists only there, as today's `playbooks/tasks/session_save.yml` does for

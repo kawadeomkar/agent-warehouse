@@ -94,6 +94,7 @@ OWN = {
     "marker-read": ("marker.py", "marker"),
     "marker-write": ("marker.py", "marker"),
     "marker-remove": ("marker.py", "marker"),
+    "keylines-connection": ("keylines.py", "keylines"),
     "keylines-files": ("keylines.py", "keylines"),
     "keylines-list": ("keylines.py", "keylines"),
     "keylines-remove": ("keylines.py", "keylines"),
