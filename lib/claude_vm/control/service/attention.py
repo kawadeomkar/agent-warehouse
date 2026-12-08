@@ -91,11 +91,16 @@ def stored(sealed: bool, ended: Sequence[tuple[str, str, str]]) -> list[Item]:
     command that shows its log."""
     items = [Item(SEALED, CONTROLLER, line("problem", CONTROLLER, SEALED_SAID))] if sealed else []
     for job, kind, state in ended:
-        words = _LOGS.words
-        held = words is not None and words.pattern is not None and patterns.full(words.pattern, job)
-        shown = printer.as_aw(Line(_LOGS.name, {words.field: job})) if held else ""
-        items.append(Item(f"{JOBS}.{state}", job, line("problem", JOBS, f"job {job}, {kind}, ended {state}", shown)))
+        said = f"job {job}, {kind}, ended {state}"
+        items.append(Item(f"{JOBS}.{state}", job, line("problem", JOBS, said, _logs(job))))
     return items
+
+
+def _logs(job: str) -> str:
+    words = _LOGS.words
+    if words is None or words.pattern is None or not patterns.full(words.pattern, job):
+        return ""
+    return printer.as_aw(Line(_LOGS.name, {words.field: job}))
 
 
 class Attention:
