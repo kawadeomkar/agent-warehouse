@@ -344,10 +344,15 @@ GUIDES_OF_3_0 = (
     "base-image.md",
     "destroy.md",
     "github.md",
+    "hosts.md",
+    "remote-access.md",
+    "remote-control.md",
     "runs.md",
     "tailscale.md",
     "vms.md",
+    "vscode.md",
     "what-the-vm-trusts.md",
+    "zed.md",
 )
 
 
