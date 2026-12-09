@@ -571,8 +571,9 @@ if apt fails to resolve a mirror, that is the machine, not the change.
 
 ## Inside layer 1
 
-The rules that bind the system layer alone: the layer-1 play (`playbooks/system.yml`, `generalize.yml`), its child
-(`lib/claude_vm/guest/layer1.py`) and the roles it runs. Ansible runs nowhere else in the product.
+The rules that bind the system layer: the layer-1 play (`playbooks/system.yml`, `generalize.yml`), its child
+(`lib/claude_vm/guest/layer1.py`) and the roles it runs. Ansible runs nowhere else in the product; the become by path,
+said here with layer 1's, holds layer 2 and status's probe as well.
 
 - **Layer 1 is held to state modules, and reaches nothing of this computer.** Read
   [§16.10](docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2) first. Every
@@ -660,11 +661,11 @@ The rules that bind the system layer alone: the layer-1 play (`playbooks/system.
 
 ## Until 3.0.0: the 2.x engine's files
 
-The 2.x engine's files - its playbooks but the layer-1 play's, `roles/proxmox_vm`, `roles/proxmox_template` and
-`roles/github_projects`, the inventory, `filter_plugins/`, `callback_plugins/`, its tools and their tests - stay in the
-tree, run by nothing of the product, until the removal cards K24 to K29 take them out. A group here binds such a file
-while it stays and a change can still break a test, and goes with the card that removes it; the wiki's "Until 3.0.0"
-sections describe the rest of them.
+The 2.x engine's files - its playbooks but the layer-1 play's, `roles/proxmox_vm`, `roles/proxmox_template`,
+`roles/github_projects` and `roles/claude_code`'s tasks, the inventory, `filter_plugins/`, `callback_plugins/`, its
+tools and their tests - stay in the tree, run by nothing of the product, until the removal cards K24 to K29 take them
+out. A group here binds such a file while it stays and a change can still break a test, and goes with the card that
+removes it; the wiki's "Until 3.0.0" sections describe the rest of them.
 
 - **Nothing of the 2.x side of the tree reaches the new engine but what `ALLOWED` names, and the new engine reuses only
   what `REUSED` names.** Read
