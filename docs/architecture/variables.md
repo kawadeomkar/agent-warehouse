@@ -10,7 +10,7 @@ made from those by the engine, and nothing between the two is templated. The mec
 `lib/claude_vm/fleet/registry.py` holds one typed row for every setting a person may write, written by hand as
 literals: its name; its type (`bool`, `int`, `str`, `path`, `list[str]`, `dict`, `size` or `text`) and its choices; its
 default, a literal, or one of the module's functions where it is worked out from something else
-([§6.3](#63-values-the-engine-works-out)); its scope and its home; the group it is listed with, a role's or `common`;
+([§6.3](#63-values-the-engine-works-out)); its scope and its home; the group it is listed with, a role's, `common` or `connection`;
 its description; whether its value may hold a secret; and whether an agent may ask to change it. Nothing generates the
 table, and nothing is generated from it into a tracked file but the settings reference, which `just docs` writes
 ([Settings](../reference/settings.md)): `aw settings` reads it, and so does every workflow.
@@ -21,10 +21,10 @@ A row's **scope** is `global`, `host` or `machine`, and its **home** is the one 
 |---|---|---|
 | the fleet's | `fleet/settings.yml` in the fleet's folder | every row the fleet shares; one of scope `machine` under its map `machines`, by `<host>/<machine>`, never at its top level |
 | a host's | `fleet/hosts/<name>/settings.yml` | a row each host sets for itself, which no other host reads |
-| this computer's | `client.yml` | how this computer reaches a host's VMs (`claude_ssh_host_domain` and `vm_ssh_route`, under its map `hosts`, by the host's name), and its own SSH (`ssh_identity_file`, `ssh_executable`, `vm_ssh_options`) |
+| this computer's | `client.yml` | every row of home `client` (this computer's own: its editor, its sign-ins, its runs, its SSH), at its top level; one of scope `host` under its map `hosts`, by the host's name, never at its top level (`claude_ssh_host_domain`, `vm_ssh_route`, `ssh_identity_file`); `vm_ssh_options`, of scope `machine`, at its top level for every machine or under its map `machines`, by `<host>/<machine>`, for one, the map first |
 
 So another computer that copies the fleet's folder takes the fleet's settings and the hosts', and reaches the VMs its
-own way. A fourth home, `run`, is no file: a value given with `--set` for one run alone, which a row that may hold a
+own way. `aw settings <name>` shows each row's home and scope. A fourth home, `run`, is no file: a value given with `--set` for one run alone, which a row that may hold a
 secret never takes. A setting in a file that is not its home is refused by name, with its line and where it belongs.
 
 A value is the run's where `--set` gives one, else its home file's, else the table's default:

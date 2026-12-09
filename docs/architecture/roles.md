@@ -226,8 +226,8 @@ of it runs. Three steps of `lib/claude_vm/guest/layer2/` make the part, in this 
   server and verifies no signature. An install counts only where the launcher resolves to a release's file that is
   the binary its signed manifest gives, and anything else is installed over; a channel (`stable`, `latest`) installs
   once and then updates itself, and an exact `claude_code_version` moves the install to it. Under npm, as root,
-  `@anthropic-ai/claude-code` is installed with `npm install -g` where `npm ls -g` lacks it, at its version only where
-  an exact one is wanted.
+  `@anthropic-ai/claude-code` is installed with `npm install -g` where `npm ls -g` lacks it, or where an exact version
+  is wanted that npm does not list, at its version only where an exact one is wanted.
 - **`claude-settings`** (`claude_settings.py`) writes `~/.claude/settings.json` and `~/.claude/CLAUDE.md`
   ([Managed settings](#managed-settings)).
 - **`remote-control`** (`remote_control.py`) installs and starts Remote Control's units, or removes them
@@ -339,7 +339,7 @@ ends by itself keeps its own exit status; `timeout` on the VM bounds it besides.
 output on `/dev/null`, so it is handed `/usr/local/bin/aw-signin-page`, the page writer the system play puts on every
 VM under `common`'s tag, which prints the page it is given to claude's own output. From that output come the short
 page, the paste's, and the full one, whose `redirect_uri` names the port of claude's own callback; each must match
-`claude_code_login_page_pattern`, and a page that is not Claude's is never offered.
+`PAGE_PATTERN` in `lib/claude_vm/guest/signin/claude.py`, and a page that is not Claude's is never offered.
 
 At this computer the browser comes back by itself where all of this holds: `login_desktop` on, a full page whose port
 a forward can take, a browser here (`page_opener`), and the run not itself over SSH (`SSH_CONNECTION`), where the
@@ -677,7 +677,7 @@ established the VMID is this project's). No SSH host key is forgotten: the VM's 
 VM made later has, so it only refuses any other VM given it ([§4.5](lifecycle.md#playbooksdestroyyml--confirm-release-delete)).
 There are no cached facts to clear: the project has no fact cache ([§13](toolchain.md)).
 
-**`vars/main.yml`** holds the role's lazily-evaluated internals — see [§6.3](variables.md#rolesproxmox_vmvarsmainyml-computed-internals).
+**`vars/main.yml`** holds the role's lazily-evaluated internals — see [the 2.x role's computed internals](variables.md#rolesproxmox_vmvarsmainyml-computed-internals).
 
 ### `roles/claude_code`: the 2.x tasks
 
