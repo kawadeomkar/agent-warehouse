@@ -1,6 +1,6 @@
 # `tailscale`
 
-Joins each VM to your tailnet, by an auth key or Tailscale's web login, and keeps the settings of the login it made. Outside `just destroy` it only touches a Tailscale it installed; `release` logs out whatever Tailscale the VM has, since the VM is about to go. Three entry points: `main`, last in `just deploy --only configure` (`--tags tailscale`), `login` for `just login --only tailscale` and the sign-in in `just deploy`, and `release` for `just destroy`.
+Joins each VM to your tailnet, by an auth key or Tailscale's web login, and keeps the settings of the login it made. Layer 1 runs the entry `system` alone, last in `aw deploy --only configure` (`--tags tailscale`): it installs Tailscale where it is the VPN and none is there, or the one there is the product's. Layer 2 joins the node (the step `vpn-join`), `aw login --only tailscale` and the sign-in in `aw deploy` run the web login, and `aw destroy` logs out a VM it deletes. The other entry points listed below are the 2.x engine's, still in the tree until 3.0.0.
 
 Using it: [Tailscale](../../guides/tailscale.md). How it works: [§5.8](../../architecture/roles.md#58-tailscale--join-the-vm-to-a-tailnet).
 

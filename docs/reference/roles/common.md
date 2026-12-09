@@ -1,6 +1,6 @@
 # `common`
 
-The OS baseline every VM gets, first in `just deploy --only configure`: packages, the login user with its sudo rule and SSH keys, sshd hardening, the timezone and the guest agent. `--tags common` runs it alone.
+The OS baseline every VM gets, layer 1's first part in `aw deploy --only configure`: packages, the login user with its sudo rule and SSH keys, sshd hardening, the timezone and the guest agent. The system play runs it whole; `--tags common` runs it alone.
 
 What those defaults mean for the VM: [What the VM trusts](../../guides/what-the-vm-trusts.md). How it works: [§5.3](../../architecture/roles.md#53-common--os-baseline).
 

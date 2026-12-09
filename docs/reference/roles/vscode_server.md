@@ -1,6 +1,6 @@
 # `vscode_server`
 
-Port forwarding on the VM for VS Code's server, an editor's port forwards and Claude's sign-in in the browser - an sshd drop-in, checked against what sshd will really apply to the editor's connection - keepalives, and a higher inotify limit for the editor's file watcher. `--tags vscode_server` runs it alone; `vscode_remote: false` removes it.
+Port forwarding on the VM for VS Code's server, an editor's port forwards and Claude's sign-in in the browser - an sshd drop-in, checked against what sshd will really apply to the editor's connection - keepalives, and a higher inotify limit for the editor's file watcher. Layer 1: the system play runs it whole, right after `common`; `--tags vscode_server` runs it alone; `vscode_remote: false` removes it.
 
 Using it: [VS Code](../../guides/vscode.md#what-the-vm-gets), [Zed](../../guides/zed.md#what-the-vm-gets). How it works: [§5.7](../../architecture/roles.md#57-vscode_server--what-an-editors-remote-server-needs-on-the-host).
 

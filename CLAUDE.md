@@ -1023,7 +1023,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   unconditionally on every run - `proxmox_vm_exists`, `proxmox_vm_resolved_id`, `proxmox_vm_stopped` and
   `proxmox_vm_address`, which `provision.yml`'s third play reads through `hostvars`. `claude_vm_tagged` and `claude_vm_requested` follow the same
   pattern, after `playbooks/tasks/cluster_vms.yml` registers `claude_vm_all`
-  ([§6.3](docs/architecture/variables.md#63-computed-internals)).
+  ([§6.3](docs/architecture/variables.md#rolesproxmox_vmvarsmainyml-computed-internals)).
 - **Existence is not convergence.** `present.yml` tags a new VM in a call of its own straight after the clone,
   and `proxmox_vm_needs_configuration` keys off the cloud-init user, which only the settings call writes, and the
   `agent-warehouse-unfinished` tag (`proxmox_vm_unfinished_tag`), which only the call after a successful start
