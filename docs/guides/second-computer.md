@@ -81,7 +81,10 @@ and the ssh-config run ends there with nothing filed: `aw deploy --only configur
 Set what is this computer's own again, where it differs from the defaults (`aw settings` lists every setting and
 where it was set): the editor, the SSH options, the route.
 [Proxmox access](../getting-started/proxmox-access.md) uses root SSH to the host for the base template and for
-`aw init`'s offer to set the access up; where this computer will do either, give root there its key too.
+`aw init`'s offer to set the access up; where this computer will do either, give root there its key too. Where the
+VMs are reached through the host (`vm_ssh_route`, and [Reaching your VMs from away](remote-access.md)), every
+connection to a VM logs in to the host first, as the account `host.yml`'s `jump` names, else as its `ssh_user`: put
+this computer's key in that account's file too, or its runs and aliases stop at the host.
 
 ## Two computers on one fleet
 
