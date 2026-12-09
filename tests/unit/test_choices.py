@@ -214,10 +214,10 @@ def test_check_settings_refuses_a_vpn_yaml_reads_as_no_word(tmp_path, value):
         ('wireguard_hub_endpoint: "192.0.2.1:51820"\n', "sets wireguard_hub_endpoint, which 2.1 removed"),
     ],
 )
-def test_check_settings_refuses_what_2_1_removed_with_wireguard_pointing_at_the_upgrade(tmp_path, text, said):
+def test_check_settings_refuses_what_2_1_removed_with_wireguard(tmp_path, text, said):
     result = _check(tmp_path, text)
     assert result.returncode == 1
-    assert said in result.stderr and "docs/guides/upgrading.md" in result.stderr
+    assert said in result.stderr
     # Said once, as removed: never also as a value that is none of vpn's choices.
     assert "none of its choices" not in result.stderr
 
@@ -246,8 +246,6 @@ def test_check_settings_says_when_no_vpn_is_chosen(tmp_path, text, warned):
     result = _check(tmp_path, text)
     assert result.returncode == 0, result.stderr
     assert ("sets no vpn: since 2.1 that is none" in result.stderr) is warned
-    if warned:
-        assert "docs/guides/upgrading.md" in result.stderr
 
 
 def test_just_init_asks_the_question_rather_than_warn_of_it(tmp_path):

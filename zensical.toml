@@ -55,7 +55,6 @@ nav = [
     { "What the VM trusts" = "guides/what-the-vm-trusts.md" },
     { "A second computer, and the backup" = "guides/second-computer.md" },
     { "A lost computer" = "guides/lost-computer.md" },
-    { "Upgrading" = "guides/upgrading.md" },
   ] },
   { "Reference" = [
     { "Commands" = "reference/commands.md" },

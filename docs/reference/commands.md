@@ -1,46 +1,55 @@
 # Commands
 
-Every entry point is a [`just`](https://github.com/casey/just) recipe, run from anywhere in the checkout.
-Each one uses the project's Python environment, so the tool versions locked in `uv.lock` are the ones that
-run, and each one that runs Ansible keeps a log of the whole run in `.logs/` ([Run logs](../guides/runs.md#run-logs)).
-`just` prints the same list in the terminal, and `just help <recipe>` one recipe's options.
+The product is one program, `aw`: `./aw <verb>` at a checkout's top, which finds its checkout from its own path, or
+`aw <verb>` once it is linked onto your `PATH` (`./aw install` says how). Each verb runs the engine on this computer,
+does its work and ends ([Your first deploy](../getting-started/first-deploy.md)). `aw help` lists the verbs, and
+`aw help deploy` one verb's options. [`just`](https://github.com/casey/just) is the repository's own task runner, for
+working on the code alone: its tasks are the last table below.
 
-There are few recipes, and each does the whole of its job by default: `just deploy` everything from the
-template to the editor's window, `just login` all three sign-ins, `just lint` every linter, `just test` every test.
-An option or a word narrows one to a part of it - `just deploy alpha --only configure`, `just test
-integration` - and the indented rows below are each recipe's options and words. Options go after the
-recipe's name, before or after its words; `just help deploy` lists `deploy`'s. Anything a recipe does not
-take - an unknown option, a stage it has not got, a name outside its characters - is refused before
-anything runs. The `make` targets of earlier versions are mapped in
-[Upgrading](../guides/upgrading.md#make-became-just).
+Each verb does the whole of its job by default: `aw deploy` everything from the base template to the editor's window,
+`aw login` all three sign-ins, `aw status` every section of every VM. An option or a word narrows one to a part of it
+(`aw deploy alpha --only configure`, `aw status --only vms`), and the indented rows below are each verb's options and
+words. Options go after the verb, before or after its words. Anything a verb does not take - an unknown option, a stage
+it has not got, a name outside its characters - is refused before anything runs, and the refusal names what it takes.
 
-The words a recipe takes, and how they are checked:
+The words a verb takes, and how they are checked:
 
-- **VM names**, after `deploy`, `login`, `list` and `destroy`, and one after `code`. Each starts with a letter
-  or a digit and holds only letters, digits and `. _ - ,`. Without names, `deploy`, `deploy --only
-  provision` and `destroy` act on `agent-warehouse-default`, `code` refuses to run, and the commands that
-  read VMs or configure them again act on every VM this project created; see
-  [Naming and multiple VMs](../guides/vms.md#naming-and-multiple-vms). `just deploy configure` asks whether
-  the stage or a VM so named was meant, and without a terminal runs nothing: a stage is given with `--only`.
-- **`--project`**, for `just code` only: one repository folder in the VM's projects directory.
-- **`--session`**, for `just code` only: one of this machine's Claude Code sessions, by its ID - lowercase
-  hex in groups of 8-4-4-4-12, as `/resume` lists it.
-- **A role or a variable**, one after `settings`: a role's name (`tailscale`), one of its variables
-  (`tailscale_ssh`), or a setting of `local.yml` or `vault.yml` (`vm_cores`), in lowercase letters, digits and
-  `_`. Without one, `just settings` shows the roles and its options, and `--all` lists every setting.
-- **`--value`**, for `just settings` beside one setting's name: the value to write into `local.yml`, as
-  free text but for a control character. It reaches the recipe as one argument, run by nothing, and is
-  refused unless the setting's type takes it; an expression (`{{ }}`) and a secret are refused. **`--reset`**,
-  beside one setting's name instead, puts it back to its default: its line out of `local.yml`. An empty
-  `--value` is no value: `--reset` is the way back to a default.
+- **VM names**, after `deploy`, `login`, `status` and `destroy`, and one after `code`. Each starts with a letter or a
+  digit and holds only letters, digits and `. _ -`; several are given one after another, or joined by commas. Without
+  names, `deploy` and `destroy` act on `agent-warehouse-default`, `code` refuses to run, `deploy --only configure`,
+  `--check` and `--only ssh-config` act on every VM of the fleet, `status` reads every one, and `login` reports how
+  each is signed in; see [Naming and multiple VMs](../guides/vms.md#naming-and-multiple-vms). `aw deploy configure`
+  asks whether the stage or a VM so named was meant, and without a terminal runs nothing: a stage is given with
+  `--only`.
+- **`--project`**, for `aw code` and `aw deploy`: one repository folder in the VM's projects directory.
+- **`--session`**, for `aw code` only: one of this computer's Claude Code sessions, by its ID - lowercase hex in groups
+  of 8-4-4-4-12, as `/resume` lists it.
+- **A setting or a role**, one after `settings`: a role's name (`tailscale`), one setting or role option
+  (`tailscale_ssh`), or `edit`, which opens the settings in your editor. Without one, `aw settings` shows how to use it,
+  and `--all` lists every setting. **`--value`**, beside one setting's name, writes it into the file that is its home
+  ([Settings](settings.md)), once its type takes it; **`--reset`** puts it back to its default. A secret is no setting:
+  `aw vault <name>` puts one in the vault, read hidden at the terminal or from `--file`, never from the command line.
 - **`--tags`** narrows configuration to some roles, and beside VM names means `--only configure`
-  ([Re-running one part of it](../guides/vms.md#re-running-one-part-of-it)); **`--role`** narrows `just
-  test` to some roles' scenarios. Both are checked against the role names.
+  ([Re-running one part of it](../guides/vms.md#re-running-one-part-of-it)); it is checked against the role names.
+- **A job's ID**, after `logs` and `cancel`: sixteen lowercase hex digits, as `aw logs` lists it.
 
-Settings that are not options are exported, or given before the recipe's name, as `NAME=value`:
-`ANSIBLE_ARGS` passes anything else to `ansible-playbook` (`ANSIBLE_ARGS='-f 30' just deploy --only
-provision`), `LOG_DIR` moves the run logs or, empty, turns them off, and `PYTHON` names the project's
-environment where `python3` is not it.
+`init`, `deploy`, `code`, `login` and `destroy` take the same three run options, and `status` the first of them:
+
+- **`--set <name>=<value>`** gives one setting a value for this run alone, held to its type as `--value` holds it, and
+  never a secret: `aw deploy alpha beta --set run_forks=1` reaches one VM at a time, where `run_forks`, 20 by default,
+  is how many one run reaches at once.
+- **`-v`**, up to `-vvvvv`, shows what the system layer does on each VM in place of the run drawn live.
+- **`--detach`** starts the run in a session of its own, says its job's ID and ends, the run going on
+  ([During a run](../guides/runs.md)).
+
+Most verbs take **`--host`** too, which runs against another of the fleet's hosts for one run
+([More than one Proxmox host](../guides/hosts.md)).
+
+Read from the environment, never from a file: `LOG_DIR` moves the runs' text logs, or, empty, keeps none for a run at a
+terminal, and `LOG_RETENTION_DAYS` (14) is how long they are kept; `AGENT_WAREHOUSE_HOME` moves the fleet's home;
+`AGENT_WAREHOUSE_VAULT_KEY_FILE` names the vault's key file for a script; `AGENT_WAREHOUSE_TOKEN_SECRET` gives a scripted
+`aw init` the token's secret; and `PYTHON`, in a checkout, names a virtualenv of your own for `aw install` and the
+launcher.
 
 <!-- BEGIN_GENERATED: commands -->
 <!-- Generated by `just docs` from lib/claude_vm/schema/words.py, and the justfile's own tasks: edit that, not this section. -->

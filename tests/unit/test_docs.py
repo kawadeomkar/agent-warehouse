@@ -373,8 +373,8 @@ def test_no_guide_of_3_0_shows_ansible_args():
 
 
 def test_no_guide_of_3_0_shows_a_just_line_of_a_verb_aw_took():
-    """test_commands.py's NOT_YET_AW leaves the wiki's just lines to K15 to K20 as a whole; a guide this list calls 3.0
-    says aw for every verb aw took, so a just line of one there is a command that is gone."""
+    """A guide this list calls 3.0 says aw for every verb aw took, so a just line of one there is a command that is
+    gone; test_commands.py holds the rest of the wiki, but the pages its NOT_YET_AW names."""
     from test_commands import _aw_verbs_after_just
 
     shown = [
@@ -383,6 +383,37 @@ def test_no_guide_of_3_0_shows_a_just_line_of_a_verb_aw_took():
         for _, line, verb in _aw_verbs_after_just((DOCS / "guides" / name).read_text(), name)
     ]
     assert shown == []
+
+
+FENCE = re.compile(r"^```[^\n]*\n(.*?)^```", re.M | re.S)
+SETTING_SHOWN = re.compile(r"\baw settings ([a-z][a-z0-9_]*)")
+SETTING_SET = re.compile(r"--set ([a-z][a-z0-9_]*)=")
+
+
+def _code(text: str) -> list[str]:
+    """The code of a page: each fenced block, and each code span outside them."""
+    return [*FENCE.findall(text), *(span.group(2) for span in CODE_SPAN.finditer(FENCE.sub("", text)))]
+
+
+def test_every_setting_a_page_names_to_aw_settings_or_set_is_one():
+    """A name a page gives `aw settings` is a setting, a group of the table, a role option, a secret (which it sends
+    to aw vault), a field of host.yml (which it sends there) or edit, and one it gives `--set` a setting or a role
+    option: what aw settings itself knows by name, so a misspelt name in a command is caught here, not by the person
+    who types it."""
+    from claude_vm.fleet import hosts, passthrough, registry, secrets
+
+    settings = {each.name for each in registry.rows()} | {each.name for each in passthrough.options()}
+    shown = {*settings, *registry.GROUPS, *passthrough.described(), *secrets.names(), *hosts.FIELDS, "edit"}
+    unknown = sorted(
+        f"{path.relative_to(REPO)}: {said}"
+        for path, text in [*_texts("docs"), *((REPO / name, (REPO / name).read_text()) for name in ROOT_PAGES)]
+        if path.suffix == ".md"
+        for code in _code(text)
+        for pattern, known in ((SETTING_SHOWN, shown), (SETTING_SET, settings))
+        for said in pattern.findall(code)
+        if said not in known
+    )
+    assert unknown == []
 
 
 def test_the_agents_guide_shows_the_permission_rules_aw_mcp_prints():

@@ -136,7 +136,7 @@ How the justfile is built, and why (each tried on just 1.59.0, on macOS and in `
   every word after a recipe with a variadic parameter as one of its values, and runs no second recipe),
   of names given both ways (there is no `VM_NAME`), of `$(...)` that make would expand (just expands
   nothing it is given), and the table of the targets an earlier version had: the project had one user, and
-  [Upgrading](../guides/upgrading.md#make-became-just) maps every old command.
+  2.x's upgrade guide mapped every old command.
 - **What just does not do.** Shell completion completes recipe names, not their options, and
   `just deploy --help` is an unknown option: `just help deploy` is the way in.
 
@@ -218,7 +218,7 @@ user's choice. What was decided, and why:
   files' names through 1.x.
 - **What `just code` does for any editor is named so**: `editor_claude_terminal`, `editor_files_dir`,
   `editor_session_notes`, `claude_sessions_sync`. 1.0's `vscode_*` names stay read through 1.x, the new names fed from
-  them, and `tools/check settings` names the new name while one is set ([Upgrading](../guides/upgrading.md#names-11-added)).
+  them, and `tools/check settings` names the new name while one is set.
   The new name wins wherever both are set, `-e` of the old one included; `just settings` writes the new name and
   takes the old one out, so the two are never left side by side, one of them doing nothing.
 - **One provider per run** (one hypervisor per checkout until 2.5, [§15.8](#158-a-host-is-an-inventory-source-not-a-variable)).

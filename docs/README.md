@@ -49,7 +49,6 @@ as a site with search, at <https://kawadeomkar.github.io/agent-warehouse/>.
   vault's key: copied to another computer, or kept as the backup.
 - [A lost computer](guides/lost-computer.md) - the token made again, its key taken off every VM, the secrets
   replaced, and a new computer's key put on a VM through Proxmox.
-- [Upgrading](guides/upgrading.md) - an install made by an earlier version of this project.
 
 ## Reference
 
@@ -66,9 +65,10 @@ Where things are in the repository is the [file map](architecture/file-map.md).
 
 ## Architecture
 
-[How it is built, and why](architecture/README.md): the identity model, each verb's workflow, the variable layers,
-convergence, failure modes, the security model and the tests. Read it before changing behaviour. The package, part by
-part, is [§7](architecture/custom-code.md), and each part of the engine has a page of §16.
+[How it is built, and why](architecture/README.md): the identity model, each verb's workflow, the settings table
+with its scopes and the three files that keep its values, convergence, failure modes, the security model and the tests.
+Read it before changing behaviour. The package, part by part, is [§7](architecture/custom-code.md), and each part of
+the engine has a page of §16.
 
 ## Development
 
