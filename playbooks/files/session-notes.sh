@@ -1,4 +1,4 @@
-# The session notes' helper (playbooks/code.yml): fixed text, copied to the VM
+# The session notes' helper (aw code's): fixed text, copied to the VM
 # unchanged beside session_notes.py, and run as
 # `bash -l <this file> <notes> <vm> <Remote Control unit> <time zone> [refresh-only]`
 # by the editor's "Session notes" task when the window opens, beside the Claude

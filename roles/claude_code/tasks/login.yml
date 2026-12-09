@@ -1,5 +1,5 @@
 ---
-# Entry point for playbooks/claude_login.yml (`just login --only claude`, and the
+# Entry point for the Claude sign-in play (gone with K24) (`just login --only claude`, and the
 # sign-in step of `just deploy`): say whether this VM can already run Remote
 # Control, and if not, what to do about it - or, with
 # claude_code_login_interactive, sign a VM that has no login in by the browser

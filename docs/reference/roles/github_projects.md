@@ -42,12 +42,12 @@ Using it: [GitHub](../../guides/github.md). How it works: [§5.6](../../architec
 
 **Say whether gh is signed in to GitHub, and how, and sign it in by the device flow when asked**
 
-Reads gh's login state on the VM and prints it, with the one command to run when it is signed out. With github_projects_login_interactive, or the answer to the question github_projects_login_ask puts, signs a signed-out VM in by GitHub's device flow; playbooks/github_login.yml then runs the whole role.
+Reads gh's login state on the VM and prints it, with the one command to run when it is signed out. With github_projects_login_interactive, or the answer to the question github_projects_login_ask puts, signs a signed-out VM in by GitHub's device flow; the GitHub sign-in play (gone with K24) then runs the whole role.
 
 | Variable | Type | Default | Description |
 |---|---|---|---|
-| `github_projects_login_interactive` | bool | `false` | Run the device flow for a signed-out VM. Set by playbooks/github_login.yml when names were given, and by just deploy for a VM whose Claude code was entered in the same run. |
-| `github_projects_login_ask` | bool | `false` | Ask at a prompt first. just deploy sets it for every VM but one whose Claude prompt got Enter. For a VM with github_projects_login_interactive, Enter runs the device flow and "n" skips it; for any other, "y" runs it and Enter skips it. With no terminal the answer would be nothing, which is Enter, so playbooks/github_login.yml never sets it in a run without one. |
+| `github_projects_login_interactive` | bool | `false` | Run the device flow for a signed-out VM. Set by the GitHub sign-in play (gone with K24) when names were given, and by just deploy for a VM whose Claude code was entered in the same run. |
+| `github_projects_login_ask` | bool | `false` | Ask at a prompt first. just deploy sets it for every VM but one whose Claude prompt got Enter. For a VM with github_projects_login_interactive, Enter runs the device flow and "n" skips it; for any other, "y" runs it and Enter skips it. With no terminal the answer would be nothing, which is Enter, so the GitHub sign-in play (gone with K24) never sets it in a run without one. |
 | `github_projects_login_role_follows` | bool | `false` | The whole role runs for this VM next, in the same run, so a vault token gh is not yet signed in with is said to be signed in by it rather than by a command to run. |
 | `github_projects_host_flag` | str | `""` | What ends each just line for this VM, as main has it. |
 | `github_projects_ssh_via` | str | `""` | What each ssh line for this VM gains after ssh, as main has it. |

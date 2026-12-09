@@ -1554,8 +1554,6 @@ def _molecule(tmp_path: Path) -> dict[str, list]:
     runs = _runs(tmp_path, "molecule")
     return {
         "role": [Path(d).name for d, run in zip(dirs, runs, strict=True) if run == ["test"]],
-        "integration": [run for run in runs if run in (["test", "-s", "configure"], ["test", "-s", "image"])],
-        "provision": [run for run in runs if run == ["test", "-s", "provision"]],
         "system": [run for run in runs if run == ["test", "-s", "system"]],
     }
 
@@ -1563,14 +1561,12 @@ def _molecule(tmp_path: Path) -> dict[str, list]:
 @pytest.mark.parametrize(
     ("args", "runs"),
     [
-        ([], ["lint", "unit", "role", "integration", "provision", "system"]),
+        ([], ["lint", "unit", "role", "system"]),
         (["unit"], ["unit"]),
-        (["molecule"], ["role", "integration", "provision", "system"]),
+        (["molecule"], ["role", "system"]),
         (["role"], ["role"]),
-        (["integration"], ["integration"]),
-        (["provision"], ["provision"]),
         (["system"], ["system"]),
-        (["unit", "provision"], ["unit", "provision"]),
+        (["unit", "system"], ["unit", "system"]),
         (["--role", "common"], ["role"]),
     ],
 )
@@ -1581,7 +1577,7 @@ def test_test_runs_lint_and_every_test_or_the_parts_named(tmp_path: Path, args: 
     assert bool(_runs(tmp_path, "yamllint")) == ("lint" in runs)
     assert bool(_runs(tmp_path, "pytest")) == ("unit" in runs)
     molecule = _molecule(tmp_path)
-    for part in ("role", "integration", "provision", "system"):
+    for part in ("role", "system"):
         assert bool(molecule[part]) == (part in runs), (part, molecule)
 
 
@@ -1591,12 +1587,10 @@ def test_test_runs_lint_and_every_test_or_the_parts_named(tmp_path: Path, args: 
         ([], "yamllint"),
         (["unit"], "pytest"),
         (["role"], "molecule"),
-        (["integration"], "molecule"),
-        (["provision"], "molecule"),
         (["engine"], "pytest"),
         (["system"], "molecule"),
     ],
-    ids=["lint", "unit", "role", "integration", "provision", "engine", "system"],
+    ids=["lint", "unit", "role", "engine", "system"],
 )
 def test_a_part_that_fails_fails_test(tmp_path: Path, args: list[str], tool: str) -> None:
     settings = _testing(tmp_path)
@@ -1652,27 +1646,25 @@ def _lanes_ran(tmp_path: Path) -> dict[str, str]:
 
 def test_molecule_order_names_every_scenario_once() -> None:
     order = _evaluate("molecule_order").split()
-    assert sorted(order) == sorted(
-        [*_evaluate("scenario_roles").split(), "configure", "image", "provision", "system"]
-    ), order
-    assert order[:2] == ["provision", "configure"], order
+    assert sorted(order) == sorted([*_evaluate("scenario_roles").split(), "system"]), order
+    assert order[0] == "system", order
 
 
 def test_jobs_runs_the_scenarios_side_by_side_each_in_a_log_of_its_own(tmp_path: Path) -> None:
     result = _just("test", "molecule", "--jobs", "3", settings=[*_lanes(tmp_path), "stamp=20261106-120000"])
     assert result.returncode == 0, _output(result)
-    scenarios = [*_evaluate("scenario_roles").split(), "configure", "image", "provision", "system"]
+    scenarios = [*_evaluate("scenario_roles").split(), "system"]
     ran = _lanes_ran(tmp_path)
     assert sorted(ran) == sorted(scenarios), ran
     # Each with neither the run's log nor colour: every scenario's Ansible would write into that one file.
     assert all("log= color=1" in said for said in ran.values()), ran
-    assert ran["configure"].startswith("test -s configure") and ran["common"].startswith("test log=")
+    assert ran["system"].startswith("test -s system") and ran["common"].startswith("test log=")
     said = _output(result)
     assert f"{len(scenarios)} Molecule scenarios, 3 at a time" in said and f"{len(scenarios)} scenarios passed" in said
     for scenario in scenarios:
         assert re.search(rf"^{scenario} passed in \d+ s$", said, flags=re.M), (scenario, said)
         log = tmp_path / "logs" / f"20261106-120000-test-{scenario}.log"
-        folder = scenario if scenario not in ("configure", "image", "provision", "system") else REPO.name
+        folder = scenario if scenario != "system" else REPO.name
         assert log.read_text() == f"molecule ran in {folder}\n", scenario
     # Never one after another as well.
     assert "===== molecule:" not in said
@@ -1960,7 +1952,7 @@ NEW_IN_TODAYS = "new in a folder today's product reads whole, whose guards the s
         "filter_plugins/aw_probe.py",
         "callback_plugins/aw_probe.py",
         "inventory/group_vars/all/aw_probe.yml",
-        "molecule/configure/aw_probe.yml",
+        "molecule/system/aw_probe.yml",
         "tests/molecule/aw_probe.py",
     ],
 )

@@ -1,6 +1,6 @@
 """Carrying a local git repository to its checkout on a VM: the filters of filter_plugins/repo_sync.py.
 
-playbooks/tasks/repo_read.yml reads both ends with git_sync_info and decides here, from what it read: whether to sync
+aw code's window reads both ends with git_sync_info and decides here, from what it read: whether to sync
 at all - the checkout just was started in and the VM's checkout of the project must name the same repository by their
 git origins, never by a folder's name - what to send and within which bound, what is left here and why, and the
 report's words (docs/architecture/lifecycle.md §4.9). What only the VM can decide, after a send - a branch's row, the

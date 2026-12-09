@@ -15,7 +15,7 @@
     fail_msg: >-
       The GitHub device flow signs in one VM at a time, and this batch has
       {{ ansible_play_batch | length }}: {{ ansible_play_batch | join(', ') }}. Run the play
-      with serial: 1, as playbooks/github_login.yml does.
+      with serial: 1, as the GitHub sign-in play (gone with K24) does.
     quiet: true
 
 - name: device_flow | Make the directory for gh's files

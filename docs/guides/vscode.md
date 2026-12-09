@@ -368,7 +368,7 @@ before you resumed it. Its tool results take the same time, since Claude Code de
 age too. Each copy gets four edits and nothing else, so that it resumes as the VM's own: the
 memory folder its recorded system prompt names, and the folder of the tool results it saved, become the VM's;
 a session bound to a Claude worktree goes on in the main checkout; and a last entry names the checkout. What
-the assistant said, signed thinking included, stays as it was. [The lifecycle](../architecture/lifecycle.md#playbookscodeyml)
+the assistant said, signed thinking included, stays as it was. [The session handoff](../architecture/custom-code.md#76-libclaude_vmsessionspy-and-claude_configpy-and-the-session-modules--the-session-handoff)
 says why each.
 
 With each session go its subagents' transcripts (`claude_sessions_sync_subagents`, on by default), so a

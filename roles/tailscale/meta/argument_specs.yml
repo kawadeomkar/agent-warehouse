@@ -146,7 +146,7 @@ argument_specs:
       - Reads the VM's Tailscale state and prints it, with the one command that does the next thing.
       - With tailscale_login_interactive, or the answer to the question tailscale_login_ask puts, signs a VM that is
         not signed in by Tailscale's web login - one `tailscale up`, the page opened on this machine, the approval
-        waited for - for a Tailscale this role installed. Run by playbooks/tailscale_login.yml.
+        waited for - for a Tailscale this role installed. Run by the Tailscale sign-in play (gone with K24).
     options:
       tailscale_enabled:
         type: bool
@@ -168,7 +168,7 @@ argument_specs:
         default: false
         description: >-
           Ask first, at a prompt here. With no terminal it would return at once with no answer, which is Enter, so
-          playbooks/tailscale_login.yml never sets it in a run without one.
+          the Tailscale sign-in play (gone with K24) never sets it in a run without one.
       tailscale_auth_method:
         type: str
         default: auto
@@ -228,7 +228,7 @@ argument_specs:
         default: /var/lib/agent-warehouse
         description: Where the markers saying what this role installed and which login it made are kept.
 
-  # tasks_from: release, which playbooks/destroy.yml runs on each VM before it
+  # tasks_from: release, which the destroy play (gone with K24) runs on each VM before it
   # is deleted.
   release:
     short_description: Take the VM off the tailnet before it is destroyed

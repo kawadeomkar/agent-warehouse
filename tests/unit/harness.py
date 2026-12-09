@@ -634,7 +634,7 @@ def _at_a_pseudo_terminal(
     Every test that runs something at a terminal goes through here: the
     sign-ins' and init's prompts (_run_at_a_terminal), the live outputs
     (test_status_live.py, test_test_live.py), and just code's Claude
-    terminal (test_code_session.py). The terminal stays open on this side, as
+    terminal (test_aw_session_notes.py). The terminal stays open on this side, as
     a person's shell keeps theirs, until the run has ended and what it holds
     is read (_held): on macOS a terminal's last close throws away what its
     reader has not taken yet, so a reader behind at the run's end got none of
@@ -991,20 +991,6 @@ def _rendering(tasks: Iterable[dict], pattern: re.Pattern, *, ignore: Iterable[s
     return rendering
 
 
-def _deploy_import(root: Path, target: str) -> Path:
-    """deploy.yml's import of target - playbooks/github_login.yml, say - as it stands, its vars and its condition with
-    it, in a playbook of root's own that imports target by its whole path; returns that playbook."""
-    entries = [
-        entry
-        for entry in yaml.safe_load((REPO / "deploy.yml").read_text())
-        if entry.get("ansible.builtin.import_playbook") == target
-    ]
-    assert len(entries) == 1, entries
-    playbook = root / f"deploy_{Path(target).stem}.yml"
-    playbook.write_text(yaml.safe_dump([{**entries[0], "ansible.builtin.import_playbook": str(REPO / target)}]))
-    return playbook
-
-
 def _role_tasks_play(role: str, tasks_from: Iterable[str], name: str) -> dict:
     """A play named name that runs each of a role's task files of tasks_from, in order, on every stand-in VM: the
     part of the role under test, as its main.yml runs it."""
@@ -1028,27 +1014,6 @@ def _scenario_vars(paths: Iterable[Path]) -> dict:
     for path in paths:
         merged.update(yaml.safe_load(path.read_text()) or {})
     return merged
-
-
-def verify_plays(scenario: Path) -> list[tuple[Path, dict]]:
-    """Every play a scenario's verify runs, with its file: each verify*.yml, and each file of the scenario's own one
-    imports (the provision scenario's checks are in three, which CI runs as two jobs), every file once."""
-    found, seen = [], set()
-
-    def read(path: Path) -> None:
-        if path in seen:
-            return
-        seen.add(path)
-        for play in yaml.safe_load(path.read_text()) or []:
-            target = str(play.get("ansible.builtin.import_playbook", ""))
-            if target and "/" not in target:
-                read(scenario / target)
-            else:
-                found.append((path, play))
-
-    for path in sorted(scenario.glob("verify*.yml")):
-        read(path)
-    return found
 
 
 # --------------------------------------------------------------------- just ---

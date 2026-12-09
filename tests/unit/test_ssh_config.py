@@ -4,7 +4,7 @@
 controller besides known_hosts: one alias block per VM in a managed file, and
 one Include line at the top of the user's own ssh config. A bug there breaks
 every `ssh` on the developer's machine, so the task file is run here as it is
-run by configure.yml, destroy.yml and ssh_config.yml - against paths under
+run by configure.yml and ssh_config.yml (and destroy.yml, until K24) - against paths under
 tmp_path, never ~/.ssh - and the result is resolved with the real ssh client,
 the way an editor's SSH connection reads it, VS Code's Remote - SSH or Zed's.
 
@@ -27,7 +27,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from harness import ANSIBLE_PLAYBOOK, REPO, _env, _fail_if_the_desktop_was_reached, verify_plays
+from harness import ANSIBLE_PLAYBOOK, REPO, _env, _fail_if_the_desktop_was_reached
 
 TASK_FILE = REPO / "playbooks" / "tasks" / "ssh_config.yml"
 SSH = "ssh"
@@ -705,42 +705,6 @@ def test_every_playbook_scenario_keeps_the_managed_file_out_of_the_home_director
     if "claude_ssh_config_legacy_file" in found:
         legacy = str(found["claude_ssh_config_legacy_file"])
         assert EPHEMERAL in legacy, f"{scenario.name}: claude_ssh_config_legacy_file must point into ${EPHEMERAL}"
-
-
-def _commands(items: list) -> list:
-    """Every command task, those in a block, its rescue and its always included."""
-    found = []
-    for item in items or []:
-        if "ansible.builtin.command" in item:
-            found.append(item["ansible.builtin.command"])
-        for section in ("block", "rescue", "always"):
-            found += _commands(item.get(section))
-    return found
-
-
-def test_every_child_run_of_a_scenario_takes_its_inventory_and_with_it_the_pins() -> None:
-    # The pins above live in the scenario's group_vars, so they reach a child ansible-playbook a verify starts only
-    # through the scenario's own inventory: verify_playbook_cmd, which passes ansible_inventory_sources, defined in
-    # the scenario's host_vars or a play's vars. A child run given an inventory of its own would write the
-    # developer's ~/.ssh.
-    runs = 0
-    for scenario in sorted(path.parent for path in (REPO / "molecule").glob("*/verify.yml")):
-        plays = [play for _, play in verify_plays(scenario)]
-        defined = [_scenario_vars(scenario).get("verify_playbook_cmd")]
-        defined += [(play.get("vars") or {}).get("verify_playbook_cmd") for play in plays]
-        for each in filter(None, defined):
-            assert "ansible_inventory_sources" in each and "--inventory=" in each, scenario
-        for play in plays:
-            for command in _commands(play.get("tasks")):
-                text = json.dumps(command)
-                # A playbook run, however it names the playbook: verify_playbook_cmd itself included, so that the
-                # count below is of every run.
-                if re.search(r"ansible-playbook|playbooks/|_playbook\b|verify_playbook_cmd", text):
-                    assert "verify_playbook_cmd" in text and any(defined), (scenario, text[:200])
-                    runs += 1
-    # The provision scenario's deploy, discover, destroy, ssh_config and code runs, the refusals' runner among them:
-    # enough to show the guard reads them, whatever tables they are later written as.
-    assert runs >= 10, runs
 
 
 def test_the_vagrantfile_switches_the_managed_file_off() -> None:

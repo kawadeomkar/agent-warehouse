@@ -1,5 +1,5 @@
 ---
-# Entry point for playbooks/destroy.yml: before the VM is deleted, gh signs out
+# Entry point for the destroy play (gone with K24): before the VM is deleted, gh signs out
 # there. Its token is never revoked at GitHub. A token this role's device flow
 # made - told by the digest it left beside gh's config - is GitHub CLI's, and
 # revoking one through GitHub's credential revocation endpoint ended every

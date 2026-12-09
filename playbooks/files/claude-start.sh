@@ -1,4 +1,4 @@
-# The Claude terminal of a task the user starts in an editor's window (playbooks/code.yml): fixed text, copied to
+# The Claude terminal of a task the user starts in an editor's window (aw code's): fixed text, copied to
 # the VM unchanged into the helpers' directory of code's own directory there, and run by code's task, or by a task
 # of the user's own, as `bash <this file>`, with no arguments, in the folder the terminal opens in. Any editor's:
 # nothing in it is one editor's, and a task of the user's own names its path, so the path stays. The line without

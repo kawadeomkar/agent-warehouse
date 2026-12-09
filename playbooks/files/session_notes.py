@@ -5,7 +5,7 @@ at once and 2 seconds each, claude auth status, the Remote Control unit, gh's lo
 rewrites only the part of the notes between the live markers, atomically, mode 0600, and only in a regular file
 that has them. Every value is cleaned as plain_text cleans (filter_plugins/text.py), no command it runs prints a
 token, and the Tailscale row carries the way in over Tailscale, which only the VM knows. Fixed text, copied to the
-VM unchanged by code (playbooks/code.yml); it runs on the VM's own Python 3. Every command it writes names the
+VM unchanged by code (aw code's notes step); it runs on the VM's own Python 3. Every command it writes names the
 program the notes say wrote them, `just` where they say none.
 """
 

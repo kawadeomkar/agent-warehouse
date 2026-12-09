@@ -1,5 +1,5 @@
 ---
-# Entry point for playbooks/tailscale_login.yml (just login --only tailscale, and just
+# Entry point for the Tailscale sign-in play (gone with K24) (just login --only tailscale, and just
 # deploy's step): say how the VM is on Tailscale, and sign it in by Tailscale's
 # web login when asked to. In the role, so that it decides from the same
 # vars/main.yml definitions configuration does, and the two cannot disagree.
@@ -41,7 +41,7 @@
   when: not (tailscale_wanted | bool) or not (tailscale_installed | bool)
 
 # Whether the web login is what would sign this VM in (tailscale_login_possible).
-# The question and the login below go on it, and playbooks/tailscale_login.yml
+# The question and the login below go on it, and the Tailscale sign-in play (gone with K24)
 # reads it after the role, to say why a sign-in it left out was not started -
 # so the two cannot disagree. And whether the VM is merely signed out, as the
 # report below will say it (its NeedsLogin case): no page still waiting, no
@@ -58,7 +58,7 @@
 # left for later. Where a Claude code was entered someone is here, and Enter
 # goes; elsewhere only "y" does. Never asked in a run with no terminal, where
 # pause would return at once with nothing, which is Enter:
-# playbooks/tailscale_login.yml leaves the VM then (claude_vm_login_unasked;
+# the Tailscale sign-in play (gone with K24) leaves the VM then (claude_vm_login_unasked;
 # vars/main.yml, tailscale_login_go).
 - name: login | Ask whether to sign this VM in to Tailscale now
   vars:

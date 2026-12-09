@@ -112,9 +112,22 @@ HELD_ELSEWHERE = (
     "claude_code_ssh_via",
     "github_projects_ssh_via",
 )
+# The roles' options only the sign-in and destroy plays set, which today's tool took for a run's own until K24 deleted
+# them, and the engine still refuses as a run's (passthrough.BY_A_RUN): the role files that read them are reached by no
+# play now, and go with the 2.x roles.
+SET_BY_THE_PLAYS_K24_DELETED = (
+    "claude_code_login_interactive",
+    "github_projects_login_ask",
+    "github_projects_login_interactive",
+    "github_projects_login_role_follows",
+    "proxmox_vm_state",
+    "tailscale_login_ask",
+    "tailscale_login_interactive",
+    "tailscale_release_other_vms",
+)
 # Today's settable names the engine does not take: the ten with no row, the one of the four options today's tool
-# writes by its own name, and the options another part of the engine holds.
-NOT_TAKEN = (*OLDER, OLDER_VPN, *LEFT, "proxmox_vm_validate_certs", *HELD_ELSEWHERE)
+# writes by its own name, the options another part of the engine holds, and those the gone plays set.
+NOT_TAKEN = (*OLDER, OLDER_VPN, *LEFT, "proxmox_vm_validate_certs", *HELD_ELSEWHERE, *SET_BY_THE_PLAYS_K24_DELETED)
 # An option today's tool writes by its own name that a row of another name takes, with today's behaviour (D4).
 TAKEN_AS = {"proxmox_vm_allow_untagged_delete": "destroy_allow_unrecorded"}
 # Today's refused names that are rows: one that may hold a secret, never given for one run and refused a value by the
@@ -660,7 +673,7 @@ def test_no_option_passed_through_is_one_defaults_yml_a_role_or_a_play_sets() ->
     actions = _group("group/community.proxmox.proxmox")
     assert actions and all(type(action) is str and not _is(action, "set_fact") for action in actions), actions
     # The scan reads what it is meant to: a line of defaults.yml, a mapping there, a role's set_fact, a task's vars, a
-    # register, a role's vars/main.yml, the system play's own vars and register, a play's vars_files and vars_prompt.
+    # register, a role's vars/main.yml, the system play's own vars and register, a play's vars_files.
     assert "inventory/group_vars/all/defaults.yml" in found.names["proxmox_vm_api_host"]
     assert "inventory/group_vars/all/defaults.yml" in found.names["tailscale_off_setting"]
     assert "roles/proxmox_template/tasks/golden_build.yml" in found.names["proxmox_template_build_vm"]
@@ -669,11 +682,8 @@ def test_no_option_passed_through_is_one_defaults_yml_a_role_or_a_play_sets() ->
     assert "roles/common/vars/main.yml" in found.names["common_ssh_path"]
     assert "playbooks/system.yml" in found.names["system_connection_variables"]
     assert "playbooks/system.yml" in found.names["configure_base"]
-    assert "playbooks/destroy.yml" in found.names["confirm_destroy"]
-    sign_in = yaml.safe_load((REPO / "playbooks" / "vars" / "sign_in.yml").read_text())
-    assert any("playbooks/vars/sign_in.yml" in found.names.get(name, ()) for name in sign_in)
-    # And a set_fact's templated name as the names it can make: today's sign-in plays name a fact for each sign-in.
-    assert "playbooks/tasks/sign_in_failed.yml" in found.patterns["claude_vm_.*_login_failure"]
+    init = yaml.safe_load((REPO / "playbooks" / "vars" / "init.yml").read_text())
+    assert any("playbooks/vars/init.yml" in found.names.get(name, ()) for name in init)
 
 
 # Each road a role or a play sets an option passed through by, planted alone in a tree of its own: where (under the
@@ -924,6 +934,13 @@ def test_a_name_that_is_a_template_alone_is_every_option_and_one_left_open_too(t
         _planted(_tree(tmp_path / name), TASKS, [{"ansible.builtin.set_fact": {name: "UTC"}}])
         scan = _set_in_the_tree(tmp_path / name)
         assert scan.patterns == {".*": {TASKS}} and set(_set_here(scan)) == set(_passed())
+
+
+def test_a_name_with_a_template_inside_is_every_name_it_can_make(tmp_path) -> None:
+    # The sign-in plays named a fact for each sign-in so (claude_vm_.*_login_failure), until K24 deleted them.
+    _planted(_tree(tmp_path), TASKS, [{"ansible.builtin.set_fact": {"common_{{ which }}_zone": "UTC"}}])
+    scan = _set_in_the_tree(tmp_path)
+    assert scan.patterns == {"common_.*_zone": {TASKS}} and not scan.unread
 
 
 def test_an_include_the_walk_reads_is_followed_and_what_it_sets_is_found(tmp_path) -> None:
@@ -1344,9 +1361,10 @@ def test_every_name_today_s_tool_lets_a_person_set_is_taken_and_every_name_it_re
         role = args[1]
         mine = {name for name in wiring.specs()[role]}
         for kind, today in [(PER_MACHINE, TODAY_PER_VM), (SET_BY_A_RUN, TODAY_BY_A_RUN)]:
+            gone = set(SET_BY_THE_PLAYS_K24_DELETED) & mine if kind == SET_BY_A_RUN else set()
             assert {name for name in mine if passthrough.refusal(name) == kind} == {
                 name for name, (_change, why) in refused.items() if today in why and name not in rows
-            } - {name for name in mine if passthrough.refusal(name) == ANY_VALUE}, kind
+            } - {name for name in mine if passthrough.refusal(name) == ANY_VALUE} | gone, kind
         assert {name for name in mine if passthrough.refusal(name) == SECRET} - set(LEFT) == {
             name for name, (change, _why) in refused.items() if change == TODAY_VAULT
         } - rows

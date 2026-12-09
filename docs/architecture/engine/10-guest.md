@@ -127,8 +127,8 @@ folder, a `.bashrc` that prints, the states equal to `found.py`'s records of tod
 layer-2 step that asks whether Claude is signed in, in a Python of its own, with no Ansible loaded.
 
 **A save of a machine's sessions.** `lib/claude_vm/guest/export.py`'s `save(job, target, folder, vm=, manifest=, ...)`
-saves what of a machine's Claude Code sessions exists only there, as today's `playbooks/tasks/session_save.yml` does for
-`just destroy`; when and around what it runs is the destroy's (`engine/destroy.py`'s save, [§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)). It is run as the machine's account, never
+saves what of a machine's Claude Code sessions exists only there, as 2.x's destroy play's save did
+(gone with K24); when and around what it runs is the destroy's (`engine/destroy.py`'s save, [§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)). It is run as the machine's account, never
 through `sudo`, so a machine whose sudo asks a password is still saved. First the helper's verb `export`, asked
 `manifest`, the path of just code's manifest there (`manifest(projects, editor_files)`, `sessions.py`'s folders under
 `~`), prints each transcript of `~/.claude/projects/` with what a save reads of it (its first directory, its newest
@@ -142,7 +142,7 @@ on its standard input, each `./` first and ended by a NUL), a held `ssh` child (
 and `receive` unpacks it into `<folder>/projects/`, 0700, beside which `sessions.json` is written, 0600, as today's:
 the machine, its host, the note, the newest version, each session with the `claude --resume` that continues it here,
 and the memory folders. The machines are the Debian family, whose GNU tar is what today's save meets; whatever sends,
-the receiver's bounds are what keep the computer safe. `unpack` is `playbooks/library/claude_sessions_fetch.py`'s,
+the receiver's bounds are what keep the computer safe. `unpack` is 2.x's fetch module's (gone with K24),
 copied out of its module shell, its bounds and words unchanged: plain files and folders alone, at the names asked for
 or inside a folder among them, never through a link (`O_NOFOLLOW`, a folder that is there must be one), never outside
 the folder; no part of a name that starts with a dot (a `.git` planted in a memory folder would be read by a git run
@@ -400,7 +400,7 @@ interpreter so given, `ansible.builtin.synchronize`'s rsync, a copy, template or
 `q` named apart from its call, a template's own delimiters and its `#jinja2:` line, an include in a task's string, and
 an import two files below the play; and review 67's `loop_with: pipe` and a role's `files/` linked to a folder
 elsewhere. The `system` scenario
-(`molecule/system/`, [§11.3](../testing.md#113-playbook-scenarios--just-test-integration-and-provision)) converges a
+(`molecule/system/`, [§11.3](../testing.md#113-the-playbook-scenario--just-test-system)) converges a
 container through `layer1.run` with the test-only `community.docker.docker` connection, twice, the second changing
 nothing. `tests/unit/test_aw_layer1_play.py` holds the opening tasks equal to the guest play's, a part asked for running
 that role alone, the check passing the inventory the engine wrote and failing a fact or a variables file beside the play
@@ -1080,7 +1080,7 @@ install step another. A secret the run opened, held in an option, refuses the ke
 and makes the golden's key with `golden.golden_key` from this digest, its build and its base; a clone of a golden is
 configured in full, and nothing skips on an image's say-so. `tests/unit/test_aw_image.py` holds it, and the system
 scenario builds an image's layer 1 and generalises a container last
-([§11.3](../testing.md#113-playbook-scenarios--just-test-integration-and-provision)).
+([§11.3](../testing.md#113-the-playbook-scenario--just-test-system)).
 
 **What a machine should be.** `lib/claude_vm/guest/desired.py` decides whether a configure runs layer 1's child (card
 F28). `digest(settings, choices, version)`, a pure function, is what the machine should be: a SHA-256 over the play's

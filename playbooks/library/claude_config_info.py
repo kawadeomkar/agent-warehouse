@@ -21,7 +21,7 @@ description:
   - A link where a file or folder would be carried, and a file or folder that could not be read, is named in
     C(unread), by its path under O(path): what is there is not carried, and never taken for gone. Where O(path) is
     not there at all, C(missing) says so and nothing is read.
-  - Read-only. just code runs it on this machine (playbooks/tasks/claude_config_read.yml).
+  - Read-only. aw code runs it on this machine, through the helper.
 options:
   path:
     description: Claude Code's configuration directory, C(~/.claude) by default.

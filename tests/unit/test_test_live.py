@@ -49,13 +49,13 @@ def test_three(where):
     assert {fails} == 0, "the stand-in suite was asked to fail"
 """
 # Molecule's own lines, as 26.x writes them with NO_COLOR: the matrix up front, each action's start and end, and the
-# Ansible tasks between - in the configure scenario a task that names a warning and a deprecation that is one. An
-# action that fails ends coloured all the same, then Molecule cleans up and destroys, and only then says why: a converge
-# whose task failed with more lines than a failure block holds, as callback_result_format yaml says a command's, or an
-# idempotence test that names the task that changed.
+# Ansible tasks between - in the system scenario, when it passes, a task that names a warning and a deprecation that is
+# one. An action that fails ends coloured all the same, then Molecule cleans up and destroys, and only then says why: a
+# converge whose task failed with more lines than a failure block holds, as callback_result_format yaml says a
+# command's, or an idempotence test that names the task that changed.
 MOLECULE = """
 scenario=default
-case "$*" in *"-s configure"*) scenario=configure ;; *"-s provision"*) scenario=provision ;; esac
+case "$*" in *"-s system"*) scenario=system ;; esac
 say() {{ printf '%s\\n' "$*" >&2; }}
 say "INFO     [$scenario > discovery] scenario test matrix: create, converge, idempotence, verify, destroy"
 say "WARNING  [$scenario > dependency] Missing roles requirements file: requirements.yml"
@@ -64,10 +64,6 @@ for action in create converge idempotence verify destroy; do
   echo "TASK [$action the instance] ***"
   sleep 0.1
   case "$scenario $action" in
-  "configure converge")
-    echo "TASK [proxmox_vm : absent | Warn when the address could not be determined] ***"
-    echo "[DEPRECATION WARNING]: the stand-in's deprecation, as ansible-core says one."
-    ;;
   "{fails} converge")
     echo "TASK [common : Run the step that breaks] ***"
     echo "fatal: [instance]: FAILED! => changed=true"
@@ -75,6 +71,10 @@ for action in create converge idempotence verify destroy; do
     for n in $(seq 1 45); do echo "  - line $n of what the command printed"; done
     echo "PLAY RECAP ***"
     reason="Ansible return code was 2, command was: ansible-playbook converge.yml"
+    ;;
+  "system converge")
+    echo "TASK [proxmox_vm : absent | Warn when the address could not be determined] ***"
+    echo "[DEPRECATION WARNING]: the stand-in's deprecation, as ansible-core says one."
     ;;
   "{changes} idempotence")
     echo "TASK [common : Write what changes every run] ***"
@@ -137,24 +137,24 @@ def passed(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def failed(tmp_path_factory):
-    return _test(tmp_path_factory.mktemp("test_failed"), "unit", "provision", fails_test=True)
+    return _test(tmp_path_factory.mktemp("test_failed"), "unit", "system", fails_test=True)
 
 
 @pytest.fixture(scope="module")
 def scenario_failed(tmp_path_factory):
-    return _test(tmp_path_factory.mktemp("scenario_failed"), "provision", fails_scenario="provision")
+    return _test(tmp_path_factory.mktemp("scenario_failed"), "system", fails_scenario="system")
 
 
 @pytest.fixture(scope="module")
 def not_idempotent(tmp_path_factory):
-    return _test(tmp_path_factory.mktemp("not_idempotent"), "provision", changes_scenario="provision")
+    return _test(tmp_path_factory.mktemp("not_idempotent"), "system", changes_scenario="system")
 
 
 def test_the_gate_is_one_run_lint_its_first_stage_and_every_stage_to_come_listed(passed):
     assert passed.rc == 0, passed.text
     passed.assert_drawn_and_gone()
     first = next(frame for frame in passed.frames if " lint " in frame)
-    for stage in ("unit", "role", "integration", "provision", "system"):
+    for stage in ("unit", "role", "system"):
         assert re.search(rf"^ ○ {stage}\b", first, re.M), (stage, first)
     assert any(re.search(r"^ \S unit .* \d/3 ", frame, re.M) for frame in passed.frames), "pytest's count"
     assert any(re.search(r"^     \S common ", frame, re.M) for frame in passed.frames), "a scenario a step"
@@ -163,7 +163,7 @@ def test_the_gate_is_one_run_lint_its_first_stage_and_every_stage_to_come_listed
     # A deprecation in a scenario's Ansible is said above once it passed; Molecule's routine notices stay in the log,
     # and a task that names a warning is none.
     assert passed.transcript.count("passed with warnings") == 1, passed.transcript
-    warned = passed.table("! configure: molecule passed with warnings\n")
+    warned = passed.table("! system: molecule passed with warnings\n")
     assert "the stand-in's deprecation" in warned and "Warn when" not in warned, warned
     assert "Missing roles requirements file" not in warned, warned
     screen = passed.transcript
@@ -173,8 +173,6 @@ def test_the_gate_is_one_run_lint_its_first_stage_and_every_stage_to_come_listed
         "lint",
         "unit",
         "role",
-        "integration",
-        "provision",
         "system",
     ], table
     assert passed.screen.titles[-1] == "test · done" and passed.state == []
@@ -204,9 +202,9 @@ def test_a_test_that_fails_is_said_as_it_fails_listed_and_what_it_left_unrun_nam
     assert re.search(r"^✗ unit: test_tiny\.py::test_three\[Mars/Olympus\]$", screen, re.M), screen
     assert "the stand-in suite was asked to fail" in screen
     assert "test_tiny.py::test_three[Mars/Olympus]" in failed.table("\nFAILED\n")
-    assert re.search(r"^agent-warehouse  test unit provision · failed after .* at unit", screen, re.M), screen
+    assert re.search(r"^agent-warehouse  test unit system · failed after .* at unit", screen, re.M), screen
     # bash -e ends the run at the failed part: the stage it never reached is named.
-    assert re.search(r"^ not run  provision$", screen, re.M), screen
+    assert re.search(r"^ not run  system$", screen, re.M), screen
 
 
 def test_an_action_that_fails_is_said_with_its_task_and_ansible_s_words_as_molecule_goes_on(scenario_failed):
@@ -214,14 +212,14 @@ def test_an_action_that_fails_is_said_with_its_task_and_ansible_s_words_as_molec
     scenario_failed.assert_drawn_and_gone()
     screen = scenario_failed.transcript
     # The task that failed in the head, and what Ansible said of it from its start, however long it ran.
-    assert re.search(r"^✗ provision: converge · common : Run the step that breaks$", screen, re.M), screen
-    said = scenario_failed.table("✗ provision: converge · ")
+    assert re.search(r"^✗ system: converge · common : Run the step that breaks$", screen, re.M), screen
+    said = scenario_failed.table("✗ system: converge · ")
     assert "    fatal: [instance]: FAILED! => changed=true" in said, said
     assert "the stand-in scenario was asked to fail" in said, said
     assert re.search(r"^    … \d+ more lines in the run's log$", said, re.M), said
     assert "converge" in scenario_failed.table("\nFAILED\n")
     # Molecule went on to clean up and destroy, drawn as their actions ran, and said why last: on the screen too.
-    assert "Executed: Successful" in scenario_failed.log.split("[provision > destroy] Executing", 1)[1]
+    assert "Executed: Successful" in scenario_failed.log.split("[system > destroy] Executing", 1)[1]
     assert re.search(r"^    ERROR    Ansible return code was 2, command was: ansible-playbook", screen, re.M), screen
 
 
@@ -229,9 +227,9 @@ def test_an_idempotence_test_that_fails_names_the_task_that_changed(not_idempote
     assert not_idempotent.rc != 0, not_idempotent.text
     not_idempotent.assert_drawn_and_gone()
     screen = not_idempotent.transcript
-    assert re.search(r"^✗ provision: idempotence$", screen, re.M), screen
+    assert re.search(r"^✗ system: idempotence$", screen, re.M), screen
     # Molecule names the task only after its cleanup and destroy: the scenario's end says it.
-    end = screen.split("✗ provision: idempotence (", 1)[1]
+    end = screen.split("✗ system: idempotence (", 1)[1]
     assert "Idempotence test failed because of the following tasks:" in end, screen
     assert "* [instance] => common : Write what changes every run" in end, screen
     assert "idempotence" in not_idempotent.table("\nFAILED\n")
@@ -377,7 +375,7 @@ def test_every_part_test_runs_is_a_stage_of_its_declaration_listed_in_its_order(
     script = _test_recipe()
     declared = [stage.key for stage in recipes.RECIPES["test"].stages]
     ran = set(re.findall(r"\bpart ([a-z]+) --", script))
-    assert {"unit", "engine", "molecule", "role", "integration", "provision"} <= ran, ran
+    assert {"unit", "engine", "molecule", "role", "system"} <= ran, ran
     assert ran | {"lint"} == set(declared), (ran, declared)
     (listed,) = re.findall(r"for part in ([a-z ]+); do\n\s*if runs \"\$part\"", script)
     assert ["lint", *listed.split(), "molecule"] == declared, (listed, declared)

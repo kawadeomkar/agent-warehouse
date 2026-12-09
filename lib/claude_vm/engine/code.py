@@ -1,6 +1,6 @@
 """`code`: one VM opened in the editor over its SSH alias (card G17; docs/architecture/engine/4-engine.md §16.4).
 
-The window step of today's playbooks/code.yml in plain code, over today's pure decisions, unchanged: the editor's plan
+The 2.x code play's window step (gone with K24) in plain code, over today's pure decisions, unchanged: the editor's plan
 (editors/registry.py's `editor_open_plan`, each family's), the projects directory and `code`'s own directory on the VM
 (sessions.py's `projects_dir` and `just_code_dir`), the alias's write (engine/aliases.py's `one`). The editors are
 today's list (`claude_editors`, cli/status_inputs.py's `EDITORS`, held to the inventory defaults by its test).

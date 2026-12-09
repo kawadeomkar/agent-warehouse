@@ -88,7 +88,7 @@ argument_specs:
             VM is reached through it (claude_vm_ssh_via, vm_ssh_route). Empty where it is reached directly or by a
             jump of its own.
 
-  # tasks_from: login, which playbooks/claude_login.yml runs on VMs this role
+  # tasks_from: login, which the Claude sign-in play (gone with K24) runs on VMs this role
   # has configured.
   login:
     short_description: Say whether Claude Code is signed in the way Remote Control needs, and sign it in when asked
@@ -152,7 +152,7 @@ argument_specs:
             tests and scripts. No task logs it; pass it from a vars file
             (-e @file), never -e key=value, which ps and -vvvv show.
 
-  # tasks_from: after_login, which playbooks/claude_login.yml runs for a VM it
+  # tasks_from: after_login, which the Claude sign-in play (gone with K24) runs for a VM it
   # has just signed in: Remote Control's start, validated as main validates it.
   after_login:
     short_description: Start Remote Control on a VM that was signed in just now
@@ -169,7 +169,7 @@ argument_specs:
       claude_code_remote_control_spawn: *cc_remote_control_spawn
       claude_code_remote_control_service: *cc_remote_control_service
 
-  # tasks_from: release, which playbooks/destroy.yml runs on each VM before it
+  # tasks_from: release, which the destroy play (gone with K24) runs on each VM before it
   # is deleted.
   release:
     short_description: Stop Remote Control and sign Claude Code out before the VM is destroyed
@@ -180,7 +180,7 @@ argument_specs:
       claude_code_user: *cc_user
       claude_code_remote_control_service: *cc_remote_control_service
 
-  # tasks_from: release_pause and release_resume, which playbooks/destroy.yml
+  # tasks_from: release_pause and release_resume, which the destroy play (gone with K24)
   # runs around its save of the VM's Claude Code sessions.
   release_pause:
     short_description: Stop Remote Control while destroy saves the VM's Claude Code sessions

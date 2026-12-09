@@ -9,7 +9,7 @@ folder is (docs/architecture/custom-code.md §7.10). Standard library only, and 
 and hands back data, and the module decides what to do with it.
 
 playbooks/files/claude-start.sh keeps a copy of alive, is_claude, process_argv and running_claude, since it runs as
-plain python3 -I and not as a module; tests/unit/test_code_session.py holds the copy equal to these.
+plain python3 -I and not as a module; tests/unit/test_aw_session_notes.py holds the copy equal to these.
 """
 
 from __future__ import annotations

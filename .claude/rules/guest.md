@@ -34,7 +34,7 @@ too.
 
 - **Idempotence.** Molecule's idempotence stage converges layer 1 twice, in every role scenario and `molecule/system`,
   and fails on any `changed` task
-  ([§11.3](../../docs/architecture/testing.md#113-playbook-scenarios--just-test-integration-and-provision)). Each step of
+  ([§11.3](../../docs/architecture/testing.md#113-the-playbook-scenario--just-test-system)). Each step of
   layer 2 decides from what it reads on the machine, so a second run applies nothing
   (`tests/unit/test_aw_claude_install.py`, `test_aw_claude_settings.py`, `test_aw_github_credential.py`,
   `test_aw_clones.py`).

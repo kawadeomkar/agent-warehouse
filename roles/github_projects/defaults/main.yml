@@ -62,14 +62,14 @@ github_projects_login_scopes: []
 # Off, the run only prints them. Every test turns this off: the controller is
 # the developer's machine.
 github_projects_login_desktop: true
-# Read by the login entry point (playbooks/github_login.yml sets them). Run
+# Read by the login entry point (the GitHub sign-in play (gone with K24) sets them). Run
 # GitHub's device flow for a VM that is signed out: just login --only github with
 # names, or just deploy for a VM whose Claude code was entered in this run.
 github_projects_login_interactive: false
 # Ask at a prompt first: just deploy, for every VM but one whose Claude prompt
 # got Enter. Enter goes for an interactive VM and "n" skips it; any other goes
 # on "y" only. With no terminal the answer would be nothing, which is Enter, so
-# playbooks/github_login.yml never sets it in a run without one.
+# the GitHub sign-in play (gone with K24) never sets it in a run without one.
 github_projects_login_ask: false
 # Read by the login entry point: true when the whole role runs for this VM
 # next, in the same run, so a vault token not yet signed in is said to be

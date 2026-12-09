@@ -1300,7 +1300,7 @@ read and the swap, the jump's rules against a route of the test's own, and again
 no block of its VM and its key in place.
 
 **One VM's window: `code.py`.** `aw code <name>` (card G17) opens one VM in the editor over its alias: the window step
-of today's `playbooks/code.yml` in plain code, over today's pure decisions unchanged - the editor's plan as data
+of 2.x's code play (gone with K24) in plain code, over today's pure decisions unchanged - the editor's plan as data
 (`editors/registry.py`'s `editor_open_plan`), the projects directory and `code`'s own directory (`sessions.py`), and the
 editors list (`claude_editors`, `cli/status_inputs.py`'s `EDITORS`). The plan reads the settings by the table's names:
 GitHub's sign-in by the rows `github_auth`, `github_auth_method` and `github_login_scopes`, never by the role's
@@ -1404,8 +1404,8 @@ the module raised, never what it printed, which may hold a transcript's text. `t
 stand-in machine, with this computer's Claude Code (`CLAUDE_CONFIG_DIR`) and the VM's in the test's own directory, a
 stand-in `claude` and real checkouts at both ends: a session copied with its four edits and left alone on the second
 run, one continued on the VM never written over, the bound, the sync off, a link where the sessions go, and
-`--session`'s fast-forward (a branch made, or switched to and moved `--ff-only`) and each of its refusals. `tests/unit/test_session_handoff.py` stays: it holds the very modules the helper
-packs.
+`--session`'s fast-forward (a branch made, or switched to and moved `--ff-only`) and each of its refusals. `tests/unit/test_aw_handoff.py` holds the very modules the helper
+packs too: K24 moved `test_session_handoff.py`'s cases of them there.
 
 **The carry beside the sessions: `carry.py`.** `aw code` (card G18a) carries the rest of this computer's Claude Code
 beside the sessions, each part behind a switch of its own, on by default: the auto memory of each repository the VM has
@@ -1430,8 +1430,8 @@ never with `-y` or `--accept-command`. What fails there is said, never the run's
 shape the sentences cannot read (`shaped`). The window's report says each part in a sentence of its own, with counts,
 IDs, folders and setting names, never a file's content. Every command on the VM is the helper, `rsync`'s server, or one
 of `COMMANDS`, run by one function (`Carry.on_machine`). `tests/unit/test_aw_carry.py` holds it:
-`tests/unit/test_claude_config.py`'s cases run again on the modules as the helper's script defines them (re-collected
-from that file, they move into the test before K24 deletes it), and through `code.window` on F30's stand-in machine each
+`test_claude_config.py`'s cases run again on the modules as the helper's script defines them (moved into the test when
+K24 deleted that file), and through `code.window` on F30's stand-in machine each
 part arriving from the test's own Claude Code, a second run writing nothing, each switch off reading and writing nothing
 of its part, a file changed on the VM left, a link where the carry goes or where its mirror goes, a session left on the
 VM keeping its new prompts here, a writer's answer it cannot read said, and a missing Claude Code directory here
@@ -1538,7 +1538,7 @@ in, said with the account and whether Remote Control can use it. Its `attend` is
 `attend` (16.10). GitHub's (`signin_github.py`, card G12a): its state is gh's as layer 2 reads and reports it
 (`guest/layer2/github.py`), a sign-in wanted where `guest/signin/github.py`'s `due` holds, its line then
 `aw login <name> --only github`. How the device flow goes on a machine is `decided` from that machine's facts alone, as
-today's `playbooks/vars/sign_in.yml` decides but in one case: started where Claude was not asked in the run (`--only
+2.x's sign-in plays decided (gone with K24) but in one case: started where Claude was not asked in the run (`--only
 github`), or where `github_login_auto_start` is on and Claude's sign-in there was not skipped; held back, said with the
 line that starts it, where it was skipped; with the setting off, asked first at the terminal, Enter starting it where
 Claude signed in there and y elsewhere, a Ctrl-C at the question ending the run (130). The one case: a Claude sign-in

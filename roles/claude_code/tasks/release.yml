@@ -1,5 +1,5 @@
 ---
-# Entry point for playbooks/destroy.yml: before the VM is deleted, Remote
+# Entry point for the destroy play (gone with K24): before the VM is deleted, Remote
 # Control stops - its session goes offline in the Claude app, rather than drop
 # mid-turn - and claude signs out on the VM. Anthropic has no way to revoke a
 # Claude Code login from outside, nor a list of them to clean up: the session

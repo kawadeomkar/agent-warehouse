@@ -16,9 +16,8 @@ with ones that fail the test if they are called.
 - **The scenarios that remain** (§11.2, §11.3). Molecule converges, in a container standing in for a machine, the
   system layer that `aw` hands to Ansible: the `system` scenario, `playbooks/system.yml` run by its layer-1 child, and
   the role scenarios of the roles it runs, `common`, `vscode_server`, `dev_tools`, `claude_code` and `tailscale`. The
-  2.x playbooks' scenarios, `provision`, `configure` and `image`, and the 2.x roles', `proxmox_vm`,
-  `proxmox_template` and `github_projects`, run until the changes before 3.0.0 remove them with their playbooks and
-  roles. `just vagrant` (§11.5) converges a real VirtualBox VM, by hand alone.
+  2.x playbooks' scenarios, `provision`, `configure` and `image`, went with K24; the 2.x roles', `proxmox_vm`,
+  `proxmox_template` and `github_projects`, run until the changes before 3.0.0 remove them with their roles. `just vagrant` (§11.5) converges a real VirtualBox VM, by hand alone.
 
 ## 11.1 Unit — `just test unit`
 
@@ -364,16 +363,7 @@ pytest over `tests/unit/`, file by file:
   failure raised again drawn under its cause, a report's lines kept, NEXT STEPS line for line the stream's; a
   task's file the one the import nearest the play names;
   the log every line the stream logs, in order; a line per step through a pipe; `-v`, no variable and no log
-  streamed; and no other tracked file naming the variable. `test_login_live.py` runs the real `login.yml` once, at a
-  pseudo-terminal, against `test_sign_in_plays.py`'s stand-in VMs and fake GitHub: each failure under the sign-in it
-  happened in, the raise naming none, the `SIGN-INS` table's marks, the head naming the VMs that failed, and the
-  region gone. `test_destroy_live.py` runs the real `destroy.yml` against `test_release.py`'s fakes and stand-in
-  VMs, every path it writes pinned: the question answered, the four stages, each VM's release by service and no step
-  of a role's own, the VM it started, each VM's outcome; a VM Proxmox would not delete the one that failed, under
-  its step, and the raise naming none; and a deletion not confirmed said as the answer, the title `declined`.
-  `test_code_live.py` runs the real `code.yml` against the fake Proxmox and `test_code_session.py`'s world and pins:
-  the ten steps, the VM in the header, the window opened, the summary's steps whole and no row of the fleet's
-  skipped tasks; and a VM that is not there said under the step it failed in. `test_live_commands.py` runs
+  streamed; and no other tracked file naming the variable. `test_live_commands.py` runs
   `tools/live` in a stand-in recipe in parts, the justfile's trap at its top: passed through piped, without a title,
   with a `-v` or a bare `-vvv`, without the engine's packages and without a state (`LIVE_DIR=`); an ignored Ctrl-C
   kept, and 126 and 127 as a shell's; drawn as one run, the earlier part done above the next, a failed part's last
@@ -456,161 +446,42 @@ pytest over `tests/unit/`, file by file:
 - **The shards** (`test_shards.py`): `--shard` collected as each CI shard collects it - two, three and six
   shards that between them run every test exactly once, the engine's two halves every one of its tests, and the tests
   that share a fixture's run in one; every name an `EACH_WORKER` lists a module-scoped fixture of its own module.
-- **Remote Control** (`test_remote_control_playbooks.py`): `claude_login.yml` and `remote_control.yml`
+- **The 2.x sign-ins, destroy and just code, gone with K24.** `test_claude_login.py`, `test_sign_in_plays.py`,
+  `test_release.py`, `test_code_session.py`, `test_claude_config.py`, `test_session_handoff.py` and
+  `test_session_notes.py` went with the plays they ran, or with nothing left to run them through: `aw`'s tests carry
+  their cases (`test_aw_signin_claude.py`, `test_aw_login.py`, `test_aw_destroy.py`, `test_aw_release.py`,
+  `test_aw_code.py`), and the cases of the modules the helper packs, of the save's unpack and of the notes moved
+  whole into `test_aw_carry.py`, `test_aw_handoff.py`, `test_aw_export.py` and `test_aw_session_notes.py`.
+- **Remote Control** (`test_remote_control_playbooks.py`): `remote_control.yml`
   against canned logins and stand-ins, and the harness they share (`tests/unit/harness.py`: an
   allowlisted environment, desktop stand-ins - and this machine's tailscale, gh and claude - that fail a run
   that reaches for them, no terminal).
-- **The Claude sign-in** (`test_claude_login.py`): `browser_login.yml` against the stand-in `claude`,
-  one run of `claude_login.yml` for every sign-in case - a VM whose ssh refuses the connection among them,
-  said at once and ending no other VM's turn, a failed sign-in said in its own, one VM per batch and the
-  work after the sign-ins waiting for the last - with what each VM records of its answer read after it;
-  the end of an attempt, a TERM and a KILL only for a pid that outlives it by a second, run traced;
-  an attempt still waiting refused while its run is under way here, and with how to end it when that run is
-  another machine's or unrecorded, and one a run stopped part way left - killed while it waited for the
-  browser, the forward's far end up - ended by the next sign-in, claude and the far end each only while it is
-  still that process, and the VM signed in;
-  five runs at a pseudo-terminal of the test's own - the page before the prompt, a partly copied code,
-  an expired attempt, Ctrl-C then A, and keys typed before the prompt is ready - with the code searched
-  for in every run at `-vvv` with module arguments injected; and the browser coming back by itself, a
-  stand-in `ssh` recording the forward - one from each loopback address, each required, both made under
-  an `AddressFamily` the user's ssh config sets (the stand-in takes `-L` and `AddressFamily` as OpenSSH
-  does) - and running its far end here, in a session of its own, and the test playing the browser at the
-  stand-in's callback: no prompt, a forward refused or a port held here on one address only, a page that
-  is not Claude's, a run over SSH or no browser here falling back
-  to the paste, and a browser that never comes back skipping the VM's later sign-ins.
 - **The GitHub sign-in** (`test_github_auth.py`): the `github_projects` role's `auth.yml`,
-  `clone.yml`, `device_flow.yml` and `github_login.yml` for real against the stand-in `gh` and the fake
+  `clone.yml` and `device_flow.yml` for real against the stand-in `gh` and the fake
   GitHub API on a loopback port, one host per sign-in state, twice over for idempotence, with `git
-  credential fill` proving that git itself gets the token through the config written, deploy's GitHub
-  step per VM - starting by itself, and asking first with `github_login_auto_start: false`: Enter and `n`
-  at a pseudo-terminal, and with no terminal (`claude_vm_login_terminal: false`) no question and no flow,
-  each VM told why - every task that renders a token held to `no_log`, and the whole output, module arguments
+  credential fill` proving that git itself gets the token through the config written, every task that renders a token held to `no_log`, and the whole output, module arguments
   injected (`ansible_inject_invocation`), searched for every canned token and for the `$REDACTED$` ansible-core
   prints in place of a value it registered, which a run with no `no_log` taken off holds none of (a copy of the
   role with one taken off is caught by it); the role run beside the product's own inventory files and a vault
-  encrypted whole, naming the GitHub account; and two device flows with the desktop steps on, against recorders of the test's own
-  first on PATH, opening GitHub's own page whether gh named it or another, which is said and never shown,
-  nor quoted where a failure quotes gh's own lines - gh's status page among them.
-- **The sign-in playbooks** (`test_sign_in_plays.py`): `claude_login.yml`, `github_login.yml` and
-  `deploy.yml`'s own sign-in steps end to end - a VM whose ssh refuses the connection among VMs that
-  sign in (for `claude_login.yml` alone, in `test_claude_login.py`'s run), a failed sign-in said in its
-  turn, a failure after a sign-in (Remote Control's start, a clone) told apart from a failed one and
-  raised at the end of `just deploy`, deploy with no terminal - GitHub's device flow started by itself for
-  each VM whose Claude code was entered, refused or not, and for none whose sign-in nobody answered - a
-  refused code and `deploy_sign_in: false`, and one VM per batch only where a sign-in prompts; and
-  `login.yml` - `just login` - running the three in deploy's order and by its rules, the ones its sign-in
-  plays read from `playbooks/vars/sign_in.yml` under deploy too: no device flow for a VM whose Claude
-  sign-in nobody answered, said once for it and in no report, nor, with no terminal, for one a code signed
-  in that `github_login_auto_start: false` would have asked about, a VM whose code was refused or whose
-  Remote Control failed to start still given its GitHub and Tailscale turns and failed at the end, and a
-  report without names; and NEXT STEPS holding each
-  failed sign-in, unreachable VM and failure after a sign-in, with the command that retries it.
-- **Tailscale** (`test_tailscale.py`): the role's files from `ownership.yml` on, and
-  `tailscale_login.yml` whole, against the stand-in `tailscale`, with stand-ins for `dpkg-query` and
+  encrypted whole, naming the GitHub account; and the page opened and shown GitHub's own whether gh named it or
+  another, never quoted where a failure quotes gh's own lines - gh's status page among them.
+- **Tailscale** (`test_tailscale.py`): the role's files from `ownership.yml` on, against the stand-in `tailscale`, with stand-ins for `dpkg-query` and
   `getent`: a first join once, with the key on stdin and in no report, argument or file; no key for a node
   whose key expired, and a node logged out by hand joined again - unless Proxmox records the VM as having
   joined (`tailscale_joined_before`, its tag matched whole in a `;`- or `,`-joined list), when the key is
   held back, under `key` by name; any login the role's
-  Tailscale has had, or a sign-in under way, held to be recorded, by configure and by the sign-in alike, and
+  Tailscale has had, or a sign-in under way, held to be recorded by configure, and
   the record (`tasks/vpn_members.yml`, `tasks/vm_marks.yml`) after each, against the fake Proxmox: tagging only the VM of that
   name and VMID that is the project's, its tags written back as read, never in check mode, and VM by VM -
   one Proxmox cannot answer for said and kept for NEXT STEPS while the others are written; a refused
   key and an OAuth secret without tags as reports; one `set` for drift; a login or a Tailscale made by hand only read; tags compared only
-  when configured; `NoState` reads, `Starting` and a silent daemon; check mode; the web login's one `up`,
-  its page said before the wait and opened only when it is Tailscale's, an approval after `up` exited, one
-  that waits for an admin ending the wait at once, a login already waiting for one shown no page, a wait that
-  runs out; a page approved after the run, recorded as the role's login by the next configure,
-  and a join still under way marked pending - an earlier key's refusal still in Health included - a refused
-  key or refused tags leaving nothing; a control server's page trusted however its address ends, and never
-  one on another host; just deploy's sign-in step saying nothing its configure play did again; an expired
-  login made by hand left to whoever made it, never signed in again by the web; a page still waiting reported
-  before an expired or refused key, just deploy's two plays included; a Tailscale dpkg does not know only
-  read; `tailscale_auth_method` `key` and `web`; deploy's step VM by VM, starting by itself and asking
-  first with `tailscale_login_auto_start: false` - Enter and `n` at a pseudo-terminal, and with no terminal
-  no question and no web login - and NEXT STEPS keeping the role's line for a refused key or a
-  page still waiting where Claude's sign-in was skipped; `configure.yml`'s rescue and last play; and the guards
+  when configured; `NoState` reads, `Starting` and a silent daemon; check mode;
+  a join still under way marked pending - an earlier key's refusal still in Health included - a refused
+  key or refused tags leaving nothing; an expired
+  login made by hand left to whoever made it; a page still waiting reported
+  before an expired or refused key; a Tailscale dpkg does not know only
+  read; `tailscale_auth_method` `key` and `web`; NEXT STEPS keeping what is left to do; `configure.yml`'s rescue and last play; and the guards
   that keep every scenario, the Vagrantfile and this harness off Tailscale, and the role in the justfile's `scenario_roles` and CI.
-- **Destroy's release** (`test_release.py`): `destroy.yml`'s release play and report against the
-  stand-in `claude`, `gh` and `tailscale`, the fake GitHub API's credential revocation and the fake
-  Tailscale API: a VM released from everything, with no token revoked at GitHub; the vault token and one
-  pasted by hand signed out and told apart, the vault token even under a marker claiming it, and a logout
-  gh refuses said as such; a
-  device deleted by an API token and by an OAuth client, refused, already gone, and never when the ID the
-  VM reports names another device; a VM that could not be reached, with what is left of it named; the
-  Claude Code sessions a VM alone holds saved first, byte for byte and 0700/0600 with their `sessions.json`,
-  never a copy just code made still as written nor a transcript without a message, never a link the VM
-  holds nor a folder not named as Claude Code names one - the file a link points at here left as it was -
-  just code's manifest read where `editor_files_dir` (`vscode_workspaces_dir`, its 1.0 name, there) puts it, the save turned off, the save without
-  the release under `destroy_release: false`, a VM whose sudo refuses saved and then deleted unreleased,
-  said so, and one that fails keeping the VM neither released nor deleted, with no transcript in the
-  output, the save's tasks held to an allowlist that keeps them off sudo and unreachable-safe; every
-  canned credential searched for in the output; and, read from `destroy.yml`, a name two VMs share
-  refused before anything starts, the wait for a started VM's address on its own NIC, and a VM it started
-  stopped again however the run then fails - before it deletes anything, or at every deletion; and, run
-  against the fake Proxmox API with its listing lagging a start, a VM destroy started given its address,
-  and a relative `destroy_sessions_dir` refused before any VM is started.
-- **`just code`** (`test_code_session.py`): the Claude terminal's script against stand-ins, once at a
-  pseudo-terminal for Ctrl-C, the window step's own tasks in `just deploy` and out of it with stand-ins
-  for `which` and `code`, and the allowlist that holds `code.yml` read-only on this machine, followed
-  through every import its task files make. The
-  session notes' helper with nothing but stand-ins on PATH - the live section rewritten and nothing else,
-  exit 0 and the notes opened when its Python raises, hangs or is missing, a read that hangs costing
-  2 s, a symlink neither followed nor opened, the time in the zone it is given or in UTC for one it
-  cannot find - the refresh after a sign-in in the terminal, the zone `code.yml` finds (`TZ`, the
-  `/etc/localtime` link on Linux and macOS, `/etc/timezone`, else UTC, shell syntax and paths refused),
-  and the workspace each window gets: the notes' folder only where its own folder holds them.
-  Zed's window as well, with a stand-in `zed` and `zeditor` first on PATH: ZFS's `zed` passed over by its
-  `--version`, a folder an ssh:// URL cannot carry refused, the marked `.zed/tasks.json`, as `to_nice_json` writes
-  it, written only where the window lists it and never over a file that is someone else's, and the editors list held
-  to the task files and to `--editor`.
-- **The rest of Claude Code** (`test_claude_config.py`): the memory plan - by origin at both ends, a GitHub one only
-  on the VM, two folders here of one repository left, a name the writer would refuse never planned, the note and its
-  index line - the reader by names and digests alone, no link followed, a folder past its bound left whole, and the
-  writer's rule: written, left as the VM changed it, removed once gone here while still as written, never outside its
-  scopes or through a link, nothing of a file returned; the settings by allowlist, every tier-0 key planted and
-  never carried, a key the role writes left, a value read only where it was asked for, set key by key in a file
-  whose other keys stay, left once changed on the VM, removed once gone here, a file that is no object left whole;
-  `CLAUDE.md` and `rules/`, and `CLAUDE.md` never where the role writes it; the plugins enabled for the user here,
-  from Claude Code's own files, against a stand-in `claude` that lists the VM's, and the window's install by a
-  stand-in that records its calls, never with `-y`; the prompt history of the sessions copied, within its
-  bound, appended once by session and time, never through a link, a last line left unfinished ended first; the
-  extensions but the account's synced skills, whole or not at all, a script that can run here able to run there, and
-  the writer's refusal of `skills/synced/`; what could not be read here - a link, a file of mode 0, a directory that
-  is not there - held, nothing at or below it removed; a setting taken out of the list removed while as carried, and
-  one the role writes now left; a mirror that is a link or a manifest folder that is a file refused whole.
-- **The session handoff** (`test_session_handoff.py`): the plan - by origin in every URL form here,
-  a GitHub one only on the VM, a renamed clone, a gone worktree's checkout, `githubRepoPaths`, another
-  owner's repository of the same name refused, `--session`'s reasons - the transcripts read without their
-  content, an open session only at a pid that is still a claude's, the registry whatever the
-  transcripts, a manifest of another format read as none, a transcript gone as it is listed, the git
-  reads against real checkouts (the origin as configured and without its
-  credential, a detached `HEAD` no ref holds, the ignored files a move would replace, untracked files a
-  config hides, a path or branch holding `$` or `~`) and a branch name or commit git would take as an
-  option refused, an ID in two folders here or open on the VM left out,
-  the four edits byte for byte with the records of requests sent, an assistant's signed thinking and
-  another project's memory folder left as they are, the manifest's rule and its write after each copy, a copy moved to another folder on the VM
-  never written again and one moved here following, the time a copy is given against the 30-day sweep, a file of
-  a session's unchanged at both ends not read again, a session left out for now kept in the mirror, a mirror that is
-  a link refused and nothing pruned through it, a file of the VM's where a copy's folder goes left, a mirror reported
-  larger than it is counted for no more than this machine holds, check mode, and what of a VM's sessions destroy
-  saves - every one with `all`, just code's copies told
-  apart by the manifest, the memory folders, names the VM made up left out, the command that continues
-  each, its path quoted - and how: archives with absolute paths, `..`, links, hard links, devices and
-  names not asked for unpacked into nothing outside the folder, a name Claude Code never writes (a dot, a
-  `HEAD`, a control character, too deep or too long) left out and said by its start, a path too long for
-  this machine left out rather than the save failed, the bounds - the cap in bytes, every entry, a header of
-  exactly the bound and one past it, a global header, a sparse file, no entry kept once written, a VM gone
-  silent - an archive cut short, GNU tar's exit 2
-  for a name it cannot find said as that name, a failing or a stand-in `ssh` given the port, key and
-  arguments. In `test_code_session.py`, the window step's session tasks between two real checkouts,
-  the VM's with a GitHub origin: the copies and their edits, a second run changing nothing, the sync
-  off, a sync whose rsync fails opening the window all the same, syncs
-  that leave their one session out - open on the VM, in two folders here, changed on both - saying so
-  and never that none is of the VM's repositories,
-  `--session`'s fast-forward from a VM branch behind it, on it or not, and each refusal - open on either
-  machine, changed on both, unpushed, tracking another remote, gone, a fetch that fails, a detached `HEAD`,
-  an ignored file in the way, an rsync that fails - leaving the VM's checkout where it was, and no run
-  printing the marker the transcripts carry.
 - **The repository sync** (`test_repo_sync.py`): the match by origin and its one line, said only for a run
   started in another repository; send-pack's lines from this machine's refs alone, a name that could be read as another
   line or an option left out; the bound, git objects and files, the changes all or none; the selection over a made-up
@@ -622,16 +493,8 @@ pytest over `tests/unit/`, file by file:
   git 2.56, 255 from 2.43) - `send-pack` writing nothing here and running no hook, the ignored files written only
   where the VM has none of its own, removed only from the same folder, kept out of `git status` by the exclude block,
   never through a link; the changes not committed, unstaged, the VM's own keeping its tree, a run stopped part way
-  finished by the next; and the apply's fixed git verbs. `test_code_session.py` runs the window's reads and writes,
-  `--session` through the sync, and holds that no run carries the developer's repository; the `provision` scenario
-  syncs one twice, the second run changing nothing.
-- **The session notes** (`test_session_notes.py`): `vm_session.md.j2` rendered as `code.yml`
-  renders it - the placeholder, a live section carried over, the parts switched off, the same file
-  from every window, and no time, template marker or token shape in it.
-  In an editor whose window runs no task (Zed), the notes say what to do instead, and name the listed Claude task
-  only where just code wrote it. Their `just code` lines carry `--editor` where the run's editor is not the
-  setting's, in both directions. They list every row of `playbooks/vars/controller_writes.yml`, a place a setting
-  moves said under the home as `~`.
+  finished by the next; and the apply's fixed git verbs. `test_aw_repo_sync.py` runs aw code's reads and writes,
+  `--session` through the sync, and `test_aw_guards.py` holds that no run carries the developer's repository.
 - **A VM's own repositories** (`test_vm_repos.py`): `just deploy alpha --repos a,b` as JSON, refused where nothing is
   provisioned and held to repository names by just and by `tools/check repos`; the notes read and written with every
   other line kept; against the fake, a VM created with a list, the same list again changing nothing, a union, a VM with
@@ -869,7 +732,7 @@ module into the container, ran and removed it one `docker exec` at a time, and t
 longer. Each names its own platform, a container named after the role, since Molecule replaces a list rather
 than merging it - and the fake APIs a port of their own - so that `just test --jobs 4` can run them, and the
 playbook scenarios, that many at a time (`tools/molecule-lanes`, the longest first): every scenario took 28
-minutes one after another on an 8-core runner, and 7.5 four at a time, provision alone the floor. The
+minutes one after another on an 8-core runner, and 7.5 four at a time, the provision scenario (gone with K24) alone the floor. The
 shared file turns Molecule's dependency step off: `just install` puts the collections in and `just test` checks
 them first (`tools/check collections`). Each runs create → prepare → converge → **idempotence** → side_effect →
 verify → destroy.
@@ -880,7 +743,7 @@ That boot empties `/tmp` (`systemd-tmpfiles-setup.service`, from `D /tmp` in the
 `/usr/lib/tmpfiles.d/tmp.conf`, Ubuntu's and Debian's alike), where a module's payload is unpacked and read from while
 the module runs: on a busy CI round five scenarios lost their first module's payload that way, `FileNotFoundError` for
 its zip, then `No start of json char found`. So each `prepare.yml`, the first playbook after create in every
-scenario's sequence, imports `tests/molecule/boot_wait.yml` first (the `image` scenario through `configure`'s). It is
+scenario's sequence, imports `tests/molecule/boot_wait.yml` first. It is
 one play that gathers no facts. Its `raw` task, which sends no payload, asks `systemctl is-system-running --wait`
 again each second until it says `running` or `degraded`, 120 s at most: at the very start of a boot systemctl cannot
 reach systemd yet, or says `offline`. Then an assert names any container that did not boot and what systemd said. A
@@ -960,18 +823,14 @@ before any request is made, while converge's 2048 reaches the settings call as `
 VMID the fake `/etc/pve/.vmlist` places on a second node and asserts the refusal names that node and
 that no build started.
 
-## 11.3 Playbook scenarios — `just test integration` and `provision`
+## 11.3 The playbook scenario — `just test system`
 
 | Scenario | What it proves |
 |---|---|
-| `provision` | `provision.yml`, `discover.yml` and `just status`'s engine end to end against the fake API, for a two-VM fleet, plus `destroy.yml` and `deploy.yml`'s template check as child runs; discovery runs in a stage of its own, finding the VMs by their tag, so a later `just deploy --only configure` needs nothing stored locally |
-| `image` | a golden template's image and scrub in a container, then the real `configure.yml` over it: configure has nothing left to install but Tailscale, which is never baked, and a sign-in left in the image fails the build. Run with `configure`, under `just test integration` |
-| `configure` | `configure.yml` end to end against a container standing in for a provisioned VM; then the sign-ins, `just code`'s session handoff with the real `claude` against a stand-in Messages API - copies resumed as the VM's own, `--continue` never picking one up, the records of requests sent left unsent, a saved copy resumed by its path - and `just destroy`'s pause of Remote Control around its save, with the real systemd |
 | `system` | the engine's system play, `playbooks/system.yml`, against a container standing in for a machine, converged by its layer-1 child as the engine starts one, never by Molecule's own Ansible: `just test system` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)) |
 
-The `provision` and `configure` scenarios symlink the **real** `inventory/group_vars/all/defaults.yml` into the
-scenario inventory, so the actual variable wiring is exercised rather than a copy. Test overrides live in
-`host_vars/`. The symlink must survive checkout — clone the repo, do not download a zip.
+K24 deleted the `configure`, `image` and `provision` scenarios with the 2.x plays they ran; the engine's own tests
+carry what they held.
 
 The `system` scenario runs no play of Molecule's own on its container. Its `converge.yml` is one task on this machine,
 `molecule/system/converge.py`, which makes a job and its run's directory in a fleet home of the scenario's own,
@@ -993,103 +852,10 @@ through `guest/keys.py`'s `remove` whole, its two roads to the machine that need
 container's (the keys file read by `docker exec` as the account, and layer 1's child given its test-only connection as
 the account), and every other line, the file's mode and the listed key stay. Last, `verify.yml` builds an image's system
 layer on the container ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "An image"): a
-login of each kind the scrub deletes (a gh login it refuses, as `molecule/image/` holds) and a host key put there,
+login of each kind the scrub deletes (a gh login it refuses, as the image scenario held until K24) and a host key put there,
 `molecule/system/image_build.py` runs the system play under the tag `image` and then `image.generalize` whole, told the
 machine is a container and its run given the test-only docker connection as `remove_key.py` gives `keys.remove`'s, and
 no host key, no login and no identity is left.
-
-The `provision` scenario's checks are four files `verify.yml` imports in turn: `seeds.yml`, the fixtures
-below; `fleet.yml`, discovery, `just status`, the playbooks where they must refuse or report, `destroy.yml` and
-the SSH aliases; `second_host.yml`, a second fake Proxmox on a port and token secret of its own, laid out as
-`just init --host nuc` leaves a host and reached through the overlay a run against it is given
-([More than one host](../guides/hosts.md)): a VM provisioned there and nowhere else, sent nuc's secret, its alias
-recording nuc beside the first host's, which its prune leaves, and destroyed there with its alias alone; and
-`just_code.yml`, `just code`'s runs on the fleet as `fleet.yml` leaves it. CI runs the two
-halves as jobs of their own, side by side: `verify_fleet.yml`, and `verify_code.yml`, which makes that fleet from
-the seeds first - `molecule.yml` takes the one to run from `MOLECULE_PROVISION_VERIFY`, so
-`MOLECULE_PROVISION_VERIFY=verify_code.yml just test provision` runs one half here, and `just test provision`
-both. Whole, the scenario was CI's longest job, about eight minutes; its halves end in about five.
-
-The `provision` scenario is deliberately adversarial. Before discovery runs, `seeds.yml` seeds VMs
-that must not be claimed, or that are this project's but once broke a fleet-wide command:
-
-| Fixture | Why |
-|---|---|
-| `stranger`, tagged `agent-warehouse-staging` | a substring match would configure someone else's staging box |
-| `bystander`, tagged `not-agent-warehouse` | the same trap from the other side |
-| `nonic`, correctly tagged but with its `net0` removed (`delete=net0`) | `net_mac` used to raise and take discovery down for the fleet |
-| `commas`, tagged `ansible,claude-on-proxmox` and kept comma-joined | exercises the `,` separator of `claude_vm_tag_pattern`, every other VM having the `;` form, and the ownership tag through 1.x, which discovery, `just status` and destroy take as the new one's |
-| `netone`, tagged, LAN NIC on `net1` and no `net0` | skipped with `proxmox_nic: net0`, found at `192.0.2.59` with `net1` — discovery and the listing used to hard-code `net0` |
-| `parked`, tagged, **stopped**, VMID **4013** | its agent answers `VM 4013 is not running`, which the unanchored `40[13]` took for a 401 and failed discovery and the fleet listing |
-| `legacy`, tagged `claude;ansible` as `main` tagged VMs, stopped | `destroy.yml` must refuse it, and delete it with `proxmox_vm_allow_untagged_delete` |
-
-Every running fixture's agent is waited on, and a check before discovery confirms the fake really
-serves what each fixture depends on — `nonic` has no `net0`, `commas`' tags come back comma-joined,
-the untagged template has no `tags` key, `parked`'s agent error carries Proxmox's reason text, and an
-unrelated VM sits on a node that answers every request with 595 — so the only thing a fixture tests
-is the code under test.
-
-That unrelated VM on a node that is down is always there (§11.4), so every fleet-wide command in both
-Proxmox scenarios runs against a cluster with one unreachable node.
-
-`vm_name` is passed only to converge's import of `provision.yml`, not set in `group_vars`, so
-discovery and `just status`'s engine each run three times: once without it, as a bare `just deploy --only configure` or
-`just status` does, where the ownership filter is all that stands between them and every running VM;
-once with it, to prove the narrowing; and once for `netone` with `proxmox_nic: net1`. The fleet-wide
-passes assert that discovery considered exactly `alpha`, `beta`, `commas`, `netone`, `nonic` and
-`parked`, published only `alpha`, `beta` and `commas`, and that the report shows all six, with a
-blank address for `netone`, `nonic` and `parked`, and says that `netone` and `nonic`, running with no
-address on `net0`, and the VM on the node that is down were not read. The request log is checked for one clone per VM,
-by name, with VMIDs from `/cluster/nextid`.
-
-Several outcomes are failures or partial results, which an imported playbook cannot express, so the
-scenario's last play runs `ansible-playbook` as a child process against its own inventory, searching
-stdout and stderr for a failure message (Molecule prints task failures to stderr):
-
-- fleet-wide discovery with two tagged VMs named `twin` must exit non-zero with the duplicate-name
-  refusal;
-- `discover.yml --check`, as `just deploy --check` runs it, must still find `alpha`;
-- re-running `provision.yml` after shutting `beta` down must exit 0, publish `alpha`, report `beta` as
-  stopped and leave it stopped;
-- `deploy.yml` for the stopped `beta` must report the template as built, and with
-  `proxmox_template_name` pointing at nothing, as about to be built;
-- `destroy.yml` must refuse without confirmation (the prompt's non-interactive default), refuse
-  `legacy` with the hint to tag it, and refuse the template even with
-  `proxmox_vm_allow_untagged_delete` — deleting nothing — then delete `commas` and `parked` in one
-  run and `legacy` with the flag, leaving every other VM in place. Aliases seeded for all of them
-  beforehand survive every refusal, and each deletion takes exactly its own. `guarded`, tagged and
-  with protection on, joins the `commas,parked` run: Proxmox refuses to delete it (the fake does as
-  Proxmox does), the run exits non-zero, the other two are still deleted, and `guarded` keeps both
-  its VM and its alias.
-- `ssh_config.yml` fleet-wide, with aliases seeded for a VM that exists nowhere and for the untagged
-  `stranger`: with the node that is down still down it prunes nothing and says which VMID holds it;
-  with that node switched back on (§11.4) it prunes the vanished one, leaves `stranger` alone and
-  reports it, and refreshes `alpha` with the workspace the destroy fixtures recorded; with names given
-  it prunes nothing.
-- `code.yml` against a stand-in `code` on `PATH` that records its arguments and lists what a file
-  says. The VM side is read with Ansible's local connection, against a projects directory made in
-  the ephemeral directory and given as `vm_projects_dir`, because the fake fleet's addresses
-  answer nothing: the first run installs the Remote - SSH extension and opens the workspace, the
-  second only opens it, the third opens `discord-music-bot` in it. Refused, each with its own
-  message and nothing opened: `stranger`, `nonic` (no address), a missing name, two names, the
-  stopped `beta` with `claude_ssh_host_domain` set (its name would still resolve), a
-  mistyped project (the projects are listed, the file among them is not), `parkbnb` for `ParkBnb`
-  (suggested; only where the filesystem is case-sensitive, as on CI, since macOS's is not), a file,
-  `../etc` and `..` (the playbook's own check), a VM with no projects directory,
-  an empty one, `.agent-warehouse` (the workspace files' own directory), a relative
-  `vscode_workspaces_dir`, and one case over real SSH to an address nothing answers on. The twelve
-  that `code.yml` refuses before it refreshes the alias run at once; the five it refuses after (the
-  project's, the missing and the empty directory) write the shared SSH config, and run one by one beside
-  them - all of them children of one task, so a Ctrl-C ends them with the verify. Every
-  child run gets a 3 s SSH connect timeout, since the fake VMs' `192.0.2.x` drops packets. The user ssh
-  config in the ephemeral directory never exists. The workspace files are read back and parsed: one
-  folder, the project's path; one task, `folderOpen`, `bash -l` and a helper's path in that folder,
-  the helpers written beside the files byte for byte as `playbooks/files/` has them; the whole
-  directory's hides `.agent-warehouse`. With VS Code settings in the ephemeral directory (never the
-  developer's) saying nothing, `"on"` behind a commented-out `"off"`, and `"off"`, the message asks
-  for trust and *Allow*, trust only, and says the terminal will not start; reopening leaves the file's
-  mtime and checksum alone; `editor_claude_terminal: false` opens the bare folder and writes no file,
-  and no refusal writes one either.
 
 ## 11.4 The fakes — `tests/molecule/`
 
@@ -1105,7 +871,6 @@ stdout and stderr for a failure message (Molecule prints task failures to stderr
 | `fake_gh.sh` | `gh` | the auth commands only, installed ahead of the real one on PATH; one login per user, in a file under HOME, with every call logged; a login whose check never reached GitHub, and one GitHub refused, as gh 2.103.0 reports them; `fake-page` in its state directory makes the device flow name a page that is not GitHub's, and `fake-quit` end unapproved right after naming it |
 | `fake_tailscale.sh` | `tailscale` | output that is Tailscale's own, as the research and a Headscale run recorded it, for the commands the role runs, against a node whose state is files under HOME: `status --json` and `debug prefs` shaped as a Running and a signed-out node really print, a join with a canned key on stdin, a refused or slow key, the web login's page and an approval that lands after `up` has exited (by the clock, `approve-after`, or at the Nth status read after the page, `approve-at-read`, which no loaded machine can outrun; `up-waits` shortens `up`'s own wait), `NeedsMachineAuth`, a taken name, `NoState` reads after a start, logout resetting the prefs, a node ID (`node-id`), and with `real-daemon` an answer only while the real daemon's socket exists; a key is never written, and `calls.log` shows `KEY` in its place |
 | `fake_downloads.py` | Claude Code's and Ubuntu's download servers | static files under a directory, every request logged: a release laid out as Anthropic lays one out (the channels, a manifest and its detached signature, the binaries) and an image beside its checksum list and Ubuntu's signature of it, each signed by a key `tests/unit/signing.py` made, never a vendor's; plain HTTP, or with `--tls` and a certificate and its key HTTPS, for the engine's verified downloads, whose transport takes an `https://` address only |
-| `fake_anthropic_api.py` | the Anthropic Messages API | for the real `claude` in the `configure` scenario: one short answer to every request, streamed or not, on 127.0.0.1 only, with each request's body logged, so a test reads the system prompt and the history a resume sent |
 | `fake_claude.sh` | `claude` | `auth status` and `auth login` as probed against Claude Code: the page, the `Paste code here if prompted >` prompt, then `Login successful.`, `Login failed: ...` or `Invalid code` for the line read from stdin, writing `~/.claude/.credentials.json` on success; given `BROWSER`, it hands it the page that redirects to its own callback on `127.0.0.1` and takes a code from there as from stdin; `auth logout`; `fake-refusal`, `fake-no-page`, `fake-gone` and `fake-foreign-page` in its state directory make it refuse in other words, print an error in place of the page, exit before reading a code, or hand its browser a page that is not Claude's |
 
 `fake_pve_api.py` is deliberately faithful where fidelity has caught bugs:
@@ -1115,10 +880,7 @@ stdout and stderr for a failure message (Molecule prints task failures to stderr
 - The agent refuses `AGENT_READY_AFTER = 2` polls **per VM**. With a single global counter the first
   VM absorbed every refusal and the second's first poll succeeded, so a fleet never exercised the
   wait loop more than once. A test that is not about the wait turns it off
-  (`PUT /api2/json/fake/agent-ready-after?polls=0`): `test_destroy_live.py`, whose two whole runs it
-  saved ten seconds each. The `provision` scenario keeps the refusals and polls every 0.2 s instead
-  (`verify_agent_delay`, and `claude_vm_release_agent_delay` passed to each `destroy.yml` run, whose
-  play sets it to 5): 34 s of its time had been the clock's.
+  (`PUT /api2/json/fake/agent-ready-after?polls=0`).
 - `agent_interfaces()` always reports `lo`, a `docker0` bridge the role must ignore, and the VM's own
   `eth0` — which is what makes the "address came from the right NIC" assertion meaningful. What an agent
   reports is the VM's to choose, so a test plants it in its place with
@@ -1303,10 +1065,10 @@ stdout and stderr for a failure message (Molecule prints task failures to stderr
   was made, which `PUT /api2/json/fake/disk-ctime?vmid=&ctime=` backdates. No change waits for a restart, and
   every VM's root disk is 11 GiB used of 31.
 
-The fixture VMs the `proxmox_vm` and `provision` scenarios meet are made through the fake API by one task
+The fixture VMs the `proxmox_vm` scenario meets are made through the fake API by one task
 file, `tests/molecule/pve_vm.yml`: each cloned from the template, then given a config, made a template or
 started where its entry says. A config write of a fixture's carries no `name`, and every one the role makes
-does, which is how both verifies tell the two apart. `tests/molecule/prepare_pve.yml` and
+does, which is how its verify tells the two apart. `tests/molecule/prepare_pve.yml` and
 `tests/molecule/prepare_github.yml` start the fake APIs in a scenario's container, once `tests/molecule/boot_wait.yml`
 has waited for its boot (§11.2).
 
@@ -1328,7 +1090,7 @@ skipped by its mark, `NEEDS_EXTRACT`, whose reason names the extract and the scr
 
 Beside these, the `proxmox_template` scenario serves a "cloud image" locally, with a real `SHA256SUMS`
 file, and a fake `/etc/pve/.vmlist` that places a VMID on a second node. The `tailscale` role scenario
-and the `configure` scenario install the real Tailscale package and daemon - log upload off from its
+installs the real Tailscale package and daemon - log upload off from its
 first start - with the stand-in `tailscale` in front of it, `fake_tailscale.sh`, which each scenario that runs
 the role installs in its `prepare.yml`, so no test reaches a Tailscale service.
 Every scenario and both unit harnesses turn `login_desktop` off, so no test opens this machine's
@@ -1343,10 +1105,9 @@ runs next. `test_justfile.py` holds both.
 
 ## 11.6 Which scenarios need the network
 
-`common`, `vscode_server`, `dev_tools`, `claude_code`, `github_projects`, `tailscale` and the `configure` and `system`
-scenarios install packages inside the container and need working Docker DNS. `proxmox_vm`, `proxmox_template` and the
-`provision` scenario talk only to local fakes and still run offline.
+`common`, `vscode_server`, `dev_tools`, `claude_code`, `github_projects`, `tailscale` and the `system`
+scenario install packages inside the container and need working Docker DNS. `proxmox_vm` and `proxmox_template`
+talk only to local fakes and still run offline.
 
-The packages are real downloads, so those scenarios need internet access. The `configure` scenario
-leaves the Docker Engine install out, since a daemon cannot run in the test container; the `dev_tools`
-scenario installs it but does not start it.
+The packages are real downloads, so those scenarios need internet access. A daemon cannot run in the test
+container, so the `dev_tools` scenario installs the Docker Engine but does not start it.

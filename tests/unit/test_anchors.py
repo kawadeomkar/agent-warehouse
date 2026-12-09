@@ -404,8 +404,6 @@ def _literal(path: str, before: str) -> str:
 @pytest.mark.parametrize(
     ("what", "pattern", "good"),
     [
-        # The one a VM supplies: the folder its registry names for --session's session.
-        ("--session's folder", _literal("playbooks/tasks/session_read.yml", "session.name | string is match("), "x"),
         (
             "Tailscale's sign-in page",
             _literal("roles/tailscale/vars/main.yml", "tailscale_web_page is match("),

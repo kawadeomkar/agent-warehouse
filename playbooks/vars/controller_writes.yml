@@ -1,7 +1,8 @@
 ---
 # Everything the project writes on this machine outside the repository, and
 # what it has another program write there: one list, which the session notes
-# (templates/vm_session.md.j2, through code.yml's vars_files), the security
+# (templates/vm_session.md.j2, which code.yml loaded it for until K24
+# deleted that play), the security
 # model's "On the controller" (tools/docs.py) and
 # tests/unit/test_controller_writes.py read, so the three cannot drift.
 # Literal values only. A path is said as the home sees it, `~/...`, never
@@ -16,7 +17,9 @@
 #   writer      what writes it
 #   when        when
 #   removed_by  what takes it out
-#   sources     the files that make the write, which the test holds to the code
+#   sources     the files that make the write, which the test holds to the code:
+#               none where K24 deleted the 2.x files that made it, the new
+#               engine's own list holding it now
 #   invariant   the words CLAUDE.md's invariant names it by
 code_controller_writes:
   - id: known_hosts
@@ -51,12 +54,9 @@ code_controller_writes:
     sources:
       - ansible.cfg
       - roles/claude_code/vars/main.yml
-      - playbooks/library/claude_sessions_fetch.py
       - playbooks/tasks/host_keys.yml
       - playbooks/discover.yml
       - playbooks/provision.yml
-      - playbooks/destroy.yml
-      - playbooks/code.yml
     invariant: "`~/.ssh/agent-warehouse.known_hosts`"
   - id: ssh_config
     path: "`~/.ssh/agent-warehouse.conf`"
@@ -94,8 +94,7 @@ code_controller_writes:
     when: "`editor: vscode`"
     removed_by: VS Code
     editor: vscode
-    sources:
-      - playbooks/tasks/vscode_check.yml
+    sources: []
     invariant: "`code --install-extension ms-vscode-remote.remote-ssh`"
   - id: editor_records
     path: your editor's own records of the window
@@ -103,8 +102,7 @@ code_controller_writes:
     writer: "the editor itself, when `just code` opens a window"
     when: every window
     removed_by: the editor
-    sources:
-      - playbooks/tasks/editor_open.yml
+    sources: []
     invariant: "the editor's own records of the windows it opens"
   - id: mcp
     path: "the `agent-warehouse` MCP server's entry in `~/.claude.json`"
@@ -122,9 +120,7 @@ code_controller_writes:
     writer: "`just destroy`"
     when: "only where you point it outside the checkout (by default `.sessions/`, inside it)"
     removed_by: you
-    sources:
-      - playbooks/tasks/session_save.yml
-      - playbooks/library/claude_sessions_fetch.py
+    sources: []
     invariant: "`destroy_sessions_dir`"
 
 # What the project's tools keep for themselves, and what is not a file: said

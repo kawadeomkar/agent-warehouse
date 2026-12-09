@@ -18,14 +18,13 @@ from harness import EDITOR_PROBE as FOUND
 from harness import EDITOR_ROOT as ROOT
 from harness import VSCODE_CLI as CODE
 from harness import ZEDITOR as ZED
-from harness import _run
 from harness import editor_inputs as given
 
 from claude_vm.editors import common, model, registry
 from claude_vm.editors.family import Family
 from claude_vm.editors.model import FamilyName, OpenPlan, VmDirectory, VmFile
-from claude_vm.refs import Action, NextStep, VmRef
-from claude_vm.wire import to_wire
+from claude_vm.engine import handoff
+from claude_vm.refs import NextStep, VmRef
 
 REPO = Path(__file__).resolve().parents[2]
 ROWS = yaml.safe_load((REPO / "inventory/group_vars/all/defaults.yml").read_text())["claude_editors"]
@@ -125,7 +124,7 @@ def test_zfs_s_zed_is_never_the_command_run():
     assert plan["launch"] == [ZED, f"ssh://alpha{ROOT}"]
 
 
-# Zed's task file, marked and written as to_nice_json writes it: test_code_session.py's
+# Zed's task file, marked and written as to_nice_json writes it: test_aw_session_notes.py's
 # test_zed_s_claude_task_is_fixed_text_in_just_code_s_own_directory, of the same plan, with the whole task.
 
 
@@ -206,8 +205,8 @@ def test_with_more_than_one_host_every_just_line_a_plan_says_or_writes_names_the
 
 
 def test_the_folders_no_plan_writes_are_the_ones_code_yml_writes_itself():
-    code = (REPO / "playbooks" / "code.yml").read_text()
-    assert common.KEPT == ("claude-sessions", "session") and all(f"/{name}" in code for name in common.KEPT)
+    # code.yml's code_session_dir and code_notes_dir, as they stood when K24 deleted it; the handoff's folder now.
+    assert common.KEPT == ("claude-sessions", "session") and handoff.SUBDIR == common.KEPT[0]
 
 
 @pytest.mark.parametrize("name", OUTSIDE)
@@ -288,45 +287,3 @@ def test_each_row_s_window_match_goes_to_the_module_as_its_fields_alone():
     assert registry.editor_servers({"x": ROWS["zed"] | {"server": {}}}) == [
         {"key": "x", "argv0_contains": "", "argv0_name_prefix": "", "argv1": "", "argv_has": []}
     ]
-
-
-def test_the_filter_takes_ansible_s_own_values(tmp_path):
-    # Lazy and tagged values, as code.yml hands them; the plan kept as a fact, as the window step keeps none. And the
-    # apply's NEXT STEPS record, as tasks/editor_open.yml writes it, from steps with an action and without: the line
-    # is the action's own, on the wire, and '' once nothing is left.
-    inputs = given(terminal="{{ switch }}", target="{{ where }}", vm={"name": "alpha", "vmid": "{{ listed.vmid }}"})
-    apply = yaml.safe_load((REPO / "playbooks/tasks/editor_open.yml").read_text())
-    (record,) = [
-        task["ansible.builtin.set_stats"]["data"]["code_next"] for task in apply if "ansible.builtin.set_stats" in task
-    ]
-    vm = VmRef(name="alpha", vmid=4013)
-    steps = (
-        NextStep(vm=vm, matter="editor", action=Action(recipe="code", args=("alpha", "--project", "my repo"))),
-        NextStep(vm=vm, matter="window", action=None),
-    )
-    play = {
-        "hosts": "localhost",
-        "gather_facts": False,
-        "vars": {
-            "rows": ROWS,
-            "inputs": inputs,
-            "switch": True,
-            "where": ROOT,
-            "listed": {"vmid": 4013},
-            "claude_vm_names": ["alpha"],
-            "code_plan": {"next_steps": [to_wire(step) for step in steps]},
-        },
-        "tasks": [
-            {"ansible.builtin.set_fact": {"kept": "{{ 'zed' | editor_open_plan(rows, inputs) }}"}},
-            {"name": "Say", "ansible.builtin.debug": {"msg": "{{ [kept.kind] + kept.launch }}"}},
-            {"name": "Servers", "ansible.builtin.debug": {"msg": "{{ rows | editor_servers | map(attribute='key') }}"}},
-            {"name": "Next", "ansible.builtin.debug": {"msg": record}},
-        ],
-    }
-    (tmp_path / "plan.yml").write_text(yaml.safe_dump([play]))
-    report = _run(tmp_path, tmp_path / "plan.yml", {}, timeout=120)
-    assert report["rc"] == 0, report["stderr"][-2000:]
-    tasks = report["plays"][0]["tasks"]
-    said = {task["task"]["name"]: task["hosts"]["localhost"].get("msg") for task in tasks}
-    assert said["Say"] == ["open_plan", ZED, f"ssh://alpha{ROOT}"] and said["Servers"] == list(ROWS)
-    assert said["Next"] == {"alpha": {"editor": "just code alpha --project 'my repo'", "window": ""}}

@@ -1,4 +1,4 @@
-# The Claude terminal of the window code opens (playbooks/code.yml): fixed
+# The Claude terminal of the window code opens (aw code's): fixed
 # text, copied to the VM unchanged into the helpers' directory of code's
 # own directory there, and run by the editor's task as
 # `bash -l <this file> <$1> ... <$13>`, or with the program as one more. Anything variable is an argument, never

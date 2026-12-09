@@ -2,7 +2,7 @@
 
 Without the fake: the commands code runs, each by name - on the VM, a read of a fixed list or a write in its own
 directory, and here, the editor's own command lines - a new one failing by name, and the module's one call of each
-runner; the helpers, today's lists (code.yml's and playbooks/vars/vscode.yml's) and playbooks/files/' files; the
+runner; the helpers, today's lists (those of the code play and its vars, which K24 deleted) and playbooks/files/'; the
 folders a checkout is looked for in, the time zone, the editor's command found on PATH, the home and the folder's
 refusals, said with what the projects directory holds; the editor and the managed file refused before anything is read;
 VS Code's plan following github_auth, github_auth_method, github_login_scopes and Remote Control's unit as set;
@@ -39,7 +39,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import yaml
 from aw_kit import aw_at_a_terminal, run_aw
 from aw_machine import SSH_FOLDER, Machine, unbounded
 from fleet_fixture import Template
@@ -145,11 +144,10 @@ def test_the_steps_are_deploy_s_editor_stage_s_in_its_order_and_each_one_code_be
 
 
 def test_the_helpers_are_today_s_lists_and_files() -> None:
-    play = yaml.safe_load((REPO / "playbooks" / "code.yml").read_text())[0]
-    vscode_vars = yaml.safe_load((REPO / "playbooks" / "vars" / "vscode.yml").read_text())
-    assert list(code.SHARED_HELPERS) == play["vars"]["code_shared_helpers"]
-    assert list(code.HELPER_NAMES) == play["vars"]["code_shared_helpers"] + vscode_vars["code_helpers"]
-    assert tuple(vscode_vars["code_helpers"]) == FAMILY_HELPERS
+    # code.yml's code_shared_helpers and vars/vscode.yml's code_helpers, as they stood when K24 deleted both.
+    assert list(code.SHARED_HELPERS) == ["claude-start.sh"]
+    assert list(code.HELPER_NAMES) == ["claude-start.sh", *FAMILY_HELPERS]
+    assert FAMILY_HELPERS == ("claude-terminal.sh", "session-notes.sh", "session_notes.py")
     assert all((code.FILES / name).is_file() for name in code.HELPER_NAMES)
 
 
