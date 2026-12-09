@@ -103,12 +103,22 @@ of it the repair does not give. A run that stopped before the VM was provisioned
 the node had no memory for, Ctrl-C - recorded no size of its own: run `aw deploy` for it again with its size, or without one for your
 settings' cores and memory (a disk already grown stays as it is).
 
-A VM that exists is never resized. Given a size it does not have, the run refuses it, before anything about it
-changes, and goes on with the others; given the size it has, or none, it is left as it is. To resize one, change it
-in Proxmox (the VM's Hardware, then a restart), or destroy it and deploy it again.
+A VM that exists is not resized by a run that has nothing to repair on it. Given a size it does not have, the run
+refuses it, before anything about it changes, and goes on with the others; given the size it has, or none, it is left
+as it is. A repair - `proxmox_vm_force_update`, or a VM whose cloud-init user was taken out, which the run repairs
+unasked - sends the cores and memory the run gives it, and your settings' for the rest only where the VM was created
+with no size of its own: one made with any part of a size of its own keeps every part the run does not give. It never
+changes the disk. To resize one otherwise, change it in Proxmox (the VM's Hardware, then a restart), or destroy it
+and deploy it again.
 
-Whether the node it is created on has room for it is yours to weigh: `aw status --only capacity` says each node's
-threads and memory, how much is in use and free, and what its VMs and containers hold.
+A size larger than the node it is created on - more cores than the node has CPU threads, or more memory than it
+has, by the size you give or your settings' - is refused before anything is created, naming the VM's size and the
+node's, and the run goes on with the others. So is that size given to a VM whose create a run finishes, and the
+cores or memory a repair sends; a VM a run sends no size is never held to its node, nor is its node read.
+`aw deploy --check` says each such refusal too. The disk is not compared. Whether the node has that much free
+beside the VMs it runs is yours to weigh: `aw status --only capacity` says each node's threads and memory, how much
+is in use and free, and what its VMs and containers hold. Where the node's threads and memory cannot be read, the run
+says so and creates the VM all the same.
 
 ## Repositories
 

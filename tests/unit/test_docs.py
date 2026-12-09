@@ -716,8 +716,8 @@ def test_the_security_models_permission_rules_are_the_ones_aw_mcp_prints():
     page = (DOCS / "architecture" / "security-model.md").read_text()
     section = page.split("\n## Agents through MCP\n", 1)[1].split("\n## ", 1)[0]
     bullet = " ".join(section.split("- **What an agent may start", 1)[1].split("\n- **", 1)[0].split())
-    allow_said = bullet.split("the six tools the rules allow (", 1)[1].split(")", 1)[0]
+    allow_said = bullet.split("the seven tools the rules allow (", 1)[1].split(")", 1)[0]
     ask_said = bullet.split("`ask` before ", 1)[1].split(" (`lib/claude_vm/engine/mcp.py`)", 1)[0]
     assert re.findall(r"`([^`]+)`", allow_said) == allowed
     assert re.findall(r"`([^`]+)`", ask_said) == asked
-    assert len(allowed) == 6
+    assert len(allowed) == 7
