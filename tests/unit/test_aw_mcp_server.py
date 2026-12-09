@@ -34,7 +34,7 @@ import pytest
 from harness import GIT_ENV, REPO
 from test_aw_host_verb import PROMISED_KEYS
 
-from claude_vm.cli import mcp_backend, mcp_serve
+from claude_vm.cli import mcp_backend, mcp_runs, mcp_serve
 from claude_vm.fleet import paths, vaultkey
 from claude_vm.mcp import checkout as checkout_state
 from claude_vm.mcp import environment, server
@@ -302,7 +302,8 @@ def test_the_tools_are_the_reads_with_the_table_s_schemas(world) -> None:
     assert tools["status"].description.startswith("What every VM this project created is doing")
     install = "In a checkout, install the locked Python packages and git's pre-commit hook, into your virtualenv or"
     assert tools["install"].description.startswith(install), tools["install"].description
-    assert tools["install"].description.count("; in the installed program, bring it to a signed release. ") == 1
+    installed = f"; in the installed program, bring it to a signed release. {mcp_runs.BUSY}"
+    assert tools["install"].description.endswith(installed), tools["install"].description
     assert set(tools["log"].input_schema["properties"]) == {"job", "log_name", "lines", "start"}
     # Listing the tools ran nothing: no just --dump, no aw.
     assert _runs(world) == []
