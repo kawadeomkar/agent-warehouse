@@ -1184,14 +1184,16 @@ waits for the page and the full one and answers what claude printed, which reach
 to `WRITER`, a plain program on the machine's `python3` that takes it on its standard input alone, since a helper
 verb's input is never a secret (`remote.helper`): it opens the pipe's path read-write first, without following a link
 and never creating a file, and refuses anything there but a pipe; then, only where the record's ID is the attempt's
-and claude has not ended, it writes the pasted line alone. A start unlinks the pipe before the record, so a record that
-still names the attempt after the open proves the pipe opened is that attempt's. `signin-complete` then reads claude's answer after it, as
+and claude has not ended, it writes the pasted line alone. A start removes the old record before it makes the new
+pipe, and writes the new record after it, so a record that still names the attempt after the open proves the pipe
+opened is that attempt's. A blank line is no code: nothing is written, and the attempt is ended, `cancelled`, saying
+so. `signin-complete` then reads claude's answer after it, as
 `claude.py`'s `complete` decides one (the whole code asked once more, the probe's read of the login). `end(ctx,
 signin)` ends claude by its recorded pid only while that is still the attempt's claude with no end recorded, a TERM
 and a KILL a second later, asked again before each, then removes the attempt's files; an attempt whose record names
 another ID is never touched. Each returns the attempt's `Signin` (ID, the machine's identity, state, pages, port, why;
 never the code) and hands `told` each state it enters. What is L27's: who holds the `Signin` between runs, the page
-and the phone that complete it, and F26's unit behind the same verb. `tests/unit/test_aw_signin_keeper.py` holds it on
+and the phone that complete it, and F26's unit behind the same three verbs. `tests/unit/test_aw_signin_keeper.py` holds it on
 stand-in machines.
 
 **Claude's sign-in at this computer.** `claude.py`'s `attend(attempt, run, attended=)` is the person's part of a waiting

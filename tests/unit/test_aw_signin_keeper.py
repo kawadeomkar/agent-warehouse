@@ -9,10 +9,12 @@ asked again, an attempt nobody completes ended by its recorded pid, a waiting at
 dead run ended, and a plain file at the pipe's path refused, the code never written into it. And the keeper's own: the
 code in no argument, environment, file, event or log, every child the run starts here and every python3 there
 recorded and the files read while the attempt waits; the files of an earlier attempt unlinked, never truncated, and a
-recorded pid that is not claude's never signalled, by start or by end; an attempt past its deadline ended by its reaper;
-a stale attempt's code never handed to the one waiting; the writer's pipe opened before it reads whose attempt it is,
-never through a link, never made, the first line alone written; the three verbs in the dispatcher's one table, each its
-own exit status; and the refusal's words, decided by controller_run_state's rule alone.
+recorded pid that is not claude's never signalled, by start or by end, and end of an attempt its record does not name
+touching nothing; an attempt past its deadline ended by its reaper; a stale attempt's code never handed to the one
+waiting, start removing the old record before it makes the new pipe; a blank code no code, the attempt ended; the
+writer's pipe opened before it reads whose attempt it is, never through a link, never made, the first line alone
+written; the three verbs in the dispatcher's one table, each its own exit status; and the refusal's words, decided by
+controller_run_state's rule alone.
 """
 
 from __future__ import annotations
@@ -295,6 +297,22 @@ def test_the_files_of_an_earlier_attempt_are_unlinked_never_truncated_and_a_pid_
     assert (alpha.directory / "earlier.out").read_text() == "what the earlier attempt printed\n"
 
 
+def test_a_blank_code_writes_nothing_and_ends_the_attempt_saying_no_code_was_given(job, alpha) -> None:
+    pids: list[int | None] = []
+
+    async def go() -> claude.Signin:
+        ctx = _ctx(job, alpha)
+        signin = await keeper.start(ctx, python=PYTHON)
+        pids.append(_pid(alpha))
+        return await keeper.complete(ctx, signin, Secret(" \r\nsecond#line"), python=PYTHON)
+
+    done = asyncio.run(go())
+    assert (done.state, done.said) == ("cancelled", keeper.NO_CODE.format(machine=alpha.identity)), done
+    pid, calls = pids[0], _calls(alpha)
+    assert pid is not None and not _claude(pid)
+    assert "TERM" in calls and "accepted" not in calls and "invalid" not in calls and _left(alpha) == [], calls
+
+
 def test_a_plain_file_at_the_pipe_s_path_is_refused_and_never_written(job, alpha) -> None:
     held = alpha.directory / "held"
 
@@ -398,6 +416,62 @@ def test_end_signals_the_recorded_pid_only_while_it_is_still_a_claude_auth_login
     finally:
         process.kill()
         process.wait()
+
+
+def test_end_of_an_attempt_its_record_does_not_name_touches_neither_that_claude_nor_a_file(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    monkeypatch.setattr(helper, "SETTLE", 0.1)
+    files = _attempt_files(tmp_path)
+    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "auth", "login"])
+    try:
+        os.mkfifo(files["pipe"], 0o600)
+        for name in ("out", "browser", "page"):
+            Path(files[name]).write_text(name)
+        Path(files["pid"]).write_text(f"{process.pid}\n")
+        Path(files["run"]).write_text(json.dumps({"id": OTHER}) + "\n")
+        assert helper.end({}, files, THIS) == helper.IN_THE_WAY
+        assert json.loads(capsys.readouterr().out) == {"other": True}
+        assert process.poll() is None
+        assert [name for name in helper.NAMES if not os.path.lexists(files[name])] == ["status"]
+    finally:
+        process.kill()
+        process.wait()
+
+
+def test_start_removes_the_old_record_before_it_makes_the_new_pipe_and_writes_the_new_record_after_it(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    files = _attempt_files(tmp_path)
+    os.mkfifo(files["pipe"], 0o600)
+    Path(files["run"]).write_text(json.dumps({"id": OTHER}) + "\n")
+    done: list[tuple[str, str]] = []
+    unlink, mkfifo, written = os.unlink, os.mkfifo, helper._written
+
+    def unlinked(path, *args, **kwargs):
+        done.append(("unlink", str(path)))
+        return unlink(path, *args, **kwargs)
+
+    def made(path, *args, **kwargs):
+        done.append(("mkfifo", str(path)))
+        return mkfifo(path, *args, **kwargs)
+
+    def wrote(path, text, ident):
+        done.append(("written", str(path)))
+        return written(path, text, ident)
+
+    monkeypatch.setattr(os, "unlink", unlinked)
+    monkeypatch.setattr(os, "mkfifo", made)
+    monkeypatch.setattr(helper, "_written", wrote)
+    monkeypatch.setattr(helper, "_started", lambda *_: 4242)
+    asked = {"claude": "/usr/bin/claude", "words": [], "record": {}, "lasts": 60, "page": 0, "full": 0}
+    assert helper.start(asked, files, THIS) == helper.DONE
+    monkeypatch.undo()
+    assert json.loads(capsys.readouterr().out) == {"started": 4242, "ended": None, "lines": []}
+    steps = (("unlink", files["run"]), ("mkfifo", files["pipe"]), ("written", files["run"]))
+    order = [done.index(step) for step in steps]
+    assert order == sorted(order), done
+    assert json.loads(Path(files["run"]).read_text()) == {"id": THIS}
 
 
 @pytest.mark.parametrize(

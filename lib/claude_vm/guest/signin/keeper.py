@@ -103,6 +103,7 @@ NOT_ENDED = (
 NOT_THIS_ONE = "{machine}: this sign-in is no longer the one waiting there, so the code was not given"
 NOT_A_PIPE_SAID = "{machine}: what is at the sign-in's pipe is not a pipe, so the code was not given"
 NOT_GIVEN = "{machine}: the code could not be given to claude: {why}"
+NO_CODE = "{machine}: no code was given, so the sign-in was ended"
 NOT_KEPT = "{machine}: the sign-in could not be kept on the machine: {why}"
 OTHER_NOW = "the sign-in waiting there is not this one"
 
@@ -295,6 +296,9 @@ async def complete(
     if status == NOT_A_PIPE:
         await _verb(ctx, "end", {"id": signin.id, "files": FILES}, END_SECONDS, python)
         return _to(told, signin, "failed", said=NOT_A_PIPE_SAID.format(machine=machine))
+    if status == NO_LINE:
+        await _verb(ctx, "end", {"id": signin.id, "files": FILES}, END_SECONDS, python)
+        return _to(told, signin, "cancelled", said=NO_CODE.format(machine=machine))
     if status == ENDED:
         offset = "0"
     elif status != WRITTEN or not offset.isdigit():
