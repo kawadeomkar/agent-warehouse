@@ -609,244 +609,48 @@ file. The subject each served is the numbered section above:
 
 | The 2.x file | Its subject |
 |---|---|
-| [`playbooks/template.yml`](#playbookstemplateyml--built-and-rebuilt-when-it-differs) | [§4.1](#41-the-base-template-built-and-rebuilt-when-it-differs) |
-| [`playbooks/provision.yml`](#playbooksprovisionyml--three-plays) | [§4.2](#42-a-vm-made-the-clone-its-record-its-start-and-its-host-key) |
-| [`playbooks/discover.yml`](#playbooksdiscoveryml) | [§4.3](#43-the-fleet-read-back-the-pool-and-the-records) |
 | [`playbooks/configure.yml`](#playbooksconfigureyml) | [§4.4](#44-a-vm-configured-layer-1-and-layer-2) |
 | [`tools/status`](#toolsstatus--read-only-drawn-live) | [§4.6](#46-aw-status-read-only-drawn-live) |
-| [`deploy.yml`](#deployyml) | [§4.7](#47-aw-deploy-the-whole-chain) |
 | [`playbooks/ssh_config.yml` and `playbooks/tasks/ssh_config.yml`](#playbooksssh_configyml-and-playbookstasksssh_configyml) | [§4.8](#48-the-ssh-aliases-and-the-known-hosts-file) |
 | [`playbooks/init_settings.yml`](#playbooksinit_settingsyml) | [§4.12](#412-aw-init-the-fleet-and-what-it-makes-on-the-host) |
 | [`playbooks/init_check.yml`](#playbooksinit_checkyml) | [§4.13](#413-aw-init---check-and-the-apis-certificate) |
-| [`playbooks/golden.yml`](#playbooksgoldenyml--the-golden-template-new-vms-clone) | [§4.14](#414-the-golden-template-new-vms-clone) |
 | [`playbooks/tasks/vm_route.yml`](#playbookstasksvm_routeyml--through-the-proxmox-host) | [§4.15](#415-through-the-proxmox-host-the-route) |
-
-### `playbooks/template.yml` — built, and rebuilt when it differs
-
-`hosts: proxmox`, over SSH, because importing a disk image needs `qm` on the node. Runs
-`roles/proxmox_template`, unless `proxmox_template_custom` names a template you built, which is only read and cloned
-([Your own base image](../guides/base-image.md)): `custom_check` holds it to what a clone needs, and no template is
-built beside it. `deploy.yml` runs it only when the template is missing or differs from what
-its settings would build, deciding that through the API, and the import-level `when:` is what keeps a
-run that does not need to build it from opening an SSH connection to the hypervisor: it skips the
-implicit fact gather along with every task ([§4.7](#deployyml)). The play's `gather_facts: false`
-only saves a pointless gather on the run that does build.
-
-A template is compared, not just found. Its config says what every clone inherits - CPU type, OS type,
-bridge, storage, and the controller, agent, serial console and display the role always gives it - and is
-read as it is, so a change made in Proxmox's UI is seen too. What went into its disk, Proxmox cannot
-show, so the build records it in the template's notes, one line: the build steps' version
-(`proxmox_template_build` in the role's `vars/main.yml`, raised whenever a change to them changes what a
-template is), the image's URL, the packages put into it, and its SHA-256, kept but never compared. One
-definition of what a build makes, the role's `proxmox_template_wanted`, feeds both the build and the
-comparison (`proxmox_template_drift` in `lib/claude_vm/proxmox.py`): `deploy.yml` through the role's
-`drift` entry point, on the config the API gives (`proxmox_vm_info` with `config: current`), and the role
-itself on `qm config`'s, which
-`qm_config` reads as the API's. A template that differs is rebuilt at the same VMID, each difference said first. One
-that keeps no record of this project's build is refused and left, never rebuilt: it may be someone's own, and a
-rebuild destroys it (`template_recorded`, in `deploy.yml` before anything is done and in the role).
-A custom `proxmox_template_image_url` needs its checksum, and `virt-cat` reads the downloaded image's `os-release`
-before anything is built of it, refusing one outside the Debian family, since configure installs with apt. The old one is removed only once the new
-image is downloaded and customised, so a download that fails leaves it; the customised copy goes either
-way. Proxmox refuses to remove a template a linked clone still uses; that refusal fails the run, naming
-`proxmox_template_rebuild: false`, which keeps a template as it is, the differences said. The build reads
-the new template back as the next run will, and fails if it still differs, rather than letting every run
-rebuild it.
-
-### `playbooks/provision.yml` — three plays
-
-Three plays rather than one loop, because the work parallelises. Most of the per-VM time is a
-multi-minute wait for the guest agent to report a DHCP address, and the VMs are already booting on
-the hypervisor, up to `forks` at a time. A loop over `include_role` would watch them one at a time.
-
-```mermaid
-sequenceDiagram
-    participant U as just deploy alpha,beta --only provision
-    participant P1 as Play 1 (localhost)
-    participant P2 as Play 2 (claude_vm_pending)
-    participant PX as Proxmox API
-    participant P3 as Play 3 (localhost)
-
-    U->>P1: vm_name="alpha,beta"
-    P1->>P1: assert claude_vm_names is non-empty
-    P1->>PX: /cluster/resources, /cluster/nextid (only for 2+ new VMs)
-    P1->>P2: add_host alpha (proxmox_vm_id 9001), beta (9002), connection: local
-    par fan out across forks
-        P2->>PX: clone → VMID 9001
-        P2->>PX: clone → VMID 9002
-    end
-    P2->>PX: apply cloud-init + hardware (tag unfinished), resize, start, untag
-    P2->>PX: poll guest agent until IPv4 (retries × delay)
-    P2-->>P3: facts proxmox_vm_address, proxmox_vm_stopped, proxmox_vm_resolved_id
-    P3->>P3: add_host each VM with an address into claude_vms (connection: ssh)
-    P3->>U: "alpha is up at 192.0.2.51"
-```
-
-**Play 1 — register.** Splits `vm_name` on commas into `claude_vm_names`, asserts the list is
-non-empty (with no names the next play has no hosts and provisioning would report success having
-done nothing), and turns each name into a placeholder host in `claude_vm_pending` with
-`ansible_connection: local`. Nothing ever connects to those placeholders — every task in the role is
-delegated to the controller.
-
-When two or more of the names have no VM yet, play 1 also gives each of those a VMID, as the
-placeholder's `proxmox_vm_id`, so play 2 can clone them concurrently (see [§9](failure-modes.md)).
-The numbering starts at `/cluster/nextid`, so it begins where Proxmox would and honours the
-datacenter's `next-id` range, and skips every VMID `/cluster/resources` lists, containers included.
-Both are read with `uri` rather than `proxmox_vm_info`, which also queries every node holding a guest
-and fails if one is offline. The header and CA path they send are `proxmox_api_headers` and
-`proxmox_api_ca_path` from `group_vars/all`, shared with every other raw read; the token travels in
-that header, so those tasks are `no_log`, and an assert after each reports a failed listing or
-VMID read by status and reason, without it. A `proxmox_vm_id` set for the whole run is refused here
-when more than one VM is new, before anything is created. A single new VM is left to Proxmox, as
-before. With a size given (`vm_size`, from `just deploy alpha --cores 8 --memory 16G --disk 64G`), play 1 reads
-`/cluster/resources?type=node` and refuses a size larger than `proxmox_node` - more cores than its CPU threads, more
-memory than it has - before anything is created, where the token may read the node (`Sys.Audit`); play 2 hands the
-size to the role as `proxmox_vm_size`. With a list of repositories given (`vm_repos`, from `just deploy alpha --repos a,b`),
-play 1 holds each to a repository name's form, play 2 hands them to the role as `proxmox_vm_repos`, and play 3
-publishes the VM with `claude_vm_repos`, from the notes the role's lookup found and this run's list.
-
-**Play 2 — create.** Runs `roles/proxmox_vm` across the placeholders so Ansible fans out over
-`forks` (20 in `ansible.cfg`; a larger fleet proceeds in waves of that size, or pass
-`ANSIBLE_ARGS="-f N"`). `proxmox_vm_name` defaults to `inventory_hostname`, which is the VM name.
-An existing, configured VM that is stopped is left stopped unless `proxmox_vm_start_existing` is
-set, and the role does not wait for its agent: it sets `proxmox_vm_stopped` and an empty
-`proxmox_vm_address` and prints why. A VM an earlier run left unfinished is finished and started
-whatever its status (see [§8](convergence.md)).
-
-**Play 3 — publish and report.** Loops `add_host` from localhost over the facts the role left
-behind, putting each VM that has an address into `claude_vms`, and prints one line per requested
-VM: its address, that it was left stopped, or that it failed. The loop is over the names asked for,
-not the hosts that survived play 2, so the address is read with a default — a VM whose run failed
-has no fact at all, and reading it bare crashed the play, skipping configuration for every VM that
-did come up.
-
-> **Why publishing lives here and not in the role.** `add_host` sets `BYPASS_HOST_LOOP`, so it runs
-> **once per task** regardless of how many hosts the play has. A copy inside the role publishes only
-> the first VM of a fleet. Looping it from a single-host play is the only form that scales. The
-> `ansible_connection: ssh` is explicit because `add_host` *updates* a host of the same name rather
-> than replacing it, and the placeholders from play 1 are `connection: local`.
-
-### `playbooks/discover.yml`
-
-Finds VMs by tag so `configure.yml` works standalone, not only straight after provisioning. Steps 1 to 5
-are `tasks/vms_requested.yml`, which the alias refresh opens with too ([§4.8](#playbooksssh_configyml-and-playbookstasksssh_configyml)).
-
-1. `playbooks/tasks/cluster_vms.yml` → `claude_vm_all`: every VM in the cluster, straight from
-   `/cluster/resources` with `ansible.builtin.uri`. Not an unfiltered `proxmox_vm_info`, which goes on
-   to ask every node that owns a VM for its VM list and fails outright if one node does not answer —
-   so a single powered-off node in a cluster broke discovery for VMs on all the others. The listing
-   already carries `name`, `vmid`, `node`, `status`, `template` and `tags`. The task is `no_log`
-   because the request carries the token, so a second task asserts on the status and shows only it
-   and the reason, or, for a certificate that did not verify, what to do (the `proxmox_untrusted_hint` filter).
-   It checks the certificate as every request to the API does, by `proxmox_api_validate`, against
-   `proxmox_api_ca_path`: the trust file `just init` keeps, or `REQUESTS_CA_BUNDLE`
-   ([Trusting the Proxmox certificate](../getting-started/proxmox-access.md#trusting-the-proxmox-certificate)). It is `check_mode: false`: `uri` does not support check mode, so under
-   `just deploy --check` it would skip itself and discovery would find nothing.
-2. `claude_vm_tagged` (a lazily-evaluated group var) filters to the tagged QEMU VMs. Proxmox omits
-   `tags` for an untagged guest, hence its `selectattr('tags', 'defined')`.
-3. `claude_vm_discovered` is `claude_vm_requested`: narrowed to the names given (`vm_name`), else the whole
-   fleet. `just status` narrows the same way. Never a VM named after a host of the inventory
-   (`claude_vm_inventory_hosts`: `localhost`, and the Proxmox host's name, `pve` in `hosts.yml.example`):
-   `add_host` merges a VM into the host of its name, so a VM named `pve` would give the Proxmox host the
-   address its own agent reported, and the API token would go there; one named `localhost` would make the
-   controller a VM to configure. On a Proxmox others use too, anyone can tag a VM so. Such a VM is left
-   out and said; a name given that is one is refused before the cluster is listed
-   (`tasks/vm_names.yml`, which deploy, provision, destroy, code and `--only ssh-config` import too;
-   deploy, provision and code with `claude_vm_names_alias`, which also refuses a name that cannot be its
-   SSH alias, [§4.8](#playbooksssh_configyml-and-playbookstasksssh_configyml)), and `just status` shows such a VM from the listing alone.
-4. Assert no duplicate names — Proxmox permits them, and the second `add_host` would silently
-   overwrite the first, so `just deploy --only configure` would report success having touched one of two,
-   unpredictably.
-5. Per VM, its config and its agent's interfaces, two GETs to that VM's own node
-   (`tasks/vm_addresses.yml`). A VM that is stopped, whose agent is not up or whose node is down is
-   skipped; a refused token, a 401 or 403, is **fatal**, because it applies to every VM and swallowing
-   it means configuring zero hosts and exiting 0, which looks like success. The role's agent wait reads
-   the same refusal from its module's error with the `proxmox_access_denied` filter
-   ([§7.1](custom-code.md#71-libclaude_vmproxmoxpy-and-checkspy--what-proxmox-answers-and-what-a-vm-or-a-person-supplies)).
-6. `add_host` each VM, with the list of repositories its notes hold (`claude_vm_repos`, [§4.2](#playbooksprovisionyml--three-plays)), to which
-   `guest_addresses` gives an address, read on the NIC `proxmox_nic` names
-   ([§7.1](custom-code.md#71-libclaude_vmproxmoxpy-and-checkspy--what-proxmox-answers-and-what-a-vm-or-a-person-supplies)), with
-   `ansible_python_interpreter` set to `claude_vm_python` ([§5.3](roles.md#53-common--os-baseline)), as
-   provisioning's play 3 does. Without the MAC of that NIC
-   the VM is skipped rather than guessed at — an address picked without one could be a bridge the
-   guest grew later (`docker0`).
-7. If nothing was found, print a diagnostic that distinguishes "no tagged VMs exist", "tagged VMs
-   exist but none match the names given", and "tagged VMs exist but none reported an address yet" (stopped,
-   still booting, or a token without guest-agent access).
-
-Without names, step 3 keeps every tagged VM, so `just deploy --only configure`, `--check` and
-`--only ssh-config`, `just login` and `just status` are fleet-wide by default.
 
 ### `playbooks/configure.yml`
 
+Its guest play alone, kept for the Vagrantfile's end-to-end test until K29, and as the opening tasks the layer-1 play is
+held equal to ([§4.4](#44-a-vm-configured-layer-1-and-layer-2)):
+
 ```yaml
-import_playbook: discover.yml   when: claude_vm_discovery | default(true) | bool
 hosts: claude_vms, become: true, gather_facts: false
   pre_tasks: wait_for_connection (300s) unless configure_wait_for_connection is false, the base check (raw), setup,
              cloud-init status --wait (rc 0 or 2)
   roles: common → vscode_server → dev_tools → claude_code → github_projects   (each tagged)
   tasks: block (tagged tailscale): import_role tailscale
          rescue: append the failure to claude_vm_configure_failures, say it
-```
-
-```yaml
   post_tasks (tagged always): getent vm_user → claude_vm_workspace fact
-hosts: localhost  (tagged tailscale)
-  import tasks/vpn_members.yml  Tailscale's plan → tasks/vpn_apply.yml → tasks/vm_marks.yml
-                                 → tag each VM whose Tailscale has had a login <ownership tag>-tailscale
-hosts: localhost  (tagged always)
-  collect {name, address, user, vmid, workspace} for every claude_vms host that has the fact
-  import tasks/ssh_config.yml  state: present   → the connect line per VM
 hosts: claude_vms  (tagged always)
-  fail each VM with a failure in claude_vm_configure_failures, unless claude_vm_configure_in_deploy
+  fail each VM with a failure in claude_vm_configure_failures
 ```
 
 The base check is a `raw` task, so it needs nothing of the VM but a shell: what configure needs and the VM lacks
 (Python, sudo, apt, systemd, cloud-init, the OS family), and, apart, what the VM is and nothing given to it changes
 (`uname -m` other than `x86_64` or `aarch64`, `getconf LONG_BIT` other than 64, no `avx` among an x86_64 CPU's
 flags, musl's loader, ostree's or NixOS's mark), each said by name. The play gathers no facts itself: `setup`
-runs once the check has passed, so a VM without Python is named there, never failed at "Gathering Facts".
+runs once the check has passed, so a VM without Python is named there, never failed at "Gathering Facts". It
+configures the hosts of its inventory's `claude_vms` group, as the Vagrantfile gives it one. `cloud-init status
+--wait` accepts exit code 2 ("done with recoverable errors").
 
-`claude_vm_discovery: false` skips the Proxmox API entirely, which is how the Vagrant and Molecule
-paths configure a host that is already in a static inventory, and how `deploy.yml` configures only
-the hosts provisioning published ([§4.7](#deployyml)). `cloud-init status --wait` accepts exit code 2 ("done with
-recoverable errors").
-
-The third play records in Proxmox, as a tag the VM cannot change, each VM whose Tailscale has had a login, so
-that the vault's auth key is never sent to it again ([§5.8](roles.md#58-tailscale--join-the-vm-to-a-tailnet)):
-Tailscale's plan of its members (`tasks/vpn_members.yml`, [§7.11](custom-code.md#711-the-choices-the-editor-and-the-vpn)),
-applied by `tasks/vpn_apply.yml` through `tasks/vm_marks.yml`, which the Tailscale sign-in play ran too, after its
-sign-ins, until K24 deleted it. It reads each VM's tags and writes them back with the record, VM by VM, so one Proxmox cannot answer for is said, and kept for NEXT
-STEPS, while the others are still recorded.
-
-The fourth play keeps an SSH alias per VM on the controller ([§4.8](#playbooksssh_configyml-and-playbookstasksssh_configyml)), so `ssh alpha` and the editor -
-VS Code's host picker, Zed's `ssh://` URL - follow the address DHCP gave it. It reads a fact the second
-play set *last*: `claude_vm_workspace`, `vm_projects_dir` or `~/projects` of `vm_user` as `getent`
-resolves it on the VM, without a trailing `/`, as just code and just status name it (the `projects_dir`
-filter, [§7.6](custom-code.md#76-libclaude_vmsessionspy-and-claude_configpy-and-the-session-modules--the-session-handoff)).
-A host that failed a role never reaches that `post_task`, so it never gets an alias; and the workspace is
-the VM user's real home rather than a guess, because Ansible's own `user_dir` fact is the *connecting*
-user's home, which is root's under Molecule. Both the lookup and the play are tagged `always`, like discovery, so a
-`just deploy alpha --tags claude_code` after a lease moved still refreshes the alias. `claude_ssh_config: false`
-keeps the whole project out of `~/.ssh`.
-
-Tailscale runs last, from the play's `tasks:` - after `roles:`, before `post_tasks:` - in a block whose
-rescue records a failure in `claude_vm_configure_failures`, with `just deploy <vm>
---tags tailscale`, and says it. The VM stays in the play, so it still records its workspace and gets its
-alias; a fifth play, tagged `always`, then fails each
-VM with such a failure - skipped when `claude_vm_configure_in_deploy` is set, as `deploy.yml`'s configure
-import sets it, since deploy's own last play raises the same list ([§4.7](#deployyml)). `import_role`, not
-`include_role`: a static import takes the block's tag, so `just deploy <vm> --tags tailscale` runs the role's
-tasks, where an include's tag reaches only the include. Off (`vpn` not `tailscale`, which it is not unless
-chosen), a `stat` first looks for the marker the role's install writes, and the import, whose condition each
-of the role's tasks carries, runs only where it is there - and only to say that the Tailscale it installed is
-left as it is, unmanaged: choosing a VPN never removes one - so a VM it never installed Tailscale on gets that
-one read and nothing of the role. Tailscale is optional, which is
-why only it gets this treatment: a failure in it is the VM's last, not its first
+Tailscale runs last, from the play's `tasks:` - after `roles:`, before `post_tasks:` - in a block whose rescue records
+a failure in `claude_vm_configure_failures`, with the retry command, and says it. The VM stays in the play, so it still
+records its workspace; a second play, tagged `always`, then fails each VM with such a failure. `import_role`, not
+`include_role`: a static import takes the block's tag, so `--tags tailscale` runs the role's tasks, where an include's
+tag reaches only the include. Off (`vpn` not `tailscale`, which it is not unless chosen), a `stat` first looks for the
+marker the role's install writes, and the import, whose condition each of the role's tasks carries, runs only where it
+is there - and only to say that the Tailscale it installed is left as it is, unmanaged: choosing a VPN never removes
+one - so a VM it never installed Tailscale on gets that one read and nothing of the role. Tailscale is optional, which
+is why only it gets this treatment: a failure in it is the VM's last, not its first
 ([§5.8](roles.md#58-tailscale--join-the-vm-to-a-tailnet)).
-
-> `when:` on an `import_playbook` propagates to the imported plays' tasks rather than skipping the
-> import. Equivalent here because `discover.yml` is a single play.
 
 ### `tools/status` — read-only, drawn live
 
@@ -899,7 +703,7 @@ to run on by itself once the run has ended.
 1. The report's outline is drawn at once, each section with a spinner, before anything has been read.
 2. The settings: a snapshot where one holds, otherwise Ansible's own in this process
    ([below](#what-a-run-keeps)).
-3. The Proxmox API, as GETs eight at a time: the listing ([§4.3](#playbooksdiscoveryml), steps 1-3), the version, the storages and the nodes
+3. The Proxmox API, as GETs eight at a time: the listing (as 2.x's discovery read it, until K25 deleted it), the version, the storages and the nodes
    first, and each VM drawn the moment the listing lands; then every VM's config and its agent's address, so that
    none waits behind another VM's history, then the own reads of each VM read further, so that one on a node that is down
    holds nothing up, the template's config, and each of this
@@ -1055,56 +859,6 @@ refuses as every recipe does, naming `just install`; the recipe does not, since 
 outline. `settings.json` is keyed by `requirements.yml` and the collections installed, so a snapshot that holds was
 made where the check passed.
 
-### `deploy.yml`
-
-The whole thing: template, provision, configure, the three sign-ins, the editor - each stage the
-standalone playbook, imported as is, so deploy is the sum of `just deploy --only template`, `--only provision`
-and `--only configure`, the three sign-ins `just login` runs and `just code`, by construction. A first play on
-localhost refuses a name no VM may have (`tasks/vm_names.yml`, as provision does, alias check included): the
-template play would otherwise build a template over root SSH before provision's own check refused it. The
-next asks the API whether a template named `proxmox_template_name` exists and records it; the template play
-is imported with a `when:` on that fact. The lookup is `proxmox_vm_info name=...`, so only the node holding that name is
-asked for its VM list — unfiltered, one node that is down failed the run before anything was built.
-
-`configure.yml` is imported with `vars: {claude_vm_discovery: false}`, so it configures exactly the
-hosts provisioning's play 3 published. Running discovery there would disagree with provisioning
-about what omitted names mean: `claude_vm_names` falls back to `vm_default_name`, but
-discovery tests `vm_name is defined` and falls back to the whole fleet, so a bare `just deploy`
-created the default VM and then configured every tagged VM. It also repeated, one VM at a time, the
-lookups provisioning had just made. Import `vars:` are play vars of every imported play, including
-the nested `discover.yml` import, whose `when:` therefore sees them.
-
-What keeps that from opening an SSH connection is the import-level `when:` itself. A `when:` on an
-`import_playbook` propagates to every task of the imported play, and ansible-core counts the
-implicit fact-gathering task as one of them - so a false condition skips the gather along with
-everything else, and nothing connects, whether or not the play would have gathered facts.
-`template.yml` still sets `gather_facts: false`, but only because the role reads no `ansible_*`
-facts: that saves a pointless gather on the *first* run, when the play does execute. It is not what
-prevents the SSH connection on later runs.
-
-The result is that only the first run needs root SSH to the hypervisor. Every later `just deploy`
-is API and VM traffic only - but where the VMs are reached through the host
-([§4.15](#playbookstasksvm_routeyml--through-the-proxmox-host)), when every run logs in to it, as the
-VMs' hop.
-
-After configuration came the sign-ins and the editor's window: K24 deleted those plays (`aw login` and `aw code`,
-§4.11 and §4.9, are 3.0's), and with them deploy's imports of them.
-
-Deploy's last play but the golden build fails each VM whose `claude_vm_configure_failures` is set, with the command
-that retries it - and so does a Tailscale failure during configuration, which `configure.yml` recorded
-in the same list and, with `claude_vm_configure_in_deploy`, left to this play ([§4.4](#playbooksconfigureyml)). The configure
-import passes `claude_code_sign_in_follows`, `github_projects_sign_in_follows` and
-`tailscale_sign_in_follows` (`deploy_sign_in`), so configuration says that the sign-ins come next in
-this run rather than naming `just login`, and the first play's message says up front that the run
-will stop for them.
-
-`just deploy --only ...` runs one stage's playbook on its own - `template.yml`, `provision.yml`,
-`configure.yml` (`--check --diff` for `--check`, `--tags` for `--tags`) or `ssh_config.yml` - with the
-arguments the whole deploy gives it and nothing of its own, so each stays the playbook deploy imports. The
-recipe chooses the playbook from an `--only` its pattern has checked.
-
----
-
 ### `playbooks/ssh_config.yml` and `playbooks/tasks/ssh_config.yml`
 
 The aliases are the one thing this project writes on the controller besides the host keys, and
@@ -1223,7 +977,7 @@ dotted name given is the user's choice, as `docs/guides/vms.md` allows, and gets
 named run wrote is left as it was, and the message names the run that refreshes it.
 
 `ssh_config.yml` (`just deploy --only ssh-config`) is the fleet-wide resync: the cluster listing, the addresses
-([§4.3](#playbooksdiscoveryml) steps 1 to 5, `tasks/vms_requested.yml`), `present` for every tagged VM with an address but one named after
+(as 2.x's discovery read them, until K25 deleted it), `present` for every tagged VM with an address but one named after
 a host of the inventory, which is left out and said as discovery says it, keeping a workspace an
 earlier configure recorded, then pruning through `ssh_config_prune`
 ([§7.1](custom-code.md#71-libclaude_vmproxmoxpy-and-checkspy--what-proxmox-answers-and-what-a-vm-or-a-person-supplies)). Pruning removes blocks, never VMs, and only a block
@@ -1231,7 +985,7 @@ of this host's whose name no VM in its cluster carries any more - or one no alia
 or one the inventory reaches a host by, which an earlier version wrote and which would otherwise take this
 machine's connections to that host for good. A name an untagged VM carries is left alone and reported, as
 a deletion refuses such a VM. While any tagged VM is listed without a name, which is what a node that is
-down looks like ([§4.3](#playbooksdiscoveryml)), nothing else is pruned, because any block could be that VM's. A listing says
+down looks like, nothing else is pruned, because any block could be that VM's. A listing says
 nothing of another host's VMs, so a block recording another host is never pruned here - one of the checkout's
 other hosts unsaid, one of a host it does not have (swapped out of `inventory/hosts.yml` by hand under another
 name, or removed) said, for the user to remove once its VM is gone. Two hosts swapped by hand under one name -
@@ -1404,12 +1158,12 @@ name, `<name>-default`; the host's name was given on the command line, a value g
    grant on it to make. Storage and bridge are not checked: their names may still be the defaults, wrong for the
    host. With a pool, a template found that is no member of it is a problem, said with the `pveum pool modify`
    that makes it one: a token granted the role on the pool alone could not clone it.
-6. **The template**, from the cluster listing, as `deploy.yml` finds it: a VM named `proxmox_template_name`
+6. **The template**, from the cluster listing, as 2.x's deploy found it: a VM named `proxmox_template_name`
    that is a template. Found, it must be on `proxmox_node`, where the clones are made. Missing, deploy builds
    it at `proxmox_template_vmid`, so a guest there - any, on any node, one that is down included - is a
    problem naming it. A listing that fails is a problem said with the rest. Found, its config is read and
-   compared with what its settings would build, through `roles/proxmox_template`'s `drift` entry point as
-   `deploy.yml` does ([§4.1](#playbookstemplateyml--built-and-rebuilt-when-it-differs)): one that differs is
+   compared with what its settings would build, through the 2.x template role's `drift` entry point, as 2.x's
+   deploy did until K25 deleted both (an include `init_check.yml` keeps until K26 deletes it too): one that differs is
    said with each difference, and deploy rebuilds it, unless `proxmox_template_rebuild` is off.
 7. **Root SSH**, only while the template is missing or will be rebuilt (or the listing would not say):
    `hostname -s`, delegated
@@ -1466,96 +1220,6 @@ NEXT STEPS names - and after any of them each `note`, which fails nothing: the c
 ended at step 1 records nothing. It writes `local.yml`, through `tasks/init_local_setting.yml`, and the trust file
 alone, and only at a terminal or for a value given; without either, it reports.
 
-### `playbooks/golden.yml` — the golden template new VMs clone
-
-`deploy.yml` imports it between `template.yml` and `provision.yml` to choose what each new VM clones, and
-`playbooks/golden_build.yml` as its last play to build a golden for the next deploy. Both are off until
-`proxmox_template_golden` is set, and `just deploy --only provision` runs neither: a VM then clones the base template,
-as it always did.
-
-A **golden template** is a clone of the base template with the toolchain already installed. A new VM is cloned from
-it, configure still runs every task on that VM, and finds most of them done: measured on the homelab, a whole
-`just deploy` of a new VM took 94-118 s from a golden against 179 s without one, or 294 s while Ubuntu's archive was
-slow, and the build itself two to three minutes the first time a key is seen. The build is last so
-that no VM waits for it: a deploy that finds no golden clones the base, its VMs are ready as soon as they would have
-been, and it ends about two minutes later, the editor long open. Until then the run holds this checkout's run lock, so
-`just code` and `just login` here are refused, and NEXT STEPS comes at the end. A later deploy that finds one has its VMs ready about
-a minute sooner; VMs of one deploy are configured side by side, so a fleet saves no more time than one VM does. The
-image is a head start and never trusted, so a mistake in it can leave a VM less ready, never wrong. What goes into one, and the digest of it, are
-[§7.13](custom-code.md#713-libclaude_vmgoldenpy--what-a-golden-template-is-built-from).
-
-**Every play reaches Proxmox only through `proxmox_template`'s entry points**, so the playbook names none of its API
-(`tests/unit/test_ratchets.py`), and a second hypervisor would bring entry points of its own. They run on this machine
-through the API, where the role's `main` runs on the Proxmox host over root SSH. The VPN's and the editors' roles have
-no part in it.
-
-| Play | On | Does |
-|---|---|---|
-| `golden.yml`: Read what the new VMs could clone | localhost | the image options every VM shares and their digest; `golden_read`, once for the run; each name added to `claude_vm_golden_pending` |
-| `golden.yml`: Choose each VM's template | those hosts | whether its own options are those; `golden_select`: its key, and a fresh golden of it, or that one is wanted; says which golden it clones, or why the base |
-| `golden_build.yml`: Build the golden template | localhost | `golden_collect`, always; `golden_build` for the key the VMs that want a golden share; adds the build VM as a host, which a role never does |
-| `golden_build.yml`: Set up the build VM | `claude_vm_build` | `tasks/golden_identity.yml`, configure's first steps, the three `image` entry points, `tasks/golden_generalize.yml` |
-| `golden_build.yml`: Make it a template | localhost | `golden_template`, or `golden_discard` for a build that failed |
-
-The two plays on the hosts added take them as `groups['claude_vm_golden_pending']` and `groups['claude_vm_build']`, an
-empty list in a run that added none - golden templates off, or nothing to build - where a group named as the pattern
-would have Ansible warn that it matched no host.
-
-**The key** is the build number, the base's identity and the toolchain digest. The base's identity is its VMID, the
-image its record names and its config's `digest`, so a base rebuilt for a new bridge or CPU type makes a new key, and
-never leaves the VMs on the old one. A golden is taken only with that key, on the VM's node, under 7 days old, its disk
-no larger than the VM's; `provision.yml` clones it by VMID, always as a full clone
-(`proxmox_vm_template_vmid`, from `claude_vm_golden_template`), its name the clone task's label
-(`proxmox_vm_template_name`, from `claude_vm_golden_template_name`).
-
-**A VM's own options.** The key's options are those every VM shares, each role's defaults resolved by its
-`image_options` entry point, and the build sees the same. Each VM's are resolved too: one whose host vars change an
-image option clones the base, said once. An option that holds a vault value means no golden is built or used, said by
-the option's name and never its value. An option under the `claude_vms` group reaches configure but neither of these, so
-configure holds a VM cloned from a golden in this run to the options the build saw and fails it by name where they
-differ: a golden keeps what such an option would leave out, which configure cannot take away.
-
-**The build VM** is a full clone of the base, its VMID from `/cluster/nextid`, named `<tag>-build-<key>`, and tagged
-`<tag>-build` and nothing else. The ownership tag is matched whole, so no fleet command - discovery, configure,
-destroy, the aliases, the VPN's plans - can reach it, by construction: it is the one VM this project makes without
-that tag, with an interlock of its own (named for a build, never a template, and read from its own config). Its notes say when it started, since a
-clone's `meta: ctime` is its template's. It gets no password, its become password is empty (cloud-init's own rule
-covers the build, and the vault's is never sent to it), and its host key goes into `.cache/golden/`, never
-`~/.ssh/known_hosts`.
-
-**Which machine it is** (`tasks/golden_identity.yml`). The build VM is reached at the address its guest agent reports,
-which a running VM of yours may have too, and the image and its scrub would be that VM's end. So the machine's SMBIOS
-UUID, read as root, must be the one Proxmox gave the build VM (`smbios1` in its config, anew for each clone), before
-anything changes it and again in the scrub straight before it deletes, since a connection made again in between may
-reach another machine. The scrub's commands that cannot be undone - the identities, the journal, the logs,
-`cloud-init clean`, the host keys - test it themselves too. Another UUID, or none on either side, is the image failed:
-the build VM is deleted and the deploy goes on. The UUID wanted is the one this play recorded, handed to the shared
-tasks by its imports as `claude_vm_golden_held_to`; that name set anywhere else - an inventory or extra var, a fact -
-fails the image too, since it would say which machine may be scrubbed. The scrub is in the digest, so the release
-that brought this rebuilds each golden once.
-
-**The scrub** (`tasks/golden_generalize.yml`, in the digest) first runs what a clone's first boot will, so a baked
-change that breaks it - as masked snapd units did - fails the build and not every deploy from the golden. It stops
-what holds an identity, deletes each one, fails if anything signed in is left, runs `cloud-init clean` (with
-`--configs network` where that cloud-init has the option, which Debian 12's does not), puts back the machine-id that
-older cloud-init deletes, without which systemd will not boot a read-only root, and last deletes the host keys,
-since no new SSH session opens after that.
-
-**Made a template** (`golden_template`): stopped, every setting a clone would inherit deleted (`ciuser`, keys, DNS,
-tags), its notes replaced whole by one line under a marker of its own, so nothing reads it as a base template, read
-back, and only then converted. A template with a `ciuser` would make every clone look configured
-([Existence is not convergence](convergence.md#existence-is-not-convergence)), so one is never made.
-
-**Nothing here fails a deploy.** A build that fails, at any step, deletes its VM, said once. Where the build VM would
-go through a Proxmox host this run already found could not be used as the hop - the aliases go on past one, and record
-it - the build is refused before its VM is cloned, so none is cloned, started and deleted for nothing; its own forward
-is made once it has an address ([§4.15](#playbookstasksvm_routeyml--through-the-proxmox-host)). A build of the same key
-another run started under 30 minutes ago means this run builds none, and one of another key started as recently, or
-one whose notes could not be read, is left alone; an older one is left over and deleted, whether golden templates are
-on or off, so a run stopped during its build leaves nothing for long. **Old goldens** go by age only: past 14 days, twice the age one is selected at, so
-none can be in use by a run of any checkout. Proxmox keeps one a linked clone still uses, which is said.
-Both ages are internals, since a checkout with a shorter one could delete another's choice.
-
 ### `playbooks/tasks/vm_route.yml` — through the Proxmox host
 
 Where this machine reaches the Proxmox host - on a tailnet, say - but not the network its VMs are on, `just deploy`
@@ -1587,8 +1251,7 @@ hard limits, its state kept on localhost as `claude_vm_route`:
 
 - **The login**: the hop's shared connection made sure of, its errors read - the key not held or changed, the login
   refused, the host's sshd not reached. Made at a run's start where the route is the host and what every host is given
-  holds no jump: `deploy.yml`'s first play, `provision.yml`'s, `discover.yml`'s first task (the code and destroy plays did
-  too, until K24 deleted them). Otherwise
+  holds no jump: the first play of each 2.x play that read Proxmox did so, until K24 and K25 deleted them. Otherwise
   put off to the first publisher that has a VM going through the hop, and never made where every VM brings its own
   jump.
 - **One forward** of its own, to the first such VM by name, at its port as its connection resolves it, between the

@@ -48,7 +48,6 @@ SOURCES = [
     "SECURITY.md",
     "CLAUDE.md",
     ".claude/rules/**/*.md",
-    "deploy.yml",
     "*.cfg",
     "Vagrantfile",
     "docs/**/*.md",
@@ -254,7 +253,6 @@ NOT_YET_AW = {
     "docs/architecture/*.md": "K24 to K29",
     "docs/architecture/engine/*.md": "K29a",
     "docs/reference/roles/*.md": "K25 and K28",
-    "deploy.yml": "K24 to K29",
     # The project's Ansible configuration, by a glob: test_gathered_facts.py refuses a test that names the file.
     "ansible.*": "K24 to K29",
     "inventory/group_vars/all/*": "K24 to K29",
@@ -268,7 +266,6 @@ NOT_YET_AW = {
     "tools/proxmox-access.sh": "K24 to K29",
     "tools/settings": "K24 to K29",
     "tools/status": "K24 to K29",
-    ".github/workflows/ci.yml": "K24 to K29",
     "tests/unit/*.py": "K24 to K29",
     "lib/claude_vm/engine/certificate.py": "K24 to K29",
     "lib/claude_vm/fleet/registry.py": "K24 to K29",

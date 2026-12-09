@@ -20,7 +20,7 @@ type Json = Any
 
 
 class Drift(TypedDict):
-    """How a VM's settings differ from what roles/proxmox_vm would send it, as proxmox_vm_drift says it."""
+    """How a VM's settings differ from what 2.x's proxmox_vm role would send it, as proxmox_vm_drift says it."""
 
     hardware: list[dict[str, object]]
     cloud_init: list[str]
@@ -531,7 +531,7 @@ def proxmox_disk_bytes(value: object) -> int:
 
 
 def proxmox_vm_drift(config: Json, wanted: Json) -> Drift:
-    """How a VM's settings differ from what roles/proxmox_vm would send it: ``{hardware: [...], cloud_init: [...]}``.
+    """How a VM's settings differ from what the proxmox_vm role sent: ``{hardware: [...], cloud_init: [...]}``.
 
     ``config`` is the VM's config as /nodes/<node>/qemu/<vmid>/config gives it; ``wanted`` what the role sends, from
     its own variables. Deploy applies these only to a new VM or under
@@ -582,7 +582,7 @@ def proxmox_vm_drift(config: Json, wanted: Json) -> Drift:
     return {"hardware": hardware, "cloud_init": cloud_init}
 
 
-# What roles/proxmox_template records in a template's notes when it builds one: the version of its build steps and
+# What a template's build records in its notes (pve/template.py): the version of its build steps and
 # what went into the disk, none of which the template's config shows. One line, so that `qm config` prints it as one,
 # found by this marker wherever it is among the notes a person may have added. A full clone copies its template's
 # notes, so each VM keeps the line too, which reads true of it as well: what it was built from.
@@ -597,7 +597,7 @@ _TEMPLATE_RECORD_RE = re.compile(
 # when none were), and the image's SHA-256, kept to say which image it was but never compared.
 TEMPLATE_RECORD_KEYS = ("build", "image", "packages", "sha256")
 # What proxmox_template_drift says of a template whose notes keep no record of its build, which a deploy refuses to
-# rebuild (roles/proxmox_template/tasks/main.yml).
+# rebuild (pve/template.py's judge).
 NO_TEMPLATE_RECORD = "no record of how it was built, so it was built by an earlier version of this project"
 # What a template is compared on, in the order its differences are said: the settings every clone inherits from it,
 # then the record. Not cores or memory, which each VM sets for itself.
@@ -698,8 +698,8 @@ def _template_record(config: Json) -> dict[str, str] | None:
 
 
 def proxmox_template_drift(config: Json, wanted: Json) -> list[str]:
-    """How a template differs from what roles/proxmox_template would build: a line for each difference, "<field>
-    <has> → <wanted>" in TEMPLATE_FIELDS' order; one line alone when its notes keep no record of how it was built;
+    """How a template differs from what a build makes (pve/template.py): a line for each difference, "<field> <has>
+    → <wanted>" in TEMPLATE_FIELDS' order; one line alone when its notes keep no record of how it was built;
     [] when it is what the role would build.
 
     ``config`` is the template's config, as /nodes/<node>/qemu/<vmid>/config gives it or as ``qm config`` prints it

@@ -2,14 +2,14 @@
 (card G3; docs/architecture/engine/4-engine.md §16.4).
 
 Without the fake: the one decision, need_configuration, by its cases and reading no ownership; the settings call's keys,
-today's "Apply hardware and cloud-init settings" (roles/proxmox_vm/tasks/present.yml) read from the role, with ciupgrade
-only under its opt-in, the console password only where the vault holds one, the memory's minimum by today's rule and the
-parts a sized VM keeps on a repair; the one reader of a size, so that 16g and 16G are one value and a refusal says no
-value typed; a new VM's cores and memory, the run's or the settings', held to its node's CPU threads and memory and its
-disk not, and a node whose status cannot be read said; the first-use mode named in engine/ by step 8 alone; a lock
-another run holds refused by cli/main.py in Held's sentence, with exit status 1; the route's and the host's repr holding
-nothing of the run's values; the console password read from the vault; a clone whose answer was lost settled, with a
-stand-in client, before anything is cloned again, and its VM failed where the token cannot read its VMID.
+2.x's "Apply hardware and cloud-init settings" (the proxmox_vm role's present.yml), with ciupgrade only under its
+opt-in, the console password only where the vault holds one, the memory's minimum by today's rule and the parts a sized
+VM keeps on a repair; the one reader of a size, so that 16g and 16G are one value and a refusal says no value typed; a
+new VM's cores and memory, the run's or the settings', held to its node's CPU threads and memory and its disk not, and a
+node whose status cannot be read said; the first-use mode named in engine/ by step 8 alone; a lock another run holds
+refused by cli/main.py in Held's sentence, with exit status 1; the route's and the host's repr holding nothing of the
+run's values; the console password read from the vault; a clone whose answer was lost settled, with a stand-in client,
+before anything is cloned again, and its VM failed where the token cannot read its VMID.
 
 On a whole fleet folder (tests/unit/fleet_fixture.py) against the fake Proxmox (tests/molecule/fake_pve_api.py), the
 engine's token held to its table of privileges, the fake's template given this engine's record and made a member of the
@@ -62,7 +62,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import yaml
 from aw_kit import aw_at_a_terminal, run_aw
 from aw_machine import SSH_FOLDER, Machine, interfaces, machine, ssh_stand_in
 from fleet_fixture import STORAGE, Template, pinned, whole_fleet
@@ -88,7 +87,6 @@ from claude_vm.ssh import connections, runner
 from claude_vm.vendors.transport import Unknown
 
 CREATE = REPO / "lib" / "claude_vm" / "engine" / "create.py"
-PRESENT = REPO / "roles" / "proxmox_vm" / "tasks" / "present.yml"
 # The fake's template, and the VMIDs its next clones take: the lowest free from its floor (9003 is a container).
 TEMPLATE = 9000
 FIRST, SECOND = 9001, 9002
@@ -266,16 +264,14 @@ def test_a_lost_clone_the_token_cannot_read_fails_its_vm_and_is_never_cloned_aga
 # ---------------------------------------------------------------- the settings call ----
 
 
-def _todays_keys() -> set[str]:
-    """The keys today's settings call sends Proxmox: the role's task's parameters, the module's own (where and as which
-    VM, update) and the notes and tags, which the record and the label write in calls of their own, left out; ipconfig's
-    keys, and the module's plural names as the API names them."""
-    tasks = yaml.safe_load(PRESENT.read_text())
-    [task] = [task for task in tasks if task.get("name") == "present | Apply hardware and cloud-init settings"]
-    module = task["community.proxmox.proxmox_kvm"]
-    keys = set(module) - {"node", "vmid", "name", "update", "description", "tags", "ipconfig"}
-    keys |= set(module["ipconfig"])
-    return {{"nameservers": "nameserver", "searchdomains": "searchdomain"}.get(key, key) for key in keys}
+# The keys 2.x's settings call sent Proxmox, as the proxmox_vm role's "Apply hardware and cloud-init settings" gave them
+# (gone with card K25): its parameters but the module's own (where and as which VM, update) and the notes and tags,
+# which the record and the label write in calls of their own; ipconfig's keys, and the module's plural names as the API
+# names them.
+TODAY_S_KEYS = {
+    *("cores", "memory", "balloon", "onboot", "agent", "ciuser", "cipassword", "sshkeys", "ipconfig0", "nameserver"),
+    "searchdomain",
+}
 
 
 def test_the_settings_call_sends_today_s_keys_and_ciupgrade_only_under_its_opt_in(home) -> None:
@@ -286,7 +282,7 @@ def test_the_settings_call_sends_today_s_keys_and_ciupgrade_only_under_its_opt_i
         vm_first_boot_upgrade=False,
     )
     sent = create.settings_call(every, create.Size(), Secret(PASSWORD))
-    assert set(sent) == _todays_keys() | {"ciupgrade"}
+    assert set(sent) == TODAY_S_KEYS | {"ciupgrade"}
     assert sent["ciupgrade"] == 0 and sent["nameserver"] == "192.0.2.53 192.0.2.54"
     assert sent["searchdomain"] == "lab.example" and sent["sshkeys"].splitlines() == every["vm_ssh_public_keys"]
     assert (sent["onboot"], sent["agent"], sent["ciuser"], sent["ipconfig0"]) == (1, "enabled=1", "dev", "ip=dhcp")

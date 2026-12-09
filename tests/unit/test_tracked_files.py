@@ -197,10 +197,10 @@ MUST_ALLOW = [
     # "local" begins ordinary names; only exact names are blocked outside group_vars/.
     "roles/common/tasks/locale.yml",
     "roles/common/templates/local-bin-path.sh.j2",
-    "roles/proxmox_vm/defaults/main.yml",
-    "roles/proxmox_vm/vars/main.yml",
-    "playbooks/discover.yml",
-    "deploy.yml",
+    "roles/tailscale/defaults/main.yml",
+    "roles/tailscale/vars/main.yml",
+    "playbooks/system.yml",
+    "playbooks/configure.yml",
     "tox.ini",
     "README.md",
     # The new engine's program and the module that says where its home is: no .aw/ folder.
@@ -497,3 +497,73 @@ def test_no_tracked_file_names_a_path_k24_deleted():
 )
 def test_the_scan_finds_a_deleted_path_only_where_it_is_named(text, named):
     assert _names_a_deleted_path({"f": text}, DELETED) == ({"f": named} if named else {})
+
+
+# What K25 deleted, each by its path from the checkout's top: deploy.yml, the provisioning, discovery, template and
+# golden plays, their task files, the two Proxmox roles and their reference pages, the golden's filter plugin, the two
+# scenario task files only the proxmox_vm role's scenario read, and the 2.x tests that held them.
+# playbooks/configure.yml keeps its guest play (K29's), so it is no deleted path.
+_PLAYS_K25 = ("provision", "discover", "template", "golden", "golden_build")
+_TASKS_K25 = (
+    *("cluster_vms", "default_name_1x", "vm_addresses", "vm_names", "vms_requested", "vm_marks", "vpn_apply"),
+    "vpn_members",
+)
+_TESTS_K25 = (
+    *("vm_names", "vm_size", "vm_repos", "golden_play", "golden_proxmox", "pool", "proxmox_vm_absent", "ratchets"),
+    *("deploy_report", "configure_tags"),
+)
+DELETED_K25 = (
+    "deploy.yml",
+    *(f"playbooks/{name}.yml" for name in _PLAYS_K25),
+    *(f"playbooks/tasks/{name}.yml" for name in _TASKS_K25),
+    *(f"roles/{name}/" for name in ("proxmox_vm", "proxmox_template")),
+    *(f"docs/reference/roles/{name}.md" for name in ("proxmox_vm", "proxmox_template")),
+    "filter_plugins/golden.py",
+    *(f"tests/molecule/{name}.yml" for name in ("prepare_pve", "pve_vm")),
+    *(f"tests/unit/test_{name}.py" for name in _TESTS_K25),
+)
+# The files that still name one, each deleted by the card that lands with K25 (build apart, land together): the card
+# takes its file out of this table as it deletes it.
+LEFT_FOR = {
+    "playbooks/init_check.yml": "K26",
+    "playbooks/vars/controller_writes.yml": "K26",
+    "tests/unit/test_controller_writes.py": "K26",
+    "tests/unit/test_vm_route.py": "K26",
+    "inventory/group_vars/all/defaults.yml": "K27",
+    "inventory/hosts.yml.example": "K27",
+    "lib/claude_vm/run/model.py": "K27",
+    "lib/claude_vm/run/recipes.py": "K27",
+    "tools/settings": "K27",
+    "tests/unit/test_attention_callback.py": "K27",
+    "tests/unit/test_hosts.py": "K27",
+    "tests/unit/test_run_view.py": "K27",
+    "tests/unit/test_settings.py": "K27",
+}
+
+
+def test_no_tracked_file_names_a_path_k25_deleted():
+    """Card K25: a file left naming a deleted play, task file, role, plugin or test points at nothing, but one the
+    cards landing with it delete."""
+    texts = _tracked_texts()
+    assert not set(texts) & {path for path in texts if path.startswith(DELETED_K25)}, "a deleted path is tracked again"
+    named = _names_a_deleted_path(texts, DELETED_K25)
+    assert {path: found for path, found in named.items() if path not in LEFT_FOR} == {}
+    assert sorted(set(LEFT_FOR) - set(texts)) == [], "a file the next card deleted is still left for it"
+
+
+@pytest.mark.parametrize(
+    ("text", "named"),
+    [
+        ("`just lint` checks deploy.yml", ["deploy.yml"]),
+        ("roles/proxmox_vm/tasks/present.yml", ["roles/proxmox_vm"]),
+        ("see docs/reference/roles/proxmox_template.md.", ["docs/reference/roles/proxmox_template.md"]),
+        # The role's name, a longer name, another folder's file and the play kept are no deleted path's.
+        ("the proxmox_vm role, its proxmox_vm_disk", []),
+        ("roles/proxmox_vm_extra/", []),
+        ("molecule/x/deploy.yml", []),
+        ("deploy.yml.example", []),
+        ("playbooks/configure.yml", []),
+    ],
+)
+def test_the_k25_scan_finds_a_deleted_path_only_where_it_is_named(text, named):
+    assert _names_a_deleted_path({"f": text}, DELETED_K25) == ({"f": named} if named else {})

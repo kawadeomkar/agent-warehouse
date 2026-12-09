@@ -2,17 +2,17 @@
 docs/architecture/engine/4-engine.md §16.4), against the fake Proxmox, the engine's token held to its table of
 privileges.
 
-The cases of tests/unit/test_golden_play.py carried: a new VM with none of its key gets one built, the build VM never
-left and never carrying the label, the golden holding nothing a clone would take as its own; a second VM of the key
-clones it; a VM that exists, or is too small, gets none; a base with a larger disk keeps it; a build of the key another
-run has under way leaves the VM on the base, one of another key is left alone, and one a run cut short is deleted,
-stopped first where it runs, as no other image is (card E18a); a template step or a write that fails, or a bake that
-fails, deletes what the build made and says so, never raising; a node with no room builds none; an image option
+The cases of 2.x's test_golden_play.py carried (gone with card K25): a new VM with none of its key gets one built, the
+build VM never left and never carrying the label, the golden holding nothing a clone would take as its own; a second VM
+of the key clones it; a VM that exists, or is too small, gets none; a base with a larger disk keeps it; a build of the
+key another run has under way leaves the VM on the base, one of another key is left alone, and one a run cut short is
+deleted, stopped first where it runs, as no other image is (card E18a); a template step or a write that fails, or a bake
+that fails, deletes what the build made and says so, never raising; a node with no room builds none; an image option
 holding a secret names the option alone; goldens past the collection age are deleted, never the base or a VM. And the
 card's own: a golden and a build VM with no record of this engine's, older than every limit, are left with nothing but
-GETs sent for them; the roads of pve/ownership.py a build takes.
-The bake itself, which reaches the build VM over SSH, is a stand-in here, as today's claude_vm_golden_image false skips
-it; tests/unit/test_aw_person_key.py runs it against a real sshd (card E18b).
+GETs sent for them; the roads of pve/ownership.py a build takes. The bake itself, which reaches the build VM over SSH,
+is a stand-in here, as today's claude_vm_golden_image false skips it; tests/unit/test_aw_person_key.py runs it against a
+real sshd (card E18b).
 """
 
 from __future__ import annotations
@@ -29,7 +29,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import yaml
 from aw_machine import filed, interfaces, machine, ssh_stand_in, target
 from harness import ENGINE_POOL, REPO, _pve, _pve_requests, engine_grant, engine_token, fake_fleet
 from pki import proxmox_pki
@@ -39,7 +38,7 @@ from test_aw_deploy import Run as ChainRun
 from claude_vm import proxmox
 from claude_vm.engine import configure, create, deploy, fleet, golden
 from claude_vm.engine import record as engine_record
-from claude_vm.fleet import overrides, paths
+from claude_vm.fleet import overrides, paths, registry
 from claude_vm.fleet.overrides import Value
 from claude_vm.guest import events, image, layer1, system, wiring
 from claude_vm.pve import ownership, pin, privileges
@@ -61,7 +60,6 @@ DIGEST = "d" * 64
 PREFIX = "agent-warehouse-golden-"
 BUILD_PREFIX = "agent-warehouse-build-"
 THIS_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF7GoldenTestKeyDoNotUse0000000000000000000 person@computer"
-ROLE = REPO / "roles" / "proxmox_template"
 
 
 @pytest.fixture(scope="module")
@@ -203,16 +201,13 @@ def _built(lab: Lab, monkeypatch) -> tuple[golden.Choice, golden.Built]:
     return choice, _build(lab, monkeypatch, choice)
 
 
-def test_the_ages_the_build_number_and_what_is_stripped_are_today_s_role_s() -> None:
-    held = yaml.safe_load((ROLE / "vars" / "main.yml").read_text())
-    assert golden.BUILD_NUMBER == held["proxmox_template_golden_build"]
-    assert golden.MAX_AGE == held["proxmox_template_golden_max_age"]
-    assert golden.COLLECT_AGE == held["proxmox_template_golden_collect_age"] == 2 * golden.MAX_AGE
-    assert golden.FRESH == held["proxmox_template_build_fresh"]
-    assert golden.STRIPPED == tuple(held["proxmox_template_golden_stripped"])
-    defaults = yaml.safe_load((ROLE / "defaults" / "main.yml").read_text())
-    assert {name: defaults[name] for name in golden.OPTIONS} == dict(golden.OPTIONS)
-    assert defaults[golden.SETTING] is False
+def test_the_ages_the_build_number_and_what_is_stripped_are_2x_s_and_the_options_the_rows_defaults() -> None:
+    # As 2.x's role held them (its vars/main.yml, gone with card K25): a golden used for a week and deleted at two.
+    assert golden.BUILD_NUMBER == 1
+    assert (golden.MAX_AGE, golden.COLLECT_AGE, golden.FRESH) == (604800, 2 * golden.MAX_AGE, 1800)
+    assert golden.STRIPPED == ("ciuser", "cipassword", "sshkeys", "nameserver", "searchdomain", "tags")
+    assert {name: registry.plain(registry.row(name).default) for name in golden.OPTIONS} == dict(golden.OPTIONS)
+    assert registry.row(golden.SETTING).default is False
 
 
 def test_a_new_vm_with_none_of_its_key_gets_a_golden_built_and_no_build_vm_is_left(lab, monkeypatch) -> None:

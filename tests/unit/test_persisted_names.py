@@ -7,9 +7,9 @@ twice under two names, a marker read where none was ever written. So each is lis
 change to one fails this test. It holds the names 3.0 leaves: where the new engine writes them (aw code's directory and
 what is in it, its sessions' mirror and manifest, the notes, the helpers), and where the roles and the files 3.0 still
 runs spell them. A 1.x or 2.x name goes out with the code that reads it, in the changes before 3.0.0 that remove that
-code: K24 took those of the 2.x code play and its session tasks. 2.0, which named the project agent-warehouse, moved the
-names with a migration: each by its new name, and the 1.x name still read beside it, while the code that reads it is
-there, so that neither half can go unseen.
+code: K24 took those of the 2.x code play and its session tasks, K25 those of the Proxmox roles. 2.0, which named the
+project agent-warehouse, moved the names with a migration: each by its new name, and the 1.x name still read beside it,
+while the code that reads it is there, so that neither half can go unseen.
 
 A name is held whole: a variable's value as YAML reads it, or the exact line that spells it. A substring would pass a
 new name that contains the old one (gh-login-v2 for gh-login), which strands as surely as any other rename.
@@ -54,29 +54,15 @@ VALUES = [
         "claude_vm_tailscale_tag_pattern",
         "(?i)(^|[;,])({{ claude_vm_tags_owned | map('regex_escape') | join('|') }})-tailscale([;,]|\\Z)",
     ),
-    (
-        "roles/proxmox_vm/vars/main.yml",
-        "proxmox_vm_tags_now",
-        "{{ proxmox_vm_tags_given | proxmox_tags_moved(proxmox_vm_sent_tags[0], proxmox_vm_tags_1x) }}",
-    ),
     ("inventory/group_vars/all/defaults.yml", "vm_default_name", "agent-warehouse-default"),
     # Its 1.x name, which a bare deploy or destroy refuses to miss (tasks/default_name_1x.yml, 2.x), and the default it
     # is refused beside.
     ("inventory/group_vars/all/defaults.yml", "claude_vm_default_name_1x", "claude-on-proxmox-default"),
     ("inventory/group_vars/all/defaults.yml", "claude_vm_default_name_2_0", "agent-warehouse-default"),
-    ("roles/proxmox_vm/vars/main.yml", "proxmox_vm_unfinished_tag", "{{ proxmox_vm_sent_tags[0] }}-unfinished"),
-    # The same tag as the role spells it when no inventory gives it one, and the record of a VM's Tailscale join made
-    # from it, as the inventory and each role spell it: the record that keeps the vault's auth key from a VM again.
-    ("roles/proxmox_vm/defaults/main.yml", "proxmox_vm_tags", ["agent-warehouse"]),
-    ("roles/proxmox_vm/defaults/main.yml", "proxmox_vm_tags_1x", ["claude-on-proxmox"]),
+    # The record of a VM's Tailscale join made from the tag, as the inventory and the role spell it: the record that
+    # keeps the vault's auth key from a VM again.
     ("inventory/group_vars/all/defaults.yml", "claude_vm_tailscale_tag", "{{ claude_vm_tag | lower }}-tailscale"),
-    ("roles/proxmox_vm/vars/main.yml", "proxmox_vm_tailscale_tag", "{{ proxmox_vm_sent_tags[0] }}-tailscale"),
     ("roles/tailscale/defaults/main.yml", "tailscale_joined_tag", "agent-warehouse-tailscale"),
-    # On the Proxmox host: where the template's image is built.
-    ("roles/proxmox_template/defaults/main.yml", "proxmox_template_image_dir", "/var/lib/vz/agent-warehouse"),
-    # And by its 1.x name, which the build moves it from (2.x), beside the default it moves to.
-    ("roles/proxmox_template/vars/main.yml", "proxmox_template_image_dir_1x", "/var/lib/vz/claude-on-proxmox"),
-    ("roles/proxmox_template/vars/main.yml", "proxmox_template_image_dir_default", "/var/lib/vz/agent-warehouse"),
     # On a VM: the roles' markers and drop-ins, by their names from 2.0 and through 1.x, which each role's names.yml
     # moves them from (the directory while it is the default) and ownership.yml reads until then (2.x).
     ("roles/tailscale/defaults/main.yml", "tailscale_marker_dir", "/var/lib/agent-warehouse"),
@@ -231,6 +217,13 @@ LINES = [
     ),
     # In Proxmox, beside the ownership tag: the mark of a VM whose Tailscale has held a login, <tag>-tailscale.
     ("lib/claude_vm/vpn/common.py", 'TAILSCALE: Final = "tailscale"'),
+    # In Proxmox: the mark of a VM whose provisioning did not finish, read under the tag or its 1.x name.
+    (
+        "lib/claude_vm/proxmox.py",
+        'rest in ("", "-unfinished") or (rest.startswith("-") and MARK_RE.fullmatch(rest[1:]))',
+    ),
+    # On the Proxmox host: where the engine keeps the image it builds a template from.
+    ("lib/claude_vm/engine/template.py", 'IMAGE_DIR = "/var/lib/vz/aw-images"'),
     # On the Proxmox host: the record of the template's build in its notes.
     ("lib/claude_vm/proxmox.py", 'TEMPLATE_RECORD = "Built by agent-warehouse:"'),
     ("lib/claude_vm/proxmox.py", 'TEMPLATE_RECORD_1X = "Built by claude-on-proxmox:"'),

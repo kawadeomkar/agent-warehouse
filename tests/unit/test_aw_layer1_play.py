@@ -131,8 +131,9 @@ def test_the_opening_tasks_are_the_guest_play_s_own_as_they_stand() -> None:
     # The check first, then the guest play's opening tasks, every key and value as configure.yml has them.
     assert SYSTEM["pre_tasks"][0]["name"] == CHECK
     assert SYSTEM["pre_tasks"][1:] == copied
-    # Every one of them before the check of a golden template's options, which is the engine's own to make.
-    assert names[names.index(LAST) + 1 :] == ["Check a VM cloned from a golden template against its own options"]
+    # Every one of them: the check of a golden template's options, which is the engine's own to make, went with the
+    # provision play that marked a VM cloned from one (K25).
+    assert names[names.index(LAST) + 1 :] == []
     assert all(task.get("tags") == ["always"] for task in SYSTEM["pre_tasks"])
 
 

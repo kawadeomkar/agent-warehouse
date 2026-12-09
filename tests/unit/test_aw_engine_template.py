@@ -1,28 +1,26 @@
 """The base template compared with its settings in plain code: lib/claude_vm/engine/template.py, which reads, and
 lib/claude_vm/pve/template.py, which judges what was read (card E11, §16.4 and §16.5).
 
-What a build makes is wanted(settings), today's role's proxmox_template_wanted as a function: the same fields, the
-role's own defaults for the options no row of the settings table names, held equal to its files here, and BUILD
-beside it. compare reads the template through the API with the engine's token and says what it found, by the judgement
-status calls too (card G16): given what status's own reads give, with the record's fields as pve/record.py's plain
-parse gives them, it says what compare says, a template's record that names no UUID and a copy of another's refused
-among them, and it imports nothing of the engine and not the client.
+What a build makes is wanted(settings), 2.x's role's proxmox_template_wanted as a function: the same fields, the build's
+options' rows and their defaults, held equal here, and BUILD beside it. compare reads the template through the API with
+the engine's token and says what it found, by the judgement status calls too (card G16): given what status's own reads
+give, with the record's fields as pve/record.py's plain parse gives them, it says what compare says, a template's record
+that names no UUID and a copy of another's refused among them, and it imports nothing of the engine and not the client.
 
 Against the fake Proxmox (tests/molecule/fake_pve_api.py), the engine's token held to its table of privileges, with
 VM.Audit on /vms as init grants it under proxmox_audit_scope: node, or without it, under pool: each outcome; the fake's
 own template, with this engine's record, is as this version builds it (tests/unit/test_filters.py's case on the fake's
 template, carried); each difference is said with what it has and what is wanted, and the image's digest is never
 compared; under proxmox_template_rebuild: false a difference is said with the deploy --only template line, and the
-template is cloned from as it is, as today. Each refusal of the role's scenario
-(roles/proxmox_template/molecule/default/side_effect.yml) that a comparison makes: an ID another node holds, an ID
-that holds a VM a build never finished, a finished template of another name, a template with no record of the build;
-and the engine's own beside them: a container, a guest outside the pool, a record of another kind, one that cannot be
-read, a copy of another VM's, and a template's record that names no UUID, which only a VM's first form may (a person's
-template with such a block pasted into its notes, and the record a build would write before it knew the template's
-UUID, which it cannot make). Each leaves the template as it was. The scenario's other refusals - a custom image with no
-checksum, an image of another family, a template a linked clone uses - are the build's (card E12).
-Under pool an ID outside the pool reads unseen, never missing. A template of the person's own, which
-proxmox_template_custom names, is only read and held to what a clone needs.
+template is cloned from as it is, as today. Each refusal of 2.x's role's scenario (its side_effect.yml) that a
+comparison makes: an ID another node holds, an ID that holds a VM a build never finished, a finished template of another
+name, a template with no record of the build; and the engine's own beside them: a container, a guest outside the pool, a
+record of another kind, one that cannot be read, a copy of another VM's, and a template's record that names no UUID,
+which only a VM's first form may (a person's template with such a block pasted into its notes, and the record a build
+would write before it knew the template's UUID, which it cannot make). Each leaves the template as it was. The
+scenario's other refusals - a custom image with no checksum, an image of another family, a template a linked clone uses
+- are the build's (card E12). Under pool an ID outside the pool reads unseen, never missing. A template of the person's
+own, which proxmox_template_custom names, is only read and held to what a clone needs.
 
 The invariant with a test of its own: compare sends nothing but GETs.
 
@@ -31,18 +29,18 @@ reached as root through the stand-in ssh: its qm, virt-customize and virt-cat th
 reading qm's state as the API would give it, its dpkg-query and apt-get the test's, its curl, sha256sum and coreutils
 the system's (on macOS, GNU's mv -T and stat --format stand-ins of the test's); the image served by
 tests/molecule/fake_downloads.py over HTTP for the host's curl, and its checksum list and its signature, by a key of the
-test's, by another over TLS for this computer. The first build runs today's steps in their order, as the role's scenario
-(roles/proxmox_template/molecule/default/verify.yml) holds them, and records the image file and the template in
-host.yml's made; a second run reads and changes nothing; a list that does not verify, or names no image, fetches nothing
-on the host; an image whose digest differs is removed and both digests said; each command is pve/commands.py's, nothing
-on its standard input, under the host's template section, with no ciupgrade; only the image tool's packages this run
-installed are recorded, one held is there, and one half configured or unread stops the build; a link at the download's
-name, the copy's or the image's is never written through, and an image directory another account could write in stops
-the build; a difference is rebuilt at the same ID, and kept under proxmox_template_rebuild: false; a template a linked
-clone uses is said with the way on; a template with no record of the build, a guest outside the pool and a template that
-changed after it was judged - out of the pool, its record stripped, renamed, another guest - are never removed; an image
-outside the Debian family, a custom image with no checksum of its own and a template of the person's own build nothing;
-and every value a command takes is held to its form.
+test's, by another over TLS for this computer. The first build runs 2.x's steps in their order, as its role's scenario
+(its verify.yml) held them, and records the image file and the template in host.yml's made; a second run reads and
+changes nothing; a list that does not verify, or names no image, fetches nothing on the host; an image whose digest
+differs is removed and both digests said; each command is pve/commands.py's, nothing on its standard input, under the
+host's template section, with no ciupgrade; only the image tool's packages this run installed are recorded, one held is
+there, and one half configured or unread stops the build; a link at the download's name, the copy's or the image's is
+never written through, and an image directory another account could write in stops the build; a difference is rebuilt at
+the same ID, and kept under proxmox_template_rebuild: false; a template a linked clone uses is said with the way on; a
+template with no record of the build, a guest outside the pool and a template that changed after it was judged - out of
+the pool, its record stripped, renamed, another guest - are never removed; an image outside the Debian family, a custom
+image with no checksum of its own and a template of the person's own build nothing; and every value a command takes is
+held to its form.
 
 ensure is deploy's template stage (card E13), and `aw deploy --only template` reaches it through G3's handler, against
 a whole fleet folder and the fake, standard input /dev/null and a refusing ssh first on PATH. The invariants with tests
@@ -62,6 +60,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import hashlib
+import inspect
 import os
 import shutil
 import subprocess
@@ -71,7 +70,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import yaml
 from aw_kit import imports_of, run_aw
 from aw_machine import SYSTEM_PATH, Machine, filed, machine, ssh_stand_in, target
 from fleet_fixture import HOST, STORAGE, Template, pinned, refusing_ssh, whole_fleet, with_port
@@ -95,7 +93,7 @@ from signing import Signer
 from claude_vm import proxmox
 from claude_vm.engine import template
 from claude_vm.engine.record import Record
-from claude_vm.fleet import hosts, overrides, paths
+from claude_vm.fleet import hosts, overrides, paths, registry
 from claude_vm.pve import commands, pin
 from claude_vm.pve import record as block
 from claude_vm.pve import template as judging
@@ -125,55 +123,55 @@ def _settings(**changes: object) -> dict[str, object]:
     """Every row's value for a run against the host lab, as fleet/overrides.py resolves them in this test's own home
     (the settings' defaults: proxmox_template_vmid 9000, proxmox_node pve and the rest), with changes over them: the
     host's settings this file's fleet is read with, the route to its VMs pinned direct first, as every fleet a test
-    makes pins it (fleet_fixture.pinned)."""
+    makes pins it (fleet_fixture.pinned). A default worked out from rows the changes give is worked out again from them,
+    as the overrides work it out from a value given."""
     pinned("lab")
     resolved = overrides.resolve(paths.home(REPO), "lab")
-    return {**{name: found.value for name, found in resolved.items()}, **changes}
+    settings = {**{name: found.value for name, found in resolved.items()}, **changes}
+    for row in registry.rows():
+        given = inspect.signature(row.default).parameters if callable(row.default) else {}
+        if row.name not in changes and given and set(given) & set(changes) and set(given) <= set(settings):
+            settings[row.name] = row.default(**{name: settings[name] for name in given})
+    return settings
 
 
-def _role(role: str, part: str) -> dict:
-    return yaml.safe_load((REPO / "roles" / role / part / "main.yml").read_text())
+def _default(name: str) -> object:
+    return registry.plain(registry.row(name).default)
 
 
 # --------------------------------------------------------------------------------- what a build makes ----
 
 
-def test_wanted_has_today_s_fields_and_is_the_role_s_under_its_defaults(home) -> None:
-    defaults, variables = _role("proxmox_template", "defaults"), _role("proxmox_template", "vars")
-    assert tuple(variables["proxmox_template_wanted"]) == proxmox.TEMPLATE_FIELDS
-    made = template.wanted(_settings())
+def test_wanted_has_today_s_fields_and_is_the_rows_under_their_defaults(home) -> None:
+    settings = _settings()
+    made = template.wanted(settings)
     assert tuple(made) == proxmox.TEMPLATE_FIELDS
     assert made == {
-        "cpu": defaults["proxmox_template_cpu_type"],
-        "ostype": defaults["proxmox_template_ostype"],
-        "bridge": defaults["proxmox_template_bridge"],
-        "storage": defaults["proxmox_template_storage"],
-        "scsihw": variables["proxmox_template_scsihw"],
+        "cpu": _default("proxmox_template_cpu_type"),
+        "ostype": _default("proxmox_template_ostype"),
+        "bridge": settings["proxmox_bridge"],
+        "storage": settings["proxmox_storage"],
+        "scsihw": "virtio-scsi-pci",
         "agent": "1",
-        "serial0": variables["proxmox_template_serial0"],
-        "vga": variables["proxmox_template_vga"],
+        "serial0": "socket",
+        "vga": "serial0",
         "build": str(template.BUILD),
-        "image": defaults["proxmox_template_image_url"],
-        "packages": ",".join(defaults["proxmox_template_customize_packages"]),
+        "image": _default("proxmox_template_image_url"),
+        "packages": ",".join(_default("proxmox_template_customize_packages")),
     }
 
 
-def test_the_options_no_row_names_are_the_roles_own_defaults_and_wired_as_today() -> None:
-    variables = _role("proxmox_template", "vars")
+def test_the_build_s_options_are_rows_and_their_defaults_the_rows_own() -> None:
     for name, value in template.OPTIONS.items():
-        role = "proxmox_vm" if name == "proxmox_vm_disk" else "proxmox_template"
-        given = _role(role, "defaults")[name]
-        assert (tuple(given) if isinstance(given, list) else given) == value, name
-    assert (judging.SCSIHW, judging.SERIAL0, judging.VGA) == (
-        variables["proxmox_template_scsihw"],
-        variables["proxmox_template_serial0"],
-        variables["proxmox_template_vga"],
-    )
-    # The template's bridge and storage are the rows' unless given, as today's inventory wires them.
-    wiring = yaml.safe_load((REPO / "inventory" / "group_vars" / "all" / "defaults.yml").read_text())
+        assert _default(name) == registry.plain(value), name
+    # The template's bridge and storage are the shared rows' at the time of use, unless their own rows name others: an
+    # empty default, never one worked out once, which init's settling of the shared row would leave behind.
     for option, row in judging.FROM_ROWS.items():
-        assert wiring[option] == "{{ " + row + " }}"
+        assert registry.row(option).default == ""
+        assert judging.option({row: "vmbr7", option: ""}, option) == judging.option({row: "vmbr7"}, option) == "vmbr7"
+        assert judging.option({row: "vmbr7", option: "vmbr9"}, option) == "vmbr9"
     assert set(template.OPTIONS) & set(judging.FROM_ROWS) == set()
+    assert template.UBUNTU_LIST.pattern == registry.UBUNTU_LIST
 
 
 def test_wanted_reads_the_rows_and_a_role_s_option_where_the_settings_give_one(home) -> None:

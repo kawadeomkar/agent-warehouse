@@ -143,7 +143,7 @@ def on(host: Any) -> bool:
 
 
 def option(host: Any, name: str) -> object:
-    """A golden's option no row names: the run's settings' value where they hold one, else the role's default."""
+    """A golden's option: the run's settings' value where they hold one, else its row's default."""
     found = host.values.get(name)
     return OPTIONS[name] if found is None else found.value
 

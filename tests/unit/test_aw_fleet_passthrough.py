@@ -80,30 +80,14 @@ LEFT = (
     "proxmox_validate_certs",
     "tailscale_oauth_client_id",
 )
-# The five options those five fed today, left out by name with that reason: today's tool writes the first three as the
-# settings that feed them, and the last two by their own names.
-LEFT_WITH_THEM = (
-    "proxmox_vm_api_port",
-    "proxmox_vm_api_user",
-    "proxmox_vm_api_token_id",
-    "proxmox_vm_validate_certs",
-    "tailscale_oauth_client_id",
-)
+# The one option those five fed that a role still has, left out by name with that reason: the proxmox_vm role's four
+# went with it (K25).
+LEFT_WITH_THEM = ("tailscale_oauth_client_id",)
 # The options another part of the engine holds, which today's tool writes by their own names, left out by name with why:
-# the host's address and its certificate's anchor (host.yml, and the anchor beside it), the client's bound on a call,
-# the ownership tags (the pool and the record), the one naming vpn in the VPN's messages, the template a run chooses,
-# the golden's build VM a role sets for itself, a folder of this computer's, each machine's own repositories and
-# Tailscale login (its record), the three lines naming a machine's host and the two routes to it (the run's).
+# the one naming vpn in the VPN's messages, each machine's own repositories and Tailscale login (its record), the three
+# lines naming a machine's host and the two routes to it (the run's). The Proxmox roles' went with them (K25).
 HELD_ELSEWHERE = (
-    "proxmox_vm_api_host",
-    "proxmox_vm_ca_path",
-    "proxmox_vm_api_timeout",
-    "proxmox_vm_tags",
-    "proxmox_vm_tags_1x",
     "tailscale_off_setting",
-    "proxmox_vm_template_name",
-    "proxmox_template_build_vm",
-    "proxmox_template_known_hosts_dir",
     "github_projects_vm_repos",
     "tailscale_joined_tag",
     "claude_code_host_flag",
@@ -120,16 +104,16 @@ SET_BY_THE_PLAYS_K24_DELETED = (
     "github_projects_login_ask",
     "github_projects_login_interactive",
     "github_projects_login_role_follows",
-    "proxmox_vm_state",
     "tailscale_login_ask",
     "tailscale_login_interactive",
     "tailscale_release_other_vms",
 )
 # Today's settable names the engine does not take: the ten with no row, the one of the four options today's tool
 # writes by its own name, the options another part of the engine holds, and those the gone plays set.
-NOT_TAKEN = (*OLDER, OLDER_VPN, *LEFT, "proxmox_vm_validate_certs", *HELD_ELSEWHERE, *SET_BY_THE_PLAYS_K24_DELETED)
-# An option today's tool writes by its own name that a row of another name takes, with today's behaviour (D4).
-TAKEN_AS = {"proxmox_vm_allow_untagged_delete": "destroy_allow_unrecorded"}
+NOT_TAKEN = (*OLDER, OLDER_VPN, *LEFT, *HELD_ELSEWHERE, *SET_BY_THE_PLAYS_K24_DELETED)
+# An option today's tool writes by its own name that a row of another name takes, with today's behaviour (D4): the one
+# there was, proxmox_vm_allow_untagged_delete, went with its role (K25).
+TAKEN_AS: dict[str, str] = {}
 # Today's refused names that are rows: one that may hold a secret, never given for one run and refused a value by the
 # settings verb (D10); and the two whose default is the machine's name, refused today since one setting would give every
 # VM the same, which the table makes each machine's own (scope machine, D4).
@@ -186,8 +170,8 @@ def test_every_option_of_the_roles_is_a_row_s_passed_through_or_refused_and_none
     # What options() lists is every option no row names, each passed or refused, and nothing else.
     listed = {each.name for each in passthrough.options()}
     assert set(passed) <= listed <= set(names) and not listed & rows
-    # 203 options today: 71 passed through, the rest a row's or refused.
-    assert (len(names), len(passed)) == (203, 71)
+    # 126 options today: 44 passed through, the rest a row's or refused.
+    assert (len(names), len(passed)) == (126, 44)
 
 
 def test_an_option_passed_through_carries_its_role_s_spec() -> None:
@@ -220,8 +204,6 @@ def test_an_option_passed_through_carries_its_role_s_spec() -> None:
         "list",
         "str",
     )
-    assert passthrough.option("proxmox_template_build_vm").entry_point == "golden_template"
-    assert passthrough.option("proxmox_template_golden_cores").entry_point == "golden_read"
 
 
 def test_an_option_is_read_by_a_row_of_its_spec_s_type_the_fleet_s_for_the_whole_fleet() -> None:
@@ -238,13 +220,13 @@ def test_an_option_is_read_by_a_row_of_its_spec_s_type_the_fleet_s_for_the_whole
         assert row.type == ("text" if each.name in TEXT else passthrough.ROW_TYPES[each.type]), each.name
         assert not (row.secret or row.agent or row.values or row.form or row.least is not None)
     # The two of several lines by what they are, each passed through as a text, a string of its spec with no choices.
-    assert sorted(TEXT) == ["claude_code_global_instructions", "proxmox_template_image_key"]
+    assert sorted(TEXT) == ["claude_code_global_instructions"]
     for name in TEXT:
         assert _passed()[name].type == "str" and not _passed()[name].choices, name
         assert passthrough.row(name).type == "text" and "text" in registry.TYPES
     # A path is one on the machine the role runs on: a string, never this computer's path.
     assert passthrough.row("tailscale_marker_dir").type == "str"
-    for name in ("tailscale_enabled", "proxmox_vm_cores", "vm_cores", "tailscale_auth_key", TYPED):
+    for name in ("tailscale_enabled", "common_user", "vm_cores", "tailscale_auth_key", TYPED):
         with pytest.raises(KeyError):
             passthrough.row(name)
 
@@ -281,7 +263,7 @@ def test_an_option_a_row_s_setting_reaches_is_set_through_that_row_alone() -> No
     for name, row in through.items():
         assert passthrough.refusal(name) == THROUGH.format(row=row), name
         assert name not in _passed()
-    assert passthrough.refusal("proxmox_vm_cores") == THROUGH.format(row="vm_cores")
+    assert passthrough.refusal("common_user") == THROUGH.format(row="vm_user")
     assert passthrough.refusal("claude_code_login_redirect") == THROUGH.format(row="login_desktop")
     assert passthrough.refusal("github_projects_username") == THROUGH.format(row="github_username")
 
@@ -290,7 +272,7 @@ def test_a_secret_is_never_passed_through_whatever_reaches_it() -> None:
     specs = wiring.specs()
     rows = _row_names()
     marked = {name for role in ROLES for name, spec in specs[role].items() if spec.get("no_log")}
-    assert len(marked) == 10
+    assert len(marked) == 8
     for name in marked - rows:
         assert passthrough.refusal(name) == SECRET, name
     # The one row among them is the table's one secret, which a run is never given.
@@ -305,14 +287,12 @@ def test_the_options_left_out_by_name_are_each_a_role_s_option_refused_for_its_r
     specs = wiring.specs()
     every = {name for role in ROLES for name in specs[role]}
     assert set(LEFT_OUT) == {*LEFT_WITH_THEM, OLDER_VPN, "tailscale_wanted", *TAKEN_AS, *HELD_ELSEWHERE}
-    assert len(HELD_ELSEWHERE) == len(set(HELD_ELSEWHERE)) == 16
+    assert len(HELD_ELSEWHERE) == len(set(HELD_ELSEWHERE)) == 8
     for name, why in LEFT_OUT.items():
         assert name in every and name not in _row_names(), name
         assert passthrough.refusal(name) == why == passthrough.option(name).refused
     for name, row in TAKEN_AS.items():
         assert LEFT_OUT[name] == THROUGH.format(row=row) and registry.row(row).type == "bool"
-    assert "host.yml" in LEFT_OUT["proxmox_vm_api_port"] and "always checked" in LEFT_OUT["proxmox_vm_validate_certs"]
-    assert "host.yml" in LEFT_OUT["proxmox_vm_api_host"] and "anchor" in LEFT_OUT["proxmox_vm_ca_path"]
     assert {name for name, why in LEFT_OUT.items() if why == HOST_FLAG} == {
         "claude_code_host_flag",
         "github_projects_host_flag",
@@ -322,8 +302,6 @@ def test_the_options_left_out_by_name_are_each_a_role_s_option_refused_for_its_r
         "claude_code_ssh_via",
         "github_projects_ssh_via",
     }
-    for name in ("proxmox_vm_tags", "proxmox_vm_tags_1x"):
-        assert "its pool and its record" in LEFT_OUT[name], name
     for name in ("github_projects_vm_repos", "tailscale_joined_tag"):
         assert LEFT_OUT[name].startswith("is each machine's own: its record keeps"), name
 
@@ -331,12 +309,12 @@ def test_the_options_left_out_by_name_are_each_a_role_s_option_refused_for_its_r
 def test_a_machine_s_own_a_run_s_own_and_one_of_any_value_are_refused() -> None:
     specs = wiring.specs()
     every = {name for role in ROLES for name in specs[role]}
-    assert len(BY_A_RUN) == 22 and BY_A_RUN <= every
+    assert len(BY_A_RUN) == 11 and BY_A_RUN <= every
     for name in BY_A_RUN:
         assert passthrough.refusal(name) == SET_BY_A_RUN, name
     per_machine = sorted(name for name in every if passthrough.refusal(name) == PER_MACHINE)
-    assert per_machine == ["common_hostname", "proxmox_vm_name"]
-    assert sorted(name for name in every if passthrough.refusal(name) == ANY_VALUE) == ["proxmox_vm_id"]
+    assert per_machine == ["common_hostname"]
+    assert sorted(name for name in every if passthrough.refusal(name) == ANY_VALUE) == []
 
 
 # An action by any name ansible-core resolves to it: bare, ansible.builtin., ansible.legacy. or a collection's.
@@ -645,18 +623,12 @@ def _set_here(scan: _Scan) -> dict[str, list[str]]:
     return found
 
 
-def _group(group: str) -> list[object]:
-    """The actions of a module_defaults' group/<namespace>.<collection>.<group>, from its collection's meta/runtime.yml
-    in the collections' path every sanctioned run exports (tools/env-run)."""
-    found = os.environ.get("ANSIBLE_COLLECTIONS_PATH")
-    if not found:
-        pytest.fail("ANSIBLE_COLLECTIONS_PATH is not set: run the suite through tools/env-run, as just test does")
-    namespace, collection, name = group.removeprefix("group/").split(".")
-    for folder in found.split(os.pathsep):
-        runtime = Path(folder) / "ansible_collections" / namespace / collection / "meta" / "runtime.yml"
-        if runtime.is_file():
-            return list((yaml.safe_load(runtime.read_text()).get("action_groups") or {})[name])
-    pytest.fail(f"no folder of ANSIBLE_COLLECTIONS_PATH holds {namespace}.{collection}")
+# The two plays K26 deletes include what K25 deleted (init_check.yml the template role's drift, ssh_config.yml the task
+# file that read the names given): the scan cannot follow either until they go.
+UNREAD_UNTIL_K26 = {
+    "an include the scan does not follow": {"playbooks/init_check.yml", "playbooks/ssh_config.yml"},
+    "a role the scan does not read": {"playbooks/init_check.yml"},
+}
 
 
 def test_no_option_passed_through_is_one_defaults_yml_a_role_or_a_play_sets() -> None:
@@ -665,18 +637,14 @@ def test_no_option_passed_through_is_one_defaults_yml_a_role_or_a_play_sets() ->
     # or the play's own vars for the whole run. Each such option is a row's, refused, or left out by name with why.
     found = _set_in_the_tree()
     assert _set_here(found) == {}, f"passed through, yet set by the project, a role or a play: {_set_here(found)}"
-    # No road whose names the scan cannot read, no include it does not follow, no role's dependencies, and a
-    # module_defaults gives arguments to the Proxmox modules' group alone, whose actions are each a module of its own,
-    # no set_fact among them and no other group's.
-    assert found.unread == {}, found.unread
-    assert set(found.groups) == {"group/community.proxmox.proxmox"}, found.groups
-    actions = _group("group/community.proxmox.proxmox")
-    assert actions and all(type(action) is str and not _is(action, "set_fact") for action in actions), actions
+    # No road whose names the scan cannot read, no include it does not follow but K26's, no role's dependencies, and no
+    # module_defaults gives arguments to a group: the Proxmox modules' was the one, and went with K25.
+    assert found.unread == UNREAD_UNTIL_K26, found.unread
+    assert found.groups == {}, found.groups
     # The scan reads what it is meant to: a line of defaults.yml, a mapping there, a role's set_fact, a task's vars, a
     # register, a role's vars/main.yml, the system play's own vars and register, a play's vars_files.
     assert "inventory/group_vars/all/defaults.yml" in found.names["proxmox_vm_api_host"]
     assert "inventory/group_vars/all/defaults.yml" in found.names["tailscale_off_setting"]
-    assert "roles/proxmox_template/tasks/golden_build.yml" in found.names["proxmox_template_build_vm"]
     assert "roles/claude_code/tasks/remote_control.yml" in found.names["claude_code_unit_retired"]
     assert "roles/common/tasks/sudo.yml" in found.names["common_user_password_salt"]
     assert "roles/common/vars/main.yml" in found.names["common_ssh_path"]
@@ -959,7 +927,7 @@ def test_an_include_the_walk_reads_is_followed_and_what_it_sets_is_found(tmp_pat
         ],
     )
     _planted(tmp_path, PLAY, [{"hosts": "all", "tasks": [{"ansible.builtin.import_tasks": "tasks/shared.yml"}]}])
-    _planted(tmp_path, "deploy.yml", [{"ansible.builtin.import_playbook": PLAY}])
+    _planted(tmp_path, "site.yml", [{"ansible.builtin.import_playbook": PLAY}])
     scan = _set_in_the_tree(tmp_path)
     assert scan.unread == {}
     assert _set_here(scan) == {SET: ["roles/common/tasks/more.yml"]}
@@ -1040,7 +1008,7 @@ def test_typed_text_its_spec_does_not_take_is_refused_with_no_value_said(name: s
 
 
 # The vendored key a cloud image's list of digests is signed by, and a CLAUDE.md of two lines: text of several lines.
-KEY_FILE = REPO / "roles" / "proxmox_template" / "files" / "ubuntu-cloudimage.asc"
+KEY_FILE = REPO / "lib" / "claude_vm" / "vendors" / "ubuntu-cloudimage.asc"
 INSTRUCTIONS = "# Every project\nWrite British English, and say what a change is for.\n"
 
 
@@ -1119,7 +1087,7 @@ def test_a_text_is_never_typed_and_its_refusal_names_the_file_it_is_written_in(h
 
 
 def test_an_option_refused_is_refused_typed_for_its_reason() -> None:
-    for name in ("tailscale_enabled", "proxmox_vm_state", "common_hostname", "tailscale_auth_key"):
+    for name in ("tailscale_enabled", "tailscale_login_ask", "common_hostname", "tailscale_auth_key"):
         option = passthrough.option(name)
         with pytest.raises(Refused) as refused:
             passthrough.typed(option, TYPED)
@@ -1182,18 +1150,12 @@ def test_set_and_unset_write_an_option_at_the_top_of_the_fleet_s_file(home) -> N
     [
         "tailscale_auth_key",
         "tailscale_oauth_client_id",
-        "proxmox_vm_cores",
+        "common_user",
         "github_projects_username",
         "common_hostname",
-        "proxmox_vm_state",
-        "proxmox_vm_id",
-        "proxmox_vm_validate_certs",
-        "proxmox_vm_api_port",
+        "tailscale_login_ask",
         "tailscale_enabled",
         "tailscale_wanted",
-        "proxmox_vm_allow_untagged_delete",
-        "proxmox_vm_template_name",
-        "proxmox_template_build_vm",
         "github_projects_host_flag",
         "github_projects_vm_repos",
     ],

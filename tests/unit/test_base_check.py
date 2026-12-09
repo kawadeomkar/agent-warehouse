@@ -198,10 +198,3 @@ def test_a_template_with_this_project_s_record_is_recorded_and_one_without_is_no
     assert proxmox.template_recorded({"description": "Built by claude-on-proxmox: build=1"})
     assert not proxmox.template_recorded({"description": "my own template"})
     assert not proxmox.template_recorded({})
-
-
-def test_the_default_image_is_named_the_same_in_the_role_s_two_files():
-    defaults = yaml.safe_load((REPO / "roles" / "proxmox_template" / "defaults" / "main.yml").read_text())
-    internals = yaml.safe_load((REPO / "roles" / "proxmox_template" / "vars" / "main.yml").read_text())
-    assert defaults["proxmox_template_image_url"] == internals["proxmox_template_image_url_default"]
-    assert defaults["proxmox_template_image_checksum"] == internals["proxmox_template_image_checksum_default"]

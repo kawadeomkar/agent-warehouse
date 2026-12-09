@@ -6,9 +6,7 @@ record as the text of its notes, and the one rule of what is the fleet's, with t
 imports `vendors/` for its one HTTPS transport,
 `schema/`, `secret.py` and, of today's modules, what `REUSED` names: `trust` for the anchor's context, `proxmox` for
 its parsers as they stand, `checks` for the names Proxmox gives, and `text`. It imports nothing of `engine/`, `cli/` or
-`control/`, and no pydantic. It is Proxmox's own folder in `tests/unit/test_ratchets.py`'s `PROXMOX_OWN`, beside
-`lib/claude_vm/proxmox.py`: it may name the API's paths and a VM's ID, which a file outside it may not name more often
-than it does today.
+`control/`, and no pydantic. It is the one folder that reads the API, beside `lib/claude_vm/proxmox.py`'s parsers.
 
 **The pinned connection: `pin.py`.** The token goes only on a connection whose certificate verified against what the
 host keeps, before a byte of the request is written. A host keeps one of two things, which `init` works out and keeps.
@@ -193,8 +191,8 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   that came first. The new VM is proved by reading its own configuration once its task has ended, never by an ID a call
   returned. The engine's own clone joins the pool only when its task ends, so until then a write to it is `Denied`.
 - **A task followed to its end.** `follow(task, deadline, stop)` polls the task's status in one loop, its pauses
-  growing to a second, within a deadline of its kind (`DEADLINES`: today's waits, 600 s for what `roles/proxmox_vm`
-  follows, 300 for a conversion, 120 for a resize) or the one given, and never longer: each poll is held to what is left
+  growing to a second, within a deadline of its kind (`DEADLINES`: today's waits, 600 s for what the 2.x `proxmox_vm` role
+  followed, 300 for a conversion, 120 for a resize) or the one given, and never longer: each poll is held to what is left
   of it. A task that ended `OK` is a success, and so is one that ended `WARNINGS: <n>`, as Proxmox counts it and today's
   `community.proxmox` takes it: its worker logged a warning and went on (a person's template with `iothread` on another
   controller logs one at its start). Its status then holds how many (`warnings`) and the last lines of its log

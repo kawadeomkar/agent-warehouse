@@ -148,7 +148,7 @@ def test_tailscale_is_off_unless_chosen_wherever_the_default_is_said():
         if "tailscale_enabled" in spec["options"]
     ]
     assert said and set(said) == {False}
-    for path in [REPO / "deploy.yml", *(REPO / "playbooks").rglob("*.yml")]:
+    for path in (REPO / "playbooks").rglob("*.yml"):
         assert "tailscale_enabled | default(true)" not in path.read_text(), path
 
 
@@ -158,7 +158,7 @@ def test_the_tailscale_role_reads_what_the_vpn_setting_decided_never_tailscale_e
         assert "tailscale_enabled" not in path.read_text(), path
     # A playbook reads the role's input, or tailscale_enabled only as its fallback where no inventory defaults are
     # loaded (the harnesses), as the role's own default does.
-    for path in [REPO / "deploy.yml", *(REPO / "playbooks").rglob("*.yml"), *(REPO / "playbooks").rglob("*.j2")]:
+    for path in [*(REPO / "playbooks").rglob("*.yml"), *(REPO / "playbooks").rglob("*.j2")]:
         if path.name.startswith("init_"):
             continue  # just init reads and writes local.yml's tailscale_enabled itself
         for number, line in enumerate(path.read_text().splitlines(), 1):

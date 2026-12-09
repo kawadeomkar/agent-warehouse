@@ -353,7 +353,7 @@ pytest over `tests/unit/`, file by file:
   every VM still in a play at its running step, a stage's row naming the VMs a fact names, a raise on this
   machine naming the VMs it repeats, an answer said as one, a step from the task it starts at and by its task
   file, a run of one stage's VM in its header and its steps' whole names - and the stage table against
-  `deploy.yml`'s imports and `--only`'s playbooks. Then the callback for real: a stand-in
+  `--only`'s playbooks. Then the callback for real: a stand-in
   deploy, its playbooks named as the real ones, at a pseudo-terminal of the test's own, read back through
   `vt.py` (which counts a frame's wrapped lines, the titles and the bells): the region drawn and
   nothing of it left, with Enter pressed mid-run, the plan and a long report whole, a fact a VM forged unused,
@@ -494,18 +494,6 @@ pytest over `tests/unit/`, file by file:
   never through a link; the changes not committed, unstaged, the VM's own keeping its tree, a run stopped part way
   finished by the next; and the apply's fixed git verbs. `test_aw_repo_sync.py` runs aw code's reads and writes,
   `--session` through the sync, and `test_aw_guards.py` holds that no run carries the developer's repository.
-- **A VM's own repositories** (`test_vm_repos.py`): `just deploy alpha --repos a,b` as JSON, refused where nothing is
-  provisioned and held to repository names by just and by `tools/check repos`; the notes read and written with every
-  other line kept; against the fake, a VM created with a list, the same list again changing nothing, a union, a VM with
-  no list refused, a repair keeping one, and both publishers carrying it. `test_github_auth.py` holds what the role then
-  clones.
-- **A VM's size** (`test_vm_size.py`): `just deploy alpha --cores 8 --memory 16G --disk 64G` as JSON, refused where nothing is
-  created; against the fake, a VM created with the size and tagged sized, the same size again changing nothing,
-  another refused for a VM that exists, a repair keeping a sized VM's size and, given a part, the rest of it, a VM
-  whose run stopped at the resize finished by the next with its size or the settings', the settings' minimum memory
-  under a larger size, a size larger than the node refused before anything is created once the token may read the node;
-  no drift for a sized VM; `tools/check size` holding the size again; the capacity section's figures and lines, a
-  node's containers among what it holds, and `just status` reading the node.
 - **The run lock** (`test_run_lock.py`): a second run that changes something refused, naming the holder; one that
   reads, or `--check`, not; a record whose process is gone, or was another, taken over, by one of the runs that
   start together alone, and an empty one, being written, never; a lock taken under one time zone held under another; a recipe inside the holder's takes none, and a child that outlives it holds nothing;
@@ -631,16 +619,13 @@ pytest over `tests/unit/`, file by file:
 - **Patterns and units**: `test_anchors.py` (every pattern that holds a value to a shape - in a `match`, `search` or
   `regex` test, in Python, or in a `*_pattern` variable - ends at `\Z`, never a `$` a trailing newline gets past, a `$`
   last in a closing group included; the values a VM or a setting supplies refuse one; and no Jinja string literal of
-  a file Ansible reads, `deploy.yml` among them, holds a backslash written once but `\n`, `\t` or a quote's where
+  a file Ansible reads holds a backslash written once but `\n`, `\t` or a quote's where
   Ansible decodes it - a conditional's, `break_when`'s and `debug`'s `var` among them, a `{% %}` block's or a template
   file's, never one inside `{{ }}`, whose backslashes Ansible's lexer escapes first - the rule held to Ansible's own
   templar), `test_remote_control_unit.py` (Remote Control's two units, rendered by Ansible's template
   module beside the ones 2.5 shipped, kept verbatim in `tests/unit/units/`, byte for byte alike for a VM's values,
   since a unit that changed is restarted; a value systemd would split or expand quoted as systemd reads it).
-- **Smaller ones**: `test_configure_tags.py` (`--tags claude_code` still runs discovery and the alias
-  play), `test_deploy_report.py` (deploy's opening message, rendered by its own tasks, naming only the
-  sign-ins that open a page and the VMs as a list), `test_proxmox_vm_absent.py` (deleting a VM
-  touches no known_hosts file), `test_host_keys.py` (every connection to a VM holds its key under its identity, on a
+- **Smaller ones**: `test_host_keys.py` (every connection to a VM holds its key under its identity, on a
   shared connection of its identity's own; a key kept by address before 2.6 is copied in once per identity, never
   for a VM the run created and never put back once removed by hand, in check mode too; a VM whose options were
   outranked is refused; the user's file only read), `test_var_names.py` (no task var
@@ -650,8 +635,7 @@ pytest over `tests/unit/`, file by file:
   through `harness.ansible_config`, leaves facts out of the top level), `test_remote_tmp.py` (with
   pipelining, `tasks/remote_tmp.yml` makes the `remote_tmp` the run is configured with before a module
   would make it and warn, and both plays that run modules as root import it before their roles),
-  `test_vm_names.py` (no VM may take an inventory host's name or one ssh reads as an address, refused before
-  Proxmox is asked), `test_ansible_config.py` (pipelining for the local connection too, and no inventory
+  `test_ansible_config.py` (pipelining for the local connection too, and no inventory
   plugin that runs code), `test_galaxy_install.py` (a failed Galaxy request is retried, and every dependency of
   a pinned collection is pinned), `test_pins.py` (the VM's uv never older than the controller's) and
   `test_init_local_setting.py` (`just init` refuses a value that holds a template delimiter), and
@@ -708,20 +692,18 @@ pytest over `tests/unit/`, file by file:
   that does not say whose it is.
 - **The wiki** (`test_docs.py`): the generated pages current, and the wiki whole and the same on GitHub as on
   the site; [This wiki](../development/docs.md#what-the-tests-hold) lists each check.
-- **What a release must keep, and what may only shrink** (`test_persisted_names.py`, `test_ratchets.py`): the
+- **What a release must keep, and what may only shrink** (`test_persisted_names.py`, `test_editor_conformance.py`): the
   names runs have left on the VMs, on the Proxmox host and on this machine - tags, markers, drop-ins, the managed SSH
   config's blocks, the files `just code` keeps on a VM - each held whole, as a variable's value or its exact line, so
-  a new name that contains the old one fails too; and how many lines of the code name one editor or one hypervisor
-  outside its own files, file by file, against a table that a count above or below it fails.
+  a new name that contains the old one fails too; and how many lines of the code name one editor outside its own
+  files, file by file, against a table that a count above or below it fails.
 
 ### A golden template's tests
 
 `test_golden.py` holds each `image` entry point to what it may read (a static walk of every expression it reaches, over
-the real roles, each literal read as Ansible reads it), and the digest to what it hashes; `test_golden_proxmox.py` the
-record, the base's identity and the choice of template; `test_golden_play.py` runs `playbooks/golden.yml` and
-`golden_build.yml` against the fake Proxmox, with `claude_vm_golden_image: false` standing in for what reaches the VM,
-which is the `image` scenario's; the check of which machine that is runs there against a stand-in machine, the roles'
-image entry points emptied. A guard holds `proxmox_template_golden` off everywhere else.
+the real roles, each literal read as Ansible reads it), and the digest to what it hashes, and runs the generalise play
+and its check of which machine it is on against a stand-in machine; `test_aw_engine_golden.py` the record, the base's
+identity, the choice of template and the build against the fake Proxmox. A guard holds `proxmox_template_golden` off everywhere else.
 
 ## 11.2 Role scenarios — `just test role`
 
@@ -1064,11 +1046,7 @@ no host key, no login and no identity is left.
   was made, which `PUT /api2/json/fake/disk-ctime?vmid=&ctime=` backdates. No change waits for a restart, and
   every VM's root disk is 11 GiB used of 31.
 
-The fixture VMs the `proxmox_vm` scenario meets are made through the fake API by one task
-file, `tests/molecule/pve_vm.yml`: each cloned from the template, then given a config, made a template or
-started where its entry says. A config write of a fixture's carries no `name`, and every one the role makes
-does, which is how its verify tells the two apart. `tests/molecule/prepare_pve.yml` and
-`tests/molecule/prepare_github.yml` start the fake APIs in a scenario's container, once `tests/molecule/boot_wait.yml`
+`tests/molecule/prepare_github.yml` starts the fake GitHub API in a scenario's container, once `tests/molecule/boot_wait.yml`
 has waited for its boot (§11.2).
 
 The fake answers what the engine's Proxmox client asks; whether a real host would take it is Proxmox's own

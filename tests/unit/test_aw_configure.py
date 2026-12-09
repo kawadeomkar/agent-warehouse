@@ -18,7 +18,7 @@ connection (F30's layer1_host), which the test alone hands layer 1 (the real rol
 molecule/system/ scenario, never here): a VM left by G3 has its three parts run and, layer 2's steps none, becomes
 finished, its digest recorded, its user's home and workspace read, every connection to it by its
 identity, its key checked strictly and the person's vm_ssh_options given; --tags common runs that part alone and --tags
-with no names finds every VM (tests/unit/test_configure_tags.py's case); a failed task fails the VM naming the task,
+with no names finds every VM (2.x's test_configure_tags.py's case); a failed task fails the VM naming the task,
 cloud-init's in this engine's lines; a callback of the product's name beside the play, which ran in its place, refused;
 every secret the run holds struck from what layer 1 says; a stopped VM started where the plan says, and a stop during
 its agent's wait ending it stopped; a task that failed as the stop came still the VM's failure, drawn failed (review

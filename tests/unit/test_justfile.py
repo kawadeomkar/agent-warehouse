@@ -584,7 +584,7 @@ def test_the_session_check_takes_a_session_id_or_none(value: str) -> None:
 def test_the_tags_are_configure_s_own() -> None:
     configure = (REPO / "playbooks" / "configure.yml").read_text()
     used = set(re.findall(r"tags: \[(\w+)\]", configure)) - {"always"}
-    assert used == set(_evaluate("configure_roles").split())
+    assert used == set(_evaluate("scenario_roles").split())
 
 
 # ---------------------------------------------------------------- where just was started ----
@@ -1435,7 +1435,7 @@ LINTERS = {
     "python": ("ruff", ["format", "--check", "."]),
     "types": ("pyrefly", ["check"]),
     "comments": ("python", ["-I", "tools/comments"]),
-    "syntax": ("ansible-playbook", ["--syntax-check", "deploy.yml"]),
+    "syntax": ("ansible-playbook", ["--syntax-check", "playbooks/configure.yml"]),
     "hooks": ("pre-commit", ["run", "--all-files"]),
 }
 

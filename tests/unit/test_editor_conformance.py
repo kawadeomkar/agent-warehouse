@@ -19,6 +19,7 @@ from harness import EDITOR_ROOT as ROOT
 from harness import VSCODE_CLI as CODE
 from harness import ZEDITOR as ZED
 from harness import editor_inputs as given
+from harness import repo_texts
 
 from claude_vm.editors import common, model, registry
 from claude_vm.editors.family import Family
@@ -287,3 +288,114 @@ def test_each_row_s_window_match_goes_to_the_module_as_its_fields_alone():
     assert registry.editor_servers({"x": ROWS["zed"] | {"server": {}}}) == [
         {"key": "x", "argv0_contains": "", "argv0_name_prefix": "", "argv1": "", "argv_has": []}
     ]
+
+
+# ------------------------------------------------ each editor named elsewhere, never more than now ---
+# What one editor is to the rest of the code, held to what it is now (docs/architecture/decisions.md §15.4): each
+# editor's own files may name it as they like; anywhere else, a mention is one more place a second editor has to be
+# threaded through. So each table below is how many lines name it in each file outside its own, today. A file whose
+# count grows, or a file new to the table, fails; one whose count falls fails too, until its number here is lowered to
+# match, so the table tightens by itself. Raising a number is a decision, made in the commit that needs it and said in
+# its message. Moved from 2.x's test_ratchets.py with card K25, which deleted its Proxmox table with the Proxmox roles.
+# The code: what runs, and what decides how it runs. Not the docs, the tests or the scenarios, which describe it.
+CODE_DIRS = ["playbooks", "roles", "lib", "filter_plugins", "callback_plugins", "tools", "justfile", "inventory"]
+
+
+def _lines_naming(pattern: str, own: re.Pattern, kept: str = "") -> dict[str, int]:
+    """Each file of the code outside `own` that has lines matching pattern, and how many; a line's names that 1.x
+    promises (kept), which can never go, are taken out of it before it is matched."""
+    found = {}
+    for file, text in repo_texts(*CODE_DIRS):
+        path = str(file.relative_to(REPO))
+        if own.search(path) or "/molecule/" in path:
+            continue
+        count = sum(
+            1 for line in text.splitlines() if re.search(pattern, re.sub(kept, "", line) if kept else line, re.I)
+        )
+        if count:
+            found[path] = count
+    return found
+
+
+def _held(found: dict[str, int], allowed: dict[str, int], what: str) -> None:
+    grown = {path: (count, allowed.get(path, 0)) for path, count in found.items() if count > allowed.get(path, 0)}
+    fallen = {path: (found.get(path, 0), count) for path, count in allowed.items() if found.get(path, 0) < count}
+    assert grown == {}, f"more lines name {what} than before, (now, allowed): {grown}"
+    assert fallen == {}, f"fewer lines name {what} than the table allows, so lower it, (now, allowed): {fallen}"
+
+
+# VS Code's own: its role and its family's module (its check file of just code's and its variables went with K24).
+# Elsewhere a line counts that names it or one of its own terms - its CLI's, its workspace files', its task runner's -
+# once the names 1.x promises are taken out of it: the vscode_* settings, the vscode_server role and its variables,
+# its files on every VM, the vscode_windows key of just status --json.
+VSCODE_OWN = re.compile(r"^(roles/vscode_server/|lib/claude_vm/editors/vscode\.py$)")
+VSCODE_ELSEWHERE = {
+    "inventory/group_vars/all/defaults.yml": 7,
+    "inventory/group_vars/all/local.yml.example": 7,
+    # aw status's settings carry the editors' rows today's inventory defaults hold (claude_editors), for the probe's
+    # windows and the line under ACCESS, held equal to those by test_aw_status_inputs.py: data, by design (card G15).
+    "lib/claude_vm/cli/status_inputs.py": 4,
+    "lib/claude_vm/editors/model.py": 1,
+    "lib/claude_vm/editors/registry.py": 5,
+    "lib/claude_vm/editors/zed.py": 1,
+    # The new engine's settings table carries today's settings and their sentences, which name the editors as data, by
+    # design: editor's default and choices, and the descriptions of the editor's own settings.
+    "lib/claude_vm/fleet/registry.py": 7,
+    "lib/claude_vm/run/recipes.py": 1,
+    # The new engine's patterns of the command line name the editors as data, by design: code's --editor.
+    "lib/claude_vm/schema/patterns.py": 1,
+    # The new engine's table of verbs carries today's help sentences, which name the editors: code's and --editor's.
+    "lib/claude_vm/schema/words.py": 2,
+    # The list of what the new engine writes on the computer carries today's row of VS Code's extension, data a person
+    # reads, as playbooks/vars/controller_writes.yml does (card G8).
+    "lib/claude_vm/engine/controller_writes.py": 6,
+    # aw code, the engine's code.yml (card G17): the family whose extension it installs and whose settings it reads,
+    # where they are, and the helpers of the family's terminal, imported from its module.
+    "lib/claude_vm/engine/code.py": 6,
+    "playbooks/files/claude-terminal.sh": 2,
+    "playbooks/files/session-notes.sh": 3,
+    "playbooks/module_utils/status_probe.py": 1,
+    "playbooks/tasks/ssh_config.yml": 1,
+    "playbooks/templates/vm_session.md.j2": 6,
+    "playbooks/vars/controller_writes.yml": 8,
+    "roles/github_projects/vars/main.yml": 1,
+}
+
+
+VSCODE_TERMS = r"vscode|vs code|\.code-workspace|ssh-remote\+|code --remote|\bcode -r\b|tasks: run task|remote - ssh"
+VSCODE_PROMISED = (
+    r"vscode_(claude_terminal|workspaces_dir|session_notes|claude_sessions|remote|user_settings_file|windows)\b"
+    r"|vscode_server\w*|[0-9]{2}-vscode-server\.conf"
+)
+
+
+def test_vs_code_is_named_outside_its_own_files_no_more_than_it_is_now() -> None:
+    _held(_lines_naming(VSCODE_TERMS, VSCODE_OWN, VSCODE_PROMISED), VSCODE_ELSEWHERE, "VS Code")
+
+
+# Zed's own: its family's module in the core (its two task files of just code's went with K24). Elsewhere, a line that
+# names it.
+ZED_OWN = re.compile(r"^(lib/claude_vm/editors/zed\.py)$")
+ZED_ELSEWHERE = {
+    "inventory/group_vars/all/defaults.yml": 9,
+    "inventory/group_vars/all/local.yml.example": 3,
+    # aw status's settings carry the editors' rows, as VS Code's table says (card G15).
+    "lib/claude_vm/cli/status_inputs.py": 6,
+    "lib/claude_vm/editors/model.py": 1,
+    "lib/claude_vm/editors/registry.py": 4,
+    # aw code, the engine's code.yml (card G17): Zed's task file's place, imported from its module.
+    "lib/claude_vm/engine/code.py": 1,
+    # The new engine's settings table names the editors as data, by design: editor's choices and its sentences.
+    "lib/claude_vm/fleet/registry.py": 4,
+    "lib/claude_vm/run/recipes.py": 1,
+    # The new engine's patterns of the command line name the editors as data, by design: code's --editor.
+    "lib/claude_vm/schema/patterns.py": 1,
+    # The new engine's table of verbs carries today's help sentences, which name the editors: --editor's.
+    "lib/claude_vm/schema/words.py": 1,
+    "roles/vscode_server/meta/argument_specs.yml": 1,
+    "roles/vscode_server/tasks/main.yml": 1,
+}
+
+
+def test_zed_is_named_outside_its_own_files_no_more_than_it_is_now() -> None:
+    _held(_lines_naming(r"\bzed\b|zeditor", ZED_OWN), ZED_ELSEWHERE, "Zed")

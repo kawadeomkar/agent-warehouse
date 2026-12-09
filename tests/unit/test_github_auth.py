@@ -1038,17 +1038,13 @@ def test_every_playbook_scenario_keeps_the_device_flow_off_the_developer_s_deskt
     # The browser and clipboard steps of both sign-ins run on localhost, which
     # in a scenario is the developer's machine, and the sign-ins read the
     # switch on each VM: where that VM's vars come from is where it must be
-    # false. A VM provisioning or deploy adds at runtime has only group_vars/all;
-    # one listed among the platforms has its host_vars on top.
+    # false. A VM listed among the platforms has its host_vars on top of
+    # group_vars/all (no scenario adds one at runtime since K25 deleted the
+    # plays that could).
     molecule = yaml.safe_load((scenario / "molecule.yml").read_text())
     platforms = [p["name"] for p in molecule.get("platforms", []) if "claude_vms" in p.get("groups", [])]
-    runtime = any(
-        "provision.yml" in path.read_text() or "deploy.yml" in path.read_text() for path in scenario.glob("*.yml")
-    )
-    assert platforms or runtime, f"{scenario.name} has no VM to hold the switch for"
+    assert platforms, f"{scenario.name} has no VM to hold the switch for"
     group_all = _group_vars_all(scenario)
-    if runtime:
-        assert group_all.get("login_desktop") is False, f"{scenario.name}: group_vars/all must set login_desktop: false"
     for host in platforms:
         host_vars = _scenario_vars(sorted(scenario.glob(f"host_vars/{host}.yml")))
         assert {**group_all, **host_vars}.get("login_desktop") is False, (scenario.name, host)

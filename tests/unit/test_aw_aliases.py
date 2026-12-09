@@ -34,12 +34,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 from aw_kit import run_aw
 from aw_machine import ssh_stand_in
 from fleet_fixture import Template, whole_fleet
-from harness import ENGINE_POOL, REPO, _pve, _pve_vm, engine_grant, fake_fleet
+from harness import ENGINE_POOL, REPO, _pve, _pve_vm, _run, engine_grant, fake_fleet
 from pki import proxmox_pki
-from test_vm_names import FROM_THE_HOST, PLAYBOOKS, _playbook
+from test_status import status_root
 
 from claude_vm import proxmox
 from claude_vm.engine import aliases as engine_aliases
@@ -701,6 +702,17 @@ def fake(home, tmp_path, pki, worker_fleet):
         yield SimpleNamespace(base=base, home=home, ssh=ssh_stand_in(tmp_path, []), files=files)
 
 
+def _todays_refresh(tmp_path: Path, base: str, settings: dict) -> dict:
+    """Today's playbooks/ssh_config.yml against the fake, from a run directory of its own with settings, its task files
+    where they are, and the Proxmox host as hosts.yml.example names it, at the fake's address."""
+    root = status_root(tmp_path, base, settings)
+    play = REPO / "playbooks" / "ssh_config.yml"
+    (root / play.name).write_text(play.read_text().replace("tasks/", f"{play.parent / 'tasks'}/"))
+    inventory = root / "proxmox.yml"
+    inventory.write_text(yaml.safe_dump({"proxmox": {"hosts": {"pve": {"ansible_host": "127.0.0.1"}}}}))
+    return _run(root, root / play.name, {}, "-i", str(inventory), timeout=180)
+
+
 def _deploy(fake, *words: str) -> subprocess.CompletedProcess[str]:
     return run_aw("deploy", *words, "--only", "ssh-config", *DIRECT, home=fake.home, first_on_path=(fake.ssh,))
 
@@ -719,14 +731,14 @@ def test_aw_deploy_only_ssh_config_gives_the_file_today_s_refresh_gives_for_the_
     # Today's playbooks/ssh_config.yml first, against the same fake, writing the same file; then the engine's.
     managed = fake.files.config
     settings = {
-        **FROM_THE_HOST,
+        "proxmox_api_host": "{{ hostvars[groups['proxmox'][0]]['ansible_host'] }}",
         "claude_ssh_config_file": str(managed),
         "claude_ssh_user_config": str(fake.files.user),
         "claude_ssh_config_include": False,
         "vm_ssh_route": "direct",
     }
     engine_guard.first_on_path(fake.ssh)
-    report = _playbook(tmp_path, fake.base, PLAYBOOKS / "ssh_config.yml", settings=settings)
+    report = _todays_refresh(tmp_path, fake.base, settings)
     assert report["rc"] == 0, report["stderr"][-2000:]
     today = managed.read_text()
     assert _blocks(today) == ["alpha", "beta"]

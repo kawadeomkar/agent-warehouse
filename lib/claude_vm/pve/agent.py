@@ -43,8 +43,7 @@ if TYPE_CHECKING:
 
 __all__ = ["NoAddress", "address", "reported", "wait_for_address"]
 
-# How long a VM's address is waited for, where the workflow names no other: today's, 60 polls five seconds apart
-# (roles/proxmox_vm's proxmox_vm_agent_retries and proxmox_vm_agent_delay).
+# How long a VM's address is waited for, where the workflow names no other: 2.x's, 60 polls five seconds apart.
 DEADLINE = 300.0
 # The pauses between polls, growing to the last, which is kept: today's five seconds once the agent is slow to come.
 PAUSES = (1.0, 2.0, 5.0)

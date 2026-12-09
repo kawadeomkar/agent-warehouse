@@ -275,8 +275,8 @@ def _escape_findings(path: Path, root: Path = REPO) -> list[str]:
 
 
 # Where the files Ansible reads are: the roles (their Molecule scenarios too), the playbook scenarios and the files
-# they share, the playbooks, deploy's playbook at the checkout's top, the inventory.
-READ_BY_ANSIBLE = ("roles/", "molecule/", "tests/molecule/", "playbooks/", "deploy.yml", "inventory/")
+# they share, the playbooks, the inventory.
+READ_BY_ANSIBLE = ("roles/", "molecule/", "tests/molecule/", "playbooks/", "inventory/")
 
 
 def _read_by_ansible() -> list[Path]:
@@ -353,8 +353,8 @@ def test_the_escape_scan_reads_a_literal_as_ansible_does(tmp_path):
         "{{ y | replace('\\n', ' ') | regex_replace('(a)', '\\1') }}\n"
     )
     assert _escape_findings(template, tmp_path) == ["1: '\\s+'", "1: '\\1'"]
-    # deploy's playbook, at the checkout's top, is read too.
-    assert REPO / "deploy.yml" in _read_by_ansible()
+    # A playbook is read too.
+    assert REPO / "playbooks" / "system.yml" in _read_by_ansible()
 
 
 def test_a_literal_is_decoded_as_ansible_s_own_templar_decodes_it():

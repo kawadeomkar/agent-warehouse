@@ -7,7 +7,7 @@ only where deploy_sign_in is on and a person can answer, at the terminal or atte
 configure failed goes no further, the run exits 2, and so does the work after a sign-in that failed, raised at the
 finish; the names are read and the route settled before the template, and a refusal there exits 1 with no link
 run. What a deploy says before its minutes of configuring carries
-tests/unit/test_deploy_report.py's cases (opening); its template's sentence is engine/template.py's, which
+2.x's test_deploy_report.py's cases (opening); its template's sentence is engine/template.py's, which
 tests/unit/test_aw_engine_template.py holds, a template with no record of this engine's refused and never rebuilt
 among them.
 

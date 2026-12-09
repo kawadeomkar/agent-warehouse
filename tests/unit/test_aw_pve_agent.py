@@ -815,7 +815,7 @@ def test_the_agent_s_call_is_one_row_of_the_table_on_the_vm() -> None:
 
 
 def test_today_s_wait_is_the_default_deadline_and_the_pauses_grow_to_today_s() -> None:
-    # roles/proxmox_vm polls 60 times, 5 s apart.
+    # 2.x's proxmox_vm role polled 60 times, 5 s apart.
     assert DEADLINE == 300.0 and PAUSES[-1] == 5.0 and list(PAUSES) == sorted(PAUSES)
 
 

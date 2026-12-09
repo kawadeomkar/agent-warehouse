@@ -837,11 +837,33 @@ def _start(host: str | None) -> tuple[Read, overrides.Layers]:
     return Read(home, where, many, environ), overrides.read(home, where, environ=environ)
 
 
+READ_BY = {
+    "proxmox_vm": frozenset(
+        {
+            *("proxmox_nic", "proxmox_node", "proxmox_pool", "proxmox_storage", "vm_cores", "vm_disk_size"),
+            *("vm_ipconfig", "vm_memory_mb", "vm_memory_min_mb", "vm_nameservers", "vm_searchdomain"),
+            *("vm_ssh_public_keys", "vm_user"),
+        }
+    ),
+    "proxmox_template": frozenset(
+        {"proxmox_bridge", "proxmox_pool", "proxmox_storage", "proxmox_template_custom", "proxmox_template_name"}
+    ),
+}
+
+
+def _proxmox_role(variable: str) -> str | None:
+    """The 2.x Proxmox role a variable was an option of, by its name; READ_BY holds the rows their defaults fed. The
+    roles went with K25, the notes of what applies a value did not."""
+    return next((role for role in ("proxmox_vm", "proxmox_template") if variable.startswith(f"{role}_")), None)
+
+
 def applies(name: str, host_flag: str) -> list[str]:
     """What puts a setting to use, by the roles of the variables it sets, as today's settings says it."""
     _defaults, feeds = wiring.wiring()
     specs = wiring.specs(wiring.argument_specs())
-    roles = {wiring.role_of(each, specs) for each in {name, *wiring.set_by(name, feeds, specs)}} - {None}
+    fed = {name, *wiring.set_by(name, feeds, specs)}
+    roles = {wiring.role_of(each, specs) or _proxmox_role(each) for each in fed} - {None}
+    roles |= {role for role, read in READ_BY.items() if name in read}
     found = []
     configured = [role for role in CONFIGURED if role in roles]
     if configured:

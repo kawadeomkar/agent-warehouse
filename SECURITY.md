@@ -19,7 +19,7 @@ the [security model](docs/architecture/security-model.md):
   `lib/claude_vm/guest/export.py`; and the agents' server, `tools/mcp`, which `aw mcp` registers with Claude Code.
 - **Supply chain**: the vendored signing keys - apt's in `roles/dev_tools/files/` and `roles/tailscale/files/`,
   Anthropic's release key in `roles/claude_code/files/` and Ubuntu's cloud image key in
-  `roles/proxmox_template/files/` - the verifier that checks the last two's signatures on this computer
+  `lib/claude_vm/vendors/` - the verifier that checks the last two's signatures on this computer
   (`lib/claude_vm/openpgp.py`), and every other download a VM gets - the uv release, the Ubuntu cloud image, Claude
   Code - each verified as [What the VM trusts](docs/guides/what-the-vm-trusts.md) says; and a release of `aw` itself,
   which `aw install` takes only from a tag signed by a key `release_signers` names.

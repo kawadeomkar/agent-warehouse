@@ -2,9 +2,9 @@
 Anthropic's signed manifest, and the digest of a cloud image, from a signed checksum list - Ubuntu's, or a person's own
 (docs/architecture/engine/7-vendors.md §16.7).
 
-Today's two task files are the specification, step by step: roles/claude_code/tasks/install_native.yml and
-roles/proxmox_template/tasks/image_signature.yml, whose URLs, caps, first signed release and order of checks this
-module keeps, with openpgp.verify called here, directly, where today's roles call it as a filter.
+2.x's two task files were the specification, step by step: roles/claude_code/tasks/install_native.yml and the
+proxmox_template role's image_signature.yml (gone with card K25), whose URLs, caps, first signed release and order of
+checks this module keeps, with openpgp.verify called here, directly, where 2.x's roles called it as a filter.
 
 Claude Code: claude_release(base, wanted) takes a channel, stable or latest, or a version. A version asked for is held
 to the release's pattern and to SIGNED_SINCE, the first release Anthropic signed the manifest of, before anything is

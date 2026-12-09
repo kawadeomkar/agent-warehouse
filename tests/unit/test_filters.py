@@ -815,7 +815,8 @@ class TestSshConfigElsewhere:
 
 import ast
 
-import yaml
+from claude_vm.fleet import registry
+from claude_vm.pve import template as judging
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 qm_config = proxmox_filters.qm_config
@@ -933,12 +934,7 @@ def test_the_image_digest_is_kept_but_never_compared():
     assert proxmox_template_drift({**BUILT, "description": RECORD.replace("ab12", "ffff")}, WANTED) == []
 
 
-def test_the_role_wants_each_field_the_filter_compares():
-    variables = yaml.safe_load((REPO / "roles" / "proxmox_template" / "vars" / "main.yml").read_text())
-    assert tuple(variables["proxmox_template_wanted"]) == proxmox_filters.TEMPLATE_FIELDS
-
-
-def test_the_fake_apis_template_is_what_the_role_builds_by_default():
+def test_the_fake_apis_template_is_what_the_engine_builds_by_default():
     """The scenarios' deploys find their template already built: one that differed would be rebuilt."""
     tree = ast.parse((REPO / "tests" / "molecule" / "fake_pve_api.py").read_text())
     (vms,) = [
@@ -946,19 +942,6 @@ def test_the_fake_apis_template_is_what_the_role_builds_by_default():
     ]
     template = vms.values[[key.value for key in vms.keys].index(9000)]
     config = ast.literal_eval(template.values[[key.value for key in template.keys].index("config")])
-    defaults = yaml.safe_load((REPO / "roles" / "proxmox_template" / "defaults" / "main.yml").read_text())
-    variables = yaml.safe_load((REPO / "roles" / "proxmox_template" / "vars" / "main.yml").read_text())
-    wanted = {
-        "cpu": defaults["proxmox_template_cpu_type"],
-        "ostype": defaults["proxmox_template_ostype"],
-        "bridge": defaults["proxmox_template_bridge"],
-        "storage": defaults["proxmox_template_storage"],
-        "scsihw": variables["proxmox_template_scsihw"],
-        "agent": "1",
-        "serial0": variables["proxmox_template_serial0"],
-        "vga": variables["proxmox_template_vga"],
-        "build": variables["proxmox_template_build"],
-        "image": defaults["proxmox_template_image_url"],
-        "packages": ",".join(defaults["proxmox_template_customize_packages"]),
-    }
+    rows = {name: registry.plain(registry.row(name).default) for name in ("proxmox_bridge", "proxmox_storage")}
+    wanted = judging.wanted(rows)
     assert proxmox_template_drift(config, wanted) == []

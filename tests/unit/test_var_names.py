@@ -1,9 +1,9 @@
 """No task var shares its name with a register or a fact set in the same place.
 
 A register or a set_fact outranks a task var, so a task var named like one
-reads the fact as soon as one exists: deploy.yml built its opening message in
-a task var named like the template lookup's register, and printed the API's
-raw answer instead. A playbook is one place; a role's task files are one place
+reads the fact as soon as one exists: 2.x's deploy playbook built its opening
+message in a task var named like the template lookup's register, and printed
+the API's raw answer instead. A playbook is one place; a role's task files are one place
 together, since its tasks share their host's facts.
 """
 
@@ -39,7 +39,7 @@ def _names(files: list[Path]) -> tuple[dict, dict]:
 
 
 PLACES = {
-    **{str(p.relative_to(REPO)): [p] for p in [REPO / "deploy.yml", *sorted((REPO / "playbooks").glob("*.yml"))]},
+    **{str(p.relative_to(REPO)): [p] for p in sorted((REPO / "playbooks").glob("*.yml"))},
     **{
         f"roles/{role.name}": sorted((role / "tasks").glob("*.yml"))
         for role in sorted((REPO / "roles").iterdir())
@@ -56,7 +56,5 @@ def test_no_task_var_is_named_like_a_register_or_a_fact(place):
 
 
 def test_the_scan_sees_the_places_it_guards():
-    facts, task_vars = _names(PLACES["deploy.yml"])
-    assert "claude_deploy_template" in facts and "claude_deploy_template_said" in task_vars
     facts, task_vars = _names(PLACES["roles/claude_code"])
     assert "claude_code_login_prompt" in facts and "claude_code_login_why" in task_vars
