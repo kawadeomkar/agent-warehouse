@@ -8,6 +8,10 @@ paths:
   - "lib/claude_vm/vendors/tailscale.py"
   - "tests/unit/aw_signins.py"
   - "tests/unit/test_aw_{signin,tailscale,github_credential,login}*.py"
+  - "lib/claude_vm/guest/states.py"
+  - "lib/claude_vm/ssh/runner.py"
+  - "lib/claude_vm/engine/{configure,record,release}.py"
+  - "lib/claude_vm/pve/record.py"
 ---
 
 The sign-ins of a machine to Claude, GitHub and Tailscale, from `aw deploy`, `aw login` and the editor's terminal.

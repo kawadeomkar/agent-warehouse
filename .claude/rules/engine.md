@@ -10,25 +10,17 @@ paths:
   - "/aw"
   - "tools/aw"
   - "tests/unit/test_aw_{cli,schema,job,children,lock,live,logs,run_view,ask,routes,ssh,hostkeys,report,deploy}*.py"
-  - "lib/claude_vm/fleet/{opened,overrides,registry}.py"
   - "/justfile"
-  - "tests/unit/test_aw_{fleet,fleet_overrides,login}.py"
   - "tests/unit/test_justfile.py"
+  - "tests/unit/test_aw_{fleet,login}.py"
+  - "lib/claude_vm/fleet/opened.py"
 ---
 
-The new engine's own rules that bind every workflow: the `deploy` chain, a run, its locks and its record, every
-`ssh` and route, the command line's checks and the live view. `CLAUDE.md`'s groups hold here too.
+The new engine's own rules that bind every workflow: the `deploy` chain, a run, its locks and its record, the command
+line's checks and the live view. `CLAUDE.md`'s groups hold here too.
 
 ## Invariants — do not break these
 
-- **Where the route goes through the Proxmox host, every connection to a VM goes through the host's sshd, and never
-  falls back to dialling the VM.** Read [§4.15](../../docs/architecture/lifecycle.md#415-through-the-proxmox-host-the-route)
-  first. A run settles its route once, in `lib/claude_vm/engine/routes.py` alone, from `vm_ssh_route` as this
-  computer's `client.yml` keeps it for the host, never a fleet's file or another host's (`test_aw_fleet_overrides.py`):
-  each VM's own `ssh` is asked which proxy it takes, any other refused before anything connects, nothing a VM sends
-  decides it, the runner dials no target the route did not make, every harness pins `direct` (`test_aw_routes.py`).
-  The masters' directory is refused as `Unsafe` (a link, another account's, writable by its group or others); the hop's
-  `ssh` pins `ForwardX11=no`, `PermitLocalCommand=no`, `ClearAllForwardings=yes` first (`test_aw_ssh_connections.py`).
 - **Every live output draws through one region and one way of drawing.** Read
   [§7.8](../../docs/architecture/custom-code.md#78-libclaude_vmtui--every-live-output) first.
   `lib/claude_vm/tui/live_region.py`'s `LiveRegion` draws what `tui/screen.py` builds, never a second region, palette or
@@ -57,14 +49,6 @@ The new engine's own rules that bind every workflow: the `deploy` chain, a run, 
       for the life of the process that made the job; `state` asks the lock before it reads the record. `lost` is never
       written, no module of `runs/` decides a state from a pid, a process's start or the process table, and a `Secret`
       is refused before a record or an event is written. `tests/unit/test_aw_job.py` holds it.
-- **Every `ssh` the new engine starts carries `BatchMode=yes` and names the machine by its identity.** Read
-  [§16.6](../../docs/architecture/engine/6-ssh.md#166-ssh--the-runner-over-openssh) first. `lib/claude_vm/ssh/runner.py`
-  builds every line from a `Target`, each value held first, its options ahead of the person's `vm_ssh_options`, which
-  give `StrictHostKeyChecking` only as `yes` and none of `REFUSED_OPTIONS` or `UNDOING_OPTIONS`. `accept-new` only for a
-  first use, into a scratch file, and for the Proxmox host, into the person's own `known_hosts`; a key is filed only by
-  `lib/claude_vm/ssh/hostkeys.py`, and kept in the fleet's vault (`engine/fleet_keys.py`), by no address, replacing
-  nothing. A secret reaches a child on standard input alone, and after a 255 (`Unreachable`) a command that changes
-  something reads the machine again first (`test_aw_ssh_runner.py`, `test_aw_hostkeys.py`).
 
 ## Architecture, and why it looks like this
 

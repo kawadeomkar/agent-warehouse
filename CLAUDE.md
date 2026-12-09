@@ -119,14 +119,14 @@ loads that checkout's. Before changing a file, read every rules file whose globs
 only where every file that can break it matches that file's globs; the groups in this file cross areas, and bind every
 change.
 
-- `.claude/rules/engine.md`: the `deploy` chain, a run, its locks and record, every `ssh`, the command line's checks.
+- `.claude/rules/engine.md`: the `deploy` chain, a run, its locks and record, the command line's checks.
 - `.claude/rules/proxmox.md`: what is the fleet's, the templates, a VM's creation, destroy, status, the typed client.
 - `.claude/rules/fleet.md`: the fleet's files, its hosts, the settings, the vault and what `aw init` writes.
 - `.claude/rules/guest.md`: what a machine installs, layer 2's steps, and layer 1's play, child and roles.
 - `.claude/rules/signins.md`: the sign-ins to Claude, GitHub and Tailscale.
-- `.claude/rules/editors.md`: `aw code`, the managed SSH config and the repository sync.
-- `.claude/rules/agents.md`: the agents' server and its gates.
-- `.claude/rules/tests.md`: what a test never touches, the guards that hold it, the scenarios.
+- `.claude/rules/editors.md`: `aw code` and the managed SSH config.
+- `.claude/rules/agents.md`: the agents' server, `aw` alone and by its arguments.
+- `.claude/rules/tests.md`: the fakes, the scenarios and xdist's groups.
 - `.claude/rules/docs.md`: how a page of the wiki is written.
 - `.claude/rules/repository.md`: how every task of the justfile runs, the toolchain's traps, CI's scans.
 - `.claude/rules/until-3.0.0.md`: the 2.x engine's files, until K24 to K29 remove them.
@@ -147,6 +147,28 @@ change.
   `tests/unit/test_tracked_files.py` holds it both ways (extend it with the patterns), `.claude/settings.json`'s Read
   deny of the vaults and keys and ask before a push, and `.gitleaks.toml`'s two rules against a session's link or
   trailer ([Secret scanning](docs/architecture/security-model.md#secret-scanning); `test_ci.py`).
+- **A golden template holds nothing of one VM's, and is never trusted.** Read
+  [§16.4](docs/architecture/engine/4-engine.md#164-engine--the-workflows-one-module-a-verb) first. A VM cloned from one
+  runs layer 1 whole. An image is the image entries of `common` and `dev_tools` and Claude Code's install, reading only
+  their options and the OS facts (`tests/unit/test_aw_image.py`); it is this engine's by its own record alone, kind
+  `golden` or `build` naming its UUID, else never selected, collected or deleted. The build VM carries `<label>-build`,
+  never the label; its bake holds the machine's SMBIOS UUID to the build VM's first and rides that one connection, and
+  what a clone would inherit (`ciuser`, `sshkeys`, `tags` and the rest) goes before it is made a template. A build ends
+  a whole `aw deploy` and never fails it (`tests/unit/test_aw_engine_golden.py`, `test_aw_person_key.py`).
+- **An API key and Remote Control are mutually exclusive.** `ANTHROPIC_API_KEY` outranks the claude.ai login in Claude
+  Code's credential precedence, and only that login can establish a Remote Control session, so no flag is added for it:
+  `lib/claude_vm/guest/layer2/remote_control.py`'s `remote_control_wanted` decides once, the definition `aw status`
+  reads too; not wanted, each unit installed goes, the path unit first. Both directions converge: `claude_settings.py`
+  removes a key no setting manages now, and eligibility rejects any `apiKeySource` in `claude auth status`. The path
+  unit is `PathChanged=`, never `PathExists=` (`tests/unit/test_aw_claude_settings.py`). Read
+  [§16.10](docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2) first.
+- **Tests never open the developer's browser, touch their clipboard, or read their terminal.** The sign-ins open a page
+  and give GitHub's code to a clipboard from the engine's own process, which in an engine test is the test's: only
+  under `login_desktop`, only the vendor's own page, by `lib/claude_vm/desktop.py`'s `page_opener`, where
+  `engine_guard`'s stand-ins (below) stand first; a test that sees a page opened puts recorders of its own first
+  (`test_aw_signin_github.py`'s `desktop`). A question is asked only at a terminal the run holds (`runs/ask.py`'s
+  `terminal()`), and a test types at a pseudo-terminal of its own (`harness._at_a_pseudo_terminal`, as
+  `tests/unit/test_aw_ask.py` does). Read [§11.1](docs/architecture/testing.md#111-unit--just-test-unit) first.
 - **A host is a folder of the fleet's files, and nothing of one host's reaches another.** Read
   [§16.9](docs/architecture/engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)
   first. Each host is `fleet/hosts/<name>/`, read by `lib/claude_vm/fleet/hosts.py`; its `host.yml` holds no field of
@@ -162,13 +184,47 @@ change.
   `${XDG_DATA_HOME:-~/.local/share}/agent-warehouse/checkouts/<folder>-<cksum of its path>`; `destroy_sessions_dir`;
   `code --install-extension ms-vscode-remote.remote-ssh`, the editor's own records of the windows it opens and
   `~/.claude.json` (by `claude mcp add`); the fleet's home and state. `tests/unit/test_aw_controller_writes.py` holds it.
+- **Where the route goes through the Proxmox host, every connection to a VM goes through the host's sshd, and never
+  falls back to dialling the VM.** Read [§4.15](docs/architecture/lifecycle.md#415-through-the-proxmox-host-the-route)
+  first. A run settles its route once, in `lib/claude_vm/engine/routes.py` alone, from `vm_ssh_route` as this
+  computer's `client.yml` keeps it for the host, never a fleet's file or another host's (`test_aw_fleet_overrides.py`):
+  each VM's own `ssh` is asked which proxy it takes, any other refused before anything connects, nothing a VM sends
+  decides it, the runner dials no target the route did not make, every harness pins `direct` (`test_aw_routes.py`).
+  The masters' directory is refused as `Unsafe` (a link, another account's, writable by its group or others); the hop's
+  `ssh` pins `ForwardX11=no`, `PermitLocalCommand=no`, `ClearAllForwardings=yes` first (`test_aw_ssh_connections.py`).
+- **The repository sync carries the checkout `aw` was started in to its VM, and never overwrites what the VM made.**
+  Read [§7.18](docs/architecture/custom-code.md#718-libclaude_vmrepo_syncpy-and-git_sync_info--the-repository-sync)
+  first. The source is `cli/started.py`'s folder, only with `--project` or `aw code --session`: one repository by
+  origin, not by its name, nothing written here. Each ref is named in full and held (`_REF_NAME`, a full-hex commit) and
+  goes by `git send-pack`, never `git push`, to a VM folder of one plain absolute path, into
+  `refs/agent-warehouse/sent/`; there `git_sync_apply` alone writes, by fixed verbs (`test_repo_sync.py`): a branch
+  moves only where the VM added nothing, uncommitted changes go all or none, an ignored file only where the VM has none
+  or the sync's own, no tier 0, no link followed. Nothing it meets fails the run; it is said (`test_aw_repo_sync.py`).
+- **`aw destroy` saves what of a VM's Claude Code sessions exists only there before releasing it.** Read
+  [§4.5](docs/architecture/lifecycle.md#45-aw-destroy-confirm-save-release-delete) first. The save runs as the VM's
+  account, never through `sudo`, with Remote Control paused, and `lib/claude_vm/guest/export.py` unpacks the VM's own
+  `tar` straight into `destroy_sessions_dir` here: plain files and folders at the names asked for, never through a link
+  or outside the folder, bounded before it is read (`tests/unit/test_aw_export.py`). A failed save keeps the VM, neither
+  released nor deleted; a running VM goes unsaved only where this run tried its `sshd` and nothing answered, or its
+  guest agent was silent (`tests/unit/test_aw_destroy_save.py`).
+- **Tests never read or write the developer's `~/.claude`.** Read
+  [§11.1](docs/architecture/testing.md#111-unit--just-test-unit) first. The autouse `aw_home` gives every test a `HOME`,
+  XDG folders and an `AGENT_WAREHOUSE_HOME` of its own (`tests/unit/test_aw_guards.py`). `aw code`'s handoff, carry and
+  sync run with `CLAUDE_CONFIG_DIR` and the stand-in VM's home in the test's own directory and git with
+  `GIT_CONFIG_GLOBAL=/dev/null`, which the guard in `tests/unit/test_aw_handoff.py` holds; `aw mcp` registers with a
+  stand-in `claude` (`tests/unit/test_aw_mcp_register.py`). `aw_home` is never session-scoped.
+- **Tests never write into the developer's `~/.ssh`.** Read
+  [§11.1](docs/architecture/testing.md#111-unit--just-test-unit) first. The managed SSH config, the product's
+  known-hosts file and the person's own `~/.ssh` are under the test's own `HOME` (`aw_home`, above), and the `ssh` an
+  engine test meets is `engine_guard`'s failing stand-in (below) unless the test puts its own first:
+  `tests/unit/test_aw_guards.py` holds both.
 - **Tests never read or write the developer's fleet folder.** Read
   [§16.9](docs/architecture/engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)
   first. Only `lib/claude_vm/fleet/paths.py` names a fleet's folders and `AGENT_WAREHOUSE_HOME`, and only it and
   `fleet/vaultkey.py` the key file, which a module reads only where `READ_THE_KEY` says why; a home is the installed
   program's by the file system's identity (`paths.inside`), never its text; outside `fleet/` nothing removes what
   reaches the key, and each change that removes files holds it byte for byte. Every test's home is its own
-  (`aw_home`, in `.claude/rules/tests.md`), and the session fails on a change to a fleet folder of the developer's.
+  (`aw_home`, above), and the session fails on a change to a fleet folder of the developer's.
   `tests/unit/test_aw_fleet_paths.py` holds it.
 - **Tests never touch the login keychain, an engine test's own process is guarded as a run is, and a test reaches
   `tools/aw` only through its kit.** Read [§11.1](docs/architecture/testing.md#111-unit--just-test-unit) first.
@@ -178,6 +234,14 @@ change.
   A test never sets `PATH`, `HOME`, `BROWSER`, `AGENT_WAREHOUSE_HOME` or an `XDG_` variable (`first_on_path` instead),
   reaches `tools/aw` only through `run_aw`, and names a fixture wider than one test in `WIDER_THAN_A_TEST`; only
   `REVEALS`'s modules call `Secret.reveal()`. `test_aw_guards.py` and `test_aw_fleet_vaultkey.py` hold it.
+- **An agent never chooses where a credential goes, what runs as root, or which VM and host a run implies.** Read
+  [Agents through MCP](docs/architecture/security-model.md#agents-through-mcp) first. `settings_set` changes only the
+  rows of `lib/claude_vm/mcp/confirm.py`'s `ALLOWED`: never the vault's key settings, `claude_code_version` only a
+  channel or a version (`tests/unit/test_aw_mcp_confirm.py`). A creating `deploy` names its VMs, and with several hosts
+  its host (`deploy_refusal`); a run starts only from `main` with no tracked change unless `aw mcp --any-branch`
+  (`branch_refusal`; `test_aw_mcp_jobs.py`, `test_aw_mcp_register.py`); past `agents_vm_cap` none is made
+  (`test_aw_mcp_cap.py`). What a VM printed reaches a result only through `visible_text`, under `LIMIT` characters
+  (`tests/unit/test_aw_mcp_server.py`'s `test_a_log_comes_back_with_no_escape_sequence_or_bidi_character`).
 - **Every command line the new engine prints, and every command a sentence of it names, is the printer's.** Read
   [§16.2](docs/architecture/engine/2-schema.md#162-schema--the-command-lines-patterns-and-its-table-of-verbs-and-options) and
   [§16.3](docs/architecture/engine/3-cli.md#163-cli--the-aw-program) first.
@@ -202,9 +266,28 @@ change.
       `STARTERS`), in the foreground, holding no lock; one meant to outlive its run is `outlive`'s, a detached run
       `start_detached`'s and a guard `start_guard`'s, unmarked. `close_fds` is always `True`, a lock's descriptor is
       refused before a child starts, and nothing forks without an exec (`tests/unit/test_aw_children.py`).
+- **Every `ssh` the new engine starts carries `BatchMode=yes` and names the machine by its identity.** Read
+  [§16.6](docs/architecture/engine/6-ssh.md#166-ssh--the-runner-over-openssh) first. `lib/claude_vm/ssh/runner.py`
+  builds every line from a `Target`, each value held first, its options ahead of the person's `vm_ssh_options`, which
+  give `StrictHostKeyChecking` only as `yes` and none of `REFUSED_OPTIONS` or `UNDOING_OPTIONS`. `accept-new` only for a
+  first use, into a scratch file, and for the Proxmox host, into the person's own `known_hosts`; a key is filed only by
+  `lib/claude_vm/ssh/hostkeys.py`, and kept in the fleet's vault (`engine/fleet_keys.py`), by no address, replacing
+  nothing. A secret reaches a child on standard input alone, and after a 255 (`Unreachable`) a command that changes
+  something reads the machine again first (`test_aw_ssh_runner.py`, `test_aw_hostkeys.py`).
 
 ## Architecture, and why it looks like this
 
+- **A VM is never named after a host.** Read
+  [§4.3](docs/architecture/lifecycle.md#43-the-fleet-read-back-the-pool-and-the-records) first.
+  `lib/claude_vm/engine/fleet.py`'s `requested` holds every name before Proxmox is asked anything: none is one of the
+  fleet's hosts or `localhost`, since a VM's SSH alias would take this computer's connections to that host, and with
+  the aliases on, none is a name `ssh` would take for another host. Fleet-wide, a member named after a host is left
+  out and said (`tests/unit/test_aw_fleet.py`).
+- **A VM's own list of repositories is kept in its record, never on the VM.** Read
+  [§4.2](docs/architecture/lifecycle.md#42-a-vm-made-the-clone-its-record-its-start-and-its-host-key) first.
+  `aw deploy app --repos my-app,my-lib` writes it into the VM's record before the start, and layer 2 clones it in
+  place of `github_projects`. A VM with no list follows the setting and is refused `--repos`; another `--repos` adds
+  to its list (`tests/unit/test_aw_create.py`).
 - **NEXT STEPS is recorded by each report, never read off what was said.** Read
   [§16.4](docs/architecture/engine/4-engine.md#164-engine--the-workflows-one-module-a-verb) first.
   `lib/claude_vm/engine/report.py`'s `say` is the one way a workflow or a layer-2 step tells a person something: its
@@ -222,6 +305,13 @@ change.
 
 ## Inside layer 1
 
+- **Every become, layer 1's, layer 2's and status's probe's, is root through `/usr/bin/sudo`, and the python it starts
+  is the VM's `/usr/bin/python3`, each by its path.** Read [§5.3](docs/architecture/roles.md#53-common--os-baseline)
+  first. The VM user's PATH starts with `~/.local/bin`, where a `sudo` or a `python3.13` of the user's own would run as
+  root, handed every module's arguments and the password: `lib/claude_vm/guest/layer1.py`'s `PYTHON` and `SUDO`,
+  `lib/claude_vm/guest/remote.py`'s `SUDO` (layer 2's, configure's, destroy's) with `guest/bundle.py`'s `PYTHON`,
+  `engine/golden.py`'s copy, and `lib/claude_vm/cli/status_inputs.py`'s `BECOME_EXE` and `PYTHON`.
+  `tests/unit/test_aw_layer1.py::test_both_layers_become_root_through_sudo_and_run_python_by_their_paths` holds them.
 - **ansible-core's task worker detaches: a SIGKILL or SIGHUP to a play's group leaves the task in flight.**
   `WorkerProcess._detach` `setsid`s the forked worker, so a group's SIGKILL left it reparented to PID 1, idle for good.
   A tree is ended whole, found by `ps` before anything is signalled (`lib/claude_vm/proc.py`): a cancelled layer-1 call

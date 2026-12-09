@@ -11,13 +11,15 @@ paths:
   - "tests/molecule/boot_wait.yml"
   - "tests/unit/test_aw_{layer1,layer2,claude,github_credential,clones,downloads,desired,variables}*.py"
   - "tests/unit/test_{pins,filters,gathered_facts,galaxy_install}.py"
-  - "lib/claude_vm/engine/{golden,template}.py"
-  - "lib/claude_vm/cli/status_inputs.py"
   - "/pyproject.toml"
   - "/justfile"
   - "tools/{check,env-run}"
   - "tests/unit/test_{anchors,ci,justfile}.py"
   - "tests/unit/test_aw_engine_template.py"
+  - "lib/claude_vm/engine/template.py"
+  - "lib/claude_vm/pve/template.py"
+  - "lib/claude_vm/checks.py"
+  - "lib/claude_vm/runs/{attached,children}.py"
 ---
 
 What a machine is given: what it installs, layer 2's steps on it, and layer 1's play, its child and the roles.
@@ -39,13 +41,6 @@ What a machine is given: what it installs, layer 2's steps on it, and layer 1's 
   layer 2 decides from what it reads on the machine, so a second run applies nothing
   (`tests/unit/test_aw_claude_install.py`, `test_aw_claude_settings.py`, `test_aw_github_credential.py`,
   `test_aw_clones.py`).
-- **An API key and Remote Control are mutually exclusive.** `ANTHROPIC_API_KEY` outranks the claude.ai login in Claude
-  Code's credential precedence, and only that login can establish a Remote Control session, so no flag is added for it:
-  `lib/claude_vm/guest/layer2/remote_control.py`'s `remote_control_wanted` decides once, the definition `aw status`
-  reads too; not wanted, each unit installed goes, the path unit first. Both directions converge: `claude_settings.py`
-  removes a key no setting manages now, and eligibility rejects any `apiKeySource` in `claude auth status`. The path
-  unit is `PathChanged=`, never `PathExists=` (`tests/unit/test_aw_claude_settings.py`). Read
-  [§16.10](../../docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2) first.
 
 ## Inside layer 1
 
@@ -67,13 +62,6 @@ said here with layer 1's, holds layer 2 and status's probe as well.
   `sshd -T` skips `Match` blocks, and restarts nothing before the check: add no `flush_handlers`. Each drop-in stays
   with its owner: `10-` and `15-` are `common`'s, `20-` is `vscode_server`'s. The `vscode_server` scenario's side
   effect and `tests/unit/test_filters.py`'s `TestSshdMatchSpec` hold it.
-- **Every become, layer 1's, layer 2's and status's probe's, is root through `/usr/bin/sudo`, and the python it starts
-  is the VM's `/usr/bin/python3`, each by its path.** Read [§5.3](../../docs/architecture/roles.md#53-common--os-baseline)
-  first. The VM user's PATH starts with `~/.local/bin`, where a `sudo` or a `python3.13` of the user's own would run as
-  root, handed every module's arguments and the password: `lib/claude_vm/guest/layer1.py`'s `PYTHON` and `SUDO`,
-  `lib/claude_vm/guest/remote.py`'s `SUDO` (layer 2's, configure's, destroy's) with `guest/bundle.py`'s `PYTHON`,
-  `engine/golden.py`'s copy, and `lib/claude_vm/cli/status_inputs.py`'s `BECOME_EXE` and `PYTHON`.
-  `tests/unit/test_aw_layer1.py::test_both_layers_become_root_through_sudo_and_run_python_by_their_paths` holds them.
 - **ansible-core 2.22 masks every secret it registered, as a substring, in all it prints**: a value a lookup gave
   `register_secret` (the become password, over `aw_secret`) and each value a module's `no_log` argument received print
   as `$REDACTED$`, inside other words too. Layer 1's callback masks every string so before the run strikes its own
