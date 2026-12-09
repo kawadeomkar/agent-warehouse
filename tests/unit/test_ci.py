@@ -891,7 +891,7 @@ def test_a_tag_that_is_no_release_is_refused_before_anything_is_published(tmp_pa
 # ----------------------------------------------------------------------------- what a version promises about ---
 
 # The justfile's settings that are no part of the interface: where a run keeps its working files.
-UNPROMISED_SETTINGS = {"STATUS_DIR", "LIVE_DIR"}
+UNPROMISED_SETTINGS = {"LIVE_DIR"}
 
 
 def _promised(pattern: str) -> set[str]:
@@ -914,26 +914,22 @@ def _recipes(group: str) -> set[str]:
     return found
 
 
-def test_the_interface_a_version_promises_is_the_justfiles():
-    """CONTRIBUTING.md names what a version number promises about - the recipes people use, the roles --tags takes,
-    the settings every recipe reads - and what it does not, the contributor recipes. A recipe added to the justfile's
-    use group, a role to configure_roles or a setting read from the environment would otherwise fall outside the
-    promise without a word."""
-    # Since the flip (K14) the commands people use are aw's, H2's table's, and the justfile keeps the repository's
-    # tasks: until K22 rewrites the section, the commands it promises are held to aw's verbs, its contributor commands
-    # with install to the tasks, and the settings the justfile still reads to its list, which names ANSIBLE_ARGS, gone
-    # with the product's recipes. Rewritten in place.
+def test_the_interface_a_version_promises_is_aw_s():
+    """CONTRIBUTING.md names what a version number promises about - aw's verbs, the roles --tags takes, what is read
+    from the environment - and what it does not, the justfile's tasks. A verb added to aw's table, a recipe to the
+    justfile, a role to the ones --tags takes or a setting the justfile reads from the environment would otherwise
+    fall outside the promise, or inside it, without a word."""
+    from claude_vm.schema.rules import CONFIGURE_ROLES
     from claude_vm.schema.words import VERBS
 
-    justfile = (REPO / "justfile").read_text()
-    assert _promised(r"the `just` commands people use - (.*?) - and their options") <= set(VERBS)
-    assert _promised(r"The contributor commands - (.*?) - the justfile's other settings") | {"install"} == _recipes(
+    assert _promised(r"the verbs of `aw` - (.*?) - with their words") == set(VERBS)
+    assert _promised(r"The repository's own tasks, the recipes of `just` - (.*?) - the\s+role variables") == _recipes(
         "develop"
     )
-    roles = re.search(r"^configure_roles := '([^']*)'$", justfile, re.M).group(1).split()
-    assert _promised(r"the role names `just deploy --tags` takes: (.*?);") == set(roles)
-    settings = set(re.findall(r"^([A-Z_]+) := env\('\1'", justfile, re.M))
-    assert settings - UNPROMISED_SETTINGS < _promised(r"from the environment or before its name: (.*?);")
+    assert _promised(r"the role names `aw deploy --tags` takes: (.*?);") == set(CONFIGURE_ROLES)
+    environment = _promised(r"what is read from the environment: (.*?);")
+    justfile = set(re.findall(r"^([A-Z_]+) := env\('\1'", (REPO / "justfile").read_text(), re.M))
+    assert justfile - UNPROMISED_SETTINGS < environment
 
 
 def test_no_checkout_leaves_the_workflow_s_token_in_git_s_config():

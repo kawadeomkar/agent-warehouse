@@ -48,7 +48,7 @@
 "tests/unit/test_ci.py::test_every_title_tag_is_a_label_and_every_label_a_section_of_the_notes": 0.27,
 "tests/unit/test_ci.py::test_no_job_of_the_gate_can_fail_and_still_succeed": 0.0,
 "tests/unit/test_ci.py::test_the_canary_runs_the_pinned_image_unpinned": 0.01,
-"tests/unit/test_ci.py::test_the_interface_a_version_promises_is_the_justfiles": 0.0,
+"tests/unit/test_ci.py::test_the_interface_a_version_promises_is_aw_s": 0.0,
 "tests/unit/test_ci.py::test_the_labels_are_written_by_the_base_branchs_workflow_with_nothing_of_the_pull_requests": 0.0,
 "tests/unit/test_claude_login.py::test_a_browser_that_could_not_come_back_falls_back_to_the_code[no-browser]": 12.65,
 "tests/unit/test_claude_login.py::test_a_browser_that_could_not_come_back_falls_back_to_the_code[over-ssh]": 11.51,
