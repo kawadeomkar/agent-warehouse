@@ -1904,7 +1904,8 @@ def test_a_create_resumed_is_held_to_its_node_and_never_given_a_size_past_it(mad
 
 def test_a_provisioned_vm_s_size_is_held_to_its_node_only_where_a_repair_sends_it(made) -> None:
     """Review 408, H2 and H3: a run that sends a provisioned VM no size never reads its node nor holds it to it, a new
-    VM beside it refused; a repair sends one, and the parts it sends are held, nothing sent where they do not fit."""
+    VM beside it refused; a repair sends one, and the parts it sends are held, nothing sent where they do not fit, a
+    repair the configuration decides (no cloud-init user) among them."""
     made.stand_in("one", FIRST)
     _ok(made.deploy("delta"))
     cores, sent = made.config(FIRST)["cores"], len(made.sent())
@@ -1920,6 +1921,20 @@ def test_a_provisioned_vm_s_size_is_held_to_its_node_only_where_a_repair_sends_i
     repaired = f"delta: pve has 16 CPU threads and {HAS} 64 cores and 4.0 GiB could never start there, and it was not"
     assert repaired in _said(ran) and "given that size, and is left as it was" in _said(ran), _said(ran)
     assert made.writes(sent) == [] and made.config(FIRST)["cores"] == cores
+    # Its cloud-init user taken out: the run repairs it unasked, its node read once its configuration is, and --check
+    # says so too; a size that fits goes on.
+    _pve(made.base, "PUT", f"nodes/pve/qemu/{FIRST}/config", delete="ciuser")
+    folder = made.root / SSH_FOLDER
+    checked = run_aw("deploy", "delta", "--check", "--set", "vm_cores=32", home=made.home, first_on_path=(folder,))
+    _ok(checked)
+    would = "a VM of 32 cores and 4.0 GiB could never start there, and a deploy would not give it that size"
+    assert would in _said(checked), _said(checked)
+    ran = made.deploy("delta", "--cores", "64")
+    _ok(ran, EXITS["failed"])
+    assert repaired in _said(ran) and "given that size, and is left as it was" in _said(ran), _said(ran)
+    assert made.writes(sent) == []
+    _ok(made.deploy("delta", "--cores", "4"))
+    assert int(made.config(FIRST)["cores"]) == 4 and made.config(FIRST).get("ciuser")
 
 
 def test_a_repair_never_resizes_and_refuses_a_disk_larger_than_the_vm_s(made) -> None:

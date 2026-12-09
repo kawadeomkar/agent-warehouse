@@ -8,8 +8,9 @@ run that stopped before it was provisioned, resumed from where that run left it.
 1. Before anything is created: a VM with no key in vm_ssh_public_keys and no console password (the vault's
    vm_password) is refused with today's sentence; one with a password and no key is made, as today. So is one whose
    common_user_passwordless_sudo is false with no vm_password, which no configure could become root on
-   (guest/system.py's unserved). Each node a VM this run sizes is on is read once a run (sized, rooms): a new VM's,
-   one whose record is not yet provisioned, and one a repair sizes. Every size a settings call would send - the run's
+   (guest/system.py's unserved). Each node a VM this run sizes is on is read once a run (sized, Rooms): a new VM's,
+   one whose record is not yet provisioned, one a repair sizes, and, once its configuration is read, one repaired as
+   it lacks its cloud-init user, where cores or memory are sent. Every size a settings call would send - the run's
    size or the settings', a part a repair keeps never - more than the node's CPU threads or memory is refused
    (too_large) before anything is written on that VM: a new one before its clone, a lost run's clone before it is taken
    up, any other before step 5. The disk is not compared. A node whose status cannot be read is said, refusing none.
@@ -95,6 +96,8 @@ from ..vendors.transport import TransportError, Unknown
 from . import claims, fleet, fleet_keys, golden, record, report, routes, template
 
 if TYPE_CHECKING:
+    import asyncio
+
     from ..runs import fleet_run
     from ..runs.attached import Context
 
@@ -439,6 +442,7 @@ class Making:
     image: str = ""
     choice: golden.Choice | None = None
     room: NodeStatus | None = None
+    rooms: Rooms | None = None
     label_asked: bool = False
 
     # ------------------------------------------------------------ saying it ----
@@ -817,8 +821,11 @@ class Making:
             # A VM provisioned to follow the setting keeps following it: a repair (needs) gives it no list either.
             raise Failed(REPOS_FOLLOWS.format(name=self.name))
         if needs:
+            kept = kept_size(found, size)
+            if self.room is None and self.rooms is not None and {"cores", "memory"} - set(kept):
+                self.room = await self.rooms.of(target.node)
             ending = REPAIRED_NONE if found is not None and found.provisioned else SIZED_NONE
-            self._fits(ending, kept_size(found, size), config.values)
+            self._fits(ending, kept, config.values)
         owned = target.owned
         assert owned is not None
         self.owned = owned
@@ -1195,7 +1202,8 @@ async def provisioned(
         reachable(host)
         source = await asyncio.to_thread(source_of, host)
     values = {name: value.value for name, value in host.values.items()}
-    rooms_read = await rooms(ctx, host, requested, source.node if source is not None else "", values)
+    had = await rooms(ctx, host, requested, source.node if source is not None else "", values)
+    got = had.read.get
     if requested.new:
         if golden.on(host):
             try:
@@ -1204,12 +1212,12 @@ async def provisioned(
                 report.say(ctx, None, "vm", f"No golden template is used: {one_line(str(refused), None)}", "")
     mine = await asyncio.to_thread(claims.this, ctx.job)
     old = [
-        Making(ctx, host, route, plan, None, at.name, at.identity, target=at, mine=mine, room=rooms_read.get(at.node))
+        Making(ctx, host, route, plan, None, at.name, at.identity, target=at, mine=mine, room=got(at.node), rooms=had)
         for at in requested.targets
     ]
-    room = rooms_read.get(source.node) if source is not None else None
+    room = got(source.node) if source is not None else None
     new = [
-        Making(ctx, host, route, plan, source, name, jobs.stand_in(), mine=mine, image=key, room=room)
+        Making(ctx, host, route, plan, source, name, jobs.stand_in(), mine=mine, image=key, room=room, rooms=had)
         for name in requested.new
     ]
     makings = old + new
@@ -1226,19 +1234,37 @@ def sized(found: record.Record | None, values: Mapping[str, object]) -> bool:
     return values.get("proxmox_vm_force_update") is True or found is None or not found.provisioned
 
 
+@dataclasses.dataclass(eq=False)
+class Rooms:
+    """The nodes' statuses a run read (node_room), by node, each read once a run and its unread said once: up front
+    for the VMs it sizes (rooms), and later for a repair decided once a VM's configuration is read (of)."""
+
+    ctx: Context
+    host: fleet.Host
+    read: dict[str, NodeStatus | None] = dataclasses.field(default_factory=dict)
+    lock: asyncio.Lock | None = None
+
+    async def of(self, node: str) -> NodeStatus | None:
+        import asyncio
+
+        if self.lock is None:
+            self.lock = asyncio.Lock()
+        async with self.lock:
+            if node not in self.read:
+                self.read[node], unread = await asyncio.to_thread(node_room, self.host, node)
+                if unread:
+                    report.say(self.ctx, None, "vm", unread, "")
+        return self.read[node]
+
+
 async def rooms(
     ctx: Context, host: fleet.Host, requested: fleet.Requested, new: str, values: Mapping[str, object]
-) -> dict[str, NodeStatus | None]:
-    """Each node a VM this run sizes is on, read once (node_room), the unread said: new, the new names' ("" for none),
-    and that of each target sized; a provisioned VM no repair sizes is never read for."""
-    import asyncio
-
-    nodes = {target.node for target in requested.targets if sized(target.record, values)} | ({new} - {""})
-    found: dict[str, NodeStatus | None] = {}
-    for node in sorted(nodes):
-        found[node], unread = await asyncio.to_thread(node_room, host, node)
-        if unread:
-            report.say(ctx, None, "vm", unread, "")
+) -> Rooms:
+    """Each node a VM this run sizes is on, read once (Rooms): new, the new names' ("" for none), and that of each
+    target sized; a provisioned VM no repair is known yet to size is not read for here."""
+    found = Rooms(ctx, host)
+    for node in sorted({target.node for target in requested.targets if sized(target.record, values)} | {new} - {""}):
+        await found.of(node)
     return found
 
 
