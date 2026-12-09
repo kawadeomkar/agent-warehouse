@@ -88,6 +88,8 @@ playbooks/
                                   dev_tools' image entries (§7.27, §16.10)
   generalize.yml                  the generalise play: a build machine made a machine of no one by
                                   tasks/golden_generalize.yml, once an image's steps have run on it (§16.10)
+  configure.yml                   2.x's guest play alone, which the Vagrantfile converges and the system play's
+                                  opening tasks are held equal to, until K29 deletes it
   library/                        the modules the helper carries to a machine and runs there by their own main
                                   (lib/claude_vm/guest/bundle.py, §7.27): claude_sessions_info, git_checkouts_info
                                   (reads, here and on the VM), claude_sessions_copy (the VM's copies, their four edits,
@@ -320,8 +322,8 @@ tests/
                                   fake_gh.sh; fake_claude.sh; fake_tailscale.sh and fake_tailscale_api.py;
                                   fake_downloads.py, a vendor's download server for the signed downloads' tests,
                                   over HTTP or, given a certificate, HTTPS.
-                                  And the scenarios' shared task files: prepare_pve.yml and prepare_github.yml
-                                  start the fake APIs, pve_vm.yml makes fixture VMs through the PVE one, and
+                                  And the scenarios' shared task files: prepare_github.yml starts the fake
+                                  GitHub API, and
                                   refused.yml runs a role where it must refuse and asserts why; and boot_wait.yml,
                                   the playbook every prepare.yml imports first, which waits for the containers' boot
 molecule/
@@ -345,40 +347,6 @@ molecule/
 What 3.0 no longer runs, still in the tree while the changes before 3.0.0 remove it, in an order that keeps every
 branch green; each heading names the change and what it removes. A file the 2.x engine shares with 3.0 is in the map
 above, and says there what of it goes.
-
-### K25: provisioning, discovery, the template plays and the two Proxmox roles
-
-```
-deploy.yml                        template (when missing) + provision + configure + the golden build
-playbooks/template.yml            one-time: build the cloud-init template (SSH to PVE)
-playbooks/golden.yml              the template each new VM clones: a fresh golden of its key, else the base (§4.14)
-playbooks/golden_build.yml        last of just deploy: builds a golden for the next VMs, deletes what earlier runs left
-                                  (§4.14)
-playbooks/provision.yml           three plays: register → create in parallel → publish
-playbooks/discover.yml            find VMs by tag, resolve addresses via the guest agent
-playbooks/configure.yml           discover, then common → vscode_server → dev_tools → claude_code → github_projects,
-                                  then tailscale in a rescued block, then the Proxmox record of each Tailscale login,
-                                  then an SSH alias per configured VM on the controller, and a last play failing what
-                                  the rescue recorded
-playbooks/tasks/cluster_vms.yml   one /cluster/resources listing, shared by the playbooks above
-playbooks/tasks/vm_addresses.yml  each VM's config and agent reply, two requests to its own node
-playbooks/tasks/vm_names.yml      refuses a VM name given that is a host of the inventory (pve, localhost) or cannot be
-                                  its alias
-playbooks/tasks/default_name_1x.yml   refuses a bare deploy or destroy while the default VM has its 1.x name alone
-                                  (provision, destroy)
-playbooks/tasks/vms_requested.yml the tagged VMs asked for and their addresses, those named after a host of the
-                                  inventory left out and said, two of one name refused (discover, ssh_config)
-playbooks/tasks/vpn_members.yml   a VPN's plan of who is on its network (lib/claude_vm/vpn/), its refusals first
-playbooks/tasks/vpn_apply.yml     the plan applied: each VM's marks (configure.yml)
-playbooks/tasks/vm_marks.yml      each VM's marks as tags in Proxmox, VM by VM, the one writer of one: that its
-                                  Tailscale has had a login, so the vault's key is never sent to it again
-roles/proxmox_template/           qm + virt-customize on the PVE node; tasks/golden_read.yml, golden_select.yml,
-                                  golden_build.yml, golden_template.yml, golden_collect.yml and golden_discard.yml, a
-                                  golden template's entry points, on this machine through the API (§4.14);
-                                  tasks/image_signature.yml, the cloud image held to Ubuntu's signature of its checksum
-                                  list, by files/ubuntu-cloudimage.asc (§7.15)
-roles/proxmox_vm/                 the Proxmox API role (tasks/{main,present,absent}.yml, vars/main.yml)
-```
 
 ### K26: first-run setup's playbooks, the SSH-config and route task files, the action plugins
 
@@ -462,8 +430,6 @@ filter_plugins/proxmox.py         the adapter of lib/claude_vm/proxmox.py and ch
                                   without a VM named like an inventory host; built_template, the template of that name
                                   in a listing; duplicate_names, the names two VMs of it carry; proxmox_tags, a VM's
                                   tags as a list
-filter_plugins/golden.py          the adapter of lib/claude_vm/golden.py: toolchain_digest, what a golden template is
-                                  built from, hashed, and golden_key, its key with a base's identity (§7.13)
 filter_plugins/text.py            the adapter of lib/claude_vm/text.py: plain_text, what a VM printed made safe to
                                   quote; one_line, one line of it; full_stop, retry_line and and_list, the words
                                   messages are built with; banner, the block a prompt is set in; and plain_summary, a

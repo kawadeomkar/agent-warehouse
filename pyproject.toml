@@ -13,13 +13,9 @@ requires-python = ">=3.13"
 # What the playbooks, and the new engine beside them (tools/aw), need on the controller.
 dependencies = [
     "ansible-core==2.22.0",
-    # Required on the controller by the community.proxmox collection
-    "proxmoxer==2.3.0",
-    "requests==2.34.2",
     # The new engine's vault: one age file of named secrets, encrypted whole (lib/claude_vm/fleet/sealed.py).
     "pyrage==1.4.0",
-    # The vendors' certificates: certifi's list, named by its path (lib/claude_vm/vendors/trust.py), at the version
-    # the lock held through requests.
+    # The vendors' certificates: certifi's list, named by its path (lib/claude_vm/vendors/trust.py).
     "certifi==2026.11.20",
 ]
 

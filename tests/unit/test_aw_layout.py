@@ -102,7 +102,6 @@ TODAYS_CFG = REPO / "ansible.cfg"
 # Vagrantfile, which runs today's configure.yml.
 TODAY = (
     "justfile",
-    "deploy.yml",
     TODAYS_CFG.name,
     "Vagrantfile",
     "playbooks",
@@ -324,7 +323,7 @@ def test_aw_refuses_what_is_not_built_in_one_sentence_that_repeats_nothing(tmp_p
 def test_nothing_of_today_names_tools_aw_or_imports_the_new_engine() -> None:
     texts = _today_texts()
     read = {path for path, _ in texts}
-    assert len(texts) > 300 and {REPO / "justfile", TODAYS_CFG, REPO / "Vagrantfile"} <= read, len(texts)
+    assert len(texts) > 250 and {REPO / "justfile", TODAYS_CFG, REPO / "Vagrantfile"} <= read, len(texts)
     found = sorted(where for path, text in texts for where in _where_named(path, text))
     assert [path for path in found if path not in ALLOWED] == [], "today's product must not reach the new engine"
     assert [path for path in ALLOWED if path not in found] == [], "it no longer does: take it out of ALLOWED"

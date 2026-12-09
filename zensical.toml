@@ -67,8 +67,6 @@ nav = [
       { "claude_code" = "reference/roles/claude_code.md" },
       { "github_projects" = "reference/roles/github_projects.md" },
       { "tailscale" = "reference/roles/tailscale.md" },
-      { "proxmox_vm" = "reference/roles/proxmox_vm.md" },
-      { "proxmox_template" = "reference/roles/proxmox_template.md" },
     ] },
   ] },
   { "Architecture" = [

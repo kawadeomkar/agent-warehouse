@@ -52,6 +52,8 @@ HOMES = ("fleet", "host", "client", "run")
 # What a computed default may read besides the other rows' values, by its parameters' names: the machine's name, this
 # computer's user home, and the key file fleet.paths names for the running program's home.
 GIVEN = ("machine", "user_home", "key_file")
+# test: tests/unit/test_aw_engine_template.py::test_the_build_s_options_are_rows_and_their_defaults_the_rows_own
+UBUNTU_LIST = r"sha256:https?://cloud-images[.]ubuntu[.]com/\S*/SHA256SUMS"
 
 
 @dataclass(frozen=True)
@@ -135,6 +137,14 @@ def tailnet_label(*, machine: str) -> str:
     return re.sub(r"-+\Z", "", re.sub(r"^-+|-+\Z", "", label)[:63])
 
 
+def ubuntu_list_signature(*, proxmox_template_image_checksum: str) -> str:
+    """proxmox_template_image_signature's default: the checksum list's URL with .gpg after it, where the checksum names
+    a list of Ubuntu's own on cloud-images.ubuntu.com, else none (engine/template.py's UBUNTU_LIST)."""
+    if re.fullmatch(UBUNTU_LIST, proxmox_template_image_checksum):
+        return proxmox_template_image_checksum.removeprefix("sha256:") + ".gpg"
+    return ""
+
+
 def the_homes_key_file(*, key_file: Path) -> str:
     """vault_key_file's default: the key file fleet.paths names for the running program's home, in a folder of this
     computer's own that is neither the fleet's folder a person copies nor the state folder a cleanup may remove."""
@@ -147,6 +157,7 @@ COMPUTED: tuple[Callable[..., object], ...] = (
     same_as_vm_projects_dir,
     machine_name,
     tailnet_label,
+    ubuntu_list_signature,
     the_homes_key_file,
 )
 
@@ -1093,8 +1104,8 @@ ROWS: tuple[Row, ...] = (
 # ---------------------------------------------------------------- the settings the new engine adds ----
 
 # Settings today's example does not document: the new engine's own, the rows that keep today's behaviour where the
-# design had none (the owner's answers to O15), the label on a VM, and two that the repository prints or documents
-# for one run, which are kept in no file.
+# design had none (the owner's answers to O15), the label on a VM, the Proxmox roles' options the engine reads by
+# name, and two that the repository prints or documents for one run, which are kept in no file.
 ADDED: tuple[Row, ...] = (
     # The vault's key.
     _client(
@@ -1237,6 +1248,150 @@ ADDED: tuple[Row, ...] = (
         "Let destroy delete a member of the fleet's pool that has no record of the fleet's, never a template, nor a VM "
         "another fleet's record names; a VM outside the pool stays out of reach and is refused, naming the pool. Off, "
         "such a VM is refused, so that a name collision cannot destroy a VM this fleet never made.",
+    ),
+    _fleet(
+        "proxmox_template_image_url",
+        "str",
+        "https://cloud-images.ubuntu.com/minimal/releases/noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img",
+        "proxmox_template",
+        "The cloud image the template's root disk is built from. Another needs a proxmox_template_image_checksum of "
+        "its own (docs/guides/base-image.md).",
+    ),
+    _fleet(
+        "proxmox_template_image_checksum",
+        "str",
+        "sha256:https://cloud-images.ubuntu.com/minimal/releases/noble/release/SHA256SUMS",
+        "proxmox_template",
+        "What the image is held to before it is built into the template: sha256:<its digest>, or sha256:<the URL of a "
+        "checksum list that names it>.",
+    ),
+    _fleet(
+        "proxmox_template_image_signature",
+        "str",
+        ubuntu_list_signature,
+        "proxmox_template",
+        "The URL of the detached signature the checksum list is held to, by proxmox_template_image_key, before the "
+        "image is held to the list. Worked out for a list of Ubuntu's own on cloud-images.ubuntu.com (its "
+        'SHA256SUMS.gpg); "" holds the image to its checksum alone.',
+    ),
+    _fleet(
+        "proxmox_template_image_key",
+        "text",
+        "",
+        "proxmox_template",
+        "The armored OpenPGP key the checksum list's signature is by, for an image of your own signed by a key of "
+        "yours. Empty: Ubuntu's cloud image key, which the product carries.",
+    ),
+    _fleet(
+        "proxmox_template_image_fingerprint",
+        "str",
+        "",
+        "proxmox_template",
+        "The fingerprint of proxmox_template_image_key's primary key, which the key is found by among its packets: 40 "
+        "hex digits. Empty with no key of your own.",
+    ),
+    _fleet(
+        "proxmox_template_image_dir",
+        "str",
+        "",
+        "proxmox_template",
+        "The directory on the Proxmox host the downloaded image is kept in, root's own. Empty: /var/lib/vz/aw-images. "
+        "Keep it outside a storage's content directories, or Proxmox lists the image.",
+    ),
+    _fleet(
+        "proxmox_template_install_guest_agent",
+        "bool",
+        True,
+        "proxmox_template",
+        "Install qemu-guest-agent into the image as the template is built: Proxmox needs it to say the address DHCP "
+        "gave a VM. false installs none of proxmox_template_customize_packages either.",
+    ),
+    _fleet(
+        "proxmox_template_customize_packages",
+        "list[str]",
+        ("qemu-guest-agent",),
+        "proxmox_template",
+        "The packages installed into the image as the template is built, with the guest agent.",
+    ),
+    _fleet(
+        "proxmox_template_manage_libguestfs",
+        "bool",
+        True,
+        "proxmox_template",
+        "Install the image tool (libguestfs-tools) on the Proxmox host when a build needs it. false where it is "
+        "already there.",
+    ),
+    _fleet(
+        "proxmox_template_cpu_type",
+        "str",
+        "host",
+        "proxmox_template",
+        "The CPU type (qm --cpu) the template is built with, which every VM cloned from it keeps.",
+    ),
+    _fleet(
+        "proxmox_template_ostype",
+        "str",
+        "l26",
+        "proxmox_template",
+        "The guest OS type (qm --ostype) the template is built with: l26 is Linux 2.6 or later.",
+    ),
+    _fleet(
+        "proxmox_template_bridge",
+        "str",
+        "",
+        "proxmox_template",
+        "The bridge the template's network card is on, and so every VM's cloned from it; empty, proxmox_bridge's.",
+    ),
+    _fleet(
+        "proxmox_template_storage",
+        "str",
+        "",
+        "proxmox_template",
+        "The Proxmox storage the template's root disk and cloud-init drive are made on; empty, proxmox_storage's.",
+    ),
+    _fleet(
+        "proxmox_template_cores",
+        "int",
+        2,
+        "proxmox_template",
+        "The CPU cores of the template itself. Each VM is given its own, vm_cores.",
+    ),
+    _fleet(
+        "proxmox_template_memory_mb",
+        "int",
+        2048,
+        "proxmox_template",
+        "The memory of the template itself, in MB. Each VM is given its own, vm_memory_mb.",
+    ),
+    _fleet(
+        "proxmox_template_golden_cores",
+        "int",
+        2,
+        "proxmox_template",
+        "The CPU cores of the VM a golden template is built on.",
+    ),
+    _fleet(
+        "proxmox_template_golden_memory_mb",
+        "int",
+        4096,
+        "proxmox_template",
+        "The memory, in MB, of the VM a golden template is built on.",
+    ),
+    _fleet(
+        "proxmox_template_golden_disk_size",
+        "str",
+        "12G",
+        "proxmox_template",
+        "The least a golden template's disk is built at; a larger base keeps its own. A VM with a smaller disk than "
+        "the golden's clones the base template.",
+    ),
+    _fleet(
+        "proxmox_vm_disk",
+        "str",
+        "scsi0",
+        "proxmox_vm",
+        "A VM's boot disk, as its template names it: the disk a VM is resized as, which a template of your own must "
+        "have.",
     ),
     # For one run alone.
     _run(

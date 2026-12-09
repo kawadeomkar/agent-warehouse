@@ -1,11 +1,11 @@
 """The vendors' signing keys the new engine verifies a download by: each vendored key file and the fingerprint its key
 is found by (docs/architecture/engine/7-vendors.md §16.7).
 
-Read from the files where today's roles keep them, roles/claude_code/files/claude-code.asc and
-roles/proxmox_template/files/ubuntu-cloudimage.asc: today's roles read them there until the cutover moves them (card
-K28), and then this table is the one place that changes. tests/unit/test_pins.py holds each row to the same
-fingerprints it holds the files to, which are the vendors' published ones, and to the fingerprints today's roles find
-the keys by. A file is read when a key is asked for, never when this module is imported.
+Read from lib/claude_vm/vendors/ubuntu-cloudimage.asc, beside this module, and from
+roles/claude_code/files/claude-code.asc, where today's role reads it until card K28 moves it here, and then this table
+is the one place that changes. tests/unit/test_pins.py holds each row to the same fingerprints it holds the files to,
+which are the vendors' published ones, and to the fingerprint today's role finds its key by. A file is read when a
+key is asked for, never when this module is imported.
 
 Standard library only; downloads.py alone verifies with these keys.
 """
@@ -15,7 +15,6 @@ from __future__ import annotations
 import dataclasses
 from pathlib import Path
 
-# The checkout this module is part of, whose roles keep the key files to the cutover.
 REPO = Path(__file__).resolve().parents[3]
 
 
@@ -38,9 +37,9 @@ CLAUDE_CODE = Key(
     REPO / "roles" / "claude_code" / "files" / "claude-code.asc", "31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"
 )
 # Ubuntu's cloud image key, "UEC Image Automatic Signing Key <cdimage@ubuntu.com>", which signs each release's
-# SHA256SUMS (today's proxmox_template_image_fingerprint, by default).
+# SHA256SUMS.
 UBUNTU_CLOUD_IMAGE = Key(
-    REPO / "roles" / "proxmox_template" / "files" / "ubuntu-cloudimage.asc", "D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81"
+    Path(__file__).resolve().with_name("ubuntu-cloudimage.asc"), "D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81"
 )
 
 # Every vendored key the new engine verifies by, by what it signs.

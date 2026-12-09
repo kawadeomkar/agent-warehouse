@@ -6,7 +6,7 @@ record lines among them, and notes with no block of the engine's hold no record.
 format number, a line of no field, a key twice, two blocks, a start with no end - is refused and never rewritten. A
 value with a line break, or anything else that is not plain text on one line, is refused; so are notes past Proxmox's
 8192 characters, counted in characters, before anything is sent. A VM's own list of repositories keeps today's rule,
-carried case by case from tests/unit/test_vm_repos.py, which stays as it is.
+carried case by case from 2.x's test_vm_repos.py, gone with card K25.
 
 Against the fake Proxmox (tests/molecule/fake_pve_api.py), with the engine's token held to its table of privileges: a
 record written reads back field for field; of two writers the second is refused for its stale digest, reads again and

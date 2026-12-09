@@ -65,9 +65,8 @@ installs all three. The versions are the ones
 | molecule, with molecule-plugins' Docker driver and the `docker` package | the role and playbook scenarios |
 | pytest | `just test unit` |
 | pre-commit | the hooks run on commit, and the file checks CI runs with them |
-| proxmoxer, requests | until 3.0.0, the 2.x playbooks' `community.proxmox` collection, on the controller; nothing of `aw` imports them |
 | pyrage | `aw`'s vault, one age file of named secrets encrypted whole ([§16.9](engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)); a `[project]` dependency |
-| certifi | `aw`'s certificates for the vendors, certifi's list named by its path ([§16.7](engine/7-vendors.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads)); a `[project]` dependency pinned at the version `requests` already brought, so that it stays when `requests` leaves with the 2.x playbooks |
+| certifi | `aw`'s certificates for the vendors, certifi's list named by its path ([§16.7](engine/7-vendors.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads)); a `[project]` dependency, pinned at the version `requests` brought before it left the runtime dependencies with K25 (it stays in the lock through the dev group's `docker` and `molecule-plugins`) |
 | docsible | `just docs`: each role's reference page - its variables, internal values, tasks and a flowchart of each task file |
 | Zensical | the wiki in `docs/` built as a site (`just docs serve`, `just docs build`) |
 | Markdown, pymdown-extensions | the site's rendering and its heading anchors, kept the ones GitHub makes |
@@ -97,8 +96,8 @@ no documentation promises: `tests/unit/test_aw_variables.py`, the system play's 
 marked unsafe, read by Ansible's own loader - whose decoder is `ansible._internal`'s - and by a real `ansible-playbook`
 ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)).
 
-Collections, which the repository's tasks load and `aw` never does: `community.proxmox` (the 2.x playbooks', until
-3.0.0), `community.general`, `community.docker` and `ansible.posix`, pinned
+Collections, which the repository's tasks load and `aw` never does: `community.general`, `community.docker` and
+`ansible.posix`, pinned
 to exact versions in `requirements.yml`, with `community.library_inventory_filtering_v1`, which
 `community.docker` depends on with a range: unlisted, it would install whatever Galaxy published last.
 
@@ -121,8 +120,7 @@ described, so a VM rebuilt under the same name within the hour was configured wi
 `inject_facts_as_vars = false`, set in Molecule's shared config too, stops Ansible copying each to a
 top-level `ansible_architecture`, as ansible-core 2.24 will, so a read of one fails now rather than on
 that upgrade; `tests/unit/test_gathered_facts.py` scans for one on a path no scenario takes. `forks`
-is the number of VMs cloned, booted or configured at once - every `proxmox_vm` task is a
-localhost-delegated API call, and `configure` is SSH to the fleet - so it is set above the default and
+is the number of VMs configured at once - `configure` is SSH to the fleet - so it is set above the default and
 `ANSIBLE_ARGS="-f N"` raises it for a larger fleet. Pipelining sends each module over stdin, so a
 module that transfers no file gets no per-task temporary directory, and the ones `copy` and `template`
 make belong to the connecting user, made without become: the first module running as root that needs

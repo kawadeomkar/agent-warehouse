@@ -15,9 +15,8 @@ disk, which its configuration cannot show and its record keeps: the build steps'
 and the packages put into the image (none without the guest agent, which is what puts them there). It is the one
 definition of a template: the build (card E12) makes one from it, and the judgement holds one to it. The settings are a
 run's against one host, every row's value as fleet/overrides.py's `resolve` gives it (`{name: found.value for name,
-found in resolve(home, host).items()}`); a role's option that no row names (`OPTIONS`) is read where the settings give
-it, as fleet/passthrough.py passes such an option through (card D17), and is otherwise the role's own default, which
-a test holds equal to the role's defaults/main.yml.
+found in resolve(home, host).items()}`); an option of the build's (`OPTIONS`) is its row's, and is otherwise the
+row's default, which a test holds equal.
 
 `judge(base, entry, config, found, want, readable=)` says what the guest at the base template's ID is: `base` the
 template the settings name (`Base.of`), `entry` its entry in the cluster's listing (None where none is listed at the
@@ -108,17 +107,15 @@ __all__ = [
 # the image tool, a package the build adds - and every template built before is rebuilt by the next deploy.
 BUILD = 1
 
-# The settings every build gives a template, which no setting changes, as today's role gives them
-# (roles/proxmox_template/vars/main.yml).
+# The settings every build gives a template, which no setting changes.
 SCSIHW = "virtio-scsi-pci"
 SERIAL0 = "socket"
 VGA = "serial0"
 AGENT = "1"
 
-# The roles' options a build reads that no row of the settings table names, each with its role's own default, which a
-# test holds equal to roles/proxmox_template/defaults/main.yml and roles/proxmox_vm/defaults/main.yml. The template's
-# bridge and storage are the rows proxmox_bridge and proxmox_storage unless their options name others, as today's
-# inventory wires them.
+# The options a build reads, each with its row's default, which tests/unit/test_aw_engine_template.py holds equal
+# (fleet/registry.py). The template's bridge and storage are the rows proxmox_bridge and proxmox_storage unless their
+# own rows name others.
 OPTIONS: Mapping[str, object] = {
     "proxmox_template_cpu_type": "host",
     "proxmox_template_ostype": "l26",
@@ -139,7 +136,7 @@ OPTIONS: Mapping[str, object] = {
     "proxmox_template_memory_mb": 2048,
     "proxmox_template_manage_libguestfs": True,
 }
-# The options that fall back to a row of the table, by the row.
+# The options that fall back to a row of the table where they are empty, by the row.
 FROM_ROWS = {"proxmox_template_bridge": "proxmox_bridge", "proxmox_template_storage": "proxmox_storage"}
 
 # What the judgement says of the template.
@@ -172,11 +169,11 @@ def _plain(text: str, most: int = NAME_MOST) -> str:
 
 
 def option(settings: Mapping[str, object], name: str) -> object:
-    """A role's option: the settings' value where they give one, else its row's (FROM_ROWS), else its role's default."""
+    """A build's option: the settings' value where they give one, else its row's (FROM_ROWS), else its default."""
+    if name in FROM_ROWS and settings.get(name) in (None, ""):
+        return settings[FROM_ROWS[name]]
     if name in settings:
         return settings[name]
-    if name in FROM_ROWS:
-        return settings[FROM_ROWS[name]]
     return OPTIONS[name]
 
 

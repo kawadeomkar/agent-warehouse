@@ -1,7 +1,0 @@
----
-- name: Converge
-  hosts: all
-  become: true
-  roles:
-    # Built with what molecule.yml's inventory gives every run of the role here.
-    - role: proxmox_template

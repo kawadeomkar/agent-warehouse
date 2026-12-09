@@ -1,8 +1,9 @@
 """What a VM downloads that its vendor signs, held to the signature before it is used: Claude Code's native install
-(roles/claude_code/tasks/install_native.yml) and the template's cloud image (roles/proxmox_template/tasks/
-image_signature.yml), each run as the role runs it against stand-in hosts and a stand-in for the vendor's download
-server (tests/molecule/fake_downloads.py). The roles are copies, each with a key made here in place of the vendor's:
-the files a key signs are the tests', never a vendor's, and no private key is in the repository."""
+(roles/claude_code/tasks/install_native.yml), run as the role runs it against stand-in hosts and a stand-in for the
+vendor's download server (tests/molecule/fake_downloads.py). The role is a copy, with a key made here in place of the
+vendor's: the files a key signs are the tests', never a vendor's, and no private key is in the repository. The
+template's cloud image went with its role (card K25): the engine's build holds it
+(tests/unit/test_aw_engine_template.py)."""
 
 from __future__ import annotations
 
@@ -37,8 +38,6 @@ mkdir -p "$HOME/.local/bin"
 printf '#!/bin/sh\\necho fetched again\\n' > "$HOME/.local/bin/claude"
 chmod +x "$HOME/.local/bin/claude"
 """.encode()
-IMAGE = b"not really a disk image\n"
-IMAGE_NAME = "noble-minimal-cloudimg-amd64.img"
 
 
 def _write(path: Path, data: bytes | str) -> None:
@@ -92,23 +91,15 @@ def vendor(tmp_path_factory):
     # A channel that names a release older than the first Anthropic signed, and one that names no version at all.
     _release(root / "old", signer, version="2.1.50")
     _write(root / "html" / "stable", "<html>Service unavailable</html>\n")
-    # Ubuntu's: the image, the checksum list beside it and the list's signature; and a list that names another image.
-    sums = f"{hashlib.sha256(IMAGE).hexdigest()} *{IMAGE_NAME}\n{'0' * 64} *other.img\n".encode()
-    _write(root / "ubuntu" / IMAGE_NAME, IMAGE)
-    _write(root / "ubuntu" / "SHA256SUMS", sums)
-    _write(root / "ubuntu" / "SHA256SUMS.gpg", signer.sign(sums))
-    _write(root / "ubuntu-unsigned" / "SHA256SUMS", sums)
-    _write(root / "ubuntu-unsigned" / "SHA256SUMS.gpg", stranger.sign(sums))
     for url in _serve(FAKES / "fake_downloads.py", str(root)):
         yield {"root": root, "url": url, "signer": signer}
 
 
 def _roles(root: Path, signer: Signer) -> Path:
-    """Copies of the two roles, each with this test's key in place of its vendor's."""
+    """A copy of the role, with this test's key in place of its vendor's."""
     roles = root / "roles"
-    for role, key in (("claude_code", "claude-code.asc"), ("proxmox_template", "ubuntu-cloudimage.asc")):
-        shutil.copytree(REPO / "roles" / role, roles / role)
-        (roles / role / "files" / key).write_text(signer.public())
+    shutil.copytree(REPO / "roles" / "claude_code", roles / "claude_code")
+    (roles / "claude_code" / "files" / "claude-code.asc").write_text(signer.public())
     return roles
 
 
@@ -245,120 +236,6 @@ def test_the_download_directory_goes_whatever_happened(installed):
     _, report, _ = installed
     removed = _ran(report, "install_native | Remove the download")
     assert {"stable", "swapped"} <= set(removed)
-
-
-# ---------------------------------------------------------------------------------------------- the cloud image ---
-
-IMAGE_PLAY = [
-    {
-        "name": "Hold the image to its signed checksum, as the template role does",
-        "hosts": "all",
-        "gather_facts": False,
-        "tasks": [
-            {
-                "name": "Verify",
-                "ansible.builtin.include_role": {"name": "proxmox_template", "tasks_from": "image_signature"},
-            },
-            {
-                "name": "Say the checksum the download is given",
-                "ansible.builtin.debug": {"var": "proxmox_template_image_signed"},
-            },
-        ],
-    }
-]
-
-
-@pytest.fixture(scope="module")
-def imaged(vendor, tmp_path_factory):
-    root = tmp_path_factory.mktemp("image")
-    roles = _roles(root, vendor["signer"])
-    url = vendor["url"]
-    cases = {
-        "signed": {"list": f"{url}/ubuntu/SHA256SUMS", "signature": f"{url}/ubuntu/SHA256SUMS.gpg"},
-        "unsigned": {"list": f"{url}/ubuntu-unsigned/SHA256SUMS", "signature": f"{url}/ubuntu-unsigned/SHA256SUMS.gpg"},
-        "not-listed": {
-            "list": f"{url}/ubuntu/SHA256SUMS",
-            "signature": f"{url}/ubuntu/SHA256SUMS.gpg",
-            "image": "x.img",
-        },
-        "off": {"list": f"{url}/ubuntu/SHA256SUMS", "signature": ""},
-        "digest": {"checksum": "sha256:" + "1" * 64, "signature": f"{url}/ubuntu/SHA256SUMS.gpg"},
-        # Nothing to hold the image to: downloaded, it would be taken on trust.
-        "none": {"checksum": "", "signature": ""},
-    }
-    hosts = _local_hosts(root, cases)
-    for name, case in cases.items():
-        hosts[name] |= {
-            "proxmox_template_image_url": f"{url}/ubuntu/{case.get('image', IMAGE_NAME)}",
-            "proxmox_template_image_checksum": case.get("checksum", f"sha256:{case.get('list')}"),
-            "proxmox_template_image_signature": case["signature"],
-        }
-    playbook = root / "image.yml"
-    playbook.write_text(yaml.safe_dump(IMAGE_PLAY, sort_keys=False))
-    extra = {"ansible_become": False, "proxmox_template_image_fingerprint": vendor["signer"].fingerprint}
-    report = _run(root, playbook, hosts, "-e", json.dumps(extra), env={"ANSIBLE_ROLES_PATH": str(roles)})
-    said = {
-        host: result.get("proxmox_template_image_signed")
-        for host, results in _ran(report, "Say the checksum the download is given").items()
-        for result in results
-    }
-    return report, said
-
-
-def test_the_image_is_held_to_the_digest_the_signed_list_gives(imaged):
-    report, said = imaged
-    assert said["signed"] == f"sha256:{hashlib.sha256(IMAGE).hexdigest()}"
-
-
-def test_with_no_signature_the_checksum_is_given_as_it_is_set(imaged, vendor):
-    _, said = imaged
-    assert said["off"] == f"sha256:{vendor['url']}/ubuntu/SHA256SUMS"
-
-
-@pytest.mark.parametrize(
-    ("host", "why"),
-    [
-        ("unsigned", "image_signature | Verify the checksum list by Ubuntu's signature"),
-        ("not-listed", "image_signature | Refuse a list that names the image not once"),
-        ("digest", "image_signature | Refuse a signature with no checksum list it signs"),
-        ("none", "image_signature | Refuse an image with no checksum to hold it to"),
-    ],
-)
-def test_a_list_that_does_not_verify_or_names_no_image_stops_the_build(imaged, host, why):
-    report, said = imaged
-    assert _failed(report, host).startswith(why), _failed(report, host)
-    assert host not in said
-
-
-@pytest.mark.parametrize(
-    ("checksum", "signature"),
-    [
-        (
-            "sha256:https://cloud-images.ubuntu.com/minimal/releases/noble/release/SHA256SUMS",
-            "https://cloud-images.ubuntu.com/minimal/releases/noble/release/SHA256SUMS.gpg",
-        ),
-        (
-            "sha256:https://cloud-images.ubuntu.com/releases/24.04/release-20261105/SHA256SUMS",
-            "https://cloud-images.ubuntu.com/releases/24.04/release-20261105/SHA256SUMS.gpg",
-        ),
-        # Over http too: the signature holds the list, whatever carried it.
-        (
-            "sha256:http://cloud-images.ubuntu.com/minimal/releases/noble/release/SHA256SUMS",
-            "http://cloud-images.ubuntu.com/minimal/releases/noble/release/SHA256SUMS.gpg",
-        ),
-        ("sha256:https://example.com/images/SHA256SUMS", ""),
-        ("sha256:https://cloud-images.ubuntu.com.example.com/x/SHA256SUMS", ""),
-        ("sha256:" + "1" * 64, ""),
-        ("", ""),
-    ],
-)
-def test_the_default_signature_is_ubuntu_s_own_beside_its_list_and_none_for_another_image(checksum, signature):
-    from ansible.parsing.dataloader import DataLoader
-    from ansible.template import Templar, trust_as_template
-
-    defaults = yaml.safe_load((REPO / "roles" / "proxmox_template" / "defaults" / "main.yml").read_text())
-    templar = Templar(loader=DataLoader(), variables={"proxmox_template_image_checksum": checksum})
-    assert templar.template(trust_as_template(defaults["proxmox_template_image_signature"])) == signature
 
 
 def test_a_signed_manifest_of_another_release_is_refused(installed):

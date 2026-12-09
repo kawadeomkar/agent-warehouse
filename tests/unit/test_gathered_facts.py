@@ -42,7 +42,6 @@ NOT_FACTS = {
     "ansible_check_mode",
     "ansible_play_batch",
     "ansible_play_hosts",
-    "ansible_play_hosts_all",
     "ansible_ssh_args",
     "ansible_ssh_executable",
     "ansible_control_path_dir",

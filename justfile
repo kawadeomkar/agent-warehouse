@@ -87,14 +87,12 @@ live := '"$bin/python" ' + quote(justfile_directory() / 'tools/live') + ' --log-
 # Where a run in parts keeps its state, but for the top task's name, its shell's PID - two runs started in one
 # second keep two - and .json: none without LIVE_DIR.
 live_state := if LIVE_DIR == '' { '' } else { absolute_path(LIVE_DIR) / stamp }
-# The roles configure.yml tags (test_justfile.py holds them to it), and the
-# roles with a Molecule scenario of their own (test --role): those, and the two
-# that build the template and the VMs.
-configure_roles := 'common vscode_server dev_tools claude_code github_projects tailscale'
-scenario_roles := configure_roles + ' proxmox_template proxmox_vm'
+# The roles with a Molecule scenario of their own (test --role): the roles configure.yml tags (test_justfile.py
+# holds them to it).
+scenario_roles := 'common vscode_server dev_tools claude_code github_projects tailscale'
 # Every Molecule scenario, the longest first, as test --jobs starts them, so that the short ones fill in beside it:
 # their order of time on CI's runners (2026-11). test_justfile.py holds it to the scenarios.
-molecule_order := 'system tailscale claude_code proxmox_vm common dev_tools vscode_server github_projects proxmox_template'
+molecule_order := 'system tailscale claude_code common dev_tools vscode_server github_projects'
 # Hooks lint already runs itself, so its hooks part skips them, the
 # production-profile ansible-lint, ruff and tools/comments never running a second time
 # (ruff-format even rewriting files). gitleaks is in it because its hook scans
@@ -211,8 +209,9 @@ lint ALL_HOOKS='' *PARTS:
       fi
     fi
     if runs syntax; then
-      # One check over every playbook, each said as it starts: the first that fails ends it.
-      check syntax bash -c 'for pb in deploy.yml playbooks/*.yml; do echo "== $pb"; "$1/ansible-playbook" --syntax-check "$pb" || exit; done' syntax "$bin"
+      # One check over every playbook, each said as it starts: the first that fails ends it. K26 deletes the two it
+      # skips, which import task files K25 deleted.
+      check syntax bash -c 'for pb in playbooks/*.yml; do case $pb in playbooks/init_check.yml|playbooks/ssh_config.yml) continue ;; esac; echo "== $pb"; "$1/ansible-playbook" --syntax-check "$pb" || exit; done' syntax "$bin"
     fi
     if runs hooks; then
       absbin=$(cd "$bin" && pwd -P)

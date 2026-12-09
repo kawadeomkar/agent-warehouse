@@ -94,7 +94,7 @@ FORMS = {
     "a secret's row": {"name": "claude_code_settings"},
     "a secret's row as JSON": {"name": "claude_code_settings", "json": True},
     "a name of the vault's": {"name": "github_token"},
-    "an option passed through": {"name": "proxmox_vm_cores"},
+    "an option passed through": {"name": "common_user"},
     "--changed": {"changed": True},
     "--changed as JSON": {"changed": True, "json": True},
     "--changed of a group": {"name": "claude_code", "changed": True},
@@ -242,10 +242,11 @@ def test_a_name_says_its_value_its_file_its_default_and_the_line_that_changes_it
 
 
 def test_an_option_set_through_a_row_shows_that_row_s_value_and_one_passed_through_its_role_s_default(capsys) -> None:
-    _fleet()
-    through = _by_name(_json(capsys, name="proxmox_vm_cores"))["proxmox_vm_cores"]
-    assert through["value"] == 4 and through["via"] == [{"name": "vm_cores", "file": "fleet/settings.yml"}]
-    assert through["why"] == passthrough.refusal("proxmox_vm_cores")
+    where = _fleet()
+    overrides.set(where, "vm_user", "ops", None, overrides.read(where, None).fleet.digest)
+    through = _by_name(_json(capsys, name="common_user"))["common_user"]
+    assert through["value"] == "ops" and through["via"] == [{"name": "vm_user", "file": "fleet/settings.yml"}]
+    assert through["why"] == passthrough.refusal("common_user")
     passed = next(each for each in passthrough.options() if each.refused is None and each.role == "tailscale")
     row = _by_name(_json(capsys, name=passed.name))[passed.name]
     has, default = passthrough.default(passed)
@@ -449,7 +450,6 @@ def test_a_secret_is_refused_and_the_value_never_said(capsys, name) -> None:
         "tailscale_auth_key",
         "vault_tailscale_auth_key",
         "github_projects_token",
-        "proxmox_vm_password",
         "vault_vm_password",
         "github_projects_username",
         "claude_code_anthropic_api_key",
@@ -511,7 +511,7 @@ def test_a_control_character_is_refused(capsys) -> None:
     [
         ("tailscale_hostname", "made from each machine's own name"),
         ("proxmox_vm_force_update", "given for one run alone"),
-        ("proxmox_vm_cores", "set through vm_cores"),
+        ("common_user", "set through vm_user"),
         ("tailscale_sign_in_follows", "set by a run"),
         ("ansible_host", "the Proxmox host's address is a field of the host's own host.yml"),
         ("vm_ssh_jump", "the hop's account"),

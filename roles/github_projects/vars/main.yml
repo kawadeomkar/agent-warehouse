@@ -1,7 +1,6 @@
 ---
-# Internal, not meant to be overridden. Vars rather than facts, as in
-# roles/proxmox_vm/vars/main.yml: each follows the register it reads, and the
-# role can run more than once in one play (its own Molecule scenario does).
+# Internal, not meant to be overridden. Vars rather than facts: each follows the
+# register it reads, and the role can run more than once in one play (its own Molecule scenario does).
 
 # Whether gh is on the VM at all. Without it there is nothing to sign in, and
 # the role says so rather than failing a VM built with dev_tools_install_gh off.

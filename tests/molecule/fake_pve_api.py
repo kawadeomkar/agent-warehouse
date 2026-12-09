@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Minimal stateful stand-in for the Proxmox VE REST API.
 
-Implements just enough of /api2/json for community.proxmox's proxmox_vm_info,
-proxmox_kvm (clone / update / start / shutdown / delete) and proxmox_disk
-(resize) so roles/proxmox_vm can be exercised without a hypervisor, plus
-converting a VM to a template for the tests' fixtures. Every
+Implements just enough of /api2/json - a VM's listing and config, clone, update,
+start, shutdown, delete and resize - so the engine's Proxmox client can be
+exercised without a hypervisor, plus converting a VM to a template for the tests'
+fixtures. Every
 request is appended as a JSON line to <state_dir>/calls.log and the VM table is
 written to <state_dir>/state.json after each mutation, for verification.
 
@@ -477,9 +477,9 @@ VMS = {
         "node": NODE,
         "status": "stopped",
         "template": 1,
-        # As this version of roles/proxmox_template builds it with its defaults, as Proxmox VE 9.2 gives its config
-        # back (read from a real one, 2026-10-30): deploy.yml rebuilds a template that differs, so one that did here
-        # would send every deploy the scenarios run to the template play. test_filters.py holds it to the role.
+        # As this version's build makes it with its defaults, as Proxmox VE 9.2 gives its config back (read from a
+        # real one, 2026-10-30): a deploy rebuilds a template that differs, so one that did here would send every
+        # deploy a test runs to the build. test_aw_engine_template.py holds it to the build.
         "config": {
             "name": "ubuntu-24.04-cloudinit",
             "cores": 2,

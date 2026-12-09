@@ -35,17 +35,16 @@ Every module a role calls is `ansible.builtin`'s, and a `command` or `shell` tas
 password, where `sudo` asks for one, through the run's own lookup and never in a file
 ([§16.10](engine/10-guest.md), "The one secret that can reach a play").
 
-The roles `proxmox_template`, `proxmox_vm` and `github_projects`, and the tasks of `claude_code` and `tailscale` that
-layer 2 took over, are the 2.x engine's: they stay in the tree until 3.0.0, reached by nothing but their own tests, and
-[Until 3.0.0](#until-300-the-2x-engines-roles) at this page's end describes them.
+The role `github_projects`, and the tasks of `claude_code` and `tailscale` that layer 2 took over, are the 2.x engine's:
+they stay in the tree until 3.0.0, reached by nothing but their own tests, and [Until
+3.0.0](#until-300-the-2x-engines-roles) at this page's end describes them.
 
 ## 5.1 `proxmox_template` — build the golden image
 
 No role builds a template. The base template is built by the engine over root SSH on the node, and rebuilt where it
 differs from what the settings would build ([§4.1](lifecycle.md#41-the-base-template-built-and-rebuilt-when-it-differs));
 a golden template is made from it on a build VM by the image's steps, which `lib/claude_vm/guest/image.py` declares once
-([§4.14](lifecycle.md#414-the-golden-template-new-vms-clone)). The 2.x role:
-[`roles/proxmox_template`](#rolesproxmox_template--the-2x-build).
+([§4.14](lifecycle.md#414-the-golden-template-new-vms-clone)). The 2.x role went with K25.
 
 ## 5.2 `proxmox_vm` — the core role
 
@@ -54,7 +53,7 @@ record, its settings, its start, its address and its host key
 ([§4.2](lifecycle.md#42-a-vm-made-the-clone-its-record-its-start-and-its-host-key)); the fleet is read back from the
 pool and the records ([§4.3](lifecycle.md#43-the-fleet-read-back-the-pool-and-the-records)); a VM is deleted by
 `aw destroy` ([§4.5](lifecycle.md#45-aw-destroy-confirm-save-release-delete)). What a run makes again and what it leaves
-is [§8](convergence.md). The 2.x role: [`roles/proxmox_vm`](#rolesproxmox_vm--the-2x-engines-core-role).
+is [§8](convergence.md). The 2.x role went with K25.
 
 ## 5.3 `common` — OS baseline
 
@@ -588,96 +587,9 @@ subject each served is the numbered section above:
 
 | The 2.x files | Its subject |
 |---|---|
-| [`roles/proxmox_template`](#rolesproxmox_template--the-2x-build) | [§4.1](lifecycle.md#41-the-base-template-built-and-rebuilt-when-it-differs), [§4.14](lifecycle.md#414-the-golden-template-new-vms-clone) |
-| [`roles/proxmox_vm`](#rolesproxmox_vm--the-2x-engines-core-role) | [§4.2](lifecycle.md#42-a-vm-made-the-clone-its-record-its-start-and-its-host-key), [§4.3](lifecycle.md#43-the-fleet-read-back-the-pool-and-the-records), [§4.5](lifecycle.md#45-aw-destroy-confirm-save-release-delete) |
 | [`roles/claude_code`'s tasks](#rolesclaude_code-the-2x-tasks) | [§5.5](#55-claude_code--install-claude-code) |
 | [`roles/github_projects`](#rolesgithub_projects-the-2x-role) | [§5.6](#56-github_projects--sign-in-to-github-clone-an-accounts-repositories) |
 | [`roles/tailscale`'s tasks but `system.yml`, `ownership.yml` and `install.yml`](#rolestailscale-the-2x-tasks) | [§5.8](#58-tailscale--join-the-vm-to-a-tailnet) |
-
-### `roles/proxmox_template` — the 2.x build
-
-Runs on the PVE node over SSH. Everything is guarded by a `qm config <vmid>` probe: a VMID that
-exists but is *not* the finished template (a half-built earlier run, or an unrelated VM) is an error
-rather than something to skip silently. The probe reads this node's configs only, so a VMID held by
-a sibling node looks free to it; before building, the role reads pmxcfs's cluster-wide
-`/etc/pve/.vmlist` and refuses a VMID another node holds, naming that node. Without that the build
-ran to `qm create` - after the download and `virt-customize` - and died there with
-`VM 9000 already exists on node 'pve2'`.
-
-1. Download Ubuntu Noble's minimal cloud image, held to its digest in Ubuntu's `SHA256SUMS` once that list verifies
-   by Ubuntu's signature (`SHA256SUMS.gpg`, by the vendored key `files/ubuntu-cloudimage.asc`, found by
-   `proxmox_template_image_fingerprint`; `tasks/image_signature.yml`, [§7.15](custom-code.md#715-libclaude_vmopenpgppy--a-vendors-signature-checked-here)):
-   the node reads the list and the signature with `uri`, this machine verifies them, and `get_url` is given
-   `sha256:<digest>`. `proxmox_template_image_signature` is made from the checksum when that is a list of Ubuntu's
-   own on `cloud-images.ubuntu.com`, so any Ubuntu cloud image is held so, and is empty for any other image, whose
-   checksum alone holds it. Into
-   `proxmox_template_image_dir` (`/var/lib/vz/agent-warehouse`, created `0755`; the build first moves
-   `/var/lib/vz/claude-on-proxmox`, its 1.x name, there, so the download is not fetched again). Not a content
-   directory of the `local` storage: under `template/iso` Proxmox listed the image as an ISO. The
-   minimal image has 288 packages to the server image's 426: no multipathd, fwupd, ModemManager,
-   udisks2, polkit or rsyslog, which a headless VM has no use for, and the same kernel package. What a
-   development VM needs on top, `common` installs.
-2. If `proxmox_template_install_guest_agent` (default true), **copy** the image and run
-   `virt-customize --install qemu-guest-agent --truncate /etc/machine-id` on the copy. The pristine
-   download is left untouched so `get_url` stays idempotent.
-3. `qm create` with `--agent enabled=1`, virtio NIC, virtio-scsi, serial console, and `--pool` with
-   `proxmox_template_pool` (`proxmox_pool`), so that a token granted the role on that pool alone may clone it.
-4. `qm set --scsi0 <storage>:0,import-from=...,discard=on`, then add the cloud-init drive and boot order.
-5. `qm template`, then remove the customised copy: `import-from` has copied the disk into the
-   storage, so it is derived data a rebuild makes again, and it was ~600 MB per node otherwise.
-   The download stays. Without the guest agent the import path *is* the download, which is kept.
-
-Two non-obvious details, both load-bearing:
-
-- **`dhcpcd-base` is installed alongside `libguestfs-tools`.** It is not pulled in on Proxmox 9, and
-  without it the libguestfs appliance cannot DHCP, so `--install` fails with
-  `Temporary failure resolving 'deb.debian.org'`.
-- **`--truncate /etc/machine-id`.** Clones sharing a machine-id send the same DHCP client identifier
-  and can be handed the same lease.
-
-### `roles/proxmox_vm` — the 2.x engine's core role
-
-The only role that talks to the Proxmox API. All API parameters come from `module_defaults` on the
-`group/community.proxmox.proxmox` action group, and the whole block is `delegate_to: localhost`.
-
-**`tasks/main.yml`** — four validation asserts, split by condition on purpose (a single catch-all
-message once sent someone with a mistyped VM name off to check their API token): connection
-settings, VM name, login credentials, VM ID. `proxmox_vm_state` is *not* asserted here because
-`meta/argument_specs.yml` declares its `choices`, validated before the first task runs. Then: look
-the VM up by name (with its config), refuse a duplicated name, record existence, then either refuse
-an existing VM that is a template or lacks the tag and branch to `present.yml`, or run the ownership
-check and `absent.yml`, both only for a VM that exists.
-
-**`tasks/present.yml`**
-
-| Step | Notes |
-|---|---|
-| Refuse another size | an existing VM given a size it does not have (`proxmox_vm_size_differs`) fails before anything about it changes, but where it needs configuration (`proxmox_vm_force_update`, or a run that stopped): a VM is never resized behind the run's back |
-| Refuse a list, or add to one | `--repos` (`proxmox_vm_repos`) for a finished VM with no list of its own fails before anything changes; a finished VM's list is added to in one call, only when a name is new. A new VM's notes are read after the clone, and the settings call writes the line before the start, since a VM started but unfinished is reachable by `--only configure`, which would otherwise clone the fleet's list |
-| Clone | `throttle: 1` only when Proxmox picks the VMID; a fleet's VMIDs are pre-assigned — see [§9](failure-modes.md). With `proxmox_vm_pool` (`proxmox_pool`), `pool=` makes the VM a member as the clone's task ends, for a token granted the role on that pool alone ([A pool of the project's own](../getting-started/proxmox-access.md#a-pool-of-the-projects-own)) |
-| Assert `clone is changed` | a VMID collision returns `changed=False` and the *template's* VMID |
-| Record VMID | `when: not proxmox_vm_exists` |
-| Tag the new VM | its own call, straight after the clone — see [§8](convergence.md#rolesproxmox_vm-the-tag-set-first) |
-| Apply hardware + cloud-init | cores, memory and its minimum (`balloon`, from `proxmox_vm_memory_min_mb`, equal to the memory unless set: Proxmox reads 0 as no balloon device, which would also stop the VM reporting its memory use), `proxmox_vm_size`'s where the run gives one; none of what a sized VM keeps on a repair, each part of its size the run does not give (`proxmox_vm_kept_size`), never the settings' in its place; `when: proxmox_vm_needs_configuration`; to `proxmox_vm_found_node`, the node the lookup found the VM on, as is every call after the clone — a migrated VM is no longer on `proxmox_vm_node` |
-| Resize root disk | same condition, but not for a sized VM keeping its disk; `proxmox_disk` no-ops when already the right size |
-| Start | `when: needs_configuration or proxmox_vm_start_existing` |
-| Mark finished | removes `agent-warehouse-unfinished`, which the settings call added — see [§8](convergence.md#rolesproxmox_vm-the-cloud-init-user-and-the-unfinished-tag) — and tags a VM this run sized `agent-warehouse-sized`: only here, so a run that stopped before has sized nothing, and the next finishes the VM with the size it gives, or the settings' |
-| Read NIC config | only for a VM this run cloned: `until` non-empty, `retries`/`delay`, `failed_when: false`; an existing VM's config is the one the lookup fetched (`proxmox_vm_found_config`); then a dedicated assert |
-| Wait for guest agent | polls until an IPv4 appears, breaking early on 401/403 |
-| Record address | `set_fact proxmox_vm_address`, then assert non-empty |
-
-The read-then-assert pairs exist so a failure reports *what to fix* (check that the API token holds
-`VM.Monitor` on PVE 8, `VM.GuestAgent.Audit` on PVE 9) instead of Ansible's generic retry timeout.
-
-**`tasks/absent.yml`** — stop, delete
-with `force: true` (which also covers a VM restarted between the two calls) and
-`destroy_unreferenced_disks: true` (a disk that still carries the VMID but that the configuration no
-longer lists goes with the VM - these VMs are deleted often, and the tag check has already
-established the VMID is this project's). No SSH host key is forgotten: the VM's is filed under its identity, which no
-VM made later has, so it only refuses any other VM given it ([§4.5](lifecycle.md#45-aw-destroy-confirm-save-release-delete)).
-There are no cached facts to clear: the project has no fact cache ([§13](toolchain.md)).
-
-**`vars/main.yml`** holds the role's lazily-evaluated internals — see [the 2.x role's computed internals](variables.md#rolesproxmox_vmvarsmainyml-computed-internals).
 
 ### `roles/claude_code`: the 2.x tasks
 
@@ -941,7 +853,7 @@ group. An answer is the one proof of an attended run, and it is per VM: the sign
 `claude_code_login_answered` (a code entered, or the browser come back) or `claude_code_login_skipped`
 (Enter, no terminal, or a browser that never came back) on the VM itself, and `just deploy` runs GitHub's
 device flow and Tailscale's web login, which wait for a browser, never for the second
-([`deploy.yml`](lifecycle.md#deployyml), [`roles/github_projects`](#rolesgithub_projects-the-2x-role)).
+([`roles/github_projects`](#rolesgithub_projects-the-2x-role)).
 
 #### Failures under `serial: 1`
 
@@ -1245,18 +1157,13 @@ plan's research record.
   `connect.yml` and the `login` entry point end by setting `tailscale_login_to_record` from
   `tailscale_login_seen` - any login on the Tailscale the role installed, the role's own, one made by hand or
   one expired, each of which leaves a node key, and a sign-in under way, the role's pending marker or a page
-  tailscaled holds, which may be approved after the run - and the play after each of them,
-  `configure.yml`'s after the role and `tailscale_login.yml`'s after the sign-ins, runs
-  Tailscale's plan (`tasks/vpn_members.yml`) and `tasks/vm_marks.yml`, which tags each such VM
-  `<ownership tag>-tailscale` (`claude_vm_tailscale_tag`)
-  through the API - VM by VM, reading its tags first and writing them back as read, on the VM of that name
-  and VMID that carries the ownership tag, never in check mode, and saying, with a NEXT STEPS line, a VM
-  Proxmox could not read or write for - and discovery, provisioning's publish (from the role's lookup) and
-  `just status` hand the tag to the role as `tailscale_joined_before` (`tailscale_first_join`,
+  tailscaled holds, which may be approved after the run. The plays that tagged each such VM
+  `<ownership tag>-tailscale` (`claude_vm_tailscale_tag`) through the API went with K24 and K25: the engine
+  keeps the join in the VM's record ([§5.8](#58-tailscale--join-the-vm-to-a-tailnet)), and `just status` still
+  hands a tag it finds to the role as `tailscale_joined_before` (`tailscale_first_join`,
   `tailscale_key_held_back`). Such a VM is left for the web login under `auto`, and fails under `key`,
   naming the tag to remove for one more join with the key (`tailscale_joined_tag`, the role's own input, wired
-  from `claude_vm_tailscale_tag`); `proxmox_vm` keeps the tag whenever it replaces
-  a VM's tags (`proxmox_vm_kept_tags`). Without a Proxmox VM - Vagrant, the scenarios - nothing is
+  from `claude_vm_tailscale_tag`). Without a Proxmox VM - Vagrant, the scenarios - nothing is
   recorded, and a VM logged out reads as one that never joined, as before; nor is a login no run saw, made by
   hand on the VM and logged out before the next. It goes in as `--auth-key=file:/dev/stdin`, the key as the
   `command` module's stdin under `no_log`: nothing on argv, no file - `copy` would stage one in

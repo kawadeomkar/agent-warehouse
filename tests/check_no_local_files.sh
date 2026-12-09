@@ -7,8 +7,8 @@
 # it without touching the repository.
 #
 # The rules match at any depth. Ansible loads group_vars/ and host_vars/ beside
-# every inventory source and beside every playbook - deploy.yml at the root,
-# the rest in playbooks/ - and -i accepts a hosts file from anywhere. Anchoring
+# every inventory source and beside every playbook - those in playbooks/ -
+# and -i accepts a hosts file from anywhere. Anchoring
 # the rules to inventory/ and the root to spare a Molecule fixture once let
 # playbooks/group_vars/all/vault.yml and inventory/prod/hosts.yml through, so
 # tracked fixtures are exempted by name in `allowed` instead.

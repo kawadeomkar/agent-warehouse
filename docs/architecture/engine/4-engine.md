@@ -51,7 +51,7 @@ made for it, before the template exists, so that no client can send it. `tests/u
 field round-trips; a person's lines beside the block are kept byte for byte, today's record lines among them; a block of
 a format this program does not read, and every other it cannot read, is refused and never rewritten; a value with any
 line break, or anything else that is not plain text on one line, is refused; the notes' bound is counted in characters;
-and `tests/unit/test_vm_repos.py`'s cases of a VM's own list are carried. Against the fake Proxmox under enforcement: a
+and 2.x's `test_vm_repos.py`'s cases of a VM's own list are carried. Against the fake Proxmox under enforcement: a
 record written reads back field for field; of two writers the second is refused, reads again and lands with the first's
 change kept, as does a write a person's edit came between; a second write of the same record sends nothing; a block the
 engine cannot read, a copy's record, a record that names another VM's UUID, a VM's record rewritten as a build's or a
@@ -595,7 +595,7 @@ members with one UUID, both; and a template.
   how many of the fleet's own an agent's run made.
 
 `tests/unit/test_aw_fleet.py` holds it on a whole fleet folder against the fake Proxmox under enforcement, carrying
-`tests/unit/test_vm_names.py`'s cases and the guest addresses' of `tests/unit/test_filters.py`, with scans that nothing
+2.x's `test_vm_names.py`'s cases and the guest addresses' of `tests/unit/test_filters.py`, with scans that nothing
 here reads a label or a listing's status (the fake lags a pool's listing as it lags the cluster's), that `requested`
 returns a target for a change through `owned`, that nothing here holds a record to its VM and nothing but
 `ownership.py`'s `refusal` (and `build_refusal`) reads the UUID a record names; and that every writer refuses a target,
@@ -825,7 +825,7 @@ of today's settings call, `need_configuration`'s cases and that it reads no owne
 
 **The whole chain: `deploy.chain`.** A bare `aw deploy` walks its links in order (`LINKS[None]`), under each VM's lock,
 the live view given every stage of them (`CHAIN`) and each VM going on only where the link before it went well. First,
-as today's `deploy.yml` does, the names are read (`fleet.requested`, a creating and changing read, so a name the fleet
+as 2.x's deploy did, the names are read (`fleet.requested`, a creating and changing read, so a name the fleet
 refuses stops the run) and the route settled once (`routes.settle`), each a refusal that exits 1 with no link run,
 the route given to each link after; then the base template made sure of (`template.ensure`, a failure exiting 2 and a
 refusal 1 before any VM is touched); one sentence under matter `vm` saying what follows (`opening`: the VMs named, the

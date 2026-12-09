@@ -128,7 +128,7 @@ KEYS = {
     "roles/dev_tools/files/nodesource.asc": {"6F71F525282841EEDAF851B42F59B5F99B1BE0B4"},
     # Ubuntu's cloud image key, which signs SHA256SUMS: the copy with its 2025 SHA-512 self-signature, as
     # ubuntu-keyring and keyserver.ubuntu.com have it.
-    "roles/proxmox_template/files/ubuntu-cloudimage.asc": {"D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81"},
+    "lib/claude_vm/vendors/ubuntu-cloudimage.asc": {"D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81"},
     "roles/tailscale/files/tailscale.asc": {"2596A99EAAB33821893C0A79458CA832957F5868"},
 }
 
@@ -183,20 +183,16 @@ def _primary_fingerprints(data: bytes) -> set[str]:
 def test_the_release_keys_the_roles_verify_by_are_the_pinned_ones() -> None:
     # The fingerprint a role finds its key by, and the one held here, are one.
     claude = yaml.safe_load((REPO / "roles" / "claude_code" / "vars" / "main.yml").read_text())
-    template = yaml.safe_load((REPO / "roles" / "proxmox_template" / "defaults" / "main.yml").read_text())
     assert {claude["claude_code_release_fingerprint"]} == KEYS["roles/claude_code/files/claude-code.asc"]
-    assert {template["proxmox_template_image_fingerprint"]} == KEYS[
-        "roles/proxmox_template/files/ubuntu-cloudimage.asc"
-    ]
 
 
 def test_the_new_engine_verifies_by_the_pinned_files_and_fingerprints() -> None:
-    # lib/claude_vm/vendors/keys.py, the table the new engine's verified downloads find a key by, names the files the
-    # roles keep and the fingerprints held here, until the cutover moves the files and the table with them (K28).
+    # lib/claude_vm/vendors/keys.py, the table the new engine's verified downloads find a key by, names the vendored
+    # files and the fingerprints held here: Ubuntu's beside it (K25), Claude Code's where its role keeps it (K28).
     table = {key.file.relative_to(REPO).as_posix(): {key.fingerprint} for key in keys.KEYS.values()}
     assert set(table) == {
         "roles/claude_code/files/claude-code.asc",
-        "roles/proxmox_template/files/ubuntu-cloudimage.asc",
+        "lib/claude_vm/vendors/ubuntu-cloudimage.asc",
     }
     for path, fingerprints in table.items():
         assert fingerprints == KEYS[path], path
@@ -204,7 +200,8 @@ def test_the_new_engine_verifies_by_the_pinned_files_and_fingerprints() -> None:
 
 
 def test_every_vendored_signing_key_is_its_vendor_s() -> None:
-    vendored = {path.relative_to(REPO).as_posix() for path in REPO.glob("roles/*/files/*.asc")}
+    found = [*REPO.glob("roles/*/files/*.asc"), *REPO.glob("lib/claude_vm/vendors/*.asc")]
+    vendored = {path.relative_to(REPO).as_posix() for path in found}
     assert vendored == set(KEYS), "a key file was added or removed: pin its fingerprints here, from its vendor's page"
     for path, fingerprints in KEYS.items():
         assert _primary_fingerprints(_dearmor((REPO / path).read_text())) == fingerprints, path

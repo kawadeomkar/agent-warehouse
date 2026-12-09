@@ -60,7 +60,9 @@ TREE = {
     "test_test_live.py::test_every_live_test_runs_a_real_playbook_only_as_its_own_tests_do",
     # The key files, and the new engine's table of them, lib/claude_vm/vendors/keys.py.
     "test_pins.py",
-    "test_ratchets.py",
+    # Each editor named outside its own files, held to what it is now.
+    "test_editor_conformance.py::test_vs_code_is_named_outside_its_own_files_no_more_than_it_is_now",
+    "test_editor_conformance.py::test_zed_is_named_outside_its_own_files_no_more_than_it_is_now",
     "test_shards.py",
     # Every test file that names tools/status.
     "test_status.py::test_every_status_run_in_a_test_writes_into_its_own_directory",

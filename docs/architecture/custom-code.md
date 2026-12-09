@@ -1047,8 +1047,8 @@ Code's release manifest, signed by Anthropic, before layer 2 installs the binary
 (`guest/layer2/claude_install.py`), and Ubuntu's `SHA256SUMS`, signed by Ubuntu's cloud image key, before the base
 template's image is fetched held to its digest (`engine/template.py`): both through `vendors/downloads.py` (§7.24),
 which calls `openpgp.verify` with the vendored key and reads the document only once it returns. Until 3.0.0, the 2.x
-roles do the same through the `openpgp_verified` filter (`filter_plugins/openpgp.py`): `roles/claude_code/tasks/install_native.yml`
-and `roles/proxmox_template/tasks/image_signature.yml`.
+role does the same through the `openpgp_verified` filter (`filter_plugins/openpgp.py`):
+`roles/claude_code/tasks/install_native.yml`, as the template role's `image_signature.yml` did until K25 deleted it.
 
 It is the standard library alone, and only as much of OpenPGP (RFC 4880, the version 4 parts of RFC 9580) as those two
 files need; anything else is refused by name rather than half understood: one ASCII-armored signature, its checksum
@@ -1581,11 +1581,12 @@ modules returned, as the callback prints them, with the log's path. The engine r
 `tui/run.py` draws from the record, so another renderer of the model reads the same.
 
 - **Stages and steps.** A play's stage is the first of the declaration's stages that names it: by its file and
-  play name (`deploy.yml:Fail each VM whose work after a sign-in failed`, deploy's `finish`), else by its file
+  play name (2.x's deploy playbook's `Fail each VM whose work after a sign-in failed`, deploy's `finish`, until K25
+  deleted it), else by its file
   (`play.get_path()`): template, provision, configure, `SSH aliases`, the three sign-in playbooks as one stage
-  `sign in`, `editor`. A play the declaration does not name - `discover.yml`, which configure and each sign-in
-  import, and `deploy.yml`'s first - takes the stage of the play after it, else of the one before, and a test
-  holds the declaration to `deploy.yml`'s imports and `--only`'s playbooks. A task's step is the declared step
+  `sign in`, `editor`. A play the declaration does not name - 2.x's discovery, and the deploy playbook's first,
+  until K25 deleted them - takes the stage of the play after it, else of the one before, and a test held the
+  declaration to the deploy playbook's imports and `--only`'s playbooks. A task's step is the declared step
   whose `blocks` name a block around it, at any depth and whatever role or file it comes from (destroy's release
   of each service, where `claude_code`'s entry points fall in two blocks, the save's and the sign-out's); else the
   declared step whose `files` its task file ends with (`tasks/session_read.yml`: the file the import or include
@@ -1751,7 +1752,7 @@ parse) to the file a person edits: `claude_code_login_desktop` is false because 
 `local.yml`. What a run sets above the inventory is read from the playbooks: a playbook no other imports is the run
 of the recipe of the same name, and the `vars:` it passes - on an import, a play, a role, an `add_host` - through
 every import; the justfile's `-e` objects too. The row keeps the value a run that sets nothing uses (`just deploy
---only configure` runs `configure.yml` without `deploy.yml`'s vars) and adds "just deploy sets it from
+--only configure` runs `configure.yml` without the deploy playbook's vars, until K25 deleted it) and adds "just deploy sets it from
 deploy_sign_in". A value made from the VM's name says so; one made from its facts is "worked out on the VM".
 
 **Reading changes nothing.** Every lookup goes through `lookup_loader.get`, which the tool wraps to load only `env`,

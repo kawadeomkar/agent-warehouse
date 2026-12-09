@@ -93,8 +93,7 @@ claude_code_remote_control_wanted: >-
 # one definition of whether a VM can run Remote Control. `just login --only claude`
 # used to decide from `loggedIn` alone, so a VM signed in any other way was told
 # by it to run `just deploy --only configure`, and by `just deploy --only configure`
-# to run it. A var rather than a fact for the same reason as
-# roles/proxmox_vm/vars/main.yml: it follows the register it reads.
+# to run it. A var rather than a fact: it follows the register it reads.
 #
 # Exit status 1 means not logged in, and anything else unreadable counts as the
 # same, which is what points the user at the login - output that is not a JSON

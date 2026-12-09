@@ -34,7 +34,7 @@ What these guard:
 - Each report is one line, names the tailnet (not under a control server of
   the user's own), and carries nothing the VM printed but plain text.
 - configure.yml runs the role last, in a rescued block, so a failure leaves the
-  VM its alias and fails the run at its end - or under just deploy, deploy's.
+  VM its workspace and fails the run at its end.
   Off, it runs the role only on a VM the role installed Tailscale on, to remove
   it, said first; any other VM gets one read and nothing of the role.
 - Every test setup keeps off Tailscale's services and this machine's tailscale:
@@ -62,16 +62,11 @@ from harness import (
     _env,
     _every_task,
     _failures,
-    _fake_pve,
     _leaked,
     _left_to_do,
     _lines,
     _local_hosts,
     _messages,
-    _pve,
-    _pve_requests,
-    _pve_vars,
-    _pve_vm,
     _rendering,
     _results,
     _role_tasks_play,
@@ -658,30 +653,6 @@ def test_no_key_reaches_a_report_an_argument_or_a_file(configured):
     assert holding == [], holding
 
 
-def test_the_record_follows_the_sign_ins_and_comes_before_the_last_play():
-    # After the last prompt, and before the play that fails the run where every VM failed: configure's, the sign-in
-    # play's gone with K24.
-    record = "Record in Proxmox each VM whose Tailscale has had a login"
-    for playbook, after, before in (
-        ("configure", "Configure Claude development VMs", "Keep an SSH alias for each configured VM"),
-    ):
-        plays = yaml.safe_load((REPO / "playbooks" / f"{playbook}.yml").read_text())
-        names = [play.get("name") for play in plays]
-        assert names.index(after) < names.index(record) < names.index(before), playbook
-        # In a block whose rescue says why and goes on: the record never fails the run, nor holds a later play back.
-        (block,) = plays[names.index(record)]["tasks"]
-        (said,) = block["rescue"]
-        assert "when" not in block and "ansible.builtin.debug" in said
-        plan, apply = block["block"]
-        assert plan["ansible.builtin.import_tasks"] == "tasks/vpn_members.yml", playbook
-        assert plan["vars"] == {
-            "claude_vpn_planned": "tailscale",
-            "claude_vpn_hosts": "{{ groups['claude_vms'] | default([]) }}",
-            "claude_vpn_phase": "configure",
-        }
-        assert apply["ansible.builtin.import_tasks"] == "tasks/vpn_apply.yml", playbook
-
-
 def test_tailscale_login_auto_start_defaults_to_on():
     defaults = yaml.safe_load((REPO / "inventory" / "group_vars" / "all" / "defaults.yml").read_text())
     assert defaults["tailscale_login_auto_start"] is True
@@ -740,17 +711,17 @@ def _configure(root: Path, hosts: dict, **extra) -> dict:
     )
 
 
-def test_a_tailscale_failure_leaves_the_vm_its_alias_and_fails_the_run_at_its_end(tmp_path):
+def test_a_tailscale_failure_leaves_the_vm_its_workspace_and_fails_the_run_at_its_end(tmp_path):
     # A hostname Tailscale would refuse fails the role at its first task. The
-    # rescue records it, post_tasks still record the workspace - which the alias
-    # play writes from - and the last play fails the VM with the retry command.
+    # rescue records it, post_tasks still record the workspace and the last play
+    # fails the VM with the retry command.
     hosts = _hosts(tmp_path, {"badname": {"tailscale_hostname": "bad_name!"}})
     report = _configure(tmp_path, hosts)
     assert report["rc"] != 0
     workspace = [
         result
         for name, host, result in _results(report)
-        if name.endswith("Record where the code lives, for the alias play below") and not result.get("skipped")
+        if name.endswith("Record where the code lives") and not result.get("skipped")
     ]
     assert workspace and workspace[0]["ansible_facts"]["claude_vm_workspace"].endswith("/projects"), workspace
     line = (
@@ -769,186 +740,8 @@ def test_tailscale_auth_method_key_without_a_key_fails_by_name(tmp_path):
     assert "tailscale_auth_method is key, but vault_tailscale_auth_key is empty" in _failures(report)["nokey"]
 
 
-def test_under_deploy_the_failure_waits_for_deploy_s_own_last_play(tmp_path):
-    hosts = _hosts(tmp_path, {"badname": {"tailscale_hostname": "bad_name!"}})
-    report = _configure(tmp_path, hosts, claude_vm_configure_in_deploy=True)
-    assert report["rc"] == 0, _failures(report)
-    recorded = [
-        result["ansible_facts"]["claude_vm_configure_failures"]
-        for name, host, result in _results(report)
-        if name.endswith("Remember that Tailscale failed, for the end of the run")
-    ]
-    assert len(recorded) == 1 and recorded[0][0].startswith('badname: Tailscale failed at "'), recorded
-
-
-# ----------------------------------------- Proxmox's record of a VM's join ---
-RECORD_PLAY = "Record in Proxmox each VM whose Tailscale has had a login"
-# The fake's VMs: a VMID, the name Proxmox has for it, and its tags.
-TO_RECORD = (
-    (9101, "fresh", "agent-warehouse;keepme"),
-    (9102, "recorded", "agent-warehouse;agent-warehouse-tailscale"),
-    (9103, "nologin", "agent-warehouse"),
-    (9104, "renamed-since", "agent-warehouse"),
-    (9105, "stranger", ""),
-)
-# Each host as the role and discovery leave it: the VMID discovery read, whether
-# Proxmox recorded a join, and whether the role found a login of its own.
-RECORD_HOSTS = {
-    "fresh": {"proxmox_vm_id": 9101, "tailscale_joined_before": False, "tailscale_login_to_record": True},
-    "recorded": {"proxmox_vm_id": 9102, "tailscale_joined_before": True, "tailscale_login_to_record": True},
-    "nologin": {"proxmox_vm_id": 9103, "tailscale_joined_before": False, "tailscale_login_to_record": False},
-    # A VMID that is another VM's now: never tagged.
-    "renamed": {"proxmox_vm_id": 9104, "tailscale_joined_before": False, "tailscale_login_to_record": True},
-    # Not this project's: never tagged, whatever its VM says.
-    "stranger": {"proxmox_vm_id": 9105, "tailscale_joined_before": False, "tailscale_login_to_record": True},
-    # Vagrant, the scenarios: no Proxmox VM at all.
-    "no-proxmox": {"tailscale_login_to_record": True},
-}
-
-
-@pytest.fixture
-def recording(tmp_path):
-    """The fake Proxmox holding TO_RECORD, and configure.yml's record play in a directory set up to run against it."""
-    for base in _fake_pve(tmp_path):
-        for vmid, name, tags in TO_RECORD:
-            _pve_vm(base, vmid, name, **({"tags": tags} if tags else {"delete": "tags"}))
-        root = tmp_path / "run"
-        _pve_vars(root, base)
-        plays = yaml.safe_load((REPO / "playbooks" / "configure.yml").read_text())
-        (root / "tasks").symlink_to(REPO / "playbooks" / "tasks")
-        playbook = root / "record.yml"
-        playbook.write_text(yaml.safe_dump([next(play for play in plays if play["name"] == RECORD_PLAY)]))
-        yield base, root, playbook
-
-
-def _tags(base: str) -> dict:
-    listed = _pve(base, "GET", "cluster/resources")["data"]
-    return {vm["vmid"]: vm.get("tags", "") for vm in listed if vm["vmid"] in {vmid for vmid, _, _ in TO_RECORD}}
-
-
-def _config_writes(root: Path) -> list:
-    calls = _pve_requests(root.parent)
-    return [call["path"] for call in calls if call["method"] in ("PUT", "POST") and call["path"].endswith("/config")]
-
-
-def test_a_join_is_recorded_in_proxmox_keeping_the_vm_s_other_tags(recording):
-    base, root, playbook = recording
-    before = _tags(base)
-    writes = len(_config_writes(root))
-    report = _run(root, playbook, RECORD_HOSTS, timeout=120)
-    assert report["rc"] == 0, _failures(report)
-    after = _tags(base)
-    # Only the VM of that name and VMID, carrying the ownership tag, with a login of the role's and no record yet.
-    assert after[9101] == "agent-warehouse;agent-warehouse-tailscale;keepme"
-    assert {vmid: tags for vmid, tags in after.items() if vmid != 9101} == {
-        vmid: tags for vmid, tags in before.items() if vmid != 9101
-    }
-    assert _config_writes(root)[writes:] == ["/api2/json/nodes/pve/qemu/9101/config"]
-    # Recorded, the next run finds the tag and writes nothing.
-    hosts = {**RECORD_HOSTS, "fresh": {**RECORD_HOSTS["fresh"], "tailscale_joined_before": True}}
-    again = _run(root, playbook, hosts, timeout=120)
-    assert again["rc"] == 0, _failures(again)
-    assert _config_writes(root)[writes + 1 :] == []
-
-
-def test_a_vm_1x_made_is_recorded_under_the_new_tag_and_one_1x_recorded_is_left_as_it_is(recording):
-    # Owned through the ownership tag 1.x gave it: read under the new tag alone, the record would go unwritten there,
-    # and the vault's key could be sent to it again once it is logged out.
-    base, root, playbook = recording
-    _pve_vm(base, 9108, "made-by-1x", tags="claude-on-proxmox;keepme")
-    _pve_vm(base, 9109, "recorded-by-1x", tags="claude-on-proxmox;claude-on-proxmox-tailscale")
-    hosts = {
-        **RECORD_HOSTS,
-        "made-by-1x": {"proxmox_vm_id": 9108, "claude_vm_marks": [], "tailscale_login_to_record": True},
-        "recorded-by-1x": {"proxmox_vm_id": 9109, "claude_vm_marks": ["tailscale"], "tailscale_login_to_record": True},
-    }
-    report = _run(root, playbook, hosts, timeout=120)
-    assert report["rc"] == 0, _failures(report)
-    listed = {vm["vmid"]: vm.get("tags", "") for vm in _pve(base, "GET", "cluster/resources")["data"]}
-    assert listed[9108] == "agent-warehouse-tailscale;claude-on-proxmox;keepme"
-    assert listed[9109] == "claude-on-proxmox;claude-on-proxmox-tailscale"
-
-
-def test_check_mode_records_nothing(recording):
-    base, root, playbook = recording
-    before = _tags(base)
-    writes = len(_config_writes(root))
-    report = _run(root, playbook, RECORD_HOSTS, "--check", timeout=120)
-    assert report["rc"] == 0, _failures(report)
-    assert _tags(base) == before
-    assert _config_writes(root)[writes:] == []
-
-
-def test_a_record_proxmox_cannot_write_is_said_and_the_others_are_still_written(recording):
-    base, root, playbook = recording
-    # A second VM to record, beside fresh, whose node is down: Proxmox cannot answer for fresh alone.
-    _pve_vm(base, 9106, "second")
-    _pve(base, "PUT", "fake/vm-node", vmid=9101, node="pve2")
-    hosts = {
-        **RECORD_HOSTS,
-        "second": {"proxmox_vm_id": 9106, "tailscale_joined_before": False, "tailscale_login_to_record": True},
-    }
-    report = _run(root, playbook, hosts, timeout=120)
-    assert report["rc"] == 0, _failures(report)
-    said = [
-        item["msg"]
-        for name, host, result in _results(report)
-        if name.endswith("vm_marks | Say each VM whose marks could not be written")
-        for item in result.get("results", [])
-        if "msg" in item
-    ]
-    assert len(said) == 1, said
-    assert said[0].startswith("fresh: Proxmox could not record that it joined Tailscale ("), said
-    assert said[0].endswith(
-        "), so vault_tailscale_auth_key could be sent to it again if it is logged out. The next just deploy fresh"
-        " --only configure records it."
-    ), said
-    assert "agent-warehouse-tailscale" not in _tags(base)[9101]
-    listed = {vm["vmid"]: vm.get("tags", "") for vm in _pve(base, "GET", "cluster/resources")["data"]}
-    assert listed[9106] == "agent-warehouse;agent-warehouse-tailscale"
-    # NEXT STEPS keeps the line under a matter of its own, and nothing for each other VM read: the one
-    # recorded, and the two never tagged.
-    left = {host: matters.get("tailscale_record") for host, matters in _left_to_do(report).items()}
-    assert left == {"fresh": said[0], "second": "", "renamed": "", "stranger": ""}
-
-
-def test_a_record_is_written_with_the_tags_as_proxmox_gave_them(recording):
-    # Compared in lowercase, as the ownership tag is matched, and written back as read: a tag of the
-    # user's in capitals - a host whose Tag Style keeps case - stays so, and a record in capitals counts.
-    base, root, playbook = recording
-    _pve(base, "PUT", "nodes/pve/qemu/9101/config", tags="Agent-Warehouse;KeepMe", **{"fake-verbatim-tags": 1})
-    _pve_vm(base, 9107, "shouting", tags="agent-warehouse;AGENT-WAREHOUSE-TAILSCALE", **{"fake-verbatim-tags": 1})
-    hosts = {
-        **RECORD_HOSTS,
-        "shouting": {"proxmox_vm_id": 9107, "tailscale_joined_before": False, "tailscale_login_to_record": True},
-    }
-    calls = len(_pve_requests(root.parent))
-    report = _run(root, playbook, hosts, timeout=120)
-    assert report["rc"] == 0, _failures(report)
-    sent = [
-        (call["path"], sorted(call["params"].get("tags", "").split(",")))
-        for call in _pve_requests(root.parent)[calls:]
-        if call["method"] in ("PUT", "POST") and call["path"].endswith("/config")
-    ]
-    # In any order: Proxmox keeps its own.
-    assert sent == [
-        ("/api2/json/nodes/pve/qemu/9101/config", ["Agent-Warehouse", "KeepMe", "agent-warehouse-tailscale"])
-    ]
-
-
-def test_every_road_a_vm_takes_into_the_inventory_carries_proxmox_s_record():
-    # discover.yml (configure, login), provision.yml's publish (deploy) and just
-    # status (test_status_settings.py) read the record from Proxmox - the listing,
-    # or the role's own lookup - and never from the VM.
-    def add_hosts(playbook: str) -> list:
-        tasks = []
-        for play in yaml.safe_load((REPO / "playbooks" / f"{playbook}.yml").read_text()):
-            tasks += _every_task(play.get("tasks", []))
-        return [task["ansible.builtin.add_host"] for task in tasks if "ansible.builtin.add_host" in task]
-
-    for playbook, groups in (("discover", "claude_vms"), ("provision", "claude_vms")):
-        (added,) = [args for args in add_hosts(playbook) if args.get("groups") == groups and "ansible_host" in args]
-        assert "claude_vm_tailscale_tag_pattern" in added["tailscale_joined_before"], playbook
+# ----------------------------------------- the join's record, by name ---
+def test_the_role_names_the_record_s_tag_through_an_input_of_its_own():
     defaults = yaml.safe_load((REPO / "inventory" / "group_vars" / "all" / "defaults.yml").read_text())
     assert defaults["claude_vm_tailscale_tag"] == "{{ claude_vm_tag | lower }}-tailscale"
     # The role names the tag through an input of its own, wired there as every role input is, and reads no
@@ -991,35 +784,12 @@ def test_every_road_a_vm_takes_into_the_inventory_carries_proxmox_s_record():
     ],
 )
 def test_the_record_s_pattern_matches_the_whole_tag_in_either_list(tag, tags, recorded):
-    # What discover.yml, provision.yml and just status read as tailscale_joined_before: `is regex`, a search.
+    # What just status reads as tailscale_joined_before: `is regex`, a search.
     defaults = yaml.safe_load((REPO / "inventory" / "group_vars" / "all" / "defaults.yml").read_text())
     names = ("claude_vm_tag_1x", "claude_vm_tags_owned", "claude_vm_tailscale_tag", "claude_vm_tailscale_tag_pattern")
     variables = {"claude_vm_tag": tag, **{name: trust_as_template(defaults[name]) for name in names}}
     pattern = Templar(loader=DataLoader(), variables=variables).template(variables["claude_vm_tailscale_tag_pattern"])
     assert bool(re.search(pattern, tags)) is recorded
-
-
-def test_proxmox_vm_keeps_the_record_whenever_it_replaces_a_vm_s_tags():
-    # A VM repaired, or force-updated, has its tag list replaced: without the
-    # record in it, it would be handed the key again.
-    tasks = yaml.safe_load((REPO / "roles" / "proxmox_vm" / "tasks" / "present.yml").read_text())
-    writes = {
-        task["name"]: task["community.proxmox.proxmox_kvm"]["tags"]
-        for task in tasks
-        if "tags" in task.get("community.proxmox.proxmox_kvm", {})
-    }
-    # The first tagging of a VM this run cloned may leave it out: that VM never joined. The move of a 1.x VM's tags
-    # writes them all, each the project's under its new name (proxmox_tags_moved, test_filters.py).
-    whole = {
-        "present | Tag the new VM as created by this project": "{{ proxmox_vm_sent_tags }}",
-        "present | Move the VM's tags to their names from 2.0": "{{ proxmox_vm_tags_now }}",
-    }
-    for name, tags in writes.items():
-        assert tags == whole[name] if name in whole else "proxmox_vm_kept_tags" in tags, name
-    role_vars = yaml.safe_load((REPO / "roles" / "proxmox_vm" / "vars" / "main.yml").read_text())
-    assert role_vars["proxmox_vm_tailscale_tag"] == "{{ proxmox_vm_sent_tags[0] }}-tailscale"
-    # Read off the tags under their names from 2.0, so that a 1.x record is kept under the new one.
-    assert role_vars["proxmox_vm_found_tags"] == "{{ proxmox_vm_tags_now | map('lower') | list }}"
 
 
 # ------------------------------------------------------------ static guards ---
@@ -1163,7 +933,7 @@ def test_off_leaves_a_tailscale_the_role_installed_as_it_is_and_says_so(switched
     assert any(name.startswith("tailscale : ") for name in ran), ran
 
 
-def test_configure_runs_the_role_last_in_a_rescued_block_and_deploy_defers_its_failure():
+def test_configure_runs_the_role_last_in_a_rescued_block_and_fails_the_vm_at_its_end():
     plays = yaml.safe_load((REPO / "playbooks" / "configure.yml").read_text())
     play = next(play for play in plays if play.get("name") == "Configure Claude development VMs")
     block = play["tasks"][0]
@@ -1189,17 +959,13 @@ def test_configure_runs_the_role_last_in_a_rescued_block_and_deploy_defers_its_f
     assert "tailscale" not in [role["role"] for role in play["roles"]]
     last = plays[-1]
     assert last["tags"] == ["always"]
-    assert "not (claude_vm_configure_in_deploy | default(false) | bool)" in last["tasks"][0]["when"]
-    deploy = yaml.safe_load((REPO / "deploy.yml").read_text())
-    imported = next(play for play in deploy if play.get("ansible.builtin.import_playbook") == "playbooks/configure.yml")
-    assert imported["vars"]["claude_vm_configure_in_deploy"] is True
-    assert imported["vars"]["tailscale_sign_in_follows"] == "{{ deploy_sign_in }}"
+    assert last["tasks"][0]["when"] == "claude_vm_configure_failures | default([]) | length > 0"
 
 
 # ------------------------------------------- every test setup kept off Tailscale ---
 def _runs_the_role(scenario: Path) -> bool:
     return any(
-        re.search(r"configure\.yml|deploy\.yml|role: tailscale|name: tailscale", path.read_text())
+        re.search(r"configure\.yml|role: tailscale|name: tailscale", path.read_text())
         for path in scenario.glob("*.yml")
         if path.name != "molecule.yml"
     )
@@ -1207,17 +973,14 @@ def _runs_the_role(scenario: Path) -> bool:
 
 @pytest.mark.parametrize("scenario", sorted((REPO / "molecule").glob("*/")), ids=lambda path: path.name)
 def test_every_playbook_scenario_that_runs_the_role_keeps_tailscale_off_the_network(scenario):
-    # As login_desktop's guard reads it: a VM provisioning or deploy adds at
-    # runtime has only group_vars/all; one listed among the platforms has its
-    # host_vars on top, and a container prepare.yml can put the stand-in on.
+    # As login_desktop's guard reads it: a VM listed among the platforms has its
+    # host_vars on top of group_vars/all, and a container prepare.yml can put
+    # the stand-in on.
     if not _runs_the_role(scenario):
         return
     molecule = yaml.safe_load((scenario / "molecule.yml").read_text())
     platforms = [p["name"] for p in molecule.get("platforms", []) if "claude_vms" in p.get("groups", [])]
-    runtime = any(re.search(r"provision\.yml|deploy\.yml", path.read_text()) for path in scenario.glob("*.yml"))
     group_all = _scenario_vars(sorted([*scenario.glob("group_vars/all/*.yml"), *scenario.glob("group_vars/all.yml")]))
-    if runtime:
-        assert group_all.get("tailscale_upload_logs") is False, f"{scenario.name}: group_vars/all"
     for host in platforms:
         found = {**group_all, **_scenario_vars(sorted(scenario.glob(f"host_vars/{host}.yml")))}
         assert found.get("tailscale_upload_logs") is False, (scenario.name, host)

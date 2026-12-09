@@ -386,7 +386,7 @@ def test_a_play_runs_no_vars_plugin_of_the_caller_s_home_and_leaves_its_ansible_
 
 
 # Filters of today's filter_plugins/ the child must not know: one that opens a connection from here, and two others.
-TODAYS_FILTERS = ("proxmox_trust_holds", "one_line", "toolchain_digest")
+TODAYS_FILTERS = ("proxmox_trust_holds", "one_line", "route_said")
 
 
 def test_the_child_knows_the_two_filters_of_its_own_folder_and_none_of_today_s(made, root, tmp_path) -> None:

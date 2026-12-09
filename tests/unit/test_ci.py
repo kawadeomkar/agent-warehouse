@@ -28,6 +28,8 @@ import yaml
 from harness import GIT_ENV
 from molecule.constants import DEFAULT_CONFIG
 
+from claude_vm.fleet import registry
+
 REPO = Path(__file__).resolve().parents[2]
 WORKFLOW = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text())
 JOBS = WORKFLOW["jobs"]
@@ -950,3 +952,47 @@ def test_no_checkout_leaves_the_workflow_s_token_in_git_s_config():
                 if str(step.get("uses", "")).startswith("actions/checkout@"):
                     checkouts.append((workflow.name, name, (step.get("with") or {}).get("persist-credentials")))
     assert checkouts and all(kept is False for _, _, kept in checkouts), checkouts
+
+
+# A module of the Proxmox collection, or its group, as a task, a module_defaults or an action names it.
+PROXMOX_MODULE = re.compile(r"(?:group/)?community\.proxmox\.\w+")
+
+
+def _named(node: object) -> list[str]:
+    """Every mapping key and string of a YAML document that is a module of the Proxmox collection, or its group."""
+    if isinstance(node, dict):
+        return [found for key, value in node.items() for found in (*_named(key), *_named(value))]
+    if isinstance(node, list):
+        return [found for item in node for found in _named(item)]
+    return [node] if isinstance(node, str) and PROXMOX_MODULE.fullmatch(node.strip()) else []
+
+
+def test_no_tracked_yaml_names_a_module_of_the_proxmox_collection():
+    """Card K25: the collection left requirements.yml, so a task or a module_defaults that names one of its modules
+    would fail where it runs."""
+    listed = subprocess.run(["git", "ls-files", "-z", "*.yml", "*.yaml"], cwd=REPO, capture_output=True, text=True)
+    named = {}
+    for path in filter(None, listed.stdout.split("\0")):
+        try:
+            documents = list(yaml.safe_load_all((REPO / path).read_text(encoding="utf-8")))
+        except (yaml.YAMLError, UnicodeDecodeError, FileNotFoundError):
+            continue
+        if found := [each for document in documents for each in _named(document)]:
+            named[path] = found
+    assert named == {}
+    tasks = [{"community.proxmox.proxmox_kvm": {}, "vars": {"said": "community.proxmox is gone"}}]
+    assert _named({"tasks": tasks, "module_defaults": {"group/community.proxmox.proxmox": {}}}) == [
+        "community.proxmox.proxmox_kvm",
+        "group/community.proxmox.proxmox",
+    ]
+
+
+def test_the_canary_reads_the_image_and_its_list_from_the_rows_defaults():
+    # The two patterns of its step each find one literal of the settings table, the rows' defaults.
+    (step,) = [step["run"] for step in JOBS["canary"]["steps"] if "cloud-images" in step.get("run", "")]
+    assert "source=lib/claude_vm/fleet/registry.py" in step
+    source = (REPO / "lib" / "claude_vm" / "fleet" / "registry.py").read_text()
+    image = re.findall(r'"https://cloud-images\.ubuntu\.com/[^"]+\.img"', source)
+    sums = re.findall(r'"sha256:https://cloud-images\.ubuntu\.com/[^"]+/SHA256SUMS"', source)
+    assert [each.strip('"') for each in image] == [registry.row("proxmox_template_image_url").default]
+    assert [each.strip('"') for each in sums] == [registry.row("proxmox_template_image_checksum").default]

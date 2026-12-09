@@ -230,7 +230,7 @@ def test_a_certificate_that_did_not_verify_is_said_with_what_to_do(msg, trust_fi
 
 def test_every_request_to_the_api_checks_as_one_value_says():
     # proxmox_api_validate (inventory defaults) - the setting, or the trust file just init wrote - and the CA beside it;
-    # never the setting alone, which a trust file turns on without changing. The proxmox_vm role has its own, wired.
+    # never the setting alone, which a trust file turns on without changing.
     import re
 
     paths = [
@@ -246,7 +246,8 @@ def test_every_request_to_the_api_checks_as_one_value_says():
                 assert match.group(1) in ('"{{ proxmox_api_validate }}"', '"{{ proxmox_vm_validate_certs }}"'), (
                     f"{path}:{number}"
                 )
-    assert found > 26
+    # init_check.yml's eight, all that are left since K25 deleted the plays and the role, until K26 deletes it.
+    assert found >= 8
     defaults = yaml.safe_load((REPO / "inventory" / "group_vars" / "all" / "defaults.yml").read_text())
     assert defaults["proxmox_vm_validate_certs"] == "{{ proxmox_api_validate }}"
     assert defaults["proxmox_vm_ca_path"] == "{{ proxmox_api_ca_path }}"
@@ -368,21 +369,6 @@ def test_a_block_shaped_as_a_certificate_that_is_none_is_refused_not_raised(pve_
     picked = trust.proxmox_trust_pick([{"name": "ca", "pem": fake}, {"name": "node", "pem": pki["node"]}], url)
     assert picked["refusals"][0]["name"] == "ca" and picked["refusals"][0]["why"]
     assert trust.pem_fingerprint(fake) == ""
-
-
-def test_the_modules_http_client_verifies_against_the_file_kept(pve_8, tmp_path):
-    # proxmoxer, under every community.proxmox module, hands requests the ca_path as verify=: the file kept is one
-    # requests takes as Ansible's uri does.
-    import requests
-
-    pki, url = pve_8
-    kept = tmp_path / "proxmox-trust.pem"
-    kept.write_text(trust.proxmox_trust_pick(_candidates(pki), url)["pem"])
-    assert requests.get(f"{url}/version", verify=str(kept), timeout=5).status_code == 401
-    renewed = proxmox_pki(tmp_path / "renewed")
-    kept.write_text(renewed["node"])
-    with pytest.raises(requests.exceptions.SSLError):
-        requests.get(f"{url}/version", verify=str(kept), timeout=5)
 
 
 def test_every_request_that_carries_the_token_follows_no_redirect():

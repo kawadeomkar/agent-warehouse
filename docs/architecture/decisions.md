@@ -12,9 +12,9 @@ its own marked open, until it is.
 *Decided October 2026, against `community.proxmox` 2.0.0, the pinned version, and 2.1.0, the latest, with
 ansible-core 2.21: both read in their source and run against a fake Proxmox API.*
 
-`community.proxmox` ships an inventory plugin, `community.proxmox.proxmox`, that can do the job of
-`playbooks/discover.yml`. It lists the cluster and reads each VM's guest agent; its `compose` can take the
-address on `net0`'s MAC, as `tasks/vm_addresses.yml` does, and a filter can keep the VMs tagged
+`community.proxmox` ships an inventory plugin, `community.proxmox.proxmox`, that could do the job of 2.x's
+`discover.yml` (deleted with K25, as the collection was). It lists the cluster and reads each VM's guest agent; its
+`compose` can take the address on `net0`'s MAC, as 2.x's `vm_addresses.yml` did, and a filter can keep the VMs tagged
 `agent-warehouse` as a whole tag. It never sees `group_vars`, but its URL and token take lookups, so it
 could read the address from `inventory/hosts.yml` and the token from the vault rather than have them
 declared a second time. It is not used, because:
@@ -159,7 +159,7 @@ user's choice. What was decided, and why:
   since a skipped task still overwrites its register. The editors are one internal list, `claude_editors` in the
   inventory defaults - each one's name, whether its window runs just code's tasks as it opens, and how it gets its
   Claude terminal (`claude_terminal`: `started` as the window opens, `listed` for the user to pick, or `none`), every
-  value a literal - which `code.yml`, `deploy.yml` and the notes read, and a test holds to the editors' files and to
+  value a literal - which `code.yml`, the deploy playbook (until K25) and the notes read, and a test holds to the editors' files and to
   `--editor`'s pattern. VS Code's helpers (`playbooks/files/`) are VS Code's: they take what only its tasks carry.
   Making them any editor's would need a notes refresh `just code` runs on the VM, a new command there, worth it once
   a second editor can run them. One helper is every editor's: `claude-start.sh`, the Claude terminal of a task the
@@ -235,8 +235,9 @@ user's choice. What was decided, and why:
   In 3.0 nothing is migrated ([§15.18](#1518-a-clean-slate-no-migration-from-1x-or-2x)): the names 3.0 writes
   are the only ones it reads. `tests/unit/test_persisted_names.py` still holds 2.x's, and goes with the 2.x carry-over
   (K24 to K29).
-- **Coupling only shrinks.** `tests/unit/test_ratchets.py` holds how many lines name VS Code outside its own files,
-  and how many read Proxmox's API outside its own roles, file by file, to what they are, and fails when one grows.
+- **Coupling only shrinks.** `tests/unit/test_editor_conformance.py` holds how many lines name VS Code, and Zed,
+  outside its own files, file by file, to what they are, and fails when one grows. Its table of the lines that read
+  Proxmox's API outside its own roles went with those roles (K25): the engine reads Proxmox through `pve/` alone.
 
 ## 15.5 The VPN as a choice, beside the editor
 

@@ -1,22 +1,9 @@
 ---
 # Configure the VMs: OS baseline, developer tooling, Claude Code, a checkout
-# of every GitHub project and, last, Tailscale. Finds them by tag, so it works
-# on its own and not only straight after provisioning.
-#
-#   just deploy --only configure                    -> every VM tagged agent-warehouse
-#   just deploy alpha,beta --only configure
-#
-# deploy.yml imports this with claude_vm_discovery: false, because provisioning
-# has already put the VMs it was asked for into claude_vms.
-- name: Discover VMs on Proxmox
-  ansible.builtin.import_playbook: discover.yml
-  when: claude_vm_discovery | default(true) | bool
-  # tags propagate to the imported play's tasks, and "always" is what keeps
-  # them running under --tags. Without it, `--tags claude_code` skips discovery,
-  # claude_vms stays empty and the play below matches no hosts - so every role
-  # tag silently does nothing at all.
-  tags: [always]
-
+# of every GitHub project and, last, Tailscale, on the hosts of claude_vms the
+# inventory names. Its guest play stays for the Vagrantfile's end-to-end test
+# (card K29) and as the roles' list settings_verb.CONFIGURED and the layer-1
+# play are held to; aw deploy configures a VM through the engine.
 - name: Configure Claude development VMs
   hosts: claude_vms
   become: true
@@ -175,50 +162,6 @@
       ansible.builtin.import_tasks: tasks/remote_tmp.yml
       tags: [always]
 
-    # A VM cloned from a golden template in this run: its image options, as
-    # configure resolves them, must be those the golden was built with. One set
-    # under the claude_vms group reaches configure but never the build, and a
-    # golden keeps what such an option would leave out - Docker, say - which
-    # configure cannot take away (docs/architecture/lifecycle.md §4.14).
-    - name: Check a VM cloned from a golden template against its own options
-      when: claude_vm_golden_cloned | default(false) | bool
-      tags: [always]
-      block:
-        - name: Read common's image options as configure resolves them
-          ansible.builtin.include_role:
-            name: common
-            tasks_from: image_options
-
-        - name: Read dev_tools' image options as configure resolves them
-          ansible.builtin.include_role:
-            name: dev_tools
-            tasks_from: image_options
-
-        - name: Read claude_code's image options as configure resolves them
-          ansible.builtin.include_role:
-            name: claude_code
-            tasks_from: image_options
-
-        - name: Fail when the golden was built with other options than the VM's
-          vars:
-            configure_golden_mine:
-              common: "{{ common_image_options }}"
-              dev_tools: "{{ dev_tools_image_options }}"
-              claude_code: "{{ claude_code_image_options }}"
-            configure_golden_shared:
-              common: "{{ hostvars['localhost'].common_image_options | default({}) }}"
-              dev_tools: "{{ hostvars['localhost'].dev_tools_image_options | default({}) }}"
-              claude_code: "{{ hostvars['localhost'].claude_code_image_options | default({}) }}"
-          ansible.builtin.assert:
-            that: configure_golden_mine | option_differences(configure_golden_shared) | length == 0
-            fail_msg: >-
-              {{ inventory_hostname }} was cloned from a golden template built with other image options than its
-              own: {{ configure_golden_mine | option_differences(configure_golden_shared) | join(', ') }}. Set them
-              in local.yml or as the VM's host vars, never under the claude_vms group, which the build cannot see;
-              then just destroy {{ inventory_hostname }}{{ claude_host_flag | default('') }} and deploy it again, or
-              set proxmox_template_golden to false.
-            quiet: true
-
   roles:
     - role: common
       tags: [common]
@@ -234,9 +177,8 @@
       tags: [github_projects]
 
   # Tailscale last, and never the VM's undoing: it is optional, so a failure in
-  # it is recorded here and raised at the end of the run - by the last play
-  # below, or under just deploy by deploy's own, after the editor - while the VM
-  # still gets its alias. From tasks:, which run after roles: and before
+  # it is recorded here and raised at the end of the run, by the last play
+  # below. From tasks:, which run after roles: and before
   # post_tasks:. import_role, not include_role: a static import takes the
   # block's tag, so just deploy <vm> --tags tailscale runs every task of the role,
   # where an include's tag would reach only the include.
@@ -290,8 +232,7 @@
   # resolved here on the VM where the home directory is known rather than
   # guessed on the controller (Ansible's own user_dir fact is the connecting
   # user's home, which under Molecule is root's). Last, so a host that failed
-  # a role never records one and never gets an alias. Tagged "always" like
-  # discovery, so a `just deploy <vm> --tags ...` still refreshes the alias.
+  # a role never records one.
   post_tasks:
     - name: Look up the VM user's home directory
       ansible.builtin.getent:
@@ -299,97 +240,14 @@
         key: "{{ vm_user }}"
       tags: [always]
 
-    - name: Record where the code lives, for the alias play below
+    - name: Record where the code lives
       ansible.builtin.set_fact:
         claude_vm_workspace: >-
           {{ vm_projects_dir | default('', true) | projects_dir(ansible_facts.getent_passwd[vm_user][4]) }}
       tags: [always]
 
-# Records in Proxmox, where the VM cannot change it, each VM whose Tailscale has
-# held a login - Tailscale's plan (tasks/vpn_members.yml), its marks applied
-# (tasks/vpn_apply.yml) - so that the vault's key is never sent to it again:
-# right after the role, which says which ones have.
-- name: Record in Proxmox each VM whose Tailscale has had a login
-  hosts: localhost
-  gather_facts: false
-  tags: [tailscale]
-  module_defaults:
-    group/community.proxmox.proxmox: "{{ proxmox_api_module_defaults }}"
-
-  # In a block whose rescue says why and goes on: the record was never a
-  # failure of the run (tasks/vm_marks.yml), and the plays after it - the
-  # aliases, the sign-ins, the editor - must still run.
-  tasks:
-    - name: Plan and record Tailscale's members
-      block:
-        - name: Plan Tailscale's record of each VM
-          ansible.builtin.import_tasks: tasks/vpn_members.yml
-          vars:
-            claude_vpn_planned: tailscale
-            claude_vpn_hosts: "{{ groups['claude_vms'] | default([]) }}"
-            claude_vpn_phase: configure
-
-        - name: Record each VM
-          ansible.builtin.import_tasks: tasks/vpn_apply.yml
-      rescue:
-        - name: Say why Tailscale's record could not be made, and go on
-          vars:
-            claude_vm_tailscale_why: "{{ ansible_failed_result.msg | default('no message', true) | one_line(none) }}"
-          ansible.builtin.debug:
-            msg: >-
-              Tailscale's record in Proxmox failed at "{{ ansible_failed_task.name | default('a task') }}":
-              {{ claude_vm_tailscale_why | full_stop }} No VM's record changed this run; the next run tries again.
-
-# One SSH alias per VM on this machine, so `ssh alpha` and the editor follow
-# the address DHCP gave it (docs/guides/vscode.md). A localhost play after the
-# roles: the alias must not exist before the VM is ready, and the configure play
-# has just recorded where each VM's code lives. Only a VM that finished that
-# play gets one.
-# Tagged "always" like discovery, so `just deploy <vm> --tags ...` still
-# refreshes an address that moved; `claude_ssh_config: false` keeps this
-# project out of ~/.ssh entirely.
-- name: Keep an SSH alias for each configured VM
-  hosts: localhost
-  gather_facts: false
-  tags: [always]
-
-  tasks:
-    # `held`: a VM a publisher reached holds its key in the project's file; one
-    # of the inventory's own (claude_vm_discovery off), at the address the
-    # inventory gives, where its connection keeps it (tasks/ssh_config.yml).
-    - name: Collect each configured VM's name, address and workspace
-      vars:
-        claude_ssh_vm_vars: "{{ hostvars[claude_ssh_host] }}"
-      ansible.builtin.set_fact:
-        claude_ssh_configured: >-
-          {{ claude_ssh_configured | default([]) + [{
-               'name': claude_ssh_host,
-               'address': claude_ssh_vm_vars.ansible_host | default(claude_ssh_host),
-               'user': claude_ssh_vm_vars.vm_user | default(vm_user),
-               'workspace': claude_ssh_vm_vars.claude_vm_workspace,
-               'key_alias': claude_ssh_vm_vars.claude_vm_host_key_alias | default(''),
-               'held': claude_ssh_vm_vars.claude_vm_host_key_alias is defined,
-             }] }}
-      loop: "{{ groups['claude_vms'] | default([]) }}"
-      loop_control:
-        loop_var: claude_ssh_host
-      when:
-        - claude_ssh_config | default(true) | bool
-        - hostvars[claude_ssh_host].claude_vm_workspace is defined
-
-    - name: Write the aliases
-      ansible.builtin.import_tasks: tasks/ssh_config.yml
-      vars:
-        claude_ssh_state: present
-        claude_ssh_vms: "{{ claude_ssh_configured | default([]) }}"
-      when:
-        - claude_ssh_config | default(true) | bool
-        - claude_ssh_configured | default([]) | length > 0
-
 # What failed in a configured VM - Tailscale's role, which configure carries on
-# past - fails it here, at the end, after its alias is written. just deploy
-# imports this playbook with claude_vm_configure_in_deploy and raises the same
-# list in its own last play, after the sign-ins and the editor's window.
+# past - fails it here, at the end.
 - name: Fail each VM whose configuration failed past a rescue
   hosts: claude_vms
   gather_facts: false
@@ -399,6 +257,4 @@
     - name: Fail where Tailscale failed
       ansible.builtin.fail:
         msg: "{{ claude_vm_configure_failures | join(' ') }}"
-      when:
-        - claude_vm_configure_failures | default([]) | length > 0
-        - not (claude_vm_configure_in_deploy | default(false) | bool)
+      when: claude_vm_configure_failures | default([]) | length > 0

@@ -2,9 +2,9 @@
 
 With pipelining (ansible.cfg) a module that transfers no file gets no per-task
 temporary directory, so the first one running as root that needs one makes
-root's remote_tmp itself and warns "did not exist and was created": get_url
-building the template on a new Proxmox host, deb822_repository in dev_tools on
-a new VM. template.yml and configure.yml make it first, and so do the Molecule
+root's remote_tmp itself and warns "did not exist and was created":
+deb822_repository in dev_tools on a new VM. configure.yml makes it first (the
+template play that did too went with K25), and so do the Molecule
 scenarios that reach such a module, pipelined as well: dev_tools' converge, and
 configure's side effect for dev. These runs hold it on its own: each is a
 stand-in host whose HOME is a directory of its own, with no remote_tmp yet,
@@ -82,11 +82,8 @@ def _pre_tasks(playbook: Path, play: str) -> list:
     return next(p for p in yaml.safe_load(playbook.read_text()) if p.get("name") == play).get("pre_tasks") or []
 
 
-def test_both_plays_that_run_modules_as_root_make_it_before_their_roles():
-    for playbook, play in (
-        ("template.yml", "Build the cloud-init VM template"),
-        ("configure.yml", "Configure Claude development VMs"),
-    ):
+def test_the_guest_play_makes_it_before_its_roles():
+    for playbook, play in (("configure.yml", "Configure Claude development VMs"),):
         imports = [
             task
             for task in _pre_tasks(REPO / "playbooks" / playbook, play)

@@ -95,8 +95,8 @@ no secret is ever in a file of the run ([§16.10](engine/10-guest.md), "The one 
 
 ## Until 3.0.0: the 2.x engine's files
 
-The inventory's variables and `roles/proxmox_vm` are still in the tree, reached by nothing but their own tests, until
-the changes before 3.0.0 remove them. These sections describe them, and go with them.
+The inventory's variables are still in the tree, reached by nothing but their own tests, until the changes before 3.0.0
+remove them. These sections describe them, and go with them.
 
 ### `inventory/group_vars/all/`: the layers
 
@@ -137,8 +137,8 @@ per playbook:
 
 | Var | Used by |
 |---|---|
-| `proxmox_api_module_defaults` | the `module_defaults: {group/community.proxmox.proxmox: "{{ proxmox_api_module_defaults }}"}` of every localhost play that calls `community.proxmox` modules — a templated group entry, which ansible-core 2.21 accepts |
-| `proxmox_api_url` | the `/cluster/resources` request in `playbooks/tasks/cluster_vms.yml`; brackets a bare IPv6 host, as proxmoxer does |
+| `proxmox_api_module_defaults` | the `module_defaults` of every localhost play that called the Proxmox collection's modules, until K25 deleted them and the collection — a templated group entry, which ansible-core 2.21 accepts |
+| `proxmox_api_url` | the `/cluster/resources` request 2.x's discovery made, until K25 deleted it; brackets a bare IPv6 host |
 | `proxmox_nic` | discovery and `just status` directly, and the role through `proxmox_vm_nic` |
 | `claude_vm_requested` | `discover.yml`, `ssh_config.yml` and `code.yml`, for what the names given (`vm_name`) select |
 | `claude_vm_api_timeout` | the seconds each read in `tasks/cluster_vms.yml` and `tasks/vm_addresses.yml` waits for Proxmox: 30, uri's own, where `just status` has `status_api_timeout`, 10, so a report that cannot reach the API says so soon |
@@ -148,42 +148,10 @@ per playbook:
 | `vm_projects_dir` | where the code lives on a VM, read by `github_projects` (`github_projects_dir`), `claude_code` (`claude_code_remote_control_dir`) and the alias play; empty means `~/projects` of `vm_user`, resolved on the VM |
 | `claude_ssh_config`, `claude_ssh_config_file`, `claude_ssh_user_config`, `claude_ssh_config_include`, `claude_ssh_host_domain`, `claude_ssh_identity_file`, `claude_ssh_forward_agent`, `claude_ssh_options` | `tasks/ssh_config.yml`, from every caller ([§4.8](lifecycle.md#48-the-ssh-aliases-and-the-known-hosts-file)) |
 
-The role keeps its own `module_defaults`, built from the `proxmox_vm_api_*` wiring, since a role
-cannot depend on a project's group vars.
-
 A role default is repeated here only where a playbook reads it outside the role, which sees none of the
-role's defaults: `proxmox_template_vmid`, `proxmox_template_name` and `proxmox_template_rebuild` in
-`deploy.yml`, `init_check.yml` and `just status`, for one. Group vars outrank role defaults, so
-`tests/unit/test_docs.py` holds each repeated literal equal to the role's.
+role's defaults. `proxmox_template_vmid`, `proxmox_template_name` and `proxmox_template_rebuild`, which
+`init_check.yml` and `just status` read, are the settings table's rows since K25 deleted their role.
 
 `vm_ssh_public_keys` reads `~/.ssh/id_ed25519.pub` with `errors='ignore'`, so someone whose key is
 RSA or ECDSA gets the role's actionable "set vm_ssh_public_keys" message rather than a bare
 "could not locate file" from the lookup, which Jinja evaluates first.
-
-### `roles/proxmox_vm/vars/main.yml`: computed internals
-
-`roles/proxmox_vm/vars/main.yml` holds the role's computed internals - the VM's config, MAC, node, address and
-tags as the lookup found them, whether it needs configuring, the identity its host key is forgotten under - most of
-them reading registers set by tasks. Its [reference page](../reference/roles/proxmox_vm.md#internal-values)
-lists each, generated from the file with the comment that says what it is for. They are **vars, not facts**, and
-that is load-bearing:
-
-> **Do not convert these to `set_fact`.** The role can run more than once for the same host in one
-> play — the role scenario's `side_effect.yml` includes it back to back — and a `set_fact` survives a
-> run that skips it, so a fact would hand VM #1's MAC to VM #2. A skipped *register* is overwritten
-> with a skip result; a skipped `set_fact` is not. Lazy vars re-evaluate against whatever the
-> registers hold right now. (`destroy.yml` used to be the reason, looping the role on localhost; it
-> now runs it once per host, like `provision.yml`.)
-
-`claude_vm_tagged` and `claude_vm_requested` in `inventory/group_vars/all/defaults.yml` follow the
-same pattern: they read the `claude_vm_all` register that `playbooks/tasks/cluster_vms.yml` sets, so
-any play using them must include that first, and is meant to fail loudly if it has not. They are
-defined once so `discover.yml`, `just status` and `destroy.yml` cannot drift on what "ours" means or on
-what the names given select.
-
-The four facts that *are* facts — `proxmox_vm_exists` and `proxmox_vm_resolved_id`, set in
-`main.yml`, and `proxmox_vm_stopped` and `proxmox_vm_address`, set in `present.yml` — are each set
-unconditionally on every run, so none can carry an earlier VM's answer the way a skipped `set_fact`
-would (`present.yml` re-sets the ID after a clone, the one time it changes). They must be facts
-because `provision.yml`'s third play reads `proxmox_vm_address`, `proxmox_vm_stopped` and
-`proxmox_vm_resolved_id` through `hostvars`, and role vars are not visible outside the role.

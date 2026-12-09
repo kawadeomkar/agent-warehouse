@@ -344,10 +344,9 @@ FOUND: dict[str, set[str]] = {
     "a filter plugin that loads the core when Ansible loads it": {
         "test_claude_vm.py::test_every_adapter_loads_no_core_module_and_each_filter_is_the_core_s_of_its_name",
     },
-    "Proxmox's name for a machine's ID, VS Code and Zed, each named in a new module": {
-        "test_ratchets.py::test_proxmox_is_read_outside_its_own_files_no_more_than_it_is_now",
-        "test_ratchets.py::test_vs_code_is_named_outside_its_own_files_no_more_than_it_is_now",
-        "test_ratchets.py::test_zed_is_named_outside_its_own_files_no_more_than_it_is_now",
+    "VS Code and Zed, each named in a new module": {
+        "test_editor_conformance.py::test_vs_code_is_named_outside_its_own_files_no_more_than_it_is_now",
+        "test_editor_conformance.py::test_zed_is_named_outside_its_own_files_no_more_than_it_is_now",
     },
     "a new module that takes a machine's host key on first use (StrictHostKeyChecking=accept-new)": {
         "test_controller_writes.py::test_every_place_that_makes_a_row_s_write_is_one_of_its_sources",
@@ -1843,10 +1842,10 @@ def test_the_scan_for_reveal_sees_each_way(source, reads) -> None:
     assert bool(_reveals(source)) is reads
 
 
-# What no module of the new engine imports, each with the folders that may: proxmoxer and requests leave at the cutover,
+# What no module of the new engine imports, each with the folders that may: proxmoxer and requests left with K25,
 # httpx2 comes only with the MCP SDK, and pydantic is the add-on's (docs/architecture/engine/1-the-two-engines.md).
 LEAVING = {"proxmoxer": (), "requests": (), "httpx2": (), "pydantic": ("lib/claude_vm/control/",)}
-# The two dependencies the cutover removes; the rest the engine needs, each by its top-level module.
+# The two dependencies K25 removed; every other the engine needs, each by its top-level module.
 CUTOVER = ("proxmoxer", "requests")
 TOP_LEVEL = {"ansible-core": "ansible"}
 
@@ -1899,10 +1898,10 @@ def test_the_scan_for_a_package_that_leaves_sees_each_way(source, found) -> None
     assert _leaving(source) == found
 
 
-def test_the_engine_needs_each_package_the_product_depends_on_but_the_two_the_cutover_removes() -> None:
+def test_the_engine_needs_each_package_the_product_depends_on_and_the_two_k25_removed_are_gone() -> None:
     from claude_vm.cli import dispatch
 
     pinned = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]["dependencies"]
     names = {re.match(r"[A-Za-z0-9_.-]+", pin).group(0) for pin in pinned}
-    assert set(CUTOVER) <= names
-    assert {TOP_LEVEL.get(name, name) for name in names - set(CUTOVER)} == set(dispatch.NEEDS)
+    assert not set(CUTOVER) & names
+    assert {TOP_LEVEL.get(name, name) for name in names} == set(dispatch.NEEDS)
