@@ -91,7 +91,7 @@ def listing(layout: hosts.Layout, as_json: bool, names: tuple[str, ...], given: 
     asked = choose.where(layout, model.Request(host=given, names=names)) if names or given else None
     listed = choose.listing(layout, asked)
     if as_json:
-        # A document a release only adds keys to: format_version and kind first.
+        # A document a release from 3.0 on only adds keys to, format_version and kind first; a row's first is not one.
         document = wire.to_wire(listed)
         document["hosts"] = [{key: value for key, value in row.items() if key != "first"} for row in document["hosts"]]
         print(json_text.dumps(document))
