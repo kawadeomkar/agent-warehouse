@@ -24,7 +24,7 @@ from test_docs import _sections
 TOOL = REPO / "tools" / "comments"
 ENGINE = "lib/claude_vm/engine/x.py"
 TODAYS = "lib/claude_vm/routes.py"
-PAGE = "# 16. The engine\n\n| § | Section |\n|---|---|\n| [16.6](engine/6-ssh.md) | `ssh/` |\n"
+PAGE = "# 7. Custom code\n\n## 7.23 `ssh/`\n\n[§16.6](engine/6-ssh.md)\n"
 SSH = "# 16.6 `ssh/`\n\n```\n## 99.1 a heading in a code block\n```\n"
 TESTS = "def test_y():\n    pass\n\n\nclass TestZ:\n    def test_w(self):\n        pass\n"
 PROSE = (
@@ -51,9 +51,9 @@ def _tool():
 
 
 def _checkout(root: Path, files: dict[str, str], counts: dict[str, int] | None = None) -> Path:
-    """A checkout's top with §16's page and one page of its sections, one file of tests, the files given and, given,
+    """A checkout's top with §7's page and one page of §16's sections, one file of tests, the files given and, given,
     the counts."""
-    pages = {"docs/architecture/engine.md": PAGE, "docs/architecture/engine/6-ssh.md": SSH}
+    pages = {"docs/architecture/custom-code.md": PAGE, "docs/architecture/engine/6-ssh.md": SSH}
     for path, text in {**pages, "tests/unit/test_aw_x.py": TESTS, **files}.items():
         (root / path).parent.mkdir(parents=True, exist_ok=True)
         (root / path).write_text(text)
@@ -124,7 +124,7 @@ def test_a_hash_in_a_string_is_no_comment(tmp_path: Path, text: str, path: str) 
     "comment",
     [
         "# §16.6",
-        "# §16",
+        "# §7",
         "# test: tests/unit/test_aw_x.py::test_y",
         "# test: tests/unit/test_aw_x.py::TestZ",
         "# test: tests/unit/test_aw_x.py::TestZ::test_w",
@@ -399,14 +399,14 @@ def test_its_sections_are_the_ones_the_wiki_s_check_reads() -> None:
 
 
 def test_a_section_found_on_two_pages_is_refused(tmp_path: Path) -> None:
-    """A section is on one page: a second heading of §16.6, left on engine.md by a rebase, is refused, never one of the
-    two kept in silence."""
-    twice = {"docs/architecture/engine.md": PAGE + "\n## 16.6 `ssh/`\n", ENGINE: "x = 1  # §16.6\n"}
+    """A section is on one page: a second heading of §16.6, left on custom-code.md by a rebase, is refused, never one of
+    the two kept in silence."""
+    twice = {"docs/architecture/custom-code.md": PAGE + "\n## 16.6 `ssh/`\n", ENGINE: "x = 1  # §16.6\n"}
     root = _checkout(tmp_path, twice)
     result = _comments(root, ENGINE)
     assert (result.returncode, result.stdout) == (2, "")
     assert result.stderr == (
-        "error: §16.6 is a heading of docs/architecture/engine/6-ssh.md and docs/architecture/engine.md:"
+        "error: §16.6 is a heading of docs/architecture/custom-code.md and docs/architecture/engine/6-ssh.md:"
         " a section is on one page\n"
     )
 
@@ -416,7 +416,11 @@ def test_a_section_s_pointer_resolves_to_its_page_of_engine_s_folder(tmp_path: P
     docs/architecture/engine/, and one at a section no page has is refused."""
     root = _checkout(tmp_path, {ENGINE: "x = 1  # §16.6\ny = 2  # §16.7\n"})
     architecture = root / "docs" / "architecture"
-    assert _tool().sections(root) == {"16": architecture / "engine.md", "16.6": architecture / "engine" / "6-ssh.md"}
+    assert _tool().sections(root) == {
+        "7": architecture / "custom-code.md",
+        "7.23": architecture / "custom-code.md",
+        "16.6": architecture / "engine" / "6-ssh.md",
+    }
     assert _found(root, ENGINE) == [f"{ENGINE}:2:8: CMT002 {SECTION}. {POINTED}"]
 
 

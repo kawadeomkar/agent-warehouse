@@ -1,7 +1,7 @@
 """The one lookup layer 1's child is given of its own: a secret of the run that started it, by the name the run declared
 for it, asked of the run over the socket of the run's that AGENT_WAREHOUSE_SECRETS names, registered as
 Ansible's own secret, so that what Ansible prints masks it, and returned unsafe, never a template (docs/architecture/
-engine.md §16.10). A name the run did not declare, a socket that is not there and an answer that is no secret's fail
+§16.10). A name the run did not declare, a socket that is not there and an answer that is no secret's fail
 the lookup, by a sentence that holds no secret."""
 
 import json

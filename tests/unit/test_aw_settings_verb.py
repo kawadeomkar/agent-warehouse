@@ -1,5 +1,5 @@
 """aw settings's reads, from the settings table under the overrides, with no Ansible, and its writes of one typed value
-(lib/claude_vm/fleet/settings_verb.py; docs/architecture/engine.md §16.9).
+(lib/claude_vm/fleet/settings_verb.py; docs/architecture/engine/9-fleet.md §16.9).
 
 The scenario of tests/unit/test_settings.py on the new files: two hosts, lab current and lab2, each with the settings
 it sets for itself and a value of its own; a value of the fleet's (vm_cores 4, tailscale_ssh on), one of this

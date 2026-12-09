@@ -1,5 +1,5 @@
 """Stand-in machines for the new engine's tests: directories of a test's own that B3's runner reaches as if over SSH
-(docs/architecture/engine.md §16.10).
+(docs/architecture/engine/10-guest.md §16.10).
 
 - `machine(root, name, **state)` makes one under root: an identity made for the test (agent-warehouse-<a UUID>), a
   made-up ed25519 host key of its own, an address from RFC 5737's documentation ranges, never one of a real network, and

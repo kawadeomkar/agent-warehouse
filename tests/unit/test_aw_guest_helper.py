@@ -1,5 +1,5 @@
 """The helper, one script sent on a machine's standard input (lib/claude_vm/guest/bundle.py and guest/helper/;
-docs/architecture/engine.md §16.10).
+docs/architecture/engine/10-guest.md §16.10).
 
 - Its sources: each parses as Python 3.10 and imports nothing but the standard library and the script's own modules;
   `sources()` reads today's three files of the probe where they are, whatever the working directory, and is the one

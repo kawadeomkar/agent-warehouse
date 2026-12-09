@@ -1,5 +1,5 @@
 """A run as a person reads it, from a verb's declared stages and its events (lib/claude_vm/runs/model.py and
-runs/stages.py; docs/architecture/engine.md §16.8).
+runs/stages.py; docs/architecture/engine/8-runs.md §16.8).
 
 Canned lists of events, as a run emits them, and what the model holds after each: a deploy of one machine, of three,
 one with a machine failing in configure, one waiting for a sign-in, and one a person cancelled. NEXT STEPS is said once

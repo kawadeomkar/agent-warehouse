@@ -1,5 +1,5 @@
 """A helper verb run on a machine: the helper's script sent on the machine's standard input over the SSH runner, and
-what it answered read back bounded and typed (docs/architecture/engine.md §16.10).
+what it answered read back bounded and typed (docs/architecture/engine/10-guest.md §16.10).
 
 `helper(job, target, verb, words, ...)` is the one way the engine sends a program to a machine. It sends guest/
 bundle.py's script, always (nothing is installed on a machine), with the verb, its words and what it is asked inside

@@ -1,6 +1,6 @@
 """ssh -G of a configuration file: what an ssh makes of a destination from that file alone, as a child of the run's
 (runs/children.py, the ssh kind, in a group of its own) that is ended with its group past a limit. engine/aliases.py
-validates the managed SSH config with it and reads the person's own (card G8; docs/architecture/engine.md §16.4).
+validates the managed SSH config with it and reads the person's own (card G8; §16.4).
 -G reads and prints, and dials nothing. asyncio is imported where it is used.
 """
 

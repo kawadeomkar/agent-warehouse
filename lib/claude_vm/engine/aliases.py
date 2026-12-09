@@ -1,5 +1,5 @@
 """The aliases: one SSH alias a VM in the managed SSH config on this computer, so that `ssh alpha` and the editor follow
-the VM's address, each block naming the host the VM is on (card G8; docs/architecture/engine.md §16.4).
+the VM's address, each block naming the host the VM is on (card G8; docs/architecture/engine/4-engine.md §16.4).
 
 The sequence of today's playbooks/tasks/ssh_config.yml in plain code, over the pure functions it calls, unchanged:
 proxmox.py's `ssh_config_blocks`, `ssh_config_elsewhere` and `ssh_config_prune`, and checks.py's `ssh_alias_refusals`

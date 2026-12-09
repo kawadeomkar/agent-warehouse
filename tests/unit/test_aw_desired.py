@@ -1,5 +1,5 @@
 """What a machine should be, and whether a configure runs layer 1's child: lib/claude_vm/guest/desired.py and the
-helper's verb present, lib/claude_vm/guest/helper/present.py (card F28; docs/architecture/engine.md §16.10).
+helper's verb present, lib/claude_vm/guest/helper/present.py (card F28; docs/architecture/engine/10-guest.md §16.10).
 
 All in this process, nothing started. The digest's inputs one by one: a setting layer 1 reads, the machine's name, the
 VMs' password keyed by the host's token only where sudo asks for it, and the code's version move it; a setting no

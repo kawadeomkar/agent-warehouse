@@ -1,5 +1,5 @@
 """The probe's document as the states layer 2 and status decide from: found.py's records of a machine's reads
-(docs/architecture/engine.md §16.10).
+(docs/architecture/engine/10-guest.md §16.10).
 
 `read(job, target, parts, settings=..., ...)` runs the helper's `probe` on the machine (guest/remote.py) for the parts
 asked - `system`, `claude`, `github`, `work`, `tailscale`, by the names each has in the probe's answer - and returns

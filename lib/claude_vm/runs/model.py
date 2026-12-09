@@ -1,6 +1,6 @@
 """A run as a person reads it: a verb's declared stages (runs/stages.py) and the events its run emits (runs/job.py's
 emit) made into stages, steps, each machine's state in each, the waits, the reports, the failures, each machine's
-outcome and NEXT STEPS, reading and drawing nothing (docs/architecture/engine.md §16.8).
+outcome and NEXT STEPS, reading and drawing nothing (docs/architecture/engine/8-runs.md §16.8).
 
 `Run(declared, now, machines)` is fed each event in the run's own process, with the time given (`feed(event, now)`),
 by the listener the run registers with the job (the live view); nothing here reads a clock, a file or the terminal, and

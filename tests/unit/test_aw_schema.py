@@ -1,5 +1,5 @@
 """The command line's patterns have one home, and one function holds a value to one (lib/claude_vm/schema/patterns.py;
-docs/architecture/engine.md §16.2).
+docs/architecture/engine/2-schema.md §16.2).
 
 Each pattern takes and refuses the values given here, most of them what today's tests give the same pattern of the
 justfile, and refuses each value it takes with a newline after it: `full` holds a value whole, never up to a newline.

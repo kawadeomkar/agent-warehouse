@@ -10,24 +10,24 @@ just lint syntax              # one of them: lock, yaml, ansible, python, types,
 just test                     # just lint, then everything below but the last two: the local quality gate
 just test unit                # pytest over tests/unit/, a worker per CPU (plain pytest: one test at a time), no network
 just test unit --shard 2/6    # one of six shards of those, as CI splits them: the tests that share a run together
-just test engine              # only the new engine's tests, tests/unit/test_aw_*.py, which unit runs too: a quarter of an hour
+just test engine              # only the engine's tests, tests/unit/test_aw_*.py, which unit runs too: a quarter of an hour
 just test engine --shard 1/2  # one half of those, as CI splits them
 just test --short             # lint, the engine's tests and today's that read the tree: for a change to no file of main's but CLAUDE.md, docs/ and zensical.toml
 just test molecule            # every Molecule (Docker) scenario: the four below
 just test molecule --jobs 4   # the same, four at a time: each in a log of its own (needs the disk and memory for four)
 just test role                # each role's scenario, incl. idempotence; --role common,dev_tools for some of them
-just test integration         # playbooks/configure.yml end to end in a container
-just test provision           # provision.yml + discover.yml against a fake Proxmox API
-just test system              # the new engine's system play, playbooks/system.yml, converged in a container by its layer-1 child
+just test integration         # until 3.0.0: the 2.x playbooks/configure.yml end to end in a container
+just test provision           # until 3.0.0: the 2.x provision.yml + discover.yml against a fake Proxmox API
+just test system              # the engine's system play, playbooks/system.yml, converged in a container by its layer-1 child
 MOLECULE_PROVISION_VERIFY=verify_code.yml just test provision   # one half of the provision scenario, as one of CI's two jobs
-just deploy --check           # dry run of configure.yml against your real VM (--check --diff)
-just vagrant                  # configure.yml on a real VirtualBox VM (just vagrant destroy removes it)
+aw deploy --check             # what a deploy would change on your real fleet, read alone
+just vagrant                  # a real VirtualBox VM converged (just vagrant destroy removes it)
 ```
 
 What each unit test file holds is in [§11.1](../architecture/testing.md#111-unit--just-test-unit), and how
 CI splits them into shards beside it.
 
-No test reads or writes your own fleet folder. The engine being built for 3.0 keeps a fleet where
+No test reads or writes your own fleet folder. `aw` keeps a fleet where
 `lib/claude_vm/fleet/paths.py` says ([§16.9](../architecture/engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)):
 `.aw/` in a checkout, or `~/.config/agent-warehouse/` with its state in `~/.local/state/agent-warehouse/` and its
 key file in `~/.local/share/agent-warehouse/` for an installed program, and `AGENT_WAREHOUSE_HOME` moves all of it.
@@ -39,7 +39,7 @@ folder your own `AGENT_WAREHOUSE_HOME` names, if you exported one. In a checkout
 `fleet/` and the key, not `state/`, so your own `aw` runs there while a suite runs. It reads their names alone and
 opens no file there.
 
-The new engine's tests are the files `tests/unit/test_aw_*.py`, every test of which is marked `engine`, and
+The engine's tests are the files `tests/unit/test_aw_*.py`, every test of which is marked `engine`, and
 `just test engine` runs them alone, in about a quarter of an hour. For a change that touches no file of `main`'s but
 `CLAUDE.md`, `docs/` and `zensical.toml`, and adds none to a folder today's product reads whole, `just test --short` lints and runs
 them with the tests of today's suite that read the tree, in minutes, and refuses any other change, naming its files ([§11.1](../architecture/testing.md#111-unit--just-test-unit)). Write one with `tests/unit/aw_kit.py`: the `home` fixture for the
@@ -98,7 +98,7 @@ port for it.
 
 ## The trials of the runs layer
 
-`tests/unit/test_aw_trials.py` tries the new engine's runs layer as it is built, with real children, and writes what
+`tests/unit/test_aw_trials.py` tries the engine's runs layer as it is built, with real children, and writes what
 it saw: it is how experiments 37, 39 and 40 are run on the code, not a check of it. Each test is marked `trial`, and
 `tests/unit/conftest.py` leaves every one out of a run unless `--trials` names a folder for their findings, so
 `just test unit`, `just test engine` and CI's gate never run one. Run them on a test machine, never on your own:
@@ -126,7 +126,7 @@ they take a few minutes. CI runs them on Ubuntu and on macOS by hand alone, the 
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs lint and the unit tests, every Molecule scenario, a dependency review
-and, weekly, a canary against what the project installs from outside the repository. The new engine's
+and, weekly, a canary against what the project installs from outside the repository. The engine's
 tests (`just test engine`) run there in two halves on a hosted macOS runner, on Python 3.13 and 3.14, and on
 Ubuntu on 3.13 (on 3.14 the unit tests run them), so a change is tried on macOS on a throwaway machine, never on your own. What each job does is
 in [§12](../architecture/ci.md). No job needs a secret, so the full suite runs on pull requests
@@ -134,7 +134,7 @@ from forks; keep it that way.
 
 ## A throwaway host
 
-The engine being built for 3.0 is tried against a real Proxmox VE 9 host before it replaces the playbooks. That host
+A change to how `aw` talks to Proxmox is tried against a real Proxmox VE 9 host before it is released. That host
 is a throwaway one: it holds nothing of your fleet, and it is never the host your own VMs live on. Every step below
 makes only the engine's own objects under its default names, and the last ones remove them again by the IDs their
 records hold.

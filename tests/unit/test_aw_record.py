@@ -1,5 +1,5 @@
 """A VM's record: the block of its notes pve/record.py parses and renders, and engine/record.py's typed record, read
-and written under Proxmox's digest (docs/architecture/engine.md §16.4 and §16.5).
+and written under Proxmox's digest (docs/architecture/engine/4-engine.md §16.4 and §16.5).
 
 The block alone is this engine's: every field round-trips, a person's lines beside it are kept byte for byte, today's
 record lines among them, and notes with no block of the engine's hold no record. A block it cannot read - an unknown

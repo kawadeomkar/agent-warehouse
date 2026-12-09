@@ -1,5 +1,5 @@
 """The settings table: one typed row for every setting a person may write, written by hand as literals
-(docs/architecture/engine.md §16.9).
+(docs/architecture/engine/9-fleet.md §16.9).
 
 A row is a setting's name; its type, one of `TYPES`, and its choices, empty where any value of the type is taken; its
 default, a literal or, where it is worked out from something else, one of the named functions below; its scope, one

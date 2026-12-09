@@ -1,4 +1,4 @@
-"""The printer of a command (lib/claude_vm/schema/printer.py; docs/architecture/engine.md §16.2 and §16.3): the one way
+"""The printer of a command (lib/claude_vm/schema/printer.py; §16.2 and §16.3): the one way
 the new engine writes the command line a person types, the program as it was started and a verb's values, from the one
 table, and the one way a sentence names a command.
 

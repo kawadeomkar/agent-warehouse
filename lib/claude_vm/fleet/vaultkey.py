@@ -1,4 +1,4 @@
-"""The vault's key (docs/architecture/engine.md §16.9): `make_key` writes one, `O_EXCL` at 0600; `open` finds it in one
+"""The vault's key (§16.9): `make_key` writes one, `O_EXCL` at 0600; `open` finds it in one
 order, the override's file, the person's command (`vault_key_command`, ended with all it started at its limit, a stop or
 a signal) or the key file, and gives it back once it opens the vault, else one sentence that never says it; `rotate`
 seals the vault to a new key in the fleet's own key file, which `open` finishes where a rotation was cut short; nothing

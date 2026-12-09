@@ -1,5 +1,5 @@
 """The rules between options, as plain functions the one check runs, and the habits of the command line
-(lib/claude_vm/schema/rules.py, lib/claude_vm/schema/check.py, lib/claude_vm/cli/habits.py; docs/architecture/engine.md
+(lib/claude_vm/schema/rules.py, lib/claude_vm/schema/check.py, lib/claude_vm/cli/habits.py;
 §16.2 and §16.3).
 
 Every rule of rules.py is named by a verb of the table, and every code a verb names is a rule. Each refusal of a rule or

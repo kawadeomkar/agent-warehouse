@@ -1,5 +1,5 @@
 """aw install brings the installed program to a signed release (lib/claude_vm/cli/install.py;
-docs/architecture/engine.md §16.3).
+docs/architecture/engine/3-cli.md §16.3).
 
 With a repository the test makes, its releases tagged and signed by keys of the test's own and published as a bare
 repository in the test's own directory, the system's own git and ssh-keygen, a stand-in uv that records its words and

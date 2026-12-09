@@ -1,5 +1,5 @@
 """The hosts as a folder each, the first included, read by today's core (lib/claude_vm/fleet/hosts.py;
-docs/architecture/engine.md §16.9).
+docs/architecture/engine/9-fleet.md §16.9).
 
 The cases of tests/unit/test_hosts.py that are about the layout and the choice, on the new folders: one host and
 nothing to choose; a second host, the current one, --host; a VM named on the host its alias records; names on two hosts

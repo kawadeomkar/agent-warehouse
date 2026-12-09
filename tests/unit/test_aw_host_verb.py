@@ -1,5 +1,5 @@
 """aw host: the hosts listed, one made current, one removed, on the new layout (lib/claude_vm/fleet/host_verb.py;
-docs/architecture/engine.md §16.9).
+docs/architecture/engine/9-fleet.md §16.9).
 
 The cases of tests/unit/test_hosts.py's list and switch, on the folders fleet/hosts.py reads: one host and two, the
 JSON's promised keys, --for a VM whose alias another host records, the switch, and the removal typed, mistyped and

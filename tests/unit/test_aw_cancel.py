@@ -1,4 +1,4 @@
-"""aw cancel: a job stopped by its ID from any terminal, as Ctrl-C stops it at its own (docs/architecture/engine.md
+"""aw cancel: a job stopped by its ID from any terminal, as Ctrl-C stops it at its own (
 §16.8, runs/stop.py).
 
 What is held: a detached run cancelled from another process ends `cancelled`, exit 130, its stop recorded with where it

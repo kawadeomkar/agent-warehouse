@@ -250,7 +250,7 @@ def _presented(url: str, timeout: float) -> bytes:
 def proxmox_trust_shown(url: object, timeout: float | str = 10) -> Shown:
     """What the API at ``url`` presents, read with no check and no token, whole: {"pem", "fingerprint", "why"}, the
     certificate as PEM and its SHA-256 fingerprint, or "" for each and why nothing was read. For the init of the engine
-    that replaces the playbooks at 3.0 (docs/architecture/engine.md §16.4), which keeps it as the host's anchor only
+    that replaces the playbooks at 3.0 (§16.4), which keeps it as the host's anchor only
     where a person vouched for it by its fingerprint, or root SSH showed it to be the host's own; nothing of today's
     product calls it."""
     try:

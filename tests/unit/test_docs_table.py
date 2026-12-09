@@ -5,7 +5,7 @@ own list (lib/claude_vm/engine/controller_writes.py) holds every row of today's 
 to it. The commands come from the one table through cli/reference.py, the writer help shares, then the repository's
 own tasks from the justfile; the settings from the settings table and the vault's named secrets. Text from a source is
 escaped as today's readers escape it. tests/unit/test_docs.py holds every page up to date; test_aw_layout.py holds
-that the three readers alone name the new engine (docs/architecture/engine.md §16.1).
+that the three readers alone name the new engine (docs/architecture/engine/1-the-two-engines.md §16.1).
 """
 
 from __future__ import annotations

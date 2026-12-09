@@ -1,4 +1,4 @@
-"""deploy's handler (cards G3, E13, G4, G8, G9 and G10; docs/architecture/engine.md §16.4): a bare deploy walks the
+"""deploy's handler (cards G3, E13, G4, G8, G9 and G10; §16.4): a bare deploy walks the
 whole chain, the template, the provision, the configure, the sign-ins, the editor and the finish, and each `--only`
 value runs its one link and nothing after it; `--tags` beside VM names is `--only configure`. `--check` is dry_run.py's
 (G20). Exits 0 where every VM came through, 2 (EXITS' failed) where one failed or the work after a sign-in did, 1 for a

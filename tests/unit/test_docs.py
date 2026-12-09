@@ -43,8 +43,8 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 CODE_SPAN = re.compile(r"(`+)(.+?)\1", re.S)
 # A repository path as the wiki names one in a code span: no space, no placeholder, no glob.
 REPO_PATH = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_./-]*")
-# A section cited by page and number: "docs/architecture/roles.md §5.5", or a page of §16's by its own path or by
-# engine.md, the path in backticks or a link, or the § on the next comment line.
+# A section cited by page and number: "docs/architecture/roles.md §5.5" or "docs/architecture/engine/6-ssh.md §16.6",
+# the path in backticks or a link, or the § on the next comment line.
 CITATION = re.compile(r"docs/architecture/((?:[\w-]+/)?[\w-]+\.md)`?\)?(?:\s|#)*§\s?(\d+(?:\.\d+)*)")
 
 
@@ -537,9 +537,12 @@ FILE_MAP_FOLDERS = {
     "lib/claude_vm",
     "lib/claude_vm/ansible",
     "lib/claude_vm/editors",
+    "lib/claude_vm/hosts",
+    "lib/claude_vm/mcp",
     "lib/claude_vm/run",
     "lib/claude_vm/status",
     "lib/claude_vm/tui",
+    "lib/claude_vm/vpn",
     "playbooks",
     "playbooks/files",
     "playbooks/inventory",
@@ -582,17 +585,14 @@ def _sections() -> dict[str, Path]:
 
 
 def _holds(cited: Path, section: str, sections: dict[str, Path]) -> bool:
-    """Whether a page cited holds a section: its own, or one on a page of the folder of its name, as engine.md
-    stands for §16's pages in engine/."""
-    page = sections.get(section)
-    return page is not None and (page == cited or page.parent == cited.with_suffix(""))
+    """Whether a page cited holds a section as its own."""
+    return sections.get(section) == cited
 
 
-def test_each_section_of_16_is_the_one_heading_of_its_page_and_engine_md_lists_the_pages():
-    """§16 is a page a section (docs/development/docs.md). A rebase that kept a section's old copy on engine.md,
-    wrote a new one there or left a page out of its table would show a section twice or off its page, and the code's
-    citations of engine.md would find the stale copy: every numbered heading is on one page, each 16.x the one
-    heading of engine/<x>-*.md, engine.md's one heading is # 16., and its table's rows are the pages, in order."""
+def test_each_section_of_16_is_the_one_heading_of_its_page_and_custom_code_lists_the_pages():
+    """§16 is a page a section (docs/development/docs.md). A rebase that kept a section's old copy on another page or
+    left a page out of §7's table would show a section twice or off its page: every numbered heading is on one page,
+    each 16.x the one heading of engine/<x>-*.md, and custom-code.md's table links the pages, in order."""
     architecture = DOCS / "architecture"
     where: dict[str, list[str]] = {}
     for page in sorted([*architecture.glob("*.md"), *architecture.glob("*/*.md")]):
@@ -602,18 +602,15 @@ def test_each_section_of_16_is_the_one_heading_of_its_page_and_engine_md_lists_t
                 where.setdefault(m.group(1), []).append(str(page.relative_to(DOCS)))
     assert {n: pages for n, pages in where.items() if len(pages) > 1} == {}, "a section on two pages"
     pages = sorted((architecture / "engine").glob("*.md"), key=lambda page: int(page.name.split("-")[0]))
-    titles = []
     for page in pages:
-        number = page.name.split("-")[0]
         first = page.read_text().split("\n", 1)[0]
-        assert re.fullmatch(rf"# 16\.{number} .+", first) and len(_headings(page)) == 1, page.name
-        titles.append((f"16.{number}", page.name, first.split(" ", 2)[2]))
-    assert sorted(n for n in where if n.startswith("16.")) == sorted(n for n, _, _ in titles), "a section with no page"
-    text = (architecture / "engine.md").read_text()
-    assert [line for line in text.splitlines() if re.match(r"#{1,6} ", line)] == [text.split("\n", 1)[0]]
-    assert text.startswith("# 16. ")
-    rows = [line for line in text.splitlines() if line.startswith("| [")]
-    assert rows == [f"| [{n}](engine/{name}) | {title} |" for n, name, title in titles], "engine.md's table"
+        assert re.fullmatch(rf"# 16\.{page.name.split('-')[0]} .+", first) and len(_headings(page)) == 1, page.name
+    assert sorted(n for n in where if n.startswith("16.")) == sorted(
+        f"16.{page.name.split('-')[0]}" for page in pages
+    ), "a section with no page"
+    table = (architecture / "custom-code.md").read_text()
+    rows = re.findall(r"(?m)^\| .* \| \[(16\.\d+)\]\((engine/[\w-]+\.md)\) \|$", table)
+    assert rows == [(f"16.{page.name.split('-')[0]}", f"engine/{page.name}") for page in pages], "§7's table"
 
 
 def test_every_architecture_section_cited_exists():

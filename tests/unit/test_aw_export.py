@@ -1,6 +1,6 @@
 """A save of what of a machine's Claude Code sessions exists only there: the helper's verb export
 (lib/claude_vm/guest/helper/export.py) lists it, the machine's own tar sends those names, and the receiver
-(lib/claude_vm/guest/export.py) unpacks them here (docs/architecture/engine.md §16.10).
+(lib/claude_vm/guest/export.py) unpacks them here (docs/architecture/engine/10-guest.md §16.10).
 
 Every machine is F30's stand-in (tests/unit/aw_machine.py), reached through B3's runner and the stand-in ssh: its tar is
 this system's GNU tar, the one Debian's machines have, or a stand-in in its bin/ that sends what a machine could make

@@ -1,4 +1,4 @@
-"""A run's plain-text log, its pruning, and `aw logs` (docs/architecture/engine.md §16.8).
+"""A run's plain-text log, its pruning, and `aw logs` (docs/architecture/engine/8-runs.md §16.8).
 
 What is held: a canned run's log, line for line, each machine said by its name; the log's name for each verb whose run
 is a job, from a part its pattern holds and never a machine's name; the folder kept at 0700 and the log made new at

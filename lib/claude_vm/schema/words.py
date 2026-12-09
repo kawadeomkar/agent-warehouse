@@ -1,5 +1,5 @@
 """The one table of the command line: every verb a person types after aw, with its words and its options, and the exit
-statuses beside it (docs/architecture/engine.md §16.2).
+statuses beside it (docs/architecture/engine/2-schema.md §16.2).
 
 Each verb is a row: its words and options, each option with its kind, the name of the pattern its value is held to,
 what a value may be in words and an example of one where its own differ from the pattern's, its help and its fate for

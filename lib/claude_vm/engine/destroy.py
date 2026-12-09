@@ -1,4 +1,4 @@
-"""destroy's handler and the deletion of the VMs it names, the core (cards G5 and G8; docs/architecture/engine.md
+"""destroy's handler and the deletion of the VMs it names, the core (cards G5 and G8;
 §16.4): the names confirmed, each VM read again, deleted with its disks, and its SSH alias removed.
 
 **Before the run.** The host chosen (fleet/hosts.py's reach) and the settings read for it with the run's `--set` values.
@@ -6,7 +6,7 @@
 validator (schema/rules.py's destroy.2 refused it at the parse already). With `destroy_save_sessions` (card G13) its
 size and folder are held first, and in the run each VM's sessions are saved before it is stopped; with
 `destroy_release` (card G14) each is then released by engine/release.py, which never stops its deletion
-(docs/architecture/engine.md §16.4). With no terminal to ask at (runs/ask.py's `terminal()`, decided before the run
+(§16.4). With no terminal to ask at (runs/ask.py's `terminal()`, decided before the run
 draws anything) and no `--confirm`, the answer is no: said as the person's answer, never as a failure - the question
 not asked, and `Nothing was deleted: the deletion was not confirmed.` - before any job is made, exit 1 (EXITS'
 refused), as today's destroy takes its prompt's default.

@@ -1613,10 +1613,10 @@ syntax-tree scan of `engine/` and `guest/` for a `report` or `next` event emitte
 the stand-in machines printing a summary line each and the NEXT STEPS block in today's order, each line ending with its
 host where the fleet has two; and the order of the engine's matters beside today's.
 
-**The agents' server registered: `mcp.py`.** `aw mcp` (card I6) is today's `just mcp` in Python: it registers the
-agents' server over the program, `tools/aw-mcp` (16.3), the entry for a checkout and for a release alike until H14 gives
+**The agents' server registered: `mcp.py`.** `aw mcp` (card I6) registers the
+agents' server over the program, `tools/mcp` (16.3), the entry for a checkout and for a release alike until H14 gives
 the installed program an entry of its own, through Claude Code's own command line, `claude mcp add
---scope user --transport stdio agent-warehouse -- <python> -I tools/aw-mcp <arguments>` (local scope, that one
+--scope user --transport stdio agent-warehouse -- <python> -I tools/mcp <arguments>` (local scope, that one
 project's, with `--project-dir`, from its repository's root), and the product writes nothing in `~/.claude.json`
 itself. Every value the server needs is an argument of the registered command, never an environment variable, which a
 project's `.claude/settings.json` could set: today's (the checkout, the interpreter `aw` runs on, `just` and `uv`, the

@@ -344,7 +344,9 @@ may hold, which `tests/unit/test_aw_children.py` holds with the signal raised in
 Nothing is written to a file, and nothing reads the process table. `tests/unit/test_aw_children.py` holds it, with real
 children that report what they were given (on Linux, a program that is not Python shows the kernel's own masks of the
 signals ignored and blocked), and holds four rules by scans of the new engine's code: a child process is started only
-through this module, by any of Python's ways, `posix`'s, a browser's opener, the standard library's own starts of
+through this module or by a starter `STARTERS` names with why - the person's editor (`fleet/editor.py`), the
+vault's key command (`fleet/vaultkey.py`), `aw mcp`'s checks (`engine/mcp.py`), the agents' server's runs
+(`cli/mcp_runs.py`), and the helper's own commands on a machine (`guest/helper/`) - by any of Python's ways, `posix`'s, a browser's opener, the standard library's own starts of
 `file` in `platform.architecture()` and of `uname -p` in `platform.processor()`, `platform.platform()` and
 `platform.uname()`, of `ldconfig` in `ctypes.util.find_library`, of `ip` in `uuid.getnode` and `uuid.uuid1`, a pager
 in `pydoc`, `imaplib.IMAP4_stream`'s command, `ensurepip` and `venv`, and a module or an attribute asked for by its

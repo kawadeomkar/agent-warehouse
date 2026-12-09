@@ -1,5 +1,5 @@
 """GitHub's device flow on one machine, today's roles/github_projects/tasks/device_flow.yml (docs/architecture/
-engine.md §16.10): the fleet's device-flow logins counted against GitHub's ten, an eleventh asked about first, gh auth
+§16.10): the fleet's device-flow logins counted against GitHub's ten, an eleventh asked about first, gh auth
 login --web held as an ssh child under X26's wrapper, its one-time code read from either stream and shown only at an
 attached run's terminal, GitHub's own page opened and the code copied here under login_desktop, the wait for gh to
 end, gh's state read again, and the login recorded as this product's by its own marker."""

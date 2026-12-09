@@ -1,4 +1,4 @@
-"""What is the fleet's (lib/claude_vm/pve/ownership.py; docs/architecture/engine.md §16.5), and where a host is opened
+"""What is the fleet's (lib/claude_vm/pve/ownership.py; §16.5), and where a host is opened
 (lib/claude_vm/fleet/opened.py, §16.9).
 
 The one check is a pure function of what was read of a member of the pool, whichever reader read it: engine/fleet.py's,

@@ -1,5 +1,5 @@
 """Layer 1's events (lib/claude_vm/guest/ansible/callback_plugins/aw_events.py, lib/claude_vm/guest/events.py;
-docs/architecture/engine.md §16.10).
+docs/architecture/engine/10-guest.md §16.10).
 
 Every play here is a real ansible-playbook on the pinned ansible-core, against a stand-in machine
 (tests/unit/aw_machine.py) over F3's test-only local connection: started by layer1.run, whose events reach the job's

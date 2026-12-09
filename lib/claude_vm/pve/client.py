@@ -1,4 +1,4 @@
-"""The typed client of the Proxmox VE API: the reads every workflow makes, and its writes (docs/architecture/engine.md
+"""The typed client of the Proxmox VE API: the reads every workflow makes, and its writes (
 §16.5).
 
 One class, Proxmox, sends the engine's token to Proxmox, and it alone writes the token's header: the engine's one token

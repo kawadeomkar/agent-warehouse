@@ -1,4 +1,4 @@
-"""Verified downloads (lib/claude_vm/vendors/downloads.py and keys.py; docs/architecture/engine.md §16.7).
+"""Verified downloads (lib/claude_vm/vendors/downloads.py and keys.py; docs/architecture/engine/7-vendors.md §16.7).
 
 Every document is served by the fake download server (tests/molecule/fake_downloads.py) over TLS, with a node's
 certificate tests/unit/pki.py made, whose CA stands in for one of certifi's public roots: certifi.where points at a file

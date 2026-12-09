@@ -1,4 +1,4 @@
-"""`aw code`, one VM opened in the editor: lib/claude_vm/engine/code.py (card G17; docs/architecture/engine.md §16.4).
+"""`aw code`, one VM opened in the editor: lib/claude_vm/engine/code.py (card G17; §16.4).
 
 Without the fake: the commands code runs, each by name - on the VM, a read of a fixed list or a write in its own
 directory, and here, the editor's own command lines - a new one failing by name, and the module's one call of each

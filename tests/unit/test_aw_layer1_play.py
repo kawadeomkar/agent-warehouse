@@ -1,4 +1,4 @@
-"""The system play (playbooks/system.yml, lib/claude_vm/guest/system.py; docs/architecture/engine.md §16.10).
+"""The system play (playbooks/system.yml, lib/claude_vm/guest/system.py; docs/architecture/engine/10-guest.md §16.10).
 
 Its opening tasks are the guest play's of today's configure.yml, copied as they stand and held equal here, after one of
 its own: the check that the connection is the one the engine wrote, which today's product makes of a VM's effective

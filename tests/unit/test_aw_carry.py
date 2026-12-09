@@ -1,5 +1,5 @@
 """`aw code`'s carry beside the sessions: lib/claude_vm/engine/carry.py, and the helper's verbs that run today's
-claude_config_info and claude_config_carry (card G18a; docs/architecture/engine.md §16.4, §16.10).
+claude_config_info and claude_config_carry (card G18a; docs/architecture/engine/4-engine.md §16.4, §16.10).
 
 test_claude_config.py's cases, re-collected from that file by its path and run against the modules as the helper's
 script defines them (`PACKED`): they move into this file before K24 deletes it. test_code_session.py's cases of the

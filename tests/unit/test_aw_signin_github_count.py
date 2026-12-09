@@ -1,5 +1,5 @@
 """GitHub's ten: lib/claude_vm/guest/signin/github.py's count of the fleet's device-flow logins, the count each
-device-flow block says, and the question asked before an eleventh (card F27; docs/architecture/engine.md §16.10).
+device-flow block says, and the question asked before an eleventh (card F27; §16.10).
 
 Every machine is F30's stand-in (tests/unit/aw_machine.py) with F38's gh (tests/unit/aw_signins.py), its login seeded
 as tests/molecule/fake_gh.sh's state: a token with gho_, the prefix of a device-flow login, is of kind oauth, one with

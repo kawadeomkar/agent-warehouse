@@ -1,4 +1,4 @@
-"""Tailscale's API (lib/claude_vm/vendors/tailscale.py; docs/architecture/engine.md §16.7).
+"""Tailscale's API (lib/claude_vm/vendors/tailscale.py; docs/architecture/engine/7-vendors.md §16.7).
 
 Every call goes to the fake Tailscale (tests/molecule/fake_tailscale_api.py) over TLS, serving a node's certificate that
 tests/unit/pki.py made, whose CA stands in for one of certifi's public roots: certifi.where points at a file of it, as

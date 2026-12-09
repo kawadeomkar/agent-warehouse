@@ -1,5 +1,5 @@
 """A helper verb run on a machine, and the probe's answer as found.py's states (lib/claude_vm/guest/remote.py and
-guest/states.py; docs/architecture/engine.md §16.10).
+guest/states.py; docs/architecture/engine/10-guest.md §16.10).
 
 Every machine is F30's stand-in (tests/unit/aw_machine.py), its home made with the states of test_status_vms.py's
 cases, reached through B3's runner and the stand-in ssh; the machine's python3 is the test's own Python, or a stand-in

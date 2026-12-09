@@ -12,7 +12,7 @@ Lauren Tan's talk "All Code Is Slop (Except Mine)" (AI Engineer CODE, 2026-11-11
 do: they copy what the codebase holds. A comment can be neither enforced nor kept true, so a wrong one is copied as
 readily as a right one, and her team turned about 99% of its comments into lint rules whose errors say how to fix the
 cause. The rule here is the same, written as the kinds a comment may be and never as a share of comments to remove: a
-rule lives in the test that holds it, a reason of the design in its section of [the architecture](../architecture/engine.md),
+rule lives in the test that holds it, a reason of the design in its section of [the architecture](../architecture/README.md),
 and a comment points at one of them. That most prose goes is the rule's result, not its target.
 
 ## The kinds a comment may be

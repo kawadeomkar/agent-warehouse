@@ -1,4 +1,4 @@
-"""Claude Code's sign-in, lib/claude_vm/guest/signin/claude.py (docs/architecture/engine.md §16.10).
+"""Claude Code's sign-in, lib/claude_vm/guest/signin/claude.py (docs/architecture/engine/10-guest.md §16.10).
 
 Every machine is F30's stand-in (tests/unit/aw_machine.py), reached through B3's runner and the stand-in ssh, which runs
 a command as sshd does, in a session of its own that its ssh's end does not end (F39); its claude is F38's stand-in

@@ -1,4 +1,4 @@
-"""One HTTPS transport for every request the new engine sends (docs/architecture/engine.md §16.7).
+"""One HTTPS transport for every request the new engine sends (docs/architecture/engine/7-vendors.md §16.7).
 
 Over `http.client` and `ssl` alone, so it follows no redirect, reads no certificate variable, no netrc and no proxy
 variable, by construction: a 3xx is an answer, the context its connections verify with is the caller's, and the proxy

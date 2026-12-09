@@ -1,4 +1,4 @@
-"""Making a VM on a host, `deploy --only provision` (card G3; docs/architecture/engine.md §16.4): each VM named is
+"""Making a VM on a host, `deploy --only provision` (card G3; §16.4): each VM named is
 cloned into the fleet's pool, given its record and its label, its cloud-init settings and its size, started, its address
 read from its guest agent, and its SSH host key taken at first use and filed under its identity; or, made by an earlier
 run that stopped before it was provisioned, resumed from where that run left it.

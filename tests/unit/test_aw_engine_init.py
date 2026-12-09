@@ -1,4 +1,4 @@
-"""init with nobody there (lib/claude_vm/engine/init.py; docs/architecture/engine.md §16.4).
+"""init with nobody there (lib/claude_vm/engine/init.py; docs/architecture/engine/4-engine.md §16.4).
 
 `aw init --no-prompt`, run as a person runs it (aw_kit.run_aw), against the fake Proxmox (harness.fake_fleet, with the
 engine's pool, role, user and token, its requests held to the engine's table) serving a node's certificate of

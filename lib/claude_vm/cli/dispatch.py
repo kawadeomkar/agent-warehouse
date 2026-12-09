@@ -1,4 +1,4 @@
-"""A verb handed to its handler, or refused before any of its words reach one (docs/architecture/engine.md §16.3).
+"""A verb handed to its handler, or refused before any of its words reach one (docs/architecture/engine/3-cli.md §16.3).
 
 `dispatch` calls the handler the verb's row names (`module:function` under claude_vm, imported only when that verb
 runs, so a refusal or another verb never loads it) with the run's own words first and then the verb's values as

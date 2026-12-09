@@ -1,4 +1,4 @@
-"""Tailscale's web login on one machine, today's roles/tailscale/tasks/web_login.yml (docs/architecture/engine.md
+"""Tailscale's web login on one machine, today's roles/tailscale/tasks/web_login.yml (
 §16.10): one keyless tailscale up an attempt, the page read once and opened here only where it is Tailscale's own or
 under tailscale_login_server, the wait for Running or NeedsMachineAuth, and whether a login was seen, for the record."""
 

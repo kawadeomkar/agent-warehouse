@@ -1,5 +1,5 @@
 """The computer's own record of a fleet, `fleet/fleet.json`: the fleet's ID and the format number of every store
-(docs/architecture/engine.md §16.9).
+(docs/architecture/engine/9-fleet.md §16.9).
 
 `FleetRecord(format, fleet, stores)` is the record: `format`, the format of `fleet.json` itself; `fleet`, the fleet's
 ID, a UUID in its lowercase canonical form held to `schema/patterns.py`'s `fleet_id`, the one pattern the pool's mark

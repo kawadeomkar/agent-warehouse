@@ -1,5 +1,5 @@
 """Claude Code brought to the release the settings name: layer 2's step `claude-install`, every way Claude Code is
-installed (docs/architecture/engine.md §16.10).
+installed (docs/architecture/engine/10-guest.md §16.10).
 
 Its settings: `claude_code_install_method` (native, the default, or npm) and `claude_code_download_url`, the role's
 options passed through by their own names, each the role's own default where none is set; `claude_code_version`

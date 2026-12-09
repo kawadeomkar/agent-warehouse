@@ -1,5 +1,5 @@
 """aw's command line read against the one table, and the launcher at the checkout's top that starts it
-(lib/claude_vm/cli/, lib/claude_vm/schema/check.py, aw; docs/architecture/engine.md §16.3).
+(lib/claude_vm/cli/, lib/claude_vm/schema/check.py, aw; docs/architecture/engine/3-cli.md §16.3).
 
 Every option of every verb parses as --long value and as --long=value, --set given twice and -v counted; a prefix of an
 option is an option the verb has not got; a value outside its pattern, one with a newline after it and an option the

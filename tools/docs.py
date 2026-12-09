@@ -26,7 +26,7 @@ so context goes above and below it and survives every run:
                                                                      product writes on this computer
                                                                      outside the checkout
 
-The three readers of the new engine's tables name it, each inside itself (docs/architecture/engine.md §16.1), and
+The three readers of the new engine's tables name it, each inside itself (§16.1), and
 each gives its section and the source the page names.
 
 A role without a page gets one, holding only its title and the markers. Text taken from a source is

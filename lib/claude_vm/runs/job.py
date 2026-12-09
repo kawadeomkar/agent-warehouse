@@ -1,5 +1,5 @@
 """A job: one run's folder, its one record `job.json`, and a kernel lock of its own that says whether the run lives
-(docs/architecture/engine.md §16.8).
+(docs/architecture/engine/8-runs.md §16.8).
 
 Every run is a job, at a terminal or detached. `create` makes `jobs/<id>/` in the state folder, the ID sixteen hex
 digits as today's MCP jobs have, opens its `lock` and takes `flock(LOCK_EX)` on it before anything else is written,

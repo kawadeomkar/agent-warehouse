@@ -1,4 +1,4 @@
-"""`deploy --check` (card G20; docs/architecture/engine.md §16.4): the refusals a real run would make, then what it
+"""`deploy --check` (card G20; §16.4): the refusals a real run would make, then what it
 would change on each VM, the system layer by layer 1's deep diff and layer 2 by each step's own difference. Nothing
 of Proxmox's, of a VM's or of the fleet's is changed."""
 

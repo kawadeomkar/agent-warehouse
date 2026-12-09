@@ -1,4 +1,4 @@
-"""aw help: today's two levels of just help, printed from the one table (docs/architecture/engine.md §16.3).
+"""aw help: today's two levels of just help, printed from the one table (docs/architecture/engine/3-cli.md §16.3).
 
 `aw help`, and `aw` alone, lists every verb of the table in its order, each with the words it takes, [options] where
 it has any, and its doc, as `just` alone lists the recipes: help first, then each group under its name. Then the

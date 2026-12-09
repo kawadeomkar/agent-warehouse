@@ -1,5 +1,5 @@
 """The vault's key: a file of this computer's own, found in one order (lib/claude_vm/fleet/vaultkey.py;
-docs/architecture/engine.md §16.9).
+docs/architecture/engine/9-fleet.md §16.9).
 
 The key is made once, `O_EXCL` at 0600, at paths.key_file by default, and never written over. A run finds it in one
 order: AGENT_WAREHOUSE_VAULT_KEY_FILE, the one override, which names a file read and never run, even where it may be

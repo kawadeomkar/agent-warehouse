@@ -1,4 +1,4 @@
-"""The new engine's layout, and the rule between it and today's product (docs/architecture/engine.md §16.1).
+"""The new engine's layout, and the rule between it and today's product (§16.1).
 
 The engine that replaces the playbooks at 3.0 is built beside them: ten subpackages of lib/claude_vm/ and tools/aw,
 which runs them. The rule is one-way. Today's product never reaches the new engine, so nothing a person runs today

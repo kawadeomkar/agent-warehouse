@@ -1,6 +1,6 @@
 """A run's line on a machine, its record's job: lib/claude_vm/engine/claims.py, the line's form in
 lib/claude_vm/pve/record.py, this computer's own ID in lib/claude_vm/runs/computer.py, and status's line of another
-computer's run in lib/claude_vm/cli/status_pool.py (card G22; docs/architecture/engine.md §16.4).
+computer's run in lib/claude_vm/cli/status_pool.py (card G22; docs/architecture/engine/4-engine.md §16.4).
 
 Two state folders stand in for two computers against one fake (tests/molecule/fake_pve_api.py): the made fleet's own,
 whose runs are aw's as a person runs it, and a second, whose job's line is written on the VM as that computer's run

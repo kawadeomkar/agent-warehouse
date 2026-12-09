@@ -1,4 +1,4 @@
-"""The one table of the command line (lib/claude_vm/schema/words.py; docs/architecture/engine.md §16.2).
+"""The one table of the command line (lib/claude_vm/schema/words.py; docs/architecture/engine/2-schema.md §16.2).
 
 Every verb has its handler or the card that builds it, the locks a run of it takes, whether a run of it is a job, and
 the tools of the agents' server that run it or why none does; every option a kind, a pattern of schema/patterns.py

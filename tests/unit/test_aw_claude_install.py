@@ -1,5 +1,5 @@
 """Layer 2's one shape for a step, its runner, and the step that installs Claude Code (lib/claude_vm/guest/layer2/;
-docs/architecture/engine.md §16.10).
+docs/architecture/engine/10-guest.md §16.10).
 
 Every machine is F30's stand-in (tests/unit/aw_machine.py), reached through B3's runner and the stand-in ssh; a release
 is served by the fake download server (tests/molecule/fake_downloads.py) over TLS, with a node's certificate

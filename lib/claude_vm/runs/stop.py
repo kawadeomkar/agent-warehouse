@@ -1,4 +1,4 @@
-"""aw cancel: a job stopped by its ID from any terminal, as Ctrl-C stops it at its own (engine.md §16.8).
+"""aw cancel: a job stopped by its ID from any terminal, as Ctrl-C stops it at its own (§16.8).
 
 `cancel` is the handler words.py's row of cancel names. Standard library only at import, with the job's reader, the
 fleet's paths and record, the printer of a command and text; it takes no lock.

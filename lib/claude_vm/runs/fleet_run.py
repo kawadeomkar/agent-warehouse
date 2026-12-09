@@ -1,5 +1,5 @@
 """A run over several machines: one task for each machine, side by side under a bound, each machine with its own events
-and its own outcome (docs/architecture/engine.md §16.8).
+and its own outcome (docs/architecture/engine/8-runs.md §16.8).
 
 `each(context, machines, body, most)` starts `body(machine)` for each machine, by the key its events name it by (its
 identity, or a VM's stand-in until its join, runs/job.py), never more than `most` at once: the setting `run_forks`, 20

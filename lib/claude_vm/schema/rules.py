@@ -1,6 +1,6 @@
 """The rules between options: each a plain function of one verb's values that says today's sentence, run by the one
 check (check.py) after the patterns, in the order the verb's row of the table names them, and stopping at the first
-that refuses (docs/architecture/engine.md §16.2).
+that refuses (docs/architecture/engine/2-schema.md §16.2).
 
 A rule is `Rule(code, verbs, sentence, breaks, lines)`: its code (`deploy.4`, `check.names.1`: the verb, or the
 check, and a number), the verbs whose row of the table (words.py) names it, its sentence with `{name}` where it says a

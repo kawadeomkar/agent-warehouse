@@ -1,5 +1,5 @@
 """The fixed text of the access script init runs on a Proxmox VE host as root, around the calls engine/access.py renders
-from its list (docs/architecture/engine.md §16.5).
+from its list (docs/architecture/engine/5-pve.md §16.5).
 
 The script is `/bin/sh`, run as `sh -s` with itself on standard input, over root SSH or by a person who pasted what
 `aw init --print-commands` printed: so every command it starts reads `/dev/null`, or a pipe, and never the rest of the

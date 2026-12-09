@@ -1,4 +1,4 @@
-"""What a golden image carries (lib/claude_vm/guest/image.py; docs/architecture/engine.md §16.10).
+"""What a golden image carries (lib/claude_vm/guest/image.py; docs/architecture/engine/10-guest.md §16.10).
 
 An image is declared once: build_steps names what runs against a build machine - the system play under the tag image,
 which imports the image entries of common and dev_tools and nothing else, then layer 2's Claude Code install - and

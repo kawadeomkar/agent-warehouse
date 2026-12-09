@@ -1,5 +1,5 @@
 """A fleet's files and its state: where they are, the hosts as folders, the typed table of settings and its overrides,
-the one encrypted file of secrets, the fleet's ID and mark, and a host opened from them (docs/architecture/engine.md
+the one encrypted file of secrets, the fleet's ID and mark, and a host opened from them (
 §16.9).
 
 It imports schema/, vendors/proxy.py (the one check of the setting network_proxy) and vendors/trust.py's refusal of a

@@ -373,7 +373,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       true`, or with none the default they would stop covering Tailscale without failing. The template is never
       signed in to anything.
 - **A host is an inventory source laid over the shared one, and nothing of one host's reaches another.** Read
-  [§7.14](docs/architecture/custom-code.md#714-libclaude_vmhosts-and-toolshost--the-checkouts-hosts) and
+  [§7.14](docs/architecture/custom-code.md#714-libclaude_vmhosts--the-kinds-of-host-and-which-host-a-run-is-against) and
   [§15.8](docs/architecture/decisions.md#158-a-host-is-an-inventory-source-not-a-variable) first.
     - Each other host is `hosts/<name>/` (git-ignored), run with `-i inventory/controller.yml -i hosts/<name>`, never an
       exported `ANSIBLE_INVENTORY`; no playbook or role names a host, and only `tools/check host` (`tools/host`, over
@@ -439,7 +439,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   carries, the repository sync and one fast-forward aside, and never answers VS Code's, Zed's or Claude Code's security
   questions.** Read
   [§4.9](docs/architecture/lifecycle.md#49-aw-code-one-vms-window-with-the-sessions-and-the-repository),
-  [§7.6](docs/architecture/custom-code.md#76-filter_pluginssessionspy-and-playbookslibrary--the-session-handoff)
+  [§7.6](docs/architecture/custom-code.md#76-libclaude_vmsessionspy-and-claude_configpy-and-the-session-modules--the-session-handoff)
   and [In the editor](docs/architecture/security-model.md#in-the-editor) first.
     - It writes in `<projects>/.agent-warehouse/`, beside the repositories and never in one: a directory inside
       a checkout (a `.git` in any folder from the first below the projects directory down to it) is refused,
@@ -626,7 +626,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       call a `Secret`'s `reveal()` (`lib/claude_vm/secret.py`). `tests/unit/test_aw_guards.py` holds all of it, and
       `tests/unit/test_aw_fleet_vaultkey.py` that a vault key's command (`vault_key_command`) reaches only the stand-ins.
 - **Every live output draws through one region and one way of drawing.** Read
-  [§7.8](docs/architecture/custom-code.md#78-libclaude_vmtuilive_regionpy-and-screenpy--every-live-output)
+  [§7.8](docs/architecture/custom-code.md#78-libclaude_vmtui--every-live-output)
   first.
     - `lib/claude_vm/tui/live_region.py`'s `LiveRegion` puts a frame at the bottom of the terminal and
       `lib/claude_vm/tui/screen.py` builds its lines: never a second region, palette or cut.
@@ -655,7 +655,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       the terminal's settings back as found, the region's too (`tests/unit/test_aw_ask.py`,
       [§16.8](docs/architecture/engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)).
     - What the callbacks, engines and tools share is one package, `claude_vm` in `lib/`, imported, never loaded
-      by path ([§7.10](docs/architecture/custom-code.md#710-libclaude_vm--the-controllers-python-as-one-package)),
+      by path ([§7.10](docs/architecture/custom-code.md#710-libclaude_vm--the-package-its-rules-and-the-modules-at-its-top)),
       and every test that runs something at a terminal opens it through `harness._at_a_pseudo_terminal`.
 - **`just deploy` is drawn live, and nothing a person must read is drawn only there.** Read
   [`just deploy`, drawn live](docs/architecture/custom-code.md#just-deploy-drawn-live) first.
@@ -747,7 +747,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       both).
 - **`just status` is read-only information, and must never change anything.** Read
   [§4.6](docs/architecture/lifecycle.md#46-aw-status-read-only-drawn-live) and
-  [§7.7](docs/architecture/custom-code.md#77-libclaude_vmstatus-and-toolsstatus--just-status)
+  [§7.7](docs/architecture/custom-code.md#77-libclaude_vmstatus--aw-statuss-model-and-its-run)
   first.
     - Not the VMs (reads over SSH only: no sign-in, no start or stop, no install, never `claude` itself until a
       real VM shows `claude auth status` refreshes nothing), not Proxmox (GETs, and where the route to the VMs is the
@@ -836,7 +836,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
       `RUN_LOCK=` (test_justfile.py's `_just`): tests on several workers would otherwise take turns in this
       checkout's `.cache`.
 - **The MCP server runs the justfile's recipes and nothing else, configured by its arguments alone.** Read
-  [§7.12](docs/architecture/custom-code.md#712-libclaude_vmmcp--the-mcp-server) and
+  [§7.12](docs/architecture/custom-code.md#712-libclaude_vmmcp--the-agents-servers-parts) and
   [Agents through MCP](docs/architecture/security-model.md#agents-through-mcp) first.
     - `tools/mcp` (`lib/claude_vm/mcp/`) is a stdio server that `just mcp` registers, its configuration all arguments
       of the registered command, never environment variables: a project's `.claude/settings.json` `env` reaches every

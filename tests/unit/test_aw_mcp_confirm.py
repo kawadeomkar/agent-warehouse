@@ -1,5 +1,5 @@
 """destroy and settings_set keep today's two gates over the program, and init and install the first
-(lib/claude_vm/cli/mcp_runs.py; docs/architecture/engine.md §16.3).
+(lib/claude_vm/cli/mcp_runs.py; docs/architecture/engine/3-cli.md §16.3).
 
 The four carry requiresUserInteraction, Claude Code's own prompt, which no hook of the calling project answers, and run
 only for Claude Code 2.1.309 or later. destroy and settings_set then ask in a dialog, a resolved first answer that shows

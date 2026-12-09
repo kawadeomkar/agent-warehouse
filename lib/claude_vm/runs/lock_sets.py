@@ -1,5 +1,5 @@
 """The locks each verb's run takes, as a column of the table of verbs, and the short sections a run waits for, named
-here once (docs/architecture/engine.md §16.8).
+here once (docs/architecture/engine/8-runs.md §16.8).
 
 `locks_for(verb, values)` reads the verb's row of the table (schema/words.py's VERBS, its column `locks`) and returns
 the kind of lock a run of it takes, one of KINDS, which runs.run hands locks.take with the machines the run names:

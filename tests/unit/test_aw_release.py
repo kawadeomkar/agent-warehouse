@@ -1,5 +1,5 @@
 """Card G14: a destroy releases a VM from Claude Code, GitHub and Tailscale, and a failed release never stops its
-deletion (docs/architecture/engine.md §16.4): on F30's stand-in machines planted on the fake Proxmox's VMs, the fake
+deletion (§16.4): on F30's stand-in machines planted on the fake Proxmox's VMs, the fake
 Tailscale API over TLS, as tests/unit/test_release.py holds today's release."""
 
 from __future__ import annotations

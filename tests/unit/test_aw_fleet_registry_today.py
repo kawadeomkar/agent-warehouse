@@ -1,5 +1,5 @@
 """The settings table against today's files: the cutover's check, which goes with those files (lib/claude_vm/fleet/
-registry.py; docs/architecture/engine.md §16.9).
+registry.py; docs/architecture/engine/9-fleet.md §16.9).
 
 Every setting today's example documents (inventory/group_vars/all/local.yml.example, read by its own rule,
 lib/claude_vm/wiring.py's parse_example) has exactly one row, but the five older names and the five the engine keeps

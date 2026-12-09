@@ -30,7 +30,7 @@
     # want of Python, is said by name below rather than as a timeout. Never
     # where configure_wait_for_connection is false, as the new engine's system
     # play sets it: wait_for_connection begins each try by stopping the shared
-    # connection it rides (ssh -O stop) (docs/architecture/engine.md §16.10).
+    # connection it rides (ssh -O stop) (docs/architecture/engine/10-guest.md §16.10).
     - name: Wait for the VM to accept connections
       tags: [always]
       block:

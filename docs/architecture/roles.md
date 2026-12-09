@@ -499,7 +499,7 @@ two, and proves the sshd one.
   just wrote. The role reads where the editor will connect from out of Ansible's own
   `SSH_CONNECTION` (without `become`, which drops it), asks `sshd -T -C user=<vm_user>,host=,addr=,
   laddr=,lport=` what applies to that connection (the `sshd_match_spec` filter, which `common` uses too,
-  [§7.1](custom-code.md#71-filter_pluginsproxmoxpy)) - plain `sshd -T` skips `Match` blocks - and fails
+  [§7.1](custom-code.md#71-libclaude_vmproxmoxpy-and-checkspy--what-proxmox-answers-and-what-a-vm-or-a-person-supplies)) - plain `sshd -T` skips `Match` blocks - and fails
   on forwarding that is off, limited to the remote direction, or removed by `DisableForwarding`,
   naming the file that does it (a `find` over `sshd_config` and the drop-ins, indented lines
   included, since that is how a `Match` block's settings are written). `sshd -T` parses the files
@@ -916,7 +916,7 @@ its claude would wait out Ansible's async limit (`claude_code_login_timeout` plu
 of the VM refused meanwhile, and the far end's `sleep` keep the forward, and this machine's port, up for the
 wait and a minute more. Nothing can run at the Ctrl-C, so the next run recovers instead: each attempt
 records, before its pid, the run that waits for it (`claude-login.run`, from the `controller_run` filter,
-[§7.4](custom-code.md#74-filter_pluginsdesktoppy-and-filter_pluginstextpy)) - this machine's name and boot
+[§7.4](custom-code.md#74-libclaude_vmtextpy-and-desktoppy--what-a-machine-printed-made-plain-and-the-page-opener)) - this machine's name and boot
 (Linux's boot ID, or macOS's PID 1 start), the pid of the run's own `ansible-playbook` (the parent of the
 worker each task is forked into) and that process's start. A sign-in that finds an attempt waiting, or the
 forward's far end still a `sleep`, reads that record and asks this machine about it

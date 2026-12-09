@@ -1,5 +1,5 @@
 """The access script init runs on a Proxmox host as root (lib/claude_vm/engine/access.py's as_script, around
-lib/claude_vm/pve/script.py's fixed text; docs/architecture/engine.md §16.4): rendered, then run as `sh -s` under
+lib/claude_vm/pve/script.py's fixed text; §16.4): rendered, then run as `sh -s` under
 /bin/sh, itself on standard input as root SSH hands it over, against the stand-in pveum and pvesh
 (tests/molecule/fake_pve_cli.py), never a real host.
 

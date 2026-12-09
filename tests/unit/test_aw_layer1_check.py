@@ -1,5 +1,5 @@
 """The deep diff: layer 1 in check mode with its diff, and each layer-2 step's own difference (lib/claude_vm/guest/
-layer1.py's `check`, guest/events.py's `checked`, guest/layer2/step.py's `check_steps`; docs/architecture/engine.md
+layer1.py's `check`, guest/events.py's `checked`, guest/layer2/step.py's `check_steps`;
 §16.10).
 
 Layer 1's plays are real ansible-playbook runs on the pinned ansible-core against a stand-in machine

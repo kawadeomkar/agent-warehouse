@@ -1,6 +1,6 @@
 """aw settings: each setting's value and the layer that set it, for one group, one name, every setting or what the
 files change, from the settings table (fleet/registry.py) under the overrides (fleet/overrides.py), with no Ansible;
-and the writes of one typed value, --value, --reset and edit (docs/architecture/engine.md §16.9).
+and the writes of one typed value, --value, --reset and edit (docs/architecture/engine/9-fleet.md §16.9).
 
 `settings` is the handler words.py's row of settings names: --value is `write`'s, --reset `reset`'s, the word edit
 `edit`'s, and anything else a read, `show`'s. The reads' forms, each on screen or, with --json, as one document alone

@@ -1,5 +1,5 @@
 """What a verb's run is made of, declared: its stages, in order, and each stage's steps, as a person reads them
-(docs/architecture/engine.md §16.8).
+(docs/architecture/engine/8-runs.md §16.8).
 
 A verb's workstream writes its own declaration, a `Declared(title, stages)`, and runs/model.py makes a run as a person
 reads it from that declaration and the events the run emits; nothing there names a verb. Each `Stage` has a key, which

@@ -1,5 +1,5 @@
 """The account's repositories listed and cloned, layer 2's step clones (lib/claude_vm/guest/layer2/clones.py) and the
-helper's verb clones (lib/claude_vm/guest/helper/clones.py; docs/architecture/engine.md §16.10).
+helper's verb clones (lib/claude_vm/guest/helper/clones.py; docs/architecture/engine/10-guest.md §16.10).
 
 Every machine is F30's stand-in (tests/unit/aw_machine.py), reached through B3's runner and the stand-in ssh, its gh
 tests/molecule/fake_gh.sh; GitHub is tests/molecule/fake_github_api.py on loopback, its clone URLs local bare

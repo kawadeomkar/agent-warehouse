@@ -1,5 +1,5 @@
 """What the new engine writes on the person's computer outside the checkout is one list: lib/claude_vm/engine/
-controller_writes.py (card G8; docs/architecture/engine.md §16.4), in the form of today's
+controller_writes.py (card G8; docs/architecture/engine/4-engine.md §16.4), in the form of today's
 playbooks/vars/controller_writes.yml, which tests/unit/test_controller_writes.py holds as it is until the cutover.
 
 By today's test's rule: each row's write is found where the engine makes it, by the pattern MADE_BY gives it, and every

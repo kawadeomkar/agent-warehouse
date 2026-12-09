@@ -1,4 +1,4 @@
-"""GitHub's device flow, lib/claude_vm/guest/signin/github.py's attend (docs/architecture/engine.md §16.10).
+"""GitHub's device flow, lib/claude_vm/guest/signin/github.py's attend (docs/architecture/engine/10-guest.md §16.10).
 
 Every machine is F30's stand-in (tests/unit/aw_machine.py), reached through B3's runner and the stand-in ssh, which runs
 a command as sshd does (F39); its gh is F38's (tests/unit/aw_signins.py), which prints its device flow as gh 2.106.0

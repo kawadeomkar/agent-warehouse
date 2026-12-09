@@ -1,5 +1,5 @@
 """A run in the command's own process, and its stated end (lib/claude_vm/runs/attached.py and runs/__init__.py's run,
-lib/claude_vm/proc.py's end_under; docs/architecture/engine.md §16.8).
+lib/claude_vm/proc.py's end_under; docs/architecture/engine/8-runs.md §16.8).
 
 Each run here is a child process of the test's, made by runs.run as a verb makes one, whose body starts four stand-in
 Ansible children through runs/children.py, each in a session of its own: one that ends on SIGINT, one that ignores it,

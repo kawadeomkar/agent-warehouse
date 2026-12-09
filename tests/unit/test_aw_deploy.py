@@ -1,5 +1,5 @@
 """deploy as one command, the chain of links a bare deploy walks: lib/claude_vm/engine/deploy.py (card G10;
-docs/architecture/engine.md §16.4).
+docs/architecture/engine/4-engine.md §16.4).
 
 In this process, each link a stand-in that records it: each `--only` form runs its link and nothing after it, and a
 bare deploy every link in order (LINKS); two names open no window and record each VM's code line; a sign-in is asked

@@ -1,4 +1,4 @@
-"""The Proxmox client's reads (lib/claude_vm/pve/client.py, answers.py and pin.py; docs/architecture/engine.md §16.5).
+"""The Proxmox client's reads (lib/claude_vm/pve/client.py, answers.py and pin.py; §16.5).
 
 Every read goes to the fake Proxmox (tests/molecule/fake_pve_api.py) through harness.fake_fleet, serving a node's
 certificate that tests/unit/pki.py made, with the new engine's pool and its one token, granted as init grants it and

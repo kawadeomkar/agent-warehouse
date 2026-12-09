@@ -1,5 +1,5 @@
 """A run in the command's own process: a verb's body on one asyncio loop, and a stated end on Ctrl-C, a closed window
-and a kill (docs/architecture/engine.md §16.8).
+and a kill (docs/architecture/engine/8-runs.md §16.8).
 
 `run(job, body)` gives the body, a coroutine function, a `Context`, and ends the run as the ladder says:
 

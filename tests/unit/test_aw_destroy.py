@@ -1,5 +1,5 @@
 """A VM deleted by the new engine: lib/claude_vm/engine/destroy.py, destroy's handler, and
-lib/claude_vm/engine/confirm.py, the one validator of a confirmation by names (card G5; docs/architecture/engine.md
+lib/claude_vm/engine/confirm.py, the one validator of a confirmation by names (card G5;
 §16.4).
 
 Without the fake: the names confirmed as a set, each with - for _, and the name that differs said; the question, today's

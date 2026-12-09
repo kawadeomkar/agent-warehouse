@@ -1,5 +1,5 @@
 """A deploy of several machines, side by side: each VM's work on runs/fleet_run.py's runner under run_forks, and each VM
-with its own outcome (card G11; docs/architecture/engine.md §16.4 and §16.8).
+with its own outcome (card G11; docs/architecture/engine/4-engine.md §16.4 and §16.8).
 
 In this process: provision's and configure's work over several VMs goes through the runner (`fleet_run.each`), its
 bound the setting run_forks, a VM not yet made named by its name, and each VM's end read back into the verb's own

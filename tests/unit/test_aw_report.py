@@ -1,5 +1,5 @@
 """What a run says of a machine, and its NEXT STEPS record straight after: lib/claude_vm/engine/report.py's `say`
-(card G6; docs/architecture/engine.md §16.4), which carries for the new engine what
+(card G6; docs/architecture/engine/4-engine.md §16.4), which carries for the new engine what
 tests/unit/test_attention_callback.py holds for today's callback (that file unchanged).
 
 Without the fake: `say` emits the report, then the `next` record of its machine and matter, the line or "" once nothing

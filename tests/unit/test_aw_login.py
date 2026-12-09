@@ -1,5 +1,5 @@
 """The sign-in queue, lib/claude_vm/engine/login.py, with Claude in it, lib/claude_vm/engine/signin_claude.py (card G12;
-docs/architecture/engine.md §16.4).
+docs/architecture/engine/4-engine.md §16.4).
 
 It carries test_sign_in_plays.py's cases about the queue and Claude, which stays as it is: one machine after another,
 each sign-in in today's order; a failed sign-in in the middle said in its turn, the machines after it still signed in,

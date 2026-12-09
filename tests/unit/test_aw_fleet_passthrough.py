@@ -1,4 +1,4 @@
-"""The role options passed through (lib/claude_vm/fleet/passthrough.py; docs/architecture/engine.md §16.9).
+"""The role options passed through (lib/claude_vm/fleet/passthrough.py; docs/architecture/engine/9-fleet.md §16.9).
 
 Every option of the roles is one of three, and none is left out: a row's (its name, or reached by a row's setting
 through the wiring), passed through, or refused with why. An option passed through carries its role's spec - its

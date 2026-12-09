@@ -1,5 +1,5 @@
 """Where a fleet's files and its state are, and that no test reaches the developer's (lib/claude_vm/fleet/paths.py;
-docs/architecture/engine.md §16.9).
+docs/architecture/engine/9-fleet.md §16.9).
 
 A checkout drives a fleet of its own, in its `.aw/`, so a new worktree has none and changes nothing; the installed
 program drives the one in the computer's config folder; AGENT_WAREHOUSE_HOME moves either, and every test sets it to a
@@ -40,7 +40,7 @@ GUARD = REPO / "tests" / "check_no_local_files.sh"
 VARIABLE = paths.VARIABLE
 
 # The one module that may name the fleet's folders, and the modules that may name the key file: no cleanup, prune or
-# sweep elsewhere can then reach the key by its name (docs/architecture/engine.md §16.9).
+# sweep elsewhere can then reach the key by its name (docs/architecture/engine/9-fleet.md §16.9).
 NAME_THE_FOLDERS = ("lib/claude_vm/fleet/paths.py",)
 NAME_THE_KEY = ("lib/claude_vm/fleet/paths.py", "lib/claude_vm/fleet/vaultkey.py")
 # The modules beside paths.py that name a variable of the fleet's folders, each in one line of its own that defines a

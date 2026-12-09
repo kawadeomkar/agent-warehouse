@@ -1,4 +1,4 @@
-"""The system play's variables for one machine, a pure function of the settings (docs/architecture/engine.md §16.10).
+"""The system play's variables for one machine, a pure function of the settings (§16.10).
 
 Layer 1 hands the system play one variables file (guest/variables.py) and an inventory of one host, and nothing else:
 no group_vars, no host_vars, and no template of today's wiring (inventory/group_vars/all/defaults.yml) is read. So

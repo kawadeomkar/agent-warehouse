@@ -1,4 +1,4 @@
-"""The system play's variables for one machine (lib/claude_vm/guest/wiring.py; docs/architecture/engine.md §16.10).
+"""The system play's variables for one machine (lib/claude_vm/guest/wiring.py; §16.10).
 
 The table holds every variable of the play's roles' specs, every entry point's (Tailscale's entry system's alone, the
 one the play imports), once, but the internals, each with its reason: no variable of a role is left out and none is

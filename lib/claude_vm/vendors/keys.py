@@ -1,5 +1,5 @@
 """The vendors' signing keys the new engine verifies a download by: each vendored key file and the fingerprint its key
-is found by (docs/architecture/engine.md §16.7).
+is found by (docs/architecture/engine/7-vendors.md §16.7).
 
 Read from the files where today's roles keep them, roles/claude_code/files/claude-code.asc and
 roles/proxmox_template/files/ubuntu-cloudimage.asc: today's roles read them there until the cutover moves them (card

@@ -1,5 +1,5 @@
 """The agents' server over the program, which tools/mcp starts: today's server (lib/claude_vm/mcp/server.py) with the
-program's backend in place of the justfile's recipes (docs/architecture/engine.md §16.3).
+program's backend in place of the justfile's recipes (docs/architecture/engine/3-cli.md §16.3).
 
 Its configuration is the registered command's arguments alone, as today's is: today's, read by mcp/config.py's parse
 as they are (the checkout, the PATH, HOME, XDG_DATA_HOME and CLAUDE_CONFIG_DIR recorded, --attended, --browser,

@@ -1,4 +1,4 @@
-"""How a run reaches its host's machines (lib/claude_vm/engine/routes.py; docs/architecture/engine.md §16.4).
+"""How a run reaches its host's machines (lib/claude_vm/engine/routes.py; docs/architecture/engine/4-engine.md §16.4).
 
 On a whole fleet folder (tests/unit/fleet_fixture.py) against the fake Proxmox, with the host's VMs and the host itself
 stand-ins (tests/unit/aw_machine.py): the host the hop, at the fake's own address that host.yml names, its control

@@ -5,8 +5,8 @@ the workflow, `SECURITY.md` the threat model; these pages are the technical refe
 three, and the source of truth when they disagree. They keep the numbering of the single
 `ARCHITECTURE.md` they began as, which code comments cite ("`docs/architecture/roles.md`
 [§5.5](roles.md#55-claude_code--install-claude-code)"):
-sections 1 to 3 are on this page, and each later section is a page of its own, but for [§16](engine.md), whose opening and
-table of sections are its page and each of whose sections is a page of `engine/`.
+sections 1 to 3 are on this page, and each later section is a page of its own, but for §16, each of whose sections is a
+page of `engine/`, listed in [§7](custom-code.md)'s table.
 
 **Contents**
 
@@ -25,7 +25,7 @@ table of sections are its page and each of whose sections is a page of `engine/`
 13. [Toolchain](toolchain.md)
 14. [File map](file-map.md)
 15. [Design decisions](decisions.md)
-16. [The engine that replaces the playbooks at 3.0](engine.md)
+16. The engine, a page a subpackage: [16.1](engine/1-the-two-engines.md) to [16.11](engine/11-control.md)
 
 ---
 

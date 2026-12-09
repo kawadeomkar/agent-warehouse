@@ -1,4 +1,4 @@
-"""Where a fleet's files and its state are, for the program that is running (docs/architecture/engine.md §16.9).
+"""Where a fleet's files and its state are, for the program that is running (docs/architecture/engine/9-fleet.md §16.9).
 
 One home holds the fleet: `client.yml`, which is one computer's own and never travels; `fleet/`, what a person copies
 to a second computer (`hosts/<name>/`, `settings.yml`, `machines.yml`, `vault.age`, `fleet.json`); and, but for the
