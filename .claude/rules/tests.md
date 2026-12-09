@@ -3,6 +3,8 @@ paths:
   - "tests/**"
   - "molecule/**"
   - "roles/*/molecule/**"
+  - "lib/claude_vm/desktop.py"
+  - "lib/claude_vm/runs/ask.py"
 ---
 
 Every test: what it never touches, the guards that hold that, and the scenarios. `CLAUDE.md`'s groups hold here
@@ -21,7 +23,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
 - **Tests never open the developer's browser, touch their clipboard, or read their terminal.** The sign-ins open a page
   and give GitHub's code to a clipboard from the engine's own process, which in an engine test is the test's: only
   under `login_desktop`, only the vendor's own page, by `lib/claude_vm/desktop.py`'s `page_opener`, where
-  `engine_guard`'s stand-ins (below) stand first; a test that sees a page opened puts recorders of its own first
+  `engine_guard`'s stand-ins (`CLAUDE.md`'s) stand first; a test that sees a page opened puts recorders of its own first
   (`test_aw_signin_github.py`'s `desktop`). A question is asked only at a terminal the run holds (`runs/ask.py`'s
   `terminal()`), and a test types at a pseudo-terminal of its own (`harness._at_a_pseudo_terminal`, as
   `tests/unit/test_aw_ask.py` does). Read [§11.1](../../docs/architecture/testing.md#111-unit--just-test-unit) first.
@@ -30,7 +32,7 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   and a guest agent, `qm`, `pveum`, `virt-customize`, `virt-cat`, GitHub's API over local bare repositories,
   Tailscale's API, `gh`, `tailscale`, the vendors' download servers signed by keys of the tests' own, and a Messages
   API; `tests/unit/aw_machine.py`'s stand-in machines and `aw_signins.py`'s `claude` and `gh` stand in for a machine.
-  `engine_guard` (below) refuses the network past loopback (`tests/unit/test_aw_guards.py`). Extend a fake rather
+  `engine_guard` (`CLAUDE.md`'s) refuses the network past loopback (`tests/unit/test_aw_guards.py`). Extend a fake rather
   than reaching for the network.
 - **Tests never read or write the developer's `~/.claude`.** Read
   [§11.1](../../docs/architecture/testing.md#111-unit--just-test-unit) first. The autouse `aw_home` gives every test a `HOME`,
@@ -41,16 +43,8 @@ if apt fails to resolve a mirror, that is the machine, not the change.
 - **Tests never write into the developer's `~/.ssh`.** Read
   [§11.1](../../docs/architecture/testing.md#111-unit--just-test-unit) first. The managed SSH config, the product's
   known-hosts file and the person's own `~/.ssh` are under the test's own `HOME` (`aw_home`, above), and the `ssh` an
-  engine test meets is `engine_guard`'s failing stand-in (below) unless the test puts its own first:
+  engine test meets is `engine_guard`'s failing stand-in (`CLAUDE.md`'s) unless the test puts its own first:
   `tests/unit/test_aw_guards.py` holds both.
-- **Tests never touch the login keychain, an engine test's own process is guarded as a run is, and a test reaches
-  `tools/aw` only through its kit.** Read [§11.1](../../docs/architecture/testing.md#111-unit--just-test-unit) first.
-  `tests/unit/aw_kit.py`'s `engine_guard` holds every `engine` test: failing stand-ins first on `PATH`, `BROWSER` one of
-  them (the desktop's openers, clipboards and keychains, `tailscale`, `gh`, `claude`, `ssh`, `ansible-playbook`), a test
-  that reached one failing at its teardown even if the code swallowed the error, and the network refused past loopback.
-  A test never sets `PATH`, `HOME`, `BROWSER`, `AGENT_WAREHOUSE_HOME` or an `XDG_` variable (`first_on_path` instead),
-  reaches `tools/aw` only through `run_aw`, and names a fixture wider than one test in `WIDER_THAN_A_TEST`; only
-  `REVEALS`'s modules call `Secret.reveal()`. `test_aw_guards.py` and `test_aw_fleet_vaultkey.py` hold it.
 
 ## Things that have bitten this repo
 

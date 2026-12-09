@@ -10,10 +10,14 @@ paths:
   - "/aw"
   - "tools/aw"
   - "tests/unit/test_aw_{cli,schema,job,children,lock,live,logs,run_view,ask,routes,ssh,hostkeys,report,deploy}*.py"
+  - "lib/claude_vm/fleet/{opened,overrides,registry}.py"
+  - "/justfile"
+  - "tests/unit/test_aw_{fleet,fleet_overrides,login}.py"
+  - "tests/unit/test_justfile.py"
 ---
 
 The new engine's own rules that bind every workflow: the `deploy` chain, a run, its locks and its record, every
-`ssh` and route, the command line's checks, NEXT STEPS and the live view. `CLAUDE.md`'s groups hold here too.
+`ssh` and route, the command line's checks and the live view. `CLAUDE.md`'s groups hold here too.
 
 ## Invariants — do not break these
 
@@ -72,11 +76,6 @@ The new engine's own rules that bind every workflow: the `deploy` chain, a run, 
   The sign-ins go one machine after another, and a failed sign-in never ends a deploy: it is said in its turn with the
   line that signs it in later, and only the work after it is raised at the end (`tests/unit/test_aw_login.py`,
   `test_aw_deploy.py`).
-- **NEXT STEPS is recorded by each report, never read off what was said.** Read
-  [§16.4](../../docs/architecture/engine/4-engine.md#164-engine--the-workflows-one-module-a-verb) first.
-  `lib/claude_vm/engine/report.py`'s `say` is the one way a workflow or a layer-2 step tells a person something: its
-  `report` event, then straight after it that machine's and matter's `next` record, `""` once nothing is left. Never
-  decide from a message's text. `tests/unit/test_aw_report.py` scans `engine/` and `guest/` for any other way.
 
 ## Things that have bitten this repo
 

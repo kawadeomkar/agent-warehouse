@@ -69,7 +69,7 @@ just test                            # lint, then every test: unit and every Mol
 just test unit                       # pytest over tests/unit/, a worker per CPU (pytest-xdist loadgroup)
 just test unit --shard 2/6           # one of the six shards CI runs (tests/unit/durations.json balances them)
 just test engine                     # only the new engine's tests (tests/unit/test_aw_*.py, marked engine): a quarter of an hour
-just test --short                    # lint, the engine's tests and today's that read the tree: for a change to no file of main's but CLAUDE.md, docs/ and zensical.toml
+just test --short                    # lint, the engine's tests and today's that read the tree: for a change to no file of main's but CLAUDE.md, .claude/rules/, docs/ and zensical.toml
 just test --role common              # one role scenario (role: every role; molecule: every scenario)
 just test molecule --jobs 4          # the scenarios four at a time, the longest first, each in .logs/<stamp>-test-<scenario>.log
 just test system                     # layer 1's system play in a container, through its layer-1 child
@@ -113,9 +113,11 @@ checked only, never from a VM name.
 ## Each area's rules, in `.claude/rules/`
 
 The groups of one area are in its file of `.claude/rules/`, which Claude Code loads when a file its `paths:` globs name
-is read or edited, matched from the top of the checkout the session started in: a session started elsewhere, or a
-sub-agent working in a worktree under `.claude/worktrees/`, loads none of them for that worktree's files. Before
-changing a file, read every rules file whose globs name it. The groups in this file cross areas, and bind every change.
+is read or edited, the globs read from the folder that holds `.claude/`. A sub-agent working in a worktree under
+`.claude/worktrees/` loads neither that worktree's `CLAUDE.md` nor its rules, and a session started in another checkout
+loads that checkout's. Before changing a file, read every rules file whose globs name it. A group is in a rules file
+only where every file that can break it matches that file's globs; the groups in this file cross areas, and bind every
+change.
 
 - `.claude/rules/engine.md`: the `deploy` chain, a run, its locks and record, every `ssh`, the command line's checks.
 - `.claude/rules/proxmox.md`: what is the fleet's, the templates, a VM's creation, destroy, status, the typed client.
@@ -141,10 +143,17 @@ changing a file, read every rules file whose globs name it. The groups in this f
   `vault_key_file` (`.aw/vault-key` in a checkout), is never in the fleet's folder, and no secret is taken from a
   command line ([Secrets](docs/architecture/security-model.md#secrets)). `tests/check_no_local_files.sh`, in CI and the
   lint job, refuses `.aw/` at any depth, `vault-key`, `*.age`, `.vault_pass*`, `hosts.yml`, `local`, `vault` and
-  `secret` YAML, `host_vars/`, `.claude/settings.local.json` and `.claude/worktrees/`.
+  `secret` YAML, `host_vars/` and every `.claude/` but the project's `settings.json` and `rules/*.md`.
   `tests/unit/test_tracked_files.py` holds it both ways (extend it with the patterns), `.claude/settings.json`'s Read
   deny of the vaults and keys and ask before a push, and `.gitleaks.toml`'s two rules against a session's link or
   trailer ([Secret scanning](docs/architecture/security-model.md#secret-scanning); `test_ci.py`).
+- **A host is a folder of the fleet's files, and nothing of one host's reaches another.** Read
+  [§16.9](docs/architecture/engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)
+  first. Each host is `fleet/hosts/<name>/`, read by `lib/claude_vm/fleet/hosts.py`; its `host.yml` holds no field of
+  one computer's and is written by `hosts.write` alone (`tests/unit/test_aw_fleet_hosts.py`,
+  `test_aw_fleet_host_writer.py`). A host's own file never supplies another (`test_aw_fleet_overrides.py`), a name
+  another host's alias records is refused (`test_aw_fleet.py`), and with several hosts every line that names a VM names
+  its host by `host_flag`, which every caller gives (`test_aw_report.py`).
 - **The product writes on this computer, outside the checkout, only what one list names.** Read
   [On the controller](docs/architecture/security-model.md#on-the-controller) first. The list is
   `lib/claude_vm/engine/controller_writes.py`, and a change that writes a new place adds its row in the same commit:
@@ -153,6 +162,22 @@ changing a file, read every rules file whose globs name it. The groups in this f
   `${XDG_DATA_HOME:-~/.local/share}/agent-warehouse/checkouts/<folder>-<cksum of its path>`; `destroy_sessions_dir`;
   `code --install-extension ms-vscode-remote.remote-ssh`, the editor's own records of the windows it opens and
   `~/.claude.json` (by `claude mcp add`); the fleet's home and state. `tests/unit/test_aw_controller_writes.py` holds it.
+- **Tests never read or write the developer's fleet folder.** Read
+  [§16.9](docs/architecture/engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)
+  first. Only `lib/claude_vm/fleet/paths.py` names a fleet's folders and `AGENT_WAREHOUSE_HOME`, and only it and
+  `fleet/vaultkey.py` the key file, which a module reads only where `READ_THE_KEY` says why; a home is the installed
+  program's by the file system's identity (`paths.inside`), never its text; outside `fleet/` nothing removes what
+  reaches the key, and each change that removes files holds it byte for byte. Every test's home is its own
+  (`aw_home`, in `.claude/rules/tests.md`), and the session fails on a change to a fleet folder of the developer's.
+  `tests/unit/test_aw_fleet_paths.py` holds it.
+- **Tests never touch the login keychain, an engine test's own process is guarded as a run is, and a test reaches
+  `tools/aw` only through its kit.** Read [§11.1](docs/architecture/testing.md#111-unit--just-test-unit) first.
+  `tests/unit/aw_kit.py`'s `engine_guard` holds every `engine` test: failing stand-ins first on `PATH`, `BROWSER` one of
+  them (the desktop's openers, clipboards and keychains, `tailscale`, `gh`, `claude`, `ssh`, `ansible-playbook`), a test
+  that reached one failing at its teardown even if the code swallowed the error, and the network refused past loopback.
+  A test never sets `PATH`, `HOME`, `BROWSER`, `AGENT_WAREHOUSE_HOME` or an `XDG_` variable (`first_on_path` instead),
+  reaches `tools/aw` only through `run_aw`, and names a fixture wider than one test in `WIDER_THAN_A_TEST`; only
+  `REVEALS`'s modules call `Secret.reveal()`. `test_aw_guards.py` and `test_aw_fleet_vaultkey.py` hold it.
 - **Every command line the new engine prints, and every command a sentence of it names, is the printer's.** Read
   [§16.2](docs/architecture/engine/2-schema.md#162-schema--the-command-lines-patterns-and-its-table-of-verbs-and-options) and
   [§16.3](docs/architecture/engine/3-cli.md#163-cli--the-aw-program) first.
@@ -178,6 +203,14 @@ changing a file, read every rules file whose globs name it. The groups in this f
       `start_detached`'s and a guard `start_guard`'s, unmarked. `close_fds` is always `True`, a lock's descriptor is
       refused before a child starts, and nothing forks without an exec (`tests/unit/test_aw_children.py`).
 
+## Architecture, and why it looks like this
+
+- **NEXT STEPS is recorded by each report, never read off what was said.** Read
+  [§16.4](docs/architecture/engine/4-engine.md#164-engine--the-workflows-one-module-a-verb) first.
+  `lib/claude_vm/engine/report.py`'s `say` is the one way a workflow or a layer-2 step tells a person something: its
+  `report` event, then straight after it that machine's and matter's `next` record, `""` once nothing is left. Never
+  decide from a message's text. `tests/unit/test_aw_report.py` scans `engine/` and `guest/` for any other way.
+
 ## Things that have bitten this repo
 
 - **`$` lets a trailing newline through.** A pattern that holds a value to a shape ends with `\Z` or is used with
@@ -186,6 +219,27 @@ changing a file, read every rules file whose globs name it. The groups in this f
   whole by `full` (`lib/claude_vm/schema/patterns.py`); only a pattern read line by line (`re.M`, `(?m)`, lineinfile's
   `regexp`) ends with `$` ([§11.1](docs/architecture/testing.md#111-unit--just-test-unit)). `tests/unit/test_anchors.py`
   scans every pattern of a test, of Python or of a `*_pattern` variable, and `test_aw_schema.py` holds `full`.
+
+## Inside layer 1
+
+- **ansible-core's task worker detaches: a SIGKILL or SIGHUP to a play's group leaves the task in flight.**
+  `WorkerProcess._detach` `setsid`s the forked worker, so a group's SIGKILL left it reparented to PID 1, idle for good.
+  A tree is ended whole, found by `ps` before anything is signalled (`lib/claude_vm/proc.py`): a cancelled layer-1 call
+  ends its child so, a run ends its own with `proc.end_under` at every end, and so does `harness._end`; every pytest
+  process takes SIGTERM and SIGHUP as a Ctrl-C, once (`tests/unit/interrupts.py`;
+  [§11.1](docs/architecture/testing.md#111-unit--just-test-unit)). `test_processes.py`, `test_aw_attached.py` and
+  `test_aw_layer1.py::test_a_call_cancelled_ends_the_child_with_its_tree_and_what_left_it`.
+
+## Until 3.0.0: the 2.x engine's files
+
+- **Nothing of the 2.x side reaches the new engine but what `ALLOWED` names, and the new engine reuses only what
+  `REUSED` names.** Read [§16.1](docs/architecture/engine/1-the-two-engines.md#161-the-rule-between-the-two-engines)
+  first. No file `TODAY` lists (the `justfile`, `ansible.cfg`, `playbooks/`, `roles/`, `tools/` and the rest) or 2.x
+  module of `lib/claude_vm/` imports the new subpackages or names `tools/aw`, but `ALLOWED`'s, each with why
+  (`tools/docs.py`'s three readers of the tables, inside themselves; `tools/mcp`; `status/model.py`'s `aliases_line`),
+  and `ansible.cfg` never names the engine's Ansible folder. The new engine imports of the rest of `lib/claude_vm/` only
+  `REUSED`'s modules, and those only `REUSED`'s or `REACHED`'s, never Ansible. `tests/unit/test_aw_layout.py` holds
+  both; K28 deletes it and this group.
 
 ## Conventions
 

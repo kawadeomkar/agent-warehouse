@@ -40,7 +40,7 @@ REPO = Path(__file__).resolve().parents[2]
 DOCS = REPO / "docs"
 ROOT_PAGES = ["README.md", "CONTRIBUTING.md", "SECURITY.md", "CLAUDE.md"]
 # Each area's rules beside CLAUDE.md, which Claude Code loads by their paths: globs (CLAUDE.md, "Each area's rules").
-RULE_FILES = sorted(str(path.relative_to(REPO)) for path in (REPO / ".claude" / "rules").glob("*.md"))
+RULE_FILES = sorted(str(path.relative_to(REPO)) for path in (REPO / ".claude" / "rules").rglob("*.md"))
 LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 CODE_SPAN = re.compile(r"(`+)(.+?)\1", re.S)
@@ -600,9 +600,10 @@ NAMED_TEST = re.compile(r"(?:tests/unit/)?(test_\w+\.py)((?:::\w+)*)(?:\[[^\]]*\
 NAMED_CASE = re.compile(r"test_\w+|Test[A-Z]\w*")
 # What holds a rule: a test file, or a Molecule scenario (a role's, or one of molecule/).
 HOLDER = re.compile(rf"{NAMED_TEST.pattern}|(?:roles/\w+/)?molecule/\w+(?:/\w+)?")
-# The memory page: a file past 200 lines "consume[s] more context and may reduce adherence"; the root, about 200.
+# The memory page: a file past 200 lines "consume[s] more context and may reduce adherence"; the root, which holds
+# every group that crosses areas, about 250.
 RULES_LINES = 200
-ROOT_LINES = 210
+ROOT_LINES = 265
 
 
 def _rule_texts() -> dict[str, str]:
@@ -698,9 +699,43 @@ def _glob(pattern: str) -> re.Pattern[str]:
     return re.compile(out)
 
 
+def _groups(text: str) -> list[tuple[int, str]]:
+    """Each group of a section of rule groups, by its first line's number: its bullet and the lines under it."""
+    groups: list[tuple[int, list[str]] | None] = []
+    section = False
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.startswith("## "):
+            section = line[3:] in RULE_SECTIONS
+            groups.append(None)
+        elif section and line.startswith("- "):
+            groups.append((number, [line]))
+        elif groups and groups[-1] and (line.startswith("  ") or not line.strip()):
+            groups[-1][1].append(line)
+        elif line.strip():
+            groups.append(None)
+    return [(number, "\n".join(lines)) for number, lines in filter(None, groups)]
+
+
+def _named_files(group: str, tracked: set[str]) -> list[tuple[str, str]]:
+    """Each file a group names in a code span, with the span: a test as NAMED_TEST reads one, a file of tests/unit/;
+    else a tracked file by its path from the checkout's top, from lib/claude_vm/ or from tests/unit/. A span with no /
+    and no . is a word (aw, the command, never the launcher's file), and CLAUDE.md loads at every start."""
+    named = []
+    for match in CODE_SPAN.finditer(group):
+        span = match.group(2).strip()
+        if test := NAMED_TEST.fullmatch(span):
+            named.append((span, f"tests/unit/{test.group(1)}"))
+        elif REPO_PATH.fullmatch(span) and ("/" in span or "." in span) and span != "CLAUDE.md":
+            places = (span, f"lib/claude_vm/{span}", f"tests/unit/{span}")
+            named += [(span, path) for path in places if path in tracked][:1]
+    return named
+
+
 def _rules_problems(name: str, text: str, tracked: list[str], mapped: str, root: str) -> list[str]:
     """What keeps a rules file from loading and holding as CLAUDE.md says: its frontmatter's paths: globs, each brace
-    of each matching a tracked file; its groups (_group_problems); the file map's entry and CLAUDE.md's naming it."""
+    of each matching a tracked file, and every file and test a group names matched by one, since a group is in a rules
+    file only where what can break it loads it; its groups (_group_problems); the file map's entry and CLAUDE.md's
+    naming it."""
     front = re.match(r"---\n(.*?)\n---\n", text, re.S)
     meta = yaml.safe_load(front.group(1)) if front else None
     globs = meta.get("paths") if isinstance(meta, dict) and set(meta) == {"paths"} else None
@@ -712,6 +747,13 @@ def _rules_problems(name: str, text: str, tracked: list[str], mapped: str, root:
         for each in _brace(pattern):
             if not any(_glob(each).fullmatch(path) for path in tracked):
                 problems.append(f"{name}: {pattern} ({each}) matches no tracked file")
+    loads = [_glob(each) for pattern in globs for each in _brace(pattern)]
+    for number, group in _groups(text):
+        problems += [
+            f"{name}:{number}: names {span}, which its globs miss"
+            for span, path in _named_files(group, set(tracked))
+            if not any(each.fullmatch(path) for each in loads)
+        ]
     problems += _group_problems(text, name, "../../")
     if len(text.splitlines()) > RULES_LINES:
         problems.append(f"{name}: {len(text.splitlines())} lines, past {RULES_LINES}")
@@ -737,8 +779,9 @@ def test_each_rules_file_loads_by_globs_that_match_tracked_files_names_each_grou
         for problem in _rules_problems(name, (REPO / name).read_text(), tracked, mapped, root)
     ]
     assert problems == []
-    name, files = ".claude/rules/x.md", ["lib/a.py", "lib/b.py", "c/d/e.md"]
-    made = '---\npaths:\n  - "lib/{a,b}.py"\n  - "*.md"\n---\n\nWhat.\n\n## Invariants — do not break these\n\n'
+    name, files = ".claude/rules/x.md", ["lib/a.py", "lib/b.py", "lib/z.py", "c/d/e.md", "tests/unit/test_a.py"]
+    made = '---\npaths:\n  - "lib/{a,b}.py"\n  - "*.md"\n  - "tests/unit/test_a.py"\n---\n\nWhat.\n\n'
+    made += "## Invariants — do not break these\n\n"
     made += "- **Rule.** Read [§1](../../docs/README.md) first.\n  `test_a.py`.\n"
     assert _rules_problems(name, made, files, "x.md  what\n", f"`{name}`") == []
     for text, entry, problem in (
@@ -746,9 +789,19 @@ def test_each_rules_file_loads_by_globs_that_match_tracked_files_names_each_grou
         (
             made.replace("`test_a.py`", "`tests/unit/aw_kit.py`"),
             "x.md  what\n",
-            f"{name}:11: names no test that holds it",
+            f"{name}:12: names no test that holds it",
         ),
         (made, "y.md  what\n", f"{name}: the file map leaves it out"),
+        (
+            made.replace("`test_a.py`", "`lib/z.py` and `test_a.py`"),
+            "x.md  what\n",
+            f"{name}:12: names lib/z.py, which its globs miss",
+        ),
+        (
+            made.replace("`test_a.py`", "`test_b.py::test_c`"),
+            "x.md  what\n",
+            f"{name}:12: names test_b.py::test_c, which its globs miss",
+        ),
     ):
         assert _rules_problems(name, text, files, entry, f"`{name}`") == [problem]
     expected = {"*.md": True, "/*.md": False, "c/*.md": False, "c/**/*.md": True}

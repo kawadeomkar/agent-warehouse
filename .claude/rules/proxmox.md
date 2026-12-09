@@ -10,6 +10,8 @@ paths:
   - "tests/unit/test_aw_{pve,ownership,destroy,create,configure,engine_template,engine_golden,image,engine_init}*.py"
   - "tests/unit/test_aw_{status,fleet,record,release,export,person_key}*.py"
   - "tests/unit/test_status_vms.py"
+  - "tests/unit/test_aw_{lock_sets,cli_imports}.py"
+  - "tests/unit/test_filters.py"
 ---
 
 The fleet on Proxmox: what is the fleet's, the templates, a VM's creation and its record, `aw destroy`, `aw status`

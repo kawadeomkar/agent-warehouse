@@ -11,6 +11,13 @@ paths:
   - "tests/molecule/boot_wait.yml"
   - "tests/unit/test_aw_{layer1,layer2,claude,github_credential,clones,downloads,desired,variables}*.py"
   - "tests/unit/test_{pins,filters,gathered_facts,galaxy_install}.py"
+  - "lib/claude_vm/engine/{golden,template}.py"
+  - "lib/claude_vm/cli/status_inputs.py"
+  - "/pyproject.toml"
+  - "/justfile"
+  - "tools/{check,env-run}"
+  - "tests/unit/test_{anchors,ci,justfile}.py"
+  - "tests/unit/test_aw_engine_template.py"
 ---
 
 What a machine is given: what it installs, layer 2's steps on it, and layer 1's play, its child and the roles.
@@ -112,13 +119,6 @@ said here with layer 1's, holds layer 2 and status's probe as well.
   ([§16.8](../../docs/architecture/engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)); a test
   that interrupts a play sends it while a task waits and nothing forks, its child started through
   `harness._default_signals`. `test_aw_layer1.py::test_sigint_to_the_child_s_group_ends_it_and_proc_end_leaves_no_process`.
-- **ansible-core's task worker detaches: a SIGKILL or SIGHUP to a play's group leaves the task in flight.**
-  `WorkerProcess._detach` `setsid`s the forked worker, so a group's SIGKILL left it reparented to PID 1, idle for good.
-  A tree is ended whole, found by `ps` before anything is signalled (`lib/claude_vm/proc.py`): a cancelled layer-1 call
-  ends its child so, a run ends its own with `proc.end_under` at every end, and so does `harness._end`; every pytest
-  process takes SIGTERM and SIGHUP as a Ctrl-C, once (`tests/unit/interrupts.py`;
-  [§11.1](../../docs/architecture/testing.md#111-unit--just-test-unit)). `test_processes.py`, `test_aw_attached.py` and
-  `test_aw_layer1.py::test_a_call_cancelled_ends_the_child_with_its_tree_and_what_left_it`.
 - **A scenario's container is still booting when Molecule's create returns.** The boot empties `/tmp`, where a
   module's payload is unpacked, and five scenarios once failed at their first fact gathering. Every scenario's
   `prepare.yml` imports `tests/molecule/boot_wait.yml` first: no facts, and a `raw` `systemctl is-system-running
