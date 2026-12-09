@@ -65,11 +65,19 @@ terminal and waits all the same, and `login_desktop: false` makes it never try. 
 at and `login_desktop` off, no one can be given the code, so the flow is not started, and the run says so with the
 `aw login` line that starts it.
 
-The Claude terminal that `aw code` opens in VS Code runs gh's device flow on the VM too, after the Claude sign-in,
-with the page opening by itself and the code printed to copy (a Remote-SSH terminal cannot fill your clipboard);
-Ctrl-C there skips it and starts Claude. That flow is gh's own and counts nothing of GitHub's ten. The private
-repositories then take one `aw deploy alpha --tags github_projects`, as the terminal says: `aw login` clones only
-the VMs it signed in itself.
+The Claude terminal that `aw code` opens in VS Code signs gh in by the same device flow where gh is signed out, after
+the Claude sign-in, with the page opening by itself and the code printed to copy (a Remote-SSH terminal cannot fill your
+clipboard); Ctrl-C there skips it and starts Claude. It is held to the same count ([GitHub's ten
+sign-ins](#githubs-ten-sign-ins)): where the VM's gh is signed out, `aw code` counts the fleet's device-flow logins as
+`aw login` does, the VM it opens left out and every sign-in under way elsewhere (another window's, another `aw code`'s
+count, or an `aw login` or `aw deploy` waiting for its code) counted as one, and lets the terminal start the sign-in
+only where that count was under ten, once, within 15 minutes of it. Two sign-ins started at the same time are never both
+let through at the tenth: at worst both are held. Two windows of one VM never sign in at once: while one window's
+sign-in waits for its code, another window of that VM starts none and says so. At ten or more, where the count could not
+be made, or in a window reopened after its sign-in started or more than 15 minutes after its `aw code` counted, the
+terminal starts no sign-in and says `aw login <name> --only github` (with `--host` where your checkout has several
+hosts), which counts again and asks before an eleventh. The private repositories then take one `aw deploy alpha --tags
+github_projects`, as the terminal says: `aw login` clones only the VMs it signed in itself.
 
 ### Choosing the sign-in
 
@@ -103,13 +111,14 @@ of scopes, revokes the oldest when an eleventh is made, and makes at most ten in
 device flow holds one of GitHub CLI's, so an eleventh VM's sign-in can end another VM's login, with nothing said on
 that VM, whose gh then reads as signed out.
 
-So before a device flow starts, `aw deploy` and `aw login` count. They read the kind of login gh holds on each of
-the fleet's other running VMs, on the VM itself, so that the token never leaves it, and count the device-flow
-logins: never a token pasted into gh or the vault's, a gh signed out or a login GitHub refused. A running VM the
-count cannot read is named with why and counted as a login: one out of reach or with no address yet, one whose gh is
-too old to report, one whose gh holds a login it could not check with GitHub, and the running VMs of the fleet's other
-hosts, which the run does not read. Stopped VMs and your own computers are left out. The count takes every account's
-logins and every set of scopes alike, since which account you approve is not known before the page opens.
+So before a device flow starts, `aw deploy` and `aw login` count, and `aw code` for its Claude terminal. They read the
+kind of login gh holds on each of the fleet's other running VMs, on the VM itself, so that the token never leaves it,
+and count the device-flow logins: never a token pasted into gh or the vault's, a gh signed out or a login GitHub
+refused. A running VM the count cannot read is named with why and counted as a login: one out of reach or with no
+address yet, one whose gh is too old to report, one whose gh holds a login it could not check with GitHub, and the
+running VMs of the fleet's other hosts, which the run does not read. Stopped VMs and your own computers are left out.
+The count takes every account's logins and every set of scopes alike, since which account you approve is not known
+before the page opens.
 
 The line that shows the code says the count, "This is GitHub CLI sign-in 4 of the ten GitHub keeps", with what it
 counted and left out, and GitHub's rule as documented. At the tenth it adds that the next sign-in will end one of
