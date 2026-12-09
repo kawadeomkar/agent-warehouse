@@ -83,8 +83,8 @@ git clone https://github.com/kawadeomkar/agent-warehouse.git && cd agent-warehou
 `./aw`, the launcher at the checkout's top, makes the project's Python environment with uv on its first use - a Python
 uv downloads, and the versions `uv.lock` pins - in a folder of this checkout's own outside it
 (`~/.local/share/agent-warehouse/checkouts/`). To use a virtualenv of your own instead (Python 3.13 or later), activate
-it, or name its Python with `PYTHON=`, and run `./aw install` first. `aw init` ends by saying how to run `aw` from any
-folder.
+it, or name its Python with `PYTHON=`, and run `./aw install` first. The first `./aw` says, as it makes the
+environment, how to run `aw` from any folder.
 
 Enter at a question leaves it for the next `aw init`. What you answer goes into `.aw/` at the checkout's top, which git
 ignores:

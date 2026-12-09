@@ -386,8 +386,28 @@ def test_no_guide_of_3_0_shows_a_just_line_of_a_verb_aw_took():
 
 
 FENCE = re.compile(r"^```[^\n]*\n(.*?)^```", re.M | re.S)
-SETTING_SHOWN = re.compile(r"\baw settings ([a-z][a-z0-9_]*)")
+SETTINGS_LINE = re.compile(r"\baw settings ([^\n`]*)")
 SETTING_SET = re.compile(r"--set ([a-z][a-z0-9_]*)=")
+SETTING_NAME = re.compile(r"[a-z][a-z0-9_]*")
+
+
+def _settings_named(code: str) -> list[str]:
+    """The name each `aw settings` of the code is given: its first word that is no option nor an option's value."""
+    from claude_vm.schema.words import VERBS
+
+    valued = {each.long for each in VERBS["settings"].options if each.metavar is not None}
+    named = []
+    for line in SETTINGS_LINE.findall(code):
+        words = iter(line.split())
+        for word in words:
+            if word.startswith("-"):
+                if word.removeprefix("--") in valued:
+                    next(words, None)
+                continue
+            if SETTING_NAME.fullmatch(word):
+                named.append(word)
+            break
+    return named
 
 
 def _code(text: str) -> list[str]:
@@ -395,22 +415,29 @@ def _code(text: str) -> list[str]:
     return [*FENCE.findall(text), *(span.group(2) for span in CODE_SPAN.finditer(FENCE.sub("", text)))]
 
 
+def _set_named(code: str, settings: set[str]) -> list[tuple[str, set[str]]]:
+    """Each name the code gives --set, with the names --set takes."""
+    return [(name, settings) for name in SETTING_SET.findall(code)]
+
+
 def test_every_setting_a_page_names_to_aw_settings_or_set_is_one():
     """A name a page gives `aw settings` is a setting, a group of the table, a role option, a secret (which it sends
-    to aw vault), a field of host.yml (which it sends there) or edit, and one it gives `--set` a setting or a role
-    option: what aw settings itself knows by name, so a misspelt name in a command is caught here, not by the person
-    who types it."""
+    to aw vault), a field of host.yml (which it sends there) or edit, after any of its options, and one it gives
+    `--set` a setting or a role option --set passes through: what aw knows by name, so a misspelt name in a command is
+    caught here, not by the person who types it."""
     from claude_vm.fleet import hosts, passthrough, registry, secrets
 
-    settings = {each.name for each in registry.rows()} | {each.name for each in passthrough.options()}
-    shown = {*settings, *registry.GROUPS, *passthrough.described(), *secrets.names(), *hosts.FIELDS, "edit"}
+    options = passthrough.options()
+    settings = {each.name for each in registry.rows()} | {each.name for each in options if each.refused is None}
+    shown = {*settings, *(each.name for each in options), *registry.GROUPS, *passthrough.described()}
+    shown |= {*secrets.names(), *hosts.FIELDS, "edit"}
+    pages = [*_texts("docs"), *((REPO / name, (REPO / name).read_text()) for name in ROOT_PAGES)]
     unknown = sorted(
         f"{path.relative_to(REPO)}: {said}"
-        for path, text in [*_texts("docs"), *((REPO / name, (REPO / name).read_text()) for name in ROOT_PAGES)]
+        for path, text in pages
         if path.suffix == ".md"
         for code in _code(text)
-        for pattern, known in ((SETTING_SHOWN, shown), (SETTING_SET, settings))
-        for said in pattern.findall(code)
+        for said, known in [*((name, shown) for name in _settings_named(code)), *_set_named(code, settings)]
         if said not in known
     )
     assert unknown == []
