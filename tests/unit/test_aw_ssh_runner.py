@@ -635,19 +635,19 @@ def test_a_machine_s_key_is_checked_in_no_global_known_hosts_file_whatever_a_per
     [
         ({"StrictHostKeyChecking": "no"}, "StrictHostKeyChecking to other than yes"),
         ({"StrictHostKeyChecking": "accept-new"}, "StrictHostKeyChecking to other than yes"),
-        ({"Compression": "yes\nProxyCommand evil"}, "value for Compression is one line"),
-        ({"Compression": ""}, "value for Compression is one line"),
+        ({"Compression": "yes\nProxyCommand evil"}, "value for the first option is one line"),
+        ({"Compression": ""}, "value for the first option is one line"),
         ({"Proxy Command": "x"}, "a letter, then letters and digits"),
         ({"-oProxyCommand": "x"}, "a letter, then letters and digits"),
         ({"9Compression": "yes"}, "a letter, then letters and digits"),
-        ((("Compression", "yes"), ("compression", "no")), "gives compression twice"),
-        ({"Compression": 1}, "value for Compression is one line"),
+        ((("Compression", "yes"), ("compression", "no")), "second option names the same option as the first"),
+        ({"Compression": 1}, "value for the first option is a number"),
     ],
 )
 def test_an_option_given_wrongly_is_refused_and_its_value_never_said(tmp_path, given, said) -> None:
     with pytest.raises(runner.Refused, match=re.escape(said)) as refused:
         _machine(tmp_path, given=given)
-    assert "evil" not in str(refused.value)
+    assert "evil" not in str(refused.value) and "compression" not in str(refused.value).lower()
 
 
 def test_a_machine_given_a_jump_of_its_own_takes_no_hop(tmp_path) -> None:

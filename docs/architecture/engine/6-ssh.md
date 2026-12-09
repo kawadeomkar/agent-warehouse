@@ -53,12 +53,14 @@ runner's carries `ControlMaster=no`, the host's among them.
   `RemoteCommand`, another command or none; `ForwardX11`, `ForwardX11Trusted` and `ForwardX11Timeout`;
   `PermitLocalCommand` and `LocalCommand`, a program run here for each connection; and `PKCS11Provider`, with
   `SmartcardDevice`, its other name, and `SecurityKeyProvider`, a library loaded here. Each is refused by the name it
-  was given. They are the person's own setting, which a `Host *` of their own `~/.ssh/config` could still set; what is
-  refused is the setting the product reads. Of them, a machine's line pins `GlobalKnownHostsFile=/dev/null` after its
-  own known-hosts file, so no global file a `Host *` of the person's or the computer's `/etc/ssh/ssh_config` names, nor
-  `ssh`'s own default ones, hands its strict check a key; the Proxmox host's line keeps them, its key the person's own
-  files'. A `KnownHostsCommand` a configuration file names stays the person's own: `KnownHostsCommand=none` needs
-  OpenSSH 8.5. A machine given a jump of its own takes no hop.
+  was given. Any other option a refusal names is said by its place (`the second option`, `_said`), never as typed: a
+  word typed there may be a secret pasted in the wrong place; and a value that is not text, a number or a yes the
+  `{name: value}` form made one, is refused saying to quote it. They are the person's own setting, which a `Host *` of
+  their own `~/.ssh/config` could still set; what is refused is the setting the product reads. Of them, a machine's line
+  pins `GlobalKnownHostsFile=/dev/null` after its own known-hosts file, so no global file a `Host *` of the person's or
+  the computer's `/etc/ssh/ssh_config` names, nor `ssh`'s own default ones, hands its strict check a key; the Proxmox
+  host's line keeps them, its key the person's own files'. A `KnownHostsCommand` a configuration file names stays the
+  person's own: `KnownHostsCommand=none` needs OpenSSH 8.5. A machine given a jump of its own takes no hop.
 - **A first use.** A machine's first connection - one the run created, one being adopted, or the first a changing verb
   makes from a computer that has filed no key for it - takes the key with `StrictHostKeyChecking=accept-new` into a
   fresh scratch file of its own, under the machine's identity as `HostKeyAlias` and never by its address, and never into
