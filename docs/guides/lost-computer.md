@@ -14,8 +14,7 @@ to look. What it could reach:
 - **Every other secret of the vault**: the Anthropic API key, GitHub's and Tailscale's, the VMs' password.
 - **Your tailnet**, where it is a device of yours there. Where the VMs run Tailscale SSH (`tailscale_ssh: true`), port
   22 on a VM's tailnet address is Tailscale's SSH server, which your tailnet's policy authorises, not a key
-  ([Tailscale](tailscale.md)): taking the key off a VM does not close that. Remove the lost computer from your tailnet
-  in Tailscale's admin console, on its Machines page.
+  ([Tailscale](tailscale.md)): taking the key off a VM does not close that ([step 1](#1-your-tailnet)).
 
 Making the token again ends the second; the key stays on every VM until it is taken off. Do the steps below in their
 order, from one computer of the fleet's: another one you already have, whose key the VMs accept, or a new one set up
@@ -34,7 +33,7 @@ Only where no computer you still have holds a key the VMs accept. Proxmox puts a
 settings, at a start Proxmox makes. In Proxmox's page, for each VM:
 
 1. Open the VM's **Cloud-Init** tab, select **SSH public key** and **Edit**.
-2. Copy the lost computer's line into a file on the new computer, `lost.pub`, before you take it out: step 4 needs
+2. Copy the lost computer's line into a file on the new computer, `lost.pub`, before you take it out: step 5 needs
    it. Then take it out, paste the new computer's (`cat ~/.ssh/id_ed25519.pub` there), and keep every other line as it
    is.
 3. Restart the VM from Proxmox: **Reboot**, or **Shutdown** and then **Start**. A reboot from inside the VM is not
@@ -56,21 +55,33 @@ aw settings vm_ssh_public_keys --value "<each line you left in Proxmox's field, 
 
 ## The steps, in order
 
-### 1. The Proxmox host's accounts
+### 1. Your tailnet
+
+Where the lost computer was a device of your tailnet, remove it there, in Tailscale's admin console, on its Machines
+page. Where the VMs run Tailscale SSH (`tailscale_ssh: true`), this is what shuts their port 22 on the tailnet to it,
+since your tailnet's policy, not a key, lets a device in there.
+
+### 2. The Proxmox host's accounts
 
 Where the lost computer's key reached the Proxmox host, take its line out of the authorized keys of each account
 there that takes it: root's, `/root/.ssh/authorized_keys`, which on Proxmox VE is `/etc/pve/priv/authorized_keys`;
 the account root SSH and the hop use, `ssh_user` in each host's `.aw/fleet/hosts/<name>/host.yml` (`root` unless it
 names another); and the account the hop logs in as where it is another, that file's `jump`. A forwarding account
-still reaches the VMs' network. While you are there, read every key left in those files and take out any you do not
-know: the lost computer's root could have added one.
+still reaches the VMs' network. With nothing left, `host.yml` is gone: read the authorized keys of every account on
+the host, root's and each one's under `/home`. While you are there, read every key left in those files and take out
+any you do not know: the lost computer's root could have added one. Those files are where this product and
+`ssh-copy-id` put keys, not all that lets someone in (sshd reads `~/.ssh/authorized_keys2` too, by default), so where
+you cannot tell what else was changed on the host, treat it as changed.
 
 Where this computer has no root SSH to the host yet, the node's **Shell** in Proxmox's page is root there. Put this
-computer's key in root's file at the same time, for step 3, or run step 3's script on the host as
+computer's key in root's file at the same time, for step 4, or run step 4's script on the host as
 [Setting it up yourself](../getting-started/proxmox-access.md#setting-it-up-yourself) says for a computer without
-root SSH.
+root SSH. Where the VMs are reached through the host (`vm_ssh_route`, and
+[Reaching your VMs from away](remote-access.md)), every connection to a VM logs in to the host first, as the account
+`host.yml`'s `jump` names, else as its `ssh_user`: put this computer's key in that account's file too, or step 5's
+runs and aliases stop at the host.
 
-### 2. A new key for the vault
+### 3. A new key for the vault
 
 The lost computer opens the vault with the key it held. Seal it to a new one before anything new goes into it:
 
@@ -82,7 +93,7 @@ The new key is in the key file, and the old one beside it, `.aw/vault-key.old`, 
 needs it. Back the new key up where you kept the old. A key from a command (`vault_key_command`) is rotated by way of
 the key file ([Keeping the vault's key in your keychain](../getting-started/first-deploy.md#keeping-the-vaults-key-in-your-keychain)).
 
-### 3. The token, made again
+### 4. The token, made again
 
 Make the token's secret again on each host of the fleet: the old secret, which the lost computer holds, then stops
 working. The access script does it with `--regenerate`, and prints the new secret alone on its standard output, as
@@ -100,7 +111,7 @@ For another host, give `--host <name>` to both `aw` commands. `aw init` at a ter
 holds no secret of the token (`aw vault token --remove`, then `aw init`): it asks whether to make the token's secret
 again or use another pool, and on the first runs the script over root SSH and puts the secret into the vault.
 
-### 4. The lost key off every VM
+### 5. The lost key off every VM
 
 First its fingerprint. Every VM the lost computer reached holds its key, so a VM this computer reaches lists it,
 each key's fingerprint and then its comment, which is most often the account and the computer that made it:
@@ -127,11 +138,14 @@ key). A VM that never had the key fails, the run saying that no line holds it, w
 VM keeps the key, and the run names it with its line: start it in Proxmox, then run that line,
 `aw deploy beta --only configure --remove-key <fingerprint>` for a VM named beta.
 
-The fingerprints the first command lists are every key the VM's account takes. A key there that is none of yours
-was added from the lost computer, or by someone with it: take it off the same way, one fingerprint a run, or build
-the VM again ([Tearing down](destroy.md)) where you cannot tell what else was changed.
+The fingerprints the first command lists are every key of the file where this product puts the account's keys. A
+key there that is none of yours was added from the lost computer, or by someone with it: take it off the same way,
+one fingerprint a run. sshd also reads `~/.ssh/authorized_keys2` by default, which nothing of the product writes, so
+look there too (`ssh alpha ssh-keygen -lf .ssh/authorized_keys2`, which says the file is not there where none is),
+and take a line off there by hand. The lost computer was root on the VM, so other accounts' files and more could
+have been changed: where you cannot tell, build the VM again ([Tearing down](destroy.md)).
 
-### 5. The lost key out of Proxmox's copy
+### 6. The lost key out of Proxmox's copy
 
 Proxmox keeps its own copy of the list in each VM's cloud-init settings, and a later cloud-init instance (a repair, a
 rename, a change on that page) adds every key of it to the account again. Where you did not already take the lost
@@ -145,7 +159,7 @@ aw deploy alpha --only provision --set proxmox_vm_force_update=true
 The repair applies the VM's other settings again too, and starts it where it is stopped
 ([Re-running](vms.md#re-running)); its next start by Proxmox is a new cloud-init instance, as above.
 
-### 6. The vault's other secrets
+### 7. The vault's other secrets
 
 `aw vault --list` names each secret the vault holds. For each one set, make a new one where it was made, revoke the old
 there, and put the new one in the vault:
@@ -160,7 +174,7 @@ there, and put the new one in the vault:
 Each asks for the value hidden, or takes it from a file with `--file`. Then `aw deploy --only configure` puts the new
 API key and GitHub token on every VM.
 
-### 7. The other computers
+### 8. The other computers
 
 Every other computer of the fleet's still holds the old vault and its old key, which open the old secrets alone. Set
 each one up again from this one, as [A second computer](second-computer.md#setting-one-up) says from the copy on: the
@@ -173,13 +187,13 @@ default `machine_claims: inform` the run goes on past it anyway, and under `refu
 ## With nothing left
 
 With no copy of the fleet's folder, set up a new computer with `aw init`, at a terminal, with root SSH to the Proxmox
-host (step 1 first: the node's **Shell** puts this computer's key there and takes the lost one's out;
+host (step 2 first: the node's **Shell** puts this computer's key there and takes the lost one's out;
 [Your first deploy](../getting-started/first-deploy.md)), giving `--pool <name>` where the fleet's pool is not
 `aw-fleet`. It finds the pool carrying the fleet's mark, with no
 secret of its token here, and asks whether to take the fleet over or use another pool: taking it over makes the
 token's secret again, keeps the fleet's ID, and starts a new vault with a new key. Then:
 
-- **Each secret** is made new at its vendor and the old one revoked, as [step 6](#6-the-vaults-other-secrets) says,
+- **Each secret** is made new at its vendor and the old one revoked, as [step 7](#7-the-vaults-other-secrets) says,
   then put with `aw vault <name>`: the lost computer still opens its own copy of the old vault. Each setting you had
   changed is set again: the folder that held them is gone. Each VM's record in Proxmox still holds its stage, its size
   and its repositories.
@@ -191,5 +205,5 @@ token's secret again, keeps the fleet's ID, and starts a new vault with a new ke
   That file is this computer's alone: `aw deploy alpha beta --only provision`, with each VM's name, then checks each
   key and keeps it in the new vault, so that a backup or a second computer made from this folder holds it too, and
   `aw deploy --only ssh-config` writes the aliases `ssh alpha` uses.
-- **The lost key** comes off the Proxmox host by step 1 and every VM by steps 4 and 5, and the vault's secrets are
-  made new by step 6.
+- **The lost key** comes off the Proxmox host by step 2 and every VM by steps 5 and 6, the vault's secrets are made
+  new by step 7, and step 1 takes the lost computer off your tailnet.
