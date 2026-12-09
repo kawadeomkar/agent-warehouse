@@ -7,8 +7,8 @@ VM. Nothing new is opened, relayed or logged into. The one thing it needs that `
 does not have is a name that follows the address DHCP gave the VM, and that is what this project
 keeps for you.
 
-VS Code is the editor `just code` and `just deploy` open by default. The `editor` setting picks the one they
-open, one at a time (`just settings editor`), and `just code alpha --editor <editor>` picks it for one run;
+VS Code is the editor `aw code` and `aw deploy` open by default. The `editor` setting picks the one they
+open, one at a time (`aw settings editor`), and `aw code alpha --editor <editor>` picks it for one run;
 the other is [Zed](zed.md).
 
 ## What a window on a VM trusts
@@ -21,8 +21,8 @@ something - by a repository, a web page, a tool's output - can run commands here
 open. So:
 
 - Open a window only on a VM you would let run commands on your machine, and close it when you are not
-  working in it. `just deploy` opens one at its end: `just settings deploy_code --value false` stops that.
-- To keep the agent at arm's length, use Remote Control - `just deploy` sets it up, and you reach it in
+  working in it. `aw deploy` opens one at its end: `aw settings deploy_code --value false` stops that.
+- To keep the agent at arm's length, use Remote Control - `aw deploy` sets it up, and you reach it in
   claude.ai/code or the Claude apps - or plain `ssh alpha` in a terminal. Neither runs here what the VM sends,
   with two caveats for ssh: the alias says `ForwardAgent no` (`claude_ssh_forward_agent` turns it on), which
   outranks a `Host *` of your own only where the `Include` comes before it, as the one the project adds at the
@@ -32,37 +32,36 @@ open. So:
   extensions for these windows (VS Code's own commands stay in reach), and `"remote.autoForwardPorts": false`
   in your settings, so that no port the VM opens is forwarded here by itself.
 
-`just code` does not repeat this on every run: [SECURITY.md](https://github.com/kawadeomkar/agent-warehouse/blob/main/SECURITY.md) and [What the VM trusts](what-the-vm-trusts.md)
+`aw code` does not repeat this on every run: [SECURITY.md](https://github.com/kawadeomkar/agent-warehouse/blob/main/SECURITY.md) and [What the VM trusts](what-the-vm-trusts.md)
 say it once.
 
 ## Opening a VM
 
 ```bash
-just deploy alpha                             # ends by opening alpha in VS Code; configuration printed
-#   alpha: ssh alpha   |   just code alpha   (opens /home/dev/projects)
-just code alpha                               # later: refresh the alias from Proxmox, then open the VM in VS Code
-just code alpha --project discord-music-bot   # just that project, in a window of its own
-just code alpha --session 0a608ad8-1b2c-4d3e-8f90-123456789abc   # go on with a Claude session from this machine
+aw deploy alpha                             # ends by opening alpha in VS Code; configuration printed
+#   alpha: ssh alpha   |   aw code alpha   (opens /home/dev/projects)
+aw code alpha                               # later: refresh the alias from Proxmox, then open the VM in VS Code
+aw code alpha --project discord-music-bot   # just that project, in a window of its own
+aw code alpha --session 0a608ad8-1b2c-4d3e-8f90-123456789abc   # go on with a Claude session from this machine
 ```
 
-`just deploy` runs `just code` itself as its last step, for a run for one VM - the one named,
-or the default VM of a bare `just deploy`, whatever other VMs exist (`deploy_code: false`
+`aw deploy` runs `aw code` itself as its last step, for a run for one VM - the one named,
+or the default VM of a bare `aw deploy`, whatever other VMs exist (`deploy_code: false`
 leaves it out). There, whatever keeps the window from opening - no alias, no `code` command, an SSH
-connection refused, a Remote - SSH extension that would not install - is said with the `just code`
+connection refused, a Remote - SSH extension that would not install - is said with the `aw code`
 line instead of failing a deploy that is otherwise done; a VM the deploy found stopped, and so did not
 configure or sign in, is said with
-`just deploy alpha --start`. A deploy for several VMs
-opens no window and ends with each VM's `just code` line.
+`aw deploy alpha --start`. A deploy for several VMs
+opens no window and ends with each VM's `aw code` line.
 
-`just code` looks the VM up on Proxmox, rewrites its alias in case the lease moved, checks over SSH
+`aw code` looks the VM up on Proxmox, rewrites its alias in case the lease moved, checks over SSH
 that the folder it is about to open is there, installs the Remote - SSH extension if VS Code does
 not have it, and opens the folder with `code --remote ssh-remote+alpha`, by way of a workspace file
 that also starts `claude` in a terminal of the window ([A Claude session in the
 window](#a-claude-session-in-the-window)). At a terminal it is drawn live, a row for each of those steps
 and the VM's ID and address at the top ([During a run](runs.md)); what it says of the window prints whole
 above. A VM that is stopped - shut down, or not yet started again after its Proxmox host restarted - is
-refused with the line that starts it, `just deploy alpha --only provision --start`, which does nothing more
-to a VM already configured; then run the same `just code` again.
+refused with the line that starts it, `aw deploy alpha --start`; then run the same `aw code` again.
 
 The first connection installs VS Code Server on the VM and takes about a minute; the VM downloads it
 from Microsoft over HTTPS, so it needs that route out. You can also pick `alpha` in the extension's
@@ -83,7 +82,7 @@ There is no project named parkbnb in /home/dev/projects on alpha. Did you mean P
 ```
 
 The same check catches a VM that was never configured, which has no `~/projects` yet; the message
-says to run `just deploy --only configure` first.
+says to run `aw deploy --only configure` first.
 
 ## Where the alias lives
 
@@ -105,10 +104,10 @@ of `~/.ssh` altogether, or `claude_ssh_config_include: false` to write the file 
 yourself.
 
 Since the managed file comes first, no alias is written that ssh would take for another host: a name it reads
-as an address (`192.0.2.10`, `42`, `0xbeef`), or one the inventory reaches a host by (`pve`, or the Proxmox
+as an address (`192.0.2.10`, `42`, `0xbeef`), or one this computer reaches a host of the fleet by (`pve`, or a
 host's address), whose root SSH would go to the VM instead. A name with a dot gets its alias only from a run
-that names it - `just deploy alpha.lab`, `just code alpha.lab` - and never from a fleet-wide one, which says
-it left the VM out and leaves an alias it has as it was: on a shared host a tagged VM named `github.com` could
+that names it - `aw deploy alpha.lab`, `aw code alpha.lab` - and never from a fleet-wide one, which says
+it left the VM out and leaves an alias it has as it was: on a shared host a VM named `github.com` could
 be anyone's, and would get this machine's `git push`.
 
 ```
@@ -118,38 +117,49 @@ be anyone's, and would get this machine's `git push`.
 Host alpha
     HostName 192.0.2.51
     User dev
+    HostKeyAlias agent-warehouse-<the VM's SMBIOS UUID>
+    UserKnownHostsFile ~/.ssh/agent-warehouse.known_hosts
+    CheckHostIP no
+    UpdateHostKeys no
+    StrictHostKeyChecking yes
+    ForwardAgent no
     ServerAliveInterval 30
 # END agent-warehouse: alpha
 ```
 
+The lines up to `ForwardAgent` are the project's own; what follows is `claude_ssh_options`, as given. Where the VMs
+are reached through the Proxmox host, a `ProxyJump` line follows `User`
+([Remote access](remote-access.md#your-proxmox-host-on-your-tailnet-and-no-subnet-router)), and with
+`claude_ssh_identity_file` set, an `IdentityFile` line precedes `ForwardAgent`.
+
 ## Keeping it current
 
-`just deploy` and `just deploy --only configure` write the alias of each VM they finish,
-`just destroy` removes it with the VM (a VM whose deletion
-fails keeps its alias, since it is still there; its host key stays, under an identity no VM made later has), and `just deploy --only ssh-config`
+`aw deploy` and `aw deploy --only configure` write the alias of each VM they finish,
+`aw destroy` removes it with the VM (a VM whose deletion
+fails keeps its alias, since it is still there; its host key stays, under an identity no VM made later has), and `aw deploy --only ssh-config`
 brings the whole fleet back in step at any time: a lease that moved, a VM deleted in the Proxmox UI,
 a second machine. Fleet-wide it also prunes the aliases of VMs that no longer exist. Pruning only
 ever removes blocks from the managed file, never VMs, and a block is only ever written for a VM
-tagged `agent-warehouse`, so a VM you run outside this project cannot be affected. Two cases are
-left alone and reported instead: a name that an *untagged* VM still carries (not this project's to
-reason about, exactly as `just destroy` refuses it), and anything at all while a tagged VM is listed
-without a name, which is what a node that is down looks like. `just deploy alpha --only ssh-config`
+the fleet owns - a member of its pool, with its record - so a VM you run outside the fleet cannot be affected.
+Left alone and reported instead: a block of a VM the fleet does not own (not this project's to reason about,
+exactly as `aw destroy` refuses it), a block recorded for a host the fleet does not have, and anything at all
+while a member of the pool is listed without a name, which is what a node that is down looks like. `aw deploy alpha --only ssh-config`
 refreshes one VM and never prunes.
 
 Each block records the Proxmox host its VM was found on (`# origin: pve`), and a run against one host
 prunes, re-points and removes only that host's blocks: a block another host recorded is left, so a
-prune against one host never deletes another's aliases. A block with no record - every one before 2.5
-wrote - is taken as this host's while the checkout has one host, and the next write of that VM
-records it.
+prune against one host never deletes another's aliases. A block with no `# origin:` line is taken as this
+host's while the fleet has one host, and the next write of that VM records it.
 
 On a network whose DNS resolves VM names (a router that registers DHCP leases, or avahi with
-`local`), set `claude_ssh_host_domain: lan` and every alias points at `alpha.lan` instead of the
-address; a lease that moves then never matters.
+`local`), `aw settings claude_ssh_host_domain --value lan` makes every alias of the current host's VMs point at
+`alpha.lan` instead of the address; a lease that moves then never matters. It is this computer's own, for each host
+(`--host <name>` sets another's), and it is not used where the VMs are reached through the Proxmox host.
 
 **Agent forwarding is off**, and should stay off: the VM user has passwordless sudo and runs Claude
 Code, and `ForwardAgent yes` would hand every key in your agent to both for the life of the
-connection. Pushes go through `gh`, signed in on the VM itself - by `just deploy --only configure` from a vault
-token, or by `just deploy` and `just login --only github` through GitHub's device flow (see
+connection. Pushes go through `gh`, signed in on the VM itself - by `aw deploy --only configure` from a vault
+token, or by `aw deploy` and `aw login --only github` through GitHub's device flow (see
 [Private repositories, and pushing from the VM](github.md#private-repositories-and-pushing-from-the-vm)).
 `claude_ssh_forward_agent: true` turns it on if you have decided otherwise.
 
@@ -175,10 +185,10 @@ installs it on every VM you open.
 
 A connection that hangs or a server that will not start is reset with
 *Remote-SSH: Kill VS Code Server on Host* (or `rm -rf ~/.vscode-server` on the VM); a `HOST KEY
-VERIFICATION FAILED` means the machine at the VM's address does not hold the VM's key - another machine
-answers there, or the VM was renamed in Proxmox, which gives it new host keys at its next boot - and for a
-rename, `ssh-keygen -R agent-warehouse-<uuid> -f ~/.ssh/agent-warehouse.known_hosts` (the alias's
-`HostKeyAlias`, which the VM's session notes print whole) clears it. If Ansible runs somewhere other than the machine
+VERIFICATION FAILED` means the machine at the VM's address does not hold the key pinned for the VM's identity,
+the alias's `HostKeyAlias`: another machine answers there, or another VM has its identity. A VM whose first deploy
+finished keeps its host keys, a rename in Proxmox included, so find out which before you replace the key
+([What the VM trusts](what-the-vm-trusts.md)). If `aw` runs somewhere other than the machine
 VS Code is on, copy the managed file, the known_hosts file beside it and the key there; a VS Code on Windows reads
 `%USERPROFILE%\.ssh\config`, not WSL's, so point `remote.SSH.configFile` at the managed file
 (`\\wsl.localhost\<distro>\home\<you>\.ssh\agent-warehouse.conf`) and keep the key readable from
@@ -186,20 +196,20 @@ Windows.
 
 ## A Claude session in the window
 
-`just code` does not stop at the window. VS Code is handed a small workspace file that names the
+`aw code` does not stop at the window. VS Code is handed a small workspace file that names the
 folder and holds its tasks, so once the window has connected a terminal named **Claude** opens in it
-running `claude` in the folder, split beside a plain **Shell** in the same folder on its left: `just
-deploy` ends in a Claude session in the repository, and so does `just code` later. `just deploy` has signed the VM in already; on a VM that has not signed in to Claude
+running `claude` in the folder, split beside a plain **Shell** in the same folder on its left: `aw
+deploy` ends in a Claude session in the repository, and so does `aw code` later. `aw deploy` has signed the VM in already; on a VM that has not signed in to Claude
 yet, the terminal runs `claude auth login` first. The sign-in page opens in the browser on your
 machine - VS Code Server sends every URL a terminal opens there - and if the page shows a code, paste
 it into the terminal. Remote Control then starts by itself where the `claude_code` role left a unit
 waiting for the login; on a VM configured before that unit existed, or whose settings block Remote
-Control, the terminal names `just deploy alpha --tags claude_code` instead. A sign-in that
+Control, the terminal names `aw deploy alpha --tags claude_code` instead. A sign-in that
 fails says how to try again: *Tasks: Run Task*, *Claude*, or a window reload. Then GitHub the same
 way, on a VM where `gh` is not signed in yet: the terminal shows a one-time code and opens the page to
 enter it on, and `gh` becomes git's credential helper, so a push from that terminal works at once;
 Ctrl-C skips GitHub, and Claude starts. The
-private repositories follow on the next `just deploy --only configure` (see
+private repositories follow on the next `aw deploy --only configure` (see
 [Private repositories, and pushing from the VM](github.md#private-repositories-and-pushing-from-the-vm));
 `github_auth: false`, or `github_auth_method: token`, leaves GitHub out of the terminal too.
 
@@ -209,8 +219,8 @@ The first time, VS Code waits for two answers that are yours to give, and Claude
 
 1. **Trust.** VS Code opens a folder it has not seen before in Restricted Mode, which starts nothing
    on its own, terminals and tasks included. Choose *Manage* on the banner, then *Trust*, and the
-   terminal starts. Trusting the whole projects directory - the window `just code alpha`
-   opens, without `--project` - trusts every project on alpha and every workspace file `just code`
+   terminal starts. Trusting the whole projects directory - the window `aw code alpha`
+   opens, without `--project` - trusts every project on alpha and every workspace file `aw code`
    writes there, at once. VS Code keeps trust by alias (`ssh-remote+alpha`), so a lease that moves
    does not undo it, but a VM you rename is trusted again.
 2. **Automatic tasks.** VS Code then asks whether to allow automatic tasks in trusted workspaces,
@@ -222,12 +232,11 @@ The first time, VS Code waits for two answers that are yours to give, and Claude
    folder it was started in, as it does anywhere; the whole projects directory is pre-trusted on a
    VM with Remote Control, one project's clone is not.
 
-After that, `just code` opens straight into Claude. It reads your VS Code user settings, and never
+After that, `aw code` opens straight into Claude. It reads your VS Code user settings, and never
 writes them, to say which of the two VS Code answers to expect; with `task.allowAutomaticTasks` set
 to `"off"` it says the terminal will not start, and *Tasks: Run Task*, *Claude* starts it by hand in
-a trusted window. Where it looks for the settings, and what it says when it cannot read them, is in
-[§4.9](../architecture/lifecycle.md#playbookscodeyml), step 9; `vscode_user_settings_file`
-([Switches](#switches)) points it at another file. Neither answer is given for you, on purpose:
+a trusted window. `vscode_user_settings_file` ([Switches](#switches)) points it at another file than VS Code's
+own. Neither answer is given for you, on purpose:
 Restricted Mode and the automatic-tasks question are VS Code's guard against code that runs because
 a folder was opened, and this project does not turn trust off, allow terminals in untrusted windows,
 or write the setting.
@@ -239,15 +248,15 @@ The workspace files live on the VM beside the repositories, never in one, so
 whole directory (`projects.code-workspace` with the default `vm_projects_dir`) and
 `~/projects/.agent-warehouse/project/<repo>.code-workspace` for one project, hidden from the
 explorer. They, the session notes beside them (below) and the copies of this machine's Claude sessions
-([This machine's Claude sessions on the VM](#this-machines-claude-sessions-on-the-vm)) are all `just
+([This machine's Claude sessions on the VM](#this-machines-claude-sessions-on-the-vm)) are all `aw
 code` writes on the VM, and only when they would change. A
-repository named `.agent-warehouse` would land on the same path; `just code` refuses to open that
+repository named `.agent-warehouse` would land on the same path; `aw code` refuses to open that
 name, and `github_projects` would clone it there, so leave it out of `github_projects`.
 
 ### After the first sign-in
 
 [Remote Control](remote-control.md)
-waits for exactly that login. The terminal says it starts by itself, and `just deploy alpha
+waits for exactly that login. The terminal says it starts by itself, and `aw deploy alpha
 --tags claude_code` keeps it on across reboots; where nothing waits for the login, it says that same
 command starts it. A VM configured with an API key is already signed in, and goes straight to `claude`.
 
@@ -260,8 +269,8 @@ Reload Window*, or the *Reload Required* an extension install can ask for) ends 
 and runs the task again, so nothing is lost but the reply in flight; `/clear` starts a fresh
 conversation. Opening a window that is already open focuses it rather than starting a second
 session; two windows on one project would share the conversation. Quitting `claude` ends the task;
-*Tasks: Run Task*, *Claude* starts another. After `just code ... --session <id>` the terminal runs
-`claude --resume <id>` instead, until a `just code` for the same project without `--session` (below).
+*Tasks: Run Task*, *Claude* starts another. After `aw code ... --session <id>` the terminal runs
+`claude --resume <id>` instead, until a `aw code` for the same project without `--session` (below).
 
 ### Leaving Claude working while you are away
 
@@ -289,8 +298,8 @@ To leave Claude working for longer than that:
 
 ### Switches
 
-`editor_claude_terminal: false` opens the bare folder, as before, and writes nothing
-on the VM; for one run, `ANSIBLE_ARGS='-e editor_claude_terminal=false' just code alpha`.
+`editor_claude_terminal: false` opens the bare folder and writes nothing
+on the VM; for one run, `aw code alpha --set editor_claude_terminal=false`.
 `editor_session_notes: false` keeps the terminal and leaves the session notes out.
 `claude_sessions_sync: false` keeps this machine's Claude sessions here (below).
 `editor_files_dir` moves the workspace files to an absolute path of its own on the VM (outside
@@ -315,8 +324,8 @@ differently.
 
 ## This machine's Claude sessions on the VM
 
-Every `just code` also copies the Claude Code sessions of the last 30 days on this machine - the one
-you run `just` on - to the VM, the ones of the repositories the VM has checked out, so a conversation
+Every `aw code` also copies the Claude Code sessions of the last 30 days on this machine - the one
+you run `aw` on - to the VM, the ones of the repositories the VM has checked out, so a conversation
 started here can go on there. In `claude` on the VM, `/resume` lists the folder's own conversations;
 press **Ctrl+A** for every project's, and the copies are among them, with their branch and when they
 were last written here - all but those Claude Code leaves out of the picker everywhere: sessions started
@@ -337,16 +346,16 @@ slow link to the VM even the bound takes minutes.
 A session belongs to the repository its first directory is a checkout of, by its `origin` remote,
 compared as owner and repository with the origin of each checkout in `~/projects` on the VM: a renamed
 clone or a session started in a subfolder still matches, another owner's repository of the same name
-does not. On the VM only a GitHub origin counts, as `just deploy` clones one, so a checkout there with a
+does not. On the VM only a GitHub origin counts, as `aw deploy` clones one, so a checkout there with a
 local path or another host's URL for its origin is given none of this machine's sessions; here any form
 does, an SSH alias of yours for GitHub included. So a VM that names a GitHub repository gets the sessions of
 a checkout here of that owner and name on any host, a GitLab or company server's too. A session of a Claude worktree (`.claude/worktrees/<name>`) whose folder is gone
 goes by its checkout, and one of a clone that is gone by the `githubRepoPaths` Claude Code keeps in
 `~/.claude.json`. Left here: sessions without a message, and sessions written by a Claude Code newer
 than the VM's - which installs the stable channel - named in the run's message with the line that installs the
-newest of their versions there, `just ANSIBLE_ARGS='-e claude_code_version=<version>' deploy <vm> --tags
-claude_code`; a version installed so stays at later configures, which install a channel's version only where Claude
-Code is missing.
+newest of their versions there,
+`aw deploy <vm> --only configure --set claude_code_version=<version>`, then `aw code <vm>` again; a version installed
+so stays at later configures, which install a channel's version only where Claude Code is missing.
 
 What a copy is. The transcript, its complete lines only - a session open here while it is copied
 comes over as far as it was written - and its `tool-results/` folder, in the VM's `~/.claude/projects/`
@@ -357,8 +366,8 @@ before you resumed it. Its tool results take the same time, since Claude Code de
 age too. Each copy gets four edits and nothing else, so that it resumes as the VM's own: the
 memory folder its recorded system prompt names, and the folder of the tool results it saved, become the VM's;
 a session bound to a Claude worktree goes on in the main checkout; and a last entry names the checkout. What
-the assistant said, signed thinking included, stays as it was. [§4.9](../architecture/lifecycle.md#playbookscodeyml)
-says why each.
+the assistant said, signed thinking included, stays as it was. [§16.4](../architecture/engine/4-engine.md) ("The
+session handoff") says why each.
 
 With each session go its subagents' transcripts (`claude_sessions_sync_subagents`, on by default), so a
 subagent it started can be looked into on the VM, and continued there once the session is resumed: Claude
@@ -369,11 +378,11 @@ has, such as a worktree in a session's scratchpad, finds no such folder there.
 
 Never copied: credentials, the list of running sessions, shell snapshots, the file history - so `/rewind` on the VM
 rewinds the conversation but restores no file edited before the handoff - and `~/.claude.json`.
-`just code` copies nothing back from the VM and writes nothing on this machine; what the VM has of its
-own, `just destroy` saves here before it deletes the VM
+`aw code` copies nothing back from the VM and writes nothing on this machine; what the VM has of its
+own, `aw destroy` saves here before it deletes the VM
 ([Its Claude Code sessions](destroy.md#its-claude-code-sessions)).
 
-A copy continued on the VM is never overwritten. `just code` records the digest of each copy it writes
+A copy continued on the VM is never overwritten. `aw code` records the digest of each copy it writes
 (`~/projects/.agent-warehouse/claude-sessions/manifest.json`) and replaces a copy only while it is
 still exactly that; the run names the sessions it left as they are, and those that changed both there
 and here since. So is a copy a `claude` on the VM has open, which would take that `claude`'s next lines
@@ -392,7 +401,7 @@ which makes it another prompt, and a cache entry lasts only minutes after its la
 ### Auto memory
 
 Claude Code keeps notes of its own for each repository, its auto memory, in `~/.claude/projects/<folder>/memory/`,
-and loads `MEMORY.md` from there at the start of each conversation. `just code` copies this machine's into the memory
+and loads `MEMORY.md` from there at the start of each conversation. `aw code` copies this machine's into the memory
 folder of the VM's checkout of the same repository - matched by git origin, as the sessions are - whether or not the
 sessions go: a fresh conversation on the VM starts with the notes one here would, and a copied session's recorded
 prompt already names that folder. A repository whose notes are in two folders here, two clones each with notes of its
@@ -401,7 +410,7 @@ own, is left out and named.
 A note is replaced only while it is what the last copy wrote, as a session's copy is: one a session on the VM added
 or changed stays as it is, and the run names it. `MEMORY.md` is one of them, so once a session on the VM adds a line to
 it, notes written here after that arrive unindexed until you merge the two. A note gone here is removed there while it
-is still as copied. Beside them goes one note of just code's own, `carried-by-just-code.md`, indexed by a line at the
+is still as copied. Beside them goes one note of aw code's own, `carried-by-just-code.md`, indexed by a line at the
 end of `MEMORY.md`: where this machine's checkout and memory folder are on the VM, since the notes and the copied
 sessions name this machine's paths. `claude_memory_sync: false` keeps the notes here.
 
@@ -422,7 +431,7 @@ every other setting that holds or makes a credential, this machine's folders (`p
 `claude_code` role writes - `claude_code_settings`' own, the update channel. `hooks`, `statusLine` and
 `fileSuggestion` run a program, here one of this machine's, so they stay too unless `claude_settings_sync_keys` names
 them; any setting taken out of that list goes from the VM while it is still as carried, and one `claude_code_settings`
-names afterwards is the role's there; a setting just code does not know stays and is named. The run says what stayed, and why. While this machine's `settings.json` is no JSON object just
+names afterwards is the role's there; a setting aw code does not know stays and is named. The run says what stayed, and why. While this machine's `settings.json` is no JSON object aw
 code can read, nothing of the VM's changes.
 
 ### Plugins
@@ -439,7 +448,7 @@ rust-analyzer` puts in the toolchain a repository pins.
 
 The prompts typed in the sessions copied join the VM's prompt history (`claude_history_sync`), so the up arrow and
 Ctrl+R there find them, under the VM checkout's folder: each line once, by its session and time, however often
-`just code` runs. A session the copy left as it is - continued on the VM - keeps its prompts here. They ride with the sessions, so none go while `claude_sessions_sync` is off, and at most 8 MB of them
+`aw code` runs. A session the copy left as it is - continued on the VM - keeps its prompts here. They ride with the sessions, so none go while `claude_sessions_sync` is off, and at most 8 MB of them
 go in one copy.
 
 ### Skills, agents and commands
@@ -452,19 +461,19 @@ Past 2000 files or 64 MB they stay here whole, and the run says so; `rules/` pas
 
 ### What is not read here
 
-`just code` follows no link in `~/.claude`: a `CLAUDE.md` kept with your dotfiles, or a skill installed as a link to
+`aw code` follows no link in `~/.claude`: a `CLAUDE.md` kept with your dotfiles, or a skill installed as a link to
 where it lives, is not carried, and the run names it. Copy the file in, or link the other way round. Neither it nor a
-file `just code` may not read is ever taken for one you deleted: what an earlier run carried of it stays on the VM.
-Nor is anything taken from the VM while the Claude Code directory `just code` reads (`CLAUDE_CONFIG_DIR`, else
+file `aw code` may not read is ever taken for one you deleted: what an earlier run carried of it stays on the VM.
+Nor is anything taken from the VM while the Claude Code directory `aw code` reads (`CLAUDE_CONFIG_DIR`, else
 `~/.claude`) is not there at all.
 
 ### Continuing one session
 
-`just code alpha --session <id>` opens one session in the Claude terminal, in the window of
+`aw code alpha --session <id>` opens one session in the Claude terminal, in the window of
 its project, and copies it whatever its age. It needs that terminal: with `editor_claude_terminal: false`
 it refuses, naming the `claude --resume <id>` to run there yourself. The ID is its transcript's name, as `/resume` and
 `/status` show it. The session's code comes through git, not the transcript, so before anything is
-written `just code` checks, and refuses with what to do:
+written `aw code` checks, and refuses with what to do:
 
 - The session is in one folder here, has messages, and is not open in a `claude` here or on the VM.
 - Its checkout here has no uncommitted or untracked change, and the branch it last ran on is pushed:
@@ -478,9 +487,9 @@ only: switched to the branch, created at that commit to track `origin`'s where t
 branch of the VM's own with commits not here is left as it is, and refused. So is a move that would
 replace a file git does not track there - an ignored one, which `git status` does not show and git
 overwrites without asking - named, for you to move out of the way. That is the one write
-`just code` makes in a repository. The terminal runs `claude --resume <id>`: the same session under its
+`aw code` makes in a repository. The terminal runs `claude --resume <id>`: the same session under its
 own ID, never a fork, and a resume that fails says why and starts no other `claude`. The window's task
-resumes it again on every reload, even after `/clear`, until a `just code` for the same project without
+resumes it again on every reload, even after `/clear`, until a `aw code` for the same project without
 `--session` - each project's window has a workspace file of its own, and a run for another project, or for
 the whole directory, leaves this one's as it is. Three
 things to know:
@@ -489,29 +498,29 @@ things to know:
     is yours, as on any machine.
 - If the project's window is open already, VS Code only brings it to the front: reload it
     (*Developer: Reload Window*) to resume the session.
-- With `github_projects_update_existing` on, the next `just deploy --only configure` checks the default
+- With `github_projects_update_existing` on, the next `aw deploy --only configure` checks the default
     branch out again. Remote Control's sessions start in `~/projects`, above the checkout, where the
     check for a `claude` working in it cannot see them; the run says when Remote Control is running.
 
 Started from the session's own checkout here, on the session's branch, with the repository sync on
 ([This machine's repository on the VM](#this-machines-repository-on-the-vm)), nothing needs committing or pushing:
 the sync carries the branch, its commits never pushed and its changes not committed, and is the one thing that moves
-the VM's checkout, by its own rules - a change of the VM's own there keeps it as it is, and says so. `just code` then
+the VM's checkout, by its own rules - a change of the VM's own there keeps it as it is, and says so. `aw code` then
 checks that the checkout is on the session's branch at its commit before the window opens, and refuses, naming why,
 where it is not.
 
 A transcript holds whatever its tools printed - command output, tokens, the contents of files - so
-every VM `just code` opens gets those of its repositories' sessions. `claude_sessions_sync: false` in
-`local.yml` keeps them here; `--session` still copies its one session.
+every VM `aw code` opens gets those of its repositories' sessions. `aw settings claude_sessions_sync --value
+false` keeps them here; `--session` still copies its one session.
 
 ## This machine's repository on the VM
 
-Started from your checkout of a project, `just code <vm> --project <repo>` - or `just deploy <vm> --project <repo>` -
+Started from your checkout of a project, `aw code <vm> --project <repo>` - or `aw deploy <vm> --project <repo>` -
 carries that repository to the VM's checkout of it: every local branch and tag, those never pushed among them, and the
 checkout there switched to the branch you are on here, with your changes not committed - tracked files changed or
 deleted, new files - all of them or none, unstaged there: `git diff HEAD` says the same at both ends. A new file the
 rules below leave stays here, said, and so does a vault you decrypted in place, whose change would carry its secrets;
-the rest go. `just code <vm> --session <id>` from the session's checkout carries it the same way. The two must be one repository by their git origins, whatever
+the rest go. `aw code <vm> --session <id>` from the session's checkout carries it the same way. The two must be one repository by their git origins, whatever
 the folders are called; started in another repository, the run says why it carried nothing. Later runs carry what
 changed, in seconds.
 
@@ -525,12 +534,13 @@ file committed here - no file git ignores there is where one of your new files g
 is anything but what the last sync wrote there; otherwise it stays as it is, and the run says why. A change made there, even to a file the sync wrote, or staged there, is the
 VM's own. A merge or rebase under way here, or changes past `repo_sync_max_size`, keep the tree here too. Nothing is deleted there: a branch deleted here stays.
 A shallow clone there (`github_projects_depth`) refuses a branch that forks behind its shallow point: that one is
-said, with `git fetch --unshallow` there as the way to have it. From the agent-warehouse checkout itself,
-`just code <vm> --project agent-warehouse` is started from a checkout of that project too.
+said, with `git fetch --unshallow` there as the way to have it. With `aw` on your `PATH`
+([Set up the project](../getting-started/first-deploy.md#set-up-the-project)), start it from your project's
+checkout; from the agent-warehouse checkout itself, `aw code <vm> --project agent-warehouse` is started from a
+checkout of that project too.
 
 ```bash
-alias warehouse='just --justfile ~/agent-warehouse/justfile'
-cd ~/code/my-app && warehouse code app --project my-app
+cd ~/code/my-app && aw code app --project my-app
 ```
 
 The files git ignores - plan files, working documents - go too, each file to the VM only where it has no file of its
@@ -541,9 +551,8 @@ and the VM's copy is still the sync's: a worktree of the repository, which has n
 files, removes nothing, and a file only left out of a run - `repo_sync_ignored: false`, past `repo_sync_max_size`,
 excluded - stays there. Should rsync fail part way - a file gone between the read and the send, a dropped
 connection - the run says so with rsync's words, and a file that did not arrive as read is not written; the next run
-sends it. What is never carried, from any repository and at any depth: this project's own secrets and records (a vault, its
-password, an inventory, `local.yml`, `.logs/`, `.sessions/`, `.cache/`), and any file that starts as an Ansible vault
-or a private key does - and a wholly ignored folder holding one is left whole. Left unless the repository's
+sends it. What is never carried, from any repository and at any depth: aw's fleet home - its settings, vault and
+run records, wherever it lies - and any file that starts as a vault or a private key does - and a wholly ignored folder holding one is left whole. Left unless the repository's
 `.worktreeinclude` names it, as Claude Code reads that file for a new worktree: a credential by its name (`.env`, `*.pem`,
 `id_*` ...) and a derived tree (`node_modules/`, `.venv/` ...). A link, a repository inside the repository, and your own
 `repo_sync_exclude` patterns are left too - your patterns from the changes to tracked files as well, which the names
@@ -555,7 +564,7 @@ secret in an ignored file under an ordinary name would be carried, so the report
 
 ## Session notes
 
-Every time the window opens - from `just deploy`, `just code`, *Open Recent*, a restart that restores
+Every time the window opens - from `aw deploy`, `aw code`, *Open Recent*, a restart that restores
 it, or a reload - a page about the VM opens beside the Claude terminal, as a rendered preview:
 
 - **Signed in**, read from the VM as the window opened, at a time given in your machine's time zone:
@@ -563,13 +572,13 @@ it, or a reload - a page about the VM opens beside the Claude terminal, as a ren
   as, and Tailscale's state with the `ssh` command that reaches the VM over it.
 - **At a glance**: VMID, node, cores, memory and disk, the user, the projects folder, the LAN
   address, and the SSH alias.
-- **Reach this VM**, **Start here**, **From your machine** (each `just` command with this VM's name,
-  and `--editor` on the `just code` lines after a run whose `--editor` was not the `editor` setting's, so they
+- **Reach this VM**, **Start here**, **From your machine** (each `aw` command with this VM's name,
+  and `--editor` on the `aw code` lines after a run whose `--editor` was not the `editor` setting's, so they
   reopen the window of the editor that run used), **Written on your machine** (everything the project writes on
   your machine outside its checkout, what writes it and what takes it out:
   [On the controller](../architecture/security-model.md#on-the-controller)), and **When something is off**.
 
-`just code` writes it as `alpha-session.md` in `~/projects/.agent-warehouse/session/` (0600, in a
+`aw code` writes it as `alpha-session.md` in `~/projects/.agent-warehouse/session/` (0600, in a
 0700 directory: it names the accounts signed in there), never in a repository. The window's
 **Session notes** task runs beside the Claude terminal, never holding it up: it rewrites only the notes'
 **Signed in** section each time, in a second or two, and opens them, which usually moves the keyboard
@@ -577,11 +586,11 @@ focus to the notes - click the Claude terminal to type. A sign-in made in the Cl
 the section a few seconds later; *Tasks: Run Task*, *Session notes* refreshes it by hand. Whatever the
 task meets, it opens the notes it has and finishes.
 
-The time in **Signed in** is in the zone of the machine you ran `just code` on, not the VM's clock, which
-keeps UTC: `TZ` when your shell sets it (`TZ=Europe/Berlin just code ...`), otherwise the zone your system
-is set to, and UTC when neither names one, or when the VM does not know the zone. `just code` and `just
+The time in **Signed in** is in the zone of the machine you ran `aw code` on, not the VM's clock, which
+keeps UTC: `TZ` when your shell sets it (`TZ=Europe/Berlin aw code ...`), otherwise the zone your system
+is set to, and UTC when neither names one, or when the VM does not know the zone. `aw code` and `aw
 deploy` write it into the window's tasks, so after you change time zone the window keeps the old one until
-the next `just code`.
+the next `aw code`.
 
 In the window of the whole projects directory the notes' folder shows in the Explorer as
 **alpha · session**. A one-project window (`--project`) opens the same file from outside its own
@@ -589,7 +598,7 @@ folder, which VS Code asks about once for that window - *Open* is remembered - u
 the whole directory's window, which covers it. The folder is not added to the project's window on
 purpose: VS Code trusts a workspace only as far as the folders you trusted, so a folder added later
 would put a window you trusted back in Restricted Mode, without its Claude terminal. Like the
-terminal, the notes need a trusted window and automatic tasks; until then `just code` says where
+terminal, the notes need a trusted window and automatic tasks; until then `aw code` says where
 they are. `editor_session_notes: false` turns them off.
 
 ## See also
@@ -597,6 +606,6 @@ they are. `editor_session_notes: false` turns them off.
 - Settings: [Editor and SSH](../reference/settings.md#common)
 - Role: [`vscode_server`](../reference/roles/vscode_server.md)
 - How it works: the aliases in [§4.8](../architecture/lifecycle.md#48-the-ssh-aliases-and-the-known-hosts-file),
-  `just code`, its workspace file and the session notes in
+  `aw code`, its workspace file and the session notes in
   [§4.9](../architecture/lifecycle.md#49-aw-code-one-vms-window-with-the-sessions-and-the-repository), and the VM's side in
   [§5.7](../architecture/roles.md#57-vscode_server--what-an-editors-remote-server-needs-on-the-host)
