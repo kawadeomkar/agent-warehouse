@@ -8,24 +8,38 @@ stage, and under the stage under way its steps and what each VM is doing now.
 ```
 agent-warehouse  deploy alpha beta gamma · started 09:30
 
- ○ template
- ✓ provision     alpha ✓ · beta ✓ · gamma ✓                                                    24 s
- ⠴ configure     alpha ⠴ · beta ○ · gamma ⠴                                                    0:14
-         ⠴ Install baseline packages                                         alpha  0:13
-         ⠴ Refresh apt cache                                                 gamma  0:13
- ○ SSH aliases
+ ✓ template                                                                                   0.7 s
+ ✓ provision     alpha ✓ · beta ✓ · gamma ✓                                                    58 s
+ ⠴ configure     alpha ⠴ · beta ○ · gamma ⠴                                                    0:20
+     ✓ start              alpha ✓ · beta ○ · gamma ✓                                          3.3 s
+     ✓ reach              alpha ✓ · beta ○ · gamma ✓                                          4.2 s
+     ✓ key taken off      alpha ✓ · beta ○ · gamma ✓                                          3.2 s
+     ⠴ system layer       alpha ⠴ · beta ○ · gamma ⠴                                           0:18
+         ⠴ Install baseline packages                                         alpha  0:17
+         ⠴ Refresh apt cache                                                 gamma  0:14
+     ○ Claude Code
+     ○ Claude Code's settings
+     ○ Remote Control
+     ○ GitHub's sign-in
+     ○ checkouts
+     ○ Tailscale's package
+     ○ Tailscale
+     ○ home
+     ○ SSH alias
  ○ sign in
  ○ editor
- ○ golden template
 
-⠴ 0:40 · stage 3 of 7 · .logs/20261025-093000-deploy.log
+⠴ 1:18 · stage 3 of 5 · .logs/20261025-093000-deploy.log
 ```
 
-- **Stages**: deploy's - template, provision, configure, SSH aliases, sign in, editor and the golden template - each
-  with its mark and its time. With more than one VM, a stage of each VM's work says where each VM is
-  (`alpha ✓ · beta ⠴ · gamma ○`), or how many have finished where they do not fit. A stage that has steps - the
-  sign-ins (Claude, GitHub, Tailscale), the editor's (finding the VM, reaching it, the sessions, the folder, the
-  window) - draws them under it while it runs. `--only` runs one stage, drawn as that stage's steps.
+- **Stages**: deploy's five - template, provision, configure, sign in and editor - each with its mark and its time,
+  and a sixth, the golden template, last, where `proxmox_template_golden` is on. With more than one VM, a stage of
+  each VM's work says where each VM is (`alpha ✓ · beta ⠴ · gamma ○`), or how many have finished where they do not
+  fit. A stage that has steps draws them under it while it runs, each VM's mark on each: provision's (the clone, its
+  settings, the disk, the start, the address, the host key), configure's (from reaching the VM through the system
+  layer, Claude Code, the checkouts and Tailscale to its SSH alias), the sign-ins (Claude, GitHub, Tailscale) and the
+  editor's (finding the VM, reaching it, the sessions, the folder, the window). `--only provision` or
+  `--only configure` runs one stage, drawn as its steps.
 - **The work under way**: each VM's latest line of work under the stage or step it is in - a task of the system layer,
   a step of a sign-in - with the time since it began. A VM that waits for another run (the template being built, the
   next free VM ID) says so there, with what it waits for.
@@ -36,21 +50,24 @@ agent-warehouse  deploy alpha beta gamma · started 09:30
 - **The tab's title** says where the run is (`deploy alpha · waiting for you`, and at the end done, failed, stopped or
   declined). The terminal's bell rings when the run starts to wait for you and when it ends.
 
-When the run ends, the region gives way to a summary. Its first line says how the run ended: `done in 2 min 21 s`,
+When the run ends, the region gives way to a summary. Its first line says how the run ended: `done in 2 min 26 s`,
 done with the VMs that failed named, `failed` and where, or stopped and where. Then each stage's time, with its steps'
 times and your own time in them; what each VM's reports said, a line each, the whole of them being above; and the
 totals and the log. NEXT STEPS follows it.
 
 ```
-agent-warehouse  deploy alpha · done in 2 min 21 s · 09:32
+agent-warehouse  deploy alpha · done in 2 min 26 s · 09:32
 
 STAGES          TIME
  ✓ template    0.7 s
- ✓ provision    1:00
- ✓ configure    56 s
- ✓ SSH aliases 0.4 s
+ ✓ provision    56 s    clone 18 s · settings 0.4 s · resize 0.6 s · start 2.1 s · address 31 s
+                        host key 4.2 s
+ ✓ configure    1:10    start 0.3 s · reach 1.2 s · key taken off 0.2 s · system layer 40 s
+                        Claude Code 12 s · Claude Code's settings 0.8 s · Remote Control 1.5 s
+                        GitHub's sign-in 0.5 s · checkouts 4.0 s · Tailscale's package 6.0 s
+                        Tailscale 3.0 s · home 0.4 s · SSH alias 0.2 s
  ✓ sign in      13 s    Claude 13 s
- ✓ editor       10 s    find the VM 1.0 s · reach it 3.0 s
+ ✓ editor      5.0 s    find the VM 1.0 s · reach it 3.0 s
 
 ALPHA
  alpha is up at 192.0.2.61
@@ -63,18 +80,20 @@ THIS MACHINE
 1 machine · 0 failed · log .logs/20261025-093000-deploy.log
 ```
 
-Every run that changes something is drawn the same way, from the stages it is made of: `aw login`, the sign-ins
-alone; `aw code`, the editor's steps; `aw destroy`, its check and each VM's deletion; `aw init` and `aw install`.
-Without a terminal - output piped into a file, CI - a run prints what it reports, a line as each step and stage ends
-(`✓ configure    56 s`), a line as each wait begins, and the summary. With any `-v` it draws nothing and prints each
-thing the run does as a line of its own, the system layer saying more on each VM the more `v`s there are (up to
-`-vvvvv`), and NEXT STEPS at the end.
+The other runs that change a VM are drawn the same way, from the stages each is made of: `aw login`, the sign-ins alone;
+`aw code`, the editor's steps; `aw destroy`, its check and each VM's deletion; and `aw init`. `aw install` declares no
+stages and draws nothing live. Without a terminal - output piped into a file, CI - a run prints what it reports, a line
+as each step and stage ends (`✓ configure / system layer` and its time), a line as each wait begins, and the summary.
+With any `-v` it draws nothing and prints each thing the run does as a line of its own, the system layer saying more on
+each VM the more `v`s there are (up to `-vvvvv`), and NEXT STEPS at the end.
 
 ## What a run asks of you
 
 A run asks you something only at its own terminal, one question at a time, and the drawing steps aside while you
 answer: a choice is a menu picked with the arrow keys, which opens on the answer that changes nothing, so Enter or
-Esc there leaves things as they are; a code you paste is not echoed. What a run may ask:
+Esc there leaves things as they are - but for two, which open on yes: `aw init`'s "Use ...?" where the host lists
+one node, storage or bridge alone, and GitHub's sign-in where Claude's just signed in and `github_login_auto_start`
+is off. A code you paste is not echoed. What a run may ask:
 
 - **Claude's code**, where the sign-in page cannot hand the sign-in back to the VM by itself: the run says the page,
   and you paste the code it shows.
@@ -172,18 +191,20 @@ line names the job and its command:
 ```
 
 In a checkout the logs are in `.logs/`; for the installed program, in the state folder's `logs/`
-(`~/.local/state/agent-warehouse/logs/`). Each is named after when the run started, its verb, and the part it was
-narrowed to: `20261025-094107-deploy.log`, `20261025-094510-deploy-configure.log`. A log is made readable only by
-you, in a folder only you can enter, and is never written through a link. It names the Proxmox host and every VM by
-address, never a secret: in a checkout `.logs/` is git-ignored, and refused by the tracked-file guard even with
-`git add -f`.
+(`~/.local/state/agent-warehouse/logs/`). A run the agents' server starts names the fleet's folder itself, so its log
+goes to the state folder's `logs/` even in a checkout (`.aw/state/logs/`), beside its job. Each is named after when the
+run started, its verb, and the part it was narrowed to: `20261025-094107-deploy.log`,
+`20261025-094510-deploy-configure.log`. A log is made readable only by you, in a folder only you can enter, and is never
+written through a link. It names the Proxmox host and every VM by address, never a secret: in a checkout `.logs/` is
+git-ignored, and refused by the tracked-file guard even with `git add -f`.
 
 When a run starts, logs and job folders older than 14 days are deleted (`LOG_RETENTION_DAYS=<days>` keeps them for
 another number of days), never a job whose run still holds its lock. `LOG_DIR`, exported or before `aw`, moves the
 logs for a run: `LOG_DIR=/some/where aw deploy alpha`. `LOG_DIR=` keeps no log for a run at a terminal, and for a
 detached run keeps it in the job's own folder, since nobody could follow it otherwise. A `LOG_DIR` that is a link, or
 lies inside another fleet's folders, is refused with a sentence that says why, and the run goes on with no log. In a
-checkout, `just clean logs` deletes the logs in `.logs/`.
+checkout, `just clean logs` deletes the logs in `.logs/`, and not those in `.aw/state/logs/`, which the prune alone
+removes.
 
 ## A run in the background
 
@@ -200,10 +221,12 @@ aw deploy alpha --detach
 ```
 
 The run goes on after the terminal, the SSH session or the agent that started it has gone, writing its log as it goes.
-It has no terminal, so it asks nothing, and opens pages only with `--attended 1` (above). It stops on its own after
-`run_detached_limit` minutes, 120 unless the setting says otherwise (0 for none), counted while the computer is awake,
-and its record then says it failed at its limit. On Linux, where logind ends a session's processes when the session
-ends, the command says so: the run then ends when you log out or that SSH session closes.
+It has no terminal, so it asks nothing, and opens pages only with `--attended 1` (above). It stops on its own at its
+limit, counted while the computer is awake, and its record then says it failed at its limit: for `aw deploy`, `aw login`
+and `aw destroy`, the setting `run_detached_limit`, in minutes, 120 unless it says otherwise (0 for none); for
+`aw code`, `aw init` and `aw install`, which take no limit from the setting, always 120 minutes. On Linux, where logind
+ends a session's processes when the session ends, the command says so: the run then ends when you log out or that SSH
+session closes.
 
 ## The locks
 
@@ -217,9 +240,11 @@ refused at once, before it does anything, naming the run that holds it and the l
 error: alpha on pve is held by job 3f9a0c1e7b2d4a58, `aw deploy alpha`, started Sun Oct 25 17:41:07 2026 UTC: `aw cancel 3f9a0c1e7b2d4a58` stops it
 ```
 
-A run that names no VM holds the whole fleet, and so do `aw init`, `aw install`, a switch or a removal of
-`aw host`, and `aw vault --rotate`: `aw deploy --only template`, say, is refused while any run that changes something
-is under way, and while it runs every such run is refused. `aw deploy --check`, a bare `aw login`
+A run with no VM to lock holds the whole fleet - `aw deploy --only template`, or `--only configure` or
+`--only ssh-config` naming no VM - and so do `aw init`, `aw install`, a switch or a removal of `aw host`, and
+`aw vault --rotate`: each is refused while any run that changes something is under way, and while it runs every
+such run is refused. A bare `aw deploy`, `aw destroy` or `aw code` names the default VM, `vm_default_name`, and
+locks that VM alone. `aw deploy --check`, a bare `aw login`
 (the report of who is signed in), `aw status`, `aw settings` and `aw logs` change no VM and hold no lock. Where two
 runs need the same short step - the next free VM ID, a template being built or cloned - the second waits for the
 first and says so on its row. The locks are the kernel's: they go with the run's process however it ends, so there is

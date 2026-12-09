@@ -355,6 +355,29 @@ def test_no_guide_of_3_0_shows_ansible_args():
     assert shown == []
 
 
+def test_no_guide_of_3_0_shows_a_just_line_of_a_verb_aw_took():
+    """test_commands.py's NOT_YET_AW leaves the wiki's just lines to K15 to K20 as a whole; a guide this list calls 3.0
+    says aw for every verb aw took, so a just line of one there is a command that is gone."""
+    from test_commands import _aw_verbs_after_just
+
+    shown = [
+        f"guides/{name}:{line}: just {verb}"
+        for name in GUIDES_OF_3_0
+        for _, line, verb in _aw_verbs_after_just((DOCS / "guides" / name).read_text(), name)
+    ]
+    assert shown == []
+
+
+def test_the_agents_guide_shows_the_permission_rules_aw_mcp_prints():
+    """agents.md's block is what aw mcp prints (engine/mcp.py's _rules), less its two spaces of indent: a rule added to
+    or taken from either side is a page that tells a person other rules than the ones they are given."""
+    from claude_vm.engine import mcp
+
+    printed = mcp._rules().split("\n")
+    block = [line.removeprefix("  ") for line in printed[printed.index('  "permissions": {') :]]
+    assert "```json\n" + "\n".join(block) + "\n```" in (DOCS / "guides" / "agents.md").read_text()
+
+
 def test_no_page_repeats_a_heading():
     """GitHub suffixes a repeated heading's anchor -1, the site _1: a link to it works in one only."""
     repeated = []

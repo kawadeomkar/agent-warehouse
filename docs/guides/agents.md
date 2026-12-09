@@ -14,7 +14,7 @@ the same name, with the same options, as a program of its own: every rule and re
 | `deploy` | `aw deploy --detach` | creates, configures and signs in VMs, and opens one in your editor |
 | `login` | `aw login --detach` | signs VMs in to Claude, GitHub and Tailscale |
 | `code` | `aw code --detach` | opens a VM in your editor, with this machine's sessions copied there |
-| `install` | `aw install --detach` | syncs the environment every run and the server use; Claude Code asks you first, every time |
+| `install` | `aw install --detach` | in a checkout, syncs the environment every run and the server use; in the installed program, brings it to the newest signed release; Claude Code asks you first, every time |
 | `destroy` | `aw destroy <names> --confirm <names> --detach` | deletes the VMs named, once you confirmed twice (below) |
 | `settings_set` | `aw settings <name> --value <value>`, or `--reset` | changes one setting of a short list, once you confirmed twice |
 | `init` | `aw init --no-prompt --detach` | sets this fleet up with the values given, never a secret; Claude Code asks you first |
@@ -64,8 +64,18 @@ An agent's runs may have made at most five VMs on a host: a deploy that would ma
 starts, with the count, the cap and the setting's name, `agents_vm_cap`. The count is Proxmox's: a VM an agent's run
 creates is marked so in its record in the VM's notes, so the cap counts the VMs that exist now - a VM destroyed lowers
 it, and deleting old jobs does not. A VM you made yourself is never counted. The cap is yours to set, at a terminal
-(`aw settings agents_vm_cap --value 8`, or 0 for none); no agent may change it. It guards the tools alone: an agent
-that runs `aw deploy` through Bash runs it as you, which the permission rules below ask you about first.
+(`aw settings agents_vm_cap --value 8`, or 0 for none); no agent may change it. Its count has three known gaps: two
+sessions' servers called within the same seconds may each pass it, a marked VM on a node that is down is not counted
+until the node is back, and another computer's runs under way are not seen.
+
+The cap guards the tools alone. An agent that runs `aw deploy`, `aw login` or `aw code` through Bash runs it as you,
+and the cap does not count it; nor do the rules `aw mcp` prints (below) ask you about it: they ask before every tool
+that changes something, and before a Bash `aw destroy` or `aw settings`. To be asked about the other three as well,
+add them to the `ask` list:
+
+```json
+"Bash(aw deploy:*)", "Bash(aw login:*)", "Bash(aw code:*)"
+```
 
 ## Register it
 
@@ -89,8 +99,9 @@ writes nothing in that file itself. Sessions started from then on have the tools
 command it records - the `aw` it runs, the fleet's folder and its state folder, the environment's Python, and the
 `PATH`, `HOME`, `XDG_DATA_HOME` and `CLAUDE_CONFIG_DIR` of the shell you ran `aw mcp` in - never an environment
 variable, since a project's own `.claude/settings.json` can set those in every server it starts. A run the server
-starts gets an environment of its own made from those, never the session's: no proxy, no `LOG_DIR`, nothing of
-Python's or Claude Code's.
+starts gets an environment made from an allow list, never the session's whole: those values, and from the session
+only `USER`, `LOGNAME`, `TMPDIR`, `LANG` and the `LC_` variables, `SSH_AUTH_SOCK`, `DISPLAY`, `WAYLAND_DISPLAY` and
+`XDG_RUNTIME_DIR` - no proxy, no `LOG_DIR`, nothing of Python's or Claude Code's.
 
 | Option | Does |
 |---|---|
@@ -123,6 +134,13 @@ an agent that reaches for Bash to run `aw destroy` or `aw settings` itself is as
   "ask": ["mcp__agent-warehouse__deploy", "mcp__agent-warehouse__login", "mcp__agent-warehouse__code",
           "mcp__agent-warehouse__cancel", "Bash(aw destroy:*)", "Bash(aw settings:*)"]
 }
+```
+
+One tool that only reads is left out of the printed `allow` list: `hosts`, so Claude Code asks before an agent lists
+the hosts. To let it run unasked, add it to `allow`:
+
+```json
+"mcp__agent-warehouse__hosts"
 ```
 
 ## Confirmations
