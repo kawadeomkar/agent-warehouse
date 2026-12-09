@@ -1182,9 +1182,10 @@ answers), ends it there, still its own unreaped child, and records its exit stat
 waits for the page and the full one and answers what claude printed, which reaches a `Signin` only through
 `plain_text` and `claude.pages`. `complete(ctx, signin, code)` puts the code on the run's redaction list and hands it
 to `WRITER`, a plain program on the machine's `python3` that takes it on its standard input alone, since a helper
-verb's input is never a secret (`remote.helper`): only where the record's ID is the attempt's and claude has not
-ended, it opens the pipe's path read-write, without following a link and never creating a file, refuses anything
-there but a pipe, and writes the pasted line alone; `signin-complete` then reads claude's answer after it, as
+verb's input is never a secret (`remote.helper`): it opens the pipe's path read-write first, without following a link
+and never creating a file, and refuses anything there but a pipe; then, only where the record's ID is the attempt's
+and claude has not ended, it writes the pasted line alone. A start unlinks the pipe before the record, so a record that
+still names the attempt after the open proves the pipe opened is that attempt's. `signin-complete` then reads claude's answer after it, as
 `claude.py`'s `complete` decides one (the whole code asked once more, the probe's read of the login). `end(ctx,
 signin)` ends claude by its recorded pid only while that is still the attempt's claude with no end recorded, a TERM
 and a KILL a second later, asked again before each, then removes the attempt's files; an attempt whose record names

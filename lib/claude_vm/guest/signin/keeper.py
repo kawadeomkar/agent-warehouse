@@ -35,8 +35,6 @@ FILES = {
 }
 # §16.10
 WRITER = """import json, os, stat, sys
-run, status, pipe, out = (os.path.expanduser(path) for path in sys.argv[1:5])
-ident = sys.argv[5]
 def read(path):
     try:
         handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -48,27 +46,40 @@ def read(path):
         return None
     finally:
         os.close(handle)
-record, ended = read(run), read(status)
-if not isinstance(record, dict) or record.get("id") != ident:
-    sys.exit(3)
-if isinstance(ended, dict) and ended.get("id") == ident:
-    sys.exit(4)
-try:
-    handle = os.open(pipe, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK)
-except OSError:
-    sys.exit(5)
-if not stat.S_ISFIFO(os.fstat(handle).st_mode):
-    sys.exit(5)
-line = sys.stdin.buffer.read(65536).split(b"\\n")[0].rstrip(b"\\r")
-if not line.strip():
-    sys.exit(6)
-try:
-    offset = os.stat(out).st_size
-except OSError:
-    offset = 0
-sys.stdout.write(f"{offset}\\n")
-sys.stdout.flush()
-os.write(handle, line + b"\\n")
+def write(run, status, pipe, out, ident, given):
+    try:
+        handle = os.open(pipe, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        handle = None
+    except OSError:
+        return 5
+    try:
+        if handle is not None and not stat.S_ISFIFO(os.fstat(handle).st_mode):
+            return 5
+        record, ended = read(run), read(status)
+        if not isinstance(record, dict) or record.get("id") != ident:
+            return 3
+        if handle is None:
+            return 5
+        if isinstance(ended, dict) and ended.get("id") == ident:
+            return 4
+        line = given.read(65536).split(b"\\n")[0].rstrip(b"\\r")
+        if not line.strip():
+            return 6
+        try:
+            offset = os.stat(out).st_size
+        except OSError:
+            offset = 0
+        sys.stdout.write(f"{offset}\\n")
+        sys.stdout.flush()
+        os.write(handle, line + b"\\n")
+        return 0
+    finally:
+        if handle is not None:
+            os.close(handle)
+if __name__ == "__main__":
+    paths = (os.path.expanduser(path) for path in sys.argv[1:5])
+    sys.exit(write(*paths, sys.argv[5], sys.stdin.buffer))
 """
 WRITTEN, NOT_THIS, ENDED, NOT_A_PIPE, NO_LINE = 0, 3, 4, 5, 6
 DONE, IN_THE_WAY = 0, 4

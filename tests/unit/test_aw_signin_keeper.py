@@ -7,15 +7,18 @@ is F38's stand-in (tests/unit/aw_signins.py), whose every call but the sign-in i
 carries test_claude_login.py's keeper cases, which stays as it is: the page read and a code accepted, the whole code
 asked again, an attempt nobody completes ended by its recorded pid, a waiting attempt of a live run refused, one of a
 dead run ended, and a plain file at the pipe's path refused, the code never written into it. And the keeper's own: the
-code in no argument, environment, file, event or log; the files of an earlier attempt unlinked, never truncated, and a
-recorded pid that is not claude's never signalled; an attempt past its deadline ended by its reaper; a stale attempt's
-code never handed to the one waiting; the three verbs in the dispatcher's one table, each its own exit status; and the
-refusal's words, decided by controller_run_state's rule alone.
+code in no argument, environment, file, event or log, every child the run starts here and every python3 there
+recorded and the files read while the attempt waits; the files of an earlier attempt unlinked, never truncated, and a
+recorded pid that is not claude's never signalled, by start or by end; an attempt past its deadline ended by its reaper;
+a stale attempt's code never handed to the one waiting; the writer's pipe opened before it reads whose attempt it is,
+never through a link, never made, the first line alone written; the three verbs in the dispatcher's one table, each its
+own exit status; and the refusal's words, decided by controller_run_state's rule alone.
 """
 
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import os
 import signal
@@ -25,6 +28,7 @@ import threading
 import urllib.parse
 from pathlib import Path
 
+import harness
 import pytest
 from aw_machine import Machine, filed, machine, ssh_stand_in, target
 from harness import REPO
@@ -47,12 +51,14 @@ from claude_vm.guest.helper import main as dispatcher
 from claude_vm.guest.helper import signin as helper
 from claude_vm.guest.layer2 import step
 from claude_vm.guest.signin import claude, keeper
+from claude_vm.runs import children
 from claude_vm.runs import job as jobs
 from claude_vm.secret import Secret
 
 PYTHON = "python3"
 WAITS = 20.0
-THIS = "a" * 32
+THIS, OTHER = "a" * 32, "b" * 32
+RECORDING = '#!/bin/sh\n{{ printf "%s\\n" "$@"; env; }} >> "{log}"\nexec "{program}" "$@"\n'
 
 
 @pytest.fixture
@@ -105,6 +111,29 @@ def _left(made: Machine) -> list[str]:
     return sorted(path.name for path in folder.iterdir()) if folder.exists() else []
 
 
+def _recording(made: Machine, log: Path, monkeypatch) -> list[str]:
+    """Every child the run starts here, by children.start, and every python3 made runs, recorded with its arguments
+    and environment: what the children were started with; what made's python3 ran with is log's."""
+    started: list[str] = []
+    real = children.start
+
+    async def recorded(job, argv, own, env, *rest, **given):
+        started.append(json.dumps([list(argv), dict(env)]))
+        return await real(job, argv, own, env, *rest, **given)
+
+    monkeypatch.setattr(children, "start", recorded)
+    (made.bin / "python3").unlink()
+    harness._executable(made.bin / "python3", RECORDING.format(log=log, program=sys.executable))
+    return started
+
+
+def _writer():
+    """keeper.WRITER's write, in this process."""
+    namespace: dict[str, object] = {"__name__": "writer"}
+    exec(compile(keeper.WRITER, "keeper.WRITER", "exec"), namespace)
+    return namespace["write"]
+
+
 def _dead_run() -> dict[str, object]:
     """The record of a run of this computer that has ended, as desktop.controller_run records one."""
     ended = subprocess.Popen(["sleep", "30"])
@@ -138,27 +167,37 @@ def test_a_canned_code_goes_starting_waiting_signed_in_and_leaves_no_file(job, a
 
 
 def test_the_whole_code_asked_again_signs_in_and_no_code_reaches_an_argument_environment_file_event_or_log(
-    job, alpha, home
+    job, alpha, home, monkeypatch, tmp_path
 ) -> None:
+    log = tmp_path / "python3.log"
+    started = _recording(alpha, log, monkeypatch)
     heard: list[jobs.Event] = []
     job.listen(heard.append)
     seen: list[claude.Signin] = []
     found: list[str] = []
+    waiting: list[str] = []
 
     async def go() -> None:
         ctx = _ctx(job, alpha)
         signin = await keeper.start(ctx, told=seen.append, python=PYTHON)
         signin = await keeper.complete(ctx, signin, Secret(CANARY), told=seen.append, python=PYTHON)
+        waiting.extend(_left(alpha))
         found.extend(_processes_saying(CANARY))
+        found.extend(str(path) for folder in (alpha.directory, home) for path in _files_saying(folder, CANARY))
         await keeper.complete(ctx, signin, Secret(f"{CANARY}#whole"), told=seen.append, python=PYTHON)
 
     asyncio.run(go())
     assert [signin.state for signin in seen] == ["starting", "waiting", "waiting", "signed_in"], seen
     assert (seen[2].again, seen[2].said) == (True, NOT_WHOLE["2.1.333"]), seen[2]
+    assert {Path(path).name for name, path in keeper.FILES.items() if name != "status"} <= set(waiting), waiting
     assert found == []
     assert not [event for event in heard if CANARY in json.dumps([event.text, event.data], default=str)]
     assert CANARY not in json.dumps([vars(signin) for signin in seen])
     assert [path for folder in (alpha.directory, home) for path in _files_saying(folder, CANARY)] == []
+    python = log.read_text()
+    assert [each for each in started if "def write(run, status, pipe, out, ident, given):" in each], started
+    assert "def write(run, status, pipe, out, ident, given):" in python and "PATH=" in python, python
+    assert not [each for each in started if CANARY in each] and CANARY not in python
 
 
 def test_end_ends_an_attempt_nobody_completes_by_its_recorded_pid(job, alpha) -> None:
@@ -330,3 +369,109 @@ def test_signin_s_steps_are_three_verbs_of_the_dispatcher_s_one_table_each_its_o
 def test_a_step_not_given_its_attempt_s_id_and_files_in_one_folder_does_nothing(asked, capsys) -> None:
     assert helper.main("start", asked) == helper.BAD
     assert json.loads(capsys.readouterr().out) == {"error": "signin is asked for its attempt's id and files"}
+
+
+def _attempt_files(folder: Path) -> dict[str, str]:
+    return {name: str(folder / f"claude-login.{name}") for name in helper.NAMES}
+
+
+@pytest.mark.parametrize(
+    ("args", "claude_s"),
+    [(["sleep", "60"], False), ([sys.executable, "-c", "import time; time.sleep(60)", "auth", "login"], True)],
+)
+def test_end_signals_the_recorded_pid_only_while_it_is_still_a_claude_auth_login(
+    args, claude_s, tmp_path, monkeypatch, capsys
+) -> None:
+    monkeypatch.setattr(helper, "SETTLE", 0.1)
+    files = _attempt_files(tmp_path)
+    process = subprocess.Popen(args)
+    try:
+        Path(files["pid"]).write_text(f"{process.pid}\n")
+        Path(files["run"]).write_text(json.dumps({"id": THIS}) + "\n")
+        assert helper.end({}, files, THIS) == helper.DONE
+        assert json.loads(capsys.readouterr().out) == {"ended": claude_s, "status": None, "lines": []}
+        if claude_s:
+            assert process.wait(timeout=WAITS) == -signal.SIGTERM
+        else:
+            assert process.poll() is None
+        assert [name for name in helper.NAMES if os.path.lexists(files[name])] == []
+    finally:
+        process.kill()
+        process.wait()
+
+
+@pytest.mark.parametrize(
+    ("at", "record", "ended", "given", "exit", "written"),
+    [
+        ("pipe", THIS, None, b"first#line\r\nsecond#line\n", keeper.WRITTEN, b"first#line\n"),
+        ("pipe", THIS, OTHER, b"first#line\n", keeper.WRITTEN, b"first#line\n"),
+        ("pipe", THIS, THIS, b"first#line\n", keeper.ENDED, b""),
+        ("pipe", OTHER, None, b"first#line\n", keeper.NOT_THIS, b""),
+        ("pipe", None, None, b"first#line\n", keeper.NOT_THIS, b""),
+        ("pipe", THIS, None, b"\r\nsecond#line\n", keeper.NO_LINE, b""),
+        ("link", THIS, None, b"first#line\n", keeper.NOT_A_PIPE, b""),
+        ("plain", THIS, None, b"first#line\n", keeper.NOT_A_PIPE, b""),
+        ("folder", THIS, None, b"first#line\n", keeper.NOT_A_PIPE, None),
+        ("nothing", THIS, None, b"first#line\n", keeper.NOT_A_PIPE, None),
+        ("nothing", OTHER, None, b"first#line\n", keeper.NOT_THIS, None),
+    ],
+)
+def test_the_writer_never_follows_a_link_never_makes_a_file_and_writes_the_first_line_alone(
+    at, record, ended, given, exit, written, tmp_path, capsys
+) -> None:
+    files = _attempt_files(tmp_path)
+    pipe = Path(files["pipe"])
+    Path(files["out"]).write_bytes(b"said")
+    if record is not None:
+        Path(files["run"]).write_text(json.dumps({"id": record}))
+    if ended is not None:
+        Path(files["status"]).write_text(json.dumps({"id": ended, "status": 0}))
+    behind = tmp_path / "elsewhere" if at == "link" else pipe
+    if at in ("pipe", "link"):
+        os.mkfifo(behind, 0o600)
+    if at == "link":
+        pipe.symlink_to(behind)
+    elif at == "plain":
+        pipe.write_bytes(b"")
+    elif at == "folder":
+        pipe.mkdir()
+    reader = os.open(behind, os.O_RDONLY | os.O_NONBLOCK) if at in ("pipe", "link") else None
+    try:
+        assert _writer()(files["run"], files["status"], str(pipe), files["out"], THIS, io.BytesIO(given)) == exit
+        if reader is not None:
+            try:
+                assert os.read(reader, 4096) == written
+            except BlockingIOError:
+                assert written == b""
+    finally:
+        if reader is not None:
+            os.close(reader)
+    assert capsys.readouterr().out == ("4\n" if exit == keeper.WRITTEN else "")
+    if at == "plain":
+        assert pipe.read_bytes() == b""
+    if at == "nothing":
+        assert not os.path.lexists(pipe)
+
+
+def test_the_writer_opens_the_pipe_before_it_reads_whose_attempt_it_is(tmp_path, monkeypatch, capsys) -> None:
+    files = _attempt_files(tmp_path)
+    os.mkfifo(files["pipe"], 0o600)
+    Path(files["run"]).write_text(json.dumps({"id": THIS}))
+    opened: list[str] = []
+    real = os.open
+
+    def recorded(path, *args, **kwargs):
+        opened.append(str(path))
+        return real(path, *args, **kwargs)
+
+    reader = os.open(files["pipe"], os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        monkeypatch.setattr(os, "open", recorded)
+        write = _writer()
+        assert write(files["run"], files["status"], files["pipe"], files["out"], THIS, io.BytesIO(b"x\n")) == 0
+        monkeypatch.undo()
+        assert os.read(reader, 4096) == b"x\n"
+    finally:
+        os.close(reader)
+    capsys.readouterr()
+    assert opened[:3] == [files["pipe"], files["run"], files["status"]], opened
