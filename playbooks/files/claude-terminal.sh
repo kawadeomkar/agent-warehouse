@@ -92,10 +92,15 @@ for word; do
   if [ "$#" -ge 14 ] && [ "$n" -eq 13 ] && [ "$word" = aw ]; then program=aw; fi
   if [ "$#" -ge 15 ] && [ "$n" -eq 14 ]; then host=$word; fi
 done
+# Whether $1 is a file, no link, last written under $2 seconds ago by this machine's clock (date -r reads a file's
+# time with GNU's, uutils' and BSD's date alike).
+young() {
+  [ -f "$1" ] && [ ! -L "$1" ] && t=$(date -r "$1" +%s 2>/dev/null) && [ $(($(date +%s) - t)) -lt "$2" ]
+}
 if [ "$program" = aw ]; then
   go=$(dirname -- "$0")/github-go
   flow=$(dirname -- "$0")/github-flow
-  fresh=$(find "$go" -maxdepth 0 -type f -mmin -15 2>/dev/null)
+  ! young "$go" 900 || fresh=1
 fi
 if ! command -v claude >/dev/null 2>&1; then
   printf '%s\n' "$1"
@@ -121,17 +126,18 @@ gh_login() {
 }
 # A flow mark under its bound (the count's WAIT) by this machine's clock: another window's flow under way.
 flowing() {
-  [ -f "$flow" ] && [ ! -L "$flow" ] && t=$(stat -c %Y -- "$flow" 2>/dev/null) && [ $(($(date +%s) - t)) -lt 930 ]
+  young "$flow" 930
 }
-# The go taken as this flow's mark, never over another: linked to the flow mark's name, which fails where one is
-# there, then removed; a flow mark past its bound is removed first, while it still holds the ID it was read with.
+# The go taken as this flow's mark, never over another: hard-linked to the flow mark's name, which fails where one is
+# there (-n: a link there is not followed), then removed once the name is that file; a flow mark past its bound is
+# removed first, while it still holds the ID it was read with.
 taken() {
   id=$(head -n 1 -- "$go" 2>/dev/null) && [ -n "$id" ] || return 1
   if [ -L "$flow" ] || { [ -e "$flow" ] && [ ! -f "$flow" ]; }; then return 1; fi
   if [ -f "$flow" ] && old=$(head -n 1 -- "$flow" 2>/dev/null) && ! flowing; then
     [ "$(head -n 1 -- "$flow" 2>/dev/null)" != "$old" ] || rm -f -- "$flow"
   fi
-  ln -T -- "$go" "$flow" 2>/dev/null && rm -f -- "$go"
+  ln -n -- "$go" "$flow" 2>/dev/null && [ -f "$flow" ] && [ ! -L "$flow" ] && rm -f -- "$go"
 }
 if [ -z "$5" ] || ! command -v gh >/dev/null 2>&1 || gh auth status --hostname github.com --active >/dev/null 2>&1; then
   :
