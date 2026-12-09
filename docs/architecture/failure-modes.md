@@ -181,3 +181,6 @@ Ansible is closed where the child is started:
   the engine, against the pool.
 - **A password on the command line.** The become password reaches the play only through a lookup of the run's own
   over a Unix socket, never `-e` and never a file ([Secrets](security-model.md#the-credentials-a-run-handles)).
+- **A skipped task still overwrites its register.** A `when` that skips a task sets its register all the same, to a
+  skipped result: a 2.x play once lost a listing that way and failed before it began. A role of layer 1 registers only
+  in a task that always runs, or reads the result as one that may have been skipped.
