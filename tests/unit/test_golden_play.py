@@ -1,6 +1,6 @@
 """playbooks/golden.yml and golden_build.yml against the fake Proxmox (docs/architecture/lifecycle.md §4.14): which
 template each new VM clones, the build VM made and never left, the golden made, and the old goldens deleted. What
-reaches the build VM is the image scenario's (molecule/image): claude_vm_golden_image false skips it here, but for which
+reaches the build VM was the image scenario's (gone with K24): claude_vm_golden_image false skips it here, but for which
 machine it reaches, held against a stand-in one (machine)."""
 
 from __future__ import annotations

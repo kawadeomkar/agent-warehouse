@@ -10,15 +10,9 @@ developer's machine.
 
 What these guard:
 
-- `just login --only claude` decided "signed in" from `loggedIn` alone, while the role
-  also requires a claude.ai login with no API key in the way, so a VM signed in
-  any other way was sent back and forth between the two.
-- The login command it printed ran `claude` in a non-login shell, where the
-  native install is not on PATH.
-- Its report named `just deploy --only configure` for every VM it did not sign in, and told
-  a VM on the API path to remove the key the vault writes back; now configure
-  is named only where it is what starts Remote Control, and Remote Control off
-  on purpose is said as such.
+- The role's report of a VM's Claude login, as `just login --only claude` printed it (signed in only by a claude.ai
+  login with no API key in the way, a command that finds claude, configure named only where it starts Remote
+  Control): K24 deleted that play, and these cases with it.
 - `just deploy --check` failed on every VM without the Remote Control unit, because
   systemd_service rejects a missing unit even in check mode.
 - A settings.json that disables Remote Control (a telemetry opt-out, an
@@ -76,9 +70,6 @@ from harness import (
 )
 
 UNIT = Path("/etc/systemd/system/claude-remote-control.service")
-LOGIN_COMMAND = "ssh -t dev@192.0.2.10 \"bash -lc 'claude auth login'\""
-# A canned key for the hosts on the API path; never a real one.
-API_KEY = "sk-ant-api03-fake-key-0000"
 
 # The env keys the role refuses in settings.json, read from the role so every
 # one of them is seeded below.
@@ -112,105 +103,6 @@ SETTINGS = {
         ["DO_NOT_TRACK", "CLAUDE_CODE_USE_BEDROCK", "apiKeyHelper", "ANTHROPIC_BASE_URL"],
     ),
 }
-
-# Signed in, but in a way Remote Control cannot use: the one state in which
-# just deploy --only configure, after the user has fixed the login, is what starts it.
-INELIGIBLE = sorted(set(LOGINS) - {"claude-ai", "logged-out"})
-# Remote Control off on purpose, beside the canned logins: on the API path (a
-# key from the vault, which claude reports as its login), and switched off.
-OFF_ON_PURPOSE = {
-    "api-path": (LOGINS["api-key"], {"claude_code_anthropic_api_key": API_KEY}),
-    "switched-off": (LOGINS["setup-token"], {"claude_code_remote_control": False}),
-}
-
-
-@pytest.fixture(scope="module")
-def login(tmp_path_factory):
-    """claude_login.yml, run once for every canned login: the stand-ins' root, and what it told each host."""
-    root = tmp_path_factory.mktemp("claude_login")
-    hosts = _stand_in_hosts(root, {**LOGINS, **{name: login for name, (login, _) in OFF_ON_PURPOSE.items()}})
-    for name, (_, hostvars) in OFF_ON_PURPOSE.items():
-        hosts[name].update(hostvars)
-    _seed_settings(root, "claude-ai-telemetry", {"env": {"DISABLE_TELEMETRY": "1"}})
-    report = _run(
-        root,
-        REPO / "playbooks" / "claude_login.yml",
-        hosts,
-        "-e",
-        # become off only because the controller has no sudo to give; the role
-        # reads the login as claude_code_user through it on a VM.
-        '{"claude_vm_discovery": false, "ansible_become": false}',
-    )
-    assert report["rc"] == 0, _failures(report)
-    assert API_KEY not in json.dumps(report)
-    return root, _messages(report, "Report the login state and what to do about it")
-
-
-def test_claude_login_calls_only_a_claude_ai_login_with_no_key_ready(login):
-    _, messages = login
-    assert set(messages) == set(LOGINS) | set(OFF_ON_PURPOSE)
-    assert {host for host, msg in messages.items() if "already signed in" in msg} == {"claude-ai"}, messages
-    assert "claude-ai: already signed in as dev@example.com (claude.ai, max plan)." in messages["claude-ai"]
-    assert "auth login" not in messages["claude-ai"]
-
-
-@pytest.mark.parametrize("host", sorted(set(LOGINS) - {"claude-ai"}))
-def test_claude_login_prints_a_login_command_that_finds_claude(login, host):
-    _, messages = login
-    # Ends the message: an old one put a full stop after the closing quote,
-    # which pasting turns into part of the remote command.
-    assert messages[host].endswith(LOGIN_COMMAND), messages[host]
-
-
-@pytest.mark.parametrize("host", sorted(set(LOGINS) | set(OFF_ON_PURPOSE)))
-def test_just_deploy_only_configure_is_named_only_where_it_is_what_starts_remote_control(login, host):
-    # After a login fixed by hand no path unit waits, so just deploy --only configure starts
-    # Remote Control; anywhere else - signed in already, a sign-in that starts
-    # it itself, or Remote Control off on purpose - naming it costs the user a
-    # configure run that changes nothing.
-    _, messages = login
-    if host in INELIGIBLE:
-        assert f"Then just deploy {host} --tags claude_code starts it." in messages[host]
-    else:
-        assert not re.search(r"just deploy \S+ (--only configure|--tags )", messages[host]), messages[host]
-        assert "Then" not in messages[host], messages[host]
-
-
-@pytest.mark.parametrize(
-    ("host", "advice"),
-    [
-        ("logged-out", "not signed in"),
-        ("claude-ai-with-key", 'an API key from "ANTHROPIC_API_KEY"'),
-        ("console", '"claude auth logout" if it came from a Console login'),
-        ("api-key", 'an API key from "ANTHROPIC_API_KEY"'),
-        ("api-key-no-source", 'signed in through "api_key"'),
-        ("setup-token", "CLAUDE_CODE_OAUTH_TOKEN"),
-        ("claude-ai-telemetry", "disables Remote Control through DISABLE_TELEMETRY"),
-    ],
-)
-def test_claude_login_says_what_is_in_the_way(login, host, advice):
-    _, messages = login
-    assert advice in messages[host]
-
-
-def test_remote_control_off_on_purpose_is_said_as_such(login):
-    _, messages = login
-    on_the_api_path = messages["api-path"]
-    assert on_the_api_path.startswith("api-path: signed in. Remote Control is off on this VM on purpose:")
-    assert "vault_anthropic_api_key" in on_the_api_path
-    # Not the advice for a key the project did not write: the vault writes this
-    # one back on the next run.
-    assert "Remove it wherever it is set" not in on_the_api_path
-    assert "auth login" not in on_the_api_path
-    assert messages["switched-off"] == (
-        "switched-off: signed in. Remote Control is off on this VM on purpose: claude_code_remote_control is false."
-    )
-
-
-def test_claude_login_reads_the_status_through_a_login_shell(login):
-    root, _ = login
-    for host in LOGINS:
-        assert (root / host / "bash.log").read_text() == "-lc claude auth status\n"
 
 
 def _require_daemon_user() -> None:

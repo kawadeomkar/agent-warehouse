@@ -1,5 +1,5 @@
 ---
-# Entry point for playbooks/destroy.yml: before the VM is deleted, its node
+# Entry point for the destroy play (gone with K24): before the VM is deleted, its node
 # leaves the tailnet. Logged out, which expires its key at once; then, with an
 # API credential (tailscale_api_credential), its device is deleted, so it
 # leaves the admin console and its name is free for a VM built again. Whatever

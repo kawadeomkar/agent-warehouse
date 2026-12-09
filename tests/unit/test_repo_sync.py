@@ -3,7 +3,8 @@ playbooks/library/, and what they share, playbooks/module_utils/git_sync.py.
 
 Which files may go, what a send carries and within which bound, and what is said. Every repository here is built for
 the test in its own directory with git's config of the developer's switched off; nothing reads the developer's
-checkouts. The window step that runs these (playbooks/tasks/repo_read.yml) is run in test_code_session.py.
+checkouts. aw code's window runs them through the helper (test_aw_repo_sync.py); the 2.x window step that ran them
+went with K24.
 """
 
 from __future__ import annotations
@@ -1737,10 +1738,3 @@ def test_a_copy_the_other_machine_no_longer_ignores_stays_and_leaves_the_block(t
     assert (vm / "draft.md").read_text() == "draft\n", applied
     assert "draft.md" not in json.loads((tmp_path / "manifest.json").read_text())["ignored"]
     assert _git(vm, "status", "--porcelain") == "?? draft.md"
-
-
-def test_next_steps_names_the_editor_as_every_other_just_code_line_does():
-    # V7: the line is given code_editor_flag, which holds --editor and the host's flag, as code.yml's own lines are.
-    text = (REPO / "playbooks" / "tasks" / "repo_write.yml").read_text()
-    task = text.split("- name: repo_write | Keep what is left to do for the end of the run", 1)[1].split("\n- ", 1)[0]
-    assert "code_editor_flag" in task and "claude_host_flag" not in task, task

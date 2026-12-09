@@ -151,11 +151,11 @@ user's choice. What was decided, and why:
 - **One editor at a time**, VS Code by default: the `editor` setting, or `just code <vm> --editor <editor>` for one
   run. Each editor's work on this machine is a check of `code.yml`'s own (`tasks/vscode_check.yml`, before anything
   is written on the VM), imported statically for that editor alone, with its variables in a vars file
-  (`playbooks/vars/vscode.yml`), and its family's plan of the window in the core (`lib/claude_vm/editors/vscode.py`),
+  (the VS Code vars file, gone with K24), and its family's plan of the window in the core (`lib/claude_vm/editors/vscode.py`),
   which `tasks/editor_open.yml` applies for every editor
   ([§7.10](custom-code.md#710-libclaude_vm--the-package-its-rules-and-the-modules-at-its-top)). Static, so `--tags` reaches
   them and the allowlist in
-  `tests/unit/test_code_session.py` follows them; every name an editor's file registers starts with `code_<editor>_`,
+  `test_code_session.py` (gone with K24) followed them; every name an editor's file registers starts with `code_<editor>_`,
   since a skipped task still overwrites its register. The editors are one internal list, `claude_editors` in the
   inventory defaults - each one's name, whether its window runs just code's tasks as it opens, and how it gets its
   Claude terminal (`claude_terminal`: `started` as the window opens, `listed` for the user to pick, or `none`), every
@@ -202,7 +202,7 @@ user's choice. What was decided, and why:
   one host, an issue drafted for the user to file.
 - **What any editor's code does, from 1.1 on**, so nothing written before the editors become a package of their
   own goes the other way: an editor's code returns data and the playbook's tasks perform every effect - no Python
-  writes a file or starts a program around the allowlist `tests/unit/test_code_session.py` walks; no editor gets a
+  writes a file or starts a program around the allowlist `test_code_session.py` walked (gone with K24); no editor gets a
   key of its own in `just status --json`, every editor's windows one map by the editors list's keys beside the
   `vscode_windows` 1.0 promised; and the shared helper (`claude-start.sh`) and the ownership marker - the first
   line of every file in JSON with comments that `just code` writes for an editor to read from 1.1 on, a tasks or

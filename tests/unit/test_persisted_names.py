@@ -1,13 +1,15 @@
-"""The names the 2.x playbooks and roles leave on VMs, on the Proxmox host and on this machine, as 2.x spells them.
+"""The names agent-warehouse leaves on VMs, on the Proxmox host and on this machine, as 3.0's code spells them.
 
-Each is data a 2.x run finds again on a later run: a tag on a VM, a marker file, a drop-in it owns, a block in the
-managed SSH config, a path inside a workspace file VS Code reopens. Renamed in the 2.x code, every VM and machine it
-deployed would be stranded - a VM no longer found as this project's, a drop-in written twice under two names, a marker
-read where none was ever written. So each is listed here as the code spells it, and a change to one fails this test.
-It holds 2.x's names alone: 3.0 starts from a clean slate, reads none of them and writes no migration, so the test goes
-with the 2.x files it reads, in the changes before 3.0.0 that remove them. 2.0, which named the project
-agent-warehouse, moved them with a migration: each by its new name, and the 1.x name it still reads through 2.x beside
-it, so that neither half can go unseen.
+Each is data a run finds again on a later run: a tag on a VM, a marker file, a drop-in it owns, a block in the managed
+SSH config, a path inside a workspace file VS Code reopens, a file in aw code's own directory on a VM. Renamed in the
+code, every VM and machine it deployed would be stranded - a VM no longer found as this project's, a drop-in written
+twice under two names, a marker read where none was ever written. So each is listed here as the code spells it, and a
+change to one fails this test. It holds the names 3.0 leaves: where the new engine writes them (aw code's directory and
+what is in it, its sessions' mirror and manifest, the notes, the helpers), and where the roles and the files 3.0 still
+runs spell them. A 1.x or 2.x name goes out with the code that reads it, in the changes before 3.0.0 that remove that
+code: K24 took those of the 2.x code play and its session tasks. 2.0, which named the project agent-warehouse, moved the
+names with a migration: each by its new name, and the 1.x name still read beside it, while the code that reads it is
+there, so that neither half can go unseen.
 
 A name is held whole: a variable's value as YAML reads it, or the exact line that spells it. A substring would pass a
 new name that contains the old one (gh-login-v2 for gh-login), which strands as surely as any other rename.
@@ -138,9 +140,6 @@ VALUES = [
         ],
     ),
     ("roles/common/vars/main.yml", "common_tmux_marker_1x", "# {mark} claude-on-proxmox: common_tmux_settings"),
-    # Inside every workspace file VS Code reopens from its recent list: VS Code's helpers, by path (their directory,
-    # code_helpers_dir, is code.yml's, below).
-    ("playbooks/vars/vscode.yml", "code_helpers", ["claude-terminal.sh", "session-notes.sh", "session_notes.py"]),
     # On this machine: the managed SSH config, by its name from 2.0, and by its 1.x name beside it, which the first
     # alias write moves it from and the prune and just status read until then (through 2.x).
     (
@@ -167,36 +166,24 @@ LINES = [
     # add a second block and never take the first out.
     ("roles/common/tasks/tmux.yml", 'marker: "# {mark} agent-warehouse: common_tmux_settings"'),
     ("roles/common/tasks/tmux.yml", 'marker: "{{ common_tmux_marker_1x }}"'),
-    # just code's own directory on a VM, and what is in it: the sessions' mirror and manifest, written by just code and
+    # aw code's own directory on a VM, and what is in it: the sessions' mirror and manifest, written by aw code and
     # read by destroy's save; the notes; the workspace files.
     ("lib/claude_vm/sessions.py", 'path = str(given or "") or f"{str(projects).rstrip(\'/\')}/.agent-warehouse"'),
-    # By its 1.x name, which code.yml moves it from and destroy's save reads the manifest from until then (2.x).
+    # By its 1.x name, which sessions.py still names (the 2.x code play moved it from there until K24 deleted it).
     (
         "lib/claude_vm/sessions.py",
         'return "" if str(given or "") else f"{str(projects).rstrip(\'/\')}/.claude-on-proxmox"',
     ),
+    ("lib/claude_vm/engine/handoff.py", 'SUBDIR = "claude-sessions"'),
+    ("lib/claude_vm/engine/handoff.py", '"mirror": f"{self.dir}/mirror",'),
+    ("lib/claude_vm/engine/handoff.py", '"manifest": f"{self.dir}/manifest.json",'),
     (
-        "playbooks/code.yml",
-        "{{ code_root_given | just_code_dir_1x(editor_files_dir | default(vscode_workspaces_dir"
-        " | default('', true))) }}",
+        "lib/claude_vm/guest/export.py",
+        "return f\"{sessions.just_code_dir(sessions.projects_dir(projects, '~'), editor_files)}"
+        '/claude-sessions/manifest.json"',
     ),
-    ("playbooks/code.yml", 'argv: [mv, -n, "{{ code_ws_dir_1x }}", "{{ code_ws_dir }}"]'),
-    ("playbooks/code.yml", 'code_session_dir: "{{ code_ws_dir }}/claude-sessions"'),
-    ("playbooks/tasks/session_write.yml", 'mirror: "{{ code_session_dir }}/mirror"'),
-    ("playbooks/tasks/session_write.yml", 'manifest: "{{ code_session_dir }}/manifest.json"'),
-    (
-        "playbooks/tasks/session_save.yml",
-        "else claude_vm_save_projects | just_code_dir(claude_vm_save_code_given)) }}/claude-sessions/manifest.json",
-    ),
-    (
-        "playbooks/tasks/session_save.yml",
-        'claude_vm_save_code_1x: "{{ claude_vm_save_projects | just_code_dir_1x(claude_vm_save_code_given) }}"',
-    ),
-    ("playbooks/code.yml", "code_notes_dir: \"{{ code_ws_dir_given ~ '/session' }}\""),
-    (
-        "playbooks/code.yml",
-        "code_notes_file: \"{{ code_ws_dir_given ~ '/session/' ~ claude_vm_names[0] ~ '-session.md' }}\"",
-    ),
+    ("lib/claude_vm/editors/common.py", 'KEPT: Final = ("claude-sessions", "session")'),
+    ("lib/claude_vm/engine/code.py", '"notes_file": f"{files_dir}/session/{name}-session.md",'),
     # VS Code's workspace files, one project's in project/, and the helpers its tasks run, by path.
     ("lib/claude_vm/editors/vscode.py", 'WORKSPACE_SUFFIX = ".code-workspace"'),
     ("lib/claude_vm/editors/vscode.py", 'return f"project/{inputs.project}{WORKSPACE_SUFFIX}"'),
@@ -206,15 +193,14 @@ LINES = [
     ),
     ("lib/claude_vm/editors/vscode.py", 'f"{helpers}/claude-terminal.sh",'),
     ("lib/claude_vm/editors/vscode.py", 'notes_helper = f"{helpers}/session-notes.sh"'),
+    ("lib/claude_vm/editors/vscode.py", 'HELPERS = ("claude-terminal.sh", "session-notes.sh", "session_notes.py")'),
     # Zed's tasks file in just code's directory, which Zed reads from the window's tree.
     ("lib/claude_vm/editors/zed.py", 'TASKS: Final = ".zed/tasks.json"'),
-    # The helpers' directory, which every editor's helpers are in, and the shared helper, whose path is in the
-    # tasks file just code writes and in a task of the user's own (docs/guides/zed.md): <projects>/.agent-warehouse/
-    # helpers/claude-start.sh by default, and through 2.x the link at its 1.x path, written where the directory moves.
-    ("playbooks/code.yml", 'code_helpers_dir: "{{ code_ws_dir }}/helpers"'),
-    ("playbooks/code.yml", "code_shared_helpers: [claude-start.sh]"),
-    ("playbooks/code.yml", 'code_start_helper: "{{ code_helpers_dir }}/claude-start.sh"'),
-    # The same two names as the editors' plans write them: the directory they make, and the helper Zed's task runs.
+    # The helpers' directory, which every editor's helpers are in, and the shared helper, whose path is in the tasks
+    # file aw code writes and in a task of the user's own (docs/guides/zed.md): <projects>/.agent-warehouse/helpers/
+    # claude-start.sh by default. As the engine and the editors' plans write them: the helpers aw code copies, the
+    # directory they make, and the helper Zed's task runs.
+    ("lib/claude_vm/engine/code.py", 'SHARED_HELPERS = ("claude-start.sh",)'),
     ("lib/claude_vm/editors/common.py", 'HELPERS: Final = "helpers"'),
     ("lib/claude_vm/editors/zed.py", 'HELPER: Final = "claude-start.sh"'),
     # The first line of every file in JSON with comments aw code writes for an editor to read from 1.1 on
@@ -232,7 +218,7 @@ LINES = [
     # is as written and leaves otherwise.
     ("lib/claude_vm/claude_config.py", 'NOTE = "carried-by-aw-code.md"'),
     # The notes' live section, as the template writes it and the helper finds it, and as 1.x wrote it, which the helper
-    # and code.yml's carry-over read and write again with 2.0's.
+    # reads and writes again with 2.0's.
     ("playbooks/templates/vm_session.md.j2", "<!-- agent-warehouse:live -->"),
     ("playbooks/templates/vm_session.md.j2", "<!-- /agent-warehouse:live -->"),
     (

@@ -110,13 +110,13 @@ argument_specs:
     description:
       - Reads gh's login state on the VM and prints it, with the one command to run when it is signed out. With
         github_projects_login_interactive, or the answer to the question github_projects_login_ask puts, signs a
-        signed-out VM in by GitHub's device flow; playbooks/github_login.yml then runs the whole role.
+        signed-out VM in by GitHub's device flow; the GitHub sign-in play (gone with K24) then runs the whole role.
     options:
       github_projects_login_interactive:
         type: bool
         description:
           - Run the device flow for a signed-out VM. Set by
-            playbooks/github_login.yml when names were given, and by just
+            the GitHub sign-in play (gone with K24) when names were given, and by just
             deploy for a VM whose Claude code was entered in the same run.
       github_projects_login_ask:
         type: bool
@@ -125,7 +125,7 @@ argument_specs:
             Claude prompt got Enter. For a VM with github_projects_login_interactive,
             Enter runs the device flow and "n" skips it; for any other, "y" runs it
             and Enter skips it. With no terminal the answer would be nothing, which
-            is Enter, so playbooks/github_login.yml never sets it in a run without
+            is Enter, so the GitHub sign-in play (gone with K24) never sets it in a run without
             one.
       github_projects_login_role_follows:
         type: bool
@@ -141,7 +141,7 @@ argument_specs:
         description: What each ssh line for this VM gains after ssh, as main has it.
 
 
-  # tasks_from: release, which playbooks/destroy.yml runs on each VM before it
+  # tasks_from: release, which the destroy play (gone with K24) runs on each VM before it
   # is deleted.
   release:
     short_description: Sign gh out before the VM is destroyed

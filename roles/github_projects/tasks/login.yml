@@ -1,5 +1,5 @@
 ---
-# Entry point for playbooks/github_login.yml (`just login --only github`): say whether
+# Entry point for the GitHub sign-in play (gone with K24) (`just login --only github`): say whether
 # gh on this VM is signed in to GitHub, how, and if not what to run. In the
 # role rather than the playbook so that it decides from the same vars/main.yml
 # definitions auth.yml does, and the two cannot disagree.
@@ -11,7 +11,7 @@
 
 # Whether the device flow is what would sign gh in here: gh the role's to sign
 # in, able to say its state, signed out, and the device flow the way in. The
-# question and the flow below go on it, and playbooks/github_login.yml reads it
+# question and the flow below go on it, and the GitHub sign-in play (gone with K24) reads it
 # after the role, to say why a sign-in it left out was not started - so the two
 # cannot disagree. Set every time this entry point runs.
 - name: login | Record whether the device flow would sign gh in
@@ -25,7 +25,7 @@
 # later. Where a Claude code was entered someone is here, and Enter goes; a
 # VM that showed no Claude prompt (signed in already, or an API key) goes on
 # a "y". Never asked in a run with no terminal, where pause would return at
-# once with nothing, which is Enter: playbooks/github_login.yml leaves the VM
+# once with nothing, which is Enter: the GitHub sign-in play (gone with K24) leaves the VM
 # then (claude_vm_login_unasked; vars/main.yml, github_projects_login_go).
 - name: login | Ask whether to sign gh in to GitHub now for {{ inventory_hostname }}
   vars:
@@ -46,7 +46,7 @@
     - github_projects_login_due | bool
 
 # The device flow, for the VMs just login --only github was given, and just deploy's
-# by the answer above: nothing to run by hand. playbooks/github_login.yml sets
+# by the answer above: nothing to run by hand. The GitHub sign-in play (gone with K24) sets
 # the switches, and runs its play one VM at a time.
 - name: login | Sign gh in by the device flow
   ansible.builtin.include_tasks: device_flow.yml

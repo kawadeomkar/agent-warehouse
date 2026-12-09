@@ -83,9 +83,9 @@ def _said(heard: list[jobs.Event], machine: str) -> list[tuple[str, str]]:
 
 
 def test_how_the_flow_goes_is_decided_from_each_machine_s_own_facts() -> None:
-    """Today's playbooks/vars/sign_in.yml: started where Claude was not asked, or auto_start is on and Claude's sign-in
-    was not skipped; held back where it was skipped; with auto_start off, Enter starts it where Claude signed in, y
-    elsewhere, a failed Claude sign-in too, where today a code entered and refused takes Enter (§16.4 says the one
+    """2.x's sign-in variables (K24 deleted them): started where Claude was not asked, or auto_start is on and Claude's
+    sign-in was not skipped; held back where it was skipped; with auto_start off, Enter starts it where Claude signed
+    in, y elsewhere, a failed Claude sign-in too, where today a code entered and refused takes Enter (§16.4 says the one
     case). The work after is configure's github_projects steps."""
     rows = [
         (None, True, signin_github.GO),

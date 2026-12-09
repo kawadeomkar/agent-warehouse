@@ -40,7 +40,7 @@
     fail_msg: >-
       The Claude sign-in asks for one code at a time, and this batch has
       {{ ansible_play_batch | length }} VMs: {{ ansible_play_batch | join(', ') }}. Run the play
-      with serial: 1, as playbooks/claude_login.yml does.
+      with serial: 1, as the Claude sign-in play (gone with K24) does.
     quiet: true
 
 - name: browser_login | Find claude

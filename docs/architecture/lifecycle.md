@@ -613,13 +613,9 @@ file. The subject each served is the numbered section above:
 | [`playbooks/provision.yml`](#playbooksprovisionyml--three-plays) | [§4.2](#42-a-vm-made-the-clone-its-record-its-start-and-its-host-key) |
 | [`playbooks/discover.yml`](#playbooksdiscoveryml) | [§4.3](#43-the-fleet-read-back-the-pool-and-the-records) |
 | [`playbooks/configure.yml`](#playbooksconfigureyml) | [§4.4](#44-a-vm-configured-layer-1-and-layer-2) |
-| [`playbooks/destroy.yml`](#playbooksdestroyyml--confirm-release-delete) | [§4.5](#45-aw-destroy-confirm-save-release-delete) |
 | [`tools/status`](#toolsstatus--read-only-drawn-live) | [§4.6](#46-aw-status-read-only-drawn-live) |
 | [`deploy.yml`](#deployyml) | [§4.7](#47-aw-deploy-the-whole-chain) |
 | [`playbooks/ssh_config.yml` and `playbooks/tasks/ssh_config.yml`](#playbooksssh_configyml-and-playbookstasksssh_configyml) | [§4.8](#48-the-ssh-aliases-and-the-known-hosts-file) |
-| [`playbooks/code.yml`](#playbookscodeyml) | [§4.9](#49-aw-code-one-vms-window-with-the-sessions-and-the-repository) |
-| [`playbooks/tailscale_login.yml`](#playbookstailscale_loginyml) | [§4.10](#410-tailscale-the-join-and-the-web-login) |
-| [`playbooks/login.yml`](#playbooksloginyml) | [§4.11](#411-aw-login-the-sign-in-queue) |
 | [`playbooks/init_settings.yml`](#playbooksinit_settingsyml) | [§4.12](#412-aw-init-the-fleet-and-what-it-makes-on-the-host) |
 | [`playbooks/init_check.yml`](#playbooksinit_checkyml) | [§4.13](#413-aw-init---check-and-the-apis-certificate) |
 | [`playbooks/golden.yml`](#playbooksgoldenyml--the-golden-template-new-vms-clone) | [§4.14](#414-the-golden-template-new-vms-clone) |
@@ -819,8 +815,8 @@ recoverable errors").
 The third play records in Proxmox, as a tag the VM cannot change, each VM whose Tailscale has had a login, so
 that the vault's auth key is never sent to it again ([§5.8](roles.md#58-tailscale--join-the-vm-to-a-tailnet)):
 Tailscale's plan of its members (`tasks/vpn_members.yml`, [§7.11](custom-code.md#711-the-choices-the-editor-and-the-vpn)),
-applied by `tasks/vpn_apply.yml` through `tasks/vm_marks.yml`, which `tailscale_login.yml` runs too, after its
-sign-ins. It reads each VM's tags and writes them back with the record, VM by VM, so one Proxmox cannot answer for is said, and kept for NEXT
+applied by `tasks/vpn_apply.yml` through `tasks/vm_marks.yml`, which the Tailscale sign-in play ran too, after its
+sign-ins, until K24 deleted it. It reads each VM's tags and writes them back with the record, VM by VM, so one Proxmox cannot answer for is said, and kept for NEXT
 STEPS, while the others are still recorded.
 
 The fourth play keeps an SSH alias per VM on the controller ([§4.8](#playbooksssh_configyml-and-playbookstasksssh_configyml)), so `ssh alpha` and the editor -
@@ -837,7 +833,7 @@ keeps the whole project out of `~/.ssh`.
 Tailscale runs last, from the play's `tasks:` - after `roles:`, before `post_tasks:` - in a block whose
 rescue records a failure in `claude_vm_configure_failures`, with `just deploy <vm>
 --tags tailscale`, and says it. The VM stays in the play, so it still records its workspace and gets its
-alias, and under `just deploy` its sign-ins and the editor's window; a fifth play, tagged `always`, then fails each
+alias; a fifth play, tagged `always`, then fails each
 VM with such a failure - skipped when `claude_vm_configure_in_deploy` is set, as `deploy.yml`'s configure
 import sets it, since deploy's own last play raises the same list ([§4.7](#deployyml)). `import_role`, not
 `include_role`: a static import takes the block's tag, so `just deploy <vm> --tags tailscale` runs the role's
@@ -851,152 +847,6 @@ why only it gets this treatment: a failure in it is the VM's last, not its first
 
 > `when:` on an `import_playbook` propagates to the imported plays' tasks rather than skipping the
 > import. Equivalent here because `discover.yml` is a single play.
-
-### `playbooks/destroy.yml` — confirm, release, delete
-
-Destructive, so it is the most defensive playbook in the repository. It has `provision.yml`'s shape,
-for the same reason: stopping a VM and removing its disks takes time, and none of it depends on
-another VM. It used to loop `include_role` on localhost, which deleted the VMs one at a time: against
-the fake, at 10 forks, 5 VMs took 40 s that way and take 14 s now, and 20 VMs 168 s
-against 41 s.
-
-**Play 1 — confirm and check (localhost).**
-
-1. `vars_prompt` confirmation with `default: "no"` — a run with no terminal (CI, cron, a nested
-   playbook) takes the default rather than hanging, so the default must be the safe answer. The
-   question, under a `CONFIRM DELETION` block
-   ([§7.5](custom-code.md#75-callback_pluginsagent_warehousepy--the-waits-and-next-steps)), names the
-   VMs from `vm_name` alone, through the play var `claude_vm_confirm_names`: a `vars_prompt` is
-   templated before any inventory variable is in scope, `-e` answer or not, so naming
-   `claude_vm_names` failed every run. With more than one host it names the host too
-   (`claude_vm_confirm_host`), from the two things it can see: Ansible's own `groups['proxmox']`, the run's
-   inventory, and the `claude_hosts_other` the justfile passes as an extra var - a name both hosts have is
-   never deleted after a question that did not say where.
-2. List the cluster ([§4.3](#playbooksdiscoveryml), step 1) and assert every requested name exists among this project's VMs.
-   Asking for a name that was never created is an error naming the VMs that *do* exist, not a
-   confirmation prompt followed by silence. A name that exists but is untagged gets a hint: tag it,
-   or set `proxmox_vm_allow_untagged_delete`, which widens the check to untagged VMs — the role's
-   escape hatch for VMs created before this project tagged its own, which this check used to make
-   unreachable. A template is never admitted, with the flag or without.
-3. With `destroy_release` or `destroy_save_sessions` (both the default: `claude_vm_reaching`), refuse a
-   `destroy_sessions_dir` that is not an absolute path after `~` - the module that writes the saved
-   sessions would put a relative one wherever it ran - then start each stopped VM through the API (`status/start`), wait
-   for its agent to report an IPv4 address on `proxmox_nic` - by the MAC its config gives, as
-   `vm_addresses.yml` pairs them, so a bridge the guest grew (`docker0`, `tailscale0`) cannot end the wait
-   before DHCP has answered; asked 36 times at most, `claude_vm_release_agent_delay` (5) seconds apart, a
-   play variable only `-e` changes, which `tests/unit/test_release.py` sets to 0.2 against the fake agent
-   that answers on its third ask - list the cluster again and read every requested VM's address
-   (`tasks/vm_addresses.yml`). The listing gives the status Proxmox last polled, up to ten seconds old,
-   so a VM started seconds before is still "stopped" there: the VMs started are passed as
-   `claude_vm_just_started` and asked whatever it says. Read by the listing alone, a VM that booted
-   within those seconds got no address and was deleted unreleased (seen live). A VM that does not start
-   or report one gets no address. The VMs started are
-   kept in `claude_vm_release_started`, and stopped again (`tasks/vm_stop.yml`) by whatever ends the run
-   without deleting one, so a failed destroy leaves a VM as it found it: a rescue around the listing, the
-   addresses and the `add_host` - which can still fail - stops them and fails again; the last play stops
-   each one whose deletion failed. Before any of it, a name two VMs carry is refused for the whole run:
-   the role refuses to delete either, and the release finds a VM by name, so it could otherwise start, and
-   reach over SSH, a VM that is not this project's.
-4. `add_host` each name into `claude_vm_doomed` with `ansible_connection: local`, as provisioning's
-   placeholders are, and `claude_vm_release_address`.
-
-**Release (`claude_vm_doomed`).** Over SSH to that address as `vm_user` - host vars from the `add_host`
-above, never play vars, which would apply to the release's delegated calls to Tailscale's API too and run
-them, credential included, on the VM - all VMs at once: a VM with no address, or one a `ping` with
-`ignore_unreachable` and no sudo finds unreachable or failing (`failed_when: false`: a failed host leaves
-the run, and a play in which every host fails ends it), is ended and deleted as it is - but through the
-Proxmox host, where a VM that was unreachable is kept, neither released nor deleted, while the road is still what
-fails for it ([§4.15](#playbookstasksvm_routeyml--through-the-proxmox-host)). A second `ping`, as
-root, in a block: a sudo that asks for a password or refuses is an error `failed_when` never sees, and
-would take the host out of the run unsaved and unreported, so the rescue records it
-(`claude_vm_release_blocked`), and that VM is saved, then ended before any release, and deleted, the report
-saying "sudo on it failed". Then, with `destroy_save_sessions`
-(the default) and before anything is released, `claude_code`'s `release_pause` entry point stops Remote
-Control, which writes the transcript of the session it serves as it works, where sudo works, and
-`tasks/session_save.yml` saves what of the VM's Claude Code
-sessions exists only there: Claude Code keeps a session on the disk of the machine it runs on, the only
-copy it can resume, and auto memory is machine-local too, so the deletion would end them.
-`claude_sessions_info` reads the VM's `~/.claude` with every session whatever its age and just code's
-manifest, from just code's own directory as code.yml names it (the `just_code_dir` filter, which follows
-`editor_files_dir`), and `claude_sessions_saved` keeps each session that holds a message and is not
-a copy still as just code wrote it - this machine has that one - with the folder beside it (subagents,
-tool results, MCP tasks), and every auto memory folder. What the VM reports is the VM's to make up, so
-nothing it names is trusted: a folder not named as Claude Code names one (ASCII letters, digits and `-`)
-or an ID that is not a session's is left out and counted, never handed on. `claude_sessions_fetch`,
-delegated here, then runs `tar -cf - -T -` on the VM over SSH as Ansible reaches it - its user, address,
-`ansible_port`, `ansible_ssh_private_key_file` and SSH arguments, with `BatchMode` - and unpacks the stream
-itself into `destroy_sessions_dir` (`.sessions/` in the checkout, git-ignored and refused by the
-tracked-file guard), `<vm>-<YYYYMMDD-HHMMSS>/projects/` laid out as on the VM and edited in nothing:
-plain files and folders only, 0600 and 0700, at the names asked for or inside one, never through a link,
-never outside that folder, and none with a part that starts with a dot or holds a control character. It takes
-at most `destroy_sessions_max_size` of files (4G, held to a size before any VM starts), and bounds the
-stream, the entries, a header's size and sparse files too, since `tarfile` reads a pax header or a GNU long
-name whole into memory: past one, the save fails. A link, hard link, device or pipe in the archive is left out and counted;
-rsync made the VM's links here as links, and the `chmod -R` after it followed them out of the folder. A
-`sessions.json` beside them names the Proxmox host the VM was on, and each session, the Claude Code
-version that wrote it and the newest of them, says that what they hold is the VM's and unchecked, and gives the `claude --resume <path>` that continues
-each here: given a
-transcript's path, Claude Code resumes it where it lies and writes to it there, whatever this machine
-holds of the same ID (the `configure` scenario holds that against the real claude). Not best effort like
-the releases: a failed save - SSH or tar failing, an archive cut short, a name asked for that did not
-arrive, more than a save may hold, or the VM no longer answering, which its VM tasks take with `ignore_unreachable` and an assert,
-never leaving the run unseen - sets `claude_vm_delete_failure`, and `claude_vm_save_error` with the
-failed task and its message alone, starts Remote Control again (`release_resume`) and ends the host, so
-the VM is neither released nor deleted and the last play fails the run with why. Its VM tasks run as the VM user, never through sudo, whose files they read. With
-`destroy_release: false` the host ends there, saved and not released. Then the `release` entry
-point of `claude_code` (stop Remote Control's path unit and service, `claude auth logout`), `github_projects`
-(`gh auth logout`, and no token revoked: revoking the one this project's device flow made, through
-GitHub's `POST /credentials/revoke`, ended every GitHub CLI sign-in of the account, the controller's own
-included - seen live - so the report says where to revoke it and what that does; the digest that flow
-writes, `~/.config/agent-warehouse/gh-device-login`, tells its token from the vault token, whatever the
-marker says, and from one pasted by hand) and
-`tailscale` (start a stopped `tailscaled`, read `Self.ID`, `tailscale logout`, then with the API
-credential the vault holds look the device up and delete it from the controller, only when its name is
-`tailscale_hostname` or `<it>-<n>` and that is no other VM's of the listing, since the VM reports the ID).
-Each runs in a block whose rescue
-records the failure: a release never stops a deletion. Each leaves one clause in a `*_release_said` fact,
-set on every run of its file.
-
-**Delete (`claude_vm_doomed`).** With play vars `ansible_connection: local` and this machine's Python
-(`ansible_playbook_python`), since its hosts now carry SSH settings for the release. A VM the release
-kept - its sessions unsaved, or the Proxmox host at fault for it - ends first. The role with `proxmox_vm_state: absent` across the
-placeholders, fanning out over `forks`; it looks each VM up again and applies the ownership check per
-VM. It runs in a block: `claude_vm_deleted` after it marks a VM gone, and a deletion that fails is
-rescued - a play in which every VM fails ends the run - into `claude_vm_delete_failure` and
-`claude_vm_delete_error`, its reason alone, raised by the last play. No SSH host key is forgotten: the VM's is
-filed under its identity, its SMBIOS UUID, which no VM made after it has, so it can only ever match that VM again - its
-backup, restored with its keys - and refuses any other VM given that UUID, which anyone who may change a VM's hardware
-on a shared host can set, where a forgotten key would let such a VM in on first use and forget the key of another VM
-restored with the same UUID. Nothing is ever forgotten by an address, which the VM reports, and
-`~/.ssh/known_hosts` is never written for a VM.
-
-**Play 3 — forget the alias (localhost).** `tasks/ssh_config.yml` with `state: absent` for the VMs
-that are actually gone: the delete play sets `claude_vm_deleted` only after the role, which a host that
-failed in it never reaches, and play 3 removes only the aliases of hosts that have it. Which VMs are gone
-and which are still there is written once, in the play's vars (`claude_vm_gone`, `claude_vm_kept_vars`),
-which the stop, the alias removal, the reports and the last raise all read. A VM still there
-keeps its alias, because it is there to connect to, and the line that says so names its reason: its
-deletion failed - a stop that timed out, protection on, an API error (`claude_vm_delete_error`) - or a
-save that failed kept it, its deletion never tried (`claude_vm_save_error`), or the Proxmox host failed it
-(`claude_vm_release_hop_kept`), or the run lost it before
-its deletion, a task failing on it or the VM no longer answering. Said "its deletion failed" for every
-VM kept, as it once was, it was wrong for a VM kept by its save. A run refused in play 1 never
-reaches play 3; removing a block that is not there is a no-op. A localhost play rather than a task in the role, so the role stays free of the controller's
-ssh config and the one writer per run needs no throttle. The same play says, in one line for every VM
-of `claude_vm_doomed` and never two, what became of it. A VM deleted and released: what the release did -
-joining the three clauses, and where its sessions were saved and how many entries of the VM's were left
-out. A VM deleted unreleased: why - no address to reach it at, not answering, its sudo failing, or
-`destroy_release: false` - and what is left of it to remove by hand and where: the Tailscale device
-(which keeps its name, so a VM built again under it would join as `<name>-1`), a GitHub token its sign-in
-made, and a Claude Code login, which Anthropic offers no way to revoke from outside - and where its
-sessions were saved, or that they were not. A VM not deleted: "not deleted" and why, from the facts
-above, never from a message's text, its SSH alias kept with it, then how far it was released first; and a
-VM kept by its save, "kept, its SSH alias with it, neither released nor deleted" with the save's error.
-Each line is recorded for NEXT STEPS straight after (`claude_vm_next`, matter `destroy`), `''` only for a
-VM deleted and released with no GitHub token or Tailscale device left. The kept aliases' line is
-recorded `''` while every VM it names has a line of its own there, which every VM still there has: it
-named each VM and its rerun a second time. The report once looped over the deleted VMs alone, so a VM
-released and then refused its deletion, or kept by its save, had no line of its own.
 
 ### `tools/status` — read-only, drawn live
 
@@ -1237,43 +1087,10 @@ is API and VM traffic only - but where the VMs are reached through the host
 ([§4.15](#playbookstasksvm_routeyml--through-the-proxmox-host)), when every run logs in to it, as the
 VMs' hop.
 
-After configuration come the sign-ins and the window, for the hosts configuration reached: a VM left
-stopped is not in `claude_vms`, and a host that failed a role has been dropped from the plays after
-it. `claude_login.yml` and `github_login.yml` are imported with discovery off,
-`claude_vm_login_in_deploy` (a failed sign-in is said, not raised, so deploy goes on) and
-`when: deploy_sign_in | bool`. The Claude one is interactive (`claude_vm_login_interactive: true`); the
-GitHub one is imported with `claude_vm_login_after_claude`, and its play decides VM by VM, from what the
-Claude step left on each VM ([§5.5](roles.md#55-claude_code--install-claude-code)), by the rule the
-sign-in plays share (`claude_vm_login_starts` and `claude_vm_login_asks` in `playbooks/vars/sign_in.yml`):
-a VM whose Claude sign-in nobody answered (`claude_code_login_skipped` - Enter at the prompt, or a
-browser that never came back) is left, and told so where the flow would have run
-(`github_projects_login_due`), with `just login <vm> --only github`, the line NEXT STEPS keeps. With
-`github_login_auto_start` (the default) every other VM starts at once; off, each is asked first (the role's
-`github_projects_login_ask`): Enter signs in one whose Claude sign-in was answered, `y` one that showed
-none (signed in already, or an API key). `tailscale_login.yml` follows the same way, by the same rule,
-with `tailscale_login_auto_start`, and `when: deploy_sign_in | bool and
-tailscale_wanted | default(false) | bool` ([§4.10](#playbookstailscale_loginyml)): a VM an auth key joined during configuration is only
-reported. A run with no terminal gets `deploy_sign_in: false` from the justfile's `no_tty_args`: sign-ins
-that start by themselves would otherwise each wait for a browser nobody watches. It gets
-`claude_vm_login_terminal: false` too, for a `deploy_sign_in` given back and for `just login`: `pause` would
-answer each question at once with nothing, which is Enter, so no VM is asked, and one that would have been
-(`claude_vm_login_unasked`) is left and told so, with its `just login <vm> --only github` (or `tailscale`)
-line for NEXT STEPS. A sign-in that failed,
-or found its VM unreachable, is said with the `just login <vm> --only ...` that retries it and recorded
-for NEXT STEPS under its own matter, since deploy raises it nowhere else.
+After configuration came the sign-ins and the editor's window: K24 deleted those plays (`aw login` and `aw code`,
+§4.11 and §4.9, are 3.0's), and with them deploy's imports of them.
 
-Last, `code.yml` with `code_in_deploy`, when `deploy_code`. For several VMs its first task prints
-each VM's `just code` line and ends the play. For one - the default VM of a bare deploy counts, so the
-one-VM check does not need `vm_name`, and the VM is found by `claude_vm_names[0]` among the tagged
-ones, not through `claude_vm_requested` - every task is in one `block` whose `rescue` says any failure
-with the `just code` line and ends the play, so a deploy whose VM is done exits 0; outside deploy the
-rescue fails again. A VM found stopped is said with `just deploy <vm>
---start`, since the deploy configured nothing on it. Ansible rescues no
-unreachable host, so the first two connections `ignore_unreachable` and assert.
-
-What a sign-in leads to - Remote Control's start, the private repositories' clones - runs in the
-login playbooks' follow-on plays, and a failure there is not a failed sign-in: deploy's last play
-fails each VM whose `claude_vm_configure_failures` is set, after the editor's window has opened, with the command
+Deploy's last play but the golden build fails each VM whose `claude_vm_configure_failures` is set, with the command
 that retries it - and so does a Tailscale failure during configuration, which `configure.yml` recorded
 in the same list and, with `claude_vm_configure_in_deploy`, left to this play ([§4.4](#playbooksconfigureyml)). The configure
 import passes `claude_code_sign_in_follows`, `github_projects_sign_in_follows` and
@@ -1333,7 +1150,7 @@ address are both left out of the run, said (`guest_addresses`, `tasks/vm_address
 the address out of the file, `UpdateHostKeys no` keeps a VM from adding keys to it, and `ForwardAgent no` and
 `StrictHostKeyChecking accept-new` override a `Host *` of the user's own further down; `claude_ssh_options` may set
 none of what the block writes, but a stricter `StrictHostKeyChecking`. Deleting a VM forgets nothing
-([§4.5](#playbooksdestroyyml--confirm-release-delete)). A VM of the inventory's own (`claude_vm_discovery` off)
+([§4.5](#45-aw-destroy-confirm-save-release-delete)). A VM of the inventory's own (`claude_vm_discovery` off)
 is reached at the inventory's address, which is no VM's word, with its key where its connection keeps it - the user's
 file - and its block says the same.
 
@@ -1360,8 +1177,8 @@ before 2.5 wrote them. A block with no record, or one recording a host the check
 the next write of that VM records this run's host. One recording another of the checkout's hosts
 (`claude_hosts_other`, which the host resolver hands each run) is that host's VM's alias, and a VM name belongs
 to one host: a write that names the VM is refused before anything is written, and `tasks/vm_names.yml` refuses
-the name before anything is created; fleet-wide the VM is left out and said. `destroy.yml` removes the alias
-only of a VM whose block records no other host (`claude_ssh_names_elsewhere`): a block recording another host is
+the name before anything is created; fleet-wide the VM is left out and said. A deletion removes the alias
+only of a VM whose block records no other host: a block recording another host is
 that host's VM's, and stays; its host key is under its own identity, which no deletion here names.
 
 Through 1.x the managed file was `~/.ssh/claude-on-proxmox.conf`, its markers `claude-on-proxmox`
@@ -1413,7 +1230,7 @@ earlier configure recorded, then pruning through `ssh_config_prune`
 of this host's whose name no VM in its cluster carries any more - or one no alias may have, a name ssh reads as an address
 or one the inventory reaches a host by, which an earlier version wrote and which would otherwise take this
 machine's connections to that host for good. A name an untagged VM carries is left alone and reported, as
-`destroy.yml` refuses such a VM. While any tagged VM is listed without a name, which is what a node that is
+a deletion refuses such a VM. While any tagged VM is listed without a name, which is what a node that is
 down looks like ([§4.3](#playbooksdiscoveryml)), nothing else is pruned, because any block could be that VM's. A listing says
 nothing of another host's VMs, so a block recording another host is never pruned here - one of the checkout's
 other hosts unsaid, one of a host it does not have (swapped out of `inventory/hosts.yml` by hand under another
@@ -1425,496 +1242,6 @@ says one whose VM no host lists, which only a hand removes. With names,
 only those VMs are refreshed and nothing is pruned. Two
 tagged VMs of one name are refused as discovery refuses them: an alias of that name would point at
 one at random.
-
-### `playbooks/code.yml`
-
-`just code alpha [--project discord-music-bot] [--session <id>]`: the alias step for one VM, then
-the one step no other playbook does, launching the editor - with this machine's recent Claude Code
-sessions copied to the VM on the way (**The session handoff**, below). In order:
-
-1. Refuse anything but one name, and a `vm_project` (`--project`) that is not one GitHub repository
-   name - up to 100 ASCII letters, digits, `.`, `-`, `_`, and not `.` or `..` - so nothing outside
-   the projects directory, or nested in it, can be opened. The justfile's pattern and `tools/check
-   project` refuse the same before a shell sees the value; this is for a direct `ansible-playbook` run.
-   `vm_session` (`--session`) is refused unless it is a session ID, there by its pattern and `tools/check
-   session` and here again.
-2. Find the VM by tag, naming an untagged VM of that name as not this project's; ask its agent for
-   the address. Settle where it is reached exactly as the alias's `HostName` does, by `ssh_hostname` - the
-   address, or `<name>.<claude_ssh_host_domain>` - so this run and the editor connect to the same target, and refuse
-   a VM that is not running, whatever its name resolves to: a stopped one with `just deploy <vm> --only provision
-   --start`, since `just deploy` alone leaves it stopped and its provision does nothing more to a VM already
-   configured, before this run again.
-3. Add it to `claude_vms` with `add_host`, the way configure reaches it: Ansible's own connection and
-   `accept-new`, not the user's ssh config, and the group's connection variables from the inventory
-   (a key, a port) apply as they do to `just deploy --only configure`.
-4. Read the VM user's home on the VM with `getent`, delegated over SSH, unless `vm_projects_dir`
-   says where the code is (and the sessions' directory there is given or not needed). Nothing is
-   guessed on the controller, and nothing is read back out of the alias: the workspace is
-   `vm_projects_dir` or `<home>/projects`. A home with a control character in it is refused there, since
-   every path just code says or hands the editor starts with it. Then the session handoff's reads
-   (`tasks/session_read.yml`), which with `--session` settle the project to open.
-5. Refuse a `vm_projects_dir` that is not absolute (the editor is handed it as written, from this
-   machine, so `~` would not expand) and, wherever anything goes into just code's own directory (the
-   notes alone too, for an editor whose window runs no tasks) or with the terminal or the session
-   copies on, an `editor_files_dir` that is not absolute, is `/` (the whole of the VM) or is the projects
-   directory (its files would sit among the repositories), and with the terminal, one that is the folder being opened
-   (`--project .agent-warehouse`). Each names the variable it is about.
-6. Refresh the alias, then look for the folder to open - the workspace, or `<workspace>/<project>` -
-   with `stat` on the VM. Read-only. Unreachable, missing and not-a-folder are each their own
-   message: a missing project lists what the workspace holds and, for a name that differs only in
-   case, suggests the right one, since the VM's paths are case-sensitive; a missing workspace means a
-   VM never configured, and says to run `just deploy --only configure`. These are there so a typo is said in the
-   terminal, not in an editor window opened on a folder that does not exist. Then the repository sync's reads
-   (`tasks/repo_read.yml`, **The repository sync**, below). Then, wherever anything goes into
-   just code's own directory, refuse one inside a checkout of the projects directory, for every editor: a `.git`
-   in any folder from the first below the projects directory down to that directory, looked for with `stat` on
-   the VM by the path as written. Only those folders, so a home directory kept in git refuses nothing - nor does
-   a projects directory that is itself a checkout, a directory outside the projects directory, or a repository a
-   symlink on the way leads into, which is not resolved.
-7. Check the editor on this machine - each editor's own file, imported for it alone
-   (`tasks/vscode_check.yml`): `code` on `PATH`, and `ms-vscode-remote.remote-ssh` installed if
-   `code --list-extensions` lacks it; for Zed (`tasks/zed_check.yml`), every `zeditor` and `zed` on `PATH`
-   (`which -a`), `zeditor`s first, asked `--version`, and the first that says Zed taken: ZFS's event daemon is
-   `zed` too, and is never handed the VM; then, read on the VM, whether a `.zed/tasks.json` in just code's
-   directory there is just code's (its first line the marker), before the notes say whether the task is there.
-   Then the session handoff's writes (`tasks/session_write.yml`), the first on the VM, and the session notes
-   (below).
-8. Open the window - the editor's plan (`code_plan`, its family's in `lib/claude_vm/editors/`,
-   [§7.10](custom-code.md#710-libclaude_vm--the-package-its-rules-and-the-modules-at-its-top)), refused before any write where
-   it refuses, applied by `tasks/editor_open.yml`; every name an editor's check
-   registers starts with `code_<editor>_`, since a skipped task still overwrites its register. The editors are one
-   list, `claude_editors` in the
-   inventory defaults, literal values only: how each is said, whether its window runs just code's tasks as it
-   opens, and how it gets its Claude terminal (`claude_terminal`: `started` as the window opens, VS Code's;
-   `listed` for the user to pick, Zed's; or `none`); its `family`, the core's module that plans its window; the
-   names its command goes by here (`cli_candidates`), and what that command's `--version` must say where another
-   program shares a name (`version_re`). Whether a window runs just code's tasks and how it gets its Claude
-   terminal are said apart, though with these two rows they agree: no Claude task is decided from
-   `window_tasks` alone. Where the window runs none (Zed), the notes are written
-   without the Claude terminal, worded for it, and `--session` needs no terminal: the report says the
-   `claude --resume` to run, with the cautions every editor's report says. Zed's plan writes,
-   with `editor_claude_terminal` and only where just code's directory is inside the projects directory and the
-   helper's path matches `code_helper_path_pattern` (`code_claude_task_written`; the notes name the task where it
-   is also over no one else's file, `code_claude_task_there`), the shared helper first - `helpers/claude-start.sh`,
-   any editor's (`code_shared_helpers`), copied unchanged - and then `.zed/tasks.json`: just code's ownership
-   marker on its first line, then a **Claude (just code)** task of fixed text, `bash <helper>`, a new terminal
-   for every spawn and no tag. A `tasks.json` there without the marker is someone else's, left as it is, and
-   said. The helper starts a fresh `claude` where Claude Code's registry names a running `claude` of a terminal
-   in the folder, and otherwise `claude --continue` where Claude Code holds a conversation of the folder, and a
-   fresh `claude` where it holds none or the `--continue` fails at once. Zed lists the
-   task in a window whose folder holds the directory. Then it runs `zed ssh://<alias><folder>`, one path (Zed
-   1.26.2 refuses a second, so the notes are not opened with it), Zed reading the alias from `~/.ssh/config`;
-   Zed runs no task when a window opens, so its report says to run that task where the window lists it, or
-   `claude` (or `claude --resume <id>`) in Zed's terminal, which is the VM's, and why no task was written where
-   none was; Zed's Agent Panel runs Claude Agent on the VM too, said as a Claude Code of its own. For VS Code, with
-   `editor_claude_terminal` (the default), write a workspace file on the VM and open that:
-   `code --remote ssh-remote+alpha <workspaces>/project/<project>.code-workspace` (the `code` that `which`
-   found, by its path), or
-   `<workspaces>/<workspace's name>.code-workspace` for the whole directory, where `<workspaces>` is
-   `editor_files_dir` or `<workspace>/.agent-warehouse` (`<workspace>/.claude-on-proxmox` through 1.x: the first
-   run of 2.0 moves it there before any write, the session copies' manifest, the notes and the helpers with it,
-   and keeps the shared helper's 1.x path as a link to the new one, for a task of the user's own; never a link of
-   the whole directory, whose tasks file Zed would read twice). One project's file is in `project/`
-   so a repository that shares the workspace's name cannot collide with the whole directory's. Off,
-   it opens the folder itself and writes nothing.
-9. Say what VS Code will do, from the user's VS Code settings, read and never written: looked for
-   where VS Code would put them (`VSCODE_APPDATA`, `XDG_CONFIG_HOME`, stock VS Code's place on macOS
-   and Linux, the snap, the flatpak), and said as not found, not readable or not parsable when they
-   are, since "unset" would promise a question that may not come; VS Code asks once per workspace,
-   in a notification that goes quiet after a moment, so the message names *Tasks: Manage Automatic
-   Tasks* as well.
-
-In `just deploy` steps 1-9 are one `block` whose `rescue` says what failed with the line that opens
-the window later ([§4.7](#deployyml)); outside it the failure is raised again, a command's with its stderr. Every
-name `code.yml` sets starts with `code_`, a prefix no role uses, since a role's fact or register
-outranks a play var, and no task var shares a fact's name.
-
-**The workspace file** is built as data and written with `to_nice_json`, so no path breaks its JSON;
-`copy` leaves an unchanged file alone. It names the folder by absolute path, hides its own directory
-from the explorer of the window that shows it, and holds a `Shell` task - `/bin/bash -l` in the folder,
-`folderOpen` too, in the same presentation group as Claude's so the two share a terminal as split panes,
-the shell on the left because it is listed, and so started, first - and the `Claude` task: a `process` task,
-`/bin/bash -l <helpers>/claude-terminal.sh` and eight arguments (the line without `claude`, the two lines a
-sign-in ends with, the path unit's file, GitHub's line, the git protocol, the scopes, the VM's name),
-the session notes' four (below) and `--session`, read as the last word by a `for` loop,
-`cwd` the folder, `runOptions.runOn:
-folderOpen`, presented in a dedicated, focused terminal. A login shell, because VS Code starts task
-shells non-login, and on a VM configured before `common`'s sshd PATH drop-in `claude` is on the login
-`PATH` only (`just login --only claude` uses `bash -lc` for the same reason). The script checks `claude` is installed, runs `claude auth login` when
-`claude auth status` fails (a failed one says how to retry), signs gh in by the device flow when
-`gh auth status --hostname github.com --active` fails (Ctrl-C skips it: `trap ':' INT`), and then,
-given `--session`, `claude --resume <id>` and nothing after it, or else
-`claude --continue` - the folder's latest conversation - where Claude Code holds one (a transcript under the folder's path with every character but a letter or a digit made a dash; or a folder it may file otherwise, a path with a character outside ASCII or a name past 200 characters), and a fresh `claude` where it holds none: in a folder not yet trusted, `--continue` asks the trust question first and says "No conversation found to continue" only after the answer, so it is never run on the chance. A `--continue` that fails within five seconds (Claude Code 2.1 exits 1 at once with nothing to continue) still starts a fresh `claude`, the script ending `exit 0` either way - because a task terminal
-does not survive a window reload, after which the task runs again; its messages arrive as arguments,
-never as script text, and
-`tests/unit/test_code_session.py` runs it against a stand-in `claude`. **The helpers** - that script,
-the notes' `session-notes.sh` and `session_notes.py`, VS Code's alone, their paths in `playbooks/vars/vscode.yml`,
-beside the one every editor shares, `claude-start.sh` (`code_shared_helpers` in `code.yml`, which Zed's task runs) -
-are fixed files in `playbooks/files/`, copied
-unchanged into `helpers/` of just code's own directory on the VM, and run there by path, so the workspace
-file carries no script text; the `provision` scenario checks the copies byte for byte against the files
-the unit tests run. `${workspaceFolder}`
-is not used: in a task that belongs to a workspace file rather than a folder it is ambiguous.
-
-Sign-in is not scripted, because it cannot be: it is a browser flow. VS Code Server puts its
-`browser.sh` helper in `BROWSER` for every terminal it starts, which opens the URL on the client,
-and `claude` shows the URL as well and accepts a pasted code. A login made there starts Remote
-Control through the path unit of [§5.5](roles.md#55-claude_code--install-claude-code) where one
-waits, which the script finds by its file on the VM; elsewhere the terminal names `just deploy <name> --tags claude_code`, which starts it through
-the role's own eligibility checks. The terminal never starts it itself.
-
-**What VS Code decides, and what this does not touch.** VS Code runs a `folderOpen` task only in a
-trusted window, and only once automatic tasks are allowed:
-
-| Gate | Where VS Code keeps it | What `code.yml` does |
-|---|---|---|
-| Workspace Trust | client-side, by URI, per remote authority; a trusted folder covers its children. A workspace file is trusted when its folders *and* the file itself are | Puts the files under the projects directory, so trusting that directory once covers every project and every file. Says so. |
-| `task.allowAutomaticTasks` | an application setting in the default profile's `settings.json`; unset, VS Code asks once and *Allow* writes `"on"`; only a user-set `"off"` silences both question and task | VS Code's plan reads it (`vscode_setting`: JSONC, comments, trailing commas, flat or nested key) and says which question to expect, or that the terminal will not start. Never writes it. |
-
-Both are the user's own security decisions, so there is no `security.workspace.trust.enabled:
-false`, no `terminal.integrated.allowInUntrustedWorkspace`, no written setting and no user-level
-`folderOpen` task, which would fire in every workspace they open. Checked against VS Code 1.140's
-source: trust is computed over the folders plus the workspace file's own URI, automatic tasks
-include a workspace file's tasks, and a path ending in `.code-workspace` given to `--remote` opens as a
-workspace. The defaults moved twice in 2026 (1.109, 1.126); CI cannot watch the user's editor, so a
-manual run of `just code` is the check when they move again.
-
-The workspace file, the helpers, the session notes (below) and the session copies (below) are all that
-is written on the VM, last, as the VM user, so every refusal above leaves the VM as it was - with `--session`, so is
-one checkout's fast-forward; a workspace directory that already exists keeps its mode, since
-`editor_files_dir` may name one of the user's own. `tests/unit/test_code_session.py` holds
-every task in `code.yml` to an allowlist - read-only here, or delegated to the VM - and the
-`provision` scenario checks the settings file it planted is byte-for-byte untouched after every
-run. The allowlist follows `code.yml`'s own imports all the way down (`tasks/session_read.yml`,
-`tasks/session_write.yml`, the editors' check files, `tasks/editor_open.yml`); only the shared
-`cluster_vms.yml`, `vm_addresses.yml`, `ssh_config.yml` and `vm_names.yml` are not followed. A task there is
-read-only on this machine (`stat`, `getent`, `find`, `slurp`, `which` and `code`), one of the handoff's readers
-(`claude_sessions_info`, `git_checkouts_info`) here or on the VM, `--session`'s `git`, the handoff's `rsync`
-to the VM, the alias through `tasks/ssh_config.yml`, or one of eight writes, each under its exact condition in
-`WRITERS_WHEN` and delegated to the VM: just code's own directory, made first and 0755 where new; the editor
-plan's directories, the helpers it names and its files, each written under `{{ code_ws_dir }}/` or
-`{{ code_helpers_dir }}/`; the notes and theirs; and the sessions' directory and their copies. A `copy` is to
-`content`, or to `src: "{{ code_helper }}"` over `code_shared_helpers + code_helpers`, which together name each
-file of `playbooks/files/` once, and only a helper the editor's plan names, so nothing else of this machine's is
-ever sent. The one command whose `argv` is not a literal list is the plan's launch, run here; the plan's refusal
-comes before the first write; and a `shell`, a writer in a `block` or a `connection` fails the test by name.
-The helpers are run against stand-ins with nothing else on PATH, never in a login shell there, which would put
-this machine's own `code` and `tailscale` back. `--project .agent-warehouse`, which names the files' own directory, is refused. Cloud-init placed the key, so a VM that was provisioned but never configured still
-opens once it has a workspace, and its terminal says to run `just deploy --only configure`.
-
-**The session notes.** In VS Code, with `editor_session_notes` (the default, with the terminal), a page about the
-VM opens beside the Claude terminal every time the window opens - from `just code`, *Open Recent*, a
-restart that restores the window, or a reload - as a rendered preview, with its sign-in status read from
-the VM at that moment. VS Code has no workspace setting that opens a file, and a file named in the
-`code --remote` call opens only from `just code` and stops the window restoring its editors, so the trigger
-is a second `folderOpen` task in the workspace file, `Session notes`, run beside the Claude task on the
-same terms (a trusted window, automatic tasks allowed); VS Code's one-time automatic-tasks question lists
-both. Not the Claude task's `dependsOn`, which was the first design: VS Code looks a dependency of a
-workspace-file task up, misses it, and asks every task provider instead - npm, gulp (which runs `gulp`),
-grunt, jake - which held Claude back about 7.5 s on a projects directory of 22 repositories, measured
-live. Side by side, the notes open a moment after the Claude terminal and usually take the keyboard
-focus from it. The helper's bash (`session-notes.sh`) is in charge whatever its Python part
-(`session_notes.py`, beside it) does: Python runs in the background, bash waits for it 5 s at most, runs `code -r <notes>` in the foreground
-through the remote CLI VS Code Server puts on every task's `PATH`, and ends `exit 0`, so the notes always
-open and VS Code never prints the command line; it never `exec`s into Python, which would leave the notes to
-Python's fate. Python reads `claude auth status`, the Remote Control unit, gh's login and `tailscale status
---json` at once, 2 s each, and rewrites only the section between `<!-- agent-warehouse:live -->` and
-its closing marker, atomically, 0600, in a regular file that has them; every value is cleaned as
-`plain_text` cleans, no command it runs prints a token, and the Tailscale row carries the `ssh` command
-over the MagicDNS name, which only the VM knows. Its time is in this machine's zone, which is the user's
-where the VM's clock keeps `common_timezone` (UTC): `code_timezone` is `TZ`, then the zone `/etc/localtime`
-links into a zoneinfo directory for (macOS, most Linux), then `/etc/timezone` (Debian, where
-`/etc/localtime` may be a copy), a zone's name only, else UTC, read with `realpath` and lookups since the
-play runs nothing here but `which` and `code`; the helper gets it as an argument and says UTC for a zone
-the VM's tzdata lacks. The Claude task gets four more arguments - the
-helper, the notes' path, the unit, the zone - and after a sign-in that succeeded in its terminal starts the helper
-once more, `refresh-only`, in the background (reached by `shift 8`). In Zed the notes are written without that
-refresh, and Zed reopens their tab with the window once they have been opened ([Zed](../guides/zed.md#session-notes)).
-
-`just code` writes the rest from `playbooks/templates/vm_session.md.j2` into
-`<workspaces>/session/<vm>-session.md` (0600; `session/` 0700): the VM's facts from the cluster listing,
-its addresses and alias, the commands with its name, and what the project writes on this machine outside the
-checkout, from `playbooks/vars/controller_writes.yml` (code.yml's `vars_files`), the list the security model
-renders too ([On the controller](security-model.md#on-the-controller)): a place a setting moves is said under the
-home as `~`, never the home's own path, since the notes are the VM's to read - nothing of one window's, since every
-window of the VM opens the one file, and no time. What they say of the editor is the last run's: its name, and `just code`
-lines that carry `--editor <editor>` where the run's editor is `--editor`'s and not the setting's, since a bare one
-opens the setting's editor (`code_editor_flag`, which the alias line, the report, the failures and a fleet's lines
-take too). So an unchanged VM opened in the same editor gives an unchanged file, and with windows of both
-editors open, the earlier one shows the later run's lines. It `slurp`s the notes first and carries their live section over. `workbench.editorAssociations` in the workspace's
-settings opens them as a preview; the key holds a `/`, so VS Code matches it against the file's scheme
-and path.
-
-The notes' directory is a **second workspace folder only where the window's own folder contains it** -
-the whole projects directory's window under the default `editor_files_dir`. VS Code computes trust
-over every folder and the saved workspace file, each `isEqualOrParent` of a URI the user trusted, and
-trusting stores exactly those URIs (`workspaceTrust.ts`): a folder added to a workspace trusted before
-is untrusted, and the window drops to Restricted Mode without its Claude terminal. A one-project window,
-and every window under a `editor_files_dir` outside the projects directory, keep their one folder;
-they open the notes from outside it, which VS Code asks about once per workspace
-(`requestOpenFilesTrust`, remembered on *Open*) unless a trusted folder covers them - the projects
-directory, trusted in its own window - and `just code`'s message says so.
-
-**The repository sync.** With `repo_sync` (the default) and `--project`, a run started from a checkout of the
-project's repository reads it, against the VM's checkout of the same repository, and says what a sync would carry:
-every local branch and tag, the branch checked out here and its changes not committed - read against HEAD, all or
-none, arriving unstaged - and with `repo_sync_ignored` the files git ignores - each by the rule of [§7.18](custom-code.md#718-libclaude_vmrepo_syncpy-and-git_sync_info--the-repository-sync).
-The branches and tags go by `git send-pack` into the VM checkout's own refs of the sync's, and `git_sync_apply` on the
-VM creates and moves its branches, and switches its checkout to the branch here, where nothing of the VM's own is in
-the way (`tasks/repo_write.yml`, after the session handoff's writes). Where just was started is the justfile's `STARTED_IN`, the folder it was started in unless the
-command line names another, handed to the playbook as `vm_repo_from` - with `vm_repo_elsewhere`, whether it is another
-repository than this checkout - only with `--project`, or `just code`'s `--session`, whose checkout is the project,
-only from a folder in a repository, and never one whose path opens a template (`{{`, `{%`, `{#`), since Ansible
-renders an extra var's text as one: the justfile refuses it. `code.yml` never looks
-for a source itself, so without `vm_repo_from` there is none, and no test reads the developer's checkout. The two
-checkouts must name the same repository by their git origins, never by their folders' names: here any origin names
-one, on the VM only a GitHub one, as the session copy matches. Where they do not and just was started in another
-repository, one line says so; from this checkout, with another project's name, as every run is, nothing is said.
-`tasks/repo_read.yml` reads in three parts, each only where the one before allows, so a run that will not sync costs
-two cheap reads: the match (`git_sync_info` at both ends, asked little, the VM's end also the ignored files its
-manifest says the last sync carried there, of which the selection says only which are gone here), the selection
-(here, asked everything), and
-the estimate (here again: the bytes the branches hold beyond the commits the VM has, `git rev-list --objects
---disk-usage`). `repo_sync_max_size` that is no size is refused before anything is read. Nothing the VM reports
-becomes an argument or input of a command here but its commits, each held to a full hex ID and looked up here
-first, and only left out of the estimate. The writes: just code's own directory gets `repo-sync/<project>/`, 0700, for
-the sync's manifest; `git send-pack --force --stdin` sends this machine's refs alone, over the alias to the checkout's
-path held to one plain form, `git-receive-pack` by its path there, never failing the step - a branch a shallow clone
-refuses is that branch alone, whatever the exit code, and changed is read from the ref lines it printed; rsync brings
-the changes' files and the ignored ones into the mirror in that directory, `tree/`, never into the checkout, each
-line of its list `./<path>`; then the apply, given each file's size and time to hold the copy to, and one report,
-which says a failed rsync with its last words, and whose NEXT STEPS record names a branch or a checkout left because
-the VM has work of its own there, by the apply's `reason`. `code_writes_its_directory` counts the sync; a directory of just code's that
-the refusal before the reads did not look at is one more reason not to sync, said as the one line.
-
-With `--session`, the match runs earlier, inside `tasks/session_read.yml` (`tasks/repo_match.yml`, after the session's
-checkout on the VM is found), since it decides one of `--session`'s refusals: where the sync carries the session's
-repository - from the session's own checkout here, on its branch, with a directory of just code's to keep it in
-(`code_repo_carries_session`) - the work need not be
-committed and pushed, `--session`'s own fetch and fast-forward are skipped (`code_session_moves`), the sync's apply is
-the one thing that moves the checkout, and `tasks/repo_write.yml` checks afterwards that it is on the session's branch
-at its commit. Otherwise `--session` keeps its branch and the tree, and the sync carries the rest.
-
-**The session handoff.** With `claude_sessions_sync` (the default) every run copies this machine's
-Claude Code sessions of the last 30 days - Claude Code's own `cleanupPeriodDays` by default, by their file
-time, so Claude Desktop's, which Claude Code keeps here at any age, come over within it like the rest - to
-the VM, those of the repositories it has checked out; `--session <id>` (`vm_session`) copies that one whatever its age, the
-sync on or off, and has the Claude terminal resume it. It rests on how Claude Code 2.1.308 resumes:
-by the folder a transcript is filed in under `~/.claude/projects/`, never by the directory recorded
-inside it, `--continue` taking the newest file of the current folder only, and the `/resume` picker
-listing other folders' sessions under Ctrl+A - never those started with `claude -p` or the Agent SDK, or
-whose first prompt was `/loop`, which resume by ID alone. `claude --resume <id>` looks in the current directory's
-folder and its worktrees' first, then in every other folder, and resolves an ID only one of those holds
-(since 2.1.223): moving the transcript into any folder of the other machine is the way across machines
-Claude Code's own Agent SDK documents. The rules:
-
-- **Read-only on this machine.** `claude_sessions_info` (`playbooks/library/`) lists the transcripts
-  in `code_session_source_dir` (`CLAUDE_CONFIG_DIR` or `~/.claude`) and returns what each says about
-  itself - its first `cwd`, the newest `version`, the last `gitBranch`, whether it has a message, and
-  from `sessions/` whether a live `claude` has it open: at a pid whose command line, from `/proc` or `ps`,
-  is still claude's, since an entry a claude left behind can name a pid another program took since -
-  never what was said; `git_checkouts_info` runs `git --no-optional-locks`, which takes no index lock,
-  for each first directory and the checkout of a `.claude/worktrees/<name>` one, taking each path and
-  branch as written (`expand_user_and_vars=False`, no `path`-typed option, which expand `~` and `$VAR`),
-  its status with `--untracked-files=normal --ignore-submodules=none` whatever the checkout's config
-  hides, and each origin without what precedes the host, where a token can sit. Nothing here is written, so the
-  handoff adds nothing to what the controller writes ([On the controller](security-model.md#on-the-controller)).
-- **Selection by origin, decided against the VM.** `git_checkouts_info` reads the origin of every
-  checkout in the VM's projects directory, as configured - never rewritten by a `url.<base>.insteadOf`,
-  which names where git connects, not the repository - and `claude_sessions_plan`
-  (`lib/claude_vm/sessions.py`) matches `owner/repo`, without regard to case, against each session's:
-  never a folder's name, which renamed clones, subfolders and other owners' repositories of the same
-  name get wrong, and never the GitHub listing, which differs from what is cloned (a private repository
-  with gh signed out, one created since). On the VM only a GitHub origin names a repository
-  (`github_repository`: https, ssh, scp-like, `ssh.github.com:443`), as just deploy clones them, so a
-  checkout with a local path or another host's URL there claims nothing of this machine's; here any form
-  does (`git_repository`), since a clone may reach GitHub through an SSH alias of the user's own. A gone directory falls back to its worktree's checkout, then to
-  `githubRepoPaths` in Claude Code's `.claude.json`. `sessions/*.json` lists only running processes,
-  so it serves the open-session check and nothing else. Of two checkouts of one repository the one
-  named after it is taken, else neither.
-- **Filed under this machine's folder names.** A copy keeps its folder (`-Users-you-repo`), so
-  `--continue` in a checkout never picks it up and the window's default terminal stays the VM's own
-  conversation. A session written by a Claude Code newer than the VM's (`claude --version` there,
-  from the native installer's path or npm's, never `PATH`) is left here and named. So is a session in
-  two folders here (`twice`), which `claude --resume <id>` would resume from neither once both were on
-  the VM, and one a `claude` on the VM has open (its `sessions/` registry there, `registered`),
-  whose copy is never replaced under the claude holding it.
-- **Bounded, and said before it is sent.** One copy sends at most `claude_sessions_sync_max_size` (256M)
-  of transcripts, their tool results and, with `claude_sessions_sync_subagents` (on by default), their
-  subagents' transcripts - of what the VM's mirror lacks of each, which is what rsync sends: a session copied
-  before counts what it grew by since, read from the mirror on the VM (`mirror`, `mirrored`), and a transcript
-  shorter here than there, written anew, counts whole. The VM reports its mirror, and the VM runs an agent: each
-  part of what it reports - transcript, tool results, subagents - counts for no more than that part holds here, a
-  file for no more than it holds on disk, and a value that is no count for nothing, so a mirror made to look large
-  can make a session already copied there count less, never another session go. A session left out for now - a
-  newer Claude Code, a `claude` there holding it, the bound itself - keeps its copy in the mirror (`mirror`, the
-  module's `keep`), so its next copy counts what it gained, never the whole of it again. Sizes `claude_sessions_info` reads at both ends without
-  following a link: `--session`'s own first, then the newest, each kept while it fits in what is left, the rest left
-  here and counted in the run's line (`over`). A bound that is no size is refused before anything is
-  read; 0 is none. rsync shows nothing while it sends, and a first copy over a slow link took minutes
-  live, so the run says how many and how much just before it starts.
-- **Four edits, nothing else** (`claude_sessions_copy`): the memory folder in each `prompt_snapshot`
-  attachment becomes `<VM ~/.claude>/projects/<checkout's folder>/memory/` - read from the entry's
-  "persistent file-based memory at" path, never computed, because `--system-prompt-snapshot` is on by
-  default and resume sends the recorded prompt until the conversation is compacted; a copy whose
-  prompt still names its own memory folder here after that, in a form the edit does not know, is not
-  written; another project's memory folder, which a prompt can quote, stays as text. The session's own
-  `tool-results/` folder of this machine's, under any project folder (a session continued after `/cd`
-  names the old one), becomes the copy's on the VM, in user entries only - the tool results that say
-  where a large output was saved, and `toolUseResult` - so that a resumed session can read them; an
-  assistant's entries, which can carry signed thinking, are never changed. When the last
-  `worktree-state` entry binds a worktree, a cleared one is appended: Claude Code clears a binding to a
-  worktree that is gone by itself, which is the VM's usual case, but refuses to resume one whose path is
-  there and is not that worktree - the `configure` scenario's, where both "machines" hold the path. A
-  `relocated` entry naming the checkout comes last, so
-  that the picker opens it there and names the `cd` from anywhere else; `claude --resume <id>` itself
-  is not guarded by it. Every other line is copied byte for byte, the last incomplete one left out -
-  among them the records Claude Code keeps since 2.1.300 of each request it sent
-  (`api-request-shape`, `api-request-blob`), which still name this machine's memory folder: a resume
-  sends the recorded prompt, never them, as the `configure` scenario holds against the real `claude`.
-  A subagent's transcript, copied with its session, gets the first two edits and neither appended entry,
-  which are its session's; its other files go as they are. Claude Code resumes a subagent of a resumed
-  session by its ID from `<id>/subagents/agent-<agent id>.jsonl`, which is why they come along.
-- **Replace only what the last run wrote.** The manifest in `<workspaces>/claude-sessions/` holds the
-  digest of each copy written, and of each subagent file written with it (its `subagents` record), each
-  replaced under the same rule: a subagent continued on the VM is left. A copy that still matches is replaced; one that differs was continued
-  on the VM, or was never this project's, and is left alone and named - as continued when nothing new
-  came from here, as changed on both otherwise. The appended entries rule a byte-prefix check out. A
-  copy that is gone while its ID is in another folder of the VM's moved there - `/cd` in a resumed
-  session moves its transcript into the new directory's folder - and counts as continued the same way:
-  written again, the ID would be in two folders, and `claude --resume <id>` from a third finds neither.
-  Unless the copy in that other folder is this project's own, still as written: then the session moved
-  here (`/cd` on this machine), and it is written in its new folder and the old copy removed, which
-  otherwise reads as changed on both forever. The manifest is written after each copy, so a run that
-  stops part way still records what it wrote; one copy written and not recorded would read as continued
-  on the VM once the session grew here.
-- **Kept from Claude Code's sweep.** A copy keeps this machine's file time while that is within 14
-  days, and is otherwise given the time it is written, renewed once that is 14 days old: Claude Code
-  deletes a transcript 30 days after its file time, which would take a `--session` copy of an older session
-  before it was resumed, and a session copied at 29 days the next day. Each of its tool results is given
-  the transcript's time: the sweep deletes `tool-results/` by the files' own age too, and rsync brings
-  this machine's, so they would go first. They are compared by size and digest, so a time set there
-  never reads as a change - or, while what a file was made from is what the manifest's `made_from` record holds, as
-  for the copy itself, not read at all, nor a subagent's transcript edited again.
-- **Auto memory beside them** (`tasks/claude_config_read.yml`, `tasks/claude_config_write.yml`,
-  [§7.6](custom-code.md#76-libclaude_vmsessionspy-and-claude_configpy-and-the-session-modules--the-session-handoff)). The
-  memory folder here of each repository the VM has a checkout of goes into that checkout's memory folder there - the
-  one the copies' recorded prompt is pointed at - whether or not the sessions go (`claude_memory_sync`), by the same
-  rule under a manifest of its own in `<workspaces>/claude-config/`, through a second rsync, from this machine's
-  Claude Code directory into a mirror beside it. Neither that directory nor just code's is made by a run with nothing
-  to carry (`code_config_writes`), nor one where the VM put a link, there or at its mirror, or a file
-  (`code_config_dir_ok`, read by a `stat` that follows no link first; the session copy's directory and mirror
-  likewise, `code_session_dir_ok`): a link there would take rsync's files, and the mirror's prune, wherever it points. Which folder here is a repository's is
-  decided by git: the origin and top level of each checkout `githubRepoPaths` names for the VM's repositories, and of
-  each copied session's first directory; two such folders that hold notes are both left, and so is a folder Claude
-  Code names two checkouts here by (`my.app` and `my-app`). One generated note, `carried-by-aw-code.md`,
-  indexed by a line appended to `MEMORY.md` as it is copied, says where this machine's checkout and memory folder
-  are on the VM.
-- **Instructions and settings beside them**, by the same writer and rule: `CLAUDE.md` and `rules/`
-  (`claude_instructions_sync`), unless `claude_code_global_instructions` makes `CLAUDE.md` the role's, and the
-  settings of an allowlist (`claude_settings_sync`), each key, or each part of `permissions` and `autoMode`, an item
-  of its own in the VM's `settings.json`, recorded in the same manifest. Never a key the `claude_code` role writes,
-  since it merges over the file at every configure, and never one of tier 0 - `env` above all, where an
-  `ANTHROPIC_API_KEY` would outrank the claude.ai login and end Remote Control; a program's setting only where
-  `claude_settings_sync_keys` names it, and that list refused, before anything is read, a setting never carried.
-  Their values travel as the writer's arguments, under `no_log`, never as a file, and of this machine's other settings
-  not even their names. A setting the list no longer names is no item of the run, so the writer removes it from the
-  VM while still as carried, unless the role writes its key now; a file here that cannot be read makes no item at
-  all, so nothing there is removed for seeming gone. The file is written as the role writes
-  it (`to_nice_json(indent=2)`: sorted, ASCII), so the next configure finds it unchanged.
-- **Plugins beside them**, by the VM's own Claude Code at the installers' paths, never `PATH`
-  (`claude_plugins_sync`): the user-scope plugins enabled here, from `installed_plugins.json`, `enabledPlugins` and
-  `known_marketplaces.json`, against what `claude plugin list --json` and `marketplace list --json` say there -
-  asked only after every refusal, since a `claude` may keep a record of its own start - then
-  `marketplace add` and `install --scope user` for what is missing, never `-y` or `--accept-command`, each under
-  `/usr/bin/timeout` (300 s): a task's own `timeout` would fail the run past `failed_when`. An install that fails, a
-  command to accept or a stall among the causes, fails nothing and is named with its line; nothing is uninstalled.
-- **Prompt history beside them** (`claude_history_sync`, and only with the session copy): the lines of
-  `history.jsonl` of the sessions planned, read here under `no_log` and at most 8 MB, of which only those the copy
-  wrote or found as it would be go (`code_config_history_copied`), their `project` set to the VM checkout as the
-  `relocated` entry sets a copy's, appended in time order where the VM's file lacks a line of that session and time -
-  whole lines with `O_APPEND`, after a newline where a `claude` left its last line unfinished, so a `claude`
-  appending there at the same time interleaves whole lines. `history.jsonl` is not swept, and a pasted prompt is the copied transcript's own text.
-- **Skills, agents and commands beside them** (`claude_extensions_sync`): every plain file of `skills/` but the
-  account's `skills/synced/`, `agents/`, `commands/`, `output-styles/`, `workflows/`, `themes/` and
-  `keybindings.json`, by the same writer and rule, carried whole or not at all past 2000 files or 64 MB, a file that
-  can run here (a skill's script) able to run there. The writer refuses `skills/synced/` under its scope whatever it
-  is handed.
-- **Never taken for gone, what this machine could not read.** A link where a carried file or folder would be - a
-  `CLAUDE.md` kept with dotfiles, a skill installed as a link - and a file or folder `claude_config_info` may not
-  read is no file gone here: it is not carried, named in the run's line, and nothing at or below it on the VM is
-  removed (`held`). Where the Claude Code directory here is not there at all (another `CLAUDE_CONFIG_DIR`), no part
-  is read and nothing is removed.
-- **Back before a destroy.** The sync only ever goes to the VM. What a VM holds of its own - sessions
-  begun there, copies continued there, auto memory - `just destroy` saves here first ([§4.5](#playbooksdestroyyml--confirm-release-delete)).
-- **The transport.** `rsync -az --files-from=-` over the alias, as the editor reaches the VM, with
-  `BatchMode`, into a mirror in that directory (0700; macOS's `openrsync` has no `--chmod`), which
-  later runs only add to; to a local path where Ansible reaches the VM locally, as in the `provision`
-  scenario. Its 23 and 24 - a file it could not read, one that vanished - are not failures: the rest
-  went, and the copy names a session that did not arrive. Any other failure, rsync missing on either
-  machine among them, fails `--session` alone; the sync says it and the window opens with the copies there
-  are. Subagent transcripts never go: resume sends the same history without them. Sessions that
-  leave the window leave the mirror; their copies stay, for Claude Code's own clean-up on the VM.
-- **No transcript content in output or logs.** Both modules that read transcripts are `no_log`, and
-  the messages carry IDs, folders, branches and counts only.
-
-With `--session`, `session_read.yml` refuses, before anything is written: a session not found or in two
-folders, without a message, open here or on the VM; a directory here that is gone, not a checkout, or
-holds uncommitted or untracked changes; a branch that is detached, gone, untracked, tracking another
-remote than `origin`, or not where `origin`'s is; no VM checkout of the repository (`--project` must name
-it when given); a VM checkout with changes, on a detached `HEAD` that no branch, remote-tracking branch
-or tag holds (a switch away would leave its commits to garbage collection, and `--quiet` would not say
-so), with a `claude` of the VM user working in it (from `/proc`), or in a folder whose name `--project` would
-refuse (the VM names it, and it becomes the window's folder). `session_write.yml` then copies,
-refuses a session changed on both machines since the last copy - naming the folder its copy is in -
-fetches `+refs/heads/<upstream>` - a refspec, never an option - refuses a move that would replace a path
-git does not track there (`git_checkouts_info`'s `target`: an ignored file the commit adds, which `git
-status` does not show and git overwrites without asking, or a file where the commit has a folder), and
-brings the checkout to the commit by fast-forward only: `merge-base --is-ancestor` first, so a VM branch with commits of its own
-is never switched to or moved, then `switch` and `merge --ff-only`, or `switch --create` at the
-commit and `--set-upstream-to`, and asserts `HEAD` is that commit. The terminal never forks: a fork
-carries the recorded prompt too, and the window's task runs again on every reload, which would fork
-afresh from the copy each time. `tests/unit/test_session_handoff.py` holds the filter and the modules,
-`tests/unit/test_code_session.py` runs the tasks between two real checkouts with a marker string in
-the transcripts that must reach no output, and the `configure` scenario resumes a copy with the real
-`claude` before its stand-in replaces it, then a copy continued there, saved as `just destroy` saves one,
-by its path.
-
-### `playbooks/tailscale_login.yml`
-
-`github_login.yml`'s shape without its follow-on play, since nothing follows a Tailscale sign-in: the
-reach play (every VM at once, `ignore_unreachable`, an unreachable one recorded as failed); the sign-in
-play, `serial: 1` when names are given or under deploy and the fleet at once for a bare report, its
-`block` including the role's `login` entry point with the condition on the include task and a `rescue`
-that re-raises `pause`'s abort and records the failure; and a last play failing those VMs, which deploy
-skips. The three sign-in playbooks share what they do with a VM not signed in: `tasks/sign_in_failed.yml`
-remembers, says and records one the reach play could not reach or the rescue caught, in the sign-in's own
-fact (`claude_vm_tailscale_login_failure` here) and under its own stat, both named from the sign-in's word,
-and `tasks/sign_in_held.yml` says GitHub's or Tailscale's sign-in held back - only their plays are each
-playbook's. The role decides everything ([§5.8](roles.md#58-tailscale--join-the-vm-to-a-tailnet)): a VM
-with Tailscale off, not installed, or installed by hand gets one line and nothing else, a VM signed in already is reported, and only one this role installed that
-is waiting in `NeedsLogin` is asked (under deploy) and signed in by the web login.
-
-### `playbooks/login.yml`
-
-`just login` without `--only`: discovery once, then `claude_login.yml`, `github_login.yml` and
-`tailscale_login.yml` imported as they are, with discovery off - so it is their sum and cannot drift from
-them. As under deploy, a VM goes on to its next sign-in after one that failed, or after the work it leads
-to failing (Remote Control's start): each playbook's last play leaves what failed
-(`claude_vm_login_raised_later`), and `login.yml`'s own last play fails each such VM once all three have
-had their turn, with every message. GitHub's and Tailscale's are imported with
-`claude_vm_login_after_claude`, as deploy imports them ([§4.7](#deployyml)), so their plays decide each VM by the rule
-deploy's do - `playbooks/vars/sign_in.yml`, their `vars_files`, with the other rules they share - but only
-where names were given (`claude_vm_login_named`): GitHub and Tailscale start by
-themselves for a VM whose Claude sign-in was answered, are asked about first with
-`github_login_auto_start` or `tailscale_login_auto_start` off - with no terminal to ask at, neither
-asked nor started ([§4.7](#deployyml)), since a scripted `just login` given `claude_code_login_code` would otherwise
-start a flow nobody watches - and are left for one whose Claude sign-in nobody answered, which each says,
-with the command that starts it. Without names every step reports,
-nothing starts, and nothing is said of a sign-in left. `claude_vm_login_in_deploy` is
-not set, so GitHub's follow-on play runs the whole `github_projects` role for each VM named, as
-`just login --only github` does, since no configuration ran just before it. `--only claude`, `github` or
-`tailscale` runs that playbook alone.
 
 ### `playbooks/init_settings.yml`
 
@@ -2260,8 +1587,8 @@ hard limits, its state kept on localhost as `claude_vm_route`:
 
 - **The login**: the hop's shared connection made sure of, its errors read - the key not held or changed, the login
   refused, the host's sshd not reached. Made at a run's start where the route is the host and what every host is given
-  holds no jump: `deploy.yml`'s first play, `provision.yml`'s, `discover.yml`'s first task, `code.yml` before it
-  settles where the VM is reached, and `destroy.yml` before it starts a stopped VM, only while it reaches one. Otherwise
+  holds no jump: `deploy.yml`'s first play, `provision.yml`'s, `discover.yml`'s first task (the code and destroy plays did
+  too, until K24 deleted them). Otherwise
   put off to the first publisher that has a VM going through the hop, and never made where every VM brings its own
   jump.
 - **One forward** of its own, to the first such VM by name, at its port as its connection resolves it, between the

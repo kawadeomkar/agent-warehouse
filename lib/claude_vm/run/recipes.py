@@ -326,8 +326,6 @@ RECIPES = {
             Stage("engine"),
             Stage("short"),
             Stage("role"),
-            Stage("integration"),
-            Stage("provision"),
             Stage("system"),
             Stage("molecule"),
         ],

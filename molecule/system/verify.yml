@@ -95,7 +95,7 @@
 
 # Last, since it leaves the container a machine of no one: an image's system layer built on it and the generalise play
 # run, through image_build.py (lib/claude_vm/guest/image.py), once a login of each kind the scrub deletes is there. A gh
-# login is not among them: the scrub refuses an image that holds one, as molecule/image/side_effect.yml holds.
+# login is not among them: the scrub refuses an image that holds one, as the image scenario held (K24 deleted it).
 - name: Put on the container what a machine of one person's holds
   hosts: all
   become: true

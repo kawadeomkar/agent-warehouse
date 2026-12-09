@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from harness import REPO, _failures, _fake_pve, _pve_requests, _pve_vars, _pve_vm, _results, _run
+from harness import REPO, _failures, _fake_pve, _pve_vars, _pve_vm, _results, _run
 from test_route import STAND_IN
 
 from claude_vm import route
@@ -287,20 +287,9 @@ def test_ansible_keeps_the_vm_s_own_controlpath_beside_the_hop(routed):
 def test_the_later_plays_make_sure_of_the_connection_and_fail_no_host(tmp_path):
     # The plays that reach the VMs at once after they are added, none serial: one local task first, where any host of
     # the play takes the hop, that fails no host - a hop that is gone shows as each VM not answering.
-    plays = {
-        "claude_login.yml": "Reach each VM before its sign-in",
-        "github_login.yml": "Reach each VM before its sign-in",
-        "tailscale_login.yml": "Reach each VM before its sign-in",
-        "destroy.yml": "Release each VM from what it signed in to",
-        "golden_build.yml": "Set up the golden template's build VM",
-    }
-    # And the two that follow a serial sign-in, which may have waited minutes on a person.
-    plays |= {
-        "claude_login.yml#2": "Start Remote Control on each VM signed in just now",
-        "github_login.yml#2": "Configure the repositories of each VM signed in",
-    }
-    for key, name in plays.items():
-        path = key.split("#")[0]
+    # The sign-in plays and destroy's were the others, until K24 deleted them.
+    plays = {"golden_build.yml": "Set up the golden template's build VM"}
+    for path, name in plays.items():
         play = next(p for p in yaml.safe_load((REPO / "playbooks" / path).read_text()) if p.get("name") == name)
         first = play["tasks"][0]
         assert first["name"] == "Make sure of the connection through the Proxmox host", path
@@ -322,11 +311,6 @@ def test_every_scenario_harness_and_the_vagrantfile_keep_the_route_direct(tmp_pa
     import test_status_hosts
     from harness import _pve_vars
 
-    provision = yaml.safe_load((REPO / "molecule" / "provision" / "group_vars" / "all" / "fake_api.yml").read_text())
-    assert provision["vm_ssh_route"] == "direct"
-    for scenario in ("configure", "image"):
-        local = yaml.safe_load((REPO / "molecule" / scenario / "host_vars" / "localhost.yml").read_text())
-        assert local["vm_ssh_route"] == "direct", scenario
     assert 'vm_ssh_route: "direct"' in (REPO / "Vagrantfile").read_text()
     # What each harness and checkout a test makes writes, read back.
     written = {"_pve_vars": _pve_vars(tmp_path / "pve", "http://127.0.0.1:1") / "fake_api.yml"}
@@ -361,32 +345,13 @@ def test_the_route_is_a_choice_of_three_never_inherited_and_never_an_agent_s_to_
         assert "# vm_ssh_jump: " in example.read_text(), example
 
 
-def test_destroy_checks_the_login_before_it_starts_a_stopped_vm(routed, tmp_path):
-    # A stopped VM is started for its release and save, which reach it over SSH: through a host that cannot be logged
-    # in to, nothing is started, and nothing deleted.
-    root, hop = routed
-    (hop / "mode").write_text("refused")
-    extra = {
-        "vm_name": "gamma",
-        "confirm_destroy": "yes",
-        "destroy_sessions_dir": str(tmp_path / "saved"),
-        "claude_vm_release_agent_delay": 0.2,
-    }
-    playbook = REPO / "playbooks" / "destroy.yml"
-    report = _run(root, playbook, {}, "-i", str(root / "proxmox.yml"), "-e", json.dumps(extra), timeout=180)
-    assert report["rc"] != 0
-    assert "ssh could not log in there" in json.dumps(_failures(report))
-    started = [r for r in _pve_requests(tmp_path) if str(r["path"]).endswith("/qemu/9022/status/start")]
-    assert started == []
-
-
 def test_every_hop_is_made_from_the_run_s_route_and_none_where_no_run_settled_one():
     # A run with no route settled - a play run on its own, the golden build's test - publishes as direct.
     made = {}
     for path in [REPO / "deploy.yml", *sorted((REPO / "playbooks").glob("*.yml"))]:
         for before in re.findall(r"\{\{(.{0,80}?)\|\s*vm_hop\(", path.read_text(), re.S):
             made.setdefault(path.name, []).append(" ".join(before.split()))
-    assert sorted(made) == ["code.yml", "destroy.yml", "discover.yml", "golden_build.yml", "provision.yml"]
+    assert sorted(made) == ["discover.yml", "golden_build.yml", "provision.yml"]
     assert all(set(each) == {"claude_vm_route | default({})"} for each in made.values()), made
     assert route.vm_hop({}, "192.0.2.70") == {"option": "", "name": "", "via": "", "jump": ""}
 
@@ -545,8 +510,8 @@ def test_a_hop_whose_connection_cannot_be_made_fails_the_login_in_words_and_no_l
     control = Path(tempfile.mkdtemp(prefix="aw-", dir="/tmp"))
     (control / "file").write_text("")
     settled = route.hop_settings(ssh="/bin/false", user="root", host=HOP_ADDRESS, control_dir=f"{control}/file/cp")
-    claude_login = yaml.safe_load((REPO / "playbooks" / "claude_login.yml").read_text())
-    held = next(p for p in claude_login if p.get("name") == "Reach each VM before its sign-in")["tasks"][0]
+    golden_build = yaml.safe_load((REPO / "playbooks" / "golden_build.yml").read_text())
+    held = next(p for p in golden_build if p.get("name") == "Set up the golden template's build VM")["tasks"][0]
     went_on = {"name": "Go on", "ansible.builtin.debug": {"msg": "went on"}}
     login = {
         "name": "Log in",
@@ -614,20 +579,6 @@ def test_the_route_s_task_files_run_the_action_and_nothing_that_writes():
             assert module in allowed, (path, task["name"], module)
 
 
-def test_a_vm_that_does_not_answer_its_sign_in_s_first_contact_through_the_host_says_where_to_look(routed):
-    # The real ssh, through the stand-in hop, whose forward closes at once: the VM does not answer. Its first contact
-    # says so, and where the host's view of it is.
-    root, _ = routed
-    playbook = REPO / "playbooks" / "claude_login.yml"
-    extra = {"vm_name": "alpha", "login_desktop": False}
-    report = _run(root, playbook, {}, "-i", str(root / "proxmox.yml"), "-e", json.dumps(extra), timeout=180)
-    said = json.dumps(report)
-    assert (
-        f"It did not answer through pve (root@{HOP_ADDRESS}): `just status alpha` says what the host reports for it."
-        in said
-    ), _failures(report)
-
-
 @pytest.mark.parametrize(
     ("env", "said"),
     [
@@ -643,13 +594,3 @@ def test_a_proxy_every_host_is_given_by_the_environment_is_refused_at_the_start(
     assert report["rc"] != 0
     assert said in json.dumps(_failures(report)), _failures(report)
     assert _calls(hop) == []
-
-
-def test_just_code_names_the_hop_s_key_lines_again_beside_a_sync_that_failed():
-    # rsync goes over the alias, whose jump reads the user's own ssh config for its key: where the alias step said the
-    # key may not be offered, the sync's failure says the lines again.
-    tasks = (REPO / "playbooks" / "tasks" / "ssh_config.yml").read_text()
-    assert "register: claude_ssh_hop_key_said" in tasks
-    code = (REPO / "playbooks" / "code.yml").read_text()
-    assert "claude_ssh_hop_key_said is defined and claude_ssh_hop_key_said is not skipped" in code
-    assert "~ code_sync_hop_key if code_sync_failed | bool else ''" in code

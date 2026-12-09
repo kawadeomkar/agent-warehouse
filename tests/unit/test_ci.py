@@ -66,7 +66,7 @@ def test_no_job_of_the_gate_can_fail_and_still_succeed():
         ({}, True),
         ({"dependency-review": "skipped"}, True),
         ({"molecule": "failure"}, False),
-        ({"playbooks": "cancelled"}, False),
+        ({"system": "cancelled"}, False),
         ({"lint": "skipped", "molecule": "failure"}, False),
     ],
 )
@@ -348,19 +348,24 @@ def test_every_scenario_runs_the_one_image_pinned_by_digest():
     assert IMAGE.fullmatch(image), image
 
 
-def test_every_molecule_scenario_the_justfile_orders_is_a_job_of_ci_s():
+def test_every_molecule_scenario_the_justfile_orders_is_a_job_of_ci_s_and_none_that_is_gone():
     # The justfile's molecule_order names every scenario (test_justfile.py holds that), and CI runs each: a role's in
-    # the molecule job's matrix, by --role, and the playbook scenarios in the playbooks job's, by the part of just test
-    # that runs each - the configure and image scenarios integration's, the new engine's system play its own.
+    # the molecule job's matrix, by --role, and the new engine's system play, the one scenario of molecule/, in the
+    # system job, by the part of just test that runs it. No job runs a scenario that is gone.
     order = re.search(r"^molecule_order := '([^']*)'$", (REPO / "justfile").read_text(), re.M)[1].split()
     roles = JOBS["molecule"]["strategy"]["matrix"]["role"]
     runs = [step["run"] for step in JOBS["molecule"]["steps"] if "run" in step]
     assert runs == ["just test --role ${{ matrix.role }}"]
-    parts = {"configure": "integration", "image": "integration", "provision": "provision", "system": "system"}
-    assert sorted(order) == sorted([*roles, *parts])
-    assert {entry["type"] for entry in JOBS["playbooks"]["strategy"]["matrix"]["include"]} == set(parts.values())
-    runs = [step["run"] for step in JOBS["playbooks"]["steps"] if "run" in step]
-    assert runs == ["just test ${{ matrix.type }}"]
+    assert sorted(order) == sorted([*roles, "system"])
+    assert [path.name for path in sorted(REPO.glob("molecule/*/molecule.yml"))] == ["molecule.yml"]
+    assert (REPO / "molecule" / "system" / "molecule.yml").is_file()
+    assert "strategy" not in JOBS["system"]
+    runs = [step["run"] for step in JOBS["system"]["steps"] if "run" in step]
+    assert runs == ["just test system"]
+    canary = [step["run"] for step in JOBS["canary"]["steps"] if "run" in step and "just test" in step["run"]]
+    assert canary == ["just test system"]
+    every = "\n".join(step.get("run", "") for job in JOBS.values() for step in job.get("steps", []))
+    assert not re.search(r"just test (integration|provision)\b|molecule/(configure|image|provision)\b", every)
 
 
 def test_the_debian_job_runs_the_vpn_and_editor_roles_on_debian_pinned_by_digest():
@@ -610,7 +615,7 @@ def test_every_scenario_waits_for_its_containers_to_boot_before_a_module_runs_th
     # boot is over: five scenarios lost their first module's payload on a busy CI round. So prepare comes straight
     # after create in every sequence the scenario has - Molecule's own, the converge and create ones too, and any it
     # sets - its own prepare.yml is the playbook prepare runs, and the first play of that, an import followed, is the
-    # wait. The image scenario's prepare.yml imports the configure scenario's, and so waits through it.
+    # wait.
     config = yaml.safe_load((scenario / "molecule.yml").read_text())
     sequences = {**DEFAULT_CONFIG["scenario"], **SHARED_MOLECULE.get("scenario", {}), **config.get("scenario", {})}
     for name, sequence in sequences.items():

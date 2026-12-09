@@ -256,58 +256,6 @@
     # sign-ins and the editor's window, rather than by configure's own.
     claude_vm_configure_in_deploy: true
 
-# The VMs configuration reached, as for configure: a VM left stopped or whose
-# configuration failed is not in the group. A sign-in that fails is said and
-# left for just login, rather than ending the run.
-- name: Sign Claude Code in on each VM, and start Remote Control
-  ansible.builtin.import_playbook: playbooks/claude_login.yml
-  vars:
-    claude_vm_discovery: false
-    claude_vm_login_interactive: true
-    claude_vm_login_in_deploy: true
-  when: deploy_sign_in | bool
-
-# VM by VM, since this flow waits up to fifteen minutes for a browser, and
-# after Claude's (claude_vm_login_after_claude): the sign-in play decides each
-# VM from what Claude's left there (playbooks/vars/sign_in.yml). With
-# github_login_auto_start, the default, it starts by itself for every VM but
-# one whose Claude sign-in was skipped, which nobody was there to answer. Off,
-# every VM but that one is asked first, as GitHub can then be left for later:
-# Enter signs in one whose Claude sign-in was answered, and "y" any other (a VM
-# already signed in to Claude, or on an API key). A run with no terminal gets
-# here with deploy_sign_in false: the justfile passes it, as nobody can approve
-# a page then. A token in the vault signed gh in during configuration already.
-- name: Sign gh in on each VM, and clone its private repositories
-  ansible.builtin.import_playbook: playbooks/github_login.yml
-  vars:
-    claude_vm_discovery: false
-    claude_vm_login_after_claude: true
-    claude_vm_login_in_deploy: true
-  when: deploy_sign_in | bool
-
-# VM by VM, after GitHub's: Tailscale's web login waits up to
-# tailscale_login_timeout for a browser, and starts by itself or is asked about
-# as GitHub's sign-in is, by tailscale_login_auto_start. Where an auth key
-# joined the VM during configuration, this only reports. Off where the vpn
-# setting is not tailscale (tailscale_wanted; a run without the inventory's
-# defaults follows tailscale_enabled, as the role does).
-- name: Sign each VM in to Tailscale
-  ansible.builtin.import_playbook: playbooks/tailscale_login.yml
-  vars:
-    claude_vm_discovery: false
-    claude_vm_login_after_claude: true
-    claude_vm_login_in_deploy: true
-  when: deploy_sign_in | bool and tailscale_wanted | default(tailscale_enabled | default(false)) | bool
-
-# just code, for the one VM this run was for: an alias that follows the VM,
-# then the editor's window. A fleet is not opened
-# window by window: code.yml ends at once with each VM's just code line.
-- name: Open the VM in the editor
-  ansible.builtin.import_playbook: playbooks/code.yml
-  vars:
-    code_in_deploy: true
-  when: deploy_code | bool
-
 # What a sign-in leads to - Remote Control's start, the private repositories'
 # clones - is not a sign-in: when it failed, the deploy is not done, and says
 # so here, at its end, after the editor's window has opened, with the command

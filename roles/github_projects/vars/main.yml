@@ -176,7 +176,7 @@ github_projects_login_answer: >-
 # is here for (github_projects_login_interactive: just deploy, for a VM whose
 # Claude code was entered), Enter or "y" goes and anything else - "n" - stays;
 # asked about any other, only "y" goes. Since nothing is Enter, the question is
-# put only where someone can answer it: playbooks/github_login.yml sets
+# put only where someone can answer it: the GitHub sign-in play (gone with K24) sets
 # neither switch for such a VM in a run with no terminal
 # (claude_vm_login_unasked). Not asked, the switch alone decides.
 github_projects_login_go: >-

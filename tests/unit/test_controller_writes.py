@@ -1,11 +1,11 @@
 """What the project writes on this machine outside the checkout is one list: playbooks/vars/controller_writes.yml.
 
-Every VM's session notes show it (code.yml loads it, vm_session.md.j2 renders it) and the security model's page
-renders it (tools/docs.py), so the list is what the user is told. These tests hold it to the code. Each row's write
-is found where it is made, by the pattern MADE_BY gives it, and every file that makes one must be a source of that row:
-a new place that writes known_hosts, the managed SSH config or its Include line, the checkout's data folder, VS Code's
-extension, an editor's window or a saved session, without its row naming it, fails here. CLAUDE.md's invariant names
-every row.
+Every VM's session notes show it (vm_session.md.j2 renders it, as the code play, which K24 deleted, loaded it) and the
+security model's page renders it (tools/docs.py), so the list is what the user is told. These tests hold it to the code.
+Each row's write is found where it is made, by the pattern MADE_BY gives it, and every file that makes one must be a
+source of that row: a new place that writes known_hosts, the managed SSH config or its Include line, the checkout's data
+folder, VS Code's extension, an editor's window or a saved session, without its row naming it, fails here. CLAUDE.md's
+invariant names every row.
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ def test_every_row_says_where_what_who_when_and_what_takes_it_out():
     assert [row["id"] for row in WRITES] == list(MADE_BY)
     for row in WRITES:
         assert set(row) - {"setting", "editor"} == set(FIELDS), row["id"]
-        assert all(row[field] for field in FIELDS), row["id"]
+        assert all(row[field] for field in FIELDS if not (field == "sources" and row["id"] in GONE)), row["id"]
         assert not re.search(r"/(?:Users|home)/", str(row)), "a path is said as ~/..., never a home's own"
     assert DATA["code_controller_also"]
 
@@ -70,6 +70,9 @@ def test_every_row_says_where_what_who_when_and_what_takes_it_out():
 # server (lib/claude_vm/engine/mcp.py). Each is made nowhere in today's code but the new engine, and its row keeps the
 # 2.x sources, since today's files may not name the new engine (test_aw_layout.py) and K26 deletes the list.
 MOVED = {"mcp": "lib/claude_vm/engine/mcp.py"}
+# The rows whose 2.x maker K24 deleted (tasks/vscode_check.yml, tasks/editor_open.yml, tasks/session_save.yml and the
+# fetch module): made nowhere in today's code, they name no source, and the new engine's own list holds them.
+GONE = {"vscode_extension", "editor_records", "sessions_dir"}
 
 
 def test_every_place_that_makes_a_row_s_write_is_one_of_its_sources():
@@ -85,6 +88,7 @@ def test_every_place_that_makes_a_row_s_write_is_one_of_its_sources():
             assert made == set() and engine == {MOVED[row["id"]]}, (row["id"], made, engine)
             continue
         assert made == set(row["sources"]), (row["id"], "name each place in its row's sources, or the row is stale")
+        assert (row["sources"] == []) == (row["id"] in GONE), row["id"]
 
 
 def test_every_row_s_setting_is_a_setting():
@@ -99,8 +103,6 @@ def test_the_invariant_names_every_row():
 
 
 def test_the_notes_and_the_security_model_read_the_list():
-    code = (REPO / "playbooks" / "code.yml").read_text()
-    assert "    - vars/controller_writes.yml\n" in code.split("  vars_files:\n", 1)[1].split("  vars:\n", 1)[0]
     template = (REPO / "playbooks" / "templates" / "vm_session.md.j2").read_text()
     assert "{% for w in code_controller_writes if " in template
     # The page is made from the new engine's one list since the flip (K14), which the notes' list is not: the page is

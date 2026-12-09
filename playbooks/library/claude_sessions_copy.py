@@ -200,7 +200,7 @@ MEMORY_AT = re.compile(r"persistent file-based memory at `([^`\n]+)`")
 FRESH = 14 * 86400
 # The edits' version, part of what a copy is recorded as made from: raised whenever edit_transcript, or anything it
 # calls, writes a copy otherwise, so that a copy an earlier version wrote is edited again rather than skipped as
-# unchanged. tests/unit/test_session_handoff.py holds it to the edits' source.
+# unchanged. tests/unit/test_aw_handoff.py holds it to the edits' source.
 EDITS = 2
 
 

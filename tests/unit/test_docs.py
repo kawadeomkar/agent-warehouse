@@ -952,8 +952,8 @@ def _file_map_entries(text: str) -> dict[str, str]:
 
 def test_the_file_map_names_every_file_of_the_folders_it_lists():
     """The file map is a tree in a fence, written by hand, which no other check reads: a file added beside the ones it
-    names went unsaid there (playbooks/tasks/vm_stop.yml, until a review found it). Every file directly in a folder it
-    lists file by file is named in that folder's entries - by its name, or a Python module by its module's name, as
+    names went unsaid there (a task file of playbooks/tasks/, until a review found it). Every file directly in a folder
+    it lists file by file is named in that folder's entries - by its name, or a Python module by its module's name, as
     the map names the modules of playbooks/library/ - and never only somewhere else on the page (review 411: model.py
     dropped from vpn/'s entry passed, named under editors/)."""
     entries = _file_map_entries((DOCS / "architecture" / "file-map.md").read_text())

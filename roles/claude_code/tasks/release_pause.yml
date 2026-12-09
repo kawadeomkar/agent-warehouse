@@ -1,5 +1,5 @@
 ---
-# Entry point for playbooks/destroy.yml, before it saves what of the VM's
+# Entry point for the destroy play (gone with K24), before it saves what of the VM's
 # Claude Code sessions is only there: Remote Control writes the transcript of
 # the session it serves as it works, so it stops first and the save has that
 # session's last line. The path unit first, since it starts the service.

@@ -59,7 +59,6 @@ from harness import (
     GUARDED_TOOLS,
     JUST,
     TAILSCALE_CALLS,
-    _deploy_import,
     _env,
     _every_task,
     _failures,
@@ -73,14 +72,11 @@ from harness import (
     _pve_requests,
     _pve_vars,
     _pve_vm,
-    _ran,
     _rendering,
     _results,
     _role_tasks_play,
     _run,
-    _run_at_a_terminal,
     _scenario_vars,
-    _task_seconds,
 )
 
 REPO = Path(__file__).resolve().parents[2]
@@ -662,116 +658,12 @@ def test_no_key_reaches_a_report_an_argument_or_a_file(configured):
     assert holding == [], holding
 
 
-# ------------------------------------------------- the web login (playbook) ---
-LOGIN = REPO / "playbooks" / "tailscale_login.yml"
-SAY_PAGE = "web_login | Say where to sign in"
-
-# One host per way just login --only tailscale meets a VM. A page approved
-# after `up --timeout=5s` has exited, as Phase 0 saw tailscaled finish a login on
-# its own, is approved by the stand-in at the first poll after the role read the
-# page (approve-at-read 2), its `up` giving up at once (up-waits 0): approval by
-# the clock, 7 s after the page, once landed before that read on a loaded machine.
-# Where the case is only that the wait runs out, `up` gives up at once too and
-# the wait is a second.
-LATE = {"up-waits": "0", "approve-at-read": "2"}
-WEB_CASES = {
-    "approved-late": {"ts": LATE},
-    # Approved by the first status read, the one for the page: it finds NeedsMachineAuth, and no page.
-    "needs-admin": {"ts": {"up-waits": "0", "approve-at-read": "1", "needs-approval": ""}},
-    # Approved as approved-late is, after the page, into NeedsMachineAuth: that ends the wait, not its 30 seconds.
-    "admin-late": {"ts": {**LATE, "needs-approval": ""}},
-    "waited-out": {"ts": {"up-waits": "0"}, "tailscale_login_timeout": 1},
-    # Not Tailscale's page: said, with a warning, and never opened - here with
-    # the desktop switch on, so that an opener reached would fail the run.
-    "foreign-page": {
-        "ts": {"authurl-base": "https://evil.example", **LATE},
-        "tailscale_login_desktop": True,
-    },
-    # Under a control server of the user's own: an older Headscale's page, with
-    # a `:` in it, under an address given with its trailing `/`; and a page on
-    # another host that merely starts with the server's name.
-    "headscale-old": {
-        "tailscale_login_server": "https://hs.example.test/",
-        "ts": {"authurl-base": "https://hs.example.test/register/nodekey:0a1b", **LATE},
-    },
-    "headscale-elsewhere": {
-        "tailscale_login_server": "https://hs.example.test",
-        "ts": {"authurl-base": "https://hs.example.test.evil.example", **LATE},
-    },
-    # Approved as soon as the page is made: `up` itself ends with "Success." and rc 0.
-    "key-expired": {"ts": {"expired": NODE, "approve-after": "0"}, "marker": NODE},
-    "key-expired-waited-out": {"ts": {"expired": NODE, "up-waits": "0"}, "marker": NODE, "tailscale_login_timeout": 1},
-    # The role's login, replaced since by one made by hand, whose key expired.
-    "expired-by-hand": {"ts": {"expired": "f" * 64, "approve-after": "1"}, "marker": NODE},
-    "not-installed": {"package": False},
-    "switched-off": {"tailscale_enabled": False},
-    "installed-by-hand": {"ours": False},
-    "installed-outside-dpkg": {"package": False, "foreign": True},
-    # Under tailscale_auth_method key, configure joins with the key; the web login never starts.
-    "key-only": {"key": "good", "tailscale_auth_method": "key"},
-    "signed-in": {"ts": _joined("signed-in"), "marker": NODE},
-}
-WEB_EXTRA = {**EXTRA, "claude_vm_discovery": False, "tailscale_login_poll_seconds": 1}
-
-
-@pytest.fixture(scope="module")
-def web_logins(tmp_path_factory):
-    """just login <every host> --only tailscale: one VM at a time, each signed in where it can be."""
-    root = tmp_path_factory.mktemp("tailscale-web")
-    hosts = _hosts(root, WEB_CASES)
-    for name in hosts:
-        hosts[name].setdefault("tailscale_login_timeout", 30)
-    report = _run(root, LOGIN, hosts, "-e", json.dumps({**WEB_EXTRA, "vm_name": ",".join(hosts)}), ordered=True)
-    return root, report
-
-
-def test_a_web_login_runs_one_up_reads_the_page_once_and_joins_when_approved_after_it_exits(web_logins):
-    root, report = web_logins
-    calls = _calls(root, "approved-late")
-    assert _ups(calls) == [
-        "up --timeout=5s --reset --hostname=approved-late --ssh=false --accept-routes=false --accept-dns=false"
-    ], calls
-    said = _messages(report, SAY_PAGE)["approved-late"]
-    assert re.fullmatch(
-        r"approved-late: sign in to Tailscale at https://login\.tailscale\.com/a/[0-9a-f]{14} This run waits up to"
-        r" 30 seconds; Ctrl-C ends the whole run, and the page stays valid for 7 days either way\. Joined this way,"
-        r" approved-late is your own device, which your tailnet's policy lets reach the devices your other ones can:"
-        r" \"Keeping an agent VM off your other devices\" in docs/guides/tailscale\.md says how to tag it\.",
-        said,
-    ), said
-    assert _said(report)["approved-late"].startswith("approved-late: joined Tailscale in the tailnet you@example.com ")
-    marker = (root / "approved-late" / "markers" / "tailscale-joined").read_text().strip()
-    assert marker == "nodekey:" + (root / "approved-late" / ".tailscale-fake" / "nodekey").read_text().strip()
-
-
-def test_every_login_and_page_the_sign_in_meets_is_for_proxmox_to_record(web_logins):
-    # The play after the sign-ins tags them in Proxmox (tasks/vpn_members.yml), as configure's does
-    # after the role: a login made here, a page still waiting - approved after the run, it would be a
-    # login nothing saw - and one found. Never a VM whose Tailscale is not the role's, or not there.
-    root, report = web_logins
-    recorded = {
-        host: result["ansible_facts"]["tailscale_login_to_record"]
-        for name, host, result in _results(report)
-        if name.endswith("login | Say whether the VM has had a login, for Proxmox to record")
-    }
-    for host in ("approved-late", "admin-late", "needs-admin", "signed-in", "key-expired", "expired-by-hand"):
-        assert recorded[host] is True, host
-    for host in ("waited-out", "key-expired-waited-out", "foreign-page", "headscale-old", "headscale-elsewhere"):
-        assert recorded[host] is True, host
-    for host in ("not-installed", "switched-off", "installed-by-hand", "installed-outside-dpkg", "key-only"):
-        assert recorded[host] is False, host
-
-
 def test_the_record_follows_the_sign_ins_and_comes_before_the_last_play():
-    # After the last prompt, and before the play that fails the run where every VM failed.
+    # After the last prompt, and before the play that fails the run where every VM failed: configure's, the sign-in
+    # play's gone with K24.
     record = "Record in Proxmox each VM whose Tailscale has had a login"
     for playbook, after, before in (
         ("configure", "Configure Claude development VMs", "Keep an SSH alias for each configured VM"),
-        (
-            "tailscale_login",
-            "Sign each VM in to Tailscale, or say how it is on it",
-            "Fail each VM whose sign-in failed",
-        ),
     ):
         plays = yaml.safe_load((REPO / "playbooks" / f"{playbook}.yml").read_text())
         names = [play.get("name") for play in plays]
@@ -790,401 +682,10 @@ def test_the_record_follows_the_sign_ins_and_comes_before_the_last_play():
         assert apply["ansible.builtin.import_tasks"] == "tasks/vpn_apply.yml", playbook
 
 
-def test_the_page_is_said_before_the_wait(web_logins):
-    root, report = web_logins
-    order = [name for name, host, result in _results(report) if host == "approved-late" and not result.get("skipped")]
-    assert order.index(f"tailscale : {SAY_PAGE}") < order.index(
-        "tailscale : web_login | Wait for the page to be approved"
-    )
-
-
-def test_a_login_already_waiting_for_an_admin_shows_no_page_and_is_said(web_logins):
-    root, report = web_logins
-    assert "needs-admin" not in _messages(report, SAY_PAGE)
-    assert _said(report)["needs-admin"] == (
-        "needs-admin: signed in to Tailscale and waiting for an admin to approve it at"
-        " https://login.tailscale.com/admin/machines; it connects by itself once approved."
-    )
-
-
-def test_an_approval_that_waits_for_an_admin_ends_the_wait_and_is_said(web_logins):
-    root, report = web_logins
-    assert "admin-late" in _messages(report, SAY_PAGE)
-    # NeedsMachineAuth ends the wait at the poll that sees it, never the
-    # 30 seconds this run waits for an approval.
-    assert _task_seconds(report, "Wait for the page to be approved", "admin-late") < 15
-    assert _said(report)["admin-late"] == (
-        "admin-late: signed in to Tailscale and waiting for an admin to approve it at"
-        " https://login.tailscale.com/admin/machines; it connects by itself once approved."
-    )
-
-
-def test_a_wait_that_runs_out_is_a_report_and_the_page_stays_pending(web_logins):
-    root, report = web_logins
-    assert "waited-out" not in _failures(report)
-    assert _said(report)["waited-out"] == (
-        "waited-out: not signed in to Tailscale yet - the page stays valid for 7 days and waited-out joins by itself"
-        " once you approve it; just login waited-out --only tailscale gives a fresh page."
-    )
-    assert len(_ups(_calls(root, "waited-out"))) == 1
-    # Marked before the page was shown: approved later, it is the role's login.
-    assert (root / "waited-out" / "markers" / "tailscale-joined").read_text() == "pending\n"
-
-
-def test_an_expired_node_s_wait_that_runs_out_says_the_page_and_keeps_no_old_key(web_logins):
-    # The expired node keeps its old key while the page waits: neither the
-    # report nor the marker may take that for the login to come.
-    root, report = web_logins
-    assert _said(report)["key-expired-waited-out"].startswith(
-        "key-expired-waited-out: not signed in to Tailscale yet - the page stays valid for 7 days"
-    )
-    assert (root / "key-expired-waited-out" / "markers" / "tailscale-joined").read_text() == "pending\n"
-
-
-def test_a_page_approved_after_the_run_is_the_role_s_login_and_keeps_its_settings(tmp_path):
-    hosts = _hosts(tmp_path, {"late": {"ts": {"up-waits": "0"}, "tailscale_login_timeout": 1}})
-    login = _run(tmp_path, LOGIN, hosts, "-e", json.dumps({**WEB_EXTRA, "vm_name": "late"}))
-    assert login["rc"] == 0, _failures(login)
-    state = tmp_path / "late" / ".tailscale-fake"
-    # Approved after the run had ended, and renamed since.
-    (state / "approve-after").write_text("0")
-    (state / "prefs-hostname").write_text("drifted")
-    first = _role_run(tmp_path, hosts)
-    assert first["rc"] == 0, _failures(first)
-    marker = tmp_path / "late" / "markers" / "tailscale-joined"
-    assert marker.read_text() == f"nodekey:{(state / 'nodekey').read_text()}\n"
-    assert [call for call in _calls(tmp_path, "late") if call.startswith("set ")] == ["set --hostname=late"]
-    assert _said(first)["late"] == (
-        "late: on Tailscale in the tailnet you@example.com as late.tail1234.ts.net (100.101.102.103). Changed:"
-        " tailscale set --hostname=late."
-    )
-    second = _role_run(tmp_path, hosts)
-    assert [name for name, host, result in _results(second) if result.get("changed")] == []
-
-
-@pytest.fixture(scope="module")
-def configured_then_signed_in(tmp_path_factory):
-    """just deploy's configure play, then its sign-in step, for three VMs: the report, and each VM's reports."""
-    root = tmp_path_factory.mktemp("tailscale-configure-then-sign-in")
-    hosts = _hosts(
-        root,
-        {
-            # A refused key, then a page nobody approves: `up` gives up at once, the wait is a second.
-            "deployed": {"key": "expired", "ts": {"up-waits": "0"}, "tailscale_login_timeout": 1},
-            "by-key": {"key": "good"},
-            "drifted": {"ts": _joined("drifted", hostname="old"), "marker": NODE},
-        },
-    )
-    playbook = root / "configure_then_sign_in.yml"
-    playbook.write_text(json.dumps([_role_play(), {"ansible.builtin.import_playbook": str(LOGIN)}]))
-    report = _run(root, playbook, hosts, "-e", json.dumps({**WEB_EXTRA, "vm_name": ",".join(hosts)}))
-    said = {host: [] for host in hosts}
-    for name, host, result in _results(report):
-        if name.endswith(REPORT) and "msg" in result:
-            said[host].append(result["msg"])
-    return report, said
-
-
-def test_just_deploy_says_a_page_left_waiting_after_its_configure_play_refused_the_key(configured_then_signed_in):
-    # The configure play's refused join is still registered in the sign-in play.
-    report, said = configured_then_signed_in
-    assert report["rc"] == 0, _failures(report)
-    said = said["deployed"]
-    assert len(said) == 2, said
-    assert said[0].startswith("deployed: Tailscale refused tailscale_auth_key (invalid key: "), said
-    assert said[1].startswith("deployed: not signed in to Tailscale yet - the page stays valid for 7 days"), said
-
-
-def test_just_deploy_s_sign_in_step_never_says_again_what_its_configure_play_did(configured_then_signed_in):
-    # Its configure play's join and set are still registered in the sign-in
-    # play, which did neither.
-    report, said = configured_then_signed_in
-    assert report["rc"] == 0, _failures(report)
-    configured, signed_in = said["by-key"]
-    assert configured.startswith("by-key: joined Tailscale "), configured
-    assert signed_in.startswith("by-key: on Tailscale "), signed_in
-    configured, signed_in = said["drifted"]
-    assert configured.endswith(" Changed: tailscale set --hostname=drifted."), configured
-    assert "Changed:" not in signed_in, signed_in
-
-
-def test_a_page_that_is_not_tailscale_s_is_never_opened(web_logins):
-    # The harness's stand-in for open fails the run if it is called.
-    root, report = web_logins
-    said = _messages(report, SAY_PAGE)["foreign-page"]
-    assert said.startswith("foreign-page: sign in to Tailscale at https://evil.example/a/"), said
-    assert (
-        "- not Tailscale's sign-in page, so it is not opened here: check where it leads before you follow it." in said
-    )
-
-
-def test_a_page_under_the_control_server_is_trusted_however_its_address_ends(web_logins):
-    root, report = web_logins
-    said = _messages(report, SAY_PAGE)
-    assert said["headscale-old"].startswith(
-        "headscale-old: sign in to Tailscale at https://hs.example.test/register/nodekey:0a1b/a/"
-    ), said["headscale-old"]
-    assert "not your control server's sign-in page" not in said["headscale-old"]
-    assert (
-        "- not your control server's sign-in page, so it is not opened here: check where it leads before you follow"
-        in said["headscale-elsewhere"]
-    )
-
-
-def test_a_node_whose_key_expired_signs_in_again_by_the_web(web_logins):
-    root, report = web_logins
-    assert len(_ups(_calls(root, "key-expired"))) == 1
-    assert "--auth-key" not in " ".join(_calls(root, "key-expired"))
-    assert _said(report)["key-expired"].startswith("key-expired: joined Tailscale ")
-
-
-def test_a_vm_it_cannot_sign_in_gets_one_line_and_nothing_else(web_logins):
-    root, report = web_logins
-    messages = _messages(report, "login | Say why there is nothing to sign in")
-    assert messages["not-installed"] == (
-        "not-installed: Tailscale is not installed; just deploy not-installed --tags tailscale installs it,"
-        " and just login not-installed --only tailscale then signs it in."
-    )
-    assert (
-        messages["switched-off"]
-        == "switched-off: Tailscale is off (tailscale_enabled: false), so there is nothing to sign in."
-    )
-    left = _left_to_do(report)
-    assert left["not-installed"]["tailscale"] == messages["not-installed"]
-    assert left["switched-off"]["tailscale"] == ""
-    assert _said(report)["installed-by-hand"].endswith("outside this project, so it is left as it is.")
-    assert _said(report)["installed-outside-dpkg"] == (
-        "installed-outside-dpkg: Tailscale is installed (NeedsLogin) outside this project, so it is left as it is."
-    )
-    assert _said(report)["key-only"] == (
-        "key-only: Tailscale is installed but not signed in. just deploy key-only --tags tailscale joins it"
-        " with tailscale_auth_key (tailscale_auth_method: key)."
-    )
-    assert _said(report)["expired-by-hand"].startswith(
-        "expired-by-hand: signed out of Tailscale (its key expired). It was signed in outside this project"
-    )
-    left = (
-        "not-installed",
-        "switched-off",
-        "installed-by-hand",
-        "installed-outside-dpkg",
-        "key-only",
-        "signed-in",
-        "expired-by-hand",
-    )
-    for host in left:
-        assert _ups(_calls(root, host)) == [], host
-    assert report["rc"] == 0, _failures(report)
-
-
-def test_a_vm_signed_in_already_is_only_reported(web_logins):
-    root, report = web_logins
-    assert _said(report)["signed-in"].startswith("signed-in: on Tailscale in the tailnet you@example.com as ")
-
-
-def test_without_names_every_vm_is_reported_at_once_and_none_signed_in(tmp_path):
-    hosts = _hosts(tmp_path, {"one": {}, "two": {"ts": _joined("two"), "marker": NODE}})
-    report = _run(tmp_path, LOGIN, hosts, "-e", json.dumps(WEB_EXTRA))
-    assert report["rc"] == 0, _failures(report)
-    assert all(_ups(_calls(tmp_path, host)) == [] for host in hosts)
-    assert _said(report)["one"].startswith(
-        "one: Tailscale is installed but not signed in. just login one --only tailscale"
-    )
-    batches = [
-        sorted({host for task in entry["tasks"] for host in task["hosts"]})
-        for entry in report["plays"]
-        if entry["play"]["name"] == "Sign each VM in to Tailscale, or say how it is on it"
-    ]
-    assert batches == [["one", "two"]], batches
-
-
-# ---------------------------------------------------- just deploy's step ---
-# What deploy.yml's Tailscale import decides, VM by VM, from what each VM's
-# Claude step left. With tailscale_login_auto_start, the default, the web login
-# starts by itself for every VM but one whose Claude sign-in was skipped. Off,
-# every VM but that one is asked first: Enter - here stdin is /dev/null, which
-# pause reads as nothing, as it does Enter - signs in one whose Claude sign-in
-# was answered, and one that showed no Claude prompt needs "y". In a run the
-# justfile found no terminal for (claude_vm_login_terminal: false) none is
-# asked, and none of those signed in.
-AFTER_CLAUDE = {
-    "typed": {"claude_code_login_answered": True, "claude_code_login_skipped": False},
-    "quiet": {"claude_code_login_answered": False, "claude_code_login_skipped": False},
-    "skipped": {"claude_code_login_answered": False, "claude_code_login_skipped": True},
-}
-# What tailscale_login.yml says of a VM whose sign-in it held back (playbooks/tasks/sign_in_held.yml, GitHub's too).
-HELD_SAID = "sign_in_held | Say why the sign-in was not started"
-
-
-def _deploy_tailscale(root: Path) -> Path:
-    """deploy.yml's Tailscale import, as it stands, with its vars and condition."""
-    return _deploy_import(root, "playbooks/tailscale_login.yml")
-
-
-def _deploy_step(root: Path, **extra) -> dict:
-    cases = {name: {"ts": LATE, "tailscale_login_timeout": 30} for name in AFTER_CLAUDE}
-    hosts = _hosts(root, cases)
-    for name, facts in AFTER_CLAUDE.items():
-        hosts[name].update(facts)
-    settings = {**WEB_EXTRA, "vm_name": ",".join(hosts), "deploy_sign_in": True, **extra}
-    return _run(root, _deploy_tailscale(root), hosts, "-e", json.dumps(settings), ordered=True)
-
-
-def _asked(report: dict) -> set:
-    return set(_ran(report, "Ask whether to sign this VM in to Tailscale now"))
-
-
-@pytest.fixture(scope="module")
-def deployed(tmp_path_factory):
-    root = tmp_path_factory.mktemp("tailscale-deploy")
-    return root, _deploy_step(root)
-
-
-def test_just_deploy_starts_the_web_login_by_itself_for_every_vm_but_one_whose_claude_sign_in_was_skipped(deployed):
-    root, report = deployed
-    assert _asked(report) == set()
-    assert len(_ups(_calls(root, "typed"))) == 1 and len(_ups(_calls(root, "quiet"))) == 1
-    assert _ups(_calls(root, "skipped")) == []
-    assert _said(report)["typed"].startswith("typed: joined Tailscale ")
-    assert _said(report)["quiet"].startswith("quiet: joined Tailscale ")
-    assert report["rc"] == 0, _failures(report)
-
-
-def _not_started(report: dict) -> list:
-    said = _ran(report, HELD_SAID)
-    return [(host, result["msg"]) for host, results in said.items() for result in results]
-
-
-NOT_STARTED = (
-    "skipped: Tailscale's sign-in was not started, since its Claude sign-in was skipped:"
-    " just login skipped --only tailscale starts it."
-)
-
-
-def test_just_deploy_says_once_why_the_web_login_was_not_started_where_the_claude_sign_in_was_skipped(deployed):
-    # The role's report says only that the VM is not signed in.
-    _, report = deployed
-    assert _not_started(report) == [("skipped", NOT_STARTED)]
-    assert _said(report)["skipped"].startswith("skipped: Tailscale is installed but not signed in."), _said(report)
-    # One NEXT STEPS line for it, this one, in place of the role's own report.
-    left = _left_to_do(report)
-    assert left["skipped"]["tailscale"] == NOT_STARTED
-    assert left["typed"]["tailscale"] == "" and left["quiet"]["tailscale"] == ""
-
-
-def test_just_deploy_keeps_the_role_s_own_line_for_a_key_refused_or_a_page_waiting_where_claude_was_skipped(
-    tmp_path,
-):
-    # Claude's sign-in skipped for each, after the configure play, as in just
-    # deploy: the "not started" line takes the place only of a plain sign-out's
-    # report. A refused key's line says to put a new one in the vault, and a
-    # waiting page's that it joins once approved - "just login ... starts it"
-    # would make a fresh page and end the one waiting.
-    cases = {
-        "refused": {"key": "expired"},
-        "waiting": {"ts": {"authurl": "https://login.tailscale.com/a/0123456789abcd"}, "marker": "pending"},
-        "skipped": {},
-    }
-    hosts = _hosts(tmp_path, cases)
-    for host in hosts.values():
-        host.update(AFTER_CLAUDE["skipped"])
-    playbook = tmp_path / "configure_then_deploy_s_sign_in.yml"
-    playbook.write_text(
-        json.dumps([_role_play(), {"ansible.builtin.import_playbook": str(_deploy_tailscale(tmp_path))}])
-    )
-    settings = {**WEB_EXTRA, "vm_name": ",".join(hosts), "deploy_sign_in": True}
-    report = _run(tmp_path, playbook, hosts, "-e", json.dumps(settings), ordered=True)
-    assert report["rc"] == 0, _failures(report)
-    # No web login for any of them, and each is told why.
-    assert {host for host, _ in _not_started(report)} == set(cases)
-    assert _ups(_calls(tmp_path, "waiting")) == [] and _ups(_calls(tmp_path, "skipped")) == []
-    said, left = _said(report), _left_to_do(report)
-    assert said["refused"].startswith("refused: Tailscale refused tailscale_auth_key (invalid key: "), said
-    assert "Put a new one in the vault" in said["refused"], said
-    assert said["waiting"].startswith("waiting: not signed in to Tailscale yet - the page stays valid for 7 days"), said
-    assert left["refused"]["tailscale"] == said["refused"]
-    assert left["waiting"]["tailscale"] == said["waiting"]
-    assert left["skipped"]["tailscale"] == NOT_STARTED
-
-
 def test_tailscale_login_auto_start_defaults_to_on():
     defaults = yaml.safe_load((REPO / "inventory" / "group_vars" / "all" / "defaults.yml").read_text())
     assert defaults["tailscale_login_auto_start"] is True
     assert defaults["tailscale_auth_method"] == "auto"
-
-
-def test_asking_first_signs_in_only_where_someone_is(tmp_path):
-    report = _deploy_step(tmp_path, tailscale_login_auto_start=False)
-    assert _asked(report) == {"typed", "quiet"}
-    assert len(_ups(_calls(tmp_path, "typed"))) == 1
-    assert _ups(_calls(tmp_path, "quiet")) == [] and _ups(_calls(tmp_path, "skipped")) == []
-    assert report["rc"] == 0, _failures(report)
-    # quiet was asked, and its answer is the reason: only skipped is told why.
-    assert _not_started(report) == [("skipped", NOT_STARTED)]
-
-
-def test_with_no_terminal_asking_first_asks_nothing_and_starts_no_web_login_it_would_have_asked_about(tmp_path):
-    # pause would come back with nothing at once, which is Enter for typed:
-    # a web login nobody watches. Each VM is told why instead, and NEXT STEPS
-    # keeps that line in place of the role's own report of the sign-out.
-    report = _deploy_step(tmp_path, tailscale_login_auto_start=False, claude_vm_login_terminal=False)
-    assert report["rc"] == 0, _failures(report)
-    assert _asked(report) == set()
-    for host in AFTER_CLAUDE:
-        assert _ups(_calls(tmp_path, host)) == [], host
-    no_terminal = (
-        "{0}: Tailscale's sign-in was not started, since this run has no terminal to ask at:"
-        " just login {0} --only tailscale starts it."
-    )
-    assert _not_started(report) == [
-        ("typed", no_terminal.format("typed")),
-        ("quiet", no_terminal.format("quiet")),
-        ("skipped", NOT_STARTED),
-    ]
-    left = _left_to_do(report)
-    assert {host: left[host]["tailscale"] for host in AFTER_CLAUDE} == dict(_not_started(report))
-
-
-@pytest.mark.parametrize(("answer", "ups"), [("", 1), ("n", 0)], ids=["enter", "n"])
-def test_asking_first_at_a_terminal_signs_a_vm_whose_claude_code_was_entered_in_on_enter_and_leaves_it_on_n(
-    tmp_path, answer, ups
-):
-    hosts = _hosts(tmp_path, {"typed": {"ts": LATE, "tailscale_login_timeout": 30}})
-    hosts["typed"].update(AFTER_CLAUDE["typed"])
-    settings = {**WEB_EXTRA, "vm_name": "typed", "deploy_sign_in": True, "tailscale_login_auto_start": False}
-    rc, output, _ = _run_at_a_terminal(
-        tmp_path, _deploy_tailscale(tmp_path), hosts, settings, answer, prompt=b"type n and Enter to skip it"
-    )
-    assert rc == 0, output
-    assert "Enter signs it in now" in output
-    assert len(_ups(_calls(tmp_path, "typed"))) == ups, output
-    assert "no terminal to ask at" not in output, output
-
-
-def test_asking_first_at_a_terminal_asks_under_a_block(tmp_path):
-    # Enter at a VM that showed no Claude prompt leaves it: the question is the
-    # one place this step waits for the person, set apart from the run.
-    hosts = _hosts(tmp_path, {"quiet": {"ts": LATE, "tailscale_login_timeout": 30}})
-    hosts["quiet"].update(AFTER_CLAUDE["quiet"])
-    settings = {**WEB_EXTRA, "vm_name": "quiet", "deploy_sign_in": True, "tailscale_login_auto_start": False}
-    rc, output, _ = _run_at_a_terminal(
-        tmp_path, _deploy_tailscale(tmp_path), hosts, settings, "", prompt=b"or Enter alone to skip"
-    )
-    assert rc == 0, output
-    block = "##  USER INPUT REQUIRED  -  quiet  -  Tailscale sign-in"
-    assert block in output and output.index(block) < output.index("or Enter alone to skip") < output.index("Answer:")
-    assert _ups(_calls(tmp_path, "quiet")) == []
-
-
-@pytest.mark.parametrize("switch", ["deploy_sign_in", "tailscale_enabled"])
-def test_just_deploy_s_tailscale_step_is_off_with_either_switch(tmp_path, switch):
-    hosts = _hosts(tmp_path, {"typed": {}})
-    hosts["typed"].update(AFTER_CLAUDE["typed"])
-    extra = {**WEB_EXTRA, "vm_name": "typed", "deploy_sign_in": True, switch: False}
-    report = _run(tmp_path, _deploy_tailscale(tmp_path), hosts, "-e", json.dumps(extra))
-    assert report["rc"] == 0, _failures(report)
-    assert _calls(tmp_path, "typed") == []
-    assert not any(not result.get("skipped") for name, host, result in _results(report) if "tailscale :" in name)
 
 
 # --------------------------------------------------------------- check mode ---
@@ -1774,18 +1275,6 @@ def test_the_inventory_wires_the_desktop_switch_into_the_role():
     assert re.fullmatch(r"\{\{\s*login_desktop\s*\}\}", defaults["tailscale_login_desktop"])
 
 
-def test_destroy_names_the_device_left_of_each_vm_it_could_not_release():
-    # logout frees no name: a VM built again under it would join as <name>-1, for good.
-    # tests/unit/test_release.py runs the report; this holds its wording for an
-    # unreleased VM, and that it reads every VM, the deleted and those still there.
-    plays = yaml.safe_load((REPO / "playbooks" / "destroy.yml").read_text())
-    tasks = [task for play in plays for task in play.get("tasks", [])]
-    report = next(task for task in tasks if task["name"] == "Say what became of each VM, and what is left of it")
-    assert report["loop"] == "{{ groups['claude_vm_doomed'] | default([]) }}"
-    assert "https://login.tailscale.com/admin/machines" in report["vars"]["claude_release_where"]
-    assert "<name>-1" in report["vars"]["claude_release_left"]
-
-
 @pytest.mark.parametrize(
     ("name", "label"),
     [
@@ -1808,7 +1297,8 @@ def test_a_vm_s_name_is_made_one_dns_label(name, label):
 
 def test_the_machine_name_is_made_by_the_one_rule_destroy_s_release_compares_with():
     # The role's default, the status engine and the machine names of the other VMs destroy's release compares a
-    # device's name with: one function, the others' made from their names, which destroy passes as they are.
+    # device's name with: one function, the others' made from their names (the destroy play passed them as they are,
+    # until K24 deleted it).
     defaults = yaml.safe_load((ROLE / "defaults" / "main.yml").read_text())
     assert defaults["tailscale_hostname"] == "{{ inventory_hostname | tailscale_label }}"
     variables = yaml.safe_load((ROLE / "vars" / "main.yml").read_text())
@@ -1816,8 +1306,6 @@ def test_the_machine_name_is_made_by_the_one_rule_destroy_s_release_compares_wit
         "tailscale_release_other_vms | tailscale_sibling_labels(tailscale_hostname, inventory_hostname)"
         in (variables["tailscale_api_sibling_names"])
     )
-    destroy = (REPO / "playbooks" / "destroy.yml").read_text()
-    assert 'tailscale_release_other_vms: "{{ claude_vm_release_others | default([]) }}"' in destroy
 
 
 @pytest.mark.parametrize(

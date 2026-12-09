@@ -17,8 +17,8 @@ description:
   - A line still being written, the last one without its newline, is not read.
   - Transcripts of more than 16 MiB in all are read in parts of that size by up to eight processes forked from
     this one, and what each part says put together in order: what is returned is the same.
-  - Read-only. just code runs it on this machine and on the VM (playbooks/tasks/session_read.yml), and
-    just destroy on the VM, for what of its sessions to save (playbooks/tasks/session_save.yml).
+  - Read-only. aw code runs it on this machine and on the VM, through the helper, and aw destroy's save reads
+    what of the VM's sessions to save as it does.
   - A session is open while C(sessions/) registers it to a running claude: a pid that now names another
     program is an entry a claude left behind, never an open session.
 options:

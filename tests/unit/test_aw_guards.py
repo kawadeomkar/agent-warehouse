@@ -205,6 +205,9 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     "test_aw_repo_sync.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_release.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_fleet_keys.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_session_notes.py::notes": "test_session_notes.py's variants, each rendered by ansible-playbook through"
+    " harness._run under harness._env in a directory of its own, as that file rendered them before K24 moved its"
+    " cases here: it reaches nothing, and starts only ansible-playbook against localhost",
 }
 
 

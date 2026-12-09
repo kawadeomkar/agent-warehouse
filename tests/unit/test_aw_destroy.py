@@ -11,7 +11,7 @@ engine/destroy.py asks for it in lib/.
 
 On a whole fleet folder (tests/unit/fleet_fixture.py) against the fake Proxmox (tests/molecule/fake_pve_api.py), the
 engine's token held to its table of privileges, alpha and beta running and gamma stopped, each a member of the pool with
-a record of its own. Carried from tests/unit/test_release.py, which stays as it is: an unrecorded member refused, and
+a record of its own. Carried from test_release.py, which K24 deleted: an unrecorded member refused, and
 deleted under the override; a template never deleted; a name two VMs carry refused before anything is started; an
 unconfirmed deletion, with no terminal and at one, nothing deleted; one VM of two failing, its exit status and both
 lines; the question naming the VMs and, with more than one host, the host. From tests/unit/test_proxmox_vm_absent.py:

@@ -123,7 +123,7 @@ tailscale_sign_in_follows: false
 # the checkout has more than one Proxmox host (wired from claude_host_flag).
 tailscale_host_flag: ""
 
-# Set by playbooks/tailscale_login.yml for the login entry point: sign the VM in
+# Set by the Tailscale sign-in play (gone with K24) for the login entry point: sign the VM in
 # by the web login (names given, or just deploy for a VM whose Claude code was
 # entered), and whether to ask first (just deploy).
 tailscale_login_interactive: false

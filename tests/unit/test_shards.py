@@ -73,7 +73,7 @@ def _taking(module: str, fixture: str) -> set[str]:
 
 @pytest.mark.parametrize(
     ("module", "fixture"),
-    [("test_github_auth.py", "approved"), ("test_tailscale.py", "configured"), ("test_sign_in_plays.py", "deployed")],
+    [("test_github_auth.py", "configured"), ("test_tailscale.py", "configured"), ("test_aw_session_notes.py", "notes")],
 )
 def test_the_tests_that_share_a_fixture_are_never_split(everything, module, fixture, tmp_path) -> None:
     shards = [_collected(tmp_path, "--shard", f"{index}/3") for index in range(1, 4)]
@@ -106,7 +106,7 @@ def test_every_fixture_made_on_each_worker_is_a_module_fixture_of_its_own_module
             names = [getattr(target, "id", "") for target in node.targets] if isinstance(node, ast.Assign) else []
             if names == ["EACH_WORKER"]:
                 declared[path.name] = (ast.literal_eval(node.value), _module_fixtures(tree))
-    assert set(declared) >= {"test_github_auth.py", "test_settings.py", "test_sign_in_plays.py"}, sorted(declared)
+    assert set(declared) >= {"test_github_auth.py", "test_settings.py", "test_aw_code.py"}, sorted(declared)
     for module, (names, fixtures) in declared.items():
         assert names and names <= fixtures, (module, sorted(names - fixtures))
 
@@ -129,7 +129,7 @@ def test_two():
 def test_xdist_puts_each_group_in_its_tests_ids_and_on_one_worker(tmp_path) -> None:
     # xdist 3.8.0 groups by writing `@<group>` onto item._nodeid; pytest 9.2 reads nodeid from elsewhere, the write was
     # lost, and --dist loadgroup quietly became plain load: every worker made every module fixture again, and
-    # test_code_session.py's ran out its time. dependabot.yml holds pytest back while this fails with a newer one.
+    # 2.x's test_code_session.py's ran out its time. dependabot.yml holds pytest back while this fails with a newer one.
     (tmp_path / "test_grouped.py").write_text(GROUPED)
     env = {name: value for name, value in os.environ.items() if not name.startswith("PYTEST")}
     result = subprocess.run(

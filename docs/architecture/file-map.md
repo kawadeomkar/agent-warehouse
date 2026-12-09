@@ -318,7 +318,6 @@ tests/
                                   fake_qm.sh, fake_virt_customize.sh and fake_virt_cat.sh, the template's tools; fake_pve_cli.py,
                                   the host's commands tools/proxmox-access.sh runs; fake_github_api.py and
                                   fake_gh.sh; fake_claude.sh; fake_tailscale.sh and fake_tailscale_api.py;
-                                  fake_anthropic_api.py, the Messages API for the real claude in configure;
                                   fake_downloads.py, a vendor's download server for the signed downloads' tests,
                                   over HTTP or, given a certificate, HTTPS.
                                   And the scenarios' shared task files: prepare_pve.yml and prepare_github.yml
@@ -347,69 +346,10 @@ What 3.0 no longer runs, still in the tree while the changes before 3.0.0 remove
 branch green; each heading names the change and what it removes. A file the 2.x engine shares with 3.0 is in the map
 above, and says there what of it goes.
 
-### K24: the sign-in, editor and destroy playbooks, their task files, the carry's files and their scenarios
-
-```
-playbooks/claude_login.yml        sign Claude in by the browser, VM by VM, then start Remote Control; bare, report
-playbooks/github_login.yml        sign gh in by the device flow, VM by VM, then run github_projects; bare, report
-playbooks/tailscale_login.yml     sign the VM in to Tailscale by its web login, VM by VM; bare, report
-playbooks/login.yml               just login: discovery, then the three sign-ins above in deploy's order and by its
-                                  rules
-playbooks/destroy.yml             confirm, verify ownership, save each VM's own Claude sessions, release (Claude,
-                                  GitHub, Tailscale), delete in parallel, forget each alias
-playbooks/code.yml                refresh one alias, copy this machine's Claude sessions, write the editor's files (VS
-                                  Code's workspace file, or Zed's task) and the session notes, open the window
-playbooks/vars/vscode.yml         code.yml's VS Code variables: its helpers, and where the user's VS Code settings are
-                                  (read, never written)
-playbooks/vars/sign_in.yml        the rules the three sign-in plays share, written once: names given, one VM at a time,
-                                  whether GitHub's and Tailscale's start or ask, a sign-in held back or left unasked
-playbooks/tasks/vscode_check.yml  just code's VS Code on this machine: code on PATH, the Remote - SSH extension
-playbooks/tasks/zed_check.yml     just code's Zed on this machine: the zeditor or zed on PATH that says it is Zed
-playbooks/tasks/editor_open.yml   every editor's window, its plan applied: the directories, helpers and files on the VM,
-                                  the window opened, what is said (lib/claude_vm/editors/, §7.10)
-playbooks/tasks/vm_stop.yml       stops again a VM destroy started for its release and then is not deleting
-playbooks/tasks/sign_in_failed.yml   a VM a sign-in did not sign in - not reached, or its sign-in failed - remembered,
-                                  said and kept for NEXT STEPS (claude_login.yml, github_login.yml, tailscale_login.yml)
-playbooks/tasks/sign_in_held.yml  GitHub's or Tailscale's sign-in held back for a VM, said and kept for NEXT STEPS
-playbooks/tasks/session_read.yml  which of this machine's sessions go to which VM checkout; --session's checks
-playbooks/tasks/repo_match.yml    the repository sync's match: the checkout just was started in and the VM's, read for
-                                  their origins, inside session_read.yml before --session's refusals (§7.18)
-playbooks/tasks/repo_read.yml     the repository sync's reads: what a sync would carry, and its estimate (§7.18)
-playbooks/tasks/repo_write.yml    the repository sync's writes: git send-pack of this machine's refs, the apply on the
-                                  VM, the report and its NEXT STEPS record (§7.18)
-playbooks/tasks/session_write.yml rsync to the VM's mirror, the copies, --session's checks after the fetch and
-                                  fast-forward
-playbooks/tasks/claude_config_read.yml   what else of this machine's Claude Code goes to which VM checkout: auto memory,
-                                  by origin
-playbooks/tasks/claude_config_write.yml   rsync to the VM's second mirror, then claude_config_carry's writes there
-playbooks/tasks/session_save.yml  destroy's save of what of a VM's Claude sessions is only there, into .sessions/
-filter_plugins/editors.py         the adapter of lib/claude_vm/editors/registry.py: editor_open_plan, just code's window
-                                  as a plan, and editor_servers, each editor's window as just status's probe knows it
-                                  (§7.10)
-filter_plugins/desktop.py         the adapter of lib/claude_vm/desktop.py: page_opener, the sign-ins' browser command;
-                                  controller_run and its state, the run a Claude sign-in waits for (§7.4)
-filter_plugins/claude_config.py   the adapter of lib/claude_vm/claude_config.py: claude_memory_plan, which memory folder
-                                  goes to which VM checkout; claude_plugins_plan, which plugins the VM installs;
-                                  claude_history_plan, the copied sessions' prompt history; claude_config_paths, the
-                                  checkouts here to ask git about; claude_config_rsync, the files rsync sends (§7.6)
-filter_plugins/sessions.py        the adapter of lib/claude_vm/sessions.py: claude_sessions_plan, which session goes to
-                                  which VM checkout by origin, owner/repo of a remote URL here and of a GitHub one on
-                                  the VM; claude_project_folder, Claude Code's folder for a path; claude_session_dirs;
-                                  projects_dir, the projects directory on a VM; just_code_dir, just code's own directory
-                                  on a VM; claude_sessions_saved, what of a VM's sessions destroy saves;
-                                  claude_sessions_listed, how just code says the sessions it left out
-molecule/provision/               provision.yml + discover.yml against the fake API
-molecule/configure/               configure.yml end to end in a container (in both, group_vars/all/defaults.yml is a
-                                  symlink to the real one; keep it a git checkout)
-molecule/image/                   the golden image's build in a container, over configure's prepare
-playbooks/library/claude_sessions_fetch.py   destroy's save: its tar from the VM, unpacked here as plain files and
-                                  folders only
-```
-
 ### K25: provisioning, discovery, the template plays and the two Proxmox roles
 
 ```
-deploy.yml                        template (when missing) + provision + configure + the three sign-ins + the editor
+deploy.yml                        template (when missing) + provision + configure + the golden build
 playbooks/template.yml            one-time: build the cloud-init template (SSH to PVE)
 playbooks/golden.yml              the template each new VM clones: a fresh golden of its key, else the base (§4.14)
 playbooks/golden_build.yml        last of just deploy: builds a golden for the next VMs, deletes what earlier runs left
@@ -429,7 +369,7 @@ playbooks/tasks/default_name_1x.yml   refuses a bare deploy or destroy while the
 playbooks/tasks/vms_requested.yml the tagged VMs asked for and their addresses, those named after a host of the
                                   inventory left out and said, two of one name refused (discover, ssh_config)
 playbooks/tasks/vpn_members.yml   a VPN's plan of who is on its network (lib/claude_vm/vpn/), its refusals first
-playbooks/tasks/vpn_apply.yml     the plan applied: each VM's marks (configure.yml, tailscale_login.yml)
+playbooks/tasks/vpn_apply.yml     the plan applied: each VM's marks (configure.yml)
 playbooks/tasks/vm_marks.yml      each VM's marks as tags in Proxmox, VM by VM, the one writer of one: that its
                                   Tailscale has had a login, so the vault's key is never sent to it again
 roles/proxmox_template/           qm + virt-customize on the PVE node; tasks/golden_read.yml, golden_select.yml,
@@ -545,6 +485,16 @@ filter_plugins/repo_sync.py       the adapter of lib/claude_vm/repo_sync.py: rep
                                   repo_sync_refs and repo_sync_sources, what a send carries; repo_sync_plan, what goes
                                   within the bound; repo_sync_said, the report, and repo_sync_next, its NEXT STEPS line
                                   (§7.18)
+filter_plugins/editors.py         the adapter of lib/claude_vm/editors/registry.py: editor_servers, each editor's window
+                                  as just status's probe knows it (§7.10)
+filter_plugins/desktop.py         the adapter of lib/claude_vm/desktop.py: page_opener, the sign-ins' browser command;
+                                  controller_run and its state, the run a Claude sign-in waits for (§7.4)
+filter_plugins/sessions.py        the adapter of lib/claude_vm/sessions.py: claude_sessions_plan, which session goes to
+                                  which VM checkout by origin, owner/repo of a remote URL here and of a GitHub one on
+                                  the VM; claude_project_folder, Claude Code's folder for a path; claude_session_dirs;
+                                  projects_dir, the projects directory on a VM; just_code_dir, just code's own directory
+                                  on a VM; claude_sessions_saved, what of a VM's sessions destroy saves;
+                                  claude_sessions_listed, how just code says the sessions it left out
 filter_plugins/vpn.py             the adapter of lib/claude_vm/vpn/: vpn_member_plan, the plan of who is on a VPN's
                                   network; tailscale_label and tailscale_sibling_labels (§7.11)
 ```

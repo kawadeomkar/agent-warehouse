@@ -674,7 +674,7 @@ with `force: true` (which also covers a VM restarted between the two calls) and
 `destroy_unreferenced_disks: true` (a disk that still carries the VMID but that the configuration no
 longer lists goes with the VM - these VMs are deleted often, and the tag check has already
 established the VMID is this project's). No SSH host key is forgotten: the VM's is filed under its identity, which no
-VM made later has, so it only refuses any other VM given it ([§4.5](lifecycle.md#playbooksdestroyyml--confirm-release-delete)).
+VM made later has, so it only refuses any other VM given it ([§4.5](lifecycle.md#45-aw-destroy-confirm-save-release-delete)).
 There are no cached facts to clear: the project has no fact cache ([§13](toolchain.md)).
 
 **`vars/main.yml`** holds the role's lazily-evaluated internals — see [the 2.x role's computed internals](variables.md#rolesproxmox_vmvarsmainyml-computed-internals).
@@ -833,7 +833,7 @@ systemd 254; the VMs run Ubuntu 24.04 with 255.
 
 #### The sign-in playbook
 
-`playbooks/claude_login.yml` (`just login --only claude`, and the sign-in step of `just deploy`) discovers
+2.x's Claude sign-in play (`just login --only claude`, and the sign-in step of `just deploy`; gone with K24) discovers
 the VMs and runs the role's `login` entry point (`tasks_from: login`) on them, one VM at a time
 (`serial: 1`). It reads `claude auth status` as `claude_code_user` through a login shell and decides
 from the same vars as step 5, so the two cannot disagree: when the playbook decided from `loggedIn`
@@ -953,8 +953,8 @@ failure does not name it already), records it - for NEXT STEPS too, under `claud
 on past it still lists it at the end - and a last play without serial fails each such VM, unless
 `just deploy` imported the playbook (`claude_vm_login_in_deploy`): deploy has done its job and goes on to
 GitHub and the editor's window. `rescue` handles failed tasks, never an unreachable host, so a play before it pings
-every VM with `ignore_unreachable` and records one that does not answer the same way. Both records are
-`playbooks/tasks/sign_in_failed.yml`, which GitHub's and Tailscale's sign-ins import as well: its fact,
+every VM with `ignore_unreachable` and records one that does not answer the same way. Both records were
+the sign-in plays' shared failure task file (gone with K24), which GitHub's and Tailscale's sign-ins imported as well: its fact,
 `claude_vm_<sign-in>_login_failure`, and its NEXT STEPS stat are named from the sign-in's word, the
 repository's one templated `set_fact` key (`set_fact` and `set_stats` template their keys), and the plays
 around it stay each playbook's own. The rescued
@@ -996,14 +996,10 @@ the login, stopped, not set up, or off on purpose.
 #### How the 2.x tasks are tested
 
 `tests/unit/test_remote_control_playbooks.py` runs the playbook against canned `claude auth status`
-output, and the check-mode path against a stand-in `systemctl`; `tests/unit/test_claude_login.py` runs
-the sign-in against `tests/molecule/fake_claude.sh`, which behaves as probed, for every outcome claude
-has (accepted, refused, malformed, refused in other words, an error in place of the page, an attempt
-that ended, a sign-in still waiting, a stale earlier attempt, one a stopped run left waiting) and five times at a pseudo-terminal;
-`tests/unit/test_sign_in_plays.py` runs the playbooks' shape - the reach play, the follow-on play, the
-batches - and deploy's own sign-in steps; the claude_code role scenario lands a login with only the
-path unit waiting and sees the server start; and the configure scenario's side effect signs its
-container in with the stand-in, after which the real role starts Remote Control under systemd.
+output, and the check-mode path against a stand-in `systemctl`; the claude_code role scenario lands a login with
+only the path unit waiting and sees the server start. The sign-in's own tests, its plays' shape and the configure
+scenario's sign-in went with K24, with the plays they ran: `tests/unit/test_aw_signin_claude.py` holds aw login's
+sign-in against the stand-in `claude`, for every outcome claude has.
 
 ### `roles/github_projects`: the 2.x role
 
@@ -1058,7 +1054,7 @@ Remote Control's decision ([`roles/claude_code`](#rolesclaude_code-the-2x-tasks)
    `GH_TOKEN`: each stays whatever the vault says. A device-flow login the role made leaves a marker
    of its own, `gh-device-login` (the digest of the token that sign-in stored), apart from this one so
    that its logout rules stay the vault token's: `just destroy`'s `release` entry point reads it to say
-   where that token is revoked ([`playbooks/destroy.yml`](lifecycle.md#playbooksdestroyyml--confirm-release-delete)).
+   where that token is revoked ([§4.5](lifecycle.md#45-aw-destroy-confirm-save-release-delete)).
    It does not revoke it: GitHub ends every GitHub CLI sign-in of the account with it.
 4. **Make gh git's credential helper** with `gh auth setup-git --hostname github.com`, once:
    gh writes `credential.https://github.com.helper` twice, an empty entry that cuts any inherited
@@ -1111,7 +1107,7 @@ on, the checkouts that existed before the run are pulled one at a time with `ans
 
 #### `just login --only github`
 
-`playbooks/github_login.yml` (`just login --only github`) runs the role's `login` entry point, which reads
+2.x's GitHub sign-in play (`just login --only github`; gone with K24) runs the role's `login` entry point, which reads
 gh's state as `auth.yml` does, the user's home included (the marker lives under it; when only `main.yml`
 looked it up, the entry point's first real run found it missing), decides from the same vars and
 reports how a VM is signed in - and, for a
@@ -1177,7 +1173,7 @@ flow asks for `github_projects_login_scopes` on top of gh's own and tells gh the
 With `github_login_auto_start: false`, `just deploy` (and `just login` with names) asks first: Enter goes
 for a VM whose Claude code was entered and `n` skips it; any other VM goes on `y` only. The sign-in play
 decides both switches by the rule Tailscale's shares (`claude_vm_login_starts`, `claude_vm_login_asks` in
-`playbooks/vars/sign_in.yml`), after Claude's under both commands (`claude_vm_login_after_claude`). With no terminal
+the sign-in plays' variables, gone with K24), after Claude's under both commands (`claude_vm_login_after_claude`). With no terminal
 a question would return nothing at once, which is Enter, and start a fifteen-minute flow nobody watches,
 so the justfile passes `claude_vm_login_terminal: false` then (`no_tty_args`), and `github_login.yml` asks
 no VM: one it would have asked (`claude_vm_login_unasked`) gets neither switch, so no flow, and is told

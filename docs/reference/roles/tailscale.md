@@ -48,12 +48,12 @@ Installs Tailscale from its apt repository, joins the tailnet with tailscale_aut
 
 Reads the VM's Tailscale state and prints it, with the one command that does the next thing.
 
-With tailscale_login_interactive, or the answer to the question tailscale_login_ask puts, signs a VM that is not signed in by Tailscale's web login - one `tailscale up`, the page opened on this machine, the approval waited for - for a Tailscale this role installed. Run by playbooks/tailscale_login.yml.
+With tailscale_login_interactive, or the answer to the question tailscale_login_ask puts, signs a VM that is not signed in by Tailscale's web login - one `tailscale up`, the page opened on this machine, the approval waited for - for a Tailscale this role installed. Run by the Tailscale sign-in play (gone with K24).
 
 | Variable | Type | Default | Description |
 |---|---|---|---|
 | `tailscale_login_interactive` | bool | `false` | Sign in; the question below, when asked, takes Enter as yes. |
-| `tailscale_login_ask` | bool | `false` | Ask first, at a prompt here. With no terminal it would return at once with no answer, which is Enter, so playbooks/tailscale_login.yml never sets it in a run without one. |
+| `tailscale_login_ask` | bool | `false` | Ask first, at a prompt here. With no terminal it would return at once with no answer, which is Enter, so the Tailscale sign-in play (gone with K24) never sets it in a run without one. |
 | `tailscale_auth_method` | str | `auto` | Under key, a VM is joined by just deploy --only configure with the key, never by the web login. One of `auto`, `key`, `web`. |
 | `tailscale_joined_before` | bool | `false` | Whether the VM joined before, so that the report never says the key will join it again. |
 | `tailscale_joined_tag` | str | `agent-warehouse-tailscale` | The tag in Proxmox that records a VM's join, which the report names. |

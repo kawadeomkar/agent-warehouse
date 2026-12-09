@@ -54,13 +54,11 @@ def _held(found: dict[str, int], allowed: dict[str, int], what: str) -> None:
     assert fallen == {}, f"fewer lines name {what} than the table allows, so lower it, (now, allowed): {fallen}"
 
 
-# VS Code's own: its role, its check file of just code's and its variables, and its family's module. Elsewhere
-# a line counts that names it or one of its own terms - its CLI's, its workspace files', its task runner's - once the
-# names 1.x promises are taken out of it: the vscode_* settings, the vscode_server role and its variables, its
-# files on every VM, the vscode_windows key of just status --json.
-VSCODE_OWN = re.compile(
-    r"^(roles/vscode_server/|playbooks/tasks/vscode_[a-z_]+\.yml$|playbooks/vars/vscode\.yml$|lib/claude_vm/editors/vscode\.py$)"
-)
+# VS Code's own: its role and its family's module (its check file of just code's and its variables went with K24).
+# Elsewhere a line counts that names it or one of its own terms - its CLI's, its workspace files', its task runner's -
+# once the names 1.x promises are taken out of it: the vscode_* settings, the vscode_server role and its variables,
+# its files on every VM, the vscode_windows key of just status --json.
+VSCODE_OWN = re.compile(r"^(roles/vscode_server/|lib/claude_vm/editors/vscode\.py$)")
 VSCODE_ELSEWHERE = {
     "inventory/group_vars/all/defaults.yml": 7,
     "inventory/group_vars/all/local.yml.example": 7,
@@ -84,16 +82,13 @@ VSCODE_ELSEWHERE = {
     # aw code, the engine's code.yml (card G17): the family whose extension it installs and whose settings it reads,
     # where they are, and the helpers of the family's terminal, imported from its module.
     "lib/claude_vm/engine/code.py": 6,
-    "playbooks/code.yml": 14,
     "playbooks/configure.yml": 1,
-    "playbooks/destroy.yml": 1,
     "playbooks/files/claude-terminal.sh": 2,
     "playbooks/files/session-notes.sh": 3,
     "playbooks/module_utils/status_probe.py": 1,
-    "playbooks/tasks/session_read.yml": 1,
     "playbooks/tasks/ssh_config.yml": 1,
     "playbooks/templates/vm_session.md.j2": 6,
-    "playbooks/vars/controller_writes.yml": 9,
+    "playbooks/vars/controller_writes.yml": 8,
     "roles/github_projects/vars/main.yml": 1,
 }
 
@@ -180,9 +175,7 @@ PROXMOX_ELSEWHERE = {
     # The certificate just init keeps, tried as the modules and uri verify it.
     "lib/claude_vm/trust.py": 1,
     "lib/claude_vm/wiring.py": 1,
-    "playbooks/code.yml": 2,
     "playbooks/configure.yml": 1,
-    "playbooks/destroy.yml": 17,
     "playbooks/discover.yml": 2,
     # With the certificate's step, before the first request that carries the token, and the rest of a run checked
     # against a certificate that verifies but is not kept (proxmox_api_ca_path).
@@ -190,14 +183,12 @@ PROXMOX_ELSEWHERE = {
     "playbooks/init_settings.yml": 12,
     "playbooks/provision.yml": 28,
     "playbooks/ssh_config.yml": 2,
-    "playbooks/tailscale_login.yml": 1,
     "playbooks/tasks/cluster_vms.yml": 20,
     "playbooks/tasks/init_choose.yml": 2,
     "playbooks/tasks/init_local_setting.yml": 1,
     "playbooks/tasks/vm_addresses.yml": 13,
     "playbooks/tasks/vm_marks.yml": 6,
     "playbooks/tasks/vpn_members.yml": 2,
-    "playbooks/tasks/vm_stop.yml": 5,
     # The token secret's vault name for the first host, the default where just init sets up no other.
     "playbooks/vars/init.yml": 1,
     "playbooks/templates/vm_session.md.j2": 2,
@@ -216,8 +207,9 @@ def test_proxmox_is_read_outside_its_own_files_no_more_than_it_is_now() -> None:
     _held(_lines_naming(PROXMOX_TERMS, PROXMOX_OWN), PROXMOX_ELSEWHERE, "Proxmox's API")
 
 
-# Zed's own: its two task files of just code's, and its family's module in the core. Elsewhere, a line that names it.
-ZED_OWN = re.compile(r"^(playbooks/tasks/zed_[a-z_]+\.yml|lib/claude_vm/editors/zed\.py)$")
+# Zed's own: its family's module in the core (its two task files of just code's went with K24). Elsewhere, a line that
+# names it.
+ZED_OWN = re.compile(r"^(lib/claude_vm/editors/zed\.py)$")
 ZED_ELSEWHERE = {
     "inventory/group_vars/all/defaults.yml": 9,
     "inventory/group_vars/all/local.yml.example": 3,
@@ -234,8 +226,6 @@ ZED_ELSEWHERE = {
     "lib/claude_vm/schema/patterns.py": 1,
     # The new engine's table of verbs carries today's help sentences, which name the editors: --editor's.
     "lib/claude_vm/schema/words.py": 1,
-    "playbooks/code.yml": 2,
-    "playbooks/tasks/session_read.yml": 2,
     "roles/vscode_server/meta/argument_specs.yml": 1,
     "roles/vscode_server/tasks/main.yml": 1,
 }

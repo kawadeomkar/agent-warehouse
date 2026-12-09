@@ -192,8 +192,8 @@ every "inside" by `common.below`, and writes and launches them exactly as `code.
 only where its row says the window has one (VS Code's, `started`; Zed's task file only at a helper path a task can
 be handed as it is). A row's `server` (`ProcessMatch`) is how `aw status` knows one of the editor's windows on
 the VM, a program named first, since a match on the arguments alone would count any of the user's programs.
-Until 3.0.0, `filter_plugins/editors.py` gives the 2.x playbooks `editor_open_plan` and `editor_servers`, the rows' matches as
-the probe's `editors` (§7.7).
+Until 3.0.0, `filter_plugins/editors.py` gives 2.x's status `editor_servers`, the rows' matches as the probe's
+`editors` (§7.7).
 
 **`vscode_setting(text, key, default="", unparsable="unparsable")`** — the value VS Code's
 `settings.json` gives `key`, for VS Code's plan to say whether the Claude terminal will start on its
@@ -239,8 +239,7 @@ machine's, since it last started, and no process of that start at its pid, none 
 another machine's name or another start of this one, which cannot be asked about; `unknown` - nothing
 recorded, a record that does not parse or lacks a start, or a start that cannot be read now. Only `gone`
 lets the sign-in end what that run left; `host` and `pid` are said only when they are a host name and a pid
-(`''` and `0` otherwise). Covered by `tests/unit/test_desktop_filter.py`, and by `test_claude_login.py`,
-which stops a waiting run and signs the VM in again.
+(`''` and `0` otherwise). Covered by `tests/unit/test_desktop_filter.py`.
 
 **`plain_text(text)`** — what a VM printed, safe to quote in a message on this machine: every escape
 sequence removed whole (OSC up to its terminator or the end of its line, DCS and the other string
@@ -387,7 +386,7 @@ module's own, still as written: the session moved on the other machine, and its 
 The manifest is written after each copy. Beside each digest it records, under `made_from`, what the copy
 was made from as it was when last written or found as it would be: the mirror's size and time, the copy's
 size, time and inode, and a digest of the rest of what the edits take (the checkout, the memory folder,
-the folders, and `EDITS`, the edits' version, which `test_session_handoff.py` holds to their source).
+the folders, and `EDITS`, the edits' version, which `test_aw_handoff.py` holds to their source).
 While all of it is still so, the copy is taken as unchanged without either file being read - the most of
 a run with nothing new, against reading, editing and digesting every copy twice. A key of its own keeps
 the manifest's format: an earlier version reads the digests as before, and one that writes the manifest
@@ -518,11 +517,11 @@ write, the version that wrote it (its digits alone), whether it began on the VM,
 <path>` that continues it, the path quoted; `newest`, the newest version, which resuming them needs at
 least; `started` and `continued`; and the `memory` folders. **`claude_sessions_cap(size)`** is
 `destroy_sessions_max_size` in bytes, a size as `vm_disk_size` is written (a number alone is gigabytes),
-and 0 for a value that is none, which `destroy.yml` refuses before any VM starts.
+and 0 for a value that is none, which `aw destroy` refuses before any VM starts.
 
-Covered by `tests/unit/test_session_handoff.py`, with real git checkouts and canned transcripts, by
-the window step's runs in `tests/unit/test_code_session.py`, and by destroy's release play, run in
-`tests/unit/test_release.py`.
+Covered by `tests/unit/test_aw_handoff.py`, with real git checkouts and canned transcripts, which K24 moved
+`test_session_handoff.py`'s cases into, by `tests/unit/test_aw_export.py` (the save's unpack) and by
+`tests/unit/test_aw_carry.py` (the settings and memory).
 
 ## 7.7 `lib/claude_vm/status/` — aw status's model and its run
 
@@ -890,7 +889,7 @@ from `playbooks/module_utils/`, so they never import `lib/` and get what they ne
 have in common is in `playbooks/module_utils/agent_warehouse.py`, standard library only and no `AnsibleModule`,
 imported as `ansible.module_utils.agent_warehouse`. A helper in `playbooks/files/` runs as plain `python3 -I`, not as
 a module, so `claude-start.sh` keeps a copy of the shared test of a running `claude`, held equal to it by
-`tests/unit/test_code_session.py`. The rule between the engine's subpackages (§7.19 to §7.28) and the modules here is
+`tests/unit/test_aw_session_notes.py`. The rule between the engine's subpackages (§7.19 to §7.28) and the modules here is
 [§16.1](engine/1-the-two-engines.md#161-the-rule-between-the-two-engines)'s: the engine imports only the modules
 `tests/unit/test_aw_layout.py`'s `REUSED` names, each with why.
 
@@ -1292,7 +1291,7 @@ The parts, one by one:
 - **What is sent** is this machine's refs alone, each named in full into the VM checkout's
   `refs/agent-warehouse/sent/`: a name that could be read as anything else - a line of its own, an option - is left
   out. Nothing the VM reports becomes an argument here.
-- **The send.** `git send-pack --force --stdin` (`playbooks/tasks/repo_write.yml`), never `git push`: it runs no
+- **The send.** `git send-pack --force --stdin` (the engine's repository sync), never `git push`: it runs no
   `pre-push` hook, obeys no `url.<base>.pushInsteadOf`, and writes nothing here. Its lines are this machine's refs,
   each into `refs/agent-warehouse/sent/` in the VM's checkout - git refuses a push to a checked-out branch - over the
   alias to a path held to `/[A-Za-z0-9._/-]+` with no `..`, never an `ssh://` URL, in which git decodes `%`. A branch a
@@ -1365,7 +1364,7 @@ Each branch's row on the VM, the first that fits (`branch_row`):
 
 `git_sync_info` runs every git command as `git --no-optional-locks`, takes its path as written, and changes nothing.
 Covered by `tests/unit/test_repo_sync.py` (the core on made-up inputs, the module against scratch repositories with
-git's config of the developer's off) and `tests/unit/test_code_session.py` (the window step's reads, which write
+git's config of the developer's off) and `tests/unit/test_aw_repo_sync.py` (aw code's reads, which write
 nothing on the VM).
 
 ## 7.19 `lib/claude_vm/schema/` — the command line as data
@@ -1545,23 +1544,9 @@ A run waits for the person in three ways, and each is set apart:
   module on a VM could write another VM's line, or blank one. So no record runs under `no_log`, its own or
   one from above it: `no_log` censors the result the record is read from, and its line would go unsaid.
   `aggregate` merges the records, so the last one of a VM and matter wins across plays: configure's "not
-  signed in" is cleared by the sign-in's own report later in the same `just deploy`. The sign-in playbooks
-  record what their own plays say, under the role's stat and the sign-in's matter: a VM that could not be
-  reached and a sign-in that failed, each with the `just login <vm> --only claude`, `github` or `tailscale`
-  that retries it, and the work after a sign-in failing (`remote_control`, or `github` for the
-  repositories), with its `just deploy <vm> --tags ...` - so a failure recorded after the role's own report
-  replaces that report's line. The first two are one report the three share,
-  `playbooks/tasks/sign_in_failed.yml`, and the one below another, `playbooks/tasks/sign_in_held.yml`: the
-  only records whose stat is a template - the sign-in's, chosen from a map written out on the record, each
-  of whose stats `test_attention_callback.py` holds to the five as it holds a written-out one.
-  `github_login.yml` and `tailscale_login.yml` also say, for a VM whose Claude
-  sign-in nobody answered, that theirs was not started and what starts it, only where the role would have
-  started it (`github_projects_login_due`, `tailscale_login_due`, facts the role's question and sign-in go on
-  too): that line takes the place of the role's report of the same sign-out, the one before it - for Tailscale
-  only where the VM is merely signed out (`tailscale_login_signed_out`): a page still waiting, an expired login
-  or a refused key keeps the role's own line, which says what to do about it. The decision is made in Jinja
-  beside the message, from the same facts, because the text cannot carry it: a stopped Tailscale or a missing
-  workflow scope names no `just` command, and "just deploy signs it in next" names one with nothing to do. A
+  signed in" was cleared by the sign-in's own report later in the same `just deploy`, while 2.x's sign-in
+  playbooks ran (gone with K24, with their shared failure and hold records, the only records whose stat was a
+  template). A
   looped report records each VM in a looped `set_stats` keyed by the loop var, so the callback reads no task
   result for this at all. Printed by VM name, the matters in a fixed order (`init_settings`, `init_check`,
   `vm`, `claude`, `remote_control`, `github`, `github_identity`, `tailscale`, `tailscale_record`, `editor`,
@@ -2135,8 +2120,8 @@ host. `hosts/current` names the current host; `hosts/` is git-ignored and refuse
   prune removes it.
 - **A line that says what to run names the host.** With more than one host, `claude_host_flag` (`" --host <name>"`,
   empty with one) ends every `just ... <vm>` line a run prints or writes onto a VM: the retries (`retry_line`,
-  `sign_in_failed.yml`); the roles' commands, which NEXT STEPS and their messages say, through `claude_code_host_flag`,
-  `github_projects_host_flag` and `tailscale_host_flag`, wired from it; `code.yml`'s `code_editor_flag`, after any
+  and the sign-in plays' failure record, until K24); the roles' commands, which NEXT STEPS and their messages say, through `claude_code_host_flag`,
+  `github_projects_host_flag` and `tailscale_host_flag`, wired from it; 2.x's code play's `code_editor_flag` (gone with K24), after any
   `--editor`, and the editor's plan, which takes the two apart (`editor_flag`, `host_flag`, each held to its form) for
   its report and the Claude terminal's lines; and the session notes, whose header names the host and which carry it
   in a marker (`<!-- agent-warehouse:on --host <name> -->`) that `session_notes.py`, the window's notes task, reads

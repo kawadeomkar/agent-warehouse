@@ -1,13 +1,13 @@
 """The Claude Code sessions just code carries from this machine to a VM, and just destroy brings back: the filters of
 filter_plugins/sessions.py.
 
-playbooks/tasks/session_read.yml reads both ends with the modules in
+aw code's window reads both ends with the modules in
 playbooks/library/ and decides here, from what they read, which session goes
 to which checkout on the VM. A session belongs to the repository its first
 recorded directory is a checkout of, by that checkout's git origin: never by
 a folder's name, which a renamed clone, a subfolder or another owner's
 repository of the same name all get wrong (docs/architecture/lifecycle.md §4.9).
-playbooks/tasks/session_save.yml decides here what of a VM's sessions exists
+aw destroy's save decides here what of a VM's sessions exists
 only there, before just destroy deletes it (§4.5).
 Nothing here reads a file: the modules do, and only these values reach a filter. A refusal is a ValueError.
 """

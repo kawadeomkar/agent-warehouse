@@ -83,7 +83,7 @@ MUST_BLOCK = [
     "playbooks/local.yml",
     "vars/secrets.yml",
     # The fixture exemption covers Molecule's host_vars, not its group_vars.
-    "molecule/provision/group_vars/all/vault.yml",
+    "molecule/system/group_vars/all/vault.yml",
     ".vault_pass",
     ".vault_pass.txt",
     ".env",
@@ -104,7 +104,7 @@ MUST_BLOCK = [
     ".logs/notes.txt",
     "roles/common/.logs/20261007-203015-molecule.log",
     "ansible.log",
-    "molecule/provision/verify.log",
+    "molecule/system/verify.log",
     # Sessions just destroy saved hold whatever their tools printed.
     ".sessions/alpha-20261023-153000/projects/-home-dev-projects-demo/0a608ad8-1b2c-4d3e-8f90-123456789abc.jsonl",
     ".sessions/alpha-20261023-153000/sessions.json",
@@ -176,12 +176,10 @@ MUST_ALLOW = [
     "inventory/group_vars/all/local.yml.example",
     ".env.example",
     # Tracked test fixtures that merely live in a host_vars directory.
-    "molecule/configure/host_vars/localhost.yml",
-    "molecule/configure/host_vars/claude-dev.yml",
-    "molecule/provision/host_vars/localhost.yml",
-    "molecule/provision/group_vars/all/defaults.yml",
-    "molecule/provision/group_vars/all/fake_api.yml",
-    "molecule/configure/group_vars/all/defaults.yml",
+    "molecule/system/host_vars/localhost.yml",
+    "molecule/system/host_vars/claude-dev.yml",
+    "molecule/system/group_vars/all/defaults.yml",
+    "molecule/system/group_vars/all/fake_api.yml",
     # Each area's rules for Claude Code beside CLAUDE.md, tracked as the shared settings are.
     ".claude/rules/engine.md",
     # Ordinary project files.
@@ -418,3 +416,84 @@ def test_gitleaks_refuses_a_claude_code_session_named_in_a_file_or_a_commit_mess
 )
 def test_the_files_that_name_the_session_rules_are_not_refused_by_them(path):
     assert _fired((REPO / path).read_text()) == set()
+
+
+# What K24 deleted, each by its path from the checkout's top: the sign-in, editor and destroy plays, their task files
+# and variables, the fetch module and two filter plugins, the three playbook scenarios, and the 2.x tests that held
+# them. A folder is every path under it.
+_PLAYS = ("claude_login", "github_login", "tailscale_login", "login", "code", "destroy")
+_TASKS = (
+    *("sign_in_failed", "sign_in_held", "editor_open", "vscode_check", "zed_check", "session_read", "session_save"),
+    *("session_write", "vm_stop", "claude_config_read", "claude_config_write", "repo_match", "repo_read", "repo_write"),
+)
+_TESTS = (
+    *("sign_in_plays", "claude_login", "code_session", "release", "session_notes", "session_handoff"),
+    "claude_config",
+)
+DELETED = (
+    *(f"playbooks/{name}.yml" for name in _PLAYS),
+    *(f"playbooks/tasks/{name}.yml" for name in _TASKS),
+    *(f"playbooks/vars/{name}.yml" for name in ("sign_in", "vscode")),
+    "playbooks/library/claude_sessions_fetch.py",
+    "filter_plugins/claude_config.py",
+    "tests/molecule/fake_anthropic_api.py",
+    *(f"molecule/{name}/" for name in ("configure", "image", "provision")),
+    *(f"tests/unit/test_{name}.py" for name in _TESTS),
+)
+
+
+def _naming(deleted: tuple[str, ...]) -> re.Pattern[str]:
+    """A path of deleted named from the checkout's top: never the tail of a longer path (/r/playbooks/code.yml, a run's
+    file in a test's events) nor the start of a longer name, and a folder by its name, with or without its last /. A
+    full stop after it ends a sentence."""
+    paths = "|".join(re.escape(path.rstrip("/")) for path in deleted)
+    return re.compile(rf"(?<![\w./-])(?:{paths})(?![\w-]|\.\w)")
+
+
+def _names_a_deleted_path(texts: dict[str, str], deleted: tuple[str, ...]) -> dict[str, list[str]]:
+    """Each file of texts that names a path of deleted, with the paths it names."""
+    naming = _naming(deleted)
+    return {path: sorted(set(found)) for path, text in texts.items() if (found := naming.findall(text))}
+
+
+def _tracked_texts() -> dict[str, str]:
+    """Every tracked file's text, but this one, which names the deleted paths to look for them."""
+    listed = subprocess.run(["git", "ls-files", "-z"], cwd=REPO, capture_output=True, text=True, check=True).stdout
+    texts = {}
+    for path in filter(None, listed.split("\0")):
+        file = REPO / path
+        if path == "tests/unit/test_tracked_files.py" or not file.is_file():
+            continue
+        try:
+            texts[path] = file.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+    return texts
+
+
+def test_no_tracked_file_names_a_path_k24_deleted():
+    """Card K24: a file left naming a deleted play, task file, module, scenario or test points at nothing."""
+    texts = _tracked_texts()
+    assert not set(texts) & {path for path in texts if path.startswith(DELETED)}, "a deleted path is tracked again"
+    assert _names_a_deleted_path(texts, DELETED) == {}
+
+
+@pytest.mark.parametrize(
+    ("text", "named"),
+    [
+        ("runs playbooks/code.yml once", ["playbooks/code.yml"]),
+        ("`molecule/provision/fleet.yml`", ["molecule/provision"]),
+        ("the scenario molecule/image.", ["molecule/image"]),
+        ("see tests/unit/test_release.py::test_x", ["tests/unit/test_release.py"]),
+        # The tail of another path, a longer name, and a path that only starts the same are no deleted path's.
+        ('{"file": "/r/playbooks/code.yml"}', []),
+        ("roles/x/playbooks/code.yml", []),
+        ("playbooks/code.yml.example", []),
+        ("playbooks/code_more.yml", []),
+        ("molecule/images/", []),
+        ("tests/unit/test_release.py_old", []),
+        ("tests/unit/test_aw_release.py", []),
+    ],
+)
+def test_the_scan_finds_a_deleted_path_only_where_it_is_named(text, named):
+    assert _names_a_deleted_path({"f": text}, DELETED) == ({"f": named} if named else {})

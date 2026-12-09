@@ -229,54 +229,6 @@ def test_a_name_another_hosts_vm_has_is_refused_before_proxmox_is_asked(tmp_path
     assert report["rc"] == 0, report["stderr"][-2000:]
 
 
-def test_destroy_keeps_the_alias_and_the_name_key_of_another_hosts_vm(tmp_path, fleet) -> None:
-    # destroy.yml's last play, from its start to the line that names what stayed: alpha was this host's, and beta's
-    # alias records the NUC, whose VM of that name it is.
-    root = status_root(
-        tmp_path,
-        fleet,
-        {
-            **FROM_THE_HOST,
-            "claude_ssh_user_config": str(tmp_path / "config"),
-            "claude_ssh_config_include": False,
-            "claude_ssh_host_domain": "lan",
-        },
-    )
-    managed = tmp_path / "ssh.conf"
-    # gamma's records a host the checkout no longer has - the first host before it was renamed - which is no one's to
-    # keep, as the alias write takes it over.
-    managed.write_text(_block("alpha", "pve") + _block("beta", "nuc") + _block("gamma", "old-name"))
-    plays = yaml.safe_load((PLAYBOOKS / "destroy.yml").read_text())
-    forget = next(play for play in plays if play.get("name") == "Forget the SSH alias of each deleted VM")
-    names = [task.get("name") for task in forget["tasks"]]
-    forget["tasks"] = forget["tasks"][: names.index("Say which aliases stay with another host") + 1]
-    forget = json.loads(json.dumps(forget).replace('"tasks/', f'"{PLAYBOOKS / "tasks"}/'))
-    (root / "forget.yml").write_text(yaml.safe_dump([forget]))
-    doomed = root / "doomed.yml"
-    doomed.write_text(
-        yaml.safe_dump(
-            {
-                "claude_vm_doomed": {
-                    "hosts": {name: {"claude_vm_deleted": True} for name in ("alpha", "beta", "gamma")},
-                }
-            }
-        )
-    )
-    others = json.dumps({"claude_hosts_other": [{"name": "nuc", "address": "192.0.2.20"}]})
-    report = _run(
-        root, root / "forget.yml", {}, *_proxmox_inventory(root), "-i", str(doomed), "-e", others, timeout=120
-    )
-    assert report["rc"] == 0, report["stderr"][-2000:]
-    assert _recorded(managed) == {"beta": "nuc"}
-    said = _messages(report, "Say which aliases stay with another host")["localhost"]
-    assert said.startswith("Kept the SSH alias of beta (it records nuc): the alias of a name is the VM of the host")
-
-    # And the delete play forgets no key by a name: each VM's key is under its own identity, which another host's VM
-    # of the same name does not share (roles/proxmox_vm/tasks/absent.yml).
-    delete = next(play for play in plays if play.get("name") == "Delete the VMs on Proxmox")
-    assert "proxmox_vm_known_hosts_domain" not in delete["vars"]
-
-
 @pytest.mark.parametrize("playbook", ["deploy.yml", "provision.yml"])
 @pytest.mark.parametrize(
     ("name", "said"),
@@ -324,31 +276,13 @@ def test_a_name_with_a_dot_passes_the_checks_deploy_makes_first(tmp_path, fleet)
     assert report["rc"] == 0, report["stderr"][-2000:]
 
 
-@pytest.mark.parametrize("playbook", ["provision.yml", "destroy.yml", "code.yml", "discover.yml", "ssh_config.yml"])
+@pytest.mark.parametrize("playbook", ["provision.yml", "discover.yml", "ssh_config.yml"])
 def test_every_playbook_that_takes_names_refuses_a_host_of_the_inventory(playbook: str) -> None:
     # Itself, or through the opening discovery and the alias refresh share, which does first.
     text = (PLAYBOOKS / playbook).read_text()
     opening = yaml.safe_load((PLAYBOOKS / "tasks" / "vms_requested.yml").read_text())
     assert opening[0]["ansible.builtin.import_tasks"] == "vm_names.yml"
     assert "import_tasks: tasks/vm_names.yml" in text or "import_tasks: tasks/vms_requested.yml" in text
-
-
-def test_the_vm_just_code_opens_counts_as_named_even_in_a_bare_deploy() -> None:
-    # A bare deploy has no vm_name, and its code.yml runs discovery: group_vars would choose no name, and a dotted
-    # default VM would lose its alias in the window step.
-    def imports(tasks):
-        for task in tasks:
-            yield task
-            yield from imports(task.get("block", []) + task.get("rescue", []))
-
-    plays = yaml.safe_load((PLAYBOOKS / "code.yml").read_text())
-    alias = [
-        task
-        for play in plays
-        for task in imports(play.get("tasks", []))
-        if task.get("ansible.builtin.import_tasks") == "tasks/ssh_config.yml"
-    ]
-    assert [task["vars"]["claude_vm_names_chosen"] for task in alias] == ["{{ claude_vm_names }}"]
 
 
 def _named(task: dict) -> dict:
