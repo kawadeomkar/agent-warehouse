@@ -232,7 +232,8 @@ user's choice. What was decided, and why:
   2.x, so no deployed VM or machine is stranded. `tests/unit/test_persisted_names.py` lists them: a change to one
   fails it, and is the place to write that name's migration.
   In 3.0 nothing is migrated ([§15.18](#1518-a-clean-slate-no-migration-from-1x-or-2x)): the names 3.0 writes
-  are the only ones it reads, and the test holds those.
+  are the only ones it reads. `tests/unit/test_persisted_names.py` still holds 2.x's, and goes with the 2.x carry-over
+  (K24 to K29).
 - **Coupling only shrinks.** `tests/unit/test_ratchets.py` holds how many lines name VS Code outside its own files,
   and how many read Proxmox's API outside its own roles, file by file, to what they are, and fails when one grows.
 
@@ -474,7 +475,8 @@ with the right privilege writes on any VM, and the inventory a copy of the host 
   separation, whose writes reach the pool's members, the storage, the bridges and the node, never another guest.
 - **No discovery and no inventory.** Every run reads the pool and each member's own configuration as it starts
   ([§4.3](lifecycle.md#43-the-fleet-read-back-the-pool-and-the-records)), and a write is held to the SMBIOS UUID and
-  the configuration's digest it read; a removal is by the recorded ID alone.
+  the configuration's digest it read; a removal is by the recorded ID alone, but that
+  `destroy_allow_unrecorded`, off by default, lets `aw destroy` delete a member with no record.
 - **A host is a folder of the fleet's**, with its `host.yml`: its address, its node, its storage and its token's ID.
   `aw host` lists and adds them ([§4.18](lifecycle.md#418-aw-host-the-fleets-hosts)), and `--host` names the one a run
   reaches. A pool whose comment carries no mark is taken only when it is named and the person confirms it; one that
@@ -483,7 +485,7 @@ with the right privilege writes on any VM, and the inventory a copy of the host 
 ## 15.13 The vault: one file, and its key in a file or from a command
 
 *Decided by the owner on 2026-11-18 (the key in a file by default), and on 2026-11-19 in the trims (a file or a
-command only; export, import and rekey with the add-on), for 3.0.*
+command only; export, import and a new kind of key with the add-on), for 3.0.*
 
 - **One file, encrypted whole.** The fleet's secrets are `vault.age` in the fleet's folder, encrypted with age to one
   key, so no value can be read or swapped inside it without the key
@@ -494,9 +496,9 @@ command only; export, import and rekey with the add-on), for 3.0.*
 - **Or a command the person names.** `vault_key_command` is a list of words run with no shell, whose output is the
   key: it covers a keychain, a password manager and a question at the terminal, so none of them is a way of its own.
   A script or the agents' server names a key file with `AGENT_WAREHOUSE_VAULT_KEY_FILE`.
-- **Export, import and rekey are the add-on's.** The base has no `--export`, `--import` or `--rekey`: a second
-  computer is set up by copying the fleet's folder and the key. The base keeps one change of key, `aw vault
-  --rotate`, which seals the vault to a new key and keeps the old one beside it for the person to delete.
+- **Export, import and a new kind of key are the add-on's.** The base has no `--export` or `--import`: a second
+  computer is set up by copying the fleet's folder and the key. The base keeps one change of key,
+  `aw vault --rotate`, which seals the vault to a new key and keeps the old one beside it for the person to delete.
 
 How the key is held while a run uses it is [Secrets](security-model.md#secrets).
 
@@ -544,11 +546,11 @@ one table of privileges and the client are written against
 
 *Decided on 2026-11-19, in the trims.*
 
-The base is kept simple on purpose: the owner's rule is that the design is simple unless one of their requirements
-makes it complex. So what only a control VM needs is the add-on's: a second account on each VM, a second token, the
-vault's export, import and rekey, the template built through the API, approvals by passkey. The base keeps three
-hooks for it: the pool's mark carries `fleet=` and `controller=none` from the start, the base refuses a fleet whose
-mark names a controller, and every stored format has a number, so an older program refuses a newer one by name.
+The base is kept simple on purpose: the owner's rule is that the design is simple unless one of their requirements makes
+it complex. So what only a control VM needs is the add-on's: a second account on each VM, a second token, the vault's
+export, import and a new kind of key, the template built through the API, approvals by passkey. The base keeps three
+hooks for it: the pool's mark carries `fleet=` and `controller=none` from the start, the base refuses a fleet whose mark
+names a controller, and every stored format has a number, so an older program refuses a newer one by name.
 
 ## 15.18 A clean slate: no migration from 1.x or 2.x
 

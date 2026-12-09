@@ -165,7 +165,7 @@ ROWS: tuple[Row, ...] = (
         id="vault_key",
         path="the vault's key file (fleet/paths.py's `key_file`): at the top of the home, or the data folder's for the"
         " installed program; in neither the fleet folder nor the state folder",
-        what="the key the fleet's vault is sealed to, made once and never replaced",
+        what="the key the fleet's vault is sealed to, made once and replaced only by `aw vault --rotate`",
         writer="`aw init`, the first time (fleet/vaultkey.py)",
         when="once",
         removed_by="nothing: without it the vault cannot be opened",

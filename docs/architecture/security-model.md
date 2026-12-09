@@ -21,7 +21,8 @@ host. A control VM is what would keep them apart, and it is an add-on that 3.0 d
   it on any computer, and Proxmox's own digest and task locks hold two writes to one VM apart
   ([§15.15](decisions.md#1515-a-lock-for-each-machine-and-nothing-refuses-a-second-computer)).
 - **A run's children are ended by their group.** Every process a run starts carries its job's mark and is ended with
-  the run, however it ends ([§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run));
+  the run however it ends but a SIGKILL, after which nothing of the run is left to end them
+  ([§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run));
   a run killed outright leaves its job `lost`, and the step it had under way on a machine may still finish there
   ([§9](failure-modes.md#a-stopped-runs-step-goes-on-on-the-machine)).
 - **What was done is said in files the person can rewrite.** Each run's record and text log on this computer, Proxmox's
@@ -55,11 +56,16 @@ which holds every guest's configuration ([§3](README.md#3-the-identity-model)).
 administrator's authority: one list in code, `lib/claude_vm/engine/access.py`, rendered each time as one script, which
 runs on the host as root over root SSH only after the plan and its commands are shown and a `y` is typed, or which
 `aw init --print-commands` prints for the person to run ([§4.12](lifecycle.md#412-aw-init-the-fleet-and-what-it-makes-on-the-host)).
-It makes only what is missing, and appends to a role a privilege it lacks, never taking one away; a pool whose comment
-carries another fleet's mark, or a controller's, is refused, and one with no mark is taken only where it is named and
-the person says yes to its comment and its members. The token's secret, which Proxmox prints once, goes from the script's standard output
-into the vault, sealed before anything else runs and read back, never on the screen or a command line; where it is not
-there as printed, the token the run made is deleted again. A scripted `aw init` reads the secret from
+It makes what is missing, and appends to a role a privilege it lacks, never taking one away. A pool whose mark names a
+controller is refused. One with no mark is taken only where it is named and the person says yes to its comment and its
+members. One whose mark is another fleet's is refused where a token's secret is given or nobody is at a terminal; at a
+terminal, `aw init` asks, and takes the fleet over only on the person's choice, which makes the token's secret again
+(`--regenerate`), so that every other copy of it, the other fleet's computers' among them, stops working; a pool whose
+mark is this fleet's own, its token there with its secret held nowhere here, is offered the same new secret. So anyone
+at a terminal of a computer that can reach the host as root can take a fleet's pool from it: what holds a fleet's pool
+is the host's root, never the mark. The token's secret, which Proxmox prints once, goes from the script's standard
+output into the vault, sealed before anything else runs and read back, never on the screen or a command line; where it
+is not there as printed, the token the run made is deleted again. A scripted `aw init` reads the secret from
 `--token-secret-file`'s file or from `AGENT_WAREHOUSE_TOKEN_SECRET` in the environment, never from its words.
 
 Before anything that carries a credential is sent, `aw init` settles what the API's certificate is held to, by probes
@@ -110,22 +116,22 @@ secret's value. Each write of it is one write of the whole file under its short 
 change and a writer killed part way leaves the old file.
 
 The key is one line in a file that holds it and nothing else, `vault_key_file`: by default at the top of a checkout's
-`.aw/`, beside `client.yml`, or in the data folder for the installed program, made once by `aw init` at 0600, never
-written over, and never in the fleet's folder, which a person copies, nor in the state folder, which a cleanup may
-remove. A run reads it from the first of: the file `AGENT_WAREHOUSE_VAULT_KEY_FILE` names, for a script and for the
-agents' server; the command `vault_key_command` names, a list of words run with no shell, whose output is the key (a
-keychain's reader, a password manager's, or one that asks), bounded at 30 seconds with no terminal and 120 at one; and
-the key file. A key file the group or others may read, write or run is refused before anything of it is read, as `ssh`
-refuses such a private key. Before the key is looked for, the process sets its core limit to none and, on Linux, turns
-its dumpable flag off, so that no core holds the key and another process of the person's cannot read its memory or trace
-it; where either cannot be set, nothing is opened. The key, the command's words and its output are in no sentence,
-argument or log. `aw vault --rotate` seals the vault to a new key, keeping the old one in `vault-key.old` beside it for
-the person to delete.
+`.aw/`, beside `client.yml`, or in the data folder for the installed program, made once by `aw init` at 0600 and
+replaced only by `aw vault --rotate`, and never in the fleet's folder, which a person copies, nor in the state folder,
+which a cleanup may remove. A run reads it from the first of: the file `AGENT_WAREHOUSE_VAULT_KEY_FILE` names, for a
+script and for the agents' server; the command `vault_key_command` names, a list of words run with no shell, whose
+output is the key (a keychain's reader, a password manager's, or one that asks), bounded at 30 seconds with no terminal
+and 120 at one; and the key file. A key file the group or others may read, write or run is refused before anything of it
+is read, as `ssh` refuses such a private key. Before the key is looked for, the process sets its core limit to none and,
+on Linux, turns its dumpable flag off, so that no core holds the key and another process of the person's cannot read its
+memory or trace it; where either cannot be set, nothing is opened. The key, the command's words and its output are in no
+sentence, argument or log. `aw vault --rotate` seals the vault to a new key, keeping the old one in `vault-key.old`
+beside it for the person to delete.
 
 The secret is never taken from the command line, which the shell's history, the process list and a CI log keep:
 `aw vault vm_password` reads a value typed with its echo off or from `--file`, and `aw init` the token's secret
-hidden, from a file or from the environment. A value that only identifies, a GitHub username or an OAuth client's ID,
-is a setting, never the vault's.
+hidden, from a file or from the environment. A GitHub username is a setting, never the vault's; the vault keeps a
+Tailscale OAuth client's ID beside its secret, which is no secret and is never struck from a value (`IDENTIFIERS`).
 
 `aw vault` with no name, the vault's editor
 ([§16.9](engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)), writes
@@ -343,7 +349,7 @@ Claude Code's own write when the product asks them:
 | the `agent-warehouse` MCP server's entry in `~/.claude.json` | what lets Claude Code sessions run these commands | Claude Code's own command line, when `aw mcp` runs it | only after `aw mcp` | `aw mcp`'s removal, through the same command line |
 | `destroy_sessions_dir` | the Claude Code sessions `aw destroy` saved from a VM | `aw destroy` | only where you point it outside the checkout | you |
 | the fleet's home (fleet/paths.py's `home`): its `client.yml`, this computer's own, and its fleet folder: each host's folder (its `host.yml` and the API's certificate anchor), `settings.yml`, `machines.yml`, the vault and the fleet's mark | the fleet as `init` makes it and the settings, hosts and vault commands change it | `aw init`, `aw host`, `aw settings` and `aw vault`, and a provision, which keeps a VM's host key in the vault | each of those runs | you: the folder is yours, and the fleet folder the one you copy to a second computer |
-| the vault's key file (fleet/paths.py's `key_file`): at the top of the home, or the data folder's for the installed program; in neither the fleet folder nor the state folder | the key the fleet's vault is sealed to, made once and never replaced | `aw init`, the first time (fleet/vaultkey.py) | once | nothing: without it the vault cannot be opened |
+| the vault's key file (fleet/paths.py's `key_file`): at the top of the home, or the data folder's for the installed program; in neither the fleet folder nor the state folder | the key the fleet's vault is sealed to, made once and replaced only by `aw vault --rotate` | `aw init`, the first time (fleet/vaultkey.py) | once | nothing: without it the vault cannot be opened |
 | the state folder's job folders (fleet/paths.py's `jobs_dir`) | each run's record, its lock and its log, which `aw logs` and `aw status` read | every run (runs/job.py) | every run | a run refused at its locks drops its own; you may remove the folder of a run that ended |
 | the state folder's `computer` (fleet/paths.py's `computer_file`) | this computer's own ID, which each line a run leaves on a machine names | the first run that changes a machine (runs/computer.py) | once | nothing; a cleanup that removes the state folder, and the next run makes another |
 | the state folder's `logs/` (fleet/paths.py's `logs_dir`) where LOG_DIR is not set and the fleet's home is not a checkout's own; LOG_DIR where it is set, the checkout's own `.logs/` otherwise | each run's plain-text log, one file a run, the lines a person reads | every run (runs/textlog.py) | every run but one at a terminal with LOG_DIR empty | the prune (runs/prune.py), past LOG_RETENTION_DAYS, 14 where it is not set |
@@ -489,7 +495,7 @@ the same locks and opens the vault as a terminal's run does
   `agents_vm_cap` VMs (5 by default) that an agent's run made.
 - **What an agent may start, and what the rules ask.** In auto mode, without an `ask` rule, Claude Code's classifier
   alone decides whether an agent deploys, signs in or opens a VM, so `aw mcp` prints permission rules for the person to
-  add: the tools that only read (`status`, `settings`, `logs`, `log`, `jobs`, `job`) allowed, and `ask` before
+  add: the six tools the rules allow (`status`, `settings`, `logs`, `log`, `jobs`, `job`), and `ask` before
   `deploy`, `login`, `code` and `cancel`, and before `Bash(aw destroy:*)` and `Bash(aw settings:*)`
   (`lib/claude_vm/engine/mcp.py`). An agent with Bash in another project could run `aw` itself, which MCP's own gates
   never see. The rules ask before a Bash `aw destroy` or `aw settings`, and never before a Bash `aw deploy`, `aw login`
