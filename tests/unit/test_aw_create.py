@@ -689,7 +689,8 @@ def test_a_label_proxmox_refused_at_the_create_is_given_by_a_later_run_and_said_
         _pve(made.base, "PUT", "fake/refuse", **refused)
         ran = made.deploy("delta")
         _ok(ran)
-        assert "delta is not labelled agent-warehouse in Proxmox" in " ".join((ran.stdout + ran.stderr).split())
+        assert "delta is not labelled agent-warehouse in Proxmox" in _said(ran)
+        assert "Each later deploy that provisions (any but --only configure) asks for the label again." in _said(ran)
         assert made.record(FIRST).provisioned and made.config(FIRST)["tags"] == "Prod"
     sent = len(made.sent())
     _ok(made.deploy("delta"))
