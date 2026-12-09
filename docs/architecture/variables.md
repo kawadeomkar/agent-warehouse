@@ -110,9 +110,9 @@ role defaults/main.yml                    lowest — every variable has one
                            └─ -e extra vars      highest
 ```
 
-This is Ansible's own precedence with the project's files placed in it. The files a user edits, and
-the alphabetical load of `group_vars/all/` that ranks `defaults.yml` < `local.yml` < `vault.yml`, are
-on the user-facing [Settings](../reference/settings.md#variable-layering) page.
+This is Ansible's own precedence with the project's files placed in it, with the alphabetical load of
+`group_vars/all/` that ranks `defaults.yml` < `local.yml` < `vault.yml`. `aw` reads none of these files: its
+settings are [§6.1](#61-the-settings-one-table-three-homes)'s.
 
 ### `inventory/group_vars/all/defaults.yml`: the wiring file
 

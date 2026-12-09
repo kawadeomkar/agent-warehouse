@@ -1,45 +1,35 @@
 # Settings
 
-Everything you can set lives in two git-ignored files that `just init` copies from their examples:
-`inventory/group_vars/all/local.yml` for settings and `inventory/group_vars/all/vault.yml`, encrypted,
-for secrets. Set only what differs from the default, so that a default this project changes later
-still reaches you.
+Everything you can set is a row of one typed table, `lib/claude_vm/fleet/registry.py`, and each row's value is kept in
+one file, its home ([§6.1](../architecture/variables.md#61-the-settings-one-table-three-homes)):
 
-To see what yours are and where each was set, run `just settings`: `just settings tailscale` lists one
-role's variables, `just settings tailscale_ssh` explains one, `just settings --changed` lists everything
-you changed, and `--json` gives any of them to a script. `just settings tailscale_ssh --value true` sets
-one: it writes `tailscale_ssh: true` into `local.yml`, in place of its example's line, once the value is
-one the setting takes, and says what applies it. A role variable that a setting here feeds is written as
-that setting (`claude_code_login_desktop` as `login_desktop`). `just settings tailscale_ssh
---reset` puts it back to its default: it takes the line out of `local.yml` and puts the example's
-commented line back where it was. A secret is only ever said to be set or not set, never shown or written
-there: it changes with `just vault`.
+| Kept in | File | Holds |
+|---|---|---|
+| the fleet | `.aw/fleet/settings.yml` | what every computer of the fleet shares; a row set for one VM under `machines`, by `<host>/<vm>` |
+| each host | `.aw/fleet/hosts/<host>/settings.yml` | what each Proxmox host sets for itself: its node, its storage, its bridge, its pool |
+| this computer | `.aw/client.yml` | this computer's own: its editor, its sign-ins, its runs and its SSH; a row set for each host under `hosts`, by the host's name, and `vm_ssh_options` for every VM or under `machines` for one |
 
-## Variable layering
+So a second computer that copies the fleet's folder takes the fleet's settings and the hosts', and keeps its own. Set
+only what differs from the default, so that a default this project changes later still reaches you. A file holds names
+and plain values alone, each held to its row's type as when it is typed; a setting in a file that is not its home is
+refused by name, saying where it belongs.
 
-```
-roles/*/defaults/main.yml                 role defaults, role-prefixed names
-inventory/group_vars/all/defaults.yml     project defaults + wiring of vm_user, github_username, … into role vars   (committed)
-inventory/group_vars/all/local.yml        your overrides                                                            (git-ignored)
-inventory/group_vars/all/vault.yml        secrets as vault_* variables                                              (git-ignored, encrypted)
-inventory/hosts.yml                       the Proxmox host's address, nothing else                                  (git-ignored)
-```
+`aw settings` shows what yours are and where each was set: `aw settings tailscale` lists one role's settings,
+`aw settings tailscale_ssh` explains one, `aw settings --changed` lists what your files change, `aw settings --all`
+everything, and `--json` gives any of them to a script. `aw settings tailscale_ssh --value true` writes one into its
+home's file, once the value is one the setting takes, and says what applies it; `aw settings tailscale_ssh --reset`
+takes it out again; and `aw settings edit` opens every setting in your editor, each under its description. A value for
+one run alone is `--set <name>=<value>` on the command line ([Commands](commands.md)).
 
-Files in `group_vars/all/` load alphabetically, so `defaults` < `local` < `vault`.
-
-Many settings are short names that `defaults.yml` wires into a role's own variable, so you set
-`login_desktop` rather than `claude_code_login_desktop`; the table says which role variable
-each one sets, and what it does. A role variable can be set directly too, and each role's page lists
-them all: [Roles](roles/README.md). A variable in neither these tables nor a role's page is internal;
-changing it is [Architecture § 6](../architecture/variables.md)'s business.
+A secret is never a setting, shown or written there: it is a named secret in the fleet's vault, `.aw/fleet/vault.age`,
+encrypted whole, which `aw vault` lists, puts and takes out (the last table below). A role's option that no row names
+may be set under its own name in the fleet's `settings.yml` or with `--set`, held to its role's specification;
+`aw settings <role>` lists each beside the role's rows, and each role's page has them all: [Roles](roles/README.md).
 
 ## Every setting
 
-The tables below are generated from `local.yml.example` and `vault.yml.example`: the comment above each
-group of settings is its description, the defaults come from `defaults.yml` and the roles'
-`defaults/main.yml`, and the notes give the role variable each setting ends up in, with the first
-sentence of that variable's own description. "computed" means the default is worked out at run time from
-other values.
+The tables below are generated from the table of settings and the vault's list of secrets: each row's type, its
+default ("worked out" where it is made from something else at run time), the file it is kept in, and what it does.
 
 <!-- BEGIN_GENERATED: settings -->
 <!-- Generated by `just docs` from lib/claude_vm/fleet/registry.py and secrets.py: edit that, not this section. -->
