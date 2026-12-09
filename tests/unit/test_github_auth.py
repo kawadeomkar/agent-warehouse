@@ -1031,7 +1031,9 @@ def _group_vars_all(scenario: Path) -> dict:
     )
 
 
-@pytest.mark.parametrize("scenario", sorted((REPO / "molecule").glob("*/")), ids=lambda p: p.name)
+@pytest.mark.parametrize(
+    "scenario", sorted(p.parent for p in (REPO / "molecule").glob("*/molecule.yml")), ids=lambda p: p.name
+)
 def test_every_playbook_scenario_keeps_the_device_flow_off_the_developer_s_desktop(scenario):
     # The browser and clipboard steps of both sign-ins run on localhost, which
     # in a scenario is the developer's machine, and the sign-ins read the

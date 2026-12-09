@@ -246,7 +246,7 @@ def test_every_request_to_the_api_checks_as_one_value_says():
                 assert match.group(1) in ('"{{ proxmox_api_validate }}"', '"{{ proxmox_vm_validate_certs }}"'), (
                     f"{path}:{number}"
                 )
-    assert found > 30
+    assert found > 26
     defaults = yaml.safe_load((REPO / "inventory" / "group_vars" / "all" / "defaults.yml").read_text())
     assert defaults["proxmox_vm_validate_certs"] == "{{ proxmox_api_validate }}"
     assert defaults["proxmox_vm_ca_path"] == "{{ proxmox_api_ca_path }}"

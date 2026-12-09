@@ -141,11 +141,8 @@ def test_the_stage_table_names_every_playbook_deploy_runs_in_the_order_it_runs_t
     files = _play_files(REPO / "deploy.yml")
     stages = _stages_of([str(f) for f in files])
     order = [stage for index, (stage, _) in enumerate(stages) if index == 0 or stages[index - 1][0] != stage]
-    assert order == ["template", "provision", "configure", "sign in", "editor", "golden template"]
-    sign_ins = [
-        step for index, (stage, step) in enumerate(stages) if stage == "sign in" and step != stages[index - 1][1]
-    ]
-    assert sign_ins == ["Claude", "GitHub", "Tailscale"]
+    # The sign-ins and the editor's window left deploy with their plays (K24).
+    assert order == ["template", "provision", "configure", "golden template"]
     named = {f.name for f in files} - {"deploy.yml", "discover.yml"}
     assert named <= set(STAGE_FILES), named - set(STAGE_FILES)
     # What deploy --only names, a playbook of its own: playbooks/<the stage, - as _>.yml. The option is aw deploy's

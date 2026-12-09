@@ -194,7 +194,7 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             sha256="89203132d34f6880c32c13564c1ec20248dcf8c08b8ad78ccabcefcc21f04106"
         ),
         "roles/tailscale/tasks/ownership.yml": Read(
-            sha256="fb9372fca7a337040168dc43c2c18594e2695188bfd32086d4cbbc6ec792b7d3",
+            sha256="c4a6c9dd17b436ae0a7203c0368217f2f828e7653dafa456ca2b66d89778c7c0",
             held=("roles/tailscale/vars/main.yml",),
             paths=(
                 "{tailscale_foreign_paths}",
@@ -205,7 +205,7 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             when="tailscale_wanted",
         ),
         "roles/tailscale/tasks/install.yml": Read(
-            sha256="4eace74e00dd29b90b2cf66389ef10c283898dd3472cbf75c16717d66de3036c",
+            sha256="da36dc321fa6b50a30e530d8b8f5b32e76a5a20d989fa399642c25dd9b11afeb",
             held=("roles/tailscale/vars/main.yml",),
             paths=(
                 "/etc/systemd/system/tailscaled.service.d/*",

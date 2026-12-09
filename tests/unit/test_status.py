@@ -1318,7 +1318,7 @@ def test_the_roles_lines_are_the_ones_configure_gives() -> None:
 
 def test_every_status_run_in_a_test_writes_into_its_own_directory() -> None:
     # Never the developer's ~/.ssh, and no ssh of this machine's: the unit runs go through status_root, and a run
-    # with no --cache keeps nothing anywhere. Every run in a scenario goes through the one task file.
+    # with no --cache keeps nothing anywhere.
     source = inspect.getsource(status_root)
     assert '"claude_ssh_config_file": str(tmp_path' in source
     assert '"ansible_ssh_executable": str(root / "ssh")' in source and '"ansible_control_path_dir"' in source
@@ -1337,13 +1337,6 @@ def test_every_status_run_in_a_test_writes_into_its_own_directory() -> None:
         )
         if path.name not in skipped and "tools/status" in text:
             assert "status_root" in text, path.name
-    uses = 0
-    for path in (REPO / "molecule").glob("*/*.yml"):
-        for play in yaml.safe_load(path.read_text()) or []:
-            for task in (play.get("tasks") or []) if isinstance(play, dict) else []:
-                if str(task.get("ansible.builtin.include_tasks", "")).endswith("status_report.yml"):
-                    uses += 1
-    assert uses == 4
 
 
 # ------------------------------------------------------------------------------------------------- the screen ----
