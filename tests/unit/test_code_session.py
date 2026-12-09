@@ -96,6 +96,12 @@ GITHUB_LOGIN = "gh auth login -h github.com -p https -w -s workflow --skip-ssh-k
 GITHUB_LOGIN_OWN = "gh auth login -h github.com -p https -w --skip-ssh-key"
 GITHUB_PAGE = "browser https://github.com/login/device"
 GITHUB_FAILED = "Not signed in to GitHub. From your machine: just login alpha --only github"
+# What aw code hands the terminal where it held the device flow back at GitHub's ten (card K14b).
+GITHUB_HELD = (
+    "Not signed in to GitHub. A sign-in here would be GitHub CLI sign-in 11 of the ten GitHub keeps, by this fleet's"
+    " count, and GitHub documents that it revokes the oldest when an eleventh is made, so none is started here. From"
+    " your machine, aw login alpha --only github --host nuc counts them again and asks first."
+)
 GITHUB_CODE = "FAKE-C0DE"
 GITHUB_EXPIRED = "failed to authenticate via web browser: This 'device_code' has expired. (expired_token)"
 
@@ -213,6 +219,7 @@ def _terminal(
     session="",
     resume_rc=None,
     scopes="workflow",
+    protocol="https",
     earlier=True,
 ) -> tuple[list[str], dict]:
     """The script's command line and environment, with the stand-ins in place: run in tmp_path, with a Claude Code
@@ -253,7 +260,7 @@ def _terminal(
     if earlier:
         _conversation(tmp_path / "config", tmp_path)
     # Then the session notes' four, off here, and --session, last as the task passes them.
-    return [*argv, "https", scopes, "alpha", "", "", "claude-remote-control", "UTC", session], env
+    return [*argv, protocol, scopes, "alpha", "", "", "claude-remote-control", "UTC", session], env
 
 
 def _asked(tmp_path: Path) -> list[str]:
@@ -490,6 +497,13 @@ TERMINAL_CASES = [
         ["claude auth status", "claude --continue"],
         "",
         id="github-auth-off-leaves-gh-alone",
+    ),
+    # aw code held the device flow back (card K14b): the protocol empty, GitHub's line is said in place of the flow.
+    pytest.param(
+        {"status_rc": 0, "gh_status_rc": 1, "github_signed_in": GITHUB_HELD, "protocol": "", "scopes": ""},
+        ["claude auth status", GITHUB_STATUS, "claude --continue"],
+        GITHUB_HELD + "\n",
+        id="a-device-flow-aw-code-held-back-is-never-started-and-its-line-is-said",
     ),
 ]
 

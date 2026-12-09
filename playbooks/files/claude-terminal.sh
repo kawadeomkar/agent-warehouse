@@ -6,7 +6,9 @@
 # sign-in here ends with where the claude_code role's path unit watches for the
 # login, and so starts Remote Control, and the line where nothing does; that
 # unit's file; GitHub's line, empty to leave GitHub alone; the git protocol and
-# the scopes for gh, empty for gh's own alone; the VM's name; the session notes' helper, their path, the
+# the scopes for gh, empty for gh's own alone, the protocol empty where aw code
+# held the device flow back at GitHub's ten (GitHub's line then the one said in
+# its place); the VM's name; the session notes' helper, their path, the
 # Remote Control unit and the time zone, the helper empty without notes -
 # reached by shift; the program GitHub's retry line names, where 14 are given
 # (the new engine's task gives it, today's code.yml does not); and --session,
@@ -94,7 +96,11 @@ gh_login() {
     gh auth login -h github.com -p "$1" -w --skip-ssh-key
   fi
 }
-if [ -n "$5" ] && command -v gh >/dev/null 2>&1 && ! gh auth status --hostname github.com --active >/dev/null 2>&1; then
+if [ -z "$5" ] || ! command -v gh >/dev/null 2>&1 || gh auth status --hostname github.com --active >/dev/null 2>&1; then
+  :
+elif [ -z "$6" ]; then
+  printf '%s\n' "$5"
+else
   printf '%s %s\n' "Signing in to GitHub next, so that git push and gh work here; Ctrl-C skips this." \
     "Your browser opens github.com/login/device; enter the code below there."
   trap ':' INT

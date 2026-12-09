@@ -892,7 +892,9 @@ report (`not_started`), the same logins as the line and the machines unread, and
 `aw settings github_auth_method --value auto` where the method is `web` (which never uses a stored token), and then
 `Wanted`'s `configure_command`; `attend` returns `None`.
 `tests/unit/test_aw_signin_github_count.py` holds it on eleven stand-in machines, the question at a pseudo-terminal of
-the test's own.
+the test's own. Every road that starts gh's device flow is held to the ten: `aw deploy` and `aw login` through
+`attend`, and the Claude terminal of `aw code`'s VS Code window, which `code` counts for before the window is planned
+and which starts no flow at ten counted or with no count (16.4's `code`).
 
 **Claude's sign-in.** `lib/claude_vm/guest/signin/claude.py` holds `claude auth login` as the run's own `ssh` child,
 as the machine's user, for as long as the person takes, to a deadline; nothing waits on the machine once that child is

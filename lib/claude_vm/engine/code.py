@@ -146,6 +146,16 @@ EXTENSIONS_SECONDS = 60.0
 INSTALL_SECONDS = 300.0
 # How long the window's command is watched for an exit that failed before the run goes on without it.
 LAUNCH_GRACE = 2.0
+# §16.4
+GITHUB_PAST_TEN = (
+    "Not signed in to GitHub. A sign-in here would be GitHub CLI sign-in {number} of the ten GitHub keeps, by this"
+    " fleet's count, and GitHub documents that it revokes the oldest when an eleventh is made, so none is started here."
+    " From your machine, {login} counts them again and asks first."
+)
+GITHUB_UNCOUNTED = (
+    "Not signed in to GitHub. The fleet's GitHub CLI sign-ins could not be counted against the ten GitHub keeps"
+    " ({why}), so none is started here. From your machine, {login} counts them and asks first."
+)
 
 # ---------------------------------------------------------------- the commands, each by name ----
 
@@ -390,6 +400,7 @@ class Opening:
         self.step_open = ""
         self.target: fleet.Target | None = None
         self.reached: runner.Target | None = None
+        self.github_held = ""
         self.project = asked.project
         self.handoff = handoff.Handoff(self, asked.session)
         self.carry = carry.Carry(self)
@@ -825,6 +836,31 @@ class Opening:
             return None
         return lines[1] if lines[0] == "there" and len(lines) > 1 else ""
 
+    def github_web(self) -> bool:
+        """Whether the settings have gh signed in by GitHub's device flow: github_auth on, its method not token."""
+        return self.settings.get("github_auth") is not False and self.settings.get("github_auth_method") != "token"
+
+    async def github_counted(self, target: fleet.Target, settled: Mapping[str, Any], route: routes.Route) -> str:
+        """What the Claude terminal says in place of gh's device flow, "" where it may start one: only for a terminal
+        the window starts under github_web, the fleet counted once as aw login counts it (signin_github's counted, the
+        sign-in's count), target left out; at GitHub's ten counted or a count that could not be read, the line
+        GITHUB_PAST_TEN or GITHUB_UNCOUNTED with aw login's line for target."""
+        from ..guest.signin import github as device
+        from . import signin_github
+
+        if not (settled["terminal"] and self.editor.get("claude_terminal") == "started" and self.github_web()):
+            return ""
+        login = Line("login", {"names": [target.name], "only": signin_github.NAME}, host_flag=self.host.host_flag)
+        try:
+            pool = await signin_github.GitHub(self.host, route).counted()
+            found = await device.count(self.ctx.job, pool, env=dict(self.host.environ), own=(target.name,))
+        except (fleet.Refused, routes.Refused, runner.Refused, ProxmoxError, TransportError, OSError) as error:
+            why = one_line(str(getattr(error, "sentence", "") or error), 300).rstrip(".") or type(error).__name__
+            return said(GITHUB_UNCOUNTED, {"why": why, "login": login})
+        if found.number <= device.TEN:
+            return ""
+        return said(GITHUB_PAST_TEN, {"number": found.number, "login": login})
+
     def plan(
         self, target: fleet.Target, settled: Mapping[str, Any], where: str, probe: Mapping[str, object]
     ) -> dict[str, Any]:
@@ -851,8 +887,8 @@ class Opening:
             "helpers": list(HELPER_NAMES),
             "probe": dict(probe),
             "remote_control": self.settings.get("claude_code_remote_control") is not False,
-            "github_signed_in": self.settings.get("github_auth") is not False
-            and str(self.settings.get("github_auth_method") or "auto") != "token",
+            "github_signed_in": self.github_web(),
+            "github_held": self.github_held,
             "clone_protocol": str(self.settings.get("github_projects_clone_protocol") or "https"),
             "login_scopes": ",".join(str(each) for each in scopes),
             "remote_control_unit": remote_control.unit(self.settings),
@@ -864,10 +900,13 @@ class Opening:
         except ValueError as error:
             raise Failed(f"{self.editor_name}'s window could not be planned: {one_line(str(error), 300)}") from None
 
-    async def editor_here(self, target: fleet.Target, settled: Mapping[str, Any], where: str) -> dict[str, Any]:
-        """The editor on this computer, and the plan of its window, refused where it refuses; given the
-        extension it lacks, for SETTINGS_FAMILY's."""
+    async def editor_here(
+        self, target: fleet.Target, settled: Mapping[str, Any], where: str, route: routes.Route
+    ) -> dict[str, Any]:
+        """The editor on this computer, and the plan of its window with GitHub's count over route (github_counted),
+        refused where it refuses; given the extension it lacks, for SETTINGS_FAMILY's."""
         self.step("editor-here")
+        self.github_held = await self.github_counted(target, settled, route)
         probe = await self.probe(settled, where)
         plan = self.plan(target, settled, where, probe)
         if plan["refusals"]:
@@ -1023,7 +1062,7 @@ class Opening:
         settled = await self.folder(home, where)
         await self.alias(route, rules, target, settled["root"])
         await self.read_repo(settled)
-        plan = await self.editor_here(target, settled, where)
+        plan = await self.editor_here(target, settled, where, route)
         await self.directory(settled, plan, where)
         await self.copy_sessions()
         await self.carry_repo()
