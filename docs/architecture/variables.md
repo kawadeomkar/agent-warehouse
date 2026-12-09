@@ -139,9 +139,9 @@ per playbook:
 |---|---|
 | `proxmox_api_module_defaults` | the `module_defaults` of every localhost play that called the Proxmox collection's modules, until K25 deleted them and the collection — a templated group entry, which ansible-core 2.21 accepts |
 | `proxmox_api_url` | the `/cluster/resources` request 2.x's discovery made, until K25 deleted it; brackets a bare IPv6 host |
-| `proxmox_nic` | discovery and `just status` directly, and the role through `proxmox_vm_nic` |
-| `claude_vm_requested` | `discover.yml`, `ssh_config.yml` and `code.yml`, for what the names given (`vm_name`) select |
-| `claude_vm_api_timeout` | the seconds each read in `tasks/cluster_vms.yml` and `tasks/vm_addresses.yml` waits for Proxmox: 30, uri's own, where `just status` has `status_api_timeout`, 10, so a report that cannot reach the API says so soon |
+| `proxmox_nic` | the engine's create and fleet reads, and `just status`; 2.x's discovery and the `proxmox_vm` role read it until K25 deleted them |
+| `claude_vm_requested` | nothing since K25 deleted `discover.yml` and `tasks/vms_requested.yml`, which selected by the names given (`vm_name`); `defaults.yml` still sets it until K27 |
+| `claude_vm_api_timeout` | nothing since K25 deleted `tasks/cluster_vms.yml` and `tasks/vm_addresses.yml`, whose reads of Proxmox waited 30 s; `defaults.yml` still sets it until K27, and `just status` has `status_api_timeout` |
 | `status_api_timeout` | `just status`: how long each of its reads of the API waits |
 | `status_ssh_args` | `just status`'s SSH options for each VM, first on ssh's command line: `ansible.cfg`'s `ssh_args` with `StrictHostKeyChecking=yes` and `UpdateHostKeys=no`, so status adds and changes no host key |
 | `status_read_upgrades`, `status_system_root` | `just status`'s probe: whether apt's simulation is run, and where the VM's files are read from - `/`, but for the tests' fixture trees |

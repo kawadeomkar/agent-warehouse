@@ -1060,21 +1060,24 @@ computed from its own packet, never by the key ID a signature names, and must be
 revoked nor expired by a signature of its own over it (a certification by another key says nothing of its life). The
 RSA step builds the PKCS #1 v1.5 block the digest must give and compares it whole, in constant time, with what the
 signature raises to the key's exponent - building and comparing, never parsing what came out, which is the way past
-Bleichenbacher's forgery against a parser that stops after the digest. The keys are each role's own `files/` (the
-golden rules allow a lookup of those alone), found by a fingerprint - in `claude_code`'s `vars/main.yml`, and in
-`proxmox_template`'s `defaults/main.yml`, beside the key, since a custom image may name another - and
+Bleichenbacher's forgery against a parser that stops after the digest. Claude Code's key is `claude_code`'s own
+`files/` (the golden rules allow a lookup of those alone), found by a fingerprint in its `vars/main.yml`; Ubuntu's is
+`lib/claude_vm/vendors/ubuntu-cloudimage.asc`, which the engine alone reads since K25 deleted the template's role, and
+the settings rows `proxmox_template_image_key` and `_image_fingerprint` name another for a custom image.
 `tests/unit/test_pins.py` holds both to the vendors' published fingerprints.
 
 `gpgv` or `sqv` on the target would have done the cryptography with no code of the project's, but Proxmox VE 8 has
 `gpgv`, 9 has `sqv`, which refuses the older copy of Ubuntu's key, and a VM's base has neither: one verifier here is
 one behaviour everywhere, tested offline against the real signatures. Covered by `tests/unit/test_openpgp.py`, against
 the vendors' files (`tests/unit/openpgp/`) and signatures a key made for the test (`tests/unit/signing.py`) gets wrong
-one way at a time, and `tests/unit/test_signed_downloads.py`, which runs both task files against stand-in hosts and a
-stand-in for the download server (`tests/molecule/fake_downloads.py`).
+one way at a time, and `tests/unit/test_signed_downloads.py`, which runs `claude_code`'s task file against stand-in
+hosts and a stand-in for the download server (`tests/molecule/fake_downloads.py`); the template's half went with its
+role (K25), and `tests/unit/test_aw_engine_template.py` holds the engine's.
 
 The engine calls `verify` directly, where the 2.x roles call the filter: `lib/claude_vm/vendors/downloads.py` fetches
 the same two documents and their signatures on this machine, with the same caps and checks in the same order, verifies
-them with the same keys, which `lib/claude_vm/vendors/keys.py` reads from the roles' own `files/`, and returns only the
+them with the same keys, which `lib/claude_vm/vendors/keys.py` reads (Ubuntu's beside it, Claude Code's from
+`claude_code`'s `files/`), and returns only the
 version and the digests of a document that verified
 ([§16.7](engine/7-vendors.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads)). `test_pins.py` holds that
 table of keys to the same fingerprints, and `tests/unit/test_aw_downloads.py` covers the rest, against the same

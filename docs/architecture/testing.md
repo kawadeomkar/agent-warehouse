@@ -634,7 +634,7 @@ pytest over `tests/unit/`, file by file:
   tracked file reads a fact by its top-level name, and every `ansible.cfg` a run reads, the tests' own
   through `harness.ansible_config`, leaves facts out of the top level), `test_remote_tmp.py` (with
   pipelining, `tasks/remote_tmp.yml` makes the `remote_tmp` the run is configured with before a module
-  would make it and warn, and both plays that run modules as root import it before their roles),
+  would make it and warn, and the guest play, which runs modules as root, imports it before its roles),
   `test_ansible_config.py` (pipelining for the local connection too, and no inventory
   plugin that runs code), `test_galaxy_install.py` (a failed Galaxy request is retried, and every dependency of
   a pinned collection is pinned), `test_pins.py` (the VM's uv never older than the controller's) and
@@ -703,7 +703,10 @@ pytest over `tests/unit/`, file by file:
 `test_golden.py` holds each `image` entry point to what it may read (a static walk of every expression it reaches, over
 the real roles, each literal read as Ansible reads it), and the digest to what it hashes, and runs the generalise play
 and its check of which machine it is on against a stand-in machine; `test_aw_engine_golden.py` the record, the base's
-identity, the choice of template and the build against the fake Proxmox. A guard holds `proxmox_template_golden` off everywhere else.
+identity, the choice of template and the build against the fake Proxmox; `test_proxmox_golden.py` each check of
+`proxmox.py`'s helpers the engine calls (which golden a VM clones, which build VMs are left over, which goldens are
+collected, what a person's own template lacks), case by case. A guard holds `proxmox_template_golden` off everywhere
+else.
 
 ## 11.2 Role scenarios — `just test role`
 

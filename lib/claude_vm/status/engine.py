@@ -426,7 +426,7 @@ def _picked(results: Iterable[Record], kind: str) -> list[Record]:
 
 
 def _denied(results: Iterable[Part]) -> str:
-    """Proxmox's refusal of the token for a VM, as vm_addresses.yml says it, or ""."""
+    """Proxmox's refusal of the token for a VM, as 2.x's vm_addresses.yml said it, or ""."""
     for one in results:
         if one["item"].get("kind") in ("config", "network") and one.get("status") in (401, 403):
             return (

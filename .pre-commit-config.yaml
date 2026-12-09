@@ -68,6 +68,7 @@ repos:
             roles/[^/]+/(meta/argument_specs|defaults/main|vars/main)\.yml|
             roles/[^/]+/tasks/.*|
             inventory/group_vars/all/(defaults\.yml|[^/]+\.example)|
+            lib/claude_vm/fleet/(registry|secrets)\.py|
             tools/.*|
             docs/reference/.*
           )$

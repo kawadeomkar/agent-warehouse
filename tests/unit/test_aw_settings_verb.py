@@ -415,6 +415,17 @@ def test_a_write_says_what_applies_it(capsys) -> None:
     assert json.loads(out)["notes"] == [settings_verb.NEXT_RUN]
 
 
+def test_the_template_s_rows_and_the_shared_ones_it_reads_say_the_template_gets_them(capsys) -> None:
+    # The Proxmox roles' notes outlive their specs (READ_BY): a shared row the template's build read, and its own.
+    _fleet()
+    for name, value in (("proxmox_bridge", "vmbr1"), ("proxmox_template_cpu_type", "x86-64-v3")):
+        _status, out, _err = _settings(capsys, name=name, value=value, json=True)
+        assert json.loads(out)["notes"] == [settings_verb.BUILT], name
+    _status, out, _err = _settings(capsys, name="proxmox_vm_disk", value="scsi1", json=True)
+    notes = json.loads(out)["notes"]
+    assert settings_verb.BUILT not in notes and any("a VM gets it when it is created" in note for note in notes), notes
+
+
 def test_a_fleet_with_no_vault_yet_is_written(capsys) -> None:
     where = _fleet(vault=False)
     status, _out, err = _settings(capsys, name="vm_cores", value="6")
