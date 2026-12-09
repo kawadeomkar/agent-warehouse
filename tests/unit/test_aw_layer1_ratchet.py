@@ -24,8 +24,8 @@ module's own value one template, each merged into the task's arguments after the
 Ansible looks for elsewhere before the walk's - an import in a role's file that an include or import brought in (first
 under that file's own folder's tasks/, then the working folder's tasks/), and an include or import two files below the
 play (beside the play first); a file of this computer sent from outside a role, or one that is no file of its role's
-files/; and what Ansible takes from the play's folder that the walk does not read - a folder of plugins but the three
-BESIDE_THE_PLAY lists, a name of Ansible's own module, action or module_utils in those three (Ansible looks for its own
+files/; and what Ansible takes from the play's folder that the walk does not read - a folder of plugins but the two
+BESIDE_THE_PLAY lists, a name of Ansible's own module, action or module_utils in those two (Ansible looks for its own
 under ansible.legacy there first: a local normal.py runs for every module that has no action of its own), collections/,
 and group_vars/ or host_vars/, whose variables reach the host whenever it joins a group - and any folder of plugins in
 a role, each kind read from Ansible itself.
@@ -127,7 +127,6 @@ HOST_VARIABLES = ("group_vars", "host_vars")
 # them is reached by a name of its own alone, which outside() refuses, while a name of Ansible's own there is refused.
 BESIDE_THE_PLAY = {
     "library": "today's playbooks' own modules, which the system play calls by no name",
-    "action_plugins": "today's playbooks' own actions, which the system play calls by no name",
     "module_utils": "the code today's own modules share, which no module of Ansible's imports",
 }
 # The keywords that run a task, a block, a role or a play somewhere other than on the machine.
@@ -761,8 +760,8 @@ def _rendered(value: object, key: object = None) -> Iterator[tuple[str, bool]]:
 
 def _beside_the_play(basedir: Path, repo: Path) -> None:
     """Unfollowed on what Ansible takes from the play's own folder that the walk does not read: group_vars/ and
-    host_vars/, a folder of plugins but the three BESIDE_THE_PLAY lists, collections/ (searched whatever the
-    configuration names), and a name of Ansible's own in the three."""
+    host_vars/, a folder of plugins but the two BESIDE_THE_PLAY lists, collections/ (searched whatever the
+    configuration names), and a name of Ansible's own in the two."""
     for entry in sorted(basedir.iterdir()):
         said = _where(entry, repo)
         if entry.name in HOST_VARIABLES:
@@ -1291,7 +1290,7 @@ def test_the_play_s_folder_holds_the_folders_of_plugins_listed_and_no_name_of_an
     assert {"library", "module_utils", "action_plugins", "filter_plugins", "vars_plugins", "callback_plugins"} <= kinds
     assert {"setup", "ping", "copy", "normal", "template", "basic", "common"} <= ansibles_own()
     assert set(BESIDE_THE_PLAY) <= kinds and all(BESIDE_THE_PLAY.values())
-    # Of what Ansible would take from the play's folder, the three listed alone; the walk holds their names.
+    # Of what Ansible would take from the play's folder, the two listed alone; the walk holds their names.
     beside = {entry.name for entry in PLAY.parent.iterdir()}
     assert beside & (kinds | {"collections", *HOST_VARIABLES}) == set(BESIDE_THE_PLAY)
     _beside_the_play(PLAY.parent, REPO)
