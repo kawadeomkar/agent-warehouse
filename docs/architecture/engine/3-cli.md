@@ -151,8 +151,8 @@ a pattern ends as help's row does, with what the value may be in words, and then
 definition, in code: a code span, or, where the pattern has a `|` or a backtick, an HTML code element with each `|`,
 backslash, `*`, `_` and backtick written as a character reference (`&#124;`, `&#92;`, `&#42;`, `&#95;`, `&#96;`),
 since a `|` splits a GitHub table's cell, an escaped one inside a code span shows its backslash on the site, and both
-renderers still read Markdown inside an HTML element. `tools/docs.py --from-table` calls it, with the `justfile`'s own tasks
-after it, and the cutover makes that the default (16.1).
+renderers still read Markdown inside an HTML element. `tools/docs.py` calls it, with the `justfile`'s own tasks
+after it, every time it writes the page (16.1).
 `help.py` imports the standard library and `schema/`, the printer among it; `reference.py` those and `help.py`; and
 `aw help` loads nothing of the engine.
 

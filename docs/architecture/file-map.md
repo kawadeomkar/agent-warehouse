@@ -36,6 +36,7 @@ aw                                the launcher (§7.20): finds its checkout from
                                   for aw install --lock and as aw install's step (install_env); managed_python, the
                                   one Python version uv installs, is set here (§13)
 tools/docs.py                     just docs: the generated reference sections; templates/role.md.j2 for docsible
+tools/templates/role.md.j2        the role pages' template, which docsible renders for tools/docs.py
 tools/env-run                     run a tool from the project's environment (the git hooks) - yours, or the checkout's own - or --bin: its bin (the justfile); --data, --collections: the checkout's folder
 tools/check                       the justfile's checks: the checkout, the run's host, the vaults, the collections,
                                   names, a project; K27 removes its parts that hold a name, a size, a repository list,
@@ -69,6 +70,7 @@ pyproject.toml, uv.lock           the pinned and locked Python tooling (§13); r
 .gitignore, .editorconfig         what git leaves out - your settings, the vault, logs, the sessions saved - and how
                                   files end their lines
 
+playbooks/
   system.yml                      the system play, which layer 1's child runs on one machine: a check that the
                                   connection is the one the engine wrote, the opening tasks, then common →
                                   vscode_server → dev_tools; under the tag image, an image's part instead: common's and
@@ -102,6 +104,7 @@ pyproject.toml, uv.lock           the pinned and locked Python tooling (§13); r
                                   deleted, nothing signed in left, cloud-init made to run afresh (§4.14)
   tasks/remote_tmp.yml            root's remote_tmp, made before a module makes it and warns (system.yml, generalize.yml)
 
+roles/                            one role per concern, each with defaults/, meta/argument_specs.yml, molecule/
   common/                         OS baseline, user, sudo, keys, sshd hardening, PATH for ssh commands; tasks/apt.yml,
                                   timezone.yml, user.yml, sshd.yml, profile.yml, shared by main.yml and image.yml, what
                                   a golden template carries, and image_options.yml, the options it is built with (§7.13)
@@ -125,7 +128,8 @@ lib/claude_vm/                    the package (§7.10), and at its top the modul
                                   proc.py, the processes under one, and their end; store.py, a file replaced
                                   atomically under a lock on its folder; wiring.py, the settings' wiring, which
                                   tools/docs.py renders and the system layer's variables are made by; plugin.py, what
-                                  a filter adapter shares, and the check tools/mcp makes of its package; init.py, the
+                                  a filter adapter shares, and the check tools/aw, tools/mcp and tools/docs.py make
+                                  of their package; init.py, the
                                   rules an answer to a fleet's first settings follows; text.py and desktop.py, what a
                                   machine printed made plain, and the page opener (§7.4); proxmox.py and checks.py,
                                   what Proxmox answers and what a VM or a person supplies (§7.1); sessions.py and
@@ -288,6 +292,7 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
 lib/claude_vm/secret.py           the engine's Secret: a value shown as a mark wherever it is shown, never pickled
                                   or turned into JSON, read only by reveal() in the modules a test names (§16.1)
 
+tests/
   check_no_local_files.sh         tracked-file guard (also runs in CI)
   unit/                           pytest (§11.1): the package's tests, test_aw_*.py, marked engine, with their kit,
                                   aw_kit.py, and their guards, test_aw_guards.py; the reused modules' tests; the
@@ -309,6 +314,7 @@ lib/claude_vm/secret.py           the engine's Secret: a value shown as a mark w
                                   start the fake APIs, pve_vm.yml makes fixture VMs through the PVE one, and
                                   refused.yml runs a role where it must refuse and asserts why; and boot_wait.yml,
                                   the playbook every prepare.yml imports first, which waits for the containers' boot
+molecule/
   system/                         the system play in a container, converged by its layer-1 child from
                                   converge.py, the scenario's driver, over the child's test-only connection; its
                                   side effect whether a configure leaves layer 1 out, by skip.py, then a key kept
@@ -528,4 +534,6 @@ filter_plugins/repo_sync.py       the adapter of lib/claude_vm/repo_sync.py: rep
                                   repo_sync_refs and repo_sync_sources, what a send carries; repo_sync_plan, what goes
                                   within the bound; repo_sync_said, the report, and repo_sync_next, its NEXT STEPS line
                                   (§7.18)
+filter_plugins/vpn.py             the adapter of lib/claude_vm/vpn/: vpn_member_plan, the plan of who is on a VPN's
+                                  network; tailscale_label and tailscale_sibling_labels (§7.11)
 ```
