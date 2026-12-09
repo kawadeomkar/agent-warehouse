@@ -377,6 +377,14 @@ def test_a_new_vm_s_cores_and_memory_are_held_to_its_node_s_and_its_disk_is_not(
     assert refused.endswith("none was created. aw status --only capacity says what it holds and what is free."), refused
 
 
+def test_a_part_a_repair_keeps_is_never_held_to_the_node_and_is_said_as_the_vm_has_it() -> None:
+    has = {"cores": 64, "memory": 2048}
+    assert create.too_large("delta", create.Size(), SETTINGS, NODE, CAPACITY, kept=("cores",), has=has) == ""
+    larger = create.Size.read(None, "65g")
+    refused = create.too_large("delta", larger, SETTINGS, NODE, CAPACITY, kept=("cores",), has=has)
+    assert f"{HAS} 64 cores and 65.0 GiB could never start" in refused, refused
+
+
 def test_a_node_whose_status_cannot_be_read_or_gives_no_figures_is_said_and_held_to_nothing() -> None:
     def host(answer: object) -> SimpleNamespace:
         def node_status(node: str) -> answers.NodeStatus:
@@ -690,7 +698,7 @@ def test_a_label_proxmox_refused_at_the_create_is_given_by_a_later_run_and_said_
         ran = made.deploy("delta")
         _ok(ran)
         assert "delta is not labelled agent-warehouse in Proxmox" in _said(ran)
-        assert "Each later deploy that provisions (any but --only configure) asks for the label again." in _said(ran)
+        assert "Each later bare deploy or --only provision asks for the label again." in _said(ran)
         assert made.record(FIRST).provisioned and made.config(FIRST)["tags"] == "Prod"
     sent = len(made.sent())
     _ok(made.deploy("delta"))
@@ -1065,6 +1073,12 @@ def test_a_clone_a_lost_run_sent_is_adopted_by_the_next_deploy_and_never_sent_tw
         found = fake.record(FIRST)
         assert (found.kind, found.stage, found.name, found.uuid) == ("vm", "cloning", "delta", "")
         assert block.job_of(found.job) == job.id and "lock" not in fake.config(FIRST) and FIRST in fake.members()
+        # Review 408, L2: a size past its node is refused before the first form is taken up, nothing written on it.
+        sent = len(fake.sent())
+        ran = fake.deploy("delta", "--cores", "64")
+        _ok(ran, EXITS["failed"])
+        assert "64 cores and 4.0 GiB could never start there, and it was not given that size" in _said(ran), _said(ran)
+        assert fake.writes(sent) == [] and fake.record(FIRST).stage == "cloning"
     else:
         assert FIRST not in fake.members()
     rc, said = _deployed(fake, waits=not ended)
@@ -1866,17 +1880,46 @@ def test_a_size_past_its_node_is_refused_before_anything_is_sent_one_that_fits_m
 
 def test_a_create_resumed_is_held_to_its_node_and_never_given_a_size_past_it(made) -> None:
     """Review 403, H2: a VM whose settings call never went through is sized by the run that resumes it, so that size
-    is held to the node as a new VM's is; a provisioned VM's never is."""
+    is held to the node as a new VM's is, before its label too (review 408, L3), and --check says so (review 408,
+    H1)."""
     made.stand_in("one", FIRST)
-    _pve(made.base, "PUT", "fake/refuse", suffix=f"qemu/{FIRST}/config", methods="PUT", param="ciuser")
+    for param in ("tags", "ciuser"):
+        _pve(made.base, "PUT", "fake/refuse", suffix=f"qemu/{FIRST}/config", methods="PUT", param=param)
     _ok(made.deploy("delta"), EXITS["failed"])
-    assert made.record(FIRST).stage == "unfinished"
+    assert made.record(FIRST).stage == "unfinished" and "agent-warehouse" not in made.config(FIRST).get("tags", "")
     sent = len(made.sent())
     ran = made.deploy("delta", "--cores", "64")
     _ok(ran, EXITS["failed"])
     sized = "a VM of 64 cores and 4.0 GiB could never start there, and it was not given that size: it stays unfinished"
     assert sized in _said(ran), _said(ran)
     assert made.writes(sent) == [] and not made.record(FIRST).provisioned
+    checked = run_aw(
+        "deploy", "delta", "--check", "--set", "vm_cores=32", home=made.home, first_on_path=(made.root / SSH_FOLDER,)
+    )
+    _ok(checked)
+    unfinished = "a VM of 32 cores and 4.0 GiB could never start there, and a deploy would leave it unfinished, not"
+    assert unfinished in _said(checked) and "finishes it" not in _said(checked), _said(checked)
+    assert made.writes(sent) == []
+
+
+def test_a_provisioned_vm_s_size_is_held_to_its_node_only_where_a_repair_sends_it(made) -> None:
+    """Review 408, H2 and H3: a run that sends a provisioned VM no size never reads its node nor holds it to it, a new
+    VM beside it refused; a repair sends one, and the parts it sends are held, nothing sent where they do not fit."""
+    made.stand_in("one", FIRST)
+    _ok(made.deploy("delta"))
+    cores, sent = made.config(FIRST)["cores"], len(made.sent())
+    _ok(made.deploy("delta", "--set", "vm_cores=32"))
+    assert [each for each in made.sent()[sent:] if each["path"].endswith("nodes/pve/status")] == []
+    ran = made.deploy("delta", "echo", "--set", "vm_cores=32")
+    _ok(ran, EXITS["failed"])
+    assert f"echo: pve has 16 CPU threads and {HAS} 32 cores and 4.0 GiB could never start" in _said(ran), _said(ran)
+    assert "delta: pve has" not in _said(ran)
+    ran = made.deploy("delta", "echo", "--cores", "64", "--set", "proxmox_vm_force_update=true")
+    _ok(ran, EXITS["failed"])
+    repaired = f"delta: pve has 16 CPU threads and {HAS} 64 cores and 4.0 GiB could never start there, and it was not"
+    assert repaired in _said(ran) and "given that size, and is left as it was" in _said(ran), _said(ran)
+    assert "echo: pve has" in _said(ran)
+    assert made.writes(sent) == [] and made.config(FIRST)["cores"] == cores
 
 
 def test_a_repair_never_resizes_and_refuses_a_disk_larger_than_the_vm_s(made) -> None:

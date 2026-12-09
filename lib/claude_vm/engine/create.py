@@ -8,10 +8,11 @@ run that stopped before it was provisioned, resumed from where that run left it.
 1. Before anything is created: a VM with no key in vm_ssh_public_keys and no console password (the vault's
    vm_password) is refused with today's sentence; one with a password and no key is made, as today. So is one whose
    common_user_passwordless_sudo is false with no vm_password, which no configure could become root on
-   (guest/system.py's unserved). Each node a VM this run sizes is on is read once a run (node_room): a new VM's, and
-   that of one whose record is not yet provisioned. A new VM whose cores or memory, the run's size or the settings',
-   are more than the node's CPU threads or memory is refused (too_large), and so is a create resumed before step 5;
-   its disk is not compared, nor a provisioned VM. A node whose status cannot be read is said, and nothing is refused.
+   (guest/system.py's unserved). Each node a VM this run sizes is on is read once a run (sized, rooms): a new VM's,
+   one whose record is not yet provisioned, and one a repair sizes. Every size a settings call would send - the run's
+   size or the settings', a part a repair keeps never - more than the node's CPU threads or memory is refused
+   (too_large) before anything is written on that VM: a new one before its clone, a lost run's clone before it is taken
+   up, any other before step 5. The disk is not compared. A node whose status cannot be read is said, refusing none.
 2. The source is engine/template.py's comparison: this engine's base template as its settings would build it, or one
    of the person's own that proxmox_template_custom names (only read and cloned). Any other is never cloned: the
    sentence says why, and the `deploy --only template` line that builds it, or says why it cannot. Nor is one with no
@@ -197,13 +198,14 @@ TOO_LARGE = (
 )
 CREATED_NONE = "none was created"
 SIZED_NONE = "it was not given that size: it stays unfinished until a run gives it one that fits"
+REPAIRED_NONE = "it was not given that size, and is left as it was"
 NODE_UNREAD = "{node}'s CPU threads and memory could not be read, so no size this run gives a VM is held to them: {why}"
 NODE_UNSAID = "its status gave neither"
 GIB = 1024**3
 MIB = 1024**2
 UNLABELLED = (
     "{name} is not labelled {label} in Proxmox, which refused the tag ({why}): it is the fleet's by its pool and its"
-    " record all the same. Each later deploy that provisions (any but --only configure) asks for the label again."
+    " record all the same. Each later bare deploy or --only provision asks for the label again."
 )
 KEPT_HERE = (
     "{name}'s SSH host key, as this computer files it, is not in the fleet's vault, so no other computer of the fleet's"
@@ -350,15 +352,25 @@ def settings_call(
 
 
 def too_large(
-    name: str, size: Size, values: Mapping[str, object], node: NodeStatus, line: Line, ending: str = CREATED_NONE
+    name: str,
+    size: Size,
+    values: Mapping[str, object],
+    node: NodeStatus,
+    line: Line,
+    ending: str = CREATED_NONE,
+    kept: Sequence[str] = (),
+    has: Mapping[str, object] | None = None,
 ) -> str:
     """The refusal of the VM name sized by size, the settings' vm_cores and vm_memory_mb where it gives none, on node,
-    whose CPU threads and memory are both known, naming line for its capacity and ending with ending: "" where it fits.
-    Its disk is not compared; the two memories are said in GiB, in MiB where those would read the same."""
+    whose CPU threads and memory are both known, naming line and ending with ending: "" where it fits. A part kept
+    (kept_size) is not compared, and said as has (the VM's configuration) gives it; nor is the disk. The memories are
+    in GiB, in MiB where those would read the same."""
     assert node.cpus is not None and node.memory_total is not None
     cores = size.cores if size.cores is not None else int(str(values["vm_cores"]))
     memory = size.memory_mb if size.memory_mb is not None else int(str(values["vm_memory_mb"]))
-    if cores <= node.cpus and memory * MIB <= node.memory_total:
+    cores = int(str((has or {}).get("cores", cores))) if "cores" in kept else cores
+    memory = int(str((has or {}).get("memory", memory))) if "memory" in kept else memory
+    if ("cores" in kept or cores <= node.cpus) and ("memory" in kept or memory * MIB <= node.memory_total):
         return ""
     has, wants = f"{node.memory_total / GIB:.1f} GiB", f"{memory / 1024:.1f} GiB"
     if has == wants:
@@ -513,6 +525,7 @@ class Making:
                     # A stop the clone's shield held off: the VM, owned and recorded, is left for the next run.
                     raise Failed(f"{self.name}: stopped once its clone was recorded")
             elif self.target.record is not None and self.target.record.stage == "cloning":
+                self._fits(SIZED_NONE)
                 await self._adopt()
             await self._converge()
         except routes.Refused as refused:
@@ -525,13 +538,13 @@ class Making:
         except ValueError as error:
             raise Failed(f"{self.name}: {one_line(str(error), None)}") from None
 
-    def _fits(self, ending: str) -> None:
-        """Failed, ending with ending, where the size this run gives the VM is larger than its node (too_large); not
-        where none was read."""
+    def _fits(self, ending: str, kept: Sequence[str] = (), has: Mapping[str, object] | None = None) -> None:
+        """Failed, ending with ending, where the size this run sends the VM, kept's parts never, is larger than its
+        node (too_large); not where none was read."""
         if self.room is None:
             return
         capacity = Line("status", {"only": "capacity"}, host_flag=self.host.host_flag)
-        refused = too_large(self.name, self.plan.size, self.values, self.room, capacity, ending)
+        refused = too_large(self.name, self.plan.size, self.values, self.room, capacity, ending, kept, has)
         if refused:
             raise Failed(refused)
 
@@ -787,8 +800,8 @@ class Making:
         force = self.values["proxmox_vm_force_update"] is True
         needs = need_configuration(found, config, force)
         size = self.plan.size
-        # A provisioned VM is never resized, on a repair either: a --disk larger than its disk is refused there as any
-        # other size is where nothing needs configuring, or its record would hold a disk the VM does not have.
+        # A provisioned VM's disk is never grown, on a repair either: a --disk larger than its disk is refused there as
+        # any other size is where nothing needs configuring, or its record would hold a disk the VM does not have.
         grows = found is not None and found.provisioned and _short(config, size)
         if (not needs and size.given and _differs(config, size)) or (needs and grows):
             raise Failed(
@@ -803,8 +816,9 @@ class Making:
         if repos and found is not None and found.provisioned and found.repositories is None:
             # A VM provisioned to follow the setting keeps following it: a repair (needs) gives it no list either.
             raise Failed(REPOS_FOLLOWS.format(name=self.name))
-        if found is None or not found.provisioned:
-            self._fits(SIZED_NONE)
+        if needs:
+            ending = REPAIRED_NONE if found is not None and found.provisioned else SIZED_NONE
+            self._fits(ending, kept_size(found, size), config.values)
         owned = target.owned
         assert owned is not None
         self.owned = owned
@@ -1180,7 +1194,8 @@ async def provisioned(
     if requested.new:
         reachable(host)
         source = await asyncio.to_thread(source_of, host)
-    rooms = await _rooms(ctx, host, requested, source)
+    values = {name: value.value for name, value in host.values.items()}
+    rooms_read = await rooms(ctx, host, requested, source.node if source is not None else "", values)
     if requested.new:
         if golden.on(host):
             try:
@@ -1189,10 +1204,10 @@ async def provisioned(
                 report.say(ctx, None, "vm", f"No golden template is used: {one_line(str(refused), None)}", "")
     mine = await asyncio.to_thread(claims.this, ctx.job)
     old = [
-        Making(ctx, host, route, plan, None, at.name, at.identity, target=at, mine=mine, room=rooms.get(at.node))
+        Making(ctx, host, route, plan, None, at.name, at.identity, target=at, mine=mine, room=rooms_read.get(at.node))
         for at in requested.targets
     ]
-    room = rooms.get(source.node) if source is not None else None
+    room = rooms_read.get(source.node) if source is not None else None
     new = [
         Making(ctx, host, route, plan, source, name, jobs.stand_in(), mine=mine, image=key, room=room)
         for name in requested.new
@@ -1206,20 +1221,25 @@ async def provisioned(
     return {making.name: _ended(making, ended) for making in makings}
 
 
-async def _rooms(
-    ctx: Context, host: fleet.Host, requested: fleet.Requested, source: template.Compared | None
+def sized(found: record.Record | None, values: Mapping[str, object]) -> bool:
+    """Whether a run's provision may send the VM of record found a size: none yet, not provisioned, or a repair."""
+    return values.get("proxmox_vm_force_update") is True or found is None or not found.provisioned
+
+
+async def rooms(
+    ctx: Context, host: fleet.Host, requested: fleet.Requested, new: str, values: Mapping[str, object]
 ) -> dict[str, NodeStatus | None]:
-    """Each node a VM this run sizes is on, read once (node_room), the unread said: source's, for the new names, and
-    that of each VM whose record is not yet provisioned (a create resumed). A provisioned VM's is never read."""
+    """Each node a VM this run sizes is on, read once (node_room), the unread said: new, the new names' ("" for none),
+    and that of each target sized; a provisioned VM no repair sizes is never read for."""
     import asyncio
 
-    nodes = {target.node for target in requested.targets if target.record is None or not target.record.provisioned}
-    rooms: dict[str, NodeStatus | None] = {}
-    for node in sorted(nodes | ({source.node} if source is not None else set())):
-        rooms[node], unread = await asyncio.to_thread(node_room, host, node)
+    nodes = {target.node for target in requested.targets if sized(target.record, values)} | ({new} - {""})
+    found: dict[str, NodeStatus | None] = {}
+    for node in sorted(nodes):
+        found[node], unread = await asyncio.to_thread(node_room, host, node)
         if unread:
             report.say(ctx, None, "vm", unread, "")
-    return rooms
+    return found
 
 
 def _ended(making: Making, ended: Mapping[str, fleet_run.Ended]) -> str:
