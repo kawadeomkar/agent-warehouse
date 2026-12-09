@@ -70,6 +70,7 @@ from claude_vm.editors import common as editors_common
 from claude_vm.editors import registry as editors_registry
 from claude_vm.editors import vscode as editors_vscode
 from claude_vm.editors import zed as editors_zed
+from claude_vm.guest.signin import github as signin_github
 
 REPO = Path(__file__).resolve().parents[2]
 CODE = REPO / "playbooks" / "code.yml"
@@ -96,6 +97,11 @@ GITHUB_LOGIN = "gh auth login -h github.com -p https -w -s workflow --skip-ssh-k
 GITHUB_LOGIN_OWN = "gh auth login -h github.com -p https -w --skip-ssh-key"
 GITHUB_PAGE = "browser https://github.com/login/device"
 GITHUB_FAILED = "Not signed in to GitHub. From your machine: just login alpha --only github"
+# What the terminal says where aw code's go is past its fifteen minutes, or not there (card K14b).
+GITHUB_STALE = (
+    "Not signed in to GitHub, and no sign-in starts here but in the 15 minutes after aw code opens this window, which"
+    " counts it against the ten GitHub keeps. From your machine: aw login alpha --only github --host nuc"
+)
 # What aw code hands the terminal where it held the device flow back at GitHub's ten (card K14b).
 GITHUB_HELD = (
     "Not signed in to GitHub. A sign-in here would be GitHub CLI sign-in 11 of the ten GitHub keeps, by this fleet's"
@@ -221,9 +227,14 @@ def _terminal(
     scopes="workflow",
     protocol="https",
     earlier=True,
+    program="",
+    host="",
+    go=None,
 ) -> tuple[list[str], dict]:
     """The script's command line and environment, with the stand-ins in place: run in tmp_path, with a Claude Code
-    config of the test's own that holds a conversation of that folder unless earlier is false."""
+    config of the test's own that holds a conversation of that folder unless earlier is false. The script runs from a
+    helpers folder of the test's own, where go ("fresh", or "old": past its fifteen minutes) puts aw code's go beside
+    it; program and host, the new engine's two words before --session, where program is given."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for name, text, there in (
@@ -235,14 +246,23 @@ def _terminal(
             stand_in = bin_dir / name
             stand_in.write_text(text)
             stand_in.chmod(0o755)
-    # The two tools the script names a folder's conversations with, the system's: nothing else of it is on PATH.
-    for tool in ("tr", "wc"):
+    # The tools the script names a folder's conversations with and reads and removes the go with, the system's: nothing
+    # else of it is on PATH.
+    for tool in ("tr", "wc", "find", "dirname", "rm"):
         (bin_dir / tool).symlink_to(shutil.which(tool, path="/usr/bin:/bin"))
     # Where the claude_code role's path unit is on a VM that has one.
     watch = tmp_path / "claude-remote-control.path"
     if watched:
         watch.write_text("[Path]\n")
-    argv = ["/bin/bash", str(TERMINAL), NOT_INSTALLED, *signed_in, str(watch), github_signed_in]
+    helpers = tmp_path / "helpers"
+    helpers.mkdir()
+    shutil.copy(TERMINAL, helpers / TERMINAL.name)
+    if go is not None:
+        (helpers / "github-go").write_text("0" * 16 + "\n")
+        if go == "old":
+            past = time.time() - 16 * 60
+            os.utime(helpers / "github-go", (past, past))
+    argv = ["/bin/bash", str(helpers / TERMINAL.name), NOT_INSTALLED, *signed_in, str(watch), github_signed_in]
     env = {
         "PATH": str(bin_dir),
         "BROWSER": str(bin_dir / "browser"),
@@ -260,7 +280,8 @@ def _terminal(
     if earlier:
         _conversation(tmp_path / "config", tmp_path)
     # Then the session notes' four, off here, and --session, last as the task passes them.
-    return [*argv, protocol, scopes, "alpha", "", "", "claude-remote-control", "UTC", session], env
+    engine = [program, host] if program else []
+    return [*argv, protocol, scopes, "alpha", "", "", "claude-remote-control", "UTC", *engine, session], env
 
 
 def _asked(tmp_path: Path) -> list[str]:
@@ -505,6 +526,21 @@ TERMINAL_CASES = [
         GITHUB_HELD + "\n",
         id="a-device-flow-aw-code-held-back-is-never-started-and-its-line-is-said",
     ),
+    # A window reopened past its go's fifteen minutes (card K14b, review 404): no flow, the login line with --host.
+    pytest.param(
+        {"status_rc": 0, "gh_status_rc": 1, "program": "aw", "host": " --host nuc", "go": "old"},
+        ["claude auth status", GITHUB_STATUS, "claude --continue"],
+        GITHUB_STALE + "\n",
+        id="a-go-past-its-fifteen-minutes-starts-no-device-flow-and-says-the-login-line",
+    ),
+    # Under the new engine's task the failure line names the host (review 404, finding 3).
+    pytest.param(
+        {"status_rc": 0, "gh_status_rc": 1, "gh_login_rc": 1, "program": "aw", "host": " --host nuc", "go": "fresh"},
+        ["claude auth status", GITHUB_STATUS, GITHUB_LOGIN, GITHUB_PAGE, "claude --continue"],
+        GITHUB_FLOW + GITHUB_EXPIRED + "\nNot signed in to GitHub. From your machine: aw login alpha --only github"
+        " --host nuc\n",
+        id="the-new-engine-s-failed-github-sign-in-names-the-host",
+    ),
 ]
 
 
@@ -527,6 +563,18 @@ def test_a_folder_whose_name_claude_code_may_file_otherwise_is_continued_as_befo
     result, ran = _run(tmp_path, folder=folder, status_rc=0, earlier=False, continue_rc=1)
     assert result.returncode == 0, result.stdout + result.stderr
     assert ran == ["claude auth status", GITHUB_STATUS, "claude --continue", "claude"]
+
+
+def test_a_fresh_go_starts_the_device_flow_and_is_removed_once_gh_is_signed_in(tmp_path):
+    # Card K14b, review 404's finding 1: the go aw code left holds the sign-in to the window it opened, for its
+    # fifteen minutes; once gh is signed in it is removed, so a reload starts no second flow on it. The script's
+    # fifteen minutes are the count's (guest/signin/github.py's GO_MINUTES), which reads the same go on another VM.
+    result, ran = _run(tmp_path, status_rc=0, gh_status_rc=1, program="aw", host=" --host nuc", go="fresh")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert ran == SIGNED_OUT_OF_GITHUB
+    assert result.stdout == GITHUB_FLOW + "Logged in as octo\n" + GITHUB_SIGNED_IN + "\n"
+    assert not (tmp_path / "helpers" / "github-go").exists()
+    assert f"-mmin -{signin_github.GO_MINUTES} " in _script() and signin_github.GO == "github-go"
 
 
 def test_ctrl_c_during_github_s_device_flow_skips_it_and_starts_claude(tmp_path):

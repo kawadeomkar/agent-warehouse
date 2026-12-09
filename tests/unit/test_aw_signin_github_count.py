@@ -20,6 +20,7 @@ import json
 import os
 import pickle
 import sys
+import time
 from pathlib import Path
 
 import harness
@@ -160,6 +161,28 @@ def test_the_count_reads_gh_s_kind_on_every_running_machine_and_counts_the_devic
     assert [number for number in range(1, 8) if _token("gho", number)[4:] in said + kept] == []
 
 
+def test_a_fresh_go_on_another_machine_is_a_sign_in_under_way_so_two_windows_never_make_an_eleventh(job, reach):
+    """Card K14b, review 404's finding 2: aw code gives delta's window its go under ten, and the flow runs later, in
+    the window; echo's count, made next, takes delta's go, under its fifteen minutes by delta's own clock, for the
+    login it will make, so the two windows never make an eleventh unasked. A go past its time, or none, counts nothing.
+    The count looks for a go only on a machine whose gh is signed out."""
+    delta = reach("delta")
+    machines = {**_fleet(reach, 9), "delta": target(delta)}
+    go = signin.go_file({})
+    assert asyncio.run(signin.count(job, machines, env=dict(os.environ), own=("delta",), go=go)).number == 10
+    path = delta.home / go
+    path.parent.mkdir(parents=True)
+    path.write_text("0" * 16 + "\n")
+    found = asyncio.run(signin.count(job, machines, env=dict(os.environ), own=("echo",), go=go))
+    assert (found.number, found.pending, found.logins) == (11, ("delta",), 9)
+    assert "(not delta, where a window's GitHub sign-in may be under way; each counted as a login)" in signin.counted(
+        found
+    )
+    past = time.time() - (signin.GO_MINUTES + 1) * 60
+    os.utime(path, (past, past))
+    assert asyncio.run(signin.count(job, machines, env=dict(os.environ), own=("echo",), go=go)).number == 10
+
+
 def test_what_github_may_end_is_said_only_where_the_logins_read_do_not_pass_ten(job, reach):
     """Review 239: "will" or "would" where the logins read alone reach ten, "may" only where the unread ones are what
     could take the count past it; where it read no login, the report names only the machines it could not read."""
@@ -255,7 +278,17 @@ def test_the_tenth_is_started_with_one_sentence_more_and_no_question(job, reach,
         pytest.fail("the tenth sign-in is asked about")
 
     monkeypatch.setattr(ask, "ask", never)
-    found = asyncio.run(signin.attend(_ctx(job, made), fleet=fleet, run=_Run(job), show=shown.append))
+    # The count is given the go's path, so aw login counts a window's sign-in under way as aw code does (card K14b).
+    gone, count = [], signin.count
+
+    async def counting(*args, go="", **kwargs):
+        gone.append(go)
+        return await count(*args, go=go, **kwargs)
+
+    monkeypatch.setattr(signin, "count", counting)
+    ctx = _ctx(job, made)
+    found = asyncio.run(signin.attend(ctx, fleet=fleet, run=_Run(job), show=shown.append))
+    assert gone == [signin.go_file(ctx.settings)] and gone[0].endswith("/.agent-warehouse/helpers/github-go")
     assert found is not None and found.state == "signed_in" and found.code is not None
     assert [line.replace(found.code.reveal(), "<code>") for line in shown] == [SHOWN.format(code="<code>", count=TENTH)]
     assert _waits(heard) == [(GAVE.format(count=TENTH), PAGE), ("", None)]

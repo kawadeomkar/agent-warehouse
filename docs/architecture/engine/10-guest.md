@@ -893,8 +893,12 @@ report (`not_started`), the same logins as the line and the machines unread, and
 `Wanted`'s `configure_command`; `attend` returns `None`.
 `tests/unit/test_aw_signin_github_count.py` holds it on eleven stand-in machines, the question at a pseudo-terminal of
 the test's own. Every road that starts gh's device flow is held to the ten: `aw deploy` and `aw login` through
-`attend`, and the Claude terminal of `aw code`'s VS Code window, which `code` counts for before the window is planned
-and which starts no flow at ten counted or with no count (16.4's `code`).
+`attend`, and the Claude terminal of `aw code`'s VS Code window, which `code` counts for as the window is planned,
+which starts no flow at ten counted or with no count, and which starts one only within `GO_MINUTES` (fifteen) of the
+`aw code` that gave it its go (16.4's `code`). So that two windows opened one after the other never make an eleventh
+between them, `count` takes a signed-out machine whose go (`go_file`, from `vm_projects_dir` and `editor_files_dir`,
+under its home) is under fifteen minutes old by its own clock (`GOING`) for a sign-in under way, counted as a login
+(`pending`) and named in the line; `attend` and `code` both give it the go's path.
 
 **Claude's sign-in.** `lib/claude_vm/guest/signin/claude.py` holds `claude auth login` as the run's own `ssh` child,
 as the machine's user, for as long as the person takes, to a deadline; nothing waits on the machine once that child is
