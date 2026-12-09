@@ -555,7 +555,8 @@ _VERBS: tuple[Verb, ...] = (
             ),
             _flag(
                 "check",
-                "Dry-run configuration: ansible-playbook --check --diff (every VM this project created, unless named)",
+                "Change nothing: say what the run would refuse, create and change on each VM (every VM this project "
+                "created, unless named), its system layer by ansible-playbook --check --diff",
             ),
             HOST,
             _value(
