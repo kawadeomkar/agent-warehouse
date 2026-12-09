@@ -469,6 +469,42 @@ def test_the_scrub_puts_back_a_machine_id_cloud_init_deleted_and_never_replaces_
     assert names[-1] == "Delete the host keys"
 
 
+def _signed_in_left(home: Path, root: Path) -> tuple[list[str], bool]:
+    """What the scrub's search finds under a stand-in machine, and whether its assert lets the image through.
+
+    The find's paths, the assert's list and its expressions are the task file's own, rendered as Ansible's Jinja reads
+    them, with its `search` test; a path outside the user's home is put under the stand-in root."""
+    from ansible.plugins.test.core import TestModule
+    from jinja2.nativetypes import NativeEnvironment
+
+    steps = yaml.safe_load((REPO / "playbooks" / "tasks" / "golden_generalize.yml").read_text())
+    (find,) = [each for each in steps if each["name"].endswith("Look for anything signed in")]
+    (check,) = [each for each in steps if each["name"].endswith("Fail when anything signed in is left")]
+    env = NativeEnvironment()
+    env.tests["search"] = TestModule().tests()["search"]
+    facts = {"vm_user": "dev", "ansible_facts": {"getent_passwd": {"dev": ["x", "1000", "1000", "", str(home)]}}}
+    found = []
+    for each in find["ansible.builtin.find"]["paths"]:
+        path = Path(str(env.from_string(each).render(facts)))
+        folder = path if path.is_relative_to(home) else root / path.relative_to("/")
+        found += [{"path": str(entry)} for entry in sorted(folder.iterdir())] if folder.is_dir() else []
+    names = {"golden_generalize_found": {"files": found}, **check["vars"]}
+    names["golden_generalize_left"] = env.from_string(check["vars"]["golden_generalize_left"]).render(names)
+    passes = env.compile_expression(check["ansible.builtin.assert"]["that"])(names)
+    return names["golden_generalize_left"], passes
+
+
+def test_the_scrub_refuses_an_image_that_holds_a_gh_login_and_lets_gh_s_other_files_through(tmp_path):
+    # The scrub deletes no gh login, it refuses one: a golden holding hosts.yml would sign every clone in to GitHub.
+    home, root = tmp_path / "home" / "dev", tmp_path / "root"
+    (home / ".config" / "gh").mkdir(parents=True)
+    (home / ".config" / "gh" / "config.yml").write_text("git_protocol: https\n")
+    (home / ".profile").write_text("x")
+    assert _signed_in_left(home, root) == ([], True)
+    (home / ".config" / "gh" / "hosts.yml").write_text("github.com:\n    oauth_token: a login\n")
+    assert _signed_in_left(home, root) == ([str(home / ".config" / "gh" / "hosts.yml")], False)
+
+
 @pytest.mark.parametrize(
     ("help_text", "extra"),
     [
