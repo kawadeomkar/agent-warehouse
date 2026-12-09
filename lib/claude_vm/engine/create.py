@@ -8,12 +8,12 @@ run that stopped before it was provisioned, resumed from where that run left it.
 1. Before anything is created: a VM with no key in vm_ssh_public_keys and no console password (the vault's
    vm_password) is refused with today's sentence; one with a password and no key is made, as today. So is one whose
    common_user_passwordless_sudo is false with no vm_password, which no configure could become root on
-   (guest/system.py's unserved). Each node a VM this run sizes is on is read once a run (sized, Rooms): a new VM's,
-   one whose record is not yet provisioned, one a repair sizes, and, once its configuration is read, one repaired as
-   it lacks its cloud-init user, where cores or memory are sent. Every size a settings call would send - the run's
-   size or the settings', a part a repair keeps never - more than the node's CPU threads or memory is refused
-   (too_large) before anything is written on that VM: a new one before its clone, a lost run's clone before it is taken
-   up, any other before step 5. The disk is not compared. A node whose status cannot be read is said, refusing none.
+   (guest/system.py's unserved). A node is read once a run (Rooms), and only for a VM the run sends cores or memory
+   (sends_size, the parts kept_size leaves): the new VMs' up front, a lost run's clone's before it is taken up, any
+   other's once its configuration says it is configured. Every size a settings call would send - the run's size or
+   the settings', a part kept never - more than the node's CPU threads or memory is refused (too_large) before
+   anything is written on that VM: a new one before its clone, a lost run's clone before it is taken up, any other
+   before step 5. The disk is not compared. A node whose status cannot be read is said, refusing none.
 2. The source is engine/template.py's comparison: this engine's base template as its settings would build it, or one
    of the person's own that proxmox_template_custom names (only read and cloned). Any other is never cloned: the
    sentence says why, and the `deploy --only template` line that builds it, or says why it cannot. Nor is one with no
@@ -305,6 +305,12 @@ def kept_size(found: record.Record | None, size: Size) -> tuple[str, ...]:
     return tuple(part for part, here in given.items() if not here)
 
 
+def sends_size(found: record.Record | None, size: Size) -> bool:
+    """Whether a settings call of the VM of record found sends it cores or memory: a part kept_size does not keep. Each
+    read of a node asks it, so that a VM sent no size is never read for."""
+    return bool({"cores", "memory"} - set(kept_size(found, size)))
+
+
 def settings_call(
     values: Mapping[str, object], size: Size, password: Secret | None, kept: Sequence[str] = ()
 ) -> dict[str, object]:
@@ -529,7 +535,7 @@ class Making:
                     # A stop the clone's shield held off: the VM, owned and recorded, is left for the next run.
                     raise Failed(f"{self.name}: stopped once its clone was recorded")
             elif self.target.record is not None and self.target.record.stage == "cloning":
-                self._fits(SIZED_NONE)
+                self._fits(SIZED_NONE, await self._room(self.target.record))
                 await self._adopt()
             await self._converge()
         except routes.Refused as refused:
@@ -541,6 +547,14 @@ class Making:
             raise Failed(f"{self.name}: {fleet.sentence(error)}") from None
         except ValueError as error:
             raise Failed(f"{self.name}: {one_line(str(error), None)}") from None
+
+    async def _room(self, found: record.Record | None) -> tuple[str, ...]:
+        """The parts of its size the VM keeps (kept_size), its node read first (Rooms.of) where the run sends it cores
+        or memory (sends_size) and none was read for it."""
+        if self.room is None and self.rooms is not None and self.target is not None:
+            if sends_size(found, self.plan.size):
+                self.room = await self.rooms.of(self.target.node)
+        return kept_size(found, self.plan.size)
 
     def _fits(self, ending: str, kept: Sequence[str] = (), has: Mapping[str, object] | None = None) -> None:
         """Failed, ending with ending, where the size this run sends the VM, kept's parts never, is larger than its
@@ -821,9 +835,7 @@ class Making:
             # A VM provisioned to follow the setting keeps following it: a repair (needs) gives it no list either.
             raise Failed(REPOS_FOLLOWS.format(name=self.name))
         if needs:
-            kept = kept_size(found, size)
-            if self.room is None and self.rooms is not None and {"cores", "memory"} - set(kept):
-                self.room = await self.rooms.of(target.node)
+            kept = await self._room(found)
             ending = REPAIRED_NONE if found is not None and found.provisioned else SIZED_NONE
             self._fits(ending, kept, config.values)
         owned = target.owned
@@ -1201,9 +1213,7 @@ async def provisioned(
     if requested.new:
         reachable(host)
         source = await asyncio.to_thread(source_of, host)
-    values = {name: value.value for name, value in host.values.items()}
-    had = await rooms(ctx, host, requested, source.node if source is not None else "", values)
-    got = had.read.get
+    had = await rooms(ctx, host, source.node if source is not None else "")
     if requested.new:
         if golden.on(host):
             try:
@@ -1212,10 +1222,10 @@ async def provisioned(
                 report.say(ctx, None, "vm", f"No golden template is used: {one_line(str(refused), None)}", "")
     mine = await asyncio.to_thread(claims.this, ctx.job)
     old = [
-        Making(ctx, host, route, plan, None, at.name, at.identity, target=at, mine=mine, room=got(at.node), rooms=had)
+        Making(ctx, host, route, plan, None, at.name, at.identity, target=at, mine=mine, rooms=had)
         for at in requested.targets
     ]
-    room = got(source.node) if source is not None else None
+    room = had.read.get(source.node) if source is not None else None
     new = [
         Making(ctx, host, route, plan, source, name, jobs.stand_in(), mine=mine, image=key, room=room, rooms=had)
         for name in requested.new
@@ -1234,15 +1244,16 @@ def configuration(host: fleet.Host, target: fleet.Target) -> VmConfig:
     return host.client.config(target.node, target.vmid, host.nic)
 
 
-def sized(found: record.Record | None, values: Mapping[str, object]) -> bool:
-    """Whether a run's provision may send the VM of record found a size: none yet, not provisioned, or a repair."""
+def configures(found: record.Record | None, values: Mapping[str, object]) -> bool:
+    """Whether a run's provision configures the VM of record found whatever its configuration says: none yet, not
+    provisioned, or a repair (proxmox_vm_force_update); need_configuration where it is read."""
     return values.get("proxmox_vm_force_update") is True or found is None or not found.provisioned
 
 
 @dataclasses.dataclass(eq=False)
 class Rooms:
     """The nodes' statuses a run read (node_room), by node, each read once a run and its unread said once: up front
-    for the VMs it sizes (rooms), and later for a repair decided once a VM's configuration is read (of)."""
+    for the new VMs (rooms), and for each other VM where its size is decided (of, asked only where sends_size)."""
 
     ctx: Context
     host: fleet.Host
@@ -1262,14 +1273,12 @@ class Rooms:
         return self.read[node]
 
 
-async def rooms(
-    ctx: Context, host: fleet.Host, requested: fleet.Requested, new: str, values: Mapping[str, object]
-) -> Rooms:
-    """Each node a VM this run sizes is on, read once (Rooms): new, the new names' ("" for none), and that of each
-    target sized; a provisioned VM no repair is known yet to size is not read for here."""
+async def rooms(ctx: Context, host: fleet.Host, new: str) -> Rooms:
+    """The run's Rooms, the new names' node (new, "" for none) read in it up front: each other VM's is read where its
+    size is decided (Making._room, check mode's _oversized)."""
     found = Rooms(ctx, host)
-    for node in sorted({target.node for target in requested.targets if sized(target.record, values)} | {new} - {""}):
-        await found.of(node)
+    if new:
+        await found.of(new)
     return found
 
 
