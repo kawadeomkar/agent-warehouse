@@ -233,22 +233,22 @@ def test_status_lines_name_the_program_by_its_parameter_just_by_default(given, s
 
 BROWSER = "Tailscale is installed but not signed in. LOGIN signs it in from your browser"
 NOT_SIGNED_IN = {
-    ("auto", True, False): f"{BROWSER}; vault_tailscale_auth_key joins it on the next just deploy --only configure.",
-    ("auto", True, True): f"{BROWSER}; vault_tailscale_auth_key is not sent again to a VM that joined before.",
+    ("auto", True, False): f"{BROWSER}; tailscale_auth_key joins it on the next just deploy --only configure.",
+    ("auto", True, True): f"{BROWSER}; tailscale_auth_key is not sent again to a VM that joined before.",
     ("auto", False, False): f"{BROWSER}.",
     ("auto", False, True): f"{BROWSER}.",
     ("web", False, False): f"{BROWSER}.",
     ("key", True, False): (
-        "Tailscale is installed but not signed in. CONFIGURE joins it with vault_tailscale_auth_key"
+        "Tailscale is installed but not signed in. CONFIGURE joins it with tailscale_auth_key"
         " (tailscale_auth_method: key)."
     ),
     ("key", False, False): (
-        "Tailscale is installed but not signed in, and tailscale_auth_method is key with no vault_tailscale_auth_key"
-        " filed: put one in the vault (just vault), then CONFIGURE joins it; or, with tailscale_auth_method auto,"
-        " LOGIN signs it in from your browser."
+        "Tailscale is installed but not signed in, and tailscale_auth_method is key with no tailscale_auth_key"
+        " filed: put one in the vault (aw vault tailscale_auth_key), then CONFIGURE joins it; or, with"
+        " tailscale_auth_method auto, LOGIN signs it in from your browser."
     ),
     ("key", True, True): (
-        "Tailscale is installed but not signed in, and vault_tailscale_auth_key is not sent again to a VM that joined"
+        "Tailscale is installed but not signed in, and tailscale_auth_key is not sent again to a VM that joined"
         " before; with tailscale_auth_method auto, LOGIN signs it in from your browser."
     ),
     ("key", False, True): (
@@ -267,23 +267,19 @@ def test_the_not_signed_in_line_names_the_key_only_where_one_is_filed() -> None:
         assert (made["case"], made["line"], made["left"]) == ("NeedsLogin", said, True), (method, filed, before)
         vault = {"key_name": "tailscale_auth_key", "vault_command": "VAULT"}
         line = str(lines.tailscale_report({**facts, **vault}, "aw")["line"])
-        assert "vault_" not in line and ("tailscale_auth_key" in line) is ("vault_tailscale_auth_key" in said), line
+        assert "vault_" not in line and ("tailscale_auth_key" in line) is ("tailscale_auth_key" in said), line
 
 
 def test_the_line_that_files_the_key_names_it_as_each_road_s_vault_keeps_it() -> None:
-    """Under key with none filed, a VM never joined: today's road names vault_tailscale_auth_key and just vault; aw's
-    the store's own name and the printer's aw vault line, given in the facts, a ValueError where none is (review 255,
-    2)."""
+    """Under key with none filed, a VM never joined: the line names the store's own name and the printer's aw vault
+    line, given in the facts or not (review 255, 2; K16c's builder: 3.0's names where none is given)."""
     facts = _tailscale(auth_method="key")
-    said = lines.tailscale_report(facts)["line"]
-    assert "no vault_tailscale_auth_key filed: put one in the vault (just vault)" in said, said
-    with pytest.raises(ValueError, match="vault_command"):
-        lines.tailscale_report(facts, program="aw")
     assert secrets.row("tailscale_auth_key") is not None
     vault = printer.line("vault", {"name": "tailscale_auth_key"}, refused=False)
-    said = lines.tailscale_report({**facts, "key_name": "tailscale_auth_key", "vault_command": vault}, "aw")["line"]
-    assert "no tailscale_auth_key filed: put one in the vault (aw vault tailscale_auth_key)" in said, said
-    assert "just" not in said and "vault_tailscale_auth_key" not in said, said
+    given = {**facts, "key_name": "tailscale_auth_key", "vault_command": vault}
+    for said in (lines.tailscale_report(given, "aw")["line"], lines.tailscale_report(facts, "aw")["line"]):
+        assert "no tailscale_auth_key filed: put one in the vault (aw vault tailscale_auth_key)" in said, said
+        assert "just" not in said and "vault_tailscale_auth_key" not in said, said
 
 
 @pytest.mark.parametrize("backend", [{"check_without_package": True}, {"backend": "Running", "daemon_up": False}])
