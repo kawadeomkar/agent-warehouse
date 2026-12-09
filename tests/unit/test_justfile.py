@@ -383,6 +383,12 @@ def _pinned_core() -> str:
     return found[0]
 
 
+def test_ansible_core_is_pinned_to_the_2_22_that_claude_md_s_layer_1_rules_are_written_for() -> None:
+    # CLAUDE.md's "Inside layer 1" says what 2.22 does (a non-boolean conditional is fatal, a registered secret is
+    # masked): a new minor is read against those groups, and they are changed with this line.
+    assert _pinned_core() == "2.22"
+
+
 def test_the_floor_s_reason_names_the_pinned_ansible_core() -> None:
     # ansible-core's own requires-python is the floor's second reason, so each refusal names the minor pinned:
     # tools/env-run's, the launcher's and the program's, and pyproject.toml's comment over requires-python.
