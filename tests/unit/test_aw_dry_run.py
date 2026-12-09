@@ -89,16 +89,19 @@ def test_a_new_vm_s_size_past_its_node_is_said_as_the_run_s_refusal_and_an_unrea
     monkeypatch,
 ) -> None:
     """Review 403, H1: --check says what the run would refuse, a new VM whose settings' size its node could never
-    start among it."""
+    start among it, and a lost clone's it would wait for (review 408, H1)."""
+    lost = SimpleNamespace(name="foxtrot", job="2026120310000009")
     ran = []
     for room in ((NODE, ""), (None, "UNREAD")):
-        _fleet(monkeypatch, new=("echo",), room=room)
+        _fleet(monkeypatch, new=("echo", "foxtrot"), lost=(lost,), room=room)
         run = Run()
-        assert asyncio.run(deploy.walk(run, _host(**{**SIZE, "vm_cores": 32}), _asked("echo"))) == EXITS["done"]
+        host = _host(**{**SIZE, "vm_cores": 32})
+        assert asyncio.run(deploy.walk(run, host, _asked("echo", "foxtrot"))) == EXITS["done"]
         ran.append(_reports(run))
-    (_, refused), (_, unread, creates) = ran
+    (_, refused, waits), (_, unread, creates, _) = ran
     has = "echo: pve has 16 CPU threads and 64.0 GiB of memory: a VM of 32 cores and 8.0 GiB could never start"
     assert refused.startswith(has) and "a deploy would refuse it, creating nothing" in refused, refused
+    assert "a deploy would wait for its clone, then leave it unfinished, not given that size" in waits, waits
     assert unread == "UNREAD" and "so aw deploy echo would create it, with 32 cores" in creates, creates
 
 
