@@ -12,10 +12,10 @@ Taking one off: a line's key read as sshd reads it (options in front, a quoted o
 key's), its fingerprint ssh-keygen's; the pattern finds that key's lines and no other's (a longer base64 that starts
 with it, another key whose option or comment names it, a line commented out); `remove` on a stand-in machine
 (tests/unit/aw_machine.py), its play run by layer 1's child over the test-only local connection, takes the key's lines
-and leaves every other, the file's mode and a linked `~/.ssh` as they were; a key the list names, one this computer's
-ssh offers (an agent's, an identity file's, a default identity file's), and one on no line are refused with nothing
-changed; the play is held to what the ratchet holds the system play to; and `deploy --remove-key` is a configure's
-alone, taking the key off a VM before its system layer.
+and leaves every other, the file's mode and a linked `~/.ssh` as they were; one on no line is no line taken, nothing run
+or changed; a key the list names and one this computer's ssh offers (an agent's, an identity file's, a default identity
+file's) are refused with nothing changed; the play is held to what the ratchet holds the system play to; and `deploy
+--remove-key` is a configure's alone, taking the key off a VM before its system layer.
 """
 
 from __future__ import annotations
@@ -581,11 +581,12 @@ def test_remove_takes_the_key_s_lines_and_leaves_the_rest_its_mode_and_a_link(ma
     assert cats == ["cat -- .ssh/authorized_keys"] * 2, cats
 
 
-def test_a_key_on_no_line_listed_or_offered_is_refused_with_nothing_changed(made, alpha, tmp_path) -> None:
+def test_a_key_on_no_line_is_none_to_take_and_one_listed_or_offered_is_refused(made, alpha, tmp_path) -> None:
     path = _keys_file(alpha, False)
     before = path.read_text()
-    with pytest.raises(keys.Refused, match=r"no line of ~/\.ssh/authorized_keys on alpha holds the key"):
-        _remove(made, target(alpha.machine), keys.fingerprint_of(_blob(9)))
+    # A key no line holds, as a lost computer's on a VM that never had it: no line taken, no play, nothing changed.
+    absent = keys.fingerprint_of(_blob(9))
+    assert _remove(made, target(alpha.machine), absent) == keys.Removed(absent, 0)
     with pytest.raises(keys.Refused, match="is in vm_ssh_public_keys"):
         _remove(made, target(alpha.machine), _fingerprint(A), listed=[TAKEN[0]])
     # The run's own key: the agent holds it, or the identity file the target names is its.
@@ -1237,10 +1238,12 @@ def test_a_configure_takes_the_key_off_before_its_system_layer(made_fleet, fleet
     assert f"delta: the key {_fingerprint(A)} was taken off its account (2 lines of ~/.ssh/authorized_keys)." in (
         _reports(fleet_heard)
     )
-    # Again: no line holds it now, so the VM fails with why, and nothing more runs on it.
+    # Again: no line holds it now, as on a VM that never held a lost computer's key: said, no key play, the VM goes on.
     [again] = _configured(("delta",), configure.Plan.read(None, False, _fingerprint(A)), fleet_job)
-    assert again.outcome == "failed" and [call["play"] for call in swapped.calls][2:] == []
+    assert again.outcome == "succeeded" and [call["play"] for call in swapped.calls][2:] == [swapped.play]
     assert path.read_text() == "\n".join(KEPT) + "\n"
+    held_none = f"delta: no line of ~/.ssh/authorized_keys holds the key {_fingerprint(A)}: there was nothing to take"
+    assert f"{held_none} off." in _reports(fleet_heard)
 
 
 @pytest.fixture

@@ -996,8 +996,10 @@ as the account, never as root (`layer1.PLAY_NAMES` holds its one variable, the k
 variables file, which no template reads). The pattern is the key's type and base64 at the place `sshd` reads a key,
 within one line, so a line of another key whose option or comment names this one is kept; `lineinfile` writes through a
 linked `~/.ssh` and keeps the file's mode. The file is read again after, and must be what it was less those lines.
-Refused with nothing changed: a key the list names, which the next configure would put back; a key this computer's ssh
-offers the machine, which the run may be using; and a fingerprint on no line. What ssh offers is asked of ssh for each
+A fingerprint on no line is no key to take off: nothing is run or changed, and the VM is said to hold none and goes
+on, since a VM may never have held the key of a computer that is lost. Refused with nothing changed: a key the list
+names, which the next configure would put back; and a key this computer's ssh offers the machine, which the run may be
+using. What ssh offers is asked of ssh for each
 machine (`runner.shown`, `ssh -G` with the machine's whole line: the product's options, `vm_ssh_options`, the person's
 own `~/.ssh/config`): the agent its `identityagent` names (a path, `${VAR}` or ssh's older `$VAR`, else the run's
 `SSH_AUTH_SOCK`), asked for its keys, and each `identityfile`'s public half; an identity file that is there whose public

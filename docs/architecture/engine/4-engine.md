@@ -1125,7 +1125,8 @@ home, alias), and layer 1's own events lines of that machine's work:
 - **A key taken off.** Where `--remove-key` names a key (`Plan.remove_key`, its fingerprint held as `ssh-keygen -l`
   prints one), `keys.remove` takes it off the VM's account before its system layer ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "A person's keys"): a key
   `vm_ssh_public_keys` lists, or one this computer's ssh offers, is refused by `deploy` before the run, and again for
-  each VM; one on no line of the VM's fails that VM with why, nothing changed; the lines it took are said.
+  each VM; the lines it took are said, and a VM no line of which holds it is said to hold none and goes on, nothing
+  changed, since a VM may never have held the key of a computer that is lost.
 - **Layer 1 left out.** Once the VM is reached, `desired.decide`
   ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "What a machine should be") says
   whether layer 1's child runs: it is left out, its steps drawn skipped and one line saying so, only where the run
