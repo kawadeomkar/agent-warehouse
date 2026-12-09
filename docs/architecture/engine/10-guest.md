@@ -897,16 +897,21 @@ report (`not_started`), the same logins as the line and the machines unread, and
 `tests/unit/test_aw_signin_github_count.py` holds it on eleven stand-in machines, the question at a pseudo-terminal of
 the test's own. Every road that starts gh's device flow is held to the ten: `aw deploy` and `aw login` through
 `attend`, and the Claude terminal of `aw code`'s VS Code window, which `code` counts for as the window is planned,
-which starts no flow at ten counted or with no count, and which starts one only where the go its `aw code` left was
-under `GO_MINUTES` (fifteen) old when the terminal started (16.4's `code`). Every sign-in leaves its mark on its
-machine before its count reads the fleet, and every count reads each signed-out machine's marks (`GOING`, by that
-machine's own clock) as a sign-in under way, counted as a login (`pending`) and named in the line: `attend`'s
-`FLOW_MARK` (`~/.config/agent-warehouse/gh-device-flow`, 0600, the run's ID in it), written before its count and
-removed once its flow ends (`_unmarked`), read for `WAIT`'s 930 seconds, the longest its flow runs; and `code`'s go
-(`go_file`, from `vm_projects_dir` and `editor_files_dir`, under its home), written before its count, touched by the
-terminal as its flow starts and removed once it ends, read for `GO_MINUTES`. So of two runs that count at once, or of
-one that counts while another's flow is under way, at least one counts the other: both may be held, each saying so,
-and `aw login` asks; neither makes an eleventh unasked. `attend` and `code` both give `count` the go's path.
+which starts no flow at ten counted or with no count, and which starts one only where the go its `aw code` left, once
+its count passed, was under `GO_MINUTES` (fifteen) old when the terminal started (16.4's `code`). Every sign-in leaves
+its mark on its machine before its count reads the fleet, only its owner removes it, and every count reads each
+signed-out machine's marks (`GOING`, by that machine's own clock) as a sign-in under way, counted as a login
+(`pending`) and named in the line: `attend`'s `FLOW_MARK` (`~/.config/agent-warehouse/gh-device-flow`, 0600, the run's
+ID in it), written before its count and again as its flow starts, and removed, where it is the run's own, once its flow
+ends (`_unmarked`, and the flow's wrapper `UNMARKING`), read for `WAIT`'s 930 seconds, the longest its flow runs; and,
+in `code`'s helpers (`go_file`'s folder, from `vm_projects_dir` and `editor_files_dir`, under its home), read for
+`GO_MINUTES`, `code`'s mark of its count (`COUNTING`, `github-counting`), written before its count and removed by its
+run's ID on every way out, which no terminal reads; its go (`GO`, `github-go`), written only after a count that
+passed; and the terminal's mark of its flow (`FLOWING`, `github-flow`), the go renamed to it and touched as the flow
+starts, removed by the terminal alone once the flow ends. Every mark, and the go, is refused before the write where it
+is a link or no file (`MARK`, `code`'s `FILE`, the terminal's look). So of two runs that count at once, or of one that
+counts while another's flow is under way, at least one counts the other: both may be held, each saying so, and `aw
+login` asks; neither makes an eleventh unasked. `attend` and `code` both give `count` the go's path.
 
 **Claude's sign-in.** `lib/claude_vm/guest/signin/claude.py` holds `claude auth login` as the run's own `ssh` child,
 as the machine's user, for as long as the person takes, to a deadline; nothing waits on the machine once that child is
