@@ -24,7 +24,8 @@ and a run reads it before it does anything:
 
 | The record | What it means | What the next `aw deploy` does |
 |---|---|---|
-| no record, or its first form (stage `cloning`) | the clone was sent, and its run did not write the record | takes it up where the run that cloned it was lost, from this computer; otherwise it is refused, with the line to delete that VMID in Proxmox |
+| no record | a pool member the fleet did not make: every clone of the fleet's carries the record's first form | not the fleet's: refused, never changed or deleted ([below](#ownership-comes-before-repair)) |
+| its first form (stage `cloning`) | the clone was sent, and its run did not write the record | takes it up where the run that cloned it was lost, from this computer; otherwise it is refused, with the line to delete that VMID in Proxmox |
 | stage `unfinished`, not `provisioned` | the settings, the start or the address did not all happen | sends the settings again, starts the VM and waits for its address, whatever its status |
 | `provisioned`, not `keyed` | started, its host key not yet filed | takes the host key at first use and files it under the VM's identity |
 | `keyed`, stage `unfinished` | made, never configured whole | configures it; the stage becomes `finished` only after a configure of all six parts |
