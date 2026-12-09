@@ -46,7 +46,7 @@ from claude_vm.secret import MARK, Secret, struck_all
 PASSWORD = 'f24 made-up "sudo" {{ password }}'
 PLAY_MOST = 120
 # What a task that prints the password says in its place: the run's mark, or ansible-core 2.22's own, which masks a
-# become password it was handed (CLAUDE.md, "Things that have bitten this repo").
+# become password it was handed (CLAUDE.md, "Inside layer 1").
 MASKED = (MARK, "$REDACTED$")
 # Each form of it the run strikes (lib/claude_vm/secret.py's _forms): as given, as JSON writes it (the quotes escaped),
 # and as repr does. A file a JSON writer leaked it into holds the second alone (review 137, F24.md 1).
