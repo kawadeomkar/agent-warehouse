@@ -28,9 +28,9 @@ for the family that reads them (`SETTINGS_FAMILY`) the extension it lacks instal
 one write here beyond the alias) and its settings read, never written, so that the plan says whether
 `task.allowAutomaticTasks` will ask; for a plan that writes a task file, its first line read for the marker - and the
 plan made, and refused where it refuses; GitHub's step of the window's Claude terminal, where the VM's gh is signed out
-(read on its connection): this run's mark of its count (`helpers/github-counting`, 0600, the run's ID; its path and the
-go's looked at first, code's own directory made where new) written, then the fleet counted as aw login counts it,
-which reads the pool again and every other running machine of it and lists the other hosts' pools
+(read on its connection): this run's own mark of its count (`helpers/github-counting-<ID>`, 0600, the run's ID; its
+path and the go's looked at first, code's own directory made where new) written, then the fleet counted as aw login
+counts it, which reads the pool again and every other running machine of it and lists the other hosts' pools
 (guest/signin/github.py's `count`), then the go (`helpers/github-go`) written where it passed, or the plan made again
 where it is held, and the mark removed, by its ID, on every way out; then the writes on the VM, as its account, every
 one in `code`'s own directory:
@@ -874,11 +874,10 @@ class Opening:
         assert self.reached is not None
         env = dict(self.host.environ)
         login = Line("login", {"names": [target.name], "only": signin_github.NAME}, host_flag=self.host.host_flag)
-        marked = False
+        marked, counting = False, self.helper(settled, device.COUNTING + self.ctx.job.id)
         try:
             if await device.signed_in(self.ctx.job, self.reached, env):
                 return
-            counting = self.helper(settled, device.COUNTING)
             await self.no_links([posixpath.dirname(counting), counting, self.helper(settled, device.GO)], where)
             marked = True
             await self.marked(settled)
@@ -897,7 +896,7 @@ class Opening:
         finally:
             if marked:
                 with contextlib.suppress(Exception):
-                    await self.on_machine("remove", [self.helper(settled, device.COUNTING), self.ctx.job.id])
+                    await self.on_machine("remove", [counting, self.ctx.job.id])
         self.github_go = False
 
     def helper(self, settled: Mapping[str, Any], name: str) -> str:
@@ -905,12 +904,12 @@ class Opening:
         return posixpath.join(settled["files_dir"], HELPERS, name)
 
     async def marked(self, settled: Mapping[str, Any]) -> None:
-        """This run's mark of a count under way (COUNTING), before the count reads the fleet, its path and the go's
-        looked at first: code's own directory and its helpers made where new (as the directory step makes them), then
-        the mark, 0600, with this run's ID, so that its time is this run's and it is its own."""
+        """This run's own mark of a count under way (COUNTING and its ID), before the count reads the fleet, its path
+        and the go's looked at first: code's own directory and its helpers made where new (as the directory step
+        makes them), then the mark, 0600, with this run's ID, so that its time is this run's and it is its own."""
         from ..guest.signin import github as device
 
-        files_dir, mark = settled["files_dir"], self.helper(settled, device.COUNTING)
+        files_dir, mark = settled["files_dir"], self.helper(settled, device.COUNTING + self.ctx.job.id)
         await self.write("directory", [files_dir, "0755"])
         await self.write("directory", [posixpath.dirname(mark), "0755"])
         await self.write("file", [mark, "0600"], f"{self.ctx.job.id}\n".encode())

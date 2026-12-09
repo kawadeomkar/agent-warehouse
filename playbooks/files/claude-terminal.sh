@@ -17,12 +17,14 @@
 # starts only where the go aw code leaves beside this file (github-go) once
 # its count passed was under 15 minutes old by this machine's clock when the
 # script started, and is still there. As the flow starts the go becomes the
-# flow's own mark (github-flow, renamed, then touched; none where that is a
-# link or no file), which every count reads as a sign-in under way while its
-# code lives and only this script removes, once the flow ends: a go serves one
-# flow, so a window reopened after that flow started, or 15 minutes after its
-# go was written, starts none, since each counts against the ten GitHub keeps,
-# and says the login line instead.
+# flow's own mark (github-flow, linked, never over another, then touched;
+# none where that is a link or no file), which every count reads as a sign-in
+# under way while its code lives and only this script removes, once the flow
+# ends, where it still holds the go's ID: a go serves one flow, so a window
+# reopened after that flow started, or 15 minutes after its go was written,
+# starts none, since each counts against the ten GitHub keeps, and says the
+# login line instead; nor does a second window of the VM while the first's
+# flow mark is under its bound (930 seconds, the count's).
 #
 # A login shell, because tasks start non-login shells and claude is on the
 # login PATH only. `claude auth status` exits non-zero until the VM is signed
@@ -83,6 +85,7 @@ host=
 go=
 fresh=
 flow=
+id=
 n=0
 for word; do
   n=$((n + 1))
@@ -116,12 +119,28 @@ gh_login() {
     gh auth login -h github.com -p "$1" -w --skip-ssh-key
   fi
 }
+# A flow mark under its bound (the count's WAIT) by this machine's clock: another window's flow under way.
+flowing() {
+  [ -f "$flow" ] && [ ! -L "$flow" ] && t=$(stat -c %Y -- "$flow" 2>/dev/null) && [ $(($(date +%s) - t)) -lt 930 ]
+}
+# The go taken as this flow's mark, never over another: linked to the flow mark's name, which fails where one is
+# there, then removed; a flow mark past its bound is removed first, while it still holds the ID it was read with.
+taken() {
+  id=$(head -n 1 -- "$go" 2>/dev/null) && [ -n "$id" ] || return 1
+  if [ -L "$flow" ] || { [ -e "$flow" ] && [ ! -f "$flow" ]; }; then return 1; fi
+  if [ -f "$flow" ] && old=$(head -n 1 -- "$flow" 2>/dev/null) && ! flowing; then
+    [ "$(head -n 1 -- "$flow" 2>/dev/null)" != "$old" ] || rm -f -- "$flow"
+  fi
+  ln -T -- "$go" "$flow" 2>/dev/null && rm -f -- "$go"
+}
 if [ -z "$5" ] || ! command -v gh >/dev/null 2>&1 || gh auth status --hostname github.com --active >/dev/null 2>&1; then
   :
 elif [ -z "$6" ]; then
   printf '%s\n' "$5"
-elif [ -n "$go" ] && { [ -z "$fresh" ] || [ -L "$flow" ] || { [ -e "$flow" ] && [ ! -f "$flow" ]; } ||
-  ! mv -fT -- "$go" "$flow" 2>/dev/null; }; then
+elif [ -n "$go" ] && [ -n "$fresh" ] && flowing; then
+  printf '%s %s\n' "Not signed in to GitHub, and a GitHub sign-in is under way in another window of this VM, so none" \
+    "starts here. From your machine: $program login $8 --only github$host"
+elif [ -n "$go" ] && { [ -z "$fresh" ] || ! taken; }; then
   printf '%s %s\n' "Not signed in to GitHub, and no sign-in starts here but in the 15 minutes after $program code opens" \
     "this window, which counts it against the ten GitHub keeps. From your machine: $program login $8 --only github$host"
 else
@@ -143,7 +162,7 @@ else
   else
     printf '%s\n' "Not signed in to GitHub. From your machine: $program login $8 --only github$host"
   fi
-  [ -z "$flow" ] || rm -f -- "$flow"
+  [ -z "$flow" ] || [ -L "$flow" ] || [ "$(head -n 1 -- "$flow" 2>/dev/null)" != "$id" ] || rm -f -- "$flow"
 fi
 trap - INT
 if [ -n "$refresh" ] && [ -n "$9" ]; then

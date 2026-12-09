@@ -179,7 +179,11 @@ def test_a_fresh_go_on_another_machine_is_a_sign_in_under_way_so_two_windows_nev
     # As the window's flow starts, its terminal takes the go as the flow's own mark, read the same (review 412).
     path = path.rename(path.with_name(signin.FLOWING))
     assert asyncio.run(signin.count(job, machines, env=dict(os.environ), own=("echo",), go=go)).number == 11
-    past = time.time() - (signin.GO_MINUTES + 1) * 60
+    # Read for WAIT's seconds, as attend's mark is, past the go's fifteen minutes (review 412b, finding 3).
+    past = time.time() - signin.WAIT + 20
+    os.utime(path, (past, past))
+    assert asyncio.run(signin.count(job, machines, env=dict(os.environ), own=("echo",), go=go)).number == 11
+    past = time.time() - signin.WAIT - 5
     os.utime(path, (past, past))
     assert asyncio.run(signin.count(job, machines, env=dict(os.environ), own=("echo",), go=go)).number == 10
 
@@ -207,7 +211,7 @@ def test_aw_login_s_flow_under_way_on_delta_is_counted_by_echo_s_window_so_no_el
     async def both() -> tuple[signin.Count, signin.Signin | None]:
         attended = signin.attend(_ctx(job, delta), fleet=others, run=_Run(job), show=shown.append)
         attending = asyncio.ensure_future(attended)
-        for _ in range(200):
+        for _ in range(600):
             if shown or attending.done():
                 break
             await asyncio.sleep(0.05)
@@ -260,7 +264,7 @@ def test_two_runs_counting_at_once_each_count_the_other_s_mark_so_both_are_held_
     machines = {**_fleet(reach, 9), "delta": target(delta), "echo": target(echo)}
     go = signin.go_file({})
     (delta.home / go).parent.mkdir(parents=True)
-    (delta.home / go).with_name(signin.COUNTING).write_text("0" * 16 + "\n")
+    (delta.home / go).with_name(signin.COUNTING + "0" * 16).write_text("0" * 16 + "\n")
     (echo.home / signin.FLOW_MARK).parent.mkdir(parents=True)
     (echo.home / signin.FLOW_MARK).write_text("0" * 16 + "\n")
     for own, other in (("delta", "echo"), ("echo", "delta")):
