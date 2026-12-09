@@ -45,6 +45,10 @@ as a site with search, at <https://kawadeomkar.github.io/agent-warehouse/>.
 - [More than one Proxmox host](guides/hosts.md) - each host's settings in a folder of its own, `aw host` to switch,
   `--host` for one run.
 - [What the VM trusts](guides/what-the-vm-trusts.md) - the defaults a development box runs with.
+- [A second computer, and the backup](guides/second-computer.md) - the fleet's folder and, apart from it, the
+  vault's key: copied to another computer, or kept as the backup.
+- [A lost computer](guides/lost-computer.md) - the token made again, its key taken off every VM, the secrets
+  replaced, and a new computer's key put on a VM through Proxmox.
 - [Upgrading](guides/upgrading.md) - an install made by an earlier version of this project.
 
 ## Reference

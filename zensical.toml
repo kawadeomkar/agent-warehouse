@@ -53,6 +53,8 @@ nav = [
     { "Tearing down" = "guides/destroy.md" },
     { "More than one Proxmox host" = "guides/hosts.md" },
     { "What the VM trusts" = "guides/what-the-vm-trusts.md" },
+    { "A second computer, and the backup" = "guides/second-computer.md" },
+    { "A lost computer" = "guides/lost-computer.md" },
     { "Upgrading" = "guides/upgrading.md" },
   ] },
   { "Reference" = [
