@@ -1,7 +1,8 @@
 # A second computer, and the backup
 
 The fleet is its folder. A second computer drives the same fleet once it holds a copy of that folder and, apart from
-it, the vault's key: nothing else is needed, and nothing on Proxmox or on a VM names a computer. The same two things,
+it, the vault's key: nothing else is needed, and nothing on Proxmox or on a VM has to be told of it. A run's line
+on a VM's record names the computer it came from, to say whose run it is (below). The same two things,
 kept somewhere safe, are the backup, and a computer set up again from them is the fleet's again.
 
 ## What travels and what stays
@@ -74,8 +75,11 @@ aw deploy --only ssh-config    # each VM's SSH alias, and its host key from the 
 
 The ssh-config run reads the fleet's VMs from Proxmox, files each one's host key from the vault into this computer's
 `~/.ssh/agent-warehouse.known_hosts` under the VM's identity, and writes the aliases; `ssh alpha`, `aw code alpha`
-and every run from here are then held to that key. Set what is this computer's own again, where it differs from the
-defaults (`aw settings` lists every setting and where it was set): the editor, the SSH options, the route.
+and every run from here are then held to that key. With `claude_ssh_config: false` this computer keeps no aliases,
+and the ssh-config run ends there with nothing filed: `aw deploy --only configure` files the keys instead.
+
+Set what is this computer's own again, where it differs from the defaults (`aw settings` lists every setting and
+where it was set): the editor, the SSH options, the route.
 [Proxmox access](../getting-started/proxmox-access.md) uses root SSH to the host for the base template and for
 `aw init`'s offer to set the access up; where this computer will do either, give root there its key too.
 
@@ -87,7 +91,7 @@ made. What they do not share:
 - **Their runs.** The locks that keep two runs off one VM are each computer's own. A run that changes a VM leaves a
   line on its record in Proxmox, which `aw status` on the other computer shows as a run from that computer since it
   began. By default (`machine_claims: inform`) a run there goes on and says so; with `machine_claims: refuse` it
-  stands back, and `--take-over` on that one command clears a line a computer left behind.
+  stands back. Under either, `--take-over` on that one command clears a line a computer left behind.
 - **Their copies of the folder.** A setting or a secret changed on one computer is not on the other, and nothing
   merges two copies. A VM made on one computer has its host key in that computer's vault alone: until the other holds
   a copy of the folder made after it, a run there refuses that VM, and says to copy the folder from the computer that
@@ -103,8 +107,9 @@ nothing, and the two together open every secret of the fleet. Keep the key where
 password manager, or a drive kept elsewhere.
 
 Copy the folder again after anything that changes it: a VM made (its host key), a setting or a secret changed, a
-host added. A backup older than that holds a VM's record without its host key, or a token's secret Proxmox no longer
-takes. After `aw vault --rotate` the old key opens the vault no more: back up the new one, as the command says.
+host added, `aw vault --rotate`. A backup older than that lacks a VM's host key, or holds a token's secret Proxmox no
+longer takes. After `aw vault --rotate` the old key opens the vault no more, and the backup's vault opens with the old
+key alone: back up the new key, as the command says, and the folder with it.
 
 A computer is set up from the backup as above, from the copy on: the folder and the key into its `.aw/`, then
 `aw vault --list` and `aw deploy --only ssh-config`. Where the VMs do not accept that computer's SSH key yet,
