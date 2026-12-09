@@ -402,13 +402,12 @@ pytest over `tests/unit/`, file by file:
   `claude_editors` parses; every family's plan of every window case passes the registry, its launch never ZFS's `zed`;
   a refusal leaves nothing beside it; a foreign Zed task file is left and said, and none is written at a helper path a
   task cannot be handed as it is; VS Code opens its workspace, or the bare folder, over the alias, and a row of its
-  family whose window starts no Claude terminal writes nothing; the paths are written and launched as `code.yml` built
+  family whose window starts no Claude terminal writes nothing; the paths are written and launched as `aw code` builds
   them, and with nothing written the window opens whatever `editor_files_dir` names; no write leaves just code's
   directory or goes into the folders YAML writes itself; each of the registry's rules bites, alone, on a plan built to
   break it; the inputs and rows are held to their types, a row's window match naming its program first; each row's
-  match goes to just status's probe as its fields alone; and both filters take Ansible's own values, through
-  `ansible-playbook`, where `tasks/editor_open.yml`'s NEXT STEPS record is the action's own line, or `''` once nothing
-  is left.
+  match goes to just status's probe as its fields alone, through `filter_plugins/editors.py`'s `editor_servers`, the one
+  filter left of the two (the other, and its test through `ansible-playbook`, went with the code play in K24).
 - **Processes** (`test_processes.py`): `lib/claude_vm/proc.py` listing a grandchild in a session of its own
   and ending it with its parent, where a kill of the group left it reparented; a child of pytest's own group
   ended alone, never the group; a pid remembered by its start signalled only while the process of that start is
