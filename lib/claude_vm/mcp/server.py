@@ -333,8 +333,8 @@ HOSTS_KEEP = ("current_host", "hosts")
 
 
 def many_hosts(listed: recipes.Json) -> bool:
-    """Whether just host --json lists more than one host: a host in hosts/ beside the first, or without one."""
-    return any(not row.get("first") for row in listed.get("hosts") or [])
+    """Whether aw host --json lists more than one host."""
+    return len(listed.get("hosts") or []) > 1
 
 
 def run_host(listed: recipes.Json) -> str:

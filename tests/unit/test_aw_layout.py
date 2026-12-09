@@ -91,6 +91,8 @@ ALLOWED: dict[str, str] = {
     "tools/docs.py::controller_writes_from": _DOCS_READER,
     "tools/mcp": "the agents' server's entry, which aw mcp registers: since the flip (K14) it starts the new engine's "
     "server (cli/mcp_serve.py), its one backend",
+    "lib/claude_vm/status/model.py::aliases_line": "status's line for the aliases where the settings give none, which "
+    "only 2.x's status tool reaches: aw's printer writes it since K14c, imported inside the function",
 }
 
 # The settings every ansible-playbook run of today's reads, where the engine's Ansible folder is never named: its

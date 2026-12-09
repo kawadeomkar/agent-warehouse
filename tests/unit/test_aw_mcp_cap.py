@@ -39,9 +39,9 @@ AGENTS = (9010, 9011, 9012, 9013, 9014)
 PERSON = 9015
 DEFAULT = 5
 # aw host --json's list, as the stand-in says it: the fleet's one host, the current one, as the stand-in's runs record.
-PVE = {"hosts": [{"name": HOST, "first": True, "current": True}], "where": {"unplaced": []}}
+PVE = {"hosts": [{"name": HOST, "current": True}], "where": {"unplaced": []}}
 TWO = {
-    "hosts": [{"name": HOST, "first": True, "current": True}, {"name": "attic", "first": False}],
+    "hosts": [{"name": HOST, "current": True}, {"name": "attic"}],
     "where": {"unplaced": [], "host": "attic"},
 }
 

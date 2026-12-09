@@ -66,7 +66,7 @@ HOSTS = {
     "format_version": 1,
     "kind": "hosts",
     "current_host": "lab",
-    "hosts": [{"name": "lab", "address": "192.0.2.10", "first": True, "current": True}],
+    "hosts": [{"name": "lab", "address": "192.0.2.10", "current": True}],
     "problem": None,
 }
 JOB = "3f9a0c1e7b2d4a58"

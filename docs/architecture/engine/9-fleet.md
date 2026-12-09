@@ -664,7 +664,9 @@ each looked for in the text and in what it parses to. The vault's key's own two 
 vault where its key comes from a file that opens it, or where `edit` has opened it for another line (their lines are
 read last); where the key comes from a command, which is never run for them, or the vault does not open, that alone is
 skipped, since a person sets the key's place exactly when it is wrong (`_Hunt`). `vault_key_file` takes no file in a
-folder the key is never kept in (`vaultkey.place`). `edit` opens the vault after the editor, once, at the first changed
+folder the key is never kept in (`vaultkey.place`), and `vm_ssh_options` no option a run refuses: the runner's own check
+of them (`ssh/runner.py`'s `_given`, [§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)) holds the value, and its
+sentence is the refusal, so that what is written and what a run takes never differ. `edit` opens the vault after the editor, once, at the first changed
 line that needs it; a vault it cannot open refuses that line, and is tried again each time the document is offered. A
 SIGTERM or SIGHUP meanwhile, at the key's command or at the question, ends the edit with its document deleted and
 nothing written (`editor.held`), and a Ctrl-\ ends it as a Ctrl-C does, its document deleted too
@@ -685,7 +687,8 @@ write is refused, the files written before it are named. An editor that fails, a
 the document. `tests/unit/test_aw_settings_verb.py` holds it.
 
 **The host verb: `host_verb.py`.** `host` is `host`'s handler. The list and its JSON are today's `hosts/choose.py`'s
-`listing` and `where` over `hosts.py`'s layout, from the files alone, the JSON through `wire.to_wire` with today's keys;
+`listing` and `where` over `hosts.py`'s layout, from the files alone, the JSON through `wire.to_wire` with today's keys
+but a row's `first`: no host of several is first, and a fleet of one is a list of one (the agents' server counts them);
 `--for` and `--host` beside `--json` say which host that run would reach, and `hosts/choose.py`'s warning of a name
 another host's alias records names the runs that would write it as the layout's `writing_runs`, in `aw`'s words. With a
 name it is no run and makes no job: where `runs/lock_sets.py`'s `locks_for` says `fleet`, it holds the fleet's lock

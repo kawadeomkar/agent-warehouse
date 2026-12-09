@@ -268,7 +268,7 @@ def reconcile(
                         block["name"],
                         f"its SSH alias records {name}, which lists no VM of that name: gone, or renamed",
                         model.printed_line(
-                            {"lines": printed.get(name)}, "ssh_config", f"just deploy --only ssh-config --host {name}"
+                            {"lines": printed.get(name)}, "ssh_config", model.aliases_line(f" --host {name}")
                         ),
                     )
                 )
