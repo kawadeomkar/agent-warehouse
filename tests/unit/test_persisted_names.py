@@ -4,9 +4,9 @@ Each is data the project finds again on a later run: a tag on a VM, a marker fil
 managed SSH config, a path inside a workspace file VS Code reopens. Renamed in the code, every VM and machine already
 deployed would be stranded - a VM no longer found as this project's, a drop-in written twice under two names, a marker
 read where none was ever written. So each is listed here as the code spells it, and a change to one fails this test,
-which is the place to stop and write its migration (docs/architecture/decisions.md §15.4; docs/guides/upgrading.md).
-2.0, which named the project agent-warehouse, moved them so: each by its new name, and the 1.x name its migration still
-reads through 2.x beside it, so that neither half can go unseen.
+which is the place to stop: 3.0 writes no migration, so a renamed one strands what an earlier release left. 2.0, which
+named the project agent-warehouse, moved them with a migration: each by its new name, and the 1.x name it still reads
+through 2.x beside it, so that neither half can go unseen.
 
 A name is held whole: a variable's value as YAML reads it, or the exact line that spells it. A substring would pass a
 new name that contains the old one (gh-login-v2 for gh-login), which strands as surely as any other rename.
