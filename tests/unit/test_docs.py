@@ -601,9 +601,9 @@ NAMED_CASE = re.compile(r"test_\w+|Test[A-Z]\w*")
 # What holds a rule: a test file, or a Molecule scenario (a role's, or one of molecule/).
 HOLDER = re.compile(rf"{NAMED_TEST.pattern}|(?:roles/\w+/)?molecule/\w+(?:/\w+)?")
 # The memory page: a file past 200 lines "consume[s] more context and may reduce adherence"; the root, which holds
-# every group that crosses areas, about 250.
+# every security line, about 430.
 RULES_LINES = 200
-ROOT_LINES = 355
+ROOT_LINES = 437
 
 
 def _rule_texts() -> dict[str, str]:

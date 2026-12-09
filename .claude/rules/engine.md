@@ -14,10 +14,12 @@ paths:
   - "tests/unit/test_justfile.py"
   - "tests/unit/test_aw_{fleet,login}.py"
   - "lib/claude_vm/fleet/opened.py"
+  - "lib/claude_vm/fleet/editor.py"
+  - "tests/unit/test_anchors.py"
 ---
 
-The new engine's own rules that bind every workflow: the `deploy` chain, a run, its locks and its record, the command
-line's checks and the live view. `CLAUDE.md`'s groups hold here too.
+The new engine's own rules that bind every workflow: the `deploy` chain, a run, its locks, its record and its
+processes, the command line's checks and its printer, and the live view. `CLAUDE.md`'s groups hold here too.
 
 ## Invariants — do not break these
 
@@ -43,12 +45,28 @@ line's checks and the live view. `CLAUDE.md`'s groups hold here too.
   run's lock refuses the run, naming it. No lock keeps a pid or reads a process, none is taken over or cleared, and no
   child is handed one (`tests/unit/test_aw_locks.py`); which verbs take which is one table
   (`tests/unit/test_aw_lock_sets.py`).
+- **Every command line the new engine prints, and every command a sentence of it names, is the printer's.** Read
+  [§16.2](../../docs/architecture/engine/2-schema.md#162-schema--the-command-lines-patterns-and-its-table-of-verbs-and-options) and
+  [§16.3](../../docs/architecture/engine/3-cli.md#163-cli--the-aw-program) first.
+    - A line is `lib/claude_vm/schema/printer.py`'s `line` or `argv`, from the one table; a sentence names a command as
+      a `Line`, through `said`, never as text. A printer's line is never extended, cut or edited (`+`, `%`, `join`,
+      `print`, a `write` it does not end, a field after it, a slice, `textwrap`'s `fill`); `'\n'.join` keeps it. A form
+      (`<name>`) is never the command to run; every caller says `refused`. `tests/unit/test_aw_cli_printer.py` holds it;
+      no scan sees an attribute, another module's function, a list or a mapping handed on or `getattr`: a reviewer does.
 - **A job's state is derived from its record and its own kernel lock, never stored.** Read
   [§16.8](../../docs/architecture/engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run) first.
     - `lib/claude_vm/runs/job.py`'s `create` takes `flock` on the job's lock before `job.json` is written and keeps it
       for the life of the process that made the job; `state` asks the lock before it reads the record. `lost` is never
       written, no module of `runs/` decides a state from a pid, a process's start or the process table, and a `Secret`
       is refused before a record or an event is written. `tests/unit/test_aw_job.py` holds it.
+- **Every process a run starts carries the job's marker, but a shared SSH master and a child meant to outlive its run;
+  no child is handed a lock.** Read
+  [§16.8](../../docs/architecture/engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run) first.
+    - A child is started by `lib/claude_vm/runs/children.py`'s `start` alone, never `Popen`, `create_subprocess_exec`
+      or another of Python's ways, but the person's editor for `settings edit` and `vault` (`fleet/editor.py`,
+      `STARTERS`), in the foreground, holding no lock; one meant to outlive its run is `outlive`'s, a detached run
+      `start_detached`'s and a guard `start_guard`'s, unmarked. `close_fds` is always `True`, a lock's descriptor is
+      refused before a child starts, and nothing forks without an exec (`tests/unit/test_aw_children.py`).
 
 ## Architecture, and why it looks like this
 
@@ -60,9 +78,20 @@ line's checks and the live view. `CLAUDE.md`'s groups hold here too.
   The sign-ins go one machine after another, and a failed sign-in never ends a deploy: it is said in its turn with the
   line that signs it in later, and only the work after it is raised at the end (`tests/unit/test_aw_login.py`,
   `test_aw_deploy.py`).
+- **NEXT STEPS is recorded by each report, never read off what was said.** Read
+  [§16.4](../../docs/architecture/engine/4-engine.md#164-engine--the-workflows-one-module-a-verb) first.
+  `lib/claude_vm/engine/report.py`'s `say` is the one way a workflow or a layer-2 step tells a person something: its
+  `report` event, then straight after it that machine's and matter's `next` record, `""` once nothing is left. Never
+  decide from a message's text. `tests/unit/test_aw_report.py` scans `engine/` and `guest/` for any other way.
 
 ## Things that have bitten this repo
 
+- **`$` lets a trailing newline through.** A pattern that holds a value to a shape ends with `\Z` or is used with
+  `fullmatch`: `'^[a-z]+$'` takes `"web\n"` under Python's `re.match` and `re.search` and Ansible's `match`, `search`
+  and `regex` tests, and a VM supplies some of these values. The command line's patterns carry no anchor and are held
+  whole by `full` (`lib/claude_vm/schema/patterns.py`); only a pattern read line by line (`re.M`, `(?m)`, lineinfile's
+  `regexp`) ends with `$` ([§11.1](../../docs/architecture/testing.md#111-unit--just-test-unit)). `tests/unit/test_anchors.py`
+  scans every pattern of a test, of Python or of a `*_pattern` variable, and `test_aw_schema.py` holds `full`.
 - **Every value typed on the `aw` line is checked before anything runs, and no check can be switched off.** The one
   table (`lib/claude_vm/schema/words.py`) and its patterns are a check's only home: the parser refuses an option a verb
   does not have and a word past what it takes, the rules between options run after the patterns in the row's order, and

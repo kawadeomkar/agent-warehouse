@@ -20,21 +20,18 @@ paths:
   - "lib/claude_vm/pve/template.py"
   - "lib/claude_vm/checks.py"
   - "lib/claude_vm/runs/{attached,children}.py"
+  - "playbooks/tasks/{remote_tmp,golden_generalize,golden_identity}.yml"
+  - "tests/unit/harness.py"
+  - "lib/claude_vm/proc.py"
+  - "tests/unit/test_{aw_attached,processes}.py"
+  - "tests/unit/interrupts.py"
 ---
 
-What a machine is given: what it installs, layer 2's steps on it, and layer 1's play, its child and the roles.
-`CLAUDE.md`'s groups hold here too.
+What layer 1 gives a machine: its play, its child and the roles, and Ansible's traps. `CLAUDE.md`'s groups hold here
+too.
 
 ## Invariants — do not break these
 
-- **What a machine installs that its vendor signs is held to the signature, checked on this computer.** Read
-  [§16.7](../../docs/architecture/engine/7-vendors.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads)
-  first. `lib/claude_vm/vendors/downloads.py`, the one module that reaches `openpgp`, gives Claude Code's release only
-  once Anthropic's signature of its manifest verifies, and the default cloud image's digest only from Ubuntu's signed
-  `SHA256SUMS`; a custom `proxmox_template_image_url` with no `proxmox_template_image_checksum` of its own is refused
-  (`tests/unit/test_aw_engine_template.py`); only `vendors/keys.py` names a key file. Layer 2 runs that exact release's
-  own `install`, never a channel's or the installer script, and holds the binary and `~/.local/bin/claude`'s target to
-  the digest (`tests/unit/test_pins.py` the keys; `test_aw_downloads.py`, `test_aw_claude_install.py` the checks).
 - **Idempotence.** Molecule's idempotence stage converges layer 1 twice, in every role scenario and `molecule/system`,
   and fails on any `changed` task
   ([§11.3](../../docs/architecture/testing.md#113-playbook-scenarios--just-test-integration-and-provision)). Each step of
@@ -45,8 +42,8 @@ What a machine is given: what it installs, layer 2's steps on it, and layer 1's 
 ## Inside layer 1
 
 The rules that bind the system layer: the layer-1 play (`playbooks/system.yml`, `generalize.yml`), its child
-(`lib/claude_vm/guest/layer1.py`) and the roles it runs. Ansible runs nowhere else in the product; the become by path,
-said here with layer 1's, holds layer 2 and status's probe as well.
+(`lib/claude_vm/guest/layer1.py`) and the roles it runs. Ansible runs nowhere else in the product; the become by path is
+`CLAUDE.md`'s.
 
 - **Layer 1 is held to state modules, and reaches nothing of this computer.** Read
   [§16.10](../../docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2) first. The play
@@ -62,12 +59,6 @@ said here with layer 1's, holds layer 2 and status's probe as well.
   `sshd -T` skips `Match` blocks, and restarts nothing before the check: add no `flush_handlers`. Each drop-in stays
   with its owner: `10-` and `15-` are `common`'s, `20-` is `vscode_server`'s. The `vscode_server` scenario's side
   effect and `tests/unit/test_filters.py`'s `TestSshdMatchSpec` hold it.
-- **ansible-core 2.22 masks every secret it registered, as a substring, in all it prints**: a value a lookup gave
-  `register_secret` (the become password, over `aw_secret`) and each value a module's `no_log` argument received print
-  as `$REDACTED$`, inside other words too. Layer 1's callback masks every string so before the run strikes its own
-  secrets, so a search for a secret a play printed looks for the mask as well
-  ([§16.10](../../docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)).
-  `test_aw_layer1_become.py::test_a_task_that_prints_the_password_has_it_struck_from_every_event_and_the_text_log`.
 - **ansible-core 2.22**: a non-boolean conditional is a fatal error, not a warning. The role scenarios
   (`roles/common/molecule/default` and the rest) and `molecule/system` run the roles' conditionals on 2.22.0, the
   version `pyproject.toml` pins, which no unit test holds
@@ -107,6 +98,13 @@ said here with layer 1's, holds layer 2 and status's probe as well.
   ([§16.8](../../docs/architecture/engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)); a test
   that interrupts a play sends it while a task waits and nothing forks, its child started through
   `harness._default_signals`. `test_aw_layer1.py::test_sigint_to_the_child_s_group_ends_it_and_proc_end_leaves_no_process`.
+- **ansible-core's task worker detaches: a SIGKILL or SIGHUP to a play's group leaves the task in flight.**
+  `WorkerProcess._detach` `setsid`s the forked worker, so a group's SIGKILL left it reparented to PID 1, idle for good.
+  A tree is ended whole, found by `ps` before anything is signalled (`lib/claude_vm/proc.py`): a cancelled layer-1 call
+  ends its child so, a run ends its own with `proc.end_under` at every end, and so does `harness._end`; every pytest
+  process takes SIGTERM and SIGHUP as a Ctrl-C, once (`tests/unit/interrupts.py`;
+  [§11.1](../../docs/architecture/testing.md#111-unit--just-test-unit)). `test_processes.py`, `test_aw_attached.py` and
+  `test_aw_layer1.py::test_a_call_cancelled_ends_the_child_with_its_tree_and_what_left_it`.
 - **A scenario's container is still booting when Molecule's create returns.** The boot empties `/tmp`, where a
   module's payload is unpacked, and five scenarios once failed at their first fact gathering. Every scenario's
   `prepare.yml` imports `tests/molecule/boot_wait.yml` first: no facts, and a `raw` `systemctl is-system-running

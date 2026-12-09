@@ -73,11 +73,7 @@ pyproject.toml, uv.lock           the pinned and locked Python tooling (§13); r
                                   git and the tracked-file guard admit
   engine.md                       the deploy chain, a run, its locks and record, the command line's checks
   proxmox.md                      what is the fleet's, the templates, a VM's creation, destroy, status, the client
-  fleet.md                        the fleet's files, its hosts, the settings, the vault, what aw init writes
   guest.md                        what a machine installs, layer 2's steps, layer 1's play, child and roles
-  signins.md                      the sign-ins to Claude, GitHub and Tailscale
-  editors.md                      aw code and the managed SSH config
-  agents.md                       the agents' server, aw alone and by its arguments
   tests.md                        the fakes, the scenarios and xdist's groups
   docs.md                         how a page of the wiki is written
   repository.md                   how every task of the justfile runs, the toolchain's traps, CI's scans

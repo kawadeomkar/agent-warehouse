@@ -18,49 +18,11 @@ paths:
   - "lib/claude_vm/runs/lock_sets.py"
 ---
 
-The fleet on Proxmox: what is the fleet's, the templates, a VM's creation and its record, `aw destroy`, `aw status`
-and the typed client. `CLAUDE.md`'s groups hold here too.
+The fleet on Proxmox: the templates, a VM's creation, its name, size and record, and the typed client's reads.
+`CLAUDE.md`'s groups hold here too.
 
 ## Invariants — do not break these
 
-- **A VM is the fleet's by its pool and a valid record, never by a tag.** Read
-  [§16.5](../../docs/architecture/engine/5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges) first.
-  `lib/claude_vm/pve/ownership.py`'s `owned` is the one gate every change passes, and its `refusal` the one rule both
-  readers of the pool call (`engine/fleet.py`'s, `lib/claude_vm/cli/status_pool.py`): a member whose notes hold no
-  record of this engine's is not ours, whatever tags it carries, but where destroy's `destroy_allow_unrecorded` lifts
-  that one refusal and no other (`tests/unit/test_aw_destroy.py`); nor is a template, a copy's record, a record naming
-  no stage, no UUID past a clone's first form, or two of one UUID. Only the pool's reader makes a `Member`, only `owned`
-  an `Owned`; a new rule of what is the fleet's goes in `pve/`, once, for both (`tests/unit/test_aw_ownership.py`).
-- **A template the project did not build is only read and cloned.** Read
-  [Your own base image](../../docs/guides/base-image.md) and
-  [§16.5](../../docs/architecture/engine/5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges) first.
-  `proxmox_template_custom` names one: nothing changes, rebuilds or deletes it, it is never moved into the pool or given
-  a record, the token holds `VM.Audit` and `VM.Clone` on its own path alone, and `custom_template_problems` holds it to
-  what a clone needs. A template at `proxmox_template_vmid` with no record of this engine's build is refused, never
-  rebuilt; a base outside the Debian family is refused by name (`tests/unit/test_aw_engine_template.py`).
-- **`aw init`'s offer is the one change the product makes on Proxmox outside its templates and VMs, and only on a
-  `y`.** Read [§4.12](../../docs/architecture/lifecycle.md#412-aw-init-the-fleet-and-what-it-makes-on-the-host) and
-  [Proxmox access](../../docs/getting-started/proxmox-access.md#letting-aw-init-set-it-up) first. What it makes, the pool, the
-  roles, the user, one token and their grants, is one list (`lib/claude_vm/engine/access.py`) rendered each time as one
-  script, run over root SSH from standard input on a `y` at a terminal (`_offer`) or printed by `--print-commands`, and
-  with nobody there nothing is made. Its secret is sealed in the vault first; where it cannot be, `_rescue` deletes only
-  the token the script said it made. `tests/unit/test_aw_engine_init.py`'s
-  `test_proxmox_is_changed_only_by_the_script_after_a_y_and_by_deleting_the_token_the_run_made` holds it.
-- **`aw status` is read-only information, and must never change anything.** Read
-  [§4.6](../../docs/architecture/lifecycle.md#46-aw-status-read-only-drawn-live) first. It sends Proxmox GETs alone and writes
-  nothing of the fleet's folder, and dials no VM whose key is not filed here (`tests/unit/test_aw_status_pool.py`); it is
-  no run, so it takes no lock and makes no job (`tests/unit/test_aw_lock_sets.py`); it loads no workflow and no Ansible
-  (`tests/unit/test_aw_cli_imports.py`). On a VM one probe, of a fixed `ALLOWED` list of programs, reads and changes
-  nothing, runs no `claude` and never says a token (`tests/unit/test_status_vms.py`,
-  `test_the_probe_runs_no_claude_and_never_says_a_token`). It keeps only apt's answers, in the state folder, and adds
-  no host key and no alias.
-- **One class sends the Proxmox token, on a connection whose certificate verified.** Read
-  [§16.5](../../docs/architecture/engine/5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges) first.
-    - `lib/claude_vm/pve/client.py`'s `Proxmox` alone writes the `PVEAPIToken` header, its secret a `Secret` revealed
-      in the transport; no method returns it, and no error says it (Proxmox's words are `Secret.struck` first).
-    - It goes only on `lib/claude_vm/pve/pin.py`'s connection: the host's anchor where it keeps one, else the
-      computer's certificates; always checked, with no unchecked mode, and no context logs its keys (`SSLKEYLOGFILE`).
-      A certificate that is not the host's is `Unverified`, nothing sent. `tests/unit/test_aw_pve_reads.py` holds it.
 - **Every write of a VM's configuration sends `digest`; no write is sent twice.** Read
   [§16.5](../../docs/architecture/engine/5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges) first.
     - `write_config` is one synchronous `PUT` with the digest of the read its changes came from, and `_request` refuses
@@ -71,20 +33,23 @@ and the typed client. `CLAUDE.md`'s groups hold here too.
 
 ## Architecture, and why it looks like this
 
-- **`aw destroy` deletes only what it read itself, and releases a VM without revoking anything.** Read
-  [§4.5](../../docs/architecture/lifecycle.md#45-aw-destroy-confirm-save-release-delete) first. A name two members carry, or a
-  member that could not be read, refuses the run. Whether a VM runs is read from its own endpoint, never the listing,
-  which lags (below); a stopped VM started for its save is stopped again where it is kept. A save that fails keeps the
-  VM; a release never stops the deletion. `gh` is signed out and no token revoked: revoking one ends every GitHub CLI
-  sign-in of the account. A Tailscale device is deleted from this computer by the node's `Self.ID`, held whole to
-  `NODE_ID`, and only under the VM's name or Tailscale's `-<n>` of it that no other VM joins as
-  (`tests/unit/test_aw_destroy.py`, `test_aw_destroy_save.py`, `test_aw_release.py`).
+- **A VM is never named after a host.** Read
+  [§4.3](../../docs/architecture/lifecycle.md#43-the-fleet-read-back-the-pool-and-the-records) first.
+  `lib/claude_vm/engine/fleet.py`'s `requested` holds every name before Proxmox is asked anything: none is one of the
+  fleet's hosts or `localhost`, since a VM's SSH alias would take this computer's connections to that host, and with
+  the aliases on, none is a name `ssh` would take for another host. Fleet-wide, a member named after a host is left
+  out and said (`tests/unit/test_aw_fleet.py`).
 - **A stopped VM is left stopped, and not waited on.** Read
   [Related switches](../../docs/architecture/convergence.md#related-switches) first. A provisioned VM that is stopped is
   said and left, its configure with it, unless `--start` (`proxmox_vm_start_existing`): its guest agent cannot answer,
   so a wait would run to its deadline. A VM the run created or repaired is always started
   (`tests/unit/test_aw_create.py`'s `test_a_stopped_vm_is_left_stopped_unless_start_is_given`,
   `tests/unit/test_aw_configure.py`'s `test_a_stopped_vm_is_left_stopped_and_never_reached`).
+- **A VM's own list of repositories is kept in its record, never on the VM.** Read
+  [§4.2](../../docs/architecture/lifecycle.md#42-a-vm-made-the-clone-its-record-its-start-and-its-host-key) first.
+  `aw deploy app --repos my-app,my-lib` writes it into the VM's record before the start, and layer 2 clones it in
+  place of `github_projects`. A VM with no list follows the setting and is refused `--repos`; another `--repos` adds
+  to its list (`tests/unit/test_aw_create.py`).
 - **A VM's size is the one it was created with, and every size a run sends is held to its node.** Read
   [Existence is not convergence](../../docs/architecture/convergence.md#existence-is-not-convergence) first. `--cores`,
   `--memory` and `--disk` size the VMs a run creates, and the record keeps that size; another size for a VM that
