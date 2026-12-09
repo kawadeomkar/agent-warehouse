@@ -699,7 +699,7 @@ def test_a_vm_never_joined_is_told_the_key_joins_it_only_where_one_is_filed(said
         " browser."
     )
     assert keyed["case"] == "would-join" and keyed["line"].startswith(
-        "Tailscale would join with vault_tailscale_auth_key; check mode sends nothing."
+        "Tailscale would join with tailscale_auth_key; check mode sends nothing."
     ), keyed
     assert KEYS["good"] not in json.dumps(said_both_ways["ts-signed-out-keyed"])
 
