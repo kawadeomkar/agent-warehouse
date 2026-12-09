@@ -527,7 +527,7 @@ def _given(given: object) -> tuple[tuple[str, str], ...]:
             raise Refused(
                 f"vm_ssh_options takes each value as text, and the value for {_said(place, lower)} is "
                 f"{'a yes or no' if isinstance(value, bool) else 'a number'}: in the {{name: value}} form, quote it,"
-                " as {ServerAliveInterval: '30'} or {Compression: 'yes'}, or write name=value,name=value"
+                " as {ServerAliveInterval: '30'} or {TCPKeepAlive: 'yes'}, or write name=value,name=value"
             )
         if not isinstance(value, str) or not value.strip() or _CONTROL.search(value):
             raise Refused(f"vm_ssh_options' value for {_said(place, lower)} is one line of text")

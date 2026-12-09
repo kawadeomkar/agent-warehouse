@@ -414,7 +414,8 @@ def test_once_a_configure_took_its_key_off_its_line_to_run_again_names_no_remove
         return SimpleNamespace(lines=1, fingerprint=FINGERPRINT)
 
     monkeypatch.setattr(configure.keys, "remove", remove)
-    asyncio.run(configuring._remove_key(None))  # type: ignore[arg-type]
+    holds = configure.keys.Holding(FINGERPRINT, ("a key's line",), frozenset({0}))
+    asyncio.run(configuring._remove_key(None, holds))  # type: ignore[arg-type]
     counts = SimpleNamespace(unreachable=0, failed=0, recap=0)
     ended = SimpleNamespace(counts=counts, status=0, said="", quiet=False)
     said = configuring._failed(ended)  # type: ignore[arg-type]
