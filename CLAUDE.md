@@ -254,10 +254,10 @@ if apt fails to resolve a mirror, that is the machine, not the change.
 - **Where the route goes through the Proxmox host, every connection to a VM goes through the host's sshd, and never
   falls back to dialling the VM.** Read [§4.15](docs/architecture/lifecycle.md#415-through-the-proxmox-host-the-route)
   first. A run settles its route once, in `lib/claude_vm/engine/routes.py` alone, from `vm_ssh_route` as this
-  computer's `client.yml` keeps it for the host, never a fleet's file or another host's: each VM's own `ssh` is asked
-  which proxy it takes and any other refused before anything connects, nothing a VM sends decides it, the runner dials
-  no target the route did not make, every harness pins `direct` (`tests/unit/test_aw_routes.py`). The masters'
-  directory is refused as `Unsafe` (a link, another account's, writable by its group or others), and the hop's own
+  computer's `client.yml` keeps it for the host, never a fleet's file or another host's (`test_aw_fleet_overrides.py`):
+  each VM's own `ssh` is asked which proxy it takes, any other refused before anything connects, nothing a VM sends
+  decides it, the runner dials no target the route did not make, every harness pins `direct` (`test_aw_routes.py`).
+  The masters' directory is refused as `Unsafe` (a link, another account's, writable by its group or others); the hop's
   `ssh` pins `ForwardX11=no`, `PermitLocalCommand=no`, `ClearAllForwardings=yes` first (`test_aw_ssh_connections.py`).
 - **The managed SSH config gets a block only for a name and an address of one plain word, and never a looser check.**
   Read [§4.8](docs/architecture/lifecycle.md#48-the-ssh-aliases-and-the-known-hosts-file) first.
@@ -383,7 +383,8 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   no run, so it takes no lock and makes no job (`tests/unit/test_aw_lock_sets.py`); it loads no workflow and no Ansible
   (`tests/unit/test_aw_cli_imports.py`). On a VM one probe, of a fixed `ALLOWED` list of programs, reads and changes
   nothing, runs no `claude` and never says a token (`tests/unit/test_status_vms.py`,
-  `test_the_probe_runs_no_claude_and_never_says_a_token`). It keeps only apt's answers, in the state folder.
+  `test_the_probe_runs_no_claude_and_never_says_a_token`). It keeps only apt's answers, in the state folder, and adds
+  no host key and no alias.
 - **`aw settings` reads without changing anything, but for the one value `--value` writes or `--reset` takes out, and
   never prints or writes a secret.** Read
   [§4.17](docs/architecture/lifecycle.md#417-aw-vault-and-aw-settings-the-fleets-files) first. Every setting is a row of
@@ -409,10 +410,10 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   [Agents through MCP](docs/architecture/security-model.md#agents-through-mcp) first. `settings_set` changes only the
   rows of `lib/claude_vm/mcp/confirm.py`'s `ALLOWED`: never the vault's key settings, `claude_code_version` only a
   channel or a version (`tests/unit/test_aw_mcp_confirm.py`). A creating `deploy` names its VMs, and with several hosts
-  its host (`deploy_refusal`), a run starts only from `main` with no tracked change unless `aw mcp --any-branch`
-  (`branch_refusal`; `tests/unit/test_aw_mcp_jobs.py`, `tests/unit/test_aw_mcp_register.py`), and past `agents_vm_cap`
-  none is made (`tests/unit/test_aw_mcp_cap.py`). What a VM printed reaches a result only through `visible_text`, under
-  `LIMIT` characters (`tests/unit/test_aw_mcp_jobs.py`, `tests/unit/test_aw_mcp_server.py`).
+  its host (`deploy_refusal`); a run starts only from `main` with no tracked change unless `aw mcp --any-branch`
+  (`branch_refusal`; `test_aw_mcp_jobs.py`, `test_aw_mcp_register.py`); past `agents_vm_cap` none is made
+  (`test_aw_mcp_cap.py`). What a VM printed reaches a result only through `visible_text`, under `LIMIT` characters
+  (`tests/unit/test_aw_mcp_server.py`'s `test_a_log_comes_back_with_no_escape_sequence_or_bidi_character`).
 - **Nothing of today's product reaches the new engine until the cutover, and the new engine reuses only what it
   names.** Read [§16.1](docs/architecture/engine/1-the-two-engines.md#161-the-rule-between-the-two-engines) first. Nothing of today's
   product (the `justfile`, `playbooks/`, `roles/`, `filter_plugins/`, `callback_plugins/`, `inventory/`, `tools/`,
@@ -552,13 +553,13 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   `sshd -T` skips `Match` blocks, and restarts nothing before the check: add no `flush_handlers`. Each drop-in stays
   with its owner: `10-` and `15-` are `common`'s, `20-` is `vscode_server`'s. The `vscode_server` scenario's side
   effect and `tests/unit/test_filters.py`'s `TestSshdMatchSpec` hold it.
-- **Every become, layer 1's and layer 2's, is root through `/usr/bin/sudo`, and layer 1 runs the VM's
-  `/usr/bin/python3`, each by its path.** Read [§5.3](docs/architecture/roles.md#53-common--os-baseline) first. The VM
-  user's PATH starts with `~/.local/bin`, where a `sudo` or a `python3.13` of the user's own would run as root, handed
-  every module's arguments and the password: layer 1's inventory names both by their paths
-  (`lib/claude_vm/guest/layer1.py`'s `PYTHON` and `SUDO`), and layer 2's root steps and the golden bake take
-  `lib/claude_vm/guest/remote.py`'s `SUDO` and `engine/golden.py`'s copy. `tests/unit/test_aw_layer1.py`'s
-  `test_both_layers_become_root_through_sudo_and_run_python_by_their_paths` holds the four literal paths.
+- **Every become, layer 1's, layer 2's and status's probe's, is root through `/usr/bin/sudo`, and the python it starts
+  is the VM's `/usr/bin/python3`, each by its path.** Read [§5.3](docs/architecture/roles.md#53-common--os-baseline)
+  first. The VM user's PATH starts with `~/.local/bin`, where a `sudo` or a `python3.13` of the user's own would run as
+  root, handed every module's arguments and the password: `lib/claude_vm/guest/layer1.py`'s `PYTHON` and `SUDO`,
+  `lib/claude_vm/guest/remote.py`'s `SUDO` (layer 2's, configure's, destroy's) with `guest/bundle.py`'s `PYTHON`,
+  `engine/golden.py`'s copy, and `lib/claude_vm/cli/status_inputs.py`'s `BECOME_EXE` and `PYTHON`.
+  `tests/unit/test_aw_layer1.py::test_both_layers_become_root_through_sudo_and_run_python_by_their_paths` holds them.
 - **NEXT STEPS is recorded by each report, never read off what was said.** Read
   [§16.4](docs/architecture/engine/4-engine.md#164-engine--the-workflows-one-module-a-verb) first.
   `lib/claude_vm/engine/report.py`'s `say` is the one way a workflow or a layer-2 step tells a person something: its
