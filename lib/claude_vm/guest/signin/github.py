@@ -74,7 +74,7 @@ GO_MINUTES = 15
 GOING = """cd || exit 2
 now=$(date +%s)
 going() {
-  if [ -f "$1" ] && [ ! -L "$1" ] && t=$(stat -c %Y -- "$1" 2>/dev/null) && [ $((now - t)) -lt "$2" ]; then
+  if [ -f "$1" ] && [ ! -L "$1" ] && t=$(date -r "$1" +%s 2>/dev/null) && [ $((now - t)) -lt "$2" ]; then
     printf '%s\\n' "$1"
   fi
 }

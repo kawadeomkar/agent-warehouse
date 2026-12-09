@@ -152,14 +152,15 @@ GH_STAND_IN = """#!/bin/sh
 echo "gh $*" >> "$CLAUDE_LOG"
 case "$1 $2" in
   "auth status")
-    [ -z "$GH_AGES" ] || touch -d '20 minutes ago' -- "$GH_AGES"
+    [ -z "$GH_AGES" ] || touch -t 200001010000 -- "$GH_AGES"
     [ -z "$GH_GONE" ] || rm -f -- "$GH_GONE"
     case " $* " in
       *" --hostname github.com "*) case " $* " in *" --active "*) exit "$GH_STATUS_RC";; esac;;
     esac
     exit "$GH_STATUS_ANY_RC";;
   "auth login")
-    [ -z "$GH_AGES" ] || [ -e "$GH_AGES" ] || [ -z "$(find "${GH_AGES%/*}/github-flow" -mmin -1)" ] ||
+    t=$(date -r "${GH_AGES%/*}/github-flow" +%s 2>/dev/null) || t=0
+    [ -z "$GH_AGES" ] || [ -e "$GH_AGES" ] || [ $(($(date +%s) - t)) -ge 60 ] ||
       echo "flow marked" >> "$CLAUDE_LOG"
     [ -z "$GH_SWAP" ] || { rm -f -- "$GH_SWAP"; echo another > "$GH_SWAP"; }
     echo "! Failed to copy one-time code to clipboard" >&2
@@ -271,7 +272,7 @@ def _terminal(
             stand_in.chmod(0o755)
     # The tools the script names a folder's conversations with and reads, links and removes the go and the flow mark
     # with, the system's: nothing else of it is on PATH.
-    for tool in ("tr", "wc", "find", "dirname", "rm", "touch", "ln", "head", "stat", "date", "mv"):
+    for tool in ("tr", "wc", "find", "dirname", "rm", "touch", "ln", "head", "date", "mv"):
         (bin_dir / tool).symlink_to(shutil.which(tool, path="/usr/bin:/bin"))
     if race:
         (bin_dir / "head").unlink()
@@ -634,7 +635,7 @@ def test_a_second_window_of_one_vm_starts_no_flow_beside_the_first_s_and_removes
         assert ran[:3] == ["claude auth status", GITHUB_STATUS, GITHUB_LOGIN], ran
         kept = {"github-flow": "another\n"} if case.endswith("end") else {}
         assert {path.name: path.read_text() for path in helpers.iterdir() if path.name != TERMINAL.name} == kept
-    assert f" -lt {int(signin_github.WAIT)} ]" in _script()
+    assert f'young "$flow" {int(signin_github.WAIT)}' in _script()
 
 
 @pytest.mark.parametrize("folder", ["p" * 210, "prøjects"], ids=["past 200 characters", "outside ASCII"])
@@ -666,7 +667,7 @@ def test_a_go_fresh_as_the_terminal_starts_holds_its_flow_which_takes_it_as_its_
     else:
         assert result.stdout.endswith("From your machine: aw login alpha --only github --host nuc\n"), result.stdout
     assert sorted(path.name for path in (tmp_path / "helpers").iterdir()) == [TERMINAL.name]
-    assert f"-mmin -{signin_github.GO_MINUTES} " in _script()
+    assert f'young "$go" {signin_github.GO_MINUTES * 60}' in _script()
     assert (signin_github.GO, signin_github.FLOWING) == ("github-go", "github-flow")
 
 
