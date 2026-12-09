@@ -46,12 +46,6 @@ runs it, then the Galaxy collections. `just` with no word lists the tasks alone 
   `aw install` runs `tools/stale_scripts.py` first and reinstalls each locked package whose command names a Python outside
   the environment's `bin`, compared as spelled, never resolved, then `--check`s that none is left
   ([Toolchain](../../docs/architecture/toolchain.md)). `test_aw_install_checkout.py` holds it.
-- **`gitleaks --staged` scans the index**, which equals HEAD in a CI checkout: nothing. CI scans the tree and the
-  commits a push or pull request brings, both scoped by `.gitleaks.toml`: the tree alone misses a secret committed and
-  then deleted, which stays in the published history. gitleaks exits 0 when git cannot read a range, so the workflow
-  checks the range with `git` first, and its `git` mode reads no commit message, so the messages go to its `stdin` under
-  the session rules ([Secret scanning](../../docs/architecture/security-model.md#secret-scanning)). `test_ci.py`'s
-  `test_the_commit_scan_fails_when_git_cannot_read_the_messages` and the commit scan's tests beside it.
 - **ansible-galaxy's response cache turns one failed request into a failed install.** It writes an empty entry
   before each request, and the retry after a 502 or a timeout reads it and stops with `Missing expected 'results' in
   ansible-galaxy cache`, never asking Galaxy again. `just install` runs it with `--no-cache`

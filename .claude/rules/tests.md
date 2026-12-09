@@ -5,8 +5,8 @@ paths:
   - "roles/*/molecule/**"
 ---
 
-Every test: the fakes it meets in place of a real host, the scenarios and xdist's groups. `CLAUDE.md`'s groups hold
-here too.
+Every test: the scenarios and xdist's groups. What a test never touches is `CLAUDE.md`'s, whose groups hold here
+too.
 
 Scenarios are slow and disk-hungry. Run the ones your change touches, one at a time, rather than
 `just test`, until you are ready to finish; `--jobs N` runs them N at a time on a machine with the room.
@@ -15,16 +15,6 @@ Scenarios are slow and disk-hungry. Run the ones your change touches, one at a t
 `system` scenarios install packages inside the container and need working Docker DNS. `proxmox_vm`,
 `proxmox_template` and the `provision` scenario talk only to local fakes, so they still run when the network is down —
 if apt fails to resolve a mirror, that is the machine, not the change.
-
-## Invariants — do not break these
-
-- **Tests never touch a real Proxmox, GitHub, Tailscale or hypervisor.** `tests/molecule/` holds the fakes
-  ([§11.4](../../docs/architecture/testing.md#114-the-fakes--testsmolecule)): a stateful PVE API with pools, ACLs, tokens
-  and a guest agent, `qm`, `pveum`, `virt-customize`, `virt-cat`, GitHub's API over local bare repositories,
-  Tailscale's API, `gh`, `tailscale`, the vendors' download servers signed by keys of the tests' own, and a Messages
-  API; `tests/unit/aw_machine.py`'s stand-in machines and `aw_signins.py`'s `claude` and `gh` stand in for a machine.
-  `engine_guard` (`CLAUDE.md`'s) refuses the network past loopback (`tests/unit/test_aw_guards.py`). Extend a fake rather
-  than reaching for the network.
 
 ## Things that have bitten this repo
 

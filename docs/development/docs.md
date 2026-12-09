@@ -18,13 +18,14 @@ site that Zensical builds from the same files, with navigation and search, publi
 The root `README.md` stays a short getting-started page that links here. `CONTRIBUTING.md` and
 `SECURITY.md` stay at the root, where GitHub looks for them.
 
-`CLAUDE.md`, also at the root, is for the agents that work on the repository: the tooling, the rules
-that cross areas and the conventions, in about 250 lines. Each area's rules are a file of
-`.claude/rules/`, which Claude Code loads when a file its `paths:` globs name is read or edited, and a
-group is there only where every file that can break it matches those globs. A rule group in either, under
-one of its sections of rule groups, is the rule, a link to the section of this wiki that says why and the
-test that holds it, in at most 8 lines: the mechanism is written here. The rest of either, its head and
-a section's opening words, says how the repository is worked on, held by the tests below that read it.
+`CLAUDE.md`, also at the root, is for the agents that work on the repository: the tooling, every
+security line and the conventions, in about 430 lines. Each area's rules are a file of `.claude/rules/`,
+which Claude Code loads when a file its `paths:` globs name is read or edited, and every group that is
+no security line is there, behind globs that name the files it rests on as well as they can. A rule
+group in either, under one of its sections of rule groups, is the rule, a link to the section of this
+wiki that says why and the test that holds it, in at most 8 lines: the mechanism is written here. The
+rest of either, its head and a section's opening words, says how the repository is worked on, held by
+the tests below that read it.
 
 The wiki is `docs/README.md` and those folders, and `docs/stylesheets/`. Anything else at the top of
 `docs/` is a working document - a plan, a review, a smoke runbook that names your hosts - and stays on
