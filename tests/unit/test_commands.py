@@ -245,11 +245,10 @@ def test_every_just_command_named_is_one_the_justfile_accepts() -> None:
 
 
 # The files that still tell a person `just <verb>` for a verb of aw's, each by the cards that rewrite or delete them:
-# the wiki K15 to K20, CLAUDE.md K21, the top-level pages K22, and the old engine, its tests and the new engine's words
-# for it K24 to K29. Each entry still holds one (test_each_file_not_yet_aw_still_names_a_verb_of_aw_s).
+# the wiki K15 to K20, the top-level pages K22, and the old engine, its tests and the new engine's words for it K24 to
+# K29. Each entry still holds one (test_each_file_not_yet_aw_still_names_a_verb_of_aw_s).
 NOT_YET_AW = {
     "docs/**/*.md": "K15 to K20",
-    "CLAUDE.md": "K21",
     "README.md": "K22",
     "CONTRIBUTING.md": "K22",
     "SECURITY.md": "K22",

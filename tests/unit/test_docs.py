@@ -520,6 +520,86 @@ def test_every_repository_path_in_a_code_span_is_a_file_or_one_git_ignores():
     assert {span: str(page) for span, page in absent.items() if span not in ignored} == {}
 
 
+# CLAUDE.md's sections of rule groups, in order: each group is a bullet at the margin and the lines indented under it,
+# the rule, its section's link and the test that holds it, in at most GROUP_LINES lines (the rule book's budget).
+RULE_SECTIONS = (
+    "Invariants — do not break these",
+    "Architecture, and why it looks like this",
+    "Things that have bitten this repo",
+    "Inside layer 1",
+    "Until 3.0.0: the 2.x engine's files",
+)
+GROUP_LINES = 8
+# A span that names what holds a rule: a unit test's file, a test in it, or a Molecule scenario.
+HOLDER = re.compile(r"(?:tests/unit/)?test_\w+\.py(?:::\w+)?|tests/[\w./-]+|(?:[\w./-]+/)?molecule/[\w./-]+")
+NAMED_TEST = re.compile(r"(?:tests/unit/)?(test_\w+\.py)(?:::(\w+))?")
+NAMED_CASE = re.compile(r"test_\w+|Test[A-Z]\w*")
+
+
+def _rule_groups(text: str) -> list[tuple[str, int, str]]:
+    """Each rule group of CLAUDE.md: its section, its first line's number and its lines."""
+    groups: list[tuple[str, int, list[str]]] = []
+    section = ""
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.startswith("## "):
+            section = line[3:]
+        elif section in RULE_SECTIONS and line.startswith("- "):
+            groups.append((section, number, [line]))
+        elif section in RULE_SECTIONS and line.startswith("  ") and groups:
+            first, lines = groups[-1][1:]
+            if first + len(lines) == number:
+                lines.append(line)
+    return [(section, number, "\n".join(lines)) for section, number, lines in groups]
+
+
+def _group_problems(text: str) -> list[str]:
+    sections = [line[3:] for line in text.splitlines() if line.startswith("## ")]
+    problems = [f"no section {name}" for name in RULE_SECTIONS if name not in sections]
+    for _, number, group in _rule_groups(text):
+        spans = [match.group(2).strip() for match in CODE_SPAN.finditer(group)]
+        lines = group.count("\n") + 1
+        if lines > GROUP_LINES:
+            problems.append(f"CLAUDE.md:{number}: {lines} lines, past {GROUP_LINES}")
+        if not any(target.startswith("docs/") for target in LINK.findall(group)):
+            problems.append(f"CLAUDE.md:{number}: no link to the section that says why")
+        if not any(HOLDER.fullmatch(span) for span in spans):
+            problems.append(f"CLAUDE.md:{number}: names no test that holds it")
+    return problems
+
+
+def test_every_rule_group_of_claude_md_is_its_rule_its_section_s_link_and_its_test_in_8_lines():
+    assert _group_problems((REPO / "CLAUDE.md").read_text()) == []
+    others = "".join(f"## {name}\n\n" for name in RULE_SECTIONS[1:])
+    whole = f"## {RULE_SECTIONS[0]}\n\n- **Rule.** Read [§1](docs/README.md) first.\n  Held by `test_a.py`.\n{others}"
+    assert _group_problems(whole) == []
+    unlinked = whole.replace("[§1](docs/README.md)", "§1")
+    assert _group_problems(unlinked) == ["CLAUDE.md:3: no link to the section that says why"]
+    assert _group_problems(whole.replace("`test_a.py`", "a test")) == ["CLAUDE.md:3: names no test that holds it"]
+    longer = whole.replace("first.\n", "first.\n" + "  more.\n" * 7)
+    assert _group_problems(longer) == ["CLAUDE.md:3: 9 lines, past 8"]
+    assert _group_problems(whole.replace(others, "")) == [f"no section {name}" for name in RULE_SECTIONS[1:]]
+
+
+def test_every_test_claude_md_names_exists():
+    """A rule whose test was deleted or renamed is held by nothing: each test file CLAUDE.md names in a code span is
+    one of tests/unit/, and each test or class it names (file::test, or alone) is defined there, or in one of them."""
+    tests = REPO / "tests" / "unit"
+    defined = {path.name: path.read_text() for path in tests.glob("*.py")}
+    cases = {name for text in defined.values() for name in re.findall(r"^\s*(?:def|class) (\w+)", text, re.M)}
+    missing = []
+    for match in CODE_SPAN.finditer((REPO / "CLAUDE.md").read_text()):
+        span = match.group(2).strip()
+        if named := NAMED_TEST.fullmatch(span):
+            file, case = named.groups()
+            if file not in defined:
+                missing.append(span)
+            elif case and not re.search(rf"^\s*(?:def|class) {case}\b", defined[file], re.M):
+                missing.append(span)
+        elif NAMED_CASE.fullmatch(span) and span not in cases:
+            missing.append(span)
+    assert missing == []
+
+
 # The folders docs/architecture/file-map.md names file by file, the checkout's own top among them. Each role's page
 # lists its task files, generated, and §11.1 the unit tests, so the map gives roles/ and tests/unit/ as a whole. §16's
 # pages are the new engine's sections, one a page, named with it.
