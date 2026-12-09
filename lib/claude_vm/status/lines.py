@@ -16,6 +16,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from ..schema import printer
 from ..text import one_line, plain_text
 
 # What a line is said from: a role's report hands it through Ansible's filter (filter_plugins/status.py) as Jinja made
@@ -176,9 +177,15 @@ def _tailscale_expired(facts: Facts) -> str:
     )
 
 
-def _vault(facts: Facts) -> str:
-    """The command that files the key: the caller's vault_command, else aw's line that files tailscale_auth_key."""
-    return str(facts.get("vault_command") or "aw vault tailscale_auth_key")
+def _vault(facts: Facts, program: str) -> str:
+    """The command that files the key: the caller's vault_command, else, for today's just alone, the printer's line
+    that files tailscale_auth_key; ValueError on any other program's road where the caller gives none, as _again's."""
+    given = facts.get("vault_command")
+    if given:
+        return str(given)
+    if program != "just":
+        raise ValueError(f"{program}'s lines name the vault's own name for the key: give key_name and vault_command")
+    return printer.line("vault", {"name": "tailscale_auth_key"}, refused=False)
 
 
 def _tailscale_needs_login(facts: Facts, program: str) -> str:
@@ -199,7 +206,7 @@ def _tailscale_needs_login(facts: Facts, program: str) -> str:
             f" before, filed or not; with tailscale_auth_method auto, {login} signs it in from your browser."
         )
     if method == "key" and not filed:
-        vault = _vault(facts)
+        vault = _vault(facts, program)
         return (
             f"Tailscale is installed but not signed in, and tailscale_auth_method is key with no {key} filed: put"
             f" one in the vault ({vault}), then {configure} joins it; or, with tailscale_auth_method auto, {login}"

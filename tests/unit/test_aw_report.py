@@ -206,7 +206,6 @@ def _tailscale(**given: object) -> dict:
         "tags_missing": [],
         "settle_seconds": 0,
         "expired_elsewhere": False,
-        "joined_tag": "",
         "joined_before": False,
         "sign_in_follows": False,
         "auth_method": "auto",
@@ -272,14 +271,18 @@ def test_the_not_signed_in_line_names_the_key_only_where_one_is_filed() -> None:
 
 def test_the_line_that_files_the_key_names_it_as_each_road_s_vault_keeps_it() -> None:
     """Under key with none filed, a VM never joined: the line names the store's own name and the printer's aw vault
-    line, given in the facts or not (review 255, 2; K16c's builder: 3.0's names where none is given)."""
+    line, given in the facts on aw's road, a ValueError where none is (review 255, 2), and the same by default on
+    today's (K16c's builder: 3.0's names)."""
     facts = _tailscale(auth_method="key")
+    with pytest.raises(ValueError, match="vault_command"):
+        lines.tailscale_report(facts, program="aw")
     assert secrets.row("tailscale_auth_key") is not None
     vault = printer.line("vault", {"name": "tailscale_auth_key"}, refused=False)
     given = {**facts, "key_name": "tailscale_auth_key", "vault_command": vault}
-    for said in (lines.tailscale_report(given, "aw")["line"], lines.tailscale_report(facts, "aw")["line"]):
+    for said in (lines.tailscale_report(given, "aw")["line"], lines.tailscale_report(facts)["line"]):
         assert "no tailscale_auth_key filed: put one in the vault (aw vault tailscale_auth_key)" in said, said
-        assert "just" not in said and "vault_tailscale_auth_key" not in said, said
+        assert "vault_tailscale_auth_key" not in said, said
+    assert "just" not in lines.tailscale_report(given, "aw")["line"]
 
 
 @pytest.mark.parametrize("backend", [{"check_without_package": True}, {"backend": "Running", "daemon_up": False}])
