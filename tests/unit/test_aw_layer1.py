@@ -17,7 +17,7 @@ the child alone as its task begins ends, once the grace is over, every process t
 it; and the host's ansible_ssh_common_args start with the runner's own, StrictHostKeyChecking=yes against the product's
 known-hosts file, which ssh -G shows holding over a Host * that loosens them, in the very words Ansible gave ssh. The
 rules with a test of their own: the argument list never holds key=value after -e, no product code passes the
-test-only connection, and both layers name sudo and python3 by their literal paths.
+test-only connection, and both layers and status's probe name sudo and python3 by their literal paths.
 """
 
 from __future__ import annotations
@@ -46,9 +46,10 @@ from harness import REPO, repo_files
 from test_processes import macos_ps
 
 from claude_vm import checks, proc
-from claude_vm.engine import golden
+from claude_vm.cli import status_inputs
+from claude_vm.engine import configure, destroy, golden
 from claude_vm.fleet import paths
-from claude_vm.guest import events, layer1, remote, system
+from claude_vm.guest import bundle, events, layer1, remote, system
 from claude_vm.runs import children, rundir
 from claude_vm.runs import job as jobs
 from claude_vm.schema import printer
@@ -287,10 +288,12 @@ def test_the_configuration_names_every_folder_ansible_searches_and_ssh_args_offe
 
 
 def test_both_layers_become_root_through_sudo_and_run_python_by_their_paths() -> None:
-    """Layer 1's inventory, layer 2's root steps and the golden bake name sudo and python3 by their paths: a sudo or a
-    python3 on the account's PATH, where ~/.local/bin is first, would run as root and be handed the password."""
-    assert (layer1.PYTHON, layer1.SUDO) == ("/usr/bin/python3", "/usr/bin/sudo")
-    assert (remote.SUDO, golden.SUDO) == ("/usr/bin/sudo", "/usr/bin/sudo")
+    """Layer 1's inventory, layer 2's root steps (configure's and destroy's names among them), the golden bake and
+    status's probe name sudo and the python it starts by their paths: a sudo or a python3 on the account's PATH, where
+    ~/.local/bin is first, would run as root and be handed the password."""
+    assert (layer1.PYTHON, bundle.PYTHON, status_inputs.PYTHON) == ("/usr/bin/python3",) * 3
+    assert (layer1.SUDO, remote.SUDO, golden.SUDO, status_inputs.BECOME_EXE) == ("/usr/bin/sudo",) * 4
+    assert (configure.SUDO, destroy.SUDO) == ("/usr/bin/sudo",) * 2
 
 
 def test_every_folder_ansible_would_search_under_home_is_named(made) -> None:

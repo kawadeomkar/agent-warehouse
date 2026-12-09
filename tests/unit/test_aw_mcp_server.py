@@ -11,10 +11,10 @@ What it holds: the tools are the reads, the run tools, jobs and job, each with t
 today's result for the same report, the head and the data note inside it; a run's words are on its command line, its
 environment the allow list with the fleet's home and the key file the registration names and nothing of the session's
 (ANSIBLE_ARGS and the proxies among it), its standard input /dev/null, its session its own and its signals at their
-defaults; logs and log read a job's log by its ID and by its log's name, a part at a time; a warning on standard error
-reaches the result; the server never exits early, and answers a command line aw mcp would not write, and a change to
-what it runs, per call; and the server's own process imports nothing of the engine, the Proxmox client or the fleet's
-files.
+defaults; logs and log read a job's log by its ID and by its log's name, a part at a time, with no escape sequence or
+bidi character of what the run printed; a warning on standard error reaches the result; the server never exits early,
+and answers a command line aw mcp would not write, and a change to what it runs, per call; and the server's own process
+imports nothing of the engine, the Proxmox client or the fleet's files.
 """
 
 from __future__ import annotations
@@ -424,6 +424,17 @@ def test_log_reads_any_part_of_a_job_s_log_a_piece_at_a_time(world) -> None:
     assert named[1:4] == first[1:4]
     assert _text(whole).splitlines()[1:301] == [f"line {n}" for n in range(1, 301)]
     assert missing.is_error and f"there is no job {OTHER}" in _text(missing)
+
+
+def test_a_log_comes_back_with_no_escape_sequence_or_bidi_character(world) -> None:
+    """What a run printed reaches the model through text_result's visible_text: an escape sequence goes whole, and a
+    right-to-left override, which would show a line in another order than the model reads it, is a space."""
+    printed = "\x1b[31mred\x1b[0m line\nname\u202egpj.exe\n"
+    (world["root"] / "canned" / f"{JOB}.log").write_text(printed, encoding="utf-8")
+    for result in _talk(_args(world), _env(world), ("log", {"job": JOB}), ("log", {"log_name": LOG}))["results"]:
+        text = _text(result)
+        assert not result.is_error and "\x1b" not in text and "\u202e" not in text, repr(text)
+        assert text.splitlines()[1:3] == ["red line", "name gpj.exe"], repr(text)
 
 
 def test_a_report_says_what_the_run_warned_of_on_standard_error(world) -> None:
