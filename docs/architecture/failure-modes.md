@@ -1,28 +1,29 @@
 # 9. Failure modes
 
-The traps this design exists to avoid, and how each is handled.
+The traps this design exists to avoid, and how each is handled. The facts of Proxmox here were found on Proxmox VE 9,
+most on 9.2 in experiment 6, the one major release the engine speaks to
+([§15.16](decisions.md#1516-proxmox-ve-9-only)).
 
 ## VMID allocation is racy
 
-Proxmox offers no atomic reservation: `proxmox_kvm` asks
-`/cluster/nextid` and then clones, so two concurrent clones are handed the same free ID and the
-second fails with `Unable to clone vm beta`. A clone that asks Proxmox for its VMID is therefore
-`throttle: 1`. That used to apply to every clone, and it cost more than it looked: under the linear
-strategy every later task waits for every host's clone, so each VM's settings, start and boot waited
-for the last clone of the fleet (5 VMs with 10 s clones and 30 s boots, against the fake: 100 s,
-all five started at 68 s). So `provision.yml` gives each new VM of a fleet its own VMID in play 1
-(see [§4.2](lifecycle.md#42-a-vm-made-the-clone-its-record-its-start-and-its-host-key)), and the throttle is 0 for a clone that has
-one, and for a VM that exists and skips the clone, which would otherwise queue behind a running one.
-The same fleet then takes 57 s. `strategy: free` is not an alternative: it does not shorten the
-run, since the last VM still boots after every clone, and the throttle does not even hold under it,
-because `present.yml` is included per batch of hosts and `throttle` only counts workers running the
-same task object. A VMID taken by something outside the run between play 1 and the clone still fails
-that clone: `proxmox_kvm` checks, and the role asserts the clone changed something. A token that
-cannot see every guest could be handed a VMID in use by one it cannot see; that clone fails too,
-and provisioning one VM at a time avoids it. On a Proxmox VE 9.2 host (experiment 6), a clone onto a VMID this
-node's VM already holds is refused at the call, `config file already exists`, whether the token sees that VM or not;
-of two clones onto one VMID that both passed the call, the loser's task fails on the new VM's file lock after a
-second, `can't lock file '/var/lock/qemu-server/lock-<vmid>.conf' - got timeout`, never `already exists`.
+Proxmox offers no atomic reservation: a client asks `/cluster/nextid` and then clones, so two clones sent at once are
+handed the same free ID. On a Proxmox VE 9.2 host (experiment 6), a clone onto a VMID this node's VM already holds is
+refused at the call, `config file already exists`, whether the token sees that VM or not; of two clones onto one VMID
+that both passed the call, the loser's task fails on the new VM's file lock after a second, `can't lock file
+'/var/lock/qemu-server/lock-<vmid>.conf' - got timeout`, never `already exists`. So the engine asks for the VMID and
+sends the clone under a short lock of its own for the host, the section `nextid-<host>`, which every run's clone on
+this computer takes, and lets it go once the call has answered. A VMID taken anyway - at the call, or in the task by a
+clone that came first from another computer or from Proxmox's own page - is asked for again, and nothing is deleted
+there. The VMID and its node are written into the run's record before the clone is sent, so a run cut short leaves a
+clone a later run can find and adopt
+([§16.4](engine/4-engine.md#164-engine--the-workflows-one-module-a-verb)). No write ever takes a VM by its VMID alone:
+each is held to the SMBIOS UUID read just before it, so a VM that took a VMID since is never reached
+([§4.3](lifecycle.md#43-the-fleet-read-back-the-pool-and-the-records)).
+
+A clone sent with no notes of its own carries its source's, the template's record among them, so no clone is sent
+without the record's first form as its description; a record that names another VM's UUID is read as a copy, never as
+the VM's own. Proxmox takes at most 8192 characters of notes on a later write, but takes more on a clone, so the first
+form is held to 8192 before anything is sent.
 
 ## A power task sent seconds after a start
 
@@ -35,181 +36,147 @@ such a task sends it once more ([§16.4](engine/4-engine.md#164-engine--the-work
 VM waits one second on the same lock, which is how the loser of two clones racing for one VMID fails. The fake does not
 hold a lock across requests, so a test plants that failure with `PUT /api2/json/fake/task-fail`.
 
-## A VMID collision reports success
-
-`proxmox_kvm` returns `changed=False` and the *clone source's*
-VMID. Taking that on trust points every subsequent task at the template and reconfigures it. Hence
-the explicit `assert: proxmox_vm_clone is changed`.
-
 ## A host slow to answer during a clone
 
-The community.proxmox modules wait 5 seconds for each answer by default, and a host copying a template's disk for a
-full clone - a NUC's single disk, live, 2026-11-13 - took longer to answer the module's poll of the clone's task: the
-clone was made, the run failed, and the VM was left untagged, so the next run refused it as no VM of this project's.
-Every module's requests now wait `claude_vm_api_timeout` (30 s), as the project's own reads do
-(`proxmox_api_module_defaults`, and the `proxmox_vm` role's `proxmox_vm_api_timeout`). A VM left so is deleted by hand,
-once it is known to be the run's: `qm destroy <vmid>` on the host.
-
-## `add_host` bypasses the play's host loop
-
-Covered in [§4.2](lifecycle.md#42-a-vm-made-the-clone-its-record-its-start-and-its-host-key).
+A host copying a template's disk for a full clone - a NUC's single disk, live - can take more than a few seconds to
+answer a poll of the clone's task. Every read of the client waits 30 seconds for an answer, and a guest agent's call 10
+(`AGENT_READ`), after a connection made within 5. A clone whose answer was lost is never sent again under another
+VMID: the client reads the VMID it was sent to until no clone's lock holds it, and only then is it judged, so a slow
+host leaves no second VM and no VM without its record.
 
 ## A 403 looks like a slow boot
 
-A token without the guest-agent privilege (`VM.Monitor` on PVE 8,
-`VM.GuestAgent.Audit` on PVE 9, which removed `VM.Monitor`) fails the agent poll identically to a
-VM that has not finished booting. Waiting the full `60 × 5s` to say so helps nobody, so the `until:`
-breaks early on an access failure, as recognised by the `proxmox_access_denied` filter
-([§7.1](custom-code.md#71-filter_pluginsproxmoxpy)). In `discover.yml` the same condition is `failed_when`, because
-there it applies to every VM and swallowing it means exiting 0 with zero hosts.
+A token without the guest agent's privilege (`VM.GuestAgent.Audit`) is answered as a VM that has not finished booting
+would be, and so is a VM whose configuration turns the agent off (`agent: 0`): Proxmox answers an agent turned off as
+one not started yet. Waiting the full deadline (300 seconds) to say so helps nobody, so the wait for a VM's address
+reads its configuration first and stops at once where the agent is not turned on (`NoAgent`, its sentence naming the
+setting), and stops at the first 401 or 403 (`Denied`) rather than polling on. A VM that is not running is never
+waited on.
 
-## A problem `just init` finds
+## A problem `aw init --check` finds
 
-`playbooks/init_check.yml`, `just init`'s second step, checks read-only what `just deploy` will need, and marks
-each problem `!!` with its fix; `just init` then fails, so a scripted one exits non-zero:
+`aw init --check`, and `aw init`'s own checks, read the host without changing it and say what `aw deploy` will need,
+one line each, `ok`, `!!` (a problem for deploy), `--` (not checked, or not needed) or `note`; a `!!` makes it exit 1, so
+a scripted one fails ([§4.13](lifecycle.md#413-aw-init---check-and-the-apis-certificate)). Nothing carries the token
+before the API's certificate is settled.
 
 | `!!` line | Cause, and the fix |
 |---|---|
-| `vault.yml is not encrypted` | every recipe that opens the vault refuses a plaintext one: `just vault` |
-| `refused the token ... (401)` | a token named otherwise (`proxmox_api_user`, `proxmox_api_token_id` in `local.yml`), or a wrong secret (`just vault`) |
-| `nothing answered at https://...` | the address in `inventory/hosts.yml`, or a firewall between this machine and port 8006 |
-| `certificate is not trusted` | `proxmox_validate_certs` on without the CA trusted ([Proxmox access](../getting-started/proxmox-access.md#trusting-the-proxmox-certificate)) |
-| `the token lacks ... on /vms` | the role is missing a privilege, often the guest agent's after an upgrade from 8.x: `just init` at a terminal offers to add it (answer `y`), or the `pveum role modify` line it prints |
-| `the token holds no privilege on /vms at all` | a token made with privilege separation, which has none of its user's: `--privsep 0`, or an ACL for the token |
-| `... on /vms but not on the VMs under it` | the ACL on `/vms` has Propagate off: `pveum aclmod /vms ... -propagate 1` |
-| `the token holds no privilege on /pool/<name> at all` | `proxmox_pool` names a pool its user holds no role on: `just init` at a terminal offers to grant it (answer `y`), or `tools/proxmox-access.sh --pool <name>` ([A pool of the project's own](../getting-started/proxmox-access.md#a-pool-of-the-projects-own)) |
-| `the template ... is no member of pool ...` | a template made before the pool: make it one as root on the host, `pveum pool modify <pool> --vms <vmid>`, before the grant on `/vms` is taken away |
-| `proxmox_pool is the name of a pool` | `proxmox_pool` holds something no pool is called: letters, digits and `. _ -`, starting with a letter or a digit |
-| `the template is on X, but proxmox_node is Y` | VMs are cloned on the node that holds the template: `proxmox_node: X` (`just init` at a terminal writes it while `proxmox_node` is the default) |
-| `VMID ..., where just deploy would build it, is taken` | `proxmox_template_vmid` names a guest that is not the template: a free VMID, or `proxmox_template_name` of the template there |
-| `root SSH to ... failed` | the template is not built yet, and is built over root SSH: `ssh-copy-id root@<host>` |
-| `<host> is node X, but proxmox_node is Y` | the template is built on the host `hosts.yml` reaches and cloned on `proxmox_node`: `proxmox_node: X` |
-| `which node <host> is cannot be told` | several nodes, and root SSH failed: fix SSH, and `just init` works it out |
-| `storage X is not on <node>` | the default `local-lvm` is not there (a ZFS install has `local-zfs`): pick one `just init` lists, or set `proxmox_storage` |
-| `storage X: the token lacks ...` | the role is not granted on `/storage/X`: the `pveum aclmod` line it prints |
-| `... the token can use no other there. Proxmox lists one only to a token that holds ...` | the token sees no storage for VM disks at all, often a ZFS host where the role was granted on `/storage/local-lvm`: grant it on yours |
-| `storage X is inactive` | Proxmox lists it but cannot reach it (an NFS share that is down) |
-| `the template's net0 has no bridge` | every clone inherits that NIC: rebuild the template with `proxmox_bridge` set |
-| `--   ... is not checked` | not a problem in itself: what stopped it (the node, the API) is said on its own line |
-| `bridge X, the template's ... lacks SDN.Use` | every clone inherits the template's NIC: grant `SDN.Use` on that bridge |
-| `the VMs would get no SSH key`, or only `vault_vm_password` | `vm_ssh_public_keys` in `local.yml`: deploy configures the VMs over SSH, which takes a key |
-| `vm_password is set, which is vault_vm_password from 1.0` | the vault still holds the console password under its old name, which nothing reads: rename it with `just vault` ([Upgrading](../guides/upgrading.md#names-10-changed)) |
+| `Proxmox at ... is ...` (too old) | the engine speaks to Proxmox VE 9 or later alone |
+| `Proxmox at ... refused the token ...` | a token named otherwise goes in the host's `host.yml` as `token_user` and `token_id`; `aw vault` puts a wrong secret right |
+| `nothing that reads as Proxmox answered at https://...` | the host's address, or a firewall between this computer and port 8006 |
+| `the pool ... could not be read` | where it is not on the host, `aw init` at a terminal makes it (answer `y`), and `aw init --print-commands` prints the commands that do |
+| the pool's mark refused | the pool's comment carries no mark, another fleet's, or one that names a controller ([§3](README.md#3-the-identity-model)) |
+| `Proxmox would not list its nodes`, `the cluster has no node ...`, `node ... is not online`, `which node ... is cannot be told`, `proxmox_node is not set for ...` | set `proxmox_node` to the node that holds the template; where it can be told, `aw init` writes it |
+| `the base template could not be read`, or what was found of it | `aw deploy` builds or rebuilds it over root SSH |
+| `the template's network cards name ...` | set each card's bridge in Proxmox to one the node lists |
+| `root SSH to ... failed` | deploy builds the template over it: install your key with `ssh-copy-id` |
+| `the token lacks ... on ...` | grant the role there, or add what it lacks: `aw init` at a terminal offers to (answer `y`), or `pveum acl modify` / `pveum role modify --append 1` as root on the host |
+| `the token holds ... on /vms, beyond VM.Audit` | it can change every VM of the node: `pveum acl list` shows the grant that gives it, and `pveum acl delete` takes it out |
+| `the token lacks ... on ..., the template ...` | a clone of a template of your own is refused: `aw init` at a terminal grants the clone role there |
+| the route's refusal | the VMs cannot be reached as `vm_ssh_route` says ([§4.15](lifecycle.md#415-through-the-proxmox-host-the-route)) |
+| `storage ...` or `bridge ...: the token cannot see it on ...` | set `proxmox_storage` or `proxmox_bridge` to one it can use |
+| `the VMs would get no SSH key` | make one with `ssh-keygen -t ed25519`, or name yours in `vm_ssh_public_keys` |
+| `... could not be written into ...` | the settings file the node, storage or bridge goes in |
 
-Storage and bridge are checked on the node worked out, among what it lists: a default `local-lvm` on a ZFS
-host is a name to replace, which `just init` offers, not a missing privilege.
-
-Before those checks, at a terminal, `just init` offers to make the token (`tasks/init_access.yml`) - or, while
-the vault holds a token's secret or one is given, to add only what the role or a grant lacks, with `--no-token`.
-What stops the offer is a `NOTICE` that ends in how to run `tools/proxmox-access.sh` by hand - or, where the
-script itself refused while a secret is held, in why alone, since by hand it would refuse the same - and
-`just init` asks for the secret instead, where none is held:
-
-| `NOTICE` | Cause, and the fix |
-|---|---|
-| `root SSH to ... failed` | the key is not installed for root: `ssh-copy-id root@<host>`, then `just init` again |
-| `tools/proxmox-access.sh refused on ...: error: run it as root` | `hosts.yml` reaches the host as another user: the template build needs root too |
-| `proxmox_storage is X in local.yml, and the Proxmox host has no storage of that name` | a storage set by hand that the host does not list for VM disks: fix `local.yml` |
-| `the storage is not chosen yet` | Enter at the storage (or bridge) question: `just init` asks again |
-| `tools/proxmox-access.sh refused on ...: error: token ... is not on node ...` | the vault's secret is for a token this host does not have - a host installed again, a token named otherwise: put this host's token's secret in the vault with `just vault`, or set it back to its placeholder, and `just init` offers to make the token |
-| `The API access is set up on ... already` | not a problem: the role, the user, its grants and the token exist, so `just init` asks for the secret Proxmox showed when the token was made, while the vault holds none. Lost it? Delete the token (`pveum user token delete ansible@pve ansible`; every machine that uses it loses access), and `just init` makes a new one |
-| `WARNING: token ... was made with privilege separation` | the token holds only what it is granted itself, so what is given to its user reaches it only through a grant of the token's own. Granted the role wherever its user holds it, it works as it is. Otherwise delete it (`pveum user token delete ansible@pve ansible`), set the vault's secret back to its placeholder with `just vault`, and `just init` makes it again without |
-
-A failure while the script runs fails `just init` with what it said; what it did before that stays, and the
-next `just init` does only what is still missing. A vault that cannot be written after the token was made
-deletes the token again, and says so; one written but not read back as written keeps it, since it holds the
-secret, and says how to delete it should the checks then refuse that secret.
+`--` `the token may not read /vms (VM.Audit)` is no problem for deploy: `aw status` will not show the node's other VMs.
+`aw init` at a terminal grants it, or `proxmox_audit_scope: pool` reads the pool's alone.
 
 ## Duplicate names
 
-Proxmox permits them. The role refuses to act on one; `discover.yml` refuses to
-continue with one, because the second `add_host` would silently overwrite the first.
+Proxmox permits them. A name given is the one member of the pool of that name: two members of one name are refused,
+by name, and nothing is done to either. A name to create that a VM outside the pool already carries is refused where
+the token may read `/vms`.
 
-## Tag substring matching
+## Twins
 
-An unanchored search for `agent-warehouse` also claims
-`agent-warehouse-staging`. See [§3](README.md#3-the-identity-model).
+A backup restored without `unique` makes a second VM with its source's SMBIOS UUID (experiment 6). Both carry a record
+that names that UUID, so neither can be told for the VM it was written for: the engine refuses both, as twins, and
+changes neither ([§3](README.md#3-the-identity-model)).
+
+## Tags decide nothing
+
+A tag is a word any user who may change a VM writes, and an unanchored search for `agent-warehouse` would also claim
+`agent-warehouse-staging`. Tags are read whole, a VM's list split as Proxmox splits it, and no tag makes a VM the
+fleet's: ownership is the pool and the record alone
+([§15.12](decisions.md#1512-a-vm-is-the-fleets-by-its-pool-and-its-record)). The label each VM carries
+(`vm_label`, `agent-warehouse`) is for a person reading Proxmox's list. A golden's build VM carries `<label>-build`,
+never the label.
 
 ## Stale host keys
 
 A VM's key is kept under its identity (`agent-warehouse-<SMBIOS UUID>`), never its address, so a lease handed to
-another VM, or a VM made again at an old VMID, meets no stale key: each VM's identity is new. A deleted VM's key
-is kept: no VM made later has its identity, so it only refuses one given it by hand or a backup restored without
-`--unique` ([§4.5](lifecycle.md#45-aw-destroy-confirm-save-release-delete)). What is left is a VM renamed in
-Proxmox, which its next boot gives new host keys (cloud-init takes it for a new instance): its session notes and
-`just status` say the `ssh-keygen -R agent-warehouse-<uuid> -f ~/.ssh/agent-warehouse.known_hosts` that clears it, and
-the carry-over's mark keeps the key this machine kept by address before 2.6 from coming back. Two runs at once from
-two checkouts can lose a key one of them filed, as each writes the file whole; the next connection takes it again.
-There is no fact cache to go stale ([§13](toolchain.md)).
+another VM, or a VM made again at an old VMID, meets no stale key: each VM's identity is new. A deleted VM's key is
+kept: no VM made later has its identity, so it only refuses one given it by hand or a backup restored without
+`unique` ([§4.5](lifecycle.md#45-aw-destroy-confirm-save-release-delete)). A VM renamed in Proxmox, or given new keys
+or a new password there, starts a new cloud-init instance at its next start, which by default makes new host keys; a
+file of the product's on every VM (`ssh_deletekeys: false`) keeps them, so its key still holds
+([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)). A key that changed anyway is
+refused with both fingerprints, and `ssh-keygen -R agent-warehouse-<uuid> -f ~/.ssh/agent-warehouse.known_hosts` clears
+it. A line is appended to the file under a short lock and never replaced, so two runs lose no key either filed.
 
 ## `/cluster/resources` lags
 
-`proxmox_vm_info` builds its answer from it, and it can trail a VM
-cloned moments ago, returning nothing. The post-start config read retries rather than indexing into
-an empty list.
+A listing's status is the one the cluster last polled, up to ten seconds old, and it can trail a VM cloned moments ago.
+So it is never read for what the same run changed: whether a VM runs, and its address, are read from the VM's own
+endpoint, and an entry with no name yet - a clone in flight - is read by its own configuration.
 
 ## A migrated VM
 
-`proxmox_kvm`'s `update` sends the settings call to the node it is given rather
-than looking the VM up, so addressed to `proxmox_vm_node` it failed for a VM moved to another node
-with `Configuration file 'nodes/pve/qemu-server/9001.conf' does not exist`. Every call about an
-existing VM goes to `proxmox_vm_found_node`, the node the lookup returned; only the clone, which needs
-the template, goes to `proxmox_vm_node`.
-
-## `-e key=value` splits on whitespace
-
-Under make, `VM_NAME="alpha beta"` silently provisioned half the fleet.
-The justfile passes the names as JSON (`-e '{"vm_name": "..."}'`) so the value arrives whole and reaches
-the name check, which explains the problem.
-
-## `vars_prompt` silently takes its default without a terminal
-
-It does not hang — ansible-core
-warns and uses the `default:` (or `None` when there is none), so the risk is an unattended run
-quietly taking the default. Every prompt has a `default:`, and it is the safe answer.
+A call about a VM goes to the node it is on, which the pool's listing gives for each member, never to the node
+`proxmox_node` names, so a VM moved to another node is reached there.
 
 ## An API key silently outranks the subscription login
 
-A VM with both an `ANTHROPIC_API_KEY` and the `/login` credential authenticates as the API account, and
-Remote Control, which needs the login, refuses to start with no obvious cause. The role never runs both:
-[Remote Control, step by step](roles.md#remote-control-step-by-step) says how it turns the server off for a
-key, takes the key back out when it is cleared, and catches one from elsewhere through `apiKeySource`.
+A VM with both an `ANTHROPIC_API_KEY` and the `/login` credential authenticates as the API account, and Remote Control,
+which needs the login, refuses to start with no obvious cause. So Remote Control is wanted only where
+`claude_code_remote_control` is on and no key is set, and is eligible only where the login is claude.ai's with no
+`apiKeySource` of any kind; a key that turned it off is said, and a unit installed before is stopped and removed
+([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)).
 
 ## A golden template's build fails, or another run has one under way
 
 Neither fails the deploy: the build is the last thing it does, its VMs are already made, and it is said once. A build
-that fails at any step deletes its VM under the build interlock, and a VM already gone is the goal reached. A build VM
-started under 30 minutes ago is another run's, so this run leaves it alone, and one of the same key means this run
-builds none; an older one was left by a run cut short, and the next deploy deletes it, whether golden templates are on
-or off. Two runs that start in the same second can both build: both are correct, selection takes the
-newest, and the other goes by age ([§4.14](lifecycle.md#414-the-golden-template-new-vms-clone)).
+that fails at any step deletes its VM where it is still the run's, and a VM already gone is the goal reached. A build is
+bounded to 25 minutes, so a build VM started under 30 minutes ago is another run's: this run leaves it alone, and one
+of the same key means this run builds none, its new VMs cloned from the base. An older one was left by a run cut short,
+and the next deploy deletes it by its record alone, whether golden templates are on or off. Two runs that start in the
+same second can both build: both are correct, selection takes the newest, and the other goes by age
+([§4.14](lifecycle.md#414-the-golden-template-new-vms-clone)).
 
 ## A golden Proxmox will not delete
 
-An old golden a linked clone still uses is kept and said, never failed. Golden templates themselves are always cloned
-in full, so only a clone made by hand holds one.
-
-## An image option set under the `claude_vms` group
-
-It reaches configure and never the build, which cannot see that group. A VM cloned from a golden is held to the digest
-it was published with, and fails by name when its own differs, since a golden keeps what such an option would leave
-out. Set the option in `local.yml`, or as the VM's host var, which clones the base instead.
+A golden past 14 days is collected, but an old golden a linked clone still uses is kept and said, never failed.
+Golden templates themselves are always cloned in full, so only a clone made by hand holds one.
 
 ## A stopped run's step goes on on the machine
 
 `sshd` sends a command no signal when the `ssh` here ends, since a session has no terminal (`RequestTTY=no`): a run
 stopped by Ctrl-C, a closed window, a kill or `kill -9` ends everything it started on this computer, and the command an
 `ssh` step was running goes on on the machine, under the shared master's session or, once the connection has gone,
-under init; so does the Ansible task in flight, though no later task begins (experiment 37, on Linux and on macOS). The
+under init; so does layer 1's task in flight, though no later task begins (experiment 37, on Linux and on macOS). The
 runner bounds each command at its far end by its own limit, `timeout <seconds>`, as a forward's far end is a `cat` on a
-pipe the run holds, bounded by its deadline ([§16.6](engine/6-ssh.md#166-ssh--the-runner-over-openssh)), and the line a stopped run says names a step
-under way on a machine as one that may still finish there
-([§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)). After `kill -9` the play itself
-runs on to the end of its task in flight while the run's locks are already free, so a second run may take the machine
-meanwhile (some 18 seconds in C16's trials): no ladder can close that, since nothing of the killed run is left to act;
-only a lock the play holds itself, for as long as it lives, would.
+pipe the run holds, bounded by its deadline ([§16.6](engine/6-ssh.md#166-ssh--the-runner-over-openssh)), and the line a
+stopped run says names a step under way on a machine as one that may still finish there
+([§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)). After `kill -9` the play
+itself runs on to the end of its task in flight while the run's locks are already free, so a second run may take the
+machine meanwhile (some 18 seconds in C16's trials): no ladder can close that, since nothing of the killed run is left
+to act; only a lock the play holds itself, for as long as it lives, would.
 
-## There is deliberately no `LIMIT`
+## Inside layer 1
 
-`--limit` is applied before the plays run, and these VMs only
-enter the inventory once discovery has found them, so it could never match. The names after a recipe
-are the selector for every one (`vm_name`).
+Layer 1 is `ansible-playbook` run as a child of the engine's, on one machine at a time, with `ansible.builtin`'s modules
+alone ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)). What would go wrong in
+Ansible is closed where the child is started:
+
+- **A value is a template, or splits.** A value given as `-e key=value` splits on whitespace, and any string Ansible
+  is handed is a template it renders. Every variable reaches the play in one JSON file of the run's, each string marked
+  unsafe so that no `{{` in a VM's name or a setting is ever rendered, none of them an `ansible_` connection variable,
+  and none of them a secret.
+- **A prompt takes its default.** `vars_prompt` with no terminal does not hang: it takes its `default:` quietly. The
+  system play has no prompt, and the child's standard input is `/dev/null`.
+- **A pattern selects the hosts.** Each child is given an inventory of its one machine, reached by the runner's own
+  connection, so no `--limit` or group decides which machines a play reaches; the names a person types are matched by
+  the engine, against the pool.
+- **A password on the command line.** The become password reaches the play only through a lookup of the run's own
+  over a Unix socket, never `-e` and never a file ([Secrets](security-model.md#the-credentials-a-run-handles)).
