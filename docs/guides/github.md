@@ -1,6 +1,6 @@
 # GitHub
 
-Each configure clones your GitHub repositories onto the VM and signs `gh` in there, so that `git push` and
+Each deploy clones your GitHub repositories onto the VM and signs `gh` in there, so that `git push` and
 `gh pr create` work from the VM.
 
 ## Choosing repositories
@@ -18,13 +18,14 @@ and settings of the window `aw code` opens.
 ## Private repositories, and pushing from the VM
 
 A private repository takes two credentials: a token to *list* it and one for `git` to *clone* it, and a
-push or a `gh pr create` later needs the second again. A configure covers all of them through `gh` on the VM, one
+push or a `gh pr create` later needs the second again. A deploy covers all of them through `gh` on the VM, one
 of two ways:
 
 - **With `github_token` in the vault** (`aw vault github_token`), the token lists your repositories, private ones
-  included, and signs `gh` in on the VM where gh is signed out or signed in by this project, so one `aw deploy` ends
-  with everything cloned and a VM that pushes. A login you made on the VM yourself stays, and the token only lists
-  there; each run says so, and `github_auth_method: token` puts the token over it. As a classic token it needs `repo`
+  included, and signs `gh` in on the VM where gh is signed out or signed in by this project with the vault's token,
+  so one `aw deploy` ends with everything cloned and a VM that pushes. A login you made on the VM yourself stays, and
+  so does one the device flow made, and the token only lists there; each run says so, and
+  `github_auth_method: token` puts the token over it. As a classic token it needs `repo`
   and `read:org` (with `repo` alone it only lists, and the run names the scopes to add; under `github_auth_method:
   token` the run fails instead); as a fine-grained one, Metadata (read), Contents and Pull requests (read and write)
   on all repositories - a token limited to selected repositories lists and clones only those. Add `workflow`
@@ -53,9 +54,10 @@ another, since the browser takes one sign-in at a time. A code left unapproved e
 that VM's sign-in fails saying so, with the line that gives a fresh code, and the run fails at its end, after the
 others have had their turn. `aw deploy` starts it for every VM but one whose Claude sign-in you skipped, which it
 says, with `aw login alpha --only github` to start it later; a deploy that nobody can answer signs nothing in
-([During a run](runs.md)). Once the code is shown the run waits until it is approved or expires, and Ctrl-C there
-ends the whole run; with `github_login_auto_start: false` a deploy asks first, Enter starting it where Claude signed
-the VM in and `y` elsewhere, and `n` leaves a VM for later. `aw deploy alpha --only configure` never runs it.
+([What a run asks of you](runs.md#what-a-run-asks-of-you)). Once the code is shown the run waits until it is
+approved or expires, and Ctrl-C there ends the whole run; with `github_login_auto_start: false` a deploy asks first,
+Enter starting it where Claude signed the VM in and `y` elsewhere, and `n` leaves a VM for later.
+`aw deploy alpha --only configure` never runs it.
 
 The page opens and the code is copied only under `login_desktop`, its default: on a computer with no browser or
 clipboard, or whose `BROWSER` runs a shell, `cmd.exe` or PowerShell, the run shows the page and the code at the
@@ -111,7 +113,8 @@ logins and every set of scopes alike, since which account you approve is not kno
 
 The line that shows the code says the count, "This is GitHub CLI sign-in 4 of the ten GitHub keeps", with what it
 counted and left out, and GitHub's rule as documented. At the tenth it adds that the next sign-in will end one of
-these logins. Past ten it asks first, and Enter is no:
+these logins, or that it may, where the count could not read every running VM. Past ten it asks first, and Enter is
+no:
 
 ```text
 Start GitHub CLI sign-in 11 on alpha anyway?

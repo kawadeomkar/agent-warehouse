@@ -62,11 +62,11 @@ end of agent-warehouse record
 ```
 
 The key is never sent to a VM whose record says it joined, even if it is logged out: only something on the VM logs
-it out, and the key would then let it join devices of its own. Sign such a VM in by the web login, or delete the
-`joined: tailscale` line from the record in the VM's Notes in Proxmox to let the key join it once more, leaving the
-rest of the record as it is: a record the engine cannot read is refused, and never rewritten. A login no run has
-seen - made by hand on the VM and logged out before the next run - leaves no record. `aw login` with no name only
-reads, and records nothing.
+it out, and the key would then let it join devices of its own. Sign such a VM in by the web login, or, where the
+logout was yours, delete the `joined: tailscale` line from the record in the VM's Notes in Proxmox to let the key
+join it once more, leaving the rest of the record as it is: a record the engine cannot read is refused, and never
+rewritten. A login no run has seen - made by hand on the VM and logged out before the next run - leaves no record.
+`aw login` with no name only reads, and records nothing.
 
 ## Connecting
 
