@@ -412,7 +412,7 @@ own, is left out and named.
 A note is replaced only while it is what the last copy wrote, as a session's copy is: one a session on the VM added
 or changed stays as it is, and the run names it. `MEMORY.md` is one of them, so once a session on the VM adds a line to
 it, notes written here after that arrive unindexed until you merge the two. A note gone here is removed there while it
-is still as copied. Beside them goes one note of aw code's own, `carried-by-just-code.md`, indexed by a line at the
+is still as copied. Beside them goes one note of aw code's own, `carried-by-aw-code.md`, indexed by a line at the
 end of `MEMORY.md`: where this machine's checkout and memory folder are on the VM, since the notes and the copied
 sessions name this machine's paths. `claude_memory_sync: false` keeps the notes here.
 

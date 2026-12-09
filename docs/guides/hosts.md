@@ -109,7 +109,7 @@ its VMs, which stay on it with their SSH aliases here. Its token stays in the va
 
 `aw host --json` is the list for a script or an agent, one JSON document: `format_version` and `kind` (`host_list`)
 first, then `current_host`, the current host's name; `hosts`, a row per host with its `name`, `address`, `folder`,
-`settings`, `host_kind` (`proxmox`), `first`, `current` (whether it is the current host) and `problem`; `problem`, why
+`settings`, `host_kind` (`proxmox`), `current` (whether it is the current host) and `problem`; `problem`, why
 the hosts' files cannot be read; and `where`, below. A `problem` is `""` where there is none, at the top as in a row.
 Only these can be `null`: `current_host` where there is no current host, a row's `host_kind` for a folder not set
 up, and `where` where the list was not asked about a run.
