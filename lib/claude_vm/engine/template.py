@@ -1,4 +1,4 @@
-"""The base template compared with what its settings would build, by GETs alone (docs/architecture/engine.md §16.4).
+"""The base template compared with what its settings would build, by GETs alone (§16.4).
 
 Every VM of the fleet is a full clone of the base template, so the template is what each VM starts as. `deploy` asks
 `compare` whether it is what its settings would build; `status`, which may not import the engine (card G15), reads the

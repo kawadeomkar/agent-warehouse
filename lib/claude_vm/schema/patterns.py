@@ -1,5 +1,5 @@
 """The one home of the patterns the command line holds a value to, each with its form in words, and `full`, the one way
-to hold a value to one (docs/architecture/engine.md §16.2).
+to hold a value to one (docs/architecture/engine/2-schema.md §16.2).
 
 Each pattern is a `Pattern` under a name that the table of verbs and options gives an option or a verb's words: its
 inner text, with no anchor, which holds a value; its form in words, what a value may be as a person reads it; and values

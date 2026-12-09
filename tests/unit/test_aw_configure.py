@@ -1,5 +1,5 @@
 """A VM configured by the new engine, the frame: lib/claude_vm/engine/configure.py, and deploy's branch --only configure
-in lib/claude_vm/engine/deploy.py (card G4; docs/architecture/engine.md §16.4).
+in lib/claude_vm/engine/deploy.py (card G4; docs/architecture/engine/4-engine.md §16.4).
 
 Without the fake: the parts a configure asks for and runs (Plan), the stage a record takes (finished only once one
 configure ran all six of today's parts), the home read from getent's line, and the failures heard from layer 1's events.

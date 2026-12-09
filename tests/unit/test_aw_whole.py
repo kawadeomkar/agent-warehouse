@@ -1,5 +1,5 @@
 """An end at once in the run's thread never splits a lock's take from its release (lib/claude_vm/runs/whole.py, with
-runs/textlog.py, runs/locks.py, runs/attached.py and tui/live_region.py's uninterrupted; docs/architecture/engine.md
+runs/textlog.py, runs/locks.py, runs/attached.py and tui/live_region.py's uninterrupted;
 §16.8).
 
 Each op here is called once for each point where Python takes a signal, with an end at once raised at that point

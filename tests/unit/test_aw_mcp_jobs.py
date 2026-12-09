@@ -1,4 +1,4 @@
-"""The agents' server's run tools over the program (lib/claude_vm/cli/mcp_runs.py; docs/architecture/engine.md
+"""The agents' server's run tools over the program (lib/claude_vm/cli/mcp_runs.py; docs/architecture/engine/3-cli.md
 §16.3): each starts aw <verb> --detach as a child, follows the job's record and text log, and returns when a page
 waits.
 

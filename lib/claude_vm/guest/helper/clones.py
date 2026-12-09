@@ -1,5 +1,5 @@
 """The helper's verb `clones`: the checkouts of one machine's projects folder, cloned where missing and pulled where
-asked, run by the machine's own python3 as its account (docs/architecture/engine.md §16.10).
+asked, run by the machine's own python3 as its account (docs/architecture/engine/10-guest.md §16.10).
 
 A program for the machine, as main.py is: Python 3.10 and the standard library alone, never claude_vm. It is today's
 roles/github_projects/library/git_clone_many.py in plain code, with what the role did around it beside: GitHub's

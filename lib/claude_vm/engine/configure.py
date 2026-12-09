@@ -1,4 +1,4 @@
-"""Configuring a machine, `deploy --only configure` (cards G4 and G9; docs/architecture/engine.md §16.4): each VM is
+"""Configuring a machine, `deploy --only configure` (cards G4 and G9; §16.4): each VM is
 reached, its system layer brought to its settings by layer 1's child (guest/layer1.py) running the system play
 (guest/system.py), layer 2's steps run on it in today's order (guest/layer2/), Tailscale last, its user's real home
 read, its record written once every part asked for has run, and its SSH alias written (engine/aliases.py's one). The

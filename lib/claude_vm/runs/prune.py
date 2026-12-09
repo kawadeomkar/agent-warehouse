@@ -1,5 +1,5 @@
 """The prune: run logs and ended jobs older than LOG_RETENTION_DAYS deleted when a run that writes a log starts
-(docs/architecture/engine.md §16.8).
+(docs/architecture/engine/8-runs.md §16.8).
 
 `prune(log_dir, jobs_dir, retention)` deletes three kinds of thing and nothing else, each older than the retention as
 `find -mtime +<days>` counts it (whole days past, so 0 keeps a day):

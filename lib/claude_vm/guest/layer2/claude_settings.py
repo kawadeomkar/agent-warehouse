@@ -1,5 +1,5 @@
 """Claude Code's user settings: layer 2's step `claude-settings`, today's roles/claude_code/tasks/settings.yml and the
-CLAUDE.md task of its main.yml in plain code (docs/architecture/engine.md §16.10).
+CLAUDE.md task of its main.yml in plain code (docs/architecture/engine/10-guest.md §16.10).
 
 Its settings: `claude_code_settings`, the one row of the registry that may hold a secret; the vault's
 `anthropic_api_key`, a `Secret` or none; `claude_code_version`; and `claude_code_install_method` and

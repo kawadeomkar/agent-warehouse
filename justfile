@@ -116,7 +116,7 @@ help *RECIPE:
     echo "These are the repository's own tasks. The product's command is aw: ./aw help lists its verbs."
 
 # ------------------------------------------------------------------ develop ----
-# install's one home is aw install, the launcher's install_env (docs/architecture/engine.md §16.3): this checkout's
+# install's one home is aw install, the launcher's install_env (§16.3): this checkout's
 # Python environment from uv.lock, or yours, and git's pre-commit hook. It is started from the folder just was started
 # in, as a person starts it, so that it tells another repository's python3 from this one's. Then what a developer
 # alone needs: the Galaxy collections requirements.yml pins, which Molecule's scenarios and lint's Ansible parts load,

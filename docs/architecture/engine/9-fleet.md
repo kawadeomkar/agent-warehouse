@@ -545,8 +545,7 @@ ended at its limit is denied: "Always Allow" on it puts `security` on the item's
 made to ask. Over SSH the login keychain is locked for that session, whatever the screen's state: `security` exits 36
 at once with nothing on standard error, so the sentence carries `exit 36` and the clause; there, `security
 unlock-keychain` in that session first, or the key in `vault_key_file`. The guide that shows a keychain's command,
-[the first deploy's](../../getting-started/first-deploy.md) as card K15 writes it for the new engine, will say this
-too.
+[the first deploy's](../../getting-started/first-deploy.md), says this too.
 
 **`rotate`: the vault sealed to a new key.** `vault --rotate` calls it holding the fleet's lock exclusively
 ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)'s `exclusive`), so that it is refused

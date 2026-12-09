@@ -1,5 +1,5 @@
 """Where aw was started, one word of four, and the folder a run of code or deploy carries from there as a repository
-sync's source (lib/claude_vm/cli/started.py, lib/claude_vm/cli/main.py; docs/architecture/engine.md §16.3).
+sync's source (lib/claude_vm/cli/started.py, lib/claude_vm/cli/main.py; docs/architecture/engine/3-cli.md §16.3).
 
 The word is tools/check started's for every start of the table, held in this process beside the shell's own answers,
 read in one run of it: this checkout and a folder of it, a worktree nested in it, reached through a link too, another

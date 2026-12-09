@@ -1,5 +1,5 @@
 """The session notes `aw code` writes on a machine, and the helpers its editors' tasks run there, every command in them
-saying aw: lib/claude_vm/engine/code.py's notes step and notes_text (card G19; docs/architecture/engine.md §16.4).
+saying aw: lib/claude_vm/engine/code.py's notes step and notes_text (card G19; §16.4).
 
 test_session_notes.py's cases carried, that file unchanged: each of its sets of facts rendered by notes_text alone as
 Ansible renders vm_session.md.j2 for today's code.yml, `just` where no program is given; with aw and the engine's own

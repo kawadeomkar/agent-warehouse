@@ -1,5 +1,5 @@
 """The one secret that can reach a play: the become password, asked of the run (lib/claude_vm/guest/layer1.py, its
-lookup lib/claude_vm/guest/ansible/lookup_plugins/aw_secret.py; card F24; docs/architecture/engine.md §16.10).
+lookup lib/claude_vm/guest/ansible/lookup_plugins/aw_secret.py; card F24; docs/architecture/engine/10-guest.md §16.10).
 
 A play with become, on a stand-in machine whose sudo asks a password (tests/unit/aw_machine.py), run by layer1.run with
 the password given, becomes root through the stand-in's sudo, which read it once; its tasks are given it as

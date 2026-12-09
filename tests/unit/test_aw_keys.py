@@ -1,4 +1,4 @@
-r"""A person's SSH keys on a machine's account (lib/claude_vm/guest/keys.py; docs/architecture/engine.md §16.10): added
+r"""A person's SSH keys on a machine's account (lib/claude_vm/guest/keys.py; §16.10): added
 by layer 1 alone, and one taken off by its fingerprint.
 
 What adding does is `common`'s (roles/common/tasks/keys.yml, F6a), held here by its invariant: no task the system play

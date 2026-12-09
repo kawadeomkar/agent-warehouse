@@ -1,6 +1,6 @@
 """The account's repositories listed and cloned on a machine: layer 2's step `clones`, today's
 roles/github_projects/tasks/clone.yml and the two modules it runs, github_repos.py and git_clone_many.py, in plain code
-(docs/architecture/engine.md §16.10). The two modules stay in the role, which today's product runs, until the cutover.
+(§16.10). The two modules stay in the role, which today's product runs, until the cutover.
 
 Its settings: the rows `github_username`, `github_projects` (the names to clone, none for all),
 `github_projects_exclude`, `github_projects_include_forks`, `github_projects_include_archived`,

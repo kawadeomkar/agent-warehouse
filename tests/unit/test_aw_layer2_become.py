@@ -1,5 +1,5 @@
 """Layer 2's root steps on a machine whose sudo asks a password (lib/claude_vm/guest/layer2/step.py's Context.run,
-lib/claude_vm/guest/remote.py's as_root; card F24a; docs/architecture/engine.md §16.10).
+lib/claude_vm/guest/remote.py's as_root; card F24a; docs/architecture/engine/10-guest.md §16.10).
 
 On a stand-in machine whose sudo asks (tests/unit/aw_machine.py), a root step's command runs once sudo -n is refused for
 want of a password: a second session with sudo -S -p '' is sent the run's password, the vault's vm_password, as its

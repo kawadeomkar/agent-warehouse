@@ -1,5 +1,5 @@
 """The vault: `fleet/vault.age`, one age file of the fleet's named secrets, encrypted whole (docs/architecture/
-engine.md §16.9).
+§16.9).
 
 The file's plaintext is one JSON document, `{"format": <n>, "secrets": {"<entry>": "<value>"}, "host_keys":
 {"<identity>": ["<type> <base64>"]}}`: the vault's format, each secret under its entry (fleet/secrets.py: its name, or

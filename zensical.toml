@@ -86,8 +86,7 @@ nav = [
     { "13. Toolchain" = "architecture/toolchain.md" },
     { "14. File map" = "architecture/file-map.md" },
     { "15. Design decisions" = "architecture/decisions.md" },
-    { "16. The engine that replaces the playbooks" = [
-      "architecture/engine.md",
+    { "16. The engine, a page a subpackage" = [
       { "16.1 The rule between the two engines" = "architecture/engine/1-the-two-engines.md" },
       { "16.2 schema/" = "architecture/engine/2-schema.md" },
       { "16.3 cli/" = "architecture/engine/3-cli.md" },

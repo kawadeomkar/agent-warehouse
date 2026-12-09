@@ -1,5 +1,5 @@
 """The one check of a verb's values, which every entry runs: the command line's parser (lib/claude_vm/cli/parse.py), the
-agents' server through aw, and the add-on's service on JSON (docs/architecture/engine.md §16.2).
+agents' server through aw, and the add-on's service on JSON (docs/architecture/engine/2-schema.md §16.2).
 
 `check(verb, values)` holds each value the table of verbs and options (words.py) names to its kind, to not being the
 placeholder a line that shows a command's form writes for it (words.py's `placeholder`: <value>, <name>), to its

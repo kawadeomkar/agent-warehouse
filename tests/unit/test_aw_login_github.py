@@ -1,4 +1,4 @@
-"""GitHub in the sign-in queue, lib/claude_vm/engine/signin_github.py (card G12a; docs/architecture/engine.md §16.4).
+"""GitHub in the sign-in queue, lib/claude_vm/engine/signin_github.py (card G12a; §16.4).
 
 It carries test_sign_in_plays.py's GitHub cases, which stays as it is: the device flow decided machine by machine from
 that machine's own Claude sign-in (skipped: held back, said with the line that starts it; answered or not asked:

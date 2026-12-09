@@ -1,6 +1,5 @@
 """Layer 1's child: one `ansible-playbook` that converges one machine, started as a child of the run in a session of its
-own, with a configuration, an inventory and an environment the engine makes and nothing of the caller's (docs/
-architecture/engine.md §16.10).
+own, with a configuration, an inventory and an environment the engine makes and nothing of the caller's (§16.10).
 
 `run(job, target, play, variables_file, ...)` writes two files into the run's directory (runs/rundir.py): the child's
 configuration, `layer1.cfg`, and an inventory of one host, `inventory-<identity>.yml`, so that a run over several

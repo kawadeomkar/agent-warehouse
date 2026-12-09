@@ -1,5 +1,5 @@
 #!/bin/sh
-# aw, the new engine's command line, from this checkout (docs/architecture/engine.md §16.3): ./aw <verb> ..., or aw
+# aw, the new engine's command line, from this checkout (§16.3): ./aw <verb> ..., or aw
 # with a link to this file in a folder on PATH. aw help lists its verbs.
 #
 # It finds its checkout from its own path, every link to it followed and every folder by its physical path, and never

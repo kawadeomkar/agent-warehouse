@@ -1,4 +1,4 @@
-"""Layer 1's child (lib/claude_vm/guest/layer1.py; docs/architecture/engine.md §16.10).
+"""Layer 1's child (lib/claude_vm/guest/layer1.py; docs/architecture/engine/10-guest.md §16.10).
 
 Every run here is a real ansible-playbook, started by layer1.run as a child of a job of this process's own, against a
 stand-in machine (tests/unit/aw_machine.py): a play of one task over the test-only local connection, which touches only

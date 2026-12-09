@@ -14,7 +14,7 @@ nothing is drawn.
 
 Which of the listing's VMs are the fleet's is the reader's to say (`run`'s reader): today's, `Tagged`, the VMs whose
 tags hold the project's, the one tools/status runs with; aw status hands it another, its reader of the pool (`Pool`),
-which reads the pool's members and each one's record (docs/architecture/engine.md §16.3). Each of Tagged's methods is
+which reads the pool's members and each one's record (§16.3). Each of Tagged's methods is
 a place where the two part, and each does what this engine did before there was a second. `program` is the name the
 run's own messages give the program: just for tools/status, aw for aw status; the commands a report names are today's
 lines unless the settings give them printed whole under "lines" (aw status's, model.py's printed_line), which the

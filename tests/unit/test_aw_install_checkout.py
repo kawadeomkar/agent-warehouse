@@ -1,5 +1,5 @@
 """aw install in a checkout: the launcher's install_env run as a job under the fleet's lock
-(lib/claude_vm/cli/install.py, aw, tools/aw; docs/architecture/engine.md §16.3).
+(lib/claude_vm/cli/install.py, aw, tools/aw; docs/architecture/engine/3-cli.md §16.3).
 
 In checkouts the test makes, with the program's own lib/ copied in, a stand-in uv that records its words and the
 variables it is given, and the state folder in the test's own home: aw install runs the launcher's step once, as a child

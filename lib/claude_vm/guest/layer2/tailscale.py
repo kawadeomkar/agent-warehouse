@@ -1,4 +1,4 @@
-"""Tailscale's join on a machine: layer 2's step `vpn-join` (docs/architecture/engine.md §16.10).
+"""Tailscale's join on a machine: layer 2's step `vpn-join` (docs/architecture/engine/10-guest.md §16.10).
 
 Today's roles/tailscale/tasks/state.yml, connect.yml, settings.yml and report.yml in plain code: it reads the machine,
 decides by `decide(found, wanted)`, joins, holds the role's own login to the rows and reports; layer 1 installs the

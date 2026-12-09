@@ -1,5 +1,5 @@
 """init with nobody there: a whole fleet folder written from the values given, the vault sealed from its first write
-(docs/architecture/engine.md §16.4).
+(docs/architecture/engine/4-engine.md §16.4).
 
 `aw init --no-prompt`, or `aw init` with no terminal, asks nothing and makes nothing on Proxmox. It takes one typed
 mapping, `Given`: each value held to its kind as today's init holds it (`claude_vm.init.init_answer`, and Proxmox's own

@@ -153,7 +153,7 @@ user's choice. What was decided, and why:
   is written on the VM), imported statically for that editor alone, with its variables in a vars file
   (`playbooks/vars/vscode.yml`), and its family's plan of the window in the core (`lib/claude_vm/editors/vscode.py`),
   which `tasks/editor_open.yml` applies for every editor
-  ([§7.10](custom-code.md#710-libclaude_vm--the-controllers-python-as-one-package)). Static, so `--tags` reaches
+  ([§7.10](custom-code.md#710-libclaude_vm--the-package-its-rules-and-the-modules-at-its-top)). Static, so `--tags` reaches
   them and the allowlist in
   `tests/unit/test_code_session.py` follows them; every name an editor's file registers starts with `code_<editor>_`,
   since a skipped task still overwrites its register. The editors are one internal list, `claude_editors` in the
@@ -244,7 +244,7 @@ user's choice. What was decided, and why:
 
 The VPN each VM joins becomes the user's choice the way the editor did, and in the long term the project has three
 such choices: the host's OS (Proxmox VE, and Unraid later), the VPN and the editor
-([§7.11](custom-code.md#711-the-choices-the-editor-the-vpn-and-later-the-hosts-os)).
+([§7.11](custom-code.md#711-the-choices-the-editor-and-the-vpn)).
 
 - **One VPN at a time**, the `vpn` setting: Tailscale or none. Unset, it follows `tailscale_enabled`, which 1.0
   promised and which stays read through 1.x; `vpn: none` is a value, not a member, since there is nothing to plan for
@@ -284,7 +284,7 @@ The question: how an agent in another project - "use agent-warehouse to deploy a
 project's commands, with every command behaving as it does at a terminal.
 
 **Decided: a stdio MCP server that is a thin adapter over the justfile** (`tools/mcp`,
-[§7.12](custom-code.md#712-libclaude_vmmcp--the-mcp-server)).
+[§7.12](custom-code.md#712-libclaude_vmmcp--the-agents-servers-parts)).
 
 In 3.0 the same server is a thin layer over `aw`: a read runs `aw` and returns what it prints, a run starts
 `aw <verb> --detach`, and the schemas come from the command line's one table
@@ -340,7 +340,7 @@ and a 28 ms tunnel, cold SSH each time. Today's playbook drew its first VM rows 
 One checkout drives more than one Proxmox host - a homelab and a NUC - and moving between them was swapping
 `inventory/hosts.yml` and the vault's token by hand, while a prune against one deleted the other's SSH aliases.
 
-- **A host is a folder of its own settings, laid over the shared ones** ([§7.14](custom-code.md#714-libclaude_vmhosts-and-toolshost--the-checkouts-hosts)):
+- **A host is a folder of its own settings, laid over the shared ones** ([§7.14](custom-code.md#714-libclaude_vmhosts--the-kinds-of-host-and-which-host-a-run-is-against)):
   `hosts/<name>/`, a second inventory source after `inventory/controller.yml`. With it, `groups['proxmox']` holds
   that host alone, so no playbook or role changes: Ansible's own precedence does the rest. Rejected: a variable
   naming the host in every playbook, which every read of the API, every `hosts: proxmox` play and every guard would
@@ -349,7 +349,7 @@ One checkout drives more than one Proxmox host - a homelab and a NUC - and movin
 - **The first host stays where it is**, in `inventory/`: no migration, and a checkout of one host sees nothing new.
   Moving every host under `hosts/` is a change to the resolver alone, should it be wanted.
 - **One core knows the layout, behind `tools/host`; front ends ask the command line**
-  ([§7.14](custom-code.md#714-libclaude_vmhosts-and-toolshost--the-checkouts-hosts)): every recipe asks
+  ([§7.14](custom-code.md#714-libclaude_vmhosts--the-kinds-of-host-and-which-host-a-run-is-against)): every recipe asks
   `tools/check host` for its run's host and the files and sources that host is read from, never a path of its own.
   The rules are records and functions in `lib/claude_vm/hosts/` that read and decide and never write, and `tools/host`
   is their one adapter, which prints and performs the writes. No front end imports them: the MCP server asks

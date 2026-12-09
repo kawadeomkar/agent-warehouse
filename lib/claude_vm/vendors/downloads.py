@@ -1,6 +1,6 @@
 """Downloads held to their vendor's signature, checked on this computer: a release of Claude Code with its digests, from
 Anthropic's signed manifest, and the digest of a cloud image, from a signed checksum list - Ubuntu's, or a person's own
-(docs/architecture/engine.md §16.7).
+(docs/architecture/engine/7-vendors.md §16.7).
 
 Today's two task files are the specification, step by step: roles/claude_code/tasks/install_native.yml and
 roles/proxmox_template/tasks/image_signature.yml, whose URLs, caps, first signed release and order of checks this

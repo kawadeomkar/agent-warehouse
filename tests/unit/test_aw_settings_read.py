@@ -1,4 +1,4 @@
-"""The names the new engine reads from a run's settings are the settings table's (card G40; docs/architecture/engine.md
+"""The names the new engine reads from a run's settings are the settings table's (card G40;
 §16.4 and §16.9).
 
 A run's settings hold a row of lib/claude_vm/fleet/registry.py by its name, a role's option that

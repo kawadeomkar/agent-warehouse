@@ -1,5 +1,5 @@
 """The helper's own files: programs for a machine, sent there by guest/bundle.py on standard input and run by the
-machine's own python3, never imported by the engine (docs/architecture/engine.md §16.10).
+machine's own python3, never imported by the engine (docs/architecture/engine/10-guest.md §16.10).
 
 Each is held to Python 3.10 and to the standard library, and none imports claude_vm, which is not on a machine:
 tests/unit/test_aw_guest_helper.py runs the script on a Python 3.10 and parses each file with its own parser, and it and

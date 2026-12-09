@@ -1,5 +1,5 @@
 """The connection the Proxmox client sends its token on: verified against what the host keeps, before anything is
-written (docs/architecture/engine.md §16.5).
+written (docs/architecture/engine/5-pve.md §16.5).
 
 A host keeps one of two things (init's to work out, card E3). An anchor file, its node's own certificate or its CA,
 which is then the context's only source of roots: made by today's trust.anchored_context, the one way a context is

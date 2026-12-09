@@ -1,4 +1,4 @@
-"""The command reference's tables, written from the one table (docs/architecture/engine.md §16.3): what the wiki's
+"""The command reference's tables, written from the one table (docs/architecture/engine/3-cli.md §16.3): what the wiki's
 docs/reference/commands.md shows between its generated markers, in the form tools/docs.py's commands() writes them from
 the justfile today. tools/docs.py --from-table calls commands(), and the cutover makes that its default.
 

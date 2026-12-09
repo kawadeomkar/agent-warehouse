@@ -1,5 +1,5 @@
 """The base template judged against what its settings would build, from what was read of it: plain code with no
-client, by which `deploy` and `status` judge alike (docs/architecture/engine.md §16.5).
+client, by which `deploy` and `status` judge alike (docs/architecture/engine/5-pve.md §16.5).
 
 Every VM of the fleet is a full clone of the base template, so the template is what each VM starts as.
 engine/template.py's `compare` reads the template through the API with the engine's one token and judges what it read

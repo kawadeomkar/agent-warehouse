@@ -1,5 +1,5 @@
 """aw host: the fleet's hosts listed, one made this computer's current host, or one removed, over fleet/hosts/
-(docs/architecture/engine.md §16.9).
+(docs/architecture/engine/9-fleet.md §16.9).
 
 `host` is the handler words.py's row of host names. With no name, the list and its JSON come from today's
 hosts/choose.py's `listing` and `where` over fleet/hosts.py's layout, from the files alone, no vault opened, and the

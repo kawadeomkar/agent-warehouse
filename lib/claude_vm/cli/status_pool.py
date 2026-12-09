@@ -1,5 +1,5 @@
 """aw status's reader of the fleet: the pool's members and each one's record, where today's status reads a tag
-(docs/architecture/engine.md §16.4).
+(docs/architecture/engine/4-engine.md §16.4).
 
 aw status's entry (cli/status.py) hands `Pool` to today's engine (lib/claude_vm/status/engine.py's run) as the reader of
 the fleet, beside status_inputs' loader, as that engine's `Tagged` is today's: so tools/status keeps reading its

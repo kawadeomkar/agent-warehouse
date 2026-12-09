@@ -1,5 +1,5 @@
 """A started VM's address, from its guest agent: one IPv4 address on the VM's own network card, waited for
-(docs/architecture/engine.md §16.5).
+(docs/architecture/engine/5-pve.md §16.5).
 
 The agent runs inside the VM, so what it reports is the VM's to choose, and the address it gives becomes what every
 connection to the VM dials. So address() reads it only on the network card whose MAC the VM's configuration gives -

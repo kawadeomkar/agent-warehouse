@@ -1,5 +1,5 @@
 """A run's plain-text log: each event of the run as the lines a person reads, with a time, one file a run
-(docs/architecture/engine.md §16.8).
+(docs/architecture/engine/8-runs.md §16.8).
 
 `start(job, logs, verb, attached)` opens the run's log and makes it a listener of the job's events (job.py's `emit`):
 `<folder>/<stamp>-<verb>[-<part>].log`, the stamp the run's start (`YYYYMMDD-HHMMSS`, as tools/run-logged's), the verb a

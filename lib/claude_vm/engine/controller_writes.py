@@ -1,5 +1,5 @@
 """What the new engine writes on the person's computer outside the checkout: one row a place, in the form of today's
-playbooks/vars/controller_writes.yml (card G8; docs/architecture/engine.md §16.4).
+playbooks/vars/controller_writes.yml (card G8; docs/architecture/engine/4-engine.md §16.4).
 
 Each row says where (`path`, as a person reads it, `~/...`, or by the function of fleet/paths.py that gives it:
 `where`), what is there, who writes it, when, what takes it out, and its sources: the files of the new engine that make

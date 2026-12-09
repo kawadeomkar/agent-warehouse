@@ -1,4 +1,4 @@
-"""`aw deploy --check`, lib/claude_vm/engine/dry_run.py (card G20; docs/architecture/engine.md §16.4).
+"""`aw deploy --check`, lib/claude_vm/engine/dry_run.py (card G20; docs/architecture/engine/4-engine.md §16.4).
 
 In this process: a name no VM carries said as the VM a deploy would create, no link of a deploy's run; a refusal of the
 whole run ending it with exit status 1; each refusal of one VM's said in the real run's words, its line on the VM never

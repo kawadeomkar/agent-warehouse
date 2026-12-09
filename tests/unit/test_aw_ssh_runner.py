@@ -1,4 +1,4 @@
-"""The SSH runner (lib/claude_vm/ssh/runner.py; docs/architecture/engine.md §16.6).
+"""The SSH runner (lib/claude_vm/ssh/runner.py; docs/architecture/engine/6-ssh.md §16.6).
 
 Every child here is a stand-in ssh, first on the test's own PATH by engine_guard.first_on_path, that records the words,
 the environment and the standard input it was given in the test's own directory, and then does what the command it was
@@ -1221,7 +1221,7 @@ def test_a_255_after_output_keeps_its_lines_and_says_no_more(tmp_path, stand_in,
     result = _run(made, _machine(tmp_path), ["ran255", "first line", "second line"])
     assert result == runner.Unreachable("it died", ("first line", "second line"))
     # And nothing more: a command that ran and printed nothing reads as a machine never reached, and one that printed
-    # may go on after a connection lost, so nothing in it says whether a command ran (engine.md §16.6). A caller whose
+    # may go on after a connection lost, so nothing in it says whether a command ran (§16.6). A caller whose
     # command changes something reads the machine's state again before it tries it again.
     assert [field.name for field in dataclasses.fields(runner.Unreachable)] == ["said", "lines"]
     ran = _run(made, _machine(tmp_path), ["ran255"])

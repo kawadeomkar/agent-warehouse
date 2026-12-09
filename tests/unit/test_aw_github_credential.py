@@ -1,4 +1,4 @@
-"""gh's sign-in, layer 2's step github-auth (lib/claude_vm/guest/layer2/github.py; docs/architecture/engine.md §16.10).
+"""gh's sign-in, layer 2's step github-auth (lib/claude_vm/guest/layer2/github.py; §16.10).
 
 Every machine is F30's stand-in (tests/unit/aw_machine.py), reached through B3's runner and the stand-in ssh, its gh
 tests/molecule/fake_gh.sh, the login a file in the machine's home; the token a canned one of test_github_auth.py's,

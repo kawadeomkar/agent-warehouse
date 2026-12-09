@@ -1,4 +1,4 @@
-"""The names that confirm a deletion, held to the VMs it deletes (card G5; docs/architecture/engine.md §16.4).
+"""The names that confirm a deletion, held to the VMs it deletes (card G5; docs/architecture/engine/4-engine.md §16.4).
 
 `names(answer, given)` is the one validator a confirmation by names passes, in the command's own process: destroy's
 `--confirm=<names>`, which schema/rules.py's destroy.2 has refused already where it differs, held to the VMs given

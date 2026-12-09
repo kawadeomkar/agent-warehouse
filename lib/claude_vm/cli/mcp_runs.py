@@ -1,5 +1,5 @@
 """The agents' server's tools that change something, over the program: each run aw <verb> --detach followed by its
-job, destroy and settings_set once the person's dialog is answered, and jobs, job and cancel (engine.md §16.3).
+job, destroy and settings_set once the person's dialog is answered, and jobs, job and cancel (§16.3).
 
 Imports nothing of engine/, pve/ or fleet/; the MCP SDK, asyncio and subprocess inside the functions that serve.
 """

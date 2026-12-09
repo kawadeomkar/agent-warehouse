@@ -1,4 +1,4 @@
-"""The agents' server over the program, tools/mcp (lib/claude_vm/cli/mcp_serve.py; docs/architecture/engine.md
+"""The agents' server over the program, tools/mcp (lib/claude_vm/cli/mcp_serve.py; docs/architecture/engine/3-cli.md
 §16.3), driven over stdio by the SDK's own client, as Claude Code drives it.
 
 test_mcp_server.py's and test_mcp_hosts.py's cases for the reads, carried against the program's backend: the server

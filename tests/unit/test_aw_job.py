@@ -1,4 +1,4 @@
-"""A job: one run's folder, its record and its own kernel lock (lib/claude_vm/runs/job.py; docs/architecture/engine.md
+"""A job: one run's folder, its record and its own kernel lock (lib/claude_vm/runs/job.py;
 §16.8).
 
 Each state is made by a run of a child process of the test's, as a real run is a process of its own: the job's lock is

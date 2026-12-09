@@ -1,4 +1,4 @@
-"""`code`: one VM opened in the editor over its SSH alias (card G17; docs/architecture/engine.md §16.4).
+"""`code`: one VM opened in the editor over its SSH alias (card G17; docs/architecture/engine/4-engine.md §16.4).
 
 The window step of today's playbooks/code.yml in plain code, over today's pure decisions, unchanged: the editor's plan
 (editors/registry.py's `editor_open_plan`, each family's), the projects directory and `code`'s own directory on the VM

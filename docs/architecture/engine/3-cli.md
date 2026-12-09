@@ -495,7 +495,7 @@ a `vault_key_command` may ask at the terminal, and handed to each child on its s
 open, or a refused `--set`, is one refusal, exit 1. A host whose files cannot be used, or that does not answer, is said
 in its own part, and fails the run only as the current host. Where no host is this computer's current one they are read
 all the same, a line under the report's title says how to make one current, and only a run no host answered fails by it.
-A Ctrl-C ends every child and what it started, and exits 3, and so does the first SIGTERM, SIGHUP or SIGQUIT, before
+A Ctrl-C ends every child and what it started, and exits 130, and so does the first SIGTERM, SIGHUP or SIGQUIT, before
 the first child starts and once every child has ended too, with no traceback; one the run was started with ignored stays
 ignored. A SIGQUIT is never left to its default, which would leave the reads running: it goes on as the first of SIGTERM
 and SIGHUP taken, and where both were ignored, as a SIGINT, each held off a child's start. The screen is finished before
@@ -564,7 +564,7 @@ its own API, token and settings, and both at once; `tests/unit/test_aw_status_li
 the fake beside `tools/status --json`, and a Ctrl-C while `read_fleet` waits on a probe and on the API's answers.
 
 **The agents' tools: `cli/mcp_backend.py`.** The new backend of the agents' server, beside today's
-`lib/claude_vm/mcp/recipes.py` ([§7.12](../custom-code.md#712-libclaude_vmmcp--the-mcp-server)), which stays until the
+`lib/claude_vm/mcp/recipes.py` ([§7.12](../custom-code.md#712-libclaude_vmmcp--the-agents-servers-parts)), which stays until the
 cutover: it is no module of `mcp/`, since nothing of today's imports the new side (16.1). `tools()` lists the fifteen
 tools: one for each tool the table's column `tools` names (`settings` and `settings_set` both run `settings`, `hosts`
 runs `host`), and the server's own reads of the state folder's jobs, `log`, `jobs` and `job`, which run no verb. A

@@ -1,5 +1,5 @@
 """The hosts, a folder each, the first included: a second layout beside today's hosts/layout.py, read by today's core,
-hosts/choose.py and hosts/model.py, as they stand (docs/architecture/engine.md §16.9).
+hosts/choose.py and hosts/model.py, as they stand (docs/architecture/engine/9-fleet.md §16.9).
 
 A host is a folder of the fleet's files, `fleet/hosts/<name>/`, named as any host is (hosts/model.py's `name_refusal`).
 It holds:

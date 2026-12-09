@@ -1,6 +1,6 @@
 """The one way a run starts a child: in a process group or a session of its own, with the job's marker, with the
 signals at their defaults, handed no descriptor but those its caller names and never a lock (docs/architecture/
-engine.md §16.8).
+§16.8).
 
 `MARKER`, `AGENT_WAREHOUSE_JOB`, carries the job's ID into every process a run starts, as today's MCP jobs set it.
 `start` gives each child the marker itself, whatever environment it is handed, so no caller can forget it; `unmarked`

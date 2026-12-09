@@ -1,5 +1,5 @@
 """aw help, two levels printed from the one table, and the command reference's tables written from it
-(lib/claude_vm/cli/help.py, lib/claude_vm/cli/reference.py; docs/architecture/engine.md §16.3).
+(lib/claude_vm/cli/help.py, lib/claude_vm/cli/reference.py; docs/architecture/engine/3-cli.md §16.3).
 
 For every verb of the table aw help <verb> shows its usage, its doc, each of its options with its help, --detach last
 where its run is a job, and its words, each sentence said with the printer's commands; after the help of every option

@@ -8,7 +8,7 @@ checkout's fleet, each run aw run as a child.
 
 aw mcp registers it with Claude Code, every value an argument it records there: the server reads nothing of its
 environment that a project's settings could set. It speaks MCP over stdio, one server per session, and its code is
-lib/claude_vm/cli/mcp_serve.py over today's lib/claude_vm/mcp/ (docs/architecture/engine.md §16.3). A registration
+lib/claude_vm/cli/mcp_serve.py over today's lib/claude_vm/mcp/ (docs/architecture/engine/3-cli.md §16.3). A registration
 that lacks what aw mcp records - a 2.x registration - is answered per call, naming aw mcp, never by an exit at its
 start. Run with -I, so that no PYTHONPATH or user site-packages of the session's reaches it: it puts this checkout's
 lib/ on sys.path itself.

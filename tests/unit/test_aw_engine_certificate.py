@@ -1,5 +1,5 @@
 """The API's certificate, worked out with no credential (lib/claude_vm/engine/certificate.py;
-docs/architecture/engine.md §16.4).
+docs/architecture/engine/4-engine.md §16.4).
 
 Each Proxmox host here is a local TLS server tests/unit/test_proxmox_trust.py already builds (_serve), serving a node's
 certificate under a CA made as Proxmox makes one (tests/unit/pki.py), and recording the headers of every request it is

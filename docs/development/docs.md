@@ -26,32 +26,34 @@ is added to all three.
 
 ## Generated sections
 
-Three kinds of page are generated from the files they describe, so they cannot drift from them.
+Four sections are generated from the files they describe, so they cannot drift from them.
 Each generated section sits between two marker lines; everything outside the markers is written by
 hand and kept on every run, which is where context goes.
 
 | Page | Generated from | Markers |
 |---|---|---|
-| `reference/commands.md` | the `justfile`'s recipes as `just --json` gives them, grouped by their `[group]`: each one's `[doc]`, and the `help` of each of its options and words | `BEGIN_GENERATED: commands` |
-| `reference/settings.md` | `local.yml.example` and `vault.yml.example`: each comment block and the settings under it, grouped by banner; the default from `defaults.yml` or the role's `defaults/main.yml`; the role variable each setting ends up in, followed through `defaults.yml`'s wiring, with the first sentence of its `argument_specs` description | `BEGIN_GENERATED: settings` |
+| `reference/commands.md` | the one table of verbs and options, `lib/claude_vm/schema/words.py`, as `lib/claude_vm/cli/reference.py` writes it: each verb's words, options and their help; then the repository's own tasks, the `justfile`'s `install`, `lint`, `test`, `docs`, `vagrant` and `clean` as `just --json` gives them, each one's `[doc]` and the `help` of each of its options and words | `BEGIN_GENERATED: commands` |
+| `reference/settings.md` | the settings table, `lib/claude_vm/fleet/registry.py`, a table for each of its groups: each setting's type, default, where it is kept, whether it may hold a secret, and its description; then the vault's named secrets, `lib/claude_vm/fleet/secrets.py` | `BEGIN_GENERATED: settings` |
 | `reference/roles/<role>.md` | `roles/<role>/`: the variables of each entry point from `meta/argument_specs.yml` (a default it leaves out comes from `defaults/main.yml`, and the setting of the example files that reaches a variable through the wiring ends its description), the internal values in `vars/main.yml`, each with the first sentence of the comment above it, and every task in `tasks/` with a flowchart of each task file, rendered by [docsible](https://github.com/docsible/docsible) with `tools/templates/role.md.j2` | `BEGIN_GENERATED: role` |
+| `architecture/security-model.md` | the engine's one list of what it writes on this computer outside the checkout, `lib/claude_vm/engine/controller_writes.py` | `BEGIN_GENERATED: controller-writes` |
 
-`tools/docs.py` does all three; `just docs` runs it, and so does a pre-commit hook whenever a commit
-touches one of the sources. To change what a generated section says, change its source - a role
-variable's `description:` in `argument_specs.yml`, the comment above a setting in `local.yml.example`
-or `vault.yml.example`, a default in `defaults.yml` or a role's `defaults/main.yml`, the comment above an internal
-value in a role's `vars/main.yml`, a task file, a recipe's
-`[doc()]` or `[arg(help=...)]` - and run `just docs`. A new role gets its page, with the markers and a title, the first time
-`just docs` runs; add it to the `nav` in `zensical.toml`. Text taken from a source is escaped outside
-code spans, so a placeholder such as `<name>` reads as text rather than vanishing as an HTML tag.
+`tools/docs.py` does all four; `just docs` runs it, and so does a pre-commit hook whenever a commit
+touches one of the sources. To change what a generated section says, change its source - a verb's or an option's
+words in `schema/words.py`, a setting's row in `fleet/registry.py` or a secret's in `fleet/secrets.py`, a row of
+`engine/controller_writes.py`, a role variable's `description:` in `argument_specs.yml`, the comment above an internal
+value in a role's `vars/main.yml`, a task file, a repository task's `[doc()]` or `[arg(help=...)]` - and run
+`just docs`. A new role gets its page, with the markers and a title, the first time `just docs` runs; add it to the
+`nav` in `zensical.toml`. Text taken from a source is escaped outside code spans, so a placeholder such as `<name>`
+reads as text rather than vanishing as an HTML tag.
 
-`tools/docs.py --from-table` reads three of the sections from the new engine's tables instead, the readers the
-cutover makes the default: the commands from the one table of verbs, followed by the repository's own tasks from the
-`justfile` (`install`, `lint`, `test`, `docs`, `vagrant` and `clean`); the settings from the settings table and the vault's named secrets; and what the project writes on the computer
-from the engine's own list, `lib/claude_vm/engine/controller_writes.py`. `tests/unit/test_docs_table.py` holds that
-the last keeps every row of today's list.
+The three readers of the package's tables, `commands_from_table`, `settings_from_table` and
+`controller_writes_from`, import it inside themselves, the one naming of it `tools/docs.py` may hold
+([§16.1](../architecture/engine/1-the-two-engines.md#161-the-rule-between-the-two-engines));
+`tests/unit/test_docs_table.py` holds each section to its table, and the list of what the engine writes to every row
+the 2.x list, `playbooks/vars/controller_writes.yml`, had. The role pages' wiring of a setting to a role variable is
+still read from the 2.x example files (`tools/docs.py`'s `set_through`), until 3.0.0.
 
-The example files are parsed strictly: in `local.yml.example` a setting is a commented `# name: value`
+The example files, which the role pages' wiring is read from until 3.0.0, are parsed strictly: in `local.yml.example` a setting is a commented `# name: value`
 line under a `# --- Section ---` banner, in `vault.yml.example` an uncommented one, and the generator
 stops on a name listed twice, a setting with no default anywhere, or an example whose type differs from
 its default's - each a comment line read as a setting.
@@ -127,11 +129,10 @@ Pages) for the deploy to run.
 - a page or `CLAUDE.md` names a repository path in backticks that is neither a file or folder of the checkout
   nor one git ignores on purpose, as a file moved or renamed leaves its old path behind;
 - a file in a folder that [the file map](../architecture/file-map.md) lists file by file is not named there;
-- a numbered architecture section is on two pages, a section of [§16](../architecture/engine.md) is not the one
-  heading of its page of `architecture/engine/`, `engine.md` holds a heading but its own, or its table's rows are
-  not the pages, in order;
+- a numbered architecture section is on two pages, a section of §16 is not the one heading of its page of
+  `architecture/engine/`, or [§7](../architecture/custom-code.md)'s table does not link the pages, in order;
 - a file of `docs/` is past pre-commit's `check-added-large-files` limit (500 KB), or the hook passes over one:
-  split the page, as [§16](../architecture/engine.md) is split into a page a section;
+  split the page, as §16 is split into a page a section;
 - the README's set-up commands, files table or Proxmox token commands differ from the copies in
   [Your first deploy](../getting-started/first-deploy.md) and [Proxmox access](../getting-started/proxmox-access.md).
 
@@ -144,11 +145,11 @@ Pages) for the deploy to run.
 - Never an address, a hostname or a token: examples use `alpha`, `192.0.2.0/24` and `you@example.com`.
 - Keep the architecture's section numbers: code comments cite them
   (`docs/architecture/roles.md §5.5`), and link a § that is on another page.
-- [§16](../architecture/engine.md), the new engine's design, is a page a section, as it grows with nearly every
-  change: `architecture/engine.md` holds its opening and a table of its sections, and each `16.x` is
-  `architecture/engine/<n>-<slug>.md` (`16.6` is `engine/6-ssh.md`), titled by its heading, the one heading it has.
-  A change to a section is written on its page. Code cites one as `docs/architecture/engine.md §16.6` or by its
-  page, and the new engine's code points at one with `# §16.6`: both are found through one map of every numbered
+- §16, the engine's design, is a page a section, as it grows with nearly every change: each `16.x` is
+  `architecture/engine/<n>-<slug>.md` (`16.6` is `engine/6-ssh.md`), titled by its heading, the one heading it has, and
+  [§7](../architecture/custom-code.md)'s table links each, in order, from its subpackage's row.
+  A change to a section is written on its page. Code cites one as `docs/architecture/engine/6-ssh.md §16.6` or by its
+  page, and the engine's code points at one with `# §16.6`: both are found through one map of every numbered
   section to its page, `sections` in `tools/comments`, which the wiki's tests read too.
 - Leave a blank line before a list, indent a nested list by four spaces, and never start a wrapped line
   with a dash and a space: the site's Markdown needs the first two, and GitHub reads the third as a

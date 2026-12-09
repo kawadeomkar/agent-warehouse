@@ -1,5 +1,5 @@
 """`aw code`'s session handoff: lib/claude_vm/engine/handoff.py, and the helper's verbs that run today's modules of
-playbooks/library (card G18; docs/architecture/engine.md §16.4, §16.10).
+playbooks/library (card G18; docs/architecture/engine/4-engine.md §16.4, §16.10).
 
 test_session_handoff.py's cases of the handoff, carried through `code.window` in this process against the fake, the VM
 reached at F30's stand-in machine: this computer's Claude Code directory and checkouts, and the VM's home, each in the

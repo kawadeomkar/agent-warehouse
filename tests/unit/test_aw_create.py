@@ -1,5 +1,5 @@
 """A VM made by the new engine: lib/claude_vm/engine/create.py, and deploy's handler, lib/claude_vm/engine/deploy.py
-(card G3; docs/architecture/engine.md §16.4).
+(card G3; docs/architecture/engine/4-engine.md §16.4).
 
 Without the fake: the one decision, need_configuration, by its cases and reading no ownership; the settings call's keys,
 today's "Apply hardware and cloud-init settings" (roles/proxmox_vm/tasks/present.yml) read from the role, with ciupgrade

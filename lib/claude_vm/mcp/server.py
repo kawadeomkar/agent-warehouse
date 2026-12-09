@@ -11,7 +11,7 @@ at their defaults. One that only reads runs within the call; one that changes so
 
 A read's command line, its environment, its name in a sentence, the vault's refusal and each tool's schema are the
 backend's, which every Server is given: the program's (cli/mcp_serve.py), which tools/mcp starts, or today's Recipes,
-which build gives (docs/architecture/engine.md §16.3); nothing here imports the program's.
+which build gives (docs/architecture/engine/3-cli.md §16.3); nothing here imports the program's.
 """
 
 # No `from __future__ import annotations` here: the SDK reads each tool's annotations, and a Resolve(...) names a

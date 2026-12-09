@@ -1,5 +1,5 @@
 """The live view of a run, drawn from its events in the run itself (lib/claude_vm/runs/live.py;
-docs/architecture/engine.md §16.8).
+docs/architecture/engine/8-runs.md §16.8).
 
 At a pseudo-terminal of the test's own (harness._at_a_pseudo_terminal), each run here is a child process made by
 runs.run as a verb makes one, whose body makes the live view and emits one of tests/unit/test_aw_run_view.py's canned

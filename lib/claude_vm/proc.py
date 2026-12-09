@@ -386,7 +386,7 @@ def end_under(
     marked: tuple[str, str] | None = None,
 ) -> list[int]:
     """Signal every process under pid and their groups, and never pid itself, its group or this process's: the new
-    engine's run ending what it started (docs/architecture/engine.md §16.8), where end would signal the run itself.
+    engine's run ending what it started (§16.8), where end would signal the run itself.
 
     remembered, a snapshot from before part of the tree ended: each pid in it is signalled, with what is under it,
     only while a process of that start is still at it, and never pid. A process under pid in pid's own group is

@@ -1,5 +1,5 @@
 """Questions at the terminal (lib/claude_vm/runs/ask.py, runs/live.py's aside, tui/choose.py's asked;
-docs/architecture/engine.md §16.8).
+docs/architecture/engine/8-runs.md §16.8).
 
 At a pseudo-terminal of the test's own (harness._at_a_pseudo_terminal), each run here is a child process made by
 runs.run as a verb makes one, whose body draws deploy's live view at a sign-in and asks its questions through runs.ask,

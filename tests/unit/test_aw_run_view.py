@@ -1,4 +1,4 @@
-"""A run of the new engine drawn as today's runs are (lib/claude_vm/runs/view.py; docs/architecture/engine.md §16.8).
+"""A run of the new engine drawn as today's runs are (lib/claude_vm/runs/view.py; §16.8).
 
 Canned runs, as lists of the events a run emits - a deploy of one machine, of three, one failing in configure (alone
 and in a fleet), one waiting for a sign-in, one a person stopped, and a run of one stage - each timed as the matching

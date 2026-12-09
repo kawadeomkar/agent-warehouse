@@ -1,4 +1,4 @@
-"""A play's variables file (lib/claude_vm/guest/variables.py; docs/architecture/engine.md §16.10).
+"""A play's variables file (lib/claude_vm/guest/variables.py; docs/architecture/engine/10-guest.md §16.10).
 
 Every string of the file is written as {"__ansible_unsafe": s}, so that ansible-core, which loads an extra-variables
 file as a trusted source, never reads one as a template. What holds it is Ansible itself, since the decoder that reads

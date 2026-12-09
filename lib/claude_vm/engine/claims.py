@@ -1,4 +1,4 @@
-"""A run's line on a machine, its record's job (card G22; docs/architecture/engine.md §16.4): `this(job)` the line of
+"""A run's line on a machine, its record's job (card G22; §16.4): `this(job)` the line of
 this run, `take` it written where a deploy begins to change a VM, by machine_claims' rule, and `give_back` it cleared
 at that VM's end; `stand_back` the same rule for a run that writes no line (destroy, code); `again` the run's own line
 with --take-over, `rerun` it without, the line a failure says to run again, with `given_again` the sentence naming the

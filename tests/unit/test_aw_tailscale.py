@@ -1,5 +1,5 @@
 """Tailscale's join, layer 2's step vpn-join (lib/claude_vm/guest/layer2/tailscale.py), and its package, layer 1's
-part tailscale (roles/tailscale/tasks/system.yml; docs/architecture/engine.md §16.10).
+part tailscale (roles/tailscale/tasks/system.yml; docs/architecture/engine/10-guest.md §16.10).
 
 Every machine is F30's stand-in (tests/unit/aw_machine.py), reached through B3's runner and the stand-in ssh, as root by
 its sudo, its tailscale tests/molecule/fake_tailscale.sh, the node's state files in the machine's home; the keys

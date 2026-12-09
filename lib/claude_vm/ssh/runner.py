@@ -1,5 +1,5 @@
 """The SSH runner: one bounded command on a machine, or one held for a sign-in, over OpenSSH's own ssh as a child
-(docs/architecture/engine.md §16.6).
+(docs/architecture/engine/6-ssh.md §16.6).
 
 A machine is a `Target`, a frozen record of everything its connection is made from: the machine's identity, the one
 IPv4 address it is reached at, the account and the port, the known-hosts file its key is checked against, the one

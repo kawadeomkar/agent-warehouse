@@ -17,7 +17,7 @@ terminal's settings are restored whatever happens. Once chosen, the menu is eras
 line (collapsed).
 
 The same menu, its keys read by a caller's coroutine (asked): the new engine's questions, which read on the run's
-event loop, never in a thread (docs/architecture/engine.md §16.8). Its keys come as a read gives them, several at once
+event loop, never in a thread (§16.8). Its keys come as a read gives them, several at once
 or a sequence in parts, and are split as ask reads them one at a time (split); the drawing (Shown) and the terminal's
 settings (raw) are ask's own, each change of the settings is TCSAFLUSH's, which discards what was typed and not read,
 and a change a signal interrupts is made again (live_region's set_terminal). The question's words above the menu are

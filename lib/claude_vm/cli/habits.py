@@ -1,5 +1,5 @@
 """Today's habits of the command line, which are no rule between options: ordinary code after the parse and the one
-check, before anything is imported or sent (docs/architecture/engine.md §16.3).
+check, before anything is imported or sent (docs/architecture/engine/3-cli.md §16.3).
 
 - A VM's name with `_`, which Proxmox refuses in a name, is taken with `-` in its place, and said in today's words
   (the justfile's hyphenate_names); and `alpha,beta` is two names, as two words are, an empty one dropped. Each name

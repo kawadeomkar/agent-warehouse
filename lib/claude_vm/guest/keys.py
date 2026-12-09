@@ -1,5 +1,5 @@
 r"""A person's SSH keys on a machine's account: added by layer 1 alone, and one taken off by its fingerprint
-(docs/architecture/engine.md §16.10).
+(docs/architecture/engine/10-guest.md §16.10).
 
 Adding is the system play's: `common`'s keys tasks (roles/common/tasks/keys.yml) put each key of `vm_ssh_public_keys`
 on the account and leave every other line there, so a key that is on a machine and not in the list stays (the list

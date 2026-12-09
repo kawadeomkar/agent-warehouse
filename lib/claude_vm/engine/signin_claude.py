@@ -1,4 +1,4 @@
-"""Claude, the sign-in queue's first provider (card G12; docs/architecture/engine.md §16.4): its state read as Remote
+"""Claude, the sign-in queue's first provider (card G12; §16.4): its state read as Remote
 Control's step reads it (guest/layer2/remote_control.py's auth and in_the_way), a sign-in wanted where Claude Code is
 there, signed out and given no API key, attended through guest/signin/claude.py (cards F16 and F17), and Remote
 Control started after the last prompt, at once, on each machine signed in."""

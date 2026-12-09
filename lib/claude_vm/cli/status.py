@@ -1,4 +1,4 @@
-"""aw status's entry (docs/architecture/engine.md §16.3): today's status engine, lib/claude_vm/status/engine.py, run in
+"""aw status's entry (§16.3): today's status engine, lib/claude_vm/status/engine.py, run in
 this process with the settings cli/status_inputs.py works out; and with more than one host, and none nor a VM named, a
 child of the program for each, drawn as one report (lib/claude_vm/status/hosts.py).
 """

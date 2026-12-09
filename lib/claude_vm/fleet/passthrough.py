@@ -1,6 +1,6 @@
 """The role options passed through: every typed option of the roles that no row of the settings table names, held to
 its role's own meta/argument_specs.yml and handed to the role variable of the same name unchanged
-(docs/architecture/engine.md §16.9).
+(docs/architecture/engine/9-fleet.md §16.9).
 
 A person may set such an option under the role's own name, as today's settings verb lets them: in the fleet's
 settings.yml at its top level, one value for the whole fleet (home fleet, scope global), or for one run with --set.

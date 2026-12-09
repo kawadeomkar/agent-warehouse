@@ -4,7 +4,7 @@ Each verb of `aw` is a workflow, run in the command's own process on the person'
 `login`, `init` and `mcp` are a module each in `lib/claude_vm/engine/`; `vault`, `settings` and `host` are
 `lib/claude_vm/fleet/`'s; `logs` and `cancel` are `lib/claude_vm/runs/`'s; `status` is `lib/claude_vm/cli/status.py`'s,
 over `lib/claude_vm/status/`; and `install` and `help` are `lib/claude_vm/cli/`'s. This page says what each does, step
-by step, and who acts at each step; the mechanisms behind a step are [§16](engine.md)'s, a page a subpackage, and each
+by step, and who acts at each step; the mechanisms behind a step are §16's, a page a subpackage ([§7](custom-code.md) lists them), and each
 section here names the one that holds its detail. What every run shares, its record, its locks, its log and its end, is
 §4.16.
 
@@ -289,7 +289,7 @@ block another host of the fleet wrote. `aw destroy` takes out the deleted VM's b
 ## 4.9 `aw code`: one VM's window, with the sessions and the repository
 
 `aw code alpha` opens one VM in the editor over its alias (`lib/claude_vm/engine/code.py`): VS Code with its Remote -
-SSH extension, or Zed, as `claude_editors` says. It changes nothing on Proxmox and reads the fleet without changing
+SSH extension, or Zed, as the setting `editor` says. It changes nothing on Proxmox and reads the fleet without changing
 it (§4.3). In this order, every read and refusal before the first write:
 
 1. **Refusals**, each in one sentence, exit 1, nothing written: an editor `code` cannot open; the managed SSH file off;
@@ -766,10 +766,10 @@ are `tasks/vms_requested.yml`, which the alias refresh opens with too ([§4.8](#
    skipped; a refused token, a 401 or 403, is **fatal**, because it applies to every VM and swallowing
    it means configuring zero hosts and exiting 0, which looks like success. The role's agent wait reads
    the same refusal from its module's error with the `proxmox_access_denied` filter
-   ([§7.1](custom-code.md#71-filter_pluginsproxmoxpy)).
+   ([§7.1](custom-code.md#71-libclaude_vmproxmoxpy-and-checkspy--what-proxmox-answers-and-what-a-vm-or-a-person-supplies)).
 6. `add_host` each VM, with the list of repositories its notes hold (`claude_vm_repos`, [§4.2](#playbooksprovisionyml--three-plays)), to which
    `guest_addresses` gives an address, read on the NIC `proxmox_nic` names
-   ([§7.1](custom-code.md#71-filter_pluginsproxmoxpy)), with
+   ([§7.1](custom-code.md#71-libclaude_vmproxmoxpy-and-checkspy--what-proxmox-answers-and-what-a-vm-or-a-person-supplies)), with
    `ansible_python_interpreter` set to `claude_vm_python` ([§5.3](roles.md#53-common--os-baseline)), as
    provisioning's play 3 does. Without the MAC of that NIC
    the VM is skipped rather than guessed at — an address picked without one could be a bridge the
@@ -818,7 +818,7 @@ recoverable errors").
 
 The third play records in Proxmox, as a tag the VM cannot change, each VM whose Tailscale has had a login, so
 that the vault's auth key is never sent to it again ([§5.8](roles.md#58-tailscale--join-the-vm-to-a-tailnet)):
-Tailscale's plan of its members (`tasks/vpn_members.yml`, [§7.11](custom-code.md#711-the-choices-the-editor-the-vpn-and-later-the-hosts-os)),
+Tailscale's plan of its members (`tasks/vpn_members.yml`, [§7.11](custom-code.md#711-the-choices-the-editor-and-the-vpn)),
 applied by `tasks/vpn_apply.yml` through `tasks/vm_marks.yml`, which `tailscale_login.yml` runs too, after its
 sign-ins. It reads each VM's tags and writes them back with the record, VM by VM, so one Proxmox cannot answer for is said, and kept for NEXT
 STEPS, while the others are still recorded.
@@ -827,7 +827,7 @@ The fourth play keeps an SSH alias per VM on the controller ([§4.8](#playbookss
 VS Code's host picker, Zed's `ssh://` URL - follow the address DHCP gave it. It reads a fact the second
 play set *last*: `claude_vm_workspace`, `vm_projects_dir` or `~/projects` of `vm_user` as `getent`
 resolves it on the VM, without a trailing `/`, as just code and just status name it (the `projects_dir`
-filter, [§7.6](custom-code.md#76-filter_pluginssessionspy-and-playbookslibrary--the-session-handoff)).
+filter, [§7.6](custom-code.md#76-libclaude_vmsessionspy-and-claude_configpy-and-the-session-modules--the-session-handoff)).
 A host that failed a role never reaches that `post_task`, so it never gets an alias; and the workspace is
 the VM user's real home rather than a guess, because Ansible's own `user_dir` fact is the *connecting*
 user's home, which is root's under Molecule. Both the lookup and the play are tagged `always`, like discovery, so a
@@ -1008,7 +1008,7 @@ in its own folder, `.cache/status/` (`STATUS_DIR`, git-ignored and refused by
 and each VM its SSH login and its sudo, as for every run. It is the one recipe that runs no `ansible-playbook`:
 Ansible spends 0.3 to 0.6 s of a run on every task of every host, whatever the task does, and a report of a few
 dozen reads spent seven of its twenty seconds on the first reply. The engine, `lib/claude_vm/status/engine.py`, reads
-the same things directly ([§7.7](custom-code.md#77-libclaude_vmstatus-and-toolsstatus--just-status)): VM rows on the
+the same things directly ([§7.7](custom-code.md#77-libclaude_vmstatus--aw-statuss-model-and-its-run)): VM rows on the
 screen in a quarter of a second and a finished report in about two, against five and twenty-one over a tunnel
 ([§15.7](decisions.md#157-just-status-runs-no-playbook) has the measurements and what else was tried).
 
@@ -1061,7 +1061,7 @@ to run on by itself once the run has ended.
    than `forks` (20 in `ansible.cfg`), as Ansible would reach them.
 5. Each piece is drawn as it lands; `status_report` ranks what was found and works out the exit code.
 
-**More than one host** ([§7.14](custom-code.md#714-libclaude_vmhosts-and-toolshost--the-checkouts-hosts)). Without
+**More than one host** ([§7.14](custom-code.md#714-libclaude_vmhosts--the-kinds-of-host-and-which-host-a-run-is-against)). Without
 `--host` or a VM named, `just status` reads every host of the checkout's at once
 (`lib/claude_vm/status/hosts.py`): the engine is not safe to run twice in one process - `reach` ends every probe at
 one host's refusal, and Ansible's `GlobalCLIArgs` is one per process - so each host is read by a child of
@@ -1093,7 +1093,7 @@ are read as they are, each reached as the inventory says (ssh with its own port 
 
 **One VM's reads.** Its own GETs, `status/current`, a day of `rrddata`, `pending` and from a running VM's agent
 `get-osinfo` and `get-fsinfo`; its config, uncut, compared with what `just deploy` would send (`proxmox_vm_drift`,
-[§7.1](custom-code.md#71-filter_pluginsproxmoxpy)), which needs no connection. Over SSH, one run of the probe
+[§7.1](custom-code.md#71-libclaude_vmproxmoxpy-and-checkspy--what-proxmox-answers-and-what-a-vm-or-a-person-supplies)), which needs no connection. Over SSH, one run of the probe
 (`playbooks/module_utils/status_probe.py`, sent on stdin and run by the system's Python): as root, for Tailscale's
 state and markers, and in a child that has become the VM user for the system (the OS, the kernels, a reboot waiting,
 the load, apt's simulation, the user's claude processes and each editor's windows), Claude Code's state, gh's login
@@ -1132,7 +1132,7 @@ VM with its identity - is "not read", with `ssh-keygen -R <identity> -f <the pro
 known. Its address changing changes nothing: the key is filed by identity.
 
 **What a VM supplies is not trusted.** `status_clean` makes every string of what a VM sent one line of plain text
-(`one_line`, [§7.4](custom-code.md#74-filter_pluginsdesktoppy-and-filter_pluginstextpy)) before anything keeps it: a
+(`one_line`, [§7.4](custom-code.md#74-libclaude_vmtextpy-and-desktoppy--what-a-machine-printed-made-plain-and-the-page-opener)) before anything keeps it: a
 newline, a carriage return, an escape sequence, a bidi control or a zero-width character never starts a line of its
 own, and every value is capped. The text report and `--json` are both built from that cleaned model. What a VM sends
 is also held to a size and a time, and read with care for its shape: its root chooses every byte. A number JSON can
@@ -1157,7 +1157,7 @@ that failed or was interrupted exits 3.
 spinner wherever a value is still being read, redrawn as each piece lands; when the run ends the live region is
 erased and the finished report printed once. Piped, in the log, under `--json` or at a terminal that cannot take
 it, only the finished report appears, or nothing. It is drawn in the region every live output shares
-([§7.8](custom-code.md#78-libclaude_vmtuilive_regionpy-and-screenpy--every-live-output)), as `just deploy`'s run is:
+([§7.8](custom-code.md#78-libclaude_vmtui--every-live-output)), as `just deploy`'s run is:
 nothing wraps, a resize pushes the screen into the scrollback and starts afresh, the cursor is never hidden. The
 tab's title says `status · reading 3 VMs` while VMs are read, and `status · done` at the end. Everything but apt's
 simulation lands first, so only the UPDATES cell keeps its spinner while apt works.
@@ -1409,7 +1409,7 @@ named run wrote is left as it was, and the message names the run that refreshes 
 ([§4.3](#playbooksdiscoveryml) steps 1 to 5, `tasks/vms_requested.yml`), `present` for every tagged VM with an address but one named after
 a host of the inventory, which is left out and said as discovery says it, keeping a workspace an
 earlier configure recorded, then pruning through `ssh_config_prune`
-([§7.1](custom-code.md#71-filter_pluginsproxmoxpy)). Pruning removes blocks, never VMs, and only a block
+([§7.1](custom-code.md#71-libclaude_vmproxmoxpy-and-checkspy--what-proxmox-answers-and-what-a-vm-or-a-person-supplies)). Pruning removes blocks, never VMs, and only a block
 of this host's whose name no VM in its cluster carries any more - or one no alias may have, a name ssh reads as an address
 or one the inventory reaches a host by, which an earlier version wrote and which would otherwise take this
 machine's connections to that host for good. A name an untagged VM carries is left alone and reported, as
@@ -1480,7 +1480,7 @@ sessions copied to the VM on the way (**The session handoff**, below). In order:
    Then the session handoff's writes (`tasks/session_write.yml`), the first on the VM, and the session notes
    (below).
 8. Open the window - the editor's plan (`code_plan`, its family's in `lib/claude_vm/editors/`,
-   [§7.10](custom-code.md#710-libclaude_vm--the-controllers-python-as-one-package)), refused before any write where
+   [§7.10](custom-code.md#710-libclaude_vm--the-package-its-rules-and-the-modules-at-its-top)), refused before any write where
    it refuses, applied by `tasks/editor_open.yml`; every name an editor's check
    registers starts with `code_<editor>_`, since a skipped task still overwrites its register. The editors are one
    list, `claude_editors` in the
@@ -1797,7 +1797,7 @@ Claude Code's own Agent SDK documents. The rules:
   never reads as a change - or, while what a file was made from is what the manifest's `made_from` record holds, as
   for the copy itself, not read at all, nor a subagent's transcript edited again.
 - **Auto memory beside them** (`tasks/claude_config_read.yml`, `tasks/claude_config_write.yml`,
-  [§7.6](custom-code.md#76-filter_pluginssessionspy-and-playbookslibrary--the-session-handoff)). The
+  [§7.6](custom-code.md#76-libclaude_vmsessionspy-and-claude_configpy-and-the-session-modules--the-session-handoff)). The
   memory folder here of each repository the VM has a checkout of goes into that checkout's memory folder there - the
   one the copies' recorded prompt is pointed at - whether or not the sessions go (`claude_memory_sync`), by the same
   rule under a manifest of its own in `<workspaces>/claude-config/`, through a second rsync, from this machine's
@@ -1929,7 +1929,7 @@ syntax check and ansible-lint would take it for a playbook. What it shares with 
 `init_ask`, `init_given`, the files, the placeholders the examples ship with, what it reads of `local.yml`
 and the vault, and the validate of a YAML write - is in `playbooks/vars/init.yml`, which both load.
 
-`just init --host <name>` sets up another host of the checkout's ([§7.14](custom-code.md#714-libclaude_vmhosts-and-toolshost--the-checkouts-hosts)):
+`just init --host <name>` sets up another host of the checkout's ([§7.14](custom-code.md#714-libclaude_vmhosts--the-kinds-of-host-and-which-host-a-run-is-against)):
 `tools/check host init` makes `hosts/<name>/` from `tools/templates/host/` where a file is missing - never without
 `--address` or a terminal to ask one at, nor in a checkout of one host, where a bare word was 2.4's address - and
 hands both playbooks `init_host` (the host's name, the vault's name for its token, what it sets for itself, its
@@ -1961,7 +1961,7 @@ the value for the next run. Each is asked by `playbooks/action_plugins/ask.py`, 
 or no or a choice carried along (`init_ask_menu`): at a terminal that can draw, the live engine asks such a
 question as a menu picked with the arrow keys, Enter choosing and Esc deciding later, and says the answer on one
 line; anywhere else, and for every hidden question, it is typed as before, the menu's answers being what the typed
-ones are ([§7.8](custom-code.md#78-libclaude_vmtuilive_regionpy-and-screenpy--every-live-output)). The address in
+ones are ([§7.8](custom-code.md#78-libclaude_vmtui--every-live-output)). The address in
 effect is the first `proxmox` host's `ansible_host`, else its name, as `defaults.yml` reads it. The VPN's question
 is which to use, `none` or `tailscale`, while `local.yml` sets neither `vpn` nor `tailscale_enabled` (`choice`,
 `none` first; `--tailscale on` or `off` answers it, as `tailscale` or `none`). Its text says first that a VPN of

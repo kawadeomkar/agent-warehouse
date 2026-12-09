@@ -1,4 +1,4 @@
-"""The one way a run starts a child (lib/claude_vm/runs/children.py; docs/architecture/engine.md §16.8).
+"""The one way a run starts a child (lib/claude_vm/runs/children.py; docs/architecture/engine/8-runs.md §16.8).
 
 Each child here is a real process, a probe that reports what it was given: its environment's marker, its process group
 and session, the signals it ignores or blocks (as Python reads them, and on Linux as the kernel shows a program that is

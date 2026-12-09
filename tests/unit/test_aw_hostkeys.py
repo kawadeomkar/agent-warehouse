@@ -1,4 +1,4 @@
-"""Host keys by identity (lib/claude_vm/ssh/hostkeys.py; docs/architecture/engine.md §16.6).
+"""Host keys by identity (lib/claude_vm/ssh/hostkeys.py; docs/architecture/engine/6-ssh.md §16.6).
 
 Keys are made two ways: blobs written here for every type OpenSSH files, the security keys' among them, which no
 ssh-keygen makes without a device; and real keys of the types ssh-keygen makes, by this machine's own ssh-keygen run by

@@ -1,4 +1,4 @@
-"""What a run tells a person about a machine, and what it leaves to do (card G6; docs/architecture/engine.md §16.4).
+"""What a run tells a person about a machine, and what it leaves to do (card G6; §16.4).
 
 `say(run, machine, matter, text, line)` is the one way a workflow or a layer-2 step says something: it emits the
 `report` (text, printed above the live region and kept for the summary), and straight after it the `next` record of

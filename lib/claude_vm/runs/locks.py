@@ -1,5 +1,5 @@
 """The kernel's file locks a run holds: the fleet's, each machine's by its host and its name, and the short sections it
-waits for (docs/architecture/engine.md §16.8).
+waits for (docs/architecture/engine/8-runs.md §16.8).
 
 Every lock is `fcntl.flock` on a file of the state folder's `locks/` (fleet/paths.py's `locks_dir`), opened here alone
 at mode 0600, never through a link, and kept open for as long as it is held. As Python opens every descriptor, no child

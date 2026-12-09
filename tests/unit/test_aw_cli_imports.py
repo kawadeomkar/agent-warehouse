@@ -1,4 +1,4 @@
-"""The quick commands import nothing heavy (docs/architecture/engine.md §16.3).
+"""The quick commands import nothing heavy (docs/architecture/engine/3-cli.md §16.3).
 
 A quick command answers at once: help, a refusal, and the reads, logs, cancel, host, settings and status. QUICK names
 each command line, what it may import beyond the standard library and claude_vm - nothing, a YAML reader, or a YAML

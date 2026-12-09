@@ -1,5 +1,5 @@
 """Layer 1 is held to state modules: every task the system play reaches (playbooks/system.yml; docs/architecture/
-engine.md §16.10), and an image's generalise play (playbooks/generalize.yml), is a module of ansible.builtin that
+§16.10), and an image's generalise play (playbooks/generalize.yml), is a module of ansible.builtin that
 converges a state, or one of the commands below with its reason.
 
 The walk is this file's own, and reads what Ansible reads: the play's pre_tasks, tasks, post_tasks and handlers, a
