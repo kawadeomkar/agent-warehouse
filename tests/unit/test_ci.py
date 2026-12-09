@@ -890,9 +890,6 @@ def test_a_tag_that_is_no_release_is_refused_before_anything_is_published(tmp_pa
 
 # ----------------------------------------------------------------------------- what a version promises about ---
 
-# The justfile's settings that are no part of the interface: where a run keeps its working files.
-UNPROMISED_SETTINGS = {"LIVE_DIR"}
-
 
 def _promised(pattern: str) -> set[str]:
     """The names in backticks of the part of CONTRIBUTING.md's Releasing section that pattern's group holds."""
@@ -915,10 +912,13 @@ def _recipes(group: str) -> set[str]:
 
 
 def test_the_interface_a_version_promises_is_aw_s():
-    """CONTRIBUTING.md names what a version number promises about - aw's verbs, the roles --tags takes, what is read
-    from the environment - and what it does not, the justfile's tasks. A verb added to aw's table, a recipe to the
-    justfile, a role to the ones --tags takes or a setting the justfile reads from the environment would otherwise
-    fall outside the promise, or inside it, without a word."""
+    """CONTRIBUTING.md names what a version number promises about - aw's verbs, the roles --tags takes, what aw reads
+    from the environment, the verbs that print JSON - and what it does not, the justfile's tasks. A verb, a role, a
+    variable or a --json added to aw, or a recipe to the justfile, would otherwise fall outside the promise, or inside
+    it, without a word; the launcher reads PYTHON and UV."""
+    from claude_vm.cli import before
+    from claude_vm.engine import init
+    from claude_vm.fleet import paths, vaultkey
     from claude_vm.schema.rules import CONFIGURE_ROLES
     from claude_vm.schema.words import VERBS
 
@@ -927,9 +927,12 @@ def test_the_interface_a_version_promises_is_aw_s():
         "develop"
     )
     assert _promised(r"the role names `aw deploy --tags` takes: (.*?);") == set(CONFIGURE_ROLES)
-    environment = _promised(r"what is read from the environment: (.*?);")
-    justfile = set(re.findall(r"^([A-Z_]+) := env\('\1'", (REPO / "justfile").read_text(), re.M))
-    assert justfile - UNPROMISED_SETTINGS < environment
+    own = {paths.VARIABLE, vaultkey.VARIABLE, init.SECRET_VARIABLE, *before.ENVIRONMENT, "PYTHON", "UV"}
+    assert _promised(r"what is read from the environment: (.*?);") == own
+    text = (REPO / "CONTRIBUTING.md").read_text()
+    printed = re.search(r"^- the JSON (.*?) print,", text[text.index("## Releasing") :], re.M | re.S).group(1)
+    json = {verb.name for verb in VERBS.values() if any(each.long == "json" for each in verb.options)}
+    assert set(re.findall(r"`aw (\w+) --json`", printed)) == json
 
 
 def test_no_checkout_leaves_the_workflow_s_token_in_git_s_config():

@@ -1,7 +1,8 @@
 # Settings
 
 Everything you can set is a row of one typed table, `lib/claude_vm/fleet/registry.py`, and each row's value is kept in
-one file, its home ([§6.1](../architecture/variables.md#61-the-settings-one-table-three-homes)):
+one file, its home, but for the few given for one run alone with `--set`
+([§6.1](../architecture/variables.md#61-the-settings-one-table-three-homes)):
 
 | Kept in | File | Holds |
 |---|---|---|

@@ -15,8 +15,8 @@ the [security model](docs/architecture/security-model.md):
 
 - **The engine**, `lib/claude_vm/`, which holds each Proxmox host's API token and opens the vault at each run, and
   the helper it sends to each VM on standard input at each run (`lib/claude_vm/guest/helper/`), with the modules of
-  `playbooks/library/` it carries - among them `claude_sessions_fetch`, whose tar stream from a VM `aw destroy`
-  unpacks here; and the agents' server, `tools/mcp`, which `aw mcp` registers with Claude Code.
+  `playbooks/library/` it carries; what `aw destroy` saves, the VM's tar stream unpacked here by
+  `lib/claude_vm/guest/export.py`; and the agents' server, `tools/mcp`, which `aw mcp` registers with Claude Code.
 - **Supply chain**: the vendored signing keys - apt's in `roles/dev_tools/files/` and `roles/tailscale/files/`,
   Anthropic's release key in `roles/claude_code/files/` and Ubuntu's cloud image key in
   `roles/proxmox_template/files/` - the verifier that checks the last two's signatures on this computer
@@ -83,9 +83,9 @@ them are not treated as vulnerabilities:
   of a service of its own ([One account, one token](docs/architecture/security-model.md#one-account-one-token)):
 
     - **A lock binds one computer.** Two runs on one computer are kept apart by the kernel's file locks, one for each
-      VM. A second computer of the fleet's is refused nothing: a run writes its line in each VM's record while it
-      changes it, `aw status` shows it on any computer, and Proxmox's own digest and task locks hold two writes to one
-      VM apart.
+      VM. A second computer of the fleet's is refused nothing, unless `machine_claims: refuse` has a run stand back
+      where another computer's run is recorded: a run writes its line in each VM's record while it changes it,
+      `aw status` shows it on any computer, and Proxmox's own digest and task locks hold two writes to one VM apart.
     - **A second computer is a copy.** The fleet is a folder, `fleet/`, copied to a second computer with, apart from
       it, the key; two copies are two sets of settings and secrets that can drift, and a computer is revoked only by a
       new token and its keys taken off the VMs.

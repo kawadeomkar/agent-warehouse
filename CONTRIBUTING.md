@@ -182,10 +182,11 @@ project's interface, and only that:
 
 - the verbs of `aw` - `init`, `install`, `vault`, `deploy`, `code`, `login`, `status`, `settings`, `destroy`, `host`,
   `logs`, `cancel`, `mcp` and `help` - with their words and their options, `--set`, `-v` and `--detach` among them,
-  and the exit statuses they document;
+  the option given before the verb, `--attended`, and the exit statuses they document;
 - the fleet's files and their shapes: `client.yml`, this computer's own; the fleet's folder, `fleet/`, with its
-  `settings.yml`, `machines.yml`, `fleet.json` and `vault.age`, and each host's folder, `fleet/hosts/<name>/`, with
-  its `host.yml`, `settings.yml` and the API's certificate anchor; where each lives, `.aw/` in a checkout, or the
+  `settings.yml`, `fleet.json` and `vault.age`, and each host's folder, `fleet/hosts/<name>/`, with its `host.yml`,
+  `settings.yml` and the API's certificate anchor; the vault's key file, `vault-key`, beside them, or in the installed
+  program's data folder; where each lives, `.aw/` in a checkout, or the
   installed program's folders ([§16.9](docs/architecture/engine/9-fleet.md)); and what the fleet keeps on each
   Proxmox host, the pool's mark and the record in each VM's notes;
 - the settings of the table of settings (`aw settings --all`, [Settings](docs/reference/settings.md)), each with its
