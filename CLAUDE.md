@@ -554,171 +554,109 @@ if apt fails to resolve a mirror, that is the machine, not the change.
 
 ## Things that have bitten this repo
 
-- **ansible-core 2.22**: a non-boolean conditional is a fatal error, not a warning.
-- **ansible-core 2.22 masks every secret it registered, as a substring, in all it prints**: each value of an
-  encrypted `vault.yml` and each value a module's `no_log` argument received prints as `$REDACTED$`, inside other
-  words too, the JSON report a test reads included. So the vault holds secrets alone (the GitHub username and an
-  OAuth client's ID are `local.yml`'s), and a token search also fails on the placeholder: `harness._leaked`. Read
-  [Secrets](docs/architecture/security-model.md#secrets) first.
-  `test_github_auth.py::test_the_github_username_prints_beside_a_whole_file_vault` and
-  `::test_a_no_log_taken_off_a_task_that_prints_a_token_is_caught_though_ansible_masks_it` hold both;
-  `test_status_settings.py` holds that `vault.yml.example` feeds no role variable that is not `no_log`.
-- **`$` lets a trailing newline through.** A pattern that holds a value to a shape ends with `\Z` (or is used with
-  `fullmatch`): `'^[a-z]+$'` takes `"web\n"` under Ansible's `match`, `search` and `regex` tests and Python's
-  `re.match` and `re.search`, and a VM supplies some of these values - `--session`'s folder, Tailscale's page, what
-  gh printed. Only a pattern read line by line (`re.M`, `multiline=True`, `(?m)`, lineinfile's `regexp`) ends with
-  `$`. `tests/unit/test_anchors.py` scans every pattern written in a test, in Python, or in a `*_pattern` variable,
-  a `$` last in a closing group included; CONTRIBUTING.md has the rule.
-- **A conditional decodes a string literal's escapes; `{{ }}` does not.** Read
-  [§11.1](docs/architecture/testing.md#111-unit--just-test-unit) first. Ansible evaluates `when`, `changed_when`,
-  `failed_when`, `until` and `assert`'s `that` as Jinja does, which decodes a literal as Python's `unicode-escape`:
-  there, in a `{% %}` block and in a template file, a backslash written once is Python's escape, and a known one
-  becomes another character with no warning (`'\1'` is U+0001, `'\b'` a backspace), so a backslash meant as one is
-  written twice (`'^[a-z]+\\Z'`; four times in a double-quoted YAML scalar). Inside `{{ }}` of a value Ansible's own
-  lexer escapes the backslashes first, and a literal reads as written. `tests/unit/test_anchors.py` fails a single
-  backslash that is not `\n`, `\t` or a quote's where Ansible's own templar decodes one; CONTRIBUTING.md has the rule.
-- **An Ansible tool's stdout is more than its output once verbosity or debugging is on.** With
-  `ANSIBLE_VERBOSITY` or `ANSIBLE_DEBUG` exported (or set in `ansible.cfg`), `ansible-vault decrypt --output -`
-  prints `Using ... as config file` and more after the vault's text, which `just init` read as the vault's:
-  an encrypted vault was "not a YAML mapping", and every read-back differed. Each `ansible-vault` init runs
-  has `environment: "{{ init_ansible_vault_env }}"` (both 0); `test_init_settings.py` runs it verbose and
-  debugging, and holds every call to it.
-- **A gathered fact is `ansible_facts['architecture']`, never `ansible_architecture`.** ansible-core 2.24
-  stops injecting facts as top-level variables, and `ansible.cfg`, Molecule's shared config and every
-  `ansible.cfg` a unit test writes (`harness.ansible_config`) already set `inject_facts_as_vars = false`, so
-  the top-level name is undefined here. The first `just deploy` of a new VM printed a deprecation per read
-  until they moved; `tests/unit/test_gathered_facts.py` scans for one and holds all three settings.
-- **Every checkout on a machine shared `~/.ansible/collections`.** `make deps` in a worktree that still
-  pinned ansible.posix 2.1.0 put it back under every other checkout, whose runs went on without a word. Each
-  checkout now has its own (`tools/env-run --collections`), and every recipe that runs Ansible still runs
-  `tools/check collections` first (`ansible-galaxy collection install --offline` against `requirements.yml`),
-  refusing, naming `just install`, while a collection differs from its pin - as after a pull that bumped one. `just
-  status` runs it from its engine, only when it asks Ansible for its settings, its snapshot keyed by
-  `requirements.yml` and the collections installed: in the recipe it would hold back the outline.
-- **ansible-galaxy's response cache turns one failed request into a failed install.** It writes an empty
-  entry before each request to Galaxy, and the retry after one that failed (a 502, a timeout) reads that
-  entry and stops with `Missing expected 'results' in ansible-galaxy cache` (ansible-core 2.22), never asking
-  Galaxy again; a first `just init` ended there. `just install` runs it with `--no-cache`, so its retries
-  reach Galaxy; `tests/unit/test_galaxy_install.py` runs it against a stand-in Galaxy that fails once.
-- **uv writes the environment's path, as it was given, into every command it installs.** `make venv`
-  synced through the checkout's `.venv` link to the environment, so 31 commands started their Python by
-  that link and would have broken with it, and a sync that finds every package current rewrites none.
-  `just install` runs `tools/stale_scripts.py` first and reinstalls each locked package with a command
-  whose first line names a Python outside the environment's `bin`, compared as spelled, never resolved
-  (the link resolves to the right Python), then `--check`s that none is left.
-- **`-e key=value` splits extra-vars on whitespace.** make's `VM_NAME="alpha beta"` silently provisioned
-  half the fleet. The justfile passes the names as JSON (`-e '{"vm_name": "..."}'`) to keep them whole.
-- **Proxmox tags** arrive `;`-joined and lowercased on the wire, but `proxmox_kvm` *sends* them
-  comma-joined. Anything parsing tags must handle both: the `proxmox_tags` filter does.
-- **`vars_prompt` silently takes its `default:` without a terminal.** It does not hang — ansible-core
-  warns ("Not prompting as we are not in interactive mode") and uses the `default:`, or `None` when
-  there is none. So every prompt needs a `default:`, and it must be the safe answer (`destroy.yml`
-  defaults to `no`).
-- **A `vars_prompt` sees the play's vars and the extra vars, nothing else.** It is templated before any
-  host is in scope, even when `-e` answers it, so a prompt naming `claude_vm_names` (group_vars) failed
-  every `just destroy` before it asked. `test_release.py` runs destroy with no inventory variables at all.
-- **A stdout callback that subclasses the default needs the default's `DOCUMENTATION`.** Without the
-  `default_callback` and `result_format_callback` fragments it has no options, every hook fails, Ansible
-  only warns, and every task's result disappears in a run that exits 0. `--syntax-check` loads no
-  callback; `test_attention_callback.py` compares the output with the default's.
-- **A play's `vars:` apply to the tasks it delegates.** destroy's release play set `ansible_connection:
-  ssh` and `ansible_host` as play vars, so its `delegate_to: localhost` calls to Tailscale's API ran on
-  the VM, credential included - caught on a live run only because this machine's Python path does not
-  exist there; the unit test had forced every connection local with `-e` and hid it. How to reach a host
-  goes on the host (`add_host`, the inventory); a play may only force `ansible_connection: local`.
-  `tests/unit/test_release.py` holds every playbook to that.
-- **`/cluster/resources` lags a start by up to ten seconds.** It lists the status pvestatd last polled,
-  so a VM destroy had just started, booted and reporting its address, was still "stopped" there;
-  `vm_addresses.yml`, which asks only running VMs, skipped it, and destroy deleted it unreleased (live,
-  2026-10-12). Never decide from the listing's status what a run itself just changed;
-  `test_release.py` runs destroy's first play against the fake with its lag on
-  (`PUT /api2/json/fake/listing-lag`).
-- **A Ctrl-C that lands while Ansible forks a worker is lost.** Python runs ansible-core's SIGINT handler
-  inside logging's after-fork hook (`_releaseLock`), which prints its KeyboardInterrupt as "Exception
-  ignored" and goes on; the handler has already killed the workers and set SIGINT back to the default, so
-  the run carries on or hangs, and a second Ctrl-C kills it outright. CI lost `test_status_live.py`'s
-  Ctrl-C this way, sent the moment the VMs were drawn, just as the next task's workers were forked. A test
-  that interrupts a run sends it while the run waits on something held and nothing forks; a Linux pty also
-  buffers about 64 KB without blocking the run, so a run can end before its test reads the frame it acts on.
-  Filed upstream as ansible/ansible#87812. A Ctrl-C can still hang a run there now and then (CI's deploy
-  Ctrl-C test once sat in a browser wait for two minutes after one), so that test runs a hung run once more,
-  until the pinned ansible-core has the fix (2.22.0 has none).
+- **`$` lets a trailing newline through.** A pattern that holds a value to a shape ends with `\Z` or is used with
+  `fullmatch`: `'^[a-z]+$'` takes `"web\n"` under Python's `re.match` and `re.search` and Ansible's `match`, `search`
+  and `regex` tests, and a VM supplies some of these values. The command line's patterns carry no anchor and are held
+  whole by `full` (`lib/claude_vm/schema/patterns.py`); only a pattern read line by line (`re.M`, `(?m)`, lineinfile's
+  `regexp`) ends with `$` ([§11.1](docs/architecture/testing.md#111-unit--just-test-unit)). `tests/unit/test_anchors.py`
+  scans every pattern of a test, of Python or of a `*_pattern` variable, and `test_aw_schema.py` holds `full`.
+- **uv writes the environment's path, as it was given, into every command it installs**, and a sync that finds every
+  package current rewrites none: synced through a `.venv` link, 31 commands started their Python by that link.
+  `aw install` runs `tools/stale_scripts.py` first and reinstalls each locked package whose command names a Python outside
+  the environment's `bin`, compared as spelled, never resolved, then `--check`s that none is left
+  ([Toolchain](docs/architecture/toolchain.md)). `test_aw_install_checkout.py` holds it.
+- **Proxmox tags arrive in two spellings.** A VM's tags come `;`-joined on the wire, and some versions echo back the `,`
+  a write sent: the engine reads them with `proxmox.proxmox_tags` (`lib/claude_vm/pve/answers.py`), each whole and
+  trimmed, so `agent-warehouse` is never `agent-warehouse-staging`, and sends them comma-joined; no tag makes a VM the
+  fleet's, and the label `vm_label` names is written beside a person's own tags
+  ([Tags decide nothing](docs/architecture/failure-modes.md#tags-decide-nothing)). `test_filters.py`'s
+  `TestProxmoxTags` and `test_aw_record.py`'s `test_the_label_written_is_the_setting_vm_label_s_value_beside_a_person_s_tags`.
+- **`/cluster/resources` lags a start by up to ten seconds.** It lists the status the cluster last polled, so a VM a
+  run has just started still reads "stopped" there, and so does the pool's listing. Never decide from a listing what
+  the same run changed: whether a VM runs, and its address, are read from its own endpoint
+  ([`/cluster/resources` lags](docs/architecture/failure-modes.md#clusterresources-lags)).
+  `test_aw_fleet.py::test_the_listing_s_lag_is_never_read_for_what_a_run_just_changed` and `test_aw_destroy_save.py`
+  run against the fake with its lag on (`PUT /api2/json/fake/listing-lag`).
 - **pytest-xdist's groups are made in xdist's own `pytest_collection_modifyitems`.** The hook in
-  `tests/unit/conftest.py` that marks them must stay `tryfirst`: run after xdist's, it marked nothing, and loadgroup
-  quietly became plain load, rebuilding every module-scoped fixture test by test (37.5 minutes against 9.8). It
-  groups the tests that reach one fixture's run, not whole modules, and keeps a module whole only where a test asks
-  for a fixture by name other than through a `fixture` parameter; `EACH_WORKER` names a module's cheap fixtures,
-  made on each worker, and `test_shards.py` holds it to real ones. pytest 9.2's `nodeid` no longer reads the
-  `_nodeid` that xdist 3.8.0 writes its `@<group>` onto, so loadgroup again quietly became plain load: pytest is held
-  at 9.1.1 (Dependabot's `ignore`), and `test_shards.py`'s
-  `test_xdist_puts_each_group_in_its_tests_ids_and_on_one_worker` fails if it happens again. A test that sends Ctrl-C starts its child through `harness._default_signals`, since
-  a suite started with `&` or under nohup has SIGINT, SIGQUIT and SIGHUP ignored in every child
-  ([§11.1](docs/architecture/testing.md#111-unit--just-test-unit)).
-- **ansible-core's task worker detaches: a SIGKILL or SIGHUP to a playbook's group leaves the task in flight.**
-  `WorkerProcess._detach` (2.22) `setsid`s the forked worker, so `killpg(SIGKILL)` on a playbook's group left it
-  reparented to PID 1, idle for good: 46 of them after a suite hung. End the whole tree, found by `ps` before
-  anything is signalled (`lib/claude_vm/proc.py`), as `harness._end` and a part's second Ctrl-C
-  (`lib/claude_vm/ansible/parts.py`) do; every pytest process takes SIGTERM and SIGHUP as a Ctrl-C, once
-  (`tests/unit/interrupts.py`). `test_processes.py` holds all three, under xdist too
-  ([§11.1](docs/architecture/testing.md#111-unit--just-test-unit)). The new engine's run ends its own tree with
-  `proc.end_under`, never the process, its group or the caller's, at every end and before its loop closes
-  (`lib/claude_vm/runs/attached.py`, `tests/unit/test_aw_attached.py`,
-  [§16.8](docs/architecture/engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)).
-- **A scenario's container is still booting when Molecule's create returns.** The boot empties `/tmp`
-  (`systemd-tmpfiles-setup.service`, from `D /tmp` in the image's `tmp.conf`), where a module's payload is unpacked
-  and read from while it runs: on a busy CI round five scenarios failed at their first fact gathering,
-  `FileNotFoundError` for the payload's zip, then `No start of json char found`, and passed on a re-run (2026-11-13).
-  Every scenario's `prepare.yml` imports `tests/molecule/boot_wait.yml` first: no facts, and a `raw`
-  `systemctl is-system-running --wait`, asked again while systemd cannot answer yet, before any module runs.
-  `test_ci.py` holds every scenario to it ([§11.2](docs/architecture/testing.md#112-role-scenarios--just-test-role)).
-- **Ansible's loader caches a file without its trust as a template.** `tools/settings` read `local.yml` through the
-  same `DataLoader` the inventory uses, to say which file set what; the inventory, reading the file after, got the
-  cached, untrusted copy, and no value of `local.yml` or `defaults.yml` was templated - nor any lookup in them run,
-  so the checks of the lookup guard and of a copied secret passed without ever being reached. A read of a file the
-  inventory also loads is `cache="none"`, and a value a tool supplies is `trust_as_template`d.
-- **A skipped task still overwrites its register.** A `when` on destroy's second cluster listing left
-  `claude_vm_all` without its listing whenever no VM had been started, and destroy failed before it
-  began; register only in a task that always runs, or read it with a `default`.
-- **A `set_fact` outranks the `vars:` of a later `import_tasks`.** `ssh_config.yml` built its
-  refresh list as a `claude_ssh_vms` fact, then imported `tasks/ssh_config.yml` a second time with
-  `claude_ssh_vms: <the prune list>` and `state: absent`. The fact won, and the prune removed the
-  aliases it had just refreshed. Pass the task file's inputs only through `vars:` on the import;
-  `tests/unit/test_ssh_config.py` fails if a playbook sets them as facts.
-- **Every value typed on the `just` line is checked before a shell sees it, and none can be switched
-  off.** Read [§15.3](docs/architecture/decisions.md#153-the-command-line-is-just-not-make) first.
-    - Each recipe parameter has a literal `[arg(..., pattern=)]` - a pattern naming an assignment could be
-      loosened by overriding it - which just holds every value to, every name of a variadic one, before anything
-      runs; an option or word a recipe does not have is refused.
-    - A value reaches its script only as a positional argument (`[positional-arguments]`), never as its text;
-      what goes into JSON is checked again there (`tools/check names`, `project`, `session`, `size` and `repos`, `init`'s
-      `only`) and travels to Ansible as JSON. A recipe parameter never comes from the environment: an exported `TAGS` or
-      `TYPE` changes nothing.
-    - The one free-text value is `just settings --value`'s, refused by its pattern only for a control character,
-      so just never says a value back, and held to the setting's type by `tools/settings`; no refusal of
-      `just settings` says the words given back, in case a secret was typed as one.
-    - VM names start with a letter or a digit, so `--project x` after `just destroy` is no VM named `--project`.
-    - A recipe's words are a `*` parameter, even where it takes one: a parameter with a default lists as
-      `help RECIPE=''`, which just refuses, and leaves the next word to run as a second recipe (`just help deploy`
-      with `test` after it ran every test). Named in the singular (`help`, `code`, `docs`, `vagrant`, `clean`), it
-      takes one word and the script refuses a second; `test_justfile.py` holds both.
-    - The rules between options - `--tags` beside names means `--only configure`, and without names needs it,
-      since configuration without names reaches the fleet and a bare deploy does not; `--check` takes no
-      `--only`; `--start` only where something is started - are the first lines of each script, said before any
-      check or tool. `just deploy configure`, a stage where the names go, asks at a
-      terminal whether the stage or a VM so named was meant, and is refused without one.
-    - `just init` takes `--token-secret-file` and the exported `AGENT_WAREHOUSE_TOKEN_SECRET`, never the secret
-      itself: `--token-secret` is no option, and a word after its options - make's `TOKEN_SECRET=...` - is caught
-      by `EXTRA` and refused without being said.
-    - `--project` is a GitHub repository name, so `/`, `.` and `..` are refused, and `code.yml` repeats the check
-      for a direct `ansible-playbook` run. `--session` is a Claude Code session ID, lowercase hex in groups of
-      8-4-4-4-12 and nothing else, and only `just code` takes it.
-- **There is deliberately no `LIMIT`.** `--limit` is applied before the plays run, and these VMs
-  only enter the inventory once discovery has found them, so it could never match.
-- **`gitleaks --staged` scans the index**, which equals HEAD in a CI checkout — i.e. nothing. CI
-  scans the tree *and* the commits a push or pull request brings in, both scoped by `.gitleaks.toml`:
-  the tree alone misses a secret committed and then deleted, which stays in the published history.
-  gitleaks exits 0 when git fails to read a range, so the workflow checks the range with `git` first. Its `git`
-  mode reads no commit message, so the messages go to its `stdin` under the session rules alone.
+  `tests/unit/conftest.py` that marks them stays `tryfirst`: after xdist's it marked nothing, and loadgroup quietly
+  became plain load, rebuilding every module fixture test by test (37.5 minutes against 9.8). pytest is held at 9.1.1
+  (Dependabot's `ignore`): 9.2's `nodeid` no longer reads the `@<group>` xdist 3.8.0 writes. `EACH_WORKER` names the
+  cheap module fixtures made on each worker ([§11.1](docs/architecture/testing.md#111-unit--just-test-unit)).
+  `test_shards.py` holds both, and `test_xdist_puts_each_group_in_its_tests_ids_and_on_one_worker` fails if it recurs.
+- **Every value typed on the `aw` line is checked before anything runs, and no check can be switched off.** The one
+  table (`lib/claude_vm/schema/words.py`) and its patterns are a check's only home: the parser refuses an option a verb
+  does not have and a word past what it takes, the rules between options run after the patterns in the row's order,
+  and no refusal says back a word of free text or a value that may be a secret; `aw init` takes the token's secret from
+  `--token-secret-file` or `AGENT_WAREHOUSE_TOKEN_SECRET`, never from the line, and `just` runs the repository's tasks
+  alone ([§16.2](docs/architecture/engine/2-schema.md#162-schema--the-command-lines-patterns-and-its-table-of-verbs-and-options)).
+  `test_aw_cli_rules.py`, `test_aw_schema.py` and
+  `test_justfile.py::test_just_with_no_word_lists_the_repository_s_tasks_alone_and_names_aw`.
+- **`gitleaks --staged` scans the index**, which equals HEAD in a CI checkout: nothing. CI scans the tree and the
+  commits a push or pull request brings, both scoped by `.gitleaks.toml`: the tree alone misses a secret committed and
+  then deleted, which stays in the published history. gitleaks exits 0 when git cannot read a range, so the workflow
+  checks the range with `git` first, and its `git` mode reads no commit message, so the messages go to its `stdin` under
+  the session rules ([Secret scanning](docs/architecture/security-model.md#secret-scanning)). `test_ci.py`'s
+  `test_the_commit_scan_fails_when_git_cannot_read_the_messages` and the commit scan's tests beside it.
+- **ansible-core 2.22 masks every secret it registered, as a substring, in all it prints**: a value a lookup gave
+  `register_secret` (the become password, over `aw_secret`) and each value a module's `no_log` argument received print
+  as `$REDACTED$`, inside other words too. Layer 1's callback masks every string so before the run strikes its own
+  secrets, so a search for a secret a play printed looks for the mask as well
+  ([§16.10](docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)).
+  `test_aw_layer1_become.py::test_a_task_that_prints_the_password_has_it_struck_from_every_event_and_the_text_log`.
+- **ansible-core 2.22**: a non-boolean conditional is a fatal error, not a warning. Every role scenario runs the
+  roles' conditionals on 2.22.0, the version `pyproject.toml` pins
+  ([§11.2](docs/architecture/testing.md#112-role-scenarios--just-test-role)).
+- **A conditional decodes a string literal's escapes; `{{ }}` does not.** Ansible evaluates `when`, `changed_when`,
+  `failed_when`, `until` and `assert`'s `that` as Jinja does, which decodes a literal as Python's `unicode-escape`, as a
+  `{% %}` block and a template file do: `'\1'` is U+0001 and `'\b'` a backspace, with no warning, so a backslash meant
+  as one is written twice (`'^[a-z]+\\Z'`). Inside a value's `{{ }}` a literal reads as written
+  ([§11.1](docs/architecture/testing.md#111-unit--just-test-unit); CONTRIBUTING.md has the rule).
+  `tests/unit/test_anchors.py` fails a single backslash but `\n`'s, `\t`'s or a quote's where Ansible's templar decodes.
+- **A gathered fact is `ansible_facts['architecture']`, never `ansible_architecture`.** ansible-core 2.24 stops
+  injecting facts as top-level variables, and layer 1's `layer1.cfg`, `ansible.cfg`, Molecule's shared config and every
+  `ansible.cfg` a unit test writes (`harness.ansible_config`) set `inject_facts_as_vars = false`, so the top-level name
+  is undefined here ([§16.10](docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)).
+  `tests/unit/test_gathered_facts.py` scans every tracked file for one, and holds the settings but `layer1.cfg`'s.
+- **Every checkout on a machine shared `~/.ansible/collections`**, so one worktree's install put an older pin back
+  under every other. The product's play needs no Galaxy collection: layer 1's child searches no folder of collections
+  but an empty one of its run. The repository's tasks (Molecule, lint's Ansible parts) load the checkout's own
+  (`tools/env-run --collections`) and stop at `tools/check collections`, naming `just install`, while one differs from
+  its pin ([Toolchain](docs/architecture/toolchain.md)).
+  `test_aw_layer1.py::test_the_run_s_configuration_names_no_folder_of_collections_but_a_test_s_own` and
+  `test_justfile.py::test_every_recipe_that_runs_ansible_stops_at_collections_that_are_not_the_pins`.
+- **ansible-galaxy's response cache turns one failed request into a failed install.** It writes an empty entry
+  before each request, and the retry after a 502 or a timeout reads it and stops with `Missing expected 'results' in
+  ansible-galaxy cache`, never asking Galaxy again. `just install` runs it with `--no-cache`
+  ([Toolchain](docs/architecture/toolchain.md)); `tests/unit/test_galaxy_install.py` runs it against a stand-in Galaxy
+  that fails once.
+- **`-e key=value` splits on whitespace, and Ansible renders any string it is handed as a template.** Layer 1's
+  variables reach the play only as `-e @<file>`, one JSON file `lib/claude_vm/guest/variables.py` writes, every string
+  marked unsafe, with no `ansible_` name and no name the play does not take
+  ([Inside layer 1](docs/architecture/failure-modes.md#inside-layer-1)). `test_aw_variables.py`, and
+  `test_aw_layer1.py` for the child's words.
+- **A play's `vars:` apply to the tasks it delegates**: a delegated call to a vendor's API once ran on the VM,
+  credential included. Nothing layer 1's play reaches runs or writes on this computer: no `delegate_to`, `local_action`
+  or `connection` keyword, but the lookups listed
+  ([§16.10](docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)).
+  `test_aw_layer1_ratchet.py::test_nothing_the_play_reaches_runs_or_writes_on_this_computer_but_the_lookups_listed`.
+- **A Ctrl-C that lands while Ansible forks a worker is lost** (ansible/ansible#87812): ansible-core's handler runs in
+  logging's after-fork hook, which prints its KeyboardInterrupt as "Exception ignored" and goes on. Layer 1's child has
+  a session of its own, so a terminal's Ctrl-C reaches the run alone, whose ladder hands it on to the child's group
+  ([§16.8](docs/architecture/engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)); a test
+  that interrupts a play sends it while a task waits and nothing forks, its child started through
+  `harness._default_signals`. `test_aw_layer1.py::test_sigint_to_the_child_s_group_ends_it_and_proc_end_leaves_no_process`.
+- **ansible-core's task worker detaches: a SIGKILL or SIGHUP to a play's group leaves the task in flight.**
+  `WorkerProcess._detach` `setsid`s the forked worker, so a group's SIGKILL left it reparented to PID 1, idle for good.
+  A tree is ended whole, found by `ps` before anything is signalled (`lib/claude_vm/proc.py`): a cancelled layer-1 call
+  ends its child so, a run ends its own with `proc.end_under` at every end, and so does `harness._end`; every pytest
+  process takes SIGTERM and SIGHUP as a Ctrl-C, once (`tests/unit/interrupts.py`;
+  [§11.1](docs/architecture/testing.md#111-unit--just-test-unit)). `test_processes.py`, `test_aw_attached.py` and
+  `test_aw_layer1.py::test_a_call_cancelled_ends_the_child_with_its_tree_and_what_left_it`.
+- **A scenario's container is still booting when Molecule's create returns.** The boot empties `/tmp`, where a
+  module's payload is unpacked, and five scenarios once failed at their first fact gathering. Every scenario's
+  `prepare.yml` imports `tests/molecule/boot_wait.yml` first: no facts, and a `raw` `systemctl is-system-running
+  --wait`, asked again while systemd cannot answer
+  ([§11.2](docs/architecture/testing.md#112-role-scenarios--just-test-role)). `test_ci.py` holds every scenario to it.
 
 ## Conventions
 
