@@ -417,9 +417,9 @@ def test_never_is_the_tracked_file_guard_less_docs_env_and_logs_with_all_of_cach
         check=False,
     ).stdout.splitlines()
     refused = {name for name in guard if not name.startswith("::")}
-    # The five the plan takes out (docs/, which is what a sync is for; .env and *.log, which are tier 1; Claude Code's
-    # local settings, which a sync carries, and its worktrees, which it leaves as repositories), and the one it adds:
-    # the whole of .cache/.
+    # The four the plan takes out (docs/, which is what a sync is for; .env and *.log, which are tier 1; Claude Code's
+    # .claude/, whose local settings a sync carries and whose worktrees it leaves as repositories), and the one it
+    # adds: the whole of .cache/.
     assert refused - never == {
         ".env", "sub/.env.local", "run.log", "docs/plan-x.md", ".claude/settings.local.json",
         "sub/.claude/worktrees/a/file",
@@ -433,7 +433,7 @@ def test_the_guard_s_patterns_each_have_a_counterpart_on_the_never_list():
     text = (REPO / "tests" / "check_no_local_files.sh").read_text()
     patterns = text.split("patterns=(", 1)[1].split("\n)", 1)[0]
     rules = [line.strip() for line in patterns.splitlines() if line.strip().startswith("'")]
-    assert len(rules) == 27, f"{len(rules)} patterns: give NEVER in playbooks/module_utils/git_sync.py the new one too"
+    assert len(rules) == 26, f"{len(rules)} patterns: give NEVER in playbooks/module_utils/git_sync.py the new one too"
 
 
 def test_the_new_engine_s_key_and_age_files_are_never_carried_by_name_and_the_guard_refuses_them(tmp_path):

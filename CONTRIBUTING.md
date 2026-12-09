@@ -34,8 +34,8 @@ weekly updates itself.
 `just lint` runs every linter, and `just test` runs it, then the unit tests and every Molecule scenario: the gate CI
 runs. Each takes a part - `just lint python`, `just test unit`, `just test engine`, `just test --role common` - and
 [Testing](docs/development/testing.md) lists them all, with what each runs. `just test --short` is the quick set for a
-change to no file but `CLAUDE.md`, `docs/` and `zensical.toml`. Every run of these is also written to `.logs/`,
-git-ignored and refused by the tracked-file guard, since logs name hosts and addresses.
+change to no file but `CLAUDE.md`, `.claude/rules/`, `docs/` and `zensical.toml`. Every run of these is also written
+to `.logs/`, git-ignored and refused by the tracked-file guard, since logs name hosts and addresses.
 
 Every role of the system layer has a Molecule scenario, and a change to a role should keep its scenario passing -
 including the idempotence stage, which reruns the converge and fails on any changed task.

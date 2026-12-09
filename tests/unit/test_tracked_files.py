@@ -138,8 +138,15 @@ MUST_BLOCK = [
     "fleet-home/fleet/vault.age",
     "backup/secrets.age",
     # Claude Code's local settings hold what one person approved, and a session's worktree is a checkout of its own;
-    # at any depth.
+    # at any depth. So is every other file of Claude Code's under .claude/ but the project's settings and its rules,
+    # and a file of a folder in the rules' or none of theirs: near misses of what is allowed.
     ".claude/settings.local.json",
+    ".claude/scheduled_tasks.lock",
+    ".claude/worktrees.md",
+    ".claude/rules/sub/x.md",
+    ".claude/rules/x.txt",
+    "lib/.claude/settings.json",
+    "lib/.claude/rules/x.md",
     ".claude/worktrees/a39-repo-settings/CLAUDE.md",
     ".claude/worktrees/a39-repo-settings/.claude/settings.json",
     "lib/.claude/settings.local.json",
@@ -208,11 +215,10 @@ MUST_ALLOW = [
     "tests/unit/vault-keys/README.md",
     "roles/common/templates/usage.j2",
     "tests/unit/message.age.txt",
-    # The project's own Claude Code settings, which every session in the checkout reads, and near misses of the
-    # local file and the worktrees.
+    # The project's own Claude Code settings, which every session in the checkout reads, and a template beside the
+    # local ones, exempt as every .example is.
     ".claude/settings.json",
     ".claude/settings.local.json.example",
-    ".claude/worktrees.md",
     # The wiki.
     "docs/README.md",
     "docs/guides/vms.md",
@@ -402,7 +408,7 @@ def test_gitleaks_refuses_a_claude_code_session_named_in_a_file_or_a_commit_mess
     [
         ".gitleaks.toml",
         "CLAUDE.md",
-        *sorted(str(path.relative_to(REPO)) for path in (REPO / ".claude" / "rules").glob("*.md")),
+        *sorted(str(path.relative_to(REPO)) for path in (REPO / ".claude" / "rules").rglob("*.md")),
         "docs/architecture/security-model.md",
         ".github/workflows/ci.yml",
     ],

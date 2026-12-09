@@ -27,14 +27,6 @@ code` from `playbooks/library/` and `playbooks/module_utils/`, which K28 moves. 
 stays and a change can still break a test, and goes with the card that removes it; the wiki's "Until 3.0.0" sections
 describe the rest of them.
 
-- **Nothing of the 2.x side reaches the new engine but what `ALLOWED` names, and the new engine reuses only what
-  `REUSED` names.** Read [§16.1](../../docs/architecture/engine/1-the-two-engines.md#161-the-rule-between-the-two-engines)
-  first. No file `TODAY` lists (the `justfile`, `ansible.cfg`, `playbooks/`, `roles/`, `tools/` and the rest) or 2.x
-  module of `lib/claude_vm/` imports the new subpackages or names `tools/aw`, but `ALLOWED`'s, each with why
-  (`tools/docs.py`'s three readers of the tables, inside themselves; `tools/mcp`; `status/model.py`'s `aliases_line`),
-  and `ansible.cfg` never names the engine's Ansible folder. The new engine imports of the rest of `lib/claude_vm/` only
-  `REUSED`'s modules, and those only `REUSED`'s or `REACHED`'s, never Ansible. `tests/unit/test_aw_layout.py` holds
-  both; K28 deletes it and this group.
 - **The layer-1 play opens with the guest play's tasks of the 2.x `playbooks/configure.yml`, held equal: a change to one
   is made in both.** Read
   [§16.10](../../docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2) first. After

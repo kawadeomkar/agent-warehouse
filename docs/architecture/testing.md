@@ -89,8 +89,8 @@ what its reader has not taken yet, where Linux keeps it for the reader, so a rea
 none of a run's words there. `tests/unit/test_aw_cli_rules.py` holds both: the reader behind at the end, and the last
 close on each system.
 
-`just test --short` is the short set, for a change that touches no file of `main`'s but `CLAUDE.md`, `docs/` and
-`zensical.toml`, the pages' navigation, which a new page needs a line of and whose one test is in the set: while the two
+`just test --short` is the short set, for a change that touches no file of `main`'s but `CLAUDE.md`, `.claude/rules/`,
+`docs/` and `zensical.toml`, the pages' navigation, which a new page needs a line of and whose one test is in the set: while the two
 engines share one suite, a change of the new engine's own files. `tools/check short` compares the tree it runs in - the
 work tree, and what git neither tracks nor ignores - with the tip of `base-first`, the branch the new engine is built
 on, and refuses by name each path that differs and that `main` has, a deleted or renamed one too; a new file in a

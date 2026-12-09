@@ -1765,12 +1765,19 @@ SHORT = ["-p", "live_pytest", "tests/unit", "-m", "engine or tree", "-n", "auto"
 
 def _branches(tmp_path: Path) -> dict[str, str]:
     """A repository of the two branches the short set compares, as a card's worktree has them: main, with a file of
-    today's, CLAUDE.md, a page, the pages' navigation and a test of today's; base-first, which adds a module of the new
-    engine; and the card's branch from base-first's tip, checked out. The environment that points git at it (GIT_DIR,
-    GIT_WORK_TREE), so a recipe run reads it and never this checkout."""
+    today's, CLAUDE.md, an area's rules, a page, the pages' navigation and a test of today's; base-first, which adds a
+    module of the new engine; and the card's branch from base-first's tip, checked out. The environment that points git
+    at it (GIT_DIR, GIT_WORK_TREE), so a recipe run reads it and never this checkout."""
     work = tmp_path / "repo"
     env = {**GIT_ENV, "GIT_DIR": str(work / ".git"), "GIT_WORK_TREE": str(work)}
-    for name in ("justfile", "CLAUDE.md", "docs/README.md", "zensical.toml", "tests/unit/test_today.py"):
+    for name in (
+        "justfile",
+        "CLAUDE.md",
+        ".claude/rules/x.md",
+        "docs/README.md",
+        "zensical.toml",
+        "tests/unit/test_today.py",
+    ):
         (work / name).parent.mkdir(parents=True, exist_ok=True)
         (work / name).write_text(f"{name}, as main has it\n")
     _git(work, env, "init", "-q", "-b", "main")
@@ -1817,6 +1824,9 @@ def _change(work: Path, env: dict[str, str], change: str) -> None:
         (work / "CLAUDE.md").write_text("changed\n")
         (work / "docs" / "README.md").write_text("changed\n")
         (work / "docs" / "new.md").write_text("new\n")
+    elif change == "an area's rules, and a new one":
+        (work / ".claude" / "rules" / "x.md").write_text("changed\n")
+        (work / ".claude" / "rules" / "y.md").write_text("new\n")
     elif change == "a new page and its line in the navigation":
         (work / "docs" / "new.md").write_text("new\n")
         (work / "zensical.toml").write_text("changed\n")
@@ -1866,6 +1876,7 @@ def _change(work: Path, env: dict[str, str], change: str) -> None:
         ("a new engine test", 1),
         ("a new helper of the tests", 1),
         ("CLAUDE.md and the pages", 3),
+        ("an area's rules, and a new one", 2),
         ("a new page and its line in the navigation", 2),
         ("the system layer's own Ansible", 2),
         ("new engine tests whose names git quotes", 2),
@@ -1880,7 +1891,7 @@ def test_the_short_set_takes_a_change_that_touches_no_file_of_main_s_but_claude_
     assert check.returncode == 0, check.stdout + check.stderr
     assert check.stdout == (
         f"just test --short: {count} of the tree's paths differ from base-first's tip, none of them main's but"
-        " CLAUDE.md, docs/ and zensical.toml\n"
+        " CLAUDE.md, .claude/rules/, docs/ and zensical.toml\n"
     )
 
 
@@ -1911,8 +1922,8 @@ def test_the_short_set_refuses_a_change_to_a_file_of_main_s_naming_it(tmp_path: 
     assert check.returncode == 1, check.stdout + check.stderr
     lines = check.stderr.splitlines()
     assert lines[0] == (
-        "error: just test --short is for a change that touches no file of main's but CLAUDE.md, docs/ and"
-        " zensical.toml, and the tree here differs from base-first's tip in:"
+        "error: just test --short is for a change that touches no file of main's but CLAUDE.md, .claude/rules/, docs/"
+        " and zensical.toml, and the tree here differs from base-first's tip in:"
     )
     assert lines[1:-1] == [f"  {line}" for line in named], check.stderr
     assert lines[-1].startswith("Run the whole set: just lint, just test unit"), check.stderr

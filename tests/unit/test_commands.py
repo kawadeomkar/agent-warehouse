@@ -47,7 +47,7 @@ SOURCES = [
     "CONTRIBUTING.md",
     "SECURITY.md",
     "CLAUDE.md",
-    ".claude/rules/*.md",
+    ".claude/rules/**/*.md",
     "deploy.yml",
     "*.cfg",
     "Vagrantfile",

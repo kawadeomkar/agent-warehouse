@@ -1237,9 +1237,9 @@ VM's checkout of it ([§4.9](lifecycle.md#49-aw-code-one-vms-window-with-the-ses
 Which files git does not track may go, in order:
 
 1. **Never** (tier 0, `NEVER`): this project's own secrets and this machine's records - the patterns of
-   `tests/check_no_local_files.sh` less five (`docs/`, which is what a sync is for; `.env` and `*.log`, which are
-   tier 1; Claude Code's `.claude/settings.local.json`, which a sync carries, and `.claude/worktrees/`, which it leaves
-   as repositories) and with the whole of `.cache/`, the engine's key (`vault-key`) and age files (`*.age`) among
+   `tests/check_no_local_files.sh` less four (`docs/`, which is what a sync is for; `.env` and `*.log`, which are
+   tier 1; Claude Code's `.claude/`, whose `settings.local.json` a sync carries and whose `worktrees/` it leaves as
+   repositories) and with the whole of `.cache/`, the engine's key (`vault-key`) and age files (`*.age`) among
    them - and any file that starts as an Ansible vault, a private key or an age file does, or holds a line of an age
    identity (`AGE-SECRET-KEY-`, in any case, also after an indent, a byte-order mark or `NAME=`) in its first 4 KiB,
    past age-keygen's comment lines.

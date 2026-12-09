@@ -19,10 +19,12 @@ The root `README.md` stays a short getting-started page that links here. `CONTRI
 `SECURITY.md` stay at the root, where GitHub looks for them.
 
 `CLAUDE.md`, also at the root, is for the agents that work on the repository: the tooling, the rules
-that cross areas and the conventions, in about 200 lines. Each area's rules are a file of
-`.claude/rules/`, which Claude Code loads when a file its `paths:` globs name is read or edited. A rule
-in either is the rule, a link to the section of this wiki that says why and the test that holds it, in
-at most 8 lines: the mechanism is written here.
+that cross areas and the conventions, in about 250 lines. Each area's rules are a file of
+`.claude/rules/`, which Claude Code loads when a file its `paths:` globs name is read or edited, and a
+group is there only where every file that can break it matches those globs. A rule group in either, under
+one of its sections of rule groups, is the rule, a link to the section of this wiki that says why and the
+test that holds it, in at most 8 lines: the mechanism is written here. The rest of either, its head and
+a section's opening words, says how the repository is worked on, held by the tests below that read it.
 
 The wiki is `docs/README.md` and those folders, and `docs/stylesheets/`. Anything else at the top of
 `docs/` is a working document - a plan, a review, a smoke runbook that names your hosts - and stays on
@@ -135,8 +137,9 @@ Pages) for the deploy to run.
 - a page, `CLAUDE.md` or a rules file names a repository path in backticks that is neither a file or folder of
   the checkout nor one git ignores on purpose, as a file moved or renamed leaves its old path behind;
 - a rule group of `CLAUDE.md` or a rules file is past 8 lines, links no section of `docs/`, or names no test
-  that holds it or one that does not exist; a rules file's `paths:` glob names no file of the checkout, the
-  file is past 200 lines, or `CLAUDE.md` or the file map leaves it out;
+  that holds it or one that does not exist; a rules file's `paths:` glob names no file of the checkout, a
+  file or test one of its groups names is one its globs miss, the file is past 200 lines, or `CLAUDE.md`
+  or the file map leaves it out;
 - a file in a folder that [the file map](../architecture/file-map.md) lists file by file is not named there;
 - a numbered architecture section is on two pages, a section of §16 is not the one heading of its page of
   `architecture/engine/`, or [§7](../architecture/custom-code.md)'s table does not link the pages, in order;
