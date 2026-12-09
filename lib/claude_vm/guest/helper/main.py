@@ -17,8 +17,8 @@ it is imported by, so a verb's module is taken from sys.modules, never from the 
 - keylines-connection, keylines-files, keylines-list, keylines-remove: the account's connection, as the account; the
   files sshd reads its keys from for it, asked of sshd -T as root; each key line of them by its fingerprint; and some
   keys' lines taken out, as the account (keylines.py): one JSON line.
-- signin start|complete|end: Claude Code's sign-in kept waiting on the machine, as its account (signin.py), the one verb
-  that takes a word: one JSON document.
+- signin-start, signin-complete, signin-end: Claude Code's sign-in kept waiting on the machine, as its account
+  (signin.py), the add-on's: one JSON document, and the verb's own exit status.
 - claude_sessions_info, claude_sessions_copy, git_checkouts_info, claude_config_info, claude_config_carry,
   git_sync_info, git_sync_apply: today's module of playbooks/library by that name, its own main given what it is
   asked as its parameters (basic.py): one JSON document, as Ansible would have returned.
@@ -45,13 +45,7 @@ MODULES = (
     "git_sync_info",
     "git_sync_apply",
 )
-VERBS = {
-    "probe": "ansible.module_utils.status_probe",
-    "clones": "clones",
-    "export": "export",
-    "present": "present",
-    "signin": "signin",
-}
+VERBS = {"probe": "ansible.module_utils.status_probe", "clones": "clones", "export": "export", "present": "present"}
 VERBS.update({name: name for name in MODULES})
 STEPS = {
     "marker-read": ("marker", "read"),
@@ -61,11 +55,12 @@ STEPS = {
     "keylines-files": ("keylines", "files"),
     "keylines-list": ("keylines", "list"),
     "keylines-remove": ("keylines", "remove"),
+    "signin-start": ("signin", "start"),
+    "signin-complete": ("signin", "complete"),
+    "signin-end": ("signin", "end"),
 }
 VERBS.update({verb: module for verb, (module, _) in STEPS.items()})
 BASIC = "ansible.module_utils.basic"
-# §16.10
-WORDED = {"signin": ("start", "complete", "end")}
 # The exit status of a verb not run: it, its words or what it was asked are not what it takes.
 REFUSED = 2
 
@@ -84,9 +79,7 @@ def main(entry: object, asked: object) -> int:
     verb, words = entry[0], entry[1:]
     if verb not in VERBS:
         return _refused(f"no verb {json.dumps(verb)}: the verbs are {', '.join(sorted(VERBS))}")
-    if verb in WORDED and (len(words) != 1 or words[0] not in WORDED[verb]):
-        return _refused(f"{verb} takes one word of {', '.join(WORDED[verb])}")
-    if words and verb not in WORDED:
+    if words:
         return _refused(f"{verb} takes no words")
     if not isinstance(asked, dict):
         return _refused(f"{verb} is asked for a JSON object")
@@ -97,8 +90,6 @@ def main(entry: object, asked: object) -> int:
         return sys.modules[module].main(step, asked)
     if verb in MODULES:
         sys.modules[BASIC].run(sys.modules[verb].main, asked)
-    elif verb in WORDED:
-        sys.modules[VERBS[verb]].main(words[0], asked)
     else:
         sys.modules[VERBS[verb]].main(asked)
     return 0

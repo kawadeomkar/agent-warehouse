@@ -1,7 +1,7 @@
-"""The helper's verb `signin`, run as a machine's account (card F16a, the add-on's; §16.10): `start` leaves `claude auth
-login` waiting on a pipe, its pid and the run that started it recorded, and answers what it printed; `complete` what
-claude answered the line keeper.WRITER handed it; `end` ends it only while it is still that process, then removes its
-files. Each prints one JSON document. Python 3.10 and the standard library alone; REAPER, claude's parent, too.
+"""The helper's verbs signin-start, signin-complete and signin-end, run as a machine's account (card F16a, the
+add-on's; §16.10): start leaves `claude auth login` waiting on a pipe, its pid and run recorded; complete reads what
+claude answered keeper.WRITER's line; end ends it only while it is still that process and removes its files. Each
+prints one JSON document and is its exit status: DONE, IN_THE_WAY, FAILED or BAD. Python 3.10's standard library alone.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ import time
 from collections.abc import Callable, Mapping
 
 STEPS = ("start", "complete", "end")
+DONE, IN_THE_WAY, FAILED, BAD = 0, 4, 5, 6
 NAMES = ("out", "pipe", "pid", "run", "status", "browser", "page")
 ID = re.compile(r"[0-9a-f]{32}\Z")
 PID = re.compile(rb"[1-9][0-9]{0,9}\Z")
@@ -66,9 +67,10 @@ written(files["status"], json.dumps({"id": ident, "status": 128 - status if stat
 """
 
 
-def _say(document: Mapping[str, object]) -> None:
+def _answered(status: int, document: Mapping[str, object]) -> int:
     sys.stdout.write(json.dumps(document) + "\n")
     sys.stdout.flush()
+    return status
 
 
 def _files(asked: Mapping[str, object]) -> dict[str, str] | None:
@@ -197,18 +199,18 @@ def _earlier(files: Mapping[str, str]) -> dict[str, object] | None:
     return {"pid": pid, "run": said, "id": ident}
 
 
-def start(asked: Mapping[str, object], files: dict[str, str], ident: str) -> None:
+def start(asked: Mapping[str, object], files: dict[str, str], ident: str) -> int:
     claude, words, record = asked.get("claude"), asked.get("words"), asked.get("record")
     lasts, page, full = asked.get("lasts"), asked.get("page"), asked.get("full")
     if not (isinstance(claude, str) and os.path.isabs(claude) and isinstance(record, dict)):
-        return _say({"error": "start is asked for claude's path and the run's record"})
+        return _answered(BAD, {"error": "start is asked for claude's path and the run's record"})
     if not (isinstance(words, list) and all(isinstance(word, str) for word in words)):
-        return _say({"error": "start is asked for claude's words as a list"})
+        return _answered(BAD, {"error": "start is asked for claude's words as a list"})
     if not (isinstance(lasts, int) and lasts > 0 and isinstance(page, (int, float)) and isinstance(full, (int, float))):
-        return _say({"error": "start is asked for its seconds"})
+        return _answered(BAD, {"error": "start is asked for its seconds"})
     other = _earlier(files)
     if other is not None:
-        return _say({"other": other})
+        return _answered(IN_THE_WAY, {"other": other})
     os.umask(0o077)
     folder = os.path.dirname(files["out"])
     os.makedirs(folder, mode=0o700, exist_ok=True)
@@ -225,29 +227,29 @@ def start(asked: Mapping[str, object], files: dict[str, str], ident: str) -> Non
     _written(files["run"], json.dumps({**record, "id": ident}) + "\n", ident)
     pid = _started(files, [claude, *CLAIMED.split(), *words], lasts, ident)
     if isinstance(pid, str):
-        return _say({"error": f"claude did not start: {pid}"})
+        return _answered(FAILED, {"error": f"claude did not start: {pid}"})
     shown = _until(lambda: b"https://" in _read(files["out"]) or _status(files, ident) is not None, float(page))
     if shown and _status(files, ident) is None:
         _until(lambda: _read(files["page"]) or _status(files, ident) is not None, float(full))
     lines = _lines(files["out"]) + _lines(files["page"])
-    _say({"started": pid, "ended": _status(files, ident), "lines": lines})
+    return _answered(DONE, {"started": pid, "ended": _status(files, ident), "lines": lines})
 
 
-def complete(asked: Mapping[str, object], files: dict[str, str], ident: str) -> None:
+def complete(asked: Mapping[str, object], files: dict[str, str], ident: str) -> int:
     offset, answer, again = asked.get("offset"), asked.get("answer"), asked.get("asked")
     if not (isinstance(offset, int) and isinstance(answer, (int, float)) and isinstance(again, (int, float))):
-        return _say({"error": "complete is asked for the output's offset and its seconds"})
+        return _answered(BAD, {"error": "complete is asked for the output's offset and its seconds"})
     if _recorded(files)[1] != ident:
-        return _say({"error": "the sign-in waiting there is not this one"})
+        return _answered(IN_THE_WAY, {"other": True})
     said = _until(lambda: _status(files, ident) is not None or _read(files["out"])[offset:].strip(), float(answer))
     if said and _status(files, ident) is None:
         _until(lambda: _status(files, ident) is not None, float(again))
-    _say({"ended": _status(files, ident), "lines": _lines(files["out"], offset)})
+    return _answered(DONE, {"ended": _status(files, ident), "lines": _lines(files["out"], offset)})
 
 
-def end(asked: Mapping[str, object], files: dict[str, str], ident: str) -> None:
+def end(asked: Mapping[str, object], files: dict[str, str], ident: str) -> int:
     if _recorded(files)[1] != ident:
-        return _say({"ended": False, "status": None, "lines": [], "other": True})
+        return _answered(IN_THE_WAY, {"other": True})
     pid, ended = _pid(files), False
     if pid is not None and _status(files, ident) is None and _claude(pid):
         os.kill(pid, signal.SIGTERM)
@@ -263,12 +265,12 @@ def end(asked: Mapping[str, object], files: dict[str, str], ident: str) -> None:
             os.unlink(files[name])
         except FileNotFoundError:
             pass
-    _say({"ended": ended, "status": status, "lines": lines})
+    return _answered(DONE, {"ended": ended, "status": status, "lines": lines})
 
 
-def main(step: str, asked: Mapping[str, object]) -> None:
-    """step, one of STEPS, of the attempt asked's id, in asked's files."""
+def main(step: str, asked: Mapping[str, object]) -> int:
+    """step, one of STEPS, of the attempt asked's id, in asked's files: its exit status, after its one document."""
     files, ident = _files(asked), asked.get("id")
-    if files is None or not (isinstance(ident, str) and ID.match(ident)):
-        return _say({"error": "signin is asked for its attempt's id and files"})
-    {"start": start, "complete": complete, "end": end}[step](asked, files, ident)
+    if step not in STEPS or files is None or not (isinstance(ident, str) and ID.match(ident)):
+        return _answered(BAD, {"error": "signin is asked for its attempt's id and files"})
+    return {"start": start, "complete": complete, "end": end}[step](asked, files, ident)

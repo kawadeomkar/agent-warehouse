@@ -1,5 +1,6 @@
-"""Claude Code's sign-in kept waiting on a machine, lib/claude_vm/guest/signin/keeper.py and the helper's verb signin,
-lib/claude_vm/guest/helper/signin.py (card F16a, the add-on's; docs/architecture/engine.md §16.10).
+"""Claude Code's sign-in kept waiting on a machine, lib/claude_vm/guest/signin/keeper.py and the helper's verbs
+signin-start, signin-complete and signin-end, lib/claude_vm/guest/helper/signin.py (card F16a, the add-on's;
+docs/architecture/engine.md §16.10).
 
 Every machine is F30's stand-in (tests/unit/aw_machine.py), reached through B3's runner and the stand-in ssh; its claude
 is F38's stand-in (tests/unit/aw_signins.py), whose every call but the sign-in is tests/molecule/fake_claude.sh's. It
@@ -8,7 +9,8 @@ asked again, an attempt nobody completes ended by its recorded pid, a waiting at
 dead run ended, and a plain file at the pipe's path refused, the code never written into it. And the keeper's own: the
 code in no argument, environment, file, event or log; the files of an earlier attempt unlinked, never truncated, and a
 recorded pid that is not claude's never signalled; an attempt past its deadline ended by its reaper; a stale attempt's
-code never handed to the one waiting; and the refusal's words, decided by controller_run_state's rule alone.
+code never handed to the one waiting; the three verbs in the dispatcher's one table, each its own exit status; and the
+refusal's words, decided by controller_run_state's rule alone.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import threading
 import urllib.parse
 from pathlib import Path
@@ -39,6 +42,7 @@ from test_processes import _until
 
 from claude_vm import desktop
 from claude_vm.fleet import paths
+from claude_vm.guest import bundle
 from claude_vm.guest.helper import main as dispatcher
 from claude_vm.guest.helper import signin as helper
 from claude_vm.guest.layer2 import step
@@ -48,6 +52,7 @@ from claude_vm.secret import Secret
 
 PYTHON = "python3"
 WAITS = 20.0
+THIS = "a" * 32
 
 
 @pytest.fixture
@@ -291,18 +296,25 @@ def test_whether_an_earlier_attempt_is_refused_is_controller_run_state_s_rule_al
     assert keeper.refused("alpha", 77, gone, lasts) == ""
 
 
-@pytest.mark.parametrize(
-    ("entry", "said"),
-    [
-        (["signin"], "helper: signin takes one word of start, complete, end\n"),
-        (["signin", "begin"], "helper: signin takes one word of start, complete, end\n"),
-        (["signin", "start", "more"], "helper: signin takes one word of start, complete, end\n"),
-        (["probe", "start"], "helper: probe takes no words\n"),
-    ],
-)
-def test_signin_alone_takes_a_word_one_of_its_steps(entry, said, capsys) -> None:
-    assert dispatcher.main(entry, {}) == dispatcher.REFUSED
-    assert capsys.readouterr().err == said
+def test_signin_s_steps_are_three_verbs_of_the_dispatcher_s_one_table_each_its_own_exit_status(
+    capsys, monkeypatch
+) -> None:
+    verbs = {f"signin-{step}": ("signin", step) for step in helper.STEPS}
+    assert {verb: dispatcher.STEPS[verb] for verb in dispatcher.STEPS if verb.startswith("signin")} == verbs
+    assert {verb: bundle.OWN[verb] for verb in bundle.OWN if verb.startswith("signin")} == dict.fromkeys(
+        verbs, ("signin.py", "signin")
+    )
+    monkeypatch.setitem(sys.modules, "signin", helper)
+    assert dispatcher.main(["signin"], {}) == dispatcher.REFUSED
+    assert capsys.readouterr().err.startswith('helper: no verb "signin": the verbs are ')
+    assert dispatcher.main(["signin-start", "start"], {}) == dispatcher.REFUSED
+    assert capsys.readouterr().err == "helper: signin-start takes no words\n"
+    for verb in verbs:
+        assert dispatcher.main([verb], {}) == helper.BAD, verb
+        assert json.loads(capsys.readouterr().out) == {"error": "signin is asked for its attempt's id and files"}
+    assert helper.main("begin", {"id": THIS, "files": keeper.FILES}) == helper.BAD
+    capsys.readouterr()
+    assert (keeper.DONE, keeper.IN_THE_WAY) == (helper.DONE, helper.IN_THE_WAY)
 
 
 @pytest.mark.parametrize(
@@ -316,5 +328,5 @@ def test_signin_alone_takes_a_word_one_of_its_steps(entry, said, capsys) -> None
     ],
 )
 def test_a_step_not_given_its_attempt_s_id_and_files_in_one_folder_does_nothing(asked, capsys) -> None:
-    helper.main("start", asked)
+    assert helper.main("start", asked) == helper.BAD
     assert json.loads(capsys.readouterr().out) == {"error": "signin is asked for its attempt's id and files"}

@@ -9,7 +9,7 @@ checkouts of a machine's projects folder, which layer 2's clones step sends; exp
 list of a machine's Claude Code sessions, which guest/export.py sends; marker.py is the verbs marker-read,
 marker-write and marker-remove, a machine's adoption marker, which guest/marker.py sends; keylines.py is the verbs
 keylines-connection, keylines-files, keylines-list and keylines-remove, an account's key lines, which guest/keylines.py
-sends; signin.py is the verb signin, Claude Code's sign-in kept waiting on a machine, which guest/signin/keeper.py sends
-(the add-on's). The probe's three sources move here from playbooks/module_utils/ at the cutover (card K28); until then
-guest/bundle.py's sources() reads them there.
+sends; signin.py is the verbs signin-start, signin-complete and signin-end, Claude Code's sign-in kept waiting on a
+machine, which guest/signin/keeper.py sends (the add-on's). The probe's three sources move here from
+playbooks/module_utils/ at the cutover (card K28); until then guest/bundle.py's sources() reads them there.
 """

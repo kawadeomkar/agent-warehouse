@@ -20,10 +20,10 @@ stay in `playbooks/module_utils/`, which today's Ansible modules import as `ansi
 moves them into `guest/helper/` (card K28), and `sources()` finds them from this package's own place, never the working
 directory. A release is a checkout of a signed tag, so it holds the same files. A script packs its own verb's sources
 alone: the probe's three for `probe`, and for a verb of the helper's own files (`OWN`: `clones`, the checkouts' writer,
-`export`, a save's list, the adoption marker's three, and `signin`, Claude's sign-in kept on the
-machine, the add-on's), that file, so that the probe's script, held to reads,
-carries no writer. The script defines `ansible` and `ansible.module_utils` as empty modules, each source put in
-`sys.modules` before the one that imports it, so the probe's own imports resolve on a machine with no Ansible.
+`export`, a save's list, the adoption marker's three, and the three of Claude's sign-in kept on the machine, the
+add-on's), that file, so that the probe's script, held to reads, carries no writer. The script defines `ansible` and
+`ansible.module_utils` as empty modules, each source put in `sys.modules` before the one that imports it, so the probe's
+own imports resolve on a machine with no Ansible.
 
 `reach.probe_script`, today's bundler of the probe for `just status`, is not this module's: today's product never
 imports the new engine, so the two live side by side until the cutover, held to the same document by
@@ -99,7 +99,9 @@ OWN = {
     "keylines-files": ("keylines.py", "keylines"),
     "keylines-list": ("keylines.py", "keylines"),
     "keylines-remove": ("keylines.py", "keylines"),
-    "signin": ("signin.py", "signin"),
+    "signin-start": ("signin.py", "signin"),
+    "signin-complete": ("signin.py", "signin"),
+    "signin-end": ("signin.py", "signin"),
 }
 # §16.10
 WITH_PROBE = frozenset({"present"})

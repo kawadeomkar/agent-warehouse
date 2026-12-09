@@ -1383,9 +1383,9 @@ STARTERS = {
     "lib/claude_vm/guest/helper/keylines.py": "the helper's verb keylines-files, a program for a machine run by the"
     " machine's own python3 as root and never imported by a run: sshd -T, in files alone, on /dev/null with a minimal"
     " environment and a timeout (tests/unit/test_aw_keylines.py)",
-    "lib/claude_vm/guest/helper/signin.py": "the helper's verb signin, a program for a machine run by the machine's own"
-    " python3 and never imported by a run: ps -ww in _claude alone, and the sign-in's REAPER in _started alone, in a"
-    " session of its own on /dev/null, which starts claude and outlives the verb by design, the keeper's attempt"
+    "lib/claude_vm/guest/helper/signin.py": "the helper's verbs signin-*, a program for a machine run by the machine's"
+    " own python3 and never imported by a run: ps -ww in _claude alone, and the sign-in's REAPER in _started alone, in"
+    " a session of its own on /dev/null, which starts claude and outlives the verb by design, the keeper's attempt"
     " being the add-on's (tests/unit/test_aw_signin_keeper.py)",
     "lib/claude_vm/guest/helper/basic.py": "the helper's stand-in of Ansible's AnsibleModule, a program for a"
     " machine run by the machine's own python3 (or this computer's, as a run's child, for code's reads here) and"

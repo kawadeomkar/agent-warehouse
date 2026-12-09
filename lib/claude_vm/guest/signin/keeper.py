@@ -1,5 +1,5 @@
 """Claude Code's sign-in kept waiting on a machine by today's keeper (card F16a, the add-on's: L27's sign-in from any
-device; docs/architecture/engine.md §16.10): the helper's verb `signin` run as the machine's account, the code handed
+device; docs/architecture/engine.md §16.10): the helper's signin-* verbs run as the machine's account, the code handed
 to the attempt's pipe by WRITER, a plain command that takes it on its standard input alone. `start`, `complete` and
 `end` each return the attempt's `claude.Signin`, never its code, and hand `told` each state it enters. No workflow of
 3.0 calls this module."""
@@ -71,6 +71,7 @@ sys.stdout.flush()
 os.write(handle, line + b"\\n")
 """
 WRITTEN, NOT_THIS, ENDED, NOT_A_PIPE, NO_LINE = 0, 3, 4, 5, 6
+DONE, IN_THE_WAY = 0, 4
 STEP_SECONDS = 30.0
 END_SECONDS = 20.0
 WAITING = (
@@ -92,6 +93,7 @@ NOT_THIS_ONE = "{machine}: this sign-in is no longer the one waiting there, so t
 NOT_A_PIPE_SAID = "{machine}: what is at the sign-in's pipe is not a pipe, so the code was not given"
 NOT_GIVEN = "{machine}: the code could not be given to claude: {why}"
 NOT_KEPT = "{machine}: the sign-in could not be kept on the machine: {why}"
+OTHER_NOW = "the sign-in waiting there is not this one"
 
 
 def _told(told: Callable[[claude.Signin], object] | None, signin: claude.Signin) -> claude.Signin:
@@ -134,23 +136,25 @@ def refused(machine: str, pid: int, run: str, lasts: int) -> str:
 
 async def _verb(
     ctx: Context, step: str, asked: Mapping[str, object], seconds: float, python: str
-) -> tuple[dict[str, object], str]:
-    """The helper's signin step run as the machine's account: its one document, or why there is none."""
+) -> tuple[int | None, dict[str, object], str]:
+    """The helper's signin-<step> run as the machine's account: DONE or IN_THE_WAY and its one document, or why
+    there is none."""
     limits = runner.Limits(seconds=seconds)
-    given = dict(asked)
+    verb = f"signin-{step}"
     answer = await remote.helper(
-        ctx.job, ctx.target, "signin", [step], asked=given, as_root=False, limits=limits, env=ctx.env, python=python
+        ctx.job, ctx.target, verb, [], asked=dict(asked), as_root=False, limits=limits, env=ctx.env, python=python
     )
     if isinstance(answer, remote.NotAnswered):
-        return {}, answer.why
+        return None, {}, answer.why
     if isinstance(answer, remote.NotRun):
-        return {}, answer.said
-    document = answer.lines[-1] if answer.status == 0 and answer.lines else None
+        return None, {}, answer.said
+    document = answer.lines[-1] if answer.lines else None
     if not isinstance(document, dict):
-        return {}, f"the helper's signin {step} answered with no document" + (f": {answer.said}" if answer.said else "")
-    if isinstance(document.get("error"), str):
-        return {}, str(document["error"])
-    return document, ""
+        return None, {}, f"the helper's {verb} answered with no document" + (f": {answer.said}" if answer.said else "")
+    if answer.status in (DONE, IN_THE_WAY) and not isinstance(document.get("error"), str):
+        return answer.status, document, ""
+    error = document.get("error")
+    return None, {}, str(error) if isinstance(error, str) else f"the helper's {verb} exited {answer.status}"
 
 
 def _lines(document: Mapping[str, object], codes: tuple[Secret, ...] = ()) -> list[str]:
@@ -199,16 +203,17 @@ async def start(
         "full": claude.FULL_SECONDS,
     }
     seconds = claude.PAGE_SECONDS + claude.FULL_SECONDS + STEP_SECONDS
-    document, why = await _verb(ctx, "start", asked, seconds, python)
-    other = document.get("other")
-    if isinstance(other, dict):
+    status, document, why = await _verb(ctx, "start", asked, seconds, python)
+    if status == IN_THE_WAY:
+        found = document.get("other")
+        other = found if isinstance(found, dict) else {}
         pid, said, ident = other.get("pid"), other.get("run"), other.get("id")
         why = refused(ctx.machine, pid if isinstance(pid, int) else 0, str(said or ""), _lasts(bound))
         if why or not isinstance(ident, str) or not ident:
             return _to(told, signin, "failed", said=why or NOT_ENDED.format(machine=ctx.machine, pid=pid))
         await _verb(ctx, "end", {"id": ident, "files": FILES}, END_SECONDS, python)
-        document, why = await _verb(ctx, "start", asked, seconds, python)
-        if isinstance(document.get("other"), dict):
+        status, document, why = await _verb(ctx, "start", asked, seconds, python)
+        if status == IN_THE_WAY:
             return _to(told, signin, "failed", said=NOT_ENDED.format(machine=ctx.machine, pid=pid))
     if why:
         return _to(told, signin, "failed", said=NOT_KEPT.format(machine=ctx.machine, why=why))
@@ -293,7 +298,9 @@ async def complete(
         "asked": claude.ASKED_SECONDS,
     }
     seconds = bound.answer + claude.ASKED_SECONDS + STEP_SECONDS
-    document, why = await _verb(ctx, "complete", asked, seconds, python)
+    answered, document, why = await _verb(ctx, "complete", asked, seconds, python)
+    if answered == IN_THE_WAY:
+        why = OTHER_NOW
     if why:
         await _verb(ctx, "end", {"id": signin.id, "files": FILES}, END_SECONDS, python)
         said = NOT_GIVEN.format(machine=machine, why=struck_all(why, codes))
@@ -325,10 +332,10 @@ async def end(
     attempt already over is returned as it is."""
     if signin.state not in ("starting", "waiting"):
         return signin
-    document, why = await _verb(ctx, "end", {"id": signin.id, "files": FILES}, END_SECONDS, python)
+    answered, document, why = await _verb(ctx, "end", {"id": signin.id, "files": FILES}, END_SECONDS, python)
     if why:
         return _to(told, signin, "failed", said=NOT_KEPT.format(machine=signin.machine, why=why))
     status = document.get("status")
-    if document.get("ended") is True or status is None or document.get("other") is True:
+    if answered == IN_THE_WAY or document.get("ended") is True or status is None:
         return _to(told, signin, "cancelled")
     return await _settled(ctx, signin, status, _said(_lines(document)), told, python)
