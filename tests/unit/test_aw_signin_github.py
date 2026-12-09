@@ -269,11 +269,13 @@ def test_the_command_is_x26_s_wrapper_word_for_word_under_today_s_wait(job, reac
     assert signins.WRAPPER == ("bash", "-c", X26)
     assert signins.wrapped("aw-claude-signin", ["claude"]) == ["bash", "-c", X26, "aw-claude-signin", "claude"]
     _attend(job, made)
-    # GitHub's own: X26's, its mark of a flow under way ($1) removed before its kill, the run killed too (card K14b).
-    unmarking = X26.replace('exec "$@"', 'm=$1; shift; exec "$@"')
-    unmarking = unmarking.replace("cat; kill", 'cat; rm -f -- "$HOME/$m"; kill')
+    # GitHub's own: X26's, its mark of a flow under way ($1) removed before its kill where it is the run's own ($2),
+    # the run killed too (card K14b, review 412).
+    unmarking = X26.replace('exec "$@"', 'm=$1 i=$2; shift 2; exec "$@"')
+    mine = '[ -L "$f" ] || [ "$(head -n 1 -- "$f")" != "$i" ] || rm -f -- "$f"'
+    unmarking = unmarking.replace("cat; kill", f'cat; f="$HOME/$m"; {mine}; kill')
     assert signin.UNMARKING == ("bash", "-c", unmarking)
-    words = ["timeout", "930", "bash", "-c", unmarking, "aw-signin", signin.FLOW_MARK, *DEVICE_FLOW]
+    words = ["timeout", "930", "bash", "-c", unmarking, "aw-signin", signin.FLOW_MARK, job.id, *DEVICE_FLOW]
     assert _flow_calls(made) == [shlex.join(words)]
 
 

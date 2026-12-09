@@ -149,7 +149,8 @@ case "$1 $2" in
     esac
     exit "$GH_STATUS_ANY_RC";;
   "auth login")
-    [ -z "$GH_AGES" ] || [ -z "$(find "$GH_AGES" -mmin -1)" ] || echo "go touched" >> "$CLAUDE_LOG"
+    [ -z "$GH_AGES" ] || [ -e "$GH_AGES" ] || [ -z "$(find "${GH_AGES%/*}/github-flow" -mmin -1)" ] ||
+      echo "flow marked" >> "$CLAUDE_LOG"
     echo "! Failed to copy one-time code to clipboard" >&2
     echo "! First copy your one-time code: FAKE-C0DE"
     echo "Open this URL to continue in your web browser: https://github.com/login/device"
@@ -235,12 +236,13 @@ def _terminal(
     go=None,
     ages=False,
     gone=False,
+    flow_linked=False,
 ) -> tuple[list[str], dict]:
     """The script's command line and environment, with the stand-ins in place: run in tmp_path, with a Claude Code
     config of the test's own that holds a conversation of that folder unless earlier is false. The script runs from a
     helpers folder of the test's own, where go ("fresh", or "old": past its fifteen minutes) puts aw code's go beside
-    it, which ages makes gh's status read age past them and gone remove; program and host, the new engine's two words
-    before --session, where program is given."""
+    it, which ages makes gh's status read age past them and gone remove, and flow_linked makes its flow mark a link to
+    a file; program and host, the new engine's two words before --session, where program is given."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for name, text, there in (
@@ -252,9 +254,9 @@ def _terminal(
             stand_in = bin_dir / name
             stand_in.write_text(text)
             stand_in.chmod(0o755)
-    # The tools the script names a folder's conversations with and reads and removes the go with, the system's: nothing
-    # else of it is on PATH.
-    for tool in ("tr", "wc", "find", "dirname", "rm", "touch"):
+    # The tools the script names a folder's conversations with and reads, moves and removes the go with, the system's:
+    # nothing else of it is on PATH.
+    for tool in ("tr", "wc", "find", "dirname", "rm", "touch", "mv"):
         (bin_dir / tool).symlink_to(shutil.which(tool, path="/usr/bin:/bin"))
     # Where the claude_code role's path unit is on a VM that has one.
     watch = tmp_path / "claude-remote-control.path"
@@ -268,6 +270,9 @@ def _terminal(
         if go == "old":
             past = time.time() - 16 * 60
             os.utime(helpers / "github-go", (past, past))
+    if flow_linked:
+        (tmp_path / "elsewhere").write_text("")
+        (helpers / "github-flow").symlink_to(tmp_path / "elsewhere")
     argv = ["/bin/bash", str(helpers / TERMINAL.name), NOT_INSTALLED, *signed_in, str(watch), github_signed_in]
     env = {
         "PATH": str(bin_dir),
@@ -548,6 +553,13 @@ TERMINAL_CASES = [
         GITHUB_STALE + "\n",
         id="a-go-removed-since-the-script-started-starts-no-device-flow",
     ),
+    # A flow mark that is a link is never written through: no flow (review 412, finding 4).
+    pytest.param(
+        {"status_rc": 0, "gh_status_rc": 1, "program": "aw", "host": " --host nuc", "go": "fresh", "flow_linked": True},
+        ["claude auth status", GITHUB_STATUS, "claude --continue"],
+        GITHUB_STALE + "\n",
+        id="a-flow-mark-that-is-a-link-starts-no-device-flow",
+    ),
     # Under the new engine's task the failure line names the host (review 404, finding 3).
     pytest.param(
         {"status_rc": 0, "gh_status_rc": 1, "gh_login_rc": 1, "program": "aw", "host": " --host nuc", "go": "fresh"},
@@ -581,24 +593,26 @@ def test_a_folder_whose_name_claude_code_may_file_otherwise_is_continued_as_befo
 
 
 @pytest.mark.parametrize("signs_in", [True, False], ids=["signed-in", "failed"])
-def test_a_go_fresh_as_the_terminal_starts_holds_its_flow_which_touches_it_and_removes_it_at_its_end(
+def test_a_go_fresh_as_the_terminal_starts_holds_its_flow_which_takes_it_as_its_mark_and_removes_that_at_its_end(
     tmp_path, signs_in
 ):
-    # Card K14b, reviews 404 and 410: the go aw code left holds the sign-in to the window it opened. Its age is read
-    # once, as the script starts, so time spent signing in to Claude does not take the window's sign-in (here gh's
-    # status read ages it past fifteen minutes, and the flow still starts); it is touched as the flow starts, so that
-    # every count reads the flow as under way while its code lives, and removed once the flow ends, either way, so a
-    # reload starts no second flow on it. The fifteen minutes are the count's (guest/signin/github.py's GO_MINUTES).
+    # Card K14b, reviews 404, 410 and 412: the go aw code left holds the sign-in to the window it opened. Its age is
+    # read once, as the script starts, so time spent signing in to Claude does not take the window's sign-in (here gh's
+    # status read ages it past fifteen minutes, and the flow still starts); as the flow starts the go becomes the flow's
+    # own mark (renamed, then touched), which every count reads as under way while its code lives and no aw code
+    # removes, and that is removed once the flow ends, either way, so a reload starts no second flow. The fifteen
+    # minutes and the names are the count's (guest/signin/github.py's GO_MINUTES, GO and FLOWING).
     case = {"gh_login_rc": 0 if signs_in else 1, "program": "aw", "host": " --host nuc", "go": "fresh", "ages": True}
     result, ran = _run(tmp_path, status_rc=0, gh_status_rc=1, **case)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert ran[:4] == ["claude auth status", GITHUB_STATUS, GITHUB_LOGIN, "go touched"], ran
+    assert ran[:4] == ["claude auth status", GITHUB_STATUS, GITHUB_LOGIN, "flow marked"], ran
     if signs_in:
         assert result.stdout == GITHUB_FLOW + "Logged in as octo\n" + GITHUB_SIGNED_IN + "\n"
     else:
         assert result.stdout.endswith("From your machine: aw login alpha --only github --host nuc\n"), result.stdout
-    assert not (tmp_path / "helpers" / "github-go").exists()
-    assert f"-mmin -{signin_github.GO_MINUTES} " in _script() and signin_github.GO == "github-go"
+    assert sorted(path.name for path in (tmp_path / "helpers").iterdir()) == [TERMINAL.name]
+    assert f"-mmin -{signin_github.GO_MINUTES} " in _script()
+    assert (signin_github.GO, signin_github.FLOWING) == ("github-go", "github-flow")
 
 
 def test_ctrl_c_during_github_s_device_flow_skips_it_and_starts_claude(tmp_path):

@@ -14,12 +14,15 @@
 # and the host's flag it ends with, where 15 are (the new engine's task gives
 # both, today's code.yml neither); and --session, empty without one, read
 # first as the last argument. Under the new engine's task the device flow
-# starts only where the go aw code leaves beside this file (github-go) was
-# under 15 minutes old by this machine's clock when the script started, and is
-# still there: the go is touched as the flow starts, so that every count reads
-# the flow as under way for as long as its code lives, and removed once the
-# flow ends, so a window reopened later starts none, since each counts against
-# the ten GitHub keeps, and says the login line instead.
+# starts only where the go aw code leaves beside this file (github-go) once
+# its count passed was under 15 minutes old by this machine's clock when the
+# script started, and is still there. As the flow starts the go becomes the
+# flow's own mark (github-flow, renamed, then touched; none where that is a
+# link or no file), which every count reads as a sign-in under way while its
+# code lives and only this script removes, once the flow ends: a go serves one
+# flow, so a window reopened after that flow started, or 15 minutes after its
+# go was written, starts none, since each counts against the ten GitHub keeps,
+# and says the login line instead.
 #
 # A login shell, because tasks start non-login shells and claude is on the
 # login PATH only. `claude auth status` exits non-zero until the VM is signed
@@ -79,6 +82,7 @@ program=just
 host=
 go=
 fresh=
+flow=
 n=0
 for word; do
   n=$((n + 1))
@@ -87,6 +91,7 @@ for word; do
 done
 if [ "$program" = aw ]; then
   go=$(dirname -- "$0")/github-go
+  flow=$(dirname -- "$0")/github-flow
   fresh=$(find "$go" -maxdepth 0 -type f -mmin -15 2>/dev/null)
 fi
 if ! command -v claude >/dev/null 2>&1; then
@@ -115,14 +120,15 @@ if [ -z "$5" ] || ! command -v gh >/dev/null 2>&1 || gh auth status --hostname g
   :
 elif [ -z "$6" ]; then
   printf '%s\n' "$5"
-elif [ -n "$go" ] && { [ -z "$fresh" ] || [ ! -f "$go" ]; }; then
+elif [ -n "$go" ] && { [ -z "$fresh" ] || [ -L "$flow" ] || { [ -e "$flow" ] && [ ! -f "$flow" ]; } ||
+  ! mv -fT -- "$go" "$flow" 2>/dev/null; }; then
   printf '%s %s\n' "Not signed in to GitHub, and no sign-in starts here but in the 15 minutes after $program code opens" \
     "this window, which counts it against the ten GitHub keeps. From your machine: $program login $8 --only github$host"
 else
   printf '%s %s\n' "Signing in to GitHub next, so that git push and gh work here; Ctrl-C skips this." \
     "Your browser opens github.com/login/device; enter the code below there."
   trap ':' INT
-  [ -z "$go" ] || touch -c -- "$go"
+  [ -z "$flow" ] || touch -c -- "$flow"
   if gh_login "$6" "$7" </dev/null 2>&1 | while IFS= read -r line; do
       case "$line" in
         *"one-time code: "*)
@@ -137,7 +143,7 @@ else
   else
     printf '%s\n' "Not signed in to GitHub. From your machine: $program login $8 --only github$host"
   fi
-  [ -z "$go" ] || rm -f -- "$go"
+  [ -z "$flow" ] || rm -f -- "$flow"
 fi
 trap - INT
 if [ -n "$refresh" ] && [ -n "$9" ]; then

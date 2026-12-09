@@ -31,7 +31,7 @@ from harness import REPO
 from test_aw_signin_github import SIGNED_IN, _ctx, _heard, _logins, _reports, _Run, _settings, _waits
 
 from claude_vm.fleet import paths
-from claude_vm.guest.layer2 import github
+from claude_vm.guest.layer2 import github, step
 from claude_vm.guest.signin import github as signin
 from claude_vm.runs import ask
 from claude_vm.runs import job as jobs
@@ -164,8 +164,8 @@ def test_the_count_reads_gh_s_kind_on_every_running_machine_and_counts_the_devic
 def test_a_fresh_go_on_another_machine_is_a_sign_in_under_way_so_two_windows_never_make_an_eleventh(job, reach):
     """Card K14b, review 404's finding 2: aw code gives delta's window its go under ten, and the flow runs later, in
     the window; echo's count, made next, takes delta's go, under its fifteen minutes by delta's own clock, for the
-    login it will make, so the two windows never make an eleventh unasked. A go past its time, or none, counts nothing.
-    The count looks for a go only on a machine whose gh is signed out."""
+    login it will make, so the two windows never make an eleventh unasked, and so it takes the flow's mark the go
+    becomes. A mark past its time, or none, counts nothing. The count looks only on a machine whose gh is signed out."""
     delta = reach("delta")
     machines = {**_fleet(reach, 9), "delta": target(delta)}
     go = signin.go_file({})
@@ -176,19 +176,33 @@ def test_a_fresh_go_on_another_machine_is_a_sign_in_under_way_so_two_windows_nev
     found = asyncio.run(signin.count(job, machines, env=dict(os.environ), own=("echo",), go=go))
     assert (found.number, found.pending, found.logins) == (11, ("delta",), 9)
     assert "(not delta, where a GitHub sign-in may be under way; each counted as a login)" in signin.counted(found)
+    # As the window's flow starts, its terminal takes the go as the flow's own mark, read the same (review 412).
+    path = path.rename(path.with_name(signin.FLOWING))
+    assert asyncio.run(signin.count(job, machines, env=dict(os.environ), own=("echo",), go=go)).number == 11
     past = time.time() - (signin.GO_MINUTES + 1) * 60
     os.utime(path, (past, past))
     assert asyncio.run(signin.count(job, machines, env=dict(os.environ), own=("echo",), go=go)).number == 10
 
 
-def test_aw_login_s_flow_under_way_on_delta_is_counted_by_echo_s_window_so_no_eleventh_is_made_unasked(job, reach):
+def test_aw_login_s_flow_under_way_on_delta_is_counted_by_echo_s_window_so_no_eleventh_is_made_unasked(
+    job, reach, monkeypatch
+):
     """Review 410's finding 1: while delta's aw login waits for its code, its mark (FLOW_MARK, written before its own
-    count) makes echo's count, aw code's, read delta as a sign-in under way, so echo's window is held at the eleventh;
-    the mark is gone once delta's flow ends, and the fleet then holds the login it made."""
+    count, and again as its flow starts: review 412's finding 3, here its count's mark aged past WAIT) makes echo's
+    count, aw code's, read delta as a sign-in under way, so echo's window is held at the eleventh; the mark is gone
+    once delta's flow ends, and the fleet then holds the login it made."""
     delta = reach("delta", **{"fake-approve-after": "4"})
     others = {**_fleet(reach, 9), "echo": target(reach("echo"))}
     machines = {**others, "delta": target(delta)}
-    go, mark, shown = signin.go_file({}), delta.home / signin.FLOW_MARK, []
+    go, mark, shown, count = signin.go_file({}), delta.home / signin.FLOW_MARK, [], signin.count
+
+    async def counted(*args, **values) -> signin.Count:
+        found = await count(*args, **values)
+        past = time.time() - signin.WAIT - 60
+        os.utime(mark, (past, past))
+        return found
+
+    monkeypatch.setattr(signin, "count", counted)
 
     async def both() -> tuple[signin.Count, signin.Signin | None]:
         attended = signin.attend(_ctx(job, delta), fleet=others, run=_Run(job), show=shown.append)
@@ -198,25 +212,55 @@ def test_aw_login_s_flow_under_way_on_delta_is_counted_by_echo_s_window_so_no_el
                 break
             await asyncio.sleep(0.05)
         assert shown and mark.is_file(), shown
-        during = await signin.count(job, machines, env=dict(os.environ), own=("echo",), go=go)
+        during = await count(job, machines, env=dict(os.environ), own=("echo",), go=go)
         return during, await attending
 
     during, signed = asyncio.run(both())
     assert (during.number, during.pending, during.logins) == (11, ("delta",), 9)
     assert signed is not None and signed.state == "signed_in" and not mark.exists()
-    after = asyncio.run(signin.count(job, machines, env=dict(os.environ), own=("echo",), go=go))
+    after = asyncio.run(count(job, machines, env=dict(os.environ), own=("echo",), go=go))
     assert (after.number, after.pending, after.logins) == (11, (), 10)
 
 
+def test_attend_s_mark_is_removed_where_its_count_fails_and_never_written_through_a_link_or_into_a_folder(
+    job, reach, monkeypatch
+):
+    """Review 412's findings 5 and 4: the mark attend writes before its count is removed where the count fails (its
+    finally), and a mark that is a link or a folder is refused before any write, so no count runs and no flow starts."""
+    made, written = reach(), []
+
+    async def failing(*args, **values) -> signin.Count:
+        written.append((made.home / signin.FLOW_MARK).read_text())
+        raise OSError("the pool could not be read")
+
+    monkeypatch.setattr(signin, "count", failing)
+    with pytest.raises(OSError):
+        asyncio.run(signin.attend(_ctx(job, made), fleet={}, run=_Run(job), show=[].append))
+    assert written == [f"{job.id}\n"] and not (made.home / signin.FLOW_MARK).exists()
+    mark, elsewhere = made.home / signin.FLOW_MARK, made.home / "elsewhere"
+    elsewhere.mkdir()
+    for linked in (True, False):
+        if linked:
+            mark.symlink_to(elsewhere)
+        else:
+            mark.mkdir()
+        with pytest.raises(step.Failed, match="is a link or no file"):
+            asyncio.run(signin.attend(_ctx(job, made), fleet={}, run=_Run(job), show=[].append))
+        assert list(elsewhere.iterdir()) == [] and list(mark.iterdir()) == []
+        assert len(written) == 1 and _logins(made) == []
+        if linked:
+            mark.unlink()
+
+
 def test_two_runs_counting_at_once_each_count_the_other_s_mark_so_both_are_held_at_the_tenth(job, reach):
-    """Review 410's finding 1: each run marks its machine before it counts (aw code's go, aw login's FLOW_MARK), so of
-    two that count at once at least one counts the other; here both do, and both are held, each saying so. A mark of
-    aw login's is read for WAIT's seconds by the machine's own clock, past the go's fifteen minutes, then no more."""
+    """Review 410's finding 1: each run marks its machine before it counts (aw code's COUNTING, aw login's
+    FLOW_MARK), so of two that count at once at least one counts the other; here both do, and both are held, each
+    saying so. aw login's is read for WAIT's seconds by the machine's own clock, past aw code's fifteen minutes."""
     delta, echo = reach("delta"), reach("echo")
     machines = {**_fleet(reach, 9), "delta": target(delta), "echo": target(echo)}
     go = signin.go_file({})
     (delta.home / go).parent.mkdir(parents=True)
-    (delta.home / go).write_text("0" * 16 + "\n")
+    (delta.home / go).with_name(signin.COUNTING).write_text("0" * 16 + "\n")
     (echo.home / signin.FLOW_MARK).parent.mkdir(parents=True)
     (echo.home / signin.FLOW_MARK).write_text("0" * 16 + "\n")
     for own, other in (("delta", "echo"), ("echo", "delta")):

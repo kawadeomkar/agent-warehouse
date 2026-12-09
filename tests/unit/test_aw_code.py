@@ -300,9 +300,9 @@ HELD_PAST_TEN = "Not signed in to GitHub. A sign-in here would be GitHub CLI sig
 
 def _github(monkeypatch, pool: object, *, signed_in: bool = False, host_flag: str = "", **values: object):
     """delta's VS Code window planned by editor_here with GitHub's count over pool (an exception: raised; a
-    RuntimeError, out of editor_here too), delta's gh signed in or not: the Opening, the Claude task's GitHub arguments
-    ($5 to $7), the hosts whose pool was asked for, the go paths the count was given, the plan's report, and the go's
-    look, writes and the count in their order (events)."""
+    RuntimeError or a cancel, out of editor_here too), delta's gh signed in or not: the Opening, the Claude task's
+    GitHub arguments ($5 to $7), the hosts whose pool was asked for, the go paths the count was given, the plan's
+    report, and the marks' and the go's look, writes and the count in their order (events)."""
     asked: list[str] = []
     gone: list[str] = []
     events: list[tuple] = []
@@ -310,7 +310,7 @@ def _github(monkeypatch, pool: object, *, signed_in: bool = False, host_flag: st
 
     async def counted(provider: signin_github.GitHub) -> object:
         asked.append(provider.host.name)
-        if isinstance(pool, Exception):
+        if isinstance(pool, BaseException):
             raise pool
         return pool
 
@@ -349,7 +349,7 @@ def _github(monkeypatch, pool: object, *, signed_in: bool = False, host_flag: st
     settled = _folder(opening)
     try:
         plan = asyncio.run(opening.editor_here(TARGET, settled, "203.0.113.10", None))  # type: ignore[arg-type]
-    except RuntimeError:
+    except (RuntimeError, asyncio.CancelledError):
         return SimpleNamespace(opening=opening, args=[], asked=asked, go=gone, report="", events=events)
     written = [write for write in plan["vm_writes"] if write["kind"] == "file"]
     tasks = json.loads(written[0]["content"])["tasks"]["tasks"] if written else []
@@ -406,28 +406,48 @@ def test_the_claude_terminal_starts_github_s_device_flow_only_under_github_s_ten
     assert ran.asked == [] and ran.args[1] == "https" and ran.opening.github_go is None
 
 
-def test_the_go_is_written_before_the_count_and_removed_where_it_held_the_step_or_failed(monkeypatch) -> None:
-    """Card K14b, review 410's finding 1: the go is the window's mark of a sign-in under way, written before the count
-    reads the fleet, so that of two runs counting at once at least one counts the other; its path and its folder looked
-    at for a link before any write; with the run's ID, so that its time is this run's, 0600; kept where the count
-    passed, removed where it held the step, could not count, or failed. The count finds it where the VM's write puts
-    it."""
+def test_the_count_s_mark_is_written_before_it_the_go_only_after_it_passed_and_the_mark_removed_on_every_way_out(
+    monkeypatch,
+) -> None:
+    """Card K14b, reviews 410 and 412: before the count reads the fleet this run's mark of it (github-counting, which
+    the count reads as under way and the terminal never reads) is written, so that of two runs counting at once at
+    least one counts the other; the go only once the count passed; the mark, the run's own by its ID, removed on every
+    way out, a held count, no count, a fault and a cancellation in the count among them, and nothing else removed."""
     helpers = "/home/dev/projects/.agent-warehouse/helpers"
-    go = f"{helpers}/github-go"
+    go, counting, run = f"{helpers}/github-go", f"{helpers}/github-counting", "0000000000000000"
     marked = [
-        ("look", [helpers, go]),
+        ("look", [helpers, counting, go]),
         ("directory", ["/home/dev/projects/.agent-warehouse", "0755"]),
         ("directory", [helpers, "0755"]),
-        ("file", [go, "0600"], b"0000000000000000\n"),
+        ("file", [counting, "0600"], f"{run}\n".encode()),
         ("count",),
     ]
-    assert _github(monkeypatch, {**NINE, "delta": "itself"}).events == marked
-    assert _github(monkeypatch, {**NINE, "m9": "no address"}).events == [*marked, ("remove", [go])]
-    assert _github(monkeypatch, routes.Unusable("The hop's login failed.")).events == [*marked[:-1], ("remove", [go])]
-    assert _github(monkeypatch, RuntimeError("a fault of the count's")).events == [*marked[:-1], ("remove", [go])]
+    unmarked = ("remove", [counting, run])
+    passed = [*marked, ("file", [go, "0600"], f"{run}\n".encode()), unmarked]
+    assert _github(monkeypatch, {**NINE, "delta": "itself"}).events == passed
+    assert _github(monkeypatch, {**NINE, "m9": "no address"}).events == [*marked, unmarked]
+    for stop in (routes.Unusable("The hop's login failed."), RuntimeError("a fault"), asyncio.CancelledError()):
+        assert _github(monkeypatch, stop).events == [*marked[:-1], unmarked], stop
     assert _github(monkeypatch, routes.Unusable("not asked"), signed_in=True).events == []
     opening = _opening(code.Asked("delta"), {"folder": ["dir"]}, key="vscode")
-    assert go == opening.go_path(_folder(opening)) == signin_device.go_file(opening.settings, "/home/dev")
+    settled = _folder(opening)
+    assert go == opening.helper(settled, signin_device.GO) == signin_device.go_file(opening.settings, "/home/dev")
+    assert counting == opening.helper(settled, signin_device.COUNTING)
+
+
+def test_the_count_s_mark_is_written_only_as_a_file_and_removed_only_where_it_is_this_run_s(tmp_path) -> None:
+    # Card K14b, review 412's findings 2 and 4: a mark or the go that is a folder is never written into, and a run
+    # removes only its own mark, by its ID, never another's (or the terminal's flow mark, which it never names).
+    folder, mark = tmp_path / "github-counting", tmp_path / "github-flow"
+    folder.mkdir()
+    file = subprocess.run(["sh", "-c", code.FILE, "sh", str(folder), "0600"], input=b"a\n", capture_output=True)
+    assert (file.returncode, file.stdout, list(folder.iterdir())) == (0, b"other\n", [])
+    mark.write_text("another run\n")
+    remove = f'sh -c {shlex.quote(code.REMOVE)} sh "$1" "another" && sh -c {shlex.quote(code.REMOVE)} sh "$1" "$2"'
+    kept = subprocess.run(["sh", "-c", f'{remove} && cat -- "$1"', "sh", str(mark), "this run"], capture_output=True)
+    assert (kept.returncode, kept.stdout) == (0, b"removed\nremoved\nanother run\n")
+    subprocess.run(["sh", "-c", code.REMOVE, "sh", str(mark), "another run"], check=True, capture_output=True)
+    assert not mark.exists()
 
 
 def test_the_folder_settled_and_code_s_directory_looked_for_in_a_checkout() -> None:
@@ -733,7 +753,7 @@ def test_vs_code_s_window_installs_its_extension_once_and_reads_the_settings_nev
     lacking = Editors(tmp_path / "lacking", extension=False)
     since = len(machine.calls())
     _ok(_code(made, lacking, "delta"))
-    # The one command beside READS and WRITES, read once before GitHub's go is written (review 410, finding 2).
+    # The one command beside READS and WRITES, read once before the count's mark is written (review 410, finding 2).
     sent = [name for name, _ in _sent(machine, since)]
     assert sent.count("gh-read") == 1 and sent.index("gh-read") < sent.index("directory"), sent
     [listed, install, opened] = lacking.started()
@@ -748,7 +768,7 @@ def test_vs_code_s_window_installs_its_extension_once_and_reads_the_settings_nev
     go = ours / common.HELPERS / "github-go"
     assert stat.S_IMODE(go.stat().st_mode) == 0o600 and claude["args"][-2:] == ["", ""]
     # VS Code's own helpers, which its workspace's tasks run; the shared one is the task file's of an editor that lists.
-    # And GitHub's go beside them, where the count passed (card K14b).
+    # And GitHub's go beside them, where the count passed, its mark of the count removed (card K14b).
     assert sorted(path.name for path in (ours / common.HELPERS).iterdir()) == sorted([*FAMILY_HELPERS, "github-go"])
     assert settings.stat().st_mtime_ns == stamp and settings.read_text() == '{"task.allowAutomaticTasks": "on"}\n'
     holding = Editors(tmp_path / "holding", extension=True)

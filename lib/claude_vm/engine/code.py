@@ -28,11 +28,12 @@ for the family that reads them (`SETTINGS_FAMILY`) the extension it lacks instal
 one write here beyond the alias) and its settings read, never written, so that the plan says whether
 `task.allowAutomaticTasks` will ask; for a plan that writes a task file, its first line read for the marker - and the
 plan made, and refused where it refuses; GitHub's step of the window's Claude terminal, where the VM's gh is signed out
-(read on its connection): GitHub's go (`helpers/github-go`, 0600, its path looked at first, code's own directory made
-where new) written, then the fleet counted as aw login counts it, which reads the pool again and every other running
-machine of it and lists the other hosts' pools (guest/signin/github.py's `count`), and where it is held, or the count
-fails, the go removed and the plan made again; then the writes on the VM, as its account, every one in `code`'s own
-directory:
+(read on its connection): this run's mark of its count (`helpers/github-counting`, 0600, the run's ID; its path and the
+go's looked at first, code's own directory made where new) written, then the fleet counted as aw login counts it,
+which reads the pool again and every other running machine of it and lists the other hosts' pools
+(guest/signin/github.py's `count`), then the go (`helpers/github-go`) written where it passed, or the plan made again
+where it is held, and the mark removed, by its ID, on every way out; then the writes on the VM, as its account, every
+one in `code`'s own directory:
 that directory where anything goes into it (0755 where new, one that exists keeping its mode); the handoff's copies,
 then the carry's; then the repository sync's directory, and beyond code's own directory `git send-pack` into the
 checkout's own refs and today's `git_sync_apply`, the one writer in the checkout (engine/repository.py); the session
@@ -61,6 +62,7 @@ notes_text.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import os
 import posixpath
@@ -212,6 +214,7 @@ echo made
 # "link", and nothing written, where $1 is a link.
 FILE = """set -eu
 if [ -L "$1" ]; then echo link; exit 0; fi
+if [ -e "$1" ] && [ ! -f "$1" ]; then echo other; exit 0; fi
 umask 077
 tmp=$(mktemp "$1.XXXXXX")
 trap 'rm -f -- "$tmp"' EXIT
@@ -225,8 +228,7 @@ mv -f -- "$tmp" "$1"
 trap - EXIT
 echo written
 """
-REMOVE = """if [ -L "$1" ]; then echo link; exit 0; fi
-rm -f -- "$1"
+REMOVE = """if [ -f "$1" ] && [ ! -L "$1" ] && [ "$(head -n 1 -- "$1")" = "$2" ]; then rm -f -- "$1"; fi
 echo removed"""
 # Every command code runs on the VM, by name: the reads, and the writes, each in code's own directory alone. The home is
 # getent's; every other is one of these scripts, given its values as its arguments.
@@ -521,6 +523,12 @@ class Opening:
             )
         if result.lines[-1:] == ("link",):
             raise Failed(self._linked(words[0]), refused=False)
+        if result.lines[-1:] == ("other",):
+            raise Failed(
+                f"{plain_text(words[0])} on {self.asked.name} is not a file: code writes a file only where there is"
+                " none or a file, so nothing was written there. Remove it.",
+                refused=False,
+            )
 
     def _linked(self, path: str) -> str:
         return (
@@ -854,8 +862,9 @@ class Opening:
         self, target: fleet.Target, settled: Mapping[str, Any], where: str, route: routes.Route
     ) -> None:
         """GitHub's step of a Claude terminal the window starts under github_web, where the VM's gh is not signed in
-        (read first): the go written, then the fleet counted once as aw login counts it, target left out; under ten the
-        go kept (github_go True); at ten, with no count or where the run fails, the go removed, github_held said."""
+        (read first): this run's mark of a count under way written, the fleet counted once as aw login counts it,
+        target left out; under ten the go written (github_go True), else github_held; the mark removed on every way
+        out."""
         from ..guest.signin import github as device
         from . import signin_github
 
@@ -865,46 +874,46 @@ class Opening:
         assert self.reached is not None
         env = dict(self.host.environ)
         login = Line("login", {"names": [target.name], "only": signin_github.NAME}, host_flag=self.host.host_flag)
-        written = False
+        marked = False
         try:
             if await device.signed_in(self.ctx.job, self.reached, env):
                 return
-            await self.go_written(settled, where)
-            written = True
+            counting = self.helper(settled, device.COUNTING)
+            await self.no_links([posixpath.dirname(counting), counting, self.helper(settled, device.GO)], where)
+            marked = True
+            await self.marked(settled)
             pool = await signin_github.GitHub(self.host, route).counted()
             go = device.go_file(self.settings)
             found = await device.count(self.ctx.job, pool, env=env, own=(target.name,), go=go)
         except (fleet.Refused, routes.Refused, runner.Refused, ProxmoxError, TransportError, OSError) as error:
             why = one_line(str(getattr(error, "sentence", "") or error), 300).rstrip(".") or type(error).__name__
             self.github_held = said(GITHUB_UNCOUNTED, {"why": why, "login": login})
-        except Exception:
-            if written:
-                await self.on_machine("remove", [self.go_path(settled)])
-            raise
         else:
             if found.number <= device.TEN:
+                await self.write("file", [self.helper(settled, device.GO), "0600"], f"{self.ctx.job.id}\n".encode())
                 self.github_go = True
                 return
             self.github_held = said(GITHUB_PAST_TEN, {"number": found.number, "login": login})
+        finally:
+            if marked:
+                with contextlib.suppress(Exception):
+                    await self.on_machine("remove", [self.helper(settled, device.COUNTING), self.ctx.job.id])
         self.github_go = False
-        if written:
-            await self.write("remove", [self.go_path(settled)])
 
-    def go_path(self, settled: Mapping[str, Any]) -> str:
-        """The go's path on the VM: GO in the helpers of code's own directory."""
+    def helper(self, settled: Mapping[str, Any], name: str) -> str:
+        """The path on the VM of name in the helpers of code's own directory (GitHub's go and marks)."""
+        return posixpath.join(settled["files_dir"], HELPERS, name)
+
+    async def marked(self, settled: Mapping[str, Any]) -> None:
+        """This run's mark of a count under way (COUNTING), before the count reads the fleet, its path and the go's
+        looked at first: code's own directory and its helpers made where new (as the directory step makes them), then
+        the mark, 0600, with this run's ID, so that its time is this run's and it is its own."""
         from ..guest.signin import github as device
 
-        return posixpath.join(settled["files_dir"], HELPERS, device.GO)
-
-    async def go_written(self, settled: Mapping[str, Any], where: str) -> None:
-        """GitHub's go, before the count reads the fleet: its path and its folder's looked at for a link before any
-        write, code's own directory and its helpers made where new (as the directory step makes them), then the go,
-        0600, with this run's ID, so that its time is this run's."""
-        files_dir, go = settled["files_dir"], self.go_path(settled)
-        await self.no_links([posixpath.dirname(go), go], where)
+        files_dir, mark = settled["files_dir"], self.helper(settled, device.COUNTING)
         await self.write("directory", [files_dir, "0755"])
-        await self.write("directory", [posixpath.dirname(go), "0755"])
-        await self.write("file", [go, "0600"], f"{self.ctx.job.id}\n".encode())
+        await self.write("directory", [posixpath.dirname(mark), "0755"])
+        await self.write("file", [mark, "0600"], f"{self.ctx.job.id}\n".encode())
 
     def plan(
         self, target: fleet.Target, settled: Mapping[str, Any], where: str, probe: Mapping[str, object]
