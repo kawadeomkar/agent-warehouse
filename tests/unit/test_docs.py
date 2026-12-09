@@ -480,6 +480,14 @@ def test_every_page_is_in_the_nav_and_every_nav_entry_is_a_page():
     assert len(nav) == len(set(nav)), "a page is in the nav twice"
 
 
+def test_the_docs_hook_runs_when_the_settings_table_changes():
+    # The settings page is made from fleet/registry.py and secrets.py (tools/docs.py's settings_from_table).
+    config = yaml.safe_load((REPO / ".pre-commit-config.yaml").read_text())
+    hook = next(h for repo in config["repos"] for h in repo["hooks"] if h["id"] == "docs")
+    for source in ("lib/claude_vm/fleet/registry.py", "lib/claude_vm/fleet/secrets.py"):
+        assert re.search(hook["files"], source), source
+
+
 def test_no_file_of_docs_is_past_the_large_files_hook_s_limit_or_passed_over():
     """pre-commit's check-added-large-files refuses a file past its limit, 500 KB unless --maxkb says another, and
     reads only what its files and types take and its exclude leaves, the config's own and the hook's: §16 grew to one

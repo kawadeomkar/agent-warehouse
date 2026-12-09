@@ -76,7 +76,7 @@ def choose(layout: Layout, request: Request) -> Choice:
             if elsewhere:
                 # A name two hosts each have, made before a name was one host's: the run reaches the VM of the name on
                 # the host given, the alias stays the other's, and a run that would write it is refused
-                # (tasks/vm_names.yml).
+                # (2.x's tasks/vm_names.yml, which K25 deleted).
                 said = ", ".join(f"{name} is {origin}'s" for name, origin in sorted(elsewhere.items()))
                 notes.append(
                     Note(

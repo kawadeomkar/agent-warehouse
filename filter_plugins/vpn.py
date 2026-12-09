@@ -1,7 +1,7 @@
 """Ansible's filters of lib/claude_vm/vpn/ (docs/architecture/custom-code.md §7.11): vpn_member_plan, the plan of who is
-on a VPN's network that tasks/vpn_apply.yml applies, tailscale_label, the machine name the tailscale role asks for, and
-tailscale_sibling_labels, those the fleet's other VMs join as, which its release compares a device's name with; an
-adapter, which imports the core only when a filter is called."""
+on a VPN's network (no YAML calls it since K25 deleted tasks/vpn_apply.yml), tailscale_label, the machine name the
+tailscale role asks for, and tailscale_sibling_labels, those the fleet's other VMs join as, which its release compares a
+device's name with; an adapter, which imports the core only when a filter is called."""
 
 import sys
 from pathlib import Path
