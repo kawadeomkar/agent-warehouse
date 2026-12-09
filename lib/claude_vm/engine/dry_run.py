@@ -105,7 +105,7 @@ class Checking(configure.Configuring):
             return ""
         if not create.sized(found, self.values):
             try:
-                config = await asyncio.to_thread(self.host.client.config, target.node, target.vmid, self.host.nic)
+                config = await asyncio.to_thread(create.configuration, self.host, target)
             except (ProxmoxError, TransportError):
                 return ""
             if not create.need_configuration(found, config):

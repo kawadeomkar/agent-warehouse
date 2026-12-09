@@ -799,7 +799,7 @@ class Making:
         target = self.target
         assert target is not None
         client = self.host.client
-        config = await self.call(client.config, target.node, target.vmid, self.host.nic)
+        config = await self.call(configuration, self.host, target)
         found = target.record
         force = self.values["proxmox_vm_force_update"] is True
         needs = need_configuration(found, config, force)
@@ -1227,6 +1227,11 @@ async def provisioned(
     if choices is not None:
         choices.extend(making.choice for making in makings if making.choice is not None and making.created)
     return {making.name: _ended(making, ended) for making in makings}
+
+
+def configuration(host: fleet.Host, target: fleet.Target) -> VmConfig:
+    """The configuration of a VM a run is asked for, as its provision reads it."""
+    return host.client.config(target.node, target.vmid, host.nic)
 
 
 def sized(found: record.Record | None, values: Mapping[str, object]) -> bool:
