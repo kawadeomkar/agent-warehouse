@@ -77,7 +77,7 @@ class Read:
 TABLE: Mapping[str, Read] = MappingProxyType(
     {
         "playbooks/system.yml": Read(
-            sha256="094c39c33e72a32e92a56b8123cfe8d9f7f0c42e7a867bdef380243f27c70bb5",
+            sha256="e37714781fa411bfd2f3be5823d3e560bb46ad6a7b27b6ecfde55fda5c92ef93",
             paths=(
                 "{aw_page_writer}",
                 "/etc/cloud/cloud.cfg.d",
