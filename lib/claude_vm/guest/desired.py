@@ -77,7 +77,7 @@ class Read:
 TABLE: Mapping[str, Read] = MappingProxyType(
     {
         "playbooks/system.yml": Read(
-            sha256="4931743c270a69aaa49af92c22aa38a0d7aa60ab5539269a2ffa1af32a7bfcd0",
+            sha256="094c39c33e72a32e92a56b8123cfe8d9f7f0c42e7a867bdef380243f27c70bb5",
             paths=(
                 "{aw_page_writer}",
                 "/etc/cloud/cloud.cfg.d",
@@ -191,7 +191,7 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             when="dev_tools_install_rust",
         ),
         "roles/tailscale/tasks/system.yml": Read(
-            sha256="fd90862734e88e2f27cfb52961ac0a412a9da52ed3333e9e9d89a011e34c483b"
+            sha256="89203132d34f6880c32c13564c1ec20248dcf8c08b8ad78ccabcefcc21f04106"
         ),
         "roles/tailscale/tasks/ownership.yml": Read(
             sha256="fb9372fca7a337040168dc43c2c18594e2695188bfd32086d4cbbc6ec792b7d3",
