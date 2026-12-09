@@ -293,7 +293,7 @@ so that the next asked the person's agent to sign again. The system play never r
 `configure_wait_for_connection: false`): the engine has waited for the machine before the child starts. Nothing else the
 play reaches ends that master: no `wait_for_connection` but that one, gated so, no `reboot` and no
 `meta: reset_connection`, which the ratchet (below) holds, with the play's switch false.
-Its first task is today's check of the options in effect (`playbooks/tasks/host_keys.yml`'s), made whole: each variable
+Its first task is 2.x's check of the options in effect (its host-keys task file's), made whole: each variable
 of the connection - every variable of Ansible's ssh connection and of `sudo`, the connection's name, the interpreter and
 become's own, held to ansible-core's own documentation - is the inventory's the engine wrote, as written, or set
 nowhere, the inventory read back by its own source, `ansible_inventory_sources`, which no source of a host's variables

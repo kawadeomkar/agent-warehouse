@@ -1,8 +1,8 @@
 """What the new engine writes on the person's computer outside the checkout is one list: lib/claude_vm/engine/
-controller_writes.py (card G8; docs/architecture/engine/4-engine.md §16.4), in the form of today's
-playbooks/vars/controller_writes.yml, which tests/unit/test_controller_writes.py holds as it is until the cutover.
+controller_writes.py (card G8; docs/architecture/engine/4-engine.md §16.4), in the form of 2.x's list, which K26
+deleted with its test once this one held every row of it.
 
-By today's test's rule: each row's write is found where the engine makes it, by the pattern MADE_BY gives it, and every
+By 2.x's test's rule: each row's write is found where the engine makes it, by the pattern MADE_BY gives it, and every
 file of the new engine that makes it is one of the row's sources. And the rule today's cannot give the engine, whose
 writes go through a few calls of Python: every file of the new engine that writes a file (WRITES: a file written,
 replaced, created, appended to or made a folder of, a scratch file or folder, a link) is the source of a row, so that a
@@ -90,6 +90,27 @@ def test_every_row_says_where_what_who_when_and_what_takes_it_out() -> None:
     ours += ["control_dir", "releases", "launcher"]
     assert ids[len(today) :] == ours
     assert controller_writes.ALSO
+
+
+# The words CLAUDE.md's group names each of 2.x's rows by, as 2.x's list gave them (carried from its test when K26
+# deleted the two): a row renamed or dropped from the group fails here.
+INVARIANT = {
+    "known_hosts": "`~/.ssh/known_hosts`",
+    "vm_known_hosts": "`~/.ssh/agent-warehouse.known_hosts`",
+    "ssh_config": "`~/.ssh/agent-warehouse.conf`",
+    "ssh_include": "`Include`",
+    "data": "`${XDG_DATA_HOME:-~/.local/share}/agent-warehouse/checkouts/<folder>-<cksum of its path>`",
+    "vscode_extension": "`code --install-extension ms-vscode-remote.remote-ssh`",
+    "editor_records": "the editor's own records of the windows it opens",
+    "mcp": "`~/.claude.json`",
+    "sessions_dir": "`destroy_sessions_dir`",
+}
+
+
+def test_claude_md_s_group_names_each_of_2x_s_rows_in_its_words() -> None:
+    assert set(INVARIANT) <= {row.id for row in ROWS}
+    text = " ".join((REPO / "CLAUDE.md").read_text().split())
+    assert [id_ for id_, words in INVARIANT.items() if words not in text] == []
 
 
 def test_every_place_that_makes_a_row_s_write_is_one_of_its_sources() -> None:

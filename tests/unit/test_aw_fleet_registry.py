@@ -590,10 +590,9 @@ def test_the_table_imports_nothing_outside_the_standard_library(home) -> None:
     assert sorted(name for name in added if name.startswith("claude_vm.") and name != MODULE) == []
 
 
-# The 2.x facts today's Ansible engine reads back from a run, which card K27 deletes with it: no setting.
-FACTS = "lib/claude_vm/ansible/engine.py"
-# The facts the 2.x role set, which the filters of the plays K26 and K27 delete read back from a run: no option.
-ROLE_FACTS = ("proxmox_vm_address", "proxmox_vm_exists", "proxmox_vm_resolved_id")
+# The 2.x facts today's Ansible engine and its model of a run read back from a run, which card K27 deletes with
+# them: no setting.
+FACTS = ("lib/claude_vm/ansible/engine.py", "lib/claude_vm/run/model.py")
 
 
 def test_every_option_of_the_proxmox_roles_the_engine_reads_by_name_is_a_row() -> None:
@@ -603,12 +602,12 @@ def test_every_option_of_the_proxmox_roles_the_engine_reads_by_name_is_a_row() -
     read = {
         name
         for path in package.rglob("*.py")
-        if path.relative_to(REPO).as_posix() != FACTS
+        if path.relative_to(REPO).as_posix() not in FACTS
         for name in named.findall(path.read_text(encoding="utf-8"))
     }
     assert set(BUILD_OPTIONS) <= read
     rows = {each.name for each in registry.rows()}
-    assert sorted(name for name in read if name not in rows and name not in ROLE_FACTS) == []
+    assert sorted(name for name in read if name not in rows) == []
 
 
 @pytest.mark.parametrize(

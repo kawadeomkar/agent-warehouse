@@ -318,7 +318,7 @@ tests/
                                   package's to
   molecule/                       shared fakes (§11.4): fake_pve_api.py, the PVE API and its guest agent;
                                   fake_qm.sh, fake_virt_customize.sh and fake_virt_cat.sh, the template's tools; fake_pve_cli.py,
-                                  the host's commands tools/proxmox-access.sh runs; fake_github_api.py and
+                                  the host's commands the access script runs; fake_github_api.py and
                                   fake_gh.sh; fake_claude.sh; fake_tailscale.sh and fake_tailscale_api.py;
                                   fake_downloads.py, a vendor's download server for the signed downloads' tests,
                                   over HTTP or, given a certificate, HTTPS.
@@ -347,41 +347,6 @@ molecule/
 What 3.0 no longer runs, still in the tree while the changes before 3.0.0 remove it, in an order that keeps every
 branch green; each heading names the change and what it removes. A file the 2.x engine shares with 3.0 is in the map
 above, and says there what of it goes.
-
-### K26: first-run setup's playbooks, the SSH-config and route task files, the action plugins
-
-```
-tools/proxmox-access.sh           on the Proxmox host, as root: the API role, user, grants and token, what is missing of
-                                  them
-playbooks/init_settings.yml       just init's questions: the GitHub username, Tailscale, the host's address, the token,
-                                  the offer to make it, its secret; the vault encrypted
-playbooks/init_check.yml          just init's checks: the API and token, privileges, the template or root SSH, node,
-                                  storage, bridge, a key
-playbooks/inventory/init.yml      init_settings.yml's own inventory: the controller alone, no group_vars
-playbooks/vars/init.yml           what init_settings.yml and init_check.yml share: init_ask, init_given, the files, the
-                                  examples' placeholders, the reads of local.yml and the vault, the YAML validate
-playbooks/ssh_config.yml          refresh every alias from the fleet; fleet-wide, prune the vanished
-playbooks/action_plugins/ask.py   just init's questions: pause's prompt, a yes or no's or a choice's answers carried for
-                                  the menu the live engine asks it as (§7.8)
-playbooks/action_plugins/vm_route.py   the route to the VMs settled, and the hop's own ssh run here under hard limits:
-                                  the login, one forward, the shared connection made sure of (§7.17)
-playbooks/vars/controller_writes.yml   what the project writes on this machine outside the checkout: the one list the
-                                  session notes show and the security model renders
-playbooks/tasks/ssh_config.yml    one blockinfile block per VM in ~/.ssh/agent-warehouse.conf, Include once
-playbooks/tasks/host_keys.yml     a VM's host key kept by address before 2.6, copied into
-                                  ~/.ssh/agent-warehouse.known_hosts under the VM's identity, the user's own file only
-                                  read (§4.8)
-playbooks/tasks/vm_route.yml      how this machine reaches the VMs, settled once a run; through the Proxmox host, its
-                                  login and one forward, each checked at most once (§4.15)
-playbooks/tasks/vm_route_held.yml each VM a publisher added held to the route - the hop, or a jump of its own, never
-                                  neither - then the shared connection made sure of (§4.15)
-playbooks/tasks/init_ask.yml      one just init question: a value given, or asked, held to its kind, asked once more
-playbooks/tasks/init_local_setting.yml   one setting written into local.yml in place of its commented example line
-playbooks/tasks/init_choose.yml   one of just init's choices: a storage or bridge the node lists and the token can use
-playbooks/tasks/init_access.yml   just init's offer: tools/proxmox-access.sh on the host over root SSH, shown, then run
-                                  on y
-playbooks/tasks/init_access_choose.yml   the offer's storage or bridge, among what the host lists to root
-```
 
 ### K27: the Ansible live engine, the callback, the settings, hosts and vault adapters, the inventory
 
@@ -436,13 +401,6 @@ filter_plugins/text.py            the adapter of lib/claude_vm/text.py: plain_te
                                   module's warnings and errors made plain, which the callbacks import
 filter_plugins/status.py          the adapter of lib/claude_vm/status/lines.py: what the roles say of a VM's sign-ins
                                   (§7.7)
-filter_plugins/settings.py        the adapter of lib/claude_vm/init.py and checks.py: init_answer, the rule each just
-                                  init answer follows; with_setting, one written into YAML text; init_candidates and
-                                  init_choose_rows, what the token can use among a node's storages or bridges;
-                                  init_pick_question and init_pick, how one of them is asked for and what an answer
-                                  picks; proxmox_name(s), a node's, storage's or bridge's name as Proxmox gives one; and
-                                  of trust.py: proxmox_trust_pick and proxmox_trust_said, the certificate kept and why
-                                  the others did not verify (§7.16)
 filter_plugins/route.py           the adapter of lib/claude_vm/route.py: vm_hop, a VM's hop through the Proxmox host;
                                   ssh_jump and ssh_proxy_any, the proxy options among ssh arguments (§7.17)
 filter_plugins/openpgp.py         the adapter of lib/claude_vm/openpgp.py: openpgp_verified, a vendor's detached

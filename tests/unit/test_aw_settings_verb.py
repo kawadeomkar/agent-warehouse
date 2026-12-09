@@ -15,7 +15,7 @@ The writes, each of the tests of test_settings.py that holds today's --value and
 value takes its place in the file of its home and the same again changes nothing; a write waits while another writer
 holds the file; a secret, a name the vault holds and a value equal to a secret the vault holds are refused and the
 value never said, the last looked for in the text and again in the value YAML's escapes spell; an expression (a
-statement and a comment too, as tests/unit/test_init_local_setting.py holds for init's writes) and a control character
+statement and a comment too, as 2.x's test_init_local_setting.py held for init's writes) and a control character
 are refused; what is not one setting for every machine is refused with today's sentence; a value set and then reset
 leaves the file as it was; --reset of a secret or of the host's address is refused; --host's file is the one changed.
 edit, with a stand-in editor that rewrites its file: no change writes nothing, one changed line is one write, a line

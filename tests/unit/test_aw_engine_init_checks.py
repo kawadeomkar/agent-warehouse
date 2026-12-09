@@ -4,7 +4,7 @@
 (harness.fake_fleet, with the engine's pool, role, user and token, its requests held to the engine's table) and a
 whole fleet folder (fleet_fixture.whole_fleet), with a refusing ssh first on PATH as the local stand-in for the host's
 root SSH. A host set up as init sets one up - the grants of E1's list, the engine's template, an SSH key - passes every
-check, each said with today's `ok` prefix; the tests of tests/unit/test_init_check.py that hold today's checks, carried:
+check, each said with today's `ok` prefix; the tests of 2.x's test_init_check.py that held today's checks, carried:
 a privilege of A6's table the token lacks, named with its path; a template with no record of the engine's build, a
 problem since deploy refuses it, and root SSH that fails where the template is missing, with the line that installs the
 key; the template's bridge without SDN.Use; the hop's login where the route goes through the host. And the pool's mark

@@ -43,8 +43,6 @@ TREE = {
     "test_ci.py",
     "test_claude_vm.py",
     "test_commands.py",
-    # What the project writes on this machine: every file that makes a write, CLAUDE.md's invariant, the security model.
-    "test_controller_writes.py",
     # Every tracked file, for the live output's variable: a new module of the engine's could name it.
     "test_test_live.py::test_no_other_test_or_scenario_draws_a_run",
     "test_docs.py",

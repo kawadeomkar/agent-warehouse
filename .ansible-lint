@@ -9,9 +9,6 @@ exclude_paths:
   - .vagrant/
   - .github/
   - tests/unit/
-  # K26's, which deletes them: each still includes a task file K25 deleted, so neither passes a syntax check.
-  - playbooks/init_check.yml
-  - playbooks/ssh_config.yml
 
 # Roles in this repo are meant to be used from this repo, not published to Galaxy.
 offline: true

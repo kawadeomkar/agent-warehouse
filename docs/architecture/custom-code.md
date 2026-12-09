@@ -140,7 +140,7 @@ runs itself;
 **`known_hosts_due(vms, lines, kept)`** says which VMs' keys are still to be carried over - an identity and an address,
 no key under the identity, no mark - and **`known_hosts_keys(results, loop_var)`** takes the plain key lines
 `ssh-keygen -F` found in a loop's results, `{name, key_alias, key}` with the host field left off, so
-`tasks/host_keys.yml` can file a key kept by address before 2.6 under the VM's identity, once.
+2.x's host-keys task file could file a key kept by address before 2.6 under the VM's identity, once.
 **`sshd_match_spec(ssh_connection, user)`** — what `sshd -T -C` evaluates its `Match` blocks for: the
 user's sessions from where Ansible's own connection comes, read from its `SSH_CONNECTION` (client address
 and port, local address and port), or the loopback address where there is none (a container, a local run).
@@ -717,7 +717,7 @@ has stepped aside for it, so there is still one way of drawing: every line cut s
 redraw in synchronized output, the cursor never hidden, the menu erased once answered and the answer said on one
 line (`collapsed`), to the screen and the log.
 
-- **The answers ride along in built-in types.** `playbooks/action_plugins/ask.py` asks as `pause` does - the same
+- **The answers ride along in built-in types.** An action asks as `pause` does - the same
   text, the same `user_input`, Ctrl-C then C or A - and hands `prompt_until` a `complete_input` of Enter's two bytes
   and one entry more: `MARKER`, two NULs about a name, and the menu as JSON (`marked`). The prompt crosses from
   Ansible's worker to its main process by pickle, and a class of the project's would need the main process to
@@ -1086,7 +1086,7 @@ stand-in for the download server over TLS.
 ## 7.16 `lib/claude_vm/trust.py` — the certificate the Proxmox API is checked against
 
 `aw init` keeps the certificate that makes the API's verify, before the token is sent anywhere
-(`playbooks/init_check.yml`, [§4.13](lifecycle.md#413-aw-init---check-and-the-apis-certificate)), and every request reads it after
+([§4.13](lifecycle.md#413-aw-init---check-and-the-apis-certificate)), and every request reads it after
 (`proxmox_api_validate` and `proxmox_api_ca_path` in the inventory defaults). Which certificate that is depends on
 the host, so it is tried, never assumed: every Python the project runs on (3.13 or later) verifies with
 `VERIFY_X509_STRICT`, which refuses a CA without `keyUsage` - every Proxmox VE 8 host's, and every 9 host's made before
@@ -1131,10 +1131,10 @@ and a file larger than a certificate file is none. A trust file there turns chec
 `proxmox_validate_certs` says - another host's `local.yml` holds the value its first run wrote - and `aw init` writes
 `proxmox_validate_certs: true` beside a file it keeps where `local.yml` sets none, so that a copy of the checkout
 without the file refuses rather than sends the token unchecked. A certificate that changed is said where the API's
-failures are put into words (`proxmox_untrusted_hint` in `lib/claude_vm/proxmox.py`: `tasks/cluster_vms.yml`,
-`init_check.yml` and `aw status`), never retried without checking. Covered by `tests/unit/test_proxmox_trust.py`,
-against a local TLS server serving a node's certificate under a CA made as Proxmox makes one (`tests/unit/pki.py`),
-and `tests/unit/test_init_check.py`, which runs the step against the fake Proxmox serving the same.
+failures are put into words (`proxmox_untrusted_hint` in `lib/claude_vm/proxmox.py`, for `aw status`), never retried
+without checking. Covered by `tests/unit/test_proxmox_trust.py`, against a local TLS server serving a node's
+certificate under a CA made as Proxmox makes one (`tests/unit/pki.py`), and `tests/unit/test_aw_engine_certificate.py`,
+which runs the engine's step against the same.
 
 ## 7.17 `lib/claude_vm/route.py` — how this machine reaches a host's VMs
 
@@ -1203,25 +1203,16 @@ that takes, and runs nothing of Ansible's.
   shared connection that works stops no run, and is never read as the VM's silence. What `VERBOSE` adds is taken out
   of the words (`VERBOSE_ONLY`), so they read as at `INFO`. `hop_unanswered` reads ssh's words for a VM reached
   through the hop - the connection ended before the VM's sshd spoke - for `aw status` and `aw destroy` alike.
-- **What playbooks reach.** The action `vm_route` (`playbooks/action_plugins/vm_route.py`) settles the route - the
-  hop's settings the Proxmox host's own, resolved by Ansible's ssh connection plugin's options, so a host var, then
-  `ansible.cfg`, then the environment - and runs the login, the forward (at the VM's port, as its connection resolves
-  it), the making sure, the stop that makes the connection again, and the check of each VM published, by what its own
-  ssh shows of its whole line (`ssh_shown`, `vm_route_refusal`) - and, for a VM given a jump outside its common args,
-  of the lines sftp and scp are given, which Ansible ends with extra args of their own; an ssh that cannot be asked
-  with `-G` at all is named as the program, never met with advice about a jump; a failure of any is the result's, in
-  words, never an exception. `tasks/vm_route.yml` and `tasks/vm_route_held.yml` are where the runs reach it
-  ([§4.15](lifecycle.md#415-through-the-proxmox-host-the-route)). `vm_route_vms` says which VMs about
-  to be published go through the hop and which bring a jump, and `route_said`, `login_said`, `forward_said`,
-  `unheld_said`, `vm_unanswered`, `vm_kept_said` and `vm_gone_said` put each into words, what ssh said through
+- **The words.** `route_said`, `login_said`, `forward_said`, `unheld_said`, `vm_unanswered`, `vm_kept_said` and
+  `vm_gone_said` put the route, its login and forward and a VM's reach through it into words, what ssh said through
   `one_line`, its last lines and never a banner. `vm_kept_said` is `aw destroy`'s rule too: a VM unreachable through
   the hop is kept only where the road is still what fails - the forward `prohibited`, `failed` or `stalled`, or
   `answered` and then the connection not made again, or the reach after it ended before the VM's sshd spoke.
 
 Covered by `tests/unit/test_route.py`, against stand-ins that play OpenSSH's control commands and forwards, one run
 of the real ssh, given no config, whose `ProxyCommand` reaches a recorder, and each forward's verdict from the real ssh
-against a throwaway sshd of the test's own on the loopback, its words at `VERBOSE` held to those at `INFO`; the task
-files and the publishers by `tests/unit/test_vm_route.py`.
+against a throwaway sshd of the test's own on the loopback, its words at `VERBOSE` held to those at `INFO`; the
+engine's route by `tests/unit/test_aw_routes.py`.
 
 ## 7.18 `lib/claude_vm/repo_sync.py` and `git_sync_info` — the repository sync
 
@@ -1723,7 +1714,7 @@ own, read back through `vt.py`, or piped, with the checks every drawn run must p
 engine's own packages from under it - and only with a state to carry the run between them: under `LIVE_DIR=` each
 prints as it did. The settings stage's steps are its questions, each `starts` at the include that asks it; the
 checks stage has a `checklist`, `init_results`, which the engine takes in each time
-`init_check.yml` records a check - whether it passed, and its text as plain text - and draws under the running
+its checks play records a check - whether it passed, and its text as plain text - and draws under the running
 stage, a `✗` for each problem, and says whole in the summary. The last task, "Fail when a check found a
 problem", is a raise whose causes are the checklist's failed checks (`Causes(checklist=True)`); a report line
 that starts with one of the declaration's `marks` (`ok`, `!!`, `--`, `NOTICE`) takes its style, and the checks'

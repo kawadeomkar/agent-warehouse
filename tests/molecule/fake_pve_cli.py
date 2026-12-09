@@ -1,4 +1,4 @@
-"""Stateful stand-in for the Proxmox VE commands tools/proxmox-access.sh runs: pveum, pvesh, pveversion, hostname, id.
+"""Stateful stand-in for the Proxmox VE commands the access script runs: pveum, pvesh, pveversion, hostname, id.
 
 Run as `fake_pve_cli.py <state.json> <command> <args...>`, through a wrapper of
 each command's name (install() writes them). It keeps the host in one JSON file

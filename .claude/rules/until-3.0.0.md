@@ -11,7 +11,7 @@ paths:
   - "lib/claude_vm/{ansible,hosts,run,status,vpn}/**"
   - "lib/claude_vm/engine/controller_writes.py"
   - "/CLAUDE.md"
-  - "tests/unit/test_{aw_layout,controller_writes,aw_layer1_play}.py"
+  - "tests/unit/test_{aw_layout,aw_controller_writes,aw_layer1_play}.py"
 ---
 
 The 2.x engine's files while they stay, and what binds the new engine to them. Each group goes with the card that
@@ -40,9 +40,8 @@ test, and goes with the card that removes it; the wiki's "Until 3.0.0" sections 
   its own check of the connection, `playbooks/system.yml` opens with them as they stand
   (`tests/unit/test_aw_layer1_play.py::test_the_opening_tasks_are_the_guest_play_s_own_as_they_stand`), until K29
   deletes `configure.yml` with the Vagrantfile that runs it.
-- **The list of what the product writes on this computer (`CLAUDE.md`'s) names each row of the 2.x list,
-  `playbooks/vars/controller_writes.yml`, in that row's words.** Read [On the
-  controller](../../docs/architecture/security-model.md#on-the-controller) first. Each row's `invariant` there is a phrase of
-  `CLAUDE.md`, all nine in that group today, and
-  `tests/unit/test_controller_writes.py::test_the_invariant_names_every_row` fails where one is gone; K26 deletes the
-  list and the test.
+- **The list of what the product writes on this computer (`CLAUDE.md`'s) names each row of the 2.x list, in that row's
+  words.** Read [On the controller](../../docs/architecture/security-model.md#on-the-controller) first. The nine are
+  the first rows of `lib/claude_vm/engine/controller_writes.py`, each named in `CLAUDE.md`'s group, and
+  `tests/unit/test_aw_controller_writes.py::test_claude_md_s_group_names_each_of_2x_s_rows_in_its_words` fails where
+  one is gone.

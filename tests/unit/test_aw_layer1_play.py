@@ -2,7 +2,7 @@
 
 Its opening tasks are the guest play's of today's configure.yml, copied as they stand and held equal here, after one of
 its own: the check that the connection is the one the engine wrote, which today's product makes of a VM's effective
-ssh options (playbooks/tasks/host_keys.yml), made whole. Its roles are today's three system roles under today's tags,
+ssh options (2.x's host-keys task file), made whole. Its roles are today's three system roles under today's tags,
 and Tailscale's package by its role's entry system under the tag tailscale (card F14),
 so that a part asked for with --tags runs that role alone (ansible-playbook's own --list-tasks says which). The check
 is run here as the play has it, through layer 1's child on a stand-in machine over the test-only local connection: the

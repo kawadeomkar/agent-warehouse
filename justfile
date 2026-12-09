@@ -209,9 +209,8 @@ lint ALL_HOOKS='' *PARTS:
       fi
     fi
     if runs syntax; then
-      # One check over every playbook, each said as it starts: the first that fails ends it. K26 deletes the two it
-      # skips, which import task files K25 deleted.
-      check syntax bash -c 'for pb in playbooks/*.yml; do case $pb in playbooks/init_check.yml|playbooks/ssh_config.yml) continue ;; esac; echo "== $pb"; "$1/ansible-playbook" --syntax-check "$pb" || exit; done' syntax "$bin"
+      # One check over every playbook, each said as it starts: the first that fails ends it.
+      check syntax bash -c 'for pb in playbooks/*.yml; do echo "== $pb"; "$1/ansible-playbook" --syntax-check "$pb" || exit; done' syntax "$bin"
     fi
     if runs hooks; then
       absbin=$(cd "$bin" && pwd -P)

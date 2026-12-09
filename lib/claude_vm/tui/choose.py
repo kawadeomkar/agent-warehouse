@@ -1,8 +1,8 @@
 """A question with a few answers picked with the arrow keys: just init's yes-or-no and choice questions, asked as a
 menu at the terminal while the live region steps aside (docs/architecture/custom-code.md §7.8).
 
-The answers travel with the question from Ansible's worker to the main process in built-in types only: the action
-playbooks/action_plugins/ask.py hands prompt_until a complete_input of Enter's two bytes and one entry more, MARKER
+The answers travel with the question from Ansible's worker to the main process in built-in types only: an action
+hands prompt_until a complete_input of Enter's two bytes and one entry more, MARKER
 and the menu as JSON (marked). A class of the project's there would need the main process to import the project's
 code to unpickle the prompt, and where it cannot, Ansible's results thread dies on the message and the worker waits
 for its answer for good. Where nothing hooks the prompt, Ansible compares one key at a time with the list, which

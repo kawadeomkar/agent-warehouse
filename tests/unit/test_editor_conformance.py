@@ -347,7 +347,7 @@ VSCODE_ELSEWHERE = {
     # The new engine's table of verbs carries today's help sentences, which name the editors: code's and --editor's.
     "lib/claude_vm/schema/words.py": 2,
     # The list of what the new engine writes on the computer carries today's row of VS Code's extension, data a person
-    # reads, as playbooks/vars/controller_writes.yml does (card G8).
+    # reads, as 2.x's list did (card G8).
     "lib/claude_vm/engine/controller_writes.py": 6,
     # aw code, the engine's code.yml (card G17): the family whose extension it installs and whose settings it reads,
     # where they are, and the helpers of the family's terminal, imported from its module.
@@ -355,9 +355,7 @@ VSCODE_ELSEWHERE = {
     "playbooks/files/claude-terminal.sh": 2,
     "playbooks/files/session-notes.sh": 3,
     "playbooks/module_utils/status_probe.py": 1,
-    "playbooks/tasks/ssh_config.yml": 1,
     "playbooks/templates/vm_session.md.j2": 6,
-    "playbooks/vars/controller_writes.yml": 8,
     "roles/github_projects/vars/main.yml": 1,
 }
 

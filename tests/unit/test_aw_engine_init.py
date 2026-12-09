@@ -2850,7 +2850,7 @@ def test_a_token_of_the_person_s_own_made_by_the_offer_records_the_engine_s_pool
 def test_proxmox_is_changed_only_by_the_script_after_a_y_and_by_deleting_the_token_the_run_made(
     fake, pve_host, job, monkeypatch, case
 ) -> None:
-    # The invariant, carried from tests/unit/test_init_settings.py's: no pveum that changes the host runs before the
+    # The invariant, carried from 2.x's test_init_settings.py's: no pveum that changes the host runs before the
     # y; after it, each is a command the question showed, or the delete of the token the run made.
     with_port(fake.port)
     if case == "y-and-the-vault-refuses":

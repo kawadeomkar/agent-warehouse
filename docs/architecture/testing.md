@@ -381,11 +381,7 @@ pytest over `tests/unit/`, file by file:
   each check to come until it runs, its last line, no counts, the `CHECKS` table, every line in the run's one log; a
   check that fails, its end whole, its exit code the run's and the checks it left unrun named; a just that is not
   the pinned one, its check left out and the run done; and `ANSIBLE_ARGS=-vvv` through the justfile passing every
-  check through. `test_init_live.py` runs the real `init_settings.yml` and `init_check.yml` as one run in parts, the
-  first as `test_init_settings.py` runs it at a terminal with its questions typed, the second as
-  `test_init_check.py` runs it against the fake Proxmox: the questions as steps, the checks drawn as they are
-  recorded and whole in the summary, one NEXT STEPS; and a check that fails drawn as the failure, NEXT STEPS keeping
-  its record's lines. `test_test_live.py` runs the real `just test` with `test_justfile.py`'s stand-ins, but for the
+  check through. `test_test_live.py` runs the real `just test` with `test_justfile.py`'s stand-ins, but for the
   real pytest with `tests/unit/live_pytest.py` over a few tests of its own and a stand-in Molecule that says its
   matrix and actions: lint as the run's first stage, every stage to come listed, pytest's count, each scenario a
   step, every line in the run's log, each role's scenario named there and its run titled with the words typed; a
@@ -515,107 +511,20 @@ pytest over `tests/unit/`, file by file:
   checkout and stand-in Ansible tools - a run's environment from the allow list, no terminal, a session of its own,
   the JSON with its note, a refusal per call and never an exit; `just mcp` with a stand-in `claude`, never the real
   one or `~/.claude.json`.
-- **What the project writes on this machine** (`test_controller_writes.py`): every row of
-  `playbooks/vars/controller_writes.yml` says where, what, what writes it, when and what takes it out; each row's
-  write is found where it is made, by a pattern of the test's, and every file that makes one is among the row's
-  sources; each row's setting is a setting; CLAUDE.md's invariant names every row; the notes and the security model
-  read the list.
-- **`just init`'s questions** (`test_init_settings.py`, `test_settings_filter.py`):
-  `init_settings.yml` against copies of the example files in the test's directory - never the checkout's,
-  which a static test holds - with no terminal (nothing asked; nothing written but the values given) and at
-  a pseudo-terminal of the test's own: each answer typed, Enter at every question, an answer that breaks
-  its rule asked for once more and then left, a set value never asked, an encrypted vault opened with
-  `.vault_pass` and encrypted again, one with no password left alone; the values given on the command line,
-  written, the same command again changing nothing (in another case too), one that differs from a set value
-  failing, one that breaks its rule failing before any file is written, a scripted run still missing a value
-  failing and a run at a terminal not; `ANSIBLE_VAULT_PASSWORD_FILE` alone and beside `.vault_pass`, an
-  encryption that fails said, a host named without an `ansible_host` taken as set, a vault line over several
-  lines left alone, a vault left plaintext said, and a run that keeps the modules' files refused; the
-  VPN question, `none` written and never asked again, `tailscale` written and its auth key, hidden, written
-  into the vault and in no output or log, Enter at the key asked again next time, a wrong key asked once
-  more and left unsaid, no key asked with one in the vault or the web login only, Enter at the question
-  writing nothing and no VM getting Tailscale, the question saying first that a VPN routing the LAN needs
-  none, `--tailscale on` asking only for the key and writing `vpn: tailscale`, a `vpn` set never asked
-  over, and a `--tailscale` it contradicts failing, naming both; NEXT STEPS keeping each value still to
-  set, as the report says it, with no terminal and with Enter at each, in a scripted run that then fails
-  too, and a vault that cannot be opened; nothing once every value is set, even with the vault left
-  plaintext, which the checks say, and no `just deploy` said there;
-  the vault decrypted to the example with the answered lines replaced,
-  `0600`, and the secret in neither the output nor the log, typed or given, with module arguments injected
-  and the log at `-vvv`; a vault read and written as it is with `ANSIBLE_VERBOSITY` and `ANSIBLE_DEBUG` both in the
-  environment, every `ansible-vault` run quiet; statically, every write under `init_ask` and every task that renders the secret
-  or the vault's text `no_log`. Cases one run can show share it: every question answered wrong in one run, every
-  value given in one, and the values that break their rules, or differ from what is set, each refused together; the tests
-  read and write the vault themselves in process (`VaultLib`), and only the playbook starts `ansible-vault`.
-  The offer to make the token, against a stand-in Proxmox host (the local
-  connection, `fake_pve_cli.py` first on its `PATH`): `y` running `tools/proxmox-access.sh` and the vault
-  taking the secret it made, never asked for, said or logged at `-vvv`; `n` changing nothing and saying how
-  to run it by hand; root SSH that fails said, with `ssh-copy-id`; a storage the host has asked for by
-  number and written, one left undecided, and a host set up already asking only for the secret; the
-  `proxmox` group's connection settings used; a vault that cannot be written deleting the token just made,
-  and one written but not read back keeping it; and no terminal reaching no host. Statically, nothing
-  between the offer and the vault's block. Every run has a refusing
-  `ssh` first on `PATH`; statically, no run without it, the offer only under `init_ask`, the script the only
-  thing run on the host - `--list` and `--dry-run` changing nothing, the run itself on a `y` and `no_log` -
-  and the token's delete the one other command there. The filter: each kind's accepted answers in their
-  normal form, and what each refuses.
-- **The Proxmox access script** (`test_proxmox_access.py`): `tools/proxmox-access.sh` under `/bin/sh` - dash
-  on a Linux runner, as on the host - against `fake_pve_cli.py`: a fresh host given the role, the user, its
-  three grants and the token, made last, with the secret alone on stdout; the dry run printing the commands
-  and changing nothing; a second run changing nothing and naming the token; the guest agent's privilege by
-  version; `--list`; a storage or bridge the node lacks refused, naming its own, then given; a role without a
-  privilege given it, keeping the rest, with `--no-token` too; the dry run's plan for a role granted on the
-  path or above it the role's change alone, and the node's grant as well where something deeper replaces the
-  grant above - another role of the user's, NoAccess, a group's; `--no-token` with the token not there
-  changing nothing, or privilege-separated warned of; a user that holds the privileges another way given no
-  grant, one whose grant from above does not propagate given one, and one whose grant on `/vms` does not
-  propagate named and left; a user that holds privileges on `/` warned of before its token; a token with
-  privilege separation named; another user and token; root and `pveum` required; a value that is not one plain word refused before anything runs; a refused write stopping
-  it before the token. Statically: its privileges the ones `init_check.yml` checks, the commands
-  `docs/getting-started/proxmox-access.md` shows the ones its dry run prints, and stdout carrying data alone.
-- **`just init`'s checks** (`test_init_check.py`): `init_check.yml` against the fake Proxmox on a
-  loopback port, in an inventory of the test's own with the project's `defaults.yml`: nothing asked of
-  Proxmox while a value is the example's; every check `ok` on a host with its template, on 8.x and on 9.x,
-  and no SSH then; a wrong secret, a closed port (an IPv6 address said bracketed), a missing privilege on
-  8.x and on 9.x, one without Propagate, a token with none at all - each named with its fix and failing the
-  run; the template found by its name as deploy finds it, on another node than `proxmox_node`, and its VMID
-  taken by a VM, a template of another name, a container or a guest on a node that is down; without the
-  template, root SSH to a stand-in host that reads its node name, one that is another node, and one whose
-  `ssh` is refused; no key, and a password alone; a plaintext vault; and the secret nowhere in the output or
-  the `-vvv` log. The node, storage and bridge: every default fitting and nothing written; the template's
-  node written in place of the default at a terminal and reported without one; two nodes taking the one SSH
-  reaches, or none without SSH; a storage chosen by number among those the token can use, an Audit-only one
-  shown and not offered, one offered y or n, Enter leaving it, none written without a terminal, one set
-  that is not listed; the template's bridge without `SDN.Use`; a bridge offered before the template; and
-  `--storage` and `--bridge` given - written even where the default fits, refused when the token cannot use
-  them or they differ from what is set, or while the node is unknown, `--bridge` refused beside a template
-  unless it is the template's own, before anything is written. Also: nothing asked or written while the node
-  is unknown, a token that sees no storage told what lists one, an inactive storage, a template without a
-  bridge, no host in the `proxmox` group, and the playbook loading with duplicate keys made fatal. NEXT
-  STEPS: nothing recorded while a value is the example's; `just deploy alpha` once every check passes, said
-  last in the report too, and nothing while the GitHub username is the example's; each problem with its fix,
-  one and three of them; and what could not be checked when nothing is wrong - the template on a node just
-  gone down, still listed by name (the fake's `named=1`). Statically: every task a read or a NEXT STEPS record (a `uri` a GET that saves nothing), every `uri` with the CA
-  path and `no_log`, the settings written only through `tasks/init_local_setting.yml` at a terminal or as
-  given, and no run reaching a real `ssh`. Running
-  a fake on a loopback port, the fake Proxmox and its certificate (`_fake_pve`), `_pve`, a VM made in it
-  (`_pve_vm`), a run's `group_vars` pointed at it (`_pve_vars`), its request log (`_pve_requests`) and the
-  fleet `just status`'s tests read (`fake_fleet`) live in `tests/unit/harness.py`, shared by every module that
-  runs against the fake; each file keeps its own `fake_pve` fixture.
-- **The Proxmox API's certificate** (`test_proxmox_trust.py`, and the certificate's step in `test_init_check.py`):
+- **`aw init`'s answers** (`test_settings_filter.py`): `lib/claude_vm/init.py`'s rule for each kind of answer, the
+  accepted ones in their normal form and what each refuses, and a value written into YAML text in place of the example's
+  line, read back whole.
+- **The fake Proxmox's harness**: running a fake on a loopback port, the fake Proxmox and its certificate
+  (`_fake_pve`), `_pve`, a VM made in it (`_pve_vm`), a run's `group_vars` pointed at it (`_pve_vars`), its request log
+  (`_pve_requests`) and the fleet `just status`'s tests read (`fake_fleet`) live in `tests/unit/harness.py`, shared by
+  every module that runs against the fake; each file keeps its own `fake_pve` fixture.
+- **The Proxmox API's certificate** (`test_proxmox_trust.py`):
   `lib/claude_vm/trust.py` against made-up PKIs served on loopback, checked strictly, as every Python the project
   runs on checks: the certificate that makes the API verify picked from this machine's store, the host's CA and its
   node's own certificate, a CA without key usage refused, a key or a block that is no certificate never kept, and
-  what the address presents told from the host's own. The step at a terminal and as given: the file kept and
-  checking turned on, in another host's own folder for that host; a changed certificate never trusted unasked, and
-  its address sent no token. The HTTP client the modules use verifying against the file kept, every API request that
+  what the address presents told from the host's own. The HTTP client the modules use verifying against the file kept, every API request that
   carries the token following no redirect, and `just status` saying a certificate that changed, or a host whose
   certificate nothing checks.
-- **The managed SSH config** (`test_ssh_config.py`): `tasks/ssh_config.yml` for real against a
-  temporary home, resolved with `ssh -G` - the refusal of a name or address that is not one plain word,
-  the guard that every scenario and the Vagrantfile keep the managed file out of `~/.ssh`, that no
-  playbook sets the task file's inputs as facts, and that the user's own Include and file mode are left
-  alone, a group the user is not in included (macOS).
 - **Patterns and units**: `test_anchors.py` (every pattern that holds a value to a shape - in a `match`, `search` or
   `regex` test, in Python, or in a `*_pattern` variable - ends at `\Z`, never a `$` a trailing newline gets past, a `$`
   last in a closing group included; the values a VM or a setting supplies refuse one; and no Jinja string literal of
@@ -625,10 +534,7 @@ pytest over `tests/unit/`, file by file:
   templar), `test_remote_control_unit.py` (Remote Control's two units, rendered by Ansible's template
   module beside the ones 2.5 shipped, kept verbatim in `tests/unit/units/`, byte for byte alike for a VM's values,
   since a unit that changed is restarted; a value systemd would split or expand quoted as systemd reads it).
-- **Smaller ones**: `test_host_keys.py` (every connection to a VM holds its key under its identity, on a
-  shared connection of its identity's own; a key kept by address before 2.6 is copied in once per identity, never
-  for a VM the run created and never put back once removed by hand, in check mode too; a VM whose options were
-  outranked is refused; the user's file only read), `test_var_names.py` (no task var
+- **Smaller ones**: `test_var_names.py` (no task var
   named like a register or fact, in any playbook or role), `test_cloud_init_wait.py` (a first boot
   that failed is said with what failed and how to build the VM again), `test_gathered_facts.py` (no
   tracked file reads a fact by its top-level name, and every `ansible.cfg` a run reads, the tests' own
@@ -637,8 +543,7 @@ pytest over `tests/unit/`, file by file:
   would make it and warn, and the guest play, which runs modules as root, imports it before its roles),
   `test_ansible_config.py` (pipelining for the local connection too, and no inventory
   plugin that runs code), `test_galaxy_install.py` (a failed Galaxy request is retried, and every dependency of
-  a pinned collection is pinned), `test_pins.py` (the VM's uv never older than the controller's) and
-  `test_init_local_setting.py` (`just init` refuses a value that holds a template delimiter), and
+  a pinned collection is pinned), `test_pins.py` (the VM's uv never older than the controller's), and
   `test_sudo.py` (passwordless sudo off takes away cloud-init's rule as well as the role's, keeps a new
   cloud-init instance from writing it again, takes the user out of the groups that reach root, and every play
   becomes root through `/usr/bin/sudo` with the VM's password).
@@ -847,7 +752,7 @@ no host key, no login and no identity is left.
 |---|---|---|
 | `fake_pve_api.py` | the Proxmox REST API | TLS, token auth, stateful VMs, a guest agent, a request log; on request, a cluster listing that lags a start or stop, as a real one does; for `just status`, each VM's live figures, a day of `rrddata`, `pending`, the agent's `get-osinfo` and `get-fsinfo`, and the storages' fill and disks; pools, users, roles, ACL entries and tokens made through Proxmox's own routes, a VM's configuration written only with the digest a read gave and locked while its clone or deletion runs, a race's loser failed in its task as Proxmox fails it, and tasks by UPID that run, end and fail on cue, for the engine |
 | `fake_qm.sh` | `qm` on the PVE node | stateful, one config file per VMID, logs every invocation |
-| `fake_pve_cli.py` | `pveum`, `pvesh`, `pveversion`, `hostname` and `id` on the PVE node | for `tools/proxmox-access.sh`: the roles, users, ACLs and tokens in one file, answering the calls the script makes as a Proxmox VE 9.2 host was seen to - a refusal for what exists, the version's own guest-agent privilege - with every call logged and a write refused on cue; and, for the engine's `init`, what its script runs there, as Proxmox VE 9's source answers it: a pool made with its comment, given another by `pveum pool modify --comment` and read with it by `pvesh get /pools` (with `--poolid`, or the deprecated `pools/<pool>`, its members too), an ACL entry for a token (`pveum acl modify --tokens`), a token made with `--privsep 1` and its secret made again (`pveum user token modify --regenerate`, the one change of a token it takes), a token deleted with its ACL entries, and a role's privileges, a user's and a token's comment and a token's `privsep` read back. It prints what Proxmox prints: `pvesh` compact JSON, and `pveum`'s answers the bordered table its text format draws, as a host was seen to draw it, unless `--output-format json` asks for JSON. A token is found by its user and its name, so two users' tokens of one name stay apart; a user's and a token's ID are held to Proxmox's patterns, and an ACL entry's path is normalised and refused where Proxmox refuses it; a comment is kept only where it is not empty, as Proxmox reads `user.cfg` again at every call; an option is read as its command line reads one, a boolean given bare and any other taking the next word; and a refusal is Proxmox's sentence whole, a parameter's 400 before anything else and its lock's label where Proxmox refuses inside it. An option a command does not take here, every `pvesh` read's included, is refused as an unsupported call, never ignored. One call at a time holds the state, by a lock beside it, and writes it only where it changed it, whole, so a read writes nothing (`tests/unit/test_aw_fake_pve.py`) |
+| `fake_pve_cli.py` | `pveum`, `pvesh`, `pveversion`, `hostname` and `id` on the PVE node | for 2.x's access script: the roles, users, ACLs and tokens in one file, answering the calls the script makes as a Proxmox VE 9.2 host was seen to - a refusal for what exists, the version's own guest-agent privilege - with every call logged and a write refused on cue; and, for the engine's `init`, what its script runs there, as Proxmox VE 9's source answers it: a pool made with its comment, given another by `pveum pool modify --comment` and read with it by `pvesh get /pools` (with `--poolid`, or the deprecated `pools/<pool>`, its members too), an ACL entry for a token (`pveum acl modify --tokens`), a token made with `--privsep 1` and its secret made again (`pveum user token modify --regenerate`, the one change of a token it takes), a token deleted with its ACL entries, and a role's privileges, a user's and a token's comment and a token's `privsep` read back. It prints what Proxmox prints: `pvesh` compact JSON, and `pveum`'s answers the bordered table its text format draws, as a host was seen to draw it, unless `--output-format json` asks for JSON. A token is found by its user and its name, so two users' tokens of one name stay apart; a user's and a token's ID are held to Proxmox's patterns, and an ACL entry's path is normalised and refused where Proxmox refuses it; a comment is kept only where it is not empty, as Proxmox reads `user.cfg` again at every call; an option is read as its command line reads one, a boolean given bare and any other taking the next word; and a refusal is Proxmox's sentence whole, a parameter's 400 before anything else and its lock's label where Proxmox refuses inside it. An option a command does not take here, every `pvesh` read's included, is refused as an unsupported call, never ignored. One call at a time holds the state, by a lock beside it, and writes it only where it changed it, whole, so a read writes nothing (`tests/unit/test_aw_fake_pve.py`) |
 | `fake_virt_customize.sh` | `virt-customize` | so `proxmox_template` runs in a container; its log at `FAKE_VIRT_CUSTOMIZE_LOG` where a test names one |
 | `fake_virt_cat.sh` | `virt-cat` | the image's `os-release`, Ubuntu's unless a test says otherwise, from `FAKE_VIRT_CAT_OS_RELEASE` where a test names the file |
 | `fake_github_api.py` | the GitHub REST API | serves local bare repositories, in paginated responses; `/user` and `/user/repos` answer a token, private repositories included; each repository's branches, none for a never-pushed one or a fresh one - listed as GitHub lists a repository created with no commit, with a push time and a size of 0, and served as a bare repository with no commit; `POST /credentials/revoke` takes credentials unauthenticated and refuses an authenticated call, as GitHub does, and `/fake/revoked` lists what it took, so a test can hold that nothing reaches it |
@@ -894,8 +799,8 @@ no host key, no login and no identity is left.
   template included, to `pve2` once it is up; per-VM requests are served on the node the VM is on.
 - `GET /access/permissions` answers each token's privileges by path, the privilege's name as the key and
   its propagate flag as the value, as Proxmox does: what `PUT /api2/json/fake/privileges?token=&path=&privs=`
-  set (`VM.Clone:0` granted without Propagate), else the whole role `tools/proxmox-access.sh`
-  makes, with the guest-agent privilege of the version `/version` reports - 8.2.4 until
+  set (`VM.Clone:0` granted without Propagate), else the whole role 2.x's access script
+  made, with the guest-agent privilege of the version `/version` reports - 8.2.4 until
   `PUT /api2/json/fake/version?version=` changes it - and for the `noagent` token, without it.
 - Pools are also made, read, changed and deleted through Proxmox's own routes, as pve-manager's `PVE/API2/Pool.pm`
   answers them: `POST /pools` with a comment, `GET /pools` (with `poolid` and `type`, a pool's members), `PUT /pools`

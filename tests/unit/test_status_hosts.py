@@ -72,7 +72,8 @@ def _checkout(root: Path, ports: dict) -> list[dict]:
     proxmox = {"all": {"children": {"proxmox": {"hosts": {"pve": {"ansible_host": "127.0.0.1"}}}}}}
     (inventory / "hosts.yml").write_text(yaml.safe_dump(proxmox))
     shared = {
-        # Straight to each VM: auto would ask this machine's ssh where it dials the host (test_vm_route.py holds it).
+        # Straight to each VM: auto would ask this machine's ssh where it dials the host (test_aw_routes.py holds the
+        # engine's).
         "vm_ssh_route": "direct",
         "proxmox_api_port": ports["first"],
         "vault_proxmox_api_token_secret": FIRST_SECRET,

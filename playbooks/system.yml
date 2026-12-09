@@ -80,7 +80,7 @@
     configure_wait_for_connection: false
 
   pre_tasks:
-    # Today's check of the options in effect (playbooks/tasks/host_keys.yml's), made whole: each variable of the
+    # 2.x's check of the options in effect (its host-keys task file's), made whole: each variable of the
     # connection is the inventory's the engine wrote, as written, or set nowhere. Read as the host's own variables are,
     # every source of them laid over the inventory - an extra variable, a variables file beside the play, a vars plugin
     # - since one would loosen the host key's checking or replace the program with no word said. The play's own vars

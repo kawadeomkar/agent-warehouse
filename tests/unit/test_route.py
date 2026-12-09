@@ -357,28 +357,6 @@ def test_a_none_the_vm_is_given_comes_after_the_hop_and_is_left_alone():
     assert route.vm_hop(ROUTE, "192.0.2.77", "-o ProxyCommand=none")["option"]
 
 
-def test_which_vms_go_through_the_hop_and_which_bring_a_jump():
-    # By name, each with its address, a jump the VM is given in its common or extra args: as its groups give them for
-    # a VM published already in its group, else as every host is given them; a name takes the address provision.yml's
-    # play left on it, and a VM with no address is reached by nothing.
-    hostvars = {
-        "alpha": {"proxmox_vm_address": "192.0.2.70"},
-        "beta": {"claude_vm_ssh_given": "-o ProxyJump=jump.example", "proxmox_vm_address": "192.0.2.71"},
-        "gamma": {"ansible_ssh_extra_args": "-J other.example"},
-        "delta": {"proxmox_vm_address": ""},
-    }
-    vms = ["beta", "alpha", "delta", {"name": "gamma", "address": "192.0.2.72"}, {"name": "zeta", "address": ""}]
-    assert route.vm_route_vms(vms, hostvars) == [
-        {"name": "alpha", "address": "192.0.2.70", "jump": ""},
-        {"name": "beta", "address": "192.0.2.71", "jump": "ProxyJump jump.example"},
-        {"name": "gamma", "address": "192.0.2.72", "jump": "-J other.example"},
-    ]
-    # Not yet in its group: what every host is given.
-    assert route.vm_route_vms([{"name": "eps", "address": "192.0.2.73"}], {}, "-o ProxyJump=all.example") == [
-        {"name": "eps", "address": "192.0.2.73", "jump": "ProxyJump all.example"}
-    ]
-
-
 @pytest.mark.parametrize("value", ["forwarder", "", None])
 def test_vm_ssh_jump_is_one_account(value):
     assert route.account(value) == (value or "")
@@ -1440,7 +1418,7 @@ def test_the_real_ssh_hands_the_hop_s_command_its_port_and_nothing_else(tmp_path
 
 
 def test_the_core_names_no_host_key_policy_of_its_own():
-    # The project's two places that take a new host key are counted by tests/unit/test_controller_writes.py; the core
+    # The engine's one place that takes a new host key is held by tests/unit/test_aw_ssh_runner.py; the core
     # is handed its policy by each caller.
     assert "StrictHostKeyChecking=accept-new" not in (REPO / "lib" / "claude_vm" / "route.py").read_text()
 

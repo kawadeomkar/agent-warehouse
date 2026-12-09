@@ -239,7 +239,7 @@ def proxmox_access_denied(msg: object) -> bool:
     return isinstance(msg, str) and DENIED_RE.search(msg) is not None
 
 
-# The managed SSH config on the controller (playbooks/tasks/ssh_config.yml):
+# The managed SSH config on the controller (engine/aliases.py writes it):
 # one blockinfile block per VM, keyed by the VM's name, marked agent-warehouse
 # from 2.0 and claude-on-proxmox through 1.x, which a file not moved yet has.
 BLOCK_RE = re.compile(
@@ -400,24 +400,6 @@ def smbios_uuid(config: Json) -> str:
     value = config.get("smbios1") if isinstance(config, dict) else None
     found = _SMBIOS_UUID_RE.search(str(value or ""))
     return found.group(1).lower() if found else ""
-
-
-def provisioned_vms(names: Json, hostvars: Json) -> list[dict[str, str | bool]]:
-    """The VMs provision.yml published (``names``, each a host of ``hostvars``), as the host-key carry-over takes them:
-    {name, address, key_alias, created}, ``created`` where the role's lookup found no VM of the name before it cloned
-    one - a VM this run made, which nothing could have kept a key for."""
-    vms: list[dict[str, str | bool]] = []
-    for name in names or []:
-        host = (hostvars or {}).get(name) or {}
-        vms.append(
-            {
-                "name": str(name),
-                "address": str(host.get("ansible_host") or ""),
-                "key_alias": str(host.get("claude_vm_host_key_alias") or ""),
-                "created": str(host.get("proxmox_vm_exists", True)).strip().lower() in ("false", "0", "no"),
-            }
-        )
-    return vms
 
 
 def ssh_host_key_alias(config: Json) -> str:
@@ -730,7 +712,7 @@ def proxmox_template_drift(config: Json, wanted: Json) -> list[str]:
     ]
 
 
-# The role just init's offer makes for the API token's user (tools/proxmox-access.sh).
+# The role 2.x's just init's offer made for the API token's user.
 ACCESS_ROLE = "AnsibleVM"
 
 
@@ -738,7 +720,7 @@ def proxmox_read_grant(node: object, user: object, on: str = "", cluster: bool =
     """How the API token comes to read a node's CPU threads and memory: Sys.Audit, read only, in the role just init's
     offer makes, granted on the node, where Proxmox looks for it - the role alone is not enough where it is granted
     elsewhere. The lines just status prints under the node, and an agent reads in its JSON. On a host of one node,
-    just init at a terminal offers both, by tools/proxmox-access.sh over root SSH, which adds to the role what it lacks
+    just init at a terminal offers both, by its access script over root SSH, which adds to the role what it lacks
     and grants it on the node it runs on: the lines name that run, ``on`` (" --host <name>", or "") ending it as every
     just line ends, so it reaches this host whichever is current. In a cluster that node may be another, so the lines
     are the two commands, which hold for any node (docs/getting-started/proxmox-access.md). init is that run's line

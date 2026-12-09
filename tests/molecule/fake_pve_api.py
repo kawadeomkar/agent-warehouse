@@ -51,7 +51,7 @@ does - the privilege's name as the key, 1 or 0 its propagate flag - from a
 table a fixture fills with PUT /api2/json/fake/privileges?token=&path=&privs=
 (a comma-separated list, empty for none; "VM.Clone:0" without Propagate); a
 path the table does not name holds
-the whole role tools/proxmox-access.sh makes, its guest-agent
+the whole role the access script makes, its guest-agent
 privilege the one of the version /version reports, which PUT
 /api2/json/fake/version?version= changes (8.2.4 until then).
 
@@ -720,7 +720,7 @@ def privileges(token_id, path):
     else:
         agent = "VM.GuestAgent.Audit" if int(VERSION["version"].split(".")[0]) >= 9 else "VM.Monitor"
         listed = ROLE + ([] if token_id == NOAGENT_TOKEN_ID else [agent])
-        # On a pool, the role as tools/proxmox-access.sh --pool grants it there: Pool.Audit too.
+        # On a pool, the role as 2.x's access script's --pool granted it there: Pool.Audit too.
         if path.startswith("/pool/"):
             listed = [*listed, "Pool.Audit"]
     granted = {}

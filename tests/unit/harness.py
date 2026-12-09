@@ -424,8 +424,6 @@ def _env(root: Path, config: str = "", **settings: str) -> dict:
         # modules too, and those import what they share.
         ANSIBLE_LIBRARY=str(REPO / "playbooks" / "library"),
         ANSIBLE_MODULE_UTILS=str(REPO / "playbooks" / "module_utils"),
-        # As ansible.cfg's action_plugins: a playbook a test writes elsewhere asks just init's questions too.
-        ANSIBLE_ACTION_PLUGINS=str(REPO / "playbooks" / "action_plugins"),
         ANSIBLE_NOCOLOR="1",
     )
     env.update(settings)
@@ -1130,7 +1128,7 @@ def _pve_cli_calls(directory: Path) -> list[list[str]]:
 
 def _pve_cli_writes(directory: Path) -> list[str]:
     """The calls the stand-ins in directory took that change the host: every pveum but its one read, `user
-    permissions` (tools/proxmox-access.sh lists with pvesh)."""
+    permissions` (the access script lists with pvesh)."""
     return [
         " ".join(call)
         for call in _pve_cli_calls(directory)

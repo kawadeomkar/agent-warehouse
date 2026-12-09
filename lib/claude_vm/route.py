@@ -1134,34 +1134,6 @@ def vm_route_refusal(
     return "ssh would take no proxy for it, dialling it from here, not through the hop"
 
 
-def _given(hostvars: Fact | None, name: str, given_all: object, extra_all: object) -> tuple[str, str]:
-    """What a VM is given, its common args and its extra args: a VM published already in its group, as its groups and
-    -e give it (the common args the publisher keeps as claude_vm_ssh_given first); any other, what every host is."""
-    if hostvars is not None and name in hostvars:
-        host = hostvars[name]
-        given = host.get("claude_vm_ssh_given", host.get("ansible_ssh_common_args", given_all))
-        return str(given or ""), str(host.get("ansible_ssh_extra_args", extra_all) or "")
-    return str(given_all or ""), str(extra_all or "")
-
-
-def vm_route_vms(
-    vms: Iterable[object] | None, hostvars: Fact | None = None, given_all: object = "", extra_all: object = ""
-) -> list[dict[str, str]]:
-    """Of ``vms`` (``{name, address}``, or a name, whose address is the proxmox_vm_address provision.yml's play left on
-    it), each with an address, by name: ``{name, address, jump}``, ``jump`` the jump the VM is given (ssh_jump of its
-    common and extra args), "" where it goes through the hop."""
-    found: list[dict[str, str]] = []
-    for vm in vms or []:
-        if isinstance(vm, str) and hostvars is not None and vm in hostvars:
-            vm = {"name": vm, "address": hostvars[vm].get("proxmox_vm_address") or ""}
-        if not isinstance(vm, dict) or not vm.get("address"):
-            continue
-        name = str(vm.get("name") or "")
-        given, extra = _given(hostvars, name, given_all, extra_all)
-        found.append({"name": name, "address": str(vm["address"]), "jump": ssh_jump(given, extra)})
-    return sorted(found, key=lambda vm: vm["name"])
-
-
 def unheld_detail(settled: Fact, address: object, takes_hop: bool, line: Fact) -> str:
     """Where in a VM's line the proxy option is that ssh would take before the hop, or beside it, by the project's
     reading of ssh's arguments: words for a person, beside what ssh itself showed. ``line`` holds the ssh plugin's

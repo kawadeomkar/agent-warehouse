@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 import tomllib
+import yaml
 
 REPO = Path(__file__).resolve().parents[2]
 GUARD = REPO / "tests" / "check_no_local_files.sh"
@@ -525,10 +526,6 @@ DELETED_K25 = (
 # The files that still name one, each deleted by the card that lands with K25 (build apart, land together): the card
 # takes its file out of this table as it deletes it.
 LEFT_FOR = {
-    "playbooks/init_check.yml": "K26",
-    "playbooks/vars/controller_writes.yml": "K26",
-    "tests/unit/test_controller_writes.py": "K26",
-    "tests/unit/test_vm_route.py": "K26",
     "inventory/group_vars/all/defaults.yml": "K27",
     "inventory/hosts.yml.example": "K27",
     "lib/claude_vm/run/model.py": "K27",
@@ -567,3 +564,134 @@ def test_no_tracked_file_names_a_path_k25_deleted():
 )
 def test_the_k25_scan_finds_a_deleted_path_only_where_it_is_named(text, named):
     assert _names_a_deleted_path({"f": text}, DELETED_K25) == ({"f": named} if named else {})
+
+
+# What K26 deleted, each by its path from the checkout's top: first-run setup's plays, their inventory, variables and
+# task files, the SSH-config and route task files and plays, the two action plugins, 2.x's list of the writes on the
+# computer, the filters only those plays called, the hand-written access script, and the 2.x tests that held them.
+# Each file by its own path, so that a test's own tree may still plant one beside a play (test_aw_layer1_ratchet.py's
+# actions, test_aw_fleet_passthrough.py's vars_files).
+_TASKS_K26 = (
+    *("init_access", "init_access_choose", "init_ask", "init_choose", "init_local_setting", "ssh_config", "host_keys"),
+    *("vm_route", "vm_route_held"),
+)
+_TESTS_K26 = (
+    *("init_settings", "init_check", "init_local_setting", "ssh_config", "host_keys", "vm_route", "proxmox_access"),
+    "controller_writes",
+)
+DELETED_K26 = (
+    *(f"playbooks/{name}.yml" for name in ("init_settings", "init_check", "ssh_config")),
+    "playbooks/inventory/init.yml",
+    *(f"playbooks/vars/{name}.yml" for name in ("init", "controller_writes")),
+    *(f"playbooks/tasks/{name}.yml" for name in _TASKS_K26),
+    *(f"playbooks/action_plugins/{name}.py" for name in ("ask", "vm_route")),
+    "filter_plugins/settings.py",
+    "tools/proxmox-access.sh",
+    *(f"tests/unit/test_{name}.py" for name in _TESTS_K26),
+)
+# The files that still name one, each deleted by the card that lands with K26 (build apart, land together): the card
+# takes its file out of this table as it deletes it.
+LEFT_FOR_K26 = {
+    "inventory/group_vars/all/local.yml.example": "K27",
+    "inventory/group_vars/all/vault.yml.example": "K27",
+    "tests/unit/test_attention_callback.py": "K27",
+}
+
+
+def test_no_tracked_file_names_a_path_k26_deleted():
+    """Card K26: a file left naming a deleted play, task file, plugin, script or test points at nothing, but one the
+    cards landing with it delete."""
+    texts = _tracked_texts()
+    assert not set(texts) & set(DELETED_K26), "a deleted path is tracked again"
+    named = _names_a_deleted_path(texts, DELETED_K26)
+    assert {path: found for path, found in named.items() if path not in LEFT_FOR_K26} == {}
+    assert sorted(set(LEFT_FOR_K26) - set(texts)) == [], "a file the next card deleted is still left for it"
+
+
+@pytest.mark.parametrize(
+    ("text", "named"),
+    [
+        ("runs playbooks/init_check.yml", ["playbooks/init_check.yml"]),
+        ("`tools/proxmox-access.sh --pool`", ["tools/proxmox-access.sh"]),
+        ("the list, playbooks/vars/controller_writes.yml.", ["playbooks/vars/controller_writes.yml"]),
+        # A play's own folder planted in a test's tree, the engine's access script and the engine's test are not.
+        ("playbooks/action_plugins/normal.py", []),
+        ("playbooks/vars/more.yml", []),
+        ("lib/claude_vm/pve/script.py", []),
+        ("tests/unit/test_aw_controller_writes.py", []),
+    ],
+)
+def test_the_k26_scan_finds_a_deleted_path_only_where_it_is_named(text, named):
+    assert _names_a_deleted_path({"f": text}, DELETED_K26) == ({"f": named} if named else {})
+
+
+# Card K26: what playbooks/ and filter_plugins/ may hold. Layer 1's plays, which the engine runs on a machine, and what
+# they import; what the cutover's "Not removed" list names; and what a row of its "What this workstream removes" names,
+# with the card that removes it. A file in neither is one nobody named, and fails.
+LAYER_1 = ("playbooks/system.yml", "playbooks/generalize.yml")
+NOT_REMOVED = ("playbooks/tasks/remote_tmp.yml", "playbooks/tasks/golden_generalize.yml", "playbooks/files/")
+NOT_REMOVED += ("playbooks/module_utils/",)
+REMOVED_BY = {
+    "playbooks/configure.yml": "K29, with the Vagrantfile that runs its guest play (the ruling of 2026-12-09)",
+    **{
+        f"playbooks/library/{name}.py": "K28, moved to lib/claude_vm/guest/helper/"
+        for name in (
+            *("claude_sessions_copy", "claude_sessions_info", "git_checkouts_info", "claude_config_carry"),
+            "claude_config_info",
+        )
+    },
+    "filter_plugins/": "K24 to K28: twelve adapters become one",
+}
+# Kept by a reader of the engine's, and named in neither list: each with its reader.
+NAMED_NOWHERE = {
+    "playbooks/library/git_sync_info.py": "aw code's helper packs it (lib/claude_vm/guest/bundle.py's MODULES)",
+    "playbooks/library/git_sync_apply.py": "aw code's helper packs it (lib/claude_vm/guest/bundle.py's MODULES)",
+    "playbooks/templates/vm_session.md.j2": "aw code's session notes (lib/claude_vm/engine/code.py's NOTES_TEMPLATE)",
+}
+
+
+def _imported(path: str) -> set[str]:
+    """What the play or task file at path imports or includes, by its path from the checkout's top, and theirs."""
+    found: set[str] = set()
+    pending = [path]
+    while pending:
+        here = pending.pop()
+        found.add(here)
+        listed: list[object] = [yaml.safe_load((REPO / here).read_text())]
+        while listed:
+            node = listed.pop()
+            if isinstance(node, list):
+                listed += node
+            elif isinstance(node, dict):
+                for key, value in node.items():
+                    if isinstance(value, str) and key.rsplit(".", 1)[-1] in ("import_tasks", "include_tasks"):
+                        beside = Path(here).parent / value
+                        where = beside if (REPO / beside).is_file() else Path("playbooks") / value
+                        if where.as_posix() not in found:
+                            pending.append(where.as_posix())
+                    else:
+                        listed.append(value)
+    return found
+
+
+def _named(path: str, allowed: set[str]) -> bool:
+    return any(path == each or (each.endswith("/") and path.startswith(each)) for each in allowed)
+
+
+def test_playbooks_and_filter_plugins_hold_only_layer_1_s_files_and_those_the_cutover_names():
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", "playbooks", "filter_plugins"], cwd=REPO, capture_output=True, text=True, check=True
+    ).stdout
+    tracked = set(filter(None, listed.split("\0")))
+    layer_1 = {each for play in LAYER_1 for each in _imported(play)}
+    assert {"playbooks/tasks/remote_tmp.yml", "playbooks/tasks/golden_identity.yml"} <= layer_1, layer_1
+    allowed = layer_1 | set(NOT_REMOVED) | set(REMOVED_BY) | set(NAMED_NOWHERE)
+    assert sorted(path for path in tracked if not _named(path, allowed)) == [], "a file nobody named"
+    # And each named file is there: a name left after its file went would allow a file of that name back unsaid.
+    assert sorted(each for each in allowed if not each.endswith("/") and each not in tracked) == []
+
+
+def test_a_file_under_playbooks_nobody_named_is_found():
+    allowed = {each for play in LAYER_1 for each in _imported(play)} | set(NOT_REMOVED) | set(REMOVED_BY)
+    assert not _named("playbooks/tasks/vm_route.yml", allowed) and not _named("playbooks/new.yml", allowed)
+    assert _named("playbooks/files/claude-start.sh", allowed) and _named("filter_plugins/text.py", allowed)
