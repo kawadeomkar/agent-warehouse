@@ -473,123 +473,84 @@ if apt fails to resolve a mirror, that is the machine, not the change.
 
 ## Architecture, and why it looks like this
 
-- **Playbooks own inventory; roles do not.** `add_host` sets `BYPASS_HOST_LOOP`, so it runs once per task: a
-  copy inside a role publishes only the first VM of a fleet. `provision.yml`'s third play loops `add_host` from
-  localhost over the facts the role left, and publishes only a VM whose `proxmox_vm_address` is non-empty. Do
-  not move it back into `proxmox_vm`
-  ([§4.2](docs/architecture/lifecycle.md#42-a-vm-made-the-clone-its-record-its-start-and-its-host-key)).
-- **No VM may be named after a host of the inventory** (`claude_vm_inventory_hosts`: `localhost`, and the
-  Proxmox host, `pve` in `hosts.yml.example`): `add_host` merges a VM into the host of its name, and a VM named
-  `pve` once had `just status` send the API token to the address its own agent reported. `tasks/vm_names.yml`
-  refuses such a name given before Proxmox is asked anything; fleet-wide, `vms_not_named` leaves such a VM out
-  of discovery and the aliases, said, and `just status` shows it from the listing alone.
-  `tests/unit/test_vm_names.py` runs both against the fake ([§4.3](docs/architecture/lifecycle.md#43-the-fleet-read-back-the-pool-and-the-records)).
-- **`provision.yml` is three plays on purpose**: placeholder hosts, the role across them so the multi-minute
-  agent waits fan out over `forks`, then the publish. A loop over `include_role` would serialise the waiting
-  ([§4.2](docs/architecture/lifecycle.md#42-a-vm-made-the-clone-its-record-its-start-and-its-host-key)).
-- **`destroy.yml` has the same shape**
-  ([§4.5](docs/architecture/lifecycle.md#45-aw-destroy-confirm-save-release-delete)). Before anything
-  starts it refuses a name two VMs carry, since the release finds a VM by name. It starts a stopped VM only for a
-  release or a save (`claude_vm_reaching`), asks the VMs it started for their address whatever the listing says
-  (`claude_vm_just_started`), and stops such a VM again when the run fails before deleting it or its deletion
-  fails (`tasks/vm_stop.yml`). A release never stops a deletion; a failed save does. How to reach a VM goes on
-  the host (`add_host`), and the delete play forces `ansible_connection: local`. GitHub's release only signs gh
-  out and revokes no token: revoking the one this project's device flow made ended every GitHub CLI sign-in of
-  the account. Tailscale's device is deleted from the controller by the node's `Self.ID`, held to
-  `tailscale_node_id_pattern` before it goes into the API's path (the new engine's `NODE_ID`, by `fullmatch`:
-  [§16.7](docs/architecture/engine/7-vendors.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads),
-  `tests/unit/test_aw_tailscale_api.py`), and only when its name is the VM's or Tailscale's
-  `-<n>` of it that is not the name another VM joins as - one of the listing's, or the other hosts' aliases'
-  (`tailscale_release_other_vms`), made from its name as `tailscale_hostname` is made from this VM's - and no other VM
-  may join under the VM's own (`tailscale_sibling_labels`). The pre-check honours
-  `proxmox_vm_allow_untagged_delete` but never admits a template, and deletion runs in parallel: `absent.yml`
-  writes nothing here, its VM's host key kept under its identity
-  ([§4.8](docs/architecture/lifecycle.md#48-the-ssh-aliases-and-the-known-hosts-file)).
-- **`deploy.yml` configures only what provisioning published** (`claude_vm_discovery: false`): discovery without
-  `vm_name` means every tagged VM, and provisioning without it the one default VM. `just deploy --only configure`,
-  `--check` and `--only ssh-config`, `just status` and `just login` stay fleet-wide without names
-  ([§4.7](docs/architecture/lifecycle.md#47-aw-deploy-the-whole-chain)).
-- **A stopped VM is left stopped, and not waited on**: started only with `proxmox_vm_start_existing`;
-  `present.yml` sets `proxmox_vm_stopped` from the lookup's `status` and skips the agent wait, which Proxmox's
-  500 for a stopped VM would stretch to its whole budget
-  ([Related switches](docs/architecture/convergence.md#related-switches)).
-- **A VM's own list of repositories is kept in Proxmox, never on the VM.** `just deploy alpha --repos a,b` (`vm_repos`,
-  the role's `proxmox_vm_repos`) writes one line of the VM's notes (`VM_REPOS_RECORD`) in the settings call, before the
-  start, since a VM started but unfinished is reachable by `--only configure`. Both publishers read it as
-  `claude_vm_repos` (`guest_addresses`' `repos`, provision.yml's play 3), the role's `github_projects_vm_repos`, in place
-  of `github_projects`; a name is only compared with GitHub's listing. A VM with no line follows the setting and is
-  refused `--repos`, another `--repos` adds, and nothing removes a checkout
-  ([Repositories](docs/guides/vms.md#repositories)).
-- **A VM's size is the one it was created with.** `just deploy alpha --cores 8 --memory 16G` (`vm_size`, the role's
-  `proxmox_vm_size`) sizes each VM the run creates, which the call that marks it finished tags
-  `<ownership tag>-sized`, never the settings call: a run that stopped before would leave a VM sized at the template's
-  disk. `just status` then calls its size no drift from the size settings (`proxmox_vm_drift`'s `sized`), and a repair
-  sends it no part of its size the repair does not give (`proxmox_vm_kept_size`), never the settings' in its place. An
-  existing VM is never resized: given another size it is refused before anything about it changes, but where it needs
-  configuration (`proxmox_vm_force_update`, or a run that stopped). A size larger than `proxmox_node` is refused in
-  provision.yml's play 1 where the token may read the node (`Sys.Audit`, read only); without it, the size is not
-  checked ([Size](docs/guides/vms.md#size)).
-- **A clone without a VMID is `throttle: 1`**, and `provision.yml`'s play 1 gives each new VM of a fleet its own
-  `proxmox_vm_id`: keep both halves. On a VMID collision `proxmox_kvm` returns `changed=False` and the clone
-  source's VMID, so the role asserts `is changed` rather than trusting the returned ID
-  ([VMID allocation is racy](docs/architecture/failure-modes.md#vmid-allocation-is-racy)).
-- **`roles/proxmox_vm/vars/main.yml` holds lazily-evaluated internals: never convert them to `set_fact`.** The
-  role can run more than once for a host in one play, and a skipped `set_fact` survives where a skipped register
-  is overwritten, so a fact would hand VM #1's MAC to VM #2. The role sets exactly four facts, each
-  unconditionally on every run - `proxmox_vm_exists`, `proxmox_vm_resolved_id`, `proxmox_vm_stopped` and
-  `proxmox_vm_address`, which `provision.yml`'s third play reads through `hostvars`. `claude_vm_tagged` and `claude_vm_requested` follow the same
-  pattern, after `playbooks/tasks/cluster_vms.yml` registers `claude_vm_all`
-  ([the 2.x role's computed internals](docs/architecture/variables.md#rolesproxmox_vmvarsmainyml-computed-internals)).
-- **Existence is not convergence.** `present.yml` tags a new VM in a call of its own straight after the clone,
-  and `proxmox_vm_needs_configuration` keys off the cloud-init user, which only the settings call writes, and the
-  `agent-warehouse-unfinished` tag (`proxmox_vm_unfinished_tag`), which only the call after a successful start
-  removes. Never key it off the ownership tag again: "untagged" must mean "not ours". Do not decide the start
-  from `status` alone, and do not run the resize on every run
-  ([Existence is not convergence](docs/architecture/convergence.md#existence-is-not-convergence)).
-- **A template is compared, not just found** (`proxmox_template_drift`, on `proxmox_template_wanted`, the one
-  definition the build uses too). Raise `proxmox_template_build` (the role's `vars/main.yml`) whenever a change to
-  the build steps changes what a template is, or the templates already built never get it.
-  `tests/molecule/fake_pve_api.py`'s template is one this version builds, which `test_filters.py` holds, or every
-  scenario's deploy would try to rebuild it
-  ([§4.1](docs/architecture/lifecycle.md#41-the-base-template-built-and-rebuilt-when-it-differs)).
-- **Assert what sshd will apply to the editor's connection, not the file we wrote**: `roles/vscode_server` reads
-  `sshd -T -C user=<vm_user>,addr=...`, since plain `sshd -T` skips `Match` blocks; nothing is restarted before
-  the check, so do not add a `flush_handlers` back. Keep each drop-in with its owner: `10-` is `common`'s
-  hardening, `15-` `common`'s PATH for the VM user's ssh sessions, `20-` `vscode_server`'s forwarding and
-  keepalives, for every editor
-  ([§5.7](docs/architecture/roles.md#57-vscode_server--what-an-editors-remote-server-needs-on-the-host)).
-- **That PATH starts with `~/.local/bin`**, so every `add_host` that publishes a VM gives it
-  `ansible_python_interpreter: "{{ claude_vm_python }}"`, and every play becomes root through `/usr/bin/sudo` by
-  its path (`ansible_become_exe`): a `python3.13` or a `sudo` the user put there would run as root, the latter
-  handed every module's arguments and the password. `ansible_become_password` (`vault_vm_password`) is set
-  whatever `common_user_passwordless_sudo` says, since the run that turns it back on meets the VM still without
-  the rule ([§5.3](docs/architecture/roles.md#53-common--os-baseline)).
-- **The alias play reads a fact the configure play set last**: `claude_vm_workspace`, from a `getent` of
-  `vm_user` tagged `always`, so a host that failed a role never gets an alias, and the workspace is the VM
-  user's real home ([§4.4](docs/architecture/lifecycle.md#44-a-vm-configured-layer-1-and-layer-2)).
-- **NEXT STEPS is recorded by each report, never read off the output.** Each report is followed straight away by
-  a `set_stats` record under its owner's `*_next` stat, `{vm: {matter: line}}`, made from the facts its message
-  is built from: the line while something is left, `''` once nothing is. `callback_plugins/agent_warehouse.py`
-  reads only those tasks' own results, never the run's custom stats, to which any module's `ansible_stats` adds.
-  Never decide from a message's text. `tests/unit/test_attention_callback.py` fails on a report without its
-  record, or with one under `no_log`, its own or one from above it, which censors the result the record is read
-  from. The harness's runs never load the callback - their `ansible.cfg` holds only
-  `inject_facts_as_vars = false`, and the JSON callback shows custom stats, which `_left_to_do` reads
-  ([§7.5](docs/architecture/custom-code.md#75-callback_pluginsagent_warehousepy--the-waits-and-next-steps)).
-    - In the new engine, `lib/claude_vm/engine/report.py`'s `say` is the one way a workflow or a layer-2 step says
-      something, its `next` record straight after its `report` (`tests/unit/test_aw_report.py`,
-      [§16.4](docs/architecture/engine/4-engine.md#164-engine--the-workflows-one-module-a-verb)).
-- **Discovery is a playbook, not the `community.proxmox` inventory plugin.** Decided, not open
-  ([§15.1](docs/architecture/decisions.md#151-discovery-stays-a-playbook-not-the-inventory-plugin)).
-- **Fleet listings read `/cluster/resources`, never an unfiltered `proxmox_vm_info`**, which fails for every VM
-  when one node is down. `playbooks/tasks/cluster_vms.yml` fetches the listing with `uri` (`no_log`, since the
-  request carries the token); `proxmox_vm_info` is called only with a `name` or a `vmid`. The shared pieces live
-  in one place each, so the playbooks cannot drift: `proxmox_api_module_defaults` for `module_defaults`,
-  `claude_vm_requested` for narrowing to the names given (`vm_name`), the `guest_addresses` filter with
-  `proxmox_nic` for each VM's address (`playbooks/tasks/vm_addresses.yml`), and the `proxmox_access_denied`
-  filter for "the token was refused" - which anchors 401/403 to proxmoxer's status position, because Proxmox
-  names the VM in the error text and `VM 4013 is not running` otherwise reads as a 401
-  ([§4.3](docs/architecture/lifecycle.md#43-the-fleet-read-back-the-pool-and-the-records)).
+- **A VM is never named after a host.** Read
+  [§4.3](docs/architecture/lifecycle.md#43-the-fleet-read-back-the-pool-and-the-records) first.
+  `lib/claude_vm/engine/fleet.py`'s `requested` holds every name before Proxmox is asked anything: none is one of the
+  fleet's hosts or `localhost`, since a VM's SSH alias would take this computer's connections to that host, and with
+  the aliases on, none is a name `ssh` would take for another host. Fleet-wide, a member named after a host is left
+  out and said (`tests/unit/test_aw_fleet.py`).
+- **With no names a deploy makes the default VM, and a VM goes on only where its last link went well.** Read
+  [§4.7](docs/architecture/lifecycle.md#47-aw-deploy-the-whole-chain) first. A bare `aw deploy`, `--only provision`
+  and `aw destroy` with no names take `vm_default_name`; `--only configure`, `--only ssh-config` and `aw status` take
+  every member of the pool. In the chain a VM whose provision or configure failed goes no further and the run exits 2
+  (`tests/unit/test_aw_fleet.py`, `tests/unit/test_aw_deploy.py`).
+- **`aw destroy` deletes only what it read itself, and releases a VM without revoking anything.** Read
+  [§4.5](docs/architecture/lifecycle.md#45-aw-destroy-confirm-save-release-delete) first. A name two members carry,
+  or a member that could not be read, refuses the run. Whether a VM runs is read from its own endpoint, never the
+  listing, which lags; a stopped VM started for its save is stopped again where it is kept. A save that fails keeps the
+  VM; a release never stops the deletion. `gh` is signed out and no token revoked: revoking one ends every GitHub CLI
+  sign-in of the account. A Tailscale device is deleted from this computer by the node's `Self.ID`, held whole to
+  `NODE_ID`, and only under the VM's name or Tailscale's `-<n>` of it that no other VM joins as
+  (`tests/unit/test_aw_destroy.py`, `test_aw_destroy_save.py`, `test_aw_release.py`).
+- **A stopped VM is left stopped, and not waited on.** Read
+  [Related switches](docs/architecture/convergence.md#related-switches) first. A provisioned VM that is stopped is
+  said and left, its configure with it, unless `--start` (`proxmox_vm_start_existing`): its guest agent cannot answer,
+  so a wait would run to its deadline. A VM the run created or repaired is always started
+  (`tests/unit/test_aw_create.py`'s `test_a_stopped_vm_is_left_stopped_unless_start_is_given`,
+  `tests/unit/test_aw_configure.py`'s `test_a_stopped_vm_is_left_stopped_and_never_reached`).
+- **A VM's own list of repositories is kept in its record, never on the VM.** Read
+  [§4.2](docs/architecture/lifecycle.md#42-a-vm-made-the-clone-its-record-its-start-and-its-host-key) first.
+  `aw deploy app --repos my-app,my-lib` writes it into the VM's record before the start, and layer 2 clones it in
+  place of `github_projects`. A VM with no list follows the setting and is refused `--repos`; another `--repos` adds
+  to its list (`tests/unit/test_aw_create.py`).
+- **A VM's size is the one it was created with, and every size a run sends is held to its node.** Read
+  [Existence is not convergence](docs/architecture/convergence.md#existence-is-not-convergence) first. `--cores`,
+  `--memory` and `--disk` size the VMs a run creates, and the record keeps that size; another size for a VM that
+  exists is refused before anything about it changes, unless it still needs its settings, and a repair keeps the size
+  and refuses a larger disk. The cores and memory a run sends are held to the node's, read once a run
+  (`lib/claude_vm/engine/create.py`'s `too_large`); a node that cannot be read is said and holds nothing, and the disk
+  is not compared (`tests/unit/test_aw_create.py`).
+- **A clone's VMID is asked for under the host's `nextid` section, and asked for again where another took it.** Read
+  [VMID allocation is racy](docs/architecture/failure-modes.md#vmid-allocation-is-racy) first. The VMID and its node
+  go into the run's record before the clone is sent; nothing is deleted at a VMID asked for; the new member is owned
+  only by its run's job and its own clone's task; and no write takes a VM by its VMID alone, but held to the SMBIOS UUID
+  read just before it (`tests/unit/test_aw_create.py`'s
+  `test_a_vmid_another_guest_took_is_asked_for_again_and_that_guest_left_as_it_was`).
+- **Existence is not convergence: the record's stage says how far a VM got.** Read
+  [Existence is not convergence](docs/architecture/convergence.md#existence-is-not-convergence) first.
+  `lib/claude_vm/engine/create.py`'s `need_configuration` alone decides the settings call, the start and `provisioned`,
+  from the record and the cloud-init user, never from a tag or from ownership; `provisioned` is written only once the
+  VM has started and its address is read, and `finished` only by a configure that ran all six parts
+  (`tests/unit/test_aw_create.py`, `tests/unit/test_aw_configure.py`'s
+  `test_the_stage_is_finished_only_once_one_configure_ran_all_six_parts`).
+- **A template is compared, not just found.** Read
+  [§4.1](docs/architecture/lifecycle.md#41-the-base-template-built-and-rebuilt-when-it-differs) first.
+  `lib/claude_vm/pve/template.py` judges the base template against what the settings would build, for `aw deploy`
+  and `aw status` alike. Raise its `BUILD` whenever a change to the build steps changes what a template is, or the
+  templates already built never get it; the fake's template is one this version builds
+  (`tests/unit/test_aw_engine_template.py`).
+- **Assert what `sshd` will apply to the editor's connection, not the file written.** Read
+  [§5.7](docs/architecture/roles.md#57-vscode_server--what-an-editors-remote-server-needs-on-the-host) first. Layer
+  1's `roles/vscode_server` reads `sshd -T -C` for the VM user's own connection (`sshd_match_spec`), since a plain
+  `sshd -T` skips `Match` blocks, and restarts nothing before the check: add no `flush_handlers`. Each drop-in stays
+  with its owner: `10-` and `15-` are `common`'s, `20-` is `vscode_server`'s. The `vscode_server` scenario's side
+  effect and `tests/unit/test_filters.py`'s `TestSshdMatchSpec` hold it.
+- **Both layers become root through `/usr/bin/sudo` by its path, and layer 1 runs the VM's `/usr/bin/python3`.** Read
+  [§5.3](docs/architecture/roles.md#53-common--os-baseline) first. The VM user's PATH starts with `~/.local/bin`,
+  where a `sudo` or a `python3.13` of the user's own would run as root, handed every module's arguments and the
+  password: layer 1's inventory names both by their paths (`lib/claude_vm/guest/layer1.py`'s `PYTHON` and `SUDO`),
+  and layer 2's commands `lib/claude_vm/guest/remote.py`'s `SUDO` (`tests/unit/test_aw_layer1.py`).
+- **NEXT STEPS is recorded by each report, never read off what was said.** Read
+  [§16.4](docs/architecture/engine/4-engine.md#164-engine--the-workflows-one-module-a-verb) first.
+  `lib/claude_vm/engine/report.py`'s `say` is the one way a workflow or a layer-2 step tells a person something: its
+  `report` event, then straight after it that machine's and matter's `next` record, `""` once nothing is left. Never
+  decide from a message's text. `tests/unit/test_aw_report.py` scans `engine/` and `guest/` for any other way.
+- **The fleet is its pool's members, each read by its own configuration, and a refusal is told by its status alone.**
+  Read [§16.5](docs/architecture/engine/5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)
+  first. A member whose configuration or record cannot be read, one the token may not read among them, is said and
+  never changed. The client's `Denied` is a 401 or a 403 by the answer's status, never by Proxmox's words, which name
+  a VM (`VM 4013 is not running`) and are a `Refused` whatever they hold (`tests/unit/test_aw_fleet.py`,
+  `tests/unit/test_aw_pve_reads.py`).
 
 ## Things that have bitten this repo
 
