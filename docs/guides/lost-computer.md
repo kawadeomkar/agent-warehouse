@@ -134,7 +134,8 @@ aw deploy --only configure --remove-key <fingerprint>
 The configure takes each line of that key off the account's `~/.ssh/authorized_keys` on every running VM, before
 anything else, and says how many lines it took off each; every other line stays. It refuses, before it starts, a key
 the list still holds, and one this computer's own ssh offers the VMs (run it from a computer that never held the lost
-key). A VM that never had the key fails, the run saying that no line holds it, with nothing changed there. A stopped
+key). A VM that never had the key is passed over, the run saying that no line there holds it, with nothing changed there
+and nothing else run for it. A stopped
 VM keeps the key, and the run names it with its line: start it in Proxmox, then run that line,
 `aw deploy beta --only configure --remove-key <fingerprint>` for a VM named beta.
 
