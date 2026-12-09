@@ -351,6 +351,7 @@ GIB = 1024**3
 # The fake's node (fake_pve_api.py's NODE_STATS): 16 CPU threads and 64 GiB of memory.
 NODE = answers.node_status({"cpuinfo": {"cpus": 16}, "memory": {"total": 64 * GIB, "used": 24 * GIB}}, "pve")
 CAPACITY = Line("status", {"only": "capacity"}, host_flag="")
+HAS = "64.0 GiB of memory: a VM of"
 SETTINGS = {"vm_cores": 2, "vm_memory_mb": 4096}
 
 
@@ -360,18 +361,19 @@ SETTINGS = {"vm_cores": 2, "vm_memory_mb": 4096}
         (create.Size(), {}, ""),
         (create.Size.read(16, "64g"), {}, ""),
         (create.Size.read(2, None, "9T"), {}, ""),
-        (create.Size.read(17), {}, "17 cores and 4.0 GiB"),
-        (create.Size.read(None, "65g"), {}, "2 cores and 65.0 GiB"),
-        (create.Size(), {"vm_cores": 32}, "32 cores and 4.0 GiB"),
-        (create.Size(), {"vm_memory_mb": 64 * 1024 + 1}, "2 cores and 64.0 GiB"),
+        (create.Size.read(17), {}, f"{HAS} 17 cores and 4.0 GiB"),
+        (create.Size.read(None, "65g"), {}, f"{HAS} 2 cores and 65.0 GiB"),
+        (create.Size(), {"vm_cores": 32}, f"{HAS} 32 cores and 4.0 GiB"),
+        (create.Size(), {"vm_memory_mb": 64 * 1024 + 1}, "65536 MiB of memory: a VM of 2 cores and 65537 MiB"),
     ],
 )
 def test_a_new_vm_s_cores_and_memory_are_held_to_its_node_s_and_its_disk_is_not(size, settings, vm) -> None:
+    """Review 403, L8: the two memories in MiB where in GiB they would read the same."""
     refused = create.too_large("delta", size, {**SETTINGS, **settings}, NODE, CAPACITY)
     if not vm:
         assert refused == ""
         return
-    assert refused.startswith(f"delta: pve has 16 CPU threads and 64.0 GiB of memory: a VM of {vm} could never start")
+    assert refused.startswith(f"delta: pve has 16 CPU threads and {vm} could never start"), refused
     assert refused.endswith("none was created. aw status --only capacity says what it holds and what is free."), refused
 
 
@@ -386,7 +388,7 @@ def test_a_node_whose_status_cannot_be_read_or_gives_no_figures_is_said_and_held
         return SimpleNamespace(client=SimpleNamespace(node_status=node_status))
 
     assert create.node_room(host(NODE), "pve") == (NODE, "")
-    unread = "pve's CPU threads and memory could not be read, so no new VM's size is held to them: "
+    unread = "pve's CPU threads and memory could not be read, so no size this run gives a VM is held to them: "
     for answer in (Denied(403, "GET /nodes/pve/status"), Unknown("the node's status went unanswered")):
         found, why = create.node_room(host(answer), "pve")
         assert found is None and why.startswith(unread), why
@@ -551,6 +553,7 @@ def _making(home: Path, tmp_path: Path, pki: dict, every_vm: bool, template: Tem
             _pve(base, "PUT", "fake/pool-scope", token=ENGINE_TOKEN, pool=ENGINE_POOL)
         engine_grant(base, f"/storage/{STORAGE}", "Datastore.AllocateSpace,Datastore.Audit")
         engine_grant(base, "/sdn/zones/localnetwork/vmbr0", "SDN.Use")
+        engine_grant(base, "/nodes/pve", "Sys.Audit")
         _built(base)
         (home / ".ssh").mkdir(exist_ok=True)
         (home / ".ssh" / "id_ed25519.pub").write_text(KEY + "\n")
@@ -678,19 +681,16 @@ def test_a_person_s_capital_tag_its_template_passes_on_is_sent_back_as_it_was_be
 def test_a_label_proxmox_refused_at_the_create_is_given_by_a_later_run_and_said_where_refused_again(made) -> None:
     """Review 396: only the create wrote the label, so a VM whose label Proxmox refused (no User Tag Access) was
     finished by the next run and never labelled. A later run labels a VM that lacks it, nothing else of its tags
-    changed."""
+    changed. Review 403, M4: refused at the create, it is said and the VM made, the label asked once a run."""
     _pve(made.base, "PUT", f"nodes/pve/qemu/{TEMPLATE}/config", tags="Prod", **{"fake-verbatim-tags": 1})
     made.stand_in("one", FIRST)
     refused = {"suffix": f"qemu/{FIRST}/config", "methods": "PUT", "param": "tags"}
-    _pve(made.base, "PUT", "fake/refuse", **refused)
-    _ok(made.deploy("delta"), EXITS["failed"])
-    assert made.record(FIRST).stage == "unfinished" and made.config(FIRST)["tags"] == "Prod"
-    # Refused again: said, and the VM finished all the same.
-    _pve(made.base, "PUT", "fake/refuse", **refused)
-    ran = made.deploy("delta")
-    _ok(ran)
-    assert "delta is not labelled agent-warehouse in Proxmox" in " ".join((ran.stdout + ran.stderr).split())
-    assert made.record(FIRST).provisioned and made.config(FIRST)["tags"] == "Prod"
+    for _ in range(2):
+        _pve(made.base, "PUT", "fake/refuse", **refused)
+        ran = made.deploy("delta")
+        _ok(ran)
+        assert "delta is not labelled agent-warehouse in Proxmox" in " ".join((ran.stdout + ran.stderr).split())
+        assert made.record(FIRST).provisioned and made.config(FIRST)["tags"] == "Prod"
     sent = len(made.sent())
     _ok(made.deploy("delta"))
     tags = [entry["params"]["tags"] for entry in made.writes(sent) if "tags" in entry["params"]]
@@ -1166,6 +1166,8 @@ def _ended_in_flight(pooled: Made, end: str) -> tuple[jobs.Job, dict]:
     cancelled, a Ctrl-C once the clone's UPID is recorded and a second once the run says it stops. Its job, whose
     state is then end, and its record of the clone."""
     if end == "failed":
+        # The node's status is read first, then the clone's task polled (both end /status): the second refused.
+        _pve(pooled.base, "PUT", "fake/refuse", suffix="nodes/pve/status", methods="GET")
         _pve(pooled.base, "PUT", "fake/refuse", suffix="/status", methods="GET")
         _ok(pooled.deploy("delta"), EXITS["failed"])
     else:
@@ -1829,26 +1831,51 @@ def test_a_size_is_given_at_the_create_refused_once_the_vm_exists_and_kept_on_a_
     assert made.record(FIRST).cores == 4 and made.record(FIRST).memory == "8G"
 
 
-def test_a_new_vm_larger_than_its_node_is_refused_before_anything_is_sent_and_one_whose_node_is_unread_made(made):
-    engine_grant(made.base, "/nodes/pve", "Sys.Audit")
+def _said(ran: subprocess.CompletedProcess[str]) -> str:
+    return " ".join((ran.stdout + ran.stderr).split())
+
+
+def test_a_size_past_its_node_is_refused_before_anything_is_sent_one_that_fits_made_and_an_unread_node_held_to_none(
+    made,
+) -> None:
+    """K14a; review 403, H3: the token holds Sys.Audit on the node, as init grants it, so each create reads the node."""
     sent = len(made.sent())
     ran = made.deploy("delta", "--cores", "64")
     _ok(ran, EXITS["failed"])
-    said = " ".join((ran.stdout + ran.stderr).split())
-    assert "delta: pve has 16 CPU threads and 64.0 GiB of memory: a VM of 64 cores and 4.0 GiB could never" in said
+    assert f"delta: pve has 16 CPU threads and {HAS} 64 cores and 4.0 GiB could never" in _said(ran), _said(ran)
     assert made.writes(sent) == [] and FIRST not in made.listed()
     # The node the in-process table holds each size to is the fake's, as the run read it.
     _pve(made.base, "PUT", "fake/privileges", token="ansible", path="/nodes/pve", privs="Sys.Audit")
     node = answers.node_status(_pve(made.base, "GET", "nodes/pve/status")["data"], "pve")
     assert (node.cpus, node.memory_total) == (NODE.cpus, NODE.memory_total)
-    # The node's status unread: said, and the VM made all the same.
+    # The node's whole size, read: made.
     made.stand_in("one", FIRST)
-    _pve(made.base, "PUT", "fake/refuse", suffix="nodes/pve/status", methods="GET")
-    ran = made.deploy("delta", "--cores", "64")
+    ran = made.deploy("delta", "--cores", "16", "--memory", "64G")
     _ok(ran)
-    unread = "pve's CPU threads and memory could not be read, so no new VM's size is held to them"
-    assert unread in " ".join((ran.stdout + ran.stderr).split())
-    assert made.record(FIRST).provisioned and int(made.config(FIRST)["cores"]) == 64
+    assert "CPU threads and memory could not be read" not in _said(ran), _said(ran)
+    assert (int(made.config(FIRST)["cores"]), int(made.config(FIRST)["memory"])) == (16, 64 * 1024)
+    # The node's status unread: said, and the VM made all the same.
+    made.stand_in("two", SECOND)
+    _pve(made.base, "PUT", "fake/refuse", suffix="nodes/pve/status", methods="GET")
+    ran = made.deploy("echo", "--cores", "64")
+    _ok(ran)
+    assert "pve's CPU threads and memory could not be read, so no size this run gives a VM is held" in _said(ran)
+    assert made.record(SECOND).provisioned and int(made.config(SECOND)["cores"]) == 64
+
+
+def test_a_create_resumed_is_held_to_its_node_and_never_given_a_size_past_it(made) -> None:
+    """Review 403, H2: a VM whose settings call never went through is sized by the run that resumes it, so that size
+    is held to the node as a new VM's is; a provisioned VM's never is."""
+    made.stand_in("one", FIRST)
+    _pve(made.base, "PUT", "fake/refuse", suffix=f"qemu/{FIRST}/config", methods="PUT", param="ciuser")
+    _ok(made.deploy("delta"), EXITS["failed"])
+    assert made.record(FIRST).stage == "unfinished"
+    sent = len(made.sent())
+    ran = made.deploy("delta", "--cores", "64")
+    _ok(ran, EXITS["failed"])
+    sized = "a VM of 64 cores and 4.0 GiB could never start there, and it was not given that size: it stays unfinished"
+    assert sized in _said(ran), _said(ran)
+    assert made.writes(sent) == [] and not made.record(FIRST).provisioned
 
 
 def test_a_repair_never_resizes_and_refuses_a_disk_larger_than_the_vm_s(made) -> None:
