@@ -409,12 +409,13 @@ def test_the_claude_terminal_starts_github_s_device_flow_only_under_github_s_ten
 def test_the_count_s_mark_is_written_before_it_the_go_only_after_it_passed_and_the_mark_removed_on_every_way_out(
     monkeypatch,
 ) -> None:
-    """Card K14b, reviews 410 and 412: before the count reads the fleet this run's mark of it (github-counting, which
-    the count reads as under way and the terminal never reads) is written, so that of two runs counting at once at
-    least one counts the other; the go only once the count passed; the mark, the run's own by its ID, removed on every
-    way out, a held count, no count, a fault and a cancellation in the count among them, and nothing else removed."""
+    """Card K14b, reviews 410 to 412b: before the count reads the fleet this run's own mark of it (github-counting-<ID>,
+    read by the count as under way, never by the terminal) is written, so that of two runs counting at once at least
+    one counts the other; the go only once the count passed; the mark, the run's own by its name and ID, removed on
+    every way out, a held count, no count, a fault and a cancellation in the count among them, nothing else removed."""
     helpers = "/home/dev/projects/.agent-warehouse/helpers"
-    go, counting, run = f"{helpers}/github-go", f"{helpers}/github-counting", "0000000000000000"
+    run = "0000000000000000"
+    go, counting = f"{helpers}/github-go", f"{helpers}/github-counting-{run}"
     marked = [
         ("look", [helpers, counting, go]),
         ("directory", ["/home/dev/projects/.agent-warehouse", "0755"]),
@@ -432,7 +433,7 @@ def test_the_count_s_mark_is_written_before_it_the_go_only_after_it_passed_and_t
     opening = _opening(code.Asked("delta"), {"folder": ["dir"]}, key="vscode")
     settled = _folder(opening)
     assert go == opening.helper(settled, signin_device.GO) == signin_device.go_file(opening.settings, "/home/dev")
-    assert counting == opening.helper(settled, signin_device.COUNTING)
+    assert counting == opening.helper(settled, signin_device.COUNTING + run)
 
 
 def test_the_count_s_mark_is_written_only_as_a_file_and_removed_only_where_it_is_this_run_s(tmp_path) -> None:

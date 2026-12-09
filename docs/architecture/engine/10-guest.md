@@ -904,12 +904,15 @@ signed-out machine's marks (`GOING`, by that machine's own clock) as a sign-in u
 (`pending`) and named in the line: `attend`'s `FLOW_MARK` (`~/.config/agent-warehouse/gh-device-flow`, 0600, the run's
 ID in it), written before its count and again as its flow starts, and removed, where it is the run's own, once its flow
 ends (`_unmarked`, and the flow's wrapper `UNMARKING`), read for `WAIT`'s 930 seconds, the longest its flow runs; and,
-in `code`'s helpers (`go_file`'s folder, from `vm_projects_dir` and `editor_files_dir`, under its home), read for
-`GO_MINUTES`, `code`'s mark of its count (`COUNTING`, `github-counting`), written before its count and removed by its
-run's ID on every way out, which no terminal reads; its go (`GO`, `github-go`), written only after a count that
-passed; and the terminal's mark of its flow (`FLOWING`, `github-flow`), the go renamed to it and touched as the flow
-starts, removed by the terminal alone once the flow ends. Every mark, and the go, is refused before the write where it
-is a link or no file (`MARK`, `code`'s `FILE`, the terminal's look). So of two runs that count at once, or of one that
+in `code`'s helpers (`go_file`'s folder, from `vm_projects_dir` and `editor_files_dir`, under its home), each run's
+own mark of its count (`COUNTING` and its ID, `github-counting-<ID>`, every one read), written before its count and
+removed by that run alone on every way out, which no terminal reads, and its go (`GO`, `github-go`), written only after
+a count that passed, both read for `GO_MINUTES`; and the terminal's mark of its flow (`FLOWING`, `github-flow`), read
+for `WAIT`, the go linked to it, never over another, and touched as the flow starts, and removed by that terminal alone
+once the flow ends, where it still holds the go's ID; while one is under its bound, no other window of the VM starts a
+flow, and one past it, which marks nothing, is removed before the link while it holds the ID it was read with. Every
+mark, and the go, is refused before the write where it is a link or no file (`MARK`, `code`'s `FILE`, the terminal's
+look). So of two runs that count at once, or of one that
 counts while another's flow is under way, at least one counts the other: both may be held, each saying so, and `aw
 login` asks; neither makes an eleventh unasked. `attend` and `code` both give `count` the go's path.
 

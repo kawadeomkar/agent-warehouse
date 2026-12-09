@@ -68,15 +68,21 @@ YES, NO = "y", "n"
 UNCHECKED = "unchecked"
 # §16.4
 GO = "github-go"
-COUNTING = "github-counting"
+COUNTING = "github-counting-"
 FLOWING = "github-flow"
 GO_MINUTES = 15
 GOING = """cd || exit 2
 now=$(date +%s)
-while [ "$#" -ge 2 ]; do
+going() {
   if [ -f "$1" ] && [ ! -L "$1" ] && t=$(stat -c %Y -- "$1" 2>/dev/null) && [ $((now - t)) -lt "$2" ]; then
     printf '%s\\n' "$1"
   fi
+}
+while [ "$#" -ge 2 ]; do
+  case $1 in
+    *-) for f in "$1"*; do going "$f" "$2"; done ;;
+    *) going "$1" "$2" ;;
+  esac
   shift 2
 done
 """
@@ -151,8 +157,8 @@ def go_file(settings: Mapping[str, object], home: str = ".") -> str:
 async def _going(job: Job, target: runner.Target, env: Mapping[str, str], go: str) -> str | None:
     helpers = posixpath.dirname(go)
     marks = ["./" + FLOW_MARK, str(int(WAIT))]
-    for name in (GO, COUNTING, FLOWING) if go else ():
-        marks += [posixpath.join(helpers, name), str(GO_MINUTES * 60)]
+    for name, seconds in ((GO, GO_MINUTES * 60), (COUNTING, GO_MINUTES * 60), (FLOWING, int(WAIT))) if go else ():
+        marks += [posixpath.join(helpers, name), str(seconds)]
     result = await runner.run(job, target, ["sh", "-c", GOING, "sh", *marks], None, github.QUICK, env)
     if not isinstance(result, runner.Done) or result.status not in (0, 1):
         return None
@@ -197,8 +203,8 @@ async def count(
     """The device-flow logins on fleet but own's (each name's Target, why it has none, or None: stopped), gh's kind as
     the probe reads it (guest/states.py) on every machine at once, its token never leaving it; a running machine it
     could not read, or whose gh holds a login it could not check, unread; a signed-out one with a sign-in under way,
-    pending: attend's FLOW_MARK under WAIT's seconds old by its own clock, or, in the folder of go (go_file's, from its
-    home), aw code's go, its mark of a count or its terminal's of a flow under GO_MINUTES."""
+    pending: attend's FLOW_MARK or the terminal's mark of a flow under WAIT's seconds old by its own clock, or aw code's
+    go or a run's mark of its count (COUNTING and its ID) under GO_MINUTES, in the folder of go (go_file's)."""
     import asyncio
 
     if not isinstance(fleet, Mapping) or not all(
