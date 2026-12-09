@@ -156,11 +156,11 @@ if apt fails to resolve a mirror, that is the machine, not the change.
 - **A VM is the fleet's by its pool and a valid record, never by a tag.** Read
   [§16.5](docs/architecture/engine/5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges) first.
   `lib/claude_vm/pve/ownership.py`'s `owned` is the one gate every change passes, and its `refusal` the one rule both
-  readers of the pool call, `engine/fleet.py`'s and status's (`lib/claude_vm/cli/status_pool.py`): a member whose notes
-  hold no record of this engine's is not ours, whatever tags it carries (the label, `vm_label`, owns nothing), nor is a
-  template, a copy's record, a record naming no stage, or no UUID past a clone's first form, or two of one UUID. Only
-  the pool's reader makes a `Member`, and only `owned` an `Owned`; a new rule of what is the fleet's goes in `pve/`,
-  once, for both readers (`tests/unit/test_aw_ownership.py`).
+  readers of the pool call (`engine/fleet.py`'s, `lib/claude_vm/cli/status_pool.py`): a member whose notes hold no
+  record of this engine's is not ours, whatever tags it carries, but where destroy's `destroy_allow_unrecorded` lifts
+  that one refusal and no other (`tests/unit/test_aw_destroy.py`); nor is a template, a copy's record, a record naming
+  no stage, no UUID past a clone's first form, or two of one UUID. Only the pool's reader makes a `Member`, only `owned`
+  an `Owned`; a new rule of what is the fleet's goes in `pve/`, once, for both (`tests/unit/test_aw_ownership.py`).
 - **A golden template holds nothing of one VM's, and is never trusted.** Read
   [§16.4](docs/architecture/engine/4-engine.md#164-engine--the-workflows-one-module-a-verb) first. A VM cloned from one
   runs layer 1 whole. An image is the image entries of `common` and `dev_tools` and Claude Code's install, reading only
@@ -179,11 +179,11 @@ if apt fails to resolve a mirror, that is the machine, not the change.
 - **What a machine installs that its vendor signs is held to the signature, checked on this computer.** Read
   [§16.7](docs/architecture/engine/7-vendors.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads)
   first. `lib/claude_vm/vendors/downloads.py`, the one module that reaches `openpgp`, gives Claude Code's release only
-  once Anthropic's signature of its manifest verifies, and the cloud image's digest only from Ubuntu's signed
-  `SHA256SUMS`; only `vendors/keys.py` names a key file. Layer 2's install (`guest/layer2/claude_install.py`) runs that
-  exact release's own `install`, never a channel's name or the installer script, and holds the binary and what
-  `~/.local/bin/claude` resolves to to the manifest's digest. `tests/unit/test_pins.py` holds each vendored key to its
-  vendor's fingerprints; `test_aw_downloads.py` and `test_aw_claude_install.py` the checks.
+  once Anthropic's signature of its manifest verifies, and the default cloud image's digest only from Ubuntu's signed
+  `SHA256SUMS`; a custom `proxmox_template_image_url` with no `proxmox_template_image_checksum` of its own is refused
+  (`tests/unit/test_aw_engine_template.py`); only `vendors/keys.py` names a key file. Layer 2 runs that exact release's
+  own `install`, never a channel's or the installer script, and holds the binary and `~/.local/bin/claude`'s target to
+  the digest (`tests/unit/test_pins.py` the keys; `test_aw_downloads.py`, `test_aw_claude_install.py` the checks).
 - **Idempotence.** Molecule's idempotence stage converges layer 1 twice, in every role scenario and `molecule/system`,
   and fails on any `changed` task
   ([§11.3](docs/architecture/testing.md#113-playbook-scenarios--just-test-integration-and-provision)). Each step of
@@ -253,12 +253,19 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   `~/.claude.json` (by `claude mcp add`); the fleet's home and state. `tests/unit/test_aw_controller_writes.py` holds it.
 - **Where the route goes through the Proxmox host, every connection to a VM goes through the host's sshd, and never
   falls back to dialling the VM.** Read [§4.15](docs/architecture/lifecycle.md#415-through-the-proxmox-host-the-route)
-  first. A run settles its route once, in `lib/claude_vm/engine/routes.py` alone, over `route.py`'s rule: each VM's
-  own `ssh` is asked which proxy it takes and any other refused before anything connects, nothing a VM sends on a
-  forward decides it, the runner dials no target the route did not make, and every harness pins `direct`
-  (`tests/unit/test_aw_routes.py`). The shared masters' directory is refused as `Unsafe` where it is a link, another
-  account's, or writable by its group or others, and the hop's own `ssh` pins `ForwardX11=no`,
-  `PermitLocalCommand=no` and `ClearAllForwardings=yes` first (`tests/unit/test_aw_ssh_connections.py`).
+  first. A run settles its route once, in `lib/claude_vm/engine/routes.py` alone, from `vm_ssh_route` as this
+  computer's `client.yml` keeps it for the host, never a fleet's file or another host's: each VM's own `ssh` is asked
+  which proxy it takes and any other refused before anything connects, nothing a VM sends decides it, the runner dials
+  no target the route did not make, every harness pins `direct` (`tests/unit/test_aw_routes.py`). The masters'
+  directory is refused as `Unsafe` (a link, another account's, writable by its group or others), and the hop's own
+  `ssh` pins `ForwardX11=no`, `PermitLocalCommand=no`, `ClearAllForwardings=yes` first (`test_aw_ssh_connections.py`).
+- **The managed SSH config gets a block only for a name and an address of one plain word, and never a looser check.**
+  Read [§4.8](docs/architecture/lifecycle.md#48-the-ssh-aliases-and-the-known-hosts-file) first.
+  `lib/claude_vm/engine/aliases.py` writes nothing where a name or an address is not one plain word (a `ProxyCommand`
+  after an address passes `ssh -G` and runs here), an identity is not this product's, a name is one `ssh` would take
+  for another host or one the person's own config or another host's block has, or `claude_ssh_options` sets what the
+  block writes itself, host-key checking among it; `ForwardAgent` is `no` unless `claude_ssh_forward_agent`; each text
+  is checked by `ssh -G` before it is written (`tests/unit/test_aw_aliases.py`).
 - **`aw code` writes in one directory of its own on the VM, the sessions, the carry, the repository sync and one
   fast-forward aside, and never answers VS Code's, Zed's or Claude Code's security questions.** Read
   [§4.9](docs/architecture/lifecycle.md#49-aw-code-one-vms-window-with-the-sessions-and-the-repository) and
@@ -374,9 +381,9 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   [§4.6](docs/architecture/lifecycle.md#46-aw-status-read-only-drawn-live) first. It sends Proxmox GETs alone and writes
   nothing of the fleet's folder, and dials no VM whose key is not filed here (`tests/unit/test_aw_status_pool.py`); it is
   no run, so it takes no lock and makes no job (`tests/unit/test_aw_lock_sets.py`); it loads no workflow and no Ansible
-  (`tests/unit/test_aw_cli_imports.py`); on a VM one probe, of a fixed `ALLOWED` list of programs, reads and changes
-  nothing (`tests/unit/test_status_vms.py`). It keeps only its cache of apt's answers, in the state folder, and adds no
-  host key and no alias.
+  (`tests/unit/test_aw_cli_imports.py`). On a VM one probe, of a fixed `ALLOWED` list of programs, reads and changes
+  nothing, runs no `claude` and never says a token (`tests/unit/test_status_vms.py`,
+  `test_the_probe_runs_no_claude_and_never_says_a_token`). It keeps only apt's answers, in the state folder.
 - **`aw settings` reads without changing anything, but for the one value `--value` writes or `--reset` takes out, and
   never prints or writes a secret.** Read
   [§4.17](docs/architecture/lifecycle.md#417-aw-vault-and-aw-settings-the-fleets-files) first. Every setting is a row of
@@ -397,8 +404,15 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   reaches `aw` as one argument and never a shell, a run's environment is an allow list, nothing of the session's, and
   the server never exits at its start (`tests/unit/test_aw_mcp_server.py`). No tool takes or returns a secret; `destroy`,
   `settings_set`, `init` and `install` carry `requiresUserInteraction`, and `destroy` and `settings_set` run only with the
-  dialog's code (`tests/unit/test_aw_mcp_confirm.py`); a creating `deploy` is held to `agents_vm_cap`
-  (`tests/unit/test_aw_mcp_cap.py`).
+  dialog's code (`tests/unit/test_aw_mcp_confirm.py`).
+- **An agent never chooses where a credential goes, what runs as root, or which VM and host a run implies.** Read
+  [Agents through MCP](docs/architecture/security-model.md#agents-through-mcp) first. `settings_set` changes only the
+  rows of `lib/claude_vm/mcp/confirm.py`'s `ALLOWED`: never the vault's key settings, `claude_code_version` only a
+  channel or a version (`tests/unit/test_aw_mcp_confirm.py`). A creating `deploy` names its VMs, and with several hosts
+  its host (`deploy_refusal`), a run starts only from `main` with no tracked change unless `aw mcp --any-branch`
+  (`branch_refusal`; `tests/unit/test_aw_mcp_jobs.py`, `tests/unit/test_aw_mcp_register.py`), and past `agents_vm_cap`
+  none is made (`tests/unit/test_aw_mcp_cap.py`). What a VM printed reaches a result only through `visible_text`, under
+  `LIMIT` characters (`tests/unit/test_aw_mcp_jobs.py`, `tests/unit/test_aw_mcp_server.py`).
 - **Nothing of today's product reaches the new engine until the cutover, and the new engine reuses only what it
   names.** Read [§16.1](docs/architecture/engine/1-the-two-engines.md#161-the-rule-between-the-two-engines) first. Nothing of today's
   product (the `justfile`, `playbooks/`, `roles/`, `filter_plugins/`, `callback_plugins/`, `inventory/`, `tools/`,
@@ -482,8 +496,11 @@ if apt fails to resolve a mirror, that is the machine, not the change.
 - **With no names a deploy makes the default VM, and a VM goes on only where its last link went well.** Read
   [§4.7](docs/architecture/lifecycle.md#47-aw-deploy-the-whole-chain) first. A bare `aw deploy`, `--only provision`
   and `aw destroy` with no names take `vm_default_name`; `--only configure`, `--only ssh-config` and `aw status` take
-  every member of the pool. In the chain a VM whose provision or configure failed goes no further and the run exits 2
-  (`tests/unit/test_aw_fleet.py`, `tests/unit/test_aw_deploy.py`).
+  every member of the pool, and `aw login` reads how every VM is signed in. In the chain a VM whose provision or
+  configure failed goes no further and the run exits 2 (`tests/unit/test_aw_fleet.py`, `tests/unit/test_aw_deploy.py`).
+  The sign-ins go one machine after another, and a failed sign-in never ends a deploy: it is said in its turn with the
+  line that signs it in later, and only the work after it is raised at the end (`tests/unit/test_aw_login.py`,
+  `test_aw_deploy.py`).
 - **`aw destroy` deletes only what it read itself, and releases a VM without revoking anything.** Read
   [§4.5](docs/architecture/lifecycle.md#45-aw-destroy-confirm-save-release-delete) first. A name two members carry,
   or a member that could not be read, refuses the run. Whether a VM runs is read from its own endpoint, never the
@@ -535,11 +552,13 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   `sshd -T` skips `Match` blocks, and restarts nothing before the check: add no `flush_handlers`. Each drop-in stays
   with its owner: `10-` and `15-` are `common`'s, `20-` is `vscode_server`'s. The `vscode_server` scenario's side
   effect and `tests/unit/test_filters.py`'s `TestSshdMatchSpec` hold it.
-- **Layer 1 becomes root through `/usr/bin/sudo` and runs the VM's `/usr/bin/python3`, each by its path.** Read
-  [§5.3](docs/architecture/roles.md#53-common--os-baseline) first. The VM user's PATH starts with `~/.local/bin`,
-  where a `sudo` or a `python3.13` of the user's own would run as root, handed every module's arguments and the
-  password: layer 1's inventory names both by their paths (`lib/claude_vm/guest/layer1.py`'s `PYTHON` and `SUDO`;
-  `tests/unit/test_aw_layer1.py`).
+- **Every become, layer 1's and layer 2's, is root through `/usr/bin/sudo`, and layer 1 runs the VM's
+  `/usr/bin/python3`, each by its path.** Read [§5.3](docs/architecture/roles.md#53-common--os-baseline) first. The VM
+  user's PATH starts with `~/.local/bin`, where a `sudo` or a `python3.13` of the user's own would run as root, handed
+  every module's arguments and the password: layer 1's inventory names both by their paths
+  (`lib/claude_vm/guest/layer1.py`'s `PYTHON` and `SUDO`), and layer 2's root steps and the golden bake take
+  `lib/claude_vm/guest/remote.py`'s `SUDO` and `engine/golden.py`'s copy. `tests/unit/test_aw_layer1.py`'s
+  `test_both_layers_become_root_through_sudo_and_run_python_by_their_paths` holds the four literal paths.
 - **NEXT STEPS is recorded by each report, never read off what was said.** Read
   [§16.4](docs/architecture/engine/4-engine.md#164-engine--the-workflows-one-module-a-verb) first.
   `lib/claude_vm/engine/report.py`'s `say` is the one way a workflow or a layer-2 step tells a person something: its
@@ -616,7 +635,8 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   injecting facts as top-level variables, and layer 1's `layer1.cfg`, `ansible.cfg`, Molecule's shared config and every
   `ansible.cfg` a unit test writes (`harness.ansible_config`) set `inject_facts_as_vars = false`, so the top-level name
   is undefined here ([§16.10](docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)).
-  `tests/unit/test_gathered_facts.py` scans every tracked file for one, and holds the settings but `layer1.cfg`'s.
+  `tests/unit/test_gathered_facts.py` scans every tracked file for one and holds the settings, `layer1.cfg`'s by
+  `tests/unit/test_aw_layer1.py`.
 - **Every checkout on a machine shared `~/.ansible/collections`**, so one worktree's install put an older pin back
   under every other. The product's play needs no Galaxy collection: layer 1's child searches no folder of collections
   but an empty one of its run. The repository's tasks (Molecule, lint's Ansible parts) load the checkout's own

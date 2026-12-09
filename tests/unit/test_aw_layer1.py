@@ -16,8 +16,8 @@ the child alone as its task begins ends, once the grace is over, every process t
 /proc on Linux, by ps -E on macOS, and here also by a ps that answers as macOS's does), its detached task worker among
 it; and the host's ansible_ssh_common_args start with the runner's own, StrictHostKeyChecking=yes against the product's
 known-hosts file, which ssh -G shows holding over a Host * that loosens them, in the very words Ansible gave ssh. The
-rules with a test of their own: the argument list never holds key=value after -e, and no product code passes the
-test-only connection.
+rules with a test of their own: the argument list never holds key=value after -e, no product code passes the
+test-only connection, and both layers name sudo and python3 by their literal paths.
 """
 
 from __future__ import annotations
@@ -46,8 +46,9 @@ from harness import REPO, repo_files
 from test_processes import macos_ps
 
 from claude_vm import checks, proc
+from claude_vm.engine import golden
 from claude_vm.fleet import paths
-from claude_vm.guest import events, layer1, system
+from claude_vm.guest import events, layer1, remote, system
 from claude_vm.runs import children, rundir
 from claude_vm.runs import job as jobs
 from claude_vm.schema import printer
@@ -280,8 +281,16 @@ def test_the_configuration_names_every_folder_ansible_searches_and_ssh_args_offe
     for key in (*layer1.PLUGIN_FOLDERS, "collections_path"):
         assert keys[key] == [str(directory / layer1.NONE)], key
     assert keys["collections_scan_sys_path"] == ["false"]
+    assert keys["inject_facts_as_vars"] == ["false"]
     # A test's own folder of collections, where one is given, in its place.
     assert _keys(layer1.configuration_text(directory, tmp_path))["collections_path"] == [str(tmp_path)]
+
+
+def test_both_layers_become_root_through_sudo_and_run_python_by_their_paths() -> None:
+    """Layer 1's inventory, layer 2's root steps and the golden bake name sudo and python3 by their paths: a sudo or a
+    python3 on the account's PATH, where ~/.local/bin is first, would run as root and be handed the password."""
+    assert (layer1.PYTHON, layer1.SUDO) == ("/usr/bin/python3", "/usr/bin/sudo")
+    assert (remote.SUDO, golden.SUDO) == ("/usr/bin/sudo", "/usr/bin/sudo")
 
 
 def test_every_folder_ansible_would_search_under_home_is_named(made) -> None:
