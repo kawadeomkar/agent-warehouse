@@ -68,7 +68,8 @@ DESCRIBED = {
     "code": "With project or session it carries this session's repository there first (deploy says how). To move "
     "this conversation there: session = the ID `echo $CLAUDE_CODE_SESSION_ID` prints in Bash, then stop working here, "
     f"where it would diverge; its work need not be pushed where its repository is carried. {BUSY}",
-    "install": f"The Python environment every run and this server use, from uv.lock. {BUSY}",
+    "install": "In a checkout, the Python environment every run and this server use, synced to uv.lock; in the "
+    f"installed program, the program brought to the newest signed release. {BUSY}",
     "init": "With the values given, asking nothing, and never a secret: the vault, the token's secret and the "
     f"Tailscale key stay the user's, at a terminal. {BUSY}",
     "destroy": "The user confirms twice: Claude Code's prompt, then a dialog showing what each VM holds, where they "
