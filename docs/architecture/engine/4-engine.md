@@ -1125,13 +1125,15 @@ home, alias), and layer 1's own events lines of that machine's work:
 - **A key taken off.** Where `--remove-key` names a key (`Plan.remove_key`, its fingerprint held as `ssh-keygen -l`
   prints one), `keys.remove` takes it off the VM's account before its system layer ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "A person's keys"): a key
   `vm_ssh_public_keys` lists, or one this computer's ssh offers, is refused by `deploy` before the run, and again for
-  each VM; the lines it took are said, and a VM no line of which holds it is said to hold none and goes on, nothing
-  changed, since a VM may never have held the key of a computer that is lost.
+  each VM; the lines that hold it are read first (`keys.holding`), before layer 1 is decided on; the lines it took
+  are said, and a VM no line of which holds it is said to hold none and goes on, nothing changed and layer 1 decided
+  as without the flag, since a VM may never have held the key of a computer that is lost.
 - **Layer 1 left out.** Once the VM is reached, `desired.decide`
   ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "What a machine should be") says
   whether layer 1's child runs: it is left out, its steps drawn skipped and one line saying so, only where the run
-  names no `--tags` (`Plan.named`) and no `--remove-key`, the record's `converged` is the digest the settings and code
-  make now, no row of `desired.TABLE` leaves it to the child (passwordless sudo off, a task file with no row), and the
+  names no `--tags` (`Plan.named`) and no `--remove-key` whose key a line holds, the record's `converged` is the digest
+  the settings and code make now, no row of `desired.TABLE` leaves it to the child (passwordless sudo off, a task file
+  with no row), and the
   helper's `present`, as root, finds nothing due (apt's upgrades, its lists past their age, a download left, a package
   or a file layer 1 installs gone, npm's packages at another version, cloud-init not done) and every state it reads as
   the record's `present` says the last converge left it. Else the reason is one line, where the record held a digest,

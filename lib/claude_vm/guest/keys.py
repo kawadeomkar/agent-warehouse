@@ -129,6 +129,16 @@ class Removed:
     lines: int
 
 
+@dataclasses.dataclass(frozen=True)
+class Holding:
+    """What holds a key on a machine's account, read before anything is changed (holding): its fingerprint, the lines of
+    ~/.ssh/authorized_keys, and the places of those that hold it (none: it holds no such key)."""
+
+    fingerprint: str
+    before: tuple[str, ...]
+    found: frozenset[int]
+
+
 def fingerprint_of(blob: bytes) -> str:
     """A key's SHA256 fingerprint, as ssh-keygen -l prints it, from its blob."""
     return "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode("ascii").rstrip("=")
@@ -474,6 +484,30 @@ def _last(text: str) -> str:
     return " ".join(lines[-1].split())[:600] if lines else "it said nothing"
 
 
+async def holding(
+    job: Job,
+    target: runner.Target,
+    fingerprint: str,
+    *,
+    name: str,
+    env: Mapping[str, str],
+    listed: Sequence[object] = (),
+) -> Holding:
+    """The lines of target's ~/.ssh/authorized_keys that hold the key of fingerprint, read through the runner, nothing
+    changed: Refused first where the key is one listed (vm_ssh_public_keys) or one this computer's ssh offers. remove's
+    first half, which a configure reads before it decides on layer 1."""
+    fingerprint = held(fingerprint)
+    why = refusal(fingerprint, listed, env, target.identity_file)
+    if why is None:
+        why = refusal(fingerprint, (), env, None, await _shown(job, target, env, name))
+    if why is not None:
+        raise Refused(why)
+    before = await _read(job, target, env, name)
+    keys = [parsed(line) for line in before]
+    found = {at for at, key in enumerate(keys) if key is not None and key.fingerprint == fingerprint}
+    return Holding(fingerprint, tuple(before), frozenset(found))
+
+
 async def remove(
     job: Job,
     target: runner.Target,
@@ -484,26 +518,22 @@ async def remove(
     env: Mapping[str, str],
     listed: Sequence[object] = (),
     redacted: Sequence[Secret] = (),
+    read: Holding | None = None,
 ) -> Removed:
-    """The key of fingerprint taken off target's account: each line of ~/.ssh/authorized_keys that holds it, by a
+    """The key of fingerprint taken off target's account: each line holding it (holding, or read where given), by a
     one-task play of layer 1's, every other line left as it was; none taken, nothing run, where no line holds it.
-    Refused, before anything is changed, where the key is one listed (vm_ssh_public_keys) or one this computer's ssh
-    offers; Failed where the play failed or the file is not what it was less those lines. name is the machine's name,
-    host_flag the host a line names (the printer's), env the run's environment, redacted every secret the run holds."""
+    Refused as holding is; Failed where the play failed or the file is not what it was less those lines. name is the
+    machine's name, host_flag the host a line names (the printer's), env the run's environment, redacted every secret
+    the run holds."""
     from claude_vm.guest import layer1
     from claude_vm.runs import rundir
 
-    fingerprint = held(fingerprint)
-    why = refusal(fingerprint, listed, env, target.identity_file)
-    if why is None:
-        why = refusal(fingerprint, (), env, None, await _shown(job, target, env, name))
-    if why is not None:
-        raise Refused(why)
-    before = await _read(job, target, env, name)
-    keys = [parsed(line) for line in before]
-    found = {at for at, key in enumerate(keys) if key is not None and key.fingerprint == fingerprint}
+    if read is None:
+        read = await holding(job, target, fingerprint, name=name, env=env, listed=listed)
+    fingerprint, before, found = read.fingerprint, read.before, read.found
     if not found:
         return Removed(fingerprint, 0)
+    keys = [parsed(line) for line in before]
     path = rundir.path_for(job, f"remove-key-{target.identity}.json")
     regexp = pattern(*(key for at, key in enumerate(keys) if at in found and key is not None))
     written = play_variables.write(path, {PATTERN_VARIABLE: regexp}, secrets=redacted, names=NAMES)

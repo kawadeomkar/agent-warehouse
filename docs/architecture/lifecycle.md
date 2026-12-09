@@ -142,7 +142,8 @@ SSH; and `tailscale`, last, the package from layer 1 and the join from layer 2. 
 2. **Reached.** Its host key must be filed under its identity, or it fails before any connection. Its connection is
    the route's (§4.15), strict against the product's known-hosts file; a key refused, or another host key than the
    one filed, ends the reach at once with both fingerprints. Where `--remove-key` names a key, it is taken off the
-   VM's account here, before the system layer.
+   VM's account here, before the system layer; a VM that never held it is said to hold none, layer 1 decided as
+   without the flag.
 3. **Layer 1, or not.** The record's `converged` digest against what the settings and the code make now, and the
    helper's read of the VM (apt's upgrades, a package or a file layer 1 installs gone, cloud-init not done), decide
    whether the system layer runs; a run with `--tags` always runs it. Where it runs, both digests are cleared first,
