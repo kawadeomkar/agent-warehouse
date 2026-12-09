@@ -606,6 +606,48 @@ RULES_LINES = 200
 ROOT_LINES = 437
 
 
+# The owner's rule (2026-12-09): every security line is a group of CLAUDE.md, never of a rules file.
+SECURITY_GROUPS = (
+    "No addresses in git.",
+    "No secrets in git.",
+    "A VM is the fleet's by its pool and a valid record",
+    "A golden template holds nothing of one VM's",
+    "A template the project did not build is only read and cloned.",
+    "What a machine installs that its vendor signs is held to the signature",
+    "An API key and Remote Control are mutually exclusive.",
+    "The GitHub sign-in converges both ways",
+    "Tests never open the developer's browser",
+    "Claude's sign-in comes back over a forward",
+    "Tests never touch a real Proxmox, GitHub, Tailscale or hypervisor.",
+    "Tailscale's auth key joins a VM once",
+    "A host is a folder of the fleet's files",
+    "The product writes on this computer, outside the checkout, only what one list names.",
+    "Where the route goes through the Proxmox host",
+    "The managed SSH config gets a block only for a name and an address",
+    "`aw code` writes in one directory of its own on the VM",
+    "The repository sync carries the checkout",
+    "`aw destroy` saves what of a VM's Claude Code sessions exists only there",
+    "Tests never read or write the developer's `~/.claude`.",
+    "Tests never write into the developer's `~/.ssh`.",
+    "Tests never read or write the developer's fleet folder.",
+    "A process that holds the opened vault dumps no core",
+    "Tests never touch the login keychain",
+    "`aw init` writes only what is still unset",
+    "`aw init`'s offer is the one change the product makes on Proxmox",
+    "`aw status` is read-only information",
+    "`aw settings` reads without changing anything",
+    "The MCP server runs `aw` and nothing else",
+    "An agent never chooses where a credential goes",
+    "One transport sends every HTTPS request of the engine",
+    "One class sends the Proxmox token",
+    "Every `ssh` the new engine starts carries `BatchMode=yes`",
+    "`aw destroy` deletes only what it read itself",
+    "`gitleaks --staged` scans the index",
+    "Every become, layer 1's, layer 2's and status's probe's, is root",
+    "ansible-core 2.22 masks every secret it registered",
+)
+
+
 def _rule_texts() -> dict[str, str]:
     """CLAUDE.md and each rules file, by its path from the checkout's top."""
     return {name: (REPO / name).read_text() for name in ["CLAUDE.md", *RULE_FILES]}
@@ -765,10 +807,10 @@ def _rules_problems(name: str, text: str, tracked: list[str], mapped: str, root:
 
 
 def test_each_rules_file_loads_by_globs_that_match_tracked_files_names_each_group_s_test_and_is_in_the_file_map():
-    """CLAUDE.md keeps what crosses areas and each area's groups are in a rules file of .claude/rules/, which Claude
-    Code loads when a file its globs name is read or edited: a glob that names no file loads its rules for nothing a
-    builder touches, a group without its test is held by nothing, and a file the map leaves out is not on the page
-    a reader is sent to."""
+    """CLAUDE.md keeps every security line and each area's other groups are in a rules file of .claude/rules/, which
+    Claude Code loads when a file its globs name is read or edited: a glob that names no file loads its rules for
+    nothing a builder touches, a group without its test is held by nothing, and a file the map leaves out is not on the
+    page a reader is sent to."""
     tracked = [str(path.relative_to(REPO)) for path in _files()]
     mapped = _file_map_entries((DOCS / "architecture" / "file-map.md").read_text()).get(".claude/rules", "")
     root = (REPO / "CLAUDE.md").read_text()
@@ -808,6 +850,14 @@ def test_each_rules_file_loads_by_globs_that_match_tracked_files_names_each_grou
         assert _rules_problems(name, text, files, entry, f"`{name}`") == [problem]
     expected = {"*.md": True, "/*.md": False, "c/*.md": False, "c/**/*.md": True}
     assert {each: _glob(each).fullmatch("c/d/e.md") is not None for each in expected} == expected
+
+
+def test_every_security_line_is_in_claude_md_and_in_no_rules_file():
+    placed = {
+        opening: [name for name, text in _rule_texts().items() if f"\n- **{opening}" in text]
+        for opening in SECURITY_GROUPS
+    }
+    assert {opening: names for opening, names in placed.items() if names != ["CLAUDE.md"]} == {}
 
 
 def _tests_missing(text: str, defined: dict[str, str]) -> list[str]:
