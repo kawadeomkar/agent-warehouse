@@ -1931,12 +1931,15 @@ def test_a_create_resumed_is_held_to_its_node_and_never_given_a_size_past_it(mad
 
 
 def test_a_provisioned_vm_s_size_is_held_to_its_node_only_where_a_repair_sends_it(made) -> None:
-    """Review 408, H2 and H3, and review 414: a run that sends a provisioned VM no size never holds it to its node, a
-    new VM beside it refused; a repair sends one, and the parts it sends are held, nothing sent where they do not fit,
-    a repair the configuration decides (no cloud-init user) among them, in the run and in --check."""
+    """Review 408, H2 and H3, and review 414: a run that sends a provisioned VM no size never reads its node nor holds
+    it to it, a new VM beside it refused; a repair sends one, and the parts it sends are held, nothing sent where they
+    do not fit, a repair the configuration decides (no cloud-init user) among them, in the run and in --check."""
     made.stand_in("one", FIRST)
     _ok(made.deploy("delta"))
     cores, sent = made.config(FIRST)["cores"], len(made.sent())
+    # Fault FG (_room asked where nothing needs configuring), alone, so that no new VM's read stands in for delta's.
+    _ok(made.deploy("delta", "--set", "vm_cores=32"))
+    assert [each for each in made.sent()[sent:] if each["path"].endswith("nodes/pve/status")] == []
     # Fault R-F1 (every target held to its node): delta, sent no size, is not held, echo beside it is, one node read.
     ran = made.deploy("delta", "echo", "--set", "vm_cores=32")
     _ok(ran, EXITS["failed"])
