@@ -815,8 +815,9 @@ web-login cases against `tests/molecule/fake_tailscale.sh` on stand-in machines,
 
 **GitHub's device flow.** `lib/claude_vm/guest/signin/github.py`'s `attend(ctx, *, fleet, run=None, show=None)` is one attempt at today's
 `device_flow.yml` on one machine. It reads the settings as gh's step does (`layer2/github.py`'s `wanted`), with
-`github_projects_clone_protocol` and `login_desktop`, and gh's state by that step's `read`, and starts a flow only where
-`due` holds: the run manages gh, the method takes the web (web, or auto with no token), gh reports its state, and it
+`github_projects_clone_protocol` and `login_desktop` (and `vm_projects_dir` and `editor_files_dir`, for the go's
+path: `ROWS`), and gh's state by that step's `read`, and starts a flow only where `due` holds: the run manages gh,
+the method takes the web (web, or auto with no token), gh reports its state, and it
 holds no login but one GitHub refused; a machine it does not sign in gets that step's report, no flow and `None`. `due`
 departs from today's `github_projects_login_due`, which signs in again over a login gh could not check with GitHub
 (GitHub out of reach, say): on a clean slate a login made by hand stays, and gh's step's report already says that the
