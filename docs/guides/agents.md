@@ -130,17 +130,11 @@ an agent that reaches for Bash to run `aw destroy` or `aw settings` itself is as
 ```json
 "permissions": {
   "allow": ["mcp__agent-warehouse__status", "mcp__agent-warehouse__settings", "mcp__agent-warehouse__logs",
-            "mcp__agent-warehouse__log", "mcp__agent-warehouse__jobs", "mcp__agent-warehouse__job"],
+            "mcp__agent-warehouse__log", "mcp__agent-warehouse__jobs", "mcp__agent-warehouse__job",
+            "mcp__agent-warehouse__hosts"],
   "ask": ["mcp__agent-warehouse__deploy", "mcp__agent-warehouse__login", "mcp__agent-warehouse__code",
           "mcp__agent-warehouse__cancel", "Bash(aw destroy:*)", "Bash(aw settings:*)"]
 }
-```
-
-One tool that only reads is left out of the printed `allow` list: `hosts`, so Claude Code asks before an agent lists
-the hosts. To let it run unasked, add it to `allow`:
-
-```json
-"mcp__agent-warehouse__hosts"
 ```
 
 ## Confirmations
@@ -179,8 +173,8 @@ server; `repo_sync: false` turns it off for every run.
 It may size the new VM - `deploy`'s `cores`, `memory` (MiB, or `16G`) and `disk` (`64G`), as
 `aw deploy alpha --cores 8 --memory 16G --disk 64G` takes them - after reading `status(only="capacity")`: each node's
 CPU threads and memory, how much is in use and free, and what its VMs and containers already hold
-([Size](vms.md#size)). Whether the node has room is the agent's to weigh from that read, and a VM that exists is never
-resized. To carry the conversation over, it passes its own session's ID to `code` - the ID of a conversation of that
+([Size](vms.md#size)). Whether the node has room beside them is the agent's to weigh from that read; a size larger
+than the node itself is refused before anything is created, and a VM that exists is not resized. To carry the conversation over, it passes its own session's ID to `code` - the ID of a conversation of that
 folder, written in the last minute - and stops working where it was.
 
 ## The branch it runs

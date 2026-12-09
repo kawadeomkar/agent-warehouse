@@ -495,8 +495,8 @@ the same locks and opens the vault as a terminal's run does
   `agents_vm_cap` VMs (5 by default) that an agent's run made.
 - **What an agent may start, and what the rules ask.** In auto mode, without an `ask` rule, Claude Code's classifier
   alone decides whether an agent deploys, signs in or opens a VM, so `aw mcp` prints permission rules for the person to
-  add: the six tools the rules allow (`status`, `settings`, `logs`, `log`, `jobs`, `job`), and `ask` before
-  `deploy`, `login`, `code` and `cancel`, and before `Bash(aw destroy:*)` and `Bash(aw settings:*)`
+  add: the seven tools the rules allow (`status`, `settings`, `logs`, `log`, `jobs`, `job`, `hosts`), and `ask`
+  before `deploy`, `login`, `code` and `cancel`, and before `Bash(aw destroy:*)` and `Bash(aw settings:*)`
   (`lib/claude_vm/engine/mcp.py`). An agent with Bash in another project could run `aw` itself, which MCP's own gates
   never see. The rules ask before a Bash `aw destroy` or `aw settings`, and never before a Bash `aw deploy`, `aw login`
   or `aw code`: such a run is the person's own command, which the agents' cap does not count, and an `ask` rule for it
