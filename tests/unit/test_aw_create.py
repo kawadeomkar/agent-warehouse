@@ -404,6 +404,28 @@ def test_a_node_whose_status_cannot_be_read_or_gives_no_figures_is_said_and_held
     assert create.node_room(host(blank), "pve") == (None, unread + create.NODE_UNSAID)
 
 
+def test_a_node_two_vms_ask_for_at_once_is_read_once_and_said_unread_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fault FC, Rooms.of's lock taken out: two VMs of one node, each asking as its size is decided, read it twice,
+    and a refused first read lets the second VM's size through unheld."""
+    reads: list[str] = []
+    said: list[str] = []
+
+    def node_room(host: object, node: str) -> tuple[None, str]:
+        reads.append(node)
+        time.sleep(0.05)
+        return None, f"{node} unread"
+
+    monkeypatch.setattr(create, "node_room", node_room)
+    monkeypatch.setattr(create.report, "say", lambda run, machine, matter, text, line: said.append(text))
+
+    async def both() -> list[answers.NodeStatus | None]:
+        rooms = create.Rooms(SimpleNamespace(), SimpleNamespace())  # type: ignore[arg-type]
+        return await asyncio.gather(rooms.of("pve"), rooms.of("pve"))
+
+    assert asyncio.run(both()) == [None, None]
+    assert (reads, said) == (["pve"], ["pve unread"])
+
+
 # ---------------------------------------------------------------- the handler ----
 
 
@@ -1844,6 +1866,12 @@ def test_a_size_is_given_at_the_create_refused_once_the_vm_exists_and_kept_on_a_
     config = made.config(FIRST)
     assert (int(config["cores"]), int(config["memory"]), "size=64G" in config["scsi0"]) == (4, 8192, True)
     assert made.record(FIRST).cores == 4 and made.record(FIRST).memory == "8G"
+    # Faults P3a (a forced repair's node read up front) and FD (the late read not asking sends_size): a repair that
+    # sends no cores or memory reads no node, forced or for a cloud-init user taken out.
+    _pve(made.base, "PUT", f"nodes/pve/qemu/{FIRST}/config", delete="ciuser")
+    _ok(made.deploy("delta"))
+    assert made.config(FIRST).get("ciuser") and int(made.config(FIRST)["cores"]) == 4
+    assert [each for each in made.sent()[sent:] if each["path"].endswith("nodes/pve/status")] == []
 
 
 def _said(ran: subprocess.CompletedProcess[str]) -> str:
@@ -1903,36 +1931,43 @@ def test_a_create_resumed_is_held_to_its_node_and_never_given_a_size_past_it(mad
 
 
 def test_a_provisioned_vm_s_size_is_held_to_its_node_only_where_a_repair_sends_it(made) -> None:
-    """Review 408, H2 and H3: a run that sends a provisioned VM no size never reads its node nor holds it to it, a new
-    VM beside it refused; a repair sends one, and the parts it sends are held, nothing sent where they do not fit, a
-    repair the configuration decides (no cloud-init user) among them."""
+    """Review 408, H2 and H3, and review 414: a run that sends a provisioned VM no size never holds it to its node, a
+    new VM beside it refused; a repair sends one, and the parts it sends are held, nothing sent where they do not fit,
+    a repair the configuration decides (no cloud-init user) among them, in the run and in --check."""
     made.stand_in("one", FIRST)
     _ok(made.deploy("delta"))
     cores, sent = made.config(FIRST)["cores"], len(made.sent())
-    _ok(made.deploy("delta", "--set", "vm_cores=32"))
-    assert [each for each in made.sent()[sent:] if each["path"].endswith("nodes/pve/status")] == []
+    # Fault R-F1 (every target held to its node): delta, sent no size, is not held, echo beside it is, one node read.
     ran = made.deploy("delta", "echo", "--set", "vm_cores=32")
     _ok(ran, EXITS["failed"])
     assert f"echo: pve has 16 CPU threads and {HAS} 32 cores and 4.0 GiB could never start" in _said(ran), _said(ran)
     assert "delta: pve has" not in _said(ran)
-    # Alone, so that no new VM's read stands in for the repair's own.
+    assert len([each for each in made.sent()[sent:] if each["path"].endswith("nodes/pve/status")]) == 1
+    # Fault K1 (a repair not held), alone, so that no new VM's read stands in for the repair's own.
     ran = made.deploy("delta", "--cores", "64", "--set", "proxmox_vm_force_update=true")
     _ok(ran, EXITS["failed"])
     repaired = f"delta: pve has 16 CPU threads and {HAS} 64 cores and 4.0 GiB could never start there, and it was not"
     assert repaired in _said(ran) and "given that size, and is left as it was" in _said(ran), _said(ran)
     assert made.writes(sent) == [] and made.config(FIRST)["cores"] == cores
-    # Its cloud-init user taken out: the run repairs it unasked, its node read once its configuration is, and --check
-    # says so too; a size that fits goes on.
-    _pve(made.base, "PUT", f"nodes/pve/qemu/{FIRST}/config", delete="ciuser")
     folder = made.root / SSH_FOLDER
+    would = "a VM of {} cores and 4.0 GiB could never start there, and a deploy would not give it that size"
+    # Fault FE (--check ignoring proxmox_vm_force_update): --check of that repair says the run's refusal.
+    forced = ("--set", "proxmox_vm_force_update=true", "--set", "vm_cores=64")
+    checked = run_aw("deploy", "delta", "--check", *forced, home=made.home, first_on_path=(folder,))
+    _ok(checked)
+    assert would.format(64) in _said(checked), _said(checked)
+    # Its cloud-init user taken out, which the run repairs unasked. Fault K9 (--check not reading its configuration):
+    # --check says the refusal.
+    _pve(made.base, "PUT", f"nodes/pve/qemu/{FIRST}/config", delete="ciuser")
     checked = run_aw("deploy", "delta", "--check", "--set", "vm_cores=32", home=made.home, first_on_path=(folder,))
     _ok(checked)
-    would = "a VM of 32 cores and 4.0 GiB could never start there, and a deploy would not give it that size"
-    assert would in _said(checked), _said(checked)
+    assert would.format(32) in _said(checked), _said(checked)
+    # Fault K8 (the late read left out): the run refuses it, nothing sent.
     ran = made.deploy("delta", "--cores", "64")
     _ok(ran, EXITS["failed"])
     assert repaired in _said(ran) and "given that size, and is left as it was" in _said(ran), _said(ran)
     assert made.writes(sent) == []
+    # A repair refused whatever its size, or sent without it: one that fits goes on, cores and cloud-init user sent.
     _ok(made.deploy("delta", "--cores", "4"))
     assert int(made.config(FIRST)["cores"]) == 4 and made.config(FIRST).get("ciuser")
 

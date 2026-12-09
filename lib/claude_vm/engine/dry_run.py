@@ -103,7 +103,7 @@ class Checking(configure.Configuring):
         found, target = self.target.record, self.target
         if self.rooms is None:
             return ""
-        if not create.sized(found, self.values):
+        if not create.configures(found, self.values):
             try:
                 config = await asyncio.to_thread(create.configuration, self.host, target)
             except (ProxmoxError, TransportError):
@@ -111,7 +111,7 @@ class Checking(configure.Configuring):
             if not create.need_configuration(found, config):
                 return ""
         kept = create.kept_size(found, create.Size())
-        room = await self.rooms.of(target.node) if {"cores", "memory"} - set(kept) else None
+        room = await self.rooms.of(target.node) if create.sends_size(found, create.Size()) else None
         if room is None:
             return ""
         ending = UNREPAIRED if found is not None and found.provisioned else UNSIZED
@@ -235,7 +235,7 @@ async def _made(
         create.reachable(host)
         if builds is None:
             await asyncio.to_thread(create.source_of, host)
-    rooms = await create.rooms(ctx, host, requested, found.node if requested.new else "", settings)
+    rooms = await create.rooms(ctx, host, found.node if requested.new else "")
     room = rooms.read.get(found.node)
     capacity = Line("status", {"only": "capacity"}, host_flag=host.host_flag)
     waiting = {lost.name: lost.job for lost in requested.lost}
