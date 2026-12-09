@@ -372,10 +372,10 @@ def too_large(
     memory = int(str((has or {}).get("memory", memory))) if "memory" in kept else memory
     if ("cores" in kept or cores <= node.cpus) and ("memory" in kept or memory * MIB <= node.memory_total):
         return ""
-    has, wants = f"{node.memory_total / GIB:.1f} GiB", f"{memory / 1024:.1f} GiB"
-    if has == wants:
-        has, wants = f"{node.memory_total // MIB} MiB", f"{memory} MiB"
-    filled = {"name": name, "node": node.node, "cpus": node.cpus, "memory": has, "size": wants}
+    holds, wants = f"{node.memory_total / GIB:.1f} GiB", f"{memory / 1024:.1f} GiB"
+    if holds == wants:
+        holds, wants = f"{node.memory_total // MIB} MiB", f"{memory} MiB"
+    filled = {"name": name, "node": node.node, "cpus": node.cpus, "memory": holds, "size": wants}
     return said(TOO_LARGE, {**filled, "cores": cores, "ending": ending, "line": line})
 
 
