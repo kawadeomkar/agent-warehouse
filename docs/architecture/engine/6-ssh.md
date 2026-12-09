@@ -150,7 +150,7 @@ with no end), `Silent`, `TimedOut` or `Unreachable(said, lines)` (status 255; `L
 plain (`text.plain_text`). The default limits are today's, `status/reach.py`'s, held equal by the test: a line of 16
 MiB, 45 s, 20 s to say anything, 64 KiB of standard error, and four of the longest lines in all. A call cancelled by its
 run ends its child's group too, where the cancel comes while asyncio still connects the `ssh`'s pipes as anywhere
-else: `children.start` puts it off to the runner's first wait
+else: `children.start` ends that group itself, with the second signal below, before the cancel comes out
 ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)).
 
 - **A group is signalled again at its `ssh`'s end.** On macOS a child forked while its group's signal goes out may miss
@@ -184,7 +184,7 @@ else: `children.start` puts it off to the runner's first wait
   the loop reaps, that is exact; on macOS before 3.14.7 the watcher's thread may reap between the look and the signal,
   in microseconds. A process left for good with its group's leader gone, as CI's macOS runner showed under 3.13, is
   none of these: it was a cancel asyncio took while it connected the `ssh`'s pipes, killing the `ssh` alone before the
-  runner held it, which `children.start` now puts off to the runner's own end
+  runner held it, which `children.start` now ends with its group
   ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)).
 - **255 is `ssh`'s or the command's own, and cannot tell which.** `ssh` exits 255 where it could not reach the machine
   or lost it, and also where the command on the machine exited 255 or was ended by a signal, which `ssh` has no status

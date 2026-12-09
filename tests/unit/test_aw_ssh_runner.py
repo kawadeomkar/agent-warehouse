@@ -1340,7 +1340,7 @@ def test_a_child_that_never_ends_times_out_and_leaves_nothing(tmp_path, stand_in
 
 def test_a_call_cancelled_by_its_run_leaves_nothing(tmp_path, stand_in, made) -> None:
     """Cancelled once the stand-in is seen, which may be while it forks its grandchild, as a cancel may land while ssh
-    forks its ProxyCommand: on macOS that one missed the group's signal now and then (B34), and the cases named
+    forks its ProxyCommand: on macOS that one may miss the group's signal (B34), and the cases named
     ..._signal_missed_... hold what ends it; or before asyncio has connected its pipes (K14d), which the next case
     holds."""
     marker = _marker()
@@ -1361,7 +1361,7 @@ def test_a_call_cancelled_by_its_run_leaves_nothing(tmp_path, stand_in, made) ->
 def test_a_call_cancelled_while_asyncio_connects_its_ssh_s_pipes_ends_its_group(tmp_path, stand_in, made, monkeypatch):
     """Cancelled once the stand-in has forked its grandchild and before asyncio has connected its pipes, where asyncio
     kills the ssh alone and reaps it, the grandchild left in a group with no leader, as on CI's macOS under 3.13
-    (K14d): children.start hands the call its ssh with the cancel still to come, and the call ends the group."""
+    (K14d): children.start ends the ssh's group itself, its second signal included, and the cancel comes out."""
     marker, gate = _marker(), {}
     real = asyncio.BaseEventLoop.connect_write_pipe
 
