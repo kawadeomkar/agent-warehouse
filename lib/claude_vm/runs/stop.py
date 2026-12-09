@@ -176,16 +176,20 @@ def _send(job: jobs.Job, pid: int, signum: int) -> None:
 
 def _killed(job: jobs.Job, pid: int, remembered: dict[int, str]) -> None:
     from claude_vm import proc
+    from claude_vm.runs import children
 
     held = _signal.pthread_sigmask(signal.SIG_BLOCK, ())
     try:
-        _signal.pthread_sigmask(signal.SIG_BLOCK, proc.HELD)
+        _signal.pthread_sigmask(signal.SIG_BLOCK, (*proc.HELD, signal.SIGQUIT))
         try:
             os.kill(pid, signal.SIGSTOP)
         except (ProcessLookupError, PermissionError):
             pass
         try:
-            proc.end_under(pid, remembered, signal.SIGKILL, blind=lambda why: print(why, file=sys.stderr))
+            marked = (children.MARKER, job.id)
+            proc.end_under(
+                pid, remembered, signal.SIGKILL, blind=lambda why: print(why, file=sys.stderr), marked=marked
+            )
         finally:
             _send(job, pid, signal.SIGKILL)
     finally:

@@ -62,7 +62,6 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import hashlib
-import json
 import os
 import shutil
 import subprocess
@@ -80,9 +79,12 @@ from harness import (
     ENGINE_POOL,
     FAKES,
     _executable,
+    _json_lines,
+    _lines,
     _pve,
     _pve_requests,
     _start,
+    _stop,
     engine_grant,
     engine_token,
     fake_fleet,
@@ -976,7 +978,7 @@ class Lab:
     def qm_calls(self) -> list[list[str]]:
         """Every qm call, its words as fake_qm.sh logs them, quoted as bash's %q quotes them."""
         log = self.qm / "calls.log"
-        return [line.split() for line in log.read_text().splitlines()] if log.exists() else []
+        return [line.split() for line in _lines(log)]
 
     def conf(self, guest: int = TEMPLATE) -> list[str]:
         path = self.qm / f"{guest}.conf"
@@ -990,26 +992,21 @@ class Lab:
         return block.parse(urllib.parse.unquote(notes))
 
     def customised(self) -> list[str]:
-        log = self.root / "customize.log"
-        return log.read_text().splitlines() if log.exists() else []
+        return _lines(self.root / "customize.log")
 
     def apt(self) -> list[str]:
-        log = self.root / "apt.log"
-        return log.read_text().splitlines() if log.exists() else []
+        return _lines(self.root / "apt.log")
 
     def fetched(self) -> list[str]:
         """Every path the mirror was asked for: the host's curl's."""
-        log = self.root / "mirror" / "requests"
-        return log.read_text().splitlines() if log.exists() else []
+        return _lines(self.root / "mirror" / "requests")
 
     def asked(self) -> list[str]:
         """Every path the vendor's server was asked for: this computer's."""
-        log = self.root / "vendor" / "requests"
-        return log.read_text().splitlines() if log.exists() else []
+        return _lines(self.root / "vendor" / "requests")
 
     def reads(self) -> list[list[str]]:
-        log = self.qm / "pvesh.log"
-        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+        return _json_lines(self.qm / "pvesh.log")
 
     def made(self) -> list[tuple[str, str, str]]:
         found = hosts.Layout(paths.home(REPO)).fields("lab").made
@@ -1047,8 +1044,7 @@ def lab(engine_guard, home, tmp_path, pki, signer):
     finally:
         jobs.drop(job)
         for server in servers:
-            server.terminate()
-            server.wait(timeout=10)
+            _stop(server)
 
 
 def _stopped(lab: Lab, settings: dict[str, object] | None = None) -> str:
@@ -1624,9 +1620,7 @@ class Deploying:
 
     def asked(self) -> list[list[str]]:
         """Each ssh the run started, its words."""
-        log = self.ssh / "unrouted.log"
-        lines = log.read_text().splitlines()[self.ssh_since :] if log.exists() else []
-        return [json.loads(line)["argv"] for line in lines]
+        return [entry["argv"] for entry in _json_lines(self.ssh / "unrouted.log")[self.ssh_since :]]
 
     def setting(self, name: str, value: object, *, layer: str = "fleet") -> None:
         """A setting written through its one writer into the layer its row keeps it in (the fleet's settings.yml, or
@@ -1661,7 +1655,7 @@ def deploying(home, tmp_path, pki, worker_fleet):
         found.built()
         ssh = refusing_ssh(home)
         log = ssh / "unrouted.log"
-        yield Deploying(found, home, ssh, len(found.sent()), len(log.read_text().splitlines()) if log.exists() else 0)
+        yield Deploying(found, home, ssh, len(found.sent()), len(_lines(log)))
 
 
 def _ran(ran: subprocess.CompletedProcess[str], status: int) -> str:

@@ -1001,9 +1001,18 @@ offers the machine, which the run may be using; and a fingerprint on no line. Wh
 machine (`runner.shown`, `ssh -G` with the machine's whole line: the product's options, `vm_ssh_options`, the person's
 own `~/.ssh/config`): the agent its `identityagent` names (a path, `${VAR}` or ssh's older `$VAR`, else the run's
 `SSH_AUTH_SOCK`), asked for its keys, and each `identityfile`'s public half; an identity file that is there whose public
-half cannot be read, one named with a token `keys.py` does not expand, or a `pkcs11provider`, whose token's keys it
-cannot list, refuses the key too. `deploy` refuses a listed key, and one the run's own environment offers, before the
-run. A computer that is lost has the one procedure: its key out of `vm_ssh_public_keys`, then `--remove-key` from
+half cannot be read, one named with a token `keys.py` does not expand, a `pkcs11provider`, whose token's keys it cannot
+list, or an agent that is there and does not list its keys within `AGENT_SECONDS` (silent, a failure, an answer short,
+malformed or too large, or any socket error but nothing listening, which ssh would mostly take for no agent, though it
+waits on a full backlog and then uses the agent), refuses the key
+too, the agent's sentence saying what it did and never what it sent, with the way out: unlock it, or, where the key is
+in no agent, run without it (its variable unset, or `IdentityAgent none` in `~/.ssh/config` or as `-o` in
+`vm_ssh_options`); a `.pub` put beside it is offered for an identity file alone. Nothing listening at the agent's socket
+is no agent, as it is to ssh. A full backlog refuses, as ssh would wait on it: Linux answers it `EAGAIN` at once, and
+macOS 26 lets the connect wait, which ends at `AGENT_SECONDS`; a macOS that answers it `ECONNREFUSED` takes it for no agent, the one road on which
+an agent that is there reads as none. A path longer than a socket's address may be (104 bytes on macOS, 108 on Linux)
+refuses too: its connect fails with no error number. A locked OpenSSH
+agent lists no keys, so it refuses nothing, as ssh offers nothing from it. `deploy` refuses a listed key, and one the run's own environment offers, before the run. A computer that is lost has the one procedure: its key out of `vm_ssh_public_keys`, then `--remove-key` from
 another computer.
 
 **An image.** What a golden image carries is declared once, in `lib/claude_vm/guest/image.py`. `build_steps()` names
@@ -1118,9 +1127,11 @@ sibling's address is refused rests on. `filed()` files a machine's key under its
 checks unless given another. The stand-in records every call in that machine's `calls.log` (its words and the names of
 its variables, never their values), and runs the command with `/bin/sh -c` in the machine's home as `sshd` runs one
 with no terminal: in a session of its own (so `/dev/tty` fails at once), out of the stand-in's own process tree (a
-keeper forked away from it, which the system then holds, starts the command, waits for it and hands its status back on
-a pipe), on pipes the stand-in holds, with that home, its `bin/` first on `PATH` and the test's own failing stand-ins
-next, and nothing else of the test's environment; its standard input is copied to the command's whole, and the
+keeper forked away from it, which the system then holds, carrying nothing of the stand-in's environment, as `sshd`'s
+process carries nothing of its caller's - a run's mark among it, which the run's end follows ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)) - starts the
+command, waits for it and hands its status back on a pipe), on pipes the stand-in holds, with that home, its `bin/`
+first on `PATH` and the test's own failing stand-ins next, and nothing else of the test's environment; its standard
+input is copied to the command's whole, and the
 command's output and error to its own until both end, whatever ends its caller hands it: one it left nonblocking, or
 one socket for input and output, as an `rsync` hands its `-e` command, is waited on where it would block, as `ssh`
 polls its own, so an input with nothing in it yet is no end of it, and the hand-off's `rsync` reaches a stand-in as a

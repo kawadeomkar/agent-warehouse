@@ -198,7 +198,7 @@ def test_the_browser_comes_back_over_the_forward_with_nothing_pasted(job, alpha,
     assert found.state == "signed_in" and _states(attempt) == ["starting", "waiting", "signed_in"], attempt.seen
     assert _credentials(alpha).exists() and "TERM" not in _calls(alpha), _calls(alpha)
     full, port = attempt.signin.full_page, attempt.signin.port
-    assert opened.read_text().splitlines() == [f"open {full}"]
+    assert harness._lines(opened) == [f"open {full}"]
     # B3's forward, a connection of its own, one -L a loopback family, its far end cat on the pipe the run held.
     ((call,),) = [_forwards(alpha)]
     words = call["argv"]
@@ -408,6 +408,7 @@ def test_the_forward_ends_with_the_run_leaving_nothing_on_either_side(job, alpha
     finally:
         run.kill()
         run.wait(10)
+        run.stdout.close()
 
 
 # ------------------------------------------------------------------ the paste ----
@@ -502,8 +503,8 @@ def test_the_paste_s_page_opens_here_only_where_the_run_is_not_over_ssh(home, al
         assert not page.endswith(claude.OPENS) and not log.exists(), said
     else:
         page = page.removesuffix(claude.OPENS)
-        _until(log.exists, "the paste's page opened here", LEFT)
-        assert log.read_text().splitlines() == [f"open {page}"]
+        _until(lambda: harness._lines(log), "the paste's page opened here", LEFT)
+        assert harness._lines(log) == [f"open {page}"]
     assert page.startswith("https://") and _forwards(alpha) == []
     assert _events(events, "report")[-1] == SKIPPED
     _gone(alpha)

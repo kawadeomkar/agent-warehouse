@@ -40,7 +40,7 @@ module of `tests/unit/` names one or imports one by name, through a plain name a
 run time, or a module handed on any other way, no scan sees.
 A run a test gives up on - a timeout, a Ctrl-C, a failure on the way -
 is ended whole (`harness._end`): its process group, and every process found under it before any is signalled
-(`lib/claude_vm/proc.py`), since ansible-core's task worker detaches into a session of its own
+(`lib/claude_vm/proc.py`), each stopped first and the table read again for what was forked meanwhile, since ansible-core's task worker detaches into a session of its own
 (`WorkerProcess._detach`: `setsid`, stdio on `/dev/null`) - a SIGINT or SIGTERM the playbook sends on to it
 itself, a SIGKILL or a SIGHUP it does not - and the group's SIGKILL alone left the task in flight behind,
 reparented to PID 1 and idle for good, 46 of them after a suite that hung; though not an async job's wrapper,
@@ -409,7 +409,13 @@ pytest over `tests/unit/`, file by file:
   at it, never once another has it; what a root long gone left ended by each process's start, never by the root's
   pid; a root exited, a zombie or reaped, its group still ended - its children moved
   on the moment it exited, and a zombie no longer answers for its group; a table that cannot be read said, the
-  group still ended; `harness._end` on a real playbook with a task in flight, its detached worker gone with it;
+  group still ended; a kill that stops the tree first, so a worker forked in a session of its own while the tree is
+  ended goes with it, and none of it left stopped, nor killed twice, where a read of the rounds fails or raises, the
+  kill's thread cannot start, a raise comes before it has, as it starts or while the caller waits on it, or a `Ctrl-\`
+  comes between the stop and the kill; under a run, a worker its parent left found by the mark it carries, with what is
+  under it, the mark's value the run's own; a SIGTERM end that stops nothing and reads the table once; an end's one read
+  of the table and the environments (macOS's `ps -E`) split as the table alone; `harness._end` on a real playbook with a
+  task in flight, its detached worker gone with it;
   `interrupts.install` leaving a SIGHUP ignored on the way in, nohup's, as it is, and its handler raising once;
   and a pytest run with `interrupts.py`'s conftest sent SIGTERM and SIGHUP to its whole group mid-task - one
   process, and a controller with two xdist workers each holding a playbook - ending as interrupted with every

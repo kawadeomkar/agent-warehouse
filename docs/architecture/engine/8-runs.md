@@ -242,11 +242,12 @@ nothing more, then what is under it is ended, with what the read before the sign
 tree meanwhile is ended too (`proc.end_under`, which spares the run's group and the cancel's, where `proc.end` would end
 every group in the tree, a shell's too, and `proc.end_left` never signals a tree's root), and last the run by the
 SIGINT's rule, its group where it leads one and its process alone where it does not, sent whatever came before it; the
-cancel's own SIGINT, SIGTERM and SIGHUP (`proc.HELD`) are held from before the SIGSTOP until after that SIGKILL, so that
-no end of the cancel leaves the run stopped for good, holding its locks (blocked and put back by `_signal`'s own call,
-the block inside the `try` that puts the mask back and no loop in that `try`'s own frame, whose backward jump Python
-3.14's exception table can leave out, as `proc.py`'s own holds are, so that a handler raising anywhere in the hold
-leaves none of them blocked; `tests/unit/test_aw_signal_holds.py`); the lock still held says the pid is the run's.
+cancel's own SIGINT, SIGTERM and SIGHUP (`proc.HELD`) and SIGQUIT (a `Ctrl-\`) are held from before the SIGSTOP until
+after that SIGKILL, so that no end of the cancel leaves the run stopped for good, holding its locks (blocked and put
+back by `_signal`'s own call, the block inside the `try` that puts the mask back and no loop in that `try`'s own frame,
+whose backward jump Python 3.14's exception table can leave out, as `proc.py`'s own holds are, so that a handler raising
+anywhere in the hold leaves none of them blocked; `tests/unit/test_aw_signal_holds.py`); the lock still held says the
+pid is the run's.
 Then it waits `SETTLE` more for the lock: a SIGKILL from outside the run cannot know what it meant to outlive it, so it
 is kept for a run whose handler cannot run. A run that ignores SIGINT ends so, and so does a run a person stopped
 (SIGSTOP, a Ctrl-Z), which takes no signal but SIGKILL until it is continued: each then reads `lost`. A Ctrl-C of the
@@ -336,7 +337,7 @@ child stopped for any other reason is not one. `route.leading` is read as one co
 taking no lock: the run's watch reads it in the run's thread every `ASKING_POLL`, and a Ctrl-Z's or a kill's handler
 runs in that thread wherever it is, inside that read too, and reads it again for the tree's end (`children.opening`);
 a lock taken there waited for the lock its own thread held, for good, its machine's lock held (C39). So nothing the
-ladder's handler reaches at a second Ctrl-C, a SIGHUP or a SIGTERM to remember the tree - its own hold of the
+ladder's handler reaches at a SIGHUP or a SIGTERM to remember the tree - its own hold of the
 interrupts (`_held`), `children.opening`, `children.outliving`, the process table's read - takes a lock its own thread
 may hold, which `tests/unit/test_aw_children.py` holds with the signal raised inside route.py's lock.
 
@@ -602,9 +603,26 @@ by its own end; a run started in the background reads none to put back. Each Ctr
 throws away what was typed and not read yet (`live_region.discard_typed`, SIGTTOU held off, only while the run is the
 terminal's foreground), as the terminal's own key does where `NOFLSH` is off, since the live region and a line keep what
 the terminal has not written at one. A Ctrl-Z is no end of the ladder's: the terminal's hold takes it, below. "The tree"
-is everything under the run's process, ended by `proc.end_under(pid, remembered, signum)`, which signals every process
-under a process and what was remembered of it, by each one's start, with their groups, and never the process, its group
-or the caller's: today's `end` signals the root too, which here is the run. A shared SSH master daemonises out of the
+is everything under the run's process, ended by `proc.end_under(pid, remembered, signum, marked=…)`, which signals
+every process under a process, what was remembered of it, by each one's start, and each process that carries the
+job's mark (`children.MARKER`), which finds a worker whose parent exited before the end, each with what is under it and
+their groups, and never the process, its group or the caller's: today's `end` signals the root too, which here is the
+run. The environments are read once an end, at its first read: from `/proc` beside the table on Linux, and on macOS in
+the table's own `ps` (`-E`), so an end costs no `ps` more for the mark. An end with SIGKILL remembers nothing, since
+nothing it signals lives on for a later end to find: it stops what it found (SIGSTOP), reads the table again for what
+was forked or left meanwhile, until a read finds nothing new or one cannot be made, then kills, so a task worker
+forked between a read and the kill goes too; after `proc.ROUNDS` reads, what the last found is killed unstopped. The
+stop, the reads and the kill run on a thread of their own, started before anything is stopped, which runs no handler,
+so no handler's raise in the caller leaves a process stopped. Whichever of the two claims the end first ends it, once:
+where that thread cannot start (a task limit a fork storm reaches), or a raise in the caller comes before the thread
+has claimed it, nothing is stopped and the kill goes out from the caller; what the thread raises is raised in the
+caller after the kill. SIGQUIT is held off meanwhile, since its default would end the caller between the stop and the
+kill. On macOS a word of
+a process's arguments that is the mark reads as carrying it too, `ps -E` printing the environment after them: the
+value is the job's own and random, so a process whose arguments name it was handed it by the run. One with a signal
+the tree may outlive remembers it first and stops nothing, since a stopped process could take no grace. The cancel's
+last kill (`stop.py`'s `_killed`) passes the mark too. A shared SSH master
+daemonises out of the
 tree, so no end reaches it, and its open, while it runs - a machine's, `ensure`'s, or the hop's, `route.py`'s - is left
 out of what is remembered (`children.opening`), since the master it leaves keeps its `ProxyCommand` in the open's group;
 a second Ctrl-C during an open ends that open, and the master it was making. A child meant to outlive the run

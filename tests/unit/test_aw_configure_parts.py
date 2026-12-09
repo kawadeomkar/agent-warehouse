@@ -27,7 +27,7 @@ from types import MappingProxyType, SimpleNamespace
 import pytest
 from aw_machine import SSH_FOLDER, Machine
 from fleet_fixture import Template
-from harness import REPO
+from harness import REPO, _lines
 from pki import proxmox_pki
 from test_aw_configure import TOUCHED, Swapped, _provisioned, _tasks
 from test_aw_create import Made, _making, _ok, _open
@@ -167,8 +167,7 @@ def _logged_in(machine: Machine) -> None:
 
 
 def _calls(machine: Machine) -> list[str]:
-    path = machine.home / ".tailscale-fake" / "calls.log"
-    return path.read_text().splitlines() if path.exists() else []
+    return _lines(machine.home / ".tailscale-fake" / "calls.log")
 
 
 def _logged_out(machine: Machine) -> None:

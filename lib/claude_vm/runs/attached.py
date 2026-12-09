@@ -205,6 +205,7 @@ class _Threads(ThreadPoolExecutor):
         super().__init__(thread_name_prefix=THREADS)
         self._calling: set[threading.Thread] = set()
         self._guard = threading.Lock()
+        self._ended = threading.Condition(self._guard)
         self._numbers = itertools.count(1)
         self._shut = False
 
@@ -247,10 +248,12 @@ class _Threads(ThreadPoolExecutor):
         finally:
             with self._guard:
                 self._calling.discard(threading.current_thread())
+                self._ended.notify_all()
 
-    def calling(self) -> int:
-        """How many of its threads are still in a call."""
-        with self._guard:
+    def calling(self, within: float = 0) -> int:
+        """How many of its threads are still in a call, once each has had up to within seconds to end."""
+        with self._ended:
+            self._ended.wait_for(lambda: not self._calling, within)
             return len(self._calling)
 
     @override
@@ -740,15 +743,21 @@ class _Ladder:
                 self.blind.append(f"the run's tree could not be read: {_named(error)}")
 
     def end_tree(self, signum: int) -> None:
-        """Everything under this process signalled, and what was remembered of it, never this process, nor a child
-        meant to outlive the run (children.outliving) or what is under it; the interrupts held off throughout."""
+        """Everything under this process signalled, what was remembered of it and what carries the job's mark, never
+        this process, nor a child meant to outlive the run (children.outliving) or what is under it; the interrupts held
+        off throughout. The tree is remembered first for a signal it may outlive, never for SIGKILL."""
         from claude_vm import proc
 
         with self._held():
-            self.remember()
+            # test: tests/unit/test_aw_attached.py::test_a_kill_stops_then_kills_and_a_sigterm_end_remembers_first
+            if signum != signal.SIGKILL:
+                self.remember()
             try:
                 leaving = children.outliving()
-                proc.end_under(os.getpid(), self.remembered, signum, blind=self.blind.append, leaving=leaving)
+                marked = (children.MARKER, self.job.id)
+                proc.end_under(
+                    os.getpid(), self.remembered, signum, blind=self.blind.append, leaving=leaving, marked=marked
+                )
             # test: tests/unit/test_aw_attached.py::test_an_end_at_once_whose_tree_cannot_be_ended_still_ends_the_run
             except Exception as error:
                 self.blind.append(f"the run's tree could not be ended: {_named(error)}")
@@ -1175,7 +1184,8 @@ class _Ladder:
         if self.dies_of is not None:
             die_of(self.dies_of)
             return 128 + self.dies_of
-        if self.threads.calling() or _joined_at_exit():
+        # test: tests/unit/test_aw_attached.py::test_an_end_at_once_at_a_lock_s_entry_ends_the_run_and_leaves_nothing_held  # noqa: E501
+        if self.threads.calling(POLL) or _joined_at_exit():
             # Python would wait for the thread at its exit: up to a call's whole deadline, or for good.
             _end_now(status, error)
         if error is not None:

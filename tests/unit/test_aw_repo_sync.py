@@ -37,7 +37,7 @@ import pytest
 from aw_kit import own_start
 from aw_machine import SSH_FOLDER
 from fleet_fixture import Template
-from harness import REPO, load_module
+from harness import REPO, _lines, load_module
 from pki import proxmox_pki
 from test_aw_code import Editors
 from test_aw_create import FIRST, Made, _making, _ok
@@ -1523,7 +1523,7 @@ def test_a_branch_never_pushed_arrives_checked_out_then_nothing_changes_and_the_
     spike = _commit(world.demo, "spike-work")
     gits.write_text("")
     ran = _code(world, world.demo)
-    calls = [line.split("\x1f")[:-1] for line in gits.read_text().splitlines()]
+    calls = [line.split("\x1f")[:-1] for line in _lines(gits)]
     assert ran.failed is None, ran.failed.sentence
     assert (
         f"demo on delta has {world.demo}'s 3 branches (2 new there) and 0 tags, 1 ignored file (docs/plan-a.md) and 1"

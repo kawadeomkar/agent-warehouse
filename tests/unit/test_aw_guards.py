@@ -15,7 +15,8 @@ control/, and the packages a verb needs are the product's own dependencies but t
 the suite starts, the engine's or today's, starts through harness.pytest_command, with a new temporary folder of its
 own (--basetemp) and no cache, so that no other pytest's clean-up changes what it says and none deletes another's.
 An HTTP server a unit test makes is servers.py's, bound with no lookup of its address's name, wherever its class or
-maker is named or imported by name.
+maker is named or imported by name. A log a stand-in or a fake may still be writing is read to its last whole line, and
+the fake Proxmox leaves no file open at its fixture's end.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ import ast
 import copy
 import dataclasses
 import functools
+import gc
 import http.server
 import importlib
 import inspect
@@ -35,9 +37,11 @@ import pickle
 import re
 import resource
 import shutil
+import signal
 import socket
 import subprocess
 import sys
+import warnings
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
@@ -1592,6 +1596,50 @@ def test_first_on_path_goes_ahead_of_the_stand_ins_and_keeps_them(home, tmp_path
     assert run_aw("--version", home=home, first_on_path=(mine,)).returncode == 0
     rc, _ = aw_at_a_terminal("--version", home=home, first_on_path=(mine,), timeout=60)
     assert rc == 0 and ENTRY in imports_of("--version", home=home, first_on_path=(str(mine),))
+
+
+def test_a_log_still_being_written_is_read_to_its_last_whole_line(tmp_path) -> None:
+    """A stand-in or a fake appends its log a line at a time, and a test may read it while the next line is half
+    written (the fake Proxmox's calls.log, torn under a Ctrl-C test): harness._text, which the harness and every
+    engine test read such a log through, takes the lines that end in a newline alone, a character cut in two included,
+    and a torn first line as nothing. A log not yet made reads empty, and a finished one whole."""
+    log = tmp_path / "calls.log"
+    assert (harness._text(log), harness._lines(log), harness._json_lines(log)) == ("", [], [])
+    written = [{"method": "GET", "path": "/version"}, {"method": "POST", "path": "/access/users"}]
+    whole = "".join(json.dumps(entry) + "\n" for entry in written).encode()
+    torn = json.dumps({"method": "GET", "path": "/nodes/pve/status", "agent": "\u00e9"}, ensure_ascii=False).encode()
+    for cut in (len(torn) // 2, torn.index("\u00e9".encode()) + 1):
+        log.write_bytes(torn[:cut])
+        assert (harness._text(log), harness._json_lines(log)) == ("", []), torn[:cut]
+        log.write_bytes(whole + torn[:cut])
+        assert harness._json_lines(log) == written, torn[:cut]
+        assert harness._lines(log) == [json.dumps(entry) for entry in written], torn[:cut]
+    log.write_bytes(whole + torn + b"\n")
+    assert harness._json_lines(log) == [*written, json.loads(torn)]
+
+
+def test_a_fake_proxmox_leaves_no_file_open_at_its_end(tmp_path) -> None:
+    """Every file harness._fake_pve opens (_serve's pipes to the fake's process) and every refusal of a VM's first
+    agent polls (_pve_vm's) is closed by the fixture's end: left to the collector, each is a ResourceWarning, which
+    `-W error` makes the test's error."""
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always", ResourceWarning)
+        for base in harness._fake_pve(tmp_path):
+            harness._pve_vm(base, 9010, "alpha", running=True)
+        gc.collect()
+    assert [str(each.message) for each in seen if issubclass(each.category, ResourceWarning)] == []
+
+
+def test_a_fake_that_outlives_its_stop_s_wait_is_killed(tmp_path) -> None:
+    """harness._stop ends a fake that takes no SIGTERM by SIGKILL once its wait is up, and closes its pipes: a fake
+    left running holds its port and its files past the test, and a raising stop leaves the next fakes running."""
+    deaf = harness._executable(
+        tmp_path / "deaf.py",
+        "import signal, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\nprint(0, flush=True)\ntime.sleep(60)\n",
+    )
+    server, _ = harness._start(deaf)
+    harness._stop(server, within=0.2)
+    assert server.returncode == -signal.SIGKILL and server.stdout.closed and server.stderr.closed
 
 
 def test_the_browser_is_a_stand_in_too(home) -> None:

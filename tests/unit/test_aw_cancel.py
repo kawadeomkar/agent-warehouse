@@ -34,8 +34,9 @@ import pytest
 from aw_kit import aw_at_a_terminal, run_aw
 from harness import REPO
 
+from claude_vm import proc
 from claude_vm.fleet import paths
-from claude_vm.runs import attached, stop
+from claude_vm.runs import attached, children, stop
 from claude_vm.runs import job as jobs
 from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS, VERBS
@@ -97,8 +98,10 @@ except KeyboardInterrupt:
 # A cancel in a Python of its own, its wait made short, cut where its SIGKILL has stopped the run and is ending what is
 # under it: the signal it is given is sent to itself as proc.end_under begins.
 CUT = r"""
-import os, signal, sys
+import os, resource, signal, sys
 sys.path.insert(0, sys.argv[1])
+signal.signal(signal.SIGQUIT, signal.SIG_DFL)
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 from claude_vm import proc
 from claude_vm.runs import stop
 job_id, signum = sys.argv[2], int(sys.argv[3])
@@ -636,11 +639,12 @@ def test_a_cancel_of_a_job_stopping_already_says_it_ends_it_now(
     assert (job.read()["why"], job.read()["stop"]["by"]) == (attached.BY_CTRL_C_TWICE, "terminal"), job.read()
 
 
-@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM])
+@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM, signal.SIGQUIT])
 def test_a_cancel_cut_while_it_kills_the_run_never_leaves_the_run_stopped(home, jobs_dir, started, signum) -> None:
-    # Review 114b's q2: the run is stopped (SIGSTOP) before what is under it is ended, and killed last. A Ctrl-C, a
-    # SIGTERM or a SIGHUP at the cancel in between waits until the run's SIGKILL is sent, which nothing skips, so the
-    # run is never left stopped for good, holding its locks.
+    # Review 114b's q2 and review/code/A55-390.md H1: the run is stopped (SIGSTOP) before what is under it is ended, and
+    # killed last. A Ctrl-C, a SIGTERM, a SIGHUP or a Ctrl-\ (SIGQUIT at its default) at the cancel in between waits
+    # until the run's SIGKILL is sent, which nothing skips, so the run is never left stopped for good, holding its
+    # locks.
     process, said = _job(started, jobs_dir, "ignores")
     job = jobs.Job(jobs_dir / said[0])
     left = int(said[1])
@@ -653,6 +657,23 @@ def test_a_cancel_cut_while_it_kills_the_run_never_leaves_the_run_stopped(home, 
     finally:
         if _alive(left):
             os.kill(left, signal.SIGKILL)
+
+
+def test_the_cancel_s_last_kill_ends_what_carries_the_job_s_mark(jobs_dir, monkeypatch) -> None:
+    """review/code/A55-386.md L4: the cancel's last kill, of a run still holding its lock, ends what carries the job's
+    mark too, as the run's own end does: a worker whose parent exited before the cancel's snapshot."""
+    asked = []
+    monkeypatch.setattr(proc, "end_under", lambda *_, **given: asked.append(given.get("marked")) or [])
+    run = subprocess.Popen(["sleep", "30"])
+    job = jobs.create(jobs_dir, "deploy", "deploy alpha", "pve", ["alpha"], {"kind": "terminal"}, True)
+    try:
+        stop._killed(job, run.pid, {})
+        assert run.wait(timeout=10) == -signal.SIGKILL
+        assert asked == [(children.MARKER, job.id)]
+    finally:
+        run.kill()
+        run.wait()
+        jobs.drop(job)
 
 
 def test_a_run_that_writes_its_end_while_its_tree_is_read_has_no_sigint(

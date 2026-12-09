@@ -25,6 +25,7 @@ import asyncio
 import base64
 import contextlib
 import dataclasses
+import errno
 import json
 import os
 import re
@@ -33,9 +34,10 @@ import socket
 import stat
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -185,40 +187,88 @@ def test_a_fingerprint_is_held_to_what_ssh_keygen_prints() -> None:
 # ---------------------------------------------------------------- what this computer's ssh offers ----
 
 
+def _listing(*blobs: bytes) -> bytes:
+    """An agent's answer listing blobs, as the agent protocol frames it."""
+    body = bytes([keys.AGENT_ANSWER]) + struct.pack(">I", len(blobs))
+    body += b"".join(_string(blob) + _string(b"held") for blob in blobs)
+    return struct.pack(">I", len(body)) + body
+
+
 @contextlib.contextmanager
-def _agent(*blobs: bytes) -> Iterator[str]:
-    """A stand-in agent holding blobs, at a socket of the test's own under /tmp (a socket's path is short): it answers
-    each request of identities as an agent does."""
-    directory = tempfile.mkdtemp(prefix="aw-agent-", dir="/tmp")
-    path = os.path.join(directory, "agent")
-    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    server.bind(path)
-    server.listen()
-    server.settimeout(0.1)
+def _short() -> Iterator[Path]:
+    """A folder of the test's own under /tmp, removed after: a path in it is shorter than a socket's address may be on
+    every system (104 bytes on macOS), where a test's tmp_path there is not."""
+    directory = Path(tempfile.mkdtemp(prefix="aw-agent-", dir="/tmp"))
+    try:
+        yield directory
+    finally:
+        shutil.rmtree(directory, ignore_errors=True)
+
+
+@contextlib.contextmanager
+def _agent(
+    *blobs: bytes,
+    answer: bytes | None = None,
+    silent: bool = False,
+    step: float = 0.0,
+    listening: bool = True,
+    mode: int | None = None,
+    full: bool = False,
+) -> Iterator[str]:
+    """A stand-in agent holding blobs, at a socket of the test's own in a folder of its own (_short): it answers each
+    request of identities as an agent does, or with answer's bytes in its place, a byte each step seconds where step is
+    given; silent, it reads the request and keeps the connection, saying nothing; with listening False the socket is
+    there and nothing listens at it; mode, the socket's mode made that; and full, it listens with a backlog of none,
+    accepts nothing, and the test's own clients fill its backlog."""
     stop = threading.Event()
     asked: list[bytes] = []
+    kept: list[socket.socket] = []
+    with _short() as folder, socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+        path = str(folder / "agent")
+        server.bind(path)
 
-    def serve() -> None:
-        while not stop.is_set():
-            try:
-                connection, _ = server.accept()
-            except (TimeoutError, OSError):
-                continue
-            with connection:
+        def serve() -> None:
+            while not stop.is_set():
+                try:
+                    connection, _ = server.accept()
+                except (TimeoutError, OSError):
+                    continue
                 asked.append(connection.recv(5))
-                body = bytes([keys.AGENT_ANSWER]) + struct.pack(">I", len(blobs))
-                body += b"".join(_string(blob) + _string(b"held") for blob in blobs)
-                connection.sendall(struct.pack(">I", len(body)) + body)
+                if silent:
+                    kept.append(connection)
+                    continue
+                said = _listing(*blobs) if answer is None else answer
+                with connection, contextlib.suppress(OSError):
+                    for at in range(0, len(said), 1 if step else max(len(said), 1)):
+                        if step and stop.wait(step):
+                            break
+                        connection.sendall(said[at : at + 1] if step else said)
 
-    thread = threading.Thread(target=serve, daemon=True)
-    thread.start()
-    try:
-        yield path
-    finally:
-        stop.set()
-        thread.join(5)
-        server.close()
-        shutil.rmtree(directory, ignore_errors=True)
+        thread = threading.Thread(target=serve, daemon=True)
+        try:
+            if full:
+                server.listen(0)
+                for _ in range(64):
+                    client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    kept.append(client)
+                    client.setblocking(False)
+                    try:
+                        client.connect(path)
+                    except OSError:
+                        break
+            elif listening:
+                server.listen()
+                server.settimeout(0.1)
+                thread.start()
+            if mode is not None:
+                os.chmod(path, mode)
+            yield path
+        finally:
+            stop.set()
+            if thread.is_alive():
+                thread.join(5)
+            for each in kept:
+                each.close()
     assert all(each == struct.pack(">IB", 1, keys.AGENT_REQUEST) for each in asked), asked
 
 
@@ -229,14 +279,17 @@ def test_the_keys_offered_are_the_agent_s_the_identity_file_s_and_the_default_fi
     named = tmp_path / "elsewhere" / "work"
     named.parent.mkdir()
     named.with_name("work.pub").write_text(_key(B, "named") + "\n")
-    with _agent(_blob(C)) as agent:
+    with _agent(_blob(C)) as agent, _short() as short:
         env = {"HOME": str(home), "SSH_AUTH_SOCK": agent}
         assert keys.offered(env, named) == {_fingerprint(A), _fingerprint(B), _fingerprint(C)}
         assert keys.offered(env) == {_fingerprint(A), _fingerprint(C)}
-    # No agent there, or none named, or no HOME: what is left.
-    assert keys.offered({"HOME": str(home), "SSH_AUTH_SOCK": str(tmp_path / "gone")}) == {_fingerprint(A)}
-    assert keys.offered({}, named) == {_fingerprint(B)}
-    assert keys.agent_keys(str(named.with_name("work.pub"))) == ()
+        # No agent there, or none named, or no HOME: what is left; a file that is no socket is no agent.
+        assert keys.offered_by({"HOME": str(home), "SSH_AUTH_SOCK": str(short / "gone")}) == keys.Offered(
+            frozenset({_fingerprint(A)}), ()
+        )
+        assert keys.offered({}, named) == {_fingerprint(B)}
+        (short / "work.pub").write_text(_key(B, "named") + "\n")
+        assert keys.agent_keys(str(short / "work.pub")) is None
 
 
 def test_the_keys_offered_are_the_ones_ssh_shows_it_uses(tmp_path) -> None:
@@ -248,7 +301,7 @@ def test_the_keys_offered_are_the_ones_ssh_shows_it_uses(tmp_path) -> None:
     (home / ".ssh" / "work-dev-10.0.0.9.pub").write_text(_key(B, "by tokens") + "\n")
     public_only = tmp_path / "only.pub"
     public_only.write_text(_key(9, "the file is the public half") + "\n")
-    with _agent(_blob(C)) as agent:
+    with _agent(_blob(C)) as agent, _short() as short:
         shown = keys.shown_options(
             [
                 "hostname 10.0.0.9",
@@ -260,7 +313,7 @@ def test_the_keys_offered_are_the_ones_ssh_shows_it_uses(tmp_path) -> None:
                 f"identityfile {public_only}",
             ]
         )
-        env = {"HOME": str(home), "SSH_AUTH_SOCK": str(tmp_path / "not-this-one")}
+        env = {"HOME": str(home), "SSH_AUTH_SOCK": str(short / "not-this-one")}
         found = keys.offered_by(env, shown)
         assert found.fingerprints == {_fingerprint(A), _fingerprint(B), _fingerprint(C), keys.fingerprint_of(_blob(9))}
         assert found.unread == ()
@@ -286,6 +339,135 @@ def test_the_keys_offered_are_the_ones_ssh_shows_it_uses(tmp_path) -> None:
     ), unread
     said = keys.refusal(_fingerprint(9), (), env, None, {"identityfile": ["~/.ssh/id_rsa"]})
     assert said is not None and "cannot tell that the key" in said and "id_rsa.pub" in said
+
+
+# What an agent sent, which no sentence may hold: inside an answer that ends before its strings do.
+SENT = b"what-the-agent-sent"
+FAILURE = struct.pack(">IB", 1, keys.AGENT_FAILURE)
+# Each answer a socket at SSH_AUTH_SOCK gives, by the road it takes through agent_keys: what agent_keys gives for it
+# (None, the list, or what it did, said). WAITING, the rows that wait AGENT_SECONDS out, set to 0.1 for them alone.
+ANSWERS = {
+    "none listening": ({"listening": False}, None),
+    "a list": ({}, "listed"),
+    # Any other socket error refuses, though ssh takes it for no agent (review 378, M1).
+    "mode 000": ({"mode": 0}, f"failed ({os.strerror(errno.EACCES)})"),
+    # A connect that would wait is held under AGENT_SECONDS (review 378, L1): Linux refuses it at once, and macOS 26
+    # lets it wait, so there it waits AGENT_SECONDS out (A54).
+    "a full backlog": (
+        {"full": True},
+        "did not answer within 0.1 s" if sys.platform == "darwin" else f"failed ({os.strerror(errno.EAGAIN)})",
+    ),
+    "silence": ({"silent": True}, "did not answer within 0.1 s"),
+    "a byte at a time": ({"answer": _listing(_blob(C)), "step": 0.03}, "did not answer within 0.1 s"),
+    "closed": ({"answer": b""}, "did not answer"),
+    "a failure": ({"answer": FAILURE}, "answered with a failure"),
+    "short": ({"answer": b"\0\0"}, "answered malformed"),
+    "malformed": (
+        {"answer": struct.pack(">IBI", 9 + len(SENT), keys.AGENT_ANSWER, 2) + _string(SENT)},
+        "answered malformed",
+    ),
+    "past AGENT_MOST": ({"answer": struct.pack(">I", keys.AGENT_MOST + 1) + SENT}, "answered malformed"),
+}
+WAITING = frozenset({"silence", "a byte at a time", *(("a full backlog",) if sys.platform == "darwin" else ())})
+
+
+def _bounded(call: Callable[..., object], *given: object) -> object:
+    """call(*given) in a thread of its own, held to 5 s: one that waits on past AGENT_SECONDS fails the test, never
+    hangs it."""
+    ended: list[tuple[bool, object]] = []
+
+    def run() -> None:
+        try:
+            ended.append((True, call(*given)))
+        except Exception as error:
+            ended.append((False, error))
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join(5)
+    assert ended, f"{call} still waited after 5 s"
+    returned, value = ended[0]
+    if not returned:
+        raise value
+    return value
+
+
+@pytest.mark.parametrize("case", ANSWERS)
+def test_an_agent_is_none_its_list_or_unread_and_only_unread_refuses(case, monkeypatch, tmp_path) -> None:
+    """agent_keys tells no agent (nothing listening), its list, and an agent there that did not list its keys apart;
+    offered_by says the third as unread, by the variable naming it and what it did, never a byte it sent; and refusal
+    refuses a key no identity holds for it alone, with the way out (review 374 of J17, H1)."""
+    if case in WAITING:
+        monkeypatch.setattr(keys, "AGENT_SECONDS", 0.1)
+    if case == "mode 000" and os.geteuid() == 0:
+        pytest.skip("root connects through a socket of mode 000")
+    given, did = ANSWERS[case]
+    with _agent(_blob(C), **given) as agent:
+        env = {"HOME": str(tmp_path), "SSH_AUTH_SOCK": agent}
+        if did is None or did == "listed":
+            assert _bounded(keys.agent_keys, agent) == (None if did is None else (_blob(C),))
+        else:
+            with pytest.raises(keys.Unanswered) as raised:
+                _bounded(keys.agent_keys, agent)
+            assert str(raised.value) == did
+        found = _bounded(keys.offered_by, env)
+        said = _bounded(keys.refusal, _fingerprint(9), (), env)
+    if did is None or did == "listed":
+        assert found.unread == () and found.ways == () and said is None, (found, said)
+        return
+    assert found.unread == (f"the agent $SSH_AUTH_SOCK names, which {did}",), found
+    assert found.fingerprints == frozenset()
+    assert found.ways == ("unlock that agent", "run with SSH_AUTH_SOCK unset where the key is in no agent"), found
+    assert said == (
+        f"this computer's ssh offers each VM {found.unread[0]}, so this run cannot tell that the key {_fingerprint(9)}"
+        " is not the one it is using: unlock that agent, run with SSH_AUTH_SOCK unset where the key is in no agent, or"
+        " take the key off from another computer"
+    ), said
+    assert SENT.decode() not in said
+
+
+def test_an_agent_at_a_path_longer_than_a_socket_s_address_is_unread_by_its_variable(tmp_path) -> None:
+    """A SSH_AUTH_SOCK longer than a socket's address may be (104 bytes on macOS, 108 on Linux) cannot be connected to:
+    connect raises an OSError with no errno, which is no absence of an agent, so the agent is refused as unread, said by
+    the variable that names it (A54)."""
+    path = str(Path("/tmp", "aw-agent-" + "a" * 120, "agent"))
+    env = {"HOME": str(tmp_path), "SSH_AUTH_SOCK": path}
+    with pytest.raises(keys.Unanswered) as raised:
+        keys.agent_keys(path)
+    assert str(raised.value) == "failed (its socket could not be used)"
+    found = keys.offered_by(env)
+    assert found.unread == ("the agent $SSH_AUTH_SOCK names, which failed (its socket could not be used)",), found
+    said = keys.refusal(_fingerprint(9), (), env)
+    assert said is not None and said.startswith(f"this computer's ssh offers each VM {found.unread[0]}, so"), said
+
+
+def test_an_agent_unread_is_said_by_what_names_it_with_the_way_to_run_without_it(tmp_path) -> None:
+    """ssh -G's identityagent names the agent: SSH_AUTH_SOCK, ssh's older $NAME, or a path; each is said by that name,
+    with the way to run without it (review 378, L5), and only an unread identity file adds a .pub's way out (L4)."""
+    (tmp_path / ".ssh").mkdir()
+    (tmp_path / ".ssh" / "id_rsa").write_text("a private key, its public half not beside it")
+    with _agent(answer=FAILURE) as agent:
+        env = {"HOME": str(tmp_path), "SSH_AUTH_SOCK": agent, "MY_AGENT": agent}
+        for named, said_as, without in (
+            ("SSH_AUTH_SOCK", "$SSH_AUTH_SOCK", "run with SSH_AUTH_SOCK unset"),
+            ("$MY_AGENT", "$MY_AGENT", "run with MY_AGENT unset"),
+            (agent, f"IdentityAgent {agent}", "set IdentityAgent none in ~/.ssh/config or as -o in vm_ssh_options"),
+        ):
+            found = keys.offered_by(env, {"identityagent": [named]})
+            assert found.unread == (f"the agent {said_as} names, which answered with a failure",), found
+            assert found.ways == ("unlock that agent", f"{without} where the key is in no agent"), found
+        shown = {"identityagent": ["$MY_AGENT"], "identityfile": ["~/.ssh/id_rsa"]}
+        said = keys.refusal(_fingerprint(9), (), env, None, shown)
+        provider = keys.refusal(_fingerprint(9), (), env, None, {"pkcs11provider": ["/x.so"]})
+    assert said is not None and said.endswith(
+        ": unlock that agent, run with MY_AGENT unset where the key is in no agent, put that key's .pub beside it, or"
+        " take the key off from another computer"
+    ), said
+    assert provider is not None and provider.endswith(
+        ": unlock that agent, run with SSH_AUTH_SOCK unset where the key is in no agent, or take the key off from"
+        " another computer"
+    ), provider
+    assert keys.offered_by({**env, "MY_AGENT": ""}, {"identityagent": ["$MY_AGENT"]}) == keys.Offered(frozenset(), ())
 
 
 def test_a_key_the_list_names_or_this_computer_offers_is_refused_and_another_is_not(tmp_path) -> None:
@@ -419,6 +601,9 @@ def test_a_key_on_no_line_listed_or_offered_is_refused_with_nothing_changed(made
     # What ssh itself is told (ssh -G): an agent vm_ssh_options names, and an identity file the person's own
     # ~/.ssh/config names (review 93), neither in the run's environment.
     with _agent(_blob(A)) as agent, pytest.raises(keys.Refused, match="this computer's ssh offers"):
+        _remove(made, target(alpha.machine, given=(("IdentityAgent", agent),)), _fingerprint(A))
+    # An agent there that does not list its keys (review 374 of J17, H1), named to ssh alone.
+    with _agent(answer=FAILURE) as agent, pytest.raises(keys.Refused, match="which answered with a failure"):
         _remove(made, target(alpha.machine, given=(("IdentityAgent", agent),)), _fingerprint(A))
     configured = tmp_path / "configured" / "id_configured"
     configured.parent.mkdir()

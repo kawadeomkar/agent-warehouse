@@ -43,7 +43,7 @@ from pathlib import Path
 
 import pytest
 from aw_kit import LAUNCHER, environment, imports_of, on_path, run_aw, run_launcher
-from harness import GIT_ENV, REPO
+from harness import GIT_ENV, REPO, _lines
 
 from claude_vm.cli import before, dispatch, habits, parse
 from claude_vm.cli.main import main
@@ -907,12 +907,12 @@ def _uv(where: Path) -> Path:
 
 def _uv_env(where: Path) -> list[str]:
     """The two variables the first run of uv was given."""
-    return (where / "uv.env").read_text().splitlines()[:2]
+    return _lines(where / "uv.env")[:2]
 
 
 def _uv_envs(where: Path) -> list[list[str]]:
     """Each run's four lines: the two variables, where it ran, and uv's two that name a Python."""
-    lines = (where / "uv.env").read_text().splitlines()
+    lines = _lines(where / "uv.env")
     return [lines[at : at + 4] for at in range(0, len(lines), 4)]
 
 
@@ -1327,7 +1327,7 @@ def test_with_no_environment_the_launcher_makes_the_checkout_s_own_then_the_hook
     # Today's just install's words for the checkout's own environment, from the checkout's top, once.
     assert _uv_runs(tmp_path) == [["sync", "--locked", "--managed-python", "--python", "3.14"]]
     assert _uv_env(tmp_path) == [f"UV_PROJECT_ENVIRONMENT={venv}", "UV_PYTHON_DOWNLOADS=automatic"]
-    assert (tmp_path / "uv.env").read_text().splitlines()[2] == f"PWD={checkout.resolve()}"
+    assert _lines(tmp_path / "uv.env")[2] == f"PWD={checkout.resolve()}"
     hook = checkout / ".git" / "hooks" / "pre-commit"
     assert hook.read_bytes() == (REPO / "tools" / "git-hook").read_bytes() and os.access(hook, os.X_OK)
     # The program as it was started, by its path, with no aw on PATH that is it: quoted where a shell needs it.

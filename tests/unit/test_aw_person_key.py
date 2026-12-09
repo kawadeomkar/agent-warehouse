@@ -37,7 +37,7 @@ from types import SimpleNamespace
 
 import pytest
 import yaml
-from harness import REPO
+from harness import REPO, _lines, _text
 
 from claude_vm import route
 from claude_vm.engine import routes
@@ -116,11 +116,11 @@ class Rig:
     def signs(self) -> int:
         """The signatures the stand-in agent was asked for."""
         log = self.folder / "tap.log"
-        return sum(" sign " in line for line in log.read_text().splitlines()) if log.exists() else 0
+        return sum(" sign " in line for line in _lines(log))
 
     def asked(self) -> float:
         """When the stand-in agent was last asked for a signature."""
-        log = (self.folder / "tap.log").read_text().splitlines()
+        log = _lines(self.folder / "tap.log")
         return max(float(line.split()[0]) for line in log if " sign " in line)
 
     def master(self, target: runner.Target) -> int | None:
@@ -825,7 +825,7 @@ def test_a_golden_s_bake_goes_on_past_its_keys_deletion_and_leaves_no_connection
     again = connections.Connections(rig.short / "cp", rig.env()).ensure(rig.job, rig.target(rig.folder / "user"))
     refused = asyncio.run(again)
     assert refused is not None and runner.key_refused(refused.said), refused
-    assert re.findall(r"ControlPersist=(\S+)", log.read_text()) == [f"{golden.BAKING}s", "60s"]
+    assert re.findall(r"ControlPersist=(\S+)", _text(log)) == [f"{golden.BAKING}s", "60s"]
     assert not build.target.known_hosts.exists() and not connections.socket_path(build.target).exists()
     _until(lambda: build.pid is not None and _gone(build.pid), 5)
 

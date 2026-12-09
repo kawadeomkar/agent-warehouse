@@ -34,7 +34,7 @@ from pathlib import Path
 
 import pytest
 from aw_machine import Machine, filed, machine, ssh_stand_in, target
-from harness import GH_CALLS, REPO
+from harness import GH_CALLS, REPO, _lines
 from test_github_auth import CANNED, CONTROL, ESCAPES, TOKENS, USERNAME
 
 from claude_vm.fleet import passthrough, paths, registry, secrets
@@ -131,8 +131,7 @@ def _stored(made: Machine) -> str | None:
 
 
 def _gh_calls(made: Machine) -> list[str]:
-    path = made.home.joinpath(*GH_CALLS)
-    return path.read_text().splitlines() if path.exists() else []
+    return _lines(made.home.joinpath(*GH_CALLS))
 
 
 def _helpers(made: Machine) -> list[str]:

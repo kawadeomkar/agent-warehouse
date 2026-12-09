@@ -21,7 +21,6 @@ import asyncio
 import contextlib
 import copy
 import dataclasses
-import json
 import os
 import re
 import shutil
@@ -204,7 +203,7 @@ def made(home: Path) -> Iterator[jobs.Job]:
 
 def _calls(folder: Path) -> list[dict]:
     log = folder / "calls.jsonl"
-    return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    return harness._json_lines(log)
 
 
 def _machine(tmp_path: Path, **over) -> runner.Target:
