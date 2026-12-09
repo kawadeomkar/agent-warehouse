@@ -39,9 +39,9 @@ there, or `zeditor` on some distributions, which `aw code` takes too.
 Nothing of VS Code's is written for Zed - no workspace file, none of its helpers. For Zed, `aw code` writes
 two files, in its own directory on the VM: `.agent-warehouse/.zed/tasks.json`, the **Claude (aw code)** task
 (below), and `.agent-warehouse/helpers/claude-start.sh`, the helper that task runs. Never a repository's
-`.zed/`, and never your own Zed settings, keymap, tasks or trust. The tasks file starts with the line
-`// Written by just code (agent-warehouse); edits here are overwritten.`, which Zed reads as a comment: a
-`tasks.json` there without it is not `aw code`'s, and is left as it is, which `aw code` says. And `aw code`
+`.zed/`, and never your own Zed settings, keymap, tasks or trust. The tasks file starts with a one-line comment,
+`aw code`'s marker (`MARKER` in `lib/claude_vm/editors/common.py`), which Zed reads as a comment: a `tasks.json`
+there without it is not `aw code`'s, and is left as it is, which `aw code` says. And `aw code`
 refuses to write at all when its directory (`editor_files_dir`) is inside a checkout - a folder below the
 projects directory with a `.git` - for Zed and VS Code alike: it writes beside the repositories, never in one.
 
