@@ -28,12 +28,14 @@ child (guest/desired.py; step 5); where layer 1 was left out, that read cleared 
    it. Its Target is the route's (Route.targets, one VM a call, so that one refused fails that VM alone), its master
    made sure of (Route.ensure) and `true` run through the runner until it answers, for SSHD seconds at most; an sshd
    that answered and let no login in fails the VM at once (runner.ended_at_once), saying what to do.
-4. Where `--remove-key` names a key (`Plan.remove_key`), that key taken off the account by guest/keys.py's `remove`, a
-   one-task play of layer 1's, before anything else: a key `vm_ssh_public_keys` lists or one this computer's ssh offers
-   fails the VM with why, nothing changed; then said, with the lines it took, or that no line held it, the VM going on.
-5. Layer 1, left out where `desired.decide` finds nothing for it to do: no --tags, no --remove-key, the record's digest
-   the settings' and code's now, and every state the helper's present reads as the last converge left it, with
-   nothing due (apt's upgrades, its lists' age); else the record's digests cleared first, and then: the play's
+4. Where `--remove-key` names a key (`Plan.remove_key`), the lines that hold it read first (guest/keys.py's `holding`):
+   a key `vm_ssh_public_keys` lists or one this computer's ssh offers fails the VM with why, nothing changed. Then,
+   after layer 1's decision, it is taken off the account by `remove`, a one-task play of layer 1's, before anything
+   else runs; said, with the lines it took, or that no line held it, the VM going on.
+5. Layer 1, left out where `desired.decide` finds nothing for it to do: no --tags, no line holding a --remove-key's key
+   (a VM that never held it is configured as without the flag), the record's digest the settings' and code's now, and
+   every state the helper's present reads as the last converge left it, with nothing due (apt's upgrades, its lists'
+   age); else the record's digests cleared first, and then: the play's
    variables made from the settings for the parts run (wiring.role_variables, the same parts as
    the child's `--tags`) and written in the run's directory through `system.variables`, held to every secret the run
    holds; then the child, every one of those secrets struck from what it says. A failed task fails the VM, said in
@@ -597,8 +599,9 @@ class Configuring:
             await self._start()
         keyed = found.keyed
         reached = await self._reach()
-        left = await self._left(reached, found)
-        await self._remove_key(reached)
+        holds = await self._holding(reached)
+        left = await self._left(reached, found, bool(holds and holds.found))
+        await self._remove_key(reached, holds)
         ran = [*await self._system(reached, self.plan.system_parts, left=left)]
         whole = not left and stage_after(self.plan.parts) == FINISHED
         if whole and not (TAILSCALE in self.plan.parts and self.values.get("vpn") == TAILSCALE):
@@ -731,14 +734,15 @@ class Configuring:
         self.step("reach", "done")
         return reached
 
-    async def _left(self, reached: runner.Target, found: record.Record) -> bool:
+    async def _left(self, reached: runner.Target, found: record.Record, taking: bool) -> bool:
         """Whether layer 1's child is left out (guest/desired.py's decide), said either way where the record holds a
-        digest; where it runs and a layer-1 child or a key's removal comes, the record's digests are cleared first."""
+        digest; taking, a key's lines are to be taken off, runs it. Where it runs and a layer-1 child or a key's removal
+        comes, the record's digests are cleared first."""
         from ..guest import desired
 
         self.kept = (found.converged, found.present)
         why = desired.NO_DIGEST
-        if found.converged and not self.plan.named and not self.plan.remove_key:
+        if found.converged and not self.plan.named and not taking:
             wanted = await self.call(self._wanted)
             ask = await self.call(self._ask) if found.converged == wanted else desired.Ask()
             read = None
@@ -749,7 +753,7 @@ class Configuring:
         if not why:
             return True
         vpn = TAILSCALE in self.plan.parts and self.values.get("vpn") == TAILSCALE
-        if any(self.kept) and (self.plan.system_parts or self.plan.remove_key or vpn):
+        if any(self.kept) and (self.plan.system_parts or taking or vpn):
             owned = self.target.owned
             assert owned is not None
             await self.call(record_joined, self.host.client, owned, (), converged=("", ""))
@@ -803,23 +807,31 @@ class Configuring:
 
     # ------------------------------------------------------------ step 4: a key taken off ----
 
-    async def _remove_key(self, reached: runner.Target) -> None:
-        """--remove-key's key taken off the VM's account (guest/keys.py), before its system layer: a key of a computer
-        that is lost is the first thing a configure takes away."""
+    async def _holding(self, reached: runner.Target) -> keys.Holding | None:
+        """--remove-key's key's lines on the VM's account, read before layer 1 is decided on (keys.holding): None
+        without the flag."""
         if not self.plan.remove_key:
-            return
+            return None
         self.step("key")
         listed = self.values.get("vm_ssh_public_keys") or ()
         assert isinstance(listed, (list, tuple))
+        env = dict(self.host.environ)
+        return await keys.holding(self.ctx.job, reached, self.plan.remove_key, name=self.name, env=env, listed=listed)
+
+    async def _remove_key(self, reached: runner.Target, holds: keys.Holding | None) -> None:
+        """--remove-key's key taken off the VM's account (guest/keys.py), before its system layer: a key of a computer
+        that is lost is the first thing a configure takes away."""
+        if holds is None:
+            return
         removed = await keys.remove(
             self.ctx.job,
             reached,
-            self.plan.remove_key,
+            holds.fingerprint,
             name=self.name,
             host_flag=self.host.host_flag,
             env=dict(self.host.environ),
-            listed=tuple(listed),
             redacted=self.secrets,
+            read=holds,
         )
         noun = "line" if removed.lines == 1 else "lines"
         filled = {"name": self.name, "fingerprint": removed.fingerprint, "lines": removed.lines, "noun": noun}

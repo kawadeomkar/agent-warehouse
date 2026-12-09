@@ -1238,9 +1238,10 @@ def test_a_configure_takes_the_key_off_before_its_system_layer(made_fleet, fleet
     assert f"delta: the key {_fingerprint(A)} was taken off its account (2 lines of ~/.ssh/authorized_keys)." in (
         _reports(fleet_heard)
     )
-    # Again: no line holds it now, as on a VM that never held a lost computer's key: said, no key play, the VM goes on.
+    # Again: no line holds it now, as on a VM that never held a lost computer's key: said, no key play and no layer 1
+    # (review 409, L1: as a configure without the flag decides), the VM goes on.
     [again] = _configured(("delta",), configure.Plan.read(None, False, _fingerprint(A)), fleet_job)
-    assert again.outcome == "succeeded" and [call["play"] for call in swapped.calls][2:] == [swapped.play]
+    assert again.outcome == "succeeded" and [call["play"] for call in swapped.calls][2:] == []
     assert path.read_text() == "\n".join(KEPT) + "\n"
     held_none = f"delta: no line of ~/.ssh/authorized_keys holds the key {_fingerprint(A)}: there was nothing to take"
     assert f"{held_none} off." in _reports(fleet_heard)
