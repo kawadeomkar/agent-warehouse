@@ -657,3 +657,26 @@ def test_the_quick_start_matches_the_wiki():
     assert fragment(readme, "ssh-copy-id") == fragment(started / "proxmox-access.md", "ssh-copy-id")
     for marker in ("git clone", "aw deploy alpha\n```", "| File | Contents |"):
         assert fragment(readme, marker) == fragment(started / "first-deploy.md", marker), marker
+
+
+def test_the_security_models_permission_rules_are_the_ones_aw_mcp_prints():
+    """The security model names the permission rules aw mcp prints (engine/mcp.py's _rules): the tools allowed, the
+    tools asked and the Bash commands asked, each as _rules() gives it, so a rule changed on either side fails here."""
+    import json
+
+    from claude_vm.engine import mcp
+
+    printed = mcp._rules()
+    rules = json.loads("{" + printed[printed.index('"permissions"') :] + "}")["permissions"]
+    tool = "mcp__agent-warehouse__"
+    allowed = [name.removeprefix(tool) for name in rules["allow"]]
+    asked = [name.removeprefix(tool) for name in rules["ask"]]
+
+    page = (DOCS / "architecture" / "security-model.md").read_text()
+    section = page.split("\n## Agents through MCP\n", 1)[1].split("\n## ", 1)[0]
+    bullet = " ".join(section.split("- **What an agent may start", 1)[1].split("\n- **", 1)[0].split())
+    allow_said = bullet.split("the six tools the rules allow (", 1)[1].split(")", 1)[0]
+    ask_said = bullet.split("`ask` before ", 1)[1].split(" (`lib/claude_vm/engine/mcp.py`)", 1)[0]
+    assert re.findall(r"`([^`]+)`", allow_said) == allowed
+    assert re.findall(r"`([^`]+)`", ask_said) == asked
+    assert len(allowed) == 6

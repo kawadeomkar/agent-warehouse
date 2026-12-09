@@ -75,6 +75,7 @@ before the API's certificate is settled.
 | `the token holds ... on /vms, beyond VM.Audit` | it can change every VM of the node: `pveum acl list` shows the grant that gives it, and `pveum acl delete` takes it out |
 | `the token lacks ... on ..., the template ...` | a clone of a template of your own is refused: `aw init` at a terminal grants the clone role there |
 | the route's refusal | the VMs cannot be reached as `vm_ssh_route` says ([§4.15](lifecycle.md#415-through-the-proxmox-host-the-route)) |
+| `Proxmox would not say what the token may do on ...`, `Proxmox would not list the storages on ...` or `the bridges on ...` | the token or the host refused a read: run `aw init --check` again, and look at the token's grants |
 | `storage ...` or `bridge ...: the token cannot see it on ...` | set `proxmox_storage` or `proxmox_bridge` to one it can use |
 | `the VMs would get no SSH key` | make one with `ssh-keygen -t ed25519`, or name yours in `vm_ssh_public_keys` |
 | `... could not be written into ...` | the settings file the node, storage or bridge goes in |
