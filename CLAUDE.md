@@ -139,255 +139,110 @@ if apt fails to resolve a mirror, that is the machine, not the change.
 
 ## Invariants — do not break these
 
-- **No addresses in git.** The Proxmox host's address is the only one anyone supplies, and it lives
-  in git-ignored `inventory/hosts.yml`. VM addresses are always DHCP, read back from the QEMU guest
-  agent. Never add a VM to a committed inventory, and never hardcode a VM address in a default.
-- **No secrets in git.** Secrets go in `inventory/group_vars/all/vault.yml` (ansible-vault). CI runs gitleaks plus
-  `tests/check_no_local_files.sh`, which blocks `hosts.yml`, `local.yml`, `vault.yml`, `.vault_pass`, `host_vars/`,
-  `.aw/`, `vault-key`, `*.age`, `.claude/settings.local.json`, `.claude/worktrees/` and friends;
-  `tests/unit/test_tracked_files.py` tests that guard both ways — extend it when you change the patterns.
-  `.claude/settings.json` denies a session Read of the vaults and keys anywhere (`//**/`: a bare name misses the main
-  checkout's from a worktree) and asks before `git push`, `gh pr create` and `gh release`; two rules of `.gitleaks.toml`
-  refuse a Claude Code session's link and a `Claude-Session:` trailer in a file or a commit message
-  ([Secret scanning](docs/architecture/security-model.md#secret-scanning); `test_tracked_files.py`, `test_ci.py`).
-- **The ownership tag is the safety interlock.** Every VM this project creates carries
-  `agent-warehouse` (`claude_vm_tag`). Discovery finds VMs by it, and both deletion and
-  provisioning *refuse* an existing VM without it — provisioning also refuses a template. It is
-  matched as a whole tag via `claude_vm_tag_pattern`, never as a substring. While `claude_vm_tag` is
-  the default, 1.x's `claude-on-proxmox` is owned too (`claude_vm_tags_owned`), and every tag made
-  from the ownership tag - `-tailscale` above all, which keeps the vault's key from a VM - is read
-  under either; only provisioning writes them under the new tag (`proxmox_vm_tags_1x`), so a reader
-  that takes one prefix alone hands the key to a VM 1.x recorded.
+- **No addresses in git.** The Proxmox host's address is the only one anyone supplies, and it lives in its host's
+  `host.yml` among the fleet's files, `fleet/hosts/<name>/` in the fleet's home (`.aw/` in a checkout), which git
+  ignores and the guard below refuses. VM addresses are always DHCP, read back from the QEMU guest agent
+  (`lib/claude_vm/pve/agent.py`). Never hardcode an address in a default or a committed file. Read
+  [§16.9](docs/architecture/engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)
+  first; `tests/unit/test_tracked_files.py` holds the guard.
+- **No secrets in git.** The fleet's secrets are one file, `vault.age`, encrypted whole with age; its key,
+  `vault_key_file` (`.aw/vault-key` in a checkout), is never in the fleet's folder, and no secret is taken from a
+  command line ([Secrets](docs/architecture/security-model.md#secrets)). `tests/check_no_local_files.sh`, in CI and the
+  lint job, refuses `.aw/` at any depth, `vault-key`, `*.age`, `.vault_pass*`, `hosts.yml`, `local`, `vault` and
+  `secret` YAML, `host_vars/`, `.claude/settings.local.json` and `.claude/worktrees/`.
+  `tests/unit/test_tracked_files.py` holds it both ways (extend it with the patterns), `.claude/settings.json`'s Read
+  deny of the vaults and keys and ask before a push, and `.gitleaks.toml`'s two rules against a session's link or
+  trailer ([Secret scanning](docs/architecture/security-model.md#secret-scanning); `test_ci.py`).
+- **A VM is the fleet's by its pool and a valid record, never by a tag.** Read
+  [§16.5](docs/architecture/engine/5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges) first.
+  `lib/claude_vm/pve/ownership.py`'s `owned` is the one gate every change passes, and its `refusal` the one rule both
+  readers of the pool call, `engine/fleet.py`'s and status's (`lib/claude_vm/cli/status_pool.py`): a member whose notes
+  hold no record of this engine's is not ours, whatever tags it carries (the label, `vm_label`, owns nothing), nor is a
+  template, a copy's record, a record naming no stage, or no UUID past a clone's first form, or two of one UUID. Only
+  the pool's reader makes a `Member`, and only `owned` an `Owned`; a new rule of what is the fleet's goes in `pve/`,
+  once, for both readers (`tests/unit/test_aw_ownership.py`).
 - **A golden template holds nothing of one VM's, and is never trusted.** Read
-  [§4.14](docs/architecture/lifecycle.md#414-the-golden-template-new-vms-clone) and
-  [§7.13](docs/architecture/custom-code.md#713-libclaude_vmgoldenpy--what-a-golden-template-is-built-from) first.
-    - Configure runs every task on a VM cloned from one: nothing skips on an image's say-so, so a mistake in an image
-      can leave a VM less ready, never wrong.
-    - Its build VM is the one VM this project makes without the ownership tag: it carries `<tag>-build`, so no fleet
-      command can reach it or sign it in, with an interlock of its own (named for a build, never a template, read from
-      its own config).
-    - Its address is its guest agent's word, which a running VM of the person's may share: `tasks/golden_identity.yml`
-      holds the machine there to the build VM's SMBIOS UUID, read afresh, before the first task that changes it and
-      before the scrub deletes. Each command of the scrub that cannot be undone tests it again itself: only a container
-      is let past, never an empty UUID (`tests/unit/test_golden_play.py`, `test_golden.py`).
-    - A golden carries only `common`, `dev_tools` and `claude_code`. The VPN's and the editors' roles have no `image`
-      entry point and the digest reads none of their files, so they stay independent of it.
-    - No `image` entry point reads `inventory_hostname`, a vault name, a `no_log` variable or any lookup but a file of the
-      role's own `files/`. `tests/unit/test_golden.py` holds it over the real roles.
-    - All of its Proxmox work is `proxmox_template`'s `golden_*` entry points: `playbooks/golden.yml` and
-      `golden_build.yml` only import them and name none of Proxmox's API, so `tests/unit/test_ratchets.py` does not grow. Never `.vmid` in that playbook,
-      which the ratchet counts: the records they read call it `golden` and `id`.
-    - A golden is selected only by an equal key on the VM's node, cloned by VMID and always in full, and deleted only by
-      age, behind its interlock. It never carries a `ciuser`, which would make every clone look configured.
-    - A new VM clones only a golden that already exists. The build is the last play of `just deploy`, once the VMs are
-      ready and the editor is open, and one that cannot be built never fails a deploy.
-    - `proxmox_template_golden` stays off in every scenario, the unit harness and the Vagrantfile; only
-      `tests/unit/test_golden_play.py` and the `image` scenario turn it on, and a test holds that.
+  [§16.4](docs/architecture/engine/4-engine.md#164-engine--the-workflows-one-module-a-verb) first. A VM cloned from one
+  runs layer 1 whole. An image is the image entries of `common` and `dev_tools` and Claude Code's install, reading only
+  their options and the OS facts (`tests/unit/test_aw_image.py`); it is this engine's by its own record alone, kind
+  `golden` or `build` naming its UUID, else never selected, collected or deleted. The build VM carries `<label>-build`,
+  never the label; its bake holds the machine's SMBIOS UUID to the build VM's first and rides that one connection, and
+  what a clone would inherit (`ciuser`, `sshkeys`, `tags` and the rest) goes before it is made a template. A build ends
+  a whole `aw deploy` and never fails it (`tests/unit/test_aw_engine_golden.py`, `test_aw_person_key.py`).
 - **A template the project did not build is only read and cloned.** Read
-  [Your own base image](docs/guides/base-image.md) first.
-    - `proxmox_template_custom` names one: nothing changes, rebuilds or deletes it, and the template role builds none
-      beside it. `custom_check` holds it to what a clone needs, reading only, before anything is created.
-    - A template at `proxmox_template_vmid` with no record of this project's build is refused, never rebuilt, since a
-      rebuild destroys it; a custom image URL needs its checksum.
-    - A base outside the Debian family is refused by name: an image before it is built on (`virt-cat`), and every VM
-      first in configure, by a `raw` task that needs no Python.
-- **What a VM installs that its vendor signs is held to the signature, checked on this machine.** Read
-  [§7.15](docs/architecture/custom-code.md#715-libclaude_vmopenpgppy--a-vendors-signature-checked-here) first.
-    - Claude Code's native install reads the release's manifest and Anthropic's detached signature of it, verifies
-      them here (`openpgp_verified`, `files/claude-code.asc` found by `claude_code_release_fingerprint`), downloads the
-      binary held to the manifest's digest, runs its `install` of that exact release - never a channel's name, which
-      it could resolve and fetch again - and holds what `~/.local/bin/claude` resolves to to the same digest. The
-      channel is `autoUpdatesChannel`, written by `settings.yml`. Never the installer script, which verifies no
-      signature.
-    - The cloud image is held to its digest in Ubuntu's `SHA256SUMS` once the list's signature verifies
-      (`proxmox_template_image_key` and `_fingerprint`, the vendored key by default); an image with no checksum to hold
-      it to is refused, never downloaded unchecked.
-    - `lib/claude_vm/openpgp.py` is the standard library alone: one v4 RSA signature of a binary document, the key found
-      by its own packet's fingerprint, never revoked or expired by its own self-signature, a signature no later than a
-      day ahead. `tests/unit/test_pins.py` holds every armored block of each vendored key file to its vendor's
-      fingerprints; `test_signed_downloads.py` runs both task files against `fake_downloads.py` with keys of its own.
-    - The new engine verifies both in `lib/claude_vm/vendors/downloads.py`, the one module that reaches `openpgp`,
-      once `openpgp.verify` returns; only `vendors/keys.py` names a key file (`tests/unit/test_aw_downloads.py`,
-      [§16.7](docs/architecture/engine/7-vendors.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads)).
-- **Idempotence.** Molecule's idempotence stage re-runs converge and fails on any `changed` task.
-- **An API key and Remote Control are mutually exclusive.** `ANTHROPIC_API_KEY` outranks the
-  claude.ai login in Claude Code's credential precedence, and only that login can establish a
-  Remote Control session. Remote Control is on by default and derives what to do from the
-  credentials present, so do not add a flag for it — `claude_code_remote_control_wanted` decides
-  once, and `roles/claude_code/tasks/main.yml` either includes `remote_control.yml` or removes a
-  unit an earlier run installed. Both directions must converge on a VM that was on the other path:
-  `settings.yml` removes a key it no longer manages, and eligibility rejects any `apiKeySource` in
-  `claude auth status`. Read [Remote Control, step by step](docs/architecture/roles.md#remote-control-step-by-step)
-  first.
-- **The GitHub sign-in converges both ways, and the listing uses whatever token the VM holds.** Read
-  [§5.6](docs/architecture/roles.md#56-github_projects--sign-in-to-github-clone-an-accounts-repositories) first.
-    - `github_projects` signs `gh` in from `github_token` when there is one; otherwise it prints the device-flow
-      command and lists with the token `gh` stored at that login (`github_projects_listing_token`), so private
-      repositories arrive on the run after the login with nothing in the vault.
-    - The vault token is put over no login but the role's own (or under `github_auth_method: token`): a login
-      made by hand stays, and the token only lists there. A git identity set by hand is never replaced:
-      `user.name` and `user.email` are each derived only where unset.
-    - A cleared vault token signs out only the login the role itself made, told by the marker
-      `~/.config/agent-warehouse/gh-login` on the VM (the token's digest), by account. Never decide a logout
-      from the token's prefix alone: a token the user pasted into gh by hand looks the same.
-    - Under `auto`, a vault token gh refuses for a missing scope keeps listing and gh stays signed out, the
-      scopes to add said (`github_projects_token_short`): failing it would fail every VM on upgrade, since they
-      share the token. `github_auth_method: token` still fails.
-    - The status JSON carries no token; the kind of login comes from `gh auth token` under `no_log`, and a gh
-      older than 2.81.0, which has no `--json`, is a named failure, never "signed out". gh is made git's
-      credential helper by gh's own test for its entry, so a second run is `ok`.
-    - Every task that renders a token is `no_log`, and a message or task var asks `github_projects_token_set`,
-      never the token: `tests/unit/test_github_auth.py` holds that statically and greps every run, module
-      arguments injected (`ansible_inject_invocation`), for every canned token.
-    - Never key any of this off `github_auth` alone: with it off, a vault token still lists, and a private
-      repository is cloned only where git has a credential for it - over ssh always, over https with gh signed
-      in and git's helper - and otherwise skipped and named, not cloned and failed.
-- **Tests never open the developer's browser, touch their clipboard, or read their terminal.** The sign-ins open
-  a page (and GitHub's copies its code) on `localhost`, which in the unit harness and every playbook scenario is
-  the developer's machine: GitHub's device flow (`roles/github_projects/tasks/device_flow.yml`), Claude's browser
-  sign-in (`roles/claude_code/tasks/browser_login.yml`) and Tailscale's web login
-  (`roles/tailscale/tasks/web_login.yml`). Read [§11.1](docs/architecture/testing.md#111-unit--just-test-unit)
-  first.
-    - `login_desktop` (roles: `github_projects_login_desktop`, `claude_code_login_desktop`,
-      `tailscale_login_desktop`, all wired from it in `inventory/group_vars/all/defaults.yml`) gates those steps.
-      Every scenario and harness sets it false, and `tests/unit/test_github_auth.py`, `test_claude_login.py` and
-      `test_tailscale.py` fail if one stops, if the wiring goes, or if a desktop step runs - but for
-      `test_github_auth.py`'s two `opened_*` runs, which turn GitHub's desktop steps on with recorders of their
-      own first on PATH to see which page would open.
-    - Behind that, `tests/unit/harness.py` puts stand-ins for `open`, `xdg-open`, `pbcopy`, `wl-copy` and
-      `xclip` - and for this machine's `tailscale`, `gh` and `claude` - first on every run's PATH, and points
-      `BROWSER` at one: they record the call and fail, and a run that made one fails its test.
-    - A run inherits only the variables the harness names (`PASSED_ON`), and a stand-in host's modules get its
-      own directory as HOME and XDG_CONFIG_HOME, with the git, gh and Claude config variables unset.
-    - Every playbook the harnesses run gets `/dev/null` for stdin and a process group of its own; the tests
-      that type do so at a pseudo-terminal of their own, and `test_a_run_never_reads_the_terminal_pytest_runs_at`
-      fails if a run can read pytest's.
-    - The delegated tasks are `become: false`: the play's `become` is the VM's passwordless sudo, and on the
-      controller it is the developer's, which asks for a password. The harnesses run with become off, so the
-      same tests hold that statically.
-    - Each flow unlinks its output file before starting, never truncating: an attempt a failed run left behind
-      would share the file.
-- **The sign-in plays prompt one VM at a time, and a failed sign-in never ends a deploy.** Read
-  [Failures under `serial: 1`](docs/architecture/roles.md#failures-under-serial-1) and
-  [§4.11](docs/architecture/lifecycle.md#411-aw-login-the-sign-in-queue) first.
-    - They run `serial: 1` whenever they can prompt (names given, or `just deploy`) and all at once for a bare
-      report, and the flows' one-VM guards read `ansible_play_batch` - `ansible_play_hosts` ignores serial.
-    - Under serial a failed VM is a whole batch failed, which ends the run, so the plays rescue a failure, say
-      it and record it (`playbooks/tasks/sign_in_failed.yml`), and raise it in a later non-serial play, which
-      `just deploy` skips (`claude_vm_login_in_deploy`): deploy goes on past a failed sign-in. `just login`
-      (`playbooks/login.yml`) skips it too (`claude_vm_login_raised_later`), so a VM goes on to its next
-      sign-in, and raises every failure in a last play of its own.
-    - `rescue` covers failed tasks only: an unreachable VM is caught by a non-serial play before the sign-in,
-      which pings each VM with `ignore_unreachable` and records it as failed.
-    - The block's condition sits on the task inside it, never on the block: a block's `when` is its rescue's
-      too, read again for each task, and the rescue sets the very fact it tests.
-    - The rescue re-raises `pause`'s abort (Ctrl-C, then A), which ends the run.
-    - The work after a sign-in - Remote Control's start, the github_projects role - runs in a follow-on play
-      after the last prompt; its failure is recorded in `claude_vm_configure_failures` and raised even under
-      `just deploy`, by the deploy play that raises them, since the VM is not done.
-    - `just deploy --only configure` never prompts.
-    - `tests/unit/test_sign_in_plays.py` runs both playbooks, and deploy's sign-ins as deploy.yml has them,
-      against stand-ins, a VM whose ssh exits 255 among them; `claude_login.yml` run alone with such a VM is
-      `test_claude_login.py`'s.
-- **Claude's sign-in comes back over a forward, or hands the code over a pipe, and nothing decides from a
-  terminal probe.** Read [The browser sign-in](docs/architecture/roles.md#the-browser-sign-in),
-  [No terminal probe](docs/architecture/roles.md#no-terminal-probe) and
-  [The path unit](docs/architecture/roles.md#the-path-unit) first.
-    - Never decide from a `/dev/tty` probe: Ansible runs lookups in workers detached from the terminal, so it
-      cannot tell an attended run. `pause` returning nothing is the skip.
-    - The forward is `ssh -f -L 127.0.0.1:<port>:127.0.0.1:<port> -L [::1]:<port>:127.0.0.1:<port>`: one per
-      loopback family, `ExitOnForwardFailure` (a port held here on either falls back to the paste), and
-      `AddressFamily=any` on the command line. Its far end is a `sleep` whose pid the VM records, killed when
-      the sign-in ends - or by the next, once its run is gone - only while it is a sleep.
-    - The page opens here only when it matches `claude_code_login_page_pattern`. `claude_code_login_redirect`
-      follows `login_desktop`; a forward that fails, a page that is not Claude's, a code given, no browser here
-      (`page_opener` finds none), or `just` itself run over SSH (`SSH_CONNECTION`) falls back to the paste.
-    - Tests reach no ssh: `claude_code_login_ssh` is a stand-in, passed as an extra var, since an internal in
-      `vars/main.yml` outranks a host var.
-    - The code comes only from `pause` under `no_log` or `claude_code_login_code`, travels on stdin, and is
-      never logged; the pipe's writer refuses anything at that path but a pipe (`<>` would create a plain file).
-      Only the pasted code is ever written, and an attempt nobody completes is ended by its recorded pid (`$$` is
-      claude's because the shell exec's into it; never a subshell).
-    - A sign-in of a VM whose earlier one still waits is refused by its pidfile while the run waiting for it is
-      under way, or cannot be asked about, with how to end it by hand. The record of that run (`claude-login.run`,
-      `controller_run`) is the VM's to hand back: only a host name and a pid of it are ever said, and only a run
-      of this machine since it last started, no process of that start at its pid, is taken for gone; what it left
-      is ended only while still that process.
-    - What claude printed reaches a message only through the `plain_text` filter (gh's text and `just code`'s SSH
-      error too).
-    - `just deploy` decides GitHub's device flow and Tailscale's web login VM by VM, from facts on each VM
-      (`claude_code_login_skipped`, `claude_code_login_answered`, the answer to `*_login_ask`), never one fact
-      for the whole run, which made one answer start every VM's flow.
-    - A run with no terminal gets `deploy_sign_in: false` and `claude_vm_login_terminal: false` from the justfile
-      (`no_tty_args`): `github_login.yml` and `tailscale_login.yml` then ask no VM, start nothing for one they
-      would have asked (`claude_vm_login_unasked`), and say so with its `just login <vm> --only github|tailscale`
-      line, kept for NEXT STEPS. That fact only ever holds a flow back; unset, a person is taken to be there.
-    - The path unit that starts Remote Control when a login lands is `PathChanged=`, never `PathExists=`,
-      which restarts a stopped service instantly, and exists only while the login is the one thing missing.
-- **Tests never touch a real Proxmox, GitHub, Tailscale or hypervisor.** `tests/molecule/` holds the
-  fakes ([§11.4](docs/architecture/testing.md#114-the-fakes--testsmolecule)): a stateful PVE API with a guest
-  agent, a stateful `qm`, a `virt-customize`, a GitHub API over local bare repos (the authenticated endpoints
-  included), a stand-in Messages API on loopback for the real `claude` the `configure` scenario resumes sessions
-  with (`fake_anthropic_api.py`), a stand-in `gh` installed ahead of the real one on PATH, and a stand-in
-  `tailscale` (`fake_tailscale.sh`). Extend a fake rather than reaching for the network.
-- **Tailscale's auth key joins a VM once, the role touches only the Tailscale it installed, and choosing no VPN
-  never removes it.** Read [§5.8](docs/architecture/roles.md#58-tailscale--join-the-vm-to-a-tailnet) first.
-    - The key is used from a settled `NeedsLogin` with no `HaveNodeKey` only, on a VM whose Tailscale never
-      had a login, and never sent to a node that has a login: one Tailscale no longer accepts logs the node out
-      (tailscale#19501).
-    - That a VM's Tailscale had a login is kept in Proxmox, where the VM cannot change it: Tailscale's plan of
-      its members (`tasks/vpn_members.yml`, `lib/claude_vm/vpn/tailscale.py`), applied by `tasks/vm_marks.yml`,
-      the one writer of a mark, tags the VM `<ownership tag>-tailscale` (`claude_vm_tailscale_tag`) wherever
-      the role saw a login or a sign-in under way (`tailscale_login_seen`, `tailscale_login_to_record`), and the
-      role reads it as `tailscale_joined_before` from the listing, never from the VM, whose root can make
-      `tailscale` say anything to be handed the fleet's key. `proxmox_vm` keeps the tag (`proxmox_vm_kept_tags`).
-    - The key goes in as `--auth-key=file:/dev/stdin` with the key as the `command` module's `stdin`, under
-      `no_log` - nothing on argv, no file, never `copy` (which stages its content in `~/.ansible/tmp`); only
-      that task renders the key, and `tests/unit/test_tailscale.py` holds it so.
-    - Every decision comes from `tailscale status --json`, read until it is neither `NoState` nor `Starting`,
-      never from human output. A login is recorded only once `Running` or `NeedsMachineAuth`, never from
-      `HaveNodeKey` alone.
-    - The web login runs one `up` per attempt and reads the page once - each keyless `up` mints a new one -
-      opens it here only when it is Tailscale's own page (or one under `tailscale_login_server`), and never runs
-      over an expired login made by hand (`tailscale_login_expired_elsewhere`).
-    - Only a Tailscale the marker `/var/lib/agent-warehouse/tailscale-installed` marks is the role's business (through
-      1.x under `/var/lib/claude-on-proxmox`, which the role moves first, its drop-in renamed with its comment so
-      tailscaled is not restarted; configure's stat and `ownership.yml` read the 1.x one until then);
-      one installed any other way is left alone, off too, and reported while on. Only the role's own login (the
-      node key in `tailscale-joined`) has its settings changed, by one `tailscale set`. Tags are compared only
-      when configured and never "fixed" by a web login. The log switch is a systemd drop-in written before the
-      package, never a pre-created `/etc/default/tailscaled`.
-    - `playbooks/configure.yml` runs the role last, through `import_role` in a block whose rescue appends to
-      `claude_vm_configure_failures`; off, only where a `stat` finds the installed marker - the condition on the
-      import, never the block - and then only to say it is left as it is (`unmanaged.yml`). Off never logs a
-      node out, deletes its device or removes a package: `vpn: none`, the default unless one is chosen
-      (`tailscale_enabled: false` in the inventory, the role's defaults and every `| default(false)` fallback,
-      never taken out of `defaults.yml`, where the role's own default would be what `vpn` reads inside the role),
-      is not a removal; taking Tailscale off is by hand, and `just destroy`'s release does it for a VM it
-      deletes. `just status` reads such a VM's state and shows it unmanaged. The role has no handlers, since one
-      would run outside the rescue.
-    - Tests reach no Tailscale service and never this machine's real CLI: every scenario that runs the role
-      installs `fake_tailscale.sh` in `prepare.yml` and turns log upload off, the Vagrantfile is keyless with logs
-      off, and a guard holds each - and the role's scenario to `scenario_roles` and CI's matrix. The `configure`
-      scenario (its `defaults.yml` the project's) sets `vpn: tailscale` and the Vagrantfile `tailscale_enabled:
-      true`, or with none the default they would stop covering Tailscale without failing. The template is never
-      signed in to anything.
-- **A host is an inventory source laid over the shared one, and nothing of one host's reaches another.** Read
-  [§7.14](docs/architecture/custom-code.md#714-libclaude_vmhosts--the-kinds-of-host-and-which-host-a-run-is-against) and
-  [§15.8](docs/architecture/decisions.md#158-a-host-is-an-inventory-source-not-a-variable) first.
-    - Each other host is `hosts/<name>/` (git-ignored), run with `-i inventory/controller.yml -i hosts/<name>`, never an
-      exported `ANSIBLE_INVENTORY`; no playbook or role names a host, and only `tools/check host` (`tools/host`, over
-      the core in `lib/claude_vm/hosts/`, which never writes) knows a path.
-    - Its token's secret is one expression keyed on `inventory_dir`, never a helper variable; beside another host no
-      file a run reads may set what the defaults make from the run's host (the kind's `from_host`), and no VM is named
-      after another host or takes its address (`claude_hosts_other`).
-    - A line that says what to run on a VM ends with `claude_host_flag`
-      (`test_every_line_that_names_a_vm_names_its_host`); `tests/unit/test_hosts.py` and the `provision` scenario's
-      `second_host.yml` hold the rest.
-    - The new engine's hosts are `fleet/hosts/<name>/`, read by `lib/claude_vm/fleet/hosts.py`; `host.yml` and its
-      anchor hold no field of one computer's (`tests/unit/test_aw_fleet_hosts.py`) and are written by `hosts.write`
-      alone (`tests/unit/test_aw_fleet_host_writer.py`,
-      [§16.9](docs/architecture/engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)).
+  [Your own base image](docs/guides/base-image.md) and
+  [§16.5](docs/architecture/engine/5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges) first.
+  `proxmox_template_custom` names one: nothing changes, rebuilds or deletes it, it is never moved into the pool or given
+  a record, the token holds `VM.Audit` and `VM.Clone` on its own path alone, and `custom_template_problems` holds it to
+  what a clone needs. A template at `proxmox_template_vmid` with no record of this engine's build is refused, never
+  rebuilt; a base outside the Debian family is refused by name (`tests/unit/test_aw_engine_template.py`).
+- **What a machine installs that its vendor signs is held to the signature, checked on this computer.** Read
+  [§16.7](docs/architecture/engine/7-vendors.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads)
+  first. `lib/claude_vm/vendors/downloads.py`, the one module that reaches `openpgp`, gives Claude Code's release only
+  once Anthropic's signature of its manifest verifies, and the cloud image's digest only from Ubuntu's signed
+  `SHA256SUMS`; only `vendors/keys.py` names a key file. Layer 2's install (`guest/layer2/claude_install.py`) runs that
+  exact release's own `install`, never a channel's name or the installer script, and holds the binary and what
+  `~/.local/bin/claude` resolves to to the manifest's digest. `tests/unit/test_pins.py` holds each vendored key to its
+  vendor's fingerprints; `test_aw_downloads.py` and `test_aw_claude_install.py` the checks.
+- **Idempotence.** Molecule's idempotence stage converges layer 1 twice, in every role scenario and `molecule/system`,
+  and fails on any `changed` task
+  ([§11.3](docs/architecture/testing.md#113-playbook-scenarios--just-test-integration-and-provision)). Each step of
+  layer 2 decides from what it reads on the machine, so a second run applies nothing
+  (`tests/unit/test_aw_claude_install.py`, `test_aw_claude_settings.py`, `test_aw_github_credential.py`,
+  `test_aw_clones.py`).
+- **An API key and Remote Control are mutually exclusive.** `ANTHROPIC_API_KEY` outranks the claude.ai login in Claude
+  Code's credential precedence, and only that login can establish a Remote Control session, so no flag is added for it:
+  `lib/claude_vm/guest/layer2/remote_control.py`'s `remote_control_wanted` decides once, the definition `aw status`
+  reads too; not wanted, each unit installed goes, the path unit first. Both directions converge: `claude_settings.py`
+  removes a key no setting manages now, and eligibility rejects any `apiKeySource` in `claude auth status`. The path
+  unit is `PathChanged=`, never `PathExists=` (`tests/unit/test_aw_claude_settings.py`). Read
+  [§16.10](docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2) first.
+- **The GitHub sign-in converges both ways, the listing uses whatever token the machine holds, and an eleventh device
+  flow is asked about.** Read
+  [§16.10](docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2) first.
+  `lib/claude_vm/guest/layer2/github.py`'s `decide` goes by digests, never a token's prefix: a login made by hand stays,
+  the token only listing there, and a cleared token signs out only the login `~/.config/agent-warehouse/gh-login` names;
+  nothing is revoked, and no event carries it (`tests/unit/test_aw_github_credential.py`). Past GitHub's ten
+  device-flow logins a flow starts only on a yes (`guest/signin/github.py`'s `count`; `test_aw_signin_github_count.py`),
+  and the Claude terminal `aw code` opens is held to the same count (`engine/code.py`'s `github_decided`).
+- **Tests never open the developer's browser, touch their clipboard, or read their terminal.** The sign-ins open a page
+  and give GitHub's code to a clipboard from the engine's own process, which in an engine test is the test's: only
+  under `login_desktop`, only the vendor's own page, by `lib/claude_vm/desktop.py`'s `page_opener`. `engine_guard`
+  (`tests/unit/aw_kit.py`) puts failing stand-ins for the openers, the clipboards and this machine's `tailscale`, `gh`
+  and `claude` first on `PATH`, `BROWSER` one of them, and fails a test that reached one (`test_aw_guards.py`); a test
+  that sees a page opened puts recorders of its own first (`test_aw_signin_github.py`'s `desktop`). A question is asked
+  only at a terminal the run holds (`runs/ask.py`'s `terminal()`), and a test types at a pseudo-terminal of its own.
+  Read [§11.1](docs/architecture/testing.md#111-unit--just-test-unit) first.
+- **Claude's sign-in comes back over a forward, or takes a pasted code, and is an `ssh` child the run holds.** Read
+  [§16.10](docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2) first.
+  `lib/claude_vm/guest/signin/claude.py` holds `claude auth login` under the sign-ins' `WRAPPER`, which ends claude's
+  whole group however the channel ends; nothing is written on the machine for it, and no pid is kept (X26). The forward
+  (`forward.hold`) is one `-L` per loopback family with `ExitOnForwardFailure`, made only under `login_desktop`, for a
+  full page of Claude's (`PAGE_PATTERN`), with a browser here and the run not over SSH; else the paste. The code is a
+  `Secret` on the run's redaction list, sent on the child's standard input alone and struck from all it says
+  (`tests/unit/test_aw_signin_claude.py`, `test_aw_signin_forward.py`).
+- **Tests never touch a real Proxmox, GitHub, Tailscale or hypervisor.** `tests/molecule/` holds the fakes
+  ([§11.4](docs/architecture/testing.md#114-the-fakes--testsmolecule)): a stateful PVE API with pools, ACLs, tokens
+  and a guest agent, `qm`, `pveum`, `virt-customize`, `virt-cat`, GitHub's API over local bare repositories,
+  Tailscale's API, `gh`, `tailscale`, the vendors' download servers signed by keys of the tests' own, and a Messages
+  API; `tests/unit/aw_machine.py`'s stand-in machines and `aw_signins.py`'s `claude` and `gh` stand in for a machine.
+  `engine_guard` refuses the network past loopback (`tests/unit/test_aw_guards.py`). Extend a fake rather than
+  reaching for the network.
+- **Tailscale's auth key joins a VM once, only the Tailscale the product installed is changed, and choosing no VPN
+  never removes it.** Read
+  [§16.10](docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2) first.
+  `lib/claude_vm/guest/layer2/tailscale.py`'s `decide` sends the key, on standard input alone, only from a settled
+  `NeedsLogin` with no `HaveNodeKey`, on a VM whose record says it never had a login (its `joined`, never the VM's
+  word), never to a node with a login (tailscale#19501), and never again in a run after an `up` that ended
+  `Unreachable`. A Tailscale or a login its markers do not name is reported and left; `vpn` off logs nothing out and
+  removes nothing (`tests/unit/test_aw_tailscale.py`, `test_aw_signin_tailscale.py`).
+- **A host is a folder of the fleet's files, and nothing of one host's reaches another.** Read
+  [§16.9](docs/architecture/engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)
+  first. Each host is `fleet/hosts/<name>/`, read by `lib/claude_vm/fleet/hosts.py`; its `host.yml` holds no field of
+  one computer's and is written by `hosts.write` alone (`tests/unit/test_aw_fleet_hosts.py`,
+  `test_aw_fleet_host_writer.py`). A host's own file never supplies another (`test_aw_fleet_overrides.py`), a name
+  another host's alias records is refused (`test_aw_fleet.py`), and with several hosts every line that names a VM names
+  its host by `host_flag`, which every caller gives (`test_aw_report.py`).
 - **The project writes exactly four things outside the repo on the controller, and has VS Code's own CLI
   write a fifth, and Claude Code's own CLI a sixth.** Read [On the controller](docs/architecture/security-model.md#on-the-controller) and
   [§4.8](docs/architecture/lifecycle.md#48-the-ssh-aliases-and-the-known-hosts-file) first.
