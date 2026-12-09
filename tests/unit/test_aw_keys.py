@@ -48,7 +48,7 @@ from harness import REPO
 
 from claude_vm.engine import configure, deploy
 from claude_vm.fleet import paths
-from claude_vm.guest import keys, layer1
+from claude_vm.guest import desired, keys, layer1
 from claude_vm.runs import job as jobs
 from claude_vm.runs import rundir
 
@@ -1230,6 +1230,8 @@ def test_a_configure_takes_the_key_off_before_its_system_layer(made_fleet, fleet
 
     [(_, delta)] = _provisioned(made_fleet, "delta").values()
     swapped.machines[delta.identity] = delta
+    # What the helper reads stays the same, so only a reason of the run's own runs layer 1 the second time.
+    swapped.found = desired.Found({"common": {"paths": {}}}, ())
     path = _keys_file(delta, False)
     [done] = _configured(("delta",), configure.Plan.read(None, False, _fingerprint(A)), fleet_job)
     assert done.outcome == "succeeded", done
@@ -1245,6 +1247,8 @@ def test_a_configure_takes_the_key_off_before_its_system_layer(made_fleet, fleet
     assert path.read_text() == "\n".join(KEPT) + "\n"
     held_none = f"delta: no line of ~/.ssh/authorized_keys holds the key {_fingerprint(A)}: there was nothing to take"
     assert f"{held_none} off." in _reports(fleet_heard)
+    steps = [event.text for event in fleet_heard if event.kind == "step"]
+    assert [text for text in steps if text.startswith("delta: layer 1 did not")], steps
 
 
 @pytest.fixture
