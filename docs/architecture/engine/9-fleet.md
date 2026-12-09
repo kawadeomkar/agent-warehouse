@@ -93,7 +93,8 @@ it can be: each change that removes files keeps the key byte for byte in its own
 
 **The folder the roles share.** On a machine the product configured, today's roles keep a sign-in's files in
 `~/.config/agent-warehouse/`, the installed program's home by the same name. Their names are reserved in
-`RESERVED_ON_A_MACHINE` (`claude-login.*`, `gh-login*`, `gh-device-login`), which share nothing with `OWN`, and
+`RESERVED_ON_A_MACHINE` (`claude-login.*`, `gh-login*`, `gh-device-login`, and the new engine's
+`gh-device-flow`, `aw login`'s mark of a flow under way), which share nothing with `OWN`, and
 `paths.py` never reads, writes or names one as its own. The code that runs on a machine names that folder as
 `paths.ON_A_MACHINE`, or its literal, in `guest/` alone and always joined to one reserved name; nowhere else names the
 fleet's folders but `paths.py`.

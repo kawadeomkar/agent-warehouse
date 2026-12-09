@@ -14,9 +14,11 @@
 # and the host's flag it ends with, where 15 are (the new engine's task gives
 # both, today's code.yml neither); and --session, empty without one, read
 # first as the last argument. Under the new engine's task the device flow
-# starts only while the go aw code leaves beside this file (github-go) is
-# under 15 minutes old by this machine's clock, and the go is removed once gh
-# is signed in: a window reopened later starts none, since each counts against
+# starts only where the go aw code leaves beside this file (github-go) was
+# under 15 minutes old by this machine's clock when the script started, and is
+# still there: the go is touched as the flow starts, so that every count reads
+# the flow as under way for as long as its code lives, and removed once the
+# flow ends, so a window reopened later starts none, since each counts against
 # the ten GitHub keeps, and says the login line instead.
 #
 # A login shell, because tasks start non-login shells and claude is on the
@@ -76,13 +78,17 @@ for resume; do :; done
 program=just
 host=
 go=
+fresh=
 n=0
 for word; do
   n=$((n + 1))
   if [ "$#" -ge 14 ] && [ "$n" -eq 13 ] && [ "$word" = aw ]; then program=aw; fi
   if [ "$#" -ge 15 ] && [ "$n" -eq 14 ]; then host=$word; fi
 done
-[ "$program" != aw ] || go=$(dirname -- "$0")/github-go
+if [ "$program" = aw ]; then
+  go=$(dirname -- "$0")/github-go
+  fresh=$(find "$go" -maxdepth 0 -type f -mmin -15 2>/dev/null)
+fi
 if ! command -v claude >/dev/null 2>&1; then
   printf '%s\n' "$1"
   exit 0
@@ -109,13 +115,14 @@ if [ -z "$5" ] || ! command -v gh >/dev/null 2>&1 || gh auth status --hostname g
   :
 elif [ -z "$6" ]; then
   printf '%s\n' "$5"
-elif [ -n "$go" ] && [ -z "$(find "$go" -maxdepth 0 -type f -mmin -15 2>/dev/null)" ]; then
+elif [ -n "$go" ] && { [ -z "$fresh" ] || [ ! -f "$go" ]; }; then
   printf '%s %s\n' "Not signed in to GitHub, and no sign-in starts here but in the 15 minutes after $program code opens" \
     "this window, which counts it against the ten GitHub keeps. From your machine: $program login $8 --only github$host"
 else
   printf '%s %s\n' "Signing in to GitHub next, so that git push and gh work here; Ctrl-C skips this." \
     "Your browser opens github.com/login/device; enter the code below there."
   trap ':' INT
+  [ -z "$go" ] || touch -c -- "$go"
   if gh_login "$6" "$7" </dev/null 2>&1 | while IFS= read -r line; do
       case "$line" in
         *"one-time code: "*)
@@ -126,11 +133,11 @@ else
       esac
     done && gh auth setup-git -h github.com; then
     printf '%s\n' "$5"
-    [ -z "$go" ] || rm -f -- "$go"
     refresh=1
   else
     printf '%s\n' "Not signed in to GitHub. From your machine: $program login $8 --only github$host"
   fi
+  [ -z "$go" ] || rm -f -- "$go"
 fi
 trap - INT
 if [ -n "$refresh" ] && [ -n "$9" ]; then

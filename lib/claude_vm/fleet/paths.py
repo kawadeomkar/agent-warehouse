@@ -56,7 +56,7 @@ RELEASES, CHECKOUTS, CURRENT = "releases", "checkouts", "current"
 # machine the product configured (claude_code_login_dir, github_projects_state_dir): those names are reserved, and
 # this module never reads, writes or names one as its own. Code that writes a new file into that folder on a machine
 # adds its name here.
-RESERVED_ON_A_MACHINE = ("claude-login.*", "gh-login*", "gh-device-login")
+RESERVED_ON_A_MACHINE = ("claude-login.*", "gh-login*", "gh-device-login", "gh-device-flow")
 # That folder on a machine, as the code that runs there names it: in lib/claude_vm/guest/ alone, and always followed by
 # one of the reserved names (tests/unit/test_aw_fleet_paths.py).
 ON_A_MACHINE = "~/.config/agent-warehouse"

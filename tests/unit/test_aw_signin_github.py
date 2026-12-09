@@ -269,7 +269,11 @@ def test_the_command_is_x26_s_wrapper_word_for_word_under_today_s_wait(job, reac
     assert signins.WRAPPER == ("bash", "-c", X26)
     assert signins.wrapped("aw-claude-signin", ["claude"]) == ["bash", "-c", X26, "aw-claude-signin", "claude"]
     _attend(job, made)
-    words = ["timeout", "930", "bash", "-c", X26, "aw-signin", *DEVICE_FLOW]
+    # GitHub's own: X26's, its mark of a flow under way ($1) removed before its kill, the run killed too (card K14b).
+    unmarking = X26.replace('exec "$@"', 'm=$1; shift; exec "$@"')
+    unmarking = unmarking.replace("cat; kill", 'cat; rm -f -- "$HOME/$m"; kill')
+    assert signin.UNMARKING == ("bash", "-c", unmarking)
+    words = ["timeout", "930", "bash", "-c", unmarking, "aw-signin", signin.FLOW_MARK, *DEVICE_FLOW]
     assert _flow_calls(made) == [shlex.join(words)]
 
 

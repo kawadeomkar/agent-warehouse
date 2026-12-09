@@ -175,12 +175,72 @@ def test_a_fresh_go_on_another_machine_is_a_sign_in_under_way_so_two_windows_nev
     path.write_text("0" * 16 + "\n")
     found = asyncio.run(signin.count(job, machines, env=dict(os.environ), own=("echo",), go=go))
     assert (found.number, found.pending, found.logins) == (11, ("delta",), 9)
-    assert "(not delta, where a window's GitHub sign-in may be under way; each counted as a login)" in signin.counted(
-        found
-    )
+    assert "(not delta, where a GitHub sign-in may be under way; each counted as a login)" in signin.counted(found)
     past = time.time() - (signin.GO_MINUTES + 1) * 60
     os.utime(path, (past, past))
     assert asyncio.run(signin.count(job, machines, env=dict(os.environ), own=("echo",), go=go)).number == 10
+
+
+def test_aw_login_s_flow_under_way_on_delta_is_counted_by_echo_s_window_so_no_eleventh_is_made_unasked(job, reach):
+    """Review 410's finding 1: while delta's aw login waits for its code, its mark (FLOW_MARK, written before its own
+    count) makes echo's count, aw code's, read delta as a sign-in under way, so echo's window is held at the eleventh;
+    the mark is gone once delta's flow ends, and the fleet then holds the login it made."""
+    delta = reach("delta", **{"fake-approve-after": "4"})
+    others = {**_fleet(reach, 9), "echo": target(reach("echo"))}
+    machines = {**others, "delta": target(delta)}
+    go, mark, shown = signin.go_file({}), delta.home / signin.FLOW_MARK, []
+
+    async def both() -> tuple[signin.Count, signin.Signin | None]:
+        attended = signin.attend(_ctx(job, delta), fleet=others, run=_Run(job), show=shown.append)
+        attending = asyncio.ensure_future(attended)
+        for _ in range(200):
+            if shown or attending.done():
+                break
+            await asyncio.sleep(0.05)
+        assert shown and mark.is_file(), shown
+        during = await signin.count(job, machines, env=dict(os.environ), own=("echo",), go=go)
+        return during, await attending
+
+    during, signed = asyncio.run(both())
+    assert (during.number, during.pending, during.logins) == (11, ("delta",), 9)
+    assert signed is not None and signed.state == "signed_in" and not mark.exists()
+    after = asyncio.run(signin.count(job, machines, env=dict(os.environ), own=("echo",), go=go))
+    assert (after.number, after.pending, after.logins) == (11, (), 10)
+
+
+def test_two_runs_counting_at_once_each_count_the_other_s_mark_so_both_are_held_at_the_tenth(job, reach):
+    """Review 410's finding 1: each run marks its machine before it counts (aw code's go, aw login's FLOW_MARK), so of
+    two that count at once at least one counts the other; here both do, and both are held, each saying so. A mark of
+    aw login's is read for WAIT's seconds by the machine's own clock, past the go's fifteen minutes, then no more."""
+    delta, echo = reach("delta"), reach("echo")
+    machines = {**_fleet(reach, 9), "delta": target(delta), "echo": target(echo)}
+    go = signin.go_file({})
+    (delta.home / go).parent.mkdir(parents=True)
+    (delta.home / go).write_text("0" * 16 + "\n")
+    (echo.home / signin.FLOW_MARK).parent.mkdir(parents=True)
+    (echo.home / signin.FLOW_MARK).write_text("0" * 16 + "\n")
+    for own, other in (("delta", "echo"), ("echo", "delta")):
+        found = asyncio.run(signin.count(job, machines, env=dict(os.environ), own=(own,), go=go))
+        assert (found.number, found.pending) == (11, (other,)), own
+    for age, number in ((signin.WAIT - 20, 11), (signin.WAIT + 5, 10)):
+        past = time.time() - age
+        os.utime(echo.home / signin.FLOW_MARK, (past, past))
+        assert asyncio.run(signin.count(job, machines, env=dict(os.environ), own=("delta",), go=go)).number == number
+
+
+def test_a_sign_in_under_way_is_said_as_one_github_may_end_and_never_will(job, reach):
+    """Review 410's finding 6: a login under way is not yet made, so with nine read the eleventh "may" end one, and
+    the report not started names it beside the logins read."""
+    found = signin.Count(9, 10, pending=("delta",))
+    assert found.number == 11 and not signin.certain(found)
+    said = signin.counted(found)
+    assert "(not delta, where a GitHub sign-in may be under way; each counted as a login)" in said
+    assert "So GitHub may end the oldest of the others" in said and "GitHub will end" not in said
+    assert signin.not_started(github.wanted(_ctx(job, reach())), found, "you answered no") == (
+        "alpha: GitHub CLI sign-in 11 was not started, since you answered no: GitHub may end one of the 9 device-flow"
+        " logins this run counted on the fleet's other machines, or the login of a sign-in under way on delta."
+        f" {DOCUMENTED}"
+    )
 
 
 def test_what_github_may_end_is_said_only_where_the_logins_read_do_not_pass_ten(job, reach):
@@ -235,7 +295,7 @@ def test_only_github_s_401_reads_as_no_login_and_every_other_check_that_failed_i
     monkeypatch.setattr(signin.states, "document", said)
     elsewhere = "nuc is another host of the fleet."
     machines = {**fleet, "waiting": "no address yet.", "stopped": None, "far": elsewhere, "farther": elsewhere}
-    found = asyncio.run(signin.count(job, machines, env={}))
+    found = asyncio.run(signin.count(job, machines, env=dict(os.environ)))
     assert found == signin.Count(
         logins=1,
         read=2,
@@ -307,6 +367,8 @@ def test_with_no_terminal_the_eleventh_is_never_started_and_next_steps_names_the
     ctx = _ctx(job, made, _settings(github_login_auto_start=True))
     assert asyncio.run(signin.attend(ctx, fleet=fleet, run=_Run(job), show=shown.append)) is None
     assert shown == [] and _logins(made) == []
+    # Its mark of a flow under way, written before its count, is gone with no flow started (card K14b).
+    assert not (made.home / signin.FLOW_MARK).exists() and (made.home / signin.FLOW_MARK).parent.is_dir()
     assert _reports(heard) == [NO_TERMINAL]
     assert _next(heard) == [("github", TWO_WAYS)]
     assert [event.text for event in heard if event.kind == "step"] == [f"{ASKED}: not asked, with no terminal: no"]
