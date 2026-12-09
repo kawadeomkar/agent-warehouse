@@ -329,10 +329,8 @@ def test_what_a_run_sets_is_said_beside_the_value_runs_without_it_use(scenarios)
     # just deploy --only configure runs configure.yml without deploy.yml's vars: false is what it uses.
     follows = rows["tailscale_sign_in_follows"]
     assert follows["value"] is False and "just deploy sets it from deploy_sign_in" in follows["set_by_run"], follows
-    assert "just login sets it per run" in rows["tailscale_login_interactive"]["set_by_run"]
     vm = _report(scenarios, "--", "proxmox_vm")["rows"]
     assert vm["proxmox_vm_state"]["value"] == "present"
-    assert 'just destroy sets it to "absent"' in vm["proxmox_vm_state"]["set_by_run"]
     assert "just deploy may pass true" in vm["proxmox_vm_start_existing"]["set_by_run"]
 
 

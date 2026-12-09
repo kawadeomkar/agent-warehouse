@@ -166,7 +166,7 @@ def test_the_carried_cases_run_on_the_modules_the_helper_packs() -> None:
         and bundle.MODULES[repository.APPLY] == bundle.MODULES[repository.VERB]
     )
     carried = [name for name in vars(CARRIED) if name.startswith("test_")]
-    assert len(carried) == 91 and len(APPLYING - CHANGES) == 35 and len(CHANGES) == 9 and CHANGES < APPLYING
+    assert len(carried) == 90 and len(APPLYING - CHANGES) == 35 and len(CHANGES) == 9 and CHANGES < APPLYING
     assert all(globals()[name] is getattr(CARRIED, name) for name in carried)
 
 

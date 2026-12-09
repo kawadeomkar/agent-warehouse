@@ -674,7 +674,8 @@ def test_removing_an_alias_removes_its_block_whatever_it_records(tmp_path: Path)
 # ---------------------------------------------------------------- guards ---
 # These keep `just test` out of the developer's ~/.ssh.
 
-SCENARIO_DIRS = sorted(p for p in (REPO / "molecule").iterdir() if p.is_dir())
+# A scenario is a folder with its molecule.yml: a checkout keeps the empty folder of one git deleted.
+SCENARIO_DIRS = sorted(p.parent for p in (REPO / "molecule").glob("*/molecule.yml"))
 EPHEMERAL = "MOLECULE_EPHEMERAL_DIRECTORY"
 
 
