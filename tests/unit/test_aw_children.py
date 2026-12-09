@@ -1008,12 +1008,26 @@ def test_a_stop_sent_to_a_child_s_group_is_read_at_every_look_till_it_goes_on(ma
     assert not report["problems"], said
 
 
-@pytest.mark.parametrize("way", ["cancel", "timeout", "refused"])
-def test_a_cancel_while_asyncio_makes_a_child_comes_once_start_has_entered_it(made, monkeypatch, way) -> None:
+CANCELS = {
+    "timeout-block-ends-at-start": ("block", "timeout", TimeoutError, 1, 0, (), True),
+    "cancel-in-a-block": ("block", "cancel", asyncio.CancelledError, 1, 1, ("why-K14d",), True),
+    "wait-for-start-times-out": ("wait_for", "timeout", TimeoutError, 1, 0, (), True),
+    "wait-for-start-cancelled": ("wait_for", "cancel", asyncio.CancelledError, 1, 1, ("why-K14d",), True),
+    "a-timeout-and-a-cancel": ("block", "twice", asyncio.CancelledError, 2, 1, None, True),
+    "a-cancel-while-the-group-ends": ("block", "again", asyncio.CancelledError, 2, 2, ("again",), True),
+    "refused": ("block", "refused", asyncio.CancelledError, 1, 1, ("why-K14d",), False),
+}
+
+
+@pytest.mark.parametrize("case", CANCELS)
+def test_a_cancel_while_asyncio_makes_a_child_ends_its_group_and_comes_out_of_start(made, monkeypatch, case) -> None:
     """A cancel while asyncio makes the child, which asyncio takes by killing the child alone and leaving its group,
-    waits for the child (K14d): start enters it and hands it back, and the cancel comes at the caller's next wait, one
-    cancel as before, so a timeout's is still a TimeoutError; where no child was made, it comes out of start."""
-    child, gate, handed = types.SimpleNamespace(pid=4242, returncode=None), {}, []
+    waits for the child (K14d): start ends its group as the SSH runner does and raises the last cancel, its count and
+    message as asyncio's, so a bound whose block ends at start still comes out a TimeoutError (review 417's M1)."""
+    from claude_vm.ssh import runner
+
+    shape, way, raised, seen_count, end_count, message, ended = CANCELS[case]
+    child, gate, handed, ends, seen = types.SimpleNamespace(pid=4242, returncode=None), {}, [], [], {}
 
     async def making(*argv, **given):
         gate["reached"].set()
@@ -1022,38 +1036,67 @@ def test_a_cancel_while_asyncio_makes_a_child_comes_once_start_has_entered_it(ma
             raise FileNotFoundError(errno.ENOENT, "no such program")
         return child
 
+    async def reaping(process, caught=None) -> None:
+        gate["ending"].set()
+        await gate["ended"].wait()
+        ends.append(("reaped", process.pid))
+
+    async def started():
+        null = asyncio.subprocess.DEVNULL
+        try:
+            return await children.start(made, ["true"], children.GROUP, {}, null, null, null, children.PROGRAM)
+        except asyncio.CancelledError as error:
+            seen.update(count=asyncio.current_task().cancelling(), message=error.args)
+            raise
+
     async def call() -> None:
+        if shape == "wait_for":
+            handed.append(await asyncio.wait_for(started(), 0.01 if way == "timeout" else None))
+            return
         async with asyncio.timeout(None) as bound:
             gate["bound"] = bound
-            null = asyncio.subprocess.DEVNULL
-            handed.append(await children.start(made, ["true"], children.GROUP, {}, null, null, null, children.PROGRAM))
+            handed.append(await started())
+
+    async def until(task: asyncio.Task, count: int) -> None:
+        while task.cancelling() < count:
             await asyncio.sleep(0)
-            handed.append("past its next wait")
 
     async def cancelled() -> asyncio.Task:
-        gate.update(reached=asyncio.Event(), released=asyncio.Event())
+        gate.update({name: asyncio.Event() for name in ("reached", "released", "ending", "ended")})
         task = asyncio.ensure_future(call())
-        await gate["reached"].wait()
-        if way == "timeout":
-            gate["bound"].reschedule(asyncio.get_running_loop().time())
-        else:
-            task.cancel()
-        while not task.cancelling():
-            await asyncio.sleep(0)
-        gate["released"].set()
-        await asyncio.wait([task])
+        async with asyncio.timeout(10):
+            await driven(task)
         return task
 
+    async def driven(task: asyncio.Task) -> None:
+        await gate["reached"].wait()
+        if way in ("timeout", "twice") and shape == "block":
+            gate["bound"].reschedule(asyncio.get_running_loop().time())
+            await until(task, 1)
+        if way != "timeout":
+            task.cancel("why-K14d")
+        await until(task, 2 if way == "twice" else 1)
+        if way == "again":
+            gate["released"].set()
+            await gate["ending"].wait()
+            task.cancel("again")
+            await until(task, 2)
+        gate["released"].set()
+        gate["ended"].set()
+        await asyncio.wait([task])
+
     monkeypatch.setattr(asyncio, "create_subprocess_exec", making)
+    monkeypatch.setattr(runner, "_kill", lambda process, signum=signal.SIGKILL: ends.append(("killed", process.pid)))
+    monkeypatch.setattr(runner, "_reaped", reaping)
     task = asyncio.run(cancelled())
-    entered = [each.process for each in children.live(made)]
-    child.returncode = 0
-    assert children.live(made) == []
-    if way == "timeout":
-        assert type(task.exception()) is TimeoutError and task.cancelling() == 0
+    assert children.live(made) == [] and handed == []
+    if raised is TimeoutError:
+        assert type(task.exception()) is TimeoutError
     else:
-        assert task.cancelled() and task.cancelling() == 1
-    assert (handed, entered) == (([], []) if way == "refused" else ([child], [child]))
+        assert task.cancelled()
+    assert (seen["count"], task.cancelling()) == (seen_count, end_count)
+    assert message is None or seen["message"] == message
+    assert ends == ([("killed", 4242), ("reaped", 4242)] if ended else [])
 
 
 # How long the loop may go without a beat while a child is stopped, and when the watchdog ends the child, which frees

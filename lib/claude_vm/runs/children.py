@@ -445,8 +445,10 @@ async def start(
             start_new_session=own != GROUP,
         )
     )
-    cancel = await _made(creating)
-    if cancel is not None and (creating.cancelled() or creating.exception() is not None):
+    cancel = await _waited(creating)
+    if cancel is not None:
+        if not creating.cancelled() and creating.exception() is None:
+            cancel = await _ended(creating.result()) or cancel
         raise cancel
     process = creating.result()
     if kind != MASTER:
@@ -454,26 +456,31 @@ async def start(
         _CHILDREN.setdefault(job_id, []).append(Child(kind, process, _program(words)))
     else:
         _OPENING.append(process)
-    if cancel is not None:
-        task = asyncio.current_task()
-        assert task is not None
-        task.uncancel()
-        task.cancel(cancel.args[0] if cancel.args else None)
     return process
 
 
-async def _made(creating: Future[Process]) -> CancelledError | None:
-    """creating waited for to its end, through any cancel of the caller's, which asyncio would take while it connects
-    the child's pipes by killing the child alone, its group left (§16.8): the last cancel caught, or None."""
+async def _waited[T](future: Future[T]) -> CancelledError | None:
+    """future waited for to its end through any cancel of the caller's (§16.8): the last cancel caught, or None."""
     import asyncio
 
     cancel = None
-    while not creating.done():
+    while not future.done():
         try:
-            await asyncio.wait([creating])
+            await asyncio.wait([future])
         except asyncio.CancelledError as error:
             cancel = error
     return cancel
+
+
+async def _ended(process: Process) -> CancelledError | None:
+    """process's group ended as the SSH runner ends a cancelled call's, its second signal included, and waited for
+    through any cancel (§16.6, §16.8): the last cancel caught, or None."""
+    import asyncio
+
+    from claude_vm.ssh import runner
+
+    runner._kill(process)
+    return await _waited(asyncio.ensure_future(runner._reaped(process)))
 
 
 def outlive(job: jobs.Job, argv: Sequence[str], env: Mapping[str, str]) -> subprocess.Popen[bytes]:

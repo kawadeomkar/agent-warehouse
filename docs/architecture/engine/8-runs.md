@@ -295,9 +295,10 @@ program's name, and `live(job, kind)` gives those still running, in the order th
 nowhere, since no run ever ends one. A cancel that comes while asyncio makes the child is put off: asyncio takes it
 while it connects the child's pipes by killing the child alone and reaping it, which leaves what the child forked
 meanwhile (`ssh`'s `ProxyCommand`) in a group with no leader, for good. So `start` waits for the child through it
-(`_made`), enters it, and asks for the cancel again, one cancel as before (a timeout's is still a `TimeoutError`): it
-comes at the caller's next wait, where the caller's own end of the child runs
-(`test_aw_children.py::test_a_cancel_while_asyncio_makes_a_child_comes_once_start_has_entered_it`).
+(`_waited`), ends its group as the SSH runner ends a cancelled call's, its second signal included
+([§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)), enters nothing, and raises the last cancel, as asyncio did: the
+same exception, count and message, so a bound whose block ends at `start` still comes out a `TimeoutError`
+(`test_aw_children.py::test_a_cancel_while_asyncio_makes_a_child_ends_its_group_and_comes_out_of_start`).
 **A run's end ends `ssh`, `ansible` and `program` children, and nothing else.**
 
 **A child meant to outlive its run**, the editor or a page's opener, is `outlive(job, argv, env)`'s, the kind
