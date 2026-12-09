@@ -149,7 +149,9 @@ its reading ends `SAID_GRACE` (1 s) after the child, and `said` is what was kept
 with no end), `Silent`, `TimedOut` or `Unreachable(said, lines)` (status 255; `Lost`, below), each line and `said` made
 plain (`text.plain_text`). The default limits are today's, `status/reach.py`'s, held equal by the test: a line of 16
 MiB, 45 s, 20 s to say anything, 64 KiB of standard error, and four of the longest lines in all. A call cancelled by its
-run ends its child's group too.
+run ends its child's group too, where the cancel comes while asyncio still connects the `ssh`'s pipes as anywhere
+else: `children.start` puts it off to the runner's first wait
+([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)).
 
 - **A group is signalled again at its `ssh`'s end.** On macOS a child forked while its group's signal goes out may miss
   it (Linux's `fork` checks for such a signal on its way to the parent and starts over), so a call cancelled while `ssh`
@@ -180,7 +182,10 @@ run ends its child's group too.
   (`_kill`): Python 3.13 sets the return code a turn of the loop after the reap, later on macOS, so the group is
   signalled only while the return code is unset and `os.waitid`'s look does not find the `ssh` reaped. On Linux, where
   the loop reaps, that is exact; on macOS before 3.14.7 the watcher's thread may reap between the look and the signal,
-  in microseconds.
+  in microseconds. A process left for good with its group's leader gone, as CI's macOS runner showed under 3.13, is
+  none of these: it was a cancel asyncio took while it connected the `ssh`'s pipes, killing the `ssh` alone before the
+  runner held it, which `children.start` now puts off to the runner's own end
+  ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)).
 - **255 is `ssh`'s or the command's own, and cannot tell which.** `ssh` exits 255 where it could not reach the machine
   or lost it, and also where the command on the machine exited 255 or was ended by a signal, which `ssh` has no status
   to pass on for. `Unreachable` keeps the lines the command printed, and no more: a command that ran and printed nothing
