@@ -10,10 +10,11 @@ run that stopped before it was provisioned, resumed from where that run left it.
    common_user_passwordless_sudo is false with no vm_password, which no configure could become root on
    (guest/system.py's unserved). A node is read once a run (Rooms), and only for a VM the run sends cores or memory
    (sends_size, the parts kept_size leaves): the new VMs' up front, a lost run's clone's before it is taken up, any
-   other's once its configuration says it is configured. Every size a settings call would send - the run's size or
-   the settings', a part kept never - more than the node's CPU threads or memory is refused (too_large) before
-   anything is written on that VM: a new one before its clone, a lost run's clone before it is taken up, any other
-   before step 5. The disk is not compared. A node whose status cannot be read is said, refusing none.
+   other's once its configuration is read and says the run configures it (need_configuration). Every size a
+   settings call would send - the run's size or the settings', a part kept never - more than the node's CPU threads
+   or memory is refused (too_large) before anything is written on that VM: a new one before its clone, a lost run's
+   clone before it is taken up, any other before step 5. The disk is not compared. A node whose status cannot be read
+   is said, refusing none.
 2. The source is engine/template.py's comparison: this engine's base template as its settings would build it, or one
    of the person's own that proxmox_template_custom names (only read and cloned). Any other is never cloned: the
    sentence says why, and the `deploy --only template` line that builds it, or says why it cannot. Nor is one with no
