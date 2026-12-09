@@ -183,7 +183,6 @@ SETTINGS = {
         "auth_method": "auto",
         "key_wanted": False,
         "key_refused_locally": False,
-        "joined_tag": "agent-warehouse-tailscale",
         "admin_page": "ADMIN",
         "configure_command": "CONFIGURE",
         "login_command": "LOGIN-TAILSCALE",

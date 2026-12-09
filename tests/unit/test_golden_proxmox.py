@@ -335,7 +335,7 @@ def test_a_template_with_all_a_clone_needs_passes():
         ({"agent": "0"}, "guest agent is off"),
         ({"cpu": "kvm64"}, "no AVX2"),
         ({"cpu": "x86-64-v2-AES"}, "no AVX2"),
-        ({"ciuser": "dev"}, "cloud-init user"),
+        ({"ciuser": "dev"}, "cloud-init user, which a VM's own settings call writes, never its template"),
         ({"tags": "agent-warehouse-unfinished;mine"}, "this project's tags"),
         ({"tags": "agent-warehouse"}, "this project's tags"),
     ],

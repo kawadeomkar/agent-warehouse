@@ -367,7 +367,6 @@ def _vm(
             "auth_method": value["tailscale_auth_method"],
             "key_wanted": key_wanted,
             "key_refused_locally": key_wanted and client and not tags,
-            "joined_tag": f"{value['vm_label']}-tailscale",
             "admin_page": "your control server" if value["tailscale_login_server"] else TAILSCALE_ADMIN,
             "configure_command": lines["tailscale_configure"],
             "login_command": lines["tailscale_login"],

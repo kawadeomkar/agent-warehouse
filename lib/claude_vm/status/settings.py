@@ -160,7 +160,6 @@ VM = {
         "auth_method": "{{ tailscale_auth_method }}",
         "key_wanted": "{{ tailscale_key_wanted | bool }}",
         "key_refused_locally": "{{ tailscale_key_refused_locally | bool }}",
-        "joined_tag": "{{ tailscale_joined_tag }}",
         "admin_page": "{{ tailscale_admin_page }}",
         "configure_command": "{{ tailscale_configure_command }}",
         "login_command": "{{ tailscale_login_command }}",

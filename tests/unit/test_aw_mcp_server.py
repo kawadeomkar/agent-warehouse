@@ -300,6 +300,9 @@ def test_the_tools_are_the_reads_with_the_table_s_schemas(world) -> None:
     assert status["properties"]["names"]["items"]["pattern"] == f"^(?:{PATTERNS['vm_name'].text})$"
     assert "json" not in status["properties"]
     assert tools["status"].description.startswith("What every VM this project created is doing")
+    install = "In a checkout, install the locked Python packages and git's pre-commit hook, into your virtualenv or"
+    assert tools["install"].description.startswith(install), tools["install"].description
+    assert "; in the installed program, bring it to a signed release. " in tools["install"].description
     assert set(tools["log"].input_schema["properties"]) == {"job", "log_name", "lines", "start"}
     # Listing the tools ran nothing: no just --dump, no aw.
     assert _runs(world) == []
