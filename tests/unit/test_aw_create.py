@@ -1914,11 +1914,11 @@ def test_a_provisioned_vm_s_size_is_held_to_its_node_only_where_a_repair_sends_i
     _ok(ran, EXITS["failed"])
     assert f"echo: pve has 16 CPU threads and {HAS} 32 cores and 4.0 GiB could never start" in _said(ran), _said(ran)
     assert "delta: pve has" not in _said(ran)
-    ran = made.deploy("delta", "echo", "--cores", "64", "--set", "proxmox_vm_force_update=true")
+    # Alone, so that no new VM's read stands in for the repair's own.
+    ran = made.deploy("delta", "--cores", "64", "--set", "proxmox_vm_force_update=true")
     _ok(ran, EXITS["failed"])
     repaired = f"delta: pve has 16 CPU threads and {HAS} 64 cores and 4.0 GiB could never start there, and it was not"
     assert repaired in _said(ran) and "given that size, and is left as it was" in _said(ran), _said(ran)
-    assert "echo: pve has" in _said(ran)
     assert made.writes(sent) == [] and made.config(FIRST)["cores"] == cores
 
 
