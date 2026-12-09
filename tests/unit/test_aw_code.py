@@ -51,7 +51,10 @@ from claude_vm.editors import common, registry
 from claude_vm.editors.vscode import HELPERS as FAMILY_HELPERS
 from claude_vm.engine import aliases, carry, code, fleet, routes, signin_github
 from claude_vm.fleet import paths
+from claude_vm.guest.signin import github as signin_device
+from claude_vm.pve.answers import ProxmoxError
 from claude_vm.ssh import runner
+from claude_vm.vendors.transport import TransportError
 
 CODE_PY = REPO / "lib" / "claude_vm" / "engine" / "code.py"
 WINDOW = (200, 40)
@@ -77,7 +80,7 @@ def test_every_command_code_runs_is_one_of_its_named_reads_or_writes_and_a_new_o
     # writes, a directory and a file, each given its path as an argument. Here: the editor's version, VS Code's
     # extensions and the install.
     assert set(code.READS) == {"home", "folder", "resolved", "checkouts", "first-line", "notes"}
-    assert set(code.WRITES) == {"directory", "file"}
+    assert set(code.WRITES) == {"directory", "file", "remove"}
     assert code.READS["home"] == ("getent", "passwd")
     assert code.HERE == {
         "version": ("--version",),
@@ -291,18 +294,29 @@ def test_code_s_plan_says_the_github_sign_in_and_the_remote_control_unit_the_set
 
 # Nine of the fleet's other machines, each running with no Target, so counted as a login: a sign-in now is the tenth.
 NINE = {f"m{number}": "it runs with no address yet" for number in range(9)}
+HELD_PAST_TEN = "Not signed in to GitHub. A sign-in here would be GitHub CLI sign-in 11 of the ten"
 
 
-def _github_args(monkeypatch, pool: object, *, host_flag: str = "", **values: object) -> tuple[list[str], list[str]]:
-    """The Claude task's GitHub arguments ($5 to $7) of delta's VS Code window, planned by editor_here with the fleet's
-    pool for GitHub's count pool (an exception: raised), and the names of the hosts whose pool was asked for."""
+def _github(monkeypatch, pool: object, *, signed_in: bool = False, host_flag: str = "", **values: object):
+    """delta's VS Code window planned by editor_here with GitHub's count over pool (an exception: raised), delta's gh
+    signed in or not: the Opening, the Claude task's GitHub arguments ($5 to $7), the hosts whose pool was asked for,
+    the go paths the count was given, and the plan's report."""
     asked: list[str] = []
+    gone: list[str] = []
+    count = signin_device.count
 
     async def counted(provider: signin_github.GitHub) -> object:
         asked.append(provider.host.name)
         if isinstance(pool, Exception):
             raise pool
         return pool
+
+    async def counting(job, fleet, *, env, own=(), go=""):
+        gone.append(go)
+        return await count(job, fleet, env=env, own=own, go=go)
+
+    async def own(job, target, env) -> bool:
+        return signed_in
 
     async def probe(settled: object, where: str) -> dict[str, object]:
         return {"which": ["/usr/bin/code"], "settings_file": "", "settings_exists": False, "settings_text": ""}
@@ -311,39 +325,82 @@ def _github_args(monkeypatch, pool: object, *, host_flag: str = "", **values: ob
         return 0, "ms-vscode-remote.remote-ssh\n", ""
 
     monkeypatch.setattr(signin_github.GitHub, "counted", counted)
+    monkeypatch.setattr(signin_device, "count", counting)
+    monkeypatch.setattr(signin_device, "signed_in", own)
     opening = _opening(code.Asked("delta"), {"folder": ["dir"]}, key="vscode", **values)
     opening.host.host_flag = host_flag
+    opening.reached = SimpleNamespace()  # type: ignore[assignment]
     opening.probe, opening.here = probe, here  # type: ignore[method-assign]
     plan = asyncio.run(opening.editor_here(TARGET, _folder(opening), "203.0.113.10", None))  # type: ignore[arg-type]
     written = [write for write in plan["vm_writes"] if write["kind"] == "file"]
     tasks = json.loads(written[0]["content"])["tasks"]["tasks"] if written else []
     claude = [task["args"][6:9] for task in tasks if task["label"] == "Claude"]
-    return (claude[0] if claude else []), asked
+    return SimpleNamespace(
+        opening=opening, args=claude[0] if claude else [], asked=asked, go=gone, report=" ".join(plan["report"])
+    )
 
 
 def test_the_claude_terminal_starts_github_s_device_flow_only_under_github_s_ten_as_aw_login_counts_it(
     monkeypatch,
 ) -> None:
     """Card K14b: the terminal's device flow had no count, and an eleventh makes GitHub revoke the account's oldest
-    token, which may be the person's own computer's. The count is aw login's, the VM opened left out of it; at ten
-    counted, or with no count, the protocol goes empty and the terminal says aw login's line in place of the flow."""
-    args, asked = _github_args(monkeypatch, {**NINE, "delta": "itself"})
-    assert args[0].startswith(SIGNED_IN) and args[1:] == ["https", ""] and asked == ["pve"]
-    args, _ = _github_args(monkeypatch, {**NINE, "m9": "no address"}, host_flag="nuc", github_login_scopes=["workflow"])
-    assert args[0].startswith("Not signed in to GitHub. A sign-in here would be GitHub CLI sign-in 11 of the ten")
-    assert "From your machine, aw login delta --only github --host nuc counts them again" in args[0]
-    assert args[1:] == ["", ""]
-    args, _ = _github_args(monkeypatch, routes.Unusable("The hop's login failed."))
-    assert args[0] == (
+    token, which may be the person's own computer's. The count is aw login's, the VM opened left out of it, each
+    other machine's go looked for; under ten a go is written; at ten counted, or with no count, the protocol goes
+    empty, the terminal says aw login's line in place of the flow, the report says it too, and the go is removed."""
+    ran = _github(monkeypatch, {**NINE, "delta": "itself"})
+    assert ran.args[0].startswith(SIGNED_IN) and ran.args[1:] == ["https", ""] and ran.asked == ["pve"]
+    assert ran.go == ["./projects/.agent-warehouse/helpers/github-go"] and ran.opening.github_go is True
+    assert "signing in to Claude and to GitHub first" in ran.report
+    ran = _github(monkeypatch, {**NINE, "m9": "no address"}, host_flag="nuc", github_login_scopes=["workflow"])
+    assert ran.args[0].startswith(HELD_PAST_TEN) and ran.args[1:] == ["", ""] and ran.opening.github_go is False
+    assert "From your machine, aw login delta --only github --host nuc counts them again" in ran.args[0]
+    assert "signing in to Claude first" in ran.report and ran.args[0] in ran.report
+    ran = _github(monkeypatch, routes.Unusable("The hop's login failed."))
+    assert ran.args[0] == (
         "Not signed in to GitHub. The fleet's GitHub CLI sign-ins could not be counted against the ten GitHub keeps"
         " (The hop's login failed), so none is started here. From your machine, aw login delta --only github counts"
         " them and asks first."
     )
-    assert args[1:] == ["", ""]
-    # No count where the terminal is given no device flow: GitHub off, the token's method, no Claude terminal.
+    assert ran.args[1:] == ["", ""] and ran.opening.github_go is False
+    # Every failure the count can end in holds the step (review 404, finding 5), each by its own sentence or words.
+    for error in (
+        fleet.Refused("The pool could not be read."),
+        ProxmoxError("Proxmox refused the pool's read"),
+        TransportError("the host did not answer"),
+        OSError("no such file"),
+        runner.Refused("not a target the runner takes"),
+    ):
+        ran = _github(monkeypatch, error)
+        assert ran.args[0].startswith("Not signed in to GitHub. The fleet's GitHub CLI sign-ins could not be counted")
+        assert str(error).rstrip(".") in ran.args[0], error
+    # No count where the terminal is given no device flow: GitHub off, the token's method, no Claude terminal; and none
+    # where the VM's own gh is signed in, which costs one read of it.
     for off in ({"github_auth": False}, {"github_auth_method": "token"}, {"editor_claude_terminal": False}):
-        args, asked = _github_args(monkeypatch, routes.Unusable("not asked"), **off)
-        assert asked == [] and "Not signed in" not in json.dumps(args), off
+        ran = _github(monkeypatch, routes.Unusable("not asked"), **off)
+        assert ran.asked == [] and "Not signed in" not in json.dumps(ran.args) and ran.opening.github_go is None, off
+    ran = _github(monkeypatch, routes.Unusable("not asked"), signed_in=True)
+    assert ran.asked == [] and ran.args[1] == "https" and ran.opening.github_go is None
+
+
+def test_the_go_is_written_where_the_count_passed_and_removed_where_it_held_the_step() -> None:
+    """Card K14b, review 404's finding 1: the go, in the helpers of code's own directory, holds the window's sign-in
+    to the opening that counted it; written with the run's ID so that its time is this run's, 0600; removed where the
+    count held the step; left alone where nothing was decided. The count finds it on another machine where the VM's
+    own write puts it."""
+    opening = _opening(code.Asked("delta"), {"folder": ["dir"]}, key="vscode")
+    sent: list[tuple[str, list[str], bytes | None]] = []
+
+    async def write(name: str, words, stdin: bytes | None = None) -> None:
+        sent.append((name, list(words), stdin))
+
+    opening.write = write  # type: ignore[method-assign]
+    settled = _folder(opening)
+    go = f"{settled['files_dir']}/helpers/github-go"
+    for decided in (True, False, None):
+        opening.github_go = decided
+        asyncio.run(opening.go_written(settled))
+    assert sent == [("file", [go, "0600"], b"0000000000000000\n"), ("remove", [go], None)]
+    assert go == signin_device.go_file(opening.settings, "/home/dev")
 
 
 def test_the_folder_settled_and_code_s_directory_looked_for_in_a_checkout() -> None:
@@ -654,8 +711,11 @@ def test_vs_code_s_window_installs_its_extension_once_and_reads_the_settings_nev
     # GitHub's count made in the run, as aw login makes it, on a fleet of delta alone: the device flow given on.
     claude = json.loads(Path(opened[3]).read_text())["tasks"]["tasks"][-1]
     assert claude["args"][6].startswith("Signed in to GitHub.") and claude["args"][7] == "https", claude["args"]
+    go = ours / common.HELPERS / "github-go"
+    assert stat.S_IMODE(go.stat().st_mode) == 0o600 and claude["args"][-2:] == ["", ""]
     # VS Code's own helpers, which its workspace's tasks run; the shared one is the task file's of an editor that lists.
-    assert sorted(path.name for path in (ours / common.HELPERS).iterdir()) == sorted(FAMILY_HELPERS)
+    # And GitHub's go beside them, where the count passed (card K14b).
+    assert sorted(path.name for path in (ours / common.HELPERS).iterdir()) == sorted([*FAMILY_HELPERS, "github-go"])
     assert settings.stat().st_mtime_ns == stamp and settings.read_text() == '{"task.allowAutomaticTasks": "on"}\n'
     holding = Editors(tmp_path / "holding", extension=True)
     _ok(_code(made, holding, "delta"))

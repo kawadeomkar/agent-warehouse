@@ -207,6 +207,7 @@ def _workspace(inputs: OpenInputs) -> dict[str, object]:
             inputs.remote_control_unit,
             inputs.timezone,
             *common.helper_program(inputs),
+            *([inputs.host_flag] if inputs.program else []),
             inputs.session_id,
         ],
         "options": {"cwd": target},
@@ -304,7 +305,7 @@ def _said(inputs: OpenInputs, auto: object, terminal: bool, again: str) -> tuple
                 + "."
             )
         notes_said += " editor_session_notes: false turns them off."
-    github = " and to GitHub" if _github_said(inputs) else ""
+    github = " and to GitHub" if _github_said(inputs) and not inputs.github_held else ""
     said = (
         f"VS Code is opening {inputs.target} on {vm} ({inputs.reach}).",
         "The first connection installs VS Code Server on the VM and takes a minute.",
@@ -312,6 +313,7 @@ def _said(inputs: OpenInputs, auto: object, terminal: bool, again: str) -> tuple
         + first_time
         if terminal
         else "",
+        inputs.github_held if terminal else "",
         (
             '"Tasks: Run Task", Shell opens a shell in the same folder beside it.'
             if auto == "off"
