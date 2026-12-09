@@ -1806,7 +1806,7 @@ Claude Code's own Agent SDK documents. The rules:
   likewise, `code_session_dir_ok`): a link there would take rsync's files, and the mirror's prune, wherever it points. Which folder here is a repository's is
   decided by git: the origin and top level of each checkout `githubRepoPaths` names for the VM's repositories, and of
   each copied session's first directory; two such folders that hold notes are both left, and so is a folder Claude
-  Code names two checkouts here by (`my.app` and `my-app`). One generated note, `carried-by-just-code.md`,
+  Code names two checkouts here by (`my.app` and `my-app`). One generated note, `carried-by-aw-code.md`,
   indexed by a line appended to `MEMORY.md` as it is copied, says where this machine's checkout and memory folder
   are on the VM.
 - **Instructions and settings beside them**, by the same writer and rule: `CLAUDE.md` and `rules/`

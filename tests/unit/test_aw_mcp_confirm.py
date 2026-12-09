@@ -195,7 +195,7 @@ def test_with_two_hosts_the_dialog_names_the_host_its_code_carries_it_and_the_ru
     """aw host --json --for alpha puts alpha on attic, where no host is given: the same names on another host are
     another question, with another code, and a run where no host was given is given the one its dialog named. A
     refusal's line for a terminal names the host given, or placed where none was (X66's fault 2)."""
-    placed = {"hosts": [{"name": "lab", "first": True, "current": True}, {"name": "attic", "first": False}]}
+    placed = {"hosts": [{"name": "lab", "current": True}, {"name": "attic"}]}
     (world.control / "host.json").write_text(json.dumps(placed | {"where": {"host": "attic"}}))
     said = "This deletes alpha and their disks on the Proxmox host {}. It cannot be undone."
     seen: list[str] = []
@@ -223,7 +223,7 @@ def test_a_host_that_changed_after_the_dialog_was_shown_is_said_and_nothing_is_d
     """Review 288, low 4: the refusal said the code was wrong, and its line named a host the dialog never showed. The
     handshake's protocol asks in the middle of the call, so the placement is read again only after the answer: a
     decline's line names the host the dialog showed."""
-    placed = {"hosts": [{"name": "lab", "first": True, "current": True}, {"name": "attic", "first": False}]}
+    placed = {"hosts": [{"name": "lab", "current": True}, {"name": "attic"}]}
 
     def put(host: str) -> None:
         (world.control / "host.json").write_text(json.dumps(placed | {"where": {"host": host}}))

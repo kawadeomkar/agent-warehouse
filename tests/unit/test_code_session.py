@@ -3689,12 +3689,12 @@ def test_the_sync_copies_the_vm_s_repositories_sessions_with_their_edits(handoff
 def test_the_repository_s_auto_memory_goes_to_the_vm_checkout_s_memory_folder_with_the_note(handoffs):
     world = handoffs["sync"]["world"]
     memory = world["vm"] / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(world["checkout"])) / "memory"
-    assert sorted(path.name for path in memory.iterdir()) == ["MEMORY.md", "carried-by-just-code.md", "feedback.md"]
+    assert sorted(path.name for path in memory.iterdir()) == ["MEMORY.md", "carried-by-aw-code.md", "feedback.md"]
     assert (memory / "feedback.md").read_text() == f"{MARKER}\n"
     index = (memory / "MEMORY.md").read_text().splitlines()
     assert index[0] == "- [Feedback](feedback.md) - how to work here"
-    assert index[1].startswith("- [Carried by just code]")
-    note = (memory / "carried-by-just-code.md").read_text()
+    assert index[1].startswith("- [Carried by aw code]")
+    note = (memory / "carried-by-aw-code.md").read_text()
     assert f"`{world['demo']}` is `{world['checkout']}` here." in note
     assert stat.S_IMODE((memory / "feedback.md").stat().st_mode) == 0o600
     assert stat.S_IMODE(memory.stat().st_mode) == 0o700

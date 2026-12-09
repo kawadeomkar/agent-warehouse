@@ -172,7 +172,7 @@ def test_an_alias_recorded_for_a_host_that_lists_no_such_vm_is_a_line_with_its_p
     done, report = _status(root, hosts)
     assert report is not None, done.stderr[-2000:]
     (stale,) = [it for it in report["attention"] if it["vm"] == "gone"]
-    assert stale["host"] == "nuc" and stale["command"] == "just deploy --only ssh-config --host nuc"
+    assert stale["host"] == "nuc" and stale["command"] == "aw deploy --only ssh-config --host nuc"
 
 
 def test_a_host_that_does_not_answer_costs_its_block_alone(tmp_path, two) -> None:
@@ -273,7 +273,7 @@ def test_each_line_says_its_host_where_its_command_ends_before_what_it_does() ->
     items = model._vm_items(vm, settings, False) + model._ssh_items(vm, settings, False, 0)
     commands = [item["command"] for item in items]
     assert "just deploy alpha --host nuc" in commands
-    assert "just deploy --only ssh-config --host nuc" in commands
+    assert "aw deploy --only ssh-config --host nuc" in commands
     assert "just deploy alpha --tags tailscale --host nuc starts it" in commands
     assert "just deploy alpha --tags claude_code --host nuc starts it, or says what stops it" in commands
     # With one host, as they always were.
@@ -281,6 +281,7 @@ def test_each_line_says_its_host_where_its_command_ends_before_what_it_does() ->
     items = model._vm_items(vm, alone, False) + model._ssh_items(vm, alone, False, 0)
     commands = [item["command"] for item in items]
     assert "just deploy alpha --tags tailscale starts it" in commands and not any("--host" in c for c in commands)
+    assert "aw deploy --only ssh-config" in commands
 
 
 def test_a_host_said_on_one_line_is_wrapped_to_the_reports_width_and_cut_to_the_frames() -> None:

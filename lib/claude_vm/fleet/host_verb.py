@@ -3,16 +3,17 @@
 
 `host` is the handler words.py's row of host names. With no name, the list and its JSON come from today's
 hosts/choose.py's `listing` and `where` over fleet/hosts.py's layout, from the files alone, no vault opened, and the
-JSON is written by wire.to_wire, so its keys are today's; --for and --host beside --json say which host a run given
-those names and that --host would reach. With a name, it is no run and makes no job: it takes the fleet's lock
-exclusively for its one change, where runs/lock_sets.py's `locks_for` says `fleet`, through runs/locks.py's
-`exclusive`, so it is refused, naming the run, while any run of the fleet lives, and a run is refused while it holds
-the lock. `host <name>` writes client.yml's current_host (fleet/hosts.py's make_current). `host <name> --remove` asks
-for the host's name to be typed at a terminal, refuses with none, asks before it takes the fleet's lock, so that no run
-is refused while the question waits, and once the name is typed makes its checks again under that lock and deletes that
-host's folder, under the lock its host.yml's writer takes: never the current host's, nor the fleet's one host's. Its VMs
-stay on it and their aliases here, and its token stays in the vault, which the line it prints names (the owner's word
-waits at O16 item 18). This typed confirmation is this verb's own, as today's recipe's is.
+JSON is written by wire.to_wire, so its keys are today's but a row's `first`, which no host of several is; --for and
+--host beside --json say which host a run given those names and that --host would reach. With a name, it is no run and
+makes no job: it takes the fleet's lock exclusively for its one change, where runs/lock_sets.py's `locks_for` says
+`fleet`, through runs/locks.py's `exclusive`, so it is refused, naming the run, while any run of the fleet lives, and a
+run is refused while it holds the lock. `host <name>` writes client.yml's current_host (fleet/hosts.py's make_current).
+`host <name> --remove` asks for the host's name to be typed at a terminal, refuses with none, asks before it takes the
+fleet's lock, so that no run is refused while the question waits, and once the name is typed makes its checks again
+under that lock and deletes that host's folder, under the lock its host.yml's writer takes: never the current host's,
+nor the fleet's one host's. Its VMs stay on it and their aliases here, and its token stays in the vault, which the line
+it prints names (the owner's word waits at O16 item 18). This typed confirmation is this verb's own, as today's recipe's
+is.
 
 Standard library, the hosts' layout, the locks and the printer of a command at import; the YAML reader through the
 layout.
@@ -91,7 +92,9 @@ def listing(layout: hosts.Layout, as_json: bool, names: tuple[str, ...], given: 
     listed = choose.listing(layout, asked)
     if as_json:
         # A document a release only adds keys to: format_version and kind first.
-        print(json_text.dumps(wire.to_wire(listed)))
+        document = wire.to_wire(listed)
+        document["hosts"] = [{key: value for key, value in row.items() if key != "first"} for row in document["hosts"]]
+        print(json_text.dumps(document))
         return EXITS["done"]
     problem = listed.problem or ""
     if not listed.hosts:

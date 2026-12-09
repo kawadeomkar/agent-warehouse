@@ -216,17 +216,20 @@ LINES = [
     # The same two names as the editors' plans write them: the directory they make, and the helper Zed's task runs.
     ("lib/claude_vm/editors/common.py", 'HELPERS: Final = "helpers"'),
     ("lib/claude_vm/editors/zed.py", 'HELPER: Final = "claude-start.sh"'),
-    # The first line of every file in JSON with comments just code writes for an editor to read from 1.1 on
+    # The first line of every file in JSON with comments aw code writes for an editor to read from 1.1 on
     # (.zed/tasks.json today), by which a later run tells its own from a file that is someone else's.
     (
         "lib/claude_vm/editors/common.py",
-        'MARKER: Final = "// Written by just code (agent-warehouse); edits here are overwritten."',
+        'MARKER: Final = "// Written by aw code (agent-warehouse); edits here are overwritten."',
     ),
     (
         "lib/claude_vm/editors/common.py",
         'MARKER_1X: Final = "// Written by just code (claude-on-proxmox); edits here are overwritten."',
     ),
     ("lib/claude_vm/editors/zed.py", "foreign = head is not None and head not in (common.MARKER, common.MARKER_1X)"),
+    # The note aw code writes beside a carried memory folder's notes on the VM, which a later copy writes again while it
+    # is as written and leaves otherwise.
+    ("lib/claude_vm/claude_config.py", 'NOTE = "carried-by-aw-code.md"'),
     # The notes' live section, as the template writes it and the helper finds it, and as 1.x wrote it, which the helper
     # and code.yml's carry-over read and write again with 2.0's.
     ("playbooks/templates/vm_session.md.j2", "<!-- agent-warehouse:live -->"),

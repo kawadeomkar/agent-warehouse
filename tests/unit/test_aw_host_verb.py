@@ -24,6 +24,7 @@ from harness import REPO
 
 from claude_vm.cli import parse
 from claude_vm.fleet import host_verb, hosts, overrides, paths, record
+from claude_vm.mcp import server as mcp_server
 from claude_vm.runs import job as jobs
 from claude_vm.runs import lock_sets, locks
 from claude_vm.schema import printer
@@ -33,9 +34,10 @@ FLEET = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 HOSTS = {"lab": "192.0.2.20", "lab2": "192.0.2.21"}
 TOKEN = {"token_user": "aw@pve", "token_id": "aw"}
 ALWAYS = {"proxmox_storage": "local-lvm", "proxmox_bridge": "vmbr0"}
-# The keys of just host --json that 1.x promises, the document's and each row's (tests/unit/test_hosts.py's).
+# The keys of aw host --json, the document's and each row's: today's (tests/unit/test_hosts.py's) but a row's first,
+# which 3.0 has no host for among several.
 PROMISED_KEYS = ["format_version", "kind", "current_host", "hosts", "problem"]
-PROMISED_ROW_KEYS = ["name", "address", "folder", "settings", "host_kind", "first", "current", "problem"]
+PROMISED_ROW_KEYS = ["name", "address", "folder", "settings", "host_kind", "current", "problem"]
 PROMISED_WHERE_KEYS = ["host", "routed", "unplaced", "notes", "refusal"]
 
 
@@ -84,7 +86,8 @@ def test_one_host_is_listed_as_the_current_one_and_its_json_has_the_promised_key
     document = json.loads(_host(capsys, json=True)[1])
     assert list(document)[:2] == ["format_version", "kind"] and document["kind"] == "host_list"
     assert set(PROMISED_KEYS) <= set(document) and document["current_host"] == "lab"
-    assert all(set(PROMISED_ROW_KEYS) <= set(row) for row in document["hosts"])
+    assert [sorted(row) for row in document["hosts"]] == [sorted(PROMISED_ROW_KEYS)]
+    assert not mcp_server.many_hosts(document)
 
 
 def test_two_hosts_are_listed_each_with_its_address_and_the_current_one_marked(capsys) -> None:
@@ -97,6 +100,8 @@ def test_two_hosts_are_listed_each_with_its_address_and_the_current_one_marked(c
     document = json.loads(_host(capsys, json=True)[1])
     assert [row["name"] for row in document["hosts"]] == ["lab", "lab2"]
     assert [row["current"] for row in document["hosts"]] == [True, False]
+    assert [sorted(row) for row in document["hosts"]] == [sorted(PROMISED_ROW_KEYS)] * 2
+    assert mcp_server.many_hosts(document)
 
 
 def _aliases(**origins: str) -> None:

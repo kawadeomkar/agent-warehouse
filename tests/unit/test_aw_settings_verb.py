@@ -69,6 +69,7 @@ from claude_vm.runs import locks
 from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS, PLACEHOLDER
 from claude_vm.secret import Secret
+from claude_vm.ssh import runner
 
 FLEET = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 HOSTS = {"lab": "192.0.2.20", "lab2": "192.0.2.21"}
@@ -943,6 +944,30 @@ def test_a_key_file_in_the_fleet_s_folder_is_refused_and_not_said(capsys) -> Non
     given = str(paths.fleet_dir(where) / "a-key-there")
     err = _refused(capsys, where, "never kept in", name="vault_key_file", value=given)
     assert "a-key-there" not in err
+
+
+# Each option a run's own check refuses, as a person would type it: one of every kind of its refusals, each table's
+# names by ssh's spelling and one in lower case, and two options the check takes.
+REFUSED_BY_A_RUN = (
+    *(f"{name}=x" for name in (*runner.REFUSED_OPTIONS.values(), *runner.UNDOING_OPTIONS.values())),
+    "port=2222",
+    "StrictHostKeyChecking=no",
+    "Compression=yes,compression=no",
+)
+
+
+def test_vm_ssh_options_takes_no_option_a_run_refuses_and_says_the_run_s_own_sentence(capsys) -> None:
+    """A run refuses such an option at its start (ssh/runner.py's _given): written, every run after it would stop.
+    So --value holds the value to that one check, and says its sentence, never one of its own that could differ."""
+    where = _fleet()
+    for given in REFUSED_BY_A_RUN:
+        with pytest.raises(runner.Refused) as by_a_run:
+            runner._given(overrides.typed(registry.row("vm_ssh_options"), given))
+        _refused(capsys, where, f"error: {by_a_run.value}\n", name="vm_ssh_options", value=given)
+    status, _out, err = _settings(capsys, name="vm_ssh_options", value="ServerAliveInterval=30,Compression=yes")
+    assert status == EXITS["done"], err
+    written = _literals(overrides.files(where, None)[2])["vm_ssh_options"]
+    assert written == {"ServerAliveInterval": "30", "Compression": "yes"}
 
 
 def test_edit_refuses_an_age_key_by_its_line_and_never_says_it(capsys, monkeypatch, tmp_path) -> None:

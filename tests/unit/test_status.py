@@ -1787,7 +1787,7 @@ def test_with_more_than_one_host_every_line_names_the_host_after_a_space() -> No
     found = {"localhost": {"fleet": fleet}, "alpha": {"ssh": {"reached": True, "system": {**SYSTEM, "claude": 1}}}}
     model = S.status_report(found, "now", 1_800_000_000)
     (reboot,) = [it["command"] for it in model["attention"] if it["text"].startswith("waits for a reboot")]
-    assert reboot.endswith("then just deploy --only ssh-config --host nuc"), reboot
+    assert reboot.endswith("then aw deploy --only ssh-config --host nuc"), reboot
     named = [it["command"] for it in model["attention"] if "--host" in (it.get("command") or "")]
     assert named and all(" --host nuc" in command for command in named), named
 

@@ -68,9 +68,9 @@ IDENTITY = "agent-warehouse-4c4c4544-0042-3510-8051-b4c04f4e4b33"
 OTHER = "0123456789abcdef"
 PAGE = "Approve this machine at the sign-in page the browser opened"
 NEXT = "open it with the code tool"
-ONE_HOST = {"hosts": [{"name": "lab", "first": True, "current": True}], "where": {"unplaced": []}}
+ONE_HOST = {"hosts": [{"name": "lab", "current": True}], "where": {"unplaced": []}}
 TWO_HOSTS = {
-    "hosts": [{"name": "lab", "first": True, "current": True}, {"name": "attic", "first": False}],
+    "hosts": [{"name": "lab", "current": True}, {"name": "attic"}],
     "where": {"unplaced": ["alpha"]},
 }
 # How long one call may take: a cancel follows its run for up to mcp_runs.CANCEL_FOLLOWED, after aw cancel's own wait.
