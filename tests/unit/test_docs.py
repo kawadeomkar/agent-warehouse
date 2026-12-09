@@ -39,6 +39,8 @@ from claude_vm import wiring
 REPO = Path(__file__).resolve().parents[2]
 DOCS = REPO / "docs"
 ROOT_PAGES = ["README.md", "CONTRIBUTING.md", "SECURITY.md", "CLAUDE.md"]
+# Each area's rules beside CLAUDE.md, which Claude Code loads by their paths: globs (CLAUDE.md, "Each area's rules").
+RULE_FILES = sorted(str(path.relative_to(REPO)) for path in (REPO / ".claude" / "rules").glob("*.md"))
 LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 CODE_SPAN = re.compile(r"(`+)(.+?)\1", re.S)
@@ -431,7 +433,7 @@ def test_every_setting_a_page_names_to_aw_settings_or_set_is_one():
     settings = {each.name for each in registry.rows()} | {each.name for each in options if each.refused is None}
     shown = {*settings, *(each.name for each in options), *registry.GROUPS, *passthrough.described()}
     shown |= {*secrets.names(), *hosts.FIELDS, "edit"}
-    pages = [*_texts("docs"), *((REPO / name, (REPO / name).read_text()) for name in ROOT_PAGES)]
+    pages = [*_texts("docs"), *((REPO / name, (REPO / name).read_text()) for name in [*ROOT_PAGES, *RULE_FILES])]
     unknown = sorted(
         f"{path.relative_to(REPO)}: {said}"
         for path, text in pages
@@ -519,7 +521,7 @@ def test_no_relative_link_leaves_docs():
     assert leaving == [], "name the file in backticks, or link to it on GitHub"
 
 
-@pytest.mark.parametrize("name", ROOT_PAGES)
+@pytest.mark.parametrize("name", [*ROOT_PAGES, *RULE_FILES])
 def test_links_from_the_root_files_resolve(name):
     page = REPO / name
     broken = []
@@ -555,13 +557,14 @@ def test_every_docs_page_the_repository_names_exists():
 
 
 def test_every_repository_path_in_a_code_span_is_a_file_or_one_git_ignores():
-    """The wiki and CLAUDE.md name the repository's files in backticks, never by a link out of docs/, so a file moved
-    or renamed would leave its old path behind without a word: each must be a file or folder of the checkout, or one
-    git ignores on purpose, the user's own settings (inventory/hosts.yml) among them."""
+    """The wiki, CLAUDE.md and its rules files name the repository's files in backticks, never by a link out of
+    docs/, so a file moved or renamed would leave its old path behind without a word: each must be a file or folder
+    of the checkout, or one git ignores on purpose, the user's own settings (inventory/hosts.yml) among them."""
     present = {str(path.relative_to(REPO)) for path in _files(".")}
     folders = {str(parent) for path in present for parent in Path(path).parents if str(parent) != "."}
     tops = {path.split("/")[0] for path in present if "/" in path}
-    pages = [REPO / "CLAUDE.md", DOCS / "README.md"] + [p for p in _files("docs") if p.parent != DOCS]
+    pages = [REPO / "CLAUDE.md", *(REPO / name for name in RULE_FILES), DOCS / "README.md"]
+    pages += [p for p in _files("docs") if p.parent != DOCS]
     absent = {}
     for page in pages:
         for match in CODE_SPAN.finditer(page.read_text()):
@@ -579,10 +582,11 @@ def test_every_repository_path_in_a_code_span_is_a_file_or_one_git_ignores():
     assert {span: str(page) for span, page in absent.items() if span not in ignored} == {}
 
 
-# CLAUDE.md's sections of rule groups, in order. Under each heading, one paragraph that says what the section holds,
-# then the groups: a bullet at the margin and the lines indented under it, blank ones included, to the next bullet or
-# heading. A group is the rule, its section's link and the test that holds it, in at most GROUP_LINES lines (the rule
-# book's budget); any other line of the section is a group's that the count would miss.
+# CLAUDE.md's sections of rule groups, in order, which it and its rules files of .claude/rules/ hold between them. Under
+# each heading, one paragraph that says what the section holds, then the groups: a bullet at the margin and the lines
+# indented under it, blank ones included, to the next bullet or heading. A group is the rule, its section's link and the
+# test that holds it, in at most GROUP_LINES lines (the rule book's budget); any other line of the section is a group's
+# that the count would miss. A rules file holds no other section, and links from two folders down.
 RULE_SECTIONS = (
     "Invariants — do not break these",
     "Architecture, and why it looks like this",
@@ -596,12 +600,24 @@ NAMED_TEST = re.compile(r"(?:tests/unit/)?(test_\w+\.py)((?:::\w+)*)(?:\[[^\]]*\
 NAMED_CASE = re.compile(r"test_\w+|Test[A-Z]\w*")
 # What holds a rule: a test file, or a Molecule scenario (a role's, or one of molecule/).
 HOLDER = re.compile(rf"{NAMED_TEST.pattern}|(?:roles/\w+/)?molecule/\w+(?:/\w+)?")
+# The memory page: a file past 200 lines "consume[s] more context and may reduce adherence"; the root, about 200.
+RULES_LINES = 200
+ROOT_LINES = 210
 
 
-def _group_problems(text: str) -> list[str]:
+def _rule_texts() -> dict[str, str]:
+    """CLAUDE.md and each rules file, by its path from the checkout's top."""
+    return {name: (REPO / name).read_text() for name in ["CLAUDE.md", *RULE_FILES]}
+
+
+def _group_problems(text: str, name: str = "CLAUDE.md", up: str = "") -> list[str]:
     lines = text.splitlines()
     headings = [number for number, line in enumerate(lines) if line.startswith("## ")]
-    problems = [f"no section {name}" for name in RULE_SECTIONS if f"## {name}" not in lines]
+    problems = [
+        f"{name}:{at + 1}: a section that is no rule section"
+        for at in headings
+        if up and lines[at][3:] not in RULE_SECTIONS
+    ]
     for start, end in pairwise([*headings, len(lines)]):
         if lines[start][3:] not in RULE_SECTIONS:
             continue
@@ -613,28 +629,36 @@ def _group_problems(text: str) -> list[str]:
         bullets = [at for at in range(number, end) if lines[at].startswith("- ")]
         for at in range(number, (bullets or [end])[0]):
             if lines[at].strip():
-                problems.append(f"CLAUDE.md:{at + 1}: a line of no group, past the section's opening paragraph")
+                problems.append(f"{name}:{at + 1}: a line of no group, past the section's opening paragraph")
         for first, after in pairwise([*bullets, end]):
             while not lines[after - 1].strip():
                 after -= 1
             group = lines[first:after]
             if len(group) > GROUP_LINES:
-                problems.append(f"CLAUDE.md:{first + 1}: {len(group)} lines, past {GROUP_LINES}")
+                problems.append(f"{name}:{first + 1}: {len(group)} lines, past {GROUP_LINES}")
             problems += [
-                f"CLAUDE.md:{first + at + 1}: a line of no group, not indented under the bullet"
+                f"{name}:{first + at + 1}: a line of no group, not indented under the bullet"
                 for at, line in enumerate(group)
                 if at and line.strip() and not line.startswith("  ")
             ]
             whole = "\n".join(group)
-            if not any(target.startswith("docs/") for target in LINK.findall(whole)):
-                problems.append(f"CLAUDE.md:{first + 1}: no link to the section that says why")
+            if not any(target.startswith(f"{up}docs/") for target in LINK.findall(whole)):
+                problems.append(f"{name}:{first + 1}: no link to the section that says why")
             if not any(HOLDER.fullmatch(span.group(2).strip()) for span in CODE_SPAN.finditer(whole)):
-                problems.append(f"CLAUDE.md:{first + 1}: names no test that holds it")
+                problems.append(f"{name}:{first + 1}: names no test that holds it")
     return problems
 
 
+def _sections_missing(texts: list[str]) -> list[str]:
+    held = {line[3:] for text in texts for line in text.splitlines() if line.startswith("## ")}
+    return [f"no section {name}" for name in RULE_SECTIONS if name not in held]
+
+
 def test_every_rule_group_of_claude_md_is_its_rule_its_section_s_link_and_its_test_in_8_lines():
-    assert _group_problems((REPO / "CLAUDE.md").read_text()) == []
+    texts = _rule_texts()
+    up = {name: "" if name == "CLAUDE.md" else "../../" for name in texts}
+    assert [problem for name, text in texts.items() for problem in _group_problems(text, name, up[name])] == []
+    assert _sections_missing(list(texts.values())) == []
     others = "".join(f"## {name}\n\n" for name in RULE_SECTIONS[1:])
     whole = f"## {RULE_SECTIONS[0]}\n\nWhat.\n\n- **Rule.** Read [§1](docs/README.md) first.\n  `test_a.py`.\n{others}"
     assert _group_problems(whole) == []
@@ -647,7 +671,88 @@ def test_every_rule_group_of_claude_md_is_its_rule_its_section_s_link_and_its_te
         (("What.\n\n", "What.\n\nMore.\n\n"), "5: a line of no group, past the section's opening paragraph"),
     ):
         assert _group_problems(whole.replace(*fault)) == [f"CLAUDE.md:{problem}"], fault
-    assert _group_problems(whole.replace(others, "")) == [f"no section {name}" for name in RULE_SECTIONS[1:]]
+    assert _sections_missing([whole.replace(others, "")]) == [f"no section {name}" for name in RULE_SECTIONS[1:]]
+    rules = whole.replace("](docs/", "](../../docs/")
+    assert _group_problems(rules, "x.md", "../../") == []
+    assert _group_problems(whole, "x.md", "../../") == ["x.md:5: no link to the section that says why"]
+    assert _group_problems(f"{rules}## Notes\n", "x.md", "../../") == ["x.md:15: a section that is no rule section"]
+
+
+def _brace(pattern: str) -> list[str]:
+    """A glob's brace groups expanded: lib/{a,b}.py is lib/a.py and lib/b.py."""
+    if not (group := re.search(r"\{([^{}]*)\}", pattern)):
+        return [pattern]
+    return [
+        whole
+        for each in group.group(1).split(",")
+        for whole in _brace(pattern[: group.start()] + each + pattern[group.end() :])
+    ]
+
+
+def _glob(pattern: str) -> re.Pattern[str]:
+    """A paths: glob as the memory page reads one, from the checkout's top: ** any folders, * and ? within a name; one
+    with a / names its path from the top, a leading one only that, and one with none a name at any depth (*.md)."""
+    out = "" if "/" in pattern else "(?:.*/)?"
+    for token in re.findall(r"\*\*/|\*\*|\*|\?|[^*?]", pattern.lstrip("/")):
+        out += {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}.get(token) or re.escape(token)
+    return re.compile(out)
+
+
+def _rules_problems(name: str, text: str, tracked: list[str], mapped: str, root: str) -> list[str]:
+    """What keeps a rules file from loading and holding as CLAUDE.md says: its frontmatter's paths: globs, each brace
+    of each matching a tracked file; its groups (_group_problems); the file map's entry and CLAUDE.md's naming it."""
+    front = re.match(r"---\n(.*?)\n---\n", text, re.S)
+    meta = yaml.safe_load(front.group(1)) if front else None
+    globs = meta.get("paths") if isinstance(meta, dict) and set(meta) == {"paths"} else None
+    problems = []
+    if not (isinstance(globs, list) and globs and all(isinstance(each, str) for each in globs)):
+        problems.append(f"{name}: no paths: list of globs in its frontmatter, and nothing else there")
+        globs = []
+    for pattern in globs:
+        for each in _brace(pattern):
+            if not any(_glob(each).fullmatch(path) for path in tracked):
+                problems.append(f"{name}: {pattern} ({each}) matches no tracked file")
+    problems += _group_problems(text, name, "../../")
+    if len(text.splitlines()) > RULES_LINES:
+        problems.append(f"{name}: {len(text.splitlines())} lines, past {RULES_LINES}")
+    if not re.search(rf"(?<![\w.-]){re.escape(Path(name).name)}(?![\w-])", mapped):
+        problems.append(f"{name}: the file map leaves it out")
+    if f"`{name}`" not in root:
+        problems.append(f"{name}: CLAUDE.md does not name it")
+    return problems
+
+
+def test_each_rules_file_loads_by_globs_that_match_tracked_files_names_each_group_s_test_and_is_in_the_file_map():
+    """CLAUDE.md keeps what crosses areas and each area's groups are in a rules file of .claude/rules/, which Claude
+    Code loads when a file its globs name is read or edited: a glob that names no file loads its rules for nothing a
+    builder touches, a group without its test is held by nothing, and a file the map leaves out is not on the page
+    a reader is sent to."""
+    tracked = [str(path.relative_to(REPO)) for path in _files()]
+    mapped = _file_map_entries((DOCS / "architecture" / "file-map.md").read_text()).get(".claude/rules", "")
+    root = (REPO / "CLAUDE.md").read_text()
+    assert RULE_FILES and len(root.splitlines()) <= ROOT_LINES
+    problems = [
+        problem
+        for name in RULE_FILES
+        for problem in _rules_problems(name, (REPO / name).read_text(), tracked, mapped, root)
+    ]
+    assert problems == []
+    name, files = ".claude/rules/x.md", ["lib/a.py", "lib/b.py", "c/d/e.md"]
+    made = '---\npaths:\n  - "lib/{a,b}.py"\n  - "*.md"\n---\n\nWhat.\n\n## Invariants — do not break these\n\n'
+    made += "- **Rule.** Read [§1](../../docs/README.md) first.\n  `test_a.py`.\n"
+    assert _rules_problems(name, made, files, "x.md  what\n", f"`{name}`") == []
+    for text, entry, problem in (
+        (made.replace("{a,b}", "{a,c}"), "x.md  what\n", f"{name}: lib/{{a,c}}.py (lib/c.py) matches no tracked file"),
+        (
+            made.replace("`test_a.py`", "`tests/unit/aw_kit.py`"),
+            "x.md  what\n",
+            f"{name}:11: names no test that holds it",
+        ),
+        (made, "y.md  what\n", f"{name}: the file map leaves it out"),
+    ):
+        assert _rules_problems(name, text, files, entry, f"`{name}`") == [problem]
+    expected = {"*.md": True, "/*.md": False, "c/*.md": False, "c/**/*.md": True}
+    assert {each: _glob(each).fullmatch("c/d/e.md") is not None for each in expected} == expected
 
 
 def _tests_missing(text: str, defined: dict[str, str]) -> list[str]:
@@ -668,11 +773,12 @@ def _tests_missing(text: str, defined: dict[str, str]) -> list[str]:
 
 
 def test_every_test_claude_md_names_exists():
-    """A rule whose test was deleted or renamed is held by nothing: each test file CLAUDE.md names in a code span is
-    one of tests/unit/, and each class or test it names (file::test, file::Class::test, or alone) is defined there,
-    or in one of them."""
+    """A rule whose test was deleted or renamed is held by nothing: each test file CLAUDE.md or a rules file names in a
+    code span is one of tests/unit/, and each class or test it names (file::test, file::Class::test, or alone) is
+    defined there, or in one of them."""
     defined = {path.name: path.read_text() for path in (REPO / "tests" / "unit").glob("*.py")}
-    assert _tests_missing((REPO / "CLAUDE.md").read_text(), defined) == []
+    missing = {name: _tests_missing(text, defined) for name, text in _rule_texts().items()}
+    assert {name: spans for name, spans in missing.items() if spans} == {}
     made_up = {"test_a.py": "class TestA:\n    def test_b(self):\n        pass\n"}
     gone = ["test_a.py::TestA::test_c", "test_a.py::test_c[y]", "test_z.py"]
     spans = "`test_a.py::TestA::test_b[x]` `TestA` `test_b` " + " ".join(f"`{span}`" for span in gone)
@@ -685,6 +791,7 @@ def test_every_test_claude_md_names_exists():
 FILE_MAP_FOLDERS = {
     ".",
     ".claude",
+    ".claude/rules",
     ".config/ansible-lint-rules",
     ".config/molecule",
     ".github",

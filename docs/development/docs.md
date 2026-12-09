@@ -18,6 +18,12 @@ site that Zensical builds from the same files, with navigation and search, publi
 The root `README.md` stays a short getting-started page that links here. `CONTRIBUTING.md` and
 `SECURITY.md` stay at the root, where GitHub looks for them.
 
+`CLAUDE.md`, also at the root, is for the agents that work on the repository: the tooling, the rules
+that cross areas and the conventions, in about 200 lines. Each area's rules are a file of
+`.claude/rules/`, which Claude Code loads when a file its `paths:` globs name is read or edited. A rule
+in either is the rule, a link to the section of this wiki that says why and the test that holds it, in
+at most 8 lines: the mechanism is written here.
+
 The wiki is `docs/README.md` and those folders, and `docs/stylesheets/`. Anything else at the top of
 `docs/` is a working document - a plan, a review, a smoke runbook that names your hosts - and stays on
 your machine whatever it is called: `.gitignore` ignores it, `tests/check_no_local_files.sh` refuses it
@@ -120,14 +126,17 @@ Pages) for the deploy to run.
 - a page in `docs/` is not in the `nav`, or the `nav` names a page that does not exist;
 - a link in `docs/` leaves `docs/` by a relative path, which works on GitHub and breaks on the site
   (name a source file in backticks instead, or link to it on GitHub);
-- a relative link in `README.md`, `CONTRIBUTING.md`, `SECURITY.md` or `CLAUDE.md` points at a file or
-  heading that does not exist;
+- a relative link in `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CLAUDE.md` or a rules file of
+  `.claude/rules/` points at a file or heading that does not exist;
 - a file in the repository names a `docs/` page that does not exist, as the comments that point a
   reader to the wiki do, or cites an architecture section (`docs/architecture/roles.md §5.5`) that is
   not on that page;
 - a page refers to an architecture section on another page by its § without linking it;
-- a page or `CLAUDE.md` names a repository path in backticks that is neither a file or folder of the checkout
-  nor one git ignores on purpose, as a file moved or renamed leaves its old path behind;
+- a page, `CLAUDE.md` or a rules file names a repository path in backticks that is neither a file or folder of
+  the checkout nor one git ignores on purpose, as a file moved or renamed leaves its old path behind;
+- a rule group of `CLAUDE.md` or a rules file is past 8 lines, links no section of `docs/`, or names no test
+  that holds it or one that does not exist; a rules file's `paths:` glob names no file of the checkout, the
+  file is past 200 lines, or `CLAUDE.md` or the file map leaves it out;
 - a file in a folder that [the file map](../architecture/file-map.md) lists file by file is not named there;
 - a numbered architecture section is on two pages, a section of §16 is not the one heading of its page of
   `architecture/engine/`, or [§7](../architecture/custom-code.md)'s table does not link the pages, in order;

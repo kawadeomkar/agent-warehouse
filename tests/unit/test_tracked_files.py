@@ -172,6 +172,8 @@ MUST_ALLOW = [
     "molecule/provision/group_vars/all/defaults.yml",
     "molecule/provision/group_vars/all/fake_api.yml",
     "molecule/configure/group_vars/all/defaults.yml",
+    # Each area's rules for Claude Code beside CLAUDE.md, tracked as the shared settings are.
+    ".claude/rules/engine.md",
     # Ordinary project files.
     "inventory/controller.yml",
     # A host's files as just init --host writes them, and the code that reads hosts/: only the folder at the top is.
@@ -396,7 +398,14 @@ def test_gitleaks_refuses_a_claude_code_session_named_in_a_file_or_a_commit_mess
 
 
 @pytest.mark.parametrize(
-    "path", [".gitleaks.toml", "CLAUDE.md", "docs/architecture/security-model.md", ".github/workflows/ci.yml"]
+    "path",
+    [
+        ".gitleaks.toml",
+        "CLAUDE.md",
+        *sorted(str(path.relative_to(REPO)) for path in (REPO / ".claude" / "rules").glob("*.md")),
+        "docs/architecture/security-model.md",
+        ".github/workflows/ci.yml",
+    ],
 )
 def test_the_files_that_name_the_session_rules_are_not_refused_by_them(path):
     assert _fired((REPO / path).read_text()) == set()

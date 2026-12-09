@@ -94,7 +94,9 @@ def test_every_row_s_setting_is_a_setting():
 
 
 def test_the_invariant_names_every_row():
-    text = " ".join((REPO / "CLAUDE.md").read_text().split())
+    # CLAUDE.md and each area's rules beside it in .claude/rules/, which K21e split it into.
+    rules = sorted((REPO / ".claude" / "rules").glob("*.md"))
+    text = " ".join(" ".join(path.read_text().split()) for path in [REPO / "CLAUDE.md", *rules])
     assert [row["id"] for row in WRITES if row["invariant"] not in text] == []
 
 
