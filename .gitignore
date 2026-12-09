@@ -57,12 +57,13 @@ proxmox-trust.pem
 # The state a run drawn in parts keeps between its parts (tools/live): its reports name every VM by address.
 .cache/live/
 # Claude Code's files of one person's, at any depth: the local settings, a session's worktrees, the scheduled tasks'
-# lock and the rest. The project's .claude/settings.json and its rules, .claude/rules/*.md, are committed.
+# lock and the rest. The project's .claude/settings.json and its rules, .claude/rules/*.md, are committed, but a rules
+# file whose name starts with a dot (.env.md): a secret's name never comes in under a rule's.
 **/.claude/*
 !/.claude/settings.json
 !/.claude/rules/
 /.claude/rules/*
-!/.claude/rules/*.md
+!/.claude/rules/[!.]*.md
 # A committed template carries no real values.
 !*.example
 

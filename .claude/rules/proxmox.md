@@ -12,6 +12,10 @@ paths:
   - "tests/unit/test_status_vms.py"
   - "tests/unit/test_aw_{lock_sets,cli_imports}.py"
   - "tests/unit/test_filters.py"
+  - "lib/claude_vm/engine/{deploy,dry_run,init_checks}.py"
+  - "lib/claude_vm/trust.py"
+  - "lib/claude_vm/vendors/tailscale.py"
+  - "lib/claude_vm/runs/lock_sets.py"
 ---
 
 The fleet on Proxmox: what is the fleet's, the templates, a VM's creation and its record, `aw destroy`, `aw status`
@@ -27,14 +31,6 @@ and the typed client. `CLAUDE.md`'s groups hold here too.
   that one refusal and no other (`tests/unit/test_aw_destroy.py`); nor is a template, a copy's record, a record naming
   no stage, no UUID past a clone's first form, or two of one UUID. Only the pool's reader makes a `Member`, only `owned`
   an `Owned`; a new rule of what is the fleet's goes in `pve/`, once, for both (`tests/unit/test_aw_ownership.py`).
-- **A golden template holds nothing of one VM's, and is never trusted.** Read
-  [§16.4](../../docs/architecture/engine/4-engine.md#164-engine--the-workflows-one-module-a-verb) first. A VM cloned from one
-  runs layer 1 whole. An image is the image entries of `common` and `dev_tools` and Claude Code's install, reading only
-  their options and the OS facts (`tests/unit/test_aw_image.py`); it is this engine's by its own record alone, kind
-  `golden` or `build` naming its UUID, else never selected, collected or deleted. The build VM carries `<label>-build`,
-  never the label; its bake holds the machine's SMBIOS UUID to the build VM's first and rides that one connection, and
-  what a clone would inherit (`ciuser`, `sshkeys`, `tags` and the rest) goes before it is made a template. A build ends
-  a whole `aw deploy` and never fails it (`tests/unit/test_aw_engine_golden.py`, `test_aw_person_key.py`).
 - **A template the project did not build is only read and cloned.** Read
   [Your own base image](../../docs/guides/base-image.md) and
   [§16.5](../../docs/architecture/engine/5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges) first.
@@ -42,13 +38,6 @@ and the typed client. `CLAUDE.md`'s groups hold here too.
   a record, the token holds `VM.Audit` and `VM.Clone` on its own path alone, and `custom_template_problems` holds it to
   what a clone needs. A template at `proxmox_template_vmid` with no record of this engine's build is refused, never
   rebuilt; a base outside the Debian family is refused by name (`tests/unit/test_aw_engine_template.py`).
-- **`aw destroy` saves what of a VM's Claude Code sessions exists only there before releasing it.** Read
-  [§4.5](../../docs/architecture/lifecycle.md#45-aw-destroy-confirm-save-release-delete) first. The save runs as the VM's
-  account, never through `sudo`, with Remote Control paused, and `lib/claude_vm/guest/export.py` unpacks the VM's own
-  `tar` straight into `destroy_sessions_dir` here: plain files and folders at the names asked for, never through a link
-  or outside the folder, bounded before it is read (`tests/unit/test_aw_export.py`). A failed save keeps the VM, neither
-  released nor deleted; a running VM goes unsaved only where this run tried its `sshd` and nothing answered, or its
-  guest agent was silent (`tests/unit/test_aw_destroy_save.py`).
 - **`aw init`'s offer is the one change the product makes on Proxmox outside its templates and VMs, and only on a
   `y`.** Read [§4.12](../../docs/architecture/lifecycle.md#412-aw-init-the-fleet-and-what-it-makes-on-the-host) and
   [Proxmox access](../../docs/getting-started/proxmox-access.md#letting-aw-init-set-it-up) first. What it makes, the pool, the
@@ -82,12 +71,6 @@ and the typed client. `CLAUDE.md`'s groups hold here too.
 
 ## Architecture, and why it looks like this
 
-- **A VM is never named after a host.** Read
-  [§4.3](../../docs/architecture/lifecycle.md#43-the-fleet-read-back-the-pool-and-the-records) first.
-  `lib/claude_vm/engine/fleet.py`'s `requested` holds every name before Proxmox is asked anything: none is one of the
-  fleet's hosts or `localhost`, since a VM's SSH alias would take this computer's connections to that host, and with
-  the aliases on, none is a name `ssh` would take for another host. Fleet-wide, a member named after a host is left
-  out and said (`tests/unit/test_aw_fleet.py`).
 - **`aw destroy` deletes only what it read itself, and releases a VM without revoking anything.** Read
   [§4.5](../../docs/architecture/lifecycle.md#45-aw-destroy-confirm-save-release-delete) first. A name two members carry, or a
   member that could not be read, refuses the run. Whether a VM runs is read from its own endpoint, never the listing,
@@ -102,11 +85,6 @@ and the typed client. `CLAUDE.md`'s groups hold here too.
   so a wait would run to its deadline. A VM the run created or repaired is always started
   (`tests/unit/test_aw_create.py`'s `test_a_stopped_vm_is_left_stopped_unless_start_is_given`,
   `tests/unit/test_aw_configure.py`'s `test_a_stopped_vm_is_left_stopped_and_never_reached`).
-- **A VM's own list of repositories is kept in its record, never on the VM.** Read
-  [§4.2](../../docs/architecture/lifecycle.md#42-a-vm-made-the-clone-its-record-its-start-and-its-host-key) first.
-  `aw deploy app --repos my-app,my-lib` writes it into the VM's record before the start, and layer 2 clones it in
-  place of `github_projects`. A VM with no list follows the setting and is refused `--repos`; another `--repos` adds
-  to its list (`tests/unit/test_aw_create.py`).
 - **A VM's size is the one it was created with, and every size a run sends is held to its node.** Read
   [Existence is not convergence](../../docs/architecture/convergence.md#existence-is-not-convergence) first. `--cores`,
   `--memory` and `--disk` size the VMs a run creates, and the record keeps that size; another size for a VM that

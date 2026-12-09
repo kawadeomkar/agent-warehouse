@@ -6,6 +6,9 @@ paths:
   - "tests/unit/test_aw_{vault_verb,settings_verb,engine_init}.py"
   - "lib/claude_vm/cli/status.py"
   - "lib/claude_vm/runs/{ask,children}.py"
+  - "lib/claude_vm/runs/attached.py"
+  - "lib/claude_vm/engine/certificate.py"
+  - "lib/claude_vm/schema/printer.py"
 ---
 
 The fleet's files on this computer: its hosts, the settings, the vault and its key, and what `aw init` writes.

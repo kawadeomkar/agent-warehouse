@@ -3,12 +3,10 @@ paths:
   - "tests/**"
   - "molecule/**"
   - "roles/*/molecule/**"
-  - "lib/claude_vm/desktop.py"
-  - "lib/claude_vm/runs/ask.py"
 ---
 
-Every test: what it never touches, the guards that hold that, and the scenarios. `CLAUDE.md`'s groups hold here
-too.
+Every test: the fakes it meets in place of a real host, the scenarios and xdist's groups. `CLAUDE.md`'s groups hold
+here too.
 
 Scenarios are slow and disk-hungry. Run the ones your change touches, one at a time, rather than
 `just test`, until you are ready to finish; `--jobs N` runs them N at a time on a machine with the room.
@@ -20,13 +18,6 @@ if apt fails to resolve a mirror, that is the machine, not the change.
 
 ## Invariants — do not break these
 
-- **Tests never open the developer's browser, touch their clipboard, or read their terminal.** The sign-ins open a page
-  and give GitHub's code to a clipboard from the engine's own process, which in an engine test is the test's: only
-  under `login_desktop`, only the vendor's own page, by `lib/claude_vm/desktop.py`'s `page_opener`, where
-  `engine_guard`'s stand-ins (`CLAUDE.md`'s) stand first; a test that sees a page opened puts recorders of its own first
-  (`test_aw_signin_github.py`'s `desktop`). A question is asked only at a terminal the run holds (`runs/ask.py`'s
-  `terminal()`), and a test types at a pseudo-terminal of its own (`harness._at_a_pseudo_terminal`, as
-  `tests/unit/test_aw_ask.py` does). Read [§11.1](../../docs/architecture/testing.md#111-unit--just-test-unit) first.
 - **Tests never touch a real Proxmox, GitHub, Tailscale or hypervisor.** `tests/molecule/` holds the fakes
   ([§11.4](../../docs/architecture/testing.md#114-the-fakes--testsmolecule)): a stateful PVE API with pools, ACLs, tokens
   and a guest agent, `qm`, `pveum`, `virt-customize`, `virt-cat`, GitHub's API over local bare repositories,
@@ -34,17 +25,6 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   API; `tests/unit/aw_machine.py`'s stand-in machines and `aw_signins.py`'s `claude` and `gh` stand in for a machine.
   `engine_guard` (`CLAUDE.md`'s) refuses the network past loopback (`tests/unit/test_aw_guards.py`). Extend a fake rather
   than reaching for the network.
-- **Tests never read or write the developer's `~/.claude`.** Read
-  [§11.1](../../docs/architecture/testing.md#111-unit--just-test-unit) first. The autouse `aw_home` gives every test a `HOME`,
-  XDG folders and an `AGENT_WAREHOUSE_HOME` of its own (`tests/unit/test_aw_guards.py`). `aw code`'s handoff, carry and
-  sync run with `CLAUDE_CONFIG_DIR` and the stand-in VM's home in the test's own directory and git with
-  `GIT_CONFIG_GLOBAL=/dev/null`, which the guard in `tests/unit/test_aw_handoff.py` holds; `aw mcp` registers with a
-  stand-in `claude` (`tests/unit/test_aw_mcp_register.py`). `aw_home` is never session-scoped.
-- **Tests never write into the developer's `~/.ssh`.** Read
-  [§11.1](../../docs/architecture/testing.md#111-unit--just-test-unit) first. The managed SSH config, the product's
-  known-hosts file and the person's own `~/.ssh` are under the test's own `HOME` (`aw_home`, above), and the `ssh` an
-  engine test meets is `engine_guard`'s failing stand-in (`CLAUDE.md`'s) unless the test puts its own first:
-  `tests/unit/test_aw_guards.py` holds both.
 
 ## Things that have bitten this repo
 
