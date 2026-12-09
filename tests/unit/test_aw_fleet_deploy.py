@@ -68,7 +68,11 @@ def test_each_vm_s_work_goes_through_the_runner_under_run_forks(monkeypatch) -> 
         return {machine: fleet_run.Ended(next(outcomes), None, "") for machine in machines}
 
     def requested(host, names, **reading):
-        targets = [SimpleNamespace(name=name, identity=f"id-{name}") for name in names if name != "echo"]
+        targets = [
+            SimpleNamespace(name=name, identity=f"id-{name}", node="pve", record=None)
+            for name in names
+            if name != "echo"
+        ]
         return SimpleNamespace(lost=(), said=(), new=[name for name in names if name == "echo"], targets=targets)
 
     async def ready() -> None:

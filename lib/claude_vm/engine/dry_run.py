@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, override
 
 from ..guest import layer1
 from ..schema.printer import said
-from ..schema.words import EXITS
+from ..schema.words import EXITS, Line
 from ..ssh import hostkeys, runner
 from . import claims, configure, create, fleet, report, routes, template
 
@@ -32,6 +32,7 @@ WAITS = (
     "{name}: a clone sent for it by job {job}, which no longer runs, may still be under way, so {line} would wait for"
     " it and go on with the VM it makes."
 )
+REFUSES = "a deploy would refuse it, creating nothing"
 UNFINISHED = "{name}: its provision is not finished, so nothing on it was read: {line} finishes it, then configures it."
 LEFT_UNFINISHED = "not provisioned yet"
 STOPS = "{why} Check mode went no further there, so the tasks after it are not said."
@@ -182,8 +183,9 @@ class Checking(configure.Configuring):
 async def _made(
     ctx: Context, host: fleet.Host, requested: fleet.Requested, plan: configure.Plan, terminal: bool
 ) -> None:
-    """The chain's links before a configure, read alone: the base template, and each VM a deploy would create, said.
-    fleet.Refused, for the whole run, where the template or a new VM would be refused."""
+    """The chain's links before a configure, read alone: the base template, and each VM a deploy would create, said,
+    or its size's refusal (create.too_large) where its node was read. fleet.Refused, for the whole run, where the
+    template or a new VM would be refused."""
     import asyncio
 
     settings = {name: value.value for name, value in host.values.items()}
@@ -193,12 +195,23 @@ async def _made(
         raise fleet.Refused(str(refused)) from None
     text = found.said() if builds is None else BUILDS.format(found=found.said())
     report.say(ctx, None, template.STAGE, text, "")
+    room = None
     if requested.new:
         create.reachable(host)
         if builds is None:
             await asyncio.to_thread(create.source_of, host)
+        room, unread = await asyncio.to_thread(create.node_room, host, found.node)
+        if unread:
+            report.say(ctx, None, "vm", unread, "")
+    capacity = Line("status", {"only": "capacity"}, host_flag=host.host_flag)
     waiting = {lost.name: lost.job for lost in requested.lost}
     for name in requested.new:
+        refused = ""
+        if room is not None and name not in waiting:
+            refused = create.too_large(name, create.Size(), settings, room, capacity, REFUSES)
+        if refused:
+            report.say(ctx, None, "vm", refused, "")
+            continue
         fields = {
             "name": name,
             "line": claims.rerun("deploy", plan.asked, host.host_flag, names=[name]),
