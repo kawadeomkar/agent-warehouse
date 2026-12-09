@@ -84,10 +84,11 @@ page and the agents' schemas. Options go after the verb; `--attended` goes befor
 (`aw --attended=1 deploy alpha`). `just` lists the tasks and `just help <task>` one's options; each task's `[doc()]`
 and each option's `[arg(..., help=)]` are that text. A task's settings (`PYTHON`, `LOG_DIR`) are exported or go
 before it (`just PYTHON=... install`). `tests/unit/test_commands.py` holds every `aw` and `just` line a file names to
-the table and the justfile, and refuses a `just <verb>` of `aw`'s outside the 2.x files its `NOT_YET_AW` lists.
+the table and the justfile, and refuses a `just <verb>` of `aw`'s outside the files its `NOT_YET_AW` lists: the wiki's
+pages, the top-level pages and the 2.x files, each with the card that rewrites or deletes it.
 
 **How every task runs.** Read the justfile's header and
-[§15.11](docs/architecture/decisions.md#1511-the-command-line-alone-is-the-whole-product) before editing a task. No
+[§15.3](docs/architecture/decisions.md#153-the-command-line-is-just-not-make) before editing a task. No
 task runs a verb of `aw`'s but `install`, whose one home is `aw install` (the launcher's `install_env`): `just install`
 runs it, then the Galaxy collections. `just` with no word lists the tasks alone and names `aw`.
 
@@ -114,7 +115,8 @@ runs it, then the Galaxy collections. `just` with no word lists the tasks alone 
 (`docs/README.md` maps them; `docs/architecture/` for the design, cited by section number). Four sections are
 generated, never edited by hand: the commands from `lib/claude_vm/schema/words.py` and the justfile's `[doc]` and
 `[arg]` help, the settings from `lib/claude_vm/fleet/registry.py` and `secrets.py`, each role's page from its
-`meta/argument_specs.yml`, `vars/main.yml` and task files, and the security model's list from
+`meta/argument_specs.yml`, `vars/main.yml` and task files (with the setting of the 2.x example files that reaches each
+variable through `lib/claude_vm/wiring.py`, until K27), and the security model's list from
 `lib/claude_vm/engine/controller_writes.py`: edit those and run `just docs` (the pre-commit hook does too); a task
 change is a docs change. A new setting is a row of `fleet/registry.py` and a new role default an entry of
 `argument_specs.yml`, or the page misses it; an internal value's purpose is the comment above it in `vars/main.yml`.
@@ -284,12 +286,12 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   and the sync are held by `tests/unit/test_aw_handoff.py`, `test_aw_carry.py` and `test_aw_repo_sync.py`.
 - **The repository sync carries the checkout `aw` was started in to its VM, and never overwrites what the VM made.**
   Read [§7.18](docs/architecture/custom-code.md#718-libclaude_vmrepo_syncpy-and-git_sync_info--the-repository-sync)
-  first. The source is the folder `lib/claude_vm/cli/started.py` reads, only with `--project` (or `aw code`'s
-  `--session`): one repository by origin, never by folder name, and nothing is written here. Its refs go by
-  `git send-pack`, never `git push`, into the VM checkout's `refs/agent-warehouse/sent/`; there `git_sync_apply` alone
-  writes, by fixed verbs (`tests/unit/test_repo_sync.py`): a branch moves only where the VM added nothing to it, the
-  changes not committed go all or none, an ignored file only where the VM has none or the sync's own, tier 0 never, and
-  no link is followed. Nothing it meets fails the run: it is said, and the window opens (`test_aw_repo_sync.py`).
+  first. The source is `cli/started.py`'s folder, only with `--project` or `aw code --session`: one repository by
+  origin, not by its name, nothing written here. Each ref is named in full and held (`_REF_NAME`, a full-hex commit) and
+  goes by `git send-pack`, never `git push`, to a VM folder of one plain absolute path, into
+  `refs/agent-warehouse/sent/`; there `git_sync_apply` alone writes, by fixed verbs (`test_repo_sync.py`): a branch
+  moves only where the VM added nothing, uncommitted changes go all or none, an ignored file only where the VM has none
+  or the sync's own, no tier 0, no link followed. Nothing it meets fails the run; it is said (`test_aw_repo_sync.py`).
 - **`aw destroy` saves what of a VM's Claude Code sessions exists only there before releasing it.** Read
   [§4.5](docs/architecture/lifecycle.md#45-aw-destroy-confirm-save-release-delete) first. The save runs as the VM's
   account, never through `sudo`, with Remote Control paused, and `lib/claude_vm/guest/export.py` unpacks the VM's own
@@ -324,12 +326,12 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   questions is a Ctrl-C. `tests/unit/test_aw_vault_verb.py` holds it.
 - **Tests never touch the login keychain, an engine test's own process is guarded as a run is, and a test reaches
   `tools/aw` only through its kit.** Read [§11.1](docs/architecture/testing.md#111-unit--just-test-unit) first.
-  `tests/unit/aw_kit.py`'s `engine_guard` holds every `engine` test: failing stand-ins first on `PATH`, `BROWSER` one
-  of them (the desktop's openers and clipboards, `tailscale`, `gh`, `claude`, `ssh`, `ansible-playbook`, macOS's
-  `security`, Linux's `secret-tool`), and the network refused past loopback. A test never sets `PATH`, `HOME`,
-  `BROWSER`, `AGENT_WAREHOUSE_HOME` or an `XDG_` variable (`first_on_path` puts its program first), reaches `tools/aw`
-  only through the kit (`run_aw`), and names a fixture wider than one test in `WIDER_THAN_A_TEST`; only `REVEALS`'s
-  modules call `Secret.reveal()`. `test_aw_guards.py` and `test_aw_fleet_vaultkey.py` (a key's command) hold it.
+  `tests/unit/aw_kit.py`'s `engine_guard` holds every `engine` test: failing stand-ins first on `PATH`, `BROWSER` one of
+  them (the desktop's openers, clipboards and keychains, `tailscale`, `gh`, `claude`, `ssh`, `ansible-playbook`), a test
+  that reached one failing at its teardown even if the code swallowed the error, and the network refused past loopback.
+  A test never sets `PATH`, `HOME`, `BROWSER`, `AGENT_WAREHOUSE_HOME` or an `XDG_` variable (`first_on_path` instead),
+  reaches `tools/aw` only through `run_aw`, and names a fixture wider than one test in `WIDER_THAN_A_TEST`; only
+  `REVEALS`'s modules call `Secret.reveal()`. `test_aw_guards.py` and `test_aw_fleet_vaultkey.py` hold it.
 - **Every live output draws through one region and one way of drawing.** Read
   [§7.8](docs/architecture/custom-code.md#78-libclaude_vmtui--every-live-output) first.
   `lib/claude_vm/tui/live_region.py`'s `LiveRegion` draws what `tui/screen.py` builds, never a second region, palette or
@@ -568,6 +570,11 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   checks the range with `git` first, and its `git` mode reads no commit message, so the messages go to its `stdin` under
   the session rules ([Secret scanning](docs/architecture/security-model.md#secret-scanning)). `test_ci.py`'s
   `test_the_commit_scan_fails_when_git_cannot_read_the_messages` and the commit scan's tests beside it.
+- **ansible-galaxy's response cache turns one failed request into a failed install.** It writes an empty entry
+  before each request, and the retry after a 502 or a timeout reads it and stops with `Missing expected 'results' in
+  ansible-galaxy cache`, never asking Galaxy again. `just install` runs it with `--no-cache`
+  ([Toolchain](docs/architecture/toolchain.md)); `tests/unit/test_galaxy_install.py` runs it against a stand-in Galaxy
+  that fails once.
 
 ## Inside layer 1
 
@@ -576,13 +583,13 @@ The rules that bind the system layer: the layer-1 play (`playbooks/system.yml`, 
 said here with layer 1's, holds layer 2 and status's probe as well.
 
 - **Layer 1 is held to state modules, and reaches nothing of this computer.** Read
-  [§16.10](docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2) first. Every
-  task `playbooks/system.yml` or `generalize.yml` reaches is a converging module of `ansible.builtin` or a command
-  `REASONS` lists; none sets an `ansible_` variable, delegates, runs, writes or asks of a path here, or looks up past
-  `LOOKUPS`; on `Unfollowed`, follow the road, never pass it (`test_aw_layer1_ratchet.py`). A role's filter goes in
-  `lib/claude_vm/guest/ansible/filter_plugins/`, never the 2.x `filter_plugins/`; the child runs in the run's own
-  directory (`test_aw_layer1.py`). A row of `guest/desired.py`'s `TABLE` keeps the SHA-256 of its task file and the vars
-  files it reads a path from: one changed, read the row again, then move the hash (`test_aw_desired.py`).
+  [§16.10](docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2) first. The play
+  first refuses a connection a vars file, extra variable or vars plugin changed, by `ansible_inventory_sources`
+  (`test_aw_layer1_play.py`). Every task `system.yml` or `generalize.yml` reaches is a converging `ansible.builtin`
+  module or a command `REASONS` lists; none sets an `ansible_` variable, delegates, runs, writes or asks of a path here,
+  or looks up past `LOOKUPS`; an `Unfollowed` is followed, never passed (`test_aw_layer1_ratchet.py`). A role's filter
+  goes in `guest/ansible/filter_plugins/`, the child in its run's folder (`test_aw_layer1.py`). `guest/desired.py`'s
+  `TABLE` holds each row's files' SHA-256: read a changed file's row again, then move its hash (`test_aw_desired.py`).
 - **Assert what `sshd` will apply to the editor's connection, not the file written.** Read
   [§5.7](docs/architecture/roles.md#57-vscode_server--what-an-editors-remote-server-needs-on-the-host) first. Layer
   1's `roles/vscode_server` reads `sshd -T -C` for the VM user's own connection (`sshd_match_spec`), since a plain
@@ -625,11 +632,6 @@ said here with layer 1's, holds layer 2 and status's probe as well.
   its pin ([Toolchain](docs/architecture/toolchain.md)).
   `test_aw_layer1.py::test_the_run_s_configuration_names_no_folder_of_collections_but_a_test_s_own` and
   `test_justfile.py::test_every_recipe_that_runs_ansible_stops_at_collections_that_are_not_the_pins`.
-- **ansible-galaxy's response cache turns one failed request into a failed install.** It writes an empty entry
-  before each request, and the retry after a 502 or a timeout reads it and stops with `Missing expected 'results' in
-  ansible-galaxy cache`, never asking Galaxy again. `just install` runs it with `--no-cache`
-  ([Toolchain](docs/architecture/toolchain.md)); `tests/unit/test_galaxy_install.py` runs it against a stand-in Galaxy
-  that fails once.
 - **`-e key=value` splits on whitespace, and Ansible renders any string it is handed as a template.** Layer 1's
   variables reach the play only as `-e @<file>`, one JSON file `lib/claude_vm/guest/variables.py` writes, every string
   marked unsafe, with no `ansible_` name and no name the play does not take
@@ -663,18 +665,20 @@ said here with layer 1's, holds layer 2 and status's probe as well.
 
 The 2.x engine's files - its playbooks but the layer-1 play's, `roles/proxmox_vm`, `roles/proxmox_template`,
 `roles/github_projects` and `roles/claude_code`'s tasks, the inventory, `filter_plugins/`, `callback_plugins/`, its
-tools and their tests - stay in the tree, run by nothing of the product, until the removal cards K24 to K29 take them
-out. A group here binds such a file while it stays and a change can still break a test, and goes with the card that
-removes it; the wiki's "Until 3.0.0" sections describe the rest of them.
+tools and their tests - stay in the tree until the removal cards K24 to K29 take them out. The product runs none of them
+but `playbooks/tasks/remote_tmp.yml`, which the layer-1 play imports, and the modules `guest/bundle.py` packs for `aw
+code` from `playbooks/library/` and `playbooks/module_utils/`, which K28 moves. A group here binds such a file while it
+stays and a change can still break a test, and goes with the card that removes it; the wiki's "Until 3.0.0" sections
+describe the rest of them.
 
-- **Nothing of the 2.x side of the tree reaches the new engine but what `ALLOWED` names, and the new engine reuses only
-  what `REUSED` names.** Read
-  [§16.1](docs/architecture/engine/1-the-two-engines.md#161-the-rule-between-the-two-engines) first. No file `TODAY`
-  lists (the `justfile`, `ansible.cfg`, `playbooks/`, `roles/`, `tools/` and the rest) or 2.x module of `lib/claude_vm/`
-  imports the new subpackages or names `tools/aw`, but `ALLOWED`'s, each with why (`tools/docs.py`'s three readers of
-  the tables, inside themselves; `tools/mcp`; `status/model.py`'s `aliases_line`). The new engine imports of the rest of
-  `lib/claude_vm/` only `REUSED`'s modules, and those in turn only `REUSED`'s or `REACHED`'s, never Ansible.
-  `tests/unit/test_aw_layout.py` holds both, and goes once nothing of 2.x is left.
+- **Nothing of the 2.x side reaches the new engine but what `ALLOWED` names, and the new engine reuses only what
+  `REUSED` names.** Read [§16.1](docs/architecture/engine/1-the-two-engines.md#161-the-rule-between-the-two-engines)
+  first. No file `TODAY` lists (the `justfile`, `ansible.cfg`, `playbooks/`, `roles/`, `tools/` and the rest) or 2.x
+  module of `lib/claude_vm/` imports the new subpackages or names `tools/aw`, but `ALLOWED`'s, each with why
+  (`tools/docs.py`'s three readers of the tables, inside themselves; `tools/mcp`; `status/model.py`'s `aliases_line`),
+  and `ansible.cfg` never names the engine's Ansible folder. The new engine imports of the rest of `lib/claude_vm/` only
+  `REUSED`'s modules, and those only `REUSED`'s or `REACHED`'s, never Ansible. `tests/unit/test_aw_layout.py` holds
+  both; K28 deletes it and this group.
 - **The layer-1 play opens with the guest play's tasks of the 2.x `playbooks/configure.yml`, held equal: a change to one
   is made in both.** Read
   [§16.10](docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2) first. After
@@ -682,10 +686,11 @@ removes it; the wiki's "Until 3.0.0" sections describe the rest of them.
   (`tests/unit/test_aw_layer1_play.py::test_the_opening_tasks_are_the_guest_play_s_own_as_they_stand`), until K25
   deletes `configure.yml`.
 - **The list of what the product writes on this computer (above) names each row of the 2.x list,
-  `playbooks/vars/controller_writes.yml`, in that row's words.** Read
-  [On the controller](docs/architecture/security-model.md#on-the-controller) first. Each row's `invariant` there is a
-  phrase of that group, and `tests/unit/test_controller_writes.py::test_the_invariant_names_every_row` fails where
-  one is gone; K26 deletes the list and the test.
+  `playbooks/vars/controller_writes.yml`, in that row's words.** Read [On the
+  controller](docs/architecture/security-model.md#on-the-controller) first. Each row's `invariant` there is a phrase of
+  this file, all nine in that group today, and
+  `tests/unit/test_controller_writes.py::test_the_invariant_names_every_row` fails where one is gone; K26 deletes the
+  list and the test.
 
 ## Conventions
 
