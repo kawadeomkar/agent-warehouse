@@ -558,21 +558,44 @@ FILE_MAP_FOLDERS = {
 }
 
 
+def _file_map_entries(text: str) -> dict[str, str]:
+    """The text of the file map's entries, by the folder each describes: an entry is a line of a fence that starts in
+    its first 20 columns, with the lines indented past them that follow it; one indented by two is the child of the
+    folder on the last line at the margin, and an entry of a folder (a path ending in /) describes that folder."""
+    folders: dict[str, str] = {}
+    group, folder = "", "."
+    for fence in re.findall(r"(?ms)^```\n(.*?)^```", text):
+        for line in fence.splitlines():
+            if not line.strip():
+                continue
+            indent = len(line) - len(line.lstrip())
+            if indent < 20:
+                key = line.split()[0].rstrip(",")
+                if indent == 0:
+                    group = key if key.endswith("/") else ""
+                path = key if indent == 0 else group + key
+                folder = path.rstrip("/") if path.endswith("/") else (path.rpartition("/")[0] or ".")
+            folders[folder] = folders.get(folder, "") + line + "\n"
+    return folders
+
+
 def test_the_file_map_names_every_file_of_the_folders_it_lists():
     """The file map is a tree in a fence, written by hand, which no other check reads: a file added beside the ones it
     names went unsaid there (playbooks/tasks/vm_stop.yml, until a review found it). Every file directly in a folder it
-    lists file by file is named in it - by its name, or a Python module by its module's name, as the map names the
-    modules of playbooks/library/."""
-    text = (DOCS / "architecture" / "file-map.md").read_text()
+    lists file by file is named in that folder's entries - by its name, or a Python module by its module's name, as
+    the map names the modules of playbooks/library/ - and never only somewhere else on the page (review 411: model.py
+    dropped from vpn/'s entry passed, named under editors/)."""
+    entries = _file_map_entries((DOCS / "architecture" / "file-map.md").read_text())
     unnamed = []
     for path in _files():
         rel = path.relative_to(REPO)
         if str(rel.parent) not in FILE_MAP_FOLDERS or rel.name == "__init__.py":
             continue
         names = [rel.name] + ([rel.stem] if rel.suffix == ".py" else [])
+        text = entries.get(str(rel.parent), "")
         if not any(re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w-])", text) for name in names):
             unnamed.append(str(rel))
-    assert unnamed == [], "name each in docs/architecture/file-map.md"
+    assert unnamed == [], "name each in its folder's entries in docs/architecture/file-map.md"
 
 
 def _sections() -> dict[str, Path]:
@@ -621,6 +644,25 @@ def test_every_architecture_section_cited_exists():
         for page, section in CITATION.findall(text):
             if not _holds(DOCS / "architecture" / page, section, sections):
                 missing.append(f"{path.relative_to(REPO)}: {page} §{section}")
+    assert missing == []
+
+
+# A section cited by its number alone, "§16.6", which CITATION does not read: the code cites most of §16 so, where the
+# page's path would pass the line's limit. test_aw_comments.py's fixtures cite sections no page has, on purpose.
+SECTION_BY_NUMBER = re.compile(r"§\s?(\d+\.\d+(?:\.\d+)*)")
+CITES_NO_SECTION_ON_PURPOSE = {"tests/unit/test_aw_comments.py"}
+
+
+def test_every_section_cited_by_its_number_exists():
+    """Every §N.M of a file of the checkout - code, tests and pages - is a numbered heading of docs/architecture/
+    (review 411: a §16.99 in a docstring passed every test), so a section renumbered or removed leaves no citation of it
+    behind."""
+    sections = _sections()
+    missing = []
+    for path, text in _texts("."):
+        if str(path.relative_to(REPO)) in CITES_NO_SECTION_ON_PURPOSE:
+            continue
+        missing += [f"{path.relative_to(REPO)}: §{n}" for n in SECTION_BY_NUMBER.findall(text) if n not in sections]
     assert missing == []
 
 

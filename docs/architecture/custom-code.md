@@ -777,7 +777,8 @@ is drawn as one run, its parts in turn:
   `ANSIBLE_ARGS`, no run log (`LOG_DIR=`), no state to carry the run between its parts (`LIVE_DIR=`), or no PyYAML
   and ansible-core. Otherwise it runs itself again
   through `tools/run-logged` under the title's recipe, so a command's run has a log under its rules, and hands the
-  command to `lib/claude_vm/ansible/parts.py`.
+  command to `lib/claude_vm/ansible/parts.py`, the driver of a run in parts, which `tools/live` imports and 3.0 keeps
+  for the repository's own tasks.
 - **A command, drawn.** Its child gets `/dev/null` for stdin, one pipe for stdout and stderr, a session of its own
   with no terminal - what would ask at `/dev/tty`, git or ssh as pre-commit fetches its hooks, fails at once and
   says so, where a process group of its own was stopped by the terminal and hung the run - and this environment
@@ -896,7 +897,8 @@ a module, so `claude-start.sh` keeps a copy of the shared test of a running `cla
 - **Nothing outside `claude_vm/guest/ansible/` and `claude_vm/ansible/` imports `ansible`**: the engine runs Ansible
   only as a child, whose plugins are the first. No module imports `yaml`, `subprocess` or `asyncio` when it is
   imported, only inside the function that needs one - but `proc.py`, the process table, whose every user runs
-  programs anyway. The package's `__init__.py`, and every subpackage's, imports nothing.
+  programs anyway. The package's `__init__.py`, and no subpackage's but `runs/`'s, the run's one
+  entry, imports nothing.
 - **`proc.py`** - the processes under one, and their end: what a kill must reach beyond the process group it was sent
   to, read from the process table (`snapshot`, `end`, `end_under`, `end_left`), with the interrupts held off around a
   start and its record (`held`, `unheld`).
@@ -906,7 +908,8 @@ a module, so `claude-start.sh` keeps a copy of the shared test of a running `cla
   role variable each setting reaches. `tools/docs.py` renders the wiki's reference pages from it, and the system
   layer's variables are made by the same table (§7.27).
 - **`plugin.py`** - what a filter adapter shares: filters that import their core module only when one is called, and
-  the check that the `claude_vm` imported is the adapter's own checkout's, by `os.path.samefile`. The system layer's
+  the check that the `claude_vm` imported is the adapter's own checkout's, by `os.path.samefile` (`own`), which
+  `tools/aw`, `tools/mcp` and `tools/docs.py` make of their package too. The system layer's
   filter plugin (`guest/ansible/filter_plugins/aw_filters.py`) is one.
 - **`records.py`** holds `plain`, which copies a value out of Ansible's lazy containers and tagged strings, and
   `Checked`, the base of every record: a frozen slots dataclass whose fields are held to their annotations whenever
@@ -944,8 +947,12 @@ values it takes that are no row (`vpn: none`); `rows_from`, the one way a list's
   VPNs' list, each VM a run plans (`Member`), the inputs (`MemberInputs`, which grow by fields with defaults) and the
   plan (`MemberPlan`). Every plan passes `registry.py` on every call: a refusal holds nothing else; marks only for the
   VMs it was given, only of the family's own (`common.marks_of`); NEXT STEPS only under the family's own matters, for
-  the VMs it was given. `tailscale.py` also holds `tailscale_label(name)`, a VM's name made the one DNS label Tailscale
-  is asked for, which the join, `aw status`'s engine and destroy's release all call, so that they cannot drift.
+  the VMs it was given. A VM's name made the one DNS label Tailscale is asked for is `fleet/registry.py`'s
+  `tailnet_label`, which the join (`guest/layer2/tailscale.py`), `aw status`'s inputs and destroy all call;
+  `tailscale.py`'s `tailscale_sibling_labels`, release's comparison of the labels a VM's siblings may hold, rests on
+  this module's own `tailscale_label`, which the 2.x filter and `status/settings.py` call too.
+  `tests/unit/test_aw_fleet_registry_today.py`'s `test_the_tailnet_name_is_made_as_today_s_role_makes_it` holds the
+  two equal: they are two functions, not one.
 
 Until 3.0.0 the 2.x playbooks read the same lists from the inventory's defaults (below).
 
@@ -986,10 +993,16 @@ Covered by `tests/unit/test_aw_mcp_server.py`, `test_aw_mcp_jobs.py`, `test_aw_m
 ## 7.13 `lib/claude_vm/golden.py` — what a golden template is built from
 
 A golden template is a VM template with the toolchain already installed, cloned in place of the base template so that
-configure finds most of its work done. Configure still runs every task on such a VM: the image is a head start, never
-trusted, so a mistake in it can leave a VM less ready, never wrong.
+configure finds most of its work done. Configure still runs on such a VM: the image is a head start, never trusted, so
+a mistake in it can leave a VM less ready, never wrong.
 
-- **What it carries.** The `image` entry point of `common`, `dev_tools` and `claude_code` (`BAKED`), each doing less
+- **What 3.0's image carries** (`lib/claude_vm/guest/image.py`,
+  [§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)): the system play under the tag
+  `image` over `common`'s and `dev_tools`' image entry points (`PARTS`), then layer 2's Claude Code install, then
+  `playbooks/generalize.yml`; its key is a digest of its options, the files its plays run and its layer-2 steps' own
+  sources. This module gives it the walk of the files an entry point reaches (`reached`), the scrub's files and
+  `BAKED`.
+- **What the 2.x image carries**, until 3.0.0. The `image` entry point of `common`, `dev_tools` and `claude_code` (`BAKED`), each doing less
   than its role's `main`, never more: `common`'s apt, packages, timezone, user, sshd hardening, PATH, tmux and
   services, without the hostname, the keys, sudo, the PATH drop-in for ssh commands or the masked units, which baked
   in failed every clone's first-boot upgrade; all of `dev_tools`, under its switches; `claude_code`'s binary and an
@@ -1403,7 +1416,9 @@ A run's one record and its text log, the children it starts, the kernel's file l
 run detached as the same program in a session of its own, and the run as a person reads it, drawn with `tui/` (§7.8).
 `aw logs` and `aw cancel` are its. How it works:
 [§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run); a run's steps:
-[§4.16](lifecycle.md#416-a-run-one-process-its-job-its-locks-and-its-end).
+[§4.16](lifecycle.md#416-a-run-one-process-its-job-its-locks-and-its-end). NEXT STEPS, the records a run's reports
+leave by VM and matter and the lines they are said in, are `lib/claude_vm/run/next_steps.py`'s, which `runs/model.py`
+and `engine/report.py` import.
 
 ## 7.26 `lib/claude_vm/fleet/` — the fleet's files, the settings, the secrets and the fleet's mark
 
@@ -1436,7 +1451,7 @@ those files' own comments cite. The subject each served, where 3.0 has one, is t
 | [`filter_plugins/`](#filter_plugins--the-adapters) | §7.1, §7.4, §7.6, §7.7, §7.11 |
 | [`lib/claude_vm/vault.py`](#libclaude_vmvaultpy) | the vault, `aw vault`, §7.26 |
 | [`roles/github_projects/library/github_repos.py`](#72-rolesgithub_projectslibrarygithub_repospy) | none: a VM's repositories are layer 2's ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)) |
-| [`callback_plugins/agent_warehouse.py`, `lib/claude_vm/ansible/`, `lib/claude_vm/run/`](#75-callback_pluginsagent_warehousepy--the-waits-and-next-steps) | a run drawn live, §7.8 and §7.25 |
+| [`callback_plugins/agent_warehouse.py`, `lib/claude_vm/ansible/engine.py`, `lib/claude_vm/run/model.py`, `run/recipes.py`](#75-callback_pluginsagent_warehousepy--the-waits-and-next-steps) | a run drawn live, §7.8 and §7.25 |
 | [`tools/settings`](#79-toolssettings--just-settings) | `aw settings`, §7.26 |
 | [The inventory's choices](#the-2x-side-of-711-the-choices-in-the-inventory) | §7.11 |
 | [The server over the recipes](#the-2x-side-of-712-the-server-over-the-recipes) | §7.12 |

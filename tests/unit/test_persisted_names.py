@@ -1,12 +1,13 @@
-"""The names runs have left on VMs, on the Proxmox host and on this machine, which change only with a migration.
+"""The names the 2.x playbooks and roles leave on VMs, on the Proxmox host and on this machine, as 2.x spells them.
 
-Each is data the project finds again on a later run: a tag on a VM, a marker file, a drop-in it owns, a block in the
-managed SSH config, a path inside a workspace file VS Code reopens. Renamed in the code, every VM and machine already
+Each is data a 2.x run finds again on a later run: a tag on a VM, a marker file, a drop-in it owns, a block in the
+managed SSH config, a path inside a workspace file VS Code reopens. Renamed in the 2.x code, every VM and machine it
 deployed would be stranded - a VM no longer found as this project's, a drop-in written twice under two names, a marker
-read where none was ever written. So each is listed here as the code spells it, and a change to one fails this test,
-which is the place to stop: 3.0 writes no migration, so a renamed one strands what an earlier release left. 2.0, which
-named the project agent-warehouse, moved them with a migration: each by its new name, and the 1.x name it still reads
-through 2.x beside it, so that neither half can go unseen.
+read where none was ever written. So each is listed here as the code spells it, and a change to one fails this test.
+It holds 2.x's names alone: 3.0 starts from a clean slate, reads none of them and writes no migration, so the test goes
+with the 2.x files it reads, in the changes before 3.0.0 that remove them. 2.0, which named the project
+agent-warehouse, moved them with a migration: each by its new name, and the 1.x name it still reads through 2.x beside
+it, so that neither half can go unseen.
 
 A name is held whole: a variable's value as YAML reads it, or the exact line that spells it. A substring would pass a
 new name that contains the old one (gh-login-v2 for gh-login), which strands as surely as any other rename.
