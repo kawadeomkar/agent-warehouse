@@ -535,11 +535,11 @@ if apt fails to resolve a mirror, that is the machine, not the change.
   `sshd -T` skips `Match` blocks, and restarts nothing before the check: add no `flush_handlers`. Each drop-in stays
   with its owner: `10-` and `15-` are `common`'s, `20-` is `vscode_server`'s. The `vscode_server` scenario's side
   effect and `tests/unit/test_filters.py`'s `TestSshdMatchSpec` hold it.
-- **Both layers become root through `/usr/bin/sudo` by its path, and layer 1 runs the VM's `/usr/bin/python3`.** Read
+- **Layer 1 becomes root through `/usr/bin/sudo` and runs the VM's `/usr/bin/python3`, each by its path.** Read
   [§5.3](docs/architecture/roles.md#53-common--os-baseline) first. The VM user's PATH starts with `~/.local/bin`,
   where a `sudo` or a `python3.13` of the user's own would run as root, handed every module's arguments and the
-  password: layer 1's inventory names both by their paths (`lib/claude_vm/guest/layer1.py`'s `PYTHON` and `SUDO`),
-  and layer 2's commands `lib/claude_vm/guest/remote.py`'s `SUDO` (`tests/unit/test_aw_layer1.py`).
+  password: layer 1's inventory names both by their paths (`lib/claude_vm/guest/layer1.py`'s `PYTHON` and `SUDO`;
+  `tests/unit/test_aw_layer1.py`).
 - **NEXT STEPS is recorded by each report, never read off what was said.** Read
   [§16.4](docs/architecture/engine/4-engine.md#164-engine--the-workflows-one-module-a-verb) first.
   `lib/claude_vm/engine/report.py`'s `say` is the one way a workflow or a layer-2 step tells a person something: its
