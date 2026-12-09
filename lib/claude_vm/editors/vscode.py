@@ -139,13 +139,15 @@ def _claude_lines(inputs: OpenInputs) -> list[str]:
         signed_in_unwatched,
         f"/etc/systemd/system/{inputs.remote_control_unit}.path",
         _github_said(inputs),
-        inputs.clone_protocol,
-        inputs.login_scopes,
+        "" if inputs.github_held else inputs.clone_protocol,
+        "" if inputs.github_held else inputs.login_scopes,
         vm,
     ]
 
 
 def _github_said(inputs: OpenInputs) -> str:
+    if inputs.github_held:
+        return inputs.github_held
     return (
         "Signed in to GitHub. To clone your private repositories here too, run on your machine:"
         f" {common.program(inputs)} deploy {inputs.vm.name} --tags github_projects{inputs.host_flag}"

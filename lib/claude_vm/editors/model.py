@@ -110,6 +110,7 @@ class OpenInputs(Checked):
     # What the Claude terminal is told of the VM's other sign-ins and services.
     remote_control: bool = True
     github_signed_in: bool = True
+    github_held: str = ""  # what the Claude terminal says in place of gh's device flow, which aw code held back
     clone_protocol: str = "https"
     login_scopes: str = ""
     remote_control_unit: str = "claude-remote-control"

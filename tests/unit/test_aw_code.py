@@ -6,6 +6,8 @@ runner; the helpers, today's lists (code.yml's and playbooks/vars/vscode.yml's) 
 folders a checkout is looked for in, the time zone, the editor's command found on PATH, the home and the folder's
 refusals, said with what the projects directory holds; the editor and the managed file refused before anything is read;
 VS Code's plan following github_auth, github_auth_method, github_login_scopes and Remote Control's unit as set;
+the Claude terminal given GitHub's device flow only under GitHub's ten as aw login counts it, the VM left out, and
+held back with aw login's line at ten or with no count, never counted where it is given none (card K14b);
 and inside deploy, a window that failed said with the line that opens it later, or the deploy that starts the VM, and
 the stage skipped, never failed.
 
@@ -47,7 +49,7 @@ from test_aw_create import FIRST, Made, _making, _ok
 
 from claude_vm.editors import common, registry
 from claude_vm.editors.vscode import HELPERS as FAMILY_HELPERS
-from claude_vm.engine import aliases, carry, code, fleet
+from claude_vm.engine import aliases, carry, code, fleet, routes, signin_github
 from claude_vm.fleet import paths
 from claude_vm.ssh import runner
 
@@ -285,6 +287,63 @@ def test_code_s_plan_says_the_github_sign_in_and_the_remote_control_unit_the_set
     plan, notes = _plan(claude_code_remote_control_service="rc-alpha")
     assert "/etc/systemd/system/rc-alpha.path" in plan and "claude-remote-control" not in plan
     assert notes["code_remote_control_unit"] == "rc-alpha"
+
+
+# Nine of the fleet's other machines, each running with no Target, so counted as a login: a sign-in now is the tenth.
+NINE = {f"m{number}": "it runs with no address yet" for number in range(9)}
+
+
+def _github_args(monkeypatch, pool: object, *, host_flag: str = "", **values: object) -> tuple[list[str], list[str]]:
+    """The Claude task's GitHub arguments ($5 to $7) of delta's VS Code window, planned by editor_here with the fleet's
+    pool for GitHub's count pool (an exception: raised), and the names of the hosts whose pool was asked for."""
+    asked: list[str] = []
+
+    async def counted(provider: signin_github.GitHub) -> object:
+        asked.append(provider.host.name)
+        if isinstance(pool, Exception):
+            raise pool
+        return pool
+
+    async def probe(settled: object, where: str) -> dict[str, object]:
+        return {"which": ["/usr/bin/code"], "settings_file": "", "settings_exists": False, "settings_text": ""}
+
+    async def here(name: str, program: str, seconds: float) -> tuple[int, str, str]:
+        return 0, "ms-vscode-remote.remote-ssh\n", ""
+
+    monkeypatch.setattr(signin_github.GitHub, "counted", counted)
+    opening = _opening(code.Asked("delta"), {"folder": ["dir"]}, key="vscode", **values)
+    opening.host.host_flag = host_flag
+    opening.probe, opening.here = probe, here  # type: ignore[method-assign]
+    plan = asyncio.run(opening.editor_here(TARGET, _folder(opening), "203.0.113.10", None))  # type: ignore[arg-type]
+    written = [write for write in plan["vm_writes"] if write["kind"] == "file"]
+    tasks = json.loads(written[0]["content"])["tasks"]["tasks"] if written else []
+    claude = [task["args"][6:9] for task in tasks if task["label"] == "Claude"]
+    return (claude[0] if claude else []), asked
+
+
+def test_the_claude_terminal_starts_github_s_device_flow_only_under_github_s_ten_as_aw_login_counts_it(
+    monkeypatch,
+) -> None:
+    """Card K14b: the terminal's device flow had no count, and an eleventh makes GitHub revoke the account's oldest
+    token, which may be the person's own computer's. The count is aw login's, the VM opened left out of it; at ten
+    counted, or with no count, the protocol goes empty and the terminal says aw login's line in place of the flow."""
+    args, asked = _github_args(monkeypatch, {**NINE, "delta": "itself"})
+    assert args[0].startswith(SIGNED_IN) and args[1:] == ["https", ""] and asked == ["pve"]
+    args, _ = _github_args(monkeypatch, {**NINE, "m9": "no address"}, host_flag="nuc", github_login_scopes=["workflow"])
+    assert args[0].startswith("Not signed in to GitHub. A sign-in here would be GitHub CLI sign-in 11 of the ten")
+    assert "From your machine, aw login delta --only github --host nuc counts them again" in args[0]
+    assert args[1:] == ["", ""]
+    args, _ = _github_args(monkeypatch, routes.Unusable("The hop's login failed."))
+    assert args[0] == (
+        "Not signed in to GitHub. The fleet's GitHub CLI sign-ins could not be counted against the ten GitHub keeps"
+        " (The hop's login failed), so none is started here. From your machine, aw login delta --only github counts"
+        " them and asks first."
+    )
+    assert args[1:] == ["", ""]
+    # No count where the terminal is given no device flow: GitHub off, the token's method, no Claude terminal.
+    for off in ({"github_auth": False}, {"github_auth_method": "token"}, {"editor_claude_terminal": False}):
+        args, asked = _github_args(monkeypatch, routes.Unusable("not asked"), **off)
+        assert asked == [] and "Not signed in" not in json.dumps(args), off
 
 
 def test_the_folder_settled_and_code_s_directory_looked_for_in_a_checkout() -> None:
@@ -592,6 +651,9 @@ def test_vs_code_s_window_installs_its_extension_once_and_reads_the_settings_nev
     ours = machine.home / "projects" / ".agent-warehouse"
     assert opened[:3] == ["code", "--remote", "ssh-remote+delta"] and opened[3].startswith(f"{ours}/"), opened
     assert opened[3].endswith(".code-workspace") and Path(opened[3]).is_file()
+    # GitHub's count made in the run, as aw login makes it, on a fleet of delta alone: the device flow given on.
+    claude = json.loads(Path(opened[3]).read_text())["tasks"]["tasks"][-1]
+    assert claude["args"][6].startswith("Signed in to GitHub.") and claude["args"][7] == "https", claude["args"]
     # VS Code's own helpers, which its workspace's tasks run; the shared one is the task file's of an editor that lists.
     assert sorted(path.name for path in (ours / common.HELPERS).iterdir()) == sorted(FAMILY_HELPERS)
     assert settings.stat().st_mtime_ns == stamp and settings.read_text() == '{"task.allowAutomaticTasks": "on"}\n'
