@@ -655,8 +655,8 @@ CITES_NO_SECTION_ON_PURPOSE = {"tests/unit/test_aw_comments.py"}
 
 def test_every_section_cited_by_its_number_exists():
     """Every §N.M of a file of the checkout - code, tests and pages - is a numbered heading of docs/architecture/
-    (review 411: a §16.99 in a docstring passed every test), so a section renumbered or removed leaves no citation of it
-    behind."""
+    (review 411: a docstring's citation of a section no page has passed every test), so a section renumbered or
+    removed leaves no citation of it behind."""
     sections = _sections()
     missing = []
     for path, text in _texts("."):
