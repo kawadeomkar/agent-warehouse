@@ -149,6 +149,16 @@ def _expected(home: Path, checkout: Path, python: str, *extra: str, env: dict | 
     ]
 
 
+def test_the_rules_let_every_tool_that_only_reads_run_and_ask_before_the_rest() -> None:
+    """Review 399's L10: hosts only reads, and READS left it out, so the rules asked before an agent listed the hosts.
+    The block aw mcp prints is JSON whole once braced: its allow list is READS's tools, hosts among them."""
+    text = mcp._rules()
+    rules = json.loads("{" + text[text.index('"permissions"') :] + "}")["permissions"]
+    assert rules["allow"] == [f"mcp__{NAME}__{name}" for name in mcp.READS] and f"mcp__{NAME}__hosts" in rules["allow"]
+    by_hand = ["Bash(aw destroy:*)", "Bash(aw settings:*)"]
+    assert rules["ask"] == [*(f"mcp__{NAME}__{name}" for name in mcp.ASKED), *by_hand]
+
+
 def test_it_registers_every_value_as_an_argument_reads_it_back_and_prints_the_rules(home, checkout, fleet):
     result = _mcp(home, checkout)
     assert result.returncode == 0, result.stderr
