@@ -970,6 +970,27 @@ def test_vm_ssh_options_takes_no_option_a_run_refuses_and_says_the_run_s_own_sen
     assert written == {"ServerAliveInterval": "30", "Compression": "yes"}
 
 
+# A word of a secret's shape that fits an option's name (a letter, then letters and digits), typed as one by mistake.
+PASTED = "Letters0And0Digits0Only1"
+
+
+def test_vm_ssh_options_refusals_never_say_back_an_option_typed(capsys) -> None:
+    """Review 409, H1: a refusal names an option by ssh's spelling where the runner knows it, else by its place; and
+    M1: a number or a yes in the {name: value} form is refused saying the setting takes text."""
+    where = _fleet()
+    given = {
+        f"{PASTED}=": "value for the first option is one line of text",
+        f"Compression=yes,{PASTED}=a,{PASTED.lower()}=b": "the third option names the same option as the second option",
+        f"{{{PASTED}: 30}}": "value for the first option is a number: in the {name: value} form, quote it",
+        f"{{{PASTED}: yes}}": "value for the first option is a yes or no: in the {name: value} form, quote it",
+        "{ServerAliveInterval: 30}": "takes each value as text, and the value for the first option is a number",
+        "StrictHostKeyChecking=yes,stricthostkeychecking=yes": "vm_ssh_options gives StrictHostKeyChecking twice",
+    }
+    for value, says in given.items():
+        err = _refused(capsys, where, says, name="vm_ssh_options", value=value)
+        assert not [part for part in (PASTED, "letters0", "0and0", "only1") if part in err.lower()], err
+
+
 def test_edit_refuses_an_age_key_by_its_line_and_never_says_it(capsys, monkeypatch, tmp_path) -> None:
     where = _fleet()
     _editor(tmp_path, monkeypatch, [("", f"vault_key_command: {AGE_KEY}\n")])
