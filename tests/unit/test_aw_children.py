@@ -1008,6 +1008,54 @@ def test_a_stop_sent_to_a_child_s_group_is_read_at_every_look_till_it_goes_on(ma
     assert not report["problems"], said
 
 
+@pytest.mark.parametrize("way", ["cancel", "timeout", "refused"])
+def test_a_cancel_while_asyncio_makes_a_child_comes_once_start_has_entered_it(made, monkeypatch, way) -> None:
+    """A cancel while asyncio makes the child, which asyncio takes by killing the child alone and leaving its group,
+    waits for the child (K14d): start enters it and hands it back, and the cancel comes at the caller's next wait, one
+    cancel as before, so a timeout's is still a TimeoutError; where no child was made, it comes out of start."""
+    child, gate, handed = types.SimpleNamespace(pid=4242, returncode=None), {}, []
+
+    async def making(*argv, **given):
+        gate["reached"].set()
+        await gate["released"].wait()
+        if way == "refused":
+            raise FileNotFoundError(errno.ENOENT, "no such program")
+        return child
+
+    async def call() -> None:
+        async with asyncio.timeout(None) as bound:
+            gate["bound"] = bound
+            null = asyncio.subprocess.DEVNULL
+            handed.append(await children.start(made, ["true"], children.GROUP, {}, null, null, null, children.PROGRAM))
+            await asyncio.sleep(0)
+            handed.append("past its next wait")
+
+    async def cancelled() -> asyncio.Task:
+        gate.update(reached=asyncio.Event(), released=asyncio.Event())
+        task = asyncio.ensure_future(call())
+        await gate["reached"].wait()
+        if way == "timeout":
+            gate["bound"].reschedule(asyncio.get_running_loop().time())
+        else:
+            task.cancel()
+        while not task.cancelling():
+            await asyncio.sleep(0)
+        gate["released"].set()
+        await asyncio.wait([task])
+        return task
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", making)
+    task = asyncio.run(cancelled())
+    entered = [each.process for each in children.live(made)]
+    child.returncode = 0
+    assert children.live(made) == []
+    if way == "timeout":
+        assert type(task.exception()) is TimeoutError and task.cancelling() == 0
+    else:
+        assert task.cancelled() and task.cancelling() == 1
+    assert (handed, entered) == (([], []) if way == "refused" else ([child], [child]))
+
+
 # How long the loop may go without a beat while a child is stopped, and when the watchdog ends the child, which frees
 # a loop held till the child's end.
 BEAT_GAP = 1.0

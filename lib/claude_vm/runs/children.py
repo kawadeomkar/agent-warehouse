@@ -58,7 +58,7 @@ from claude_vm.schema import patterns
 
 if TYPE_CHECKING:
     import subprocess
-    from asyncio import AbstractEventLoop
+    from asyncio import AbstractEventLoop, CancelledError, Future
     from asyncio.subprocess import Process
 
 # The variable that carries the job's ID into every process a run starts: today's MCP jobs' name. Whatever reads it
@@ -430,25 +430,50 @@ async def start(
     _refuse_locks([*handed, *_inherited(stdout, stderr)])
     environment = unmarked(env) if kind == MASTER else {**env, MARKER: job_id}
     watching(asyncio.get_running_loop())
-    process = await asyncio.create_subprocess_exec(
-        *words,
-        stdin=stdin,
-        stdout=stdout,
-        stderr=stderr,
-        env=environment,
-        close_fds=True,
-        pass_fds=tuple(pass_fds),
-        preexec_fn=_default_signals,
-        cwd=cwd,
-        process_group=0 if own == GROUP else None,
-        start_new_session=own != GROUP,
+    creating = asyncio.ensure_future(
+        asyncio.create_subprocess_exec(
+            *words,
+            stdin=stdin,
+            stdout=stdout,
+            stderr=stderr,
+            env=environment,
+            close_fds=True,
+            pass_fds=tuple(pass_fds),
+            preexec_fn=_default_signals,
+            cwd=cwd,
+            process_group=0 if own == GROUP else None,
+            start_new_session=own != GROUP,
+        )
     )
+    cancel = await _made(creating)
+    if cancel is not None and (creating.cancelled() or creating.exception() is not None):
+        raise cancel
+    process = creating.result()
     if kind != MASTER:
         # Entered under its kind for the run's end; a shared master never, since no run ends one.
         _CHILDREN.setdefault(job_id, []).append(Child(kind, process, _program(words)))
     else:
         _OPENING.append(process)
+    if cancel is not None:
+        task = asyncio.current_task()
+        assert task is not None
+        task.uncancel()
+        task.cancel(cancel.args[0] if cancel.args else None)
     return process
+
+
+async def _made(creating: Future[Process]) -> CancelledError | None:
+    """creating waited for to its end, through any cancel of the caller's, which asyncio would take while it connects
+    the child's pipes by killing the child alone, its group left (§16.8): the last cancel caught, or None."""
+    import asyncio
+
+    cancel = None
+    while not creating.done():
+        try:
+            await asyncio.wait([creating])
+        except asyncio.CancelledError as error:
+            cancel = error
+    return cancel
 
 
 def outlive(job: jobs.Job, argv: Sequence[str], env: Mapping[str, str]) -> subprocess.Popen[bytes]:

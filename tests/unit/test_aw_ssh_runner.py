@@ -1340,8 +1340,9 @@ def test_a_child_that_never_ends_times_out_and_leaves_nothing(tmp_path, stand_in
 
 def test_a_call_cancelled_by_its_run_leaves_nothing(tmp_path, stand_in, made) -> None:
     """Cancelled once the stand-in is seen, which may be while it forks its grandchild, as a cancel may land while ssh
-    forks its ProxyCommand: on macOS that one missed the group's signal now and then (B34), and the case below holds
-    what ends it."""
+    forks its ProxyCommand: on macOS that one missed the group's signal now and then (B34), and the cases named
+    ..._signal_missed_... hold what ends it; or before asyncio has connected its pipes (K14d), which the next case
+    holds."""
     marker = _marker()
 
     async def cancelled() -> None:
@@ -1355,6 +1356,36 @@ def test_a_call_cancelled_by_its_run_leaves_nothing(tmp_path, stand_in, made) ->
 
     asyncio.run(cancelled())
     _gone(marker)
+
+
+def test_a_call_cancelled_while_asyncio_connects_its_ssh_s_pipes_ends_its_group(tmp_path, stand_in, made, monkeypatch):
+    """Cancelled once the stand-in has forked its grandchild and before asyncio has connected its pipes, where asyncio
+    kills the ssh alone and reaps it, the grandchild left in a group with no leader, as on CI's macOS under 3.13
+    (K14d): children.start hands the call its ssh with the cancel still to come, and the call ends the group."""
+    marker, gate = _marker(), {}
+    real = asyncio.BaseEventLoop.connect_write_pipe
+
+    async def connecting(self, factory, pipe):
+        gate["reached"].set()
+        await gate["released"].wait()
+        return await real(self, factory, pipe)
+
+    async def cancelled() -> None:
+        gate.update(reached=asyncio.Event(), released=asyncio.Event())
+        call = asyncio.ensure_future(
+            runner.run(made, _machine(tmp_path), ["wait", marker], None, runner.LIMITS, dict(os.environ))
+        )
+        await gate["reached"].wait()
+        await asyncio.to_thread(_until, lambda: len(_by_argv(marker)) == 2, "the stand-in's grandchild started")
+        call.cancel()
+        gate["released"].set()
+        with pytest.raises(asyncio.CancelledError):
+            await call
+
+    monkeypatch.setattr(asyncio.BaseEventLoop, "connect_write_pipe", connecting)
+    asyncio.run(cancelled())
+    _gone(marker)
+    assert children.live(made) == []
 
 
 def test_a_child_the_group_s_signal_missed_ends_once_the_cancelled_call_s_ssh_is_reaped(
