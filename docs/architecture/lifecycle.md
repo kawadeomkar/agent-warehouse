@@ -1151,7 +1151,7 @@ code is the highest found:
 Stopped VMs, CPU pressure over a tenth of the last hour, other VMs, a thin pool provisioned beyond its
 size, the template's age, Remote Control off on purpose, a gh left alone and work on no remote or not
 committed are shown and not counted: a branch kept local is often on purpose, and WORK never says "clean". A run
-that failed or was interrupted exits 3.
+that failed exits 3, and one a person interrupted exits 130.
 
 **Live at a terminal.** The report is drawn at the bottom of the screen from the first moment, its outline, then a
 spinner wherever a value is still being read, redrawn as each piece lands; when the run ends the live region is
