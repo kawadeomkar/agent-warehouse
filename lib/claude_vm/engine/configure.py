@@ -29,8 +29,8 @@ child (guest/desired.py; step 5); where layer 1 was left out, that read cleared 
    made sure of (Route.ensure) and `true` run through the runner until it answers, for SSHD seconds at most; an sshd
    that answered and let no login in fails the VM at once (runner.ended_at_once), saying what to do.
 4. Where `--remove-key` names a key (`Plan.remove_key`), that key taken off the account by guest/keys.py's `remove`, a
-   one-task play of layer 1's, before anything else: a key `vm_ssh_public_keys` lists, one this computer's ssh offers,
-   or one on no line of the VM's fails the VM with why, nothing changed; then said, with the lines it took.
+   one-task play of layer 1's, before anything else: a key `vm_ssh_public_keys` lists or one this computer's ssh offers
+   fails the VM with why, nothing changed; then said, with the lines it took, or that no line held it, the VM going on.
 5. Layer 1, left out where `desired.decide` finds nothing for it to do: no --tags, no --remove-key, the record's digest
    the settings' and code's now, and every state the helper's present reads as the last converge left it, with
    nothing due (apt's upgrades, its lists' age); else the record's digests cleared first, and then: the play's
@@ -184,6 +184,7 @@ NO_RECAP = (
 )
 NO_HOME = "{name}: the home of its user {user} could not be read: {why}"
 KEY_TAKEN_OFF = "{name}: the key {fingerprint} was taken off its account ({lines} {noun} of ~/.ssh/authorized_keys)."
+KEY_NOT_HELD = "{name}: no line of ~/.ssh/authorized_keys holds the key {fingerprint}: there was nothing to take off."
 LEFT_AS_IT_IS = (
     "{name}: layer 1 did not run: its settings and code are those it last converged to, and every state it keeps reads"
     " as that converge left it; {again} runs it"
@@ -469,7 +470,7 @@ class Configuring:
 
     def line(self) -> Line:
         """The run's own line on this VM (claims.rerun), --only configure's where the run's options are not known, and
-        with no --remove-key once that key was taken off (key_removed): step 4 refuses a key no line holds."""
+        with no --remove-key once that key is off its account (key_removed): there is nothing left to take off."""
         asked = {**(self.plan.asked or {"only": STAGE})}
         if self.key_removed:
             asked.pop("remove_key", None)
@@ -823,7 +824,8 @@ class Configuring:
         noun = "line" if removed.lines == 1 else "lines"
         filled = {"name": self.name, "fingerprint": removed.fingerprint, "lines": removed.lines, "noun": noun}
         self.key_removed = True
-        report.say(self.ctx, self.key, "configure", KEY_TAKEN_OFF.format(**filled), "")
+        said = KEY_TAKEN_OFF if removed.lines else KEY_NOT_HELD
+        report.say(self.ctx, self.key, "configure", said.format(**filled), "")
         self.step("key", "done")
 
     # ------------------------------------------------------------ step 5: layer 1 ----
