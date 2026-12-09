@@ -1,8 +1,8 @@
 """tools/docs.py's readers of the new engine's tables, which write the reference pages since the flip (K14).
 
-K26 deletes playbooks/vars/controller_writes.yml on the strength of the first test: the section made from the engine's
-own list (lib/claude_vm/engine/controller_writes.py) holds every row of today's list, and the rows the new engine adds
-to it. The commands come from the one table through cli/reference.py, the writer help shares, then the repository's
+K26 deleted 2.x's list of the writes on the computer on the strength of the first test: the section made from the
+engine's own list (lib/claude_vm/engine/controller_writes.py) holds every row of 2.x's list, and the rows the new engine
+adds to it. The commands come from the one table through cli/reference.py, the writer help shares, then the repository's
 own tasks from the justfile; the settings from the settings table and the vault's named secrets. Text from a source is
 escaped as today's readers escape it. tests/unit/test_docs.py holds every page up to date; test_aw_layout.py holds
 that the three readers alone name the new engine (docs/architecture/engine/1-the-two-engines.md §16.1).
@@ -14,8 +14,7 @@ import re
 from html.parser import HTMLParser
 
 import pytest
-import yaml
-from harness import REPO, load_module
+from harness import load_module
 from markdown_it import MarkdownIt
 
 from claude_vm.cli import help as helps
@@ -25,7 +24,11 @@ from claude_vm.fleet import registry, secrets
 from claude_vm.schema.patterns import PATTERNS
 from claude_vm.schema.words import BEFORE, VERBS
 
-TODAYS = REPO / "playbooks" / "vars" / "controller_writes.yml"
+# 2.x's list as it stood when K26 deleted it: its rows by id, and the places it named in lines of their own.
+TODAYS = ("known_hosts", "vm_known_hosts", "ssh_config", "ssh_include", "data", "vscode_extension", "editor_records")
+TODAYS += ("mcp", "sessions_dir")
+TODAYS_ALSO = ("~/.ansible/tmp", "~/.ansible/cp", "~/.ansible/galaxy_cache", "~/.cache/uv", "~/.local/share/uv/python")
+TODAYS_ALSO += ("~/.cache/pre-commit", "~/.cache/ansible-compat", "~/.cache/molecule")
 # The rows the report and the trims add to today's list: the fleet's folder, the vault's key file, the state folder's
 # job folders and lock files, a run's temporary directory, and the release folders and the launcher (H14).
 NEW_ROWS = ("fleet", "vault_key", "jobs", "locks", "run_dir", "releases", "launcher")
@@ -37,7 +40,6 @@ LEFT_OUT = {
     "~/.cache/ansible-compat": "a contributor's tool, the repository's lint",
     "~/.cache/molecule": "a contributor's tool, the repository's scenarios",
 }
-HOME_PATH = re.compile(r"~/[\w./-]*\w")
 GITHUB = MarkdownIt("commonmark").enable("table")
 
 
@@ -57,8 +59,8 @@ def _table_rows(text: str) -> list[str]:
 def test_the_section_holds_every_row_of_today_s_list_and_the_engine_s_new_ones(docs) -> None:
     """Each of today's rows and each new one is in the engine's list under its id, and rendered once, whole."""
     by_id = {row.id: row for row in listed.ROWS}
-    today = [entry["id"] for entry in yaml.safe_load(TODAYS.read_text())["code_controller_writes"]]
-    assert len(today) >= 9 and [id_ for id_ in (*today, *NEW_ROWS) if id_ not in by_id] == []
+    today = TODAYS
+    assert [id_ for id_ in (*today, *NEW_ROWS) if id_ not in by_id] == []
     section = docs.controller_writes_from()[0]
     rows = [_cells(line) for line in _table_rows(section)][1:]
     assert len(rows) == len(listed.ROWS)
@@ -72,10 +74,8 @@ def test_the_section_holds_every_row_of_today_s_list_and_the_engine_s_new_ones(d
 
 
 def test_every_place_today_s_list_names_apart_is_in_the_section_or_left_out_with_why(docs) -> None:
-    also = " ".join(yaml.safe_load(TODAYS.read_text())["code_controller_also"])
     section = docs.controller_writes_from()[0]
-    named = set(HOME_PATH.findall(also))
-    assert len(named) >= 7
+    named = set(TODAYS_ALSO)
     assert sorted(path for path in named if path not in section and path not in LEFT_OUT) == []
     assert sorted(path for path in LEFT_OUT if path in section or path not in named) == []
 

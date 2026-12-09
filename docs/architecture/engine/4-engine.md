@@ -361,7 +361,7 @@ caller sends the token through, so that no caller makes it again from what it wr
 none, and its `impostor` says only why; it asks for the address to be checked in the host's `host.yml`, or, for a host
 whose files `init` has not written yet (`Host`'s `filed` false), the address given. The caller writes what is kept through `fleet/hosts.py`'s `write`, the anchor
 with its kind and fingerprint. `tests/unit/test_aw_engine_certificate.py` holds it against local TLS servers made as Proxmox
-makes its certificates, each case of today's `init_check.yml` carried, the host's files read over root SSH from a
+makes its certificates, each case of 2.x's `init_check.yml` carried, the host's files read over root SSH from a
 stand-in machine (`tests/unit/aw_machine.py`, 16.10), and the rules that nothing in `engine/` builds a TLS context but
 through `pin` and nothing of the new engine reads `trust.py`'s `_store_files`.
 
@@ -652,7 +652,7 @@ limits; never `-O exit`.
 
 `tests/unit/test_aw_routes.py` holds it on a whole fleet folder, the host's VMs and the host itself stand-ins
 (`tests/unit/aw_machine.py`, 16.10), the host the hop at the fake's own address, carrying
-`tests/unit/test_vm_route.py`'s cases: each VM through the host after the product's options, its socket named with the
+2.x's `test_vm_route.py`'s cases: each VM through the host after the product's options, its socket named with the
 hop, the login once at the run's start and one forward to the first VM by name; `auto` both ways, worked out at each run;
 a login refused, forwarding prohibited and `ssh` failing to use the host each stopping the run before any VM is
 reached; a VM that says nothing said and stopping nothing; a jump of a VM's own, from its options or the person's
@@ -1247,8 +1247,7 @@ owns where none is, its alias in the managed SSH config (`~/.ssh/agent-warehouse
 `hosts.ALIASES`), from a live read of the fleet that changes nothing (`fleet.requested`, `change=False`); `deploy` runs
 it under the fleet's lock where it names no VM, each VM's where it does, and it is read-only against Proxmox. A VM
 `fleet.refusal` says the fleet does not own refuses the run where it is named and is left out, said, where none is; a
-VM with no address (stopped, booting, without its agent) keeps the alias it had, said. A block is today's
-(`playbooks/tasks/ssh_config.yml`), between `# BEGIN agent-warehouse: <name>` and its `# END`: `# origin: <host>`,
+VM with no address (stopped, booting, without its agent) keeps the alias it had, said. A block is 2.x's, between `# BEGIN agent-warehouse: <name>` and its `# END`: `# origin: <host>`,
 `Host`, `HostName` (the address, or `<name>.<claude_ssh_host_domain>`, a domain never used through the hop), `User`,
 `ProxyJump` where it goes through the host, `HostKeyAlias` (the VM's identity), `UserKnownHostsFile` (the product's
 known-hosts file), `CheckHostIP no`, `UpdateHostKeys no`, `StrictHostKeyChecking yes` (for a VM with no
@@ -1293,10 +1292,10 @@ does not own, one recorded for a host the fleet does not have, one with no recor
 pool member listed with no name prunes nothing. A block recorded for another host of the fleet is never touched. With
 `claude_ssh_config` off nothing is written, and the run says so. `aw destroy` removes a deleted VM's (`aliases.forget`,
 above). Its reports are matter `aliases`. `tests/unit/test_aw_aliases.py` holds it, every file in the test's own home
-and `ssh -G` this computer's own through F30's stand-in: today's cases of `tests/unit/test_ssh_config.py` and the key's
-of `tests/unit/test_host_keys.py` (but the 1.x file's move, not built), the compare-and-swap against a write between the
-read and the swap, the jump's rules against a route of the test's own, and against the fake: the same file
-`playbooks/ssh_config.yml` gives for the same fleet, the prune, a VM the fleet does not own, and a destroy that leaves
+and `ssh -G` this computer's own through F30's stand-in: 2.x's cases of `test_ssh_config.py` and the key's of
+`test_host_keys.py` (but the 1.x file's move, not built), the compare-and-swap against a write between the read and the
+swap, the jump's rules against a route of the test's own, and against the fake: a block for each VM with an address,
+the prune, a VM the fleet does not own, and a destroy that leaves
 no block of its VM and its key in place.
 
 **One VM's window: `code.py`.** `aw code <name>` (card G17) opens one VM in the editor over its alias: the window step
@@ -1587,13 +1586,14 @@ field), never read back from the machine, and a write that fails fails the machi
 tailscale` line that records it. No work follows it. Each named VM is held by `claims.stand_back` first, as above.
 
 **What the engine writes on this computer: `controller_writes.py`.** One row a place the new engine writes outside the
-checkout, in the form of today's `playbooks/vars/controller_writes.yml`: where (as a person reads it, or the function of
+checkout, in the form of 2.x's list, which K26 deleted: where (as a person reads it, or the function of
 `fleet/paths.py` that gives it), what, who, when, what takes it out, the setting that moves or turns it off, and its
 sources, the engine's files that make the write; a write no card has built yet names its card and no source. Data alone.
 `tests/unit/test_aw_controller_writes.py` finds each row's write where the engine makes it by its own spelling, and
 scans every file of the new engine for a write (a file written, replaced, created, appended to, a folder, a scratch
 file, a link): one that is the source of no row fails, so a card that writes somewhere new adds its row in the same
-commit. Today's list and `tests/unit/test_controller_writes.py` hold today's product until the cutover.
+commit. The security model's table and the session notes are written from it, and the test holds `CLAUDE.md`'s group
+to name each of 2.x's rows.
 
 **What a run says, and NEXT STEPS: `report.py`.** `say(run, machine, matter, text, line)` is the one way a workflow or a
 layer-2 step tells a person something: it emits the `report`, printed above the region and kept for the summary, and

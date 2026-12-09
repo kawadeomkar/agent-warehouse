@@ -92,7 +92,6 @@ def test_every_inventory_the_project_hands_ansible_parses_and_none_runs(tmp_path
     listed = _hosts(tmp_path, folder)
     assert "localhost" in listed["_meta"]["hostvars"] and listed["proxmox"]["hosts"] == ["pve"]
     assert not ran.exists(), "an executable file in the inventory folder was run"
-    assert list(_hosts(tmp_path, REPO / "playbooks" / "inventory" / "init.yml")["_meta"]["hostvars"]) == ["localhost"]
     vagrant = tmp_path / "vagrant_ansible_inventory"
     vagrant.write_text(VAGRANT_INVENTORY)
     assert _hosts(tmp_path, vagrant)["claude_vms"]["hosts"] == ["default"]

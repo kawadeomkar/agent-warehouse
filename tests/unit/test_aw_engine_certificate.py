@@ -5,7 +5,7 @@ Each Proxmox host here is a local TLS server tests/unit/test_proxmox_trust.py al
 certificate under a CA made as Proxmox makes one (tests/unit/pki.py), and recording the headers of every request it is
 sent: no probe carries a credential. Root SSH is a stand-in: a Read of the test's own certificates, or the host as a
 stand-in machine of tests/unit/aw_machine.py's, reached as root through B3's runner, whose command reads files of the
-test's own. Every case of tests/unit/test_init_check.py on the certificate is carried, as the new engine has it: a
+test's own. Every case of 2.x's test_init_check.py on the certificate is carried, as the new engine has it: a
 certificate root SSH reads is kept with nobody there, a host's own under another name is kept as the node's own and
 reached by its fingerprint, and where nothing on the host vouches for what the address presents, only a person's yes or
 --certificate keeps it. The host's own under another name is the node's own certificate, byte for byte, or one the

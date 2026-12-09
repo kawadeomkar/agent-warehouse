@@ -348,14 +348,7 @@ FOUND: dict[str, set[str]] = {
         "test_editor_conformance.py::test_vs_code_is_named_outside_its_own_files_no_more_than_it_is_now",
         "test_editor_conformance.py::test_zed_is_named_outside_its_own_files_no_more_than_it_is_now",
     },
-    "a new module that takes a machine's host key on first use (StrictHostKeyChecking=accept-new)": {
-        "test_controller_writes.py::test_every_place_that_makes_a_row_s_write_is_one_of_its_sources",
-    },
-    "CLAUDE.md's words for one of the controller's writes changed": {
-        "test_controller_writes.py::test_the_invariant_names_every_row",
-    },
     "the security model's list of the controller's writes edited by hand": {
-        "test_controller_writes.py::test_the_notes_and_the_security_model_read_the_list",
         "test_docs.py::test_generated_sections_are_up_to_date",
     },
     "a new module that names the live output's variable": {

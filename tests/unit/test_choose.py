@@ -6,8 +6,8 @@ still unpickles the prompt; each key moves or answers as it should; every frame 
 keeps the answer marked in sight, and the hint says where it is in a long list; at a pseudo-terminal of its own the
 menu answers down and Enter, a digit, a letter and Esc, raises at Ctrl-C, never hides the cursor, never wraps, is
 erased once answered and leaves the terminal as it found it; the hook asks only a marked, shown question at a terminal
-that can draw, and hands everything else to Ansible's own prompt; a hidden question never carries its answers. The
-menu inside a real just init is test_init_live.py's.
+that can draw, and hands everything else to Ansible's own prompt. The menu inside a real just init is
+test_init_live.py's.
 """
 
 from __future__ import annotations
@@ -22,7 +22,6 @@ import time
 from pathlib import Path
 
 import pytest
-import yaml
 from ansible.errors import AnsiblePromptInterrupt
 from ansible.executor.task_queue_manager import PromptSend
 from harness import _at_a_pseudo_terminal, _in_raw_mode
@@ -278,19 +277,3 @@ def test_the_hook_asks_a_menu_says_the_question_and_the_answer_and_turns_ctrl_c_
     monkeypatch.setattr(choose, "ask", interrupted)
     with pytest.raises(AnsiblePromptInterrupt):
         prompt("Use Tailscale on the VMs? y or n:", complete_input=choose.marked(YES_NO))
-
-
-# ------------------------------------------------------------------ statically ---
-def test_a_hidden_question_never_carries_its_answers():
-    tasks = yaml.safe_load((REPO / "playbooks" / "tasks" / "init_ask.yml").read_text())
-    asking = [task for task in tasks if "ask" in task]
-    assert [task["name"] for task in asking] == [
-        "init_ask | Ask for {{ init_ask_label }}",
-        "init_ask | Ask once more, saying the rule",
-    ]
-    for task in asking:
-        assert task["ask"]["menu"].startswith("{{ {} if init_ask_hidden | default(false)"), task["name"]
-        assert task["ask"]["echo"] == "{{ not (init_ask_hidden | default(false)) }}", task["name"]
-    # And the action, whatever it is handed: no menu without echo.
-    action = (REPO / "playbooks" / "action_plugins" / "ask.py").read_text()
-    assert 'complete = choose.marked(menu) if echo and menu.get("options") else None' in action

@@ -308,8 +308,8 @@ def test_nothing_aw_code_writes_on_the_machine_nor_its_helpers_print_says_just_a
 
 # ------------------------------------------------------------- test_session_notes.py's cases, moved here ----
 TEMPLATE = REPO / "playbooks" / "templates" / "vm_session.md.j2"
-# What the project writes on this machine outside the checkout, which code.yml loads from its vars_files.
-WRITES = yaml.safe_load((REPO / "playbooks" / "vars" / "controller_writes.yml").read_text())
+# What the project writes on this machine outside the checkout, as aw code hands it to the notes: the engine's one list.
+WRITES = code.written_here()
 START, END = "<!-- agent-warehouse:live -->", "<!-- /agent-warehouse:live -->"
 LIVE = f"{START}\n## Signed in\n\n| | as of 14:02 on 12 Oct |\n|---|---|\n| Claude Code | `dev@example.com` |\n{END}"
 VM = {
@@ -402,13 +402,6 @@ VARIANTS = {
     "no sizes": {"claude_vm_addressed": [{key: value for key, value in VM.items() if not key.startswith("max")}]},
     # A window of one repository.
     "one project": {"code_target": "/home/dev/projects/discord-music-bot"},
-    # The settings that move a row's place: under this machine's home, said with ~; elsewhere, as set.
-    "moved": {
-        "code_here_home": "/Users/somebody",
-        "claude_ssh_config_file": "/Users/somebody/.ssh/elsewhere.conf",
-        "claude_ssh_user_config": "/Users/somebody/.ssh/config",
-        "destroy_sessions_dir": "/srv/sessions",
-    },
 }
 
 
@@ -507,7 +500,9 @@ def test_with_more_than_one_host_the_notes_name_the_vms_host_on_every_just_line(
     assert "\n<!-- agent-warehouse:on --host nuc -->\n" in text
     lines = re.findall(r"`(just (?:code|login|deploy|destroy) alpha[^`]*)`", text)
     assert lines and all(line.endswith(" --host nuc") or " --host nuc " in line for line in lines), lines
-    assert "--host" not in notes["default"]
+    # With one host, no line names one, nor the marker: the vault's row alone says the option, in its words.
+    assert "agent-warehouse:on" not in notes["default"]
+    assert [line for line in re.findall(r"`(just [^`]*)`", notes["default"]) if "--host" in line] == []
 
 
 def test_what_the_window_wrote_is_carried_over_as_it_is(notes):
@@ -573,28 +568,14 @@ def _written(text: str) -> list[str]:
 
 
 def test_the_notes_list_every_write_on_this_machine(notes):
-    # One row per entry of playbooks/vars/controller_writes.yml, in its order, each with what writes it and what takes
-    # it out, then a line for each of what the tools keep for themselves.
+    # One row per built row of the engine's list (engine/controller_writes.py), in its order, each with what writes it
+    # and what takes it out, then a line for each of what the tools keep for themselves.
     rows = _written(notes["default"])
     for row, entry in zip(rows, WRITES["code_controller_writes"], strict=True):
         cells = (entry[key] for key in ("path", "what", "writer", "when", "removed_by"))
         assert row == "| " + " | ".join(cells) + " |"
     for line in WRITES["code_controller_also"]:
         assert f"\n- {line}\n" in notes["default"]
-
-
-def test_a_moved_place_is_said_under_the_home_as_a_tilde(notes):
-    # The notes go to the VM: where the settings put a row's file is said, never this machine's home itself.
-    rows = {row.split(" | ")[0]: row for row in _written(notes["moved"])}
-    assert rows["| `~/.ssh/agent-warehouse.conf`: here `~/.ssh/elsewhere.conf`"]
-    assert rows["| `destroy_sessions_dir`: here `/srv/sessions`"]
-    # The user config is where the row already says: nothing added.
-    assert rows["| one `Include` line at the top of `~/.ssh/config`"]
-    assert "/Users/somebody" not in notes["moved"]
-    assert _written(notes["default"]) == [
-        row.replace(": here `~/.ssh/elsewhere.conf`", "").replace(": here `/srv/sessions`", "")
-        for row in _written(notes["moved"])
-    ]
 
 
 def test_another_editor_s_notes_leave_out_a_row_of_vs_code_s(notes):

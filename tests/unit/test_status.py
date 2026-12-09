@@ -1325,13 +1325,11 @@ def test_every_status_run_in_a_test_writes_into_its_own_directory() -> None:
     assert "--cache" not in inspect.getsource(status_command)
     for path in (REPO / "tests" / "unit").glob("test_*.py"):
         text = path.read_text()
-        # test_controller_writes.py names the file as one that only reads the SSH config, and runs nothing.
         # test_hosts.py names it as what its stand-in python answers, in its place.
         skipped = (
             "test_status.py",
             "test_justfile.py",
             "test_commands.py",
-            "test_controller_writes.py",
             "test_hosts.py",
         )
         if path.name not in skipped and "tools/status" in text:

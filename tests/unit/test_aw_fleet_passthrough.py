@@ -623,26 +623,19 @@ def _set_here(scan: _Scan) -> dict[str, list[str]]:
     return found
 
 
-# The two plays K26 deletes include what K25 deleted (init_check.yml the template role's drift, ssh_config.yml the task
-# file that read the names given): the scan cannot follow either until they go.
-UNREAD_UNTIL_K26 = {
-    "an include the scan does not follow": {"playbooks/init_check.yml", "playbooks/ssh_config.yml"},
-    "a role the scan does not read": {"playbooks/init_check.yml"},
-}
-
-
 def test_no_option_passed_through_is_one_defaults_yml_a_role_or_a_play_sets() -> None:
     # A value the project's defaults, a role's own task or a play sets is the run's or the role's, never a person's
     # setting: a person's value for it, handed to the play as an extra variable, would outrank the role's own set_fact
     # or the play's own vars for the whole run. Each such option is a row's, refused, or left out by name with why.
     found = _set_in_the_tree()
     assert _set_here(found) == {}, f"passed through, yet set by the project, a role or a play: {_set_here(found)}"
-    # No road whose names the scan cannot read, no include it does not follow but K26's, no role's dependencies, and no
+    # No road whose names the scan cannot read, no include it does not follow, no role's dependencies, and no
     # module_defaults gives arguments to a group: the Proxmox modules' was the one, and went with K25.
-    assert found.unread == UNREAD_UNTIL_K26, found.unread
+    assert found.unread == {}, found.unread
     assert found.groups == {}, found.groups
     # The scan reads what it is meant to: a line of defaults.yml, a mapping there, a role's set_fact, a task's vars, a
-    # register, a role's vars/main.yml, the system play's own vars and register, a play's vars_files.
+    # register, a role's vars/main.yml, the system play's own vars and register; a play's vars_files is planted below,
+    # since no play left has one (K26 deleted the last).
     assert "inventory/group_vars/all/defaults.yml" in found.names["proxmox_vm_api_host"]
     assert "inventory/group_vars/all/defaults.yml" in found.names["tailscale_off_setting"]
     assert "roles/claude_code/tasks/remote_control.yml" in found.names["claude_code_unit_retired"]
@@ -650,8 +643,6 @@ def test_no_option_passed_through_is_one_defaults_yml_a_role_or_a_play_sets() ->
     assert "roles/common/vars/main.yml" in found.names["common_ssh_path"]
     assert "playbooks/system.yml" in found.names["system_connection_variables"]
     assert "playbooks/system.yml" in found.names["configure_base"]
-    init = yaml.safe_load((REPO / "playbooks" / "vars" / "init.yml").read_text())
-    assert any("playbooks/vars/init.yml" in found.names.get(name, ()) for name in init)
 
 
 # Each road a role or a play sets an option passed through by, planted alone in a tree of its own: where (under the

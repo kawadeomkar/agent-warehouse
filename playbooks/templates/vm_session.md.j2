@@ -103,9 +103,9 @@ Opening the window fills this in; "Tasks: Run Task", **Session notes** refreshes
 | `{{ program }} status` · `{{ program }} logs` | the fleet, and what it needs · the run logs |
 | `{{ program }} destroy {{ name }}{{ on }}` | sign it out of everything, then delete it |
 
-{# playbooks/vars/controller_writes.yml's list, the one the security model renders too, but for a row of another
-   editor's. A row whose place a setting moves says where this run's settings put it, under the home as ~, never the
-   home's own path. #}
+{# The engine's list of the writes on this computer (engine/controller_writes.py), the one the security model renders
+   too, but for a row of another editor's. A row whose place a setting moves says where this run's settings put it,
+   under the home as ~, never the home's own path. #}
 {% set home = code_here_home | default('', true) %}
 ## Written on your machine
 

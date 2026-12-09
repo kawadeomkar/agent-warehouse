@@ -59,7 +59,7 @@ The three readers of the package's tables, `commands_from_table`, `settings_from
 `controller_writes_from`, import it inside themselves, the one naming of it `tools/docs.py` may hold
 ([§16.1](../architecture/engine/1-the-two-engines.md#161-the-rule-between-the-two-engines));
 `tests/unit/test_docs_table.py` holds each section to its table, and the list of what the engine writes to every row
-the 2.x list, `playbooks/vars/controller_writes.yml`, had. The role pages' wiring of a setting to a role variable is
+the 2.x list had, which K26 deleted. The role pages' wiring of a setting to a role variable is
 still read from the 2.x example files (`tools/docs.py`'s `set_through`), until 3.0.0.
 
 The example files, which the role pages' wiring is read from until 3.0.0, are parsed strictly: in `local.yml.example` a setting is a commented `# name: value`

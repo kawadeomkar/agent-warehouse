@@ -1,9 +1,8 @@
 """Ansible's filters of lib/claude_vm/route.py (docs/architecture/custom-code.md §7.17): vm_hop, a VM's hop through the
 Proxmox host - the words its ssh_common_args gain, its socket's part of the name, a person's ssh's -J; ssh_jump and
-ssh_proxy_any, the proxy options among ssh arguments; vm_route_vms, which VMs about to be published go through the
-hop; jump_spec, the hop as a ProxyJump line names it, and hop_key_offered, whether ssh would offer the hop the key the
-inventory names; route_said, vm_unanswered, vm_kept_said and vm_gone_said, the words a run says of it. An adapter,
-which imports the core only when a filter is called."""
+ssh_proxy_any, the proxy options among ssh arguments; jump_spec, the hop as a ProxyJump line names it, and
+hop_key_offered, whether ssh would offer the hop the key the inventory names; route_said, vm_unanswered, vm_kept_said
+and vm_gone_said, the words a run says of it. An adapter, which imports the core only when a filter is called."""
 
 import sys
 from pathlib import Path
@@ -24,7 +23,6 @@ class FilterModule:
                 "vm_hop",
                 "ssh_jump",
                 "ssh_proxy_any",
-                "vm_route_vms",
                 "jump_spec",
                 "route_said",
                 "vm_unanswered",

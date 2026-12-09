@@ -1,7 +1,7 @@
 """The aliases: one SSH alias a VM in the managed SSH config on this computer, so that `ssh alpha` and the editor follow
 the VM's address, each block naming the host the VM is on (card G8; docs/architecture/engine/4-engine.md §16.4).
 
-The sequence of today's playbooks/tasks/ssh_config.yml in plain code, over the pure functions it calls, unchanged:
+The sequence of 2.x's SSH-config task file in plain code, over the pure functions it called, unchanged:
 proxmox.py's `ssh_config_blocks`, `ssh_config_elsewhere` and `ssh_config_prune`, and checks.py's `ssh_alias_refusals`
 and `ssh_hostname`. The files (`Files.of`) are under the person's home: the managed file `~/.ssh/agent-warehouse.conf`
 (fleet/hosts.py's ALIASES), the person's own `~/.ssh/config`, which gets one `Include` line and nothing else, and the

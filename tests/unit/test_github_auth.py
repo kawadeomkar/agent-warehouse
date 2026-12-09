@@ -1001,8 +1001,7 @@ def test_the_github_username_prints_beside_a_whole_file_vault(tmp_path, fake_git
     group_vars.mkdir(parents=True)
     examples = REPO / "inventory" / "group_vars" / "all"
     (group_vars / "defaults.yml").symlink_to(examples / "defaults.yml")
-    shared = yaml.safe_load((REPO / "playbooks" / "vars" / "init.yml").read_text())
-    placeholder = re.compile(rf'^(?:# ?)?(\w+): "?{re.escape(shared["init_github_placeholder"])}"?$', re.M)
+    placeholder = re.compile(rf'^(?:# ?)?(\w+): "?{re.escape("your-github-username")}"?$', re.M)
     filled = 0
     for name in ("local.yml", "vault.yml"):
         text, count = placeholder.subn(rf"\1: {USERNAME}", (examples / f"{name}.example").read_text())

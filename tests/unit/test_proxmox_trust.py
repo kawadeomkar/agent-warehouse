@@ -237,17 +237,14 @@ def test_every_request_to_the_api_checks_as_one_value_says():
         *(REPO / "playbooks").rglob("*.yml"),
         *(path for path in (REPO / "roles").rglob("*.yml") if "molecule" not in path.parts),
     ]
-    found = 0
+    # None is left since K26 deleted 2.x's checks play: a play or role that asks the API again is held here.
     for path in paths:
         for number, line in enumerate(path.read_text().splitlines(), 1):
             match = re.match(r"\s*validate_certs: (.*)$", line)
             if match:
-                found += 1
                 assert match.group(1) in ('"{{ proxmox_api_validate }}"', '"{{ proxmox_vm_validate_certs }}"'), (
                     f"{path}:{number}"
                 )
-    # init_check.yml's eight, all that are left since K25 deleted the plays and the role, until K26 deletes it.
-    assert found >= 8
     defaults = yaml.safe_load((REPO / "inventory" / "group_vars" / "all" / "defaults.yml").read_text())
     assert defaults["proxmox_vm_validate_certs"] == "{{ proxmox_api_validate }}"
     assert defaults["proxmox_vm_ca_path"] == "{{ proxmox_api_ca_path }}"

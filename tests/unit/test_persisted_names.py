@@ -227,10 +227,10 @@ LINES = [
     # On the Proxmox host: the record of the template's build in its notes.
     ("lib/claude_vm/proxmox.py", 'TEMPLATE_RECORD = "Built by agent-warehouse:"'),
     ("lib/claude_vm/proxmox.py", 'TEMPLATE_RECORD_1X = "Built by claude-on-proxmox:"'),
-    # On this machine: the managed SSH config's blocks, written with 2.0's markers, read with either, and the 1.x
-    # markers of a moved file rewritten; the checkout's own folder by both names; the git hook's text, both known.
-    ("playbooks/tasks/ssh_config.yml", 'marker: "# {mark} agent-warehouse: {{ claude_ssh_vm.name }}"'),
-    ("playbooks/tasks/ssh_config.yml", "regexp: '^# (BEGIN|END) claude-on-proxmox: (\\S+)$'"),
+    # On this machine: the managed SSH config's blocks, written with 2.0's markers by the engine's aliases, read with
+    # either; the checkout's own folder by both names; the git hook's text, both known.
+    ("lib/claude_vm/engine/aliases.py", 'MARK = "agent-warehouse"'),
+    ("lib/claude_vm/engine/aliases.py", 'block = f"# BEGIN {MARK}: {name}\\n{body}# END {MARK}: {name}\\n"'),
     (
         "lib/claude_vm/proxmox.py",
         'r"^# BEGIN (?P<by>agent-warehouse|claude-on-proxmox): (?P<name>\\S+)$\\n(?P<body>.*?)'
@@ -238,7 +238,7 @@ LINES = [
     ),
     # And the host each block records its VM was found on (2.5), which the prune, destroy and the next write go by:
     # written as a comment line of the block, read by one pattern.
-    ("playbooks/tasks/ssh_config.yml", "# origin: {{ claude_ssh_origin }}"),
+    ("lib/claude_vm/engine/aliases.py", 'lines = [f"# origin: {rules.origin}"] if rules.origin else []'),
     ("lib/claude_vm/proxmox.py", 'ORIGIN_RE = re.compile(r"^# origin: (?P<origin>\\S+)$", re.M)'),
     ("tools/env-run", 'checkout=$(basename "$here")-$(printf %s "$here" | cksum | cut -d \' \' -f 1)'),
     ("tools/env-run", "data=${XDG_DATA_HOME:-$HOME/.local/share}/agent-warehouse/checkouts/$checkout"),

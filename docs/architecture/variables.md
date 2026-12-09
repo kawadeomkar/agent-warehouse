@@ -146,11 +146,11 @@ per playbook:
 | `status_ssh_args` | `just status`'s SSH options for each VM, first on ssh's command line: `ansible.cfg`'s `ssh_args` with `StrictHostKeyChecking=yes` and `UpdateHostKeys=no`, so status adds and changes no host key |
 | `status_read_upgrades`, `status_system_root` | `just status`'s probe: whether apt's simulation is run, and where the VM's files are read from - `/`, but for the tests' fixture trees |
 | `vm_projects_dir` | where the code lives on a VM, read by `github_projects` (`github_projects_dir`), `claude_code` (`claude_code_remote_control_dir`) and the alias play; empty means `~/projects` of `vm_user`, resolved on the VM |
-| `claude_ssh_config`, `claude_ssh_config_file`, `claude_ssh_user_config`, `claude_ssh_config_include`, `claude_ssh_host_domain`, `claude_ssh_identity_file`, `claude_ssh_forward_agent`, `claude_ssh_options` | `tasks/ssh_config.yml`, from every caller ([§4.8](lifecycle.md#48-the-ssh-aliases-and-the-known-hosts-file)) |
+| `claude_ssh_config`, `claude_ssh_config_file`, `claude_ssh_user_config`, `claude_ssh_config_include`, `claude_ssh_host_domain`, `claude_ssh_identity_file`, `claude_ssh_forward_agent`, `claude_ssh_options` | 2.x's SSH-config task file, from every caller, until K26 deleted it; the engine's aliases read them as settings ([§4.8](lifecycle.md#48-the-ssh-aliases-and-the-known-hosts-file)) |
 
 A role default is repeated here only where a playbook reads it outside the role, which sees none of the
 role's defaults. `proxmox_template_vmid`, `proxmox_template_name` and `proxmox_template_rebuild`, which
-`init_check.yml` and `just status` read, are the settings table's rows since K25 deleted their role.
+`just status` reads, are the settings table's rows since K25 deleted their role.
 
 `vm_ssh_public_keys` reads `~/.ssh/id_ed25519.pub` with `errors='ignore'`, so someone whose key is
 RSA or ECDSA gets the role's actionable "set vm_ssh_public_keys" message rather than a bare

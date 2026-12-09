@@ -263,7 +263,6 @@ NOT_YET_AW = {
     "callback_plugins/*.py": "K24 to K29",
     "tools/check": "K24 to K29",
     "tools/host": "K24 to K29",
-    "tools/proxmox-access.sh": "K24 to K29",
     "tools/settings": "K24 to K29",
     "tools/status": "K24 to K29",
     "tests/unit/*.py": "K24 to K29",

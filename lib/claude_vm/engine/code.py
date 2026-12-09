@@ -1133,9 +1133,13 @@ def vm_of(target: fleet.Target) -> dict[str, object]:
 
 def written_here() -> dict[str, object]:
     """The notes' list of what is written on this computer, by code.yml's names: controller_writes.py's rows that are
-    built, each its place, what, writer, when and what takes it out, and its lines beside them."""
+    built, each its place, what, writer, when, what takes it out and one editor's its editor, and the lines beside."""
     fields = ("path", "what", "writer", "when", "removed_by")
-    rows = [{field: getattr(row, field) for field in fields} for row in controller_writes.ROWS if not row.card]
+    rows = [
+        {**{field: getattr(row, field) for field in fields}, **({"editor": row.editor} if row.editor else {})}
+        for row in controller_writes.ROWS
+        if not row.card
+    ]
     return {"code_controller_writes": rows, "code_controller_also": list(controller_writes.ALSO)}
 
 

@@ -3,8 +3,8 @@
 
 The SSH files are always the test's own: the managed file, the person's config and the product's known-hosts file
 under the test's home, and ssh -G asked of this computer's ssh through F30's stand-in (tests/unit/aw_machine.py), which
-reads only the configuration it is given. Carried from tests/unit/test_ssh_config.py, which stays as it is (but for the
-1.x file's move, which is not built): one block a VM and the Include once, at the top, the user's own file kept and its
+reads only the configuration it is given. Carried from 2.x's test_ssh_config.py, which K26 deleted (but for the 1.x
+file's move, which is not built): one block a VM and the Include once, at the top, the user's own file kept and its
 mode; a second write that changes nothing; a new address that rewrites one block; a removal of one block alone; a Host
 of the user's own refused, several on a line, a wildcard none; the Include off, said; a domain in place of the address,
 and never through the hop; each alias's key under its identity in the product's file, a changed key refused whatever a
@@ -16,9 +16,9 @@ record recorded by its next write, a block of a host the fleet no longer has tak
 fleet refused when named and left out fleet-wide; each Include spelling ssh reads, an Include below a Host block, and
 `$HOME`, which ssh does not expand; through the Proxmox host, `ProxyJump` after `User`, only once the route's targets
 returned for the machine and only for one that takes the hop, none through a host that cannot be the hop, a jump of the
-person's own in its place, and the lines that give the jump the host's key. From tests/unit/test_host_keys.py: a
-deleted VM's key kept, and `~/.ssh/known_hosts` never written. Against the fake (tests/molecule/fake_pve_api.py), on a
-whole fleet folder: `aw deploy --only ssh-config` gives the same file as `playbooks/ssh_config.yml` for the same fleet;
+person's own in its place, and the lines that give the jump the host's key. From 2.x's test_host_keys.py: a deleted
+VM's key kept, and `~/.ssh/known_hosts` never written. Against the fake (tests/molecule/fake_pve_api.py), on a
+whole fleet folder: `aw deploy --only ssh-config` writes a block for each VM with an address and says the one without;
 the prune removes this host's blocks of VMs that are gone and those no alias may have, and never another host's; a VM
 the fleet does not own is left out, or refused when named; and `aw destroy` of an aliased VM leaves no block for it.
 """
@@ -34,13 +34,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import yaml
 from aw_kit import run_aw
 from aw_machine import ssh_stand_in
 from fleet_fixture import Template, whole_fleet
-from harness import ENGINE_POOL, REPO, _pve, _pve_vm, _run, engine_grant, fake_fleet
+from harness import ENGINE_POOL, REPO, _pve, _pve_vm, engine_grant, fake_fleet
 from pki import proxmox_pki
-from test_status import status_root
 
 from claude_vm import proxmox
 from claude_vm.engine import aliases as engine_aliases
@@ -702,17 +700,6 @@ def fake(home, tmp_path, pki, worker_fleet):
         yield SimpleNamespace(base=base, home=home, ssh=ssh_stand_in(tmp_path, []), files=files)
 
 
-def _todays_refresh(tmp_path: Path, base: str, settings: dict) -> dict:
-    """Today's playbooks/ssh_config.yml against the fake, from a run directory of its own with settings, its task files
-    where they are, and the Proxmox host as hosts.yml.example names it, at the fake's address."""
-    root = status_root(tmp_path, base, settings)
-    play = REPO / "playbooks" / "ssh_config.yml"
-    (root / play.name).write_text(play.read_text().replace("tasks/", f"{play.parent / 'tasks'}/"))
-    inventory = root / "proxmox.yml"
-    inventory.write_text(yaml.safe_dump({"proxmox": {"hosts": {"pve": {"ansible_host": "127.0.0.1"}}}}))
-    return _run(root, root / play.name, {}, "-i", str(inventory), timeout=180)
-
-
 def _deploy(fake, *words: str) -> subprocess.CompletedProcess[str]:
     return run_aw("deploy", *words, "--only", "ssh-config", *DIRECT, home=fake.home, first_on_path=(fake.ssh,))
 
@@ -725,28 +712,14 @@ def _ok(ran: subprocess.CompletedProcess[str]) -> None:
     assert ran.returncode == 0, f"exit {ran.returncode}\n--- stdout\n{ran.stdout}\n--- stderr\n{ran.stderr}"
 
 
-def test_aw_deploy_only_ssh_config_gives_the_file_today_s_refresh_gives_for_the_same_fleet(
-    fake, tmp_path, engine_guard
-) -> None:
-    # Today's playbooks/ssh_config.yml first, against the same fake, writing the same file; then the engine's.
+def test_aw_deploy_only_ssh_config_writes_a_block_for_each_vm_with_an_address_and_says_the_one_without(fake) -> None:
     managed = fake.files.config
-    settings = {
-        "proxmox_api_host": "{{ hostvars[groups['proxmox'][0]]['ansible_host'] }}",
-        "claude_ssh_config_file": str(managed),
-        "claude_ssh_user_config": str(fake.files.user),
-        "claude_ssh_config_include": False,
-        "vm_ssh_route": "direct",
-    }
-    engine_guard.first_on_path(fake.ssh)
-    report = _todays_refresh(tmp_path, fake.base, settings)
-    assert report["rc"] == 0, report["stderr"][-2000:]
-    today = managed.read_text()
-    assert _blocks(today) == ["alpha", "beta"]
-    managed.unlink()
     ran = _deploy(fake, "--set", "claude_ssh_config_include=false")
     _ok(ran)
-    # Today's alias takes a VM's key at first use, which the engine's never does: its vault would keep that key.
-    assert managed.read_text() == today.replace("StrictHostKeyChecking accept-new", "StrictHostKeyChecking yes")
+    text = managed.read_text()
+    assert _blocks(text) == ["alpha", "beta"]
+    # A VM's key is never taken at first use: its vault keeps the key.
+    assert "StrictHostKeyChecking yes" in text and "accept-new" not in text
     said = _said(ran)
     assert "2 aliases refreshed in" in said
     assert "Not refreshed, no address (stopped, booting, or without the agent): gamma" in said

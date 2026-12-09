@@ -27,7 +27,7 @@ REPO = Path(__file__).resolve().parents[2]
 # A match or search test, or the test's name handed to select, reject, selectattr or rejectattr: the pattern is
 # the argument that follows.
 TEST = re.compile(r"\bis\s+(?:not\s+)?(?:match|search|regex)\s*\(|['\"](?:match|search|regex)['\"]\s*,")
-# A variable whose value is an anchored pattern, read by name in a test elsewhere: claude_ssh_word, *_pattern.
+# A variable whose value is an anchored pattern, read by name in a test elsewhere: *_pattern.
 ASSIGNED = re.compile(r"""^\s*(?P<name>[a-z_][a-z0-9_]*):\s*(?P<q>['"])\^.*(?<!\\)\$(?P=q)\s*$""", re.M)
 # A variable named for the pattern it holds, read with match, search or regex wherever it is used: its value, quoted.
 NAMED = re.compile(r"""^\s*(?P<name>[a-z_][a-z0-9_]*_pattern):\s*(?P<q>['"])(?P<value>.*)(?P=q)\s*$""", re.M)
@@ -409,7 +409,6 @@ def _literal(path: str, before: str) -> str:
             _literal("roles/tailscale/vars/main.yml", "tailscale_web_page is match("),
             "https://login.tailscale.com/a/0123abcd",
         ),
-        ("an alias's word", _literal("playbooks/tasks/ssh_config.yml", "claude_ssh_word:"), "alpha"),
         # A device's name, as the role holds it to the hostname it joined as.
         (
             "a device's name",

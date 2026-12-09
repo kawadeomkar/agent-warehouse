@@ -372,7 +372,7 @@ made, under hard bounds (`destroy_sessions_max_size`), at 0700 and 0600; without
 folder of this computer's own, outside the fleet's folder that a person copies. When VS Code lacks the Remote - SSH
 extension, `aw code` (and `aw deploy`'s window step) runs `code --install-extension ms-vscode-remote.remote-ssh`, and
 VS Code's command line writes that extension, Microsoft's, from VS Code's own marketplace into VS Code's extensions
-folder; nothing else of VS Code's is changed. `tests/unit/test_controller_writes.py` holds the list to the code: a new
+folder; nothing else of VS Code's is changed. `tests/unit/test_aw_controller_writes.py` holds the list to the code: a new
 place that makes one of these writes, or a write without a row, fails it.
 
 Every alias write is handed to the real ssh (`ssh -G`) before it lands, and an alias the person's own config already
