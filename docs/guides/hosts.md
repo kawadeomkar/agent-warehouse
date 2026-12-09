@@ -10,7 +10,7 @@ Every host is a folder of the fleet's files, `.aw/fleet/hosts/<name>/`, the firs
 
 ```
 .aw/
-  client.yml                this computer's own: the current host, and how this computer reaches each host and its VMs
+  client.yml                this computer's own: the current host, how it reaches each host and its VMs, its editor
   fleet/
     settings.yml            the fleet's settings, every host's: the VMs' size and user, the GitHub account, the VPN
     vault.age               the one vault: every secret, each host's API token among them, under the host's name
@@ -29,7 +29,8 @@ A host's name is lowercase letters, digits and `-`, at most 31, starting with a 
 `ssh-config`).
 
 **`host.yml`** holds what the host is, and travels with the fleet's folder: `address`, as this computer and every
-other one reaches its API (the name its certificate names: [Remote access](remote-access.md#your-proxmox-host-on-your-tailnet-and-no-subnet-router));
+other one reaches its API (a name its certificate names, or any address once `aw init` has kept the node's own
+certificate: [Remote access](remote-access.md#your-proxmox-host-on-your-tailnet-and-no-subnet-router));
 `api_port` (8006); the token's `token_user` and `token_id`; `ssh_user` (`root`) and `ssh_port` (22), the account and
 port root SSH and the hop to its VMs use; `jump`, another account on the host for the hop, where it is one; and what
 `aw init` recorded of the certificate and of what it made on the host. `aw init` writes it. You may change an address,
@@ -53,13 +54,15 @@ error: ssh_port is a field of the host's own host.yml: change it in fleet/hosts/
   them: it is refused by name, with its line and where it belongs, so a static address of the homelab's network is
   never given to the NUC's VMs. A host whose file lacks its node, storage or bridge is refused until
   `aw init --host <name>` has passed its checks.
-- **This computer's own**, `.aw/client.yml`: the current host, and for each host by its name, how this computer
+- **This computer's own**, `.aw/client.yml`: the current host; for each host by its name, how this computer
   reaches it and its VMs - `vm_ssh_route`, `claude_ssh_host_domain` and `ssh_identity_file`
-  ([Remote access](remote-access.md#your-own-ssh-settings)). Another computer with a copy of the fleet's folder sets
-  its own. `aw settings vm_ssh_route --value host` writes the current host's, and `--host nuc` the NUC's.
+  ([Remote access](remote-access.md#your-own-ssh-settings)); and this computer's own settings for every host (the
+  editor, the aliases' key and options, `vm_ssh_options`, and one VM's own under `machines`). Another computer with a
+  copy of the fleet's folder sets its own. `aw settings vm_ssh_route --value host` writes the current host's, and
+  `--host nuc` the NUC's.
 
-Each host's API token is its own, a secret of the one vault kept under the host's name: `aw vault --host nuc`
-changes the NUC's. No host is ever sent another's.
+Each host's API token is its own, a secret of the one vault kept under the host's name:
+`aw vault token --host nuc` changes the NUC's. No host is ever sent another's.
 
 ## Setting up another host
 
@@ -162,9 +165,10 @@ nuc · not read
 that does not answer costs only its own block, and fails the run only when it is the current host. Under ATTENTION
 each host says, beside its own, an alias recorded for it whose VM it no longer lists - deleted in Proxmox's own page,
 say - with `aw deploy --only ssh-config --host <name>`, which prunes it, and a VM name two hosts each have. `--host`
-reads one host, and a VM named is read where it is. `--json` keeps every key it has for one host, the current host's,
-and adds `hosts`, a row per host - its `name`, as `aw host --json` names a host's row, `current`, `exit`, `failed` and
-its own `report` - and a `host` on every other row, naming the host it is from. Each host's read is kept apart, in a
+reads one host, and a VM named is read where it is. `--json` keeps every key it has for one host, and adds `hosts`,
+a row per host - its `name`, as `aw host --json` names a host's row, `current`, `exit`, `failed` and its own
+`report`; the rows of `vms`, `storages`, `capacity` and `attention` are every host's, each with a `host` naming its
+host. Each host's read is kept apart, in a
 folder of its own under the state folder.
 
 ## What hosts do not do
