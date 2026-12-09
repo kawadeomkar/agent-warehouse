@@ -206,9 +206,10 @@ user's choice. What was decided, and why:
   key of its own in `just status --json`, every editor's windows one map by the editors list's keys beside the
   `vscode_windows` 1.0 promised; and the shared helper (`claude-start.sh`) and the ownership marker - the first
   line of every file in JSON with comments that `just code` writes for an editor to read from 1.1 on, a tasks or
-  settings file (`.zed/tasks.json` today, any other editor's later),
-  `// Written by aw code (agent-warehouse); edits here are overwritten.`, without which such a file there is
-  someone else's and left as it is - are any editor's, never one editor's names. The helpers and the notes, a
+  settings file (`.zed/tasks.json` today, any other editor's later), which 1.1 wrote as
+  `// Written by just code (claude-on-proxmox); edits here are overwritten.` (`MARKER_1X`; the product writes
+  `MARKER` of `lib/claude_vm/editors/common.py` now), without which such a file there is someone else's and left
+  as it is - are any editor's, never one editor's names. The helpers and the notes, a
   script and a page, carry no marker: they are `just code`'s by where they live, its helpers' and its notes'
   directories.
 - **Every VM is made ready for any editor alike.** What `vscode_server` sets up is not VS Code's alone: Claude's
