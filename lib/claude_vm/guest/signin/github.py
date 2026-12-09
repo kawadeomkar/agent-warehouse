@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from claude_vm.runs.job import Job
 
 # §16.10
-ROWS = ("github_projects_clone_protocol", "login_desktop")
+ROWS = ("github_projects_clone_protocol", "login_desktop", "vm_projects_dir", "editor_files_dir")
 PROTOCOLS = registry.row("github_projects_clone_protocol").choices
 PAGE = "https://github.com/login/device"
 CODE = re.compile(r"(?<![A-Za-z0-9-])[A-Z0-9]{4}-[A-Z0-9]{4}(?![A-Za-z0-9-])")

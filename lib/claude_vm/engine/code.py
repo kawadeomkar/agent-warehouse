@@ -27,7 +27,7 @@ row's commands on PATH (each asked `--version` where the row says what it must a
 for the family that reads them (`SETTINGS_FAMILY`) the extension it lacks installed through its own command line (the
 one write here beyond the alias) and its settings read, never written, so that the plan says whether
 `task.allowAutomaticTasks` will ask; for a plan that writes a task file, its first line read for the marker - and the
-plan made, and refused where it refuses; GitHub's step of VS Code's Claude terminal, where the VM's gh is signed out
+plan made, and refused where it refuses; GitHub's step of the window's Claude terminal, where the VM's gh is signed out
 (read on its connection), decided by the fleet's count as aw login makes it, which reads the pool again and every other
 running machine of it and lists the other hosts' pools (guest/signin/github.py's `count`), and the plan made again
 where it is held; then the writes on the VM, as its account, every one in `code`'s own directory:
