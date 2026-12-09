@@ -49,13 +49,20 @@ stops the run, saying what the host said, before any VM is reached. A VM's addre
 laptop is. Where a VPN of yours routes the VMs' network, or you reach them by a jump of your own, set
 `vm_ssh_route: direct`. A VPN that reaches only the host, such as WireGuard to it alone, is not recognised: set `host`.
 
-- **The API's certificate.** Every `aw` command reaches Proxmox's API at the `address` in the host's `host.yml`, its
-  certificate checked against that name. The certificate Proxmox makes names the node's own name and its LAN address,
-  never a tailnet address or a `.ts.net` name, so a tailnet address there is refused by that check: keep the node's
-  own name in `address`, `pve` say, and give `ssh` the host's tailnet address in your own `~/.ssh/config`, as a
-  `Host pve` block's `HostName`. MagicDNS also resolves the node's name to its tailnet address where the host's
-  Tailscale machine name is the node's, and then the API and `ssh` both reach it there. A `HostName` there that is the
-  LAN address makes `auto` reach the VMs straight, away from home too.
+- **The API's certificate.** Every `aw` command reaches Proxmox's API at the `address` in the host's `host.yml`, and
+  the certificate it presents there is always checked: by that name, where this computer's certificates or the CA the
+  host keeps verify it, or by its fingerprint, where `aw init` kept the node's own certificate, whose name is then not
+  checked. The certificate Proxmox makes names the node's own name and its LAN address, never a tailnet address or a
+  `.ts.net` name. Given such an address, `aw init` reads the host's certificate files over root SSH - or, without it,
+  shows the fingerprint and keeps it on your yes - and keeps the node's own certificate, held to its fingerprint, so
+  the API and `ssh` both reach the host at that address from then on. Two things follow. A certificate renewed on the
+  host is refused, nothing sent, until `aw init` reads the new one and asks before it keeps it in the old one's place.
+  And an address changed by hand in `host.yml`, where the name is checked and the certificate does not name it, is
+  refused until `aw init` has run for it. The other ways: keep the node's own name in `address`, `pve` say, which
+  MagicDNS resolves to its tailnet address where the host's Tailscale machine name is the node's; and a `Host pve`
+  block's `HostName` in your own `~/.ssh/config`, which steers `ssh` alone - root SSH and the hop, never the API.
+  `auto` reads where `ssh` dials, so a `HostName` there that is the LAN address makes it reach the VMs straight, away
+  from home too.
 - **Who the hop is.** The Proxmox host as `ssh` reaches it: its `address`, `ssh_user` (`root`) and `ssh_port` (22)
   from its `host.yml`, with this computer's `ssh_identity_file` for it, or another account on it, `jump` in its
   `host.yml`: `jump: forwarder`. An account only - `user@host` is refused by name - since the hop is always the
@@ -129,8 +136,8 @@ machines:
 ```
 
 and for one run, `aw deploy alpha --set vm_ssh_options=ProxyJump=me@bastion.example`. A VM given a jump - a
-`ProxyJump` or a `ProxyCommand` - takes no hop through the Proxmox host, whatever `vm_ssh_route` says, and the run says
-it was reached by a jump of its own; so does a VM whose address a block of your own `~/.ssh/config` gives one, which
+`ProxyJump` or a `ProxyCommand` - takes no hop through the Proxmox host, whatever `vm_ssh_route` says, and, where the
+route goes through the host, the run says it was reached by a jump of its own; so does a VM whose address a block of your own `~/.ssh/config` gives one, which
 the run asks `ssh -G` for. A run refuses, by name and before it connects, an option the product writes itself
 (`HostName`, `User`, `Port`, `IdentityFile`, `ForwardAgent`, `HostKeyAlias`, `UserKnownHostsFile`, `CheckHostIP`,
 `UpdateHostKeys`, `BatchMode`, `ControlPath`, `ControlMaster`), one that would hand the host key's check a key of

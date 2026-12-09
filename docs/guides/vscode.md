@@ -118,7 +118,7 @@ Host alpha
     HostName 192.0.2.51
     User dev
     HostKeyAlias agent-warehouse-<the VM's SMBIOS UUID>
-    UserKnownHostsFile ~/.ssh/agent-warehouse.known_hosts
+    UserKnownHostsFile "/home/you/.ssh/agent-warehouse.known_hosts"
     CheckHostIP no
     UpdateHostKeys no
     StrictHostKeyChecking yes
@@ -189,7 +189,9 @@ VERIFICATION FAILED` means the machine at the VM's address does not hold the key
 the alias's `HostKeyAlias`: another machine answers there, or another VM has its identity. A VM whose first deploy
 finished keeps its host keys, a rename in Proxmox included, so find out which before you replace the key
 ([What the VM trusts](what-the-vm-trusts.md)). If `aw` runs somewhere other than the machine
-VS Code is on, copy the managed file, the known_hosts file beside it and the key there; a VS Code on Windows reads
+VS Code is on, copy the managed file, the known_hosts file beside it and the key there, and change the copy's
+`UserKnownHostsFile` and `IdentityFile` lines, which name this computer's paths, to where the copies are: until then
+every connection there fails its host-key check. A VS Code on Windows reads
 `%USERPROFILE%\.ssh\config`, not WSL's, so point `remote.SSH.configFile` at the managed file
 (`\\wsl.localhost\<distro>\home\<you>\.ssh\agent-warehouse.conf`) and keep the key readable from
 Windows.
@@ -366,8 +368,8 @@ before you resumed it. Its tool results take the same time, since Claude Code de
 age too. Each copy gets four edits and nothing else, so that it resumes as the VM's own: the
 memory folder its recorded system prompt names, and the folder of the tool results it saved, become the VM's;
 a session bound to a Claude worktree goes on in the main checkout; and a last entry names the checkout. What
-the assistant said, signed thinking included, stays as it was. [§16.4](../architecture/engine/4-engine.md) ("The
-session handoff") says why each.
+the assistant said, signed thinking included, stays as it was. [The lifecycle](../architecture/lifecycle.md#playbookscodeyml)
+says why each.
 
 With each session go its subagents' transcripts (`claude_sessions_sync_subagents`, on by default), so a
 subagent it started can be looked into on the VM, and continued there once the session is resumed: Claude
