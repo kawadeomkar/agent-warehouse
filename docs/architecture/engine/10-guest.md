@@ -825,14 +825,16 @@ run leaves it as it is. The flow is `gh auth login --hostname github.com --git-p
 --skip-ssh-key`, with `--scopes` where `github_login_scopes` sets any, run as the machine's account as a child the run
 holds (B3's `hold`), under today's wait of 930 seconds, which is also its far end's `timeout`, and under X26's wrapper,
 `lib/claude_vm/guest/signin/__init__.py`'s `WRAPPER`, which `wrapped` puts in front of a held sign-in's command with
-that sign-in's own name for bash's `$0`: `bash -c 'exec "$@" < <(exec 2>/dev/null; cat; kill -TERM 0)' aw-signin gh
-auth login …`. gh never reads its input and, with its channel gone, polls until its code expires, about
-fifteen minutes; `sshd` runs the command as the leader of a process group of its own, the process substitution alone
-holds the channel's input, so its `cat` reads its end however the channel ends (the flow ended here, the run's end
-killing its `ssh`, the run killed and the kernel closing its pipe) and `kill -TERM 0` ends the whole group, gh with it,
-while a gh that ends by itself keeps its exit status. Nothing is written on the machine for the flow and no pid is
-kept: the group is the record. Its output is read a line at a time as it comes, on both streams (`Held.lines()` and
-`errors()`): gh 2.106.0 with no terminal prints all of it on standard error. The code is the first word of GitHub's
+that sign-in's own name for bash's `$0`: `bash -c 'exec "$@" < <(exec 2>/dev/null; cat; kill -TERM 0)' aw-signin gh auth
+login …`; GitHub's own (`UNMARKING`) takes the flow's mark (`FLOW_MARK`, below) as `$1` and removes it before its
+`kill`, so that the mark ends with the flow, the run killed too. gh never reads its input and, with its channel gone,
+polls until its code expires, about fifteen minutes; `sshd` runs the command as the leader of a process group of its
+own, the process substitution alone holds the channel's input, so its `cat` reads its end however the channel ends (the
+flow ended here, the run's end killing its `ssh`, the run killed and the kernel closing its pipe) and `kill -TERM 0`
+ends the whole group, gh with it, while a gh that ends by itself keeps its exit status. Nothing is written on the
+machine for the flow but its mark, and no pid is kept: the group is the record. Its output is read a line at a time as
+it comes, on both streams (`Held.lines()` and `errors()`): gh 2.106.0 with no terminal prints all of it on standard
+error. The code is the first word of GitHub's
 shape, `XXXX-XXXX`, within 30 seconds, else the flow is ended and the machine fails with what gh said, every page it
 named that is not GitHub's own withheld. The code goes on the run's redaction list at once, so no event and no record
 carries it, and is shown in one line: by the caller's `show`, else on standard error only where `at_terminal` holds
@@ -895,11 +897,16 @@ report (`not_started`), the same logins as the line and the machines unread, and
 `tests/unit/test_aw_signin_github_count.py` holds it on eleven stand-in machines, the question at a pseudo-terminal of
 the test's own. Every road that starts gh's device flow is held to the ten: `aw deploy` and `aw login` through
 `attend`, and the Claude terminal of `aw code`'s VS Code window, which `code` counts for as the window is planned,
-which starts no flow at ten counted or with no count, and which starts one only within `GO_MINUTES` (fifteen) of the
-`aw code` that gave it its go (16.4's `code`). So that two windows opened one after the other never make an eleventh
-between them, `count` takes a signed-out machine whose go (`go_file`, from `vm_projects_dir` and `editor_files_dir`,
-under its home) is under fifteen minutes old by its own clock (`GOING`) for a sign-in under way, counted as a login
-(`pending`) and named in the line; `attend` and `code` both give it the go's path.
+which starts no flow at ten counted or with no count, and which starts one only where the go its `aw code` left was
+under `GO_MINUTES` (fifteen) old when the terminal started (16.4's `code`). Every sign-in leaves its mark on its
+machine before its count reads the fleet, and every count reads each signed-out machine's marks (`GOING`, by that
+machine's own clock) as a sign-in under way, counted as a login (`pending`) and named in the line: `attend`'s
+`FLOW_MARK` (`~/.config/agent-warehouse/gh-device-flow`, 0600, the run's ID in it), written before its count and
+removed once its flow ends (`_unmarked`), read for `WAIT`'s 930 seconds, the longest its flow runs; and `code`'s go
+(`go_file`, from `vm_projects_dir` and `editor_files_dir`, under its home), written before its count, touched by the
+terminal as its flow starts and removed once it ends, read for `GO_MINUTES`. So of two runs that count at once, or of
+one that counts while another's flow is under way, at least one counts the other: both may be held, each saying so,
+and `aw login` asks; neither makes an eleventh unasked. `attend` and `code` both give `count` the go's path.
 
 **Claude's sign-in.** `lib/claude_vm/guest/signin/claude.py` holds `claude auth login` as the run's own `ssh` child,
 as the machine's user, for as long as the person takes, to a deadline; nothing waits on the machine once that child is

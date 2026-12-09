@@ -51,6 +51,7 @@ from claude_vm.editors import common, registry
 from claude_vm.editors.vscode import HELPERS as FAMILY_HELPERS
 from claude_vm.engine import aliases, carry, code, fleet, routes, signin_github
 from claude_vm.fleet import paths
+from claude_vm.guest import bundle
 from claude_vm.guest.signin import github as signin_device
 from claude_vm.pve.answers import ProxmoxError
 from claude_vm.ssh import runner
@@ -77,8 +78,8 @@ exit 0
 
 def test_every_command_code_runs_is_one_of_its_named_reads_or_writes_and_a_new_one_fails_by_name() -> None:
     # On the VM: the home's read, the folder's, the checkouts', a file's first line and the session notes there; the
-    # writes, a directory and a file, each given its path as an argument. Here: the editor's version, VS Code's
-    # extensions and the install.
+    # writes, a directory, a file and a removal (GitHub's go's), each given its path as an argument. Here: the editor's
+    # version, VS Code's extensions and the install.
     assert set(code.READS) == {"home", "folder", "resolved", "checkouts", "first-line", "notes"}
     assert set(code.WRITES) == {"directory", "file", "remove"}
     assert code.READS["home"] == ("getent", "passwd")
@@ -298,11 +299,13 @@ HELD_PAST_TEN = "Not signed in to GitHub. A sign-in here would be GitHub CLI sig
 
 
 def _github(monkeypatch, pool: object, *, signed_in: bool = False, host_flag: str = "", **values: object):
-    """delta's VS Code window planned by editor_here with GitHub's count over pool (an exception: raised), delta's gh
-    signed in or not: the Opening, the Claude task's GitHub arguments ($5 to $7), the hosts whose pool was asked for,
-    the go paths the count was given, and the plan's report."""
+    """delta's VS Code window planned by editor_here with GitHub's count over pool (an exception: raised; a
+    RuntimeError, out of editor_here too), delta's gh signed in or not: the Opening, the Claude task's GitHub arguments
+    ($5 to $7), the hosts whose pool was asked for, the go paths the count was given, the plan's report, and the go's
+    look, writes and the count in their order (events)."""
     asked: list[str] = []
     gone: list[str] = []
+    events: list[tuple] = []
     count = signin_device.count
 
     async def counted(provider: signin_github.GitHub) -> object:
@@ -313,7 +316,18 @@ def _github(monkeypatch, pool: object, *, signed_in: bool = False, host_flag: st
 
     async def counting(job, fleet, *, env, own=(), go=""):
         gone.append(go)
+        events.append(("count",))
         return await count(job, fleet, env=env, own=own, go=go)
+
+    async def write(name: str, words, stdin: bytes | None = None) -> None:
+        events.append((name, list(words), stdin) if stdin else (name, list(words)))
+
+    async def no_links(paths, where: str) -> None:
+        events.append(("look", list(paths)))
+
+    async def on_machine(name: str, words, stdin: bytes | None = None) -> runner.Done:
+        events.append((name, list(words)))
+        return runner.Done(0, ("removed",), "")
 
     async def own(job, target, env) -> bool:
         return signed_in
@@ -331,12 +345,22 @@ def _github(monkeypatch, pool: object, *, signed_in: bool = False, host_flag: st
     opening.host.host_flag = host_flag
     opening.reached = SimpleNamespace()  # type: ignore[assignment]
     opening.probe, opening.here = probe, here  # type: ignore[method-assign]
-    plan = asyncio.run(opening.editor_here(TARGET, _folder(opening), "203.0.113.10", None))  # type: ignore[arg-type]
+    opening.write, opening.no_links, opening.on_machine = write, no_links, on_machine  # type: ignore[method-assign]
+    settled = _folder(opening)
+    try:
+        plan = asyncio.run(opening.editor_here(TARGET, settled, "203.0.113.10", None))  # type: ignore[arg-type]
+    except RuntimeError:
+        return SimpleNamespace(opening=opening, args=[], asked=asked, go=gone, report="", events=events)
     written = [write for write in plan["vm_writes"] if write["kind"] == "file"]
     tasks = json.loads(written[0]["content"])["tasks"]["tasks"] if written else []
     claude = [task["args"][6:9] for task in tasks if task["label"] == "Claude"]
     return SimpleNamespace(
-        opening=opening, args=claude[0] if claude else [], asked=asked, go=gone, report=" ".join(plan["report"])
+        opening=opening,
+        args=claude[0] if claude else [],
+        asked=asked,
+        go=gone,
+        report=" ".join(plan["report"]),
+        events=events,
     )
 
 
@@ -382,25 +406,28 @@ def test_the_claude_terminal_starts_github_s_device_flow_only_under_github_s_ten
     assert ran.asked == [] and ran.args[1] == "https" and ran.opening.github_go is None
 
 
-def test_the_go_is_written_where_the_count_passed_and_removed_where_it_held_the_step() -> None:
-    """Card K14b, review 404's finding 1: the go, in the helpers of code's own directory, holds the window's sign-in
-    to the opening that counted it; written with the run's ID so that its time is this run's, 0600; removed where the
-    count held the step; left alone where nothing was decided. The count finds it on another machine where the VM's
-    own write puts it."""
+def test_the_go_is_written_before_the_count_and_removed_where_it_held_the_step_or_failed(monkeypatch) -> None:
+    """Card K14b, review 410's finding 1: the go is the window's mark of a sign-in under way, written before the count
+    reads the fleet, so that of two runs counting at once at least one counts the other; its path and its folder looked
+    at for a link before any write; with the run's ID, so that its time is this run's, 0600; kept where the count
+    passed, removed where it held the step, could not count, or failed. The count finds it where the VM's write puts
+    it."""
+    helpers = "/home/dev/projects/.agent-warehouse/helpers"
+    go = f"{helpers}/github-go"
+    marked = [
+        ("look", [helpers, go]),
+        ("directory", ["/home/dev/projects/.agent-warehouse", "0755"]),
+        ("directory", [helpers, "0755"]),
+        ("file", [go, "0600"], b"0000000000000000\n"),
+        ("count",),
+    ]
+    assert _github(monkeypatch, {**NINE, "delta": "itself"}).events == marked
+    assert _github(monkeypatch, {**NINE, "m9": "no address"}).events == [*marked, ("remove", [go])]
+    assert _github(monkeypatch, routes.Unusable("The hop's login failed.")).events == [*marked[:-1], ("remove", [go])]
+    assert _github(monkeypatch, RuntimeError("a fault of the count's")).events == [*marked[:-1], ("remove", [go])]
+    assert _github(monkeypatch, routes.Unusable("not asked"), signed_in=True).events == []
     opening = _opening(code.Asked("delta"), {"folder": ["dir"]}, key="vscode")
-    sent: list[tuple[str, list[str], bytes | None]] = []
-
-    async def write(name: str, words, stdin: bytes | None = None) -> None:
-        sent.append((name, list(words), stdin))
-
-    opening.write = write  # type: ignore[method-assign]
-    settled = _folder(opening)
-    go = f"{settled['files_dir']}/helpers/github-go"
-    for decided in (True, False, None):
-        opening.github_go = decided
-        asyncio.run(opening.go_written(settled))
-    assert sent == [("file", [go, "0600"], b"0000000000000000\n"), ("remove", [go], None)]
-    assert go == signin_device.go_file(opening.settings, "/home/dev")
+    assert go == opening.go_path(_folder(opening)) == signin_device.go_file(opening.settings, "/home/dev")
 
 
 def test_the_folder_settled_and_code_s_directory_looked_for_in_a_checkout() -> None:
@@ -633,7 +660,8 @@ def _code(made: Made, editors: Editors, *words: str):
 
 
 def _sent(machine: Machine, since: int = 0) -> list[tuple[str, list[str]]]:
-    """Each command the VM ran, by the module's name for it, and its arguments: a command none names fails here."""
+    """Each command the VM ran, by the module's name for it, and its arguments: a command none names fails here. The
+    one beside them, GitHub's step's read of the VM's own gh by the count's probe (card K14b), is gh-read."""
     scripts = {script: name for name, script in {**code.READS, **code.WRITES}.items() if isinstance(script, str)}
     found = []
     for call in machine.calls()[since:]:
@@ -644,6 +672,8 @@ def _sent(machine: Machine, since: int = 0) -> list[tuple[str, list[str]]]:
             found.append(("home", words[2:]))
         elif words[:2] == ["sh", "-c"] and words[2] in scripts and words[3] == "sh":
             found.append((scripts[words[2]], words[4:]))
+        elif words == bundle.command(bundle.PYTHON):
+            found.append(("gh-read", []))
         else:
             pytest.fail(f"the VM was sent a command code names no read or write for: {words}")
     return found
@@ -701,7 +731,11 @@ def test_vs_code_s_window_installs_its_extension_once_and_reads_the_settings_nev
     settings.write_text('{"task.allowAutomaticTasks": "on"}\n')
     stamp = settings.stat().st_mtime_ns
     lacking = Editors(tmp_path / "lacking", extension=False)
+    since = len(machine.calls())
     _ok(_code(made, lacking, "delta"))
+    # The one command beside READS and WRITES, read once before GitHub's go is written (review 410, finding 2).
+    sent = [name for name, _ in _sent(machine, since)]
+    assert sent.count("gh-read") == 1 and sent.index("gh-read") < sent.index("directory"), sent
     [listed, install, opened] = lacking.started()
     assert listed == ["code", "--list-extensions"]
     assert install == ["code", "--install-extension", "ms-vscode-remote.remote-ssh"]
@@ -812,6 +846,24 @@ def test_a_link_inside_code_s_directory_stops_every_write_of_the_window(made, tm
     # Looked at before the notes are read, so nothing is read through the link either.
     assert [name for name, _ in _sent(machine, since) if name in ("file", "notes")] == []
     assert [each for each in editors.started() if each[1] != "--version"] == []
+
+
+def test_a_go_that_is_a_link_stops_the_window_before_anything_is_written(made, tmp_path) -> None:
+    # Card K14b, review 410's finding 6: GitHub's go is looked at with its folder before any write of the window.
+    machine = _ready(made)
+    helpers = machine.home / "projects" / ".agent-warehouse" / "helpers"
+    helpers.mkdir(parents=True)
+    led = tmp_path / "elsewhere"
+    led.write_text("")
+    (helpers / "github-go").symlink_to(led)
+    editors = Editors(tmp_path / "e", extension=True)
+    since = len(machine.calls())
+    ran = _code(made, editors, "delta")
+    _ok(ran, 2)
+    assert f"{helpers}/github-go on delta is a link inside code's own directory" in _said(ran)
+    assert led.read_text() == "" and [path.name for path in helpers.iterdir()] == ["github-go"]
+    assert [name for name, _ in _sent(machine, since) if name in code.WRITES or name == "notes"] == []
+    assert [each for each in editors.started() if each[1] not in ("--version", "--list-extensions")] == []
 
 
 def test_a_vm_whose_state_was_not_read_is_refused_with_why_never_as_stopped(monkeypatch) -> None:
