@@ -193,7 +193,7 @@ project's interface, and only that:
 - the role names `aw deploy --tags` takes: `common`, `vscode_server`, `dev_tools`, `claude_code`, `github_projects`
   and `tailscale`;
 - what is read from the environment: `AGENT_WAREHOUSE_HOME`, `AGENT_WAREHOUSE_VAULT_KEY_FILE`,
-  `AGENT_WAREHOUSE_TOKEN_SECRET`, `LOG_DIR`, `LOG_RETENTION_DAYS` and, in a checkout, `PYTHON`;
+  `AGENT_WAREHOUSE_TOKEN_SECRET`, `LOG_DIR`, `LOG_RETENTION_DAYS` and, in a checkout, `PYTHON` and `UV`;
 - the path of the helper `aw code` writes on a VM for any editor's Claude task, which a task of your own may run
   ([Zed](docs/guides/zed.md)): `helpers/claude-start.sh` in `aw code`'s own directory there,
   `<projects>/.agent-warehouse/helpers/claude-start.sh` by default, run as `bash <path>` with no arguments;
@@ -204,11 +204,11 @@ project's interface, and only that:
   where the read itself failed, `--json` or not. A command line that `aw` refuses before it reads anything prints an
   error on standard error and nothing on standard output, `--json` or not, and exits 1.
 
-The repository's own tasks - `just install`, `lint`, `test`, `docs`, `vagrant` and `clean` - the role variables no
-setting names, the wording of what any command prints, a run's record and text log, and the agents' tools are not part
-of it, and may change in any release. A release that removes or renames part of the interface, or changes what an
-existing setup does, takes a new major version; one that only adds, a minor version; one that only fixes, a patch. A
-hyphen makes a prerelease, which GitHub never marks the latest release: `v3.0.0-rc.1`.
+The repository's own tasks, the recipes of `just` - `install`, `lint`, `test`, `docs`, `vagrant` and `clean` - the
+role variables no setting names, the wording of what any command prints, a run's record and text log, and the agents'
+tools are not part of it, and may change in any release. A release that removes or renames part of the interface, or
+changes what an existing setup does, takes a new major version; one that only adds, a minor version; one that only
+fixes, a patch. A hyphen makes a prerelease, which GitHub never marks the latest release: `v3.0.0-rc.1`.
 
 Once CI has passed on the `main` commit you are releasing, tag it, signed, and push the tag:
 
