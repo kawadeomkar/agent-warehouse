@@ -897,10 +897,12 @@ the test's own. Every road that starts gh's device flow is held to the ten: `aw 
 which starts no flow at ten counted or with no count, and which starts one only where the go its `aw code` left, once
 its count passed, was under `GO_MINUTES` (fifteen) old when the terminal started (16.4's `code`). Every sign-in leaves
 its mark on its machine before its count reads the fleet, only its owner removes it, and every count reads each
-signed-out machine's marks (`GOING`, by that machine's own clock, read before its gh, so a flow that ends between the
-two reads is counted once, as the login it made) as a sign-in under way, counted as a login (`pending`) and named in
-the line: `attend`'s `FLOW_MARK` (`~/.config/agent-warehouse/gh-device-flow`, 0600, the run's
-ID in it), written before its count and again as its flow starts, and removed, where it is the run's own, once its flow
+machine's marks (`GOING`, by that machine's own clock) before its gh, and counts them, where gh is signed out, as a
+sign-in under way, counted as a login (`pending`) and named in the line; a machine whose marks' read never reached it
+is unread at once, with no read of its gh. So a flow that ends between the two reads is counted once, as the login it
+made, and one that starts between them is counted by its own count, which reads this run's mark. The marks are
+`attend`'s `FLOW_MARK` (`~/.config/agent-warehouse/gh-device-flow`, 0600, the run's ID in it),
+written before its count and again as its flow starts, and removed, where it is the run's own, once its flow
 ends (`_unmarked`, and the flow's wrapper `UNMARKING`), read for `WAIT`'s 930 seconds, the longest its flow runs; and,
 in `code`'s helpers (`go_file`'s folder, from `vm_projects_dir` and `editor_files_dir`, under its home), each run's
 own mark of its count (`COUNTING` and its ID, `github-counting-<ID>`, every one read), written before its count and

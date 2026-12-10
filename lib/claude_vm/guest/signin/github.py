@@ -106,6 +106,7 @@ UNMARKING = (
     ' [ -L "$f" ] || [ "$(head -n 1 -- "$f")" != "$i" ] || rm -f -- "$f"; kill -TERM 0)',
 )
 PENDING = "pending"
+UNREACHED = "unreached"
 TWO_WAYS = "{login} at a terminal, which asks first; or one token for every machine, {vault}, then {configure}"
 WEB_WAYS = (
     "{login} at a terminal, which asks first; or one token for every machine, {vault}, {auto} (web never uses a stored"
@@ -160,6 +161,8 @@ async def _going(job: Job, target: runner.Target, env: Mapping[str, str], go: st
     for name, seconds in ((GO, GO_MINUTES * 60), (COUNTING, GO_MINUTES * 60), (FLOWING, int(WAIT))) if go else ():
         marks += [posixpath.join(helpers, name), str(seconds)]
     result = await runner.run(job, target, ["sh", "-c", GOING, "sh", *marks], None, github.QUICK, env)
+    if isinstance(result, runner.Unreachable | runner.Silent | runner.TimedOut):
+        return UNREACHED
     if not isinstance(result, runner.Done) or result.status not in (0, 1):
         return None
     return PENDING if any(line.strip() for line in result.lines) else "none"
@@ -176,6 +179,9 @@ async def _kind(
 ) -> str | None:
     # test: tests/unit/test_aw_signin_github_count.py::test_a_flow_that_ends_mid_count_is_counted_once_as_its_login
     going = await _going(job, target, env, go) if marks else "none"
+    # test: tests/unit/test_aw_signin_github_count.py::test_a_machine_whose_marks_are_not_reached_is_unread_at_once
+    if going == UNREACHED:
+        return None
     asked = {"user": target.account, "github": {"marker": COUNT_MARKER}}
     found = await states.document(job, target, asked, env=env, limits=github.QUICK)
     user = found.get("user")
