@@ -1,10 +1,10 @@
 """What a VM's reads mean: the probe's answers (playbooks/module_utils/status_probe.py) made the parts aw status's
 model keeps, with the words the roles themselves say (claude_vm.status.lines).
 
-The state is worked out here as the roles' vars/main.yml work it out from their own reads, for ansible-core's check
-mode, which is what aw status is to them: tests/unit/test_status_vms.py runs the roles' own tasks and these on the
-same stand-in VMs, and holds the two equal. Whatever a VM sent is data, read with care for its shape: its root
-chooses every byte.
+The state is worked out here as the 2.x roles' vars/main.yml worked it out from their own reads, for ansible-core's
+check mode, which is what aw status was to them: tests/unit/test_aw_status_roles.py holds the two equal on stand-in VMs,
+the roles' answers frozen at their last commit (tests/unit/status_roles.json). Whatever a VM sent is data, read with
+care for its shape: its root chooses every byte.
 
 Nothing here reads or writes anything.
 """
@@ -19,7 +19,7 @@ from collections.abc import Callable, Collection
 from ..proxmox import tailnet_ipv4
 from ..text import plain_text
 from . import model
-from .lines import github_login_report, tailscale_report
+from .lines import REFUSED, github_login_report, tailscale_report
 
 UNIT_KEYS = ("LoadState", "ActiveState", "SubState", "NRestarts", "Result", "StateChangeTimestamp")
 PATH_KEYS = ("LoadState", "ActiveState", "SubState")
@@ -97,8 +97,6 @@ def claude_found(part: model.Part, settings: model.Part) -> model.Record:
 
 
 def github_found(part: model.Part, settings: model.Part, host: str) -> model.Record:
-    from claude_vm.guest.layer2.github import REFUSED
-
     found = bool(part.get("found"))
     status = _map(part.get("status"))
     rc = status.get("rc", 0)

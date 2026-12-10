@@ -109,10 +109,9 @@ where every one parses within a second; or more than it may send, in bytes or in
 refused whole. `lib/claude_vm/guest/states.py`'s `read(job, target, parts, settings=...)` runs `probe` for the parts
 asked (`system`, `claude`, `github`, `work`, `tailscale`) and returns today's `lib/claude_vm/status/found.py`'s records
 of its answer (`ssh_found`), the parts not asked left out, so that a layer-2 step and status say each state by one
-definition, today's, which `tests/unit/test_aw_status_roles.py` holds to the roles' own tasks, but for one: GitHub's
-refusal, which layer 2 and the sign-in take from `HTTP 401` alone (`REFUSED`, below), while the new `aw status` still
-reads today's rule, `HTTP 40[13]` (`lib/claude_vm/status/found.py`'s `unchecked`), until the cutover (card K28);
-`settings` is one machine's in the shape status keeps, the probe's ask under `asked`. It runs as root only where a part root reads is asked
+definition, which `tests/unit/test_aw_status_roles.py` holds to `tests/unit/status_roles.json`, the 2.x roles' answers
+on the same states, frozen at their last commit (no role runs since K28); GitHub's refusal is `HTTP 401` alone for
+layer 2, the sign-in and `aw status` alike, one `REFUSED` in `lib/claude_vm/status/lines.py`; `settings` is one machine's in the shape status keeps, the probe's ask under `asked`. It runs as root only where a part root reads is asked
 (Tailscale's), and where sudo refuses, as the machine's user once more, within what is left of `limits.seconds`, root's
 part said not read, as today's `just status` does; every other read is the user's, with no `sudo` at all. found.py is
 reused as it stands, one name taken from it, so `states.py` is one of the modules `tests/unit/test_aw_vendor_trust.py`'s
@@ -634,7 +633,7 @@ whether it changed anything or `failed` with why; the first that fails stops the
 starts no next step. It returns the machine's outcome, each step's change and why it failed.
 
 **Claude Code's install.** `lib/claude_vm/guest/layer2/claude_install.py`'s step `claude-install` is every way Claude
-Code is installed, today's `install_native.yml` and `install_npm.yml` in plain code, which nothing of layer 1 does:
+Code is installed, 2.x's `install_native.yml` and `install_npm.yml` (gone with K28) in plain code, which nothing of layer 1 does:
 it reads `claude_code_install_method` and `claude_code_download_url`, the role's options passed through by their own
 names (the role's own defaults where none is set, held equal to them), `claude_code_version`, held to stable, latest or
 a release's version before anything runs, and `tls_ca_file` and `network_proxy` for this computer's reads. Natively, the
@@ -665,8 +664,8 @@ installed over, the download gone whatever happened, `stable` never npm's versio
 version `guest.states` reads after it, the steps' runner, and a scan of the step's source: no channel's name in an
 `install` argument and no URL of the installer script.
 
-**Claude Code's settings and Remote Control.** Two steps follow it, today's `settings.yml`, `main.yml` and
-`remote_control.yml` in plain code. `claude_settings.py`'s `claude-settings` merges the managed settings
+**Claude Code's settings and Remote Control.** Two steps follow it, 2.x's `settings.yml`, `main.yml` and
+`remote_control.yml` (gone with K28) in plain code. `claude_settings.py`'s `claude-settings` merges the managed settings
 (`claude_code_settings`, the vault's `anthropic_api_key` in its `env` block, natively the update channel where
 `claude_code_version` is one) into `~/.claude/settings.json` as Ansible's recursive `combine` does, read and written as
 the machine's account, its content on the call's standard input and renamed into place, mode 0600; an empty file is
@@ -687,12 +686,12 @@ emits its report and its NEXT STEPS records, and none starts a sign-in. systemct
 sudo, and a value of the settings that is no single line is refused before a unit is made. The units' folder is a
 test's own on a stand-in, whose systemctl keeps each unit's state where `guest.states` reads it and does what systemd's
 path watch does on a tick of its own. `tests/unit/test_aw_claude_settings.py` carries the cases of
-`test_remote_control_playbooks.py` and `test_remote_control_unit.py` against the steps: both directions converging, a
+2.x's `test_remote_control_playbooks.py` (gone with K28) and `test_remote_control_unit.py` against the steps: both directions converging, a
 login landing starting the service through the path unit, a stopped service left stopped, and the path unit's
 `PathChanged=` with a test of its own.
 
-**gh's sign-in.** `lib/claude_vm/guest/layer2/github.py`'s step `github-auth` is today's `auth.yml` and
-`auth_status.yml` in plain code, over the rows `github_auth`, `github_auth_method` and `github_login_scopes` and the
+**gh's sign-in.** `lib/claude_vm/guest/layer2/github.py`'s step `github-auth` is 2.x's `auth.yml` and
+`auth_status.yml` (gone with K28) in plain code, over the rows `github_auth`, `github_auth_method` and `github_login_scopes` and the
 store's `github_token`; a method other than auto, web and token is refused before the machine is read, a GitHub App's
 hourly token named, since nothing standalone renews one. Its probe reads, as the machine's account: whether gh is
 there, `gh auth status --json` (a gh too old for it, before 2.81.0, a named failure where the run manages gh, never
@@ -964,7 +963,7 @@ on stand-in machines whose `ssh` runs a command as `sshd` does (F39); the tests 
 writer gives only through Linux's `/proc`, are skipped elsewhere.
 
 **Claude's sign-in at this computer.** `claude.py`'s `attend(attempt, run, attended=)` is the person's part of a waiting
-attempt, today's `browser_login.yml` from the page read to the wait, with the run's own Context (`run`) for its one
+attempt, 2.x's `browser_login.yml` (gone with K28) from the page read to the wait, with the run's own Context (`run`) for its one
 question. It reads the run's `vm_name` and `host_flag` (its `RUN_SET`), for the line that signs the machine in later,
 and `login_desktop` (`lib/claude_vm/guest/signin/forward.py`'s `ROWS`), each held to its type before anything else, a
 bad value the attempt's failure. With no terminal (`runs/ask.py`'s `terminal()`) and no `--attended`, the agents'
@@ -1069,9 +1068,8 @@ selected by, `key(settings, secrets=...)`, hashes what the steps run (`image.fil
 entries reach, by `golden.reached`, and the scrub, `golden.py`'s own walk with `lib/claude_vm/golden.py` unchanged; the
 generalise play and each tasks file it or the image mode imports; the system play's image mode as parsed
 (`image_mode()`: its variables, its opening tasks and the tasks tagged `image`, so that a change to the converge alone
-leaves the key); and the source of every layer-2 step `build_steps` names. No file of today's `claude_code` role is read
-but its argument specs' `image_options` names, since no step of an image runs one: `golden.toolchain_digest`, which
-walks it, is today's alone. The options are each baked role's `image_options` names, as the steps are given them
+leaves the key); and the source of every layer-2 step `build_steps` names. No file of the `claude_code` role is read
+but its argument specs' `image_options` names, since no step of an image runs one. The options are each baked role's `image_options` names, as the steps are given them
 (`common` and `dev_tools` from the image's variables, an option set nowhere given its role's default, so an option set
 to its default gives the image left alone and its key; `claude_code`'s from the settings, else the install step's
 defaults, its user `vm_user`), so two builds of the same settings give one key and a changed option, role file, scrub or

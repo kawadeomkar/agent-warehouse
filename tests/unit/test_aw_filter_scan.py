@@ -4,7 +4,8 @@ FILTERS), and each of the adapter's is called (docs/architecture/custom-code.md 
 
 The roles' templates layer 2 renders with a Jinja of its own are held to the filters that Jinja adds: systemd_arg,
 which guest/layer2/remote_control.py's render gives. A filter is read wherever Ansible reads one: a templated string, a
-bare conditional (when and its like, an assert's that), a template file, and the name map is given."""
+bare conditional (when and its like, an assert's that, loop_control's break_when), debug's var, a template file, and
+the name map is given."""
 
 from __future__ import annotations
 
@@ -24,6 +25,8 @@ from claude_vm.guest.layer2 import remote_control
 
 FOLDERS = ("roles", "playbooks", "molecule", "tests/molecule")
 TESTED = ("when", "until", "failed_when", "changed_when", "that")
+# Bare only under their own key: debug's var and loop_control's break_when.
+BARE_UNDER = {"var": {"debug", "ansible.builtin.debug"}, "break_when": {"loop_control"}}
 ADAPTER = load_module("lib/claude_vm/guest/ansible/filter_plugins/aw_filters.py", "aw_filters_scanned", register=False)
 OURS = {name for names in ADAPTER.FILTERS.values() for name in names}
 # Templates rendered by a Jinja of the engine's own, never Ansible's, with the filters it adds.
@@ -51,12 +54,13 @@ _Loader.add_constructor("!unsafe", lambda _loader, _node: None)
 _Loader.add_multi_constructor("!", lambda loader, _suffix, node: loader.construct_scalar(node))
 
 
-def _texts(node: object, key: str = "") -> list[str]:
+def _texts(node: object, key: str = "", under: str = "") -> list[str]:
     if isinstance(node, dict):
-        return [text for name, value in node.items() for text in _texts(value, str(name))]
+        return [text for name, value in node.items() for text in _texts(value, str(name), key)]
     if isinstance(node, list):
-        return [text for value in node for text in _texts(value, key)]
-    if not isinstance(node, str) or not (key in TESTED or "{{" in node or "{%" in node):
+        return [text for value in node for text in _texts(value, key, under)]
+    bare = key in TESTED or under in BARE_UNDER.get(key, set())
+    if not isinstance(node, str) or not (bare or "{{" in node or "{%" in node):
         return []
     return [node if "{{" in node or "{%" in node else "{{ " + node + " }}"]
 
@@ -107,6 +111,9 @@ def test_the_scan_sees_each_way_a_filter_is_called(tmp_path) -> None:
             [
                 {"name": "a", "ansible.builtin.debug": {"msg": "{{ x | one_line | ansible.builtin.to_json }}"}},
                 {"name": "b", "ansible.builtin.assert": {"that": ["y | map('route_said')"]}, "when": "z | vm_hop"},
+                {"name": "c", "ansible.builtin.debug": {"var": "v | known_hosts_due"}},
+                {"name": "d", "debug": {"msg": "e"}, "loop": [1], "loop_control": {"break_when": ["i | unheld_said"]}},
+                {"name": "e", "ansible.builtin.set_fact": {"var": "a word", "break_when": "another"}},
             ]
         )
         + "---\n- unsafe: !unsafe '{{ w | proxmox_marks }}'\n  plain: '{% if w | proxmox_tags_moved %}{% endif %}'\n"
@@ -115,9 +122,11 @@ def test_the_scan_sees_each_way_a_filter_is_called(tmp_path) -> None:
     template.write_text("{% filter unheld_said %}{{ a | plain_text }}{% endfilter %}\n")
     refused = _refused(_called([tasks, template]))
     assert refused == [
+        "main.yml: known_hosts_due",
         "main.yml: one_line",
         "main.yml: proxmox_tags_moved",
         "main.yml: route_said",
+        "main.yml: unheld_said",
         "main.yml: vm_hop",
         "unit.j2: unheld_said",
     ]

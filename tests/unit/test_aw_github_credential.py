@@ -299,6 +299,36 @@ def test_a_cleared_token_signs_out_only_the_marked_login_by_account_and_its_mark
     assert _run(job, made) == step.Ran("succeeded", ((STEP, False),))
 
 
+def _credential_fill(made: Machine) -> subprocess.CompletedProcess[str]:
+    """What git itself hands a push to github.com through the machine's written config, with prompts off as the
+    clones run it: the helper chain, run by git."""
+    return subprocess.run(
+        ["git", "credential", "fill"],
+        input="protocol=https\nhost=github.com\n\n",
+        env={
+            "PATH": f"{made.bin}:{os.environ['PATH']}",
+            "HOME": str(made.home),
+            "GIT_CONFIG_GLOBAL": str(made.home / ".gitconfig"),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_TERMINAL_PROMPT": "0",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_git_itself_takes_the_token_from_gh_and_signed_out_fails_at_once(job, reach):
+    made = reach()
+    assert _run(job, made, TOKENS["vault"]).outcome == "succeeded"
+    filled = _credential_fill(made)
+    assert filled.returncode == 0, filled.stderr
+    assert {"username=x-access-token", f"password={TOKENS['vault']}"} <= set(filled.stdout.splitlines())
+    assert _run(job, made).outcome == "succeeded" and _stored(made) is None
+    refused = _credential_fill(made)
+    assert refused.returncode != 0 and "terminal prompts disabled" in refused.stderr, refused.stderr
+
+
 @pytest.mark.parametrize(
     ("stored", "source", "marked"),
     [

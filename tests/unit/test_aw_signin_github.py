@@ -241,6 +241,22 @@ def _anywhere(job: jobs.Job, heard: list[jobs.Event], *more: Path) -> dict[str, 
     return places
 
 
+@pytest.mark.parametrize(
+    ("said", "code"),
+    [
+        ("! First copy your one-time code: AB12-CD34\nOpen this URL ...", "AB12-CD34"),
+        ("XAB12-CD34", None),
+        ("AB12-CD345", None),
+        ("ab12-cd34", None),
+        ("AB12-CD34-EF56", None),
+        ("AB1-CD34", None),
+    ],
+)
+def test_the_code_is_a_word_of_its_own_in_github_s_shape(said: str, code: str | None) -> None:
+    found = signin.CODE.search(said)
+    assert (found.group(0) if found else None) == code
+
+
 # ------------------------------------------------------------------ the flow ----
 
 

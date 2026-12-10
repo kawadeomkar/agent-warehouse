@@ -96,8 +96,6 @@ ALLOWED: dict[str, str] = {
     "server (cli/mcp_serve.py), its one backend",
     "lib/claude_vm/status/model.py::aliases_line": "status's line for the aliases where the settings give none, which "
     "only 2.x's status tool reaches: aw's printer writes it since K14c, imported inside the function",
-    "lib/claude_vm/status/found.py::github_found": "a login GitHub refused is layer 2's REFUSED, so aw status and aw "
-    "login read a 403 alike (K28), imported inside the function",
     # The roles' filters are the one adapter beside the system play (K28): every run of a role finds them there, as
     # TODAYS_CFG says below.
     "roles/common/molecule/default/molecule.yml": _ADAPTER,

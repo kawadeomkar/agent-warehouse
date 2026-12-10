@@ -343,6 +343,11 @@ def test_o15_s_five_rows_keep_today_s_behaviour_by_default() -> None:
         assert registry.row(name).choices[0] == TODAY_S_BEHAVIOUR[name], "today's behaviour is listed first"
 
 
+def test_the_two_sign_ins_start_by_themselves_unless_set_off() -> None:
+    for name in ("github_login_auto_start", "tailscale_login_auto_start"):
+        assert registry.row(name).default is True, name
+
+
 def test_a_vm_s_label_is_the_product_s_name_by_default() -> None:
     label = registry.row("vm_label")
     assert (label.default, label.scope, label.home, label.type) == ("agent-warehouse", "global", "fleet", "str")

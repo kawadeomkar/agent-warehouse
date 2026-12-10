@@ -83,12 +83,6 @@ and no address is guessed without the MAC; only lists that cannot be paired rais
 passes `proxmox_nic`: reading `net0` regardless ignored the NIC the role honours, and left a VM whose LAN
 NIC is `net1` out of the fleet.
 
-**`proxmox_access_denied(msg)`** — whether a community.proxmox error means the token was refused:
-`40[13]` only in proxmoxer's status position (`"<status> <reason>: <detail>"`, after the module's own
-`"...: "` prefix), or the words Proxmox uses for it. The unanchored `40[13]` it replaces also matched
-a VMID in the detail — `500 Internal Server Error: VM 4013 is not running` — which failed
-the fleet listing and a configure of the whole fleet over one stopped VM.
-
 **`ssh_config_blocks(content)`** — the alias blocks in the managed file, as `{name, origin}`, in file order:
 `origin` is the host the block records (`# origin: <host>`, from 2.5), `""` for none. **`ssh_config_elsewhere(blocks,
 origin, others)`** — the blocks that record another host than the run's, `{name, origin}`; with `others`, only
@@ -130,28 +124,15 @@ makes), `CheckHostIP=no`, `UpdateHostKeys=no` and `ForwardAgent=no` unless asked
 of its identity and address: one named by the address alone let a VM that reported a sibling's address ride the
 sibling's open connection, on which no key is checked again. It is short, since a socket's path is at most 103
 characters on macOS, ssh adds 17 while it makes one, and the directory holds the account's name: a prefix before ssh's
-40-character `%C` left an account name 12. **`vm_ssh_unheld(vms, hostvars, known_hosts)`** names the VMs whose
-effective common args lost those options - a host var or `-e` outranks a publisher's. **`ssh_args_split(text)`**
-splits `ansible_ssh_common_args` and `ansible_ssh_extra_args` as Ansible does, for the ssh Claude's sign-in forward
-runs itself;
-**`known_hosts_due(vms, lines, kept)`** says which VMs' keys are still to be carried over - an identity and an address,
-no key under the identity, no mark - and **`known_hosts_keys(results, loop_var)`** takes the plain key lines
-`ssh-keygen -F` found in a loop's results, `{name, key_alias, key}` with the host field left off, so
-2.x's host-keys task file could file a key kept by address before 2.6 under the VM's identity, once.
+40-character `%C` left an account name 12.
 **`sshd_match_spec(ssh_connection, user)`** — what `sshd -T -C` evaluates its `Match` blocks for: the
 user's sessions from where Ansible's own connection comes, read from its `SSH_CONNECTION` (client address
 and port, local address and port), or the loopback address where there is none (a container, a local run).
 `common` and `vscode_server` both ask sshd with it ([§5.7](roles.md#57-vscode_server--what-an-editors-remote-server-needs-on-the-host)).
-**`vms_not_named(vms, names)`** — the listing without the VMs named one of `names`, in order, a VM
-without a name kept: how discovery and the alias refresh leave out a VM named after a host of the
-inventory, which `add_host` would merge into it ([§4.3](lifecycle.md#43-the-fleet-read-back-the-pool-and-the-records)).
 **`built_template(vms, name)`** — the built template named `name` in a listing, or `{}`: the first qemu VM
 of that name whose `template` is set, never a VM that merely shares the name, nor a container's template.
 Which one `aw status` reads and reports; until 3.0.0, also how the 2.x deploy and init find
-one. **`duplicate_names(vms)`** — the names more than one VM
-of a listing carries, sorted as Jinja's `sort` sorts them, a VM without a name none of them: Proxmox lets
-two VMs share a name, so discovery and the alias refresh refuse such a name among the tagged VMs, and
-destroy one it was given ([§4.5](lifecycle.md#45-aw-destroy-confirm-save-release-delete)).
+one.
 **`proxmox_tags(tags)`** — a VM's tags as a list of whole tags, each trimmed, an empty one left out, their
 case as given: split on `;`, as Proxmox joins them on the wire, or `,`, as `proxmox_kvm` sends them and
 some versions echo them back ([§3](README.md#3-the-identity-model)). The one parser of them:
@@ -601,7 +582,8 @@ process with a stand-in terminal) and `tests/unit/test_aw_status_live.py` (aw st
 it fits, a short one, a narrow one, a resize each way, Ctrl-C, a dumb terminal and a pipe), and
 `tests/unit/test_status_vms.py` (the probe on fixture trees and held to its reads), `tests/unit/test_aw_status_read.py`
 (aw status's reads inside stand-in machines, which they change nothing on, and the host key's options and refusals),
-`tests/unit/test_aw_status_roles.py` (what it says held to the roles' own tasks state by state), and
+`tests/unit/test_aw_status_roles.py` (what it says held, state by state, to `tests/unit/status_roles.json`, the 2.x
+roles' answers frozen at their last commit, no role run since K28), and
 `tests/unit/test_status_work.py` (the checkouts' `work` over real throwaway repositories, which it leaves as they
 were).
 
@@ -1137,8 +1119,8 @@ that takes, and runs nothing of Ansible's.
   shared connection that works stops no run, and is never read as the VM's silence. What `VERBOSE` adds is taken out
   of the words (`VERBOSE_ONLY`), so they read as at `INFO`. `hop_unanswered` reads ssh's words for a VM reached
   through the hop - the connection ended before the VM's sshd spoke - for `aw status` and `aw destroy` alike.
-- **The words.** `route_said`, `login_said`, `forward_said`, `unheld_said`, `vm_unanswered`, `vm_kept_said` and
-  `vm_gone_said` put the route, its login and forward and a VM's reach through it into words, what ssh said through
+- **The words.** `login_said`, `forward_said`, `vm_unanswered`, `vm_kept_said` and `vm_gone_said` put the route's
+  login and forward and a VM's reach through it into words, what ssh said through
   `one_line`, its last lines and never a banner. `vm_kept_said` is `aw destroy`'s rule too: a VM unreachable through
   the hop is kept only where the road is still what fails - the forward `prohibited`, `failed` or `stalled`, or
   `answered` and then the connection not made again, or the reach after it ended before the VM's sshd spoke.

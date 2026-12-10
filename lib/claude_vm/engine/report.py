@@ -43,10 +43,10 @@ def say(
     run: Run, machine: str | None, matter: str, text: str, line: str, *, also: Mapping[str, str] | None = None
 ) -> None:
     """text said of machine (None: the run's own), then what is left of matter for it: line, "" once nothing is; and
-    of each matter of also, after it, its own line, where one report records several, as today's remote_control.yml
-    records Remote Control's and the sign-in's (card F11). Refused before anything is emitted: a matter not in MATTERS
-    or named twice, a text or a line that is no str, a line of more than one line, and a line that holds a
-    placeholder, which is a form and never the command to run."""
+    of each matter of also, after it, its own line, where one report records several, as 2.x's remote_control.yml,
+    gone with K28, recorded Remote Control's and the sign-in's (card F11). Refused before anything is emitted: a
+    matter not in MATTERS or named twice, a text or a line that is no str, a line of more than one line, and a line
+    that holds a placeholder, which is a form and never the command to run."""
     records = [(matter, line), *(also or {}).items()]
     if not isinstance(text, str):
         raise TypeError("a report's text and its NEXT STEPS line are each a str, the line '' once nothing is left")

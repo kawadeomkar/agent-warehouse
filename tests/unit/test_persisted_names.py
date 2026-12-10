@@ -122,7 +122,7 @@ LINES = [
         "playbooks/files/session_notes.py",
         'START_1X, END_1X = "<!-- claude-on-proxmox:live -->", "<!-- /claude-on-proxmox:live -->"',
     ),
-    # In Proxmox, beside the ownership tag: the mark of a VM whose Tailscale has held a login, <tag>-tailscale.
+    # The name the record's joined keeps for a Tailscale that held a login.
     ("lib/claude_vm/vpn/common.py", 'TAILSCALE: Final = "tailscale"'),
     # On the Proxmox host: where the engine keeps the image it builds a template from.
     ("lib/claude_vm/engine/template.py", 'IMAGE_DIR = "/var/lib/vz/aw-images"'),

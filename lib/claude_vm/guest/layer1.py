@@ -8,11 +8,10 @@ machines starts one child a machine, each with an inventory of its own. The conf
 the roles of this checkout or release (`ROLES`), Ansible's home and local temporary files in the run's directory, and
 every folder Ansible looks for a plugin or a collection in: the product's own (the callback's, `CALLBACKS`, and the two
 filters the roles call, `FILTERS`, a folder of the engine's own beside the callback's that holds them alone - and its
-one lookup, `LOOKUPS`' aw_secret), and an
-empty folder of the run's directory
-(`NONE`) for every other kind and for the collections, with Python's path not scanned for collections, so that nothing
-under the caller's HOME or under /usr/share/ansible is searched (a vars plugin in ~/.ansible/plugins/vars runs without
-being enabled): every module the system play's roles call is ansible.builtin's, so the play needs no Galaxy collection
+one lookup, `LOOKUPS`' aw_secret), and an empty folder of the run's directory (`NONE`) for every other kind and for the
+collections, with Python's path not scanned for collections, so that nothing under the caller's HOME or under
+/usr/share/ansible is searched (a vars plugin in ~/.ansible/plugins/vars runs without being enabled): every module the
+system play's roles call is ansible.builtin's, so the play needs no Galaxy collection
 (tests/unit/test_aw_layer1_ratchet.py). `ssh_args`, the one place ahead of Ansible's own words to ssh, holds `SSH_ARGS`:
 public keys and no other way to log in, as the runner offers (Ansible's own `PreferredAuthentications` puts GSSAPI and
 host-based first), never Ansible's default, which would put `ControlMaster=auto` ahead of the host's options and make
