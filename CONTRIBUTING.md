@@ -35,7 +35,10 @@ weekly updates itself.
 runs. Each takes a part - `just lint python`, `just test unit`, `just test engine`, `just test --role common` - and
 [Testing](docs/development/testing.md) lists them all, with what each runs. `just test --short` is the quick set for a
 change to no file but `CLAUDE.md`, `.claude/rules/`, `docs/` and `zensical.toml`. Every run of these is also written
-to `.logs/`, git-ignored and refused by the tracked-file guard, since logs name hosts and addresses.
+to `.logs/`, git-ignored and refused by the tracked-file guard, since logs name hosts and addresses. `just clean`
+removes what can be made again - the fleet's ended jobs and status cache, the run logs, the caches and the built site -
+and never the vault's key, `client.yml` or the fleet's folder; it is refused while a run holds the fleet's lock.
+`just vagrant` runs the system play end to end on a VirtualBox VM, outside CI.
 
 Every role of the system layer has a Molecule scenario, and a change to a role should keep its scenario passing -
 including the idempotence stage, which reruns the converge and fails on any changed task.

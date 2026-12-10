@@ -215,7 +215,11 @@ one that Python is or the checkout's own, and takes `UV_PYTHON` and `UV_INTERNAL
 environment: uv reads the project's environment (that variable, else a `.venv` at the checkout's top) and starts it,
 and uses it where it is the Python handed; `UV_PYTHON` names a Python that wins over `--managed-python`, and the other
 a Python uv starts first beside it; so an exported one, another project's, would be started or taken; and for its one word of its own, `--install-env`, which `aw install`'s run passes it as a
-child carrying the job's marker, `AGENT_WAREHOUSE_JOB`, and which is refused, naming `aw install`, without it. It never
+child carrying the job's marker, `AGENT_WAREHOUSE_JOB`, and which is refused, naming `aw install`, without it. Where
+the launcher made the checkout's own environment first, for an `aw install`, it exports `AGENT_WAREHOUSE_ENV_MADE`,
+that environment's Python, and the step syncs it no second time; every other start takes the variable out, so an
+inherited one is never taken
+(`tests/unit/test_aw_install_checkout.py::test_install_on_a_checkout_with_no_environment_yet_syncs_it_once`). It never
 installs into a virtualenv of the person's own unasked: the program names `aw install` where one lacks the packages. It
 tells the program how a person runs it again, in `AGENT_WAREHOUSE_STARTED_AS`: `aw` where `command -v aw` is this
 launcher by its physical path, else what was typed to start it; and its own sentences that say what to run

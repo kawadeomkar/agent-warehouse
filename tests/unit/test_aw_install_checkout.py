@@ -707,6 +707,39 @@ def test_a_relative_data_home_names_the_checkout_s_environment_never_the_working
     assert not mark.exists() and _uv_runs(tmp_path) == [] and result.stderr == ""
 
 
+def test_install_on_a_checkout_with_no_environment_yet_syncs_it_once(home, tmp_path) -> None:
+    """Review 393's L8: the launcher made the environment first, then aw install's step synced it again. The step
+    syncs no second time where the launcher made it as that install started, and only then: an inherited word that it
+    was made is never taken."""
+    checkout = _checkout(tmp_path, "first")
+    _uv(tmp_path)
+    uv = tmp_path / "uv-bin" / "uv"
+    # This uv makes the environment it syncs, a wrapper of the suite's own Python, as _managed does.
+    made = '"$UV_PROJECT_ENVIRONMENT/bin/python"'
+    making = (
+        f'if [ "$1" = sync ]; then mkdir -p "$UV_PROJECT_ENVIRONMENT/bin"; printf "#!/bin/sh\\nexec %s \\"\\$@\\"\\n"'
+        f' "{sys.executable}" > {made}; chmod 755 {made}; fi\n'
+    )
+    uv.write_text(uv.read_text().replace('exit "${UV_STAND_IN_EXIT:-0}"', making + 'exit "${UV_STAND_IN_EXIT:-0}"'))
+    env = {"PYTHON": "", "UV": str(uv), **NO_GIT_CONFIG}
+    no_virtualenv = (_no_virtualenv(tmp_path),)
+    result = run_launcher(
+        "install", home=home, launcher=checkout / "aw", cwd=tmp_path, env=env, first_on_path=no_virtualenv
+    )
+    assert result.returncode == EXITS["done"], result.stderr
+    assert [run[0] for run in _uv_runs(tmp_path)] == ["sync"], _uv_runs(tmp_path)
+    assert result.stderr.startswith("This checkout has no Python environment yet: it is made first"), result.stderr
+    assert "was made from uv.lock as this install started: it is not synced again." in result.stdout, result.stdout
+    # Run again with the word inherited, as from a process the first left it to: the environment is there, and synced.
+    venv = Path(_uv_env(tmp_path)[0].split("=", 1)[1])
+    again = {**env, "AGENT_WAREHOUSE_ENV_MADE": str(venv / "bin" / "python")}
+    result = run_launcher(
+        "install", home=home, launcher=checkout / "aw", cwd=tmp_path, env=again, first_on_path=no_virtualenv
+    )
+    assert result.returncode == EXITS["done"], result.stderr
+    assert [run[0] for run in _uv_runs(tmp_path)] == ["sync", "sync"] and "not synced again" not in result.stdout
+
+
 def test_a_moved_data_home_names_both_folders_before_another_environment_is_made(home, tmp_path) -> None:
     """X48's F13: with XDG_DATA_HOME moved, the launcher made a second whole environment for the checkout, saying only
     that it had none. Where the folder XDG_DATA_HOME unset gives has one, it names both, in one sentence, first; where

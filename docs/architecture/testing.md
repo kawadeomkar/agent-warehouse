@@ -429,7 +429,7 @@ pytest over `tests/unit/`, file by file:
 - **The run lock** (`test_run_lock.py`): a second run that changes something refused, naming the holder; one that
   reads, or `--check`, not; a record whose process is gone, or was another, taken over, by one of the runs that
   start together alone, and an empty one, being written, never; a lock taken under one time zone held under another; a recipe inside the holder's takes none, and a child that outlives it holds nothing;
-  `just clean` refuses while it is held.
+  `just clean` refuses while it is held (`test_justfile.py`).
 - **The MCP server's runs** (`test_mcp_jobs.py`): a run as a job, its argv and `ATTENDED`, the call returning at a
   browser block and `job` following to the end without it, a job outliving its server, `cancel` as Ctrl-C, saying
   the stop and no earlier block, a stop before the run has a pid sent once it has one, the run's tree read before the
@@ -483,6 +483,10 @@ pytest over `tests/unit/`, file by file:
   `test_sudo.py` (passwordless sudo off takes away cloud-init's rule as well as the role's, keeps a new
   cloud-init instance from writing it again, takes the user out of the groups that reach root, and every play
   becomes root through `/usr/bin/sudo` with the VM's password).
+- **`just clean`** (`test_justfile.py`): in a checkout the test makes, the fleet's ended jobs and status cache
+  removed, a job whose lock is held, the lock files (the same inodes), the vault's two key files, `client.yml` and the
+  fleet's folder kept byte for byte through `clean`, `clean logs` and `clean env`; the whole refused, nothing removed,
+  while a run holds the fleet's lock, and a run started meanwhile refused.
 - **The justfile** (`test_justfile.py`): the real `just`, at least the pinned version, run against
   stand-ins - on macOS under `/bin/bash`, 3.2, so the scripts keep to what it has. Statically, over `just
   --json`: no recipe has a dependency (which `JUST_NO_DEPS` would skip), no assignment starts a program,
