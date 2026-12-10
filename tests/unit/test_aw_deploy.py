@@ -870,8 +870,11 @@ def test_a_run_resolves_its_host_once_hands_it_on_and_says_it_beside_the_title_o
 
     reached = SimpleNamespace(host=SimpleNamespace(name="lab"), notes=())
     asked, opened, views = [], [], []
-    monkeypatch.setattr(paths, "home", lambda root, environ: SimpleNamespace(root=tmp_path, state=tmp_path))
-    monkeypatch.setattr(hosts, "Layout", lambda home, environ: SimpleNamespace(many=lambda: many))
+    # A home of the test's own whose machines.yml is not there (fleet.listed: no machine is listed), and its hosts.
+    home = paths.Home(tmp_path, tmp_path, tmp_path / "key", "variable")
+    monkeypatch.setattr(paths, "home", lambda root, environ: home)
+    layout = SimpleNamespace(many=lambda: many, folders=lambda: ["lab", "other"] if many else ["lab"])
+    monkeypatch.setattr(hosts, "Layout", lambda home, environ: layout)
     monkeypatch.setattr(hosts, "reach", lambda layout, request: asked.append(request) or reached)
     monkeypatch.setattr(deploy.overrides, "run_values", lambda words, **given: {})
     settings = {"vm_default_name": SimpleNamespace(value="alpha")}
