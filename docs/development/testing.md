@@ -18,7 +18,8 @@ just test molecule --jobs 4   # the same, four at a time: each in a log of its o
 just test role                # each role's scenario, incl. idempotence; --role common,dev_tools for some of them
 just test system              # the engine's system play, playbooks/system.yml, converged in a container by its layer-1 child
 aw deploy --check             # what a deploy would change on your real fleet, read alone
-just vagrant                  # a real VirtualBox VM converged (just vagrant destroy removes it)
+just vagrant                  # a real VirtualBox VM converged by the system play (just vagrant destroy removes it)
+just clean                    # the fleet's ended jobs and status cache, the logs, the caches, the site: never a key file, client.yml or the fleet's folder, and refused while a run holds the fleet's lock
 ```
 
 What each unit test file holds is in [§11.1](../architecture/testing.md#111-unit--just-test-unit), and how

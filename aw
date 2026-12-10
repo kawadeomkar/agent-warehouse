@@ -14,7 +14,8 @@
 # install_env is install's one home: the environment, from uv.lock, and git's pre-commit hook; just install calls aw
 # install. It runs in three cases and no other: by itself, once, where the checkout's own
 # environment does not exist yet, which no run can be under way from (said on standard error, before the program, with
-# the folder it has one in where only XDG_DATA_HOME moved it);
+# the folder it has one in where only XDG_DATA_HOME moved it), where for aw install the step syncs it no second time
+# (AGENT_WAREHOUSE_ENV_MADE, which the launcher alone sets);
 # for aw install --lock, which writes uv.lock and needs no environment, handing uv lock the Python pick chose, else one
 # of uv's own, and its environment, so that uv never searches PATH for one nor takes one an exported variable of uv's
 # names; and for --install-env, the one word of the
@@ -256,12 +257,16 @@ install_env() {
     ;;
   *)
     venv=${python%/bin/python}
-    if [ "$where" = elsewhere ]; then
+    if [ -n "${made:-}" ] && [ "$made" = "$python" ] && [ -x "$python" ]; then
+      printf '%s\n' "This checkout's own environment, $venv, was made from uv.lock as this install started: it is not synced again."
+    elif [ "$where" = elsewhere ]; then
       printf '%s\n' "Installing into this checkout's own environment, $venv: PYTHON is unset, and aw was started in another repository, whose python3 on PATH is never taken."
     else
       printf '%s\n' "Installing into this checkout's own environment, $venv: PYTHON is unset and python3 is no virtualenv."
     fi
-    UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=automatic UV_PROJECT_ENVIRONMENT="$venv" "$uv" sync --locked --managed-python --python "$managed_python"
+    if [ "${made:-}" != "$python" ]; then
+      UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=automatic UV_PROJECT_ENVIRONMENT="$venv" "$uv" sync --locked --managed-python --python "$managed_python"
+    fi
     if ! [ -x "$python" ]; then
       printf '%s\n' "error: uv made no Python at $python: run $(program) install again, and read what it says" >&2
       exit 1
@@ -314,11 +319,15 @@ if [ "${1:-}" = --install-env ]; then
     exit 1
   fi
   shift
+  made=${AGENT_WAREHOUSE_ENV_MADE:-}
+  unset AGENT_WAREHOUSE_ENV_MADE
   (install_env "$@")
   exit 0
 fi
-# A run makes its own job and marks its own children: an inherited marker is another job's.
-unset AGENT_WAREHOUSE_JOB
+# A run makes its own job and marks its own children: an inherited marker is another job's, and so is an environment
+# said to be made.
+unset AGENT_WAREHOUSE_JOB AGENT_WAREHOUSE_ENV_MADE
+made=
 # uv.lock written again, which needs no environment.
 if [ "$#" -eq 2 ] && [ "$1" = install ] && [ "$2" = --lock ]; then
   (install_env --lock)
@@ -356,6 +365,11 @@ managed)
       printf '%s\n' "This checkout has no Python environment yet: it is made first, from uv.lock, as $(program) install makes it." >&2
     fi
     (install_env) >&2
+    # The install step this run starts syncs it no second time (review 393's L8).
+    if [ "${1:-}" = install ]; then
+      AGENT_WAREHOUSE_ENV_MADE=$python
+      export AGENT_WAREHOUSE_ENV_MADE
+    fi
   fi
   ;;
 *)
