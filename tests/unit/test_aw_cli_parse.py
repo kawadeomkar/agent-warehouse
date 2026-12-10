@@ -1255,6 +1255,7 @@ def test_started_in_a_folder_it_cannot_read_the_launcher_runs_nothing_on_path(ho
 
 DASH = "sh: 0: getcwd() failed: No such file or directory\n"
 DENIED = "sh: 0: getcwd() failed: Permission denied\n"
+GONE = ": No such file or directory\n"
 BASH = (
     "shell-init: error retrieving current directory: getcwd: cannot access parent directories: No such file or"
     " directory\n"
@@ -1270,6 +1271,7 @@ BASH = (
         (f"error: x\n{DASH}", f"error: x\n{DASH}"),
         (f"{DENIED}error: x\n", f"{DENIED}error: x\n"),
         ("sh: 0: cd: can't cd to x\nerror: x\n", "sh: 0: cd: can't cd to x\nerror: x\n"),
+        (f"sh: 0: cd: can't cd to x{GONE}error: x\n", f"sh: 0: cd: can't cd to x{GONE}error: x\n"),
     ],
 )
 def test_one_word_of_the_shell_s_on_a_folder_that_is_gone_is_allowed_ahead_of_aw_s_and_no_other(stderr, past) -> None:
