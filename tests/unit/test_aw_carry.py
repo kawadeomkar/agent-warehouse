@@ -16,7 +16,6 @@ import io
 import json
 import os
 import stat
-import types
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
