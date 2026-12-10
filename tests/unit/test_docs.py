@@ -992,8 +992,11 @@ def test_the_docs_hook_runs_for_every_file_the_generated_sections_are_read_from(
     config = yaml.safe_load((REPO / ".pre-commit-config.yaml").read_text())
     (hook,) = [hook for repo in config["repos"] for hook in repo["hooks"] if hook["id"] == "docs"]
     files = re.compile(hook["files"])
+    # tools/docs.py's own, and those of cli/reference.py, which makes the Commands page for it.
     sources = _imports_of_the_package((REPO / "tools" / "docs.py").read_text())
-    assert "lib/claude_vm/schema/words.py" in sources and len(sources) >= 6, sources
+    assert "lib/claude_vm/cli/reference.py" in sources, sources
+    sources |= _imports_of_the_package((REPO / "lib" / "claude_vm" / "cli" / "reference.py").read_text())
+    assert {"lib/claude_vm/schema/words.py", "lib/claude_vm/cli/help.py"} <= sources and len(sources) >= 10, sources
     assert sorted(source for source in sources if not files.search(source)) == []
     tracked = [str(path.relative_to(REPO)) for path in repo_files()]
     alternatives = re.findall(r"^\s+(\S+)\|$", hook["files"], flags=re.M)

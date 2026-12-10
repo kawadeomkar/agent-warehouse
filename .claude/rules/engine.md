@@ -11,6 +11,7 @@ paths:
   - "tools/aw"
   - "tests/unit/test_aw_{cli,schema,job,children,lock,live,logs,run_view,ask,routes,ssh,hostkeys,report,deploy}*.py"
   - "/justfile"
+  - "/CLAUDE.md"
   - "tests/unit/test_justfile.py"
   - "tests/unit/test_aw_{fleet,login}.py"
   - "lib/claude_vm/fleet/opened.py"

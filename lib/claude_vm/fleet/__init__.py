@@ -3,8 +3,8 @@ the one encrypted file of secrets, the fleet's ID and mark, and a host opened fr
 §16.9).
 
 It imports schema/, vendors/proxy.py (the one check of the setting network_proxy) and vendors/trust.py's refusal of a
-file of certificates, pve/ for the client a host is opened with (opened.py), and of today's lib/claude_vm/ only what
-the modules it needs; nothing of engine/, cli/ or control/, no pydantic, and never today's
+file of certificates, pve/ for the client a host is opened with (opened.py), and of today's lib/claude_vm/ only the
+modules it needs; nothing of engine/, cli/ or control/, no pydantic, and never today's
 claude_vm.ansible. Imported by cli/, engine/, runs/ and guest/, and opened.py, a host opened, by status too once card
 G16 reads the pool through it; nothing of today's product imports it.
 """
