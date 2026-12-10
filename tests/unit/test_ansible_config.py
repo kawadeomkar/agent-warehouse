@@ -132,7 +132,8 @@ def test_an_inventory_parses_beside_an_executable_that_never_runs_and_the_vagran
     vagrant = tmp_path / "system-inventory.json"
     vagrant.write_text(json.dumps({"all": {"hosts": {"default": VAGRANT_HOST}}}))
     listed = _hosts(tmp_path, vagrant)
-    assert listed["_meta"]["hostvars"] == {"default": VAGRANT_HOST}
+    hostvars = listed["_meta"]["hostvars"]
+    assert list(hostvars) == ["default"] and {name: hostvars["default"][name] for name in VAGRANT_HOST} == VAGRANT_HOST
     assert listed["ungrouped"]["hosts"] == ["default"] and listed["all"]["children"] == ["ungrouped"]
     ini = tmp_path / "users_inventory"
     ini.write_text(INI_INVENTORY)

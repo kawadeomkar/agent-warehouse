@@ -939,6 +939,10 @@ def test_exclusive_and_the_runs_refuse_each_other_and_nothing_is_left_held_after
     assert after.wait() == 0
 
 
+# ---------------------------------------------------------------- a refusal never fails on what it reads ----
+
+
+@pytest.mark.parametrize("record", ["not a record", "no such job", "an ended job", "a job that holds another lock"])
 def test_a_refusal_whose_holder_cannot_be_told_says_so_and_never_fails(start, home, state, record) -> None:
     other = None
     if record == "not a record":
