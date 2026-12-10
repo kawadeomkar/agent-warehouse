@@ -115,7 +115,7 @@ class OpenInputs(Checked):
     login_scopes: str = ""
     remote_control_unit: str = "claude-remote-control"
     timezone: str = "UTC"
-    # The program every line names: the new engine's aw; "" for code.yml's, whose helpers then take none and say just.
+    # The program every line names: aw; "" for none given, which the lines then name aw for (common.py's PROGRAM).
     program: str = ""
 
     @override

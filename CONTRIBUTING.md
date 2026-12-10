@@ -71,8 +71,8 @@ canned value and a place in those searches.
 - **The Python that runs on your computer** goes in `lib/claude_vm/`, the one package, the engine in its
   subpackages: `schema/` the one table of verbs and options, `cli/` the program, `engine/` one module a verb, `pve/`
   the Proxmox client, `ssh/`, `vendors/`, `runs/`, `fleet/` and `guest/`
-  ([§7](docs/architecture/custom-code.md), and a page of §16 for each part). Nothing outside `claude_vm/ansible/` and
-  `claude_vm/guest/ansible/` imports `ansible`, and no module imports `yaml`, `asyncio` or `subprocess` when it is
+  ([§7](docs/architecture/custom-code.md), and a page of §16 for each part). Nothing outside `claude_vm/guest/ansible/` and
+  `claude_vm/run/parts.py` imports `ansible`, and no module imports `yaml`, `asyncio` or `subprocess` when it is
   imported; a record is a frozen `Checked` dataclass and leaves the package only through `to_wire`
   ([§7.10](docs/architecture/custom-code.md#710-libclaude_vm--the-package-its-rules-and-the-modules-at-its-top)).
   What runs on a VM never imports it: the helper the engine sends on standard input at each run

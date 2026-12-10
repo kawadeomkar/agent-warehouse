@@ -17,10 +17,8 @@ HELPERS: Final = "helpers"
 MARKER: Final = "// Written by aw code (agent-warehouse); edits here are overwritten."
 # The same, as 1.x wrote it: a file that starts with it is aw code's too, and is written again with MARKER.
 MARKER_1X: Final = "// Written by just code (claude-on-proxmox); edits here are overwritten."
-# The program a line names where the inputs give none: today's code.yml's.
-TODAY: Final = "just"
-# What the shared helper, which takes no arguments, reads the program from where a task sets it; TODAY where unset.
-PROGRAM_ENV: Final = "AGENT_WAREHOUSE_PROGRAM"
+# The program a line names where the inputs give none: aw, whose code always gives it (engine/code.py's PRODUCT).
+PROGRAM: Final = "aw"
 # The folders of just code's directory that YAML writes itself, the session copies and the notes: never a plan's.
 KEPT: Final = ("claude-sessions", "session")
 # What a helper's path may hold to be handed to an editor's task as it is, an argument no editor quotes for a shell.
@@ -49,8 +47,8 @@ def below(path: str, top: str) -> bool:
 
 
 def program(inputs: OpenInputs) -> str:
-    """The program every line of the plan names: the inputs', else TODAY."""
-    return inputs.program or TODAY
+    """The program every line of the plan names: the inputs', else PROGRAM."""
+    return inputs.program or PROGRAM
 
 
 def helper_program(inputs: OpenInputs) -> list[str]:

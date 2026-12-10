@@ -56,6 +56,8 @@ from claude_vm.schema import printer
 from claude_vm.schema.words import VERBS
 
 AW = code.PRODUCT
+# 2.x's variable the start helper read its program from, which no task sets now: whatever it says, the helper names aw.
+PROGRAM_VARIABLE = "AGENT_WAREHOUSE_PROGRAM"
 JUST = re.compile(rf"\bjust (?:{'|'.join(map(re.escape, sorted(VERBS)))})\b")
 SPAN = re.compile(r"`(aw [^`\n]*)`")
 WRITTEN = "## Written on your machine"
@@ -129,7 +131,7 @@ def test_the_start_helper_names_aw_whether_its_task_sets_it_or_not(tmp_path) -> 
     empty = tmp_path / "bin"
     empty.mkdir()
     said = "Claude Code is not installed on this VM yet: on your machine, {} deploy <vm> --only configure.\n"
-    for given, program in (({common.PROGRAM_ENV: AW}, AW), ({}, AW)):
+    for given, program in (({PROGRAM_VARIABLE: AW}, AW), ({}, AW)):
         ran = subprocess.run(
             ["/bin/bash", str(code.FILES / code.START_HELPER)],
             cwd=tmp_path,
@@ -153,7 +155,7 @@ def test_the_start_helper_names_aw_for_any_value_of_its_variable(tmp_path, plant
     ran = subprocess.run(
         ["/bin/bash", str(code.FILES / code.START_HELPER)],
         cwd=tmp_path,
-        env={"PATH": str(empty), "HOME": str(tmp_path), common.PROGRAM_ENV: planted},
+        env={"PATH": str(empty), "HOME": str(tmp_path), PROGRAM_VARIABLE: planted},
         capture_output=True,
         text=True,
         check=False,
@@ -272,7 +274,7 @@ def test_nothing_aw_code_writes_on_the_machine_nor_its_helpers_print_says_just_a
     path = _stand_ins(tmp_path / "tools")
     _ok(_code(made, Editors(tmp_path / "zed", extension=True), "delta", "--editor", "zed"))
     [task] = _json(ours / ".zed" / "tasks.json")
-    assert task["label"] == f"Claude ({AW} code)" and task["env"] == {common.PROGRAM_ENV: AW}
+    assert task["label"] == f"Claude ({AW} code)" and "env" not in task
     assert task["args"] == [str(ours / common.HELPERS / code.START_HELPER)]
     printed = [_task(task, root, path)]
     _ok(_code(made, Editors(tmp_path / "vscode", extension=True), "delta", "--editor", "vscode"))

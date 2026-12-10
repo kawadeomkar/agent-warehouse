@@ -251,15 +251,14 @@ that quotes the VM's text goes through it: the Claude sign-in's (`claude_code_lo
 (`github_projects_login_text`, `_status_said`, `_token_said`) and `aw code`'s SSH failure. Covered by
 `tests/unit/test_text_filter.py`, and by the sign-in tests, which feed both flows escape sequences.
 
-**`plain_summary(summary)`, `plain_events(callback)`** — what a module returns as warnings or
-deprecations, and a failed module's message, are its to choose, and a VM's root makes every module there
-answer what it likes; ansible-core turns them into summaries that Display prints as `[WARNING]`,
-`[DEPRECATION WARNING]` and `[ERROR]` lines, raw, on the screen - stderr, which the live region lets
-through - and in the run log. `plain_summary` rebuilds such a summary (a frozen dataclass of events) with
-every string through `visible_text`, so no bidi override reorders a `[WARNING]` line either; inside
-`plain_events`, a stdout callback's `_handle_warnings` and `_handle_exception` read the current result's
-summaries that way. 2.x's two stdout callbacks wrapped the two methods in it, and went with K27; nothing of
-3.0 calls it yet, and `tests/unit/test_text_filter.py` holds what it does.
+**`plain_summary(summary)`** — what a module returns as warnings or deprecations, and a failed module's
+message, are its to choose, and a VM's root makes every module there answer what it likes; ansible-core
+turns them into summaries that Display prints as `[WARNING]`, `[DEPRECATION WARNING]` and `[ERROR]` lines,
+raw, on the screen - stderr, which the live region lets through - and in the run log. `plain_summary`
+rebuilds such a summary (a frozen dataclass of events) with every string through `visible_text`, so no
+bidi override reorders a `[WARNING]` line either. 2.x's two stdout callbacks printed their results' events
+through it, and went with K27; nothing of 3.0 calls it yet, and `tests/unit/test_text_filter.py` holds what
+it does.
 
 **`visible_text(text)`** — `plain_text`, then every Unicode format, line or paragraph separator (bidi
 controls and zero-width characters among them) replaced by a space, its lines, tabs and indents kept: a
@@ -302,8 +301,8 @@ and `$` doubled. A control character is a `ValueError`: no quoting carries a new
 These are `lib/claude_vm/text.py`'s (§7.10), stdlib only, which the engine, the agents' server and `aw status`'s
 model import; `page_opener` and `controller_run` with its state are `lib/claude_vm/desktop.py`'s, and the sign-ins
 open a page with `page_opener` (`guest/signin/`, §7.27). Until 3.0.0, `filter_plugins/text.py` and
-`filter_plugins/desktop.py` give them to the 2.x playbooks as filters, and `controller_run`, `controller_run_state`,
-`plain_summary` and `plain_events` serve only those playbooks and the 2.x callbacks.
+`filter_plugins/desktop.py` give them to the 2.x playbooks as filters, and `controller_run`, `controller_run_state`
+and `plain_summary` serve only those playbooks.
 
 ## 7.6 `lib/claude_vm/sessions.py` and `claude_config.py`, and the session modules — the session handoff
 
@@ -962,13 +961,15 @@ What the server takes from this subpackage, module by module:
   `lib/claude_vm/` - every tool but `jobs`, `job` and `cancel` answers "restart this server with /mcp".
 - **`results.py`**: what the model reads, through `visible_text` (§7.4), every result under 40 000 characters, a
   report cut to the keys that say the most, its warnings kept.
-- **`runs.py`**, **`jobs.py`** and **`cancels.py`**: a call follows its job, its lines sent as progress, and returns
-  at the run's end, after `wait_seconds`, or at the first page that waits in the person's browser; a person's stop
-  stops the run, any other cancellation leaves it to `job`.
+- **`cancels.py`**: why a call was cancelled, which the SDK does not say: the server reads its stdin through a pipe a
+  thread feeds, noting each `notifications/cancelled`; a person's stop stops the run, any other cancellation leaves it
+  to `job` (`cli/mcp_runs.py` follows the run).
 - **`confirm.py`**: `destroy` and `settings_set` ask in a dialog that shows what is at stake and wants a code with the
   names, an HMAC under a key of the server's; `install`, `init`, `destroy` and `settings_set` carry
   `anthropic/requiresUserInteraction`, and run only for Claude Code.
-- **`server.py`**: the tools' shared parts, which `cli/mcp_serve.py` builds its tools with.
+- **`server.py`**: the three reads served as they are (`status`, `settings`, `hosts`) and the tools' shared parts - a
+  read run as a child of its own, the dialog's answer, the client and session refusals - which `cli/mcp_serve.py` and
+  `cli/mcp_runs.py` build their tools with.
 
 Covered by `tests/unit/test_aw_mcp_server.py`, `test_aw_mcp_jobs.py`, `test_aw_mcp_confirm.py`,
 `test_aw_mcp_register.py` and `test_aw_mcp_tools.py`, which drive the server over stdio with the SDK's own client.
@@ -1428,7 +1429,6 @@ those files' own comments cite. The subject each served, where 3.0 has one, is t
 | [`filter_plugins/`](#filter_plugins--the-adapters) | §7.1, §7.4, §7.6, §7.7, §7.11 |
 | [`roles/github_projects/library/github_repos.py`](#72-rolesgithub_projectslibrarygithub_repospy) | none: a VM's repositories are layer 2's ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)) |
 | [`lib/claude_vm/run/model.py`, `run/recipes.py`, `tui/run.py`](#75-the-live-runs-model) | `tools/live`'s run, §7.8 |
-| [The server over the recipes](#the-2x-side-of-712-the-server-over-the-recipes) | §7.12 |
 
 ### `filter_plugins/` — the adapters
 
@@ -1471,152 +1471,3 @@ how it is drawn; `tui/run.py` its frame, a line per step, the summary. The stdou
 that drew a playbook run, and the declarations of 2.x's deploy, login, destroy, code and init went with K27 (the
 labels of 2.x's deploy are kept as data where the engine's stage table is held to them,
 `tests/unit/test_run_view.py`'s `TODAYS`).
-
-### The 2.x side of §7.12: the server over the recipes
-
-`tools/mcp` is a stdio MCP server, built on the Model Context Protocol's Python SDK (the `mcp` group in
-`pyproject.toml`), through which a Claude Code session in any project runs this checkout's recipes. `just mcp`
-registers it with `claude mcp add`, one server per session, which Claude Code starts in the project's folder and the
-server leaves for the checkout at once ([Agents in other projects](../guides/agents.md)). It is a thin adapter over the
-justfile, not a second implementation: every rule and refusal stays the recipe's own, and the server adds only the few
-of its own its modules name. Why: [§15.6](decisions.md#156-agents-run-the-recipes-through-mcp).
-
-- **`config.py`: the configuration is the registered command's arguments.** The checkout, the Python `tools/env-run`
-  found there, the absolute `just` and `uv`, and the `PATH` of the shell `just mcp` ran in, with `--attended`,
-  `--any-branch`, `--vault-password-file` and `--browser`. A project's `.claude/settings.json` `env` reaches every
-  server Claude Code starts there, so nothing is read from the environment; a command line `just mcp` never writes
-  is kept as the refusal every tool answers with.
-- **`recipes.py`: the tools are the recipes.** Each tool's input schema is made from its recipe's parameters in `just
-  --dump --dump-format json`, the source `docs/reference/commands.md` is generated from too: a recipe's words are a
-  list where their name is plural, one word where it is singular; a flag is a boolean; any other option a string,
-  each with the `[arg]` help as its description (`HELP`'s words instead for `deploy`'s and `destroy`'s `names`, whose
-  help offers the default VM the server refuses) and its pattern anchored as `just` matches it, whole. `TOOLS`,
-  `NO_TOOL` and `LEFT_OUT` say which recipe and option is a tool's, and why the rest are not: `vault` has no tool, so
-  no secret passes through the model. The argv is `just --justfile <checkout>/justfile`, every setting the justfile
-  reads with `env()` at the server's value (`SETTINGS`, `ANSIBLE_ARGS` empty), the recipe, its options in their
-  `--long=value` form, then its words, each one argv word. `just` holds each value to its pattern before the script's
-  first line; a word that starts with `-`, which it would read as an option, is refused first.
-- **`environment.py`: a run's environment is built, never inherited.** The few variables a login needs (`USER`,
-  `SSH_AUTH_SOCK`, the locale, what `xdg-open` needs on Linux), the `PATH`, `HOME`, `XDG_DATA_HOME` and
-  `CLAUDE_CONFIG_DIR` `just mcp` recorded - `HOME` and `XDG_DATA_HOME` decide where `tools/env-run` finds the
-  checkout's folder, and the collections Ansible loads from it; `CLAUDE_CONFIG_DIR`, where the Claude Code the server
-  is registered in keeps its sessions, which `code`'s session is looked for among and `just code` copies - `TERM=dumb` and `NO_COLOR=1`, and the vault password file and browser the arguments name:
-  nothing of Ansible's, Python's, `just`'s or Claude Code's - its messaging token among them, which an editor's
-  terminals would inherit. `SHELL` is the account's own, read from the account database (`login_shell`), or `/bin/sh`
-  where that names none that can be run, and never the session's: ssh starts a `ProxyCommand`, a `ProxyJump` and a
-  `Match exec` with `$SHELL`, so a jump host in the inventory or in the user's ssh config would run a program the
-  calling project named. `test_mcp_jobs.py` holds it, with the real `ssh` and a proxy command that connects nowhere.
-- **`checkout.py`: the head, the branch guard, the change notice, the vault.** Every result names the checkout's
-  branch and commit. `run_refusal` is the guard a run that changes something checks: `main` with no tracked change,
-  unless `--any-branch`. A digest of what the server runs, from its start: the justfile its tools are made from,
-  `tools/mcp`, which every job's supervisor runs anew, and `lib/claude_vm/`, which the server imported at its start and
-  each supervisor imports anew, read from the files, Python's caches and dot-names (`.DS_Store`, an editor's swap file)
-  aside. Once one changes - a pull, a branch, an edit - every tool answers "restart this server with /mcp" rather than
-  run a schema that no longer matches, or older code beside newer: every tool but `jobs`, `job` and `cancel`, which
-  follow and stop a job the server started by the code that started it, so an agent can always stop a run. The
-  environment is not compared: after an install that moves a package the server runs on, the SDK above all, it is
-  restarted by hand. A recipe that reads the vault is refused, before anything runs, when the vault is encrypted and
-  there is no `.vault_pass` or recorded file, since a run has no terminal to ask the password at.
-- **`results.py`: what the model reads.** Claude Code gives the model only a result's structured part when it has one
-  (verified on 2.1.309), so a JSON tool (`status`, `settings`) returns its report as structured content with the head
-  and the note that what the VMs said is data inside it, and a text tool (`logs`, `log`) text alone, registered with
-  `structured_output=False` since the SDK would wrap a `str` as `{"result": ...}`. Text goes through `visible_text`.
-  What a recipe prints on standard error beside a report it still made - `tools/check settings`' warnings, Ansible's -
-  goes into the JSON as `warnings`, plain and at most 4 000 characters, and stays when the report is cut: the model
-  reads nothing else of the run. Every result stays under 40 000 characters, a text cut from the middle and a report
-  cut to the keys that say the most and how to read the rest: over about 50 000, Claude Code saves a result to a file
-  in the session's folder, which `just code` copies to the VMs. So that a cut leaves nothing out of reach, `log` takes
-  the line to `start` from, and says which lines of how many it returned.
-- **`jobs.py`: a run that changes something is a job.** A deploy takes minutes, its sign-ins wait in the person's
-  browser, Claude Code moves a call into the background after two minutes and ends its server with the session. So
-  `deploy`, `login`, `code` and `install` start a supervisor - `tools/mcp --supervise=<folder>`, in a session of its
-  own with the signals at their defaults - which runs the recipe in a process group of its own and writes
-  `.cache/mcp/jobs/<id>/` (0700, the ID random hex): `job.json`, what ran and how it ended, and `output.txt`, what it
-  printed through `visible_text`. Any server, this session's or a later one's, follows a job there. A job is running
-  while its supervisor's pid runs the process of the start it recorded, never by pid alone - a start read as
-  `tools/check lock` reads one, in C and UTC with its spaces collapsed - and jobs are pruned after
-  `LOG_RETENTION_DAYS`, as the logs are. The server and the supervisor both write `job.json`, so each write is made
-  under a lock (`job.lock`). A stop is SIGINT to the run's group, as a terminal's Ctrl-C, and the whole tree ended
-  through `proc.py` 30 s later if it is still there: ansible-core's task workers leave the group. The tree is read
-  before the SIGINT, since a run that ends at it leaves a worker under PID 1, where nothing leads to it; once the run
-  has gone, what it left is ended by each process's start, never by the run's pid, which another may have by then
-  (`proc.end_left`). A stop that comes
-  before the run has a pid is recorded, and the supervisor sends it once the run has one: both write under the lock,
-  so exactly one of them finds the stop and the pid. `cancel` follows the job from where its output ends, so a
-  browser block an earlier call returned is not taken for the run waiting again.
-- **`runs.py`: the call follows its job.** Each line the run prints goes as `notifications/progress`, which Claude
-  Code shows the person under the running call (never the model), with a line a minute while the run is silent, which
-  also keeps Claude Code's idle limit from ending the call. The call returns at the run's end, after `wait_seconds`,
-  or the first time the run prints a browser block (`ACTION REQUIRED IN YOUR BROWSER`): by then the call is in the
-  background, where nothing the person sees says a page waits, and only the agent can tell them. It returns the
-  block, the job's ID and where the block ended; `job(id, since)` goes on from there, so no block is returned twice,
-  and a call's result holds only what the run printed since it began following.
-- **`cancels.py`: why a call was cancelled.** The SDK cancels a tool's task without the reason Claude Code gives, so
-  the server reads its stdin through a pipe a thread feeds, noting each `notifications/cancelled` before passing the
-  line on. A person's stop - Esc, `AbortError: user-cancel`; `x` in `/tasks`, `AbortError: The operation was
-  aborted.` (verified on 2.1.309 to 2.1.319) - stops the run; anything else - the wall clock's `SdkError: Request
-  timed out`, a reason not on the list, the session closing - leaves it to `job`, recorded. A later Claude Code that
-  words a stop otherwise errs on the safe side: `cancel` still stops it.
-- **A deploy that creates names its VMs.** One of the server's own refusals (`deploy_refusal`): `deploy` with no names,
-  or `only="provision"` with none, would make the default VM, a convenience of the terminal's that an agent's forgotten
-  argument must not reach. It is no `required` in the schema, since the stages that reach every VM, or none, take no
-  names. With more than one host it wants `host` too, for a deploy that may create a VM - a name no alias places on a
-  host: the current host is the terminal's, as the default VM is. A named VM that exists is found where it is.
-- **The hosts** ([§7.14](#714-libclaude_vmhosts--the-kinds-of-host-and-which-host-a-run-is-against)). The `hosts` tool lists them
-  (`just host --json`); none switches or removes one. Every run tool takes `host`. `destroy`'s dialog names the host it
-  deletes from, and its code holds the host, so an answer for one host's `alpha` is none for another's; the run is
-  then given that host, whatever is current by the time it starts (`run_host`: the host given, else where the VMs'
-  aliases place them - each name hyphenated, as the justfile takes it - else the current one). The server learns it
-  as a UI would, from the command line: `just host --json --for <names> --host <name>`'s `where`, through the same
-  recipe its `hosts` tool runs, and imports nothing of the hosts, whose code a pull may change under a long-lived
-  process (`hosts_read`; unread, it is a word left out of a title or a dialog, and a deploy that may create a VM is
-  refused, since the current host is never implied here). Every run tool's job
-  title names its host the same way (`titled_host`), and the title alone: the run is given no `--host` it was not, so
-  it resolves its host as at a terminal, and `init`, whose `--host` is the host it sets up, is given none. With more
-  than one host, `settings_set`'s dialog names the file it writes - a host's own `local.yml` where one is named, else
-  the shared one, every host's - and shows the value there.
-- **`ATTENDED`.** A run tool passes `ATTENDED=1` - the pages open and the sign-ins run, and nothing asks - exactly when
-  the session is an interactive one on this machine: Claude Code gives its servers `CLAUDE_CODE_ENTRYPOINT=cli` then,
-  `sdk-cli` for `claude -p`, and the server reads `SSH_CONNECTION` from its own environment. `just mcp --attended`
-  overrides it. A Remote Control session gives its server the same environment as a plain one, so the early return,
-  not the attended decision, is what keeps a person from missing a page.
-- **The gated tools.** `destroy`, `settings_set`, `init` and `install` carry `anthropic/requiresUserInteraction`,
-  which makes Claude Code ask before every call whatever the permission rules say (no hook of the calling project's
-  answers it; `-p` and `dontAsk` deny the tool), and run only for Claude Code 2.1.309 or later, the one client whose
-  prompt was seen - Claude Desktop most likely runs such a tool unasked.
-- **`confirm.py`: the dialog.** `destroy` and `settings_set` also ask in a form elicitation, which shows what is at
-  stake - each VM's ID, node, state and size and its work on no remote, from `just status --only=vms,work`; the
-  setting's value now and the new one, from `just settings` - and wants a code with the names. The question is the
-  tool's first answer, an SDK `Resolve` whose resolver returns `Elicit`: on the 2026-07-28 revision a request sent
-  mid-call fails, so the SDK answers the call with an input request, Claude Code shows the dialog and calls again with
-  the answer, and only then does the body run - the one place that starts `just destroy --confirm=<names>` or `just
-  settings --value`. A project's own `Elicitation` hook can answer a dialog (verified), so the prompt is the human
-  gate; the code, an HMAC of the question under a key of the server's, the same each time the SDK asks it again,
-  makes a generic accept-every-dialog hook fail. A decline, a cancel - every dialog in `claude -p` - or other words
-  run nothing, and the result is the command to run at a terminal. `destroy` takes its names as required, and says a
-  held run lock before it asks anything. `settings_set` changes only the settings on `ALLOWED`; `REFUSED` names every
-  other setting of `local.yml.example`, so a new one is a decision, and a role variable in no example is refused
-  too - an agent steered by what it read must not move `github_projects_api_url`, which the vault's token is sent
-  to, or `claude_code_download_url`, which every VM
-  downloads Claude Code from. Where a setting's type lets more through, `VALUES`
-  holds its value: `claude_code_version` is `stable`, `latest` or a version, since with npm as the install method it
-  is the version npm installs, and npm takes any spec there - another package, a repository - as root on every VM.
-  What 2.x's settings tool refused still applies under it. `init` takes no `--token-secret-file`: the file's contents would go into the vault and to the Proxmox host as
-  the token, any file this user can read among them.
-- **`server.py`: it always starts.** Claude Code pins a stdio server that dies within 3 s of its start to the older
-  protocol revision for 7 days (2.1.318's changelog), which would outlast the fix, so a bad command line, a checkout
-  without a justfile or a `just` that cannot read it is each tool's refusal, never an exit. A recipe runs with stdin
-  `/dev/null`, in a session of its own (`start_new_session`) with SIGINT, SIGTERM, SIGHUP and SIGQUIT at their
-  defaults, cwd the checkout; a call cancelled ends it and everything it started. The tools are async, so a call that
-  waits on a run never holds up another. Its instructions, which every session on the machine carries, stay a few
-  lines; what a tool needs is in its description, which tool search loads only when the agent picks the tool.
-
-The 2.x `test_mcp_tools.py`, which K14 removed with the recipes, held every recipe and option to a tool or a reason, each schema to JSON Schema
-2020-12 and to `just`'s patterns, every `env()` setting to the server's command line at the justfile's default, and
-each tool's function to its schema's properties. `test_mcp_server.py` drives the server over stdio with the SDK's own
-client, against a copy of the checkout and stand-in Ansible tools; `test_mcp_jobs.py` the same for the runs - a job's
-argv and `ATTENDED`, the early return and `job`, a job outliving its server, `cancel`, the branch and the lock refused,
-`install` for no other client - and the cancellation reasons; `test_mcp_confirm.py` the confirmations - the prompt on
-every gated tool, the dialog's lines, `destroy --confirm` only for the code and the names, nothing for a decline, a
-cancel, a generic hook's answer or another client, the allow list; `test_mcp_register.py` runs `just mcp` with a
-stand-in `claude`.

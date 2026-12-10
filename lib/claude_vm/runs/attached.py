@@ -111,8 +111,8 @@ from claude_vm.tui import live_region
 if TYPE_CHECKING:
     import asyncio
 
-# How long a run stopped by Ctrl-C gives what it started to end by itself before what is left is ended: today's MCP
-# jobs' STOP_GRACE (lib/claude_vm/mcp/jobs.py), which tests/unit/test_aw_attached.py holds equal.
+# How long a run stopped by Ctrl-C gives what it started to end by itself before what is left is ended: 2.x's MCP
+# jobs' grace, which tests/unit/test_aw_attached.py holds.
 STOP_GRACE = 30
 # What ends a run from outside: a kill, the terminal closing, and a Ctrl-\ (SIGQUIT, taken as SIGTERM is). With SIGINT,
 # the signals the ladder takes.

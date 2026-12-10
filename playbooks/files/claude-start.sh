@@ -2,7 +2,7 @@
 # the VM unchanged into the helpers' directory of code's own directory there, and run by code's task, or by a task
 # of the user's own, as `bash <this file>`, with no arguments, in the folder the terminal opens in. Any editor's:
 # nothing in it is one editor's, and a task of the user's own names its path, so the path stays. The line without
-# claude names aw, whatever AGENT_WAREHOUSE_PROGRAM says: never the value itself.
+# claude names aw.
 #
 # Each run is a terminal of its own, so several can run side by side, and none starts a second claude on a
 # conversation a claude already has open: two processes would write one transcript. Claude Code keeps a registry

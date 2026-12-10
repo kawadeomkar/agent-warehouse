@@ -21,22 +21,16 @@ message of its own.
 full_stop, retry_line and and_list are the words those messages are built with,
 so each is written once: a quoted reason ending its sentence, the command that
 retries a failure, a list said as "a, b and c".
-
-plain_events is for the stdout callbacks: what a module returns as warnings,
-deprecations or a failure's message is the VM's to choose, and Display prints
-it as it is, so each callback prints those through plain_summary.
 """
 
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import enum
 import re
 import shutil
 import unicodedata
-from collections.abc import Iterable, Iterator
-from typing import Any
+from collections.abc import Iterable
 
 # Each escape sequence whole: a string sequence (OSC, DCS, SOS, PM, APC) up to
 # its terminator, or the end of its line when it has none; a CSI with its
@@ -191,49 +185,6 @@ def plain_summary(summary: object) -> object:
             summary, **{field.name: plain_summary(getattr(summary, field.name)) for field in fields if field.init}
         )
     return summary
-
-
-class _PlainResult:
-    """A callback's current task result whose warnings, deprecations and error read through plain_summary."""
-
-    # §7.4: ansible-core's task result, which a module of claude_vm does not import (§7.10), read by its attributes.
-    def __init__(self, result: Any) -> None:
-        self._result = result
-
-    @property
-    def warnings(self) -> list[object]:
-        return [plain_summary(warning) for warning in self._result.warnings]
-
-    @property
-    def deprecations(self) -> list[object]:
-        return [plain_summary(deprecation) for deprecation in self._result.deprecations]
-
-    @property
-    def exception(self) -> object:
-        exception = self._result.exception
-        return plain_summary(exception) if exception is not None else None
-
-    def __getattr__(self, name: str) -> object:
-        return getattr(self._result, name)
-
-
-@contextlib.contextmanager
-def plain_events(callback: Any) -> Iterator[None]:  # §7.4: an ansible-core callback, as _PlainResult's result
-    """Inside, the callback's _handle_warnings and _handle_exception print the current result's events plain.
-
-    ansible-core's CallbackBase reads them from _current_task_result, the
-    result each hook is called for; the stdout callbacks wrap both methods in
-    this, so every hook that prints a result's warnings or error does it plain.
-    """
-    current = getattr(callback, "_current_task_result", None)
-    if current is None:
-        yield
-        return
-    callback._current_task_result = _PlainResult(current)
-    try:
-        yield
-    finally:
-        callback._current_task_result = current
 
 
 def plural(count: int, word: str, words: str | None = None) -> str:

@@ -59,8 +59,8 @@ PROCESS_TABLE: dict[str, str] = {
     " ended by end_under while the job's lock is held",
 }
 # What reads a process's start or the process table, in any module of runs/: ps's start column, Linux's /proc but this
-# process's own cgroup (detached.py's session scope, experiment 58), a library of processes, today's MCP jobs' reading
-# of a start (mcp/jobs.py's started, desktop.py's PS_ENV), a pidfd.
+# process's own cgroup (detached.py's session scope, experiment 58), a library of processes, 2.x's MCP jobs' reading
+# of a start (desktop.py's PS_ENV), a pidfd.
 READS_A_PROCESS = re.compile(r"lstart|/proc\b|\bpsutil\b|\bPS_ENV\b|\bpidfd")
 # The one module that reads a file of /proc, and the one file: its own cgroup (§16.8's session line), never a path on.
 CGROUP_READER = "claude_vm/runs/detached.py"

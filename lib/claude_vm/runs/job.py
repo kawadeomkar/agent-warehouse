@@ -63,7 +63,7 @@ from claude_vm.schema import patterns
 from claude_vm.secret import Secret, struck_all
 from claude_vm.text import plain_text
 
-# A job's ID, as today's MCP jobs' (lib/claude_vm/mcp/jobs.py): sixteen lowercase hex digits, the pattern `job_id`.
+# A job's ID, as 2.x's MCP jobs' were: sixteen lowercase hex digits, the pattern `job_id`.
 ID_HEX = 16
 # The two files of a job's folder: the record, and the lock that says whether the run lives.
 RECORD = "job.json"

@@ -177,9 +177,8 @@ class _Table:
     rows: Mapping[str, Row]
     defaults: Mapping[str, object]
     described: Mapping[str, str]
-    # Each variable of a role's spec, row or not, with its role; and every name a role's defaults/main.yml holds.
+    # Each variable of a role's spec, row or not, with its role.
     owners: Mapping[str, str]
-    defaulted: frozenset[str]
 
 
 def roles() -> list[str]:
@@ -342,18 +341,12 @@ def _table() -> _Table:
             {role: _one_line(((read[role] or {}).get(MAIN) or {}).get("short_description")) for role in read}
         ),
         owners=MappingProxyType({name: role for role in every for name in every[role]}),
-        defaulted=frozenset(defaults),
     )
 
 
 def role_of(variable: str) -> str | None:
     """The role whose spec lists the variable, a row's or an option's, or None for a variable no role takes."""
     return _table().owners.get(variable)
-
-
-def defaulted(name: str) -> bool:
-    """Whether a role's defaults/main.yml holds the name: a role's option, or one of its internals."""
-    return name in _table().defaulted
 
 
 def options() -> tuple[Option, ...]:

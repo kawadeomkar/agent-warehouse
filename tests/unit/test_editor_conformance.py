@@ -133,7 +133,7 @@ def test_zfs_s_zed_is_never_the_command_run():
 def test_a_foreign_task_file_is_left_and_said():
     plan = registry.editor_open_plan("zed", ROWS, given(probe=FOUND | {"tasks_head": '[{"label": "build"}]'}))
     assert [w["path"] for w in plan["vm_writes"]] == ["helpers"]
-    assert any("is not just code's, so it was left as it is" in line for line in plan["report"])
+    assert any("is not aw code's, so it was left as it is" in line for line in plan["report"])
 
 
 def test_with_nothing_written_the_window_opens_whatever_files_dir_names():
@@ -180,29 +180,29 @@ def test_vs_code_opens_its_workspace_or_the_folder_over_the_alias():
 
 
 @pytest.mark.parametrize("other", [False, True], ids=["the setting's editor", "--editor's"])
-def test_the_just_code_line_a_plan_says_names_the_editor_a_run_chose_against_the_setting(other):
-    # A bare just code opens the setting's editor: where --editor chose another, code.yml's code_editor_flag
+def test_the_aw_code_line_a_plan_says_names_the_editor_a_run_chose_against_the_setting(other):
+    # A bare aw code opens the setting's editor: where --editor chose another, code.yml's code_editor_flag
     # (editor_flag) follows the name in the line that opens the projects directory's window again, as in the notes.
     def report(key):
         one = given(target=f"{ROOT}/bot", project="bot", editor_flag=f" --editor {key}" if other else "")
         return " ".join(registry.editor_open_plan(key, ROWS, one)["report"])
 
     zed, vscode = report("zed"), report("vscode")
-    assert f"The window of just code alpha{' --editor zed' if other else ''} lists a task," in zed, zed
-    assert f"Trusting the window of just code alpha{' --editor vscode' if other else ''} instead" in vscode, vscode
+    assert f"The window of aw code alpha{' --editor zed' if other else ''} lists a task," in zed, zed
+    assert f"Trusting the window of aw code alpha{' --editor vscode' if other else ''} instead" in vscode, vscode
 
 
-def test_with_more_than_one_host_every_just_line_a_plan_says_or_writes_names_the_vms_host():
+def test_with_more_than_one_host_every_aw_line_a_plan_says_or_writes_names_the_vms_host():
     # claude_host_flag (host_flag), after the --editor where there is one: the report's lines, and the Claude
     # terminal's, which VS Code's tasks file carries onto the VM.
     one = given(target=f"{ROOT}/bot", project="bot", editor_flag=" --editor zed", host_flag=" --host nuc")
     zed = " ".join(registry.editor_open_plan("zed", ROWS, one)["report"])
-    assert "The window of just code alpha --editor zed --host nuc lists a task," in zed, zed
+    assert "The window of aw code alpha --editor zed --host nuc lists a task," in zed, zed
     plan = registry.editor_open_plan("vscode", ROWS, given(host_flag=" --host nuc"))
     written = json.dumps(plan)
-    assert "just deploy alpha --tags claude_code --host nuc" in written, written
-    assert "just deploy alpha --only configure --host nuc" in written, written
-    for line in re.findall(r"just (?:deploy|login|code) alpha[^\"]*", written):
+    assert "aw deploy alpha --tags claude_code --host nuc" in written, written
+    assert "aw deploy alpha --only configure --host nuc" in written, written
+    for line in re.findall(r"aw (?:deploy|login|code) alpha[^\"]*", written):
         assert " --host nuc" in line, line
 
 

@@ -60,12 +60,8 @@ The three readers of the package's tables, `commands_from_table`, `settings_from
 ([§16.1](../architecture/engine/1-the-two-engines.md#161-the-rule-between-the-two-engines));
 `tests/unit/test_docs_table.py` holds each section to its table, and the list of what the engine writes to every row
 the 2.x list had, which K26 deleted. The role pages' wiring of a setting to a role variable is
-still read from the 2.x example files (`tools/docs.py`'s `set_through`), until 3.0.0.
-
-The example files, which the role pages' wiring is read from until 3.0.0, are parsed strictly: in `local.yml.example` a setting is a commented `# name: value`
-line under a `# --- Section ---` banner, in `vault.yml.example` an uncommented one, and the generator
-stops on a name listed twice, a setting with no default anywhere, or an example whose type differs from
-its default's - each a comment line read as a setting.
+read from the package as well (`tools/docs.py`'s `set_through`): each role variable a row reaches
+(`passthrough.reached`), and each the vault's secrets set (`passthrough.THE_VAULT_S`).
 
 `argument_specs.yml` is the role's interface as Ansible itself reads it: Ansible checks the type and the
 choices of every variable it lists when the role runs. It does not check that the list is complete, so a

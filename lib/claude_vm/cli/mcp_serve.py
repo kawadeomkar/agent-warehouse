@@ -1,5 +1,5 @@
-"""The agents' server over the program, which tools/mcp starts: today's server (lib/claude_vm/mcp/server.py) with the
-program's backend in place of the justfile's recipes (docs/architecture/engine/3-cli.md §16.3).
+"""The agents' server over the program, which tools/mcp starts: lib/claude_vm/mcp/server.py's Server with the
+program's backend, its one backend (docs/architecture/engine/3-cli.md §16.3).
 
 Its configuration is the registered command's arguments alone, as today's is: today's, read by mcp/config.py's parse
 as they are (the checkout, the PATH, HOME, XDG_DATA_HOME and CLAUDE_CONFIG_DIR recorded, --attended, --browser,
@@ -162,7 +162,7 @@ def configured(argv: list[str]) -> tuple[Registered | None, Config | None, str]:
 
 
 class Program:
-    """The program's backend, in the place of today's Recipes (mcp/server.py): a read's command line is aw's, the
+    """The program's backend, the one mcp/server.py's Server is given: a read's command line is aw's, the
     program registered in place of its name, and its environment today's allow list with the fleet's home and the key
     file registered."""
 

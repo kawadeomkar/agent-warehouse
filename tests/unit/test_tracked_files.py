@@ -172,9 +172,6 @@ MUST_BLOCK = [
 
 MUST_ALLOW = [
     # Committed templates carry no real values.
-    "inventory/hosts.yml.example",
-    "inventory/group_vars/all/vault.yml.example",
-    "inventory/group_vars/all/local.yml.example",
     ".env.example",
     # Tracked test fixtures that merely live in a host_vars directory.
     "molecule/system/host_vars/localhost.yml",
@@ -183,14 +180,8 @@ MUST_ALLOW = [
     "molecule/system/group_vars/all/fake_api.yml",
     # Each area's rules for Claude Code beside CLAUDE.md, tracked as the shared settings are.
     ".claude/rules/engine.md",
-    # Ordinary project files.
-    "inventory/controller.yml",
-    # A host's files as just init --host writes them, and the code that reads hosts/: only the folder at the top is.
-    "tools/templates/host/hosts.yml.example",
-    "tools/templates/host/group_vars/all/local.yml.example",
-    "tools/host",
-    "lib/claude_vm/hosts/layout.py",
-    "inventory/group_vars/all/defaults.yml",
+    # The code that reads hosts/: only the folder at the top is.
+    "lib/claude_vm/hosts/model.py",
     # A split-out defaults file is not the proxmox inventory plugin's config:
     # Ansible skips group_vars/ and host_vars/ when it walks inventory/.
     "inventory/group_vars/all/proxmox.yml",
@@ -626,6 +617,12 @@ def test_no_tracked_file_names_a_path_k27_deleted():
     texts = _tracked_texts()
     assert not set(texts) & {path for path in texts if path.startswith(DELETED_K27)}, "a deleted path is tracked again"
     assert _names_a_deleted_path(texts, DELETED_K27) == {}
+
+
+def test_the_guard_s_own_lists_name_no_path_k27_deleted():
+    """The scan reads every tracked file but this one, which names each deleted path: a path K27 deleted is no
+    committed file the guard must let through (review 424)."""
+    assert [path for path in MUST_ALLOW if path.startswith(DELETED_K27)] == []
 
 
 @pytest.mark.parametrize(

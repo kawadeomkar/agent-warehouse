@@ -1088,7 +1088,7 @@ variables `wiring.role_variables` makes of the settings for every part (the play
 (`Choices`: its name, and the VMs' password, where passwordless sudo is off and layer 1 puts it in place, as an HMAC
 keyed by the host's token's secret, never its value) and `version()`, the digest of every file of the play's roles (each
 folder whole, a `molecule` or `__pycache__` folder under the checkout and a file whose name starts with a dot left out),
-the play, its task file, the engine's plugins and the modules they import (`plugin.py`, `text.py`, `checks.py`), with
+the play, its task file, the engine's plugins and the modules they import (`__init__.py`, `text.py`, `checks.py`), with
 ansible-core's version, so that a changed setting, role file, template, plugin or Ansible changes it (`HELD` names the
 three). What the probe reads is `TABLE`, a row for each task file the play runs (`golden.reached`), each keeping the
 SHA-256 of its task file, and of the vars files a literal path of it copies (`held`), as it was last read against them

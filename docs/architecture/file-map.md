@@ -172,8 +172,7 @@ lib/claude_vm/vpn/                the VPN's members as a plan (§7.11): model.py
 lib/claude_vm/hosts/              the kinds of host and which host a run is against (§7.14): kinds.py, model.py and
                                   choose.py
 lib/claude_vm/mcp/                the agents' server's parts (§7.12): config.py, environment.py, checkout.py,
-                                  results.py, runs.py, jobs.py, cancels.py, confirm.py and server.py; recipes.py, the
-                                  2.x server's tools from just --dump
+                                  results.py, cancels.py, confirm.py and server.py
 lib/claude_vm/schema/             the command line as data (§7.19, §16.2), literals written by hand: patterns.py, the
                                   one home of the patterns, each with what a value may be in words and its examples,
                                   form, which says it, and full, which holds a value to one; words.py, the table: each

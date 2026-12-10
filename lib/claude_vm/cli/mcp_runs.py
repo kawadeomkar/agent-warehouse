@@ -344,7 +344,7 @@ def _child(server: Any, argv: list[str], env: dict[str, str], out: int, *, pass_
     numbers."""
     import subprocess
 
-    from claude_vm.mcp.jobs import default_signals
+    from claude_vm.mcp.server import default_signals
 
     return subprocess.Popen(
         argv,
@@ -515,12 +515,16 @@ def waits(
     return text_result(first, body)
 
 
+def duration(seconds: float) -> str:
+    """seconds as a run's length is said: minutes and seconds, or seconds alone under a minute."""
+    minutes, rest = divmod(int(seconds), 60)
+    return f"{minutes} min {rest} s" if minutes else f"{rest} s"
+
+
 def ended(server: Any, job: jobs.Job, record: jobs.Record, state: str, lines: list[str], fine: tuple[str, ...]) -> str:
     """A call's result at the run's end: what its log said in the call, each machine's outcome and NEXT STEPS; an end
     not in fine is the call's error."""
     from mcp.server.mcpserver.exceptions import ToolError
-
-    from claude_vm.mcp.runs import duration
 
     first = f"{_head(server, record)}: {state}"
     began, end = record.get("started"), record.get("ended")

@@ -1344,12 +1344,11 @@ on this computer (`controller_writes.py`'s rows that are built), and written as 
 directory 0700 where new), the window's own task rewriting the live section later. Every command line the notes and
 the plan's files give says `aw` (`PRODUCT`, the product's name as text, as `controller_writes.py`'s list says it:
 files a person reads on the VM later, never this run's own lines, which are the printer's): the template takes it
-(`code_program`), the editors' plans take it (`OpenInputs.program`) and hand it on - to the Claude terminal's helper
-as one more argument, before `--session`, and to the shared helper, which takes no arguments
-(`test_aw_session_notes.py`), in Zed's task's environment (`AGENT_WAREHOUSE_PROGRAM`) - and `session_notes.py` reads it
-from the notes' "written by" line, these two taking `aw` or `just`, the word whole, and `just` for any other value
-(`test_aw_session_notes.py`); given none, each says `just`, the default 2.x's code play relied on (gone with K24); Zed's marker
-keeps `just code`, which `test_persisted_names.py` pins. No trust is set and no question of VS Code's, Zed's or
+(`code_program`), the editors' plans take it (`OpenInputs.program`) and hand it on to the Claude terminal's helper as
+one more argument, before `--session`; the shared helper, which takes no arguments, and `session_notes.py`, which
+reads the notes' "written by" line, each say `aw` whatever their environment or a value read holds
+(`test_aw_session_notes.py`), and a plan given no program says `aw` too (`editors/common.py`'s `PROGRAM`). Zed's 1.x
+marker keeps `just code`, which `test_persisted_names.py` pins. No trust is set and no question of VS Code's, Zed's or
 Claude Code's answered. Every command on the VM is one of `READS` or `WRITES`, by name, a fixed script given its values
 as arguments, run by one function (`Opening.on_machine`), but GitHub's step's read of the VM's own gh, the count's probe
 (`signed_in`, `test_aw_code.py`'s VS Code window holds it); every command here one of `HERE`'s, by `Opening.here`. The

@@ -561,9 +561,9 @@ for E4's fleet folder and with a setting of each file's and each secret set, and
 its own API, token and settings, and both at once; `tests/unit/test_aw_status_live.py` runs `aw status --json` against
 the fake, and a Ctrl-C while `read_fleet` waits on a probe and on the API's answers.
 
-**The agents' tools: `cli/mcp_backend.py`.** The new backend of the agents' server, beside today's
-`lib/claude_vm/mcp/recipes.py` ([§7.12](../custom-code.md#712-libclaude_vmmcp--the-agents-servers-parts)), which stays until the
-cutover: it is no module of `mcp/`, since nothing of today's imports the new side (16.1). `tools()` lists the fifteen
+**The agents' tools: `cli/mcp_backend.py`.** The backend of the agents' server
+([§7.12](../custom-code.md#712-libclaude_vmmcp--the-agents-servers-parts)), whose 2.x backend over the recipes K27
+deleted: it is no module of `mcp/`, since nothing of `mcp/` imports the program's side (16.1). `tools()` lists the fifteen
 tools: one for each tool the table's column `tools` names (`settings` and `settings_set` both run `settings`, `hosts`
 runs `host`), and the server's own reads of the state folder's jobs, `log`, `jobs` and `job`, which run no verb. A
 tool's schema is a small function of its verb's row (16.2): one flat object, `additionalProperties` false, a property
@@ -594,7 +594,7 @@ exactly typed and anchored; the descriptions the table's; the check before the p
 written in the module.
 
 **The agents' server over the program: `cli/mcp_serve.py` and `tools/mcp`.** The server's reads answered by `aw`
-run as a child, through one seam in today's `lib/claude_vm/mcp/server.py`: its `Server` takes a backend, and asks it a
+run as a child, through one seam in `lib/claude_vm/mcp/server.py`: its `Server` takes a backend, and asks it a
 read's command line, its environment, its name in a sentence, the vault's refusal and each tool's schema. Since the
 flip (K14) `tools/mcp` builds it with `Program`, this module's, its one backend, and a 2.x registration is refused per
 call naming `aw mcp` (`tests/unit/test_aw_mcp_server.py` holds it); nothing of `mcp/` imports the new side (16.1). Its configuration is the
