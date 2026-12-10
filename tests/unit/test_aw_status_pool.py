@@ -721,6 +721,7 @@ def _unread(sends, settings: dict, vms: bool) -> dict:
         ready=lambda item: None,
         later=lambda run, requested: [],
         fleet=lambda run, fleet, results: fleet,
+        machines=lambda run, fleet: fleet,
     )
     run = SimpleNamespace(settings=settings, fleet=fleet, names=[], reader=reader, clean=lambda value: value)
     run.screen = SimpleNamespace(land=lambda host, part: landed.update(part["fleet"]))

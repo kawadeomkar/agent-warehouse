@@ -338,7 +338,7 @@ def test_a_machine_s_row_has_no_proxmox_half_and_its_vmid_is_drawn_as_a_dash(hom
     assert read["needs_ssh"] and read["alias"] is None and read["uptime"] == 120 and read["own_repos"] == ["a/b"]
     assert [item for item in report["attention"] if item["vm"] == "pi"] == [], report["attention"]
     assert "1 VM, 1 machine" in report["title"]
-    drawn = [line for line in view.status_text(report).splitlines() if " pi " in line]
+    drawn = [line for line in view.status_text(report, lines=status_inputs.lines("")).splitlines() if " pi " in line]
     assert drawn and drawn[0].lstrip().startswith("-"), drawn
 
 

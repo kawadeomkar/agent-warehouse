@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from claude_vm.cli import status_inputs
 from claude_vm.control import names
 from claude_vm.control.names import Role
 from claude_vm.control.service import api, attention, health, jobs, schedule, store
@@ -458,7 +459,8 @@ async def test_an_attention_item_s_line_equals_what_status_prints_for_the_same_s
     assert {item["level"] for item in report["attention"]} == {"todo", "problem"}
     assert [dict(item.line) for item in items] == report["attention"]
     lines = [dict(item.line) for item in items]
-    assert shown.status_lines({**report, "attention": lines}) == shown.status_lines(report)
+    drawn = functools.partial(shown.status_lines, lines=status_inputs.lines(""))
+    assert drawn({**report, "attention": lines}) == drawn(report)
     assert attention.LEVELS == model.LEVELS
     assert [item.machine for item in items] == [str(item["subject"]) for item in report["attention"]]
     assert len({(item.kind, item.machine) for item in items}) == len(items)
