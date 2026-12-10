@@ -1,23 +1,7 @@
-# Copyright (c) agent-warehouse contributors
-# MIT License
-"""What just status reads inside a VM, every read at once, in one run: changing nothing.
-
-The engine (lib/claude_vm/status/engine.py) sends this file over ssh, with what it imports, and runs it with the
-system's Python as root: the one way anything of just status runs on a VM. No Ansible there: standard library only,
-and it imports only agent_warehouse.py and git_checkouts.py, which are sent with it.
-
-It forks a child that becomes the VM user for the user's reads - the system's, Claude Code's, gh's and the checkouts' -
-while the parent makes root's, Tailscale's. Each read is a thread of its own with a limit of its own, so one that
-hangs or fails is said by name and the rest land. Connected as the VM user with no sudo to give (a run against a
-stand-in, or a VM whose sudo refused), everything is read as that user, and what asks for root is left to the caller.
-
-Nothing is changed, here or by what it runs: the programs are the fixed list of ALLOWED, each a read, and every file
-is opened to read. tests/unit/test_status_vms.py holds both. Never claude itself, until a real VM shows that
-claude auth status refreshes nothing, so a login is read as its file being there. gh's token never leaves the VM: only
-which kind it is, and whether the role's marker holds its digest.
-
-One JSON document a line on standard output: {"started": true} first, then, when apt's simulation is the only read
-left, {"early": <the reads, upgrades_pending set>}, and last the whole of them.
+"""What aw status reads inside a VM, every read at once, in one run, changing nothing (§7.7): sent with what it imports
+and run by the machine's Python as root, a child that becomes the VM user making the user's reads while the parent
+makes root's, each read a thread with a limit of its own; every program one of ALLOWED's reads, every file opened to
+read. One JSON document a line: {"started": true}, then {"early": ...} while apt's simulation alone is left, the whole.
 """
 
 from __future__ import annotations
@@ -34,24 +18,27 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any, NoReturn, TextIO
 
-from ansible.module_utils.agent_warehouse import folders, is_claude, own_processes, version_key
-from ansible.module_utils.git_checkouts import read as read_checkout
+from ansible.module_utils.agent_warehouse import (  # pyrefly: ignore[missing-import]
+    folders,
+    is_claude,
+    own_processes,
+    version_key,
+)
+from ansible.module_utils.git_checkouts import read as read_checkout  # pyrefly: ignore[missing-import]
 
 APT_GET = "/usr/bin/apt-get"
 INST = re.compile(r"^Inst (\S+) .*\(([^)]*)\)")
-# sudo's own, for a child that has dropped root: never the user's PATH, but for what they installed for themselves.
+# §7.7
 SECURE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin"
-# One entry of the system read's editors, with what each field holds unless given: the core's ProcessMatch
-# (lib/claude_vm/editors/model.py), field for field, since this runs where the core cannot be imported.
+# §7.7
 EDITOR = {"argv0_contains": "", "argv0_name_prefix": "", "argv1": "", "argv_has": ()}
-# Claude Code's package where npm installs one, as the path its bin resolves to holds it.
 NPM_PACKAGE = "/node_modules/@anthropic-ai/claude-code/"
-# systemd's properties of Remote Control's two units that the report reads.
 UNIT_KEYS = ("LoadState", "ActiveState", "SubState", "NRestarts", "Result", "StateChangeTimestamp")
-# Every program this runs, the whole of its arguments but what names one thing to read: reads, every one. Git's are
-# git_checkouts.py's, each a read as tests/unit/test_status_work.py holds it.
+# §7.7
 ALLOWED = (
     (APT_GET, "-s", "-q", "-o", "Debug::NoLocking=1", "dist-upgrade"),
     ("systemctl", "show", None, "-p", ",".join(UNIT_KEYS)),
@@ -67,7 +54,9 @@ ALLOWED = (
 class Commands:
     """What git_checkouts.py asks of AnsibleModule: run_command, and fail_json as an exception."""
 
-    def run_command(self, args, environ_update=None, expand_user_and_vars=False):
+    def run_command(
+        self, args: list[str], environ_update: dict[str, str] | None = None, expand_user_and_vars: bool = False
+    ) -> tuple[int, str, str]:
         done = subprocess.run(
             args,
             capture_output=True,
@@ -78,11 +67,11 @@ class Commands:
         )
         return done.returncode, done.stdout, done.stderr
 
-    def fail_json(self, msg="", **_):
+    def fail_json(self, msg: str = "", **_: Any) -> NoReturn:
         raise RuntimeError(msg)
 
 
-def run(argv, env=None, timeout=20):
+def run(argv: list[str], env: dict[str, str] | None = None, timeout: float = 20) -> dict[str, Any]:
     """A command's result: rc, stdout and stderr, a program that is not there rc 127, one that ran out of time -1."""
     try:
         done = subprocess.run(
@@ -95,7 +84,7 @@ def run(argv, env=None, timeout=20):
     return {"rc": done.returncode, "stdout": done.stdout.strip(), "stderr": done.stderr.strip()}
 
 
-def _file(path):
+def _file(path: str) -> str | None:
     """A file's first 64 KiB as text, or None: gone, or unreadable."""
     try:
         with open(os.path.expanduser(path), "rb") as handle:
@@ -104,24 +93,24 @@ def _file(path):
         return None
 
 
-def _exists(path):
+def _exists(path: str) -> bool:
     """Whether a file is there, not following a link: a link to nothing is there."""
     return os.path.lexists(os.path.expanduser(path))
 
 
-def _at_once(reads, limit):
+def _at_once(reads: dict[str, Callable[[], Any]], limit: float) -> dict[str, Any]:
     """{name: read} each in a thread of its own, joined for the limit: {name: its answer}, one that hung or failed as
     {"failed": true, "msg": why}. Daemon threads, so one that hangs leaves nothing to wait for at exit."""
-    boxes = {}
+    boxes: dict[str, dict[str, Any]] = {}
     started = time.monotonic()
 
-    def work(read, box):
+    def work(read: Callable[[], Any], box: dict[str, Any]) -> None:
         try:
             box["value"] = read()
-        except Exception as error:  # any failure is the read's own, said by name
+        except Exception as error:
             box["value"] = {"failed": True, "msg": str(error) or type(error).__name__}
 
-    threads = []
+    threads: list[tuple[str, threading.Thread]] = []
     for name, read in reads.items():
         boxes[name] = {}
         thread = threading.Thread(target=work, args=(read, boxes[name]), daemon=True)
@@ -134,15 +123,12 @@ def _at_once(reads, limit):
     return {name: box["value"] for name, box in boxes.items()}
 
 
-# ------------------------------------------------------------------------------------------------ the system ----
-
-
-def _read(root, path):
+def _read(root: str, path: str) -> str:
     with open(os.path.join(root, path.lstrip("/")), encoding="utf-8", errors="replace") as handle:
         return handle.read()
 
 
-def os_release(root):
+def os_release(root: str) -> str:
     for name in ("etc/os-release", "usr/lib/os-release"):
         try:
             text = _read(root, name)
@@ -154,20 +140,20 @@ def os_release(root):
     return ""
 
 
-def kernels(root):
+def kernels(root: str) -> dict[str, str]:
     running = _read(root, "proc/sys/kernel/osrelease").strip()
     try:
         names = os.listdir(os.path.join(root, "boot"))
     except OSError:
-        names = []
+        names = list[str]()
     installed = [name[len("vmlinuz-") :] for name in names if name.startswith("vmlinuz-")]
     newest = max(installed, key=version_key) if installed else ""
     return {"kernel": running, "kernel_newest": newest}
 
 
-def reboot(root):
+def reboot(root: str) -> dict[str, Any]:
     required = os.path.exists(os.path.join(root, "run/reboot-required"))
-    packages = []
+    packages: list[str] = []
     try:
         for line in _read(root, "run/reboot-required.pkgs").splitlines():
             if line.strip() and line.strip() not in packages:
@@ -177,9 +163,9 @@ def reboot(root):
     return {"reboot_required": required, "reboot_packages": packages}
 
 
-def load_memory_uptime(root):
+def load_memory_uptime(root: str) -> dict[str, Any]:
     load = [float(value) for value in _read(root, "proc/loadavg").split()[:3]]
-    memory = {}
+    memory: dict[str, int] = {}
     for line in _read(root, "proc/meminfo").splitlines():
         key, _, value = line.partition(":")
         if key in ("MemTotal", "MemAvailable"):
@@ -188,7 +174,7 @@ def load_memory_uptime(root):
     return {"load": load, "memory": memory, "uptime": uptime}
 
 
-def upgrades(timeout):
+def upgrades(timeout: float) -> dict[str, int]:
     """What `apt-get -s dist-upgrade` would install: a simulation, which takes no lock and changes nothing."""
     result = subprocess.run(
         [APT_GET, "-s", "-q", "-o", "Debug::NoLocking=1", "dist-upgrade"],
@@ -205,7 +191,7 @@ def upgrades(timeout):
     return {"upgrades": len(found), "security": sum(1 for pocket in found if "-security" in pocket)}
 
 
-def apt_key():
+def apt_key() -> str:
     """What the simulation's answer depends on, as a digest of names, sizes and times: dpkg's status, the package lists
     and apt's own configuration. Metadata only, a few milliseconds where the simulation takes seconds, so an answer
     known for this key need not be worked out again."""
@@ -228,7 +214,7 @@ def apt_key():
     return digest.hexdigest()
 
 
-def window(argv, match):
+def window(argv: list[str], match: dict[str, Any]) -> bool:
     """Whether argv is one of an editor's windows, as its entry of the editors says: every field given holds, and the
     program is named, since a match on the arguments alone would count any of the user's programs."""
     program = argv[0]
@@ -240,7 +226,7 @@ def window(argv, match):
     )
 
 
-def processes(root, editors=()):
+def processes(root: str, editors: Sequence[dict[str, Any]] = ()) -> dict[str, Any]:
     """This user's claude processes, and each editor's windows as the editors know them, from /proc, by the editor's
     key in the editors list (claude_editors); editor_windows is every editor's together, and vscode_windows stays as
     1.0 has it."""
@@ -261,18 +247,21 @@ def processes(root, editors=()):
     }
 
 
-def run_all(reads, timeout):
+def run_all(
+    reads: dict[str, tuple[Callable[[], dict[str, Any]], float | None]], timeout: float
+) -> tuple[dict[str, Any], dict[str, str]]:
     """{name: (read, its limit or None)}, each a thread of its own, joined for its own limit: what they found merged,
     and what each that hung or failed said."""
-    results, unread = {}, {}
-    threads = []
+    results: dict[str, Any] = {}
+    unread: dict[str, str] = {}
+    threads: list[tuple[str, threading.Thread, dict[str, Any], float]] = []
     for name, (read, limit) in reads.items():
-        box = {}
+        box: dict[str, Any] = {}
 
-        def work(read=read, box=box):
+        def work(read: Callable[[], dict[str, Any]] = read, box: dict[str, Any] = box) -> None:
             try:
                 box["value"] = read()
-            except Exception as error:  # any failure is the read's own, said by name
+            except Exception as error:
                 box["error"] = str(error) or type(error).__name__
 
         thread = threading.Thread(target=work, daemon=True)
@@ -289,12 +278,12 @@ def run_all(reads, timeout):
     return results, unread
 
 
-def system(asked, with_upgrades=True):
+def system(asked: dict[str, Any], with_upgrades: bool = True) -> dict[str, Any]:
     """The OS, the kernels, a reboot waiting, the load, memory and uptime, and the user's own processes; apt's upgrades
     with ``with_upgrades``."""
     root, timeout = asked.get("root", "/"), int(asked.get("timeout", 5))
     editors = [{**EDITOR, **one} for one in asked.get("editors") or []]
-    reads = {
+    reads: dict[str, tuple[Callable[[], dict[str, Any]], float | None]] = {
         "os": (lambda: {"os": os_release(root)}, None),
         "kernel": (lambda: kernels(root), None),
         "reboot": (lambda: reboot(root), None),
@@ -303,7 +292,7 @@ def system(asked, with_upgrades=True):
     }
     if with_upgrades and asked.get("upgrades", True):
         reads["upgrades"] = (lambda: upgrades(timeout * 4), timeout * 4 + 1)
-    found = {
+    found: dict[str, Any] = {
         "os": "",
         "kernel": "",
         "kernel_newest": "",
@@ -323,10 +312,7 @@ def system(asked, with_upgrades=True):
     return {**found, **results, "unread": unread}
 
 
-# --------------------------------------------------------------------------------------- the user's other reads ----
-
-
-def _unit(name):
+def _unit(name: str) -> dict[str, str]:
     """systemd's word on a unit: the properties the report reads, those with a value; {} where systemctl failed."""
     said = run(["systemctl", "show", name, "-p", ",".join(UNIT_KEYS)])
     if said["rc"] != 0:
@@ -335,7 +321,7 @@ def _unit(name):
     return {key: value for key, _, value in lines if key in UNIT_KEYS and value}
 
 
-def npm_claude():
+def npm_claude() -> str | None:
     """The version of the npm package a claude on the PATH is the bin of, None where none is: by its files, npm
     never run."""
     for folder in os.get_exec_path():
@@ -348,7 +334,7 @@ def npm_claude():
     return None
 
 
-def claude(asked, home):
+def claude(asked: dict[str, Any], home: str) -> dict[str, Any]:
     """What Claude Code is on this VM: where the installer's link points, read and never followed into, or, asked for
     npm's, the version of its package; whether a login is stored, and Remote Control's two units."""
     binary = os.path.join(home, ".local/bin/claude")
@@ -370,18 +356,20 @@ def claude(asked, home):
     }
 
 
-def github(asked, home, env):
+def github(asked: dict[str, Any], home: str, env: dict[str, str] | None) -> dict[str, Any]:
     """gh's login, as gh says it: never its token, only the kind of token it holds and whether the role's marker holds
     its digest."""
     if not shutil.which("gh", path=(env or os.environ).get("PATH")):
         return {"found": False}
     status = run(["gh", "auth", "status", "--hostname", "github.com", "--json", "hosts"], env=env)
-    found = {"found": True, "status": status, "kind": "", "marked": False}
+    found: dict[str, Any] = {"found": True, "status": status, "kind": "", "marked": False}
     try:
         hosts = json.loads(status["stdout"]).get("hosts", {}) if status["rc"] == 0 else {}
     except (AttributeError, ValueError):
-        hosts = {}
-    active = next((one for one in hosts.get("github.com", []) if isinstance(one, dict) and one.get("active")), {})
+        hosts = dict[str, Any]()
+    active = next(
+        (one for one in hosts.get("github.com", []) if isinstance(one, dict) and one.get("active")), dict[str, Any]()
+    )
     if active.get("state") == "success":
         said = run(["gh", "auth", "token", "--hostname", "github.com"], env=env)
         token = said["stdout"].strip() if said["rc"] == 0 else ""
@@ -393,13 +381,17 @@ def github(asked, home, env):
     return found
 
 
-def work(asked, home):
+def work(asked: dict[str, Any], home: str) -> dict[str, Any]:
     """Every checkout directly in the projects directory, and what of its work is on no remote or not committed."""
     under = (str(asked.get("dir") or "") or f"{home.rstrip('/')}/projects").rstrip("/") or "/"
     commands = Commands()
     paths = [folder.path for folder in folders(under)]
+
+    def one(path: str) -> dict[str, Any]:
+        return read_checkout(commands, path, False, "", None, "", True)
+
     with ThreadPoolExecutor(max_workers=8) as pool:
-        found = list(pool.map(lambda path: read_checkout(commands, path, False, "", None, "", True), paths))
+        found = list(pool.map(one, paths))
     return {
         "checkouts": [
             item
@@ -409,14 +401,13 @@ def work(asked, home):
     }
 
 
-def cloud_init():
+def cloud_init() -> dict[str, Any]:
     """cloud-init's own word on its last run, as JSON: read once, never waited on. Only the new engine's configure asks
     it, after its play waited for cloud-init."""
     return run(["cloud-init", "status", "--format", "json"])
 
 
-# The key types OpenSSH files, as lib/claude_vm/checks.py's KNOWN_KEY_TYPES lists them: this runs where it cannot be
-# imported.
+# §7.7
 KEY_TYPES = frozenset(
     (
         "ssh-ed25519",
@@ -430,10 +421,11 @@ KEY_TYPES = frozenset(
 )
 
 
-def _split_outside_quotes(text, marks):
+def _split_outside_quotes(text: str, marks: str) -> list[str]:
     """text cut at each character of marks outside double quotes, a quote escaped by a backslash kept, as sshd reads an
     authorized_keys line's options."""
-    parts, start, quoted, at = [], 0, False, 0
+    parts: list[str] = []
+    start, quoted, at = 0, False, 0
     while at < len(text):
         char = text[at]
         if char == "\\" and quoted and text[at + 1 : at + 2] == '"':
@@ -449,9 +441,7 @@ def _split_outside_quotes(text, marks):
     return parts
 
 
-# The options sshd reads on an authorized_keys line, as OpenSSH's auth-options.c lists them: the flags (all but
-# restrict and cert-authority also with no- before them), and the options that take a value. sshd refuses a line with
-# any other, and principals on a key that is no certificate authority's.
+# §7.7
 NEGATED = (
     "port-forwarding",
     "agent-forwarding",
@@ -465,7 +455,7 @@ OPTIONS = frozenset(("restrict", "cert-authority", *NEGATED, *(f"no-{flag}" for 
 VALUED = frozenset(("command", "from", "expiry-time", "environment", "permitopen", "permitlisten", "tunnel"))
 
 
-def _expired(spec):
+def _expired(spec: str) -> bool:
     """Whether an expiry-time option's time, YYYYMMDD[HHMM[SS]] in local time or UTC with a Z, has passed; one sshd
     cannot read counts as passed, since sshd refuses the line."""
     utc = spec.endswith(("Z", "z"))
@@ -476,7 +466,7 @@ def _expired(spec):
     return now >= digits.ljust(14, "0")
 
 
-def _key_of(line):
+def _key_of(line: str) -> tuple[str, str] | None:
     """The key, (type, base64), that sshd lets in by an authorized_keys line, or None: a blank line, a comment, a line
     of no key, a certificate authority's, one with principals or an option sshd does not read, or one whose
     expiry-time has passed."""
@@ -499,7 +489,7 @@ def _key_of(line):
     return rest[0], rest[1]
 
 
-def authorized(asked, home):
+def authorized(asked: dict[str, Any], home: str) -> dict[str, list[str]]:
     """The keys of asked's list, "<type> <base64>" each, that no line of the user's authorized_keys lets in as sshd
     reads it (_key_of), by their SHA256 fingerprints, compared by type and base64 alone: a file that is not there holds
     none. Only aw status asks it."""
@@ -508,9 +498,9 @@ def authorized(asked, home):
             text = handle.read(1 << 20).decode("utf-8", "replace")
     except FileNotFoundError:
         text = ""
-    # sshd's getline ends a line at a newline alone, never at the other breaks splitlines takes.
+    # §7.7
     held = {key for key in (_key_of(line) for line in text.split("\n")) if key is not None}
-    missing = []
+    missing: list[str] = []
     for key in asked.get("listed") or ():
         words = str(key).split()
         if len(words) < 2 or (words[0], words[1]) in held:
@@ -524,15 +514,17 @@ def authorized(asked, home):
     return {"missing": missing}
 
 
-def user_reads(asked, home, early=None):
+def user_reads(
+    asked: dict[str, Any], home: str, early: Callable[[dict[str, Any]], None] | None = None
+) -> dict[str, Any]:
     """The user's reads, each at once. Apt's simulation goes beside the rest: skipped where the package state's key is
     the one its answer is known for, and ``early`` told everything else as soon as only it is left."""
     env = None
     if os.environ.get("STATUS_PROBE_DROPPED"):
         env = {**os.environ, "PATH": f"{home}/.local/bin:{SECURE_PATH}"}
-    asked_system = asked.get("system")
+    asked_system: Any = asked.get("system")
     apart = bool(asked_system and asked_system.get("upgrades", True))
-    reads = {}
+    reads: dict[str, Callable[[], Any]] = {}
     if asked_system:
         reads["system"] = lambda: system(asked_system, with_upgrades=not apart)
     if "claude" in asked:
@@ -545,7 +537,9 @@ def user_reads(asked, home, early=None):
         reads["cloud_init"] = cloud_init
     if "keys" in asked:
         reads["keys"] = lambda: authorized(asked["keys"], home)
-    box, simulation, key, known = {}, None, "", False
+    box: dict[str, Any] = {}
+    simulation: threading.Thread | None = None
+    key, known = "", False
     if apart:
         key = apt_key()
         hit = asked_system.get("known") or {}
@@ -555,10 +549,10 @@ def user_reads(asked, home, early=None):
         else:
             limit = int(asked_system.get("timeout", 5)) * 4
 
-            def simulate():
+            def simulate() -> None:
                 try:
                     box["value"] = upgrades(limit)
-                except Exception as error:  # said as the read's own, as run_all does
+                except Exception as error:
                     box["error"] = str(error) or type(error).__name__
 
             simulation = threading.Thread(target=simulate, daemon=True)
@@ -580,14 +574,11 @@ def user_reads(asked, home, early=None):
     return found
 
 
-# ------------------------------------------------------------------------------------------------ root's reads ----
-
-
-def tailscale(asked):
+def tailscale(asked: dict[str, Any]) -> dict[str, Any]:
     """What is on the VM and whose, and, where the report says anything of it, its state: read once, never waited on.
     Root's: the role's markers are."""
     package = run(["dpkg-query", "--show", "--showformat=${db:Status-Status}", "tailscale"])["stdout"]
-    found = {
+    found: dict[str, Any] = {
         "package": package,
         "foreign": any(_exists(path) for path in asked["foreign"]),
         "marker": _exists(asked["marker"]),
@@ -606,22 +597,19 @@ def tailscale(asked):
     return found
 
 
-def root_reads(asked):
+def root_reads(asked: dict[str, Any]) -> dict[str, Any]:
     return _at_once(
         {"tailscale": lambda: tailscale(asked["tailscale"])} if "tailscale" in asked else {},
         int(asked.get("limit", 25)),
     )
 
 
-# ------------------------------------------------------------------------------------------------- the whole ----
-
-
-def _line(stream, value):
+def _line(stream: TextIO, value: object) -> None:
     stream.write(json.dumps(value) + "\n")
     stream.flush()
 
 
-def _as_the_user(entry, write_end, asked):
+def _as_the_user(entry: pwd.struct_passwd, write_end: int, asked: dict[str, Any]) -> None:
     """In the child: become the VM user, make the user's reads, one line each to the parent, and end."""
     out = os.fdopen(write_end, "w")
     try:
@@ -634,18 +622,17 @@ def _as_the_user(entry, write_end, asked):
         except OSError:
             pass
         _line(out, user_reads(asked, entry.pw_dir, early=lambda part: _line(out, {"early": part})))
-    except Exception as error:  # said as every user read's failure
+    except Exception as error:
         _line(out, {"failed": True, "msg": str(error) or type(error).__name__})
     out.close()
 
 
-def probe(asked, say=None):
+def probe(asked: dict[str, Any], say: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
     """Every read asked for, the user's as the user and root's as root, at once. ``say``, given, is handed the reads in
     the moment only apt's simulation is still running."""
     root = os.geteuid() == 0
     entry = pwd.getpwnam(asked["user"]) if root else None
-    if root and entry.pw_uid != 0:
-        # Before any thread starts: the child becomes the user, and writes its reads to a pipe, one document a line.
+    if entry is not None and entry.pw_uid != 0:
         read_end, write_end = os.pipe()
         pid = os.fork()
         if pid == 0:
@@ -653,7 +640,7 @@ def probe(asked, say=None):
             _as_the_user(entry, write_end, asked)
             os._exit(0)
         os.close(write_end)
-        box = {}
+        box: dict[str, Any] = {}
         thread = threading.Thread(target=lambda: box.update(root=root_reads(asked)), daemon=True)
         thread.start()
         user = {"failed": True, "msg": "the user's reads said nothing"}
@@ -669,13 +656,12 @@ def probe(asked, say=None):
         os.waitpid(pid, 0)
         thread.join()
         return {"user": user, "root": box.get("root", {"failed": True, "msg": "root's reads did not end"})}
-    # Connected as the VM user, or as root where the VM user is root: everything is read as this process.
     home = entry.pw_dir if entry else os.path.expanduser("~")
     box = {}
     thread = threading.Thread(target=lambda: box.update(root=root_reads(asked)), daemon=True)
     thread.start()
 
-    def early(part):
+    def early(part: dict[str, Any]) -> None:
         thread.join()
         if say:
             say({"user": part, "root": box.get("root", {})})
@@ -685,7 +671,7 @@ def probe(asked, say=None):
     return {"user": user, "root": box.get("root", {"failed": True, "msg": "root's reads did not end"})}
 
 
-def main(asked):
+def main(asked: dict[str, Any]) -> None:
     """The probe as the engine runs it: a JSON document a line on standard output."""
     _line(sys.stdout, {"started": True})
     _line(sys.stdout, probe(asked, say=lambda part: _line(sys.stdout, {"early": part})))

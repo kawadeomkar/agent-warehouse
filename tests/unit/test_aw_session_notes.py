@@ -306,7 +306,7 @@ def test_nothing_aw_code_writes_on_the_machine_nor_its_helpers_print_says_just_a
 
 
 # ------------------------------------------------------------- test_session_notes.py's cases, moved here ----
-TEMPLATE = REPO / "playbooks" / "templates" / "vm_session.md.j2"
+TEMPLATE = REPO / "lib" / "claude_vm" / "guest" / "helper" / "vm_session.md.j2"
 # What the project writes on this machine outside the checkout, as aw code hands it to the notes: the engine's one list.
 WRITES = code.written_here()
 START, END = "<!-- agent-warehouse:live -->", "<!-- /agent-warehouse:live -->"
@@ -1387,7 +1387,7 @@ def test_the_shared_helper_counts_a_running_claude_as_the_modules_do():
         return {node.name: ast.dump(node) for node in ast.parse(source).body if isinstance(node, ast.FunctionDef)}
 
     helper = functions(_start_python())
-    shared = functions((REPO / "playbooks" / "module_utils" / "agent_warehouse.py").read_text())
+    shared = functions((REPO / "lib" / "claude_vm" / "guest" / "helper" / "agent_warehouse.py").read_text())
     for name in ("alive", "is_claude", "process_argv", "running_claude"):
         assert helper[name] == shared[name], name
 

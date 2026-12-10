@@ -1,4 +1,4 @@
-"""`aw status` inside the VMs: what the probe reads over SSH (playbooks/module_utils/status_probe.py), in this process.
+"""`aw status` inside the VMs: what the probe reads over SSH (guest/helper/status_probe.py), in this process.
 
 - The probe's reads, run in this process on fixture trees: the OS, the kernels, the reboot flag, the load, memory and
   uptime, apt's simulation, and the user's own claude processes and each editor's windows; the programs it runs and
@@ -35,7 +35,7 @@ from claude_vm.cli import status_inputs
 from claude_vm.editors.model import ProcessMatch
 from claude_vm.editors.registry import editor_servers
 
-PROBE = REPO / "playbooks" / "module_utils" / "status_probe.py"
+PROBE = REPO / "lib" / "claude_vm" / "guest" / "helper" / "status_probe.py"
 # The editors' rows, as aw status hands them (2.x's inventory defaults' claude_editors, which K27 deleted).
 ROWS = dict(status_inputs.EDITORS)
 # The probe's editors as the engine hands them over: the rows' matches, from the core.

@@ -1,6 +1,4 @@
 #!/usr/bin/python
-# Copyright (c) agent-warehouse contributors
-# MIT License
 """Write on the VM what just code carries of another machine's Claude Code beside the sessions."""
 
 from __future__ import annotations
@@ -176,32 +174,27 @@ import json
 import os
 import re
 import tempfile
+from collections.abc import Collection, Iterable
+from typing import Any
 
-from ansible.module_utils.agent_warehouse import file_digest
+from ansible.module_utils.agent_warehouse import file_digest  # pyrefly: ignore[missing-import]
 from ansible.module_utils.basic import AnsibleModule
 
-# The manifest's format; one of another format reads as none.
 FORMAT = 1
-# The folders this module may manage, each a path under ~/.claude ending in "/": a project's auto memory folder,
-# as Claude Code names the folder of a path.
+# §7.6
 SCOPES = (
     re.compile(r"projects/-[A-Za-z0-9-]{1,200}/memory/"),
-    # The global instructions, a file of its own, and the folder of rules beside them.
     re.compile(r"CLAUDE\.md"),
     re.compile(r"rules/"),
-    # The user-level extensions; skills/synced/, the account's own, is never written (_NEVER).
     re.compile(r"(?:skills|agents|commands|output-styles|workflows|themes)/"),
     re.compile(r"keybindings\.json"),
 )
-# Under a scope, never: Claude Code downloads the account's skills there at each sign-in.
 _NEVER = ("skills/synced/",)
-# One component of a path under a scope: no dot first, no control character.
 _PART = re.compile(r"[^./\x00-\x1f\x7f][^/\x00-\x1f\x7f]{0,254}")
-# How deep below its scope a file may be.
 DEPTH = 5
 
 
-def read_manifest(path, part="files"):
+def read_manifest(path: str, part: str = "files") -> dict[str, str]:
     """{path under dest: digest} of what the last run wrote, or {}; ``settings``, {item: digest} of the settings."""
     try:
         with open(path, encoding="utf-8") as handle:
@@ -212,7 +205,7 @@ def read_manifest(path, part="files"):
     return {str(key): str(value) for key, value in files.items()} if isinstance(files, dict) else {}
 
 
-def scope_of(path, scopes):
+def scope_of(path: str, scopes: Iterable[str]) -> str:
     """The scope ``path`` is under, or "" when it is under none or not a path this module writes. A scope that does not
     end in "/" is one file, and only that path is under it."""
     if path.startswith(_NEVER):
@@ -229,7 +222,7 @@ def scope_of(path, scopes):
     return ""
 
 
-def classify(current, recorded, digest):
+def classify(current: str | None, recorded: str | None, digest: str) -> str:
     """What to do with an item there: ``current`` its digest (None: there is none), ``recorded`` the manifest's.
 
     "write" where there is none or it is still what was last written, "unchanged" where it is what would be
@@ -242,11 +235,11 @@ def classify(current, recorded, digest):
     return "left"
 
 
-def _digest(data):
+def _digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _no_link_on_the_way(dest, path):
+def _no_link_on_the_way(dest: str, path: str) -> bool:
     """Whether no folder from ``dest`` down to ``path``'s own is a link: a write never goes through one."""
     folder = dest
     for part in path.split("/")[:-1]:
@@ -256,7 +249,7 @@ def _no_link_on_the_way(dest, path):
     return True
 
 
-def _current(path):
+def _current(path: str) -> str | None:
     """The digest of the plain file at ``path``; None when there is nothing there; "" for anything else there."""
     if not os.path.lexists(path):
         return None
@@ -265,7 +258,7 @@ def _current(path):
     return file_digest(path)
 
 
-def _directory(path, created):
+def _directory(path: str, created: list[str]) -> None:
     """Make ``path`` and any parent missing, 0700 each; one that exists keeps its mode."""
     if os.path.isdir(path):
         return
@@ -275,7 +268,7 @@ def _directory(path, created):
     created.append(path)
 
 
-def _mode(source):
+def _mode(source: str) -> int:
     """The mode a file carried from ``source`` gets: 0700 where it can run there, as a skill's script can, else 0600."""
     try:
         return 0o700 if os.stat(source).st_mode & 0o111 else 0o600
@@ -283,12 +276,12 @@ def _mode(source):
         return 0o600
 
 
-def _held(target, held):
+def _held(target: str, held: Iterable[str]) -> bool:
     """Whether ``target`` is at or below one of ``held``: what was not read here, so nothing there is removed."""
     return any(target == path or target.startswith(path.rstrip("/") + "/") for path in held)
 
 
-def _write(path, data, mode=0o600):
+def _write(path: str, data: bytes, mode: int = 0o600) -> None:
     handle, temporary = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".agent-warehouse-")
     try:
         with os.fdopen(handle, "wb") as out:
@@ -301,7 +294,9 @@ def _write(path, data, mode=0o600):
         raise
 
 
-def _save_manifest(manifest, files, created, settings=None):
+def _save_manifest(
+    manifest: str, files: dict[str, str], created: list[str], settings: dict[str, str] | None = None
+) -> None:
     _directory(os.path.dirname(manifest), created)
     record = {"format": FORMAT, "files": files, "settings": settings or {}}
     text = json.dumps(record, indent=2, sort_keys=True) + "\n"
@@ -311,7 +306,7 @@ def _save_manifest(manifest, files, created, settings=None):
 _MISSING = object()
 
 
-def _get(data, item):
+def _get(data: dict[str, Any], item: str) -> Any:
     """The value of settings ``item`` in ``data``, a key or a part as ``<key>.<part>``; _MISSING where none is."""
     key, _, part = item.partition(".")
     value = data.get(key, _MISSING)
@@ -320,7 +315,7 @@ def _get(data, item):
     return value.get(part, _MISSING) if isinstance(value, dict) else _MISSING
 
 
-def _set(data, item, value):
+def _set(data: dict[str, Any], item: str, value: Any) -> None:
     key, _, part = item.partition(".")
     if not part:
         data[key] = value
@@ -330,7 +325,7 @@ def _set(data, item, value):
     data[key][part] = value
 
 
-def _unset(data, item):
+def _unset(data: dict[str, Any], item: str) -> None:
     key, _, part = item.partition(".")
     if not part:
         data.pop(key, None)
@@ -341,22 +336,23 @@ def _unset(data, item):
             data.pop(key)
 
 
-def _value_digest(value):
-    # surrogatepass: a lone surrogate a JSON escape made is still a value to digest, never the module's end.
+def _value_digest(value: Any) -> str:
+    # §7.6
     text = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return _digest(text.encode("utf-8", "surrogatepass"))
 
 
-def _history_key(line):
+def _history_key(line: dict[str, Any]) -> tuple[str, str]:
     return (str(line.get("sessionId")), json.dumps(line.get("timestamp"), sort_keys=True))
 
 
-def carry_history(dest, lines, check):
+def carry_history(dest: str, lines: list[dict[str, Any]], check: bool) -> int:
     """Append to ``dest``/history.jsonl each of ``lines`` it does not hold, by session and time; return how many."""
     path = os.path.join(dest, "history.jsonl")
     if not lines or os.path.islink(path) or (os.path.lexists(path) and not os.path.isfile(path)):
         return 0
-    sessions, held = {str(line.get("sessionId")) for line in lines}, set()
+    sessions = {str(line.get("sessionId")) for line in lines}
+    held: set[tuple[str, str]] = set()
     if os.path.isfile(path):
         with open(path, "rb") as handle:
             for raw in handle:
@@ -368,20 +364,19 @@ def carry_history(dest, lines, check):
                     continue
                 if isinstance(line, dict) and str(line.get("sessionId")) in sessions:
                     held.add(_history_key(line))
-    new, seen = [], set()
+    new: list[str] = []
+    seen: set[tuple[str, str]] = set()
     for line in lines:
         key = _history_key(line)
         if key in held or key in seen:
             continue
         seen.add(key)
-        # Escaped to ASCII, as JSON reads it back the same: a lone surrogate in a prompt could not be UTF-8.
+        # §7.6
         new.append(json.dumps(line, separators=(",", ":")) + "\n")
     if new and not check:
         _directory(dest, [])
         fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         try:
-            # A last line a claude left unfinished - it stopped part way through its write - is ended first, or the
-            # first line carried would join it and neither would read.
             end = os.fstat(fd).st_size
             data = ("\n" if end and os.pread(fd, 1, end - 1) != b"\n" else "") + "".join(new)
             data = data.encode("utf-8")
@@ -392,17 +387,17 @@ def carry_history(dest, lines, check):
     return len(new)
 
 
-def carry_settings(dest, settings, recorded, check):
+def carry_settings(
+    dest: str, settings: dict[str, Any], recorded: dict[str, str], check: bool
+) -> tuple[dict[str, Any], dict[str, str], bool]:
     """Set the settings items of ``settings`` (values, items) in ``dest``/settings.json by the rule; return (result,
     the manifest's settings record after it, changed)."""
-    result = {"written": [], "left": [], "removed": [], "unreadable": False}
+    result: dict[str, Any] = {"written": [], "left": [], "removed": [], "unreadable": False}
     copies, changed = dict(recorded), False
     values = settings.get("values") or {}
     items = [str(item) for item in settings.get("items") or []]
     managed = {str(key) for key in settings.get("managed") or []}
-    # An item an earlier run carried that this one no longer manages - a setting claude_settings_sync_keys no longer
-    # names - is gone here: removed while still as carried. Never one the claude_code role writes now, whose record
-    # only goes; and none at all where this machine's file could not be read, which made no items.
+    # §7.6
     if not settings.get("unreadable"):
         for item in sorted(recorded):
             if item in items:
@@ -412,7 +407,7 @@ def carry_settings(dest, settings, recorded, check):
             else:
                 items.append(item)
     path = os.path.join(dest, "settings.json")
-    data = {}
+    data: Any = {}
     if os.path.lexists(path):
         try:
             if os.path.islink(path):
@@ -446,12 +441,12 @@ def carry_settings(dest, settings, recorded, check):
                 changed = True
     if changed and not check:
         _directory(dest, [])
-        # As the claude_code role writes it (to_nice_json(indent=2)), so its next configure finds it unchanged.
+        # §7.6
         _write(path, (json.dumps(data, indent=2, sort_keys=True, separators=(",", ": ")) + "\n").encode("ascii"))
     return result, copies, changed
 
 
-def _with_line(data, line):
+def _with_line(data: bytes, line: str) -> bytes:
     """``data`` with ``line`` added as its last line, unless one of its lines is ``line`` already."""
     text = data.decode("utf-8", "replace")
     if line in text.splitlines():
@@ -459,7 +454,7 @@ def _with_line(data, line):
     return data + (b"" if not data or data.endswith(b"\n") else b"\n") + line.encode("utf-8") + b"\n"
 
 
-def _prune(mirror, keep, check):
+def _prune(mirror: str, keep: Collection[str], check: bool) -> bool:
     """Remove from ``mirror`` every file that is not in ``keep`` (paths relative to it); return whether any was."""
     removed = False
     for top, dirs, files in os.walk(mirror, topdown=False):
@@ -482,19 +477,19 @@ def _prune(mirror, keep, check):
 
 
 def carry(
-    dest,
-    mirror,
-    manifest,
-    scopes,
-    files=(),
-    generated=(),
-    appended=None,
-    prune=True,
-    check=False,
-    settings=None,
-    history=(),
-    held=(),
-):
+    dest: str,
+    mirror: str,
+    manifest: str,
+    scopes: Iterable[str],
+    files: Iterable[dict[str, Any]] = (),
+    generated: Iterable[dict[str, Any]] = (),
+    appended: dict[str, str] | None = None,
+    prune: bool = True,
+    check: bool = False,
+    settings: dict[str, Any] | None = None,
+    history: Iterable[dict[str, Any]] | None = (),
+    held: Iterable[str] | None = (),
+) -> tuple[dict[str, Any], bool]:
     """Write every item, and with ``settings`` the settings; return the result and whether anything changed."""
     appended = appended or {}
     held = [str(path) for path in held or [] if str(path)]
@@ -502,7 +497,7 @@ def carry(
     recorded, recorded_settings = read_manifest(manifest), read_manifest(manifest, "settings")
     copies, saved = dict(recorded), dict(recorded)
     settings_copies = dict(recorded_settings)
-    result = {
+    result: dict[str, Any] = {
         "written": [],
         "unchanged": 0,
         "left": [],
@@ -513,15 +508,16 @@ def carry(
         "settings": {"written": [], "left": [], "removed": [], "unreadable": False},
         "history": 0,
     }
-    created, changed = [], False
-    # just code's own folders on the VM, which only the VM could have made a link, or the manifest's anything but a
-    # folder: then nothing is read or written, and nothing is pruned through a link to somewhere else. A file where the
-    # mirror goes holds no file, each of which reads as rsync not having brought it.
+    created: list[str] = []
+    changed = False
+    # §7.6
     folder = os.path.dirname(manifest)
     if os.path.islink(mirror) or (os.path.lexists(folder) and (os.path.islink(folder) or not os.path.isdir(folder))):
         result["refused"] = True
         return result, False
-    wanted, planned, modes = {}, set(), {}
+    wanted: dict[str, bytes] = {}
+    planned: set[str] = set()
+    modes: dict[str, int] = {}
     for item in files:
         target = str(item["target"])
         if not scope_of(target, scopes):
@@ -558,8 +554,6 @@ def carry(
             mode = modes.get(target, 0o600)
             if action == "unchanged":
                 result["unchanged"] += 1
-                # A script that can run here can there, which a copy made before was not let do; a mode the VM gave
-                # one is its own.
                 if mode & 0o100 and not os.stat(path).st_mode & 0o100:
                     changed = True
                     if not check:
@@ -577,14 +571,12 @@ def carry(
                         continue
                 result["written"].append(target)
                 changed = True
-            # Recorded once written, never before: a record of a write that failed would leave the file there read
-            # as changed on the VM for good.
+            # §7.6
             copies[target] = digest
             if copies != saved and not check:
                 _save_manifest(manifest, copies, created, settings_copies)
                 saved = dict(copies)
-        # Gone here: removed while still as written. A file planned that rsync did not bring is not gone here, nor one
-        # this machine could not read (held).
+        # §7.6
         for target in sorted(recorded):
             if target in wanted or target in planned or not scope_of(target, scopes) or _held(target, held):
                 continue
@@ -622,7 +614,7 @@ def carry(
     return result, changed or bool(created)
 
 
-def main():
+def main() -> None:
     module = AnsibleModule(
         argument_spec={
             "dest": {"type": "path", "required": True},

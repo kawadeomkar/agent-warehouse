@@ -18,7 +18,7 @@ from claude_vm.sessions import git_repository, github_repository
 from claude_vm.text import and_list, one_line, plain_text, plural
 
 # Where a send delivers, in the VM checkout's .git: never a branch of its own, which the apply alone moves. The apply's
-# too (playbooks/module_utils/git_sync.py), on the VM: tests/unit/test_repo_sync.py holds the two equal.
+# too (lib/claude_vm/guest/helper/git_sync.py), on the VM: tests/unit/test_repo_sync.py holds the two equal.
 SENT = "refs/agent-warehouse/sent/"
 # A ref's short name a send carries: what git's own names take, with nothing a line of send-pack's input or a word of a
 # command could be read otherwise by.

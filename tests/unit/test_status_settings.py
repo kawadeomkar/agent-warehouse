@@ -1,6 +1,6 @@
 """aw status's engine in parts: how it reaches a VM (lib/claude_vm/status/reach.py), apt's answer kept
-(playbooks/module_utils/status_probe.py), what it makes of a VM's reads (found.py), and what is known of one VM by its
-name (status/inputs.py).
+(guest/helper/status_probe.py), what it makes of a VM's reads (found.py), and what is known of one VM by its name
+(status/inputs.py).
 
 Every connection is to a stand-in: nothing here reaches a VM or this machine's ssh, or reads the developer's ~/.ssh.
 """
@@ -22,7 +22,9 @@ from test_route import _end, _until_gone
 from claude_vm.status import engine, found, inputs, reach
 from claude_vm.status import model as S
 
-PROBE = load_module(REPO / "playbooks" / "module_utils" / "status_probe.py", "status_probe_settings", register=False)
+PROBE = load_module(
+    REPO / "lib" / "claude_vm" / "guest" / "helper" / "status_probe.py", "status_probe_settings", register=False
+)
 
 
 # ------------------------------------------------------------------------------------- what one VM is known as ----

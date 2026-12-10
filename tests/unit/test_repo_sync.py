@@ -1,5 +1,5 @@
 """The pieces of the repository sync: lib/claude_vm/repo_sync.py, the modules git_sync_info and git_sync_apply in
-playbooks/library/, and what they share, playbooks/module_utils/git_sync.py.
+lib/claude_vm/guest/helper/, and what they share, git_sync.py beside them.
 
 Which files may go, what a send carries and within which bound, and what is said. Every repository here is built for
 the test in its own directory with git's config of the developer's switched off; nothing reads the developer's
@@ -25,7 +25,7 @@ from harness import load_module
 from claude_vm import repo_sync as core
 
 REPO = Path(__file__).resolve().parents[2]
-info = load_module("playbooks/library/git_sync_info.py")
+info = load_module("lib/claude_vm/guest/helper/git_sync_info.py")
 
 A = "a" * 40
 B = "b" * 40
@@ -434,7 +434,7 @@ def test_the_guard_s_patterns_each_have_a_counterpart_on_the_never_list():
     text = (REPO / "tests" / "check_no_local_files.sh").read_text()
     patterns = text.split("patterns=(", 1)[1].split("\n)", 1)[0]
     rules = [line.strip() for line in patterns.splitlines() if line.strip().startswith("'")]
-    assert len(rules) == 26, f"{len(rules)} patterns: give NEVER in playbooks/module_utils/git_sync.py the new one too"
+    assert len(rules) == 26, f"{len(rules)} patterns: give NEVER in guest/helper/git_sync.py the new one too"
 
 
 def test_the_new_engine_s_key_and_age_files_are_never_carried_by_name_and_the_guard_refuses_them(tmp_path):
@@ -664,7 +664,7 @@ def test_the_estimate_refuses_a_ref_no_send_would_carry(tmp_path, patch_module, 
 
 
 # ------------------------------------------------------------------------------------- the send and the apply ---
-apply = load_module("playbooks/library/git_sync_apply.py")
+apply = load_module("lib/claude_vm/guest/helper/git_sync_apply.py")
 IDENTITY = ["-c", "user.name=Dev", "-c", "user.email=dev@example.com"]
 
 
@@ -1018,7 +1018,7 @@ APPLY_READS = {
 
 def test_the_apply_writes_with_its_fixed_verbs_alone():
     # Never push, fetch, rebase, stash, clean, gc or reset --hard; update-ref only under refs/agent-warehouse/.
-    source = (REPO / "playbooks" / "library" / "git_sync_apply.py").read_text()
+    source = (REPO / "lib" / "claude_vm" / "guest" / "helper" / "git_sync_apply.py").read_text()
     for word in ('"push"', '"fetch"', '"rebase"', '"stash"', '"gc"', '"--hard"'):
         assert word not in source, word
     reads = re.findall(r"\b(?:git|text)\(\s*(?:self\.)?module,\s*(?:self\.)?top,\s*\"([a-z-]+)\"", source)

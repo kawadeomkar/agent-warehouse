@@ -68,7 +68,6 @@ KEYS = {
     "defaults": {
         "roles_path",
         "filter_plugins",
-        "module_utils",
         "interpreter_python",
         "retry_files_enabled",
         "callback_result_format",

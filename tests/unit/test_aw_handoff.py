@@ -1,5 +1,5 @@
-"""`aw code`'s session handoff: lib/claude_vm/engine/handoff.py, and the helper's verbs that run today's modules of
-playbooks/library (card G18; docs/architecture/engine/4-engine.md §16.4, §16.10).
+"""`aw code`'s session handoff: lib/claude_vm/engine/handoff.py, and the helper's verbs that run the modules of
+lib/claude_vm/guest/helper/ (card G18; docs/architecture/engine/4-engine.md §16.4, §16.10).
 
 test_session_handoff.py's cases of the handoff, carried through `code.window` in this process against the fake, the VM
 reached at F30's stand-in machine: this computer's Claude Code directory and checkouts, and the VM's home, each in the
@@ -45,12 +45,12 @@ from claude_vm.hosts.model import Request
 from claude_vm.runs import job as jobs
 from claude_vm.runs import rundir
 
-copy = load_module("playbooks/library/claude_sessions_copy.py")
+copy = load_module("lib/claude_vm/guest/helper/claude_sessions_copy.py")
 ID = "0a608ad8-1b2c-4d3e-8f90-123456789abc"
 OTHER = "bc0e637b-2c3d-4e4f-9a01-23456789abcd"
 TWICE = "178468f7-1b2c-4d3e-8f90-123456789abc"
 MARKER = "TRANSCRIPT-MARKER-6f1d2c"
-UTILS = REPO / "playbooks" / "module_utils"
+HELPER = REPO / "lib" / "claude_vm" / "guest" / "helper"
 VERSION = "2.1.308"
 CLAUDE = """#!/bin/sh
 echo '2.1.400 (Claude Code)'
@@ -230,10 +230,10 @@ def test_each_module_verb_packs_today_s_module_unchanged_with_its_module_utils(v
     packed = bundle.sources(verb)
     utils = [f"ansible.module_utils.{name}" for name in bundle.MODULES[verb]]
     assert list(packed) == [bundle.BASIC, *utils, verb, bundle.DISPATCHER]
-    assert packed[verb] == (REPO / "playbooks" / "library" / f"{verb}.py").read_text()
+    assert packed[verb] == (HELPER / f"{verb}.py").read_text()
     for name in bundle.MODULES[verb]:
-        assert packed[f"ansible.module_utils.{name}"] == (UTILS / f"{name}.py").read_text()
-    assert packed[bundle.BASIC] == (REPO / "lib" / "claude_vm" / "guest" / "helper" / "basic.py").read_text()
+        assert packed[f"ansible.module_utils.{name}"] == (HELPER / f"{name}.py").read_text()
+    assert packed[bundle.BASIC] == (HELPER / "basic.py").read_text()
     assert verb not in bundle.sources() and bundle.BASIC not in bundle.sources("clones")
 
 
@@ -666,10 +666,10 @@ def test_a_module_that_raises_says_the_exception_s_type_and_never_its_text(world
 # ------------------------------------- test_session_handoff.py's cases of sessions.py and the modules, moved here ----
 
 
-info = load_module("playbooks/library/claude_sessions_info.py")
+info = load_module("lib/claude_vm/guest/helper/claude_sessions_info.py")
 
 
-checkouts = load_module("playbooks/library/git_checkouts_info.py")
+checkouts = load_module("lib/claude_vm/guest/helper/git_checkouts_info.py")
 
 
 HERE = "/Users/me/.claude"
@@ -1417,7 +1417,7 @@ def test_a_claude_process_is_told_by_its_argv(argv, claude):
 def test_every_module_asks_the_one_rule_of_a_claude_process():
     # The shared file's: claude_sessions_info's open sessions, git_checkouts_info's busy checkouts and the status
     # probe's count, none with a rule of its own.
-    for module in sorted((REPO / "playbooks" / "library").glob("*.py")):
+    for module in sorted(HELPER / f"{verb}.py" for verb in bundle.MODULES):
         assert "@anthropic-ai/claude-code" not in module.read_text(), module.name
 
 
@@ -2087,8 +2087,9 @@ def test_a_manifest_an_earlier_version_wrote_reads_each_copy_once_more(tmp_path,
 # claude_sessions_copy's EDITS, or a copy an earlier version wrote would be skipped as unchanged, never edited again.
 EDITS_SOURCE = {
     1: "2615ac647ce6d5489278686ab679d8702fff33e06f23a5f7663831145d95ba54",
-    # A subagent's transcript, edited as its session's but never given the session's own two entries (own=False).
-    2: "fd85547a80da162f66910905add1d1128bc10e64a4041e9ab7b9abfde8957c78",
+    # A subagent's transcript, edited as its session's but never given the session's own two entries (own=False); the
+    # source as card K28a typed it, its syntax tree without the annotations and docstrings the same as before.
+    2: "2d34ed0da67ae3bb85e8e4af5bbaefd1af2e2685318d0542645f3e924fedea94",
 }
 
 
@@ -2112,7 +2113,7 @@ def test_the_edits_version_is_raised_with_the_edits():
     assert recorded == digest, (
         f"record {digest} for EDITS {copy.EDITS} in EDITS_SOURCE here"
         if recorded is None
-        else f"the edits changed: raise EDITS in playbooks/library/claude_sessions_copy.py to {copy.EDITS + 1}, and "
+        else f"the edits changed: raise EDITS in guest/helper/claude_sessions_copy.py to {copy.EDITS + 1}, and "
         f"record {digest} for it in EDITS_SOURCE here"
     )
 

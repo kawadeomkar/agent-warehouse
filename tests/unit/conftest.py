@@ -66,9 +66,9 @@ TREE = {
     "test_status.py::test_every_status_run_in_a_test_writes_into_its_own_directory",
     "test_tracked_files.py",
 }
-# What the modules in playbooks/library/ share, for the tests that load one by its path: Ansible puts a playbook's
-# module_utils folder on the path it builds the playbook's modules from, and nothing does in this process.
-ansible.module_utils.__path__.append(str(ROOT / "playbooks" / "module_utils"))
+# What the helper's modules share, for the tests that load one by its path: guest/bundle.py packs it under
+# ansible.module_utils, which nothing in this process puts on that package's path.
+ansible.module_utils.__path__.append(str(ROOT / "lib" / "claude_vm" / "guest" / "helper"))
 # The Galaxy collections every Ansible a test starts reads: this checkout's own, as every recipe points Ansible at
 # them (tools/env-run --collections). just test exports the same; one set by hand is kept.
 os.environ.setdefault(
