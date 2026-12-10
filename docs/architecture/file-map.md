@@ -116,7 +116,8 @@ lib/claude_vm/                    the package (§7.10), and at its top the modul
                                   a filter adapter shares, and the check tools/aw, tools/mcp and tools/docs.py make
                                   of their package; init.py, the
                                   rules an answer to a fleet's first settings follows; text.py and desktop.py, what a
-                                  machine printed made plain, and the page opener (§7.4); proxmox.py and checks.py,
+                                  machine printed made plain, the page opener and the run a sign-in waits for (§7.4);
+                                  proxmox.py and checks.py,
                                   what Proxmox answers and what a VM or a person supplies (§7.1); sessions.py and
                                   claude_config.py, the session handoff's decisions (§7.6); catalogue.py, what the
                                   choices share (§7.11); golden.py, a golden template's key (§7.13); openpgp.py, a
