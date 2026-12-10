@@ -258,10 +258,10 @@ What `aw code` carries of this machine's Claude Code sessions to a VM
 ([§4.9](lifecycle.md#49-aw-code-one-vms-window-with-the-sessions-and-the-repository)), and what `aw destroy` brings
 back of a VM's own before deleting it ([§4.5](lifecycle.md#45-aw-destroy-confirm-save-release-delete)).
 The decisions are `lib/claude_vm/sessions.py`'s (§7.10), and a refusal is a
-`ValueError`; `engine/handoff.py`, `engine/destroy.py` and `guest/export.py` call them. The modules of
-`playbooks/library/` read and write the files on the VM, carried there by the helper (§7.27); the functions here
-decide from what they read, and touch no file. What the modules have in common is
-`playbooks/module_utils/agent_warehouse.py`'s, sent with each (§7.10): a session's ID, matched whole;
+`ValueError`; `engine/handoff.py`, `engine/destroy.py` and `guest/export.py` call them. The session modules
+of `lib/claude_vm/guest/helper/` read and write the files on the VM, carried there by the helper (§7.27); the functions
+here decide from what they read, and touch no file. What the modules have in common is
+`guest/helper/agent_warehouse.py`'s, sent with each (§7.10): a session's ID, matched whole;
 the manifest's format and its reading, and a file's digest as the manifest records it; a transcript's line
 as the object it holds; the folders directly in a folder, never through a link; a version's order; the
 user's own processes, from `/proc`; and the one rule of what is a `claude`, which `claude_sessions_info`'s
@@ -558,12 +558,12 @@ its `try` calls, so that its Ctrl-C handler ends the children whatever point the
 leaves a loop's back edge out of the exception table:
 [§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run),
 `tests/unit/test_aw_back_edges.py`). The script sent is
-the probe and the two files of `playbooks/module_utils/` it imports, held in memory under their own names. Root
+the probe and the two files of `guest/helper/` it imports, held in memory under their own names. Root
 through `ansible_become_exe` by its path: `sudo -n`, and only where that is refused the VM user's password on stdin.
 The first line of what is sent after a password is a mark the bootstrap looks for, so a `sudo` that asks for none,
 leaving the password unread, never hands it to Python, whose syntax error would say the line.
 
-**The probe** (`playbooks/module_utils/status_probe.py`), the one program of status's on a VM, started as root, a
+**The probe** (`lib/claude_vm/guest/helper/status_probe.py`), the one program of status's on a VM, started as root, a
 child that has become the VM user making that user's reads: the OS and the running and newest kernels, the reboot flag
 and the packages that set it, the load, memory and uptime, the upgrades apt's simulation (`apt-get -s`, which takes no
 lock and refreshes nothing) would make and how many are security ones, the user's own claude processes (by the
@@ -572,7 +572,7 @@ whose `server` match in the editors list it meets: the probe cannot import the c
 matches as its `editors` (`editor_servers`, §7.10). They are kept by the editors list's keys in `editor_windows_by` -
 not among the keys `aw status --json` promises, which keep `vscode_windows` and `editor_windows`, every editor's
 together - so the reboot item names each editor's windows as the editors list names it. Claude Code's state, gh's
-login and each checkout's work (`module_utils/git_checkouts.py`, the reads `git_checkouts_info` makes too); Tailscale's
+login and each checkout's work (`guest/helper/git_checkouts.py`, the reads `git_checkouts_info` makes too); Tailscale's
 as root, the role's markers being root's. Every read runs in a thread of its own with its own time limit - one that
 runs out is said by name and the rest still land. One JSON document a line on standard output: a first line that it
 started, what it read but apt's upgrades the moment only that is left, and the whole.
@@ -816,9 +816,9 @@ The Python that runs on this machine is one package, `claude_vm`, in `lib/`, und
 module object however it is reached. `tools/aw` puts its checkout's `lib/` first on `sys.path` and checks that the
 `claude_vm` imported is that checkout's; pytest finds it through `pythonpath` in `pyproject.toml`; ruff checks `lib/`
 against Python 3.13, the floor. What runs on a machine stays out of it: the helper the engine sends
-(`lib/claude_vm/guest/helper/`, §7.27) carries the modules of `playbooks/library/` it needs, each with what it imports
-from `playbooks/module_utils/`, so they never import `lib/` and get what they need as arguments. What those modules
-have in common is in `playbooks/module_utils/agent_warehouse.py`, standard library only and no `AnsibleModule`,
+(`lib/claude_vm/guest/helper/`, §7.27) carries the modules of its own folder it needs, each with what it imports
+packed under `ansible.module_utils`, so they never import `lib/` and get what they need as arguments. What those modules
+have in common is in `guest/helper/agent_warehouse.py`, standard library only and no `AnsibleModule`,
 imported as `ansible.module_utils.agent_warehouse`. A helper in `playbooks/files/` runs as plain `python3 -I`, not as
 a module, so `claude-start.sh` keeps a copy of the shared test of a running `claude`, held equal to it by
 `tests/unit/test_aw_session_notes.py`. The rule between the engine's subpackages (§7.19 to §7.28) and the modules here is
@@ -1138,7 +1138,7 @@ VM's checkout of it ([§4.9](lifecycle.md#49-aw-code-one-vms-window-with-the-ses
 | Decided | By | Why there |
 |---|---|---|
 | Whether to sync at all, and the one line when not | `repo_sync_match`, here | both origins are plain values |
-| Which files git does not track may go | `git_sync_info`, here (`playbooks/module_utils/git_sync.py`'s `select`) | it needs git's matcher over the files |
+| Which files git does not track may go | `git_sync_info`, here (`guest/helper/git_sync.py`'s `select`) | it needs git's matcher over the files |
 | The refs to send, both bounds, what is left here | `repo_sync_refs` and `repo_sync_plan`, here | this machine's refs and sizes alone |
 | A branch's row, the tree's verdict | `git_sync_apply`, on the VM (`git_sync.py`'s `branch_row`) | they compare commits only the VM is sure to have, after the send |
 | The report's words | `repo_sync_said` and `repo_sync_next`, here | one place for every line |
@@ -1209,7 +1209,7 @@ The parts, one by one:
   2.56, 255 from 2.43, whose send-pack then fails its own walk too - never fails the task, and the apply says it did
   not arrive, with `git fetch --unshallow` there as the way to have it. What changed is read from the ref lines it
   prints, never from its exit code.
-- **The apply** (`playbooks/library/git_sync_apply.py`), the one writer in the checkout. Two sets of refs of its own,
+- **The apply** (`lib/claude_vm/guest/helper/git_sync_apply.py`), the one writer in the checkout. Two sets of refs of its own,
   kept apart: what a send delivered (`sent/`, every send overwrites it) and where the apply last left, or found, each
   branch (`refs/agent-warehouse/sync/heads/`, the record, written by the apply alone), so that a run that sent and
   died before its apply never makes the record run ahead of the branch. Every name it is handed is held to git's own

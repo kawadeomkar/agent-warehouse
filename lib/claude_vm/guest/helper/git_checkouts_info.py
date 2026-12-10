@@ -1,6 +1,4 @@
 #!/usr/bin/python
-# Copyright (c) agent-warehouse contributors
-# MIT License
 """Read git checkouts - their origin, and on request their state - without taking git's locks."""
 
 from __future__ import annotations
@@ -140,15 +138,20 @@ checkouts:
 
 import os
 
-from ansible.module_utils.agent_warehouse import folders
+from ansible.module_utils.agent_warehouse import folders  # pyrefly: ignore[missing-import]
 from ansible.module_utils.basic import AnsibleModule
-from ansible.module_utils.git_checkouts import COMMIT, GIT_ENV, claude_processes, read
+from ansible.module_utils.git_checkouts import (  # pyrefly: ignore[missing-import]
+    COMMIT,
+    GIT_ENV,
+    claude_processes,
+    read,
+)
 
 
-def main():
+def main() -> None:
     module = AnsibleModule(
         argument_spec={
-            # str, not path: a path option expands ~ and $VAR, and a directory a transcript names is as written.
+            # §7.6
             "paths": {"type": "list", "elements": "str", "default": []},
             "under": {"type": "str"},
             "status": {"type": "bool", "default": False},
@@ -177,7 +180,6 @@ def main():
         paths = [folder.path for folder in folders(params["under"])]
     found = [read(module, path, params["status"], branch, processes, target, params["work"]) for path in paths]
     if params["under"]:
-        # A checkout's own top level, compared resolved: git names it by its real path.
         found = [
             item
             for item in found

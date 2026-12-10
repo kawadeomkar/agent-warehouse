@@ -99,7 +99,7 @@ if TYPE_CHECKING:
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 # The helpers' files, copied unchanged: playbooks/files/.
 FILES = PROGRAM_ROOT / "playbooks" / "files"
-NOTES_TEMPLATE = PROGRAM_ROOT / "playbooks" / "templates" / "vm_session.md.j2"
+NOTES_TEMPLATE = PROGRAM_ROOT / "lib" / "claude_vm" / "guest" / "helper" / "vm_session.md.j2"
 PRODUCT = "aw"
 # deploy's editor stage, and of its steps those built.
 STAGE = "editor"

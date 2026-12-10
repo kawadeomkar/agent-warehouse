@@ -131,9 +131,7 @@ project-includes = [
 ]
 # The files that failed the preset when the gate came (A17): a list that only shrinks, a file leaving it in the change
 # that makes it pass. tests/unit/test_aw_types.py holds it.
-project-excludes = [
-    "lib/claude_vm/guest/helper/export.py",
-]
+project-excludes = []
 
 [tool.ruff]
 line-length = 120

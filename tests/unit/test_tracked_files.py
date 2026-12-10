@@ -647,29 +647,56 @@ def test_the_k27_scan_finds_a_deleted_path_only_where_it_is_named(text, named):
     assert _names_a_deleted_path({"f": text}, DELETED_K27) == ({"f": named} if named else {})
 
 
+# What K28a moved into lib/claude_vm/guest/helper/, each by its old path: the probe's sources and what aw code's modules
+# share, the seven modules, and the session notes' template. Each file by its own path, so that a test's own tree may
+# still plant a library/ or module_utils/ folder beside a play (test_aw_layer1_ratchet.py's).
+_UTILS_K28A = ("agent_warehouse", "git_checkouts", "git_sync", "status_probe")
+_MODULES_K28A = (
+    *("claude_config_carry", "claude_config_info", "claude_sessions_copy", "claude_sessions_info"),
+    *("git_checkouts_info", "git_sync_apply", "git_sync_info"),
+)
+MOVED_K28A = (
+    *(f"playbooks/module_utils/{name}.py" for name in _UTILS_K28A),
+    *(f"playbooks/library/{name}.py" for name in _MODULES_K28A),
+    "playbooks/templates/vm_session.md.j2",
+)
+
+
+def test_no_tracked_file_names_a_path_k28a_moved():
+    """Card K28a: a file left naming the old place of a file moved into guest/helper/ points at nothing."""
+    texts = _tracked_texts()
+    assert not set(texts) & set(MOVED_K28A), "a moved path is tracked again"
+    assert _names_a_deleted_path(texts, MOVED_K28A) == {}
+
+
+@pytest.mark.parametrize(
+    ("text", "named"),
+    [
+        pytest.param("playbooks/library/git_sync_apply.py", ["playbooks/library/git_sync_apply.py"], id="module"),
+        pytest.param("playbooks/module_utils/status_probe.py.", ["playbooks/module_utils/status_probe.py"], id="util"),
+        pytest.param("`playbooks/templates/vm_session.md.j2`", ["playbooks/templates/vm_session.md.j2"], id="template"),
+        # The new place, and a module planted beside a play in a test's own tree, are not.
+        pytest.param("lib/claude_vm/guest/helper/git_sync_apply.py", [], id="new-place"),
+        pytest.param("playbooks/library/setup.py", [], id="planted"),
+        pytest.param("playbooks/module_utils/basic.py", [], id="planted-util"),
+    ],
+)
+def test_the_k28a_scan_finds_a_moved_path_only_where_it_is_named(text, named):
+    assert _names_a_deleted_path({"f": text}, MOVED_K28A) == ({"f": named} if named else {})
+
+
 # Card K26: what playbooks/ and filter_plugins/ may hold. Layer 1's plays, which the engine runs on a machine, and what
 # they import; what the cutover's "Not removed" list names; and what a row of its "What this workstream removes" names,
 # with the card that removes it. A file in neither is one nobody named, and fails: any file of filter_plugins/, whose
 # adapters card K28 made one, lib/claude_vm/guest/ansible/filter_plugins/aw_filters.py.
 LAYER_1 = ("playbooks/system.yml", "playbooks/generalize.yml")
 NOT_REMOVED = ("playbooks/tasks/remote_tmp.yml", "playbooks/tasks/golden_generalize.yml", "playbooks/files/")
-NOT_REMOVED += ("playbooks/module_utils/",)
 REMOVED_BY = {
     "playbooks/configure.yml": "K29, with the Vagrantfile that runs its guest play (the ruling of 2026-12-09)",
-    **{
-        f"playbooks/library/{name}.py": "K28, moved to lib/claude_vm/guest/helper/"
-        for name in (
-            *("claude_sessions_copy", "claude_sessions_info", "git_checkouts_info", "claude_config_carry"),
-            "claude_config_info",
-        )
-    },
 }
-# Kept by a reader of the engine's, and named in neither list: each with its reader.
-NAMED_NOWHERE = {
-    "playbooks/library/git_sync_info.py": "aw code's helper packs it (lib/claude_vm/guest/bundle.py's MODULES)",
-    "playbooks/library/git_sync_apply.py": "aw code's helper packs it (lib/claude_vm/guest/bundle.py's MODULES)",
-    "playbooks/templates/vm_session.md.j2": "aw code's session notes (lib/claude_vm/engine/code.py's NOTES_TEMPLATE)",
-}
+# Kept by a reader of the engine's, and named in neither list: each with its reader. None since K28a moved aw code's
+# modules and the session notes' template into lib/claude_vm/guest/helper/ (MOVED_K28A).
+NAMED_NOWHERE: dict[str, str] = {}
 
 
 def _imported(path: str) -> set[str]:

@@ -17,6 +17,7 @@ from harness import repo_files
 
 import claude_vm
 from claude_vm import wire
+from claude_vm.guest import bundle
 from claude_vm.records import Checked, plain
 from claude_vm.refs import Action, NextStep, VmRef, command_line
 
@@ -37,6 +38,8 @@ AT_IMPORT = {
 MCP_AT_IMPORT = {"asyncio", "subprocess"}
 # The new engine's helper: files a machine runs from the script guest/bundle.py sends it, never the engine.
 GUEST_HELPER = "lib/claude_vm/guest/helper"
+# The helper's files the bundle packs under Ansible's names, which import ansible.module_utils as a machine defines it.
+PACKED = {*bundle.PROBE, *(name for names in bundle.MODULES.values() for name in names), *bundle.MODULES}
 
 
 def _python(script: str) -> str:
@@ -55,6 +58,8 @@ def _core_modules() -> list[str]:
         parts = path.relative_to(LIB).with_suffix("").parts
         if "ansible" in parts[1:-1]:
             continue  # the guest's plugins, which Ansible loads
+        if parts[1:3] == ("guest", "helper") and parts[-1] in PACKED:
+            continue
         names.append(".".join(parts[:-1] if parts[-1] == "__init__" else parts))
     return names
 
@@ -66,16 +71,12 @@ def test_lib_holds_the_one_package_claude_vm() -> None:
 
 
 def test_what_runs_on_a_vm_never_imports_the_package() -> None:
-    # A module goes to the VM with only what it imports from module_utils, and a helper runs there as plain python3 -I:
-    # an import of claude_vm works here, where lib/ is on the path, and fails on every VM. They are handed data. The new
-    # engine's helper (lib/claude_vm/guest/helper/) is sent to a machine and run there the same way.
+    # The helper (lib/claude_vm/guest/helper/), aw code's modules among its files, goes to a machine with only what the
+    # bundle packs and runs there as plain python3 -I: an import of claude_vm works here, where lib/ is on the path, and
+    # fails on every VM. They are handed data.
     vm_side = [
         path
-        for path in _tracked("playbooks/library")
-        + _tracked("playbooks/module_utils")
-        + _tracked("playbooks/files")
-        + _tracked("roles")
-        + _tracked(GUEST_HELPER)
+        for path in _tracked("playbooks/files") + _tracked("roles") + _tracked(GUEST_HELPER)
         if path.startswith(("playbooks/", GUEST_HELPER)) or "/library/" in path
     ]
     assert len(vm_side) >= 9, vm_side

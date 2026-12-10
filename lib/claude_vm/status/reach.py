@@ -1,4 +1,4 @@
-"""How aw status reaches a VM: one connection, the probe (playbooks/module_utils/status_probe.py) on its standard
+"""How aw status reaches a VM: one connection, the probe (guest/helper/status_probe.py) on its standard
 input, its answer read a line at a time.
 
 Over OpenSSH: status's own options, the host key held to what this machine knows (cli/status_inputs.py's OWN_SSH),
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from .model import Json, Record
 
 REPO = Path(__file__).resolve().parents[3]
-UTILS = REPO / "playbooks" / "module_utils"
+UTILS = REPO / "lib" / "claude_vm" / "guest" / "helper"
 SOURCES = ("agent_warehouse", "git_checkouts", "status_probe")
 # What the probe's connection may take: a VM whose root sends more is cut off, and said as not read.
 LINE_BYTES = 16 * 1024 * 1024
@@ -100,7 +100,7 @@ def _killed(processes: Iterable[subprocess.Popen[str]]) -> list[int]:
 
 
 def probe_script(asked: Record) -> str:
-    """The probe as one script: each file of module_utils it needs defined in memory under its own name, then run."""
+    """The probe as one script: each file of the helper's it needs defined in memory under its own name, then run."""
     sources = {name: (UTILS / f"{name}.py").read_text(encoding="utf-8") for name in SOURCES}
     return (
         f"{MARK}\n"

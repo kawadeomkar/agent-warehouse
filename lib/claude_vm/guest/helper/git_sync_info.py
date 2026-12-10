@@ -1,6 +1,4 @@
 #!/usr/bin/python
-# Copyright (c) agent-warehouse contributors
-# MIT License
 """Read a git checkout for a repository sync - what it is, and on request what it would carry - without changing it."""
 
 from __future__ import annotations
@@ -169,10 +167,12 @@ import json
 import os
 import re
 import stat
+from collections.abc import Collection
+from typing import Any
 
 from ansible.module_utils.basic import AnsibleModule
-from ansible.module_utils.git_checkouts import COMMIT, worktrees
-from ansible.module_utils.git_sync import (
+from ansible.module_utils.git_checkouts import COMMIT, worktrees  # pyrefly: ignore[missing-import]
+from ansible.module_utils.git_sync import (  # pyrefly: ignore[missing-import]
     MAX_PATHSPECS,
     VAULT_START,
     WHY,
@@ -189,11 +189,10 @@ from ansible.module_utils.git_sync import (
     select,
 )
 
-# A ref the estimate may be given: a branch's or a tag's, held to what git's own names take, or a commit's ID.
 SENT_REF = re.compile(r"refs/(?:heads|tags)/[^\x00-\x20\x7f~^:?*\[\\]+")
 
 
-def changes(module, top, has_head):
+def changes(module: Any, top: str, has_head: bool) -> tuple[list[bytes], list[bytes], list[bytes]]:
     """The tracked changes not committed, against HEAD: (modified, deleted, staged-new), each a list of bytes."""
     if not has_head:
         return [], [], []
@@ -201,21 +200,25 @@ def changes(module, top, has_head):
     if rc != 0:
         module.fail_json(msg=f"git could not compare the tree with HEAD in {top}.")
     fields = names(out)
-    modified, deleted, added = [], [], []
+    modified: list[bytes] = []
+    deleted: list[bytes] = []
+    added: list[bytes] = []
     for status, name in zip(fields[0::2], fields[1::2], strict=False):
         {b"D": deleted, b"A": added}.get(status[:1], modified).append(name)
     return modified, deleted, added
 
 
-def collapse(left, entry_of, top, carrying=frozenset()):
+def collapse(
+    left: list[tuple[bytes, str]], entry_of: Any, top: str, carrying: Collection[bytes] = frozenset()
+) -> list[dict[str, Any]]:
     """What is left, a folder at a time where every file of an entry git lists as one is left for the same reason and
     none of its files goes (``carrying``, the folders that hold a file carried): else the folders git lists inside it,
     the same way, and only then file by file. A repository inside is one name, counted as one; a folder left whole
     without being listed (wholly derived) is one name, its files not counted."""
-    by_entry = {}
+    by_entry: dict[bytes, list[tuple[bytes, str]]] = {}
     for name, why in left:
         by_entry.setdefault(entry_of(name), []).append((name, why))
-    said = []
+    said: list[dict[str, Any]] = []
     for entry, items in sorted(by_entry.items()):
         reasons = {why for _, why in items}
         folder = entry.endswith(b"/")
@@ -236,11 +239,9 @@ def collapse(left, entry_of, top, carrying=frozenset()):
         inner = entry_index(item for item in entry_of.folders if item != entry and item.startswith(entry))
         inside = [(name, why) for name, why in items if name != entry]
         if folder and inner.folders and inside:
-            # One level down: each name under a deeper folder git lists, never the entry itself again.
             said += collapse(inside, inner, top, carrying)
             items = [(name, why) for name, why in items if name == entry]
         for name, why in items:
-            # A name that cannot be said is counted, never said.
             said.append(
                 {
                     "path": plain(name) or "",
@@ -253,7 +254,7 @@ def collapse(left, entry_of, top, carrying=frozenset()):
     return said
 
 
-def _stat(path):
+def _stat(path: bytes) -> tuple[int, int]:
     """A file's size and its modification time in whole seconds, as rsync -a keeps it: what the apply holds the copy
     that arrived to."""
     try:
@@ -263,7 +264,7 @@ def _stat(path):
     return found.st_size, int(found.st_mtime)
 
 
-def committed_vaults(module, top, candidates):
+def committed_vaults(module: Any, top: str, candidates: list[bytes]) -> set[bytes]:
     """Which of ``candidates`` (names as bytes, each a plain file here that is no vault now) HEAD holds as an Ansible
     vault: a vault decrypted in place, whose change would carry its secrets in plain text. By each blob's first bytes,
     read only for blobs small enough to be a vault."""
@@ -272,7 +273,7 @@ def committed_vaults(module, top, candidates):
     query = b"".join(b"HEAD:" + name + b"\n" for name in candidates)
     rc, out = git(module, top, "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)", data=query)
     lines = out.decode("ascii", "replace").splitlines() if rc == 0 else []
-    small = {}
+    small: dict[str, list[bytes]] = {}
     for name, line in zip(candidates, lines, strict=False):
         fields = line.split(" ")
         if len(fields) == 3 and fields[1] == "blob" and fields[2].isdigit() and int(fields[2]) <= 1 << 20:
@@ -280,7 +281,8 @@ def committed_vaults(module, top, candidates):
     if not small:
         return set()
     rc, out = git(module, top, "cat-file", "--batch", data="".join(f"{blob}\n" for blob in small).encode())
-    found, rest = set(), out if rc == 0 else b""
+    found: set[bytes] = set()
+    rest = out if rc == 0 else b""
     while rest:
         header, _, rest = rest.partition(b"\n")
         fields = header.split(b" ")
@@ -293,7 +295,7 @@ def committed_vaults(module, top, candidates):
     return found
 
 
-def _link(name, path, links, left):
+def _link(name: bytes, path: bytes, links: list[dict[str, Any]], left: list[tuple[bytes, str]]) -> None:
     """A link, by its target's text: carried as that, or left where the text cannot be said."""
     target = os.readlink(path)
     if plain(target) is None:
@@ -302,7 +304,7 @@ def _link(name, path, links, left):
         links.append({"path": plain(name), "target": plain(target)})
 
 
-def read_selection(module, top, found, ignored_too, exclude):
+def read_selection(module: Any, top: str, found: dict[str, Any], ignored_too: bool, exclude: list[str]) -> None:
     """What a sync would carry from the checkout at ``top``, and what it would leave, into ``found``."""
     found.update(
         operation=operation(module, top),
@@ -313,9 +315,11 @@ def read_selection(module, top, found, ignored_too, exclude):
         worktrees=max(len(worktrees(module, top)) - 1, 0),
     )
     modified, deleted, added = changes(module, top, bool(found["head"]["commit"]))
-    # New: untracked and not ignored, or staged and never committed. The rest of what the selection judged is ignored.
     verdicts, entry_of, included, new_names = select(module, top, ignored_too, exclude, staged=added)
-    files, left, links, new = [], [], [], []
+    files: list[dict[str, Any]] = []
+    left: list[tuple[bytes, str]] = []
+    links: list[dict[str, Any]] = []
+    new: list[str] = []
     carried_names = [name for name, (verdict, _) in verdicts.items() if verdict == "carried"]
     found["ignored_here"] = {
         plain(name) for name in verdicts if name not in new_names and not name.endswith(b"/") and plain(name)
@@ -333,15 +337,15 @@ def read_selection(module, top, found, ignored_too, exclude):
             if kind == "new":
                 new.append(plain(name))
             files.append({"path": plain(name), "kind": kind, "size": size, "mtime": mtime, "entry": entry})
-    # The owner's own patterns hold for the changes too: a tracked path repo_sync_exclude names goes in no way, a
-    # deletion included.
+    # §7.18
     tracked = modified + deleted
     excluded = matching(module, top, exclude, "--cached", tracked if len(tracked) <= MAX_PATHSPECS else None)
     for name in [name for name in tracked if name in excluded]:
         left.append((name, "excluded"))
     modified = [name for name in modified if name not in excluded]
     deleted = [name for name in deleted if name not in excluded]
-    changed, plainly = [], []
+    changed: list[str] = []
+    plainly: list[bytes] = []
     for name in modified:
         path = os.path.join(top.encode(), name)
         if plain(name) is None:
@@ -351,12 +355,10 @@ def read_selection(module, top, found, ignored_too, exclude):
         elif os.path.isfile(path):
             plainly.append(name)
         elif os.path.isdir(path):
-            # A submodule moved, or a file made a folder: the VM cannot be brought to it by files, and the rest goes.
             left.append((name, "folder"))
         else:
-            # A file removed without git rm's knowing: gone from the tree, as deleted.
             deleted.append(name)
-    # A vault decrypted in place is a change like any other to git: left, or its secrets would arrive in plain text.
+    # §7.18
     now_plain = [name for name in plainly if not _starts(os.path.join(top.encode(), name), VAULT_START)]
     decrypted = committed_vaults(module, top, now_plain)
     for name in plainly:
@@ -366,8 +368,6 @@ def read_selection(module, top, found, ignored_too, exclude):
         size, mtime = _stat(os.path.join(top.encode(), name))
         changed.append(plain(name))
         files.append({"path": plain(name), "kind": "change", "size": size, "mtime": mtime, "entry": plain(name)})
-    # Taken out of the index and kept (git rm --cached): no deletion, but a file git does not track, judged as one. A
-    # folder where git has a file: left, as a submodule's is.
     for name in deleted:
         path = os.path.join(top.encode(), name)
         if os.path.isdir(path) and not os.path.islink(path):
@@ -387,12 +387,12 @@ def read_selection(module, top, found, ignored_too, exclude):
     )
 
 
-def upstreams(module, top):
+def upstreams(module: Any, top: str) -> dict[str, str]:
     """{branch: branch of origin it tracks} for each local branch whose upstream is origin's: what the VM's branch
     tracks once the sync makes it, as here."""
     fields = "%(refname)%00%(upstream:remotename)%00%(upstream:remoteref)"
     rc, out = git(module, top, "for-each-ref", f"--format={fields}", "refs/heads/")
-    found = {}
+    found: dict[str, str] = {}
     for line in out.decode("utf-8", "replace").splitlines() if rc == 0 else ():
         ref, remote, merge = (line.split("\0") + ["", ""])[:3]
         if remote == "origin" and ref.startswith("refs/heads/") and merge.startswith("refs/heads/"):
@@ -400,7 +400,7 @@ def upstreams(module, top):
     return found
 
 
-def _starts(path, start):
+def _starts(path: bytes, start: bytes) -> bool:
     try:
         with open(path, "rb") as handle:
             return handle.read(len(start)) == start
@@ -408,12 +408,12 @@ def _starts(path, start):
         return False
 
 
-def _a_file(path):
+def _a_file(path: bytes) -> bool:
     """Whether a plain file or a link is at ``path``: a folder there is not one."""
     return os.path.islink(path) or os.path.isfile(path)
 
 
-def carried(path):
+def carried(path: str) -> list[str]:
     """The ignored files a sync's manifest at ``path`` records, held to plain paths; none where there is no manifest."""
     try:
         with open(path, encoding="utf-8") as handle:
@@ -424,7 +424,7 @@ def carried(path):
     return sorted(key for key in ignored if plain_path(key)) if isinstance(ignored, dict) else []
 
 
-def _nothing_at(top, path):
+def _nothing_at(top: str, path: str) -> bool:
     """Whether nothing is at ``path`` (relative) in ``top``: a link on the way counts as something, since what it
     reaches is not the checkout's to say."""
     folder = top
@@ -442,12 +442,12 @@ def _nothing_at(top, path):
     return False
 
 
-def gone(top, previous):
+def gone(top: str, previous: list[str] | None) -> list[str]:
     """Which of ``previous``, as plain paths, nothing is at here: a copy there of a file that is gone may go."""
     return sorted({str(path) for path in previous or [] if plain_path(str(path)) and _nothing_at(top, str(path))})
 
 
-def unignored(top, previous, ignored):
+def unignored(top: str, previous: list[str] | None, ignored: Collection[str]) -> list[str]:
     """Which of ``previous``, as plain paths, are here and not among ``ignored`` (the files git ignores here, as the
     selection listed them): tracked now, or no longer named by an ignore file, so the VM's copy is no ignored file of
     the sync's. Asked of the reader's own listing, never of a command: the names are the VM's."""
@@ -460,7 +460,7 @@ def unignored(top, previous, ignored):
     )
 
 
-def estimate(module, top, given):
+def estimate(module: Any, top: str, given: dict[str, Any]) -> int:
     """The bytes of git objects ``given``'s refs hold beyond its known commits that this checkout has."""
     sent = [str(ref) for ref in given.get("refs") or []]
     for ref in sent:
@@ -469,14 +469,14 @@ def estimate(module, top, given):
     known = [str(commit) for commit in given.get("known") or [] if COMMIT.fullmatch(str(commit))]
     if not sent:
         return 0
-    have = []
+    have: list[str] = []
     if known:
         rc, out = git(module, top, "cat-file", "--batch-check=%(objectname) %(objecttype)", data="\n".join(known))
         for line in out.decode("ascii", "replace").splitlines() if rc == 0 else ():
             object_id, _, kind = line.partition(" ")
             if kind in ("commit", "tag") and COMMIT.fullmatch(object_id):
                 have.append(object_id)
-    # Each known commit as ^<id>: git before 2.42 refuses an option, --not among them, in --stdin mode.
+    # §7.18
     lines = "\n".join([*sent, *(f"^{commit}" for commit in have)])
     rc, out = git(module, top, "rev-list", "--objects", "--disk-usage", "--stdin", data=lines)
     if rc != 0:
@@ -484,10 +484,10 @@ def estimate(module, top, given):
     return int(out.decode("ascii", "replace").strip() or 0)
 
 
-def main():
+def main() -> None:
     module = AnsibleModule(
         argument_spec={
-            # str, not path: a path option expands ~ and $VAR, and a folder's name is free text.
+            # §7.18
             "path": {"type": "str", "required": True},
             "select": {"type": "bool", "default": False},
             "ignored": {"type": "bool", "default": True},
@@ -505,7 +505,6 @@ def main():
     if found["git"] and params["select"]:
         read_selection(module, found["toplevel"], found, params["ignored"], params["exclude"])
         found["gone"] = gone(found["toplevel"], params["previous"])
-        # Without the ignored files listed, none can be told no longer ignored.
         ignored = found.pop("ignored_here")
         found["unignored"] = unignored(found["toplevel"], params["previous"], ignored) if params["ignored"] else []
     if found["git"] and params["estimate"] is not None:

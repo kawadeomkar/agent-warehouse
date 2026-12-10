@@ -14,8 +14,8 @@ software on them, so the interesting surface is what it trusts and what it store
 the [security model](docs/architecture/security-model.md):
 
 - **The engine**, `lib/claude_vm/`, which holds each Proxmox host's API token and opens the vault at each run, and
-  the helper it sends to each VM on standard input at each run (`lib/claude_vm/guest/helper/`), with the modules of
-  `playbooks/library/` it carries; what `aw destroy` saves, the VM's tar stream unpacked here by
+  the helper it sends to each VM on standard input at each run (`lib/claude_vm/guest/helper/`), with the modules
+  there it carries; what `aw destroy` saves, the VM's tar stream unpacked here by
   `lib/claude_vm/guest/export.py`; and the agents' server, `tools/mcp`, which `aw mcp` registers with Claude Code.
 - **Supply chain**: the vendored signing keys - apt's in `roles/dev_tools/files/` and `roles/tailscale/files/`,
   and Anthropic's release key and Ubuntu's cloud image key in `lib/claude_vm/vendors/` - the verifier that checks the last two's signatures on this computer

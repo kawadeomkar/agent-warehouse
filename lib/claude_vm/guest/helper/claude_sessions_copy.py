@@ -1,6 +1,4 @@
 #!/usr/bin/python
-# Copyright (c) agent-warehouse contributors
-# MIT License
 """Write the copies of another machine's Claude Code sessions that the VM resumes, from the files rsync brought."""
 
 from __future__ import annotations
@@ -179,9 +177,11 @@ import re
 import shutil
 import tempfile
 import time
+from collections.abc import Callable, Collection, Iterable, Iterator
 from stat import S_ISREG
+from typing import Any
 
-from ansible.module_utils.agent_warehouse import (
+from ansible.module_utils.agent_warehouse import (  # pyrefly: ignore[missing-import]
     MANIFEST_FORMAT,
     SESSION_ID,
     file_digest,
@@ -192,28 +192,23 @@ from ansible.module_utils.agent_warehouse import (
 )
 from ansible.module_utils.basic import AnsibleModule
 
-# How Claude Code's system prompt names the auto-memory folder (2.1.308): read from each entry, never computed,
-# since the folder is Claude Code's own name for the directory the session was started in.
+# §7.6
 MEMORY_AT = re.compile(r"persistent file-based memory at `([^`\n]+)`")
-# A copy keeps the other machine's file time while it is this recent; Claude Code sweeps a transcript
-# 30 days after its file time.
 FRESH = 14 * 86400
-# The edits' version, part of what a copy is recorded as made from: raised whenever edit_transcript, or anything it
-# calls, writes a copy otherwise, so that a copy an earlier version wrote is edited again rather than skipped as
-# unchanged. tests/unit/test_aw_handoff.py holds it to the edits' source.
+# test: tests/unit/test_aw_handoff.py::test_the_edits_version_is_raised_with_the_edits
 EDITS = 2
 
 
-def _escaped(text):
+def _escaped(text: str) -> bytes:
     """``text`` as it stands inside a JSON string in Claude Code's transcripts, which JSON.stringify writes."""
     return json.dumps(text, ensure_ascii=False)[1:-1].encode("utf-8")
 
 
-def _line(entry):
+def _line(entry: dict[str, Any]) -> bytes:
     return json.dumps(entry, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
 
 
-def _strings(value):
+def _strings(value: Any) -> Iterator[str]:
     if isinstance(value, str):
         yield value
     elif isinstance(value, dict):
@@ -224,12 +219,12 @@ def _strings(value):
             yield from _strings(item)
 
 
-def complete_lines(data):
+def complete_lines(data: bytes) -> bytes:
     """``data`` up to its last newline: a line still being written is left for the next copy."""
     return data[: data.rfind(b"\n") + 1]
 
 
-def _left_behind(here, folders, found):
+def _left_behind(here: str, folders: Iterable[str], found: Iterable[str]) -> re.Pattern[bytes]:
     """What a recorded prompt still naming the session's own memory folder here looks like, after the edit.
 
     The session's own: the folder of each memory path the prompt names, and ``folders``. Without any,
@@ -245,18 +240,25 @@ def _left_behind(here, folders, found):
     return re.compile(re.escape(_escaped(projects)) + rb"(?:" + which + rb")/memory", re.IGNORECASE)
 
 
-def edit_transcript(data, session, checkout, memory, here="", results="", folder="", own=True):
+def edit_transcript(
+    data: bytes,
+    session: str,
+    checkout: str,
+    memory: str,
+    here: str = "",
+    results: str = "",
+    folder: str = "",
+    own: bool = True,
+) -> tuple[bytes, str]:
     """The copy of transcript ``data`` this machine resumes: (bytes, "") or (b"", why it is not written).
 
-    ``data`` holds complete lines only. Every line comes out byte for byte but a prompt_snapshot
-    attachment's, where only the memory folder's path changes, and a user entry naming this session's
-    tool-results folder under ``here``, which becomes ``results``; two entries may be appended after them.
-    ``folder`` is the session's folder here, whose memory folder the prompt must no longer name. ``own`` false
-    is a subagent's transcript, which gets the edits but never the two entries: they are its session's.
-    """
-    out, bound = [], False
+    ``data`` holds complete lines only. Every line comes out byte for byte but a prompt_snapshot attachment's memory
+    path, and a user entry's tool-results folder under ``here``, which becomes ``results``. ``folder`` is the session's
+    folder here; ``own`` false is a subagent's transcript, never given the two entries appended for its session."""
+    out: list[bytes] = []
+    bound = False
     memory_escaped = _escaped(memory)
-    # Any folder of the other machine's: a session continued after /cd there names the old one.
+    # §7.6
     results_at = (
         re.compile(
             re.escape(_escaped(here.rstrip("/") + "/projects/"))
@@ -276,7 +278,7 @@ def edit_transcript(data, session, checkout, memory, here="", results="", folder
             and results_at.search(line)
             and transcript_entry(line).get("type") == "user"
         ):
-            line = results_at.sub(lambda _: results_escaped, line)
+            line = results_at.sub(lambda _: results_escaped, line)  # pyrefly: ignore[implicit-any-lambda]
         if b'"prompt_snapshot"' in line:
             entry = transcript_entry(line)
             attachment = entry.get("attachment")
@@ -302,16 +304,16 @@ def edit_transcript(data, session, checkout, memory, here="", results="", folder
     return b"".join(out), ""
 
 
-def _digest(data):
+def _digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def made_from(session, folder, checkout, memory, here, results):
+def made_from(session: str, folder: str, checkout: str, memory: str, here: str, results: str) -> str:
     """A digest of what edit_transcript makes a copy from besides the transcript's bytes, and of the edits' version."""
     return _digest(json.dumps([EDITS, session, folder, checkout, memory, here, results]).encode("utf-8"))
 
 
-def fingerprint(source, target, inputs):
+def fingerprint(source: str, target: str, inputs: str) -> dict[str, Any] | None:
     """What says a copy is still the one recorded: ``source``'s size and time, ``target``'s size, time and inode, and
     ``inputs``, made_from's; None where either file cannot be read, or the copy is not a plain file.
 
@@ -330,7 +332,7 @@ def fingerprint(source, target, inputs):
     }
 
 
-def read_made_from(path):
+def read_made_from(path: str) -> dict[str, Any]:
     """What ``path``, a manifest, records each copy as made from, fingerprint's, by its key; {} for none."""
     try:
         with open(path, encoding="utf-8") as handle:
@@ -341,7 +343,7 @@ def read_made_from(path):
     return {str(key): value for key, value in made.items() if isinstance(value, dict)} if isinstance(made, dict) else {}
 
 
-def _directory(path, created):
+def _directory(path: str, created: list[str]) -> None:
     """Make ``path`` and any parent missing, 0700 each; one that exists keeps its mode."""
     if os.path.isdir(path):
         return
@@ -351,7 +353,7 @@ def _directory(path, created):
     created.append(path)
 
 
-def _write(path, data, mtime):
+def _write(path: str, data: bytes, mtime: float) -> None:
     """Write ``data`` to ``path`` through a file beside it, 0600, with ``mtime``."""
     handle, temporary = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".agent-warehouse-")
     try:
@@ -366,7 +368,7 @@ def _write(path, data, mtime):
         raise
 
 
-def copy_time(source, current, now):
+def copy_time(source: float, current: float | None, now: float) -> float:
     """The file time a copy is given: ``source``'s while recent, else ``current``'s while that is, else ``now``."""
     if now - source < FRESH:
         return source
@@ -375,14 +377,18 @@ def copy_time(source, current, now):
     return now
 
 
-def _save_manifest(manifest, copies, made, created, subagents=None):
+def _save_manifest(
+    manifest: str,
+    copies: dict[str, str],
+    made: dict[str, Any],
+    created: list[str],
+    subagents: dict[str, str] | None = None,
+) -> None:
     """Write ``copies``, each key's digest, ``made``, what each was made from, and ``subagents``, the digest of each
     subagent file written with its session. A key of its own beside the digests keeps the format: a reader of the
     digests alone, an earlier version's, passes over it, and an earlier version that writes the manifest again leaves
-    it out, so that each copy is then read once more.
-
-    ``made`` holds a session's copy by its key, and each file of its ``tool-results/`` and ``subagents/`` by its own,
-    ``<folder>/<id>/<part>/<file>``: kept while that session's copy is recorded."""
+    it out, so that each copy is then read once more. ``made`` holds a session's copy by its key, and each file of its
+    ``tool-results/`` and ``subagents/`` by its own, ``<folder>/<id>/<part>/<file>``, while that copy is recorded."""
     _directory(os.path.dirname(manifest), created)
     made = {key: value for key, value in made.items() if key in copies or _session_key(key) in copies}
     record = {"format": MANIFEST_FORMAT, "sessions": copies, "made_from": made, "subagents": subagents or {}}
@@ -390,12 +396,12 @@ def _save_manifest(manifest, copies, made, created, subagents=None):
     _write(manifest, text.encode("utf-8"), time.time())
 
 
-def _session_key(key):
+def _session_key(key: str) -> str:
     """The manifest key of the session a file of its ``tool-results/`` or ``subagents/`` belongs to."""
     return "/".join(key.split("/")[:2]) + ".jsonl"
 
 
-def _made(made, key, source, target, inputs):
+def _made(made: dict[str, Any], key: str, source: str, target: str, inputs: str) -> None:
     """Record in ``made`` what ``target`` at ``key`` was made from as it now is, fingerprint's, or none where it cannot
     be had."""
     found = fingerprint(source, target, inputs)
@@ -405,12 +411,12 @@ def _made(made, key, source, target, inputs):
         made[key] = found
 
 
-def _real_dir(path):
+def _real_dir(path: str) -> bool:
     """Whether ``path`` is a folder and no link to one."""
     return os.path.isdir(path) and not os.path.islink(path)
 
 
-def _blocked(dest, target):
+def _blocked(dest: str, target: str) -> bool:
     """Whether something of the VM's other than a folder stands where a folder on the way from ``dest`` to the file
     ``target`` goes: then nothing is written there."""
     path = os.path.dirname(target)
@@ -421,9 +427,9 @@ def _blocked(dest, target):
     return False
 
 
-def _plain_files(source):
+def _plain_files(source: str) -> list[tuple[str, str]]:
     """(path relative to ``source``, path) of each plain file under it, sorted, no link followed."""
-    found = []
+    found: list[tuple[str, str]] = []
     for top, dirs, files in os.walk(source):
         dirs[:] = sorted(name for name in dirs if not os.path.islink(os.path.join(top, name)))
         for name in sorted(files):
@@ -433,18 +439,27 @@ def _plain_files(source):
     return found
 
 
-def _copy_subagents(source, target, prefix, edit, when, recorded, copies, check, created, made, inputs, dest):
+def _copy_subagents(
+    source: str,
+    target: str,
+    prefix: str,
+    edit: Callable[[bytes], tuple[bytes, str]],
+    when: float,
+    recorded: dict[str, str],
+    copies: dict[str, str],
+    check: bool,
+    created: list[str],
+    made: dict[str, Any],
+    inputs: str,
+    dest: str,
+) -> tuple[dict[str, int], bool]:
     """Each file of a session's ``subagents/`` from ``source`` in the mirror to ``target``, by the copy's rule.
 
-    A transcript (``.jsonl``) is cut to its complete lines and given ``edit``; any other file goes as it is. Each
-    is written where there is none or where it is still what ``recorded`` (the manifest's subagents record, keyed
-    ``<prefix>/<file>``) says the last run wrote, at the time ``when``; one that differs, a subagent continued on
-    the VM, is left, as is every file where the VM put anything but a folder on the way (_blocked under ``dest``),
-    and one whose write fails. ``copies`` is updated with what is written or found as it would be, and ``made`` with
-    what each such file was made from (fingerprint's, with the edits' ``inputs`` for a transcript): a file whose record
-    still holds is that again, unread and unedited. Returns (counts, changed).
-    """
-    counts, changed = {"written": 0, "left": 0, "refused": 0}, False
+    A transcript (``.jsonl``) is cut to its complete lines and given ``edit``. Each is written where there is none or
+    where it is still what ``recorded`` (keyed ``<prefix>/<file>``) says the last run wrote, at the time ``when``;
+    ``copies`` and ``made`` gain what is written or found as it would be. Returns (counts, changed)."""
+    counts = {"written": 0, "left": 0, "refused": 0}
+    changed = False
     for rel, path in _plain_files(source):
         key, there = f"{prefix}/{rel}", os.path.join(target, rel)
         from_ = inputs if rel.endswith(".jsonl") else ""
@@ -452,7 +467,6 @@ def _copy_subagents(source, target, prefix, edit, when, recorded, copies, check,
             counts["left"] += 1
             continue
         if recorded.get(key) and made.get(key) is not None and fingerprint(path, there, from_) == made[key]:
-            # As written there, and what would be written: unchanged at both ends since a run found it so.
             copies[key] = recorded[key]
             if int(os.stat(there).st_mtime) != int(when):
                 changed = True
@@ -472,7 +486,6 @@ def _copy_subagents(source, target, prefix, edit, when, recorded, copies, check,
                 continue
         digest = _digest(data)
         current = file_digest(there) if os.path.isfile(there) and not os.path.islink(there) else None
-        # A link or folder in its place is the VM's: left, as a copy that differs is.
         action = "diverged" if os.path.lexists(there) and current is None else None
         action = action or classify(current, recorded.get(key), digest)
         if action in ("continued", "diverged"):
@@ -489,8 +502,7 @@ def _copy_subagents(source, target, prefix, edit, when, recorded, copies, check,
                     continue
             counts["written"] += 1
             changed = True
-            # Recorded once written, never before: a record of a file that is not there would leave the old one,
-            # which differs from it, read as continued on the VM for good.
+            # §7.6
             copies[key] = digest
             if not check:
                 _made(made, key, path, there, from_)
@@ -505,7 +517,7 @@ def _copy_subagents(source, target, prefix, edit, when, recorded, copies, check,
     return counts, changed
 
 
-def _remove_copy(dest, folder, session, subagents=None):
+def _remove_copy(dest: str, folder: str, session: str, subagents: dict[str, str] | None = None) -> None:
     """Remove this module's copy of ``session`` in ``folder``: its transcript, its tool results, the subagent files
     ``subagents`` (the manifest's record, updated) says it wrote that are still as written, what is left empty."""
     base = os.path.join(dest, "projects", folder)
@@ -514,11 +526,12 @@ def _remove_copy(dest, folder, session, subagents=None):
     if os.path.isdir(tools) and not os.path.islink(tools):
         shutil.rmtree(tools)
     agents, prefix = os.path.join(base, session, "subagents"), f"{folder}/{session}/subagents/"
-    for key in [key for key in (subagents or {}) if key.startswith(prefix)]:
+    records: dict[str, str] = {} if subagents is None else subagents
+    for key in [key for key in records if key.startswith(prefix)]:
         path = os.path.join(agents, key[len(prefix) :])
-        if os.path.isfile(path) and not os.path.islink(path) and file_digest(path) == subagents[key]:
+        if os.path.isfile(path) and not os.path.islink(path) and file_digest(path) == records[key]:
             os.unlink(path)
-        subagents.pop(key)
+        records.pop(key)
     if os.path.isdir(agents) and not os.path.islink(agents):
         for top, _, _ in os.walk(agents, topdown=False):
             try:
@@ -532,14 +545,12 @@ def _remove_copy(dest, folder, session, subagents=None):
             break
 
 
-def classify(current, recorded, digest, moved=False):
+def classify(current: str | None, recorded: str | None, digest: str, moved: bool = False) -> str:
     """What to do with a copy here: ``current`` its digest (None: there is none), ``recorded`` the manifest's.
 
-    "write" where there is none or it is still what was last written, "unchanged" where it is what
-    would be written, and otherwise "continued" - changed here, not on the other machine since - or
-    "diverged". ``moved``: there is none because the session moved to another folder here, which
-    counts as changed here.
-    """
+    "write" where there is none or it is still what was last written, "unchanged" where it is what would be written,
+    and otherwise "continued" - changed here, not on the other machine since - or "diverged". ``moved``: there is none
+    because the session moved to another folder here, which counts as changed here."""
     if moved:
         return "continued" if recorded == digest else "diverged"
     if current is None or (current == recorded and current != digest):
@@ -549,9 +560,10 @@ def classify(current, recorded, digest, moved=False):
     return "continued" if recorded == digest else "diverged"
 
 
-def _folders_holding(dest, sessions):
+def _folders_holding(dest: str, sessions: list[dict[str, Any]]) -> dict[str, list[str]]:
     """{id: [folder, ...]}: the folders of ``dest``/projects that hold a transcript of each session ID asked about."""
-    wanted, found = {session["id"] for session in sessions}, {}
+    wanted = {session["id"] for session in sessions}
+    found: dict[str, list[str]] = {}
     for folder in folders(os.path.join(dest, "projects")):
         try:
             names = {entry.name for entry in os.scandir(folder.path)}
@@ -563,23 +575,28 @@ def _folders_holding(dest, sessions):
     return found
 
 
-def _same_file(here, there):
+def _same_file(here: str, there: str) -> bool:
     """Whether ``there`` is a plain file holding the bytes of the plain file ``here``."""
     if os.path.islink(there) or not os.path.isfile(there):
         return False
     return os.path.getsize(there) == os.path.getsize(here) and file_digest(there) == file_digest(here)
 
 
-def _tool_results(source, target, when, check, created, made, prefix, dest):
+def _tool_results(
+    source: str,
+    target: str,
+    when: float,
+    check: bool,
+    created: list[str],
+    made: dict[str, Any],
+    prefix: str,
+    dest: str,
+) -> int:
     """Copy what ``source`` holds and ``target`` lacks or holds otherwise, each file at the time ``when``.
 
-    ``when`` is the session's transcript's time there: Claude Code sweeps tool results by their own age, so a
-    file keeping the other machine's time would be deleted before its transcript. Files are compared by size and
-    digest, since their time here is never the other machine's - unless ``made`` (keyed ``<prefix>/<file>``) holds
-    what it was made from as both still are (fingerprint's), from a run that found them the same. Nothing is written
-    where the VM put anything but a folder on the way (_blocked under ``dest``), and a file whose write fails is left.
-    Returns how many files were written or retimed.
-    """
+    ``when`` is the transcript's time there, since Claude Code sweeps tool results by their own age. Files are compared
+    by size and digest, or by ``made`` (fingerprint's, keyed ``<prefix>/<file>``); nothing is written where the VM put
+    anything but a folder on the way (_blocked under ``dest``). Returns how many files were written or retimed."""
     changed = 0
     for rel, here in _plain_files(source):
         key, there = f"{prefix}/{rel}", os.path.join(target, rel)
@@ -607,7 +624,7 @@ def _tool_results(source, target, when, check, created, made, prefix, dest):
     return changed
 
 
-def _prune(mirror, keep, check):
+def _prune(mirror: str, keep: Collection[tuple[str, ...]], check: bool) -> bool:
     """Remove from ``mirror`` every session that is not in ``keep``; return whether anything was."""
     removed = False
     for folder in folders(mirror):
@@ -628,17 +645,17 @@ def _prune(mirror, keep, check):
 
 
 def copy_sessions(
-    mirror,
-    dest,
-    manifest,
-    sessions,
-    here="",
-    prune=True,
-    check=False,
-    now=None,
-    subagents=False,
-    keep=(),
-):
+    mirror: str,
+    dest: str,
+    manifest: str,
+    sessions: list[dict[str, Any]],
+    here: str = "",
+    prune: bool = True,
+    check: bool = False,
+    now: float | None = None,
+    subagents: bool = False,
+    keep: Iterable[str] = (),
+) -> tuple[dict[str, Any], bool]:
     """Write every session's copy, and with ``subagents`` its subagents'; return the result and whether anything
     changed. ``keep`` names, as ``<folder>/<id>``, the sessions not copied this time whose files stay in the mirror."""
     now = time.time() if now is None else now
@@ -647,7 +664,7 @@ def copy_sessions(
     copies, saved = dict(recorded), dict(recorded)
     made, saved_made = dict(recorded_made), dict(recorded_made)
     agents, agents_saved = dict(recorded_agents), dict(recorded_agents)
-    result = {
+    result: dict[str, Any] = {
         "written": [],
         "held": {},
         "unchanged": [],
@@ -657,10 +674,9 @@ def copy_sessions(
         "subagents": {"written": 0, "left": 0, "refused": 0},
         "refused": False,
     }
-    created, changed = [], False
-    # just code's own folders on the VM, which only the VM could have made a link, or the manifest's anything but a
-    # folder: then nothing is read or written, and nothing is pruned through a link to somewhere else. A file where the
-    # mirror goes holds no session, each of which reads as rsync not having brought it.
+    created: list[str] = []
+    changed = False
+    # §7.6
     folder = os.path.dirname(manifest)
     if os.path.islink(mirror) or (os.path.lexists(folder) and not _real_dir(folder)):
         result["refused"] = True
@@ -673,11 +689,11 @@ def copy_sessions(
             source, target = os.path.join(mirror, key), os.path.join(dest, "projects", key)
             results = os.path.join(dest, "projects", folder, sid, "tool-results")
             inputs = made_from(sid, folder, session["checkout"], session["memory"], here, results)
-            others, mac_move = [], False
+            others: list[str] = []
+            mac_move = False
+            edited, old = b"", ""
             known = recorded.get(key) is not None and recorded_made.get(key) is not None
             if known and fingerprint(source, target, inputs) == recorded_made[key]:
-                # Neither the transcript nor the copy changed since the copy was written or found as it would be, nor
-                # anything else it is made from: it still is, and neither is read.
                 action, digest, mtime = "unchanged", recorded[key], os.stat(source).st_mtime
             else:
                 try:
@@ -701,8 +717,7 @@ def copy_sessions(
                     result["diverged"].append(sid)
                     continue
                 others = [other for other in holding.get(sid, []) if other != folder] if current is None else []
-                # The one other folder holding it, with the very copy this module wrote there: the session moved on
-                # the other machine (/cd there), not here.
+                # §7.6
                 old = manifest_key(others[0], sid) if len(others) == 1 else ""
                 old_path = os.path.join(dest, "projects", old)
                 mac_move = (
@@ -728,8 +743,7 @@ def copy_sessions(
                     _write(target, edited, kept)
                 result["written"].append(sid)
                 changed = True
-                # Recorded once written, never before: a record of a copy that is not there would make the
-                # one that is read as continued here.
+                # §7.6
                 copies[key] = digest
                 if mac_move:
                     copies.pop(old, None)
@@ -745,8 +759,6 @@ def copy_sessions(
                     changed = True
                     if not check:
                         os.utime(target, (kept, kept))
-            # Taken after the copy's last write and time, from the files as they now are: the copy is the digest
-            # recorded, and the transcript, edited, is that too.
             if not check:
                 now_made = fingerprint(source, target, inputs)
                 if now_made is None:
@@ -780,8 +792,7 @@ def copy_sessions(
                 changed = moved or changed
                 for name, count in counts.items():
                     result["subagents"][name] += count
-            # After each copy, so that a run stopped part way still records what it wrote: a copy written
-            # and not recorded would read as continued here once the session changed on the other machine.
+            # §7.6
             if (copies, made, agents) != (saved, saved_made, agents_saved) and not check:
                 _save_manifest(manifest, copies, made, created, agents)
                 saved, saved_made, agents_saved = dict(copies), dict(made), dict(agents)
@@ -797,7 +808,7 @@ def copy_sessions(
     return result, changed or bool(created)
 
 
-def main():
+def main() -> None:
     module = AnsibleModule(
         argument_spec={
             "mirror": {"type": "path", "required": True},

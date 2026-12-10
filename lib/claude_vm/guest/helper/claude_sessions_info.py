@@ -1,6 +1,4 @@
 #!/usr/bin/python
-# Copyright (c) agent-warehouse contributors
-# MIT License
 """Read the Claude Code sessions in a Claude Code configuration directory, never their content."""
 
 from __future__ import annotations
@@ -166,10 +164,12 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Iterable, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from stat import S_ISREG
+from typing import Any
 
-from ansible.module_utils.agent_warehouse import (
+from ansible.module_utils.agent_warehouse import (  # pyrefly: ignore[missing-import]
     SESSION_ID,
     file_digest,
     folders,
@@ -183,23 +183,20 @@ from ansible.module_utils.agent_warehouse import (
 from ansible.module_utils.basic import AnsibleModule
 
 VERSION = re.compile(r"\d+(?:\.\d+)+")
-# A transcript is read in parts of this many bytes, each by one process where there is more than one to read: parsing
-# every line is most of what this module costs, 5 s for a month of one person's sessions on one core.
+# §7.6
 PART = 16 << 20
-# The most processes that read at once.
 READERS = 8
 
 
-def summary_of_part(job):
+def summary_of_part(job: tuple[str, int, int]) -> tuple[str, str, str, bool] | None:
     """What the complete lines that start in one part of a transcript say: (cwd, version, branch, conversation).
 
-    ``job`` is (path, start, end): the lines that start at ``start`` or after, and before ``end``. A line begun before
-    ``start`` is the part before's, and one begun before ``end`` is this one's to its newline. None when the file cannot
-    be read.
-    """
+    ``job`` is (path, start, end): the lines that start at ``start`` or after, and before ``end``, a line begun before
+    ``start`` being the part before's. None when the file cannot be read."""
     path, start, end = job
     cwd = version = branch = ""
-    best, conversation = None, False
+    best: tuple[int, ...] | None = None
+    conversation = False
     try:
         with open(path, "rb") as handle:
             if start:
@@ -214,7 +211,6 @@ def summary_of_part(job):
                 found_cwd, found_version, found_branch = entry.get("cwd"), entry.get("version"), entry.get("gitBranch")
                 if not cwd and isinstance(found_cwd, str):
                     cwd = found_cwd
-                # The newest by its numbers, the first of equal ones; the newest found so far is not compared again.
                 if isinstance(found_version, str) and found_version != version and VERSION.fullmatch(found_version):
                     key = version_key(found_version)
                     if best is None or key > best:
@@ -228,10 +224,10 @@ def summary_of_part(job):
     return cwd, version, branch, conversation
 
 
-def summary_of_parts(parts):
+def summary_of_parts(parts: Iterable[tuple[str, str, str, bool]]) -> dict[str, Any]:
     """What a transcript says about itself from what each of its parts says, in the transcript's order."""
-    found = {"cwd": "", "version": "", "branch": "", "conversation": False}
-    best = None
+    found: dict[str, Any] = {"cwd": "", "version": "", "branch": "", "conversation": False}
+    best: tuple[int, ...] | None = None
     for cwd, version, branch, conversation in parts:
         if not found["cwd"] and cwd:
             found["cwd"] = cwd
@@ -243,29 +239,33 @@ def summary_of_parts(parts):
     return found
 
 
-def read_together(jobs, readers, said):
+def read_together(
+    jobs: list[tuple[str, int, int]], readers: int, said: list[str]
+) -> list[tuple[str, str, str, bool] | None] | None:
     """summary_of_part of each of ``jobs``, in order, by ``readers`` processes; None when they could not be had, and
     why appended to ``said``.
 
     Forked from this one, never started afresh: Ansible runs this module from a zip it built, which a new interpreter
-    could not import it from, and Python 3.14 starts them by a forkserver on Linux unless told.
-    """
+    could not import it from, and Python 3.14 starts them by a forkserver on Linux unless told."""
     try:
         with ProcessPoolExecutor(readers, mp_context=multiprocessing.get_context("fork")) as pool:
             return list(pool.map(summary_of_part, jobs))
-    except Exception as error:  # a pool that fails leaves the reading to this process
+    except Exception as error:
         said.append(type(error).__name__)
         return None
 
 
-def summaries(paths, readers=None, said=None):
+def summaries(
+    paths: Sequence[str], readers: int | None = None, said: list[str] | None = None
+) -> list[dict[str, Any] | None]:
     """summarize of each of ``paths``, in order: None for one that cannot be read.
 
     Each transcript is cut into parts of PART bytes, the last read to the end of the file as it is then. With more
     than one part in all, and more than one CPU, the parts are read by several processes at once; ``readers`` says how
-    many, whatever the bytes. Where they cannot be had, this process reads every part, and ``said`` gains why.
-    """
-    jobs, owners, total = [], [], 0
+    many, whatever the bytes. Where they cannot be had, this process reads every part, and ``said`` gains why."""
+    jobs: list[tuple[str, int, int]] = []
+    owners: list[int] = []
+    total = 0
     for index, path in enumerate(paths):
         try:
             size = os.path.getsize(path)
@@ -280,13 +280,13 @@ def summaries(paths, readers=None, said=None):
     found = read_together(jobs, readers, [] if said is None else said) if readers > 1 and len(jobs) > 1 else None
     if found is None:
         found = [summary_of_part(job) for job in jobs]
-    parts = [[] for _ in paths]
+    parts: list[list[Any]] = [[] for _ in paths]
     for index, part in zip(owners, found, strict=True):
         parts[index].append(part)
     return [None if any(part is None for part in each) else summary_of_parts(each) for each in parts]
 
 
-def summarize(path):
+def summarize(path: str) -> dict[str, Any]:
     """What the transcript at ``path`` says about itself: cwd, version, branch, conversation.
 
     Every complete line is parsed, and only those four values are kept.
@@ -297,13 +297,13 @@ def summarize(path):
     return found
 
 
-def open_sessions(path, proc="/proc"):
+def open_sessions(path: str, proc: str = "/proc") -> dict[str, int]:
     """Session ID to the pid of a running claude that has it open, from Claude Code's sessions/ registry.
 
     Each file is named for its claude's pid, so a claude that starts under a pid a stale entry names
     replaces that entry: only a pid another program took since can be stale, and that one is checked.
     """
-    found = {}
+    found: dict[str, int] = {}
     try:
         names = os.listdir(os.path.join(path, "sessions"))
     except OSError:
@@ -324,9 +324,9 @@ def open_sessions(path, proc="/proc"):
     return found
 
 
-def memory_folders(path):
+def memory_folders(path: str) -> list[str]:
     """The folders under ``path``/projects whose memory/ holds at least one file, at any depth."""
-    found = []
+    found: list[str] = []
     for folder in folders(os.path.join(path, "projects")):
         memory = os.path.join(folder.path, "memory")
         if os.path.isdir(memory) and not os.path.islink(memory) and any(files for _, _, files in os.walk(memory)):
@@ -334,15 +334,25 @@ def memory_folders(path):
     return found
 
 
-def list_sessions(path, days, ids, now=None, every=False, manifest=None, opened=None, said=None):
+def list_sessions(
+    path: str,
+    days: int,
+    ids: Iterable[str],
+    now: float | None = None,
+    every: bool = False,
+    manifest: dict[str, str] | None = None,
+    opened: dict[str, int] | None = None,
+    said: list[str] | None = None,
+) -> list[dict[str, Any]]:
     """Every transcript under ``path``/projects written in the last ``days`` days, named in ``ids``, or with ``every``.
 
     With ``manifest`` - just code's record of its copies here, read_manifest's - each session also says
     whether it was copied here and whether its copy is still as written. ``opened`` is open_sessions'. ``said`` gains
-    why the transcripts were read by this process alone, where they were to be read together.
-    """
+    why the transcripts were read by this process alone, where they were to be read together."""
     now = time.time() if now is None else now
-    projects, wanted, listed, sessions = os.path.join(path, "projects"), set(ids), [], []
+    projects, wanted = os.path.join(path, "projects"), set(ids)
+    listed: list[tuple[os.DirEntry[str], str, str, os.stat_result]] = []
+    sessions: list[dict[str, Any]] = []
     opened = open_sessions(path) if opened is None else opened
     copied_ids = {os.path.basename(key)[: -len(".jsonl")] for key in manifest or {}}
     for folder in folders(projects):
@@ -355,14 +365,12 @@ def list_sessions(path, days, ids, now=None, every=False, manifest=None, opened=
             try:
                 if not SESSION_ID.fullmatch(session) or not item.is_file(follow_symlinks=False):
                     continue
-                # A transcript Claude Code's sweep, or the user, removes as this lists them is not listed.
                 stat = item.stat(follow_symlinks=False)
             except OSError:
                 continue
             if not every and session not in wanted and not (days > 0 and now - stat.st_mtime <= days * 86400):
                 continue
             listed.append((folder, session, item.path, stat))
-    # Every transcript at once, so that their parts can be read together.
     found = summaries([item[2] for item in listed], said=said)
     for (folder, session, transcript, stat), summary in zip(listed, found, strict=True):
         if summary is None:
@@ -392,11 +400,11 @@ def list_sessions(path, days, ids, now=None, every=False, manifest=None, opened=
     return sessions
 
 
-def mirrored(path):
+def mirrored(path: str) -> dict[str, dict[str, int]]:
     """{"<folder>/<id>.jsonl": its bytes} of each session the mirror at ``path`` holds, rsync's copy of the other
     machine's: the transcript's, the transcript's and its tool results', and its subagents'. {} without one. A file
     counts the bytes it holds on disk at most, so one made sparse to look large counts for little."""
-    found = {}
+    found: dict[str, dict[str, int]] = {}
     for folder in folders(path):
         try:
             entries = list(os.scandir(folder.path))
@@ -419,18 +427,18 @@ def mirrored(path):
     return found
 
 
-def _real_dir(path):
+def _real_dir(path: str) -> bool:
     """Whether ``path`` is a folder and no link to one."""
     return os.path.isdir(path) and not os.path.islink(path)
 
 
-def _held(stat):
+def _held(stat: os.stat_result) -> int:
     """The bytes a file holds: its size, but no more than the blocks it has on disk."""
     blocks = getattr(stat, "st_blocks", None)
     return stat.st_size if blocks is None else min(stat.st_size, blocks * 512)
 
 
-def tree_size(path, held=False):
+def tree_size(path: str, held: bool = False) -> int:
     """The bytes of the plain files under ``path``, no link followed; 0 where there is no such folder, and a file that
     goes as it is read counted as nothing. With ``held``, each file's bytes on disk at most (_held)."""
     total = 0
@@ -447,12 +455,12 @@ def tree_size(path, held=False):
     return total
 
 
-def repo_paths(path):
+def repo_paths(path: str) -> dict[str, list[str]]:
     """githubRepoPaths from the .claude.json Claude Code keeps in ``path``, or beside it in the home directory."""
     return github_repo_paths(path)
 
 
-def claude_version(candidates):
+def claude_version(candidates: Iterable[str]) -> str:
     """The version the first Claude Code there is reports, or ""."""
     found = next((path for path in candidates if os.path.isfile(path) and os.access(path, os.X_OK)), None)
     if not found:
@@ -467,7 +475,7 @@ def claude_version(candidates):
     return version.group(0) if answer.returncode == 0 and version else ""
 
 
-def main():
+def main() -> None:
     module = AnsibleModule(
         argument_spec={
             "path": {"type": "path", "required": True},
@@ -484,7 +492,8 @@ def main():
     )
     params = module.params
     manifest = read_manifest(params["manifest"]) if params["manifest"] else None
-    opened, said = open_sessions(params["path"]), []
+    opened = open_sessions(params["path"])
+    said: list[str] = []
     sessions = list_sessions(
         params["path"], params["days"], params["ids"], every=params["all"], manifest=manifest, opened=opened, said=said
     )

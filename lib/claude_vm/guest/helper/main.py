@@ -5,7 +5,7 @@ A program for the machine, not a module the engine imports: Python 3.10 and the 
 claude_vm, which is not there. Before it calls main, the script defines each source it packs in memory under the name
 it is imported by, so a verb's module is taken from sys.modules, never from the machine's own path.
 
-- probe: today's status probe (playbooks/module_utils/status_probe.py), unchanged, given what it is asked for: one JSON
+- probe: the status probe (status_probe.py), unchanged, given what it is asked for: one JSON
   document a line on standard output, every program it runs one of its fixed list of reads.
 - clones: the checkouts of the projects folder cloned where missing and pulled where asked, GitHub's host keys in
   known_hosts (clones.py), run as the machine's account: one JSON document.
@@ -13,7 +13,7 @@ it is imported by, so a verb's module is taken from sys.modules, never from the 
   folders (export.py), run as the machine's account: one JSON document.
 - present: layer 1's states, read as root for guest/desired.py's table (present.py): one JSON document.
 - claude_sessions_info, claude_sessions_copy, git_checkouts_info, claude_config_info, claude_config_carry,
-  git_sync_info, git_sync_apply: today's module of playbooks/library by that name, its own main given what it is
+  git_sync_info, git_sync_apply: the helper's module by that name, its own main given what it is
   asked as its parameters (basic.py): one JSON document, as Ansible would have returned.
 
 The script packs the sources of the verb it carries alone (guest/bundle.py's sources), so a verb's module is defined

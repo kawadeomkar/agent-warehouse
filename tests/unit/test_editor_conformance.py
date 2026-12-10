@@ -352,8 +352,8 @@ VSCODE_ELSEWHERE = {
     "lib/claude_vm/engine/code.py": 6,
     "playbooks/files/claude-terminal.sh": 2,
     "playbooks/files/session-notes.sh": 3,
-    "playbooks/module_utils/status_probe.py": 1,
-    "playbooks/templates/vm_session.md.j2": 6,
+    "lib/claude_vm/guest/helper/status_probe.py": 1,
+    "lib/claude_vm/guest/helper/vm_session.md.j2": 6,
 }
 
 

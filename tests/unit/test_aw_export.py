@@ -63,7 +63,7 @@ from claude_vm.runs import job as jobs
 from claude_vm.ssh import runner
 
 VERB = REPO / "lib" / "claude_vm" / "guest" / "helper" / "export.py"
-info = load_module("playbooks/library/claude_sessions_info.py", "claude_sessions_info_for_export")
+info = load_module("lib/claude_vm/guest/helper/claude_sessions_info.py", "claude_sessions_info_for_export")
 
 STARTED = "0a608ad8-1b2c-4d3e-8f90-123456789abc"
 COPIED = "bc0e637b-2c3d-4e4f-9a01-23456789abcd"

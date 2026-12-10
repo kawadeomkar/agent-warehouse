@@ -1,4 +1,4 @@
-"""What a VM's reads mean: the probe's answers (playbooks/module_utils/status_probe.py) made the parts aw status's
+"""What a VM's reads mean: the probe's answers (guest/helper/status_probe.py) made the parts aw status's
 model keeps, with the words the roles themselves say (claude_vm.status.lines).
 
 The state is worked out here as the 2.x roles' vars/main.yml worked it out from their own reads, for ansible-core's

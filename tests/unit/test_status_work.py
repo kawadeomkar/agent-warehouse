@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 from harness import GIT_ENV, REPO, load_module
 
-M = load_module("playbooks/library/git_checkouts_info.py", "git_checkouts_info_under_test", register=False)
+M = load_module("lib/claude_vm/guest/helper/git_checkouts_info.py", "git_checkouts_info_under_test", register=False)
 
 
 class Shim:
@@ -118,7 +118,7 @@ def test_reading_the_work_changes_nothing(projects) -> None:
 
 
 def test_every_git_the_work_runs_is_a_read() -> None:
-    source = (REPO / "playbooks" / "module_utils" / "git_checkouts.py").read_text()
+    source = (REPO / "lib" / "claude_vm" / "guest" / "helper" / "git_checkouts.py").read_text()
     start = source.index("def worktrees(")
     body = source[start : source.index("def _inside(")]
     commands = sorted(set(re.findall(r'_git\(\s*module,\s*[^,]+,\s*"([a-z-]+)"', body)))

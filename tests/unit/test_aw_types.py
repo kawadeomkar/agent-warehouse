@@ -56,11 +56,7 @@ KEYS = {
     "project-includes",
     "project-excludes",
 }
-EXEMPT = frozenset(
-    {
-        "lib/claude_vm/guest/helper/export.py",
-    }
-)
+EXEMPT: frozenset[str] = frozenset()
 
 
 def _config() -> dict:

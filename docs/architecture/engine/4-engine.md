@@ -1337,7 +1337,7 @@ link at any stops them all, as each write refuses a link at its own path. Last t
 run (`runs/children.py`'s `outlive`), and the plan's report, with what the handoff copied said before its end; the handoff's writes come after `code`'s own
 directory, the carry's after them, and then the session notes (card G19), where 2.x's code play wrote them (`editor_session_notes`, with the
 Claude terminal or for an editor whose window runs no task): the notes there read (a regular file alone) for their live
-section, which is carried as it is, the rest rendered from today's `playbooks/templates/vm_session.md.j2` by `jinja2`
+section, which is carried as it is, the rest rendered from `lib/claude_vm/guest/helper/vm_session.md.j2` by `jinja2`
 alone (`notes_text`, with Ansible's `bool` filter, its `vars` lookup and its undefined, which an attribute of extends),
 from the fleet's read of the VM (its VMID, node, sizes, address and identity) and the engine's own list of the writes
 on this computer (`controller_writes.py`'s rows that are built), and written as `session/<name>-session.md` (0600, its

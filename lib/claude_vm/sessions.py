@@ -1,7 +1,7 @@
 """The Claude Code sessions aw code carries from this machine to a VM, and aw destroy brings back.
 
-aw code's window reads both ends with the modules in
-playbooks/library/ and decides here, from what they read, which session goes
+aw code's window reads both ends with the helper's modules in
+lib/claude_vm/guest/helper/ and decides here, from what they read, which session goes
 to which checkout on the VM. A session belongs to the repository its first
 recorded directory is a checkout of, by that checkout's git origin: never by
 a folder's name, which a renamed clone, a subfolder or another owner's
@@ -38,7 +38,7 @@ _GITHUB = re.compile(
     r"(?P<owner>[^/]+)/(?P<repo>[^/]+?)(?:\.git)?/?\Z",
     re.IGNORECASE,
 )
-# A value Ansible hands a filter, of what a module of playbooks/library/ read: JSON's, read where it is used (§7.6).
+# A value Ansible hands a filter, of what a module of guest/helper/ read: JSON's, read where it is used (§7.6).
 type Json = Any
 type Record = Mapping[str, Json]
 # A plan or a save as session_read.yml and session_save.yml read it: a value of its own kind under each key (§7.6).

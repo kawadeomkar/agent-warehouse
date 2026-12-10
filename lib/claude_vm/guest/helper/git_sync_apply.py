@@ -1,6 +1,4 @@
 #!/usr/bin/python
-# Copyright (c) agent-warehouse contributors
-# MIT License
 """Bring a VM's checkout to what a repository sync sent it: its branches, its tags and its tree, never over its own."""
 
 from __future__ import annotations
@@ -167,10 +165,17 @@ import json
 import os
 import re
 import stat
+from collections.abc import Collection, Iterable
+from typing import Any
 
 from ansible.module_utils.basic import AnsibleModule
-from ansible.module_utils.git_checkouts import COMMIT, claude_processes, overwrites, read
-from ansible.module_utils.git_sync import (
+from ansible.module_utils.git_checkouts import (  # pyrefly: ignore[missing-import]
+    COMMIT,
+    claude_processes,
+    overwrites,
+    read,
+)
+from ansible.module_utils.git_sync import (  # pyrefly: ignore[missing-import]
     EXCLUDE_BEGIN,
     EXCLUDE_END,
     RECORD,
@@ -189,8 +194,7 @@ from ansible.module_utils.git_sync import (
     text,
 )
 
-# The git commands this writes with, each by its first words, and nothing else: never push, fetch, rebase, stash,
-# clean, gc or reset --hard. update-ref only under refs/agent-warehouse/, and config only a new branch's upstream.
+# §7.18
 WRITES = (
     ("restore",),
     ("branch", "--force"),
@@ -207,12 +211,12 @@ MANIFEST_FORMAT = 1
 
 
 class Apply:
-    def __init__(self, module, top):
+    def __init__(self, module: Any, top: str) -> None:
         self.module = module
         self.top = top
         self.changed = False
 
-    def write(self, *args, data=None):
+    def write(self, *args: str, data: str | None = None) -> tuple[bool, str]:
         """One of WRITES, in the checkout, ``data`` on its stdin: (whether it succeeded, git's last words)."""
         if not any(tuple(args[: len(verb)]) == verb for verb in WRITES):
             self.module.fail_json(msg=f"git {args[0]} is not one of the writes a sync makes.")
@@ -232,27 +236,27 @@ class Apply:
         lines = [line for line in (err or "").splitlines() if line.strip()]
         return rc == 0, (lines[-1] if lines else "")
 
-    def commit_of(self, ref):
+    def commit_of(self, ref: str) -> str:
         return text(self.module, self.top, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}") or ""
 
-    def has(self, commit):
+    def has(self, commit: str) -> bool:
         return git(self.module, self.top, "cat-file", "-e", f"{commit}^{{commit}}")[0] == 0
 
-    def ancestor(self, older, newer):
+    def ancestor(self, older: str, newer: str) -> bool:
         return git(self.module, self.top, "merge-base", "--is-ancestor", older, newer)[0] == 0
 
-    def row(self, there, record, sent):
+    def row(self, there: str, record: str, sent: str) -> str:
         if not there or there == sent or (record and there == record):
             return branch_row(there, record, sent)
         return branch_row(there, record, sent, self.ancestor(there, sent), self.ancestor(sent, there))
 
-    def upstream_holds(self, branch, there):
+    def upstream_holds(self, branch: str, there: str) -> bool:
         """Whether every commit of ``branch`` at ``there`` is on its upstream there: commits the VM fetched, never its
         own work."""
         upstream = self.commit_of(f"{branch}@{{upstream}}")
         return bool(upstream) and self.ancestor(there, upstream)
 
-    def track(self, branch, upstream):
+    def track(self, branch: str, upstream: str) -> None:
         """A branch the sync made tracks origin's ``upstream``, as the other machine's does: by its configuration, which
         needs no fetch of it first."""
         if not text(self.module, self.top, "config", "--get", "remote.origin.url"):
@@ -260,13 +264,13 @@ class Apply:
         if self.write("config", "--local", f"branch.{branch}.remote", "origin")[0]:
             self.write("config", "--local", f"branch.{branch}.merge", f"refs/heads/{upstream}")
 
-    def record(self, branch, commit, records):
+    def record(self, branch: str, commit: str, records: dict[str, str]) -> None:
         if records.get(branch) != commit:
             self.write("update-ref", f"{RECORD}{branch}", commit)
             records[branch] = commit
 
 
-def _read_manifest(path):
+def _read_manifest(path: str) -> dict[str, Any]:
     try:
         with open(path, encoding="utf-8") as handle:
             found = json.load(handle)
@@ -275,7 +279,7 @@ def _read_manifest(path):
     return found if isinstance(found, dict) and found.get("format") == MANIFEST_FORMAT else {}
 
 
-def _within(top, path):
+def _within(top: str, path: str) -> bool:
     """Whether every folder on the way from ``top`` to ``path`` (relative) is a real folder, never a link: what is
     there, a sync's write reaches through nothing."""
     folder = top
@@ -290,7 +294,7 @@ def _within(top, path):
     return True
 
 
-def _digest(path):
+def _digest(path: str) -> str | None:
     """The SHA-256 of the plain file at ``path``; "" when nothing is there; None for anything else."""
     try:
         descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
@@ -307,7 +311,7 @@ def _digest(path):
     return digest.hexdigest()
 
 
-def _copy(source, top, path):
+def _copy(source: str, top: str, path: str) -> None:
     """The plain file ``source`` written at ``path`` in ``top``: its folders made, written beside and renamed into
     place, its mode's permission bits kept but never set-id."""
     target = os.path.join(top, path)
@@ -324,10 +328,10 @@ def _copy(source, top, path):
     os.replace(temporary, target)
 
 
-def _tracked(module, top):
+def _tracked(module: Any, top: str) -> set[str]:
     """Every path git tracks in ``top``, in its index or its HEAD: listed whole, so that no list of paths is an
     argument."""
-    found = set()
+    found: set[str] = set()
     for args in (("ls-files", "-z", "--cached"), ("ls-tree", "-z", "-r", "--name-only", "HEAD")):
         rc, out = git(module, top, *args)
         if rc == 0:
@@ -335,13 +339,13 @@ def _tracked(module, top):
     return found
 
 
-def _ours(entries, path):
+def _ours(entries: dict[str, Any], path: str) -> set[str | None]:
     """The digests ``entries`` (the manifest's tree or ignored) record for ``path``: what the sync wrote there."""
-    entry = entries.get(path) or {}
+    entry: dict[str, str] = entries.get(path) or {}
     return {entry.get("now"), entry.get("was")} - {None}
 
 
-def _arrived(params, path):
+def _arrived(params: dict[str, Any], path: str) -> str | None:
     """The digest of ``path``'s copy in the mirror once it is what was sent - a plain file of the size and modification
     time the reader saw on the other machine (O(stamps)), which rsync -a keeps - or None. A copy an earlier run left is
     this run's only where nothing changed since: after an rsync that failed, never."""
@@ -358,7 +362,9 @@ def _arrived(params, path):
     return _digest(os.path.join(mirror, path)) or None
 
 
-def ignored_step(apply, params, manifest, result):
+def ignored_step(
+    apply: Apply, params: dict[str, Any], manifest: dict[str, Any], result: dict[str, Any]
+) -> dict[str, Any]:
     """The files git ignores that the sync carried, by file_verdict, each once it arrived as sent; the sync's own
     copies of files gone from the folder they came from, removed. Returns the manifest's ignored entries as they are
     now."""
@@ -372,8 +378,8 @@ def ignored_step(apply, params, manifest, result):
         for key, value in (manifest.get("ignored") or {}).items()
         if isinstance(value, dict) and plain_path(str(key))
     }
-    tracked = _tracked(module, top) if wanted or entries else set()
-    plan = {}
+    tracked = _tracked(module, top) if wanted or entries else set[str]()
+    plan: dict[str, tuple[str, str, dict[str, Any]]] = {}
     for path in wanted:
         sent = _arrived(params, path)
         if not sent:
@@ -382,7 +388,6 @@ def ignored_step(apply, params, manifest, result):
         there = _digest(os.path.join(top, path)) if _within(top, path) else None
         entry = entries.get(path) or {}
         plan[path] = (file_verdict(there, path in tracked, _ours(entries, path), sent), sent, entry)
-    # Before any file: what each path held by the last sync, and what it is about to hold.
     before = dict(entries)
     for path, (verdict, sent, entry) in plan.items():
         if verdict == "write":
@@ -395,7 +400,6 @@ def ignored_step(apply, params, manifest, result):
             try:
                 _copy(os.path.join(mirror, path), top, path)
             except OSError:
-                # Its entry keeps both digests: what is there is still the sync's.
                 said["failed"].append(path)
                 continue
             apply.changed = True
@@ -408,10 +412,7 @@ def ignored_step(apply, params, manifest, result):
             said["left"].append(path)
             if verdict == "tracked":
                 now.pop(path, None)
-    # Every other copy stays, and stays the sync's - one only left out of this run (repo_sync_ignored off, past the
-    # bound, excluded) is still a file there - but one gone from the folder it came from, still as the sync wrote it,
-    # which goes. A path git tracks there now, with nothing at it, or that the other machine no longer ignores, is no
-    # longer the sync's: the file stays, and its line leaves the block.
+    # §7.18
     for path, entry in sorted(entries.items()):
         if path in plan:
             continue
@@ -433,7 +434,7 @@ def ignored_step(apply, params, manifest, result):
     return now
 
 
-def _block_lines(lines):
+def _block_lines(lines: list[str]) -> set[int]:
     """The line numbers, from 1 as git counts them, of the sync's block in an exclude file's ``lines``."""
     if EXCLUDE_BEGIN not in lines:
         return set()
@@ -442,7 +443,7 @@ def _block_lines(lines):
     return set(range(begin + 1, end + 1))
 
 
-def exclude_step(apply, entries, result):
+def exclude_step(apply: Apply, entries: dict[str, Any], result: dict[str, Any]) -> None:
     """The sync's block of the checkout's .git/info/exclude: each file it carried that git there would not ignore
     without the block - no pattern matches it, or only one of the block's - by git check-ignore -v, which names where a
     match comes from."""
@@ -459,12 +460,11 @@ def exclude_step(apply, entries, result):
     except (OSError, UnicodeDecodeError):
         return
     block = _block_lines(current.splitlines())
-    needed = []
+    needed: list[str] = []
     if entries:
         query = "\0".join(sorted(entries))
         rc, out = git(module, top, "check-ignore", "-v", "-z", "--non-matching", "--stdin", data=query)
         if rc not in (0, 1):
-            # git could not say which need a line: the file stays as it is, never without the sync's block.
             return
         fields = out.split(b"\0")
         for index in range(0, len(fields) - 3, 4):
@@ -481,7 +481,7 @@ def exclude_step(apply, entries, result):
         apply.changed = True
 
 
-def prune_mirror(mirror, keep):
+def prune_mirror(mirror: str, keep: Collection[str]) -> None:
     """What the mirror holds that was not sent this run, removed: plain files and links alike, never followed."""
     if not mirror or not os.path.isdir(mirror):
         return
@@ -497,7 +497,7 @@ def prune_mirror(mirror, keep):
                 pass
 
 
-def _manifest(path, content):
+def _manifest(path: str, content: dict[str, Any]) -> bool:
     """Write the manifest where it differs, 0600: whether it was written."""
     try:
         with open(path, encoding="utf-8") as handle:
@@ -513,7 +513,7 @@ def _manifest(path, content):
     return True
 
 
-def _status(module, top):
+def _status(module: Any, top: str) -> list[tuple[str, str]] | None:
     """The checkout's git status, file by file: [(XY, path)], or None when git cannot say."""
     rc, out = git(
         module,
@@ -530,7 +530,7 @@ def _status(module, top):
     return [(item[:2].decode(), item[3:].decode("utf-8", "replace")) for item in names(out) if len(item) > 3]
 
 
-def _current(top, path):
+def _current(top: str, path: str) -> str | None:
     """What is at ``path`` in the checkout, as the manifest says it: a file's digest, "deleted", "link:<target>", or
     None for anything else, or for a path a link on the way reaches."""
     if not _within(top, path):
@@ -545,12 +545,11 @@ def _current(top, path):
     return _digest(full) if stat.S_ISREG(mode) else None
 
 
-def _desired(params):
+def _desired(params: dict[str, Any]) -> dict[str, Any]:
     """What the tree's changes make each path hold, as the manifest says it: None for one whose file did not arrive in
     the mirror as sent, or whose path is no plain one."""
     tree = params["tree"] or {}
-    wanted = {}
-    # Deleted first: a path in both lists is a file here, taken out of the index and kept.
+    wanted: dict[str, Any] = {}
     for path in tree.get("deleted") or []:
         wanted[str(path)] = "deleted" if plain_path(str(path)) else None
     for path in list(tree.get("modified") or []) + list(tree.get("new") or []):
@@ -562,7 +561,7 @@ def _desired(params):
     return wanted
 
 
-def _put(apply, path, value):
+def _put(apply: Apply, path: str, value: str) -> None:
     """Make ``path`` in the checkout hold ``value``: the mirror's file, nothing, or a link with its target."""
     top, full = apply.top, os.path.join(apply.top, path)
     if value.startswith("link:") or value == "deleted":
@@ -576,23 +575,32 @@ def _put(apply, path, value):
     apply.changed = True
 
 
-def _stays(said, reason, why):
+def _stays(said: dict[str, Any], reason: str, why: str) -> None:
     """The checkout left as it is: ``reason``, a word the report decides by, and ``why``, the words it says."""
     said.update(reason=reason, why=why)
 
 
-def _some(paths):
-    paths = sorted(paths)
-    return ", ".join(paths[:5]) + (f" and {len(paths) - 5} more" if len(paths) > 5 else "")
+def _some(paths: Iterable[str]) -> str:
+    ordered = sorted(paths)
+    return ", ".join(ordered[:5]) + (f" and {len(ordered) - 5} more" if len(ordered) > 5 else "")
 
 
-def tree_step(apply, params, heads, records, arrived, result, state):
+def tree_step(
+    apply: Apply,
+    params: dict[str, Any],
+    heads: dict[str, str],
+    records: dict[str, str],
+    arrived: dict[str, bool],
+    result: dict[str, Any],
+    state: dict[str, Any],
+) -> tuple[str, dict[str, Any]]:
     """The checkout itself: the last sync's changes taken back out, then moved on its branch or switched to the one
     there, then the changes here written over it - all of it, or none, and only while nothing of the VM's own is in it.
     Returns the branch brought ("" for none) and what of the tree is the sync's now, for the manifest, whose
     ``state`` it writes before any file."""
     module, top = apply.module, apply.top
-    owned = previous = dict(state.get("tree") or {})
+    owned: dict[str, Any] = dict(state.get("tree") or {})
+    previous = owned
     copies = state.get("ignored") or {}
     head, tree = params["head"] or {}, params["tree"] or {}
     want_branch, want = str(head.get("branch") or ""), str(head.get("commit") or "")
@@ -609,16 +617,15 @@ def tree_step(apply, params, heads, records, arrived, result, state):
         _stays(said, "git", "git could not read its status")
         return "", owned
 
-    def ours(code, path):
+    def ours(code: str, path: str) -> bool:
         current = _current(top, path) if code[0] in " ?" else None
         return current is not None and current in _ours(owned, path)
 
-    # Every path git status shows there must be one the last sync wrote, still holding those bytes: a change staged
-    # there, or any other, is the VM's own.
+    # §7.18
     if any(not ours(code, path) for code, path in status):
         _stays(said, "own", "it has changes of its own")
         return "", owned
-    # A HEAD no branch, remote-tracking branch or tag holds is the VM's own, but for one the sync brought it to.
+    # §7.18
     detached_here = not now["head_branch"] and now["head"] and now["head"] == apply.commit_of(RECORD_DETACHED)
     if not now["head_kept"] and not detached_here:
         _stays(said, "detached", f"its HEAD is detached at {now['head'][:12]}, which no ref holds")
@@ -643,8 +650,7 @@ def tree_step(apply, params, heads, records, arrived, result, state):
             _stays(said, "ahead", f"{want_branch} there is ahead")
         return "", owned
     desired = _desired(params)
-    # A new file whose copy did not arrive as sent - written all the time here, a database a server holds - is left
-    # out and said, as the reader leaves one by its name: the rest goes. A change to a file git tracks stops the tree.
+    # §7.18
     late = sorted(
         path
         for path in {str(path) for path in tree.get("new") or []}
@@ -666,8 +672,7 @@ def tree_step(apply, params, heads, records, arrived, result, state):
         return "", owned
     shown = {path for _, path in status}
     tracked = _tracked(module, top)
-    # What git status cannot show: a file the VM's git ignores, at a path of the changes. Only what is about to be
-    # written there, or what a sync wrote, is no file of the VM's own.
+    # §7.18
     hidden = [
         path
         for path, value in desired.items()
@@ -685,10 +690,7 @@ def tree_step(apply, params, heads, records, arrived, result, state):
         said.update(brought=True, head=want, changes=len(desired))
         _hold_detached(apply, want_branch, want)
         return want_branch, {path: {"now": value} for path, value in desired.items()}
-    # The last sync's changes, taken back out: every path git status shows is one, as checked above, none of them
-    # staged. The index too, whose entry still has the stat of the file the clone wrote: without it, reset --keep and
-    # switch call the file "not uptodate" (git 2.43 and 2.56 alike) and refuse. And a new file of the last sync's the
-    # VM's git ignores, which git status does not show.
+    # §7.18
     restore = [path for code, path in status if code != "??"]
     unseen = [
         path
@@ -719,8 +721,6 @@ def tree_step(apply, params, heads, records, arrived, result, state):
     owned = {}
     if not at_head:
         in_the_way = overwrites(module, top, want)
-        # A copy the sync carried as a file git ignores, which the commit now tracks: the sync's, and the commit brings
-        # the file in its place.
         theirs = [
             path
             for path in in_the_way or []
@@ -759,8 +759,7 @@ def tree_step(apply, params, heads, records, arrived, result, state):
             _stays(said, "git", f"git said: {words}" if words else "git could not move it")
             return "", owned
         _hold_detached(apply, want_branch, want)
-    # This machine's changes over it, the manifest written first with what each path held by the last sync and is
-    # about to hold, so that after a run that stopped part way a file matching either is still the sync's.
+    # §7.18
     for path in desired:
         if not _within(top, path) or (os.path.lexists(os.path.join(top, path)) and _current(top, path) is None):
             _stays(
@@ -783,17 +782,17 @@ def tree_step(apply, params, heads, records, arrived, result, state):
     return want_branch, {path: {"now": value} for path, value in desired.items()}
 
 
-def _hold_detached(apply, branch, commit):
+def _hold_detached(apply: Apply, branch: str, commit: str) -> None:
     """A checkout brought to a detached HEAD: the commit held by the sync's own ref, which tells the next run it is
     the sync's to move."""
     if not branch and apply.commit_of(RECORD_DETACHED) != commit:
         apply.write("update-ref", RECORD_DETACHED, commit)
 
 
-def main():
+def main() -> None:
     module = AnsibleModule(
         argument_spec={
-            # str, not path: a path option expands ~ and $VAR.
+            # §7.18
             "checkout": {"type": "str", "required": True},
             "manifest": {"type": "str", "required": True},
             "source": {"type": "str", "required": True},
@@ -826,7 +825,7 @@ def main():
         if COMMIT.fullmatch(str(target)) and ref_name(f"refs/tags/{name}")
     }
     apply = Apply(module, top)
-    result = {
+    result: dict[str, Any] = {
         "branches": {key: [] for key in ("created", "moved", "same", "ahead", "own", "upstream", "in_use", "missing")},
         "tags": {"created": [], "differ": []},
         "tree": {"brought": False, "why": "", "reason": "", "head": "", "changes": 0, "late": []},
@@ -837,13 +836,14 @@ def main():
     try:
         apply_all(apply, params, branches, tags, result)
     except OSError as error:
-        # A file the VM would not let it write - a folder of root's in the checkout, a full disk: said, never a
-        # traceback. The manifest, written before each part, keeps what was written the sync's.
+        # §7.18
         result["error"] = f"{error.strerror or error}: {error.filename}" if error.filename else str(error)
     module.exit_json(changed=apply.changed, **result)
 
 
-def apply_all(apply, params, branches, tags, result):
+def apply_all(
+    apply: Apply, params: dict[str, Any], branches: dict[str, str], tags: dict[str, str], result: dict[str, Any]
+) -> None:
     """Every part, in order, into ``result``."""
     module, top = apply.module, apply.top
     session = str(params["session_branch"] or "")
@@ -851,17 +851,14 @@ def apply_all(apply, params, branches, tags, result):
     sent = refs(module, top, f"{SENT}heads/")
     said = result["branches"]
     arrived = {name: sent.get(name) == commit and apply.has(commit) for name, commit in branches.items()}
-    # What the sync last wrote here, the tree's changes and the ignored files: read once, written as each part goes.
     found = _read_manifest(params["manifest"])
-    state = {"format": MANIFEST_FORMAT}
+    state: dict[str, Any] = {"format": MANIFEST_FORMAT}
     state.update({key: found[key] for key in ("tree", "ignored") if isinstance(found.get(key), dict)})
     upstreams = {
         str(name): str(branch)
         for name, branch in (params["upstreams"] or {}).items()
         if str(name) in branches and branch_name(str(branch))
     }
-    # 1. Every branch the checkout lacks, at its commit: git branch fails where one exists. It tracks what the other
-    # machine's does on origin, which git pull and git push there then use.
     for name, commit in sorted(branches.items()):
         if name == session:
             continue
@@ -875,8 +872,7 @@ def apply_all(apply, params, branches, tags, result):
                 apply.record(name, commit, records)
                 if name in upstreams:
                     apply.track(name, upstreams[name])
-    # 2. The checkout: after the creations, so the branch there exists; before the other moves, so that a branch the
-    # checkout was on before this run is free to move in the same run.
+    # §7.18
     if session:
         _stays(result["tree"], "session", "--session moves it")
     brought, state["tree"] = (
@@ -888,7 +884,6 @@ def apply_all(apply, params, branches, tags, result):
             said["same" if heads.get(brought) == branches[brought] else "moved"].append(brought)
     heads = refs(module, top, "refs/heads/")
     checked_out = text(module, top, "symbolic-ref", "--quiet", "--short", "HEAD") or ""
-    # 3. Every other branch, by its row.
     for name, commit in sorted(branches.items()):
         if name in (session, brought) or name in said["created"] or not arrived[name]:
             continue
@@ -901,7 +896,6 @@ def apply_all(apply, params, branches, tags, result):
         elif row in ("ahead", "own"):
             said[row].append(name)
         elif name == checked_out:
-            # The checked-out branch moves only with its tree, which stayed.
             said["in_use"].append(name)
         else:
             done, _ = apply.write("branch", "--force", name, commit)
@@ -910,7 +904,6 @@ def apply_all(apply, params, branches, tags, result):
                 apply.record(name, commit, records)
             else:
                 said["in_use"].append(name)
-    # 4. The tags the checkout lacks; one it has for another object is left.
     there_tags, sent_tags = refs(module, top, "refs/tags/"), refs(module, top, f"{SENT}tags/")
     for name, target in sorted(tags.items()):
         if sent_tags.get(name) != target:
@@ -921,18 +914,15 @@ def apply_all(apply, params, branches, tags, result):
                 result["tags"]["created"].append(name)
         elif there_tags[name] != target:
             result["tags"]["differ"].append(name)
-    # What a send delivered that the other machine no longer has, and nothing else.
     for kind, given in (("heads", branches), ("tags", tags)):
         for name in refs(module, top, f"{SENT}{kind}/"):
             if name not in given:
                 apply.write("update-ref", "-d", f"{SENT}{kind}/{name}")
     if (params["head"] or {}).get("branch") and apply.commit_of(f"{SENT}HEAD"):
         apply.write("update-ref", "-d", f"{SENT}HEAD")
-    # 5. The ignored files, then the block that keeps them out of git status there.
     entries = ignored_step(apply, params, state, result)
     exclude_step(apply, entries, result)
-    # Everything this run sent stays in the mirror, a file the VM changed too, so that rsync sends it again only once
-    # it changes here.
+    # §7.18
     prune_mirror(params["mirror"], {str(path) for path in params["stamps"] or {}} | set(params["ignored"] or []))
     content = {
         "format": MANIFEST_FORMAT,

@@ -2,8 +2,8 @@
 docs/architecture/engine/10-guest.md §16.10).
 
 - Its sources: each parses as Python 3.10 and imports nothing but the standard library and the script's own modules;
-  `sources()` reads today's three files of the probe where they are, whatever the working directory, and is the one
-  function of lib/claude_vm/ outside status/ that names playbooks/module_utils (a scan, with its samples).
+  `sources()` reads the probe's three files from guest/helper/, whatever the working directory, and no function of
+  lib/claude_vm/ names a module_utils folder (a scan, with its samples).
 - The script: one text under 200 KB, itself Python 3.10, behind its mark's line with its length. Run by `python3 -I -B
   -c <bootstrap>` against today's stand-in VMs (tests/unit/test_status_vms.py's), it prints the bootstrap's first line,
   then byte for byte the document today's `reach.probe_script` prints for the same ask, and changes nothing there; sent
@@ -57,7 +57,7 @@ from claude_vm.ssh import runner
 from claude_vm.status import reach
 
 LIB = REPO / "lib" / "claude_vm"
-UTILS = REPO / "playbooks" / "module_utils"
+HELPER = LIB / "guest" / "helper"
 PROBE = "ansible.module_utils.status_probe"
 # The bound the card sets on the script's size.
 MOST = 200 * 1024
@@ -382,10 +382,10 @@ def test_the_probe_s_sources_are_today_s_files_read_where_they_are_whatever_the_
     monkeypatch.chdir(tmp_path)
     packed = bundle.sources()
     for name in bundle.PROBE:
-        assert packed[f"ansible.module_utils.{name}"] == (UTILS / f"{name}.py").read_text(encoding="utf-8")
+        assert packed[f"ansible.module_utils.{name}"] == (HELPER / f"{name}.py").read_text(encoding="utf-8")
         assert packed[f"ansible.module_utils.{name}"] == (reach.UTILS / f"{name}.py").read_text(encoding="utf-8")
-    assert packed[bundle.DISPATCHER] == (LIB / "guest" / "helper" / "main.py").read_text(encoding="utf-8")
-    assert bundle.CHECKOUT == REPO.resolve()
+    assert packed[bundle.DISPATCHER] == (HELPER / "main.py").read_text(encoding="utf-8")
+    assert bundle.HELPER == HELPER.resolve()
 
 
 def _module_utils_named(source: str) -> list[str]:
@@ -410,16 +410,14 @@ def _module_utils_named(source: str) -> list[str]:
     return found
 
 
-def test_sources_is_the_one_function_outside_status_that_names_playbooks_module_utils() -> None:
+def test_no_function_of_the_package_names_a_module_utils_folder() -> None:
     naming: dict[str, set[str]] = {}
     for path in sorted(LIB.rglob("*.py")):
         where = path.relative_to(REPO).as_posix()
-        if where.startswith("lib/claude_vm/status/"):
-            continue
         for function in _module_utils_named(path.read_text()):
             naming.setdefault(where, set()).add(function)
-    # Beside sources, layer1.py names Ansible's setting module_utils once, a key of its configuration's plugin folders
-    # (PLUGIN_FOLDERS), which it points at an empty folder of the run's own: a key, never the folder.
+    # layer1.py names Ansible's setting module_utils once, a key of its configuration's plugin folders (PLUGIN_FOLDERS),
+    # which it points at an empty folder of the run's own: a key, never the folder.
     layer1 = ast.parse((LIB / "guest" / "layer1.py").read_text())
     keys = [
         node.value
@@ -429,16 +427,14 @@ def test_sources_is_the_one_function_outside_status_that_names_playbooks_module_
         and "module_utils" in node.value.replace(os.sep, "/").split("/")
     ]
     assert keys == ["module_utils"]
-    assert naming == {"lib/claude_vm/guest/bundle.py": {"sources"}, "lib/claude_vm/guest/layer1.py": {""}}
-    # status/ is today's: reach.py's bundler, which this one stands beside until the cutover.
-    assert _module_utils_named((LIB / "status" / "reach.py").read_text()) == [""]
+    assert naming == {"lib/claude_vm/guest/layer1.py": {""}}
 
 
 @pytest.mark.parametrize(
     ("source", "found"),
     [
         ('UTILS = ROOT / "playbooks" / "module_utils"', [""]),
-        ('def f():\n    return "playbooks/module_utils/status_probe.py"', ["f"]),
+        ('def f():\n    return "playbooks/module_utils/probe.py"', ["f"]),
         ('def g(top):\n    return f"{top}/module_utils/x.py"', ["g"]),
         ('class C:\n    def h(self):\n        return Path("module_utils")', ["h"]),
         ('NAME = "ansible.module_utils.status_probe"', []),
@@ -967,7 +963,7 @@ def test_today_s_rule_holds_the_probe_s_literal_reads_and_git_s_by_subcommand() 
     carried = _carried(bundle.script(["probe"], {}))
     source = carried[PROBE]
     # The copy is today's file, which test_status_vms.py and test_status_work.py hold; and today's rule, run over it.
-    assert source == (UTILS / "status_probe.py").read_text(encoding="utf-8")
+    assert source == (HELPER / "status_probe.py").read_text(encoding="utf-8")
     probe = _carried_probe()
     allowed = {tuple(one) for one in probe.ALLOWED}
     literal, built = [], []

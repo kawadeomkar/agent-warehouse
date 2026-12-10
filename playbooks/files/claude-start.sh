@@ -25,7 +25,7 @@
 # repository's root, whose json.py, subprocess.py or re.py would then run in place of the standard library's -
 # before Claude Code asks whether the folder is trusted, and able to have the check ask for a --continue. -I also
 # leaves out the PYTHON* variables and the user's site-packages. A pid counts as a running claude as the modules
-# count it, playbooks/module_utils/agent_warehouse.py's four functions below copied unchanged (a test holds them
+# count it, lib/claude_vm/guest/helper/agent_warehouse.py's four functions below copied unchanged (a test holds them
 # equal): the native binary, or Claude Code's npm package under node, by the process's argv, from /proc or ps; one
 # whose argv cannot be read counts as running.
 #
@@ -43,7 +43,7 @@ import subprocess
 import sys
 
 
-def alive(pid):
+def alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -55,13 +55,13 @@ def alive(pid):
     return True
 
 
-def is_claude(argv):
+def is_claude(argv: list[str]) -> bool:
     """Whether a process's argv is Claude Code's: the native binary, or the npm package under node."""
     names = [os.path.basename(arg) for arg in argv[:2]]
     return "claude" in names or any("@anthropic-ai/claude-code" in arg for arg in argv[:2])
 
 
-def process_argv(pid, proc="/proc"):
+def process_argv(pid: int, proc: str = "/proc") -> list[str] | None:
     """The argv of process ``pid``, from /proc where there is one, else ps; None when it cannot be read."""
     if os.path.isdir(os.path.join(proc, "self")):
         try:
@@ -85,7 +85,7 @@ def process_argv(pid, proc="/proc"):
     return found.stdout.split()
 
 
-def running_claude(pid, proc="/proc"):
+def running_claude(pid: int, proc: str = "/proc") -> bool:
     """Whether ``pid`` is a running claude. A pid reused by another program since is not; one unreadable is."""
     if not alive(pid):
         return False

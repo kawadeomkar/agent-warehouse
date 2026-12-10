@@ -1,6 +1,4 @@
 #!/usr/bin/python
-# Copyright (c) agent-warehouse contributors
-# MIT License
 """Read the parts of a Claude Code configuration directory just code carries to a VM beside the sessions."""
 
 from __future__ import annotations
@@ -167,34 +165,35 @@ import json
 import os
 import re
 import subprocess
+from collections.abc import Iterable
 from stat import S_ISDIR, S_ISLNK, S_ISREG
+from typing import Any
 
-from ansible.module_utils.agent_warehouse import file_digest, folders, github_repo_paths
+from ansible.module_utils.agent_warehouse import (  # pyrefly: ignore[missing-import]
+    file_digest,
+    folders,
+    github_repo_paths,
+)
 from ansible.module_utils.basic import AnsibleModule
 
-# A name just code carries: no dot first (no .DS_Store, no editor's swap file), no control character, no "/".
+# §7.6
 NAME = re.compile(r"[^.\x00-\x1f\x7f/][^\x00-\x1f\x7f/]{0,254}")
-# An import in CLAUDE.md, @ and a path, as Claude Code reads them: named in what just code says, never carried.
 IMPORT = re.compile(r"(?<![\w`@])@(~?[\w./-]{1,200})")
-# How deep below a carried folder a file may be.
 DEPTH = 4
-# A memory folder carried whole or not at all: Claude Code loads 200 lines or 25 KB of its MEMORY.md and reads the
-# rest on demand, so a folder this large is no auto memory of Claude Code's own making.
 MEMORY_FILES = 1000
 MEMORY_BYTES = 16 * 1024 * 1024
 
 
-def plain_files(root, depth=DEPTH, unread=None):
+def plain_files(root: str, depth: int = DEPTH, unread: list[str] | None = None) -> list[dict[str, Any]]:
     """(path relative to ``root``, size, SHA-256) of each plain file under ``root``, sorted by path.
 
-    No link is followed, a name ``NAME`` refuses is passed over with everything below it, and nothing deeper than
-    ``depth`` folders is listed. A file that goes as it is read is passed over too. Each link, and each folder or file
-    that could not be read, is added to ``unread`` by its path relative to ``root`` ("" for ``root`` itself): what is
-    there is not carried, and never taken for gone.
-    """
-    found, unread = [], unread if unread is not None else []
+    No link is followed, a name ``NAME`` refuses is passed over with everything below it, nothing deeper than
+    ``depth`` folders is listed, and a file that goes as it is read is passed over. Each link, and each folder or file
+    that could not be read, goes into ``unread`` by its path under ``root`` ("" for itself), never taken for gone."""
+    found: list[dict[str, Any]] = []
+    unread = unread if unread is not None else []
 
-    def walk(folder, rel, level):
+    def walk(folder: str, rel: str, level: int) -> None:
         try:
             entries = sorted(os.scandir(folder), key=lambda entry: entry.name)
         except FileNotFoundError:
@@ -231,12 +230,12 @@ def plain_files(root, depth=DEPTH, unread=None):
     return found
 
 
-def _under(prefix, paths):
+def _under(prefix: str, paths: Iterable[str]) -> list[str]:
     """``paths``, relative to a folder, as paths under ``prefix``: "" is the folder itself."""
     return [f"{prefix}/{path}" if path else prefix for path in paths]
 
 
-def one_file(path, name, unread):
+def one_file(path: str, name: str, unread: list[str]) -> list[dict[str, Any]]:
     """[(``name``, size, SHA-256)] of the plain file ``path``; [] where there is none, with ``name`` added to ``unread``
     where it is a link or could not be read."""
     if os.path.islink(path):
@@ -253,12 +252,14 @@ def one_file(path, name, unread):
         return []
 
 
-def memory_folders(path, unread=None):
+def memory_folders(path: str, unread: list[str] | None = None) -> tuple[dict[str, list[dict[str, Any]]], list[str]]:
     """({folder: its memory/'s files}, [folders past the bound]) of the folders under ``path``/projects that have a
     memory/ folder: one emptied here is listed with none, so that the notes it held are removed on the VM too. What
     of one could not be read goes into ``unread`` (plain_files), by its path under ``path``; a memory/ folder that is a
     link or could not be read at all is left out whole, as one past the bound is."""
-    found, over, unread = {}, [], unread if unread is not None else []
+    found: dict[str, list[dict[str, Any]]] = {}
+    over: list[str] = []
+    unread = unread if unread is not None else []
     for folder in folders(os.path.join(path, "projects")):
         memory = os.path.join(folder.path, "memory")
         if os.path.islink(memory):
@@ -266,7 +267,7 @@ def memory_folders(path, unread=None):
             continue
         if not os.path.isdir(memory):
             continue
-        missed = []
+        missed: list[str] = []
         files = plain_files(memory, unread=missed)
         unread += _under(f"projects/{folder.name}/memory", missed)
         if "" in missed:
@@ -278,24 +279,25 @@ def memory_folders(path, unread=None):
     return found, over
 
 
-# The most of rules/ one copy takes: carried whole or not at all.
 RULES_FILES = 1000
 RULES_BYTES = 16 * 1024 * 1024
 
 
-def instructions(path, unread=None):
+def instructions(path: str, unread: list[str] | None = None) -> tuple[list[dict[str, Any]], list[str], bool]:
     """(CLAUDE.md and the files under rules/, [the paths CLAUDE.md imports by @path], whether rules/ is past its
     bound and left out whole). What could not be read goes into ``unread`` (plain_files)."""
     unread = unread if unread is not None else []
     claude_md = os.path.join(path, "CLAUDE.md")
-    found, imports = one_file(claude_md, "CLAUDE.md", unread), []
+    found = one_file(claude_md, "CLAUDE.md", unread)
+    imports: list[str] = []
     if found:
         try:
             with open(claude_md, encoding="utf-8", errors="replace") as handle:
                 imports = list(dict.fromkeys(IMPORT.findall(handle.read())))[:20]
         except OSError:
             imports = []
-    rules, over, missed = os.path.join(path, "rules"), False, []
+    rules, over = os.path.join(path, "rules"), False
+    missed: list[str] = []
     if os.path.islink(rules):
         unread.append("rules")
     elif os.path.isdir(rules):
@@ -308,7 +310,7 @@ def instructions(path, unread=None):
     return found, imports, over
 
 
-def settings(path, asked):
+def settings(path: str, asked: dict[str, Any]) -> dict[str, Any]:
     """What of ``path``/settings.json ``asked`` names (keys, parts): the names at its top level, the values asked
     for, the parts of a key read part by part that were not asked for."""
     target = os.path.join(path, "settings.json")
@@ -326,10 +328,11 @@ def settings(path, asked):
     return settings_from(data, asked)
 
 
-def settings_from(data, asked):
+def settings_from(data: dict[str, Any], asked: dict[str, Any]) -> dict[str, Any]:
     """What of settings ``data``, a JSON object, ``asked`` names: as settings() returns it."""
     keys, parts = [str(key) for key in asked.get("keys") or []], asked.get("parts") or {}
-    values, left = {}, []
+    values: dict[str, Any] = {}
+    left: list[str] = []
     for key in keys:
         if key in data and key not in parts:
             values[key] = data[key]
@@ -350,16 +353,16 @@ def settings_from(data, asked):
     }
 
 
-# The user-level extensions' folders, and the most of them a copy takes: carried whole or not at all.
 EXTENSIONS = ("skills", "agents", "commands", "output-styles", "workflows", "themes")
 EXTENSION_FILES = 2000
 EXTENSION_BYTES = 64 * 1024 * 1024
 
 
-def extensions(path, unread=None):
+def extensions(path: str, unread: list[str] | None = None) -> tuple[list[dict[str, Any]], bool]:
     """([the files of the user-level extensions], whether they are past the bound and left out whole). What could not
     be read goes into ``unread`` (plain_files)."""
-    found, unread = [], unread if unread is not None else []
+    found: list[dict[str, Any]] = []
+    unread = unread if unread is not None else []
     for name in EXTENSIONS:
         folder = os.path.join(path, name)
         if os.path.islink(folder):
@@ -367,9 +370,8 @@ def extensions(path, unread=None):
             continue
         if not os.path.isdir(folder):
             continue
-        missed = []
+        missed: list[str] = []
         for item in plain_files(folder, unread=missed):
-            # The account's skills, which Claude Code downloads at each sign-in, there as here.
             if name == "skills" and item["path"].split("/")[0] == "synced":
                 continue
             found.append(dict(item, path=f"{name}/{item['path']}"))
@@ -380,13 +382,14 @@ def extensions(path, unread=None):
     return found, False
 
 
-# The most one copy takes of the prompt history, in bytes of its lines.
 HISTORY_BYTES = 8 * 1024 * 1024
 
 
-def history(path, sessions):
+def history(path: str, sessions: Iterable[str] | None) -> tuple[list[dict[str, Any]], bool]:
     """([the lines of ``path``/history.jsonl of ``sessions``, as objects], whether some were left past the bound)."""
-    wanted, found, size, over = {str(session) for session in sessions or []}, [], 0, False
+    wanted = {str(session) for session in sessions or []}
+    found: list[dict[str, Any]] = []
+    size, over = 0, False
     target = os.path.join(path, "history.jsonl")
     if not wanted or os.path.islink(target) or not os.path.isfile(target):
         return found, over
@@ -411,7 +414,7 @@ def history(path, sessions):
     return found, over
 
 
-def _json_file(path):
+def _json_file(path: str) -> Any:
     try:
         if os.path.islink(path):
             return None
@@ -421,35 +424,35 @@ def _json_file(path):
         return None
 
 
-def plugins_here(path):
+def plugins_here(path: str) -> dict[str, Any]:
     """The user-scope plugins enabled in ``path``, and each marketplace's GitHub repository ("" for another source)."""
     installed = _json_file(os.path.join(path, "plugins", "installed_plugins.json"))
     installed = installed.get("plugins") if isinstance(installed, dict) else None
     settings_found = _json_file(os.path.join(path, "settings.json"))
     enabled = settings_found.get("enabledPlugins") if isinstance(settings_found, dict) else None
     enabled = enabled if isinstance(enabled, dict) else {}
-    users = []
+    users: list[str] = []
     for plugin, entries in (installed or {}).items() if isinstance(installed, dict) else []:
         entries = entries if isinstance(entries, list) else []
         scopes = [entry.get("scope") for entry in entries if isinstance(entry, dict)]
         if "user" in scopes and enabled.get(plugin) is True:
             users.append(str(plugin))
     known = _json_file(os.path.join(path, "plugins", "known_marketplaces.json"))
-    markets = {}
+    markets: dict[str, str] = {}
     for name, entry in (known or {}).items() if isinstance(known, dict) else []:
-        source = entry.get("source") if isinstance(entry, dict) else None
+        source: Any = entry.get("source") if isinstance(entry, dict) else None
         github = isinstance(source, dict) and source.get("source") == "github" and isinstance(source.get("repo"), str)
         markets[str(name)] = source["repo"] if github else ""
     return {"enabled": sorted(users), "marketplaces": markets}
 
 
-def plugins_there(candidates):
+def plugins_there(candidates: Iterable[str]) -> dict[str, Any]:
     """What the first Claude Code of ``candidates`` there is says it has: the user-scope plugins, the marketplaces."""
     found = next((path for path in candidates if os.path.isfile(path) and os.access(path, os.X_OK)), None)
-    result = {"readable": False, "claude": found or "", "installed": [], "marketplaces": []}
+    result: dict[str, Any] = {"readable": False, "claude": found or "", "installed": [], "marketplaces": []}
     if not found:
         return result
-    answers = []
+    answers: list[Any] = []
     for argv in ([found, "plugin", "list", "--json"], [found, "plugin", "marketplace", "list", "--json"]):
         try:
             answer = subprocess.run(
@@ -469,7 +472,7 @@ def plugins_there(candidates):
     return result
 
 
-def main():
+def main() -> None:
     module = AnsibleModule(
         argument_spec={
             "path": {"type": "path", "required": True},
@@ -486,9 +489,9 @@ def main():
         supports_check_mode=True,
     )
     params = module.params
-    # A directory that is not there at all is no Claude Code emptied: nothing of it is read, and nothing carried
-    # before reads as gone. The VM's own reading (plugins_there) asks its claude, whatever its directory.
-    missing, unread = not params["plugins_there"] and not os.path.isdir(params["path"]), []
+    # §7.6
+    missing = not params["plugins_there"] and not os.path.isdir(params["path"])
+    unread: list[str] = []
     reading = not missing
     memory, over = memory_folders(params["path"], unread) if params["memory"] and reading else ({}, [])
     found, imports, over_rules = (

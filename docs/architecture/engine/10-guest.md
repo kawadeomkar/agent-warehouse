@@ -27,7 +27,7 @@ status 2, nothing executed. Its verbs are `probe`, today's status probe unchange
 (`lib/claude_vm/guest/helper/export.py`), a save's list of the account's Claude Code sessions, both below, and
 `present` (`lib/claude_vm/guest/helper/present.py`), layer 1's states read for configure's decision, below; and
 `claude_sessions_info`, `claude_sessions_copy`, `git_checkouts_info`, `claude_config_info`, `claude_config_carry`,
-`git_sync_info` and `git_sync_apply`, today's modules of `playbooks/library/` by those names, unchanged, each run by its own `main` against `lib/claude_vm/guest/helper/basic.py`, a stand-in of
+`git_sync_info` and `git_sync_apply`, the modules of `guest/helper/` by those names, each run by its own `main` against `lib/claude_vm/guest/helper/basic.py`, a stand-in of
 Ansible's `AnsibleModule` packed as `ansible.module_utils.basic` (its parameters from what the verb was asked, at the
 spec's defaults, refused as Ansible refuses an unknown, a missing or two exclusive ones; `run_command`; `warn`; and
 `exit_json` or `fail_json`, one JSON document, exit 0 or 1; an exception `main` raises is one document naming its
@@ -38,11 +38,9 @@ its own verb's sources alone (`sources(verb)`, `OWN` naming a verb of the helper
 modules with the module_utils it imports), so that the probe's,
 which `just status`'s rule holds to reads, carries no writer, and a verb whose module the script does not carry is
 refused. A verb it does not know, a word too many or an ask that is not a JSON object is one line on standard error and
-exit status 2, nothing run. The sources are read by `sources()` alone, the one function of `lib/claude_vm/` outside `status/` that
-names `playbooks/module_utils/`: the probe's three files stay there until the cutover, since today's Ansible modules
-import them as `module_utils`, and `sources()` finds them from the package's own place, two folders below the checkout's
-top, never the working directory. A release is a checkout of a signed tag, so it holds the same files; the cutover moves
-them into `guest/helper/` (card K28), and `sources()` then reads the package's own files alone. The script defines
+exit status 2, nothing run. The sources are read by `sources()` alone, every one from `guest/helper/`
+(card K28a moved the probe's three files and the modules there from `playbooks/`), found from the package's own place,
+never the working directory; the modules keep their names `ansible.module_utils.<name>` on the machine. The script defines
 `ansible` and `ansible.module_utils` as empty modules, each source put in `sys.modules` before the one that imports it,
 so that the probe's own imports resolve on a machine with no Ansible. Today's `just status` bundles the same three files
 with `lib/claude_vm/status/reach.py`'s `probe_script`, which this module neither changes nor imports, since today's
@@ -132,8 +130,8 @@ through `sudo`, so a machine whose sudo asks a password is still saved. First th
 `manifest`, the path of just code's manifest there (`manifest(projects, editor_files)`, `sessions.py`'s folders under
 `~`), prints each transcript of `~/.claude/projects/` with what a save reads of it (its first directory, its newest
 Claude Code, its branch, whether it holds a message, whether the manifest records it and it is still as written) and
-each auto memory folder: today's `playbooks/library/claude_sessions_info.py`'s read, in one process (that module reads
-a large set in forked parts, the same values), its utilities copied from `playbooks/module_utils/agent_warehouse.py`
+each auto memory folder: `guest/helper/claude_sessions_info.py`'s read, in one process (that module reads
+a large set in forked parts, the same values), its utilities copied from `guest/helper/agent_warehouse.py`
 and held equal to it, so the export's script carries nothing that starts a program. `sessions.claude_sessions_saved`,
 today's, chooses from it; nothing chosen, nothing is made. Then the machine's own `tar` sends exactly those names
 (`TAR`: `tar -cf - -C .claude/projects --null -T -`, in the account's home, where `sshd` starts a command, the names
@@ -192,7 +190,7 @@ empty folder of the run's directory, Python's path not scanned for collections, 
 or `/usr/share/ansible` is searched (a vars plugin in `~/.ansible/plugins/vars` runs without being enabled): every
 module the system play's roles call is `ansible.builtin`'s (the ratchet, below), so the play needs no Galaxy
 collection. Ansible still adds the play's own folders beside it
-(`playbooks/library/` and `module_utils/`, today's) and each role's, and searches a `collections/`
+(`library/` and `module_utils/`, none since card K28a) and each role's, and searches a `collections/`
 beside the play whatever the configuration names: the ratchet (below) holds the play's folder to those two, none
 holding a name of Ansible's own, and the roles to none. `ssh_args`, the one place ahead
 of Ansible's own words to `ssh`, holds `-o PreferredAuthentications=publickey -o GSSAPIAuthentication=no -o

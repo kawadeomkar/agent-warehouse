@@ -112,8 +112,8 @@ LINES = [
     ("lib/claude_vm/claude_config.py", 'NOTE = "carried-by-aw-code.md"'),
     # The notes' live section, as the template writes it and the helper finds it, and as 1.x wrote it, which the helper
     # reads and writes again with 2.0's.
-    ("playbooks/templates/vm_session.md.j2", "<!-- agent-warehouse:live -->"),
-    ("playbooks/templates/vm_session.md.j2", "<!-- /agent-warehouse:live -->"),
+    ("lib/claude_vm/guest/helper/vm_session.md.j2", "<!-- agent-warehouse:live -->"),
+    ("lib/claude_vm/guest/helper/vm_session.md.j2", "<!-- /agent-warehouse:live -->"),
     (
         "playbooks/files/session_notes.py",
         'START, END = "<!-- agent-warehouse:live -->", "<!-- /agent-warehouse:live -->"',
