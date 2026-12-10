@@ -873,7 +873,7 @@ def test_clean_never_touches_the_python_environment() -> None:
     # Python runs the state folder's part, and nothing removes what it is in.
     body = json.dumps(_json()["recipes"]["clean"]["body"])
     text = (REPO / "justfile").read_text()
-    recipe = text[text.index("\nclean *PART:") : text.index("\n\n", text.index("\nclean *PART:"))]
+    recipe = text[text.index("\nclean *PART:") :].split("\n\n")[0]
     removed = re.findall(r"\brm -[a-z]+ (.+)", recipe)
     assert removed == [
         '"$legacy"',
