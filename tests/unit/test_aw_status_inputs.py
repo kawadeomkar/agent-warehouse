@@ -145,15 +145,17 @@ def _differences(fleet) -> dict[str, tuple[object, object, str]]:
     user_home = paths.user_home(os.environ)
     control = str(paths.control_dir(os.environ))
     owned_1x = r"(?i)(^|[;,])(agent\-warehouse|claude\-on\-proxmox){}([;,]|\Z)"
-    owned = r"(?i)(^|[;,])(agent\-warehouse){}([;,]|\Z)"
+    record = "a VM is the fleet's by its pool and record (cli/status_pool.py's Pool), never by a tag"
     clean = "the clean slate: no name of 1.x's is read"
     client = "the host's client reads its API (pve/client.py), which alone holds the token and the certificate kept"
     one = "the one control directory, its ~ expanded (paths.control_dir)"
     return {
         "fleet.ssh_config_legacy": (str(user_home / ".ssh" / "claude-on-proxmox.conf"), ABSENT, clean),
-        "fleet.settings.tags_owned.1": ("claude-on-proxmox", ABSENT, clean),
-        "fleet.tag_pattern": (owned_1x.format(""), owned.format(""), clean),
-        "fleet.tailscale_tag_pattern": (owned_1x.format("-tailscale"), owned.format("-tailscale"), clean),
+        "fleet.settings.tags_owned.0": ("agent-warehouse", ABSENT, record),
+        "fleet.settings.tags_owned.1": ("claude-on-proxmox", ABSENT, record),
+        "fleet.tag_pattern": (owned_1x.format(""), ABSENT, record),
+        "fleet.tailscale_tag_pattern": (owned_1x.format("-tailscale"), ABSENT, record),
+        "fleet.sized_tag": ("agent-warehouse-sized", ABSENT, "a VM's own size is its record's (Pool.wanted)"),
         "vm.asked.github.marker_1x": ("./.config/claude-on-proxmox/gh-login", "", clean),
         "vm.asked.tailscale.marker_1x": ("/var/lib/claude-on-proxmox/tailscale-installed", "", clean),
         "vm.asked.tailscale.joined_1x": ("/var/lib/claude-on-proxmox/tailscale-joined", "", clean),

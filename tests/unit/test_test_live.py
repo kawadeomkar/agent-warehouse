@@ -464,7 +464,7 @@ def test_no_other_test_or_scenario_draws_a_run():
     # pytest's plugin, whose file it names - and the declarations its title names, the tasks that set it, and the
     # tests, each by name: the live kit sets it for the live tests,
     # this one names it, and test_justfile.py reads the title a run exports, from a stand-in that runs nothing. No
-    # scenario or config, and no other test - test_status_live.py's run is drawn by a callback of its own.
+    # scenario or config, and no other test - test_aw_status_live.py's run is drawn by a callback of its own.
     assert mentions == [
         "justfile",
         "lib/claude_vm/run/parts.py",

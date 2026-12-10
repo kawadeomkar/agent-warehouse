@@ -747,7 +747,7 @@ def test_a_vm_with_no_host_key_filed_is_told_of_no_release_before_the_fleet_s_on
 
 
 def test_a_disk_smaller_than_the_settings_ask_is_no_drift_where_no_repair_resizes_it(tmp_path) -> None:
-    wanted = {"drift": {"cores": 4, "disk": "64G"}, "sized_tag": ""}
+    wanted = {"drift": {"cores": 4, "disk": "64G"}}
     asked = status_pool.Pool(_given(tmp_path)).wanted(None, wanted, {"vmid": 9010}, None)
     drift = proxmox.proxmox_vm_drift({"cores": 2, "scsi0": "local-lvm:vm-9010-disk-0,size=32G"}, asked)
     assert [one["setting"] for one in drift["hardware"]] == ["cores"], drift

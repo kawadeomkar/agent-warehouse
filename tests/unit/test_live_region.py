@@ -14,7 +14,7 @@ erased, none drawn till the run goes on, and the settings put back as found, wha
 them, before the stop or the quit; after a stop the mode again - a handler of the program's own left in place, each
 given back at the end, the one it took where it ends with the signals held off; from an interactive shell
 (harness._in_a_shell), nothing typed unseen left on the shell's line or in its history at either; and the Display it
-wraps is held to ansible-core's. Each live output's own tests run it for real: test_status_live.py and
+wraps is held to ansible-core's. Each live output's own tests run it for real: test_aw_status_live.py and
 test_deploy_live.py, at a pseudo-terminal (docs/architecture/custom-code.md §7.8).
 """
 
