@@ -2073,13 +2073,13 @@ def _names_ssh(source: str, kind_named: bool = False) -> list[str]:
 SSH_AS_A_VALUE = {
     "lib/claude_vm/fleet/registry.py": "the settings table: ssh is github_projects_clone_protocol's choice, as the "
     "github_projects role's argument spec gives it",
-    "lib/claude_vm/cli/status_inputs.py": "aw status's settings in today's shape: ssh is a VM's connection kind, as"
-    " Ansible names its plugin, and the key of Tailscale's SSH setting; the program is the runner's SSH_PROGRAM",
+    "lib/claude_vm/cli/status_inputs.py": "aw status's settings: ssh is the key of Tailscale's SSH setting; the program"
+    " is the runner's SSH_PROGRAM",
 }
 BARE = ": 'ssh'"
 # How many bare words each module of SSH_AS_A_VALUE holds, each a value its reason names: one more is a finding the
 # exemption would let through unseen (review/code/D3.md 7).
-SSH_BARE = {"lib/claude_vm/fleet/registry.py": 1, "lib/claude_vm/cli/status_inputs.py": 2}
+SSH_BARE = {"lib/claude_vm/fleet/registry.py": 1, "lib/claude_vm/cli/status_inputs.py": 1}
 
 
 def test_a_child_named_ssh_is_started_only_in_ssh() -> None:

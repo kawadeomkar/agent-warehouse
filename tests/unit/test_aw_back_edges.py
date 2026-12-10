@@ -496,7 +496,6 @@ MADE_ON = {
     ("status/reach.py", "_attempt"): {("status/reach.py", "read"): 3},
     ("status/reach.py", "read"): {("status/engine.py", "Run.probe"): 1},
     ("status/engine.py", "Run.probe"): {
-        ("status/engine.py", "Run.from_inventory"): 1,
         ("status/engine.py", "Run.reach_vm"): 1,
         ("status/engine.py", "Run.recheck"): 1,
     },
