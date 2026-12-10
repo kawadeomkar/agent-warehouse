@@ -14,10 +14,9 @@ same functions for the frames and the finished report. Piped, under --json, or a
 nothing is drawn.
 
 Which of the listing's VMs are the fleet's is the reader's to say (`run`'s reader): aw status's reader of the pool
-(cli/status_pool.py's `Pool`), which reads the pool's members and each one's record (§16.3), or `Tagged`, 2.x's, the
-VMs whose tags hold the project's, each of whose methods is a place where the two part. `program` is the name the run's
-own messages give the program, aw; the commands a report names are printed whole under the settings' "lines" (aw
-status's, model.py's printed_line), which the drawing is given too.
+(cli/status_pool.py's `Pool`), which reads the pool's members and each one's record (§16.3). `program` is the name
+the run's own messages give the program, aw; the commands a report names are printed whole under the settings'
+"lines" (aw status's, model.py's printed_line), which the drawing is given too.
 """
 
 from __future__ import annotations
@@ -437,16 +436,9 @@ def _denied(results: Iterable[Part]) -> str:
     return ""
 
 
-def _wanted(vm_settings: Part, config: Json) -> Record:
-    """What the settings ask of a VM, as the role would send it. One sized when it was created, which its own tag says,
-    has a size of its own: read from its config at each run, so no snapshot holds it."""
-    tags = proxmox_reads.proxmox_tags((config or {}).get("tags"))
-    return {**vm_settings["drift"], "sized": vm_settings["sized_tag"] in tags}
-
-
 class Reader(Protocol):
-    """Which of the listing's VMs are the fleet's, and each place where its reader and today's part: Tagged's, below,
-    whose methods say what each does, or aw status's (cli/status_pool.py's Pool)."""
+    """Which of the listing's VMs are the fleet's, and what of each is read: aw status's (cli/status_pool.py's Pool),
+    whose methods say what each does."""
 
     def sends(self) -> Callable[[str], Record] | None: ...
 
@@ -471,80 +463,15 @@ class Reader(Protocol):
     def report(self, run: Run, report: Record) -> Record: ...
 
 
-class Tagged:
-    """Today's reader of the fleet, the default of run's: the listing's VMs whose tags hold the project's, each read as
-    today's engine reads one. Every method takes the run and changes nothing of what it was given."""
-
-    def sends(self) -> Callable[[str], Record] | None:
-        """What sends each GET on a connection of the reader's own, its answer's unread and way saying why nothing of
-        Proxmox can be read and the key of the way on: none, so this module's Proxmox sends them."""
-        return None
-
-    def members(
-        self, run: Run, api: Proxmox, data: Json, waited: Callable[[Future[Record]], Record]
-    ) -> list[Record] | None:
-        """The listing's entries that are the fleet's VMs: those its tags name, never a template, though it carry the
-        ownership tag, as claude_vm_tagged has it: a VM made one by hand. A reader that reads more asks api for it and
-        waits by waited (the main thread's wait, a slice at a time); one that cannot say which are the fleet's says why
-        by run.unread and gives None."""
-        pattern = run.fleet["tag_pattern"]
-        return proxmox_reads.not_templates(
-            [
-                one
-                for one in data
-                if isinstance(one, dict)
-                and one.get("type") == "qemu"
-                and "tags" in one
-                and re.search(pattern, one["tags"])
-            ]
-        )
-
-    def ready(self, item: Json) -> Future[Record] | None:
-        """A read the reader has already made, as a finished future, or None: today's has made none."""
-        return None
-
-    def later(self, run: Run, requested: Sequence[Part]) -> Sequence[Record]:
-        """GETs of the reader's own, sent after every read of the fleet's: none."""
-        return []
-
-    def joined(self, run: Run, entry: Part) -> bool:
-        """Whether the VM had joined the tailnet before: its tag that says so."""
-        joined = run.fleet["tailscale_tag_pattern"]
-        tags = str(entry.get("tags") or "")
-        before = bool(re.search(joined, tags))
-        return before
-
-    def unkeyed(self, run: Run, name: str, how: Part, key_alias: str) -> tuple[str, str]:
-        """Why the VM's SSH sections are not read before its probe is sent, with where to go on: ("", "")."""
-        return "", ""
-
-    def wanted(self, run: Run, vm_settings: Part, entry: Part, config: Json) -> Record:
-        """What the settings ask of the VM: _wanted's."""
-        return _wanted(vm_settings, config)
-
-    def contents(self, run: Run, contents: list[Record], results: Sequence[Record]) -> list[Record]:
-        """Each storage's disks, as the model counts them: as Proxmox listed them."""
-        return contents
-
-    def fleet(self, run: Run, fleet: Record, results: Sequence[Record]) -> Record:
-        """The fleet as the model made it, from the listing (results empty) or from every read: as it is."""
-        return fleet
-
-    def report(self, run: Run, report: Record) -> Record:
-        """The finished report: as the model made it."""
-        return report
-
-
 def _aliases(fleet: Part) -> list[str] | None:
     text = ""
     if fleet["ssh_config"]:
-        for path in (fleet["ssh_config_file"], fleet["ssh_config_legacy"]):
-            if path and os.path.isfile(os.path.expanduser(path)):
-                try:
-                    text = Path(os.path.expanduser(path)).read_text(encoding="utf-8")
-                except OSError:
-                    text = ""
-                break
+        path = fleet["ssh_config_file"]
+        if path and os.path.isfile(os.path.expanduser(path)):
+            try:
+                text = Path(os.path.expanduser(path)).read_text(encoding="utf-8")
+            except OSError:
+                text = ""
     return model.status_aliases(text, fleet["ssh_config"])
 
 
@@ -554,9 +481,9 @@ class Run:
     # A command (model.status_clean's: a VM's, an attention item's, a way on) kept whole.
     commands = model.LINE_LIMIT
 
-    def __init__(self, opts: inputs.Opts, screen: Screen, config: Record, reader: Reader | None, program: str) -> None:
+    def __init__(self, opts: inputs.Opts, screen: Screen, config: Record, reader: Reader, program: str) -> None:
         self.opts = opts
-        self.reader = reader or Tagged()
+        self.reader = reader
         self.screen = screen
         self.config = config
         self.fleet = config["fleet"]
@@ -1133,11 +1060,11 @@ def _end_for_an_interrupt(screen: Screen | None) -> NoReturn:
 type Loader = Callable[[inputs.Opts, inputs.Say | None], Record]
 
 
-def run(opts: inputs.Opts, loader: Loader, reader: Reader | None, program: str) -> int:
+def run(opts: inputs.Opts, loader: Loader, reader: Reader, program: str) -> int:
     """One status read: the report on screen and in the log, printed as JSON with ``--json``; its exit code. loader
     gives the run's settings, called with opts and where a warning is said: aw status's, which hands it the settings
-    it worked out before the run. reader says which VMs are the fleet's (Tagged, 2.x's, where it is None), and program
-    is the name the run's own messages give the program."""
+    it worked out before the run. reader says which VMs are the fleet's, and program is the name the run's own
+    messages give the program."""
     try:
         sections = inputs.sections(opts.only)
     except ValueError as error:
@@ -1156,7 +1083,7 @@ def run(opts: inputs.Opts, loader: Loader, reader: Reader | None, program: str) 
             screen.lines = config["fleet"]["settings"].get("lines")
         if opts.emit:
             fleet = config["fleet"]
-            keys = ("ssh_config", "ssh_config_file", "ssh_config_legacy")
+            keys = ("ssh_config", "ssh_config_file")
             assert isinstance(screen, Emitter)
             lines = fleet["settings"].get("lines")
             screen.emit({"settings": {**{key: fleet.get(key) for key in keys}, "lines": lines}})

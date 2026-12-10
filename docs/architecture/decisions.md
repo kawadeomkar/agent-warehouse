@@ -323,7 +323,7 @@ and a 28 ms tunnel, cold SSH each time. Today's playbook drew its first VM rows 
   nothing once the reads were one module, and third-party strategy plugins are deprecated in ansible-core; several
   Ansible processes gave worse rows than one. The floor is `ansible-playbook`'s own start plus 25 tasks per VM.
 - **What it costs.** The roles' state is worked out a second way in `lib/claude_vm/status/found.py`, held equal to
-  the roles' own by `test_status_vms.py`, state by state, in check mode; the lines the roles say became one function
+  the roles' own by `test_aw_status_roles.py`, state by state, in check mode; the lines the roles say became one function
   both call (`lib/claude_vm/status/lines.py`). The report's reads no longer pass through Ansible's `no_log`, so what
   guards a secret is what it never reads: the probe holds a token only to say its kind, inside the VM.
 - **What was kept of Ansible.** The settings, asked of its own `VariableManager` and templar in the process, so no

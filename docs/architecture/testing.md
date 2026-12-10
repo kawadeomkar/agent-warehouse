@@ -254,31 +254,32 @@ pytest over `tests/unit/`, file by file:
   `page_opener`, the run a Claude sign-in waits for (`controller_run` and its state: running, gone, a pid
   another process has since, another machine, a record the VM spoiled), `plain_text`, and
   `banner`'s block.
-- **`just status`** (`test_status.py`, `test_status_live.py`, `test_status_vms.py`,
-  `test_status_work.py`): the report's filters on canned
-  reads - every value one line of plain text over a corpus of hostile ones, the drift between a VM and
-  `local.yml`, the twelve buckets of a day at Proxmox VE 9's resolution and 8's, the ranking and exit code,
-  every line within 100 columns, of a report holding every state at once, whose every `just` command the
-  justfile accepts (`test_commands.py`'s own check); the engine against the fake Proxmox, on VE 9 and 8, with a refused
-  token, an API that does not answer, a name that matches nothing, and settings that differ, with every request it
-  made a GET, and statically, what it can do held to reads. Its screen, driven in process at a stand-in terminal, and
-  the real engine at a pseudo-terminal of the test's own, read back through `tests/unit/vt.py`, a small terminal: a
-  window the report fits, in colour, one short and narrow, a resize each way, Ctrl-C, a dumb terminal, a pipe, and a
-  warning of Ansible's above the frame, the screen and its scrollback ending in exactly the finished report the log
-  holds; the resize and Ctrl-C runs hold the VMs' stand-in `ssh` until the test has acted, since a Linux pty takes the
-  rest of a run's output without blocking it, and the run could end before the frame it acts on is read. Inside the
-  VMs (`test_status_vms.py`): the probe on fixture trees, in this process, each editor's windows by the rows' matches,
-  a process under the first it meets, and its editors held to the core's `ProcessMatch` field for field; statically,
-  every program it runs one of its fixed list of reads and every file it opens opened to read; the engine over stand-in
-  VMs with discovery off, the probe run with the gh and tailscale fakes, a stand-in `systemctl` and a fixture tree,
-  every file of each VM unchanged after and the fakes' logs holding only reads; the engine against the roles' own
-  tasks and vars in check mode on the same stand-ins, state by state, the two held equal; the host key,
-  `status_ssh_args` held to `ansible.cfg`'s, the options as `ssh -G` resolves them (and as they reach a stand-in `ssh`,
-  first, in `test_status.py`'s run of the fleet), and ssh's two host-key refusals each said for what it is. A
-  Ctrl-C at the main thread as each ssh of the hop's starts, and a run's end as a probe's connection starts, each
-  ssh ended before the run ends at once, and no ssh of a run through the hop started on the main thread. Every
-  status run in a test gets that refusing stand-in `ssh` (`status_root`), so none reaches a VM or this machine's ssh,
-  and keeps nothing: the snapshot and the upgrades cache are `test_status_settings.py`'s, in a folder of its own. WORK
+- **`aw status`** (`test_status.py`, `test_status_vms.py`, `test_status_hosts.py`, `test_status_settings.py`,
+  `test_status_work.py`, in this process; `test_aw_status_read.py`, `test_aw_status_roles.py`,
+  `test_aw_status_route.py`, `test_aw_status_live.py`, `test_aw_status_pool.py`, `test_aw_status_hosts.py` and
+  `test_aw_status_inputs.py`, aw status run over a fleet folder the test makes): the report's filters on canned
+  reads - every value one line of plain text over a corpus of hostile ones, the drift between a VM and its settings,
+  the twelve buckets of a day at Proxmox VE 9's resolution and 8's, the ranking and exit code, every line within 100
+  columns, of a report holding every state at once, whose every command the one table accepts; statically, what the
+  engine can do held to reads. Its screen, driven in process at a stand-in terminal, and aw status at a pseudo-terminal
+  of the test's own, read back through `tests/unit/vt.py`, a small terminal: a window the report fits, in colour, one
+  short and narrow, a resize each way, Ctrl-C, a dumb terminal and a pipe, the screen and its scrollback ending in
+  exactly the finished report the log holds; the resize and Ctrl-C runs have the fake Proxmox hold an answer until
+  the test has acted, since a Linux pty takes the rest of a run's output without blocking it, and the run could end
+  before the frame it acts on is read. A run that fails part way ends its probes and exits at once. Inside the VMs:
+  the probe on fixture trees, in this process (`test_status_vms.py`), each editor's windows by the rows' matches, a
+  process under the first it meets, and its editors held to the core's `ProcessMatch` field for field; statically,
+  every program it runs one of its fixed list of reads and every file it opens opened to read; aw status over stand-in
+  machines its VMs report (`tests/unit/aw_machine.py`), the probe run with the gh and tailscale fakes, a stand-in
+  `systemctl` and a fixture tree, every file of each machine unchanged after and the fakes' logs holding only reads,
+  status's host key options first on each VM's ssh, then the person's `vm_ssh_options`, and a changed host key said
+  for what it is (`test_aw_status_read.py`); what it says of each state held equal to the roles' own tasks and vars
+  in check mode on the same states (`test_aw_status_roles.py`); the options as `ssh -G` resolves them; through the
+  Proxmox host, a stand-in hop's login, forward and refusals (`test_aw_status_route.py`). A Ctrl-C at the main
+  thread as each ssh of the hop's starts, and a run's end as a probe's connection starts, each ssh ended before the
+  run ends at once. Every status run in a test goes through the kit, its home the test's own, with an ssh stand-in
+  first on its PATH (`aw_machine.py`'s, or `fleet_fixture.refusing_ssh`), so none reaches a VM or this machine's ssh,
+  held by `test_status.py`'s scan of every test file. WORK
   (`test_status_work.py`): the checkouts' `work` over real throwaway repositories - a worktree under
   `.claude/worktrees/` and one outside the projects directory, a branch with no upstream, a detached HEAD with commits
   of its own, a stash, untracked files - every file of them, `.git` included, as it was after. Each editor's windows

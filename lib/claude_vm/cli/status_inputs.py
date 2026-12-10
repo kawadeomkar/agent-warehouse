@@ -465,7 +465,6 @@ def _fleet(
         "nic": value["proxmox_nic"],
         "ssh_config": value["claude_ssh_config"] is True,
         "ssh_config_file": str(aliases),
-        "ssh_config_legacy": "",
         "hosts": list(dict.fromkeys([LOCALHOST, name, *(other.name for other in reached.others)])),
         "template_wanted": template.wanted(value),
         "forks": _count(value["run_forks"]),

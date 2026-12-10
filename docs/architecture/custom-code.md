@@ -630,11 +630,11 @@ runs out is said by name and the rest still land. One JSON document a line on st
 started, what it read but apt's upgrades the moment only that is left, and the whole.
 
 Covered by `tests/unit/test_status.py` (the model, a hostile corpus, the 100-column limit, the screen driven in
-process with a stand-in terminal, and the engine against the fake Proxmox) and `tests/unit/test_status_live.py` (the
-real engine at a pseudo-terminal: a window it fits, a short one, a narrow one, a resize each way, Ctrl-C, a dumb
-terminal, a pipe, and a warning of Ansible's above the frame), and `tests/unit/test_status_vms.py` (the probe on
-fixture trees and held to its reads, the reads inside stand-in VMs and that they change nothing there, the engine
-held to the roles' own tasks state by state, and the host key's options and refusals), and
+process with a stand-in terminal) and `tests/unit/test_aw_status_live.py` (aw status at a pseudo-terminal: a window
+it fits, a short one, a narrow one, a resize each way, Ctrl-C, a dumb terminal and a pipe), and
+`tests/unit/test_status_vms.py` (the probe on fixture trees and held to its reads), `tests/unit/test_aw_status_read.py`
+(aw status's reads inside stand-in machines, which they change nothing on, and the host key's options and refusals),
+`tests/unit/test_aw_status_roles.py` (what it says held to the roles' own tasks state by state), and
 `tests/unit/test_status_work.py` (the checkouts' `work` over real throwaway repositories, which it leaves as they
 were).
 

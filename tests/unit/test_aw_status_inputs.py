@@ -150,7 +150,7 @@ def _differences(fleet) -> dict[str, tuple[object, object, str]]:
     client = "the host's client reads its API (pve/client.py), which alone holds the token and the certificate kept"
     one = "the one control directory, its ~ expanded (paths.control_dir)"
     return {
-        "fleet.ssh_config_legacy": (str(user_home / ".ssh" / "claude-on-proxmox.conf"), "", clean),
+        "fleet.ssh_config_legacy": (str(user_home / ".ssh" / "claude-on-proxmox.conf"), ABSENT, clean),
         "fleet.settings.tags_owned.1": ("claude-on-proxmox", ABSENT, clean),
         "fleet.tag_pattern": (owned_1x.format(""), owned.format(""), clean),
         "fleet.tailscale_tag_pattern": (owned_1x.format("-tailscale"), owned.format("-tailscale"), clean),

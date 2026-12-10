@@ -423,10 +423,10 @@ def _blocks(found_settings: Part) -> list[Record]:
     """The managed SSH config's blocks, each with the host it records: where the children's settings say it is."""
     if not found_settings.get("ssh_config"):
         return []
-    for path in (found_settings.get("ssh_config_file"), found_settings.get("ssh_config_legacy")):
-        if path and os.path.isfile(os.path.expanduser(path)):
-            try:
-                return ssh_config_blocks(Path(os.path.expanduser(path)).read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                return []
+    path = found_settings.get("ssh_config_file")
+    if path and os.path.isfile(os.path.expanduser(path)):
+        try:
+            return ssh_config_blocks(Path(os.path.expanduser(path)).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
     return []

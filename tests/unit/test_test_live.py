@@ -401,10 +401,8 @@ LIVE_TESTS = {
     "test_test_live.py": ("_testing(",),
     # just lint as test_justfile.py runs it: its stand-in linters, its log and its state in the test's own directory.
     "test_lint_live.py": ("_linters(",),
-    "test_status_live.py": ("status_root",),
-    # aw status against the fake, on a fleet folder of the test's own, and tools/status beside it as test_status.py runs
-    # it: no playbook.
-    "test_aw_status_live.py": ("status_root",),
+    # aw status against the fake, on a fleet folder of the test's own, a refusing ssh first on its PATH: no playbook.
+    "test_aw_status_live.py": ("refusing_ssh(",),
 }
 
 
