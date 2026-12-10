@@ -36,7 +36,7 @@ import harness
 import pytest
 from aw_kit import environment, imports_of, searched_for
 from harness import REPO, repo_files
-from test_aw_layout import _imported, _package
+from test_aw_packages import _imported, _package
 
 from claude_vm.fleet import paths
 from claude_vm.runs import job as jobs

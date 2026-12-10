@@ -393,8 +393,9 @@ pytest over `tests/unit/`, file by file:
   `engine` job runs `just test engine` in two halves on a macOS runner named by its version, never `macos-latest`, on
   `requires-python`'s floor and the setup action's default Python, and on the other jobs' Ubuntu on the floor alone,
   since the `unit` shards run the same tests there on the default, which the test holds too. It is held whole: no
-  key but its name, the gate, runner, limit, matrix and four steps (the third pulls the guest helper's floor
-  on Linux), so no other `if:` skips it and no `env:` narrows it; its limit is its row's system's, 35 minutes on
+  key but its name, the gate, runner, limit, matrix and five steps (the third pulls the guest helper's floor
+  on Linux; the fifth runs `tests/unit/test_processes.py` on macOS in the first half, `proc.py`'s tests, which no
+  engine file holds), so no other `if:` skips it and no `env:` narrows it; its limit is its row's system's, 35 minutes on
   macOS and 25 on Ubuntu, about twice what a half should take there, never one number for both; and above the jobs,
   the workflow's own `env:` holds the two colour variables alone, it has no `defaults:`, and its `on:` takes every
   pull request.
@@ -915,7 +916,8 @@ browser or touches its clipboard.
 
 ## 11.5 Vagrant — `just vagrant`
 
-`configure.yml` against a real VirtualBox VM, with `claude_vm_discovery: false`. Not part of CI. The box is
+The system play, `playbooks/system.yml`, against a real VirtualBox VM, through an inventory of the form the engine
+writes (`test_justfile.py` holds it), with Tailscale's install keyless and its logs off. Not part of CI. The box is
 pinned to one version (`config.vm.box_version`), and Vagrant's share of the project folder at `/vagrant` is off: in a
 checkout it would hand the VM, which runs an agent with sudo, `.vault_pass` and the vault, and the files this machine
 runs next. `test_justfile.py` holds both.

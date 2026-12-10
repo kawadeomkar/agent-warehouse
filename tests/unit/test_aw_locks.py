@@ -62,7 +62,7 @@ from aw_kit import environment
 from harness import ENGINE_TOKEN, ENGINE_USER, REPO, repo_files
 from test_aw_hostkeys import IDENTITY, ONE
 from test_aw_job import _reads_a_process
-from test_aw_layout import NEW
+from test_aw_packages import NEW
 from test_aw_whole import _descriptors_of
 from test_processes import _until
 

@@ -845,8 +845,8 @@ have in common is in `guest/helper/agent_warehouse.py`, standard library only an
 imported as `ansible.module_utils.agent_warehouse`. A helper in `playbooks/files/` runs as plain `python3 -I`, not as
 a module, so `claude-start.sh` keeps a copy of the shared test of a running `claude`, held equal to it by
 `tests/unit/test_aw_session_notes.py`. The rule between the engine's subpackages (§7.19 to §7.28) and the modules here is
-[§16.1](engine/1-the-two-engines.md#161-the-rule-between-the-two-engines)'s: the engine imports only the modules
-`tests/unit/test_aw_layout.py`'s `REUSED` names, each with why.
+[§16.1](engine/1-the-two-engines.md#161-the-rule-between-the-two-engines)'s: each subpackage says in its docstring what
+it imports, and the engine imports Ansible only as a child.
 
 - **Only the files `tests/unit/test_aw_ansible_imports.py` lists import `ansible`**: the system layer's plugins
   under `claude_vm/guest/ansible/`, which run in its child, and `run/parts.py`, `tools/live`'s driver, which draws
@@ -877,8 +877,7 @@ a module, so `claude-start.sh` keeps a copy of the shared test of a running `cla
 
 Covered by `tests/unit/test_claude_vm.py`: `lib/` holds the one package, every core module imports in a fresh
 `python -I` without `ansible`, `yaml` or `asyncio`, each record refuses what its fields cannot hold, and an adapter's
-filter imports its module only when called and refuses another checkout's `claude_vm`; `tests/unit/test_aw_layout.py`
-holds the engine to `REUSED`.
+filter imports its module only when called and refuses another checkout's `claude_vm`.
 
 ## 7.11 The choices: the editor and the VPN
 

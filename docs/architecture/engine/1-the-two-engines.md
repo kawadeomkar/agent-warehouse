@@ -1,32 +1,14 @@
 # 16.1 The rule between the two engines
 
-The rule is one-way, and `tests/unit/test_aw_layout.py` holds both halves of it.
+The new engine was built beside the 2.x playbooks, and a rule kept the two apart while both were in the tree: nothing
+of the 2.x side imported the new subpackages or named `tools/aw`, and the new engine reused only the modules of
+`lib/claude_vm/` a list named, each with why. The cutover's cards K24 to K29 deleted the 2.x side, and K29 the test of
+that rule with its last files. What is left of it:
 
-- **Nothing of today's product reaches the new engine.** No file of the `justfile`, `ansible.cfg`, the
-  `Vagrantfile`, `playbooks/`, `roles/`, `callback_plugins/`, `inventory/` or `tools/` (but
-  `tools/aw` itself, and `tools/comments`, which names the new engine's files to hold them to the comment rule),
-  and no module of `lib/claude_vm/` outside the new subpackages, names `tools/aw` or imports a
-  module of the new engine. A Python file is read as a syntax tree: its imports, the relative ones resolved, the
-  strings it holds, and the module it hands to `plugin.filters`, each placed at the function or class of the file's
-  top level that holds it, or at the file where none does. Any other file is read as text, so `ansible.cfg`, which
-  every run of today's reads, never names the new engine's Ansible folder: only the configuration the engine writes
-  for its own Ansible child does. The test's allow list holds three functions of one file, the readers
-  `tools/docs.py` writes its generated sections from (the one table, the settings table and the engine's list of
-  what it writes on the computer), each importing the engine inside itself; a naming anywhere else in the file
-  fails.
-- **The new engine reuses only what it names.** Of today's `lib/claude_vm/`, the new subpackages and `tools/aw` import
-  only the modules and packages in the test's `REUSED`, each with the reason it is reused, at the top of a file or
-  inside a function. `records` and `refs` are not among them, since the table of verbs and the printer of a command
-  take their place; nor is `ansible`, today's engine of playbooks, nor the rest of `run`. A change that needs another
-  module adds it to `REUSED`, with its reason, in the same commit. Never a module that imports Ansible when it is
-  imported.
-- **What it reuses brings in only what is named too.** The test follows the imports of every module `REUSED` names,
-  and of what those import in turn, all the way down, at the top of a file or inside a function. Each module it
-  reaches is in `REUSED`, or in a second list, `REACHED`, with the reason it is brought in. Today `REACHED` holds five
-  modules the new engine's own code never imports: `records` and `refs`, on which `catalogue`, `editors`, `hosts`,
-  `status` and `vpn` build their records; `run.model` and `run.recipes`, which `tui.run` draws; and `vault`, an
-  ansible-vault file read without Ansible, which `hosts` and `status`'s settings read. None of them is `ansible`, by any
-  road.
+- **Each subpackage says what it holds and what it imports.** Its `__init__.py`'s docstring names the subpackages it
+  imports, and what it never does (Ansible, which the engine runs only as a child process; pydantic, but in `control/`);
+  `tests/unit/test_aw_packages.py` holds each to saying so, and the import cost test to walking every one. Only the files
+  `tests/unit/test_aw_ansible_imports.py` lists import `ansible`.
 - **No package the cutover removes, and no pydantic.** No module of the subpackages, `secret.py` or `tools/aw` imports `proxmoxer` or `requests`, which leave with the 2.x playbooks, or `httpx2`, which only the MCP
   SDK brings (the test reads those four; `tools/mcp`, the server `aw mcp` registers, is not among them); only `control/` imports pydantic, which the base does not use. `tests/unit/test_aw_guards.py` holds it.
   Of the product's own dependencies `certifi` is imported by `vendors/trust.py` alone, and of the standard library

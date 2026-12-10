@@ -184,7 +184,7 @@ only by `aw install`: any other verb is refused, exit 1, naming `PYTHON`, as `to
 names it, since that project's virtualenv may be the one a person meant. A start it cannot read, gone or not to be
 entered, which the launcher finds itself before it asks, may be another repository's, so it is `elsewhere` there too and nothing on `PATH` runs; where the checkout's
 own is not made yet, every verb, `aw install` with them, is refused there, since `aw install`'s step starts in that
-folder, but `aw install --lock`, which starts nothing there. The checkout's own environment named by a relative path (a relative
+folder, but `aw install --lock`, which starts nothing there. A shell may say a word of its own on running in a folder that is gone (dash's `getcwd() failed`, bash's `shell-init`) before any line of the launcher runs, which the launcher cannot stop: its tests allow one such line ahead of `aw`'s own (`tests/unit/test_aw_cli_parse.py::test_one_word_of_the_shell_s_on_a_folder_that_is_gone_is_allowed_ahead_of_aw_s_and_no_other`). The checkout's own environment named by a relative path (a relative
 `XDG_DATA_HOME`) is the checkout's too, never the working folder's. A Python that cannot be run is the launcher's own
 sentence, never the shell's words for a failed `exec`, and so is a copy of the launcher outside its checkout, which
 finds none of its tools: link to it, never copy it. `install`'s one home is its function `install_env`: what `just

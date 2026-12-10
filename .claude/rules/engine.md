@@ -16,12 +16,19 @@ paths:
   - "lib/claude_vm/fleet/opened.py"
   - "lib/claude_vm/fleet/editor.py"
   - "tests/unit/test_anchors.py"
+  - "tests/unit/test_aw_controller_writes.py"
 ---
 
 The new engine's own rules that bind every workflow: the `deploy` chain, a run, its locks, its record and its
 processes, the command line's checks and its printer, and the live view. `CLAUDE.md`'s groups hold here too.
 
 ## Invariants — do not break these
+
+- **The list of what the product writes on this computer (`CLAUDE.md`'s) names each row of the 2.x list, in that row's
+  words.** Read [On the controller](../../docs/architecture/security-model.md#on-the-controller) first. The nine are
+  the first rows of `lib/claude_vm/engine/controller_writes.py`, each named in `CLAUDE.md`'s group, and
+  `tests/unit/test_aw_controller_writes.py::test_claude_md_s_group_names_each_of_2x_s_rows_in_its_words` fails where
+  one is gone.
 
 - **Every live output draws through one region and one way of drawing.** Read
   [§7.8](../../docs/architecture/custom-code.md#78-libclaude_vmtui--every-live-output) first.

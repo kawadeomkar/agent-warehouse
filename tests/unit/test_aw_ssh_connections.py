@@ -44,7 +44,7 @@ from pathlib import Path
 import harness
 import pytest
 from harness import REPO, repo_files
-from test_aw_layout import NEW
+from test_aw_packages import NEW
 from test_processes import _until
 
 from claude_vm import checks, proc, route

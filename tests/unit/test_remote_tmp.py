@@ -3,10 +3,9 @@
 With pipelining (ansible.cfg) a module that transfers no file gets no per-task
 temporary directory, so the first one running as root that needs one makes
 root's remote_tmp itself and warns "did not exist and was created":
-deb822_repository in dev_tools on a new VM. configure.yml makes it first (the
-template play that did too went with K25), and so do the Molecule
-scenarios that reach such a module, pipelined as well: dev_tools' converge, and
-configure's side effect for dev. These runs hold it on its own: each is a
+deb822_repository in dev_tools on a new VM. The system play makes it first, and
+so do the Molecule scenarios that reach such a module, pipelined as well:
+dev_tools' converge, and the system scenario's. These runs hold it on its own: each is a
 stand-in host whose HOME is a directory of its own, with no remote_tmp yet,
 and get_url, fetching a file:// URL, stands in for the module that needs one.
 """
@@ -82,22 +81,9 @@ def _pre_tasks(playbook: Path, play: str) -> list:
     return next(p for p in yaml.safe_load(playbook.read_text()) if p.get("name") == play).get("pre_tasks") or []
 
 
-def test_the_guest_play_makes_it_before_its_roles():
-    for playbook, play in (("configure.yml", "Configure Claude development VMs"),):
-        imports = [
-            task
-            for task in _pre_tasks(REPO / "playbooks" / playbook, play)
-            if task.get("ansible.builtin.import_tasks") == "tasks/remote_tmp.yml"
-        ]
-        assert len(imports) == 1, playbook
-    # A role run alone by TAGS can be a new VM's first.
-    configure = _pre_tasks(REPO / "playbooks" / "configure.yml", "Configure Claude development VMs")
-    assert next(t for t in configure if "ansible.builtin.import_tasks" in t)["tags"] == ["always"]
-
-
-def test_the_system_play_makes_it_before_its_roles_as_configure_does():
-    # The new engine's system play runs modules as root on a new machine too: the same import, tagged always, so that
-    # a part asked for alone with --tags still has it first.
+def test_the_system_play_makes_it_before_its_roles():
+    # The system play runs modules as root on a new machine: the import, tagged always, so that a part asked for alone
+    # with --tags, which can be a new machine's first, still has it first.
     system = _pre_tasks(REPO / "playbooks" / "system.yml", "Converge the machine's system layer")
     imports = [task for task in system if task.get("ansible.builtin.import_tasks") == "tasks/remote_tmp.yml"]
     assert len(imports) == 1 and imports[0]["tags"] == ["always"]

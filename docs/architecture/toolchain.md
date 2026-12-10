@@ -124,7 +124,7 @@ is the number of VMs configured at once - `configure` is SSH to the fleet - so i
 module that transfers no file gets no per-task temporary directory, and the ones `copy` and `template`
 make belong to the connecting user, made without become: the first module running as root that needs
 one creates root's `remote_tmp` itself and warns that it did - `get_url` building the template on a new
-Proxmox host, `deb822_repository` in `dev_tools` on a new VM. So `template.yml` and `configure.yml` make
+Proxmox host, `deb822_repository` in `dev_tools` on a new VM. So the system play makes
 it first (`playbooks/tasks/remote_tmp.yml`), as that warning asks, at the `remote_tmp` the run is
 configured with. Setting `inventory_ignore_extensions` *replaces* Ansible's default ignore list rather
 than extending it, so the value in `ansible.cfg` re-lists the defaults worth keeping and adds

@@ -665,7 +665,7 @@ nothing written (`editor.held`), and a Ctrl-\ ends it as a Ctrl-C does, its docu
 (`editor.quit_as_ctrl_c`). No refusal says the value back. A file the overrides' reader
 refuses (an inline `!vault` among what it refuses) is never written over; the file is written whole, which the
 sentence after a write says, with what applies the value, by the roles of the variables it sets (`wiring`; the roles
-configure runs are `CONFIGURED`, held to `playbooks/configure.yml`), and `--json` today's `wrote`/`reset`, `now` and
+configure runs are `CONFIGURED`), and `--json` today's `wrote`/`reset`, `now` and
 `notes`. `--reset` takes the setting out of its file, and that is all: a file of overrides keeps no example's line to
 put back. `edit` refuses with no terminal; it writes every setting `settable` takes and one line holds, each under its
 description, set or commented out with its value, to a file in a folder of its own, opens `VISUAL`, `EDITOR` or `vi` on

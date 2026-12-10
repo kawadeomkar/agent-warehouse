@@ -42,7 +42,7 @@ Values = Mapping[str, object]
 # What fills a sentence's {name}s where a rule is broken: a value, as a string, or a command, as a Line.
 Filled = Mapping[str, object]
 
-# The roles configuration can be narrowed to (deploy --tags), as today's configure.yml tags them: with the guest's
+# The roles configuration can be narrowed to (deploy --tags), as 2.x's guest play tagged them: with the guest's
 # second layer out of Ansible they stay these six, as the parts of a configure.
 CONFIGURE_ROLES = ("common", "vscode_server", "dev_tools", "claude_code", "github_projects", "tailscale")
 # The pattern a VM's name is held to, patterns.py's: host --for's names, each, as a verb's words are.

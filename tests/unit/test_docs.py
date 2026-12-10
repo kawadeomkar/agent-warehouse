@@ -539,7 +539,6 @@ RULE_SECTIONS = (
     "Architecture, and why it looks like this",
     "Things that have bitten this repo",
     "Inside layer 1",
-    "Until 3.0.0: the 2.x engine's files",
 )
 GROUP_LINES = 8
 # A span that names a test: a file of tests/unit/, then a class or test in it, a test of the class, and a case's ID.

@@ -77,7 +77,7 @@ canned value and a place in those searches.
   ([§7.10](docs/architecture/custom-code.md#710-libclaude_vm--the-package-its-rules-and-the-modules-at-its-top)).
   What runs on a VM never imports it: the helper the engine sends on standard input at each run
   (`lib/claude_vm/guest/helper/`) carries the modules it needs, standard library only. `tests/unit/test_claude_vm.py`
-  and `tests/unit/test_aw_layout.py` hold these.
+  and `tests/unit/test_aw_ansible_imports.py` hold these.
 - **A command a sentence names is a `Line`**, filled by the one printer of a command
   (`lib/claude_vm/schema/printer.py`), never written as text, so every command a person reads is the program as it
   was started ([§16.2](docs/architecture/engine/2-schema.md)).

@@ -1,8 +1,7 @@
 # 14. File map
 
 Where things are in the repository. The first map is 3.0's: `aw`, the package it runs, the system layer it hands to
-Ansible, and the repository's own tasks. The 2.x engine's files that are still in the tree follow it,
-[until 3.0.0](#until-300-the-2x-engines-files), each under the change of the 3.0 plan that removes it.
+Ansible, and the repository's own tasks.
 
 ```
 ansible.cfg                       Ansible's settings for the runs from the checkout: a developer's run of the layer-1
@@ -24,7 +23,7 @@ LICENSE                           MIT
 release_signers                   the keys a release's signed tag is checked against, one allowed-signers line each,
                                   allowing git's namespace (lib/claude_vm/cli/release.py, §16.3)
 Vagrantfile                       a real VirtualBox VM for just vagrant, with no real credentials; it converges
-                                  configure.yml until K29 points it at what 3.0 has
+                                  the system play, playbooks/system.yml, through an inventory of the engine's form
 docs/                             the wiki (docs/development/docs.md): getting-started/, guides/, reference/
                                   (generated in part), architecture/ (these pages), development/
 docs/architecture/engine/         §16, a page a section, which §7's table links: 1-the-two-engines.md (the rule between
@@ -53,6 +52,8 @@ tools/aw                          aw, the program: this checkout's lib/ first on
                                   lib/claude_vm/cli/main.py (§7.20)
 tools/comments                    just lint comments and the commit hook: each comment of a kind a check reads, the new
                                   engine's prose held to tests/unit/comments.json (docs/development/comments.md)
+tools/clean_state.py              just clean's part of the fleet's state folder: runs/prune.py's clean, under the
+                                  fleet's lock (§16.8)
 tools/stale_scripts.py            just install: the locked packages whose commands start another Python, to reinstall
 tools/bytecode.py                 just install, aw install: lib/claude_vm compiled by the environment's Python, a module
                                   that does not compile named on one line
@@ -75,7 +76,6 @@ pyproject.toml, uv.lock           the pinned and locked Python tooling (§13); r
   tests.md                        the fakes, the scenarios and xdist's groups
   docs.md                         how a page of the wiki is written
   repository.md                   how every task of the justfile runs, the toolchain's traps, CI's scans
-  until-3.0.0.md                  the 2.x engine's files, until K24 to K29 remove them
 .gitignore, .editorconfig         what git leaves out - your settings, the vault, logs, the sessions saved - and how
                                   files end their lines
 
@@ -86,8 +86,6 @@ playbooks/
                                   dev_tools' image entries (§7.27, §16.10)
   generalize.yml                  the generalise play: a build machine made a machine of no one by
                                   tasks/golden_generalize.yml, once an image's steps have run on it (§16.10)
-  configure.yml                   2.x's guest play alone, which the Vagrantfile converges and the system play's
-                                  opening tasks are held equal to, until K29 deletes it
   files/                          the helpers, copied to the VM unchanged and run there by the window's steps:
                                   VS Code's claude-terminal.sh (the Claude terminal), session-notes.sh and
                                   session_notes.py (the notes' live section); any editor's claude-start.sh (a
@@ -328,8 +326,3 @@ molecule/
                                   action, Dependabot (dependabot.yml) and the CODEOWNERS that asks for its pull
                                   requests' review
 ```
-
-## Until 3.0.0: the 2.x engine's files
-
-What 3.0 no longer runs, still in the tree while the changes before 3.0.0 remove it, in an order that keeps every
-branch green. Each such file is in the map above, and says there what of it goes and with which change.

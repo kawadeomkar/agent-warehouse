@@ -56,7 +56,7 @@ from harness import REPO, _lines
 from test_aw_cli_parse import SAMPLES
 from test_aw_cli_rules import REFUSALS
 from test_aw_cli_words import SECRET_TEXT
-from test_aw_layout import NEW
+from test_aw_packages import NEW
 
 from claude_vm.cli import dispatch, habits, main, parse
 from claude_vm.cli import help as helps

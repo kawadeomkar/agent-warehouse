@@ -9,6 +9,5 @@ them. patterns.py and words.py import no other module of it. The check, the rule
 since the printer holds a line to the check and every sentence of the check and the rules names its commands through
 the printer: each of the three imports the others as a module (from claude_vm.schema import check), never a name from
 one, so that any of them may be imported first (tests/unit/test_aw_cli_printer.py imports each alone). Any part of the
-new engine may import it, and does so at the top of a file; nothing of today's product does
-(tests/unit/test_aw_layout.py).
+new engine may import it, and does so at the top of a file.
 """

@@ -44,7 +44,7 @@ import pytest
 from harness import REPO, repo_files
 from pki import proxmox_pki
 from servers import ThreadingServer
-from test_aw_layout import NEW
+from test_aw_packages import NEW
 
 from claude_vm.secret import Secret
 from claude_vm.vendors import proxy, transport
