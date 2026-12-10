@@ -208,7 +208,7 @@ lines naming no controller. A test names a folder that stands for `/` and the ow
 code of the product passes. The walk from `/` a folder at a time, the compare-and-write with its token and its lock are
 the add-on's (card L20); the decision made from the outcomes is card J6's. `tests/unit/test_aw_marker.py` holds it on
 F30's stand-in machines and in its own process; the `marker` scenario holds root's half
-([§11.3](../testing.md#113-playbook-scenarios--just-test-integration-and-provision)).
+([§11.3](../testing.md#113-the-playbook-scenario--just-test-system)).
 
 **A machine's key lines** (card J17, the add-on's: built on base-next, and nothing of 3.0 calls it). A controller logs
 in to an adopted machine with a key line on the person's account, which the add-on's hand-over adds (card L20) and a
@@ -1180,42 +1180,40 @@ by it; the marker is written with the vault's key and removed with the product's
 three sign-ins on a listed stand-in machine, the claude marker's mode, the key never revealed in the run nor sent to it,
 and an owner's API key left in place.
 
-**Claude's sign-in kept on the machine** (card F16a, the add-on's: L27's sign-in from any device, which needs an
-attempt that outlives the run that started it). `lib/claude_vm/guest/signin/keeper.py` is today's keeper
-(`roles/claude_code/tasks/browser_login.yml`) behind the helper's verbs `signin-start`, `signin-complete` and `signin-end`, run as the machine's account, each one
-document and its own exit status (`DONE`, `IN_THE_WAY` for another attempt, `FAILED` or `BAD`, as the marker's); no
-workflow of 3.0 calls it, and the base's sign-in above is unchanged. Its files are today's, in the machine's
-`~/.config/agent-warehouse` (`FILES`, each a name `paths.RESERVED_ON_A_MACHINE` reserves), and one more,
-`claude-login.status`. `start(ctx, told=, record=)` finds `claude` as `claude.py` does, then `signin-start` looks for
-an earlier attempt: a pid in the pidfile whose process is still a `claude auth login` (`ps -ww`) and whose reaper has
+**Claude's sign-in kept on the machine** (card F16a, the add-on's: L27's sign-in from any device, which needs an attempt
+that outlives the run that started it). `lib/claude_vm/guest/signin/keeper.py` is 2.x's keeper (`browser_login.yml`,
+gone with K28) behind the helper's verbs `signin-start`, `signin-complete` and `signin-end`, run as the machine's
+account, each one document and its own exit status (`DONE`, `IN_THE_WAY` for another attempt, `FAILED` or `BAD`, as the
+marker's); no workflow of 3.0 calls it, and the base's sign-in above is unchanged. Its files are today's, in the
+machine's `~/.config/agent-warehouse` (`FILES`, each a name `paths.RESERVED_ON_A_MACHINE` reserves), and one more,
+`claude-login.status`. `start(ctx, told=, record=)` finds `claude` as `claude.py` does, then `signin-start` looks for an
+earlier attempt: a pid in the pidfile whose process is still a `claude auth login` (`ps -ww`) and whose reaper has
 recorded no end. One is refused, with today's words, while the run its record names is under way or cannot be asked
 about (`refused`, by `desktop.controller_run_state`'s rule alone: only a run of this computer, since it last started,
 with no process of that start at its pid, is gone), and the person is told how to end it by hand; one of a run that is
 gone is ended first (`signin-end`, below) and the start made again. Otherwise every file of an earlier attempt is
 unlinked, never truncated; the browser that hands its page over is written (0700), the pipe made (`mkfifo`, 0600), and
-the record `claude-login.run` written before claude's pid: the run that waits for it (`desktop.controller_run`,
-this computer's name and start, the run's pid and its start) and the attempt's ID. A reaper, a program of its own (`REAPER`)
+the record `claude-login.run` written before claude's pid: the run that waits for it (`desktop.controller_run`, this
+computer's name and start, the run's pid and its start) and the attempt's ID. A reaper, a program of its own (`REAPER`)
 started in a session of its own on `/dev/null`, so it outlives the verb as Ansible's async wrapper outlives a task, and
-never a bare fork, opens the pipe read-write as claude's
-standard input, the output file new (`O_EXCL`) as its output and error, starts `claude auth login` itself, so the pid
-it records is claude's, waits for it to the attempt's deadline (`claude.Bounds.deadline`, today's half hour and the
-answers), ends it there, still its own unreaped child, and records its exit status with the attempt's ID; the verb
-waits for the page and the full one and answers what claude printed, which reaches a `Signin` only through
-`plain_text` and `claude.pages`. `complete(ctx, signin, code)` puts the code on the run's redaction list and hands it
-to `WRITER`, a plain program on the machine's `python3` that takes it on its standard input alone, since a helper
-verb's input is never a secret (`remote.helper`): it opens the pipe's path read-write first, without following a link
-and never creating a file, and refuses anything there but a pipe; then, only where the record's ID is the attempt's
-and claude has not ended, it writes the pasted line alone. A start removes the old record before it makes the new
-pipe, and writes the new record after it, so a record that still names the attempt after the open proves the pipe
-opened is that attempt's. A blank line is no code: nothing is written, and the attempt is ended, `cancelled`, saying
-so. `signin-complete` then reads claude's answer after it, as
-`claude.py`'s `complete` decides one (the whole code asked once more, the probe's read of the login). `end(ctx,
-signin)` ends claude by its recorded pid only while that is still the attempt's claude with no end recorded, a TERM
-and a KILL a second later, asked again before each, then removes the attempt's files; an attempt whose record names
-another ID is never touched. Each returns the attempt's `Signin` (ID, the machine's identity, state, pages, port, why;
-never the code) and hands `told` each state it enters. What is L27's: who holds the `Signin` between runs, the page
-and the phone that complete it, and F26's unit behind the same three verbs. `tests/unit/test_aw_signin_keeper.py` holds it on
-stand-in machines.
+never a bare fork, opens the pipe read-write as claude's standard input, the output file new (`O_EXCL`) as its output
+and error, starts `claude auth login` itself, so the pid it records is claude's, waits for it to the attempt's deadline
+(`claude.Bounds.deadline`, today's half hour and the answers), ends it there, still its own unreaped child, and records
+its exit status with the attempt's ID; the verb waits for the page and the full one and answers what claude printed,
+which reaches a `Signin` only through `plain_text` and `claude.pages`. `complete(ctx, signin, code)` puts the code on
+the run's redaction list and hands it to `WRITER`, a plain program on the machine's `python3` that takes it on its
+standard input alone, since a helper verb's input is never a secret (`remote.helper`): it opens the pipe's path
+read-write first, without following a link and never creating a file, and refuses anything there but a pipe; then, only
+where the record's ID is the attempt's and claude has not ended, it writes the pasted line alone. A start removes the
+old record before it makes the new pipe, and writes the new record after it, so a record that still names the attempt
+after the open proves the pipe opened is that attempt's. A blank line is no code: nothing is written, and the attempt is
+ended, `cancelled`, saying so. `signin-complete` then reads claude's answer after it, as `claude.py`'s `complete`
+decides one (the whole code asked once more, the probe's read of the login). `end(ctx, signin)` ends claude by its
+recorded pid only while that is still the attempt's claude with no end recorded, a TERM and a KILL a second later, asked
+again before each, then removes the attempt's files; an attempt whose record names another ID is never touched. Each
+returns the attempt's `Signin` (ID, the machine's identity, state, pages, port, why; never the code) and hands `told`
+each state it enters. What is L27's: who holds the `Signin` between runs, the page and the phone that complete it, and
+F26's unit behind the same three verbs. `tests/unit/test_aw_signin_keeper.py` holds it on stand-in machines.
 
 **Claude's sign-in at this computer.** `claude.py`'s `attend(attempt, run, attended=)` is the person's part of a waiting
 attempt, 2.x's `browser_login.yml` (gone with K28) from the page read to the wait, with the run's own Context (`run`) for its one
