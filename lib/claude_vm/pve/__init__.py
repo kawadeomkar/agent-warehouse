@@ -4,8 +4,8 @@ it, the one rule of what is the fleet's with the types every write of a VM takes
 import, and the access script's fixed text, which runs Proxmox's command line on a host as root
 (docs/architecture/engine/5-pve.md §16.5).
 
-It imports vendors/ for its one HTTPS transport, schema/, and of today's lib/claude_vm/ only what
-the modules it needs; nothing of engine/, cli/ or control/, no pydantic, and never today's
+It imports vendors/ for its one HTTPS transport, schema/, and of today's lib/claude_vm/ only the
+modules it needs; nothing of engine/, cli/ or control/, no pydantic, and never today's
 claude_vm.ansible. Imported by engine/ and the rest of the new engine that asks Proxmox; nothing of today's product
 imports it.
 """

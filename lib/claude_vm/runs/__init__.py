@@ -19,7 +19,7 @@ never leaving a job that reads lost. Its modules are imported only when it is ca
 (logs, cancel) loads none of them.
 
 It imports schema/, the printer of a command among it for the line that cancels a run, and fleet/, and of today's
-lib/claude_vm/ only what the modules it needs; nothing of cli/, engine/ or control/, no
+lib/claude_vm/ only the modules it needs; nothing of cli/, engine/ or control/, no
 pydantic, and never today's claude_vm.ansible. Imported by cli/ and engine/; nothing of today's product imports it.
 """
 

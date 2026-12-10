@@ -75,7 +75,7 @@ just test molecule --jobs 4          # the scenarios four at a time, the longest
 just test system                     # layer 1's system play in a container, through its layer-1 child
 just docs                            # regenerate the wiki's reference pages; serve previews the site, build builds it strictly
 just vagrant                         # the system play end to end on a VirtualBox VM (destroy: the VM)
-just clean                           # caches, the run logs and the built site, never your Python environment (logs, env: one of them)
+just clean                           # the fleet's ended jobs and status cache, the logs, the caches, the site: never a key file, client.yml or the fleet's folder, and refused while a run holds the fleet's lock (logs, env: one of them)
 ```
 
 `aw help` lists the verbs and `aw help <verb>` one's options, read from the one table of verbs and options

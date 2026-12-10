@@ -14,11 +14,9 @@ require "fileutils"
 require "json"
 SSH_PORT = 2222
 INVENTORY = File.join(__dir__, ".vagrant", "system-inventory.json")
-SSH_PUBLIC_KEY = ENV.fetch("SSH_PUBLIC_KEY") do
-  path = File.expand_path("~/.ssh/id_ed25519.pub")
-  # Vagrant injects its own key; this one only needs to be well-formed.
-  File.exist?(path) ? File.read(path).strip : "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPlaceholderKeyForVagrantTestsOnly0000000 vagrant@test"
-end
+# Vagrant injects its own key, so this one need only be well-formed: nothing of
+# yours is read unless you set SSH_PUBLIC_KEY.
+SSH_PUBLIC_KEY = ENV.fetch("SSH_PUBLIC_KEY", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPlaceholderKeyForVagrantTestsOnly0000000 vagrant@test")
 
 Vagrant.configure("2") do |config|
   config.vm.box = "bento/ubuntu-24.04"

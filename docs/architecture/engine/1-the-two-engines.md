@@ -6,8 +6,9 @@ of the 2.x side imported the new subpackages or named `tools/aw`, and the new en
 that rule with its last files. What is left of it:
 
 - **Each subpackage says what it holds and what it imports.** Its `__init__.py`'s docstring names the subpackages it
-  imports, and what it never does (Ansible, which the engine runs only as a child process; pydantic, but in `control/`);
-  `tests/unit/test_aw_packages.py` holds each to saying so, and the import cost test to walking every one. Only the files
+  imports, and what it never does (Ansible, which the engine runs only as a child process; pydantic, but in `control/`).
+  `tests/unit/test_aw_packages.py` holds only that each is a package whose docstring speaks of what it imports (the
+  word "import"), not what the docstring names, which a review reads; and the import cost test to walking every one. Only the files
   `tests/unit/test_aw_ansible_imports.py` lists import `ansible`.
 - **No package the cutover removes, and no pydantic.** No module of the subpackages, `secret.py` or `tools/aw` imports `proxmoxer` or `requests`, which leave with the 2.x playbooks, or `httpx2`, which only the MCP
   SDK brings (the test reads those four; `tools/mcp`, the server `aw mcp` registers, is not among them); only `control/` imports pydantic, which the base does not use. `tests/unit/test_aw_guards.py` holds it.
