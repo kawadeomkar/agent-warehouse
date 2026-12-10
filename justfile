@@ -441,8 +441,15 @@ clean *PART:
       exit 0
     fi
     if [ -z "$part" ]; then
-      {{ find_bin }}
-      "$bin/python" -I tools/clean_state.py
+      # The environment's Python cleans the state folder; with none yet, the rest is cleaned all the same.
+      started=$(tools/check started {{ quote(STARTED_IN) }})
+      bin={{ quote(BIN) }}
+      [ -n "$bin" ] || bin=$(PYTHON={{ quote(PYTHON) }} tools/env-run --started="$started" --bin) || bin=
+      if [ -n "$bin" ]; then
+        "$bin/python" -I tools/clean_state.py
+      else
+        echo "warning: no Python environment yet, so the fleet's state folder is left as it is: just install, then just clean" >&2
+      fi
     fi
     dir={{ quote(LOG_DIR) }}
     if [ -n "$dir" ]; then
@@ -457,6 +464,6 @@ clean *PART:
     fi
     if [ "$part" != logs ]; then
       rm -rf .cache .pytest_cache .ruff_cache .ansible .molecule site
-      # Never inside the fleet's home, a checkout's .aw.
-      find . -path ./.aw -prune -o -name __pycache__ -type d -prune -exec rm -rf {} +
+      # Never inside a fleet's home, a checkout's .aw, at any depth: another worktree's among them.
+      find . -name .aw -prune -o -name __pycache__ -type d -prune -exec rm -rf {} +
     fi
