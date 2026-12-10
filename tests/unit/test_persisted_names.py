@@ -181,11 +181,12 @@ LINES = [
     # On the Proxmox host: the record of the template's build in its notes.
     ("lib/claude_vm/proxmox.py", 'TEMPLATE_RECORD = "Built by agent-warehouse:"'),
     ("lib/claude_vm/proxmox.py", 'TEMPLATE_RECORD_1X = "Built by claude-on-proxmox:"'),
-    # On every VM, in Proxmox: the label the fleet's VMs carry, the default name, and the tag patterns status reads the
-    # fleet's VMs and their Tailscale records by (2.x's inventory defaults spelt them until K27 deleted the file).
+    # On every VM, in Proxmox: the label the fleet's VMs carry and the default name (2.x's inventory defaults spelt
+    # them until K27 deleted the file).
     ("lib/claude_vm/engine/configure.py", 'TAG = "agent-warehouse"'),
     ("lib/claude_vm/fleet/registry.py", '"agent-warehouse-default",'),
-    ("lib/claude_vm/cli/status_inputs.py", '"tailscale_tag_pattern": _pattern(owned, "-tailscale"),'),
+    # The mark a Tailscale that held a login leaves under the label, <label>-tailscale (vpn/common.py).
+    ("lib/claude_vm/vpn/common.py", 'TAILSCALE: Final = "tailscale"'),
     # On this machine: the managed SSH config, by its name from 2.0, where each VM's alias records its host.
     ("lib/claude_vm/fleet/hosts.py", 'ALIASES = (".ssh", "agent-warehouse.conf")'),
     # On this machine: the managed SSH config's blocks, written with 2.0's markers by the engine's aliases, read with

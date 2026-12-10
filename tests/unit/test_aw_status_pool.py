@@ -746,6 +746,16 @@ def test_a_vm_with_no_host_key_filed_is_told_of_no_release_before_the_fleet_s_on
     assert "aw deploy alpha --only ssh-config carries over one this machine kept by its address before 2.6" in today
 
 
+def test_a_vm_joined_the_tailnet_before_where_its_record_says_so_and_never_by_a_tag(tmp_path) -> None:
+    # 2.x's status read it from a tag, <label>-tailscale; the record's joined (engine/record.py) is 3.0's.
+    pool = status_pool.Pool(_given(tmp_path))
+    pool.read[9010] = SimpleNamespace(fields={"joined": ("tailscale",)})
+    pool.read[9011] = SimpleNamespace(fields={"joined": ()})
+    assert pool.joined(None, {"vmid": 9010, "tags": ""})
+    assert not pool.joined(None, {"vmid": 9011, "tags": "agent-warehouse;agent-warehouse-tailscale"})
+    assert not pool.joined(None, {"vmid": 9012, "tags": "agent-warehouse-tailscale"})
+
+
 def test_a_disk_smaller_than_the_settings_ask_is_no_drift_where_no_repair_resizes_it(tmp_path) -> None:
     wanted = {"drift": {"cores": 4, "disk": "64G"}}
     asked = status_pool.Pool(_given(tmp_path)).wanted(None, wanted, {"vmid": 9010}, None)
