@@ -1,9 +1,8 @@
-"""How just status reaches a VM: one connection, the probe (playbooks/module_utils/status_probe.py) on its standard
+"""How aw status reaches a VM: one connection, the probe (playbooks/module_utils/status_probe.py) on its standard
 input, its answer read a line at a time.
 
-Over OpenSSH as Ansible reaches a VM - ansible.cfg's options with the host key held to what this machine knows
-(status_ssh_args), BatchMode, the same ControlPersist - or, with discovery off, however the inventory says that host is
-reached (docker, local, ssh with a port and a key of its own). Root through sudo by its full path (ansible_become_exe):
+Over OpenSSH: status's own options, the host key held to what this machine knows (cli/status_inputs.py's OWN_SSH),
+then the person's vm_ssh_options, the port and the key, and BatchMode. Root through sudo (become_exe):
 without a password first, and only where that is refused with the VM user's password, on standard input and never on
 a command line; where sudo cannot be had at all, as the VM user, Tailscale said not to have been read.
 
@@ -132,14 +131,6 @@ def _become(how: Record, password: bool) -> list[str]:
 def command(how: Record, as_root: bool = True, password: bool = False) -> list[str]:
     """The program that runs the probe on this host. ``as_root`` false runs it as whoever the connection is."""
     argv = _become(how, password) if as_root else _python(how)
-    kind = how["connection"].rsplit(".", 1)[-1]
-    if kind == "local":
-        return argv
-    if kind == "docker":
-        user = ["-u", how["user"]] if how.get("user") else []
-        return ["docker", "exec", "-i", *user, how["host"], *argv]
-    if kind != "ssh":
-        raise ValueError(f"just status cannot reach a host over the {how['connection']} connection")
     directory = os.path.expanduser(how["control_dir"])
     os.makedirs(directory, mode=0o700, exist_ok=True)
     options = shlex.split(how["ssh_args"])
@@ -243,15 +234,14 @@ def read(how: Record, asked: Record, early: Callable[[Record], object], password
     {"failed": True, "msg": why}. ``early`` is told the reads but apt's the moment only that is left; ``password`` is
     called for the VM user's password only where sudo asks for one."""
     script = probe_script(asked)
-    is_ssh = how["connection"].rsplit(".", 1)[-1] == "ssh"
     try:
         done = _attempt(command(how), script, early)
     except (OSError, ValueError) as error:
         return {"failed": True, "msg": str(error)}
     if done["silent"]:
         said = f"it took the connection and said nothing for {START_SECONDS} s: timed out"
-        return {"unreachable": True, "msg": said} if is_ssh else {"failed": True, "msg": said}
-    if is_ssh and done["rc"] == 255:
+        return {"unreachable": True, "msg": said}
+    if done["rc"] == 255:
         return {"unreachable": True, "msg": done["errors"]}
     if how["become"] and not done["started"] and done["rc"] != -9:
         # sudo said no before Python started: with the password, then as the VM user alone, Tailscale's reads left out.

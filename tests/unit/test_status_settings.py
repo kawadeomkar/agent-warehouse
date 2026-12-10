@@ -49,17 +49,24 @@ def test_each_vm_gets_its_own_name_in_what_is_said_of_it() -> None:
 # ------------------------------------------------------------------------------------------- reaching a VM ----
 
 
-def _how(**more) -> dict:
+# A stand-in ssh that runs the command it is given here, as the VM's sshd would: what reach.py sends, its last word.
+LOOPBACK = '#!/bin/sh\nfor last; do :; done\nexec /bin/sh -c "exec $last"\n'
+
+
+def _how(tmp_path: Path, **more) -> dict:
+    """How reach.py reaches a VM, over the loopback stand-in ssh, its sockets' folder the test's own."""
+    loopback = tmp_path / "loopback-ssh"
+    if not loopback.exists():
+        _executable(loopback, LOOPBACK)
     return {
-        "connection": "local",
         "become": True,
         "become_exe": "sudo",
         "python": sys.executable,
         "host": "x",
         "user": "",
         "ssh_args": "",
-        "ssh_executable": "ssh",
-        "control_dir": "~/.ansible/cp",
+        "ssh_executable": str(loopback),
+        "control_dir": str(tmp_path / "cp"),
         **more,
     }
 
@@ -94,7 +101,9 @@ exit 2
 def test_a_sudo_that_asks_is_given_the_password_on_stdin_alone(tmp_path) -> None:
     sudo = _executable(tmp_path / "sudo", SUDO)
     (tmp_path / "password").write_text("hun'ter\"2\n")
-    read = reach.read(_how(become_exe=str(sudo)), _asked(tmp_path / "tree"), lambda _: None, lambda: "hun'ter\"2")
+    read = reach.read(
+        _how(tmp_path, become_exe=str(sudo)), _asked(tmp_path / "tree"), lambda _: None, lambda: "hun'ter\"2"
+    )
     assert read["user"]["system"]["os"] == "" and read["user"]["system"]["kernel"] == "6.8.0-85-generic"
     logged = (tmp_path / "sudo.log").read_text()
     assert "-n -H" in logged and "-S -p  -H" in logged and "hun" not in logged
@@ -110,7 +119,7 @@ def test_a_sudo_that_asks_for_no_password_never_hands_it_to_python(tmp_path) -> 
         f'#!/bin/sh\nif [ "$1" = -n ]; then echo no >&2; exit 1; fi\nexec "{sudo}" "$@"\n',
     )
     read = reach.read(
-        _how(become_exe=str(fails_once)), _asked(tmp_path / "tree"), lambda _: None, lambda: "not python (("
+        _how(tmp_path, become_exe=str(fails_once)), _asked(tmp_path / "tree"), lambda _: None, lambda: "not python (("
     )
     assert read["user"]["system"]["kernel"] == "6.8.0-85-generic", read
 
@@ -118,7 +127,7 @@ def test_a_sudo_that_asks_for_no_password_never_hands_it_to_python(tmp_path) -> 
 def test_where_sudo_cannot_be_had_the_user_s_reads_are_made_and_root_s_said_not_to_be(tmp_path) -> None:
     sudo = _executable(tmp_path / "sudo", '#!/bin/sh\necho "sudo: not in the sudoers file" >&2\nexit 1\n')
     asked = {**_asked(tmp_path / "tree"), "tailscale": {"wanted": True}}
-    read = reach.read(_how(become_exe=str(sudo)), asked, lambda _: None, lambda: "")
+    read = reach.read(_how(tmp_path, become_exe=str(sudo)), asked, lambda _: None, lambda: "")
     assert read["user"]["system"]["kernel"] == "6.8.0-85-generic"
     assert read["root"] == {"failed": True, "msg": "sudo refused: sudo: not in the sudoers file"}
 
@@ -126,7 +135,9 @@ def test_where_sudo_cannot_be_had_the_user_s_reads_are_made_and_root_s_said_not_
 def test_no_program_asked_for_the_password_means_it_is_never_read(tmp_path) -> None:
     # Asked only for sudo's password: with sudo out of the way, nothing asks.
     asked_for: list[int] = []
-    read = reach.read(_how(become=False), _asked(tmp_path / "tree"), lambda _: None, lambda: asked_for.append(1) or "")
+    read = reach.read(
+        _how(tmp_path, become=False), _asked(tmp_path / "tree"), lambda _: None, lambda: asked_for.append(1) or ""
+    )
     assert read["user"]["system"]["kernel"] == "6.8.0-85-generic" and asked_for == []
 
 
@@ -134,7 +145,7 @@ def test_ssh_that_cannot_connect_is_unreachable_with_its_own_words(tmp_path) -> 
     ssh = _executable(
         tmp_path / "ssh", '#!/bin/sh\necho "ssh: connect to host x port 22: Connection refused" >&2\nexit 255\n'
     )
-    how = _how(connection="ssh", ssh_executable=str(ssh), control_dir=str(tmp_path / "cp"))
+    how = _how(tmp_path, ssh_executable=str(ssh), control_dir=str(tmp_path / "cp"))
     read = reach.read(how, {"user": "dev"}, lambda _: None, lambda: "")
     assert read == {"unreachable": True, "msg": "ssh: connect to host x port 22: Connection refused"}
 
@@ -144,7 +155,7 @@ def test_a_vm_that_takes_the_connection_and_says_nothing_is_said_once_and_soon(t
     monkeypatch.setattr(reach, "START_SECONDS", 1)
     calls = tmp_path / "calls"
     ssh = _executable(tmp_path / "ssh", f'#!/bin/sh\necho x >> "{calls}"\nexec sleep 30\n')
-    how = _how(connection="ssh", ssh_executable=str(ssh), control_dir=str(tmp_path / "cp"))
+    how = _how(tmp_path, ssh_executable=str(ssh), control_dir=str(tmp_path / "cp"))
     read = reach.read(how, {"user": "dev"}, lambda _: None, lambda: "a-password")
     assert read["unreachable"] and "said nothing" in read["msg"], read
     assert S.status_refusal(read["msg"]) == "timeout"
@@ -162,7 +173,9 @@ def test_a_vm_that_takes_the_connection_and_says_nothing_is_said_once_and_soon(t
 def test_what_a_vm_sends_is_read_with_care_for_its_shape(tmp_path, said: str, wanted: str) -> None:
     # A VM's root chooses every byte: anything that is not the probe's own document is no answer at all.
     interpreter = _executable(tmp_path / "python", f"#!/bin/sh\nprintf '{said}'\nexit 1\n")
-    read = reach.read(_how(become=False, python=str(interpreter)), {"user": "dev"}, lambda _: None, lambda: "")
+    read = reach.read(
+        _how(tmp_path, become=False, python=str(interpreter)), {"user": "dev"}, lambda _: None, lambda: ""
+    )
     assert read.get("failed") and wanted in read["msg"], read
 
 
@@ -220,7 +233,9 @@ def test_no_connection_is_made_once_the_run_has_ended(tmp_path, monkeypatch) -> 
     ran = tmp_path / "ran"
     interpreter = _executable(tmp_path / "python", f"#!/bin/sh\ntouch {ran}\n")
     reach.end_all()
-    read = reach.read(_how(become=False, python=str(interpreter)), {"user": "dev"}, lambda _: None, lambda: "")
+    read = reach.read(
+        _how(tmp_path, become=False, python=str(interpreter)), {"user": "dev"}, lambda _: None, lambda: ""
+    )
     assert read == {"failed": True, "msg": "the run ended before it was reached"} and not ran.exists()
 
 
@@ -228,7 +243,7 @@ def test_no_connection_is_made_once_the_run_has_ended(tmp_path, monkeypatch) -> 
 # still being started on a thread of its pool: the connection running, and Popen held for a second before it returns.
 ENDS_AT_ONCE = r"""
 import os, subprocess, sys, threading, time
-lib, program, pid_file = sys.argv[1:4]
+lib, program, ssh, cp, pid_file = sys.argv[1:6]
 sys.path.insert(0, lib)
 from claude_vm.status import reach
 started = threading.Event()
@@ -237,7 +252,7 @@ started = threading.Event()
 class Held(subprocess.Popen):
     def __init__(self, argv, *args, **kwargs):
         super().__init__(argv, *args, **kwargs)
-        if argv[:1] == [program]:
+        if argv[:1] == [ssh]:
             with open(pid_file + ".part", "w") as written:
                 written.write(str(self.pid))
             os.rename(pid_file + ".part", pid_file)
@@ -246,13 +261,20 @@ class Held(subprocess.Popen):
 
 
 subprocess.Popen = Held
-how = {"connection": "local", "become": False, "python": program}
+how = {"become": False, "python": program, "host": "x", "user": "", "ssh_args": "", "ssh_executable": ssh,
+       "control_dir": cp}
 threading.Thread(target=reach.read, args=(how, {"user": "dev"}, lambda _: None, lambda: ""), daemon=True).start()
 if not started.wait(10):
     sys.exit("the stand-in connection never started")
 reach.end_all()
 os._exit(0)
 """
+
+
+def _over_ssh(tmp_path: Path) -> tuple[str, str]:
+    """The loopback stand-in ssh and a folder for its sockets: (ssh, control_dir)."""
+    how = _how(tmp_path)
+    return how["ssh_executable"], how["control_dir"]
 
 
 def test_a_connection_being_started_is_ended_by_end_all_before_the_run_ends_at_once(tmp_path) -> None:
@@ -263,7 +285,16 @@ def test_a_connection_being_started_is_ended_by_end_all_before_the_run_ends_at_o
     pids: tuple[int, ...] = ()
     try:
         ran = subprocess.run(
-            [sys.executable, "-I", "-c", ENDS_AT_ONCE, str(REPO / "lib"), str(program), str(pid_file)],
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                ENDS_AT_ONCE,
+                str(REPO / "lib"),
+                str(program),
+                *_over_ssh(tmp_path),
+                str(pid_file),
+            ],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
@@ -281,21 +312,15 @@ def test_a_vm_that_sends_too_much_is_cut_off(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(reach, "LINE_BYTES", 1024)
     script = "#!/bin/sh\necho '{\"started\": true}'\nhead -c 100000 /dev/zero | tr '\\000' x\n"
     interpreter = _executable(tmp_path / "python", script)
-    read = reach.read(_how(become=False, python=str(interpreter)), {"user": "dev"}, lambda _: None, lambda: "")
+    read = reach.read(
+        _how(tmp_path, become=False, python=str(interpreter)), {"user": "dev"}, lambda _: None, lambda: ""
+    )
     assert read == {"failed": True, "msg": "it sent more than it may"}
-
-
-def test_a_hosts_way_in_is_the_inventory_s() -> None:
-    assert reach.command(_how(become=False))[:1] == [sys.executable]
-    docker = reach.command(_how(connection="community.docker.docker", become=False, host="box", user="dev"))
-    assert docker[:5] == ["docker", "exec", "-i", "-u", "dev"] and docker[5] == "box"
-    with pytest.raises(ValueError, match="cannot reach a host over the winrm connection"):
-        reach.command(_how(connection="winrm"))
 
 
 def test_ssh_is_told_the_host_key_options_first(tmp_path) -> None:
     how = _how(
-        connection="ssh",
+        tmp_path,
         ssh_args="-o StrictHostKeyChecking=yes -o UpdateHostKeys=no",
         host="192.0.2.60",
         user="dev",
@@ -346,7 +371,7 @@ def test_a_vm_s_proxmox_and_ssh_parts_are_both_kept_whichever_lands_first() -> N
     # Two threads land them: neither may replace the other.
     proxmox, ssh = {"api": {"read": True}, "drift": []}, {"ssh": {"system": {}}}
     for order in ((proxmox, ssh), (ssh, proxmox)):
-        screen = engine.Screen(["vms"], True, "")
+        screen = engine.Screen(["vms"], True)
         for part in order:
             screen.land("alpha", part, merge=True)
         assert screen.found["alpha"] == {**proxmox, **ssh}

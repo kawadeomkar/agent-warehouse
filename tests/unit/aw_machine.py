@@ -44,9 +44,11 @@
   and answers for apt itself, so that nothing of this computer's is read.
 - `hop(root)` makes a stand-in Proxmox host the hop to the machines (engine/routes.py), in the modes `hop_modes()` sets:
   its -O check and -O stop are answered from a file at the socket's path (live, or stale for a socket nothing listens
-  at), its master's open writes that file or is refused as a login, and a forward through it (-W) meets the host
-  refusing to forward, ssh failing to use it, a machine that says nothing, a login that never ends, or the machine's
-  sshd's first words.
+  at), its master's open writes that file or is refused as a login, after the seconds a slow login takes, and a forward
+  through it (-W), to every machine or to one address, meets the host refusing to forward, ssh failing to use it, a
+  machine that refuses the connection, says nothing, or closes it before a word, a login that never ends, or the
+  machine's sshd's first words.
+- `says(machine, words)` makes every connection to the machine end before its command runs, ssh saying words of it.
 - `unsigned(machine)` makes every login to the machine, or to a hop with no shared connection live, one its sshd
   answers and the person's agent never signs.
 - `filed(machine, path)` files the machine's key under its identity in the known-hosts file at path, as B5 files one;
@@ -778,7 +780,7 @@ if hop is not None and valued.get("W"):
         with open(socket, "w") as made:
             made.write("live")
     log(calls, f"forward {forward_to}{alone}")
-    mode = hop["forward"]
+    mode = hop.get("to", {}).get(forward_to.rpartition(":")[0], hop["forward"])
     if mode == "stalled":
         # The login never done: no word of it, and nothing until the caller's limit.
         time.sleep(3600)
@@ -789,8 +791,13 @@ if hop is not None and valued.get("W"):
         said("channel 0: open failed: administratively prohibited: open failed\r\nstdio forwarding failed", 255)
     if mode == "failed":
         said("stdio forwarding request failed: Session open refused by peer", 255)
+    if mode == "refused":
+        said("channel 0: open failed: connect failed: Connection refused\r\nstdio forwarding failed", 255)
     if mode == "silent":
         time.sleep(3600)
+    if mode == "wordless":
+        # The machine took the connection and closed it before its sshd said a word.
+        sys.exit(0)
     reached = MACHINES.get(forward_to.rpartition(":")[0])
     if reached is None or reached is machine:
         said("channel 0: open failed: connect failed: No route to host\r\nstdio forwarding failed", 255)
@@ -799,8 +806,9 @@ if hop is not None and valued.get("W"):
     sys.stdout.flush()
     sys.exit(0)
 if hop is not None and "N" in flags and not valued.get("L"):
-    # The hop's master opened, in its login's mode: never over a socket file there, as a master never takes a path
-    # over: it says so and goes on as a connection of its own.
+    # The hop's master opened, in its login's mode, after the seconds its slow login takes: never over a socket file
+    # there, as a master never takes a path over: it says so and goes on as a connection of its own.
+    time.sleep(hop.get("slow", 0))
     if hop["login"] == "refused":
         log(calls, "refused: the login")
         said(f"{account}@{address}: Permission denied (publickey).", 255)
@@ -826,6 +834,12 @@ if "N" in flags:
     log(calls, "forward, never opened")
     while True:
         time.sleep(3600)
+# A machine made to say words of its own (says()): its sshd's, or ssh's of it, at once, 255, as ssh exits where the
+# connection ends before the command runs.
+if hop is None and os.path.exists(os.path.join(machine["directory"], "says")):
+    with open(os.path.join(machine["directory"], "says")) as words:
+        log(calls, "said")
+        said(words.read().rstrip("\n"), 255)
 if not command:
     log(calls, "refused: no command")
     said("stand-in ssh: no command given: a stand-in machine runs a command, never a shell", 255)
@@ -1253,10 +1267,11 @@ def ssh_stand_in(root: Path, machines: Iterable[Machine]) -> Path:
 
 # The modes a hop is made in: its login (open, or refused as a key the host does not take is), and what a forward
 # through it meets (answer: the machine's sshd speaks; prohibited: the host's sshd refuses to forward; failed: ssh
-# cannot use the host as a hop; silent: the machine says nothing; stalled: the login for a forward of its own never
-# ends).
+# cannot use the host as a hop; refused: the machine refuses the host's connection; silent: the machine says nothing;
+# wordless: the machine takes the connection and closes it before a word; stalled: the login for a forward of its own
+# never ends).
 HOP_LOGINS = ("open", "refused")
-HOP_FORWARDS = ("answer", "prohibited", "failed", "silent", "stalled")
+HOP_FORWARDS = ("answer", "prohibited", "failed", "refused", "silent", "wordless", "stalled")
 # Where the fake Proxmox listens, and so where host.yml points a host made against it (fleet_fixture.with_port): the one
 # address but RFC 5737's a stand-in is reached at, and only a hop, which the stand-in ssh alone answers.
 LOOPBACK = "127.0.0.1"
@@ -1297,11 +1312,21 @@ def forward_held(made: Machine, address: str) -> None:
     (made.directory / "forward-held").write_text(address)
 
 
-def hop_modes(made: Machine, *, login: str | None = None, forward: str | None = None) -> None:
+def hop_modes(
+    made: Machine,
+    *,
+    login: str | None = None,
+    forward: str | None = None,
+    to: str | None = None,
+    slow: float | None = None,
+) -> None:
     """made's modes as a hop, each kept where not given: its login, one of HOP_LOGINS, and a forward's, one of
-    HOP_FORWARDS."""
+    HOP_FORWARDS - with to, an address, the forward's to that address alone; and slow, the seconds its login takes
+    before it is opened or refused."""
     path = made.directory / "hop.json"
     modes = json.loads(path.read_text()) if path.exists() else {"login": "open", "forward": "answer"}
+    if slow is not None:
+        modes["slow"] = slow
     if login is not None:
         if login not in HOP_LOGINS:
             pytest.fail(f"a hop's login is one of {', '.join(HOP_LOGINS)}: {login!r}")
@@ -1309,8 +1334,18 @@ def hop_modes(made: Machine, *, login: str | None = None, forward: str | None = 
     if forward is not None:
         if forward not in HOP_FORWARDS:
             pytest.fail(f"a forward through a hop is one of {', '.join(HOP_FORWARDS)}: {forward!r}")
-        modes["forward"] = forward
+        if to is None:
+            modes["forward"] = forward
+        else:
+            modes.setdefault("to", {})[to] = forward
     path.write_text(json.dumps(modes))
+
+
+def says(made: Machine, words: str) -> None:
+    """Every connection to made from now on ends before its command runs, ssh saying words of the machine (its sshd's
+    disconnect, a time-out, a closed connection) on standard error and exiting 255; through a hop, after the hop's
+    forward has answered as made's sshd."""
+    (made.directory / "says").write_text(words + "\n")
 
 
 def unrouted(folder: Path) -> list[dict]:

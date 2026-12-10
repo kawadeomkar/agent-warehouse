@@ -172,10 +172,16 @@ def _tree(root: Path, leave: Path) -> dict[str, str]:
 def test_the_pool_and_its_records_give_the_fleet_s_report(made, home, tmp_path) -> None:
     """The pool's members by their records are the report's VMs, in the listing's order, with every key the report has
     kept since 1.x and the run's own time; the member on a node that is down is one unread line and no VM; the fake's
-    template is said as the judge refuses it; and the exit is the report's own."""
+    template is said as the judge refuses it; and the exit is the report's own. A value of each section is the fake's
+    own, as its API gives it: Proxmox's version and nodes, the storage's size and use, each node's guests, and each VM's
+    memory, cores, day of CPU, age and alias."""
+    aliases = paths.user_home(os.environ).joinpath(*hosts.ALIASES)
+    aliases.parent.mkdir(parents=True, exist_ok=True)
+    aliases.write_text(f"# BEGIN agent-warehouse: alpha\n# origin: {HOST}\nHost alpha\n# END agent-warehouse: alpha\n")
     ran = _aw(made, home, tmp_path, "--json", "--only", API_ONLY)
     report = _report(ran)
     assert [vm["name"] for vm in report["vms"]] == LISTED, report["vms"]
+    _holds_the_fake_s_values(made.base, report)
     assert set(PROMISED_KEYS["report"]) <= set(report) and report[status_pool.KNOWN_AT] == report["now"]
     for vm in report["vms"]:
         assert set(PROMISED_KEYS["vm"]) <= set(vm), sorted(set(PROMISED_KEYS["vm"]) - set(vm))
@@ -185,6 +191,41 @@ def test_the_pool_and_its_records_give_the_fleet_s_report(made, home, tmp_path) 
     subject, words = AW_ALONE
     assert len([item for item in report["attention"] if item["vm"] == subject and words in item["text"]]) == 1
     assert ran.returncode == report["exit"], ran.stderr[-2000:]
+
+
+def _holds_the_fake_s_values(base: str, report: dict) -> None:
+    """Each section of report holds the fake's own values, read from its API at base (review 425's M4)."""
+    nodes = _pve(base, "GET", "nodes")["data"]
+    assert report["proxmox"]["version"] == _pve(base, "GET", "version")["data"]["version"]
+    assert report["proxmox"]["nodes"] == sorted(node["node"] for node in nodes)
+    [disk] = [
+        one for one in _pve(base, "GET", "cluster/resources", type="storage")["data"] if one["storage"] == "local-lvm"
+    ]
+    [storage] = report["storages"]
+    assert (storage["storage"], storage["total"], storage["used"]) == ("local-lvm", disk["maxdisk"], disk["disk"])
+    # Each node's guests, running and not, the template aside; the token reads no node's figures (no Sys.Audit).
+    guests = [one for one in _pve(base, "GET", "cluster/resources", type="vm")["data"] if not one.get("template")]
+    for node in report["capacity"]:
+        for state in ("running", "stopped"):
+            on = [
+                one
+                for one in guests
+                if one["node"] == node["node"] and (one["status"] == "running") == (state == "running")
+            ]
+            held = (sum(one["maxcpu"] for one in on), sum(one["maxmem"] for one in on))
+            assert (node[state]["vcpus"], node[state]["memory"]) == held, (node["node"], state, node[state])
+        assert node["read"] is False and node["threads"] is None, node
+    # alpha was made two days ago, its day of CPU the fake's whole: by two hours, 0.05 more 0.04 for each two hours of
+    # its age, over five; beta and gamma were made now, and have no history before.
+    for vm in report["vms"]:
+        config = _pve(base, "GET", f"nodes/{vm['node']}/qemu/{vm['vmid']}/config")["data"]
+        assert (vm["maxmem"], vm["vcpus"]) == (int(config["memory"]) * 1024**2, int(config["cores"])), vm["name"]
+        assert vm["alias"] is (vm["name"] == "alpha"), vm["name"]
+        assert vm["created_ago"] == ("2 d ago" if vm["name"] == "alpha" else "just now"), vm["name"]
+    alpha = report["vms"][LISTED.index("alpha")]["api"]["cpu_24h"]
+    wanted = [0.05 + 0.04 * ((11 - bucket) % 5) for bucket in range(12)]
+    assert all(abs(one - want) < 0.005 for one, want in zip(alpha, wanted, strict=True)), alpha
+    assert report["vms"][LISTED.index("beta")]["api"]["cpu_24h"][:11] == [None] * 11
 
 
 def _agent_reads_decided(directory: Path) -> set[tuple[int, str]]:
@@ -804,15 +845,17 @@ def test_under_scope_node_a_vm_outside_the_pool_is_read_for_its_disks_alone(made
     _report(_aw(made, home, tmp_path, "--json", "--only", "vms"))
     asked = [request["path"] for request in _pve_requests(tmp_path / "fake")[sent:]]
     assert not [path for path in asked if path.endswith(f"/qemu/{vmid}/config")]
+    # Status keeps no log (lifecycle.md §4.6): a log Ansible's runs are told of is never written by it.
     log = tmp_path / "status.log"
     ran = _aw(made, home, tmp_path, "--json", "--only", "storage", env={"ANSIBLE_LOG_PATH": str(log)})
+    assert not log.exists()
     report = _report(ran)
     asked = [request["path"] for request in _pve_requests(tmp_path / "fake")[sent:]]
     assert [path for path in asked if path.endswith(f"/qemu/{vmid}/config")]
     [storage] = [one for one in report["storages"] if one.get("storage") == "local-lvm"]
     assert storage["counted"] == status_pool.FLOOR
     assert size > 0 and storage["provisioned"] - storage["ours"] >= size, (size, storage)
-    for text in (ran.stdout, ran.stderr, log.read_text() if log.exists() else ""):
+    for text in (ran.stdout, ran.stderr):
         assert OUTSIDE_MARK not in text
 
 

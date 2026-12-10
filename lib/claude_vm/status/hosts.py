@@ -69,7 +69,6 @@ class HostsScreen:
         hosts: Mapping[str, Part],
         sections: list[str],
         quiet: bool,
-        log_path: str,
         draw: bool = True,
         commands: int = model.FIELD_LIMIT,
         note: str = "",
@@ -83,7 +82,7 @@ class HostsScreen:
         self.commands = commands
         self.note = note
         self.started = time.monotonic()
-        self.display = Display(log_path)
+        self.display = Display()
         self.lock = threading.RLock()
         drawing = draw and live.can_draw() and not quiet
         more = "⋮ {} more lines, shown when the run ends"
@@ -123,7 +122,7 @@ class HostsScreen:
             return status_view.skeleton_text(title, self.sections, color, glyph=glyph, cols=cols)
         titled = {**report, "title": _titled(report, name, current)}
         child = self.child(name)
-        lines = child.settings.get("lines") if child is not None else None
+        lines = child.settings["lines"] if child is not None else {}
         return status_view.status_text(titled, color, glyph=glyph, cols=cols, lines=lines)
 
     def live_reports(self) -> dict[str, Record | None]:
@@ -168,12 +167,11 @@ class HostsScreen:
     def finish(self, reports: Mapping[str, Part | None]) -> None:
         self.out.title("status · done")
         self.out.finish()
-        plain = self.text(reports, False)
         if self.quiet:
-            # Under --json the screen gets the JSON alone; the run log still gets the report.
-            self.display.display(plain, log_only=True)
-        else:
-            self.out.print([(self.text(reports, True) if self.color else plain, plain)])
+            # Under --json the screen gets the JSON alone.
+            return
+        plain = self.text(reports, False)
+        self.out.print([(self.text(reports, True) if self.color else plain, plain)])
 
 
 def _said(line: str, cols: int | None) -> str:
@@ -327,11 +325,8 @@ def run(opts: Opts, hosts: list[Record], start: Start, program: str, note: str =
         return 3
     problems = {host["name"]: host for host in hosts}
     children = [Child(host) for host in hosts if not host.get("problem")]
-    log = os.environ.get("ANSIBLE_LOG_PATH", "")
     made: list[HostsScreen] = []
-    make = functools.partial(
-        HostsScreen, children, problems, sections, opts.json, log, commands=model.LINE_LIMIT, note=note
-    )
+    make = functools.partial(HostsScreen, children, problems, sections, opts.json, commands=model.LINE_LIMIT, note=note)
     try:
         proc._held_off(functools.partial(_made, made, make))
         _ran(children, made[0], start)

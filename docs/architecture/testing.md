@@ -264,9 +264,9 @@ pytest over `tests/unit/`, file by file:
   engine can do held to reads. Its screen, driven in process at a stand-in terminal, and aw status at a pseudo-terminal
   of the test's own, read back through `tests/unit/vt.py`, a small terminal: a window the report fits, in colour, one
   short and narrow, a resize each way, Ctrl-C, a dumb terminal and a pipe, the screen and its scrollback ending in
-  exactly the finished report the log holds; the resize and Ctrl-C runs have the fake Proxmox hold an answer until
-  the test has acted, since a Linux pty takes the rest of a run's output without blocking it, and the run could end
-  before the frame it acts on is read. A run that fails part way ends its probes and exits at once. Inside the VMs:
+  exactly the finished report, what the run prints once it has last erased its live region (status keeps no log);
+  the resize and Ctrl-C runs have the fake Proxmox hold an answer until the test has acted, since a Linux pty takes
+  the rest of a run's output without blocking it, and the run could end before the frame it acts on is read. A run that fails part way ends its probes and exits at once. Inside the VMs:
   the probe on fixture trees, in this process (`test_status_vms.py`), each editor's windows by the rows' matches, a
   process under the first it meets, and its editors held to the core's `ProcessMatch` field for field; statically,
   every program it runs one of its fixed list of reads and every file it opens opened to read; aw status over stand-in
@@ -279,7 +279,10 @@ pytest over `tests/unit/`, file by file:
   thread as each ssh of the hop's starts, and a run's end as a probe's connection starts, each ssh ended before the
   run ends at once. Every status run in a test goes through the kit, its home the test's own, with an ssh stand-in
   first on its PATH (`aw_machine.py`'s, or `fleet_fixture.refusing_ssh`), so none reaches a VM or this machine's ssh,
-  held by `test_status.py`'s scan of every test file. WORK
+  held by `test_status.py`'s scan of every test file, which reads the kit's names called bare or by their module and
+  a literal `*words`; an engine file's (`test_aw_*.py`) own subprocess of status's handler, as the failing-part-way run
+  is, is held by `engine_guard`, which guards its process as a run is, and the scan refuses any other file a program
+  of its own that names the launcher, `tools/aw`, `cli.status` or `status.main`. WORK
   (`test_status_work.py`): the checkouts' `work` over real throwaway repositories - a worktree under
   `.claude/worktrees/` and one outside the projects directory, a branch with no upstream, a detached HEAD with commits
   of its own, a stash, untracked files - every file of them, `.git` included, as it was after. Each editor's windows

@@ -246,6 +246,28 @@ def test_a_run_that_names_no_host_reads_each_once_and_a_silent_one_fails_it_only
     assert f"{OTHER} · not read" in lines and "2 hosts" in lines[0], ran.stdout
 
 
+def test_a_host_that_cannot_be_read_is_said_in_its_block_and_the_other_is_read(two, home) -> None:
+    # nuc's own settings.yml gone: nothing gives its node, storage and bridge, so its files cannot be used
+    # (fleet/hosts.py's unusable). pve, the current host, is read as ever, and the run's exit is its report's.
+    _current(HOST)
+    (hosts.Layout(paths.home(REPO)).hosts_dir / OTHER / overrides.SETTINGS).unlink()
+    why = (
+        "does not set proxmox_node, proxmox_storage, proxmox_bridge, which each host sets for itself:"
+        f" aw init --host {OTHER} writes them"
+    )
+    on_path = (refusing_ssh(home),)
+    ran = run_aw("status", "--json", "--only", "vms", home=home, first_on_path=on_path, timeout=180)
+    report = json.loads(ran.stdout)
+    rows = {one["name"]: one for one in report["hosts"]}
+    assert ran.returncode == report["exit"] == rows[HOST]["exit"], ran.stderr[-2000:]
+    assert rows[OTHER]["failed"].endswith(why) and rows[OTHER]["report"] is None, rows[OTHER]
+    assert rows[HOST]["failed"] is None and {vm["host"] for vm in report["vms"]} == {HOST}, rows[HOST]
+    ran = run_aw("status", "--only", "vms", home=home, first_on_path=on_path, timeout=180)
+    said = " ".join(ran.stdout.split())
+    assert f"{OTHER} · cannot be read: " in said and why in said, ran.stdout
+    assert ran.returncode == report["exit"] and f"▸ {HOST} · " in ran.stdout, ran.stderr[-2000:]
+
+
 @pytest.mark.parametrize("sent", [None, signal.SIGTERM, signal.SIGHUP], ids=["ctrl-c", "sigterm", "sighup"])
 def test_a_run_stopped_ends_every_host_s_read_and_what_it_started(two, home, sent) -> None:
     """Two hosts that take a connection and never answer: the Ctrl-C, or the signal to the run alone, comes once both

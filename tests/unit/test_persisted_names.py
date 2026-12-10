@@ -185,7 +185,7 @@ LINES = [
     # them until K27 deleted the file).
     ("lib/claude_vm/engine/configure.py", 'TAG = "agent-warehouse"'),
     ("lib/claude_vm/fleet/registry.py", '"agent-warehouse-default",'),
-    # The mark a Tailscale that held a login leaves under the label, <label>-tailscale (vpn/common.py).
+    # The name the record's joined keeps for a Tailscale that held a login (vpn/common.py).
     ("lib/claude_vm/vpn/common.py", 'TAILSCALE: Final = "tailscale"'),
     # On this machine: the managed SSH config, by its name from 2.0, where each VM's alias records its host.
     ("lib/claude_vm/fleet/hosts.py", 'ALIASES = (".ssh", "agent-warehouse.conf")'),

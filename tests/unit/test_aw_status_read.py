@@ -164,7 +164,7 @@ def test_status_reads_inside_every_vm_changes_nothing_there_and_says_what_is_to_
     assert all(level == "todo" for level, *_ in items)
     for (_, _, text, _), part in zip(items, ("claude", "github", "tailscale"), strict=True):
         assert f"aw login beta --only {part}" in text, text
-    text = T.status_text(report)
+    text = T.status_text(report, lines=status_inputs.lines(""))
     work = next(vm for vm in report["vms"] if vm["name"] == "beta")["ssh"]["work"]
     assert work["checkouts"] == 1 and work["repositories"][0]["commits_on_no_remote"] == 1
     row = next(line for line in text.splitlines() if line.startswith(" beta") and "1 checkout" in line)
@@ -190,19 +190,15 @@ def test_status_reads_inside_every_vm_changes_nothing_there_and_says_what_is_to_
     assert (report["settings"]["editor"], report["settings"]["editor_name"]) == ("zed", "Zed")
 
 
-def test_a_proxmox_that_does_not_answer_and_a_log_that_cannot_be_written_are_said_and_the_run_goes_on(
-    made, home, tmp_path
-) -> None:
+def test_a_proxmox_that_does_not_answer_is_said_and_the_run_goes_on(made, home, tmp_path) -> None:
     # Nothing listens at port 9 on the loopback: the host refuses the connection at once.
     with_port(9, HOST)
-    log = tmp_path / "no" / "such" / "folder" / "status.log"
-    ran = _aw(made, home, tmp_path, "--json", env={"ANSIBLE_LOG_PATH": str(log)})
+    ran = _aw(made, home, tmp_path, "--json")
     report = _report(ran)
     assert ran.returncode == report["exit"] == 2, ran.stderr[-2000:]
     [item] = [it for it in report["attention"] if it["vm"] == "proxmox"]
     assert item["level"] == "unread" and item["text"].startswith("Proxmox did not answer: "), item
     assert f"{hosts.HOSTS_REL}/{HOST}/{hosts.HOST_FILE}" in item["command"] and "aw init" in item["command"], item
-    assert "status cannot write its log" in ran.stderr and not log.exists(), ran.stderr[-2000:]
     # The editor's default, by its key and its name.
     assert (report["settings"]["editor"], report["settings"]["editor_name"]) == ("vscode", "VS Code")
     assert re.search(r"\bjust \w", json.dumps(report)) is None
