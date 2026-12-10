@@ -1,6 +1,6 @@
 # `dev_tools`
 
-Developer tooling from each vendor's own source: Node.js from NodeSource, Docker Engine, the GitHub CLI, and uv from a release pinned by version and SHA256. The apt signing keys are vendored in `roles/dev_tools/files`. `--tags dev_tools` runs it alone.
+Developer tooling from each vendor's own source: Node.js from NodeSource, Docker Engine, the GitHub CLI, and uv from a release pinned by version and SHA256. The apt signing keys are vendored in `roles/dev_tools/files`. Layer 1: the system play runs it whole, after `vscode_server`; `--tags dev_tools` runs it alone.
 
 How it works: [§5.4](../../architecture/roles.md#54-dev_tools--developer-tooling).
 
@@ -13,7 +13,7 @@ How it works: [§5.4](../../architecture/roles.md#54-dev_tools--developer-toolin
 
 | Variable | Type | Default | Description |
 |---|---|---|---|
-| `dev_tools_user` | str | `dev` | User added to the docker group. Set through `vm_user` in local.yml. |
+| `dev_tools_user` | str | `dev` | User added to the docker group. Set through the setting `vm_user`. |
 | `dev_tools_install_node` | bool | `true` | Install Node.js from NodeSource, and the packages in dev_tools_npm_global_packages. false skips it and removes nothing. |
 | `dev_tools_install_docker` | bool | `true` | Install Docker Engine from Docker's repository and add dev_tools_user to the docker group. false installs nothing and removes no package, but takes dev_tools_user out of the docker group an earlier run put it in, since that group is root; never where dev_tools_docker_group is false. |
 | `dev_tools_keep_existing` | bool | `false` | Leave a Docker or Node.js already there that this role did not install - its program there, and no repository file of this role's - as it is, and say so. On in the machines profile. |
@@ -49,7 +49,7 @@ Also takes, as described under `main`: `dev_tools_user`, `dev_tools_install_node
 
 ## Internal values
 
-Set in `roles/dev_tools/vars/main.yml`. These are not settings: Ansible ranks a role's vars above `local.yml`, so a value set there has no effect. 4 of the 8 are computed during a run, from earlier tasks' results. Each one's purpose is the first sentence of the comment above it, where it has one of its own.
+Set in `roles/dev_tools/vars/main.yml`. These are not settings: no setting and no option reaches them. 4 of the 8 are computed during a run, from earlier tasks' results. Each one's purpose is the first sentence of the comment above it, where it has one of its own.
 
 | Name | Purpose | Value |
 |---|---|---|

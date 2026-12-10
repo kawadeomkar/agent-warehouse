@@ -1,4 +1,4 @@
-"""aw install's handler (cards H18, H14 and H15; docs/architecture/engine.md §16.3), as a run under the fleet's lock.
+"""aw install's handler (cards H18, H14 and H15; §16.3), as a run under the fleet's lock.
 
 In a checkout it runs the launcher's `install_env` as one child, the installed program's options refused (H18). For
 the installed program, or a checkout's first install with `--from .`, `installed` brings the installed program to a

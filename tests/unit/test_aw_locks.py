@@ -1,5 +1,5 @@
 """The kernel's file locks a run holds: the fleet's, each machine's by its host and its name, and the short sections it
-waits for (lib/claude_vm/runs/locks.py, and runs/__init__.py's run, which takes them; docs/architecture/engine.md
+waits for (lib/claude_vm/runs/locks.py, and runs/__init__.py's run, which takes them; docs/architecture/engine/8-runs.md
 §16.8).
 
 Each run here is a child process of the test's, made by runs.run as a verb makes one, with the state folder in the
@@ -62,7 +62,7 @@ from aw_kit import environment
 from harness import ENGINE_TOKEN, ENGINE_USER, REPO, repo_files
 from test_aw_hostkeys import IDENTITY, ONE
 from test_aw_job import _reads_a_process
-from test_aw_layout import NEW
+from test_aw_packages import NEW
 from test_aw_whole import _descriptors_of
 from test_processes import _until
 
@@ -923,7 +923,6 @@ def test_exclusive_and_the_runs_refuse_each_other_and_nothing_is_left_held_after
     assert whole.wait() == 0
     before = dict(locks.locks_held())
     with locks.exclusive(state, "aw host nuc"):
-        assert locks.changing_run_lives(state)
         # Its command is the record, for a person who reads the file; a refusal never names it (C6.md 5).
         assert json.loads((state / paths.LOCKS / "fleet").read_bytes().split(b"\n")[0]) == {"command": "aw host nuc"}
         for tag, kind, machines in (("named", "machines", [("pve", "alpha")]), ("fleetwide", "fleet", [])):
@@ -933,34 +932,11 @@ def test_exclusive_and_the_runs_refuse_each_other_and_nothing_is_left_held_after
             assert said["job"] is None and "cancel" not in said["refused"] and "host" not in said["refused"]
             assert run.wait() == 1
     # Let go at the block's end, in this process that still runs: a run of the whole fleet goes on.
-    assert locks.locks_held() == before and not locks.changing_run_lives(state)
+    assert locks.locks_held() == before
     after = start("after", command="aw deploy", steps=[{}])
     assert after.first("taken")["locks"] == ["fleet:exclusive"]
     after.go(0)
     assert after.wait() == 0
-
-
-def test_whether_a_changing_run_lives_is_asked_of_the_fleet_s_lock_and_the_probe_let_go(start, state) -> None:
-    assert not locks.changing_run_lives(state)
-    assert not (state / paths.LOCKS).exists()
-    for tag, machines in (("named", [("pve", "alpha")]), ("whole", [])):
-        run = start(tag, machines=machines, steps=[{}])
-        run.first("taken")
-        assert locks.changing_run_lives(state)
-        run.go(0)
-        assert run.wait() == 0
-        assert not locks.changing_run_lives(state)
-    # Its probe let go at once: a run of the whole fleet goes on just after it.
-    whole = start("after", command="aw deploy", steps=[{}])
-    assert whole.first("taken")["locks"] == ["fleet:exclusive"]
-    whole.go(0)
-    assert whole.wait() == 0
-    # A run whose kind is none (deploy --check) holds none, and is not seen.
-    unlocked = start("unlocked", kind="none", machines=[("pve", "alpha")], command="aw deploy --check", steps=[{}])
-    assert unlocked.first("taken")["locks"] == []
-    assert not locks.changing_run_lives(state)
-    unlocked.go(0)
-    assert unlocked.wait() == 0
 
 
 # ---------------------------------------------------------------- a refusal never fails on what it reads ----
@@ -1901,8 +1877,8 @@ def _opens_of(*watched: Path) -> Iterator[list[str]]:
 def test_a_lock_this_process_holds_is_never_opened_again_by_a_probe_a_read_or_a_second_take(own_job, state) -> None:
     # On macOS's NFS a flock is the process's: a second descriptor of a held lock file takes it again, and its close
     # lets the first go (X40a, c19 and c06). So the process that holds a lock answers every question of it from what it
-    # holds: its holder's record read through the held descriptor, whether it is held exclusively, whether a changing
-    # run lives, and a second take of it refused, as it is on every other system, without opening the file.
+    # holds: its holder's record read through the held descriptor, whether it is held exclusively, and a second take
+    # of it refused, as it is on every other system, without opening the file.
     assert locks.take(own_job, locks.MACHINES, [("pve", "alpha")], "machine") == [
         "fleet:shared",
         "machine-pve@alpha:exclusive",
@@ -1913,7 +1889,6 @@ def test_a_lock_this_process_holds_is_never_opened_again_by_a_probe_a_read_or_a_
         with _opens_of(fleet, alpha) as opened:
             assert locks._record(alpha) == {"job": own_job.id}
             assert locks._held_exclusively(alpha) and not locks._held_exclusively(fleet)
-            assert locks.changing_run_lives(state)
             named = locks._refusal(state, "machine-pve@alpha", fcntl.LOCK_EX, "this run")
             assert named.job == own_job.id and named.lock == "machine-pve@alpha"
             with pytest.raises(locks.Held) as refused:
@@ -1937,8 +1912,6 @@ def test_an_exclusive_write_and_the_releases_answer_for_their_own_lock_without_o
     fleet = state / paths.LOCKS / locks.FLEET
     with locks.exclusive(state, "aw host nuc"):
         with _opens_of(fleet) as opened:
-            # X40a's c06: the holder of an exclusive asks whether a changing run lives.
-            assert locks.changing_run_lives(state)
             assert locks._record(fleet) == {"command": "aw host nuc"}
             with pytest.raises(locks.Held, match="held for one write"):
                 with locks.exclusive(state, "aw vault --rotate"):

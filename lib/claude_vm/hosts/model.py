@@ -1,7 +1,7 @@
 """The hosts' records, the layout's names for its files, and a refusal (docs/architecture/custom-code.md §7.14). Host
 and Choice are the core's own: a Host holds its whole local.yml, which no output carries. What a command prints is
-built from a record made for it: HostList for just host --json, which leaves through wire.to_wire, and HostRead for
-every, a private pipe to just status's parent. Stdlib only."""
+built from a record made for it: HostList for 2.x's just host --json, which left through wire.to_wire, and HostRead for
+every, a private pipe to 2.x's just status's parent. Stdlib only."""
 
 from __future__ import annotations
 
@@ -134,12 +134,12 @@ class Choice(Checked):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class VaultCheck(Checked):
-    """The vaults' names held to the token rule: decided here, kept in hosts/.checked.json by tools/host."""
+    """The vaults' names held to the token rule: decided here, kept in hosts/.checked.json by 2.x's host tool."""
 
     key: str  # the vault files as they are now, which a check that passed is kept under
     refusal: str = ""
     unopened: tuple[str, ...] = ()  # the vaults nothing here opens: said, and left to Ansible
-    keep: bool = False  # passed with every vault opened, and not kept already: tools/host may keep it
+    keep: bool = False  # passed with every vault opened, and not kept already: 2.x's host tool might keep it
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -210,7 +210,7 @@ class HostList(Checked):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class NewFile(Checked):
-    """A file just init --host makes for a host, which tools/host writes O_EXCL, readable by its owner alone."""
+    """A file just init --host makes for a host, which 2.x's host tool wrote O_EXCL, readable by its owner alone."""
 
     path: str  # where it is written
     said: str  # as a run names it
@@ -219,7 +219,8 @@ class NewFile(Checked):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class InitPlan(Checked):
-    """What just init does for a host: the files it lacks, made by tools/host, and what its playbooks are pointed at."""
+    """What just init does for a host: the files it lacks, made by 2.x's host tool, and what its playbooks were pointed
+    at."""
 
     first: bool  # the first host's: the shared files, which the recipe copies from their examples
     # init_host_json: the files, the vault's name for its token, what it sets for itself.

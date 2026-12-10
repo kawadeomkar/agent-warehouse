@@ -1,4 +1,4 @@
-"""The fleet's mark in its pool's comment, and the one rule a changing run reads it by (docs/architecture/engine.md
+"""The fleet's mark in its pool's comment, and the one rule a changing run reads it by (
 §16.9).
 
 The pool's comment carries one mark, `agent-warehouse fleet=<id> controller=none`: the fleet's ID, as `fleet.json`

@@ -1,5 +1,5 @@
 """Card G13: a destroy saves what of a VM's Claude Code sessions exists only there before it deletes it
-(docs/architecture/engine.md §16.4), on F30's stand-in machines planted on the fake's VMs."""
+(docs/architecture/engine/4-engine.md §16.4), on F30's stand-in machines planted on the fake's VMs."""
 
 from __future__ import annotations
 

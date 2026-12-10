@@ -1,6 +1,6 @@
 """A VM a run is making is named by a stand-in key until its identity is known, and one event joins the two
 (lib/claude_vm/runs/job.py's stand_in and its `join` event, runs/model.py's JOINED, runs/live.py;
-docs/architecture/engine.md §16.8).
+docs/architecture/engine/8-runs.md §16.8).
 
 A run that makes a VM: its events under the stand-in from the first, the first with the VM's name, then the join, then
 the identity's, read as one row with its parts, its times and one outcome; at every event the model holds exactly what

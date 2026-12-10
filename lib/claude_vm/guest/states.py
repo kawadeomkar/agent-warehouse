@@ -1,14 +1,13 @@
 """The probe's document as the states layer 2 and status decide from: found.py's records of a machine's reads
-(docs/architecture/engine.md §16.10).
+(docs/architecture/engine/10-guest.md §16.10).
 
 `read(job, target, parts, settings=..., ...)` runs the helper's `probe` on the machine (guest/remote.py) for the parts
 asked - `system`, `claude`, `github`, `work`, `tailscale`, by the names each has in the probe's answer - and returns
-what today's `lib/claude_vm/status/found.py` makes of it (`ssh_found`), the parts not asked left out: so that a
-layer-2 step and status say each state by one definition, today's, which `tests/unit/test_status_vms.py` holds equal
-to the roles' own tasks, but for one: GitHub's refusal, which layer 2 and the sign-in take from `HTTP 401` alone
-(guest/layer2/github.py's REFUSED), while status still reads today's rule, `HTTP 40[13]` (found.py's `unchecked`),
-until the cutover (card K28). `settings` is one machine's, in the shape status keeps (status/settings.py's `VM`, the
-probe's ask under `asked`).
+what `lib/claude_vm/status/found.py` makes of it (`ssh_found`), the parts not asked left out: so that a layer-2 step and
+status say each state by one definition, which `tests/unit/test_aw_status_roles.py` holds equal to the 2.x roles'
+answers, frozen (`tests/unit/status_roles.json`), GitHub's refusal `HTTP 401` alone for both (status/lines.py's
+REFUSED). `settings` is one machine's, in the shape status keeps (cli/status_inputs.py's per-VM `vm`, the probe's ask
+under `asked`).
 
 The probe runs as root only where a part root reads is asked (Tailscale's): then through `sudo`, by remote.py's rule,
 and where `sudo` refuses, as the machine's user once more, the root part said not read, as today's `just status` does,
@@ -45,10 +44,11 @@ AS_ROOT = frozenset({"tailscale"})
 ALWAYS = ("user", "limit")
 # The view of status's (found.parts_wanted) that asks for each part: ssh_found reads the parts its sections want.
 SECTIONS = {"system": "system", "work": "work", "claude": "sign-ins", "github": "sign-ins", "tailscale": "access"}
-# The marker the github_projects role writes on a machine where gh's login is its own, holding the token's digest: the
+# The marker layer 2's github-auth writes on a machine where gh's login is its own, holding the token's digest: the
 # probe's github part reads it (status's ask, github's marker) to tell that login from one made by hand.
 GITHUB_MARKER = paths.ON_A_MACHINE + "/gh-login"
 GITHUB_DEVICE_MARKER = paths.ON_A_MACHINE + "/gh-device-login"
+GITHUB_FLOW_MARK = paths.ON_A_MACHINE + "/gh-device-flow"
 # §16.10
 CLAUDE_MARKER = paths.ON_A_MACHINE + "/claude-login"
 CLAUDE_KEY_MARKER = paths.ON_A_MACHINE + "/claude-api-key"

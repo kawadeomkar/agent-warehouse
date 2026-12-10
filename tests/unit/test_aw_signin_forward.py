@@ -1,5 +1,5 @@
 """Claude's sign-in at this computer: lib/claude_vm/guest/signin/claude.py's attend and forward.py (docs/architecture/
-engine.md §16.10).
+§16.10).
 
 Every machine is F30's stand-in (tests/unit/aw_machine.py), its claude F38's (tests/unit/aw_signins.py), which listens
 on 127.0.0.1 for its own callback and never ends at its input's end; its ssh records a forward and never opens it, so

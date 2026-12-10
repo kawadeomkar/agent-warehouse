@@ -1,5 +1,5 @@
 """A run's short-lived directory: where its generated files go - the layer-1 child's configuration, its inventory and
-its variables - for as long as the run lives (docs/architecture/engine.md §16.8).
+its variables - for as long as the run lives (docs/architecture/engine/8-runs.md §16.8).
 
 `make(job)` makes one directory for a run with `tempfile.mkdtemp`, named `aw-run-<the job's ID>-<random>`, at mode
 0700, under the per-user temporary directory (`tempfile.gettempdir()`: the first of `TMPDIR`, `TEMP` and `TMP` that

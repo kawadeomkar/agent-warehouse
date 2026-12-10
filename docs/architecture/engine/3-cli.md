@@ -154,8 +154,8 @@ a pattern ends as help's row does, with what the value may be in words, and then
 definition, in code: a code span, or, where the pattern has a `|` or a backtick, an HTML code element with each `|`,
 backslash, `*`, `_` and backtick written as a character reference (`&#124;`, `&#92;`, `&#42;`, `&#95;`, `&#96;`),
 since a `|` splits a GitHub table's cell, an escaped one inside a code span shows its backslash on the site, and both
-renderers still read Markdown inside an HTML element. `tools/docs.py --from-table` calls it, with the `justfile`'s own tasks
-after it, and the cutover makes that the default (16.1).
+renderers still read Markdown inside an HTML element. `tools/docs.py` calls it, with the `justfile`'s own tasks
+after it, every time it writes the page (16.1).
 `help.py` imports the standard library and `schema/`, the printer among it; `reference.py` those and `help.py`; and
 `aw help` loads nothing of the engine.
 
@@ -187,7 +187,7 @@ only by `aw install`: any other verb is refused, exit 1, naming `PYTHON`, as `to
 names it, since that project's virtualenv may be the one a person meant. A start it cannot read, gone or not to be
 entered, which the launcher finds itself before it asks, may be another repository's, so it is `elsewhere` there too and nothing on `PATH` runs; where the checkout's
 own is not made yet, every verb, `aw install` with them, is refused there, since `aw install`'s step starts in that
-folder, but `aw install --lock`, which starts nothing there. The checkout's own environment named by a relative path (a relative
+folder, but `aw install --lock`, which starts nothing there. A shell may say a word of its own on running in a folder that is gone (dash's `getcwd() failed`, bash's `shell-init`) before any line of the launcher runs, which the launcher cannot stop: its tests allow one such line ahead of `aw`'s own (`tests/unit/test_aw_cli_parse.py::test_one_word_of_the_shell_s_on_a_folder_that_is_gone_is_allowed_ahead_of_aw_s_and_no_other`). The checkout's own environment named by a relative path (a relative
 `XDG_DATA_HOME`) is the checkout's too, never the working folder's. A Python that cannot be run is the launcher's own
 sentence, never the shell's words for a failed `exec`, and so is a copy of the launcher outside its checkout, which
 finds none of its tools: link to it, never copy it. `install`'s one home is its function `install_env`: what `just
@@ -218,7 +218,11 @@ one that Python is or the checkout's own, and takes `UV_PYTHON` and `UV_INTERNAL
 environment: uv reads the project's environment (that variable, else a `.venv` at the checkout's top) and starts it,
 and uses it where it is the Python handed; `UV_PYTHON` names a Python that wins over `--managed-python`, and the other
 a Python uv starts first beside it; so an exported one, another project's, would be started or taken; and for its one word of its own, `--install-env`, which `aw install`'s run passes it as a
-child carrying the job's marker, `AGENT_WAREHOUSE_JOB`, and which is refused, naming `aw install`, without it. It never
+child carrying the job's marker, `AGENT_WAREHOUSE_JOB`, and which is refused, naming `aw install`, without it. Where
+the launcher made the checkout's own environment first, for an `aw install`, it exports `AGENT_WAREHOUSE_ENV_MADE`,
+that environment's Python, and the step syncs it no second time; every other start takes the variable out, so an
+inherited one is never taken
+(`tests/unit/test_aw_install_checkout.py::test_install_on_a_checkout_with_no_environment_yet_syncs_it_once`). It never
 installs into a virtualenv of the person's own unasked: the program names `aw install` where one lacks the packages. It
 tells the program how a person runs it again, in `AGENT_WAREHOUSE_STARTED_AS`: `aw` where `command -v aw` is this
 launcher by its physical path, else what was typed to start it; and its own sentences that say what to run
@@ -469,8 +473,8 @@ own in the virtualenv it activates for the launcher, since `-X importtime` lists
 the parser's formatter asks for no colour, whose module `argparse` would load for text `aw` never prints.
 
 `aw status` runs today's status engine, `lib/claude_vm/status/engine.py`, in the command's own process, with settings
-worked out from the fleet's files in place of the ones `status/settings.py` asks Ansible for or keeps.
-`cli/status_inputs.py`'s `load` gives the engine the dict `settings.load` gives it, key for key: the registry's
+worked out from the fleet's files in place of the ones 2.x's `status/settings.py` asked Ansible for or kept.
+`cli/status_inputs.py`'s `load` gives the engine the dict 2.x's `settings.load` gave it, key for key: the registry's
 defaults under the fleet's `settings.yml`, the host's own file and `client.yml`, with the run's `--set` values on top
 of them all, and the host's `host.yml`, its anchor and the vault's secrets. What `--set` gives is typed by
 `fleet/overrides.py`'s `run_values` before any file is read, so a name that is no setting's, a secret's row and a value
@@ -483,14 +487,13 @@ Status's own ssh options open no shared connection, where today's did: only the 
 of 1.x's is named, and nothing is kept but apt's answers for a VM, in the host's folder of the fleet's state
 (`fleet/paths.py`'s `status_cache`). `cli/status.py`'s `main` is the handler:
 a refusal is said before the engine starts, and exits 1, as the parser's does (16.2). The engine's `run` takes
-the loader as a parameter, today's `settings.load` unless given, so `tools/status` passes nothing new; and every wait
+the loader as a parameter, `status_inputs.load`'s; and every wait
 of its main thread on the API's answers and on the probes takes slices, as `_off_main`'s does, so a Ctrl-C lands within
 one even where a signal wakes no wait of a lock (macOS). `status_inputs` imports nothing of today's status, and
 `cli/status.py` takes two names of it, the engine's `run` and `status/hosts.py`'s.
 
-With more than one host, and neither `--host` nor a VM named, `aw status` reads every host at once, a child each, as
-`tools/status` does: the engine is not safe twice in one process. `status/hosts.py`'s `run` draws and merges them, as it
-does today's, given how a host's read is started and the program's name. A child is `aw --emit status --host <host>`
+With more than one host, and neither `--host` nor a VM named, `aw status` reads every host at once, a child each: the engine is not safe twice in one process. `status/hosts.py`'s
+`run` draws and merges them, given how a host's read is started and the program's name. A child is `aw --emit status --host <host>`
 with the run's `--only` and `--set`, started by `children.start_read` (16.8): it reads its host alone, as `aw status
 --host <host>` does, from that host's settings, anchor and token and into that host's folder of `status_cache`, and
 writes what lands, then its finished report, as JSON lines. The vault's key is opened once, by the run that draws, where
@@ -499,7 +502,7 @@ own read, below, is handed none, and opens no vault); so a vault that does not o
 refusal, exit 1. A host whose files cannot be used, or that does not answer, is said in its own part, and fails the
 run only as the current host. Where no host is this computer's current one they are read all the same, a line under
 the report's title says how to make one current, and only a run no host answered fails by it.
-A Ctrl-C ends every child and what it started, and exits 3, and so does the first SIGTERM, SIGHUP or SIGQUIT, before
+A Ctrl-C ends every child and what it started, and exits 130, and so does the first SIGTERM, SIGHUP or SIGQUIT, before
 the first child starts and once every child has ended too, with no traceback; one the run was started with ignored stays
 ignored. A SIGQUIT is never left to its default, which would leave the reads running: it goes on as the first of SIGTERM
 and SIGHUP taken, and where both were ignored, as a SIGINT, each held off a child's start. The screen is finished before
@@ -507,9 +510,7 @@ the run says it was interrupted, a signal while it is made, in the merge or as t
 erase at exit leaves the line. A host's child given no key on its standard input is refused: it never opens the vault
 itself.
 
-The engine takes the reader of the fleet as a parameter beside the loader, today's `Tagged` unless given, and the
-program its own messages name, `just` unless given, so `tools/status` passes nothing new and prints what it prints. aw
-status gives it `cli/status_pool.py`'s `Pool` and `aw`, and its settings give every command the model and the drawing
+The engine takes the reader of the fleet as a parameter beside the loader, and the program its own messages name. aw status gives it `cli/status_pool.py`'s `Pool` and `aw`, and its settings give every command the model and the drawing
 name printed whole by the printer, with the host's flag (`status_inputs.lines`, read by `status/model.py`'s
 `printed_line`, each VM's name put in its place), so that no line of aw's is written by hand; and where today's words
 name a file or a setting of today's, `status_inputs.ways` gives the fleet's, read by `printed_line` too. Where Proxmox
@@ -557,16 +558,15 @@ after every read of the fleet's and only where the storage or capacity section i
 storage and size are kept of it, so the storage's figure is a floor, and says so. Under `pool` they are not read at all,
 the node's other VMs are shown empty and one line says so. Every line a report says names `aw`, each the printer's; the
 JSON document gains `known_at`, the run's own time.
-`tests/unit/test_aw_status_pool.py` holds it against the fake: the same report as `tools/status` on the same VMs, one
-fleet by its tags and the other by its pool and records, but for the commands, `known_at` and `unapplied`; GETs alone;
+`tests/unit/test_aw_status_pool.py` holds it against the fake: the pool's members by their records are the report's
+VMs, with every key the report has kept since 1.x and `known_at`; GETs alone;
 each new line; each way on by its key; a host held to its kept certificate; two hosts; both scopes; and nothing of a VM outside the pool but its disks' sizes in the report, the
 JSON or the log.
 
-`tests/unit/test_aw_status_inputs.py` holds `load` equal to today's `settings.load`,
-difference by difference with why, for E4's fleet folder beside the example files and with a setting of each file's
-and each secret set, and the refusals; `tests/unit/test_aw_status_hosts.py` holds a fleet of two hosts, each read with
+`tests/unit/test_aw_status_inputs.py` holds `load`'s keys and each of its differences from 2.x's settings, with why,
+for E4's fleet folder and with a setting of each file's and each secret set, and the refusals; `tests/unit/test_aw_status_hosts.py` holds a fleet of two hosts, each read with
 its own API, token and settings, and both at once; `tests/unit/test_aw_status_live.py` runs `aw status --json` against
-the fake beside `tools/status --json`, and a Ctrl-C while `read_fleet` waits on a probe and on the API's answers.
+the fake, and a Ctrl-C while `read_fleet` waits on a probe and on the API's answers.
 
 **The machines `machines.yml` lists** (card J4). `aw status` reads them beside the pool's VMs, the SSH half of a row
 alone: `status_inputs.listed` makes each one known as a VM is (its own account as `vm_user`, its settings resolved as a
@@ -574,7 +574,7 @@ listed machine's, `resolve(home, ADOPTED, machine=<name>)`, no secret of the vau
 own address, port and account, with status's strict options first and its host key checked in the product's known-hosts
 file under its identity (`HostKeyAlias=agent-warehouse-machine-<name>`, never its address); the VMs' password is never
 handed to one, and its sudo is asked with `-n` alone. `status_pool.Listed` gives the engine, through two methods of its
-reader that today's `Tagged` answers with none (`listed`, `machines`), each machine to probe once the pool's members are
+reader (`listed`, `machines`), each machine to probe once the pool's members are
 known, or once Proxmox was not read, and its row after the VMs': kind `machine`, every key a VM's row has and Proxmox's
 null (`vmid`, `node`, `drift`, `created`, `config`, ...), its own `user` and `port`, its memory and uptime from the
 probe (`mem_source: "guest"`), its VMID drawn `-`; and every VM's row gains kind `vm`, the one difference from today's
@@ -596,9 +596,9 @@ one, beside one never dialled; one read with Proxmox's listing refused, and none
 hosts and one machine read once; no request to the fake where no host is read, with today's exits and nothing written
 but the status cache; and each of a machine's own lines.
 
-**The agents' tools: `cli/mcp_backend.py`.** The new backend of the agents' server, beside today's
-`lib/claude_vm/mcp/recipes.py` ([§7.12](../custom-code.md#712-libclaude_vmmcp--the-mcp-server)), which stays until the
-cutover: it is no module of `mcp/`, since nothing of today's imports the new side (16.1). `tools()` lists the fifteen
+**The agents' tools: `cli/mcp_backend.py`.** The backend of the agents' server
+([§7.12](../custom-code.md#712-libclaude_vmmcp--the-agents-servers-parts)), whose 2.x backend over the recipes K27
+deleted: it is no module of `mcp/`, since nothing of `mcp/` imports the program's side (16.1). `tools()` lists the fifteen
 tools: one for each tool the table's column `tools` names (`settings` and `settings_set` both run `settings`, `hosts`
 runs `host`), and the server's own reads of the state folder's jobs, `log`, `jobs` and `job`, which run no verb. A
 tool's schema is a small function of its verb's row (16.2): one flat object, `additionalProperties` false, a property
@@ -628,12 +628,11 @@ refused with no child started; a value with a space one word, a word with a lead
 exactly typed and anchored; the descriptions the table's; the check before the printer; and a scan that no fate is
 written in the module.
 
-**The agents' server over the program: `cli/mcp_serve.py` and `tools/aw-mcp`.** The server's reads answered by `aw`
-run as a child, through one seam in today's `lib/claude_vm/mcp/server.py`: its `Server` takes a backend, today's
-`Recipes` by default, and asks it a read's command line, its environment, its name in a sentence, the vault's refusal
-and each tool's schema, so that `tools/mcp` and every 2.x registration run as before (the 2.x
-`tests/unit/test_mcp_server.py` and `tests/unit/test_mcp_hosts.py` hold it), while `tools/aw-mcp` builds the same
-`Server` with `Program`, this module's; nothing of `mcp/` imports the new side (16.1). Its configuration is the
+**The agents' server over the program: `cli/mcp_serve.py` and `tools/mcp`.** The server's reads answered by `aw`
+run as a child, through one seam in `lib/claude_vm/mcp/server.py`: its `Server` takes a backend, and asks it a
+read's command line, its environment, its name in a sentence, the vault's refusal and each tool's schema. Since the
+flip (K14) `tools/mcp` builds it with `Program`, this module's, its one backend, and a 2.x registration is refused per
+call naming `aw mcp` (`tests/unit/test_aw_mcp_server.py` holds it); nothing of `mcp/` imports the new side (16.1). Its configuration is the
 registered command's arguments alone: today's, read by `mcp/config.py`'s `parse` unchanged, and six of its own, each
 `--name=value`: `--program`, the executable `aw` every read runs; `--fleet-home`, given to each run as
 `AGENT_WAREHOUSE_HOME`; `--state`, the state folder, for the server's own reads of the jobs; `--vault-key-file`,
@@ -658,7 +657,7 @@ logs <job>`, by the job's ID or by its log's name, whose job the list `aw logs` 
 a time as today's `log` does. Every result is today's `results.py`'s, under 40 000 characters with the note that text
 from the machines is data. The server process imports nothing of `engine/`, `pve/` or `fleet/`, nor Ansible.
 `tests/unit/test_aw_mcp_server.py` drives it over stdio with a stand-in `aw` that records what each run was given and
-prints the canned reports of `tests/unit/test_mcp_server.py`, and holds the same results for them: the tools and their
+prints the canned reports the 2.x server's tests printed, and holds the same results for them: the tools and their
 schemas; the report with the head and the note; each run's words, its environment against every variable a session
 could set, `ANSIBLE_ARGS` and the proxies among them, its standard input, session and signals; `logs` and `log` by a
 job and by a name, a part at a time, and the names refused; a warning on standard error; a change to what the server

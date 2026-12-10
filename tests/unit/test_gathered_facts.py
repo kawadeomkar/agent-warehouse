@@ -40,9 +40,6 @@ NOT_FACTS = {
     "ansible_control_path",
     "ansible_ssh_timeout",
     "ansible_check_mode",
-    "ansible_play_batch",
-    "ansible_play_hosts",
-    "ansible_play_hosts_all",
     "ansible_ssh_args",
     "ansible_ssh_executable",
     "ansible_control_path_dir",
@@ -164,7 +161,6 @@ def test_the_scan_sees_what_it_guards():
     assert NAME.findall("{{ ansible_facts.ansible_architecture }}") == ["ansible_facts", "ansible_architecture"]
     assert NAME.findall("{{ ansible_facts['ansible_architecture'] }}") == ["ansible_facts", "ansible_architecture"]
     assert REPO / "roles" / "common" / "handlers" / "main.yml" in _tracked()
-    assert REPO / "inventory" / "group_vars" / "all" / "local.yml.example" in _tracked()
 
 
 def test_the_config_guard_sees_what_it_guards():

@@ -30,6 +30,7 @@ file a test, before anything is asserted, so that a trial that fails still says 
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import importlib.metadata
 import json
 import os
@@ -842,6 +843,22 @@ def _end(ending: str, process: subprocess.Popen, folder: Path, terminal: _Termin
     return began
 
 
+def _fleet_held(state: Path) -> bool:
+    """Whether any process holds the fleet's lock: an exclusive lock on its file tried without waiting, and let go at
+    once where it is taken (the probe locks.py's changing_run_lives was, which nothing of the engine asks now)."""
+    try:
+        probe = os.open(state / paths.LOCKS / locks.FLEET, os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return False
+    try:
+        fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(probe)
+    return False
+
+
 def _waited(until: float) -> None:
     left = until - time.monotonic()
     if left > 0:
@@ -952,7 +969,7 @@ def test_t1_what_each_end_of_an_attached_run_leaves_of_its_real_children(
             samples[str(second)] = {
                 **_looked(tmp_path, sshd, said["job"]),
                 "run lives": process.poll() is None,
-                "a changing run holds the fleet's lock": locks.changing_run_lives(state),
+                "a changing run holds the fleet's lock": _fleet_held(state),
             }
         status = process.poll()
         record = _record(jobs_dir, said["job"])
@@ -1172,7 +1189,7 @@ def test_t8_a_holder_killed_holds_nothing_at_once(signum, home, jobs_dir, state,
         where = _shown(tmp_path, (tmp_path / "holder.err").read_text(errors="replace"))[-6000:]
         harness._end(rigs[-1])
     ended = time.monotonic()
-    while locks.changing_run_lives(state) and time.monotonic() < ended + 10:
+    while _fleet_held(state) and time.monotonic() < ended + 10:
         time.sleep(0.001)
     free = time.monotonic()
     rigs.append(_rig(home, tmp_path, "next", names=["alpha"]))

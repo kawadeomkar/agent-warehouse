@@ -1,4 +1,4 @@
-"""The names the new engine reads from a run's settings are the settings table's (card G40; docs/architecture/engine.md
+"""The names the new engine reads from a run's settings are the settings table's (card G40;
 §16.4 and §16.9).
 
 A run's settings hold a row of lib/claude_vm/fleet/registry.py by its name, a role's option that
@@ -41,6 +41,10 @@ OTHER = {
     ("engine/create.py", "config.values"): (
         {"ciuser", "cores", "memory", "scsi0"},
         "a VM's configuration, as Proxmox gives it",
+    ),
+    ("guest/helper/claude_config_carry.py", "settings"): (
+        {"items", "managed", "unreadable", "values"},
+        "the carry's part of a plan, as engine/carry.py hands it to the module on the VM",
     ),
     ("engine/golden.py", "config.values"): ({"scsi0"}, "a VM's configuration, as Proxmox gives it"),
     ("engine/golden.py", "base_config.values"): ({"scsi0"}, "the base template's configuration, as Proxmox gives it"),

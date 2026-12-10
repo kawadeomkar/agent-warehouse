@@ -1,4 +1,4 @@
-"""A configure's parts in today's order (card G9; docs/architecture/engine.md §16.4): lib/claude_vm/engine/configure.py
+"""A configure's parts in today's order (card G9; §16.4): lib/claude_vm/engine/configure.py
 runs layer 1, then layer 2's steps of claude_code and github_projects, then Tailscale last, its package and its join,
 whose failure is said and fails the run at its end but never stops the record or the alias.
 
@@ -31,8 +31,7 @@ from harness import REPO, _lines
 from pki import proxmox_pki
 from test_aw_configure import TOUCHED, Swapped, _provisioned, _tasks
 from test_aw_create import Made, _making, _ok, _open
-from test_aw_tailscale import ON_STDIN
-from test_tailscale import KEYS, NODE
+from test_aw_tailscale import KEYS, NODE, ON_STDIN
 
 from claude_vm.engine import aliases, configure, fleet
 from claude_vm.engine.record import Record

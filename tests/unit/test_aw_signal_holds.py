@@ -30,8 +30,15 @@ class _Through(Exception):
 
 
 def _proc(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The table, the marks' read, the root's group and the signals stood in for, and every system on macOS's road (no
+    /proc to read the environments from, the one ps standing in), so the points swept are the same whatever the
+    machine runs, a process at the root's pid or none."""
     monkeypatch.setattr(proc, "_table", lambda: dict(TREE))
+    monkeypatch.setattr(proc.os, "getpgid", lambda _pid: 4242)
     monkeypatch.setattr(proc, "_signal", lambda *_args: None)
+    monkeypatch.setattr(proc, "ENVIRON", "/nonexistent/{pid}/environ")
+    monkeypatch.setattr(proc, "_carrying", lambda *_args: [])
+    monkeypatch.setattr(proc, "_shown_table", lambda _mark: (dict(TREE), []))
 
 
 def _end(monkeypatch: pytest.MonkeyPatch, _tmp: Path) -> Callable[[], object]:
@@ -80,7 +87,7 @@ HOLDS = {
     "end": (_end, proc.HELD, proc._held_off, (proc,)),
     "end_under": (_end_under, proc.HELD, proc._held_off, (proc,)),
     "end_left": (_end_left, proc.HELD, proc._held_off, (proc,)),
-    "cancel": (_cancel, proc.HELD, stop._killed, (stop._killed, proc)),
+    "cancel": (_cancel, (*proc.HELD, signal.SIGQUIT), stop._killed, (stop._killed, proc)),
     "run": (_run, attached.TAKEN, runs.run, (runs.run,)),
     "unstopped": (_unstopped, (signal.SIGTTOU,), live_region._unstopped, (live_region._unstopped,)),
 }

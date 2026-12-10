@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Minimal stateful stand-in for the Proxmox VE REST API.
 
-Implements just enough of /api2/json for community.proxmox's proxmox_vm_info,
-proxmox_kvm (clone / update / start / shutdown / delete) and proxmox_disk
-(resize) so roles/proxmox_vm can be exercised without a hypervisor, plus
-converting a VM to a template for the tests' fixtures. Every
+Implements just enough of /api2/json - a VM's listing and config, clone, update,
+start, shutdown, delete and resize - so the engine's Proxmox client can be
+exercised without a hypervisor, plus converting a VM to a template for the tests'
+fixtures. Every
 request is appended as a JSON line to <state_dir>/calls.log and the VM table is
 written to <state_dir>/state.json after each mutation, for verification.
 
@@ -51,7 +51,7 @@ does - the privilege's name as the key, 1 or 0 its propagate flag - from a
 table a fixture fills with PUT /api2/json/fake/privileges?token=&path=&privs=
 (a comma-separated list, empty for none; "VM.Clone:0" without Propagate); a
 path the table does not name holds
-the whole role tools/proxmox-access.sh makes, its guest-agent
+the whole role the access script makes, its guest-agent
 privilege the one of the version /version reports, which PUT
 /api2/json/fake/version?version= changes (8.2.4 until then).
 
@@ -183,7 +183,7 @@ A second token id, "noagent", stands for a token created without the
 guest-agent privilege (VM.Monitor on PVE 8, VM.GuestAgent.Audit on 9): every
 request is accepted except the agent's, which is refused with 403.
 
-For `just status` (tools/status): /cluster/resources?type=storage lists
+For `aw status`: /cluster/resources?type=storage lists
 each storage the token may audit with its fill, and ?type=node the nodes, with
 no statistics, as a token without Sys.Audit sees them - but a node a fixture
 grants Sys.Audit on (PUT /api2/json/fake/privileges?token=&path=/nodes/<node>
@@ -477,9 +477,9 @@ VMS = {
         "node": NODE,
         "status": "stopped",
         "template": 1,
-        # As this version of roles/proxmox_template builds it with its defaults, as Proxmox VE 9.2 gives its config
-        # back (read from a real one, 2026-10-30): deploy.yml rebuilds a template that differs, so one that did here
-        # would send every deploy the scenarios run to the template play. test_filters.py holds it to the role.
+        # As this version's build makes it with its defaults, as Proxmox VE 9.2 gives its config back (read from a
+        # real one, 2026-10-30): a deploy rebuilds a template that differs, so one that did here would send every
+        # deploy a test runs to the build. test_aw_engine_template.py holds it to the build.
         "config": {
             "name": "ubuntu-24.04-cloudinit",
             "cores": 2,
@@ -591,7 +591,7 @@ AGENT_ANSWER = {}
 # listings it has left.
 LISTING_LAG = {"listings": 0}
 # Requests to fail, once each and in the order given: the next write, or request of methods (GET,PUT), to a path ending
-# with suffix. PUT /api2/json/fake/refuse?suffix=&methods=
+# with suffix, carrying param where one is given. PUT /api2/json/fake/refuse?suffix=&methods=&param=
 REFUSE_NEXT = []
 # Requests whose answers are held back, once each and in the order given (see the docstring): the next request of
 # methods to a path ending with suffix, carrying param where one is given.
@@ -720,7 +720,7 @@ def privileges(token_id, path):
     else:
         agent = "VM.GuestAgent.Audit" if int(VERSION["version"].split(".")[0]) >= 9 else "VM.Monitor"
         listed = ROLE + ([] if token_id == NOAGENT_TOKEN_ID else [agent])
-        # On a pool, the role as tools/proxmox-access.sh --pool grants it there: Pool.Audit too.
+        # On a pool, the role as 2.x's access script's --pool granted it there: Pool.Audit too.
         if path.startswith("/pool/"):
             listed = [*listed, "Pool.Audit"]
     granted = {}
@@ -1783,7 +1783,8 @@ class Handler(BaseHTTPRequestHandler):
             )
         if parts[:2] == ["fake", "refuse"] and method == "PUT":
             # Not a PVE endpoint: a fixture's one write that fails.
-            REFUSE_NEXT.append((params["suffix"], params.get("methods", "PUT,POST,DELETE").split(",")))
+            methods = params.get("methods", "PUT,POST,DELETE").split(",")
+            REFUSE_NEXT.append((params["suffix"], methods, params.get("param", "")))
             return self._reply(200, len(REFUSE_NEXT))
         if parts[:2] == ["fake", "hold"] and method == "PUT":
             # Not a PVE endpoint: a fixture's one request whose answer is held back.
@@ -1800,8 +1801,10 @@ class Handler(BaseHTTPRequestHandler):
             VANISH[int(params["vmid"])] = False
             return self._reply(200, sorted(VANISH))
         if REFUSE_NEXT and method in REFUSE_NEXT[0][1] and "/".join(parts).endswith(REFUSE_NEXT[0][0]):
-            suffix, _ = REFUSE_NEXT.pop(0)
-            return self._reply(500, None, f"refused by the fixture: {suffix}")
+            suffix, _, param = REFUSE_NEXT[0]
+            if not param or param in params:
+                REFUSE_NEXT.pop(0)
+                return self._reply(500, None, f"refused by the fixture: {suffix}")
         if parts[:2] == ["fake", "listing-lag"] and method == "PUT":
             # Not a PVE endpoint: a fixture's switch for the listing's lag.
             LISTING_LAG["listings"] = int(params.get("listings", "0"))

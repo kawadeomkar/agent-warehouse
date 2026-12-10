@@ -1,4 +1,4 @@
-"""Tailscale in the sign-in queue, lib/claude_vm/engine/signin_tailscale.py (card G12b; docs/architecture/engine.md
+"""Tailscale in the sign-in queue, lib/claude_vm/engine/signin_tailscale.py (card G12b;
 §16.4).
 
 It carries test_sign_in_plays.py's and test_tailscale.py's cases of Tailscale's turn in the queue, which stay as they
@@ -30,7 +30,7 @@ from pki import proxmox_pki
 from test_aw_configure import _provisioned
 from test_aw_create import Made, _making, _open
 from test_aw_signin_tailscale import LATE, _calls, _joined, _settings, _ups
-from test_tailscale import NODE
+from test_aw_tailscale import NODE
 
 from claude_vm.engine import configure, fleet, login, record, signin_tailscale
 from claude_vm.fleet import hosts, overrides, paths

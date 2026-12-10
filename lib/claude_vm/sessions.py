@@ -1,13 +1,12 @@
-"""The Claude Code sessions just code carries from this machine to a VM, and just destroy brings back: the filters of
-filter_plugins/sessions.py.
+"""The Claude Code sessions aw code carries from this machine to a VM, and aw destroy brings back.
 
-playbooks/tasks/session_read.yml reads both ends with the modules in
-playbooks/library/ and decides here, from what they read, which session goes
+aw code's window reads both ends with the modules its helper carries
+and decides here, from what they read, which session goes
 to which checkout on the VM. A session belongs to the repository its first
 recorded directory is a checkout of, by that checkout's git origin: never by
 a folder's name, which a renamed clone, a subfolder or another owner's
 repository of the same name all get wrong (docs/architecture/lifecycle.md §4.9).
-playbooks/tasks/session_save.yml decides here what of a VM's sessions exists
+aw destroy's save decides here what of a VM's sessions exists
 only there, before just destroy deletes it (§4.5).
 Nothing here reads a file: the modules do, and only these values reach a filter. A refusal is a ValueError.
 """
@@ -39,7 +38,7 @@ _GITHUB = re.compile(
     r"(?P<owner>[^/]+)/(?P<repo>[^/]+?)(?:\.git)?/?\Z",
     re.IGNORECASE,
 )
-# A value Ansible hands a filter, of what a module of playbooks/library/ read: JSON's, read where it is used (§7.6).
+# A value Ansible hands a filter, of what a module of guest/helper/ read: JSON's, read where it is used (§7.6).
 type Json = Any
 type Record = Mapping[str, Json]
 # A plan or a save as session_read.yml and session_save.yml read it: a value of its own kind under each key (§7.6).
@@ -118,15 +117,6 @@ def just_code_dir(projects: object, given: object = "") -> str:
     """
     path = str(given or "") or f"{str(projects).rstrip('/')}/.agent-warehouse"
     return path.rstrip("/") or "/"
-
-
-def just_code_dir_1x(projects: object, given: object = "") -> str:
-    """The same directory by its 1.x name, .claude-on-proxmox in ``projects``, or "" when ``given`` names one.
-
-    code.yml moves it to just_code_dir's, once, and just destroy's save reads the manifest from it while it is the one
-    there. A directory of the user's own (editor_files_dir) has no other name.
-    """
-    return "" if str(given or "") else f"{str(projects).rstrip('/')}/.claude-on-proxmox"
 
 
 def _worktree_checkout(path: object) -> str:

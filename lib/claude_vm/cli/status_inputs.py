@@ -1,8 +1,8 @@
-"""aw status's settings, worked out in this process from the fleet's files (docs/architecture/engine.md §16.3): `load`
-gives today's status engine (lib/claude_vm/status/engine.py) the one dict today's lib/claude_vm/status/settings.py's
-`load` gives it, key for key, made from the registry's defaults under the overrides - the fleet's settings.yml, the
-host's own file and client.yml - with the run's `--set` values on top of them all, and the host's host.yml, its anchor
-and the vault's secrets. No Ansible is asked, nothing is kept: every value is worked out again at each run.
+"""aw status's settings, worked out in this process from the fleet's files (§16.3): `load` gives the status engine
+(lib/claude_vm/status/engine.py) the one dict it reads, key for key, as 2.x's status/settings.py's `load` gave it until
+K27 deleted that, made from the registry's defaults under the overrides - the fleet's settings.yml, the host's own file
+and client.yml - with the run's `--set` values on top of them all, and the host's host.yml, its anchor and the vault's
+secrets. No Ansible is asked, nothing is kept: every value is worked out again at each run.
 
 What `--set` gives is typed by fleet/overrides.py's `run_values` before any file is read, so a name that is no
 setting's, a secret's row and a value of the wrong type are each refused first, never said back; once the vault is
@@ -13,7 +13,7 @@ and the certificate the host keeps.
 
 Where today's settings named something of 1.x's - a tag a VM of 1.x carried, its markers on a VM, its managed SSH
 config - this names none (the clean slate). The lines a VM's report says to run are aw's, each the printer's whole
-line (schema/printer.py), where today's settings.py builds them with `just`; and the program Tailscale's line names
+line (schema/printer.py), where 2.x's settings.py built them with `just`; and the program Tailscale's line names
 is aw's (status/lines.py's tailscale_report, which takes it). Status's own ssh options open no shared connection, where
 today's did (OWN_SSH): the new engine opens a master in one place.
 
@@ -22,15 +22,14 @@ Beside today's settings, `load` gives under "pool" what aw status's reader of th
 token may read beyond it (proxmox_audit_scope), the base template the settings name, the fleet's home, for this
 computer's jobs, and the host a line names.
 
-Of today's status it imports nothing: what it shares with it - the placeholder each VM's name replaces in what is
-known of one VM, and the editors' rows - is held equal to today's by tests/unit/test_aw_status_inputs.py. The gh
+Of the status engine it imports nothing: what it shares with it - the placeholder each VM's name replaces in what is
+known of one VM (status/inputs.py's PLACEHOLDER) - is held equal by tests/unit/test_aw_status_inputs.py. The gh
 login's marker on a VM is guest/states.py's and the ssh program the SSH runner's, each named once.
 """
 
 from __future__ import annotations
 
 import dataclasses
-import re
 import shlex
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -54,8 +53,8 @@ from claude_vm.schema.words import Line
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
 
-# The name what is known of one VM is worked out for, which today's engine replaces with each VM's own (for_vm): today's
-# status/settings.py's PLACEHOLDER.
+# The name what is known of one VM is worked out for, which the engine replaces with each VM's own (for_vm):
+# status/inputs.py's PLACEHOLDER.
 PLACEHOLDER: Final = "status_placeholder.vm"
 
 # The editors, by their key, as today's inventory defaults list them (claude_editors): each one's name, for the line
@@ -124,10 +123,9 @@ class Refused(Exception):
 
 @dataclass(frozen=True)
 class Opts:
-    """The run's words, as today's engine reads its options: the VMs named, comma-joined; the sections; --json; and the
-    folder apt's answers are kept in, "" for none. set is the run's --set words as typed, which load types. emit is a
-    host's read's, which another run draws. The rest are today's options that aw status has no word for, each as
-    tools/status has it given none: no vault file nor password file, no -e, no --private-key, no -i and no --taken."""
+    """The run's words, as the engine reads its options (status/inputs.py's Opts): the VMs named, comma-joined; the
+    sections; --json; and the folder apt's answers are kept in, "" for none. set is the run's --set words as typed,
+    which load types. emit is a host's read's, which another run draws."""
 
     names: str = ""
     only: str = ""
@@ -135,12 +133,6 @@ class Opts:
     set: tuple[str, ...] = ()
     cache: str = ""
     emit: bool = False
-    vault_file: tuple[str, ...] = ()
-    vault_password_file: str = ""
-    extra: tuple[str, ...] = ()
-    private_key: str = ""
-    inventory: tuple[str, ...] = ()
-    taken: bool = False
 
 
 def _words(error: BaseException) -> str:
@@ -350,7 +342,6 @@ def _vm(
             "nameserver": _listed(value["vm_nameservers"]),
             "searchdomain": value["vm_searchdomain"],
         },
-        "sized_tag": f"{value['vm_label']}-sized",
         "claude": {
             "method": str(claude_method),
             "api_key": api_key,
@@ -381,7 +372,6 @@ def _vm(
             "key_wanted": key_wanted,
             "key_refused_locally": key_wanted and client and not tags,
             **({"key_not_allowed": True} if listed else {}),
-            "joined_tag": f"{value['vm_label']}-tailscale",
             "admin_page": "your control server" if value["tailscale_login_server"] else TAILSCALE_ADMIN,
             "configure_command": lines["tailscale_configure"],
             "login_command": lines["tailscale_login"],
@@ -403,16 +393,14 @@ def _vm(
                 "editors": editor_servers(EDITORS),
             },
             "claude": {"unit": str(unit), **({"npm": True} if claude_method == "npm" else {})},
-            "github": {"marker": GH_MARKER, "marker_1x": ""},
+            "github": {"marker": GH_MARKER},
             "work": {"dir": projects},
             "keys": {"listed": _keys(value["vm_ssh_public_keys"])},
             "tailscale": {
                 "wanted": tailscale,
                 "foreign": list(TAILSCALE_FOREIGN),
                 "marker": f"{TAILSCALE_DIR}/tailscale-installed",
-                "marker_1x": "",
                 "joined": f"{TAILSCALE_DIR}/tailscale-joined",
-                "joined_1x": "",
             },
         },
     }
@@ -436,7 +424,6 @@ def _reach(values: Mapping[str, overrides.Value], known_hosts: str, control_dir:
     """How a VM is reached, but for its address: today's REACH, over ssh as the VM user, status's own options first."""
     given = _given(values["vm_ssh_options"].value)
     return {
-        "connection": "ssh",
         "user": values["vm_user"].value,
         "port": "",
         "key": values["claude_ssh_identity_file"].value or "",
@@ -455,12 +442,6 @@ def _reach(values: Mapping[str, overrides.Value], known_hosts: str, control_dir:
 # ------------------------------------------------------------------------------------------------ the fleet ----
 
 
-def _pattern(tags: Sequence[str], suffix: str = "") -> str:
-    """A VM's tags hold one of tags (with suffix, a fixed word that needs no escape), whole, as Proxmox joins them (;
-    or ,), in any case."""
-    return rf"(?i)(^|[;,])({'|'.join(re.escape(tag) for tag in tags)}){suffix}([;,]|\Z)"
-
-
 def _fleet(
     layout: hosts.Layout,
     reached: hosts.Reached | None,
@@ -475,28 +456,23 @@ def _fleet(
     name = reached.host.name if reached else ""
     others = [other.name for other in reached.others] if reached else []
     label = str(value["vm_label"])
-    owned = [label]
     custom = str(value["proxmox_template_custom"] or "")
     base = custom or str(value["proxmox_template_name"])
     editor = str(value["editor"])
     vpn = str(value["vpn"])
     aliases = paths.user_home(layout.environ).joinpath(*hosts.ALIASES)
     return {
-        "tag_pattern": _pattern(owned),
-        "tailscale_tag_pattern": _pattern(owned, "-tailscale"),
         "template_name": base,
         "storage": value["proxmox_storage"],
         "nic": value["proxmox_nic"],
         "ssh_config": value["claude_ssh_config"] is True,
         "ssh_config_file": str(aliases),
-        "ssh_config_legacy": "",
         "hosts": list(dict.fromkeys([LOCALHOST, *([name] if name else []), *others])),
         "template_wanted": template.wanted(value),
         "forks": _count(value["run_forks"]),
         "route": value["vm_ssh_route"],
         "settings": {
             "tag": label,
-            "tags_owned": owned,
             "api_user": reached.fields.token_user if reached else "",
             "template_name": base,
             "template_custom": bool(custom),
@@ -509,7 +485,6 @@ def _fleet(
             "tailscale_off": f"vpn is {vpn}",
             "vm_user": value["vm_user"],
             "known_hosts": known_hosts,
-            "discovery": True,
             "api_checked": True,
             "editor": editor,
             "editor_name": str(EDITORS.get(editor, {}).get("name") or editor),

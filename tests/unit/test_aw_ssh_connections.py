@@ -1,5 +1,5 @@
 """The one shared control directory and the route to a host's machines (lib/claude_vm/ssh/connections.py;
-docs/architecture/engine.md §16.6).
+docs/architecture/engine/6-ssh.md §16.6).
 
 Every ssh here is a stand-in, first on the test's own PATH by engine_guard.first_on_path, as tests/unit/test_route.py's
 hop_at plays OpenSSH: it logs each call - its words, its environment, its session - and a master is a file at its
@@ -44,7 +44,7 @@ from pathlib import Path
 import harness
 import pytest
 from harness import REPO, repo_files
-from test_aw_layout import NEW
+from test_aw_packages import NEW
 from test_processes import _until
 
 from claude_vm import checks, proc, route

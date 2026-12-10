@@ -38,8 +38,9 @@
 # Not this task's own module, which Ansible unpacks in /tmp as ansible_* and
 # which removes it as it ends: deleted under it, the task fails. What cannot be
 # undone tests the UUID in its own command, so no connection made between two
-# tasks carries it to another machine: 75 is that refusal alone, which
-# golden_build.yml says. Only a container, which has no UUID to hold, is let past.
+# tasks carries it to another machine: 75 is that refusal alone (2.x's
+# golden_build.yml said it; K25 deleted that play). Only a container, which has
+# no UUID to hold, is let past.
 - name: golden_generalize | Delete each identity and trace
   vars: &golden_generalize_held
     golden_generalize_held: >-

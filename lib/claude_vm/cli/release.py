@@ -1,4 +1,4 @@
-"""A release's check (card H13; docs/architecture/engine.md §16.3): its tag, signed by a key a signers file allows.
+"""A release's check (card H13; §16.3): its tag, signed by a key a signers file allows.
 
 `verify` reads the tag's object and runs `git verify-tag` in the release's tree, each a child of the run under a time
 limit, and returns nothing where the tag passes, or one refusing sentence."""

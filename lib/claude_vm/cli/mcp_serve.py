@@ -1,5 +1,5 @@
-"""The agents' server over the program, which tools/aw-mcp starts: today's server (lib/claude_vm/mcp/server.py) with the
-program's backend in place of the justfile's recipes (docs/architecture/engine.md §16.3).
+"""The agents' server over the program, which tools/mcp starts: lib/claude_vm/mcp/server.py's Server with the
+program's backend, its one backend (docs/architecture/engine/3-cli.md §16.3).
 
 Its configuration is the registered command's arguments alone, as today's is: today's, read by mcp/config.py's parse
 as they are (the checkout, the PATH, HOME, XDG_DATA_HOME and CLAUDE_CONFIG_DIR recorded, --attended, --browser,
@@ -12,8 +12,8 @@ never opens; and, where the terminal's are not the defaults, its config and stat
 --state-home), which each run is given as XDG's variables of those names, since fleet/paths.py places the installed
 home's state folder and key by them: a run's state is then --state, and its key the terminal's. Each variable is
 named only where a run's environment is given it (tests/unit/test_aw_mcp_server.py). Today's --vault-password-file is
-refused, since it is ansible-vault's. A command line that lacks one of the first three, as 2.x's just mcp registered
-it, or names one twice, is the refusal every tool answers with, naming aw mcp: the server never exits at its start,
+refused, since it is ansible-vault's. A command line that lacks one of the first three, as a 2.x registration does, or
+names one twice, is the refusal every tool answers with, naming aw mcp: the server never exits at its start,
 since Claude Code pins a stdio server that dies within 3 s to the older protocol for 7 days. A call that gives an
 argument the tool's schema has no property for is refused with the table's sentence for it (cli/mcp_backend.py's
 command), before the SDK would drop it.
@@ -162,7 +162,7 @@ def configured(argv: list[str]) -> tuple[Registered | None, Config | None, str]:
 
 
 class Program:
-    """The program's backend, in the place of today's Recipes (mcp/server.py): a read's command line is aw's, the
+    """The program's backend, the one mcp/server.py's Server is given: a read's command line is aw's, the
     program registered in place of its name, and its environment today's allow list with the fleet's home and the key
     file registered."""
 

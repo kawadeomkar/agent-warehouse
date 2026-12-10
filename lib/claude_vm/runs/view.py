@@ -1,5 +1,5 @@
 """A run of the new engine drawn as today's runs are: runs/model.py's Run with tui/'s lines, palette and cut
-(docs/architecture/engine.md §16.8).
+(docs/architecture/engine/8-runs.md §16.8).
 
 `View(run, started_at=...)` gives what a person reads of a run at a terminal and off one, from the model alone: the
 live frame (`frame`: the stages, the running stage's steps, each machine's latest line of work under it, and a

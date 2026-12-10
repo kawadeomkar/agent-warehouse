@@ -1,5 +1,5 @@
 """The one table of the command line: every verb a person types after aw, with its words and its options, and the exit
-statuses beside it (docs/architecture/engine.md §16.2).
+statuses beside it (docs/architecture/engine/2-schema.md §16.2).
 
 Each verb is a row: its words and options, each option with its kind, the name of the pattern its value is held to,
 what a value may be in words and an example of one where its own differ from the pattern's, its help and its fate for
@@ -228,13 +228,13 @@ def placeholder(item: Option | Words) -> str:
 
 # ---------------------------------------------------------------- the fates an agent's tool gives ----
 
-# Why no tool runs a verb, as today's agents' server says it (lib/claude_vm/mcp/recipes.py's NO_TOOL), with aw where it
-# said just.
+# Why no tool runs a verb, as 2.x's agents' server said it (its recipes' NO_TOOL), with aw where
+# it said just.
 NO_TOOL_HELP = "the tools' own descriptions say what {help} says"
 NO_TOOL_VAULT = "the vault is edited at a terminal, by the person: no tool takes or returns a secret"
 NO_TOOL_MCP = "it registers this server: the person's command"
 
-# Why a tool does not take an option, as today's agents' server says it (lib/claude_vm/mcp/recipes.py's LEFT_OUT).
+# Why a tool does not take an option, as 2.x's agents' server said it (its recipes' LEFT_OUT).
 LOCK_LEFT_OUT = "it rewrites uv.lock after a pin is edited: a contributor's, at a terminal"
 VALUE_LEFT_OUT = "a write into a file of settings: settings_set's, after the person confirms"
 ONE_SETTING = "settings_set changes the one setting named"
@@ -600,10 +600,14 @@ _VERBS: tuple[Verb, ...] = (
                 "stage",
                 "stage",
                 "Run one stage and nothing after it: template (the cloud-init template, if missing), provision (create "
-                "and start), configure (every tagged VM, unless named) or ssh-config (refresh the SSH aliases; without "
-                "names, also prune those of VMs that are gone)",
+                "and start), configure (every VM this project created, unless named) or ssh-config (refresh the SSH "
+                "aliases; without names, also prune those of VMs that are gone)",
             ),
-            _flag("check", "Dry-run configuration: ansible-playbook --check --diff (every tagged VM, unless named)"),
+            _flag(
+                "check",
+                "Change nothing: say what the run would refuse, create and change on each VM (every VM this project "
+                "created, unless named), its system layer by ansible-playbook --check --diff",
+            ),
             HOST,
             _value(
                 "tags",
@@ -1059,13 +1063,10 @@ EXITS: dict[str, int] = {
     "left_out": 4,
 }
 
-# What status exits with, by meaning, as today: its report's code (lib/claude_vm/status/model.py's status_report), the
-# read that failed, and a read a person cancelled. A refusal of status before it reads anything exits 1, as today, and
-# says so in its one sentence. Today's status gives 3 for a read that failed and for one a person cancelled
-# (lib/claude_vm/status/engine.py's _end_for_an_interrupt, and status/hosts.py's run with several hosts), and a script
-# may read it: so 3 keeps both meanings here, the one number of these two mappings that has two. A status cancelled
-# before its read starts ends as any verb's run does, with EXITS' cancelled, 130, as today's recipe does in its checks
-# before tools/status reads anything: so a cancelled status exits 130 before its read and 3 during it.
+# What status exits with, by meaning: its report's code (lib/claude_vm/status/model.py's status_report), the read that
+# failed, and a read a person cancelled. A refusal of status before it reads anything exits 1, and says so in its one
+# sentence. A read a person cancelled exits 130, as every cancelled run does (EXITS' cancelled), before its read and
+# during it (lib/claude_vm/status/engine.py's _end_for_an_interrupt, and status/hosts.py's run with several hosts).
 STATUS_EXITS: dict[str, int] = {
     # The report: nothing is wrong.
     "nothing_wrong": 0,
@@ -1075,6 +1076,6 @@ STATUS_EXITS: dict[str, int] = {
     "unread": 2,
     # The read itself failed.
     "failed": 3,
-    # A read a person cancelled: 3, as a read that failed, as today.
-    "cancelled": 3,
+    # A read a person cancelled: 130, as every cancelled run.
+    "cancelled": 130,
 }

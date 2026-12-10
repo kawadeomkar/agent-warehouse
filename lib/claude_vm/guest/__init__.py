@@ -1,10 +1,10 @@
 """What the new engine does inside a machine: the helper sent to it at each use (installed there for the add-on alone,
 card F9), the inputs of the system layer that Ansible converges as a child with built-in modules only, and layer 2,
-the rest, in plain code (docs/architecture/engine.md §16.10).
+the rest, in plain code (docs/architecture/engine/10-guest.md §16.10).
 
 It imports ssh/, schema/, fleet/ and runs/ (the one starter of a child, and the run's directory), of vendors/ the
 verified downloads, keys, proxy and trust layer 2's install of Claude Code reads its release by, and of today's
-lib/claude_vm/ only what tests/unit/test_aw_layout.py's REUSED names; nothing of engine/, cli/ or control/, no pydantic,
+lib/claude_vm/ only the modules it needs; nothing of engine/, cli/ or control/, no pydantic,
 and never today's claude_vm.ansible. A plugin of that Ansible child's, the one code of the new engine that imports
 ansible, lives under guest/ansible/, where the child's own configuration names it: its stdout callback,
 callback_plugins/aw_events.py. layer1.py starts that child for one machine, variables.py writes the play's variables it

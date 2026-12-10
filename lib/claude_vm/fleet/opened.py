@@ -1,5 +1,5 @@
 """A host of the fleet, opened from the fleet's files: its client, its pool and what its runs are held to
-(docs/architecture/engine.md §16.9).
+(docs/architecture/engine/9-fleet.md §16.9).
 
 `connect(home, reached)` opens the host a run is against (hosts.py's `reach` chose it): `fleet.json`'s record, the vault
 opened with its key as vaultkey.py finds it, the host's token's secret from it, and one client (pve/client.py) pinned as

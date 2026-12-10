@@ -2,7 +2,7 @@
 settings that are each host's own, the vault names of its secret, what just init --host asks and what just host shows.
 The resolver, just host, just init and just settings read this table and name no kind's setting themselves: a second
 kind is a row here and its roles' entry points (docs/architecture/custom-code.md §7.14). FLEET_KINDS, beside it, is
-the same kinds for the new engine's fleet of host folders (docs/architecture/engine.md §16.9), which today's product
+the same kinds for the new engine's fleet of host folders (§16.9), which today's product
 never reads. Stdlib only."""
 
 from __future__ import annotations
@@ -83,7 +83,7 @@ KINDS: Final[Mapping[str, Kind]] = {
 }
 
 
-# The same kinds for the new engine's layout (docs/architecture/engine.md §16.9), where every host is a folder of the
+# The same kinds for the new engine's layout (§16.9), where every host is a folder of the
 # fleet's files, fleet/hosts/<name>/, the first included, and a run reads no inventory: today's product never reads
 # this table. A host still sets its own node, storage and bridge for itself, in its own settings.yml, which init
 # writes; it may set its template's ID there too, and where it does not, the table's default holds, as it does for

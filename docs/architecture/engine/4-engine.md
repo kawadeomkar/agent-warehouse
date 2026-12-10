@@ -52,7 +52,7 @@ made for it, before the template exists, so that no client can send it. `tests/u
 field round-trips; a person's lines beside the block are kept byte for byte, today's record lines among them; a block of
 a format this program does not read, and every other it cannot read, is refused and never rewritten; a value with any
 line break, or anything else that is not plain text on one line, is refused; the notes' bound is counted in characters;
-and `tests/unit/test_vm_repos.py`'s cases of a VM's own list are carried. Against the fake Proxmox under enforcement: a
+and 2.x's `test_vm_repos.py`'s cases of a VM's own list are carried. Against the fake Proxmox under enforcement: a
 record written reads back field for field; of two writers the second is refused, reads again and lands with the first's
 change kept, as does a write a person's edit came between; a second write of the same record sends nothing; a block the
 engine cannot read, a copy's record, a record that names another VM's UUID, a VM's record rewritten as a build's or a
@@ -362,7 +362,7 @@ caller sends the token through, so that no caller makes it again from what it wr
 none, and its `impostor` says only why; it asks for the address to be checked in the host's `host.yml`, or, for a host
 whose files `init` has not written yet (`Host`'s `filed` false), the address given. The caller writes what is kept through `fleet/hosts.py`'s `write`, the anchor
 with its kind and fingerprint. `tests/unit/test_aw_engine_certificate.py` holds it against local TLS servers made as Proxmox
-makes its certificates, each case of today's `init_check.yml` carried, the host's files read over root SSH from a
+makes its certificates, each case of 2.x's `init_check.yml` carried, the host's files read over root SSH from a
 stand-in machine (`tests/unit/aw_machine.py`, 16.10), and the rules that nothing in `engine/` builds a TLS context but
 through `pin` and nothing of the new engine reads `trust.py`'s `_store_files`.
 
@@ -641,7 +641,7 @@ members with one UUID, both; and a template.
   how many of the fleet's own an agent's run made.
 
 `tests/unit/test_aw_fleet.py` holds it on a whole fleet folder against the fake Proxmox under enforcement, carrying
-`tests/unit/test_vm_names.py`'s cases and the guest addresses' of `tests/unit/test_filters.py`, with scans that nothing
+2.x's `test_vm_names.py`'s cases and the guest addresses' of `tests/unit/test_filters.py`, with scans that nothing
 here reads a label or a listing's status (the fake lags a pool's listing as it lags the cluster's), that `requested`
 returns a target for a change through `owned`, that nothing here holds a record to its VM and nothing but
 `ownership.py`'s `refusal` (and `build_refusal`) reads the UUID a record names; and that every writer refuses a target,
@@ -827,7 +827,7 @@ limits; never `-O exit`.
 
 `tests/unit/test_aw_routes.py` holds it on a whole fleet folder, the host's VMs and the host itself stand-ins
 (`tests/unit/aw_machine.py`, 16.10), the host the hop at the fake's own address, carrying
-`tests/unit/test_vm_route.py`'s cases: each VM through the host after the product's options, its socket named with the
+2.x's `test_vm_route.py`'s cases: each VM through the host after the product's options, its socket named with the
 hop, the login once at the run's start and one forward to the first VM by name; `auto` both ways, worked out at each run;
 a login refused, forwarding prohibited and `ssh` failing to use the host each stopping the run before any VM is
 reached; a VM that says nothing said and stopping nothing; a jump of a VM's own, from its options or the person's
@@ -1001,7 +1001,7 @@ of today's settings call, `need_configuration`'s cases and that it reads no owne
 
 **The whole chain: `deploy.chain`.** A bare `aw deploy` walks its links in order (`LINKS[None]`), under each VM's lock,
 the live view given every stage of them (`CHAIN`) and each VM going on only where the link before it went well. First,
-as today's `deploy.yml` does, the names are read (`fleet.requested`, a creating and changing read, so a name the fleet
+as 2.x's deploy did, the names are read (`fleet.requested`, a creating and changing read, so a name the fleet
 refuses stops the run) and the route settled once (`routes.settle`), each a refusal that exits 1 with no link run,
 the route given to each link after; then the base template made sure of (`template.ensure`, a failure exiting 2 and a
 refusal 1 before any VM is touched); one sentence under matter `vm` saying what follows (`opening`: the VMs named, the
@@ -1301,12 +1301,15 @@ home, alias), and layer 1's own events lines of that machine's work:
 - **A key taken off.** Where `--remove-key` names a key (`Plan.remove_key`, its fingerprint held as `ssh-keygen -l`
   prints one), `keys.remove` takes it off the VM's account before its system layer ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "A person's keys"): a key
   `vm_ssh_public_keys` lists, or one this computer's ssh offers, is refused by `deploy` before the run, and again for
-  each VM; one on no line of the VM's fails that VM with why, nothing changed; the lines it took are said.
+  each VM; the lines that hold it are read first (`keys.holding`), before layer 1 is decided on; the lines it took
+  are said, and a VM no line of which holds it is said to hold none and goes on, nothing changed and layer 1 decided
+  as without the flag, since a VM may never have held the key of a computer that is lost.
 - **Layer 1 left out.** Once the VM is reached, `desired.decide`
   ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "What a machine should be") says
   whether layer 1's child runs: it is left out, its steps drawn skipped and one line saying so, only where the run
-  names no `--tags` (`Plan.named`) and no `--remove-key`, the record's `converged` is the digest the settings and code
-  make now, no row of `desired.TABLE` leaves it to the child (passwordless sudo off, a task file with no row), and the
+  names no `--tags` (`Plan.named`) and no `--remove-key` whose key a line holds, the record's `converged` is the digest
+  the settings and code make now, no row of `desired.TABLE` leaves it to the child (passwordless sudo off, a task file
+  with no row), and the
   helper's `present`, as root, finds nothing due (apt's upgrades, its lists past their age, a download left, a package
   or a file layer 1 installs gone, npm's packages at another version, cloud-init not done) and every state it reads as
   the record's `present` says the last converge left it. Else the reason is one line, where the record held a digest,
@@ -1420,8 +1423,7 @@ owns where none is, its alias in the managed SSH config (`~/.ssh/agent-warehouse
 `hosts.ALIASES`), from a live read of the fleet that changes nothing (`fleet.requested`, `change=False`); `deploy` runs
 it under the fleet's lock where it names no VM, each VM's where it does, and it is read-only against Proxmox. A VM
 `fleet.refusal` says the fleet does not own refuses the run where it is named and is left out, said, where none is; a
-VM with no address (stopped, booting, without its agent) keeps the alias it had, said. A block is today's
-(`playbooks/tasks/ssh_config.yml`), between `# BEGIN agent-warehouse: <name>` and its `# END`: `# origin: <host>`,
+VM with no address (stopped, booting, without its agent) keeps the alias it had, said. A block is 2.x's, between `# BEGIN agent-warehouse: <name>` and its `# END`: `# origin: <host>`,
 `Host`, `HostName` (the address, or `<name>.<claude_ssh_host_domain>`, a domain never used through the hop), `User`,
 `ProxyJump` where it goes through the host, `HostKeyAlias` (the VM's identity), `UserKnownHostsFile` (the product's
 known-hosts file), `CheckHostIP no`, `UpdateHostKeys no`, `StrictHostKeyChecking yes` (for a VM with no
@@ -1466,14 +1468,14 @@ does not own, one recorded for a host the fleet does not have, one with no recor
 pool member listed with no name prunes nothing. A block recorded for another host of the fleet is never touched. With
 `claude_ssh_config` off nothing is written, and the run says so. `aw destroy` removes a deleted VM's (`aliases.forget`,
 above). Its reports are matter `aliases`. `tests/unit/test_aw_aliases.py` holds it, every file in the test's own home
-and `ssh -G` this computer's own through F30's stand-in: today's cases of `tests/unit/test_ssh_config.py` and the key's
-of `tests/unit/test_host_keys.py` (but the 1.x file's move, not built), the compare-and-swap against a write between the
-read and the swap, the jump's rules against a route of the test's own, and against the fake: the same file
-`playbooks/ssh_config.yml` gives for the same fleet, the prune, a VM the fleet does not own, and a destroy that leaves
+and `ssh -G` this computer's own through F30's stand-in: 2.x's cases of `test_ssh_config.py` and the key's of
+`test_host_keys.py` (but the 1.x file's move, not built), the compare-and-swap against a write between the read and the
+swap, the jump's rules against a route of the test's own, and against the fake: a block for each VM with an address,
+the prune, a VM the fleet does not own, and a destroy that leaves
 no block of its VM and its key in place.
 
 **One VM's window: `code.py`.** `aw code <name>` (card G17) opens one VM in the editor over its alias: the window step
-of today's `playbooks/code.yml` in plain code, over today's pure decisions unchanged - the editor's plan as data
+of 2.x's code play (gone with K24) in plain code, over today's pure decisions unchanged - the editor's plan as data
 (`editors/registry.py`'s `editor_open_plan`), the projects directory and `code`'s own directory (`sessions.py`), and the
 editors list (`claude_editors`, `cli/status_inputs.py`'s `EDITORS`). The plan reads the settings by the table's names:
 GitHub's sign-in by the rows `github_auth`, `github_auth_method` and `github_login_scopes`, never by the role's
@@ -1503,37 +1505,37 @@ line where `--list-extensions` lacks it, and its settings read, never written, f
 does, where VS Code itself keeps them (the person's configuration folder, `fleet/paths.py`'s `config_home`, the one
 name of `XDG_CONFIG_HOME`); Zed: each `zeditor`, then `zed`, on `PATH` asked `--version` until one says Zed, which is taken and no command after
 it started, and its tasks file's first line read for the marker, one there that cannot be read taken as someone
-else's, left and said), the plan, refused where it refuses, and its writes on the VM as its account, all in
+else's, left and said), the plan, refused where it refuses, then GitHub's step of the Claude terminal (`github_decided`; VS Code's terminal, where `github_auth` is on and its method is not `token`): the VM's own gh read first, on its connection, and nothing more where it holds a login; else, before any count reads the fleet, this run's own mark of its count (`helpers/github-counting-<ID>` in `code`'s own directory, 0600, the run's ID in it; its path, the go's and their folder looked at for a link first, that directory and its helpers made where new), which every other count reads as a sign-in under way and the terminal never reads, then the fleet's device-flow logins counted once, as `aw login` counts them (`signin_github.py`'s `counted`, 16.10's `count`), the VM opened left out and each other signed-out VM's marks (16.10's) counted as a login, so that of two runs at once at least one sees the other; the mark removed, by its ID, on every way out the run lives through (a held count, a failed one, a fault, Ctrl-C, SIGTERM, SIGHUP, the cancel grace), and one a SIGKILL leaves only holds other counts back for fifteen minutes, said, and starts no flow; under ten, and only there, the go (`helpers/github-go`, 0600, the run's ID in it), which the terminal of the new engine's task needs to start the flow: there under fifteen minutes old by the VM's clock when the terminal starts, and linked by it, as the flow starts, to the flow's own mark (`helpers/github-flow`, never over another, then touched; none where that is a link or no file, and none while another window's flow mark on the VM is under `WAIT`), which every count reads as under way for `WAIT` and only that terminal removes, once its flow ends, where it still holds the go's ID, so that a go serves one flow and a window reopened after its flow started, or fifteen minutes after its go was written, starts none and says the `aw login` line, and no later `aw code` removes another's go or a flow's mark; at ten counted, where the count could not be read or where the step fails, no go written and the plan made again with the git protocol empty and, as GitHub's line and in the report, the sentence that names `aw login <name> --only github` with the host's `--host`, which counts again and asks before an eleventh (`test_aw_code.py`, `test_aw_signin_github_count.py`); and its writes on the VM as its account, all in
 `code`'s own directory: that directory where anything goes into it (0755 where new), the plan's directories (the same,
 one there keeping its mode), the helpers it names (`playbooks/files/`, unchanged, 0644) and its files, each into a file
 beside it and renamed into place where its bytes or its mode differ; every one of those paths is looked at first, and a
 link at any stops them all, as each write refuses a link at its own path. Last the registry's command, started to outlive the
 run (`runs/children.py`'s `outlive`), and the plan's report, with what the handoff copied said before its end; the handoff's writes come after `code`'s own
-directory, the carry's after them, and then the session notes (card G19), where code.yml writes them (`editor_session_notes`, with the
+directory, the carry's after them, and then the session notes (card G19), where 2.x's code play wrote them (`editor_session_notes`, with the
 Claude terminal or for an editor whose window runs no task): the notes there read (a regular file alone) for their live
-section, which is carried as it is, the rest rendered from today's `playbooks/templates/vm_session.md.j2` by `jinja2`
+section, which is carried as it is, the rest rendered from `lib/claude_vm/guest/helper/vm_session.md.j2` by `jinja2`
 alone (`notes_text`, with Ansible's `bool` filter, its `vars` lookup and its undefined, which an attribute of extends),
 from the fleet's read of the VM (its VMID, node, sizes, address and identity) and the engine's own list of the writes
 on this computer (`controller_writes.py`'s rows that are built), and written as `session/<name>-session.md` (0600, its
 directory 0700 where new), the window's own task rewriting the live section later. Every command line the notes and
 the plan's files give says `aw` (`PRODUCT`, the product's name as text, as `controller_writes.py`'s list says it:
 files a person reads on the VM later, never this run's own lines, which are the printer's): the template takes it
-(`code_program`), the editors' plans take it (`OpenInputs.program`) and hand it on - to the Claude terminal's helper
-as one more argument, before `--session`, and to the shared helper, which takes no arguments
-(`test_code_session.py`), in Zed's task's environment (`AGENT_WAREHOUSE_PROGRAM`) - and `session_notes.py` reads it
-from the notes' "written by" line, these two taking `aw` or `just`, the word whole, and `just` for any other value
-(`test_aw_session_notes.py`); today's `code.yml` gives none, and each says `just` by default, so what today's product
-writes does not change by a byte; Zed's marker
-keeps `just code`, which `test_persisted_names.py` pins. No trust is set and no question of VS Code's, Zed's or
+(`code_program`), the editors' plans take it (`OpenInputs.program`) and hand it on to the Claude terminal's helper as
+one more argument, before `--session`; the shared helper, which takes no arguments, and `session_notes.py`, which
+reads the notes' "written by" line, each say `aw` whatever their environment or a value read holds
+(`test_aw_session_notes.py`), and a plan given no program says `aw` too (`editors/common.py`'s `PROGRAM`). Zed's 1.x
+marker keeps `just code`, which `test_persisted_names.py` pins. No trust is set and no question of VS Code's, Zed's or
 Claude Code's answered. Every command on the VM is one of `READS` or `WRITES`, by name, a fixed script given its values
-as arguments, run by one function (`Opening.on_machine`); every command here one of `HERE`'s, by `Opening.here`. The
+as arguments, run by one function (`Opening.on_machine`), but GitHub's step's read of the VM's own gh, the count's probe
+(`signed_in`, `test_aw_code.py`'s VS Code window holds it); every command here one of `HERE`'s, by `Opening.here`. The
 steps are `deploy`'s editor stage's; inside `deploy` (`window(...,
 in_deploy=True)`, which the whole chain composes) every failure is said under matter `editor` with the `code` line that opens it
 later - for a VM found stopped, under `vm`, the deploy that starts it - and the stage ends skipped, stopping nothing.
 `tests/unit/test_aw_code.py` holds it: the commands by name against what F30's stand-in machine was sent, Zed's and VS
 Code's windows through stand-ins of their commands that record how they were started, each refusal with nothing written
-and no editor started, and `tests/unit/test_code_live.py`'s cases at a terminal; `tests/unit/test_aw_session_notes.py`
-the notes, `test_session_notes.py`'s cases rendered by `notes_text` as Ansible renders them and, with `aw`, today's but
+and no editor started, and the 2.x `test_code_live.py`'s cases at a terminal; `tests/unit/test_aw_session_notes.py`
+the notes, the cases 2.x's `test_session_notes.py` held (moved into it when K24 deleted that file) rendered by
+`notes_text` as Ansible rendered them and, with `aw`, today's but
 for the program's name, every command line in them the printer's, and nothing on the stand-in machine or printed by
 its helpers saying `just` before a verb.
 
@@ -1576,8 +1578,8 @@ the module raised and the module and line it left ([§16.10](10-guest.md#1610-gu
 stand-in machine, with this computer's Claude Code (`CLAUDE_CONFIG_DIR`) and the VM's in the test's own directory, a
 stand-in `claude` and real checkouts at both ends: a session copied with its four edits and left alone on the second
 run, one continued on the VM never written over, the bound, the sync off, a link where the sessions go, and
-`--session`'s fast-forward (a branch made, or switched to and moved `--ff-only`) and each of its refusals. `tests/unit/test_session_handoff.py` stays: it holds the very modules the helper
-packs.
+`--session`'s fast-forward (a branch made, or switched to and moved `--ff-only`) and each of its refusals. `tests/unit/test_aw_handoff.py` holds the very modules the helper
+packs too: K24 moved `test_session_handoff.py`'s cases of them there.
 
 **The carry beside the sessions: `carry.py`.** `aw code` (card G18a) carries the rest of this computer's Claude Code
 beside the sessions, each part behind a switch of its own, on by default: the auto memory of each repository the VM has
@@ -1602,8 +1604,8 @@ never with `-y` or `--accept-command`. What fails there is said, never the run's
 shape the sentences cannot read (`shaped`). The window's report says each part in a sentence of its own, with counts,
 IDs, folders and setting names, never a file's content. Every command on the VM is the helper, `rsync`'s server, or one
 of `COMMANDS`, run by one function (`Carry.on_machine`). `tests/unit/test_aw_carry.py` holds it:
-`tests/unit/test_claude_config.py`'s cases run again on the modules as the helper's script defines them (re-collected
-from that file, they move into the test before K24 deletes it), and through `code.window` on F30's stand-in machine each
+`test_claude_config.py`'s cases run again on the modules as the helper's script defines them (moved into the test when
+K24 deleted that file), and through `code.window` on F30's stand-in machine each
 part arriving from the test's own Claude Code, a second run writing nothing, each switch off reading and writing nothing
 of its part, a file changed on the VM left, a link where the carry goes or where its mirror goes, a session left on the
 VM keeping its new prompts here, a writer's answer it cannot read said, and a missing Claude Code directory here
@@ -1710,7 +1712,7 @@ in, said with the account and whether Remote Control can use it. Its `attend` is
 `attend` (16.10). GitHub's (`signin_github.py`, card G12a): its state is gh's as layer 2 reads and reports it
 (`guest/layer2/github.py`), a sign-in wanted where `guest/signin/github.py`'s `due` holds, its line then
 `aw login <name> --only github`. How the device flow goes on a machine is `decided` from that machine's facts alone, as
-today's `playbooks/vars/sign_in.yml` decides but in one case: started where Claude was not asked in the run (`--only
+2.x's sign-in plays decided (gone with K24) but in one case: started where Claude was not asked in the run (`--only
 github`), or where `github_login_auto_start` is on and Claude's sign-in there was not skipped; held back, said with the
 line that starts it, where it was skipped; with the setting off, asked first at the terminal, Enter starting it where
 Claude signed in there and y elsewhere, a Ctrl-C at the question ending the run (130). The one case: a Claude sign-in
@@ -1783,20 +1785,21 @@ and Tailscale's the web login alone (16.10); the record a VM's web login writes 
 its marker's alone. `tests/unit/test_aw_machine_signins.py` holds it.
 
 **What the engine writes on this computer: `controller_writes.py`.** One row a place the new engine writes outside the
-checkout, in the form of today's `playbooks/vars/controller_writes.yml`: where (as a person reads it, or the function of
+checkout, in the form of 2.x's list, which K26 deleted: where (as a person reads it, or the function of
 `fleet/paths.py` that gives it), what, who, when, what takes it out, the setting that moves or turns it off, and its
 sources, the engine's files that make the write; a write no card has built yet names its card and no source. Data alone.
 `tests/unit/test_aw_controller_writes.py` finds each row's write where the engine makes it by its own spelling, and
 scans every file of the new engine for a write (a file written, replaced, created, appended to, a folder, a scratch
 file, a link): one that is the source of no row fails, so a card that writes somewhere new adds its row in the same
-commit. Today's list and `tests/unit/test_controller_writes.py` hold today's product until the cutover.
+commit. The security model's table and the session notes are written from it, and the test holds `CLAUDE.md`'s group
+to name each of 2.x's rows.
 
 **What a run says, and NEXT STEPS: `report.py`.** `say(run, machine, matter, text, line)` is the one way a workflow or a
 layer-2 step tells a person something: it emits the `report`, printed above the region and kept for the summary, and
 straight after it the `next` record of that machine and matter, the line while something is left and `""` once nothing
 is, which takes back a line an earlier report of the same machine and matter left. So NEXT STEPS is recorded by each
-report and never read off what was said, as today's report tasks record theirs
-([§7.5](../custom-code.md#75-callback_pluginsagent_warehousepy--the-waits-and-next-steps)). The machine is its identity, or a VM's stand-in key until its join, or none for the
+report and never read off what was said, as 2.x's report tasks recorded theirs for its callback. The machine is its
+identity, or a VM's stand-in key until its join, or none for the
 run's own; the matter is one of `run/next_steps.py`'s `MATTERS`, today's and the engine's own, which no report of today's
 records, each at a named place (`fleet`, `route` and `template` after `init`'s two, `configure` after `vm`, `aliases`
 after
@@ -1810,10 +1813,10 @@ syntax-tree scan of `engine/` and `guest/` for a `report` or `next` event emitte
 the stand-in machines printing a summary line each and the NEXT STEPS block in today's order, each line ending with its
 host where the fleet has two; and the order of the engine's matters beside today's.
 
-**The agents' server registered: `mcp.py`.** `aw mcp` (card I6) is today's `just mcp` in Python: it registers the
-agents' server over the program, `tools/aw-mcp` (16.3), the entry for a checkout and for a release alike until H14 gives
+**The agents' server registered: `mcp.py`.** `aw mcp` (card I6) registers the
+agents' server over the program, `tools/mcp` (16.3), the entry for a checkout and for a release alike until H14 gives
 the installed program an entry of its own, through Claude Code's own command line, `claude mcp add
---scope user --transport stdio agent-warehouse -- <python> -I tools/aw-mcp <arguments>` (local scope, that one
+--scope user --transport stdio agent-warehouse -- <python> -I tools/mcp <arguments>` (local scope, that one
 project's, with `--project-dir`, from its repository's root), and the product writes nothing in `~/.claude.json`
 itself. Every value the server needs is an argument of the registered command, never an environment variable, which a
 project's `.claude/settings.json` could set: today's (the checkout, the interpreter `aw` runs on, `just` and `uv`, the
@@ -1835,6 +1838,6 @@ back with `claude mcp get`, and Claude Code's permission rules printed with `aw`
 (`printer.as_aw`, 16.2), since an agent in another project types `aw`, never `./aw`; `--show` prints the command and an
 entry for Claude Desktop and registers nothing, `--remove` takes the entry out; neither opens the store, so `--show`
 prints the entry whatever the vault's state (its other checks stand), and only an add is refused where a run could not
-open it. `tests/unit/test_aw_mcp_register.py` carries `tests/unit/test_mcp_register.py`'s cases against a stand-in
+open it. `tests/unit/test_aw_mcp_register.py` carries the 2.x `test_mcp_register.py`'s cases against a stand-in
 `claude`, each refusal by its sentence, starts the server from the recorded command, runs a changing tool's call from a
 registered release past the guard and refuses one from a checkout off `main`, and prints the rules for `aw` from `./aw`.

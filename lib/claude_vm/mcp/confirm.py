@@ -5,7 +5,7 @@ before every call whatever the permission rules say, which no hook of the callin
 and dontAsk deny; and the server's own dialog, a form elicitation, which shows what is at stake but which a project's
 Elicitation hook can answer. So the prompt is the human gate, and the dialog shows the person what they approve and
 wants a code that changes with what is asked: a generic hook that accepts every dialog fails to match, and nothing
-runs. A hook written to read the code would pass - but a project that ships one could run just destroy from a hook
+runs. A hook written to read the code would pass - but a project that ships one could run aw destroy from a hook
 directly, so the code guards against accidents, not against the project.
 """
 
@@ -21,7 +21,7 @@ from claude_vm.status.model import work_said
 from claude_vm.text import one_line
 
 if TYPE_CHECKING:
-    from claude_vm.mcp.recipes import Json
+    from claude_vm.mcp.results import Json
 
 # A code the person can read and type: no 0/O or 1/I/L.
 ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
@@ -223,25 +223,3 @@ VALUES = {
         "stable, latest or a version as 2.1.319",
     ),
 }
-
-
-def setting_refusal(name: str) -> str:
-    if name in ALLOWED:
-        return ""
-    return (
-        f"{name} is not a setting an agent may change: where credentials go, what runs on the VMs or reaches this "
-        f"machine, and who reaches the VMs stay the user's. Ask the user to run it at a terminal: "
-        f"just settings {name} --value=<value>"
-    )
-
-
-def value_refusal(name: str, value: str) -> str:
-    """Why value is not one an agent may give the setting, or nothing - never the value said back, which may be a
-    secret typed in the wrong place."""
-    pattern, said = VALUES.get(name, (None, ""))
-    if not value or pattern is None or pattern.fullmatch(value):
-        return ""
-    return (
-        f"{name} takes {said} from an agent: any other value is a package npm installs as root on every VM. Ask the "
-        f"user to run it at a terminal: just settings {name} --value=<value>"
-    )

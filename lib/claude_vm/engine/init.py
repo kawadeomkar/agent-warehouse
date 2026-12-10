@@ -1,5 +1,5 @@
 """init with nobody there: a whole fleet folder written from the values given, the vault sealed from its first write
-(docs/architecture/engine.md §16.4).
+(docs/architecture/engine/4-engine.md §16.4).
 
 `aw init --no-prompt`, or `aw init` with no terminal, asks nothing and makes nothing on Proxmox. It takes one typed
 mapping, `Given`: each value held to its kind as today's init holds it (`claude_vm.init.init_answer`, and Proxmox's own
@@ -162,7 +162,7 @@ if TYPE_CHECKING:
     from ..runs.job import Job
 
 # The tree of the program that runs, whose fleet's home init writes: this module's own checkout or release, which
-# tools/aw holds to the one it runs from (plugin.own), as cli/main.py's checkout works it out from tools/aw's path.
+# tools/aw holds to the one it runs from (claude_vm.own), as cli/main.py's checkout works it out from tools/aw's path.
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 # The names init writes for a host where none is given are the engine's own, engine/access.py's, their one home (card
 # E1; ruling B1, rule 1): access.USER, access.TOKEN and access.POOL. The first host's name is today's first host's.

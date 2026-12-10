@@ -1,0 +1,650 @@
+{
+ "gh-device": {
+  "role_github": {
+   "account": "octocat",
+   "error": "",
+   "installed": true,
+   "kind": "oauth",
+   "left": false,
+   "line": "already signed in to GitHub as octocat through a device-flow login.",
+   "managed": true,
+   "readable": true,
+   "signed_in": true,
+   "unchecked": false
+  },
+  "role_tailscale": {
+   "backend": "NeedsLogin",
+   "case": "NeedsLogin",
+   "daemon_up": true,
+   "dns_name": "",
+   "enabled": true,
+   "installed": true,
+   "ipv4": "",
+   "key_expiry": "",
+   "left": true,
+   "line": "Tailscale is installed but not signed in. aw login gh-device --only tailscale signs it in from your browser.",
+   "ours": true
+  }
+ },
+ "gh-env": {
+  "role_github": {
+   "account": "molecule",
+   "error": "",
+   "installed": true,
+   "kind": "env",
+   "left": false,
+   "line": "already signed in to GitHub as molecule through a GH_TOKEN or GITHUB_TOKEN in its environment, which this role leaves alone.",
+   "managed": true,
+   "readable": true,
+   "signed_in": true,
+   "unchecked": false
+  },
+  "role_tailscale": {
+   "backend": "NeedsLogin",
+   "case": "NeedsLogin",
+   "daemon_up": true,
+   "dns_name": "",
+   "enabled": true,
+   "installed": true,
+   "ipv4": "",
+   "key_expiry": "",
+   "left": true,
+   "line": "Tailscale is installed but not signed in. aw login gh-env --only tailscale signs it in from your browser.",
+   "ours": true
+  }
+ },
+ "gh-pat-ours": {
+  "role_github": {
+   "account": "octocat",
+   "error": "",
+   "installed": true,
+   "kind": "pat",
+   "left": false,
+   "line": "already signed in to GitHub as octocat with the personal access token this project put there.",
+   "managed": true,
+   "readable": true,
+   "signed_in": true,
+   "unchecked": false
+  },
+  "role_tailscale": {
+   "backend": "NeedsLogin",
+   "case": "NeedsLogin",
+   "daemon_up": true,
+   "dns_name": "",
+   "enabled": true,
+   "installed": true,
+   "ipv4": "",
+   "key_expiry": "",
+   "left": true,
+   "line": "Tailscale is installed but not signed in. aw login gh-pat-ours --only tailscale signs it in from your browser.",
+   "ours": true
+  }
+ },
+ "gh-pat-own": {
+  "role_github": {
+   "account": "octocat",
+   "error": "",
+   "installed": true,
+   "kind": "pat",
+   "left": false,
+   "line": "already signed in to GitHub as octocat with a personal access token of your own.",
+   "managed": true,
+   "readable": true,
+   "signed_in": true,
+   "unchecked": false
+  },
+  "role_tailscale": {
+   "backend": "NeedsLogin",
+   "case": "NeedsLogin",
+   "daemon_up": true,
+   "dns_name": "",
+   "enabled": true,
+   "installed": true,
+   "ipv4": "",
+   "key_expiry": "",
+   "left": true,
+   "line": "Tailscale is installed but not signed in. aw login gh-pat-own --only tailscale signs it in from your browser.",
+   "ours": true
+  }
+ },
+ "gh-refused": {
+  "role_github": {
+   "account": "",
+   "error": "",
+   "installed": true,
+   "kind": "none",
+   "left": true,
+   "line": "not signed in to GitHub, so only public repositories are cloned and git push fails there. Run aw login gh-refused --only github to sign in by the device flow; that run clones the private repositories too.",
+   "managed": true,
+   "readable": true,
+   "signed_in": false,
+   "unchecked": false
+  },
+  "role_tailscale": {
+   "backend": "NeedsLogin",
+   "case": "NeedsLogin",
+   "daemon_up": true,
+   "dns_name": "",
+   "enabled": true,
+   "installed": true,
+   "ipv4": "",
+   "key_expiry": "",
+   "left": true,
+   "line": "Tailscale is installed but not signed in. aw login gh-refused --only tailscale signs it in from your browser.",
+   "ours": true
+  }
+ },
+ "gh-too-old": {
+  "role_github": {
+   "account": "",
+   "error": "",
+   "installed": true,
+   "kind": "none",
+   "left": true,
+   "line": "gh could not report its login state (unknown flag: --json); `gh auth status --json` needs gh 2.81.0 or newer. Install gh from GitHub's apt repository (dev_tools_install_gh: true), or set github_auth: false to leave gh alone.",
+   "managed": true,
+   "readable": false,
+   "signed_in": false,
+   "unchecked": false
+  },
+  "role_tailscale": {
+   "backend": "NeedsLogin",
+   "case": "NeedsLogin",
+   "daemon_up": true,
+   "dns_name": "",
+   "enabled": true,
+   "installed": true,
+   "ipv4": "",
+   "key_expiry": "",
+   "left": true,
+   "line": "Tailscale is installed but not signed in. aw login gh-too-old --only tailscale signs it in from your browser.",
+   "ours": true
+  }
+ },
+ "gh-unchecked": {
+  "role_github": {
+   "account": "",
+   "error": "Get \"https://api.github.com/\": dial tcp: lookup api.github.com: no such host",
+   "installed": true,
+   "kind": "none",
+   "left": false,
+   "line": "not signed in to GitHub, so only public repositories are cloned and git push fails there. Run aw login gh-unchecked --only github to sign in by the device flow; that run clones the private repositories too.",
+   "managed": true,
+   "readable": true,
+   "signed_in": false,
+   "unchecked": true
+  },
+  "role_tailscale": {
+   "backend": "NeedsLogin",
+   "case": "NeedsLogin",
+   "daemon_up": true,
+   "dns_name": "",
+   "enabled": true,
+   "installed": true,
+   "ipv4": "",
+   "key_expiry": "",
+   "left": true,
+   "line": "Tailscale is installed but not signed in. aw login gh-unchecked --only tailscale signs it in from your browser.",
+   "ours": true
+  }
+ },
+ "ready": {
+  "role_github": {
+   "account": "",
+   "error": "",
+   "installed": true,
+   "kind": "none",
+   "left": true,
+   "line": "not signed in to GitHub, so only public repositories are cloned and git push fails there. Run aw login ready --only github to sign in by the device flow; that run clones the private repositories too.",
+   "managed": true,
+   "readable": true,
+   "signed_in": false,
+   "unchecked": false
+  },
+  "role_tailscale": {
+   "backend": "Running",
+   "case": "Running",
+   "daemon_up": true,
+   "dns_name": "ready.tail1234.ts.net",
+   "enabled": true,
+   "installed": true,
+   "ipv4": "100.101.102.103",
+   "key_expiry": "",
+   "left": false,
+   "line": "on Tailscale in the tailnet you@example.com as ready.tail1234.ts.net (100.101.102.103).",
+   "ours": true
+  }
+ },
+ "ts-approval": {
+  "role_github": {
+   "account": "",
+   "error": "",
+   "installed": true,
+   "kind": "none",
+   "left": true,
+   "line": "not signed in to GitHub, so only public repositories are cloned and git push fails there. Run aw login ts-approval --only github to sign in by the device flow; that run clones the private repositories too.",
+   "managed": true,
+   "readable": true,
+   "signed_in": false,
+   "unchecked": false
+  },
+  "role_tailscale": {
+   "backend": "NeedsMachineAuth",
+   "case": "NeedsMachineAuth",
+   "daemon_up": true,
+   "dns_name": "ts-approval.tail1234.ts.net",
+   "enabled": true,
+   "installed": true,
+   "ipv4": "100.101.102.103",
+   "key_expiry": "",
+   "left": true,
+   "line": "signed in to Tailscale and waiting for an admin to approve it at https://login.tailscale.com/admin/machines; it connects by itself once approved.",
+   "ours": true
+  }
+ },
+ "ts-by-hand": {
+  "role_github": {
+   "account": "",
+   "error": "",
+   "installed": true,
+   "kind": "none",
+   "left": true,
+   "line": "not signed in to GitHub, so only public repositories are cloned and git push fails there. Run aw login ts-by-hand --only github to sign in by the device flow; that run clones the private repositories too.",
+   "managed": true,
+   "readable": true,
+   "signed_in": false,
+   "unchecked": false
+  },
+  "role_tailscale": {
+   "backend": "Running",
+   "case": "Running",
+   "daemon_up": true,
+   "dns_name": "ts-by-hand.tail1234.ts.net",
+   "enabled": true,
+   "installed": true,
+   "ipv4": "100.101.102.103",
+   "key_expiry": "",
+   "left": false,
+   "line": "on Tailscale in the tailnet you@example.com as ts-by-hand.tail1234.ts.net (100.101.102.103); signed in outside this project, so its settings are left as they are.",
+   "ours": true
+  }
+ },
+ "ts-daemon-down": {
+  "role_github": {
+   "account": "",
+   "error": "",
+   "installed": true,
+   "kind": "none",
+   "left": true,
+   "line": "not signed in to GitHub, so only public repositories are cloned and git push fails there. Run aw login ts-daemon-down --only github to sign in by the device flow; that run clones the private repositories too.",
+   "managed": true,
+   "readable": true,
+   "signed_in": false,
+   "unchecked": false
+  },
+  "role_tailscale": {
+   "backend": "NoState",
+   "case": "check-daemon-down",
+   "daemon_up": false,
+   "dns_name": "",
+   "enabled": true,
+   "installed": true,
+   "ipv4": "",
+   "key_expiry": "",
+   "left": true,
+   "line": "tailscaled is not running, and check mode starts nothing; aw deploy ts-daemon-down --only configure starts it.",
+   "ours": true
+  }
+ },
+ "ts-expired": {
+  "role_github": {
+   "account": "",
+   "error": "",
+   "installed": true,
+   "kind": "none",
+   "left": true,
+   "line": "not signed in to GitHub, so only public repositories are cloned and git push fails there. Run aw login ts-expired --only github to sign in by the device flow; that run clones the private repositories too.",
+   "managed": true,
+   "readable": true,
+   "signed_in": false,
+   "unchecked": false
+  },
+  "role_tailscale": {
+   "backend": "NeedsLogin",
+   "case": "expired",
+   "daemon_up": true,
+   "dns_name": "",
+   "enabled": true,
+   "installed": true,
+   "ipv4": "",
+   "key_expiry": "",
+   "left": true,
+   "line": "signed out of Tailscale (its key expired). aw login ts-expired --only tailscale signs it in again.",
+   "ours": true
+  }
+ },
+ "ts-expired-by-hand": {
+  "role_github": {
+   "account": "",
+   "error": "",
+   "installed": true,
+   "kind": "none",
+   "left": true,
+   "line": "not signed in to GitHub, so only public repositories are cloned and git push fails there. Run aw login ts-expired-by-hand --only github to sign in by the device flow; that run clones the private repositories too.",
+   "managed": true,
+   "readable": true,
+   "signed_in": false,
+   "unchecked": false
+  },
+  "role_tailscale": {
+   "backend": "NeedsLogin",
+   "case": "expired",
+   "daemon_up": true,
+   "dns_name": "",
+   "enabled": true,
+   "installed": true,
+   "ipv4": "",
+   "key_expiry": "",
+   "left": true,
+   "line": "signed out of Tailscale (its key expired). It was signed in outside this project, so it is left as it is: sign it in again on the VM, the way it was signed in.",
+   "ours": true
+  }
+ },
+ "ts-no-package": {
+  "role_github": {
+   "account": "",
+   "error": "",
+   "installed": true,
+   "kind": "none",
+   "left": true,
+   "line": "not signed in to GitHub, so only public repositories are cloned and git push fails there. Run aw login ts-no-package --only github to sign in by the device flow; that run clones the private repositories too.",
+   "managed": true,
+   "readable": true,
+   "signed_in": false,
+   "unchecked": false
+  },
+  "role_tailscale": {
+   "backend": "NoState",
+   "case": "check-no-package",
+   "daemon_up": false,
+   "dns_name": "",
+   "enabled": true,
+   "installed": false,
+   "ipv4": "",
+   "key_expiry": "",
+   "left": true,
+   "line": "Tailscale is not installed, and check mode installs nothing; aw deploy ts-no-package --only configure installs it.",
+   "ours": true
+  }
+ },
+ "ts-not-ours": {
+  "role_github": {
+   "account": "",
+   "error": "",
+   "installed": true,
+   "kind": "none",
+   "left": true,
+   "line": "not signed in to GitHub, so only public repositories are cloned and git push fails there. Run aw login ts-not-ours --only github to sign in by the device flow; that run clones the private repositories too.",
+   "managed": true,
+   "readable": true,
+   "signed_in": false,
+   "unchecked": false
+  },
+  "role_tailscale": {
+   "backend": "Running",
+   "case": "not-ours",
+   "daemon_up": true,
+   "dns_name": "ts-not-ours.tail1234.ts.net",
+   "enabled": true,
+   "installed": true,
+   "ipv4": "100.101.102.103",
+   "key_expiry": "",
+   "left": false,
+   "line": "on Tailscale in the tailnet you@example.com as ts-not-ours.tail1234.ts.net (100.101.102.103); installed outside this project, so it is left as it is.",
+   "ours": false
+  }
+ },
+ "ts-page": {
+  "role_github": {
+   "account": "",
+   "error": "",
+   "installed": true,
+   "kind": "none",
+   "left": true,
+   "line": "not signed in to GitHub, so only public repositories are cloned and git push fails there. Run aw login ts-page --only github to sign in by the device flow; that run clones the private repositories too.",
+   "managed": true,
+   "readable": true,
+   "signed_in": false,
+   "unchecked": false
+  },
+  "role_tailscale": {
+   "backend": "NeedsLogin",
+   "case": "page-pending",
+   "daemon_up": true,
+   "dns_name": "",
+   "enabled": true,
+   "installed": true,
+   "ipv4": "",
+   "key_expiry": "",
+   "left": true,
+   "line": "not signed in to Tailscale yet - the page stays valid for 7 days and ts-page joins by itself once you approve it; aw login ts-page --only tailscale gives a fresh page.",
+   "ours": true
+  }
+ },
+ "ts-pending-login": {
+  "role_github": {
+   "account": "",
+   "error": "",
+   "installed": true,
+   "kind": "none",
+   "left": true,
+   "line": "not signed in to GitHub, so only public repositories are cloned and git push fails there. Run aw login ts-pending-login --only github to sign in by the device flow; that run clones the private repositories too.",
+   "managed": true,
+   "readable": true,
+   "signed_in": false,
+   "unchecked": false
+  },
+  "role_tailscale": {
+   "backend": "Running",
+   "case": "Running",
+   "daemon_up": true,
+   "dns_name": "ts-pending-login.tail1234.ts.net",
+   "enabled": true,
+   "installed": true,
+   "ipv4": "100.101.102.103",
+   "key_expiry": "",
+   "left": false,
+   "line": "on Tailscale in the tailnet you@example.com as ts-pending-login.tail1234.ts.net (100.101.102.103).",
+   "ours": true
+  }
+ },
+ "ts-renamed": {
+  "role_github": {
+   "account": "",
+   "error": "",
+   "installed": true,
+   "kind": "none",
+   "left": true,
+   "line": "not signed in to GitHub, so only public repositories are cloned and git push fails there. Run aw login ts-renamed --only github to sign in by the device flow; that run clones the private repositories too.",
+   "managed": true,
+   "readable": true,
+   "signed_in": false,
+   "unchecked": false
+  },
+  "role_tailscale": {
+   "backend": "Running",
+   "case": "Running",
+   "daemon_up": true,
+   "dns_name": "other.tail1234.ts.net",
+   "enabled": true,
+   "installed": true,
+   "ipv4": "100.101.102.103",
+   "key_expiry": "",
+   "left": false,
+   "line": "on Tailscale in the tailnet you@example.com as other.tail1234.ts.net (100.101.102.103). Check mode: tailscale set --hostname=ts-renamed --ssh=false --accept-risk=lose-ssh would run.",
+   "ours": true
+  }
+ },
+ "ts-signed-out": {
+  "role_github": {
+   "account": "",
+   "error": "",
+   "installed": true,
+   "kind": "none",
+   "left": true,
+   "line": "not signed in to GitHub, so only public repositories are cloned and git push fails there. Run aw login ts-signed-out --only github to sign in by the device flow; that run clones the private repositories too.",
+   "managed": true,
+   "readable": true,
+   "signed_in": false,
+   "unchecked": false
+  },
+  "role_tailscale": {
+   "backend": "NeedsLogin",
+   "case": "NeedsLogin",
+   "daemon_up": true,
+   "dns_name": "",
+   "enabled": true,
+   "installed": true,
+   "ipv4": "",
+   "key_expiry": "",
+   "left": true,
+   "line": "Tailscale is installed but not signed in. aw login ts-signed-out --only tailscale signs it in from your browser.",
+   "ours": true
+  }
+ },
+ "ts-signed-out-keyed": {
+  "role_github": {
+   "account": "",
+   "error": "",
+   "installed": true,
+   "kind": "none",
+   "left": true,
+   "line": "not signed in to GitHub, so only public repositories are cloned and git push fails there. Run aw login ts-signed-out-keyed --only github to sign in by the device flow; that run clones the private repositories too.",
+   "managed": true,
+   "readable": true,
+   "signed_in": false,
+   "unchecked": false
+  },
+  "role_tailscale": {
+   "backend": "NeedsLogin",
+   "case": "would-join",
+   "daemon_up": true,
+   "dns_name": "",
+   "enabled": true,
+   "installed": true,
+   "ipv4": "",
+   "key_expiry": "",
+   "left": true,
+   "line": "Tailscale would join with tailscale_auth_key; check mode sends nothing. aw deploy ts-signed-out-keyed --tags tailscale joins it.",
+   "ours": true
+  }
+ },
+ "ts-starting": {
+  "role_github": {
+   "account": "",
+   "error": "",
+   "installed": true,
+   "kind": "none",
+   "left": true,
+   "line": "not signed in to GitHub, so only public repositories are cloned and git push fails there. Run aw login ts-starting --only github to sign in by the device flow; that run clones the private repositories too.",
+   "managed": true,
+   "readable": true,
+   "signed_in": false,
+   "unchecked": false
+  },
+  "role_tailscale": {
+   "backend": "Starting",
+   "case": "connecting",
+   "daemon_up": true,
+   "dns_name": "ts-starting.tail1234.ts.net",
+   "enabled": true,
+   "installed": true,
+   "ipv4": "100.101.102.103",
+   "key_expiry": "",
+   "left": true,
+   "line": "Tailscale is still connecting (Starting) after 0 seconds, so nothing was changed. aw deploy ts-starting --tags tailscale reads it again.",
+   "ours": true
+  }
+ },
+ "ts-stopped": {
+  "role_github": {
+   "account": "",
+   "error": "",
+   "installed": true,
+   "kind": "none",
+   "left": true,
+   "line": "not signed in to GitHub, so only public repositories are cloned and git push fails there. Run aw login ts-stopped --only github to sign in by the device flow; that run clones the private repositories too.",
+   "managed": true,
+   "readable": true,
+   "signed_in": false,
+   "unchecked": false
+  },
+  "role_tailscale": {
+   "backend": "Stopped",
+   "case": "Stopped",
+   "daemon_up": true,
+   "dns_name": "",
+   "enabled": true,
+   "installed": true,
+   "ipv4": "",
+   "key_expiry": "",
+   "left": true,
+   "line": "Tailscale is down (tailscale down on the VM). sudo tailscale up there brings it back.",
+   "ours": true
+  }
+ },
+ "ts-tailnet": {
+  "role_github": {
+   "account": "",
+   "error": "",
+   "installed": true,
+   "kind": "none",
+   "left": true,
+   "line": "not signed in to GitHub, so only public repositories are cloned and git push fails there. Run aw login ts-tailnet --only github to sign in by the device flow; that run clones the private repositories too.",
+   "managed": true,
+   "readable": true,
+   "signed_in": false,
+   "unchecked": false
+  },
+  "role_tailscale": {
+   "backend": "Running",
+   "case": "Running",
+   "daemon_up": true,
+   "dns_name": "ts-tailnet.tail1234.ts.net",
+   "enabled": true,
+   "installed": true,
+   "ipv4": "100.101.102.103",
+   "key_expiry": "",
+   "left": false,
+   "line": "on Tailscale in the tailnet example.github as ts-tailnet.tail1234.ts.net (100.101.102.103).",
+   "ours": true
+  }
+ },
+ "ts-taken": {
+  "role_github": {
+   "account": "",
+   "error": "",
+   "installed": true,
+   "kind": "none",
+   "left": true,
+   "line": "not signed in to GitHub, so only public repositories are cloned and git push fails there. Run aw login ts-taken --only github to sign in by the device flow; that run clones the private repositories too.",
+   "managed": true,
+   "readable": true,
+   "signed_in": false,
+   "unchecked": false
+  },
+  "role_tailscale": {
+   "backend": "Running",
+   "case": "Running",
+   "daemon_up": true,
+   "dns_name": "ts-taken-1.tail1234.ts.net",
+   "enabled": true,
+   "installed": true,
+   "ipv4": "100.101.102.103",
+   "key_expiry": "",
+   "left": true,
+   "line": "on Tailscale in the tailnet you@example.com as ts-taken-1.tail1234.ts.net (100.101.102.103). A device named ts-taken is already in your tailnet, likely the VM this one replaced: delete it at https://login.tailscale.com/admin/machines, then rename this one to ts-taken there.",
+   "ours": true
+  }
+ }
+}

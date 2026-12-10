@@ -1,4 +1,4 @@
-"""The agents' server's run tools over the program (lib/claude_vm/cli/mcp_runs.py; docs/architecture/engine.md
+"""The agents' server's run tools over the program (lib/claude_vm/cli/mcp_runs.py; docs/architecture/engine/3-cli.md
 §16.3): each starts aw <verb> --detach as a child, follows the job's record and text log, and returns when a page
 waits.
 
@@ -63,14 +63,14 @@ from claude_vm.schema import printer
 from claude_vm.schema.patterns import full
 from claude_vm.schema.words import Line
 
-SERVER = REPO / "tools" / "aw-mcp"
+SERVER = REPO / "tools" / "mcp"
 IDENTITY = "agent-warehouse-4c4c4544-0042-3510-8051-b4c04f4e4b33"
 OTHER = "0123456789abcdef"
 PAGE = "Approve this machine at the sign-in page the browser opened"
 NEXT = "open it with the code tool"
-ONE_HOST = {"hosts": [{"name": "lab", "first": True, "current": True}], "where": {"unplaced": []}}
+ONE_HOST = {"hosts": [{"name": "lab", "current": True}], "where": {"unplaced": []}}
 TWO_HOSTS = {
-    "hosts": [{"name": "lab", "first": True, "current": True}, {"name": "attic", "first": False}],
+    "hosts": [{"name": "lab", "current": True}, {"name": "attic"}],
     "where": {"unplaced": ["alpha"]},
 }
 # How long one call may take: a cancel follows its run for up to mcp_runs.CANCEL_FOLLOWED, after aw cancel's own wait.
@@ -252,12 +252,9 @@ class World:
     def args(self) -> list[str]:
         """The command line aw mcp registers, the stand-in its program."""
         fleet = paths.home(REPO)
-        reached = self.root / "bin" / "reached"
         return [
             f"--checkout={self.checkout}",
             f"--python={sys.executable}",
-            f"--just={reached}",
-            f"--uv={reached}",
             f"--path={self.path}",
             f"--home={self.home}",
             f"--program={self.program}",

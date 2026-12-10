@@ -19,7 +19,7 @@ class Config:
     checkout: Path
     # The Python just mcp found there (tools/env-run): every run's PYTHON= and the server's own.
     python: str
-    # The just and the uv just mcp ran with, by absolute path: a client's PATH may hold neither.
+    # The just and the uv just mcp ran with, by absolute path; aw mcp's registration names neither (review 393, L4).
     just: str
     uv: str
     # The PATH of the shell just mcp ran in: every run's, never the session's.
@@ -58,8 +58,10 @@ class _Parser(argparse.ArgumentParser):
 def parse(argv: list[str]) -> tuple[Config | None, str]:
     """The configuration, or None and what is wrong with the command line, said as how to fix it."""
     parser = _Parser(prog="tools/mcp", add_help=False, allow_abbrev=False)
-    for name in ("checkout", "python", "just", "uv", "path", "home"):
+    for name in ("checkout", "python", "path", "home"):
         parser.add_argument(f"--{name}", required=True)
+    parser.add_argument("--just", default="")
+    parser.add_argument("--uv", default="")
     parser.add_argument("--data-home", default="")
     parser.add_argument("--claude-config-dir", default="")
     parser.add_argument("--attended", choices=("", "0", "1"), default="")

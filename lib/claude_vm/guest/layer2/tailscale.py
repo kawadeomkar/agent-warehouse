@@ -1,8 +1,8 @@
-"""Tailscale's join on a machine: layer 2's step `vpn-join` (docs/architecture/engine.md §16.10).
+"""Tailscale's join on a machine: layer 2's step `vpn-join` (docs/architecture/engine/10-guest.md §16.10).
 
-Today's roles/tailscale/tasks/state.yml, connect.yml, settings.yml and report.yml in plain code: it reads the machine,
-decides by `decide(found, wanted)`, joins, holds the role's own login to the rows and reports; layer 1 installs the
-package."""
+2.x's tailscale role's state.yml, connect.yml, settings.yml and report.yml (gone with card K28) in plain code: it reads
+the machine, decides by `decide(found, wanted)`, joins, holds the login it made to the rows and reports; layer 1
+installs the package."""
 
 from __future__ import annotations
 
@@ -137,7 +137,6 @@ class Wanted:
     joined_before: bool
     follows: bool
     name: str
-    joined_tag: str
     configure_command: str
     login_command: str
     reconfigure_command: str
@@ -273,7 +272,6 @@ def wanted(ctx: Context, *, keyless: bool = False) -> Wanted:
         joined_before=_flag(ctx, "tailscale_joined_before"),
         follows=_flag(ctx, "tailscale_sign_in_follows"),
         name=name,
-        joined_tag=f"{_setting(ctx, 'vm_label')}-tailscale",
         configure_command=printer.line("deploy", {"names": [name], "tags": CHOSEN}, refused=False, host_flag=host),
         login_command=printer.line("login", {"names": [name], "only": CHOSEN}, refused=False, host_flag=host),
         reconfigure_command=printer.line(
@@ -571,7 +569,6 @@ def facts(found: Found, want: Wanted, joined: Joined, *, set_cmd: Sequence[str] 
         "tags_missing": [tag for tag in dict.fromkeys(want.tags) if tag not in mine] if want.tags else [],
         "settle_seconds": SETTLE_SECONDS,
         "expired_elsewhere": found.expired_elsewhere,
-        "joined_tag": want.joined_tag,
         "joined_before": want.joined_before,
         "sign_in_follows": want.follows,
         "auth_method": want.method,

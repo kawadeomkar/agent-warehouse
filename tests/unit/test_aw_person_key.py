@@ -1,4 +1,4 @@
-"""A run with the person's own key (card B38; docs/architecture/engine.md §16.6 and §16.10), against the real OpenSSH:
+"""A run with the person's own key (card B38; §16.6 and §16.10), against the real OpenSSH:
 an sshd of the test's own on loopback, run as this account, and a real ssh-agent behind a stand-in that counts its
 signatures (aw_agent_tap.py, run as a program). The machine's Target is the runner's own, at an address of RFC 5737's
 that an ssh of the test's own (-F, a configuration of the test's alone) sends to the sshd: nothing of the account's

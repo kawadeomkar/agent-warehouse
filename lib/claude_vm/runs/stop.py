@@ -1,4 +1,4 @@
-"""aw cancel: a job stopped by its ID from any terminal, as Ctrl-C stops it at its own (engine.md §16.8).
+"""aw cancel: a job stopped by its ID from any terminal, as Ctrl-C stops it at its own (§16.8).
 
 `cancel` is the handler words.py's row of cancel names. Standard library only at import, with the job's reader, the
 fleet's paths and record, the printer of a command and text; it takes no lock.
@@ -176,16 +176,20 @@ def _send(job: jobs.Job, pid: int, signum: int) -> None:
 
 def _killed(job: jobs.Job, pid: int, remembered: dict[int, str]) -> None:
     from claude_vm import proc
+    from claude_vm.runs import children
 
     held = _signal.pthread_sigmask(signal.SIG_BLOCK, ())
     try:
-        _signal.pthread_sigmask(signal.SIG_BLOCK, proc.HELD)
+        _signal.pthread_sigmask(signal.SIG_BLOCK, (*proc.HELD, signal.SIGQUIT))
         try:
             os.kill(pid, signal.SIGSTOP)
         except (ProcessLookupError, PermissionError):
             pass
         try:
-            proc.end_under(pid, remembered, signal.SIGKILL, blind=lambda why: print(why, file=sys.stderr))
+            marked = (children.MARKER, job.id)
+            proc.end_under(
+                pid, remembered, signal.SIGKILL, blind=lambda why: print(why, file=sys.stderr), marked=marked
+            )
         finally:
             _send(job, pid, signal.SIGKILL)
     finally:

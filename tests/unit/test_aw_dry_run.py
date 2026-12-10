@@ -1,4 +1,4 @@
-"""`aw deploy --check`, lib/claude_vm/engine/dry_run.py (card G20; docs/architecture/engine.md §16.4).
+"""`aw deploy --check`, lib/claude_vm/engine/dry_run.py (card G20; docs/architecture/engine/4-engine.md §16.4).
 
 In this process: a name no VM carries said as the VM a deploy would create, no link of a deploy's run; a refusal of the
 whole run ending it with exit status 1; each refusal of one VM's said in the real run's words, its line on the VM never
@@ -24,7 +24,7 @@ from harness import REPO
 from pki import proxmox_pki
 from test_aw_claude_settings import _ctx, _reached, _settings, _steps
 from test_aw_configure import BECOME, X42_ERROR, _cloud_init_said, _read, _vm_password
-from test_aw_create import FIRST, Made, _making, _ok
+from test_aw_create import FIRST, NODE, Made, _making, _ok
 from test_aw_deploy import Links, Run, _host
 from test_aw_destroy import CSI
 
@@ -51,20 +51,22 @@ def _asked(*names: str) -> deploy.Asked:
     return deploy.Asked(None, names, create.Plan(), plan, check=True)
 
 
-def _fleet(monkeypatch, *, new=(), lost=(), builds=None, refused=None) -> Links:
-    """The fleet's read and the template's as the stand-in links give them, and no link of a deploy's run."""
+def _fleet(monkeypatch, *, new=(), lost=(), builds=None, refused=None, room=(None, "")) -> Links:
+    """The fleet's read, the template's and its node's (room, as create.node_room gives it) as the stand-in links give
+    them, and no link of a deploy's run."""
     links = Links(monkeypatch)
 
     async def foreseen(ctx, host, settings, *, terminal):
         if refused is not None:
             raise template.Refused(refused)
-        return SimpleNamespace(said=lambda: "The base template is as found."), builds
+        return SimpleNamespace(said=lambda: "The base template is as found.", node="pve"), builds
 
     found = SimpleNamespace(targets=(), new=tuple(new), said=(), lost=tuple(lost))
     monkeypatch.setattr(fleet, "requested", lambda host, names, **reading: found)
     monkeypatch.setattr(template, "foreseen", foreseen)
     monkeypatch.setattr(create, "reachable", lambda host: None)
     monkeypatch.setattr(create, "source_of", lambda host: None)
+    monkeypatch.setattr(create, "node_room", lambda host, node: room)
     return links
 
 
@@ -81,6 +83,26 @@ def test_a_name_no_vm_carries_is_said_as_the_vm_a_deploy_would_create_and_no_lin
     assert "so aw deploy echo would create it, with 4 cores, 8192 MiB of memory and a 32G disk" in creates, creates
     assert "2026120310000009" in waits and "aw deploy foxtrot would wait for it" in waits, waits
     assert links.ran == []
+
+
+def test_a_new_vm_s_size_past_its_node_is_said_as_the_run_s_refusal_and_an_unread_node_as_the_run_says_it(
+    monkeypatch,
+) -> None:
+    """Review 403, H1: --check says what the run would refuse, a new VM whose settings' size its node could never
+    start among it, and a lost clone's it would wait for (review 408, H1)."""
+    lost = SimpleNamespace(name="foxtrot", job="2026120310000009")
+    ran = []
+    for room in ((NODE, ""), (None, "UNREAD")):
+        _fleet(monkeypatch, new=("echo", "foxtrot"), lost=(lost,), room=room)
+        run = Run()
+        host = _host(**{**SIZE, "vm_cores": 32})
+        assert asyncio.run(deploy.walk(run, host, _asked("echo", "foxtrot"))) == EXITS["done"]
+        ran.append(_reports(run))
+    (_, refused, waits), (_, unread, creates, _) = ran
+    has = "echo: pve has 16 CPU threads and 64.0 GiB of memory: a VM of 32 cores and 8.0 GiB could never start"
+    assert refused.startswith(has) and "a deploy would refuse it, creating nothing" in refused, refused
+    assert "a deploy would wait for its clone, then leave it unfinished, not given that size" in waits, waits
+    assert unread == "UNREAD" and "so aw deploy echo would create it, with 32 cores" in creates, creates
 
 
 def test_a_refusal_of_the_whole_run_ends_it_with_its_own_status(monkeypatch, capsys) -> None:

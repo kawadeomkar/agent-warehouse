@@ -1,5 +1,5 @@
 """What init makes on a Proxmox host: one list of the objects, and a check of each against what exists there
-(docs/architecture/engine.md §16.4).
+(docs/architecture/engine/4-engine.md §16.4).
 
 `objects(host)` is the one list of what a first `init` makes on a host with its administrator's authority, in the
 order it is made: the pool, its comment the fleet's mark (fleet/mark.py's `render`, `controller=none`); the engine's

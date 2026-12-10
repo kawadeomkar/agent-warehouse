@@ -1,4 +1,4 @@
-"""host.yml's one writer, and its anchor's (lib/claude_vm/fleet/hosts.py's write; docs/architecture/engine.md §16.9).
+"""host.yml's one writer, and its anchor's (lib/claude_vm/fleet/hosts.py's write; §16.9).
 
 A host's host.yml is written by write alone, whole, under the lock on its folder, only while its files are as the caller
 read them (Layout.state's digest), every field held to what the reader takes before anything is written and read back

@@ -1,4 +1,4 @@
-"""The sign-ins a person attends on a machine (docs/architecture/engine.md §16.10): tailscale.py, Tailscale's web
+"""The sign-ins a person attends on a machine (§16.10): tailscale.py, Tailscale's web
 login, one tailscale up an attempt and its page read once; github.py, GitHub's device flow, and claude.py, Claude
 Code's, each held as an ssh child, and forward.py, Claude's callback forwarded from this computer. Here, what they
 share: X26's wrapper of a held sign-in's command, a page opened here, a pasted code made an answer. Imported by

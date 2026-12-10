@@ -1,5 +1,5 @@
 """A VM's record as text: the one block of a VM's notes in Proxmox that this engine writes, parsed and rendered plainly
-(docs/architecture/engine.md §16.5).
+(docs/architecture/engine/5-pve.md §16.5).
 
 The block is `key: value` lines between a line that names the format they are written in and a line that ends it:
 

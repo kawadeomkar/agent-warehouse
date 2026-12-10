@@ -1,8 +1,8 @@
-"""deploy's handler (cards G3, E13, G4, G8, G9, G10, J7, J9; docs/architecture/engine.md §16.4): a bare deploy walks
-the whole chain, template, provision, configure, sign-ins, editor and finish; each `--only` value runs its one link;
-`--tags` beside names is `--only configure`; `--check` is dry_run.py's (G20); a listed machine is decided at its start
-(`adopting`). Exits 0 where every machine came through, 2 (EXITS' failed) where one failed or the work after a sign-in
-did, 3 where a marker refused a listed machine, 1 for a refusal before anything was made, 130 for a cancelled run."""
+"""deploy's handler (cards G3, E13, G4, G8, G9, G10, J7, J9; §16.4): a bare deploy walks the whole chain, template,
+provision, configure, sign-ins, editor and finish; each `--only` value runs its one link; `--tags` beside names is
+`--only configure`; `--check` is dry_run.py's (G20); a listed machine is decided at its start (`adopting`). Exits 0
+where every machine came through, 2 (EXITS' failed) where one failed or the work after a sign-in did, 3 where a marker
+refused a listed machine, 1 for a refusal before anything was made, 130 for a cancelled run."""
 
 from __future__ import annotations
 
@@ -682,7 +682,7 @@ def deploy(run: Any, **values: object) -> int:
             verbosity=verbosity if isinstance(verbosity, int) else 0,
             cancelled=ctx.cancelled,
             title=title,
-            host=host_name,
+            host=host_name if many else "",
             check=check,
         )
         try:

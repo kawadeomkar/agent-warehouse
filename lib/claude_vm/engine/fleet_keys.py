@@ -1,4 +1,4 @@
-"""A machine's SSH host key kept with the fleet (docs/architecture/engine.md §16.6): the fleet's vault holds each under
+"""A machine's SSH host key kept with the fleet (§16.6): the fleet's vault holds each under
 its machine's identity, as this computer's known-hosts file does, so that a second computer of the fleet's checks a
 machine the first one made strictly, from its first connection."""
 

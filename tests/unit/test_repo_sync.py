@@ -1,9 +1,10 @@
 """The pieces of the repository sync: lib/claude_vm/repo_sync.py, the modules git_sync_info and git_sync_apply in
-playbooks/library/, and what they share, playbooks/module_utils/git_sync.py.
+lib/claude_vm/guest/helper/, and what they share, git_sync.py beside them.
 
 Which files may go, what a send carries and within which bound, and what is said. Every repository here is built for
 the test in its own directory with git's config of the developer's switched off; nothing reads the developer's
-checkouts. The window step that runs these (playbooks/tasks/repo_read.yml) is run in test_code_session.py.
+checkouts. aw code's window runs them through the helper (test_aw_repo_sync.py); the 2.x window step that ran them
+went with K24.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from harness import load_module
 from claude_vm import repo_sync as core
 
 REPO = Path(__file__).resolve().parents[2]
-info = load_module("playbooks/library/git_sync_info.py")
+info = load_module("lib/claude_vm/guest/helper/git_sync_info.py")
 
 A = "a" * 40
 B = "b" * 40
@@ -401,7 +402,7 @@ def test_never_is_the_tracked_file_guard_less_docs_env_and_logs_with_all_of_cach
         "hosts/current", "inventory/proxmox-trust.pem", ".sessions/a/b.jsonl", "sub/.sessions/x", ".logs/run.txt",
         "sub/.logs/x.txt", ".cache/status/x.json", ".cache/live/s", ".cache/run.lock", ".cache/mcp/jobs/1/out",
         ".cache/init/c.pem", ".cache/golden/k", "hosts.json", "sub/hosts.ini", ".env", "sub/.env.local", "run.log",
-        "docs/plan-x.md", "src/local_settings.py", "locale.yml", "inventory/group_vars/all/defaults.yml",
+        "docs/plan-x.md", "src/local_settings.py", "locale.yml", "roles/common/defaults/main.yml",
         ".cache/other/file", ".aw/fleet/x", "sub/.aw/y", "tests/unit/pve_schema.json",
         ".claude/settings.local.json", "sub/.claude/worktrees/a/file", ".claude/settings.json",
     ]  # fmt: skip
@@ -417,9 +418,9 @@ def test_never_is_the_tracked_file_guard_less_docs_env_and_logs_with_all_of_cach
         check=False,
     ).stdout.splitlines()
     refused = {name for name in guard if not name.startswith("::")}
-    # The five the plan takes out (docs/, which is what a sync is for; .env and *.log, which are tier 1; Claude Code's
-    # local settings, which a sync carries, and its worktrees, which it leaves as repositories), and the one it adds:
-    # the whole of .cache/.
+    # The four the plan takes out (docs/, which is what a sync is for; .env and *.log, which are tier 1; Claude Code's
+    # .claude/, whose local settings a sync carries and whose worktrees it leaves as repositories), and the one it
+    # adds: the whole of .cache/.
     assert refused - never == {
         ".env", "sub/.env.local", "run.log", "docs/plan-x.md", ".claude/settings.local.json",
         "sub/.claude/worktrees/a/file",
@@ -433,7 +434,7 @@ def test_the_guard_s_patterns_each_have_a_counterpart_on_the_never_list():
     text = (REPO / "tests" / "check_no_local_files.sh").read_text()
     patterns = text.split("patterns=(", 1)[1].split("\n)", 1)[0]
     rules = [line.strip() for line in patterns.splitlines() if line.strip().startswith("'")]
-    assert len(rules) == 27, f"{len(rules)} patterns: give NEVER in playbooks/module_utils/git_sync.py the new one too"
+    assert len(rules) == 26, f"{len(rules)} patterns: give NEVER in guest/helper/git_sync.py the new one too"
 
 
 def test_the_new_engine_s_key_and_age_files_are_never_carried_by_name_and_the_guard_refuses_them(tmp_path):
@@ -663,7 +664,7 @@ def test_the_estimate_refuses_a_ref_no_send_would_carry(tmp_path, patch_module, 
 
 
 # ------------------------------------------------------------------------------------- the send and the apply ---
-apply = load_module("playbooks/library/git_sync_apply.py")
+apply = load_module("lib/claude_vm/guest/helper/git_sync_apply.py")
 IDENTITY = ["-c", "user.name=Dev", "-c", "user.email=dev@example.com"]
 
 
@@ -1017,7 +1018,7 @@ APPLY_READS = {
 
 def test_the_apply_writes_with_its_fixed_verbs_alone():
     # Never push, fetch, rebase, stash, clean, gc or reset --hard; update-ref only under refs/agent-warehouse/.
-    source = (REPO / "playbooks" / "library" / "git_sync_apply.py").read_text()
+    source = (REPO / "lib" / "claude_vm" / "guest" / "helper" / "git_sync_apply.py").read_text()
     for word in ('"push"', '"fetch"', '"rebase"', '"stash"', '"gc"', '"--hard"'):
         assert word not in source, word
     reads = re.findall(r"\b(?:git|text)\(\s*(?:self\.)?module,\s*(?:self\.)?top,\s*\"([a-z-]+)\"", source)
@@ -1737,10 +1738,3 @@ def test_a_copy_the_other_machine_no_longer_ignores_stays_and_leaves_the_block(t
     assert (vm / "draft.md").read_text() == "draft\n", applied
     assert "draft.md" not in json.loads((tmp_path / "manifest.json").read_text())["ignored"]
     assert _git(vm, "status", "--porcelain") == "?? draft.md"
-
-
-def test_next_steps_names_the_editor_as_every_other_just_code_line_does():
-    # V7: the line is given code_editor_flag, which holds --editor and the host's flag, as code.yml's own lines are.
-    text = (REPO / "playbooks" / "tasks" / "repo_write.yml").read_text()
-    task = text.split("- name: repo_write | Keep what is left to do for the end of the run", 1)[1].split("\n- ", 1)[0]
-    assert "code_editor_flag" in task and "claude_host_flag" not in task, task

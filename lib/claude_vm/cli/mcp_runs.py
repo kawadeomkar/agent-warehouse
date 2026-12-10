@@ -1,5 +1,5 @@
 """The agents' server's tools that change something, over the program: each run aw <verb> --detach followed by its
-job, destroy and settings_set once the person's dialog is answered, and jobs, job and cancel (engine.md §16.3).
+job, destroy and settings_set once the person's dialog is answered, and jobs, job and cancel (§16.3).
 
 Imports nothing of engine/, pve/ or fleet/; the MCP SDK, asyncio and subprocess inside the functions that serve.
 """
@@ -68,7 +68,7 @@ DESCRIBED = {
     "code": "With project or session it carries this session's repository there first (deploy says how). To move "
     "this conversation there: session = the ID `echo $CLAUDE_CODE_SESSION_ID` prints in Bash, then stop working here, "
     f"where it would diverge; its work need not be pushed where its repository is carried. {BUSY}",
-    "install": f"The Python environment every run and this server use, from uv.lock. {BUSY}",
+    "install": BUSY,
     "init": "With the values given, asking nothing, and never a secret: the vault, the token's secret and the "
     f"Tailscale key stay the user's, at a terminal. {BUSY}",
     "destroy": "The user confirms twice: Claude Code's prompt, then a dialog showing what each VM holds, where they "
@@ -344,7 +344,7 @@ def _child(server: Any, argv: list[str], env: dict[str, str], out: int, *, pass_
     numbers."""
     import subprocess
 
-    from claude_vm.mcp.jobs import default_signals
+    from claude_vm.mcp.server import default_signals
 
     return subprocess.Popen(
         argv,
@@ -515,12 +515,16 @@ def waits(
     return text_result(first, body)
 
 
+def duration(seconds: float) -> str:
+    """seconds as a run's length is said: minutes and seconds, or seconds alone under a minute."""
+    minutes, rest = divmod(int(seconds), 60)
+    return f"{minutes} min {rest} s" if minutes else f"{rest} s"
+
+
 def ended(server: Any, job: jobs.Job, record: jobs.Record, state: str, lines: list[str], fine: tuple[str, ...]) -> str:
     """A call's result at the run's end: what its log said in the call, each machine's outcome and NEXT STEPS; an end
     not in fine is the call's error."""
     from mcp.server.mcpserver.exceptions import ToolError
-
-    from claude_vm.mcp.runs import duration
 
     first = f"{_head(server, record)}: {state}"
     began, end = record.get("started"), record.get("ended")

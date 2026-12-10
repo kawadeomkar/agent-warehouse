@@ -8,11 +8,13 @@ idle for good - 46 of them after a suite that hung (2026-10-27). A kill must fin
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -414,3 +416,411 @@ def test_a_pytest_process_ended_by_a_kill_or_a_hangup_ends_its_run_whole(tmp_pat
     assert process.returncode == 2 and "KeyboardInterrupt" in text, text
     _until(lambda: not any(_alive(pid) for pid in held), "every playbook and its task's worker gone")
     assert not _by_argv(str(suite / "waits"))
+
+
+# A child that forks, as fast as it can, a grandchild that leads a session of its own and waits, as ansible-core's task
+# worker does, keeping the last twenty: the folder it is given is in every one's command line.
+FORKS = (
+    "import os, signal, sys, time\n"
+    "kept = []\n"
+    "open(os.path.join(sys.argv[1], 'forking'), 'w').close()\n"
+    "while True:\n"
+    "    pid = os.fork()\n"
+    "    if pid == 0:\n"
+    "        os.setsid()\n"
+    "        time.sleep(120)\n"
+    "        os._exit(0)\n"
+    "    kept.append(pid)\n"
+    "    if len(kept) > 20:\n"
+    "        os.kill(kept[0], signal.SIGKILL)\n"
+    "        os.waitpid(kept.pop(0), 0)\n"
+)
+# A run's root: it forks a child that forks a worker leading a session of its own and exits at once, so the worker is
+# PID 1's before any end reads the table; the worker starts a program in a session of its own again, without the
+# worker's environment, which writes `unmarked`; then each waits. The folder it is given is in every one's command line.
+DETACHES = (
+    "import os, sys, time\n"
+    "child = os.fork()\n"
+    "if child == 0:\n"
+    "    if os.fork() == 0:\n"
+    "        os.setsid()\n"
+    "        if os.fork() == 0:\n"
+    "            os.setsid()\n"
+    '            waits = \'import sys, time; open(sys.argv[1] + "/unmarked", "w").close(); time.sleep(120)\'\n'
+    "            os.execve(sys.executable, [sys.executable, '-c', waits, sys.argv[1]], {})\n"
+    "        time.sleep(120)\n"
+    "    os._exit(0)\n"
+    "os.waitpid(child, 0)\n"
+    "open(os.path.join(sys.argv[1], 'detached'), 'w').close()\n"
+    "time.sleep(120)\n"
+)
+
+
+def _left_running(folder: Path, but: int | None = None) -> list[int]:
+    """Every process whose command line names folder and that has not ended (a zombie has), but one."""
+    found = []
+    for pid in _by_argv(str(folder)):
+        state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+        if pid != but and state and not state.startswith("Z"):
+            found.append(pid)
+    return found
+
+
+def _stopped(folder: Path) -> list[int]:
+    """Every process whose command line names folder that a stop still holds (state T) a moment after an end, which a
+    kill it was sent wakes to die."""
+    deadline = time.monotonic() + 1
+    while True:
+        found = []
+        for pid in _by_argv(str(folder)):
+            state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout
+            if state.strip().startswith("T"):
+                found.append(pid)
+        if not found or time.monotonic() > deadline:
+            return found
+        time.sleep(0.1)
+
+
+def _gone(folder: Path, but: int | None = None) -> list[int]:
+    """What _left_running finds still running a moment after an end: none, where the end reached all of it."""
+    deadline = time.monotonic() + 3
+    while (found := _left_running(folder, but)) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    for pid in found:
+        processes.end(pid)
+    return found
+
+
+def test_a_kill_stops_the_tree_first_so_a_worker_forked_meanwhile_is_ended_too(tmp_path):
+    """review/code/A54-380.md L5: an end read the table, then signalled, so a worker forked between the two into a
+    session of its own was PID 1's by the kill and lived on. A kill stops what it found first, reads again until a read
+    finds nothing new, then kills."""
+    child = subprocess.Popen([sys.executable, "-c", FORKS, str(tmp_path)], process_group=0)
+    try:
+        _until(lambda: (tmp_path / "forking").exists(), "the child forking")
+        time.sleep(0.1)
+        processes.end(child.pid)
+    finally:
+        child.kill()
+        child.wait()
+    assert _gone(tmp_path) == []
+
+
+def test_a_kill_under_a_run_ends_a_worker_its_parent_left_by_the_mark_it_carries(tmp_path):
+    """review/code/A54-380.md L5: a worker whose parent exited before the end is PID 1's, under no process the end
+    reads; it carries the run's mark (runs/children.py's MARKER), and the end finds it by that, with what is under it:
+    a program it started without the mark, in a group of its own. The mark's value is this run's own, as a job's id
+    is: another session's end at once ends none of this one's."""
+    mark = os.urandom(8).hex()
+    env = {**os.environ, "A55_MARK": mark}
+    root = subprocess.Popen([sys.executable, "-c", DETACHES, str(tmp_path)], process_group=0, env=env)
+    try:
+        _until(lambda: (tmp_path / "detached").exists(), "the worker detached")
+        _until(lambda: (tmp_path / "unmarked").exists(), "the worker's program started")
+        processes.end_under(root.pid, signum=signal.SIGKILL, marked=("A55_MARK", mark))
+        assert root.poll() is None
+    finally:
+        root.kill()
+        root.wait()
+    assert _gone(tmp_path, root.pid) == []
+
+
+def test_a_sigterm_end_stops_nothing_and_reads_the_table_once(tmp_path, monkeypatch):
+    """The stop is for SIGKILL alone: a SIGTERM or a SIGHUP end gives the tree its grace, which a stopped process could
+    not take, and what ignores it is killed by a later end that stops first."""
+    child = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import signal, sys, time\n"
+            "signal.signal(signal.SIGTERM, lambda *_: (time.sleep(0.2), sys.exit(3)))\n"
+            "print('ready', flush=True)\n"
+            "time.sleep(120)\n",
+        ],
+        process_group=0,
+        stdout=subprocess.PIPE,
+    )
+    reads = []
+    table = processes._table
+    monkeypatch.setattr(processes, "_table", lambda: reads.append("ps") or table())
+    try:
+        assert child.stdout is not None and child.stdout.readline() == b"ready\n"
+        processes.end(child.pid, signum=signal.SIGTERM)
+        assert child.wait(timeout=10) == 3
+        assert reads == ["ps"]
+    finally:
+        child.kill()
+        child.wait()
+
+
+def _kills(monkeypatch, stops: list[str] | None = None) -> list[str]:
+    """The thread each of an end's SIGKILLs goes out from, as it sends them; each SIGSTOP's in stops, given one."""
+    sent, sends = [], processes._signal
+
+    def recorded(pids, groups, signum, spared=frozenset()):
+        if signum == signal.SIGKILL:
+            sent.append(threading.current_thread().name)
+        elif signum == signal.SIGSTOP and stops is not None:
+            stops.append(threading.current_thread().name)
+        sends(pids, groups, signum, spared)
+
+    monkeypatch.setattr(processes, "_signal", recorded)
+    return sent
+
+
+@pytest.mark.parametrize("failure", [processes.Blind, ValueError])
+def test_a_kill_whose_second_read_fails_kills_what_it_stopped(tmp_path, monkeypatch, failure):
+    """review/code/A55-386.md L1 and A55-389.md L1: a read of the table that cannot be made in the stop's rounds ends
+    them, and what was stopped is killed, never left stopped; any other raise there is killed through too and raised
+    in the caller after the kill, where a Blind is not."""
+    child = subprocess.Popen([sys.executable, "-c", FORKS, str(tmp_path)], process_group=0)
+    reads, raised = [], []
+    table = processes._table
+
+    def failing():
+        reads.append("ps")
+        if len(reads) == 2:
+            raise failure("the second read fails")
+        return table()
+
+    try:
+        _until(lambda: (tmp_path / "forking").exists(), "the child forking")
+        monkeypatch.setattr(processes, "_table", failing)
+        monkeypatch.setattr(threading, "excepthook", raised.append)
+        kills = _kills(monkeypatch)
+        with contextlib.nullcontext() if failure is processes.Blind else pytest.raises(failure):
+            processes.end(child.pid)
+        monkeypatch.undo()
+        assert len(reads) == 2 and raised == [] and kills == ["proc-end"]
+        assert child.wait(timeout=10) == -signal.SIGKILL and _stopped(tmp_path) == []
+    finally:
+        monkeypatch.undo()
+        child.kill()
+        child.wait()
+        for pid in _left_running(tmp_path):
+            processes.end(pid)
+
+
+def test_a_kill_whose_thread_cannot_start_stops_nothing_and_kills_from_the_caller(tmp_path, monkeypatch):
+    """review/code/A55-388.md H1: the stop, the reads and the kill run on a thread started before anything is stopped;
+    where it cannot start (`can't start new thread`, at the task limit a fork storm reaches), nothing is stopped and the
+    kill goes out from the caller."""
+    child = subprocess.Popen([sys.executable, "-c", FORKS, str(tmp_path)], process_group=0)
+    start = threading.Thread.start
+
+    def refused(thread):
+        if thread.name == "proc-end":
+            raise RuntimeError("can't start new thread")
+        start(thread)
+
+    try:
+        _until(lambda: (tmp_path / "forking").exists(), "the child forking")
+        monkeypatch.setattr(threading.Thread, "start", refused)
+        kills = _kills(monkeypatch)
+        processes.end(child.pid)
+        monkeypatch.undo()
+        assert kills == ["MainThread"]
+        assert child.wait(timeout=10) == -signal.SIGKILL
+        assert _stopped(tmp_path) == []
+    finally:
+        monkeypatch.undo()
+        child.kill()
+        child.wait()
+        for pid in _left_running(tmp_path):
+            processes.end(pid)
+
+
+@pytest.mark.parametrize("where", ["the thread's making", "the thread's start", "the join"])
+def test_a_raise_before_the_kill_leaves_nothing_stopped(tmp_path, monkeypatch, where):
+    """review/code/A55-386.md L2, A55-388.md H1, A55-389.md H2 and A55-390.md L1: a signal's handler that raises in the
+    caller, where Python runs it, before the kill's thread exists or while the caller waits on it, cuts the end short
+    there: where the thread never started, nothing was stopped and the caller kills; where it did, it stops and kills
+    alone, and the end raises once the thread has ended, SIGQUIT held off till then."""
+    child = subprocess.Popen([sys.executable, "-c", FORKS, str(tmp_path)], process_group=0)
+    made, start, join, table, reads = (
+        threading.Thread.__init__,
+        threading.Thread.start,
+        threading.Thread.join,
+        processes._table,
+        [],
+    )
+    caller, joining = threading.main_thread().ident, threading.Event()
+
+    def handler(*_):
+        raise RuntimeError("a handler's raise")
+
+    def making(thread, *args, **kwargs):
+        if kwargs.get("name") == "proc-end":
+            signal.raise_signal(signal.SIGUSR1)
+        made(thread, *args, **kwargs)
+
+    def starting(thread):
+        if thread.name == "proc-end":
+            signal.raise_signal(signal.SIGUSR1)
+        start(thread)
+
+    def joined(thread, timeout=None):
+        if thread.name == "proc-end":
+            joining.set()
+        join(thread, timeout)
+
+    def reread():
+        reads.append("ps")
+        if len(reads) == 2 and joining.wait(5):
+            signal.pthread_kill(caller, signal.SIGUSR1)
+            time.sleep(0.1)
+        return table()
+
+    previous = signal.signal(signal.SIGUSR1, handler)
+    try:
+        _until(lambda: (tmp_path / "forking").exists(), "the child forking")
+        if where == "the thread's making":
+            monkeypatch.setattr(threading.Thread, "__init__", making)
+        elif where == "the thread's start":
+            monkeypatch.setattr(threading.Thread, "start", starting)
+        else:
+            monkeypatch.setattr(threading.Thread, "join", joined)
+            monkeypatch.setattr(processes, "_table", reread)
+        kills = _kills(monkeypatch)
+        with pytest.raises(RuntimeError, match="a handler's raise") as raised:
+            processes.end(child.pid)
+        running = [each for each in threading.enumerate() if each.name == "proc-end"]
+        for each in running:
+            each.join(10)
+        monkeypatch.undo()
+        assert running == []
+        landed = {"the thread's making": "making", "the thread's start": "starting", "the join": "joined"}[where]
+        assert landed in [entry.name for entry in raised.traceback]
+        assert child.wait(timeout=10) == -signal.SIGKILL
+        assert _stopped(tmp_path) == []
+        assert kills == (["proc-end"] if where == "the join" else ["MainThread"])
+    finally:
+        monkeypatch.undo()
+        signal.signal(signal.SIGUSR1, previous)
+        child.kill()
+        child.wait()
+        for pid in _left_running(tmp_path):
+            processes.end(pid)
+
+
+@pytest.mark.parametrize("first", ["the thread", "the caller"])
+def test_a_raise_as_the_kill_s_thread_starts_leaves_the_end_to_the_side_that_claimed_it(tmp_path, monkeypatch, first):
+    """review/code/A55-389.md H1 and A55-390.md M1: a handler's raise taken in the caller while the kill's thread
+    starts, once that thread exists, ends the tree from one side alone, the first to claim the end: the thread, once
+    it has stopped the tree and reads it again, whose kill alone goes out, so nothing of a fork storm is left; or
+    the caller, before the thread has, whose kill alone goes out and nothing is stopped. Nothing is left stopped or
+    killed twice."""
+    child = subprocess.Popen([sys.executable, "-c", FORKS, str(tmp_path)], process_group=0)
+    start, killed, table, reads = threading.Thread.start, processes._killed, processes._table, []
+    reread, raised_here = threading.Event(), threading.Event()
+
+    def handler(*_):
+        raise RuntimeError("a handler's raise")
+
+    def starting(thread):
+        start(thread)
+        if thread.name == "proc-end" and (first == "the caller" or reread.wait(5)):
+            signal.raise_signal(signal.SIGUSR1)
+
+    def read():
+        reads.append("ps")
+        if len(reads) == 2:
+            reread.set()
+        return table()
+
+    def held_back(*args):
+        raised_here.wait(5)
+        killed(*args)
+
+    previous = signal.signal(signal.SIGUSR1, handler)
+    try:
+        _until(lambda: (tmp_path / "forking").exists(), "the child forking")
+        monkeypatch.setattr(threading.Thread, "start", starting)
+        monkeypatch.setattr(processes, "_table", read)
+        if first == "the caller":
+            monkeypatch.setattr(processes, "_killed", held_back)
+        stops: list[str] = []
+        kills = _kills(monkeypatch, stops)
+        with pytest.raises(RuntimeError, match="a handler's raise") as raised:
+            processes.end(child.pid)
+        raised_here.set()
+        for each in threading.enumerate():
+            if each.name == "proc-end":
+                each.join(10)
+        monkeypatch.undo()
+        assert "starting" in [entry.name for entry in raised.traceback]
+        assert child.wait(timeout=10) == -signal.SIGKILL and _stopped(tmp_path) == []
+        if first == "the thread":
+            assert kills == ["proc-end"] and stops and _gone(tmp_path, child.pid) == []
+        else:
+            assert kills == ["MainThread"] and stops == []
+    finally:
+        monkeypatch.undo()
+        signal.signal(signal.SIGUSR1, previous)
+        child.kill()
+        child.wait()
+        for pid in _left_running(tmp_path):
+            processes.end(pid)
+
+
+# An end's caller: it ends the pid it is given (a fork storm) with its _table read through a stand-in that, at the
+# second read, which the kill's thread makes once it has stopped the tree, sends this process a SIGQUIT at its
+# default; the lib folder it is given is where proc is. It writes no core.
+QUITS = (
+    "import os, resource, signal, sys, time\n"
+    "sys.path.insert(0, sys.argv[2])\n"
+    "from claude_vm import proc\n"
+    "signal.signal(signal.SIGQUIT, signal.SIG_DFL)\n"
+    "resource.setrlimit(resource.RLIMIT_CORE, (0, 0))\n"
+    "table, reads = proc._table, []\n"
+    "def read():\n"
+    "    reads.append(1)\n"
+    "    if len(reads) == 2:\n"
+    "        os.kill(os.getpid(), signal.SIGQUIT)\n"
+    "        time.sleep(0.1)\n"
+    "    return table()\n"
+    "proc._table = read\n"
+    "proc.end(int(sys.argv[1]))\n"
+    "time.sleep(10)\n"
+)
+
+
+def test_a_ctrl_backslash_between_the_stop_and_the_kill_waits_for_the_kill(tmp_path):
+    """review/code/A55-389.md L3: SIGQUIT's default (a Ctrl-\\) would end the end's process between the stop and the
+    kill, and leave the tree stopped for good; it is held off till the kill has gone out, and the process ends of it
+    then."""
+    child = subprocess.Popen([sys.executable, "-c", FORKS, str(tmp_path)], process_group=0)
+    try:
+        _until(lambda: (tmp_path / "forking").exists(), "the child forking")
+        quit_ = subprocess.run(
+            [sys.executable, "-I", "-c", QUITS, str(child.pid), str(REPO / "lib")], process_group=0, timeout=20
+        )
+        assert _stopped(tmp_path) == []
+        assert quit_.returncode == -signal.SIGQUIT and child.wait(timeout=10) == -signal.SIGKILL
+    finally:
+        child.kill()
+        child.wait()
+        for pid in _left_running(tmp_path):
+            processes.end(pid)
+
+
+def test_an_end_s_one_read_of_the_table_and_the_environments_splits_as_the_table_alone():
+    """macOS's ps -E prints the environment after a command, and an end reads both in one ps (SHOWN_TABLE_PS): each
+    start is lstart's five words in C's locale, the same as a read of the table alone keeps, and a mark found only as a
+    whole word after it. The first line is the pid ps ran as, left out."""
+    shown = (
+        "4000\n"
+        "  101     1 Mon Dec  8 01:21:51 2026     /usr/bin/python3 -c x A55_MARK=7f HOME=/h\n"
+        "  102   101 Tue Dec 16 11:02:03 2026     sleep 9 A55_MARK=7f0 PATH=/bin\n"
+        " 4000   101 Tue Dec 16 11:02:04 2026     ps -axEww A55_MARK=7f\n"
+        "  103   102 Tue Dec 16 11:02:04 2026\n"
+    )
+    table, marked = processes._listed(shown, "A55_MARK=7f")
+    assert table == {
+        101: (1, "Mon Dec 8 01:21:51 2026"),
+        102: (101, "Tue Dec 16 11:02:03 2026"),
+        103: (102, "Tue Dec 16 11:02:04 2026"),
+    }
+    assert marked == [101]
+    alone = "4000\n  101     1 Mon Dec  8 01:21:51 2026\n"
+    assert processes._listed(alone) == ({101: table[101]}, [])

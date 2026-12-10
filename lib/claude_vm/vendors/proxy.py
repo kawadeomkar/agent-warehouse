@@ -1,5 +1,5 @@
 """The proxy a request of the new engine goes through: the one the environment names, by `requests`' rule
-(docs/architecture/engine.md §16.7).
+(docs/architecture/engine/7-vendors.md §16.7).
 
 `choose` takes `requests`' rule (2.34's `get_environ_proxies` and `select_proxy`), the one a person behind a proxy
 expects of a Python program: the `https` entry of the environment's proxies, else its `all` entry (`HTTPS_PROXY`,

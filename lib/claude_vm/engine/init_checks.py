@@ -1,5 +1,5 @@
 """init's checks: what a first deploy needs of the host, each said as one of today's `ok` and `!!` lines
-(docs/architecture/engine.md §16.4).
+(docs/architecture/engine/4-engine.md §16.4).
 
 `check(home, host, environ=, job=, write=, staged=)` opens the host as every workflow does (fleet/opened.py's `connect`,
 lenient as `settings` and `vault` are, so that a host whose own settings.yml sets no node yet is opened), and `run(host,

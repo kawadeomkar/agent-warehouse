@@ -1,5 +1,5 @@
 """Every store is held to the fleet's record, and a newer program raises it on its first run (lib/claude_vm/cli/
-dispatch.py, fleet/record.py's `raised`; docs/architecture/engine.md §16.9).
+dispatch.py, fleet/record.py's `raised`; docs/architecture/engine/9-fleet.md §16.9).
 
 X48b found an older program, or a checkout one version behind, writing a run's job, the fleet's lock and the settings
 of a fleet a newer program had raised, since only the vault and the list of jobs read `fleet.json`'s numbers, and

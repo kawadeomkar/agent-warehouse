@@ -1,5 +1,5 @@
 """Tailscale's API: an OAuth client exchanged for an access token, and a device read and deleted by its node's ID, as
-today's release deletes one (docs/architecture/engine.md §16.7).
+today's release deletes one (docs/architecture/engine/7-vendors.md §16.7).
 
 Three calls, on the one transport, verified against the computer's certificates (vendors/trust.py: certifi's list, with
 the file the setting tls_ca_file names added), through the proxy its caller gives: POST /api/v2/oauth/token, the

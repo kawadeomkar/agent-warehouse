@@ -1,6 +1,6 @@
 """The rules between options: each a plain function of one verb's values that says today's sentence, run by the one
 check (check.py) after the patterns, in the order the verb's row of the table names them, and stopping at the first
-that refuses (docs/architecture/engine.md §16.2).
+that refuses (docs/architecture/engine/2-schema.md §16.2).
 
 A rule is `Rule(code, verbs, sentence, breaks, lines)`: its code (`deploy.4`, `check.names.1`: the verb, or the
 check, and a number), the verbs whose row of the table (words.py) names it, its sentence with `{name}` where it says a
@@ -42,7 +42,7 @@ Values = Mapping[str, object]
 # What fills a sentence's {name}s where a rule is broken: a value, as a string, or a command, as a Line.
 Filled = Mapping[str, object]
 
-# The roles configuration can be narrowed to (deploy --tags), as today's configure.yml tags them: with the guest's
+# The roles configuration can be narrowed to (deploy --tags), as 2.x's guest play tagged them: with the guest's
 # second layer out of Ansible they stay these six, as the parts of a configure.
 CONFIGURE_ROLES = ("common", "vscode_server", "dev_tools", "claude_code", "github_projects", "tailscale")
 # The pattern a VM's name is held to, patterns.py's: host --for's names, each, as a verb's words are.

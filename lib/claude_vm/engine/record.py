@@ -1,5 +1,5 @@
 """A VM's record, typed: the one place a VM's stage and choices are kept, read from its notes in Proxmox and written
-back there under Proxmox's digest (docs/architecture/engine.md §16.4).
+back there under Proxmox's digest (docs/architecture/engine/4-engine.md §16.4).
 
 `Record` is a frozen dataclass over the fields of pve/record.py's block, each held as it is made to what it may be:
 of its own types here (a flag a bool, a list a tuple, the cores and a build whole numbers), and to its form by

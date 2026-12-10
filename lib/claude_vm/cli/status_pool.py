@@ -1,11 +1,10 @@
-"""aw status's reader of the fleet: the pool's members and each one's record, where today's status reads a tag
-(docs/architecture/engine.md §16.4).
+"""aw status's reader of the fleet: the pool's members and each one's record, where 2.x's status read a tag
+(docs/architecture/engine/4-engine.md §16.4).
 
-aw status's entry (cli/status.py) hands `Pool` to today's engine (lib/claude_vm/status/engine.py's run) as the reader of
-the fleet, beside status_inputs' loader, as that engine's `Tagged` is today's: so tools/status keeps reading its
-tag-discovered fleet, and prints what it prints today. Every read is a GET of the host's own client (`ask`,
-pve/client.py), and the model's functions make the report as they stand; what this reader says beyond them is a
-function of its own, added beside the old output, never a change to an old function's text.
+aw status's entry (cli/status.py) hands `Pool` to the status engine (lib/claude_vm/status/engine.py's run) as the reader
+of the fleet, beside status_inputs' loader. Every read is a GET of the host's own client (`ask`, pve/client.py), and the
+model's functions make the report as they stand; what this reader says beyond them is a function of its own, added
+beside the old output, never a change to an old function's text.
 
 **What is the fleet's.** The pool's members (GET /pools?poolid=, type qemu), each one's configuration read once, before
 the VMs are drawn, and judged by pve/ownership.py's one rule (`Member.read`, `refusal`), with the other members that

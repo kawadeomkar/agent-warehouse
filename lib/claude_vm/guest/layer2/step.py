@@ -1,5 +1,5 @@
 """One shape for a step of layer 2, the context it is handed, and the runner of a machine's steps (docs/architecture/
-engine.md §16.10).
+§16.10).
 
 A step is a small object with a `name` (the key its events name it by, lower-case words joined by a hyphen, as
 runs/stages.py holds a step's key), a `part` (the part of a configure it belongs to, one of today's six), and three

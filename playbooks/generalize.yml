@@ -1,5 +1,5 @@
 ---
-# The new engine's generalise play (docs/architecture/engine.md §16.10, "An image"): a build machine
+# The new engine's generalise play (docs/architecture/engine/10-guest.md §16.10, "An image"): a build machine
 # made a machine of no one once an image's steps have run on it, by today's scrub as it stands. Its variables are the
 # account whose home it scrubs, vm_user, and, in a container alone, the scrub's switch for one, else the SMBIOS UUID
 # the machine must show, claude_vm_golden_build_uuid, which the scrub holds it to before each deletion: given to it as

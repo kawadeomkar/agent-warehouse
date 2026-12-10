@@ -108,7 +108,6 @@ def plan_open(editor: Editor, inputs: OpenInputs) -> OpenPlan:
                 "label": f"Claude ({common.program(inputs)} code)",
                 "command": "bash",
                 "args": [helper],
-                **({"env": {common.PROGRAM_ENV: inputs.program}} if inputs.program else {}),
                 "allow_concurrent_runs": True,
                 "use_new_terminal": True,
                 "show_command": False,

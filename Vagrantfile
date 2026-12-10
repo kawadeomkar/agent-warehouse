@@ -1,23 +1,22 @@
 # -*- mode: ruby -*-
-# End-to-end test of playbooks/configure.yml on a real Ubuntu VM (VirtualBox).
-# Docker-based Molecule tests cover the roles; this additionally exercises
-# the docker service and a full cloud image. qemu-guest-agent stays stopped:
-# VirtualBox gives the VM no guest-agent port.
+# End-to-end test of the system play, playbooks/system.yml (layer 1), on a real
+# Ubuntu VM (VirtualBox). Docker-based Molecule tests cover the roles and the
+# play; this additionally exercises the docker service and a full cloud image.
+# qemu-guest-agent stays stopped: VirtualBox gives the VM no guest-agent port.
 #
 #   just vagrant        # ~10 minutes on first run
-#   vagrant ssh            # then: sudo -iu dev claude
+#   vagrant ssh
 #   just vagrant destroy
 #
-# Vagrant generates its own inventory, so inventory/group_vars is not loaded;
-# role variables are passed directly. No real credentials are needed. Set
-# GITHUB_USERNAME (and optionally GITHUB_TOKEN, ANTHROPIC_API_KEY) to use yours.
-# Secrets are read from the environment inside the play (lookup), never placed
-# on the ansible-playbook command line.
-SSH_PUBLIC_KEY = ENV.fetch("SSH_PUBLIC_KEY") do
-  path = File.expand_path("~/.ssh/id_ed25519.pub")
-  # Vagrant injects its own key; this one only needs to be well-formed.
-  File.exist?(path) ? File.read(path).strip : "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPlaceholderKeyForVagrantTestsOnly0000000 vagrant@test"
-end
+# No fleet's settings are read: role variables are passed directly. No
+# credentials are needed: the play is the system layer alone, with no sign-in.
+require "fileutils"
+require "json"
+SSH_PORT = 2222
+INVENTORY = File.join(__dir__, ".vagrant", "system-inventory.json")
+# Vagrant injects its own key, so this one need only be well-formed: nothing of
+# yours is read unless you set SSH_PUBLIC_KEY.
+SSH_PUBLIC_KEY = ENV.fetch("SSH_PUBLIC_KEY", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPlaceholderKeyForVagrantTestsOnly0000000 vagrant@test")
 
 Vagrant.configure("2") do |config|
   config.vm.box = "bento/ubuntu-24.04"
@@ -26,6 +25,11 @@ Vagrant.configure("2") do |config|
   # that holds it: Vagrant verifies nothing past the download's TLS.
   config.vm.box_version = "202510.26.0"
   config.vm.hostname = "claude-dev"
+  # The play reads its inventory back as the engine writes one, JSON, and holds
+  # every connection variable in effect to it (its first task): Vagrant's own
+  # inventory is INI, so the provisioner is given one of these, for a port that
+  # stays the one it names.
+  config.vm.network "forwarded_port", id: "ssh", guest: 22, host: SSH_PORT, host_ip: "127.0.0.1", auto_correct: false
   # Vagrant shares the project folder with the VM, read-write at /vagrant,
   # unless told not to - in a checkout that holds .vault_pass and the vault.
   # The VM runs an agent with sudo: it would read every secret, and could
@@ -48,33 +52,26 @@ Vagrant.configure("2") do |config|
       File.join(bin.empty? ? "/no-environment-for-agent-warehouse-run-just-install" : bin, "ansible-playbook")
     end
     ENV["ANSIBLE_COLLECTIONS_PATH"] ||= `tools/env-run --collections`.strip
-    ansible.playbook = "playbooks/configure.yml"
-    ansible.groups = { "claude_vms" => ["default"] }
+    FileUtils.mkdir_p(File.dirname(INVENTORY))
+    File.write(INVENTORY, JSON.generate("all" => { "hosts" => { "default" => {
+      "ansible_host" => "127.0.0.1",
+      "ansible_port" => SSH_PORT,
+      "ansible_user" => "vagrant",
+      "ansible_ssh_private_key_file" => File.join(__dir__, ".vagrant", "machines", "default", "virtualbox", "private_key"),
+    } } }))
+    ansible.inventory_path = INVENTORY
+    ansible.limit = "default"
+    ansible.playbook = "playbooks/system.yml"
     ansible.extra_vars = {
-      # This VM is already in Vagrant's own inventory and there is no Proxmox
-      # API here, so skip discovery; otherwise configure.yml fails resolving
-      # proxmox_api_host, which lives in inventory/group_vars Vagrant does not load.
-      claude_vm_discovery: false,
-      # Vagrant reaches this VM on a forwarded port that an alias would not
-      # carry, and a test must never write into the developer's ~/.ssh.
-      claude_ssh_config: false,
-      # Straight to the VM, never through a Proxmox host there is none of.
-      vm_ssh_route: "direct",
+      # Vagrant's box has no cloud-init to wait for.
       configure_wait_for_cloud_init: false,
       common_manage_hostname: false,
       common_user_ssh_public_keys: [SSH_PUBLIC_KEY],
-      github_projects_username: ENV.fetch("GITHUB_USERNAME", "octocat"),
-      github_projects_token: "{{ lookup('ansible.builtin.env', 'GITHUB_TOKEN') }}",
-      github_projects_include: ENV.key?("GITHUB_USERNAME") ? [] : ["Hello-World"],
-      claude_code_anthropic_api_key: "{{ lookup('ansible.builtin.env', 'ANTHROPIC_API_KEY') }}",
       # The real tailscaled is installed here, and a test never reaches
-      # Tailscale: logs off from its first start, and no key, so the VM is
-      # never joined - configure reports it not signed in. Chosen, as no VPN
-      # is from 2.1 unless one is, and with no inventory here the role reads
-      # tailscale_enabled itself.
-      tailscale_enabled: true,
+      # Tailscale: logs off from its first start, and nothing joins. Chosen
+      # as the VPN, as the engine's wiring hands the role.
+      tailscale_wanted: true,
       tailscale_upload_logs: false,
-      tailscale_auth_key: "",
     }
   end
 end

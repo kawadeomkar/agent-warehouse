@@ -2,9 +2,9 @@
 over HTTP on 127.0.0.1, 0 for a port it picks and prints, and appends each path asked for to <root>/requests, so a test
 can say what a run fetched - and what it never did.
 
-Plain HTTP, as today's roles' tests reach it (tests/unit/test_signed_downloads.py). Given --tls with a certificate's
-file and its key's after <root>, it serves HTTPS with that certificate alone, as the new engine's one transport, which
-takes an https:// address only, reaches it (tests/unit/test_aw_downloads.py)."""
+Plain HTTP by default. Given --tls with a certificate's file and its key's after <root>, it serves HTTPS with that
+certificate alone, as the new engine's one transport, which takes an https:// address only, reaches it
+(tests/unit/test_aw_downloads.py)."""
 
 import functools
 import http.server

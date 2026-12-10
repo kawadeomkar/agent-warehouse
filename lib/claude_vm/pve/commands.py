@@ -1,5 +1,5 @@
 """The commands a build of the base template runs on the Proxmox host over root SSH, each an argument list: plain code,
-which runs nothing (docs/architecture/engine.md §16.5).
+which runs nothing (docs/architecture/engine/5-pve.md §16.5).
 
 engine/template.py's `build` runs each through the SSH runner as root on the host, which joins its words with
 shlex.join, so that the host's shell reads every value as one word: nothing of the project's is sent to the host, no

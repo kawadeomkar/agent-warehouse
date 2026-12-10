@@ -1,4 +1,4 @@
-"""The command line read against the one table of verbs and options (docs/architecture/engine.md §16.3).
+"""The command line read against the one table of verbs and options (docs/architecture/engine/3-cli.md §16.3).
 
 `read(words)` takes the words typed after aw: the words before the verb (words.py's BEFORE), the verb, and its words and
 options, split by `argparse` into the table's slots, for the one verb typed only, and held by the one check

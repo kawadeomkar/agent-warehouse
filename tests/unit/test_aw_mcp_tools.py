@@ -1,4 +1,4 @@
-"""The agents' server's tools over the program (lib/claude_vm/cli/mcp_backend.py; docs/architecture/engine.md §16.3).
+"""The agents' server's tools over the program (lib/claude_vm/cli/mcp_backend.py; §16.3).
 
 test_mcp_tools.py's holds, carried against the one table of verbs and options (schema/words.py), where that test holds
 today's server to the justfile's recipes and stays as it is until the cutover: every verb is a tool or has a reason in

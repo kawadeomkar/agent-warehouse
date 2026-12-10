@@ -1,5 +1,5 @@
 """A VM configured by the new engine, the frame: lib/claude_vm/engine/configure.py, and deploy's branch --only configure
-in lib/claude_vm/engine/deploy.py (card G4; docs/architecture/engine.md §16.4).
+in lib/claude_vm/engine/deploy.py (card G4; docs/architecture/engine/4-engine.md §16.4).
 
 Without the fake: the parts a configure asks for and runs (Plan), the stage a record takes (finished only once one
 configure ran all six of today's parts), the home read from getent's line, and the failures heard from layer 1's events.
@@ -18,7 +18,7 @@ connection (F30's layer1_host), which the test alone hands layer 1 (the real rol
 molecule/system/ scenario, never here): a VM left by G3 has its three parts run and, layer 2's steps none, becomes
 finished, its digest recorded, its user's home and workspace read, every connection to it by its
 identity, its key checked strictly and the person's vm_ssh_options given; --tags common runs that part alone and --tags
-with no names finds every VM (tests/unit/test_configure_tags.py's case); a failed task fails the VM naming the task,
+with no names finds every VM (2.x's test_configure_tags.py's case); a failed task fails the VM naming the task,
 cloud-init's in this engine's lines; a callback of the product's name beside the play, which ran in its place, refused;
 every secret the run holds struck from what layer 1 says; a stopped VM started where the plan says, and a stop during
 its agent's wait ending it stopped; a task that failed as the stop came still the VM's failure, drawn failed (review
@@ -496,7 +496,8 @@ def test_an_automation_account_is_cloud_init_s_and_layer_1_s_login_and_the_perso
     """Card F23: with vm_automation_user set, the create sends it as ciuser, takes the host key logged in as it, and
     records it; a run whose setting names another account than the record is refused, naming both (review 357's H2);
     configure's layer 1 logs in as it, and layer 2's steps, the VPN's join, the home and the alias as vm_user (H5); and
-    --remove-key goes to each account, refused where none holds the key (keys.NotHeld)."""
+    --remove-key reads each account, the person's first, and takes the key off each that holds it, a VM neither of
+    whose accounts holds it going on, said (K14c)."""
     where = paths.home(REPO)
     digest = overrides.set(where, "vm_automation_user", "aw", None, overrides.read(where, None).fleet.digest)
     machine = made.stand_in("m0", FIRST)
@@ -507,7 +508,7 @@ def test_an_automation_account_is_cloud_init_s_and_layer_1_s_login_and_the_perso
     swapped.machines[machine.identity] = machine
     ran: list[tuple[str, tuple[str, ...]]] = []
     aliased: list[str] = []
-    holding: set[str] = set()
+    holders: set[str] = set()
     taken: list[str] = []
 
     async def steps(self, reached, done) -> None:
@@ -516,14 +517,16 @@ def test_an_automation_account_is_cloud_init_s_and_layer_1_s_login_and_the_perso
     async def alias(self, reached) -> None:
         aliased.append(reached.account)
 
-    async def remove(job, target, fingerprint, **given):
+    async def holding(job, target, fingerprint, **given):
         taken.append(target.account)
-        if target.account not in holding:
-            raise keys.NotHeld(f"no line of ~/.ssh/authorized_keys on delta holds the key {fingerprint}")
-        return keys.Removed(fingerprint, 1)
+        return keys.Holding(fingerprint, ("a key's line",), frozenset({0} if target.account in holders else ()))
+
+    async def remove(job, target, fingerprint, *, read, **given):
+        return keys.Removed(fingerprint, len(read.found))
 
     monkeypatch.setattr(configure.Configuring, "_steps", steps)
     monkeypatch.setattr(configure.Configuring, "_alias", alias)
+    monkeypatch.setattr(keys, "holding", holding)
     monkeypatch.setattr(keys, "remove", remove)
     plan = _plan_of(["deploy", "delta", "--only", "configure", "--remove-key", REMOVED])
     # The setting unset after the VM was made with aw: the create and configure refuse it, reaching nothing.
@@ -535,15 +538,17 @@ def test_an_automation_account_is_cloud_init_s_and_layer_1_s_login_and_the_perso
     [done] = _configured(("delta",), plan, job)
     assert done.outcome == "failed" and moved in _ends(heard)[-1][1] and len(machine.calls()) == calls
     overrides.set(where, "vm_automation_user", "aw", None, digest)
-    # Neither account holds the key: refused, after both were asked.
+    # Neither account holds the key: both asked, the person's first, and the VM goes on, said (K14c).
     [done] = _configured(("delta",), plan, job)
-    assert done.outcome == "failed" and f"holds the key {REMOVED}" in _ends(heard)[-1][1] and taken == ["dev", "aw"]
-    assert not swapped.calls
-    holding.add("aw")
-    calls = len(machine.calls())
+    assert done.outcome == "succeeded" and taken == ["dev", "aw"], _reports(heard)
+    assert any(f"holds the key {REMOVED}: there was nothing to take off" in text for text in _reports(heard))
+    holders.add("aw")
+    calls, played = len(machine.calls()), len(swapped.calls)
+    ran.clear()
+    aliased.clear()
     [done] = _configured(("delta",), plan, job)
     assert done.outcome == "succeeded", _reports(heard)
-    [call] = swapped.calls
+    [call] = swapped.calls[played:]
     assert call["target"].account == "aw" and taken == ["dev", "aw", "dev", "aw"]
     # Layer 2's two parts, then the VPN's join, each as the person; and the alias.
     assert [who for who, _ in ran] == ["dev", "dev", "dev"] and aliased == ["dev"]

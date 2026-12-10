@@ -1,5 +1,5 @@
 """The agents' server's tools over the program: each tool's schema made from the one table of verbs and options, and the
-command line of aw that a call runs (docs/architecture/engine.md §16.3).
+command line of aw that a call runs (docs/architecture/engine/3-cli.md §16.3).
 
 A tool runs one verb, as the table's column tools says (schema/words.py), or is one of the server's own reads (log,
 which reads a job's log through logs, by the job's ID or the log's name; jobs and job), which run no verb of their own.

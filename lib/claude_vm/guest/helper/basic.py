@@ -1,4 +1,4 @@
-"""What a module of playbooks/library asks of Ansible's AnsibleModule, for the helper's verbs that run one by its own
+"""What a module of the helper's asks of Ansible's AnsibleModule, for the helper's verbs that run one by its own
 main (§16.10): params, from what the verb was asked; run_command; warn; and exit_json and fail_json, each one JSON
 document on standard output, then the verb's end, exit 0 or 1. Python 3.10 and the standard library alone.
 """

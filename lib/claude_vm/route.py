@@ -1135,82 +1135,6 @@ def vm_route_refusal(
     return "ssh would take no proxy for it, dialling it from here, not through the hop"
 
 
-def _given(hostvars: Fact | None, name: str, given_all: object, extra_all: object) -> tuple[str, str]:
-    """What a VM is given, its common args and its extra args: a VM published already in its group, as its groups and
-    -e give it (the common args the publisher keeps as claude_vm_ssh_given first); any other, what every host is."""
-    if hostvars is not None and name in hostvars:
-        host = hostvars[name]
-        given = host.get("claude_vm_ssh_given", host.get("ansible_ssh_common_args", given_all))
-        return str(given or ""), str(host.get("ansible_ssh_extra_args", extra_all) or "")
-    return str(given_all or ""), str(extra_all or "")
-
-
-def vm_route_vms(
-    vms: Iterable[object] | None, hostvars: Fact | None = None, given_all: object = "", extra_all: object = ""
-) -> list[dict[str, str]]:
-    """Of ``vms`` (``{name, address}``, or a name, whose address is the proxmox_vm_address provision.yml's play left on
-    it), each with an address, by name: ``{name, address, jump}``, ``jump`` the jump the VM is given (ssh_jump of its
-    common and extra args), "" where it goes through the hop."""
-    found: list[dict[str, str]] = []
-    for vm in vms or []:
-        if isinstance(vm, str) and hostvars is not None and vm in hostvars:
-            vm = {"name": vm, "address": hostvars[vm].get("proxmox_vm_address") or ""}
-        if not isinstance(vm, dict) or not vm.get("address"):
-            continue
-        name = str(vm.get("name") or "")
-        given, extra = _given(hostvars, name, given_all, extra_all)
-        found.append({"name": name, "address": str(vm["address"]), "jump": ssh_jump(given, extra)})
-    return sorted(found, key=lambda vm: vm["name"])
-
-
-def unheld_detail(settled: Fact, address: object, takes_hop: bool, line: Fact) -> str:
-    """Where in a VM's line the proxy option is that ssh would take before the hop, or beside it, by the project's
-    reading of ssh's arguments: words for a person, beside what ssh itself showed. ``line`` holds the ssh plugin's
-    ``ssh_args``, ``ssh_common_args`` and ``ssh_extra_args`` for the VM; "" where none is found there."""
-    before = ssh_proxy_any(line.get("ssh_args"))
-    if before:
-        return f"ssh_args holds {before}, which ssh would take before {'the hop' if takes_hop else 'its own'}"
-    if not takes_hop:
-        return ""
-    beside = ssh_proxy_any(line.get("ssh_extra_args"))
-    if beside:
-        return f"ssh_extra_args holds {beside} beside the hop"
-    try:
-        wanted = ("ProxyCommand", " ".join(hop_argv(settled["hop"], address, settled["policy"])))
-    except HopRefused:
-        return ""
-    first = ssh_proxies(line.get("ssh_common_args"))[:1]
-    # The project's own common args, the hop to the address the VM was published with: its address was outranked,
-    # not they, which the refusal says.
-    if first and first[0][0] == "ProxyCommand" and _hop_to(settled, first[0][1]):
-        return ""
-    if first != [wanted]:
-        return "ansible_ssh_common_args is set where it outranks the project's"
-    return ""
-
-
-def unheld_said(settled: Fact, unheld: Sequence[Fact]) -> str:
-    """Why the VMs ``unheld`` (``{name, why, asked}``) are refused before anything connects to them, and the ways out:
-    for a VM whose ssh was asked, a jump of its own in the one variable ssh, sftp and scp all get; for one whose ssh
-    could not be asked at all (``asked`` false), the program."""
-    each = "; ".join(f"{vm['name']}: {vm['why']}" for vm in unheld)
-    ways = []
-    if any(vm.get("asked", True) for vm in unheld):
-        ways.append(
-            "set a jump of your own as ansible_ssh_common_args, which ssh, sftp and scp all get, where the VM is given"
-            " it - with an empty value on the Proxmox host's own entry where it is set for every host"
-        )
-    if not all(vm.get("asked", True) for vm in unheld):
-        ways.append(
-            "set ansible_ssh_executable to an OpenSSH ssh, which is asked with -G which proxy a VM's line takes"
-        )
-    ways_out = "; or ".join(ways)
-    return (
-        f"VMs are reached through {settled['hop']['label']}, and {each}. {ways_out[:1].upper()}{ways_out[1:]}, or set"
-        " vm_ssh_route: direct."
-    )
-
-
 # What ssh says, over the hop's shared connection, of a connection that ended before the VM's sshd spoke: a VM that
 # did not answer through the host, whose own words ssh never had. Never a refusal the VM's sshd made ("Received
 # disconnect"), nor status's own line for a VM that took the connection and said nothing. Read by just status and by
@@ -1254,16 +1178,6 @@ def _direct_tail(settled: Fact) -> str:
     return (
         " Where a VPN routes the VMs' network, or a jump of your own reaches them, set vm_ssh_route: direct:"
         " under auto, a host reached on a tailnet is a hop."
-    )
-
-
-def route_said(settled: object) -> str:
-    """The run's one line about its route, said once: "" where it is direct."""
-    if not isinstance(settled, dict) or settled.get("route") != "host":
-        return ""
-    return (
-        f"VMs are reached through {settled['hop']['label']}. A VM that does not answer shows as a closed connection;"
-        " `just status` says what the host reports for it."
     )
 
 

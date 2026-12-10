@@ -93,7 +93,8 @@ it can be: each change that removes files keeps the key byte for byte in its own
 
 **The folder the roles share.** On a machine the product configured, today's roles keep a sign-in's files in
 `~/.config/agent-warehouse/`, the installed program's home by the same name. Their names are reserved in
-`RESERVED_ON_A_MACHINE` (`claude-login.*`, `gh-login*`, `gh-device-login`), which share nothing with `OWN`, and
+`RESERVED_ON_A_MACHINE` (`claude-login.*`, `gh-login*`, `gh-device-login`, and the new engine's
+`gh-device-flow`, `aw login`'s mark of a flow under way), which share nothing with `OWN`, and
 `paths.py` never reads, writes or names one as its own. The code that runs on a machine names that folder as
 `paths.ON_A_MACHINE`, or its literal, in `guest/` alone and always joined to one reserved name; nowhere else names the
 fleet's folders but `paths.py`.
@@ -156,12 +157,7 @@ playbook, today's `local.yml` or `hosts.yml`, nor a vault variable: a name with 
 `row(name)` and `group(name)` read it. Nothing generates
 it, and nothing is generated from it into a tracked file. `tests/unit/test_aw_fleet_registry.py` holds the table, with
 the place of each of today's settings in two literal sets (this computer's, by scope, and each host's, by home), every
-other one the fleet's; `tests/unit/test_aw_fleet_registry_today.py`, the cutover's check, which goes with today's files,
-holds it to them: every documented setting has exactly one row but the ten, each named, and the five that left with
-where each went, each type, choice, literal default and group as today's, a secret where the role variable is `no_log`,
-the rows an agent may change today's `ALLOWED` with `VALUES`' rule, every name of `ALLOWED` and `REFUSED` a row but the
-ten, `run_forks` as many as `ansible.cfg`'s `forks`, and a setting added to the example without a row fails by its
-name.
+other one the fleet's. The cutover's check, which held it to 2.x's files setting by setting, went with them in K27.
 
 **The overrides: `overrides.py`.** What a person sets is kept in plain files of literals, written by hand or by the
 engine, never sealed, each a YAML mapping of setting names to values and nothing else: no expression, no anchor, alias,
@@ -216,12 +212,12 @@ refusals with no value said, a size read alike, the reader of `client.yml` again
 `write`.
 
 **The role options passed through: `passthrough.py`.** Every typed option of the roles that no row names - neither a
-row's name nor reached by a row's setting through today's wiring (`wiring.py`: `vm_cores` reaches `proxmox_vm_cores`) -
+row's name nor reached by a row's setting through the play's wiring (`guest/wiring.py`: `vm_cores` reaches `proxmox_vm_cores`) -
 may be set under the role's own name, as today's settings verb lets a person set it, held to its role's own
 `meta/argument_specs.yml` and handed to the role variable of the same name unchanged: no row is made for it and no fate
 entered by hand, so the spec is the one source of its type, choices and description. `options()` lists each, with its
 role, the entry point that first lists it (main first), the spec's type, choices, list elements, `no_log` and
-description, and `refused`: none for one passed through, else why it is no setting, as today's `tools/settings` refuses
+description, and `refused`: none for one passed through, else why it is no setting, as 2.x's settings tool refused
 it, in the words a refusal says after its name. The vault's is one the spec marks `no_log` or that a name the vault
 holds reaches, so no secret is ever passed through; each machine's own is one made from the machine's name; a run's own
 is one a run sets for itself (`BY_A_RUN`); and `LEFT_OUT` names twenty-four with their reasons, each held elsewhere: the
@@ -262,11 +258,8 @@ whitespace of any kind, or a mapping's `module` split the same way, beside the r
 variable, is not read);
 each refusal's reason; a value held to its spec typed and in a file; each `text` read back whole from the fleet's file,
 the vendored key among them, a control character but the line's end and an expression refused by its line, and neither
-typed; and, against today's `tools/settings` run
-as a child over an inventory made from the example files, every name it lets a person set taken here as a row or an
-option, but the ten of today's settings with no row and the options left out by name, which the test names; every
-option it writes through another setting refused here through that setting's row; and every name it refuses no option
-here, refused for today's reason, role by role.
+typed. The comparison with 2.x's settings tool, run as a child over the inventory's example files, went with them in
+K27.
 
 **The hosts: `hosts.py`.** Each host is a folder of the fleet's files, `fleet/hosts/<name>/`, the first included, named
 as any host is (`hosts/model.py`'s `name_refusal`): `host.yml`, its own fields, which travel with the folder;
@@ -278,7 +271,7 @@ where it is another; `trust_kind`, `node` or `ca`, beside the anchor and only th
 it; and `made`, what this fleet made on the host, each by what it is, its ID and who made it (`engine` or
 `administrator`), which a cleanup removes and nothing else. No field is one computer's: a key's path is the row
 `ssh_identity_file` in `client.yml`'s map `hosts`, and a setting given in `host.yml` is refused, saying where it is
-kept. `Layout(home)` is a second layout beside today's `hosts/layout.py`, with every method and attribute today's core
+kept. `Layout(home)` is the fleet's layout, with every method and attribute the core
 uses of one (`hosts/choose.py`'s `Layout` protocol names them), so `hosts/choose.py` and `hosts/model.py` read it as
 they stand: `hosts_rel` is `fleet/hosts`; a `Host`'s
 `local` is its resolved settings of scope `host`, from its own `settings.yml` and `client.yml`'s map for it over the
@@ -616,8 +609,7 @@ ended at its limit is denied: "Always Allow" on it puts `security` on the item's
 made to ask. Over SSH the login keychain is locked for that session, whatever the screen's state: `security` exits 36
 at once with nothing on standard error, so the sentence carries `exit 36` and the clause; there, `security
 unlock-keychain` in that session first, or the key in `vault_key_file`. The guide that shows a keychain's command,
-[the first deploy's](../../getting-started/first-deploy.md) as card K15 writes it for the new engine, will say this
-too.
+[the first deploy's](../../getting-started/first-deploy.md), says this too.
 
 **`rotate`: the vault sealed to a new key.** `vault --rotate` calls it holding the fleet's lock exclusively
 ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)'s `exclusive`), so that it is refused
@@ -701,8 +693,8 @@ change; `--host` names whose values. The host is the one `hosts.reach` gives a l
 has none yet; the values are `overrides.resolve`'s, each row naming its file and its home, the computer's own among
 them (O16 item 17 waits on the owner). A secret is masked by its row's kind alone: a row that may hold one
 (`claude_code_settings`), an option its role marks the vault's, and each of the vault's names are set or not set, never
-a value; the check of every printed value against every decrypted secret that today's `tools/settings` makes goes for
-the reads. `--all` alone opens the vault, with the key `vaultkey.open` finds from `vault_key_file` and
+a value; the check of every printed value against every decrypted secret that 2.x's settings tool made goes for the
+reads. `--all` alone opens the vault, with the key `vaultkey.open` finds from `vault_key_file` and
 `vault_key_command`, to read which names it holds, and says in one note where it cannot; no read writes, starts a child
 or imports Ansible. `--json` prints today's keys (`target`, `changed_only`, `settings`, `notes`; each row every key of
 today's, `home` added, and each row of `--all` its `section`, its group). A read of one name adds `agent`, what the
@@ -739,14 +731,16 @@ each looked for in the text and in what it parses to. The vault's key's own two 
 vault where its key comes from a file that opens it, or where `edit` has opened it for another line (their lines are
 read last); where the key comes from a command, which is never run for them, or the vault does not open, that alone is
 skipped, since a person sets the key's place exactly when it is wrong (`_Hunt`). `vault_key_file` takes no file in a
-folder the key is never kept in (`vaultkey.place`). `edit` opens the vault after the editor, once, at the first changed
+folder the key is never kept in (`vaultkey.place`), and `vm_ssh_options` no option a run refuses: the runner's own check
+of them (`ssh/runner.py`'s `_given`, [§16.6](6-ssh.md#166-ssh--the-runner-over-openssh)) holds the value, and its
+sentence is the refusal, so that what is written and what a run takes never differ. `edit` opens the vault after the editor, once, at the first changed
 line that needs it; a vault it cannot open refuses that line, and is tried again each time the document is offered. A
 SIGTERM or SIGHUP meanwhile, at the key's command or at the question, ends the edit with its document deleted and
 nothing written (`editor.held`), and a Ctrl-\ ends it as a Ctrl-C does, its document deleted too
 (`editor.quit_as_ctrl_c`). No refusal says the value back. A file the overrides' reader
 refuses (an inline `!vault` among what it refuses) is never written over; the file is written whole, which the
 sentence after a write says, with what applies the value, by the roles of the variables it sets (`wiring`; the roles
-configure runs are `CONFIGURED`, held to `playbooks/configure.yml`), and `--json` today's `wrote`/`reset`, `now` and
+configure runs are `CONFIGURED`), and `--json` today's `wrote`/`reset`, `now` and
 `notes`. `--reset` takes the setting out of its file, and that is all: a file of overrides keeps no example's line to
 put back. `edit` refuses with no terminal; it writes every setting `settable` takes and one line holds, each under its
 description, set or commented out with its value, to a file in a folder of its own, opens `VISUAL`, `EDITOR` or `vi` on
@@ -760,7 +754,8 @@ write is refused, the files written before it are named. An editor that fails, a
 the document. `tests/unit/test_aw_settings_verb.py` holds it.
 
 **The host verb: `host_verb.py`.** `host` is `host`'s handler. The list and its JSON are today's `hosts/choose.py`'s
-`listing` and `where` over `hosts.py`'s layout, from the files alone, the JSON through `wire.to_wire` with today's keys;
+`listing` and `where` over `hosts.py`'s layout, from the files alone, the JSON through `wire.to_wire` with today's keys
+but a row's `first`: no host of several is first, and a fleet of one is a list of one (the agents' server counts them);
 `--for` and `--host` beside `--json` say which host that run would reach, and `hosts/choose.py`'s warning of a name
 another host's alias records names the runs that would write it as the layout's `writing_runs`, in `aw`'s words. With a
 name it is no run and makes no job: where `runs/lock_sets.py`'s `locks_for` says `fleet`, it holds the fleet's lock

@@ -1,5 +1,5 @@
 """The fleet as the engine reads it: a host's pool members, each a target with its identity, record, state and address,
-and every machine the product must not touch refused before anything changes (docs/architecture/engine.md §16.4).
+and every machine the product must not touch refused before anything changes (§16.4).
 
 A host is opened by fleet/opened.py's `connect(home, reached)`, which status opens one by too (card G16): `Host`,
 `connect` and `Refused` are that module's, given here as this one's. A run that takes `--set` opens its host by

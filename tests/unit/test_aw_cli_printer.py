@@ -1,4 +1,4 @@
-"""The printer of a command (lib/claude_vm/schema/printer.py; docs/architecture/engine.md §16.2 and §16.3): the one way
+"""The printer of a command (lib/claude_vm/schema/printer.py; §16.2 and §16.3): the one way
 the new engine writes the command line a person types, the program as it was started and a verb's values, from the one
 table, and the one way a sentence names a command.
 
@@ -56,7 +56,7 @@ from harness import REPO, _lines
 from test_aw_cli_parse import SAMPLES
 from test_aw_cli_rules import REFUSALS
 from test_aw_cli_words import SECRET_TEXT
-from test_aw_layout import NEW
+from test_aw_packages import NEW
 
 from claude_vm.cli import dispatch, habits, main, parse
 from claude_vm.cli import help as helps
@@ -1301,11 +1301,13 @@ PRINTER = "lib/claude_vm/schema/printer.py"
 PRINTERS = {PRINTER}
 # The functions outside it that name a command in a sentence, each with why.
 NAMED_IN_A_SENTENCE = {
-    ("lib/claude_vm/cli/dispatch.py", "not_built"): "today's just <verb>, which does a verb's work until the flip, "
-    "when K14 takes the clause out: no command of aw's, so none the printer writes",
     ("lib/claude_vm/engine/controller_writes.py", ""): "the list of what the engine writes on the computer, data a "
-    "person reads as today's playbooks/vars/controller_writes.yml is, names the commands that write and take out each "
+    "person reads as 2.x's list of them was, names the commands that write and take out each "
     "place: no line to run, so none the printer writes",
+    ("lib/claude_vm/guest/helper/claude_config_info.py", ""): "an Ansible module's documentation, which says what"
+    " the module is for: no line to run, so none the printer writes",
+    ("lib/claude_vm/guest/helper/claude_sessions_info.py", ""): "an Ansible module's documentation, which says what"
+    " the module is for: no line to run, so none the printer writes",
     ("lib/claude_vm/cli/main.py", "version"): "aw --version's line, the program, the release that runs and its folder "
     "(aw v3.0.0, installed in <folder>), names a version, not a command: no line to run, so none the printer writes",
 }

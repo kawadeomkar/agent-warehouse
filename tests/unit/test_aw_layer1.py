@@ -1,4 +1,4 @@
-"""Layer 1's child (lib/claude_vm/guest/layer1.py; docs/architecture/engine.md §16.10).
+"""Layer 1's child (lib/claude_vm/guest/layer1.py; docs/architecture/engine/10-guest.md §16.10).
 
 Every run here is a real ansible-playbook, started by layer1.run as a child of a job of this process's own, against a
 stand-in machine (tests/unit/aw_machine.py): a play of one task over the test-only local connection, which touches only
@@ -7,7 +7,7 @@ words it was given. The generated configuration read back by ansible-config is a
 folder of collections but its own empty one, whatever the caller's environment says, or a test's own beside a test-only
 connection; a play of one ping runs, its child in a session of its own and in the run's registry with its pid, with
 nothing on this process's terminal; the child knows the two filters of the engine's own folder, each the core's, and
-none of today's filter_plugins/, and runs in the run's directory, so a task file in the caller's folder never runs; the
+no other function of the core, and runs in the run's directory, so a task file in the caller's folder never runs; the
 caller's ANSIBLE_*, PYTHON* and an exported stdout callback never reach the child, whose environment is the allow list
 and the engine's own; a target that is no machine's, a first use's, one with no key filed, an inventory name that is not
 an identity, and every other value that is not one are refused before anything is written or started; SIGINT to the
@@ -16,8 +16,8 @@ the child alone as its task begins ends, once the grace is over, every process t
 /proc on Linux, by ps -E on macOS, and here also by a ps that answers as macOS's does), its detached task worker among
 it; and the host's ansible_ssh_common_args start with the runner's own, StrictHostKeyChecking=yes against the product's
 known-hosts file, which ssh -G shows holding over a Host * that loosens them, in the very words Ansible gave ssh. The
-rules with a test of their own: the argument list never holds key=value after -e, and no product code passes the
-test-only connection.
+rules with a test of their own: the argument list never holds key=value after -e, no product code passes the
+test-only connection, and both layers and status's probe name sudo and python3 by their literal paths.
 """
 
 from __future__ import annotations
@@ -46,8 +46,10 @@ from harness import REPO, repo_files
 from test_processes import macos_ps
 
 from claude_vm import checks, proc
+from claude_vm.cli import status_inputs
+from claude_vm.engine import configure, destroy, golden
 from claude_vm.fleet import paths
-from claude_vm.guest import events, layer1, system
+from claude_vm.guest import bundle, events, layer1, remote, system
 from claude_vm.runs import children, rundir
 from claude_vm.runs import job as jobs
 from claude_vm.schema import printer
@@ -186,14 +188,15 @@ def _first(words: list[str]) -> dict[str, str]:
 
 
 def _still(remembered: dict[int, str]) -> list[int]:
-    """The remembered processes still at their pids, each the process of its start, once a moment has let an end
-    land."""
+    """The remembered processes still at their pids, each the process of its start, read as proc reads one (lstart's
+    five words in C's locale, one space between), once a moment has let an end land."""
     deadline = time.monotonic() + 10
     while True:
         found = []
         for pid, started in remembered.items():
-            shown = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True)
-            if shown.returncode == 0 and shown.stdout.strip() == started:
+            asked = ["ps", "-o", "lstart=", "-p", str(pid)]
+            shown = subprocess.run(asked, capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"})
+            if shown.returncode == 0 and " ".join(shown.stdout.split()) == started:
                 found.append(pid)
         if not found or time.monotonic() > deadline:
             return found
@@ -279,8 +282,18 @@ def test_the_configuration_names_every_folder_ansible_searches_and_ssh_args_offe
     for key in (*layer1.PLUGIN_FOLDERS, "collections_path"):
         assert keys[key] == [str(directory / layer1.NONE)], key
     assert keys["collections_scan_sys_path"] == ["false"]
+    assert keys["inject_facts_as_vars"] == ["false"]
     # A test's own folder of collections, where one is given, in its place.
     assert _keys(layer1.configuration_text(directory, tmp_path))["collections_path"] == [str(tmp_path)]
+
+
+def test_both_layers_become_root_through_sudo_and_run_python_by_their_paths() -> None:
+    """Layer 1's inventory, layer 2's root steps (configure's and destroy's names among them), the golden bake and
+    status's probe name sudo and the python it starts by their paths: a sudo or a python3 on the account's PATH, where
+    ~/.local/bin is first, would run as root and be handed the password."""
+    assert (layer1.PYTHON, bundle.PYTHON, status_inputs.PYTHON) == ("/usr/bin/python3",) * 3
+    assert (layer1.SUDO, remote.SUDO, golden.SUDO, status_inputs.BECOME_EXE) == ("/usr/bin/sudo",) * 4
+    assert (configure.SUDO, destroy.SUDO) == ("/usr/bin/sudo",) * 2
 
 
 def test_every_folder_ansible_would_search_under_home_is_named(made) -> None:
@@ -300,9 +313,9 @@ def test_every_folder_ansible_would_search_under_home_is_named(made) -> None:
 
 
 def test_the_filter_folder_holds_one_adapter_of_the_two_filters_the_roles_call_each_the_core_s() -> None:
-    # Review 50's high 3: today's filter_plugins/ runs filters here that reach out (proxmox_trust_holds opens a
-    # connection to the address it is given). The engine's folder holds one adapter, which loads nothing of the core
-    # until a filter is called, as today's adapters do, and each filter it names is the core's function of its name.
+    # Review 50's high 3: the core has functions that reach out (proxmox_trust_holds opens a connection to the address
+    # it is given). The engine's folder holds one adapter, which loads nothing of the core until a filter is called,
+    # and each filter it names is the core's function of its name.
     assert sorted(entry.name for entry in layer1.FILTERS.iterdir() if entry.name != "__pycache__") == ["aw_filters.py"]
     script = f"""
 import importlib, importlib.util, json, sys
@@ -310,7 +323,7 @@ spec = importlib.util.spec_from_file_location("adapter", {str(layer1.FILTERS / "
 adapter = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(adapter)
 filters = adapter.FilterModule().filters()
-loaded = sorted(m for m in sys.modules if m.split(".")[0] == "claude_vm" and m not in ("claude_vm", "claude_vm.plugin"))
+loaded = sorted(m for m in sys.modules if m.split(".")[0] == "claude_vm" and m != "claude_vm")
 given = {{"plain_text": ("a\\x1b[31mb\\x07c",), "sshd_match_spec": ("192.0.2.1 50000 192.0.2.2 22", "alpha")}}
 same = {{}}
 for name, call in filters.items():
@@ -372,8 +385,9 @@ def test_a_play_runs_no_vars_plugin_of_the_caller_s_home_and_leaves_its_ansible_
     assert directory is not None and list((directory / layer1.ANSIBLE_HOME).iterdir()) != []
 
 
-# Filters of today's filter_plugins/ the child must not know: one that opens a connection from here, and two others.
-TODAYS_FILTERS = ("proxmox_trust_holds", "one_line", "toolchain_digest")
+# Functions of the core the 2.x adapters gave as filters, which the child must not know: one that opens a connection
+# from here, and two others.
+TODAYS_FILTERS = ("proxmox_trust_holds", "one_line", "vm_hop")
 
 
 def test_the_child_knows_the_two_filters_of_its_own_folder_and_none_of_today_s(made, root, tmp_path) -> None:

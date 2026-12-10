@@ -1,5 +1,5 @@
 """What Proxmox answers to the client's reads, and to its writes that start a task, as small frozen records, each built
-by a plain parsing function (docs/architecture/engine.md §16.5).
+by a plain parsing function (docs/architecture/engine/5-pve.md §16.5).
 
 Proxmox's JSON is loose: 0 and 1 for booleans, numbers sent as strings, keys that come and go by version, and some
 values that a person typed into Proxmox's page. So each function here takes what it knows and keeps the rest as it was

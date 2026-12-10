@@ -1,5 +1,5 @@
 """The computer's certificates: certifi's list, with the file the setting tls_ca_file names added to it, and the TLS
-context made from them alone (docs/architecture/engine.md §16.7).
+context made from them alone (docs/architecture/engine/7-vendors.md §16.7).
 
 GitHub, Tailscale and the download servers are verified against them, and so is the Proxmox API wherever its host keeps
 no anchor file of its own (pve/pin.py). certifi's bundle is named by the path certifi gives, the same on every system;

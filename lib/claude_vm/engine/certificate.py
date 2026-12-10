@@ -1,4 +1,4 @@
-"""The API's certificate, worked out before any request that carries a credential (docs/architecture/engine.md §16.4).
+"""The API's certificate, worked out before any request that carries a credential (§16.4).
 
 Before init sends a Proxmox host a token or a password, `work_out(host, given, root_ssh, ask)` settles what its API's
 certificate is held to, by probes that carry no credential - today's lib/claude_vm/trust.py's, as just init makes

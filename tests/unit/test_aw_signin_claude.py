@@ -1,4 +1,4 @@
-"""Claude Code's sign-in, lib/claude_vm/guest/signin/claude.py (docs/architecture/engine.md §16.10).
+"""Claude Code's sign-in, lib/claude_vm/guest/signin/claude.py (docs/architecture/engine/10-guest.md §16.10).
 
 Every machine is F30's stand-in (tests/unit/aw_machine.py), reached through B3's runner and the stand-in ssh, which runs
 a command as sshd does, in a session of its own that its ssh's end does not end (F39); its claude is F38's stand-in
@@ -227,11 +227,6 @@ def test_with_no_full_page_the_paste_alone_is_offered(job, alpha, monkeypatch) -
     assert (attempt.seen[1].full_page, attempt.seen[1].port) == ("", None)
     assert SHORT.fullmatch(attempt.seen[1].page)
     assert any(call.startswith("BROWSER not run") for call in _calls(alpha)), _calls(alpha)
-
-
-def test_the_page_pattern_is_the_role_s() -> None:
-    role = yaml.safe_load((REPO / "roles" / "claude_code" / "vars" / "main.yml").read_text())
-    assert claude.PAGE_PATTERN == role["claude_code_login_page_pattern"]
 
 
 # ------------------------------------------------------------------ the code ----

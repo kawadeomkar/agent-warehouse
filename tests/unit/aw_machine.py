@@ -1,5 +1,5 @@
 """Stand-in machines for the new engine's tests: directories of a test's own that B3's runner reaches as if over SSH
-(docs/architecture/engine.md §16.10).
+(docs/architecture/engine/10-guest.md §16.10).
 
 - `machine(root, name, **state)` makes one under root: an identity made for the test (agent-warehouse-<a UUID>), a
   made-up ed25519 host key of its own, an address from RFC 5737's documentation ranges, never one of a real network, and
@@ -20,7 +20,8 @@
   filed is refused under yes and filed under accept-new, another filed is refused, each in ssh's words; appends its
   words and the names of its environment's variables to that machine's `calls.log`; runs the command after the address
   with /bin/sh -c in the machine's home as sshd runs one with no terminal, in a session of its own out of its own
-  process tree (a keeper forked away from it waits for the command and hands its status back on a pipe), on pipes it
+  process tree (a keeper forked away from it, with nothing of its environment, as sshd's own process, waits for the
+  command and hands its status back on a pipe), on pipes it
   holds, with that HOME, its bin/ first on PATH, the test's own failing stand-ins next and the system's folders last,
   and nothing else of the test's environment, the home's `.bashrc` read first where it has one, as bash run by sshd
   reads it; copies its standard input to the command's, and the command's output and error to its own until both end, so
@@ -43,9 +44,11 @@
   and answers for apt itself, so that nothing of this computer's is read.
 - `hop(root)` makes a stand-in Proxmox host the hop to the machines (engine/routes.py), in the modes `hop_modes()` sets:
   its -O check and -O stop are answered from a file at the socket's path (live, or stale for a socket nothing listens
-  at), its master's open writes that file or is refused as a login, and a forward through it (-W) meets the host
-  refusing to forward, ssh failing to use it, a machine that says nothing, a login that never ends, or the machine's
-  sshd's first words.
+  at), its master's open writes that file or is refused as a login, after the seconds a slow login takes, and a forward
+  through it (-W), to every machine or to one address, meets the host refusing to forward, ssh failing to use it, a
+  machine that refuses the connection, says nothing, or closes it before a word, a login that never ends, or the
+  machine's sshd's first words.
+- `says(machine, words)` makes every connection to the machine end before its command runs, ssh saying words of it.
 - `unsigned(machine)` makes every login to the machine, or to a hop with no shared connection live, one its sshd
   answers and the person's agent never signs.
 - `filed(machine, path)` files the machine's key under its identity in the known-hosts file at path, as B5 files one;
@@ -95,9 +98,8 @@ import pytest
 import servers
 from aw_kit import SESSIONS, in_sessions, sessions, stand_ins
 from harness import FAKES, GETENT, STAND_INS
-from test_status_vms import SYSTEMCTL, _tree
+from test_status_vms import DPKG_QUERY, SYSTEMCTL, _tree
 from test_status_work import _commit, _git
-from test_tailscale import DPKG_QUERY
 
 from claude_vm import proxmox
 from claude_vm.cli import status_inputs
@@ -202,8 +204,8 @@ sys.exit(status)
 """
 
 # aw status's probe on a machine: the script on its standard input given to the bootstrap the line carried, argv[2],
-# what it is asked pointed at the machine's directory, argv[1], as today's _vms points tools/status's, and apt's
-# simulation, which would be this computer's, answered with nothing to install.
+# what it is asked pointed at the machine's directory, argv[1], as test_status_vms.py's _vms points its probe's, and
+# apt's simulation, which would be this computer's, answered with nothing to install.
 STATUS_PROBE = r"""
 import io, json, os, sys
 
@@ -523,36 +525,6 @@ def take(path, name, kind, body):
         pass
 
 
-def recorded():
-    """The command's session, its own as sshd starts one with no terminal (so /dev/tty fails at once), recorded by its
-    id, the command's own pid, in the test's sessions file before the command starts: the kit ends what is left in it
-    once the test ends (aw_kit.end_sessions)."""
-    with open(machine["sessions"], "a") as kept:
-        kept.write(json.dumps({"machine": machine["name"], "session": os.getpid()}) + "\n")
-
-
-def command_run(line, env, given):
-    """In the command's own process: a session of its own, recorded, its standard input, output and error the ends of
-    given, nothing else of this ssh's held, every signal at its default, then /bin/sh -c line in the machine's home.
-    Never returns."""
-    try:
-        os.setsid()
-        recorded()
-        for at, fd in enumerate(given):
-            os.dup2(fd, at)
-        os.closerange(3, os.sysconf("SC_OPEN_MAX"))
-        for each in signal.valid_signals():
-            if each not in (signal.SIGKILL, signal.SIGSTOP):
-                try:
-                    signal.signal(each, signal.SIG_DFL)
-                except (OSError, ValueError):
-                    pass
-        os.chdir(machine["home"])
-        os.execve("/bin/sh", ["/bin/sh", "-c", line], env)
-    finally:
-        os._exit(127)
-
-
 def probed(line):
     """line, or where it is aw status's probe, word for word, the machine's own running of it: its sudo, as the
     account, whose home the probe reads as the user's, and the stand-in of the probe's Python."""
@@ -570,28 +542,20 @@ def probed(line):
 
 def detached(line, env, given, status):
     """In this ssh's child: a keeper of the command forked out of this ssh's tree, as sshd's own process is on the
-    machine. The child makes a session of its own and ends at once, so the keeper is the system's (init's); the keeper
-    starts the command, holds nothing of this ssh's but status, waits for the command and writes its status there, a
-    signal's as its negative number. Never returns."""
+    machine. The child makes a session of its own and ends at once, so the keeper is the system's (init's); the keeper,
+    keeper.py (KEEPER), runs with nothing of this ssh's environment, as sshd's process carries nothing of its caller's -
+    a run's mark among it (runs/children.py's MARKER), which a run's end follows - and holds nothing of this ssh's but
+    given and status. Never returns."""
     try:
         os.setsid()
         if os.fork() == 0:
             try:
-                command = os.fork()
-                if command == 0:
-                    command_run(line, env, given)
-                nothing = os.open(os.devnull, os.O_RDWR)
-                for at in (0, 1, 2):
-                    os.dup2(nothing, at)
-                os.closerange(3, status)
-                os.closerange(status + 1, os.sysconf("SC_OPEN_MAX"))
-                _, waited = os.waitpid(command, 0)
-                try:
-                    os.write(status, str(os.waitstatus_to_exitcode(waited)).encode())
-                except OSError:
-                    pass
+                for fd in (*given, status):
+                    os.set_inheritable(fd, True)
+                words = json.dumps([machine, line, env, list(given), status])
+                os.execve(sys.executable, [sys.executable, "-I", "-S", os.path.join(HERE, "keeper.py"), words], {})
             finally:
-                os._exit(0)
+                os._exit(127)
     finally:
         os._exit(0)
 
@@ -817,7 +781,7 @@ if hop is not None and valued.get("W"):
         with open(socket, "w") as made:
             made.write("live")
     log(calls, f"forward {forward_to}{alone}")
-    mode = hop["forward"]
+    mode = hop.get("to", {}).get(forward_to.rpartition(":")[0], hop["forward"])
     if mode == "stalled":
         # The login never done: no word of it, and nothing until the caller's limit.
         time.sleep(3600)
@@ -828,8 +792,13 @@ if hop is not None and valued.get("W"):
         said("channel 0: open failed: administratively prohibited: open failed\r\nstdio forwarding failed", 255)
     if mode == "failed":
         said("stdio forwarding request failed: Session open refused by peer", 255)
+    if mode == "refused":
+        said("channel 0: open failed: connect failed: Connection refused\r\nstdio forwarding failed", 255)
     if mode == "silent":
         time.sleep(3600)
+    if mode == "wordless":
+        # The machine took the connection and closed it before its sshd said a word.
+        sys.exit(0)
     reached = MACHINES.get(forward_to.rpartition(":")[0])
     if reached is None or reached is machine:
         said("channel 0: open failed: connect failed: No route to host\r\nstdio forwarding failed", 255)
@@ -838,8 +807,9 @@ if hop is not None and valued.get("W"):
     sys.stdout.flush()
     sys.exit(0)
 if hop is not None and "N" in flags and not valued.get("L"):
-    # The hop's master opened, in its login's mode: never over a socket file there, as a master never takes a path
-    # over: it says so and goes on as a connection of its own.
+    # The hop's master opened, in its login's mode, after the seconds its slow login takes: never over a socket file
+    # there, as a master never takes a path over: it says so and goes on as a connection of its own.
+    time.sleep(hop.get("slow", 0))
     if hop["login"] == "refused":
         log(calls, "refused: the login")
         said(f"{account}@{address}: Permission denied (publickey).", 255)
@@ -865,6 +835,12 @@ if "N" in flags:
     log(calls, "forward, never opened")
     while True:
         time.sleep(3600)
+# A machine made to say words of its own (says()): its sshd's, or ssh's of it, at once, 255, as ssh exits where the
+# connection ends before the command runs.
+if hop is None and os.path.exists(os.path.join(machine["directory"], "says")):
+    with open(os.path.join(machine["directory"], "says")) as words:
+        log(calls, "said")
+        said(words.read().rstrip("\n"), 255)
 if not command:
     log(calls, "refused: no command")
     said("stand-in ssh: no command given: a stand-in machine runs a command, never a shell", 255)
@@ -947,6 +923,64 @@ while chunk := os.read(status, 64):
 # A command ended by a signal has no status ssh can pass on, nor one whose keeper was ended: 255, as ssh exits. Gone at
 # once, with its input's copy still waiting on this ssh's standard input, as ssh ends once the channel has closed.
 os._exit(int(answered) if answered and int(answered) >= 0 else 255)
+'''
+
+
+# The stand-in ssh's keeper of a command (the SSH stand-in's detached): it starts the command, waits for it and writes
+# its status to status, a signal's as its negative number. argv: the machine, the command's line and environment, the
+# ends it is given and status, as JSON.
+KEEPER = r'''
+import json, os, signal, sys
+
+machine, line, env, given, status = json.loads(sys.argv[1])
+
+
+def recorded():
+    """The command's session, its own as sshd starts one with no terminal (so /dev/tty fails at once), recorded by its
+    id, the command's own pid, in the test's sessions file before the command starts: the kit ends what is left in it
+    once the test ends (aw_kit.end_sessions)."""
+    with open(machine["sessions"], "a") as kept:
+        kept.write(json.dumps({"machine": machine["name"], "session": os.getpid()}) + "\n")
+
+
+def command_run(line, env, given):
+    """In the command's own process: a session of its own, recorded, its standard input, output and error the ends of
+    given, nothing else of this ssh's held, every signal at its default, then /bin/sh -c line in the machine's home.
+    Never returns."""
+    try:
+        os.setsid()
+        recorded()
+        for at, fd in enumerate(given):
+            os.dup2(fd, at)
+        os.closerange(3, os.sysconf("SC_OPEN_MAX"))
+        for each in signal.valid_signals():
+            if each not in (signal.SIGKILL, signal.SIGSTOP):
+                try:
+                    signal.signal(each, signal.SIG_DFL)
+                except (OSError, ValueError):
+                    pass
+        os.chdir(machine["home"])
+        os.execve("/bin/sh", ["/bin/sh", "-c", line], env)
+    finally:
+        os._exit(127)
+
+
+try:
+    command = os.fork()
+    if command == 0:
+        command_run(line, env, given)
+    nothing = os.open(os.devnull, os.O_RDWR)
+    for at in (0, 1, 2):
+        os.dup2(nothing, at)
+    os.closerange(3, status)
+    os.closerange(status + 1, os.sysconf("SC_OPEN_MAX"))
+    _, waited = os.waitpid(command, 0)
+    try:
+        os.write(status, str(os.waitstatus_to_exitcode(waited)).encode())
+    except OSError:
+        pass
+finally:
+    os._exit(0)
 '''
 
 
@@ -1228,16 +1262,18 @@ def ssh_stand_in(root: Path, machines: Iterable[Machine]) -> Path:
     }
     (folder / "ssh.py").write_text("".join(f"{name} = {value!r}\n" for name, value in own.items()) + SSH)
     (folder / "status-probe.py").write_text(STATUS_PROBE)
+    (folder / "keeper.py").write_text(KEEPER)
     harness._executable(folder / "ssh", f'#!/bin/sh\nexec "{sys.executable}" -I "{folder / "ssh.py"}" "$@"\n')
     return folder
 
 
 # The modes a hop is made in: its login (open, or refused as a key the host does not take is), and what a forward
 # through it meets (answer: the machine's sshd speaks; prohibited: the host's sshd refuses to forward; failed: ssh
-# cannot use the host as a hop; silent: the machine says nothing; stalled: the login for a forward of its own never
-# ends).
+# cannot use the host as a hop; refused: the machine refuses the host's connection; silent: the machine says nothing;
+# wordless: the machine takes the connection and closes it before a word; stalled: the login for a forward of its own
+# never ends).
 HOP_LOGINS = ("open", "refused")
-HOP_FORWARDS = ("answer", "prohibited", "failed", "silent", "stalled")
+HOP_FORWARDS = ("answer", "prohibited", "failed", "refused", "silent", "wordless", "stalled")
 # Where the fake Proxmox listens, and so where host.yml points a host made against it (fleet_fixture.with_port): the one
 # address but RFC 5737's a stand-in is reached at, and only a hop, which the stand-in ssh alone answers.
 LOOPBACK = "127.0.0.1"
@@ -1291,11 +1327,21 @@ def forward_held(made: Machine, address: str) -> None:
     (made.directory / "forward-held").write_text(address)
 
 
-def hop_modes(made: Machine, *, login: str | None = None, forward: str | None = None) -> None:
+def hop_modes(
+    made: Machine,
+    *,
+    login: str | None = None,
+    forward: str | None = None,
+    to: str | None = None,
+    slow: float | None = None,
+) -> None:
     """made's modes as a hop, each kept where not given: its login, one of HOP_LOGINS, and a forward's, one of
-    HOP_FORWARDS."""
+    HOP_FORWARDS - with to, an address, the forward's to that address alone; and slow, the seconds its login takes
+    before it is opened or refused."""
     path = made.directory / "hop.json"
     modes = json.loads(path.read_text()) if path.exists() else {"login": "open", "forward": "answer"}
+    if slow is not None:
+        modes["slow"] = slow
     if login is not None:
         if login not in HOP_LOGINS:
             pytest.fail(f"a hop's login is one of {', '.join(HOP_LOGINS)}: {login!r}")
@@ -1303,8 +1349,18 @@ def hop_modes(made: Machine, *, login: str | None = None, forward: str | None = 
     if forward is not None:
         if forward not in HOP_FORWARDS:
             pytest.fail(f"a forward through a hop is one of {', '.join(HOP_FORWARDS)}: {forward!r}")
-        modes["forward"] = forward
+        if to is None:
+            modes["forward"] = forward
+        else:
+            modes.setdefault("to", {})[to] = forward
     path.write_text(json.dumps(modes))
+
+
+def says(made: Machine, words: str) -> None:
+    """Every connection to made from now on ends before its command runs, ssh saying words of the machine (its sshd's
+    disconnect, a time-out, a closed connection) on standard error and exiting 255; through a hop, after the hop's
+    forward has answered as made's sshd."""
+    (made.directory / "says").write_text(words + "\n")
 
 
 def unrouted(folder: Path) -> list[dict]:

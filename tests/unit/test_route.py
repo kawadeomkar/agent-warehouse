@@ -357,28 +357,6 @@ def test_a_none_the_vm_is_given_comes_after_the_hop_and_is_left_alone():
     assert route.vm_hop(ROUTE, "192.0.2.77", "-o ProxyCommand=none")["option"]
 
 
-def test_which_vms_go_through_the_hop_and_which_bring_a_jump():
-    # By name, each with its address, a jump the VM is given in its common or extra args: as its groups give them for
-    # a VM published already in its group, else as every host is given them; a name takes the address provision.yml's
-    # play left on it, and a VM with no address is reached by nothing.
-    hostvars = {
-        "alpha": {"proxmox_vm_address": "192.0.2.70"},
-        "beta": {"claude_vm_ssh_given": "-o ProxyJump=jump.example", "proxmox_vm_address": "192.0.2.71"},
-        "gamma": {"ansible_ssh_extra_args": "-J other.example"},
-        "delta": {"proxmox_vm_address": ""},
-    }
-    vms = ["beta", "alpha", "delta", {"name": "gamma", "address": "192.0.2.72"}, {"name": "zeta", "address": ""}]
-    assert route.vm_route_vms(vms, hostvars) == [
-        {"name": "alpha", "address": "192.0.2.70", "jump": ""},
-        {"name": "beta", "address": "192.0.2.71", "jump": "ProxyJump jump.example"},
-        {"name": "gamma", "address": "192.0.2.72", "jump": "-J other.example"},
-    ]
-    # Not yet in its group: what every host is given.
-    assert route.vm_route_vms([{"name": "eps", "address": "192.0.2.73"}], {}, "-o ProxyJump=all.example") == [
-        {"name": "eps", "address": "192.0.2.73", "jump": "ProxyJump all.example"}
-    ]
-
-
 @pytest.mark.parametrize("value", ["forwarder", "", None])
 def test_vm_ssh_jump_is_one_account(value):
     assert route.account(value) == (value or "")
@@ -1440,7 +1418,7 @@ def test_the_real_ssh_hands_the_hop_s_command_its_port_and_nothing_else(tmp_path
 
 
 def test_the_core_names_no_host_key_policy_of_its_own():
-    # The project's two places that take a new host key are counted by tests/unit/test_controller_writes.py; the core
+    # The engine's one place that takes a new host key is held by tests/unit/test_aw_ssh_runner.py; the core
     # is handed its policy by each caller.
     assert "StrictHostKeyChecking=accept-new" not in (REPO / "lib" / "claude_vm" / "route.py").read_text()
 
@@ -1592,11 +1570,6 @@ def test_a_vm_whose_ansible_host_is_not_the_address_its_hop_goes_to_is_refused_b
     assert route.vm_route_refusal(ROUTE, "192.0.2.99", True, shown) == (
         "its ansible_host, 192.0.2.99, is not the address it was published with, 192.0.2.77, which the hop forwards to"
     )
-    assert route.unheld_detail(ROUTE, "192.0.2.99", True, {"ssh_common_args": common}) == ""
-    # Another command than the hop's, there, is still said for what it is.
-    other = route.hop_option({**HOP, "ssh": "/opt/other-ssh"}, "192.0.2.77", "accept-new")
-    detail = route.unheld_detail(ROUTE, "192.0.2.99", True, {"ssh_common_args": other})
-    assert detail == "ansible_ssh_common_args is set where it outranks the project's"
 
 
 def test_a_vm_whose_ansible_host_is_a_name_is_refused_by_name():
@@ -1637,16 +1610,6 @@ def test_the_gh_line_names_the_hop_s_words_after_ssh_and_nothing_else(via):
     said = lines.github_login_report(facts)
     said = said if isinstance(said, str) else json.dumps(said)
     assert f"ssh{words} -t dev@192.0.2.10 gh auth refresh -h github.com -s workflow" in said
-
-
-def test_remote_control_s_printed_line_names_the_hop_s_words_after_ssh():
-    text = (REPO / "roles" / "claude_code" / "tasks" / "remote_control.yml").read_text()
-    assert "ssh{{ claude_code_ssh_words }} {{ claude_code_user }}@" in text
-    words = (REPO / "roles" / "claude_code" / "vars" / "main.yml").read_text()
-    assert (
-        "claude_code_ssh_words: \"{{ (' ' ~ claude_code_ssh_via) if claude_code_ssh_via | default('') | length > 0"
-        " else '' }}\"" in words
-    )
 
 
 def test_the_words_of_a_vm_destroy_keeps_and_of_one_it_deletes():
@@ -1895,18 +1858,3 @@ def test_the_new_engine_s_proxycommand_makes_no_master_and_ended_by_its_mark_end
             each.wait()
         for pid in masters:
             os.kill(int(pid), signal.SIGTERM)
-
-
-def test_a_vm_refused_before_it_connects_is_told_the_way_out_that_works_for_it():
-    asked = route.unheld_said(ROUTE, [{"name": "alpha", "why": "ssh would take no proxy for it", "asked": True}])
-    assert asked.endswith(
-        "Set a jump of your own as ansible_ssh_common_args, which ssh, sftp and scp all get, where the VM is given it"
-        " - with an empty value on the Proxmox host's own entry where it is set for every host, or set vm_ssh_route:"
-        " direct."
-    )
-    assert "ansible_ssh_extra_args" not in asked
-    unasked = route.unheld_said(
-        ROUTE, [{"name": "alpha", "why": "its ssh, /opt/wrapper, could not be asked", "asked": False}]
-    )
-    assert "Set ansible_ssh_executable to an OpenSSH ssh, which is asked with -G" in unasked
-    assert "a jump of your own" not in unasked and unasked.endswith(", or set vm_ssh_route: direct.")

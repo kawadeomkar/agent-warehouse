@@ -1,5 +1,5 @@
 """A job: one run's folder, its one record `job.json`, and a kernel lock of its own that says whether the run lives
-(docs/architecture/engine.md §16.8).
+(docs/architecture/engine/8-runs.md §16.8).
 
 Every run is a job, at a terminal or detached. `create` makes `jobs/<id>/` in the state folder, the ID sixteen hex
 digits as today's MCP jobs have, opens its `lock` and takes `flock(LOCK_EX)` on it before anything else is written,
@@ -63,7 +63,7 @@ from claude_vm.schema import patterns
 from claude_vm.secret import Secret, struck_all
 from claude_vm.text import plain_text
 
-# A job's ID, as today's MCP jobs' (lib/claude_vm/mcp/jobs.py): sixteen lowercase hex digits, the pattern `job_id`.
+# A job's ID, as 2.x's MCP jobs' were: sixteen lowercase hex digits, the pattern `job_id`.
 ID_HEX = 16
 # The two files of a job's folder: the record, and the lock that says whether the run lives.
 RECORD = "job.json"

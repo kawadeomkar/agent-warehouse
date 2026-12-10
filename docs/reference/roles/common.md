@@ -1,6 +1,6 @@
 # `common`
 
-The OS baseline every VM gets, first in `just deploy --only configure`: packages, the login user with its sudo rule and SSH keys, sshd hardening, the timezone and the guest agent. `--tags common` runs it alone.
+The OS baseline every VM gets, layer 1's first part in `aw deploy --only configure`: packages, the login user with its sudo rule and SSH keys, sshd hardening, the timezone and the guest agent. The system play runs it whole; `--tags common` runs it alone.
 
 What those defaults mean for the VM: [What the VM trusts](../../guides/what-the-vm-trusts.md). How it works: [§5.3](../../architecture/roles.md#53-common--os-baseline).
 
@@ -13,14 +13,14 @@ What those defaults mean for the VM: [What the VM trusts](../../guides/what-the-
 
 | Variable | Type | Default | Description |
 |---|---|---|---|
-| `common_user` | str | `dev` | Login user, normally created by cloud-init, that the role gives its shell, groups, sudo rule and keys. Set through `vm_user` in local.yml. |
+| `common_user` | str | `dev` | Login user, normally created by cloud-init, that the role gives its shell, groups, sudo rule and keys. Set through the setting `vm_user`. |
 | `common_user_shell` | str | `/bin/bash` | Login shell of common_user. |
 | `common_user_groups` | list of `str` | `[sudo]` | Groups common_user is added to. Groups it already has are kept. |
 | `common_user_passwordless_sudo` | bool | `true` | Let common_user run sudo without a password, through a sudoers drop-in, which the playbooks' become relies on. false makes sudo ask for common_user_password, which the playbooks then become root with, and needs it set. It removes the role's drop-in and cloud-init's own rule for the user (90-cloud-init-users), keeps a new cloud-init instance from writing that rule again (cloud.cfg.d), takes the user out of common_user_groups_revoked, and fails if sudo still lets the user run anything without a password. |
-| `common_user_password` | str | `""` | The password sudo asks common_user for when common_user_passwordless_sudo is false, set by the role. A secret: never logged. Set through `vault_vm_password` in vault.yml. |
+| `common_user_password` | str | `""` | The password sudo asks common_user for when common_user_passwordless_sudo is false, set by the role. A secret: never logged. Set through the vault's `vm_password`. |
 | `common_user_groups_revoked` | list of `str` | `[adm, cdrom, lxd]` | Groups common_user is taken out of when common_user_passwordless_sudo is false, unless common_user_groups lists one. cloud-init gives the user it creates all three. lxd gets LXD from Ubuntu's lxd-installer on first use, root wherever snapd runs; cdrom reads the cloud-init drive, which holds the password's hash; adm reads every system log. |
-| `common_user_ssh_public_keys` | list of `str` | `[]` | Public keys added to common_user's authorized_keys, and to common_automation_user's where it is set. Keys already there are kept. Set through `vm_ssh_public_keys` in local.yml. |
-| `common_automation_user` | str | `""` | An account of the product's own beside common_user, which the playbooks may log in as, or "" (the default) for none. A lower-case name of at most 32 characters, never root, common_user or an account the system has for itself. Made as common_user is (common_manage_user), with the same shell, groups and keys, and given a passwordless sudo rule of its own (common_manage_sudo), so it is root without a password to whoever holds those keys. Refused while common_user_passwordless_sudo is false. |
+| `common_user_ssh_public_keys` | list of `str` | `[]` | Public keys added to common_user's authorized_keys, and to common_automation_user's where it is set. Keys already there are kept. Set through the setting `vm_ssh_public_keys`. |
+| `common_automation_user` | str | `""` | An account of the product's own beside common_user, which the playbooks may log in as, or "" (the default) for none. A lower-case name of at most 32 characters, never root, common_user or an account the system has for itself. Made as common_user is (common_manage_user), with the same shell, groups and keys, and given a passwordless sudo rule of its own (common_manage_sudo), so it is root without a password to whoever holds those keys. Refused while common_user_passwordless_sudo is false. Set through the setting `vm_automation_user`. |
 | `common_timezone` | str | `Etc/UTC` | Timezone name from /usr/share/zoneinfo, such as Europe/Berlin, linked to /etc/localtime. |
 | `common_manage_hostname` | bool | `true` | Set the hostname to common_hostname. Never done in a container (common_container_virt_types). |
 | `common_manage_user` | bool | `true` | Give common_user its shell and groups, making the account where it is missing. Off on a machine of the person's own, whose account is kept as it is. |
@@ -37,7 +37,7 @@ What those defaults mean for the VM: [What the VM trusts](../../guides/what-the-
 | `common_apt_keep_downloads` | bool | `false` | false deletes each package apt downloads once it is installed, empties apt's download cache daily, and empties it once of what was left there. true keeps them, as apt-get does by default. |
 | `common_container_virt_types` | list of `str` | `[docker, container, containerd, podman, lxc]` | Virtualisation types under which the hostname is not set, because the host is a container. |
 | `common_packages` | list of `str` | `[apt-transport-https, bash-completion, build-essential, ca-certificates, curl, fd-find, git, gnupg, htop, jq, less, openssh-server, python3, python3-pip, python3-debian, python3-venv, qemu-guest-agent, ripgrep, rsync, tmux, tree, unzip, vim, wget, zip, zstd]` | Baseline packages every VM gets. Setting it replaces the baseline; add packages with common_extra_packages instead. |
-| `common_extra_packages` | list of `str` | `[]` | More packages to install on top of common_packages. Set through `vm_extra_packages` in local.yml. |
+| `common_extra_packages` | list of `str` | `[]` | More packages to install on top of common_packages. Set through the setting `vm_extra_packages`. |
 | `common_enabled_services` | list of `str` | `[qemu-guest-agent]` | Services enabled at boot and started, where systemd runs. qemu-guest-agent is started only where the VM has its port, /dev/virtio-ports/org.qemu.guest_agent.0, which Proxmox adds while the VM's agent is enabled. |
 | `common_masked_units` | list of `str` | `[fwupd.service, fwupd-refresh.timer, multipathd.service, multipathd.socket, ModemManager.service, udisks2.service, snapd.service, snapd.socket, snapd.seeded.service]` | Units masked and stopped where systemd runs, of those the VM has; snapd's only while no snap is installed. [] masks none, and a unit taken off the list stays masked. |
 
@@ -63,7 +63,7 @@ Also takes, as described under `main`: `common_user`, `common_user_shell`, `comm
 
 ## Internal values
 
-Set in `roles/common/vars/main.yml`. These are not settings: Ansible ranks a role's vars above `local.yml`, so a value set there has no effect. 5 of the 17 are computed during a run, from earlier tasks' results. Each one's purpose is the first sentence of the comment above it, where it has one of its own.
+Set in `roles/common/vars/main.yml`. These are not settings: no setting and no option reaches them. 5 of the 15 are computed during a run, from earlier tasks' results. Each one's purpose is the first sentence of the comment above it, where it has one of its own.
 
 | Name | Purpose | Value |
 |---|---|---|
@@ -82,8 +82,6 @@ Set in `roles/common/vars/main.yml`. These are not settings: Ansible ranks a rol
 | `common_backslash` |  | `\` |
 | `common_sshd_hardening` | The sshd hardening and apt's setting, by path. | `/etc/ssh/sshd_config.d/10-agent-warehouse.conf` |
 | `common_apt_downloads` |  | `/etc/apt/apt.conf.d/90agent-warehouse-downloads` |
-| `common_names_1x` | Each file by its name through 1.x and its name from 2.0, which names.yml moves it to (2.x), and the tmux block's 1.x marker, which tmux.yml takes out. | `[{"old": "/etc/ssh/sshd_config.d/10-claude-on-proxmox.conf", "new": "{{ common_sshd_hardening }}"}, {"old": "/etc/ssh/sshd_config.d/15-claude-on-proxmox-path.conf", "new": "{{ common_ssh_path_dropin }}"}, {"old": "/etc/apt/apt.conf.d/90claude-on-proxmox-downloads", "new": "{{ common_apt_downloads }}"}, {"old": "/etc/cloud/cloud.cfg.d/99-claude-on-proxmox-user.cfg", "new": "{{ common_cloud_init_user_cfg }}"}]` |
-| `common_tmux_marker_1x` |  | `# {mark} claude-on-proxmox: common_tmux_settings` |
 
 ## Tasks
 
@@ -98,7 +96,6 @@ each file. Generated from the task files, so a task added, renamed or removed sh
 | &emsp;Refuse an automation account by its name, or beside sudo that asks a password | `ansible.builtin.assert` |  |
 | &emsp;Read the automation account, where it is there | `ansible.builtin.getent` |  |
 | &emsp;Refuse an automation account the system has for itself | `ansible.builtin.assert` |  |
-| Move this role's files from their 1.x names | `ansible.builtin.include_tasks` |  |
 | Configure apt, and bring the packages up to date | `ansible.builtin.include_tasks` |  |
 | Set the timezone | `ansible.builtin.include_tasks` | <code>common_manage_timezone &#124; bool</code> |
 | Set hostname | `ansible.builtin.hostname` | <code>common_manage_hostname and ansible_facts['virtualization_type'] not in common_container_virt_types</code> |
@@ -131,22 +128,21 @@ classDef rescue stroke:#665352,stroke-width:2px;
   Refuse_an_automation_account_by_its_name__or_beside_sudo_that_asks_a_password0-->|Task| Read_the_automation_account__where_it_is_there1[read the automation account  where it is there]:::task
   Read_the_automation_account__where_it_is_there1-->|Task| Refuse_an_automation_account_the_system_has_for_itself2[refuse an automation account the system has for<br>itself]:::task
   Refuse_an_automation_account_the_system_has_for_itself2-.->|End of Block| Refuse_an_automation_account_the_role_cannot_make0_block_start_0
-  Refuse_an_automation_account_the_system_has_for_itself2-->|Include task| Move_this_role_s_files_from_their_1_x_names_names_yml_1[move this role s files from their 1 x names<br>include_task: names yml]:::includeTasks
-  Move_this_role_s_files_from_their_1_x_names_names_yml_1-->|Include task| Configure_apt__and_bring_the_packages_up_to_date_apt_yml_2[configure apt  and bring the packages up to date<br>include_task: apt yml]:::includeTasks
-  Configure_apt__and_bring_the_packages_up_to_date_apt_yml_2-->|Include task| Set_the_timezone_timezone_yml_3[set the timezone<br>When: **common manage timezone   bool**<br>include_task: timezone yml]:::includeTasks
-  Set_the_timezone_timezone_yml_3-->|Task| Set_hostname4[set hostname<br>When: **common manage hostname and ansible facts <br>virtualization type   not in common container virt<br>types**]:::task
-  Set_hostname4-->|Include task| Create_the_user_user_yml_5[create the user<br>When: **common manage user   bool**<br>include_task: user yml]:::includeTasks
-  Create_the_user_user_yml_5-->|Include task| Create_the_automation_account_user_yml_6[create the automation account<br>When: **common automation user   length   0 and common<br>manage user   bool**<br>include_task: user yml]:::includeTasks
-  Create_the_automation_account_user_yml_6-->|Include task| Grant_or_take_away_passwordless_sudo_sudo_yml_7[grant or take away passwordless sudo<br>When: **common manage sudo   bool**<br>include_task: sudo yml]:::includeTasks
-  Grant_or_take_away_passwordless_sudo_sudo_yml_7-->|Include task| Authorise_SSH_keys_keys_yml_8[authorise ssh keys<br>include_task: keys yml]:::includeTasks
-  Authorise_SSH_keys_keys_yml_8-->|Include task| Authorise_the_same_SSH_keys_for_the_automation_account_keys_yml_9[authorise the same ssh keys for the automation<br>account<br>When: **common automation user   length   0**<br>include_task: keys yml]:::includeTasks
-  Authorise_the_same_SSH_keys_for_the_automation_account_keys_yml_9-->|Include task| Harden_sshd__or_take_the_hardening_away_sshd_yml_10[harden sshd  or take the hardening away<br>include_task: sshd yml]:::includeTasks
-  Harden_sshd__or_take_the_hardening_away_sshd_yml_10-->|Include task| Put____local_bin_on_PATH_for_all_users_profile_yml_11[put    local bin on path for all users<br>include_task: profile yml]:::includeTasks
-  Put____local_bin_on_PATH_for_all_users_profile_yml_11-->|Include task| Put_the_per_user_directories_on_PATH_for_ssh_commands_ssh_path_yml_12[put the per user directories on path for ssh<br>commands<br>include_task: ssh path yml]:::includeTasks
-  Put_the_per_user_directories_on_PATH_for_ssh_commands_ssh_path_yml_12-->|Include task| Write_the_tmux_settings_tmux_yml_13[write the tmux settings<br>include_task: tmux yml]:::includeTasks
-  Write_the_tmux_settings_tmux_yml_13-->|Include task| Enable_and_start_services_services_yml_14[enable and start services<br>When: **ansible facts  service mgr       systemd**<br>include_task: services yml]:::includeTasks
-  Enable_and_start_services_services_yml_14-->|Include task| Mask_the_services_a_headless_VM_has_no_use_for_masked_units_yml_15[mask the services a headless vm has no use for<br>When: **ansible facts  service mgr       systemd  and<br>common masked units   length   0**<br>include_task: masked units yml]:::includeTasks
-  Mask_the_services_a_headless_VM_has_no_use_for_masked_units_yml_15-->End
+  Refuse_an_automation_account_the_system_has_for_itself2-->|Include task| Configure_apt__and_bring_the_packages_up_to_date_apt_yml_1[configure apt  and bring the packages up to date<br>include_task: apt yml]:::includeTasks
+  Configure_apt__and_bring_the_packages_up_to_date_apt_yml_1-->|Include task| Set_the_timezone_timezone_yml_2[set the timezone<br>When: **common manage timezone   bool**<br>include_task: timezone yml]:::includeTasks
+  Set_the_timezone_timezone_yml_2-->|Task| Set_hostname3[set hostname<br>When: **common manage hostname and ansible facts <br>virtualization type   not in common container virt<br>types**]:::task
+  Set_hostname3-->|Include task| Create_the_user_user_yml_4[create the user<br>When: **common manage user   bool**<br>include_task: user yml]:::includeTasks
+  Create_the_user_user_yml_4-->|Include task| Create_the_automation_account_user_yml_5[create the automation account<br>When: **common automation user   length   0 and common<br>manage user   bool**<br>include_task: user yml]:::includeTasks
+  Create_the_automation_account_user_yml_5-->|Include task| Grant_or_take_away_passwordless_sudo_sudo_yml_6[grant or take away passwordless sudo<br>When: **common manage sudo   bool**<br>include_task: sudo yml]:::includeTasks
+  Grant_or_take_away_passwordless_sudo_sudo_yml_6-->|Include task| Authorise_SSH_keys_keys_yml_7[authorise ssh keys<br>include_task: keys yml]:::includeTasks
+  Authorise_SSH_keys_keys_yml_7-->|Include task| Authorise_the_same_SSH_keys_for_the_automation_account_keys_yml_8[authorise the same ssh keys for the automation<br>account<br>When: **common automation user   length   0**<br>include_task: keys yml]:::includeTasks
+  Authorise_the_same_SSH_keys_for_the_automation_account_keys_yml_8-->|Include task| Harden_sshd__or_take_the_hardening_away_sshd_yml_9[harden sshd  or take the hardening away<br>include_task: sshd yml]:::includeTasks
+  Harden_sshd__or_take_the_hardening_away_sshd_yml_9-->|Include task| Put____local_bin_on_PATH_for_all_users_profile_yml_10[put    local bin on path for all users<br>include_task: profile yml]:::includeTasks
+  Put____local_bin_on_PATH_for_all_users_profile_yml_10-->|Include task| Put_the_per_user_directories_on_PATH_for_ssh_commands_ssh_path_yml_11[put the per user directories on path for ssh<br>commands<br>include_task: ssh path yml]:::includeTasks
+  Put_the_per_user_directories_on_PATH_for_ssh_commands_ssh_path_yml_11-->|Include task| Write_the_tmux_settings_tmux_yml_12[write the tmux settings<br>include_task: tmux yml]:::includeTasks
+  Write_the_tmux_settings_tmux_yml_12-->|Include task| Enable_and_start_services_services_yml_13[enable and start services<br>When: **ansible facts  service mgr       systemd**<br>include_task: services yml]:::includeTasks
+  Enable_and_start_services_services_yml_13-->|Include task| Mask_the_services_a_headless_VM_has_no_use_for_masked_units_yml_14[mask the services a headless vm has no use for<br>When: **ansible facts  service mgr       systemd  and<br>common masked units   length   0**<br>include_task: masked units yml]:::includeTasks
+  Mask_the_services_a_headless_VM_has_no_use_for_masked_units_yml_14-->End
 ```
 
 ### `apt.yml`
@@ -187,7 +183,6 @@ classDef rescue stroke:#665352,stroke-width:2px;
 
 | Task | Module | When |
 |---|---|---|
-| Move this role's files from their 1.x names | `ansible.builtin.include_tasks` |  |
 | Configure apt, and bring the packages up to date | `ansible.builtin.include_tasks` |  |
 | Set the timezone | `ansible.builtin.include_tasks` |  |
 | Create the user | `ansible.builtin.include_tasks` |  |
@@ -208,15 +203,14 @@ classDef importRole stroke:#699ba7,stroke-width:2px;
 classDef includeVars stroke:#8e44ad,stroke-width:2px;
 classDef rescue stroke:#665352,stroke-width:2px;
 
-  Start-->|Include task| image___Move_this_role_s_files_from_their_1_x_names_names_yml_0[image   move this role s files from their 1 x<br>names<br>include_task: names yml]:::includeTasks
-  image___Move_this_role_s_files_from_their_1_x_names_names_yml_0-->|Include task| image___Configure_apt__and_bring_the_packages_up_to_date_apt_yml_1[image   configure apt  and bring the packages up<br>to date<br>include_task: apt yml]:::includeTasks
-  image___Configure_apt__and_bring_the_packages_up_to_date_apt_yml_1-->|Include task| image___Set_the_timezone_timezone_yml_2[image   set the timezone<br>include_task: timezone yml]:::includeTasks
-  image___Set_the_timezone_timezone_yml_2-->|Include task| image___Create_the_user_user_yml_3[image   create the user<br>include_task: user yml]:::includeTasks
-  image___Create_the_user_user_yml_3-->|Include task| image___Harden_sshd__or_take_the_hardening_away_sshd_yml_4[image   harden sshd  or take the hardening away<br>include_task: sshd yml]:::includeTasks
-  image___Harden_sshd__or_take_the_hardening_away_sshd_yml_4-->|Include task| image___Put____local_bin_on_PATH_for_all_users_profile_yml_5[image   put    local bin on path for all users<br>include_task: profile yml]:::includeTasks
-  image___Put____local_bin_on_PATH_for_all_users_profile_yml_5-->|Include task| image___Write_the_tmux_settings_tmux_yml_6[image   write the tmux settings<br>include_task: tmux yml]:::includeTasks
-  image___Write_the_tmux_settings_tmux_yml_6-->|Include task| image___Enable_and_start_services_services_yml_7[image   enable and start services<br>When: **ansible facts  service mgr       systemd**<br>include_task: services yml]:::includeTasks
-  image___Enable_and_start_services_services_yml_7-->End
+  Start-->|Include task| image___Configure_apt__and_bring_the_packages_up_to_date_apt_yml_0[image   configure apt  and bring the packages up<br>to date<br>include_task: apt yml]:::includeTasks
+  image___Configure_apt__and_bring_the_packages_up_to_date_apt_yml_0-->|Include task| image___Set_the_timezone_timezone_yml_1[image   set the timezone<br>include_task: timezone yml]:::includeTasks
+  image___Set_the_timezone_timezone_yml_1-->|Include task| image___Create_the_user_user_yml_2[image   create the user<br>include_task: user yml]:::includeTasks
+  image___Create_the_user_user_yml_2-->|Include task| image___Harden_sshd__or_take_the_hardening_away_sshd_yml_3[image   harden sshd  or take the hardening away<br>include_task: sshd yml]:::includeTasks
+  image___Harden_sshd__or_take_the_hardening_away_sshd_yml_3-->|Include task| image___Put____local_bin_on_PATH_for_all_users_profile_yml_4[image   put    local bin on path for all users<br>include_task: profile yml]:::includeTasks
+  image___Put____local_bin_on_PATH_for_all_users_profile_yml_4-->|Include task| image___Write_the_tmux_settings_tmux_yml_5[image   write the tmux settings<br>include_task: tmux yml]:::includeTasks
+  image___Write_the_tmux_settings_tmux_yml_5-->|Include task| image___Enable_and_start_services_services_yml_6[image   enable and start services<br>When: **ansible facts  service mgr       systemd**<br>include_task: services yml]:::includeTasks
+  image___Enable_and_start_services_services_yml_6-->End
 ```
 
 ### `image_options.yml` - entry point `image_options`
@@ -304,28 +298,6 @@ classDef rescue stroke:#665352,stroke-width:2px;
   masked_units___Read_which_of_the_units_failed2-->|Task| masked_units___Clear_the_failed_state_a_unit_was_left_in3[masked units   clear the failed state a unit was<br>left in<br>When: **common masked units failed   length   0**]:::task
   masked_units___Clear_the_failed_state_a_unit_was_left_in3-.->|End of Block| masked_units___Stop_and_mask_the_units2_block_start_0
   masked_units___Clear_the_failed_state_a_unit_was_left_in3-->End
-```
-
-### `names.yml`
-
-| Task | Module | When |
-|---|---|---|
-| Move each file to its name from 2.0 | `ansible.builtin.command` |  |
-
-```mermaid
-flowchart TD
-Start
-classDef block stroke:#3498db,stroke-width:2px;
-classDef task stroke:#4b76bb,stroke-width:2px;
-classDef includeTasks stroke:#16a085,stroke-width:2px;
-classDef importTasks stroke:#34495e,stroke-width:2px;
-classDef includeRole stroke:#2980b9,stroke-width:2px;
-classDef importRole stroke:#699ba7,stroke-width:2px;
-classDef includeVars stroke:#8e44ad,stroke-width:2px;
-classDef rescue stroke:#665352,stroke-width:2px;
-
-  Start-->|Task| names___Move_each_file_to_its_name_from_2_00[names   move each file to its name from 2 0]:::task
-  names___Move_each_file_to_its_name_from_2_00-->End
 ```
 
 ### `profile.yml`
@@ -525,7 +497,6 @@ classDef rescue stroke:#665352,stroke-width:2px;
 | Task | Module | When |
 |---|---|---|
 | Look for /etc/tmux.conf | `ansible.builtin.stat` |  |
-| Take the settings' block by its 1.x marker out of /etc/tmux.conf | `ansible.builtin.blockinfile` | <code>common_tmux_conf.stat.exists</code> |
 | Write the settings into /etc/tmux.conf | `ansible.builtin.blockinfile` | <code>common_tmux_settings &#124; length > 0</code> |
 | Take the settings out of /etc/tmux.conf | `ansible.builtin.blockinfile` | <code>common_tmux_settings &#124; length == 0 and common_tmux_conf.stat.exists</code> |
 
@@ -542,10 +513,9 @@ classDef includeVars stroke:#8e44ad,stroke-width:2px;
 classDef rescue stroke:#665352,stroke-width:2px;
 
   Start-->|Task| tmux___Look_for__etc_tmux_conf0[tmux   look for  etc tmux conf]:::task
-  tmux___Look_for__etc_tmux_conf0-->|Task| tmux___Take_the_settings__block_by_its_1_x_marker_out_of__etc_tmux_conf1[tmux   take the settings  block by its 1 x marker<br>out of  etc tmux conf<br>When: **common tmux conf stat exists**]:::task
-  tmux___Take_the_settings__block_by_its_1_x_marker_out_of__etc_tmux_conf1-->|Task| tmux___Write_the_settings_into__etc_tmux_conf2[tmux   write the settings into  etc tmux conf<br>When: **common tmux settings   length   0**]:::task
-  tmux___Write_the_settings_into__etc_tmux_conf2-->|Task| tmux___Take_the_settings_out_of__etc_tmux_conf3[tmux   take the settings out of  etc tmux conf<br>When: **common tmux settings   length    0 and common tmux<br>conf stat exists**]:::task
-  tmux___Take_the_settings_out_of__etc_tmux_conf3-->End
+  tmux___Look_for__etc_tmux_conf0-->|Task| tmux___Write_the_settings_into__etc_tmux_conf1[tmux   write the settings into  etc tmux conf<br>When: **common tmux settings   length   0**]:::task
+  tmux___Write_the_settings_into__etc_tmux_conf1-->|Task| tmux___Take_the_settings_out_of__etc_tmux_conf2[tmux   take the settings out of  etc tmux conf<br>When: **common tmux settings   length    0 and common tmux<br>conf stat exists**]:::task
+  tmux___Take_the_settings_out_of__etc_tmux_conf2-->End
 ```
 
 ### `user.yml`

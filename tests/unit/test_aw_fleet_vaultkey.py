@@ -1,5 +1,5 @@
 """The vault's key: a file of this computer's own, found in one order (lib/claude_vm/fleet/vaultkey.py;
-docs/architecture/engine.md §16.9).
+docs/architecture/engine/9-fleet.md §16.9).
 
 The key is made once, `O_EXCL` at 0600, at paths.key_file by default, and never written over. A run finds it in one
 order: AGENT_WAREHOUSE_VAULT_KEY_FILE, the one override, which names a file read and never run, even where it may be
@@ -68,7 +68,7 @@ WORD = "made-up-token-0000"
 NOT_A_KEY = "made-up-not-a-key-0000"
 COMMAND_WORD = "made-up-command-word-0000"
 FAKES = (WORD, NOT_A_KEY, COMMAND_WORD)
-# The new engine's subpackages, where ANSIBLE_VAULT_PASSWORD_FILE is never named (tests/unit/test_aw_layout.py's NEW).
+# The new engine's subpackages, where ANSIBLE_VAULT_PASSWORD_FILE is never named (tests/unit/test_aw_packages.py's NEW).
 NEW = ("schema", "cli", "engine", "pve", "ssh", "vendors", "runs", "fleet", "guest", "control")
 
 
@@ -2145,7 +2145,9 @@ def test_a_run_reads_the_key_only_through_vaultkey() -> None:
     assert all(VARIABLE in texts[rel] for rel in GIVE_THE_VARIABLE), "an exception that names nothing any more"
     named = {rel for rel, text in texts.items() if re.search(r"\bvault-key\b(?!-)", text)}
     assert "lib/claude_vm/fleet/paths.py" in named
-    assert named <= {"lib/claude_vm/fleet/paths.py", "lib/claude_vm/fleet/vaultkey.py"}, sorted(named)
+    # And the repository sync's patterns of what it never carries to a VM, which keep the key file here.
+    never_carried = "lib/claude_vm/guest/helper/git_sync.py"
+    assert named <= {"lib/claude_vm/fleet/paths.py", "lib/claude_vm/fleet/vaultkey.py", never_carried}, sorted(named)
     engine = [rel for rel in texts if rel.startswith(tuple(f"lib/claude_vm/{package}/" for package in NEW))]
     assert len(engine) > 40, len(engine)
     ansible = "ANSIBLE_VAULT_PASSWORD_FILE"

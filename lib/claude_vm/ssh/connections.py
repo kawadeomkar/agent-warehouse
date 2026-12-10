@@ -1,5 +1,5 @@
 """The one shared control directory, and the route to a host's machines: through the Proxmox host's sshd, or straight
-to each machine's address (docs/architecture/engine.md §16.6).
+to each machine's address (docs/architecture/engine/6-ssh.md §16.6).
 
 Every shared connection - a machine's master and the hop's - lives in one control directory that every run on the
 computer shares (`fleet/paths.py`'s `control_dir()`, `~/.ansible/cp`): short, as a socket's path must be, the account's

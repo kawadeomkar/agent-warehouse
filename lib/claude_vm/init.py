@@ -1,7 +1,6 @@
-"""just init's answers: what an answer must look like, and writing one into a settings file's text; the filters
-of filter_plugins/settings.py.
+"""just init's answers: what an answer must look like, and writing one into a settings file's text.
 
-Each question of playbooks/init_settings.yml has a kind, and an answer of that
+Each question 2.x's just init asked has a kind, and an answer of that
 kind is accepted in one normal form or refused. A value typed at a prompt and
 one given on just init's command line go through the same filter, so both are held
 to the same rule before they reach a file. A refusal is a ValueError.

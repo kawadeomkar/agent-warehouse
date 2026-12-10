@@ -28,6 +28,8 @@ import yaml
 from harness import GIT_ENV
 from molecule.constants import DEFAULT_CONFIG
 
+from claude_vm.fleet import registry
+
 REPO = Path(__file__).resolve().parents[2]
 WORKFLOW = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text())
 JOBS = WORKFLOW["jobs"]
@@ -66,7 +68,7 @@ def test_no_job_of_the_gate_can_fail_and_still_succeed():
         ({}, True),
         ({"dependency-review": "skipped"}, True),
         ({"molecule": "failure"}, False),
-        ({"playbooks": "cancelled"}, False),
+        ({"system": "cancelled"}, False),
         ({"lint": "skipped", "molecule": "failure"}, False),
     ],
 )
@@ -348,25 +350,25 @@ def test_every_scenario_runs_the_one_image_pinned_by_digest():
     assert IMAGE.fullmatch(image), image
 
 
-def test_every_molecule_scenario_the_justfile_orders_is_a_job_of_ci_s():
+def test_every_molecule_scenario_the_justfile_orders_is_a_job_of_ci_s_and_none_that_is_gone():
     # The justfile's molecule_order names every scenario (test_justfile.py holds that), and CI runs each: a role's in
-    # the molecule job's matrix, by --role, and the playbook scenarios in the playbooks job's, by the part of just test
-    # that runs each - the configure and image scenarios integration's, the new engine's system play its own.
+    # the molecule job's matrix, by --role, and the new engine's two scenarios of molecule/, its system play and its
+    # adoption marker, in the system job's matrix, by the part of just test that runs each. No job runs a scenario
+    # that is gone.
     order = re.search(r"^molecule_order := '([^']*)'$", (REPO / "justfile").read_text(), re.M)[1].split()
     roles = JOBS["molecule"]["strategy"]["matrix"]["role"]
     runs = [step["run"] for step in JOBS["molecule"]["steps"] if "run" in step]
     assert runs == ["just test --role ${{ matrix.role }}"]
-    parts = {
-        "configure": "integration",
-        "image": "integration",
-        "provision": "provision",
-        "system": "system",
-        "marker": "marker",
-    }
+    parts = {"system": "system", "marker": "marker"}
     assert sorted(order) == sorted([*roles, *parts])
-    assert {entry["type"] for entry in JOBS["playbooks"]["strategy"]["matrix"]["include"]} == set(parts.values())
-    runs = [step["run"] for step in JOBS["playbooks"]["steps"] if "run" in step]
+    assert sorted(path.parent.name for path in REPO.glob("molecule/*/molecule.yml")) == sorted(parts)
+    assert {entry["type"] for entry in JOBS["system"]["strategy"]["matrix"]["include"]} == set(parts.values())
+    runs = [step["run"] for step in JOBS["system"]["steps"] if "run" in step]
     assert runs == ["just test ${{ matrix.type }}"]
+    canary = [step["run"] for step in JOBS["canary"]["steps"] if "run" in step and "just test" in step["run"]]
+    assert canary == ["just test system"]
+    every = "\n".join(step.get("run", "") for job in JOBS.values() for step in job.get("steps", []))
+    assert not re.search(r"just test (integration|provision)\b|molecule/(configure|image|provision)\b", every)
 
 
 def test_the_debian_job_runs_the_vpn_and_editor_roles_on_debian_pinned_by_digest():
@@ -378,7 +380,7 @@ def test_the_debian_job_runs_the_vpn_and_editor_roles_on_debian_pinned_by_digest
 
 def test_one_unit_shard_runs_on_the_oldest_python_the_project_takes_and_every_other_job_on_the_actions():
     # The setup action's default is the checkout's own environment's Python, the newest (test_justfile.py holds it
-    # to the justfile's managed_python); one shard of the unit suite runs again on requires-python's floor, so that
+    # to the launcher's managed_python); one shard of the unit suite runs again on requires-python's floor, so that
     # what only a newer Python has fails there.
     requires = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]["requires-python"]
     floor = re.fullmatch(r">=([0-9]+\.[0-9]+)", requires)
@@ -408,7 +410,7 @@ LIMIT_BY_SYSTEM = re.compile(r"\$\{\{ startsWith\(matrix\.os, 'macos-'\) && ([0-
 
 def test_the_engine_job_runs_on_linux_and_on_macos_pinned_by_its_version_on_the_oldest_python_and_the_actions():
     # The new engine's suite on both systems it runs on and both ends of the Pythons it takes: requires-python's floor
-    # and the setup action's default (test_justfile.py holds that to the justfile's managed_python). Its macOS is
+    # and the setup action's default (test_justfile.py holds that to the launcher's managed_python). Its macOS is
     # named by its version, never macos-latest, which GitHub moves under a workflow; its Linux is the one every other
     # job runs on.
     requires = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]["requires-python"]
@@ -453,7 +455,7 @@ def test_the_engine_job_runs_on_linux_and_on_macos_pinned_by_its_version_on_the_
     # Each step as the unit job's: its checkout, the setup action given the matrix's Python, then its half; before
     # it, on Linux, the image of the guest helper's floor pulled, so that its test runs there and is not skipped (the
     # test never pulls; macOS's runner has no docker).
-    checkout, setup, pull, run = engine["steps"]
+    checkout, setup, pull, run, processes = engine["steps"]
     assert checkout == JOBS["unit"]["steps"][0]
     assert setup == {"uses": "./.github/actions/setup", "with": {"python-version": "${{ matrix.python }}"}}
     assert pull == {
@@ -462,6 +464,15 @@ def test_the_engine_job_runs_on_linux_and_on_macos_pinned_by_its_version_on_the_
         "run": f"docker pull {_helper_floor_image()}",
     }
     assert run == {"name": "Engine tests", "run": "just test engine --shard ${{ matrix.half }}/2"}
+    # proc.py ends every run of aw's on a Mac too, and its tests are no engine file's: the first half of each macOS row
+    # runs them after its own, and Ubuntu's unit shards run them there.
+    # Read word by word: a test that names a run of pytest whole is one test_aw_guards.py takes for starting it.
+    assert {**processes, "run": processes["run"].split()} == {
+        "name": "The processes' tests on macOS",
+        "if": "runner.os == 'macOS' && matrix.half == 1",
+        "run": ["tools/env-run", "pytest", "tests/unit/test_processes.py", "-n", "auto", "--dist", "loadgroup"],
+    }
+    assert (REPO / "tests" / "unit" / "test_processes.py").is_file()
 
 
 def _helper_floor_image() -> str:
@@ -616,7 +627,7 @@ def test_every_scenario_waits_for_its_containers_to_boot_before_a_module_runs_th
     # boot is over: five scenarios lost their first module's payload on a busy CI round. So prepare comes straight
     # after create in every sequence the scenario has - Molecule's own, the converge and create ones too, and any it
     # sets - its own prepare.yml is the playbook prepare runs, and the first play of that, an import followed, is the
-    # wait. The image scenario's prepare.yml imports the configure scenario's, and so waits through it.
+    # wait.
     config = yaml.safe_load((scenario / "molecule.yml").read_text())
     sequences = {**DEFAULT_CONFIG["scenario"], **SHARED_MOLECULE.get("scenario", {}), **config.get("scenario", {})}
     for name, sequence in sequences.items():
@@ -896,9 +907,6 @@ def test_a_tag_that_is_no_release_is_refused_before_anything_is_published(tmp_pa
 
 # ----------------------------------------------------------------------------- what a version promises about ---
 
-# The justfile's settings that are no part of the interface: where a run keeps its working files.
-UNPROMISED_SETTINGS = {"STATUS_DIR", "LIVE_DIR"}
-
 
 def _promised(pattern: str) -> set[str]:
     """The names in backticks of the part of CONTRIBUTING.md's Releasing section that pattern's group holds."""
@@ -920,18 +928,28 @@ def _recipes(group: str) -> set[str]:
     return found
 
 
-def test_the_interface_a_version_promises_is_the_justfiles():
-    """CONTRIBUTING.md names what a version number promises about - the recipes people use, the roles --tags takes,
-    the settings every recipe reads - and what it does not, the contributor recipes. A recipe added to the justfile's
-    use group, a role to configure_roles or a setting read from the environment would otherwise fall outside the
-    promise without a word."""
-    justfile = (REPO / "justfile").read_text()
-    assert _promised(r"the `just` commands people use - (.*?) - and their options") == _recipes("use") | {"help"}
-    assert _promised(r"The contributor commands - (.*?) - the justfile's other settings") == _recipes("develop")
-    roles = re.search(r"^configure_roles := '([^']*)'$", justfile, re.M).group(1).split()
-    assert _promised(r"the role names `just deploy --tags` takes: (.*?);") == set(roles)
-    settings = set(re.findall(r"^([A-Z_]+) := env\('\1'", justfile, re.M))
-    assert _promised(r"from the environment or before its name: (.*?);") == settings - UNPROMISED_SETTINGS
+def test_the_interface_a_version_promises_is_aw_s():
+    """CONTRIBUTING.md names what a version number promises about - aw's verbs, the roles --tags takes, what aw reads
+    from the environment, the verbs that print JSON - and what it does not, the justfile's tasks. A verb, a role, a
+    variable or a --json added to aw, or a recipe to the justfile, would otherwise fall outside the promise, or inside
+    it, without a word; the launcher reads PYTHON and UV."""
+    from claude_vm.cli import before
+    from claude_vm.engine import init
+    from claude_vm.fleet import paths, vaultkey
+    from claude_vm.schema.rules import CONFIGURE_ROLES
+    from claude_vm.schema.words import VERBS
+
+    assert _promised(r"the verbs of `aw` - (.*?) - with their words") == set(VERBS)
+    assert _promised(r"The repository's own tasks, the recipes of `just` - (.*?) - the\s+role variables") == _recipes(
+        "develop"
+    )
+    assert _promised(r"the role names `aw deploy --tags` takes: (.*?);") == set(CONFIGURE_ROLES)
+    own = {paths.VARIABLE, vaultkey.VARIABLE, init.SECRET_VARIABLE, *before.ENVIRONMENT, "PYTHON", "UV"}
+    assert _promised(r"what is read from the environment: (.*?);") == own
+    text = (REPO / "CONTRIBUTING.md").read_text()
+    printed = re.search(r"^- the JSON (.*?) print,", text[text.index("## Releasing") :], re.M | re.S).group(1)
+    json = {verb.name for verb in VERBS.values() if any(each.long == "json" for each in verb.options)}
+    assert set(re.findall(r"`aw (\w+) --json`", printed)) == json
 
 
 def test_no_checkout_leaves_the_workflow_s_token_in_git_s_config():
@@ -944,3 +962,47 @@ def test_no_checkout_leaves_the_workflow_s_token_in_git_s_config():
                 if str(step.get("uses", "")).startswith("actions/checkout@"):
                     checkouts.append((workflow.name, name, (step.get("with") or {}).get("persist-credentials")))
     assert checkouts and all(kept is False for _, _, kept in checkouts), checkouts
+
+
+# A module of the Proxmox collection, or its group, as a task, a module_defaults or an action names it.
+PROXMOX_MODULE = re.compile(r"(?:group/)?community\.proxmox\.\w+")
+
+
+def _named(node: object) -> list[str]:
+    """Every mapping key and string of a YAML document that is a module of the Proxmox collection, or its group."""
+    if isinstance(node, dict):
+        return [found for key, value in node.items() for found in (*_named(key), *_named(value))]
+    if isinstance(node, list):
+        return [found for item in node for found in _named(item)]
+    return [node] if isinstance(node, str) and PROXMOX_MODULE.fullmatch(node.strip()) else []
+
+
+def test_no_tracked_yaml_names_a_module_of_the_proxmox_collection():
+    """Card K25: the collection left requirements.yml, so a task or a module_defaults that names one of its modules
+    would fail where it runs."""
+    listed = subprocess.run(["git", "ls-files", "-z", "*.yml", "*.yaml"], cwd=REPO, capture_output=True, text=True)
+    named = {}
+    for path in filter(None, listed.stdout.split("\0")):
+        try:
+            documents = list(yaml.safe_load_all((REPO / path).read_text(encoding="utf-8")))
+        except (yaml.YAMLError, UnicodeDecodeError, FileNotFoundError):
+            continue
+        if found := [each for document in documents for each in _named(document)]:
+            named[path] = found
+    assert named == {}
+    tasks = [{"community.proxmox.proxmox_kvm": {}, "vars": {"said": "community.proxmox is gone"}}]
+    assert _named({"tasks": tasks, "module_defaults": {"group/community.proxmox.proxmox": {}}}) == [
+        "community.proxmox.proxmox_kvm",
+        "group/community.proxmox.proxmox",
+    ]
+
+
+def test_the_canary_reads_the_image_and_its_list_from_the_rows_defaults():
+    # The two patterns of its step each find one literal of the settings table, the rows' defaults.
+    (step,) = [step["run"] for step in JOBS["canary"]["steps"] if "cloud-images" in step.get("run", "")]
+    assert "source=lib/claude_vm/fleet/registry.py" in step
+    source = (REPO / "lib" / "claude_vm" / "fleet" / "registry.py").read_text()
+    image = re.findall(r'"https://cloud-images\.ubuntu\.com/[^"]+\.img"', source)
+    sums = re.findall(r'"sha256:https://cloud-images\.ubuntu\.com/[^"]+/SHA256SUMS"', source)
+    assert [each.strip('"') for each in image] == [registry.row("proxmox_template_image_url").default]
+    assert [each.strip('"') for each in sums] == [registry.row("proxmox_template_image_checksum").default]

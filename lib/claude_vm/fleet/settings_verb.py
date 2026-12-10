@@ -1,6 +1,6 @@
 """aw settings: each setting's value and the layer that set it, for one group, one name, every setting or what the
 files change, from the settings table (fleet/registry.py) under the overrides (fleet/overrides.py), with no Ansible;
-and the writes of one typed value, --value, --reset and edit (docs/architecture/engine.md §16.9).
+and the writes of one typed value, --value, --reset and edit (docs/architecture/engine/9-fleet.md §16.9).
 
 `settings` is the handler words.py's row of settings names: --value is `write`'s, --reset `reset`'s, the word edit
 `edit`'s, and anything else a read, `show`'s. The reads' forms, each on screen or, with --json, as one document alone
@@ -37,9 +37,9 @@ says what applies it, as today. `edit` writes every setting it can write, each u
 editor's own, and on return applies each changed line as the same typed write, all or
 none: a line refused is said by its number and the file is offered again. It refuses with no terminal.
 
-The line builders are today's tools/settings' (`shown`, `source`, `table`, `tail`, `one`), less everything that asked
-Ansible. Standard library, the table, the overrides and today's wiring at import; the YAML reader through the
-overrides, and pyrage through the vault's key, for --all and the writes alone.
+The line builders are 2.x's settings tool' (`shown`, `source`, `table`, `tail`, `one`), less everything that asked
+Ansible. Standard library, the table, the overrides and the options passed through at import; the YAML reader through
+the overrides and the roles' files, and pyrage through the vault's key, for --all and the writes alone.
 """
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from claude_vm import text, wiring
+from claude_vm import text
 from claude_vm.fleet import editor, hosts, overrides, passthrough, paths, registry, secrets
 from claude_vm.hosts import model
 from claude_vm.schema import patterns, printer
@@ -76,8 +76,8 @@ VAULT_FILE = "fleet/vault.age"
 OPTIONS = ("NAME", "--all", "--changed", "--json", "--host", "--value", "--reset")
 # The word that opens the settings in an editor, in place of a setting's name: no setting is named so.
 EDIT = "edit"
-# The roles configure.yml runs, which deploy --only configure --tags <role> applies (today's configured_roles; held
-# to playbooks/configure.yml by tests/unit/test_aw_settings_verb.py).
+# The parts of a configure, which deploy --only configure --tags <part> applies (schema/rules.py's CONFIGURE_ROLES,
+# held equal by tests/unit/test_aw_settings_verb.py).
 CONFIGURED = ("common", "vscode_server", "dev_tools", "claude_code", "github_projects", "tailscale")
 # Today's names of the host's address and its hop's account, each a field of the host's own host.yml now.
 HOST_NAMES = {"ansible_host": "address", "vm_ssh_jump": "jump"}
@@ -117,7 +117,6 @@ SECRET_ROW = "may hold a secret, so it is never typed or said back"
 ADDRESS = "the Proxmox host's address is a field of the host's own host.yml"
 JUMP = "the hop's account is set on the Proxmox host's own entry in its host.yml, as jump"
 HOST_FIELD = "is a field of the host's own host.yml"
-INTERNAL = "is no setting: it is internal to the project"
 FOR_ONE_RUN = "is given for one run alone, with --set: no file keeps it"
 # §16.3
 AGENT_REFUSED = (
@@ -659,10 +658,10 @@ KEY_ROWS = ("vault_key_file", "vault_key_command")
 
 def settable(name: str) -> tuple[registry.Row | None, str, str]:
     """What --value, --reset and edit write for a name, or why not: (its row, "", ""), or (None, why, where it changes
-    instead: VAULT, HOST_YML, FILE or ""). The one function that decides it, as today's tools/settings' settable: a
+    instead: VAULT, HOST_YML, FILE or ""). The one function that decides it, as 2.x's settings tool' settable: a
     name the vault holds, the host's address and its other fields, an option that is no setting (passthrough's why: a
-    secret, set through a row, made from each machine's name, set by a run), an internal value, a row that may hold a
-    secret, one given for one run alone and one that is each machine's own are refused. Why says a name back only where
+    secret, set through a row, made from each machine's name), a row that may hold a secret, one given for
+    one run alone and one that is each machine's own are refused. Why says a name back only where
     it is a name this program knows, never one the person alone typed."""
     if name in HOST_NAMES:
         return None, ADDRESS if HOST_NAMES[name] == "address" else JUMP, HOST_YML
@@ -681,8 +680,6 @@ def settable(name: str) -> tuple[registry.Row | None, str, str]:
                 return None, f"{name} {why}", VAULT if why == passthrough.SECRET else ""
             if name in hosts.FIELDS:
                 return None, f"{name} {HOST_FIELD}", HOST_YML
-            if name in wiring.wiring()[0]:
-                return None, f"{name} {INTERNAL}", ""
             return None, _unknown(name), ""
     if row.secret:
         return None, f"{name} {SECRET_ROW}", FILE
@@ -798,8 +795,8 @@ def _in_the_clear(row: registry.Row, texts: Sequence[str], whole: Sequence[str],
 
 def _typed(read: Read, row: registry.Row, given: str, held: _Hunted) -> object:
     """given as row's value (overrides.typed), refused where it holds a secret the vault holds: looked for in the text
-    first and again in the value it parses to, which YAML's escapes could spell another way; and vault_key_file's where
-    vaultkey.place refuses it. Never says it back."""
+    first and again in the value it parses to, which YAML's escapes could spell another way; vault_key_file's where
+    vaultkey.place refuses it; and vm_ssh_options' where a run would, by the runner's own check. Never says it back."""
     from claude_vm.fleet import vaultkey
 
     _in_the_clear(row, [given], [given], held)
@@ -810,6 +807,13 @@ def _typed(read: Read, row: registry.Row, given: str, held: _Hunted) -> object:
             vaultkey.place(read.home, value, environ=read.environ)
         except vaultkey.Refused:
             raise _Refused(KEY_PLACE.format(name=row.name)) from None
+    if row.name == "vm_ssh_options":
+        from claude_vm.ssh import runner
+
+        try:
+            runner._given(value)
+        except runner.Refused as refused:
+            raise _Refused(str(refused)) from None
     return value
 
 
@@ -830,11 +834,45 @@ def _start(host: str | None) -> tuple[Read, overrides.Layers]:
     return Read(home, where, many, environ), overrides.read(home, where, environ=environ)
 
 
+READ_BY = {
+    "proxmox_vm": frozenset(
+        {
+            *("proxmox_nic", "proxmox_node", "proxmox_pool", "proxmox_storage", "vm_cores", "vm_disk_size"),
+            *("vm_ipconfig", "vm_memory_mb", "vm_memory_min_mb", "vm_nameservers", "vm_searchdomain"),
+            *("vm_ssh_public_keys", "vm_user"),
+        }
+    ),
+    "proxmox_template": frozenset(
+        {"proxmox_bridge", "proxmox_pool", "proxmox_storage", "proxmox_template_custom", "proxmox_template_name"}
+    ),
+}
+
+
+def _proxmox_role(variable: str) -> str | None:
+    """The 2.x Proxmox role a variable was an option of, by its name; READ_BY holds the rows their defaults fed. The
+    roles went with K25, the notes of what applies a value did not."""
+    return next((role for role in ("proxmox_vm", "proxmox_template") if variable.startswith(f"{role}_")), None)
+
+
+def _parts_reading(names: set[str]) -> set[str]:
+    """The configure parts whose layer-2 step reads one of names: its ROWS, OPTIONS or RUN_SET."""
+    from claude_vm.guest.layer2 import claude_install, claude_settings, clones, github, remote_control, tailscale
+
+    found: set[str] = set()
+    for module in (claude_install, claude_settings, clones, github, remote_control, tailscale):
+        read = {*getattr(module, "ROWS", ()), *getattr(module, "OPTIONS", {}), *getattr(module, "RUN_SET", {})}
+        if read & names:
+            found |= {each.part for each in vars(module).values() if isinstance(getattr(each, "part", None), str)}
+    return found
+
+
 def applies(name: str, host_flag: str) -> list[str]:
-    """What puts a setting to use, by the roles of the variables it sets, as today's settings says it."""
-    _defaults, feeds = wiring.wiring()
-    specs = wiring.specs(wiring.argument_specs())
-    roles = {wiring.role_of(each, specs) for each in {name, *wiring.set_by(name, feeds, specs)}} - {None}
+    """What puts a setting to use, by the roles of the variables it sets (its own, and those its row reaches:
+    passthrough.reached) and the parts whose layer-2 step reads it, as 2.x's settings said it."""
+    fed = {name, *passthrough.reached(name)}
+    roles = {passthrough.role_of(each) or _proxmox_role(each) for each in fed} - {None}
+    roles |= _parts_reading(fed)
+    roles |= {role for role, read in READ_BY.items() if name in read}
     found = []
     configured = [role for role in CONFIGURED if role in roles]
     if configured:

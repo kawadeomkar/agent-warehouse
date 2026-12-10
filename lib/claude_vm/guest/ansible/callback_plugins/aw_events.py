@@ -1,5 +1,5 @@
 """The product's stdout callback for layer 1's child: each event of the play as one line of JSON on the events pipe, and
-nothing on the terminal (docs/architecture/engine.md §16.10).
+nothing on the terminal (docs/architecture/engine/10-guest.md §16.10).
 
 Only the configuration layer 1 generates names it (lib/claude_vm/guest/layer1.py's CALLBACK and CALLBACKS): today's
 ansible.cfg names its own folder, never this one. The pipe's write end is the descriptor AGENT_WAREHOUSE_EVENTS names,
@@ -36,7 +36,7 @@ that fails (EPIPE, its reader gone, or any other error, said once as a warning: 
 the play: from then on every hook the main thread calls raises KeyboardInterrupt, Ctrl-C's own end of a play, the
 failed one where it was the main thread's, the task in flight's result where it was the results thread's, and
 v2_runner_on_start, the last call before a task's worker is forked: no task starts past the one in flight. No signal
-is sent (docs/architecture/engine.md §16.10).
+is sent (docs/architecture/engine/10-guest.md §16.10).
 """
 
 from __future__ import annotations

@@ -1,5 +1,5 @@
 """A question asked of the person at the run's terminal: a line, a menu, or a hidden answer, with the live region out
-of the way; and with nobody there to ask, the question's safe answer (docs/architecture/engine.md §16.8).
+of the way; and with nobody there to ask, the question's safe answer (docs/architecture/engine/8-runs.md §16.8).
 
 `await ask(context, question, default, choices, hidden, machine=..., enter=...)`, from a verb's body, on the run's loop
 (runs/attached.py's Context). Every question has a default, the safe answer it takes where it is not answered, and one

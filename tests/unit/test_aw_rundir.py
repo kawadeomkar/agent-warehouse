@@ -1,4 +1,4 @@
-"""A run's short-lived directory (lib/claude_vm/runs/rundir.py; docs/architecture/engine.md §16.8).
+"""A run's short-lived directory (lib/claude_vm/runs/rundir.py; docs/architecture/engine/8-runs.md §16.8).
 
 Each test's per-user temporary directory is a folder of its own (TMPDIR, read again by tempfile), but where the rule
 sends the directory to /tmp, from which the test removes it. The rules with a test of their own: the directory is the

@@ -1,4 +1,4 @@
-"""The live view of a run: drawn from the events it emits, in the run's own process (docs/architecture/engine.md §16.8).
+"""The live view of a run: drawn from the events it emits, in the run's own process (§16.8).
 
 `Live(job, declared, stream)` listens to the job's events (runs/job.py's emit), feeds each to the run's model
 (runs/model.py) at its own clock, `time.monotonic()`, never the event's wall-clock time, and says the run as

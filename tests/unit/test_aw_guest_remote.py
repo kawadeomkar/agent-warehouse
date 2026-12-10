@@ -1,5 +1,5 @@
 """A helper verb run on a machine, and the probe's answer as found.py's states (lib/claude_vm/guest/remote.py and
-guest/states.py; docs/architecture/engine.md §16.10).
+guest/states.py; docs/architecture/engine/10-guest.md §16.10).
 
 Every machine is F30's stand-in (tests/unit/aw_machine.py), its home made with the states of test_status_vms.py's
 cases, reached through B3's runner and the stand-in ssh; the machine's python3 is the test's own Python, or a stand-in
@@ -155,8 +155,8 @@ with open(os.path.join(sys.argv[1], "rest.bin"), "wb") as out:
 # A machine's sudo password, and another.
 RIGHT = "the-right-one"
 WRONG = "not-the-right-one"
-# One machine's settings in the shape status keeps (status/settings.py's VM): the lines' commands are words of the
-# test's own.
+# One machine's settings in the shape status keeps (cli/status_inputs.py's per-VM vm): the lines' commands are words of
+# the test's own.
 SETTINGS = {
     "claude": {
         "method": "native",
@@ -186,10 +186,10 @@ SETTINGS = {
         "auth_method": "auto",
         "key_wanted": False,
         "key_refused_locally": False,
-        "joined_tag": "agent-warehouse-tailscale",
         "admin_page": "ADMIN",
         "configure_command": "CONFIGURE",
         "login_command": "LOGIN-TAILSCALE",
+        "program": "aw",
     },
     "vpn": "tailscale",
     "projects_dir": "",
@@ -207,26 +207,21 @@ def job(home: Path) -> Iterator[jobs.Job]:
 
 
 def _asked(made: Machine) -> dict:
-    """What today's just status asks a machine's probe for, in status/settings.py's ASKED shape, for a stand-in: every
-    read, but apt's simulation, which would run this computer's apt."""
+    """What aw status asks a machine's probe for, in the shape cli/status_inputs.py's load gives it, for a stand-in:
+    every read, but apt's simulation, which would run this computer's apt."""
     home = made.home
     return {
         "user": pwd.getpwuid(os.getuid()).pw_name,
         "limit": 25,
         "system": {"root": str(made.system), "upgrades": False, "timeout": 5, "editors": EDITORS, "known": {}},
         "claude": {"unit": "claude-remote-control"},
-        "github": {
-            "marker": str(home / ".config" / "agent-warehouse" / "gh-login"),
-            "marker_1x": str(home / ".config" / "claude-on-proxmox" / "gh-login"),
-        },
+        "github": {"marker": str(home / ".config" / "agent-warehouse" / "gh-login")},
         "work": {"dir": str(home / "projects")},
         "tailscale": {
             "wanted": True,
             "foreign": [str(home / "foreign" / "tailscaled")],
             "marker": str(home / "markers" / "tailscale-installed"),
-            "marker_1x": "",
             "joined": str(home / "markers" / "tailscale-joined"),
-            "joined_1x": "",
         },
     }
 

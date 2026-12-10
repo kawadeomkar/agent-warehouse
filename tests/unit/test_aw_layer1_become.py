@@ -1,5 +1,5 @@
 """The one secret that can reach a play: the become password, asked of the run (lib/claude_vm/guest/layer1.py, its
-lookup lib/claude_vm/guest/ansible/lookup_plugins/aw_secret.py; card F24; docs/architecture/engine.md §16.10).
+lookup lib/claude_vm/guest/ansible/lookup_plugins/aw_secret.py; card F24; docs/architecture/engine/10-guest.md §16.10).
 
 A play with become, on a stand-in machine whose sudo asks a password (tests/unit/aw_machine.py), run by layer1.run with
 the password given, becomes root through the stand-in's sudo, which read it once; its tasks are given it as
@@ -46,7 +46,7 @@ from claude_vm.secret import MARK, Secret, struck_all
 PASSWORD = 'f24 made-up "sudo" {{ password }}'
 PLAY_MOST = 120
 # What a task that prints the password says in its place: the run's mark, or ansible-core 2.22's own, which masks a
-# become password it was handed (CLAUDE.md, "Things that have bitten this repo").
+# become password it was handed (CLAUDE.md, "Inside layer 1").
 MASKED = (MARK, "$REDACTED$")
 # Each form of it the run strikes (lib/claude_vm/secret.py's _forms): as given, as JSON writes it (the quotes escaped),
 # and as repr does. A file a JSON writer leaked it into holds the second alone (review 137, F24.md 1).

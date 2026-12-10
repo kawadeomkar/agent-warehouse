@@ -1,5 +1,5 @@
 """How a run reaches its host's machines: the route settled once a run, the hop's login made once, and every machine's
-SSH arguments made by one function (docs/architecture/engine.md §16.4).
+SSH arguments made by one function (docs/architecture/engine/4-engine.md §16.4).
 
 `settle(run, host)` works out the route to the machines of the host a run is against (engine/fleet.py's `Host`) by
 today's rule, route.py's as it stands, called through ssh/connections.py: the setting `vm_ssh_route` as this computer

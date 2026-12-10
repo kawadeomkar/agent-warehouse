@@ -20,7 +20,7 @@ state afterwards, what Proxmox refuses refused in Proxmox's words with nothing c
 changing nothing. What it prints is what Proxmox prints: pveum's answer a table unless JSON is asked for. Two users'
 tokens of one name stay apart; a user's and a token's ID are held to Proxmox's patterns, and an ACL entry's path is
 normalised; an option is read as Proxmox's command line reads one; and calls at once lose no write and meet no half a
-state. Today's script against it is tests/unit/test_proxmox_access.py's.
+state. The access script against it is tests/unit/test_aw_access_script.py's.
 """
 
 from __future__ import annotations
@@ -1832,7 +1832,7 @@ def test_today_s_tokens_and_a_made_token_with_enforcement_off_are_answered_as_be
 # ------------------------------------------------------------------- the stand-in pveum and pvesh, for init ---
 # tests/molecule/fake_pve_cli.py, the commands init's script runs over root SSH, as Proxmox VE 9 answers them: a pool
 # with its comment, an ACL entry for a token, a token with privilege separation and its secret made again, and the
-# reads that say who made each. Today's script against it is tests/unit/test_proxmox_access.py's.
+# reads that say who made each. The access script against it is tests/unit/test_aw_access_script.py's.
 
 CLI_SECRET = "11111111-2222-3333-4444-555555555555"
 FLEET, CLI_ROLE, CLI_USER, CLI_TOKEN = ENGINE_POOL, ENGINE_ROLE, ENGINE_USER, f"{ENGINE_USER}!{ENGINE_TOKEN}"

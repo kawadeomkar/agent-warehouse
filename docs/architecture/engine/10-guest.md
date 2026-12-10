@@ -38,7 +38,7 @@ numbers, each under 1000, below the floor. Its verbs are `probe`, today's status
 add-on's `signin-start`, `signin-complete` and `signin-end` (`lib/claude_vm/guest/helper/signin.py`), Claude's sign-in
 kept waiting on the machine, below, three verbs with their own exit status as the marker's are; and
 `claude_sessions_info`, `claude_sessions_copy`, `git_checkouts_info`, `claude_config_info`, `claude_config_carry`,
-`git_sync_info` and `git_sync_apply`, today's modules of `playbooks/library/` by those names, unchanged, each run by its own `main` against `lib/claude_vm/guest/helper/basic.py`, a stand-in of
+`git_sync_info` and `git_sync_apply`, the modules of `guest/helper/` by those names, each run by its own `main` against `lib/claude_vm/guest/helper/basic.py`, a stand-in of
 Ansible's `AnsibleModule` packed as `ansible.module_utils.basic` (its parameters from what the verb was asked, at the
 spec's defaults, refused as Ansible refuses an unknown, a missing or two exclusive ones; `run_command`; `warn`; and
 `exit_json` or `fail_json`, one JSON document, exit 0 or 1; an exception `main` raises is one document naming its
@@ -52,11 +52,10 @@ its own verb's sources alone (`sources(verb)`, `OWN` naming a verb of the helper
 modules with the module_utils it imports), so that the probe's,
 which `just status`'s rule holds to reads, carries no writer, and a verb whose module the script does not carry is
 refused. A verb it does not know, a word too many or an ask that is not a JSON object is one line on standard error and
-exit status 2, nothing run. The sources are read by `sources()` and `installed()` alone, through `_files()`, the one function of `lib/claude_vm/` outside `status/` that
-names `playbooks/module_utils/`: the probe's three files stay there until the cutover, since today's Ansible modules
-import them as `module_utils`, and `sources()` finds them from the package's own place, two folders below the checkout's
-top, never the working directory. A release is a checkout of a signed tag, so it holds the same files; the cutover moves
-them into `guest/helper/` (card K28), and `sources()` then reads the package's own files alone. The script defines
+exit status 2, nothing run. The sources are read by `sources()` and `installed()` alone, through `_files()`, every one
+from `guest/helper/` (card K28a moved the probe's three files and the modules there from `playbooks/`), found from the
+package's own place, never the working directory; the modules keep their names `ansible.module_utils.<name>` on the
+machine. The script defines
 `ansible` and `ansible.module_utils` as empty modules, each source put in `sys.modules` before the one that imports it,
 so that the probe's own imports resolve on a machine with no Ansible. Today's `just status` bundles the same three files
 with `lib/claude_vm/status/reach.py`'s `probe_script`, which this module neither changes nor imports, since today's
@@ -154,10 +153,9 @@ where every one parses within a second; or more than it may send, in bytes or in
 refused whole. `lib/claude_vm/guest/states.py`'s `read(job, target, parts, settings=...)` runs `probe` for the parts
 asked (`system`, `claude`, `github`, `work`, `tailscale`) and returns today's `lib/claude_vm/status/found.py`'s records
 of its answer (`ssh_found`), the parts not asked left out, so that a layer-2 step and status say each state by one
-definition, today's, which `tests/unit/test_status_vms.py` holds to the roles' own tasks, but for one: GitHub's
-refusal, which layer 2 and the sign-in take from `HTTP 401` alone (`REFUSED`, below), while the new `aw status` still
-reads today's rule, `HTTP 40[13]` (`lib/claude_vm/status/found.py`'s `unchecked`), until the cutover (card K28);
-`settings` is one machine's in the shape status keeps, the probe's ask under `asked`. It runs as root only where a part root reads is asked
+definition, which `tests/unit/test_aw_status_roles.py` holds to `tests/unit/status_roles.json`, the 2.x roles' answers
+on the same states, frozen at their last commit (no role runs since K28); GitHub's refusal is `HTTP 401` alone for
+layer 2, the sign-in and `aw status` alike, one `REFUSED` in `lib/claude_vm/status/lines.py`; `settings` is one machine's in the shape status keeps, the probe's ask under `asked`. It runs as root only where a part root reads is asked
 (Tailscale's), and where sudo refuses, as the machine's user once more, within what is left of `limits.seconds`, root's
 part said not read, as today's `just status` does; every other read is the user's, with no `sudo` at all. found.py is
 reused as it stands, one name taken from it, so `states.py` is one of the modules `tests/unit/test_aw_vendor_trust.py`'s
@@ -259,14 +257,14 @@ missing file made 0600 and `~/.ssh` 0700, a newline given to a last line first) 
 Python 3.10, on F30's stand-in machines, and with a real `sshd` on a lane for the `Match` blocks.
 
 **A save of a machine's sessions.** `lib/claude_vm/guest/export.py`'s `save(job, target, folder, vm=, manifest=, ...)`
-saves what of a machine's Claude Code sessions exists only there, as today's `playbooks/tasks/session_save.yml` does for
-`just destroy`; when and around what it runs is the destroy's (`engine/destroy.py`'s save, [§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)). It is run as the machine's account, never
+saves what of a machine's Claude Code sessions exists only there, as 2.x's destroy play's save did
+(gone with K24); when and around what it runs is the destroy's (`engine/destroy.py`'s save, [§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)). It is run as the machine's account, never
 through `sudo`, so a machine whose sudo asks a password is still saved. First the helper's verb `export`, asked
 `manifest`, the path of just code's manifest there (`manifest(projects, editor_files)`, `sessions.py`'s folders under
 `~`), prints each transcript of `~/.claude/projects/` with what a save reads of it (its first directory, its newest
 Claude Code, its branch, whether it holds a message, whether the manifest records it and it is still as written) and
-each auto memory folder: today's `playbooks/library/claude_sessions_info.py`'s read, in one process (that module reads
-a large set in forked parts, the same values), its utilities copied from `playbooks/module_utils/agent_warehouse.py`
+each auto memory folder: `guest/helper/claude_sessions_info.py`'s read, in one process (that module reads
+a large set in forked parts, the same values), its utilities copied from `guest/helper/agent_warehouse.py`
 and held equal to it, so the export's script carries nothing that starts a program. `sessions.claude_sessions_saved`,
 today's, chooses from it; nothing chosen, nothing is made. Then the machine's own `tar` sends exactly those names
 (`TAR`: `tar -cf - -C .claude/projects --null -T -`, in the account's home, where `sshd` starts a command, the names
@@ -274,7 +272,7 @@ on its standard input, each `./` first and ended by a NUL), a held `ssh` child (
 and `receive` unpacks it into `<folder>/projects/`, 0700, beside which `sessions.json` is written, 0600, as today's:
 the machine, its host, the note, the newest version, each session with the `claude --resume` that continues it here,
 and the memory folders. The machines are the Debian family, whose GNU tar is what today's save meets; whatever sends,
-the receiver's bounds are what keep the computer safe. `unpack` is `playbooks/library/claude_sessions_fetch.py`'s,
+the receiver's bounds are what keep the computer safe. `unpack` is 2.x's fetch module's (gone with K24),
 copied out of its module shell, its bounds and words unchanged: plain files and folders alone, at the names asked for
 or inside a folder among them, never through a link (`O_NOFOLLOW`, a folder that is there must be one), never outside
 the folder; no part of a name that starts with a dot (a `.git` planted in a memory folder would be read by a git run
@@ -325,9 +323,9 @@ empty folder of the run's directory, Python's path not scanned for collections, 
 or `/usr/share/ansible` is searched (a vars plugin in `~/.ansible/plugins/vars` runs without being enabled): every
 module the system play's roles call is `ansible.builtin`'s (the ratchet, below), so the play needs no Galaxy
 collection. Ansible still adds the play's own folders beside it
-(`playbooks/library/`, `action_plugins/` and `module_utils/`, today's) and each role's, and searches a `collections/`
-beside the play whatever the configuration names: the ratchet (below) holds the play's folder to those three, none
-holding a name of Ansible's own, and the roles to none. `ssh_args`, the one place ahead
+(`library/` and `module_utils/`, none since card K28a) and each role's, and searches a `collections/`
+beside the play whatever the configuration names: the ratchet (below) holds the play's folder and the roles to
+no folder of plugins. `ssh_args`, the one place ahead
 of Ansible's own words to `ssh`, holds `-o PreferredAuthentications=publickey -o GSSAPIAuthentication=no -o
 HostbasedAuthentication=no`, a key and no other way to log in, as the SSH runner offers, and never Ansible's default,
 which would put `ControlMaster=auto` ahead of the host's options and make the child a connection's master. The one
@@ -416,16 +414,16 @@ refusal.
 **The system play.** `playbooks/system.yml` is layer 1's system play: one play over the one host of the inventory the
 engine writes, which runs today's three system roles, `common`, `vscode_server` and `dev_tools`, as they stand and under
 today's tags (`lib/claude_vm/guest/system.py`'s `PARTS`: a part asked for is a `--tags`, and Ansible checks every role's
-arguments against its spec under any tag), after the opening tasks of today's guest play in `playbooks/configure.yml` -
-the wait, the base's check by `raw`, the facts, cloud-init's wait and root's temporary directory - copied as they stand.
-The wait runs `wait_for_connection` only where `configure_wait_for_connection` is true, as it is by default for today's
-guest play, which waits so for a VM still booting: `wait_for_connection` begins each try with its connection's reset,
+arguments against its spec under any tag), after its opening tasks - the wait, the base's check by `raw`, the facts,
+cloud-init's wait and root's temporary directory - which 2.x's guest play ran before it was deleted (K29).
+The wait runs `wait_for_connection` only where `configure_wait_for_connection` is true, as it is by default, which
+waits so for a VM still booting: `wait_for_connection` begins each try with its connection's reset,
 `ssh -O stop` on the control path, which would end the machine's master the engine opened and every later login rides,
 so that the next asked the person's agent to sign again. The system play never runs it (its play's
 `configure_wait_for_connection: false`): the engine has waited for the machine before the child starts. Nothing else the
 play reaches ends that master: no `wait_for_connection` but that one, gated so, no `reboot` and no
 `meta: reset_connection`, which the ratchet (below) holds, with the play's switch false.
-Its first task is today's check of the options in effect (`playbooks/tasks/host_keys.yml`'s), made whole: each variable
+Its first task is 2.x's check of the options in effect (its host-keys task file's), made whole: each variable
 of the connection - every variable of Ansible's ssh connection and of `sudo`, the connection's name, the interpreter and
 become's own, held to ansible-core's own documentation - is the inventory's the engine wrote, as written, or set
 nowhere, the inventory read back by its own source, `ansible_inventory_sources`, which no source of a host's variables
@@ -487,8 +485,8 @@ out of the checkout,
 through which Ansible would read a folder the test never saw, on the computer the play runs on (review 67); and what
 Ansible takes from the
 play's folder that the walk does not read - `group_vars/` or `host_vars/`, whose variables reach the host whenever it
-joins a group, `collections/`, a folder of any kind of plugin but the three `BESIDE_THE_PLAY` lists with its reason
-(`library`, `action_plugins`, `module_utils`), and in those three a name of Ansible's own module, action or
+joins a group, `collections/`, a folder of any kind of plugin but those `BESIDE_THE_PLAY` lists with its reason
+(none since card K28a moved `library/` and `module_utils/` out of `playbooks/`), and in them a name of Ansible's own module, action or
 module_utils, which Ansible looks for there first under `ansible.legacy` (a local `normal.py` runs here for every module
 that has no action of its own) - and any folder of plugins in a role, each kind and name read from Ansible itself.
 Four tests read what it found. A `command`, `shell`, `raw`, `script` or `expect` is listed in `REASONS` with its reason
@@ -534,7 +532,7 @@ interpreter so given, `ansible.builtin.synchronize`'s rsync, a copy, template or
 `q` named apart from its call, a template's own delimiters and its `#jinja2:` line, an include in a task's string, and
 an import two files below the play; and review 67's `loop_with: pipe` and a role's `files/` linked to a folder
 elsewhere. The `system` scenario
-(`molecule/system/`, [§11.3](../testing.md#113-playbook-scenarios--just-test-integration-and-provision)) converges a
+(`molecule/system/`, [§11.3](../testing.md#113-the-playbook-scenario--just-test-system)) converges a
 container through `layer1.run` with the test-only `community.docker.docker` connection, twice, the second changing
 nothing. `tests/unit/test_aw_layer1_play.py` holds the opening tasks equal to the guest play's, a part asked for running
 that role alone, the check passing the inventory the engine wrote and failing a fact or a variables file beside the play
@@ -588,8 +586,8 @@ every file written finds no bare string leaf. They are among the tests that must
 ([§13](../toolchain.md)).
 
 **The play's variables from the settings.** Layer 1 hands the system play one variables file and an inventory of one
-host, and nothing else: no `group_vars` or `host_vars`, and none of today's wiring in
-`inventory/group_vars/all/defaults.yml`, is read. `lib/claude_vm/guest/wiring.py`'s
+host, and nothing else: no `group_vars` or `host_vars`, and none of 2.x's wiring (its inventory defaults, which K27
+deleted), is read. `lib/claude_vm/guest/wiring.py`'s
 `role_variables(settings, target, parts, profile={})` makes that file's document as a pure function of the settings:
 `settings` is `overrides.resolve`'s for the machine's run, `target` the machine's name, one VM name as layer 1 holds it,
 `parts` the play's parts asked for, whose roles' variables it gives after the play's own
@@ -671,8 +669,9 @@ never the setting, and refuses a VM whose record names another than the setting 
 keeps the account it was made with. It reaches the VM as that account for layer 1 (the generated inventory's
 `ansible_user`), for the probe of what a machine should be, and for a key taken off; and as `vm_user` for the rest:
 layer 2's steps and the VPN's join, the home and the alias, after layer 1 has made `vm_user`'s account. The editor and
-the sign-ins log in as `vm_user`, as they always do. `--remove-key` takes the key off each account (the person's first),
-refused only where neither holds it (`keys.NotHeld`). In the play, `wiring` makes `common_automation_user` of the
+the sign-ins log in as `vm_user`, as they always do. `--remove-key` reads each account's lines (the person's first) and
+takes the key off each that holds it; a VM neither of whose accounts holds it goes on, said, as one with no automation
+account does. In the play, `wiring` makes `common_automation_user` of the
 setting; `common` refuses, first of all its tasks, a name outside that rule, `common_user`'s, one beside sudo that asks
 a password, and an account the system has for itself (a uid below 1000, or 60000 and above, nobody's among them); it
 makes the account as it makes `common_user` (`user.yml` and `keys.yml` act on `common_account`, `common_user` unless an
@@ -831,7 +830,7 @@ whether it changed anything or `failed` with why; the first that fails stops the
 starts no next step. It returns the machine's outcome, each step's change and why it failed.
 
 **Claude Code's install.** `lib/claude_vm/guest/layer2/claude_install.py`'s step `claude-install` is every way Claude
-Code is installed, today's `install_native.yml` and `install_npm.yml` in plain code, which nothing of layer 1 does:
+Code is installed, 2.x's `install_native.yml` and `install_npm.yml` (gone with K28) in plain code, which nothing of layer 1 does:
 it reads `claude_code_install_method` and `claude_code_download_url`, the role's options passed through by their own
 names (the role's own defaults where none is set, held equal to them), `claude_code_version`, held to stable, latest or
 a release's version before anything runs, and `tls_ca_file` and `network_proxy` for this computer's reads. Natively, the
@@ -862,8 +861,8 @@ installed over, the download gone whatever happened, `stable` never npm's versio
 version `guest.states` reads after it, the steps' runner, and a scan of the step's source: no channel's name in an
 `install` argument and no URL of the installer script.
 
-**Claude Code's settings and Remote Control.** Two steps follow it, today's `settings.yml`, `main.yml` and
-`remote_control.yml` in plain code. `claude_settings.py`'s `claude-settings` merges the managed settings
+**Claude Code's settings and Remote Control.** Two steps follow it, 2.x's `settings.yml`, `main.yml` and
+`remote_control.yml` (gone with K28) in plain code. `claude_settings.py`'s `claude-settings` merges the managed settings
 (`claude_code_settings`, the vault's `anthropic_api_key` in its `env` block, natively the update channel where
 `claude_code_version` is one) into `~/.claude/settings.json` as Ansible's recursive `combine` does, read and written as
 the machine's account, its content on the call's standard input and renamed into place, mode 0600; an empty file is
@@ -884,12 +883,12 @@ emits its report and its NEXT STEPS records, and none starts a sign-in. systemct
 sudo, and a value of the settings that is no single line is refused before a unit is made. The units' folder is a
 test's own on a stand-in, whose systemctl keeps each unit's state where `guest.states` reads it and does what systemd's
 path watch does on a tick of its own. `tests/unit/test_aw_claude_settings.py` carries the cases of
-`test_remote_control_playbooks.py` and `test_remote_control_unit.py` against the steps: both directions converging, a
+2.x's `test_remote_control_playbooks.py` (gone with K28) and `test_remote_control_unit.py` against the steps: both directions converging, a
 login landing starting the service through the path unit, a stopped service left stopped, and the path unit's
 `PathChanged=` with a test of its own.
 
-**gh's sign-in.** `lib/claude_vm/guest/layer2/github.py`'s step `github-auth` is today's `auth.yml` and
-`auth_status.yml` in plain code, over the rows `github_auth`, `github_auth_method` and `github_login_scopes` and the
+**gh's sign-in.** `lib/claude_vm/guest/layer2/github.py`'s step `github-auth` is 2.x's `auth.yml` and
+`auth_status.yml` (gone with K28) in plain code, over the rows `github_auth`, `github_auth_method` and `github_login_scopes` and the
 store's `github_token`; a method other than auto, web and token is refused before the machine is read, a GitHub App's
 hourly token named, since nothing standalone renews one. Its probe reads, as the machine's account: whether gh is
 there, `gh auth status --json` (a gh too old for it, before 2.81.0, a named failure where the run manages gh, never
@@ -914,9 +913,9 @@ difference carries it. `tests/unit/test_aw_github_credential.py` carries `test_g
 against `tests/molecule/fake_gh.sh` on stand-in machines, greps every event, file of the run and call of the stand-in
 `ssh` for every canned token, and holds that no sign-out is decided from a token's prefix.
 
-**The listing and the clones.** `lib/claude_vm/guest/layer2/clones.py`'s step `clones` is today's
-`roles/github_projects/tasks/clone.yml` and the two modules it runs, `github_repos.py` and `git_clone_many.py`, in plain
-code; the modules stay in the role until the cutover. The listing runs on the machine, where the token is: `LISTING`, a
+**The listing and the clones.** `lib/claude_vm/guest/layer2/clones.py`'s step `clones` is 2.x's
+`clone.yml` of the role `github_projects` and the two modules it ran, `github_repos.py` and `git_clone_many.py`, in
+plain code; K28 deleted the role. The listing runs on the machine, where the token is: `LISTING`, a
 program for the machine's `python3` of the standard library alone, started with the store's token on its standard input
 where one is held, else with the token gh stored there, which `gh auth token` pipes into it on the machine, so that gh's
 token never leaves the machine and this computer makes no call to GitHub with one. It asks GitHub's API as
@@ -1019,8 +1018,9 @@ web-login cases against `tests/molecule/fake_tailscale.sh` on stand-in machines,
 
 **GitHub's device flow.** `lib/claude_vm/guest/signin/github.py`'s `attend(ctx, *, fleet, run=None, show=None)` is one attempt at today's
 `device_flow.yml` on one machine. It reads the settings as gh's step does (`layer2/github.py`'s `wanted`), with
-`github_projects_clone_protocol` and `login_desktop`, and gh's state by that step's `read`, and starts a flow only where
-`due` holds: the run manages gh, the method takes the web (web, or auto with no token), gh reports its state, and it
+`github_projects_clone_protocol` and `login_desktop` (and `vm_projects_dir` and `editor_files_dir`, for the go's
+path: `ROWS`), and gh's state by that step's `read`, and starts a flow only where `due` holds: the run manages gh,
+the method takes the web (web, or auto with no token), gh reports its state, and it
 holds no login but one GitHub refused; a machine it does not sign in gets that step's report, no flow and `None`. `due`
 departs from today's `github_projects_login_due`, which signs in again over a login gh could not check with GitHub
 (GitHub out of reach, say): on a clean slate a login made by hand stays, and gh's step's report already says that the
@@ -1028,14 +1028,16 @@ run leaves it as it is. The flow is `gh auth login --hostname github.com --git-p
 --skip-ssh-key`, with `--scopes` where `github_login_scopes` sets any, run as the machine's account as a child the run
 holds (B3's `hold`), under today's wait of 930 seconds, which is also its far end's `timeout`, and under X26's wrapper,
 `lib/claude_vm/guest/signin/__init__.py`'s `WRAPPER`, which `wrapped` puts in front of a held sign-in's command with
-that sign-in's own name for bash's `$0`: `bash -c 'exec "$@" < <(exec 2>/dev/null; cat; kill -TERM 0)' aw-signin gh
-auth login …`. gh never reads its input and, with its channel gone, polls until its code expires, about
-fifteen minutes; `sshd` runs the command as the leader of a process group of its own, the process substitution alone
-holds the channel's input, so its `cat` reads its end however the channel ends (the flow ended here, the run's end
-killing its `ssh`, the run killed and the kernel closing its pipe) and `kill -TERM 0` ends the whole group, gh with it,
-while a gh that ends by itself keeps its exit status. Nothing is written on the machine for the flow and no pid is
-kept: the group is the record. Its output is read a line at a time as it comes, on both streams (`Held.lines()` and
-`errors()`): gh 2.106.0 with no terminal prints all of it on standard error. The code is the first word of GitHub's
+that sign-in's own name for bash's `$0`: `bash -c 'exec "$@" < <(exec 2>/dev/null; cat; kill -TERM 0)' aw-signin gh auth
+login …`; GitHub's own (`UNMARKING`) takes the flow's mark (`FLOW_MARK`, below) as `$1` and removes it before its
+`kill`, so that the mark ends with the flow, the run killed too. gh never reads its input and, with its channel gone,
+polls until its code expires, about fifteen minutes; `sshd` runs the command as the leader of a process group of its
+own, the process substitution alone holds the channel's input, so its `cat` reads its end however the channel ends (the
+flow ended here, the run's end killing its `ssh`, the run killed and the kernel closing its pipe) and `kill -TERM 0`
+ends the whole group, gh with it, while a gh that ends by itself keeps its exit status. Nothing is written on the
+machine for the flow but its mark, and no pid is kept: the group is the record. Its output is read a line at a time as
+it comes, on both streams (`Held.lines()` and `errors()`): gh 2.106.0 with no terminal prints all of it on standard
+error. The code is the first word of GitHub's
 shape, `XXXX-XXXX`, within 30 seconds, else the flow is ended and the machine fails with what gh said, every page it
 named that is not GitHub's own withheld. The code goes on the run's redaction list at once, so no event and no record
 carries it, and is shown in one line: by the caller's `show`, else on standard error only where `at_terminal` holds
@@ -1096,7 +1098,26 @@ report (`not_started`), the same logins as the line and the machines unread, and
 `aw settings github_auth_method --value auto` where the method is `web` (which never uses a stored token), and then
 `Wanted`'s `configure_command`; `attend` returns `None`.
 `tests/unit/test_aw_signin_github_count.py` holds it on eleven stand-in machines, the question at a pseudo-terminal of
-the test's own.
+the test's own. Every road that starts gh's device flow is held to the ten: `aw deploy` and `aw login` through
+`attend`, and the Claude terminal of `aw code`'s VS Code window, which `code` counts for as the window is planned,
+which starts no flow at ten counted or with no count, and which starts one only where the go its `aw code` left, once
+its count passed, was under `GO_MINUTES` (fifteen) old when the terminal started (16.4's `code`). Every sign-in leaves
+its mark on its machine before its count reads the fleet, only its owner removes it, and every count reads each
+signed-out machine's marks (`GOING`, by that machine's own clock) as a sign-in under way, counted as a login
+(`pending`) and named in the line: `attend`'s `FLOW_MARK` (`~/.config/agent-warehouse/gh-device-flow`, 0600, the run's
+ID in it), written before its count and again as its flow starts, and removed, where it is the run's own, once its flow
+ends (`_unmarked`, and the flow's wrapper `UNMARKING`), read for `WAIT`'s 930 seconds, the longest its flow runs; and,
+in `code`'s helpers (`go_file`'s folder, from `vm_projects_dir` and `editor_files_dir`, under its home), each run's
+own mark of its count (`COUNTING` and its ID, `github-counting-<ID>`, every one read), written before its count and
+removed by that run alone on every way out, which no terminal reads, and its go (`GO`, `github-go`), written only after
+a count that passed, both read for `GO_MINUTES`; and the terminal's mark of its flow (`FLOWING`, `github-flow`), read
+for `WAIT`, the go linked to it, never over another, and touched as the flow starts, and removed by that terminal alone
+once the flow ends, where it still holds the go's ID; while one is under its bound, no other window of the VM starts a
+flow, and one past it, which marks nothing, is removed before the link while it holds the ID it was read with. Every
+mark, and the go, is refused before the write where it is a link or no file (`MARK`, `code`'s `FILE`, the terminal's
+look). So of two runs that count at once, or of one that
+counts while another's flow is under way, at least one counts the other: both may be held, each saying so, and `aw
+login` asks; neither makes an eleventh unasked. `attend` and `code` both give `count` the go's path.
 
 **Claude's sign-in.** `lib/claude_vm/guest/signin/claude.py` holds `claude auth login` as the run's own `ssh` child,
 as the machine's user, for as long as the person takes, to a deadline; nothing waits on the machine once that child is
@@ -1197,7 +1218,7 @@ and the phone that complete it, and F26's unit behind the same three verbs. `tes
 stand-in machines.
 
 **Claude's sign-in at this computer.** `claude.py`'s `attend(attempt, run, attended=)` is the person's part of a waiting
-attempt, today's `browser_login.yml` from the page read to the wait, with the run's own Context (`run`) for its one
+attempt, 2.x's `browser_login.yml` (gone with K28) from the page read to the wait, with the run's own Context (`run`) for its one
 question. It reads the run's `vm_name` and `host_flag` (its `RUN_SET`), for the line that signs the machine in later,
 and `login_desktop` (`lib/claude_vm/guest/signin/forward.py`'s `ROWS`), each held to its type before anything else, a
 bad value the attempt's failure. With no terminal (`runs/ask.py`'s `terminal()`) and no `--attended`, the agents'
@@ -1251,18 +1272,24 @@ as the account, never as root (`layer1.PLAY_NAMES` holds its one variable, the k
 variables file, which no template reads). The pattern is the key's type and base64 at the place `sshd` reads a key,
 within one line, so a line of another key whose option or comment names this one is kept; `lineinfile` writes through a
 linked `~/.ssh` and keeps the file's mode. The file is read again after, and must be what it was less those lines.
-Refused with nothing changed: a key the list names, which the next configure would put back; a key this computer's ssh
-offers the machine, which the run may be using; and a fingerprint on no line. What ssh offers is asked of ssh for each
+A fingerprint on no line is no key to take off: nothing is run or changed, and the VM is said to hold none and goes
+on, since a VM may never have held the key of a computer that is lost. Refused with nothing changed: a key the list
+names, which the next configure would put back; and a key this computer's ssh offers the machine, which the run may be
+using. What ssh offers is asked of ssh for each
 machine (`runner.shown`, `ssh -G` with the machine's whole line: the product's options, `vm_ssh_options`, the person's
 own `~/.ssh/config`): the agent its `identityagent` names (a path, `${VAR}` or ssh's older `$VAR`, else the run's
 `SSH_AUTH_SOCK`), asked for its keys, and each `identityfile`'s public half; an identity file that is there whose public
 half cannot be read, one named with a token `keys.py` does not expand, a `pkcs11provider`, whose token's keys it cannot
 list, or an agent that is there and does not list its keys within `AGENT_SECONDS` (silent, a failure, an answer short,
-malformed or too large, or any socket error but nothing listening, which ssh would take for no agent), refuses the key
+malformed or too large, or any socket error but nothing listening, which ssh would mostly take for no agent, though it
+waits on a full backlog and then uses the agent), refuses the key
 too, the agent's sentence saying what it did and never what it sent, with the way out: unlock it, or, where the key is
 in no agent, run without it (its variable unset, or `IdentityAgent none` in `~/.ssh/config` or as `-o` in
 `vm_ssh_options`); a `.pub` put beside it is offered for an identity file alone. Nothing listening at the agent's socket
-is no agent, as it is to ssh, and so is a full backlog on macOS, which answers `ECONNREFUSED` there. A locked OpenSSH
+is no agent, as it is to ssh. A full backlog refuses, as ssh would wait on it: Linux answers it `EAGAIN` at once, and
+macOS 26 lets the connect wait, which ends at `AGENT_SECONDS`; a macOS that answers it `ECONNREFUSED` takes it for no agent, the one road on which
+an agent that is there reads as none. A path longer than a socket's address may be (104 bytes on macOS, 108 on Linux)
+refuses too: its connect fails with no error number. A locked OpenSSH
 agent lists no keys, so it refuses nothing, as ssh offers nothing from it. `deploy` refuses a listed key, and one the run's own environment offers, before the run. A computer that is lost has the one procedure: its key out of `vm_ssh_public_keys`, then `--remove-key` from
 another computer.
 
@@ -1296,9 +1323,8 @@ selected by, `key(settings, secrets=...)`, hashes what the steps run (`image.fil
 entries reach, by `golden.reached`, and the scrub, `golden.py`'s own walk with `lib/claude_vm/golden.py` unchanged; the
 generalise play and each tasks file it or the image mode imports; the system play's image mode as parsed
 (`image_mode()`: its variables, its opening tasks and the tasks tagged `image`, so that a change to the converge alone
-leaves the key); and the source of every layer-2 step `build_steps` names. No file of today's `claude_code` role is read
-but its argument specs' `image_options` names, since no step of an image runs one: `golden.toolchain_digest`, which
-walks it, is today's alone. The options are each baked role's `image_options` names, as the steps are given them
+leaves the key); and the source of every layer-2 step `build_steps` names. No file of the `claude_code` role is read
+but its argument specs' `image_options` names, since no step of an image runs one. The options are each baked role's `image_options` names, as the steps are given them
 (`common` and `dev_tools` from the image's variables, an option set nowhere given its role's default, so an option set
 to its default gives the image left alone and its key; `claude_code`'s from the settings, else the install step's
 defaults, its user `vm_user`), so two builds of the same settings give one key and a changed option, role file, scrub or
@@ -1307,7 +1333,7 @@ install step another. A secret the run opened, held in an option, refuses the ke
 and makes the golden's key with `golden.golden_key` from this digest, its build and its base; a clone of a golden is
 configured in full, and nothing skips on an image's say-so. `tests/unit/test_aw_image.py` holds it, and the system
 scenario builds an image's layer 1 and generalises a container last
-([§11.3](../testing.md#113-playbook-scenarios--just-test-integration-and-provision)).
+([§11.3](../testing.md#113-the-playbook-scenario--just-test-system)).
 
 **What a machine should be.** `lib/claude_vm/guest/desired.py` decides whether a configure runs layer 1's child (card
 F28). `digest(settings, choices, version)`, a pure function, is what the machine should be: a SHA-256 over the play's
@@ -1315,7 +1341,7 @@ variables `wiring.role_variables` makes of the settings for every part (the play
 (`Choices`: its name, and the VMs' password, where passwordless sudo is off and layer 1 puts it in place, as an HMAC
 keyed by the host's token's secret, never its value) and `version()`, the digest of every file of the play's roles (each
 folder whole, a `molecule` or `__pycache__` folder under the checkout and a file whose name starts with a dot left out),
-the play, its task file, the engine's plugins and the modules they import (`plugin.py`, `text.py`, `checks.py`), with
+the play, its task file, the engine's plugins and the modules they import (`__init__.py`, `text.py`, `checks.py`), with
 ansible-core's version, so that a changed setting, role file, template, plugin or Ansible changes it (`HELD` names the
 three). What the probe reads is `TABLE`, a row for each task file the play runs (`golden.reached`), each keeping the
 SHA-256 of its task file, and of the vars files a literal path of it copies (`held`), as it was last read against them
@@ -1378,9 +1404,11 @@ sibling's address is refused rests on. `filed()` files a machine's key under its
 checks unless given another. The stand-in records every call in that machine's `calls.log` (its words and the names of
 its variables, never their values), and runs the command with `/bin/sh -c` in the machine's home as `sshd` runs one
 with no terminal: in a session of its own (so `/dev/tty` fails at once), out of the stand-in's own process tree (a
-keeper forked away from it, which the system then holds, starts the command, waits for it and hands its status back on
-a pipe), on pipes the stand-in holds, with that home, its `bin/` first on `PATH` and the test's own failing stand-ins
-next, and nothing else of the test's environment; its standard input is copied to the command's whole, and the
+keeper forked away from it, which the system then holds, carrying nothing of the stand-in's environment, as `sshd`'s
+process carries nothing of its caller's - a run's mark among it, which the run's end follows ([§16.8](8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)) - starts the
+command, waits for it and hands its status back on a pipe), on pipes the stand-in holds, with that home, its `bin/`
+first on `PATH` and the test's own failing stand-ins next, and nothing else of the test's environment; its standard
+input is copied to the command's whole, and the
 command's output and error to its own until both end, whatever ends its caller hands it: one it left nonblocking, or
 one socket for input and output, as an `rsync` hands its `-e` command, is waited on where it would block, as `ssh`
 polls its own, so an input with nothing in it yet is no end of it, and the hand-off's `rsync` reaches a stand-in as a

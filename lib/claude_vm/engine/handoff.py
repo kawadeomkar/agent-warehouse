@@ -1,6 +1,6 @@
 """`code`'s session handoff (card G18; §16.4): this computer's recent Claude Code sessions copied to the VM, and
---session's resumed there. The decisions are sessions.py's; the reads and the copy are today's modules of
-playbooks/library, run by the helper (guest/bundle.py's MODULES), here by this computer's Python and there by the VM's.
+--session's resumed there. The decisions are sessions.py's; the reads and the copy are the helper's modules
+(guest/helper/, guest/bundle.py's MODULES), here by this computer's Python and there by the VM's.
 """
 
 from __future__ import annotations

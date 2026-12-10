@@ -1,4 +1,4 @@
-"""The one way the new engine makes a folder of the fleet's and writes a file in it (docs/architecture/engine.md §16.9).
+"""The one way the new engine makes a folder of the fleet's and writes a file in it (§16.9).
 
 `folder(path)` makes a folder of the fleet's, or of its state: where it is missing, it and each folder above it that is
 missing are made at `paths.DIR_MODE` (0700), from the top down, the mode set and never left to the umask. Where it is

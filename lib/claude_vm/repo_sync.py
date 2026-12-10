@@ -1,6 +1,6 @@
-"""Carrying a local git repository to its checkout on a VM: the filters of filter_plugins/repo_sync.py.
+"""Carrying a local git repository to its checkout on a VM.
 
-playbooks/tasks/repo_read.yml reads both ends with git_sync_info and decides here, from what it read: whether to sync
+aw code's window reads both ends with git_sync_info and decides here, from what it read: whether to sync
 at all - the checkout just was started in and the VM's checkout of the project must name the same repository by their
 git origins, never by a folder's name - what to send and within which bound, what is left here and why, and the
 report's words (docs/architecture/lifecycle.md §4.9). What only the VM can decide, after a send - a branch's row, the
@@ -18,7 +18,7 @@ from claude_vm.sessions import git_repository, github_repository
 from claude_vm.text import and_list, one_line, plain_text, plural
 
 # Where a send delivers, in the VM checkout's .git: never a branch of its own, which the apply alone moves. The apply's
-# too (playbooks/module_utils/git_sync.py), on the VM: tests/unit/test_repo_sync.py holds the two equal.
+# too (lib/claude_vm/guest/helper/git_sync.py), on the VM: tests/unit/test_repo_sync.py holds the two equal.
 SENT = "refs/agent-warehouse/sent/"
 # A ref's short name a send carries: what git's own names take, with nothing a line of send-pack's input or a word of a
 # command could be read otherwise by.

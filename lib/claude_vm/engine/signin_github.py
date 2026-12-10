@@ -1,4 +1,4 @@
-"""GitHub, the sign-in queue's second provider (card G12a; docs/architecture/engine.md §16.4): its state gh's as
+"""GitHub, the sign-in queue's second provider (card G12a; §16.4): its state gh's as
 layer 2 reads it, a device flow wanted where guest/signin/github.py's due holds, started, asked about or held back by
 each machine's own facts (decided), attended through that module's attend with the pool counted for GitHub's ten and
 the run that asks (cards F18, F27, F45), and gh's step and the clones (F12, F13) run after the last prompt, at once, on

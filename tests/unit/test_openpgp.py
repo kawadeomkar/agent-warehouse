@@ -17,13 +17,13 @@ FIXTURES = Path(__file__).resolve().parent / "openpgp"
 UBUNTU = (
     (FIXTURES / "ubuntu-SHA256SUMS").read_bytes(),
     (FIXTURES / "ubuntu-SHA256SUMS.gpg").read_text(),
-    (REPO / "roles" / "proxmox_template" / "files" / "ubuntu-cloudimage.asc").read_text(),
+    (REPO / "lib" / "claude_vm" / "vendors" / "ubuntu-cloudimage.asc").read_text(),
     "D2EB 4462 6FDD C30B 513D 5BB7 1A5D 6C4C 7DB8 7C81",
 )
 CLAUDE = (
     (FIXTURES / "claude-code-2.1.311-manifest.json").read_bytes(),
     (FIXTURES / "claude-code-2.1.311-manifest.json.sig").read_text(),
-    (REPO / "roles" / "claude_code" / "files" / "claude-code.asc").read_text(),
+    (REPO / "lib" / "claude_vm" / "vendors" / "claude-code.asc").read_text(),
     "31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE",
 )
 DATA = b'{"version": "2.1.400"}\n'

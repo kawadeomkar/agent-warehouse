@@ -1,5 +1,5 @@
 """aw logs: the jobs, newest first; one job's text log; and that log followed until its job ends
-(docs/architecture/engine.md §16.8).
+(docs/architecture/engine/8-runs.md §16.8).
 
 `logs` is the handler words.py's row of logs names. With no job, every job newest first (job.py's listed), each with its
 ID, its state (job.py's state: derived from its record and its own lock, never written), when it started, how long it

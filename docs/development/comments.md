@@ -12,7 +12,7 @@ Lauren Tan's talk "All Code Is Slop (Except Mine)" (AI Engineer CODE, 2026-11-11
 do: they copy what the codebase holds. A comment can be neither enforced nor kept true, so a wrong one is copied as
 readily as a right one, and her team turned about 99% of its comments into lint rules whose errors say how to fix the
 cause. The rule here is the same, written as the kinds a comment may be and never as a share of comments to remove: a
-rule lives in the test that holds it, a reason of the design in its section of [the architecture](../architecture/engine.md),
+rule lives in the test that holds it, a reason of the design in its section of [the architecture](../architecture/README.md),
 and a comment points at one of them. That most prose goes is the rule's result, not its target.
 
 ## The kinds a comment may be
@@ -48,10 +48,10 @@ pages of `docs/architecture/` is refused before any file is read, with exit 2: a
 
 ## Where it applies
 
-- **The new engine** (the ten subpackages of `lib/claude_vm/` and `secret.py` beside them, `tools/aw`, `tools/aw-mcp`
-  and `tools/comments`): every kind.
-- **Today's product's Python** (`playbooks/`, `roles/`, `filter_plugins/`, `callback_plugins/`, `inventory/`, the rest
-  of `tools/`, and today's modules of `lib/claude_vm/`): `CMT001` alone, since the cutover retires it.
+- **The new engine** (the ten subpackages of `lib/claude_vm/` and `secret.py` beside them, `tools/aw` and
+  `tools/comments`): every kind.
+- **Today's product's Python** (`playbooks/`, `roles/`, the rest of `tools/`, and today's modules
+  of `lib/claude_vm/`): `CMT001` alone, since the cutover retires it.
 - **Not read**: `tests/` and the Molecule scenarios, where a rule and its why go; the files the wiki's reference pages
   are generated from (`*.example`, a role's `defaults/main.yml`, `vars/main.yml` and `argument_specs.yml`), whose
   comments are those pages' text; and what is not Python (the `justfile`, YAML, shell), which takes the rule in a later

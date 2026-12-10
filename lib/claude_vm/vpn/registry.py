@@ -6,24 +6,14 @@ before any write."""
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Final
+from typing import Final
 
-from ..catalogue import pick
-from ..wire import to_wire
 from . import common, tailscale
 from .family import Family
-from .model import FamilyName, MemberInputs, MemberPlan, Vpn, inputs_from, vpns_from
+from .model import FamilyName, MemberInputs, MemberPlan, Vpn
 
 FAMILIES: Final[Mapping[FamilyName, Family]] = {"tailscale": tailscale}  # the check
 _tailscale: Family = tailscale  # one line per family, so a type checker names the member that does not conform
-
-
-def vpn_member_plan(key: object, rows: object, inputs: object) -> dict[str, Any]:
-    """The plan of who is on the network of VPN key, from claude_vpns and members.yml's inputs, as the wire carries
-    it."""
-    vpns, given = vpns_from(rows), inputs_from(inputs)
-    vpn = pick(key, vpns, "a VPN this project joins VMs to")
-    return to_wire(checked(vpn, given, FAMILIES[vpn.family].plan_members(vpn, given)))
 
 
 def checked(vpn: Vpn, inputs: MemberInputs, plan: MemberPlan) -> MemberPlan:

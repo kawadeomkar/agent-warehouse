@@ -1,5 +1,5 @@
 """What init makes on a Proxmox host, and the check of each object against what exists there
-(lib/claude_vm/engine/access.py; docs/architecture/engine.md §16.4).
+(lib/claude_vm/engine/access.py; docs/architecture/engine/4-engine.md §16.4).
 
 The list is the pool with the fleet's mark, the engine's role, the audit role under `proxmox_audit_scope: node`, the
 clone role where a person's own template is outside the pool, the user, the user's grants, the token with privilege

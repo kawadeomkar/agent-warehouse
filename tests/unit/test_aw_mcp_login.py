@@ -5,7 +5,7 @@ The agents' server hands each run it starts the write end of a pipe whose read e
 AGENT_WAREHOUSE_MCP_CODE), the starter hands it on (runs/detached.py's handing), the run takes it (begin) and GitHub's
 provider writes the line with the code on it alone (handed, login.providers): the server reads it once, at the wait,
 into the result. Held in process: which descriptor a run takes, and a line the server's end no longer takes. Through
-tools/aw-mcp over stdio, test_aw_mcp_jobs.py's stand-in aw with login the program's own, on F30's stand-in machines
+tools/mcp over stdio, test_aw_mcp_jobs.py's stand-in aw with login the program's own, on F30's stand-in machines
 against the fake Proxmox and the fake gh: the code and the page in the result, the pool the run's own host counts in
 it, and the code's bytes in no file of the test's, the job's record, events and text log among them. Card I8a: in
 process, the newest line of each job's own pipe shown at a wait that says its code was handed, every older one dropped,

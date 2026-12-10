@@ -1,5 +1,5 @@
 """The helper as one script for a machine's standard input: its sources packed after a mark, each defined in memory
-under the name it is imported by, then its dispatcher handed a verb (docs/architecture/engine.md §16.10).
+under the name it is imported by, then its dispatcher handed a verb (docs/architecture/engine/10-guest.md §16.10).
 
 The helper is one program for the machine's own `python3`, held to Python 3.10 and to the standard library, sent
 whole on standard input at each use, where `BOOTSTRAP`, the one word on the command line, reads it; `installed()` is the
@@ -14,16 +14,16 @@ and a line in front of it holds a newline only at its end. What comes after the 
 input, read on from where the bootstrap stopped (`sys.stdin.buffer`), never compiled with the script. The verb, its
 words and what it is asked travel inside the script as JSON, never on a command line.
 
-Its sources are read by `sources()` and `installed()` alone, through `_files()`, the one function of the new engine
-that names where the probe's are: they
-stay in `playbooks/module_utils/`, which today's Ansible modules import as `ansible.module_utils`, until the cutover
-moves them into `guest/helper/` (card K28), and `sources()` finds them from this package's own place, never the working
-directory. A release is a checkout of a signed tag, so it holds the same files. A script packs its own verb's sources
-alone: the probe's three for `probe`, and for a verb of the helper's own files (`OWN`: `clones`, the checkouts' writer,
-`export`, a save's list, `present`, layer 1's states, the adoption marker's three, an account's key lines' four, and
-the three of Claude's sign-in kept on the machine, the add-on's), that file, so that the probe's script, held to reads,
-carries no writer. The script defines `ansible` and `ansible.module_utils` as empty modules, each source put in
-`sys.modules` before the one that imports it, so the probe's own imports resolve on a machine with no Ansible.
+Its sources are read by `sources()` and `installed()` alone, through `_files()`, every one from `guest/helper/`, this
+package's own folder, found from this module's own place, never the working directory. A release is a checkout of a
+signed tag, so it holds the same files. A verb's sources keep the names a module of Ansible's imported them by,
+`ansible.module_utils.<name>` for what the modules share, so each runs on a machine as it did. A script packs its own
+verb's sources alone: the probe's three for `probe`, and for a verb of the helper's own files (`OWN`: `clones`, the
+checkouts' writer, `export`, a save's list, `present`, layer 1's states, the adoption marker's three, an account's key
+lines' four, and the three of Claude's sign-in kept on the machine, the add-on's), that file, so that the probe's
+script, held to reads, carries no writer. The script defines `ansible` and `ansible.module_utils` as empty modules, each
+source put in `sys.modules` before the one that imports it, so the probe's own imports resolve on a machine with no
+Ansible.
 
 `reach.probe_script`, today's bundler of the probe for `just status`, is not this module's: today's product never
 imports the new engine, so the two live side by side until the cutover, held to the same document by
@@ -39,7 +39,6 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 
-# The checkout this module is part of: lib/claude_vm/ is two folders below its top.
 CHECKOUT = Path(__file__).resolve().parents[3]
 # The helper's own files, in this package.
 HELPER = Path(__file__).resolve().parent / "helper"
@@ -135,8 +134,7 @@ INSTALLED_RUN = (
 
 
 def _files(verb: str) -> dict[str, Path]:
-    utils = CHECKOUT / "playbooks" / "module_utils"
-    probe = {f"ansible.module_utils.{name}": utils / f"{name}.py" for name in PROBE}
+    probe = {f"ansible.module_utils.{name}": HELPER / f"{name}.py" for name in PROBE}
     if verb in OWN:
         file, name = OWN[verb]
         packed = {**probe} if verb in WITH_PROBE else {}
@@ -144,8 +142,8 @@ def _files(verb: str) -> dict[str, Path]:
     elif verb in MODULES:
         packed = {BASIC: HELPER / "basic.py"}
         for name in MODULES[verb]:
-            packed[f"ansible.module_utils.{name}"] = utils / f"{name}.py"
-        packed[verb] = CHECKOUT / "playbooks" / "library" / f"{verb}.py"
+            packed[f"ansible.module_utils.{name}"] = HELPER / f"{name}.py"
+        packed[verb] = HELPER / f"{verb}.py"
     else:
         packed = probe
     packed[DISPATCHER] = HELPER / "main.py"
@@ -155,8 +153,8 @@ def _files(verb: str) -> dict[str, Path]:
 def sources(verb: str = "probe") -> dict[str, str]:
     """Every source the script for verb packs, by the module name the script defines it under, in that order: a verb
     of OWN's, its file, the probe's three before it for one of WITH_PROBE; of MODULES', helper/basic.py, its
-    module_utils and today's module; any other, the probe's three; each read where it is in this checkout, then the
-    dispatcher. OSError where one cannot be read."""
+    module_utils and its module; any other, the probe's three; each read from HELPER, then the dispatcher. OSError
+    where one cannot be read."""
     return {name: path.read_text(encoding="utf-8") for name, path in _files(verb).items()}
 
 
