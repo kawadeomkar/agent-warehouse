@@ -73,6 +73,7 @@ from test_aw_transport import _imports
 
 from claude_vm.cli import dispatch, main
 from claude_vm.fleet import paths, vault_verb, vaultkey
+from claude_vm.guest import bundle
 from claude_vm.secret import MARK, Secret
 
 UNIT = REPO / "tests" / "unit"
@@ -1950,7 +1951,7 @@ CONTROL_TESTS = re.compile(r"tests/unit/test_control_\w+\.py")
 # distribution's goes into TOP_LEVEL.
 ADD_ON = {"fido2", "segno", "starlette", "uvicorn"}
 WITHOUT = """
-import importlib, json, sys
+import importlib, json, sys, types
 sys.path.insert(0, {lib!r})
 for name in {blocked!r}:
     sys.modules[name] = None
@@ -1960,6 +1961,20 @@ for module in {modules!r}:
         importlib.import_module(module)
     except Exception as error:
         failed[module] = f"{{type(error).__name__}}: {{error}}"
+from claude_vm.guest import bundle
+for verb in {packed!r}:
+    saved = dict(sys.modules)
+    try:
+        for name in bundle.PACKAGES:
+            sys.modules[name] = types.ModuleType(name)
+        for name, source in bundle.sources(verb).items():
+            sys.modules[name] = made = types.ModuleType(name)
+            exec(compile(source, name, "exec"), made.__dict__)
+    except Exception as error:
+        failed[verb] = f"{{type(error).__name__}}: {{error}}"
+    finally:
+        sys.modules.clear()
+        sys.modules.update(saved)
 print(json.dumps(failed))
 """
 
@@ -1988,6 +2003,21 @@ def test_a_package_of_the_group_is_scanned_and_blocked_by_its_import_name(monkey
     )
     assert _control_packages() == {"jwt", "segno"}
     assert [_module(name) for name in ("pyjwt", "ruamel.yaml", "ansible-core")] == ["jwt", "ruamel_yaml", "ansible"]
+
+
+def _packed_by_their_ansible_name() -> tuple[set[str], tuple[str, ...]]:
+    """The helper's files that import one another by the names a module of Ansible's imported them by
+    (ansible.module_utils.<name>), with the verbs whose scripts define them so (bundle.MODULES' and the probe's): K28a
+    moved them into guest/helper/, where no import by their own dotted name finds what they import."""
+    verbs = (*bundle.MODULES, "probe")
+    files = {
+        path
+        for verb in verbs
+        for name, path in bundle._files(verb).items()
+        if name.startswith("ansible.") or name in bundle.MODULES
+    }
+    modules = {".".join(path.relative_to(REPO / "lib").with_suffix("").parts) for path in files}
+    return modules, verbs
 
 
 def _new_modules_but_control() -> list[str]:
@@ -2025,8 +2055,9 @@ def test_no_module_outside_control_imports_it_or_a_package_of_the_add_on_s_group
 def test_every_other_new_subpackage_imports_in_an_environment_synced_without_the_add_on_s_group() -> None:
     """What only the group `control` brings, by uv.lock (fido2 and segno: Starlette and uvicorn come with mcp too, and
     the scan holds them), is made unimportable in a child, which then imports every module of every new subpackage but
-    control/: an import of one at a module's top, or through a package that needs it, fails there even where the group
-    is installed. What a sync installs is tools/stale_scripts.py's reading of the lock."""
+    control/, the helper's files that import one another by Ansible's names as the helper's script defines them: an
+    import of one at a module's top, or through a package that needs it, fails there even where the group is installed.
+    What a sync installs is tools/stale_scripts.py's reading of the lock."""
     stale_scripts = harness.load_module(REPO / "tools" / "stale_scripts.py", register=False)
     entries = tomllib.loads((REPO / "uv.lock").read_text())["package"]
     root = next(package for package in entries if package["name"] == "agent-warehouse")
@@ -2034,9 +2065,12 @@ def test_every_other_new_subpackage_imports_in_an_environment_synced_without_the
     brought = stale_scripts.reached(packages, root["dev-dependencies"]["control"])
     only = sorted(_module(name) for name in brought - stale_scripts.locked(REPO / "uv.lock"))
     assert {"fido2", "segno"} <= set(only), only
-    modules = _new_modules_but_control()
-    assert {"claude_vm.cli.main", "claude_vm.engine", "claude_vm.guest.helper.main"} <= set(modules)
-    script = WITHOUT.format(lib=str(REPO / "lib"), blocked=only, modules=modules)
+    packed, verbs = _packed_by_their_ansible_name()
+    every = _new_modules_but_control()
+    assert {"claude_vm.cli.main", "claude_vm.engine", "claude_vm.guest.helper.main"} <= set(every)
+    assert {"claude_vm.guest.helper.basic", "claude_vm.guest.helper.status_probe"} <= packed <= set(every)
+    modules = [module for module in every if module not in packed]
+    script = WITHOUT.format(lib=str(REPO / "lib"), blocked=only, modules=modules, packed=verbs)
     result = subprocess.run([sys.executable, "-I", "-c", script], capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stderr[-2000:]
     assert json.loads(result.stdout.splitlines()[-1]) == {}
