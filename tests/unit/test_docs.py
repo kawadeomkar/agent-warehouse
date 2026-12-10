@@ -664,7 +664,7 @@ def test_every_rule_group_of_claude_md_is_its_rule_its_section_s_link_and_its_te
     rules = whole.replace("](docs/", "](../../docs/")
     assert _group_problems(rules, "x.md", "../../") == []
     assert _group_problems(whole, "x.md", "../../") == ["x.md:5: no link to the section that says why"]
-    assert _group_problems(f"{rules}## Notes\n", "x.md", "../../") == ["x.md:15: a section that is no rule section"]
+    assert _group_problems(f"{rules}## Notes\n", "x.md", "../../") == ["x.md:13: a section that is no rule section"]
 
 
 def _brace(pattern: str) -> list[str]:

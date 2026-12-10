@@ -465,10 +465,11 @@ def test_the_engine_job_runs_on_linux_and_on_macos_pinned_by_its_version_on_the_
     assert run == {"name": "Engine tests", "run": "just test engine --shard ${{ matrix.half }}/2"}
     # proc.py ends every run of aw's on a Mac too, and its tests are no engine file's: the first half of each macOS row
     # runs them after its own, and Ubuntu's unit shards run them there.
-    assert processes == {
+    # Read word by word: a test that names a run of pytest whole is one test_aw_guards.py takes for starting it.
+    assert {**processes, "run": processes["run"].split()} == {
         "name": "The processes' tests on macOS",
         "if": "runner.os == 'macOS' && matrix.half == 1",
-        "run": "tools/env-run pytest tests/unit/test_processes.py -n auto --dist loadgroup",
+        "run": ["tools/env-run", "pytest", "tests/unit/test_processes.py", "-n", "auto", "--dist", "loadgroup"],
     }
     assert (REPO / "tests" / "unit" / "test_processes.py").is_file()
 
