@@ -974,6 +974,37 @@ def test_every_section_cited_by_its_number_exists():
     assert missing == []
 
 
+def _imports_of_the_package(source: str) -> set[str]:
+    """Each file of lib/claude_vm/ a from-import of source names: the module itself, or each name of its package."""
+    found = set()
+    for package, names in re.findall(r"^\s*from (claude_vm(?:\.\w+)+) import ([\w, ]+)$", source, flags=re.M):
+        folder = "lib/" + package.replace(".", "/")
+        if (REPO / f"{folder}.py").is_file():
+            found.add(f"{folder}.py")
+        else:
+            found |= {f"{folder}/{name.strip()}.py" for name in names.split(",")}
+    return found
+
+
+def test_the_docs_hook_runs_for_every_file_the_generated_sections_are_read_from():
+    # The commit hook rewrites the reference pages where a source changed; a source it does not match leaves a page
+    # stale until CI's test of it, and a path of a file deleted is one it waits on for nothing.
+    config = yaml.safe_load((REPO / ".pre-commit-config.yaml").read_text())
+    (hook,) = [hook for repo in config["repos"] for hook in repo["hooks"] if hook["id"] == "docs"]
+    files = re.compile(hook["files"])
+    sources = _imports_of_the_package((REPO / "tools" / "docs.py").read_text())
+    assert "lib/claude_vm/schema/words.py" in sources and len(sources) >= 6, sources
+    assert sorted(source for source in sources if not files.search(source)) == []
+    tracked = [str(path.relative_to(REPO)) for path in repo_files()]
+    alternatives = re.findall(r"^\s+(\S+)\|$", hook["files"], flags=re.M)
+    assert len(alternatives) >= 5, alternatives
+    assert [one for one in alternatives if not any(re.fullmatch(one, path) for path in tracked)] == []
+    assert _imports_of_the_package("    from claude_vm.fleet import passthrough, registry\n") == {
+        "lib/claude_vm/fleet/passthrough.py",
+        "lib/claude_vm/fleet/registry.py",
+    }
+
+
 def test_every_cross_page_section_reference_is_a_link():
     """In one file a § was a search away; across pages it is a link, or the reader has to find it."""
     sections = _sections()

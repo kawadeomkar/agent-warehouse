@@ -67,8 +67,7 @@ repos:
             justfile|
             roles/[^/]+/(meta/argument_specs|defaults/main|vars/main)\.yml|
             roles/[^/]+/tasks/.*|
-            inventory/group_vars/all/(defaults\.yml|[^/]+\.example)|
-            lib/claude_vm/fleet/(registry|secrets)\.py|
+            lib/claude_vm/(fleet/(registry|secrets|passthrough)|schema/words|cli/reference|engine/controller_writes)\.py|
             tools/.*|
             docs/reference/.*
           )$
