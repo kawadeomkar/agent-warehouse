@@ -174,6 +174,8 @@ async def signed_in(job: Job, target: runner.Target, env: Mapping[str, str]) -> 
 async def _kind(
     job: Job, target: runner.Target, env: Mapping[str, str], go: str = "", marks: bool = True
 ) -> str | None:
+    # test: tests/unit/test_aw_signin_github_count.py::test_a_flow_that_ends_mid_count_is_counted_once_as_its_login
+    going = await _going(job, target, env, go) if marks else "none"
     asked = {"user": target.account, "github": {"marker": COUNT_MARKER}}
     found = await states.document(job, target, asked, env=env, limits=github.QUICK)
     user = found.get("user")
@@ -189,7 +191,7 @@ async def _kind(
     held = github.Found(True, state=str(active.get("state") or ""), error=str(active.get("error") or ""))
     if held.held and not held.signed_in and not held.refused:
         return UNCHECKED
-    return await _going(job, target, env, go) if marks else "none"
+    return going
 
 
 async def count(

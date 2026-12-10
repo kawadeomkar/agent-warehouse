@@ -28,7 +28,7 @@ import pytest
 import test_aw_signin_github
 from aw_machine import target
 from harness import REPO
-from test_aw_signin_github import SIGNED_IN, _ctx, _heard, _logins, _reports, _Run, _settings, _waits
+from test_aw_signin_github import SIGNED_IN, _ctx, _gh, _heard, _logins, _reports, _Run, _settings, _waits
 
 from claude_vm.fleet import paths
 from claude_vm.guest.layer2 import github, step
@@ -194,8 +194,9 @@ def test_aw_login_s_flow_under_way_on_delta_is_counted_by_echo_s_window_so_no_el
     """Review 410's finding 1: while delta's aw login waits for its code, its mark (FLOW_MARK, written before its own
     count, and again as its flow starts: review 412's finding 3, here its count's mark aged past WAIT) makes echo's
     count, aw code's, read delta as a sign-in under way, so echo's window is held at the eleventh; the mark is gone
-    once delta's flow ends, and the fleet then holds the login it made."""
-    delta = reach("delta", **{"fake-approve-after": "4"})
+    once delta's flow ends, and the fleet then holds the login it made. GitHub approves delta's code only once echo's
+    count has returned, so the flow is under way for all of that count on any runner (card K29c)."""
+    delta = reach("delta", **{"fake-approve-held": "", "fake-approve-after": "0"})
     others = {**_fleet(reach, 9), "echo": target(reach("echo"))}
     machines = {**others, "delta": target(delta)}
     go, mark, shown, count = signin.go_file({}), delta.home / signin.FLOW_MARK, [], signin.count
@@ -217,6 +218,7 @@ def test_aw_login_s_flow_under_way_on_delta_is_counted_by_echo_s_window_so_no_el
             await asyncio.sleep(0.05)
         assert shown and mark.is_file(), shown
         during = await count(job, machines, env=dict(os.environ), own=("echo",), go=go)
+        (_gh(delta) / "fake-approve-held").unlink()
         return during, await attending
 
     during, signed = asyncio.run(both())
@@ -224,6 +226,41 @@ def test_aw_login_s_flow_under_way_on_delta_is_counted_by_echo_s_window_so_no_el
     assert signed is not None and signed.state == "signed_in" and not mark.exists()
     after = asyncio.run(count(job, machines, env=dict(os.environ), own=("echo",), go=go))
     assert (after.number, after.pending, after.logins) == (11, (), 10)
+
+
+def test_a_flow_that_ends_mid_count_is_counted_once_as_its_login(job, reach, monkeypatch):
+    """Card K29c: echo's count reads delta's gh signed out while delta's aw login waits for its code, and the flow is
+    approved and ends, its mark removed, just before the count reads delta's marks. The count reads each machine's
+    marks before its gh, so the login is counted once, as made, and never falls between the two reads: 10 with nothing
+    pending, the eleventh made unasked, was CI's macOS reading."""
+    delta = reach("delta", **{"fake-approve-held": "", "fake-approve-after": "0"})
+    others = {**_fleet(reach, 9), "echo": target(reach("echo"))}
+    machines = {**others, "delta": target(delta)}
+    mark, shown, going = delta.home / signin.FLOW_MARK, [], signin._going
+
+    async def both() -> tuple[signin.Count, signin.Signin | None]:
+        attending = asyncio.ensure_future(
+            signin.attend(_ctx(job, delta), fleet=others, run=_Run(job), show=shown.append)
+        )
+
+        async def ended_first(job, each, env, go) -> str | None:
+            if each is machines["delta"]:
+                (_gh(delta) / "fake-approve-held").unlink()
+                await asyncio.wait([attending], timeout=30)
+            return await going(job, each, env, go)
+
+        for _ in range(600):
+            if shown or attending.done():
+                break
+            await asyncio.sleep(0.05)
+        assert shown and mark.is_file(), shown
+        monkeypatch.setattr(signin, "_going", ended_first)
+        during = await signin.count(job, machines, env=dict(os.environ), own=("echo",), go=signin.go_file({}))
+        return during, await attending
+
+    during, signed = asyncio.run(both())
+    assert signed is not None and signed.state == "signed_in" and not mark.exists()
+    assert (during.number, during.pending, during.logins) == (11, (), 10)
 
 
 def test_attend_s_mark_is_removed_where_its_count_fails_and_never_written_through_a_link_or_into_a_folder(
