@@ -660,13 +660,15 @@ MOVED_K28A = (
     *(f"playbooks/library/{name}.py" for name in _MODULES_K28A),
     "playbooks/templates/vm_session.md.j2",
 )
+# And each by its short form, from below playbooks/, as a docstring or a comment named it: module_utils/git_sync.py.
+NAMED_K28A = (*MOVED_K28A, *(path.removeprefix("playbooks/") for path in MOVED_K28A))
 
 
 def test_no_tracked_file_names_a_path_k28a_moved():
     """Card K28a: a file left naming the old place of a file moved into guest/helper/ points at nothing."""
     texts = _tracked_texts()
     assert not set(texts) & set(MOVED_K28A), "a moved path is tracked again"
-    assert _names_a_deleted_path(texts, MOVED_K28A) == {}
+    assert _names_a_deleted_path(texts, NAMED_K28A) == {}
 
 
 @pytest.mark.parametrize(
@@ -675,6 +677,7 @@ def test_no_tracked_file_names_a_path_k28a_moved():
         pytest.param("playbooks/library/git_sync_apply.py", ["playbooks/library/git_sync_apply.py"], id="module"),
         pytest.param("playbooks/module_utils/status_probe.py.", ["playbooks/module_utils/status_probe.py"], id="util"),
         pytest.param("`playbooks/templates/vm_session.md.j2`", ["playbooks/templates/vm_session.md.j2"], id="template"),
+        pytest.param("(module_utils/git_checkouts.py)", ["module_utils/git_checkouts.py"], id="short"),
         # The new place, and a module planted beside a play in a test's own tree, are not.
         pytest.param("lib/claude_vm/guest/helper/git_sync_apply.py", [], id="new-place"),
         pytest.param("playbooks/library/setup.py", [], id="planted"),
@@ -682,7 +685,7 @@ def test_no_tracked_file_names_a_path_k28a_moved():
     ],
 )
 def test_the_k28a_scan_finds_a_moved_path_only_where_it_is_named(text, named):
-    assert _names_a_deleted_path({"f": text}, MOVED_K28A) == ({"f": named} if named else {})
+    assert _names_a_deleted_path({"f": text}, NAMED_K28A) == ({"f": named} if named else {})
 
 
 # Card K26: what playbooks/ and filter_plugins/ may hold. Layer 1's plays, which the engine runs on a machine, and what

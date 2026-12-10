@@ -839,7 +839,8 @@ def test_every_test_claude_md_names_exists():
 
 # The folders docs/architecture/file-map.md names file by file, the checkout's own top among them. Each role's page
 # lists its task files, generated, and §11.1 the unit tests, so the map gives roles/ and tests/unit/ as a whole. §16's
-# pages are the new engine's sections, one a page, named with it.
+# pages are the new engine's sections, one a page, named with it. The helper's folder holds the files that were
+# playbooks/library/'s and module_utils/'s until K28a, named file by file as they were.
 FILE_MAP_FOLDERS = {
     ".",
     ".claude",
@@ -849,6 +850,7 @@ FILE_MAP_FOLDERS = {
     "docs/architecture/engine",
     "lib/claude_vm",
     "lib/claude_vm/editors",
+    "lib/claude_vm/guest/helper",
     "lib/claude_vm/hosts",
     "lib/claude_vm/mcp",
     "lib/claude_vm/run",

@@ -269,27 +269,30 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   signin/claude.py, Claude Code's, claude auth login held as the run's ssh child,
                                   and the person's part at this computer; signin/forward.py, its callback forwarded
                                   from this computer;
-                                  bundle.py, the helper as one script for a machine's standard input; helper/main.py,
-                                  its dispatcher, and its verbs present.py, clones.py and export.py; helper/basic.py,
-                                  its stand-in of Ansible's AnsibleModule, by which aw code's modules beside it run by
-                                  their own main (§7.6): claude_sessions_info, git_checkouts_info (reads, here and on
-                                  the VM), claude_sessions_copy (the VM's copies, their four edits, the manifest);
-                                  what aw code carries beside the sessions: claude_config_info (its reads) and
-                                  claude_config_carry (its one writer on the VM, by the copy's rule under a manifest
-                                  of its own); and the repository sync's git_sync_info (a checkout read at either end,
-                                  and what a sync would carry from it) and git_sync_apply (the one writer in the VM's
-                                  checkout: its branches, tags and tree by §7.18's rows); what those modules import,
-                                  packed as ansible.module_utils: agent_warehouse.py, what they share - the session
-                                  ID, the manifest, a transcript's line, a folder's folders, a version's order,
-                                  whether a process is claude; git_checkouts.py, reading a checkout without changing
-                                  it; git_sync.py, which files git does not track may go, by git's own matcher, tier 0
-                                  held to tests/check_no_local_files.sh (§7.18); status_probe.py, what aw status reads
-                                  inside a VM (§7.7); helper/vm_session.md.j2, the session notes, a page about one VM
-                                  opened beside VS Code's Claude terminal (engine/code.py);
+                                  bundle.py, the helper of helper/ (below) as one script for a machine's standard
+                                  input;
                                   ansible/filter_plugins/aw_filters.py, the system play's
                                   filters; layer2/, the rest in plain code, a step a file of one shape (step.py):
                                   claude_install.py, claude_settings.py, github.py, clones.py, remote_control.py and
                                   tailscale.py (§7.27)
+lib/claude_vm/guest/helper/       the helper's files, programs for a machine that the engine never imports (§16.10):
+                                  main.py, its dispatcher, and its verbs present.py, clones.py and export.py;
+                                  basic.py, its stand-in of Ansible's AnsibleModule, by which aw code's modules
+                                  beside it run by their own main (§7.6): claude_sessions_info, git_checkouts_info
+                                  (reads, here and on the VM), claude_sessions_copy (the VM's copies, their four
+                                  edits, the manifest); what aw code carries beside the sessions: claude_config_info
+                                  (its reads) and claude_config_carry (its one writer on the VM, by the copy's rule
+                                  under a manifest of its own); and the repository sync's git_sync_info (a checkout
+                                  read at either end, and what a sync would carry from it) and git_sync_apply (the
+                                  one writer in the VM's checkout: its branches, tags and tree by §7.18's rows); what
+                                  those modules import, packed as ansible.module_utils: agent_warehouse.py, what they
+                                  share - the session ID, the manifest, a transcript's line, a folder's folders, a
+                                  version's order, whether a process is claude; git_checkouts.py, reading a checkout
+                                  without changing it; git_sync.py, which files git does not track may go, by git's
+                                  own matcher, tier 0 held to tests/check_no_local_files.sh (§7.18);
+                                  status_probe.py, what aw status reads inside a VM (§7.7); vm_session.md.j2, the
+                                  session notes, a page about one VM opened beside VS Code's Claude terminal
+                                  (engine/code.py)
 lib/claude_vm/control/            the add-on's, with a control VM only: nothing of the base writes here (§7.28)
 lib/claude_vm/secret.py           the engine's Secret: a value shown as a mark wherever it is shown, never pickled
                                   or turned into JSON, read only by reveal() in the modules a test names (§16.1)

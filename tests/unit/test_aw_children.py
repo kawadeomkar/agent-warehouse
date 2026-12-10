@@ -26,6 +26,7 @@ import errno
 import itertools
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -1481,9 +1482,6 @@ STARTERS = {
     "lib/claude_vm/guest/helper/claude_sessions_info.py": HELPER_MODULE
     + ": the machine's claude, asked its version, and a pool of readers forked from the module"
     " (tests/unit/test_aw_handoff.py)",
-    "lib/claude_vm/guest/helper/git_sync_apply.py": HELPER_MODULE
-    + ": O_NOFOLLOW, an attribute of os read by its name where a system has none, which starts nothing"
-    " (tests/unit/test_repo_sync.py)",
     "lib/claude_vm/guest/helper/status_probe.py": HELPER_MODULE
     + ": the probe's reads, each a program of the machine's (tests/unit/test_status_vms.py)",
     "lib/claude_vm/guest/helper/basic.py": "the helper's stand-in of Ansible's AnsibleModule, a program for a"
@@ -1624,9 +1622,21 @@ def _starts(text: str) -> list[str]:
         if called in ("importlib.import_module", "__import__"):
             if isinstance(first, ast.Constant) and first.value in STARTING_MODULES:
                 found.append(f"line {node.lineno}: {first.value} imported by its name")
-        elif called == "getattr" and (_dotted(first, names) or "") in STARTING_MODULES:
-            found.append(f"line {node.lineno}: an attribute of {_dotted(first, names)} by its name")
+        elif called == "getattr" and (module := _dotted(first, names) or "") in STARTING_MODULES:
+            if not _a_constant_s_name(module, node.args[1] if len(node.args) > 1 else None):
+                found.append(f"line {node.lineno}: an attribute of {module} by its name")
     return found
+
+
+def _a_constant_s_name(module: str, name: ast.expr | None) -> bool:
+    """Whether name is a constant's, written out in capitals and no starter: getattr(os, "O_NOFOLLOW", 0) for a flag
+    a system may lack, which starts nothing."""
+    if not isinstance(name, ast.Constant) or not isinstance(name.value, str):
+        return False
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]*", name.value):
+        return False
+    dotted = f"{module}.{name.value}"
+    return not (dotted in STARTS or dotted.startswith(STARTS_PREFIXES) or name.value in STARTS_ANYWHERE)
 
 
 def _forks(text: str) -> list[str]:
@@ -1911,6 +1921,9 @@ def test_every_module_of_runs_that_takes_a_lock_is_one_holders_reads() -> None:
         ),
         ("__import__('os').system('x')", ["line 1: os imported by its name"]),
         ("import os\ngetattr(os, 'system')('x')", ["line 2: an attribute of os by its name"]),
+        # A constant's name, which starts nothing, is no start; a name the call is not given is one.
+        ("import os\ngetattr(os, 'O_NOFOLLOW', 0)", []),
+        ("import os\ngetattr(os, flag, 0)", ["line 2: an attribute of os by its name"]),
         ("import importlib\nimportlib.import_module(f'claude_vm.{module}')", []),
         ("import importlib\nimportlib.import_module('claude_vm.runs')", []),
         ("getattr(module, function)", []),

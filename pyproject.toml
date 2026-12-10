@@ -88,6 +88,10 @@ markers = [
 preset = "strict"
 python-version = "3.13"
 search-path = ["lib"]
+# The helper's modules import AnsibleModule from ansible.module_utils.basic, which Pyrefly finds as ansible-core's, while
+# a machine runs them against lib/claude_vm/guest/helper/basic.py's stand-in: a call the stand-in lacks types clean
+# here, and only tests/unit/test_aw_guest_helper.py's runs of each module's main, against the stand-in, hold the calls
+# they make.
 enabled-ignores = ["pyrefly"]
 use-ignore-files = false
 project-includes = [

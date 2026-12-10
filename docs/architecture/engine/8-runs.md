@@ -359,7 +359,8 @@ in `pydoc`, `imaplib.IMAP4_stream`'s command, `ensurepip` and `venv`, and a modu
 name among them (the standard library's starts it lists, not every one there is); `close_fds` is never anything but `True`; no process is forked
 without an exec (`os.fork`,
 `os.forkpty`, `pty.fork`, `posix`'s, a `fork` start method or context, or one named by a variable), since a forked child
-keeps every lock until it execs; and `pass_fds` and `set_inheritable(..., True)` appear only where the test's
+keeps every lock until it execs - but for the two helper modules `FORKERS` names, programs for a machine that hold
+no lock (`claude_sessions_info`'s pool of readers and the probe's child that becomes the machine's user); and `pass_fds` and `set_inheritable(..., True)` appear only where the test's
 `HANDING` names (`start`, `_in_a_session` and `start_detached` here, `detached.py`'s `detach`, the agents' server's
 `started`, `_started` and `_child` in `cli/mcp_runs.py`, layer 1's `_child` in `guest/layer1.py`), and a function there
 that takes a descriptor to hand on takes it as `pass_fds` by its name alone, so that a `pass_fds` that `outlive` or

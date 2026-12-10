@@ -462,6 +462,17 @@ least; `started` and `continued`; and the `memory` folders. **`claude_sessions_c
 `destroy_sessions_max_size` in bytes, a size as `vm_disk_size` is written (a number alone is gigabytes),
 and 0 for a value that is none, which `aw destroy` refuses before any VM starts.
 
+What the modules keep to on the machine. A session's ID is matched whole (`fullmatch`), never by an anchored match,
+which takes a name with a newline at its end, and a VM names its own files. The memory folder of a session is read from
+each entry's system prompt as Claude Code 2.1.308 words it ("persistent file-based memory at"), never worked out from a
+path, since the folder is Claude Code's own name for the directory the session started in. A transcript is read in
+parts because parsing every line is most of what `claude_sessions_info` costs: 5 s for a month of one person's sessions
+on one core. The carry digests a value with `surrogatepass`, so that a lone surrogate a JSON escape made is still a
+value to digest and never the module's end, and writes a history line escaped to ASCII, which JSON reads back the
+same, since a lone surrogate in a prompt could not be UTF-8. It writes `settings.json` as Ansible's
+`to_nice_json(indent=2)` writes it, the form layer 2's `claude-settings` step writes too, so that the next run finds it
+unchanged.
+
 Covered by `tests/unit/test_aw_handoff.py`, with real git checkouts and canned transcripts, which K24 moved
 `test_session_handoff.py`'s cases into, by `tests/unit/test_aw_export.py` (the save's unpack) and by
 `tests/unit/test_aw_carry.py` (the settings and memory).
@@ -576,6 +587,18 @@ login and each checkout's work (`guest/helper/git_checkouts.py`, the reads `git_
 as root, the role's markers being root's. Every read runs in a thread of its own with its own time limit - one that
 runs out is said by name and the rest still land. One JSON document a line on standard output: a first line that it
 started, what it read but apt's upgrades the moment only that is left, and the whole.
+
+What the probe keeps to. It runs only the programs `ALLOWED` lists, each with the whole of its arguments but what
+names the one thing to read, and every one a read; git's are `git_checkouts.py`'s. A child that has dropped root to
+read as the machine's user runs with sudo's own path (`SECURE_PATH`), behind the user's own `~/.local/bin`, never the
+user's `PATH`. It runs where the core cannot be imported, so what it needs of the core is copied: an editor entry's
+fields default as the core's `ProcessMatch` (`lib/claude_vm/editors/model.py`) defaults them, field for field, and the
+key types OpenSSH files are `lib/claude_vm/checks.py`'s `KNOWN_KEY_TYPES` (`KEY_TYPES`). It reads an `authorized_keys`
+line as sshd does: the options are the ones OpenSSH's `auth-options.c` lists, the flags (all but `restrict` and
+`cert-authority` also with `no-` before them) and the options that take a value, and a line with any other is refused,
+as is one with `principals` on a key that is no certificate authority's; a line ends at a newline alone, as sshd's
+`getline` ends one, never at the other breaks `splitlines` takes, so that a key is never said held where sshd would not
+read it.
 
 Covered by `tests/unit/test_status.py` (the model, a hostile corpus, the 100-column limit, the screen driven in
 process with a stand-in terminal) and `tests/unit/test_aw_status_live.py` (aw status at a pseudo-terminal: a window
@@ -1170,7 +1193,9 @@ The parts, one by one:
   and of the project's folder on the VM: here any origin names a repository (`git_repository`), since a clone here may
   reach GitHub through an SSH alias of the user's own; on the VM only a GitHub one (`github_repository`), as
   `aw deploy` clones it, and only where the folder is its checkout's top level (`at_top`). Where they differ, it says so
-  only for a run started in another repository (`vm_repo_elsewhere`).
+  only for a run started in another repository (`vm_repo_elsewhere`). Each origin is the first URL, the one git fetches
+  from, as configured: never as an `insteadOf` rewrites it, which names where git connects to, and never with what
+  precedes the host, which can be a token.
 - **Which files.** The unit is the file, at any depth: git lists a wholly ignored folder as one entry, and a rule that
   read only that entry's name would carry a `backup/` with a vault's password in it. So the candidates are listed file
   by file (`git ls-files --others`, the ignored ones with `repo_sync_ignored`), and each list above is asked of git's
@@ -1233,7 +1258,8 @@ The parts, one by one:
   then every other branch by `git branch --force`, which refuses one checked out, being rebased or being bisected in
   any worktree, where `update-ref` would move it under them; then the tags the VM lacks. It deletes only what a send
   delivered that is gone here, under `sent/`; a record, a branch or a tag never. Its git verbs are a fixed list
-  (`WRITES`), `update-ref` only under `refs/agent-warehouse/`, `config` only a new branch's upstream.
+  (`WRITES`): never `push`, `fetch`, `rebase`, `stash`, `clean`, `gc` or `reset --hard`; `update-ref` only under
+  `refs/agent-warehouse/`, `config` only a new branch's upstream.
 - **The ignored files** go by rsync, with the changes' files (`--files-from=-`, a list of plain files the reader
   looked at, each line `./<path>`, since rsync takes a line that starts with `#` or `;` for a comment), into a mirror
   in `aw code`'s own directory on the VM, `repo-sync/<project>/tree/`, never into the checkout. macOS's rsync sends
@@ -1271,6 +1297,13 @@ Each branch's row on the VM, the first that fits (`branch_row`):
 | is an ancestor of it | moved forward |
 | has it as an ancestor | left, and counted: the VM is ahead |
 | anything else | left, and said: it has commits of its own, or of its upstream's there, which this machine has not fetched |
+
+`git_sync_apply` moves the checkout's own branch after the branches it creates, so that its branch exists, and before
+the other moves, so that a branch the checkout was on before the run is free to move in the same run. Taking the last
+sync's changes back out, it restores their entries in the index too, which still hold the stat of the files the clone
+wrote: without that, `reset --keep` and `switch` call such a file "not uptodate" (git 2.43 and 2.56 alike) and refuse.
+Both modules take a path option as `str`, never as Ansible's `path`, which would expand `~` and `$VAR` in what is free
+text.
 
 `git_sync_info` runs every git command as `git --no-optional-locks`, takes its path as written, and changes nothing.
 Covered by `tests/unit/test_repo_sync.py` (the core on made-up inputs, the module against scratch repositories with

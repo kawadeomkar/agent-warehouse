@@ -246,7 +246,7 @@ def test_every_just_command_named_is_one_the_justfile_accepts() -> None:
 # The files that still tell a person `just <verb>` for a verb of aw's, each by the cards that rewrite or delete them:
 # the architecture's sections on the 2.x engine and the role pages generated from 2.x's role files, and
 # the old engine, its tests and the new engine's words for it, K24 to K29; and the sentences of the engine's pages that
-# still compare it with 2.x, by the sweep, K29a. Each entry still holds one
+# still compare it with 2.x, and the helper's modules that aw code runs, by the sweep, K29a. Each entry still holds one
 # (test_each_file_not_yet_aw_still_names_a_verb_of_aw_s).
 NOT_YET_AW = {
     "docs/architecture/*.md": "K24 to K29",
@@ -260,11 +260,11 @@ NOT_YET_AW = {
     "lib/claude_vm/fleet/settings_verb.py": "K24 to K29",
     "lib/claude_vm/guest/bundle.py": "K24 to K29",
     "lib/claude_vm/guest/export.py": "K24 to K29",
-    "lib/claude_vm/guest/helper/agent_warehouse.py": "K24 to K29",
-    "lib/claude_vm/guest/helper/claude_config_carry.py": "K24 to K29",
-    "lib/claude_vm/guest/helper/claude_config_info.py": "K24 to K29",
-    "lib/claude_vm/guest/helper/claude_sessions_copy.py": "K24 to K29",
-    "lib/claude_vm/guest/helper/claude_sessions_info.py": "K24 to K29",
+    "lib/claude_vm/guest/helper/agent_warehouse.py": "K29a",
+    "lib/claude_vm/guest/helper/claude_config_carry.py": "K29a",
+    "lib/claude_vm/guest/helper/claude_config_info.py": "K29a",
+    "lib/claude_vm/guest/helper/claude_sessions_copy.py": "K29a",
+    "lib/claude_vm/guest/helper/claude_sessions_info.py": "K29a",
     "lib/claude_vm/guest/helper/export.py": "K24 to K29",
     "lib/claude_vm/guest/states.py": "K24 to K29",
     "lib/claude_vm/schema/rules.py": "K24 to K29",
