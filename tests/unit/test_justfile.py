@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import atexit
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -882,7 +883,7 @@ def test_clean_never_touches_the_python_environment() -> None:
         ".cache .pytest_cache .ruff_cache .ansible .molecule site",
         "{} +",
     ]
-    assert ".venv" not in body and "find . -path ./.aw -prune -o -name __pycache__" in recipe
+    assert ".venv" not in body and "find . -name .aw -prune -o -name __pycache__" in recipe
     assert '"$bin/python" -I tools/clean_state.py' in recipe
     assert 'rm -rf \\"$data\\"' in body and "tools/env-run --data" in body and "*/agent-warehouse/checkouts/?*" in body
     # And the same folder by its name through 1.x, which a checkout not installed again since may still have.
@@ -975,6 +976,8 @@ def test_clean_removes_what_can_be_made_again_and_never_the_key_files_client_yml
         _written(aw / "client.yml", "current_host: pve\n"),
         _written(aw / "vault-key", "AGE-SECRET-KEY-1CHECKOUT\n"),
         _written(data / "vault-key", "AGE-SECRET-KEY-1INSTALLED\n"),
+        # Another checkout's fleet, as a worktree's .aw lies below the main checkout's top.
+        _written(checkout / "worktree" / ".aw" / "fleet" / "__pycache__" / "kept.pyc"),
     ]
 
     def kept() -> dict[str, bytes]:
@@ -1003,6 +1006,9 @@ def test_clean_removes_what_can_be_made_again_and_never_the_key_files_client_yml
 
     ended, ended_id = _holder("ended", state)
     assert _let_go(ended) == 0
+    # Past clean's floor, as a job that ended a while ago is (prune.FLOOR).
+    then = time.time() - 120
+    os.utime(state / "jobs" / ended_id, (then, then))
     lives, lives_id = _holder("lives", state)
     try:
         locks = {path.name: path.stat().st_ino for path in (state / "locks").iterdir()}
@@ -1020,6 +1026,16 @@ def test_clean_removes_what_can_be_made_again_and_never_the_key_files_client_yml
         assert not own.exists() and (state / "jobs" / lives_id).is_dir()
     finally:
         assert _let_go(lives) == 0
+    # With no Python environment, as just clean env leaves it: the rest cleaned, and the state folder said left.
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    _not_a_virtualenv(plain)
+    status, cache = _written(state / "status" / "pve"), _written(checkout / ".cache" / "x")
+    without = {**env, "PATH": f"{plain}{os.pathsep}{_env()['PATH']}"}
+    bare = _just("clean", settings=settings[1:], env=without, cwd=checkout)
+    assert bare.returncode == 0, _output(bare)
+    assert "warning: no Python environment yet, so the fleet's state folder is left as it is" in bare.stderr
+    assert status.exists() and not cache.exists() and kept() == before
 
 
 def test_a_run_started_while_clean_removes_the_jobs_is_refused(tmp_path: Path, monkeypatch) -> None:
@@ -1042,6 +1058,76 @@ def test_a_run_started_while_clean_removes_the_jobs_is_refused(tmp_path: Path, m
     assert cleaned.directories == [state / "status"] and not (state / "status").exists()
     after, said = _holder("fleet", state)
     assert (said, _let_go(after)) == ("held", 0)
+
+
+def _tree(folder: Path) -> dict[str, bytes | None]:
+    """Every path below folder, by its path from folder: a file's bytes, None for a folder or a link."""
+    return {
+        str(path.relative_to(folder)): path.read_bytes() if path.is_file() and not path.is_symlink() else None
+        for path in sorted(folder.rglob("*"))
+    }
+
+
+# Each case of a state folder clean meets, by what is linked into the fleet's folder or how lately a job was made: the
+# exit, the first line said, and the jobs left (None: none of the state folder's own). A link at or below .aw/state is
+# never walked (review 429's M1), and a free job's folder made a moment ago, as another run's create makes one before
+# its lock, is kept (M2).
+OLD, NEW = "0123456789abcdef", "fedcba9876543210"
+CLEAN_CASES = {
+    "jobs": (0, "warning: the jobs folder", None),
+    "state": (0, "warning: the state folder", None),
+    "locks": (1, "error: the fleet's state folder is left as it is:", [OLD, NEW]),
+    "made a moment ago": (0, "", [NEW]),
+}
+
+
+@pytest.mark.parametrize("case", list(CLEAN_CASES))
+def test_clean_walks_no_link_below_the_state_folder_and_keeps_a_job_made_a_moment_ago(
+    tmp_path: Path, monkeypatch, capsys, case: str
+) -> None:
+    """In this process, by tools/clean_state.py's main over a checkout of the test's own (a justfile and a .git): the
+    fleet's folder, where a link leads, kept byte for byte with its folders named as a job's ID and older than the
+    floor; a free job of the state folder's own made a moment ago kept, one past the floor removed; one line said."""
+    from claude_vm.fleet import paths
+
+    spec = importlib.util.spec_from_file_location("clean_state", REPO / "tools" / "clean_state.py")
+    assert spec is not None and spec.loader is not None
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    checkout = tmp_path / "checkout"
+    (checkout / ".git").mkdir(parents=True)
+    (checkout / "justfile").write_text("")
+    monkeypatch.setattr(tool, "ROOT", checkout)
+    monkeypatch.delenv(paths.VARIABLE, raising=False)
+    for name in ("HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME"):
+        monkeypatch.setenv(name, str(tmp_path / name.lower()))
+    then = time.time() - 120
+    fleet, state = checkout / ".aw" / "fleet", checkout / ".aw" / "state"
+    for folder in (fleet, fleet / "jobs", fleet / "status"):
+        _written(folder / OLD / "host.yml", "address: pve.example\n")
+        os.utime(folder / OLD, (then, then))
+    if case == "state":
+        state.symlink_to(fleet, target_is_directory=True)
+    else:
+        _written(state / "status" / "pve")
+    if case == "jobs":
+        (state / "jobs").symlink_to(fleet, target_is_directory=True)
+    elif case != "state":
+        for job in (OLD, NEW):
+            _written(state / "jobs" / job / "x")
+        os.utime(state / "jobs" / OLD, (then, then))
+    if case == "locks":
+        (state / "locks").symlink_to(fleet, target_is_directory=True)
+    before = _tree(fleet)
+    returncode, first, left = CLEAN_CASES[case]
+    assert tool.main() == returncode
+    said = capsys.readouterr().err
+    assert _tree(fleet) == before
+    assert said.startswith(first) and said.count("\n") == (1 if first else 0), said
+    if left is not None:
+        assert sorted(path.name for path in (state / "jobs").iterdir()) == left
+    if case != "state":
+        assert (state / "status").exists() == (case == "locks")
 
 
 # ---------------------------------------------------------------- install ----
@@ -1541,6 +1627,9 @@ def test_the_vagrant_vm_gets_no_share_of_the_checkout_and_a_pinned_box() -> None
     # Vagrant's default share would hand the VM .vault_pass and the vault, read-write.
     assert re.search(r'^\s*config\.vm\.synced_folder "\.", "/vagrant", disabled: true$', text, flags=re.M)
     assert re.search(r'^\s*config\.vm\.box_version = "[0-9]+\.[0-9]+\.[0-9]+"$', text, flags=re.M)
+    # Nothing of the developer's is read (review 429's low 11): the placeholder key, unless SSH_PUBLIC_KEY is set.
+    assert 'SSH_PUBLIC_KEY = ENV.fetch("SSH_PUBLIC_KEY", "ssh-ed25519 ' in text
+    assert not re.search(r"~/|\.ssh|File\.read|expand_path|Dir\.home|ENV\[.HOME", text)
 
 
 @pytest.mark.parametrize(("args", "command"), [([], ["up", "--provision"]), (["destroy"], ["destroy", "-f"])])

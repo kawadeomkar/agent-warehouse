@@ -174,21 +174,29 @@ prune's; and the short-lived directory that job's run left (`rundir.py`'s, which
 killed), only where the record names one of its form, `aw-run-<that job's ID>-…`, a directory, this account's. A job
 whose lock is held is a run that lives and is never pruned, whatever its age; one whose lock cannot be read is said by
 its ID and kept, never read as free. A log is read and removed through the descriptor of `LOG_DIR`'s folder (the
-run's, or one the prune opens as a folder itself where it is given a path alone), a job's folder is held, before it
-goes, to be an entry of the jobs folder by its real path, and a run's directory to be of its job's name and this account's, so the vault's
+run's, or one the prune opens as a folder itself where it is given a path alone), the jobs folder is walked only where
+it is a folder of its own, never a link, and a job's folder is held, before it goes, to be a folder of its own and an
+entry of the jobs folder by its real path (`_inside`), and a run's directory to be of its job's name and this account's, so the vault's
 key file, `client.yml` and the fleet's folder, which lie outside every one of them, are never reached, whatever a record
 says. 2.x's MCP server pruned its own jobs at a fixed 14 days; this prune is the engine's.
 
 **`just clean`: `prune.clean`.** With no part, `just clean` runs `tools/clean_state.py`, which removes what can be
-made again of the fleet's state folder (the ruling V2-2): every ended job, of any age, by the prune's own reading of a
-job (one whose lock is held is a run that lives and is kept), and the status cache. It names each folder by `paths`
-(`jobs_dir`, `status_cache`), never by a pattern, and does it all inside `locks.exclusive(state, "just clean")`, so a run
-that holds the fleet's lock refuses the whole of it, nothing removed, and a run that starts meanwhile is refused in
-turn. It never removes `locks/`, whose files stay the same files, the vault's key files (the checkout's
+made again of the fleet's state folder (the ruling V2-2): every ended job whose folder last changed a minute ago or
+more (`FLOOR`), whatever its end, by the prune's own reading of a job (one whose lock is held is a run that lives and is
+kept), and the status cache. It names each folder by `paths` (`jobs_dir`, `status_cache`), never by a pattern, and
+walks or removes each only where it is a folder of its own, never a link, inside the state folder by its real path,
+and nothing where the state folder itself is a link: what is a link is said and kept, and nothing is reached through
+it. It does it all inside `locks.exclusive(state, "just clean")`, so a run that holds the fleet's lock refuses the
+whole of it, nothing removed. A run that starts meanwhile keeps its job: `create` makes its folder before the run takes
+any lock, so the folder has changed within the floor and is never asked for its lock (the prune's age guard, for a
+clean that reads no age of days); a run that locks is then refused at the fleet's lock, and a `deploy --check`, which
+takes none, is kept by its own job's lock once the floor is past. A locks folder that is a link refuses the whole of
+it in one line, nothing removed. It never removes `locks/`, whose files stay the same files, the vault's key files (the checkout's
 `.aw/vault-key` and the data folder's `vault-key`), `client.yml` or the fleet's folder, which cannot be made again;
 the recipe's search for `__pycache__` folders never enters `.aw/`. A home that is not known yet has nothing removed.
 `tests/unit/test_justfile.py::test_clean_removes_what_can_be_made_again_and_never_the_key_files_client_yml_or_the_fleet`
-and `test_a_run_started_while_clean_removes_the_jobs_is_refused` hold it.
+`test_a_run_started_while_clean_removes_the_jobs_is_refused` and
+`test_clean_walks_no_link_below_the_state_folder_and_keeps_a_job_made_a_moment_ago` hold it.
 
 **`logs`: `listing.py`.** The handler of `logs`, which loads no pydantic, Ansible, asyncio, workflow or MCP module
 (`tests/unit/test_aw_cli_imports.py`). With no job, every job newest first (`listed`): its ID, its state (`state`), its
@@ -452,15 +460,13 @@ starting or ending: try again". The fleet's lock held shared, refused to a run t
 holder: runs on machines of this fleet are under way, and `aw logs` lists them.
 
 `exclusive(state, command)` is for a verb that is no run but must have the fleet to itself for one write, `host <name>`
-and `vault --rotate`, and for the whole of an `install` that writes no job into the fleet, since the fleet keeps its
+and `vault --rotate`, for `just clean`'s part of the state folder (`prune.clean`), and for the whole of an `install` that writes no job into the fleet, since the fleet keeps its
 jobs in another format than the program writes (16.3, 16.9): it takes the fleet's lock exclusively without waiting, writes the command as typed in place of a
 job's ID, for a person who reads the file, refuses with `Held` where any run holds the fleet's lock, and lets it go at
 the block's end. A refusal never names that command: the record stays after the write ends, and the fleet's lock is
-also held for microseconds by holders that write no record of their own (the probe of `changing_run_lives`, a run in the
-moment before it writes its job's ID), so a run refused while the fleet is held with no running job named is told that
+also held for microseconds by a holder that writes no record of its own (a run in the moment before it writes its
+job's ID), so a run refused while the fleet is held with no running job named is told that
 "the fleet is held for one write, or by a run that is starting or ending: try again", with no line to cancel it.
-`changing_run_lives(state)` says whether any run holds the fleet's lock, by an exclusive attempt
-let go at once where it is taken; a run whose kind is `none` holds none and is not seen.
 
 `section(ctx, name, shared=False, machine=None)` is an asynchronous context for one short section: it takes the
 section's lock and, where another run holds it, waits, with a `waiting` event that names the section (and the machine
@@ -512,7 +518,7 @@ granted it again, the close of any descriptor of that file lets the process's lo
 returns without an error and holds nothing. Between processes every lock held, and on APFS, home and case-sensitive,
 nothing differed from Linux. So three rules hold on every system, each with its test: **a process never opens a lock
 file it holds a second time** (the files it holds are kept by their identity, read by a `stat`, never an open: a probe
-of one, `changing_run_lives` and `job.py`'s `lock_held` and `state` on its own job among them, answers from what it
+of one, `job.py`'s `lock_held` and `state` on its own job among them, answers from what it
 holds, a second take of one is refused, and its holder's record is read through the descriptor that holds it); **a
 section's entry in the process before its file's lock** (one entry, its shared tasks counted in, above); and **no
 short write locks a folder** (`short`, above).

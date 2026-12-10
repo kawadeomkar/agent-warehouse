@@ -38,13 +38,12 @@ names no one holder: runs on machines of this fleet are under way. The names of 
 record.
 
 `exclusive(state, command)` holds the fleet's lock exclusively for one write of a verb that is no run (`host <name>`,
-`vault --rotate`), or for the whole of an `install` whose job goes outside the fleet (cli/install.py): its command,
-as typed, is written as the holder's record for a person who reads the file, and the lock is let go at the block's
-end. A refusal never names that command: the record stays when the write ends, and the
-fleet's lock is also held, for microseconds, by holders that write no record of their own (`changing_run_lives`'s probe,
-a run in the moment before it writes its job's ID), so a refused run is told that the fleet is held for one write or by
-a run that is starting or ending, and no line to cancel it, since there may be no job.
-`changing_run_lives(state)` says whether any run holds the fleet's lock, for `clean`.
+`vault --rotate`), for `just clean`'s part of the state folder (prune.py's `clean`), or for the whole of an `install`
+whose job goes outside the fleet (cli/install.py): its command, as typed, is written as the holder's record for a
+person who reads the file, and the lock is let go at the block's end. A refusal never names that command: the record
+stays when the write ends, and the fleet's lock is also held, for microseconds, by a holder that writes no record of
+its own (a run in the moment before it writes its job's ID), so a refused run is told that the fleet is held for one
+write or by a run that is starting or ending, and no line to cancel it, since there may be no job.
 
 `section(ctx, name)` takes a short section's lock and waits for it, with a `waiting` event that names it, and ends its
 wait once the run is stopping; once it is taken it clears that wait alone, never another's. A section is entered
@@ -467,10 +466,11 @@ def take(job: jobs.Job, kind: str, machines: Sequence[tuple[str, str]], policy: 
 
 @contextlib.contextmanager
 def exclusive(state: str | os.PathLike[str], command: str) -> Iterator[None]:
-    """The fleet's lock, exclusively, for one write of a verb that is no run (host <name>, vault --rotate), or for the
-    whole of an install whose job goes outside the fleet (cli/install.py's _ran): command, as typed, written as the
-    holder's record (no job, no pid) for a person who reads the file, and the lock let go at the block's end. Held
-    where any run, or another such write, holds the fleet's lock."""
+    """The fleet's lock, exclusively, for one write of a verb that is no run (host <name>, vault --rotate), for just
+    clean's part of the state folder (prune.py's clean), or for the whole of an install whose job goes outside the fleet
+    (cli/install.py's _ran): command, as typed, written as the holder's record (no job, no pid) for a person who reads
+    the file, and the lock let go at the block's end. Held where any run, or another such write, holds the fleet's
+    lock."""
     if not isinstance(command, str) or not command.strip():
         raise ValueError("an exclusive write names its command, as typed")
     where = Path(state)
@@ -509,22 +509,6 @@ def releases(folder: str | os.PathLike[str]) -> Iterator[bool]:
     finally:
         del _IN_BLOCKS[held]
         _close(held)
-
-
-def changing_run_lives(state: str | os.PathLike[str]) -> bool:
-    """Whether any run holds the fleet's lock, or an exclusive write does: an exclusive lock tried without waiting is
-    refused, and let go at once where it is taken; this process's own, as it holds it. A run whose kind is none
-    (deploy --check) holds none, and is not seen."""
-    if _holding(Path(state) / paths.LOCKS / FLEET) is not None:
-        return True
-    try:
-        probe = os.open(Path(state) / paths.LOCKS / FLEET, os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC)
-    except FileNotFoundError:
-        return False
-    try:
-        return not _try(probe, fcntl.LOCK_EX)
-    finally:
-        os.close(probe)
 
 
 @contextlib.asynccontextmanager
