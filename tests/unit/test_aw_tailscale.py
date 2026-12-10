@@ -39,6 +39,7 @@ import yaml
 from aw_machine import TOOLS, Machine, filed, machine, machine_path, ssh_stand_in, target
 from harness import FAKES, REPO, _lines
 
+from claude_vm.cli import status_inputs
 from claude_vm.fleet import passthrough, registry, secrets
 from claude_vm.guest import system, wiring
 from claude_vm.guest.layer2 import step, tailscale
@@ -696,6 +697,15 @@ def test_the_settings_read_are_the_rows_the_option_the_secret_and_what_the_run_s
     assert tailscale.FOREIGN == tuple(role_vars["tailscale_foreign_paths"])
 
 
+def test_status_reads_the_step_s_own_paths_and_the_installs_it_calls_foreign():
+    # aw status keeps copies of its own (cli/status_inputs.py), which no role's run holds since K28.
+    assert status_inputs.TAILSCALE_FOREIGN == tailscale.FOREIGN
+    assert status_inputs.TAILSCALE_DIR == tailscale.OPTIONS["tailscale_marker_dir"]
+    source = (REPO / "lib" / "claude_vm" / "cli" / "status_inputs.py").read_text()
+    for name in (tailscale.INSTALLED, tailscale.JOINED):
+        assert f'f"{{TAILSCALE_DIR}}/{name}"' in source, name
+
+
 # ------------------------------------------------------------------ the package, layer 1's ----
 
 
@@ -740,10 +750,10 @@ def test_the_play_reaches_the_entry_by_the_part_tailscale_alone_and_no_image_doe
     assert imaged and "tailscale" not in imaged
     specs = yaml.safe_load((ROLE / "meta" / "argument_specs.yml").read_text())["argument_specs"]
     assert "image" not in specs and not (ROLE / "tasks" / "image.yml").exists()
-    # Off never reaches the role's other files: the entry includes neither names.yml nor any of the join's.
+    # Off never reaches the join's files, gone with K28: the entry names none of them.
     text = (ROLE / "tasks" / "system.yml").read_text()
     for other in ("names.yml", "state.yml", "connect.yml", "settings.yml", "report.yml", "unmanaged.yml"):
-        assert other not in text.replace("main.yml's 1.x move (names.yml)", ""), other
+        assert other not in text, other
 
 
 # ------------------------------------------------------------------ every harness keeps the fake first ----

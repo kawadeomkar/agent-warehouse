@@ -314,9 +314,7 @@ tests/
                                   fake_gh.sh; fake_claude.sh; fake_tailscale.sh and fake_tailscale_api.py;
                                   fake_downloads.py, a vendor's download server for the signed downloads' tests,
                                   over HTTP or, given a certificate, HTTPS.
-                                  And the scenarios' shared task files: prepare_github.yml starts the fake
-                                  GitHub API, and
-                                  refused.yml runs a role where it must refuse and asserts why; and boot_wait.yml,
+                                  And the scenarios' shared task files: refused.yml runs a role where it must refuse and asserts why; and boot_wait.yml,
                                   the playbook every prepare.yml imports first, which waits for the containers' boot
 molecule/
   system/                         the system play in a container, converged by its layer-1 child from

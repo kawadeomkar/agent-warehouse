@@ -96,8 +96,7 @@ no documentation promises: `tests/unit/test_aw_variables.py`, the system play's 
 marked unsafe, read by Ansible's own loader - whose decoder is `ansible._internal`'s - and by a real `ansible-playbook`
 ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)).
 
-Collections, which the repository's tasks load and `aw` never does: `community.general`, `community.docker` and
-`ansible.posix`, pinned
+Collections, which the repository's tasks load and `aw` never does: `community.docker` and `ansible.posix`, pinned
 to exact versions in `requirements.yml`, with `community.library_inventory_filtering_v1`, which
 `community.docker` depends on with a range: unlisted, it would install whatever Galaxy published last.
 

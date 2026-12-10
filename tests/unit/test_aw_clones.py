@@ -724,9 +724,11 @@ def test_a_branches_answer_that_fails_leaves_the_repository_to_clone():
 
 @pytest.fixture
 def git_env(monkeypatch):
-    """The test's git kept off the developer's config, and its prompts off."""
-    for name, value in {**GIT_ENV, "GIT_TERMINAL_PROMPT": "0"}.items():
+    """The test's git kept off the developer's config; its prompts are the verb's to turn off, so none is set here."""
+    for name, value in GIT_ENV.items():
         monkeypatch.setenv(name, value)
+    for name in ("GIT_TERMINAL_PROMPT", "GIT_ASKPASS", "SSH_ASKPASS"):
+        monkeypatch.delenv(name, raising=False)
 
 
 def _cmd(*args: str, cwd: Path) -> str:
@@ -817,6 +819,33 @@ def test_one_that_fails_is_named_and_the_rest_are_cloned(tmp_path, git_env):
     assert done["not_cloned"][0]["rc"] == 128 and done["not_cloned"][0]["said"]
     assert sorted(done["cloned"]) == ["octo/other", "octo/pub"]
     assert sorted(p.name for p in (tmp_path / "projects").iterdir()) == ["other", "pub"]
+
+
+def test_a_repository_that_asks_for_a_password_fails_at_once_with_git_s_prompts_off(tmp_path, git_env, monkeypatch):
+    for name in ("http_proxy", "https_proxy", "all_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+
+    class Asking(BaseHTTPRequestHandler):
+        def do_GET(self):  # http.server's name
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Basic realm="github"')
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingServer(("127.0.0.1", 0), Asking)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        private = {**_source(tmp_path, "private"), "clone_url": f"http://127.0.0.1:{server.server_address[1]}/p.git"}
+        done = _verb(_asked(tmp_path, [private], timeout=30))
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert [failure["name"] for failure in done["not_cloned"]] == ["octo/private"]
+    assert done["not_cloned"][0]["said"].endswith("terminal prompts disabled"), done["not_cloned"][0]
+    assert not (tmp_path / "projects" / "private").exists()
 
 
 def test_a_partial_folder_an_earlier_run_left_is_removed_and_the_clone_made(tmp_path, git_env):

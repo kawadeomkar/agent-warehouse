@@ -13,6 +13,7 @@ caller gives.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -90,6 +91,10 @@ def github_login_report(facts: Facts) -> dict[str, object]:
     )
     return {"line": line, "left": bool(left)}
 
+
+# gh's check of a login refused by GitHub, as gh's state error says it, a 401 alone; any other error, a 403 among
+# them, is a login gh could not check with GitHub: layer 2's sign-in and aw status read it alike.
+REFUSED = re.compile(r"HTTP 401")
 
 # The cases that leave something to do whatever else holds.
 TAILSCALE_OPEN = frozenset(

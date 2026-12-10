@@ -254,8 +254,7 @@ pytest over `tests/unit/`, file by file:
   `test_text_filter.py`): the guest-agent readers, `guest_ipv4` among them refusing anything that
   does not parse as one IPv4 address, the managed SSH config's blocks, VS Code's settings reader (since 1.1
   its plan's own `vscode_setting`, not a filter, though its test file keeps the name), the sign-ins'
-  `page_opener`, the run a Claude sign-in waits for (`controller_run` and its state: running, gone, a pid
-  another process has since, another machine, a record the VM spoiled), `plain_text`, and
+  `page_opener`, `plain_text`, and
   `banner`'s block.
 - **`aw status`** (`test_status.py`, `test_status_vms.py`, `test_status_hosts.py`, `test_status_settings.py`,
   `test_status_work.py`, in this process; `test_aw_status_read.py`, `test_aw_status_roles.py`,
@@ -276,8 +275,9 @@ pytest over `tests/unit/`, file by file:
   machines its VMs report (`tests/unit/aw_machine.py`), the probe run with the gh and tailscale fakes, a stand-in
   `systemctl` and a fixture tree, every file of each machine unchanged after and the fakes' logs holding only reads,
   status's host key options first on each VM's ssh, then the person's `vm_ssh_options`, and a changed host key said
-  for what it is (`test_aw_status_read.py`); what it says of each state held equal to the roles' own tasks and vars
-  in check mode on the same states (`test_aw_status_roles.py`); the options as `ssh -G` resolves them; through the
+  for what it is (`test_aw_status_read.py`); what it says of each state held equal to `status_roles.json`, the 2.x
+  roles' answers on the same states in check mode, frozen at their last commit, since no role runs them after K28
+  (`test_aw_status_roles.py`); the options as `ssh -G` resolves them; through the
   Proxmox host, a stand-in hop's login, forward and refusals (`test_aw_status_route.py`). A Ctrl-C at the main
   thread as each ssh of the hop's starts, and a run's end as a probe's connection starts, each ssh ended before the
   run ends at once. Every status run in a test goes through the kit, its home the test's own, with an ssh stand-in
@@ -381,7 +381,7 @@ pytest over `tests/unit/`, file by file:
   and a pytest run with `interrupts.py`'s conftest sent SIGTERM and SIGHUP to its whole group mid-task - one
   process, and a controller with two xdist workers each holding a playbook - ending as interrupted with every
   playbook and its task's worker gone.
-- **`github_repos`** (`test_github_repos.py`) and the **tracked-file guard** (`test_tracked_files.py`), both ways.
+- The **tracked-file guard** (`test_tracked_files.py`), both ways.
 - **The CI gate** (`test_ci.py`): `CI result` needs every job of `ci.yml` but the canary, runs `if:
   always()` joined with the area stack's gate, and no job of the gate may `continue-on-error`; its script, run as
   GitHub runs it, passes a success or a skip and fails a failure or a cancel. Every job's `if:` is the gate

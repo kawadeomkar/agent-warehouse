@@ -619,13 +619,9 @@ held equal to ([§4.4](#44-a-vm-configured-layer-1-and-layer-2)):
 ```yaml
 hosts: claude_vms, become: true, gather_facts: false
   pre_tasks: wait_for_connection (300s) unless configure_wait_for_connection is false, the base check (raw), setup,
-             cloud-init status --wait (rc 0 or 2)
-  roles: common → vscode_server → dev_tools → claude_code → github_projects   (each tagged)
-  tasks: block (tagged tailscale): import_role tailscale
-         rescue: append the failure to claude_vm_configure_failures, say it
-  post_tasks (tagged always): getent vm_user → claude_vm_workspace fact
-hosts: claude_vms  (tagged always)
-  fail each VM with a failure in claude_vm_configure_failures
+             cloud-init status --wait (rc 0 or 2), root's Ansible temporary directory
+  roles: common → vscode_server → dev_tools   (each tagged)
+  tasks: import_role tailscale, tasks_from: system   (tagged tailscale)
 ```
 
 The base check is a `raw` task, so it needs nothing of the VM but a shell: what configure needs and the VM lacks

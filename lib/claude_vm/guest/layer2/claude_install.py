@@ -29,13 +29,12 @@ back, held here to the same digest and to its place, `~/.local/share/claude/vers
 removed where it is not (so that no run after takes it as installed); and the download removed, whatever happened.
 The installer script is never used: it verifies no signature.
 
-**npm**: as today's install_npm.yml, as root through the machine's sudo: `npm --version` must answer; `npm ls -g
---depth=0 --json` is read for `@anthropic-ai/claude-code`; where it is absent it is installed with `npm install -g`,
-given the version only where `claude_code_version` is an exact one, so that stable and latest install once and an exact
-version moves it, as today's `state: present` does; and what npm then lists is held to what was asked (guest/npm.py
-reads the list). A version is held
-to stable, latest or a release's pattern before anything runs: npm installs any spec given as a version - another
-package, a repository, a tarball's address - as root.
+**npm**: as 2.x's install_npm.yml, gone with K28, as root through the machine's sudo: `npm --version` must answer;
+`npm ls -g --depth=0 --json` is read for `@anthropic-ai/claude-code`; where it is absent it is installed with
+`npm install -g`, given the version only where `claude_code_version` is an exact one, so that stable and latest install
+once and an exact version moves it, as 2.x's `state: present` did; and what npm then lists is held to what was asked
+(guest/npm.py reads the list). A version is held to stable, latest or a release's pattern before anything runs: npm
+installs any spec given as a version - another package, a repository, a tarball's address - as root.
 
 The difference names the release installed and the one wanted. Standard library and the vendors' downloads; asyncio
 is imported inside the coroutines.
