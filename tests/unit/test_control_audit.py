@@ -1,4 +1,4 @@
-"""The audit trail, lib/claude_vm/control/service/audit.py (docs/architecture/engine.md §16.11).
+"""The audit trail, lib/claude_vm/control/service/audit.py (docs/architecture/engine/11-control.md §16.11).
 
 Every act the service admits or refuses leaves one row, written in the act's own transaction; SQLite itself refuses an
 update, a delete or a replace of a row by the service's code; each row's hash covers the one before, so a row removed

@@ -1,7 +1,8 @@
-"""An account's key lines on a machine: each listed by its fingerprint (`list`), and the lines of some keys taken out
-of every file sshd reads for the account (`remove`), by the helper's verbs keylines-connection, keylines-files,
-keylines-list and keylines-remove through guest/remote.py's helper alone (docs/architecture/engine.md §16.10). Never a
-line's text: a fingerprint, an ID held to its pattern, a fixed word, an errno's name, or remote.py's sentence."""
+"""An account's key lines on a machine: each listed by its fingerprint (`list`), and the lines of some keys taken out of
+every file sshd reads for the account (`remove`), by the helper's verbs keylines-connection, keylines-files,
+keylines-list and keylines-remove through guest/remote.py's helper alone (docs/architecture/engine/10-guest.md §16.10).
+Never a line's text: a fingerprint, an ID held to its pattern, a fixed word, an errno's name, or remote.py's
+sentence."""
 
 from __future__ import annotations
 

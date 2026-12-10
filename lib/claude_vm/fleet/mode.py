@@ -1,5 +1,5 @@
 """A fleet's mode in this computer's record: the pool's mark copied into fleet.json by the commands that change the
-mode, and the one line a read says where the record is behind the mark (docs/architecture/engine.md §16.9).
+mode, and the one line a read says where the record is behind the mark (docs/architecture/engine/9-fleet.md §16.9).
 
 Pure: each caller reads the pool's comment and writes fleet.json through record.py's writer. Standard library only,
 with mark.py and record.py; nothing of claude_vm.engine, so that status may call `behind`."""

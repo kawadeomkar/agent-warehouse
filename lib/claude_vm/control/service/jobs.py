@@ -1,7 +1,8 @@
 """Jobs in the service's store: a job-starting call admitted in one transaction that checks its locks and writes
 the job, its lock rows and its audit row; a repeat of a device's request_id answered with that job; a job closed once
 its unit is gone, from its exit record, never its row alone; and one follower that relays a job's numbered events from
-a sequence number, as notices on a connection and in the service's own process (docs/architecture/engine.md §16.11)."""
+a sequence number, as notices on a connection and in the service's own process (docs/architecture/engine/11-control.md
+§16.11)."""
 
 from __future__ import annotations
 

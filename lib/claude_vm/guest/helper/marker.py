@@ -1,7 +1,7 @@
 """The helper's verbs marker-read, marker-write and marker-remove: the adoption marker, read by its own name as the
-machine's account, written and removed as root through a temporary file and a rename (docs/architecture/engine.md
-§16.10). Each prints one JSON line and is its exit status: DONE, IN_THE_WAY, FAILED or BAD; LATE, with no line, once
-DEADLINE has passed. Python 3.10 and the standard library alone.
+machine's account, written and removed as root through a temporary file and a rename
+(docs/architecture/engine/10-guest.md §16.10). Each prints one JSON line and is its exit status: DONE, IN_THE_WAY,
+FAILED or BAD; LATE, with no line, once DEADLINE has passed. Python 3.10 and the standard library alone.
 """
 
 from __future__ import annotations

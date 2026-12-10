@@ -1,5 +1,6 @@
 """The adoption marker: its three lines, and its read, write and remove by the helper's verbs marker-read, marker-write
-and marker-remove (lib/claude_vm/guest/marker.py and guest/helper/marker.py; docs/architecture/engine.md §16.10).
+and marker-remove (lib/claude_vm/guest/marker.py and guest/helper/marker.py; docs/architecture/engine/10-guest.md
+§16.10).
 
 The verbs run as the test's own account against a folder of the test's own that stands for `/`, the expected owner the
 account itself (marker.py's `stand_in`, which no code of the product passes): in this process where a table holds the

@@ -1,8 +1,8 @@
 """Claude Code's sign-in kept waiting on a machine by today's keeper (card F16a, the add-on's: L27's sign-in from any
-device; docs/architecture/engine.md §16.10): the helper's signin-* verbs run as the machine's account, the code handed
-to the attempt's pipe by WRITER, a plain command that takes it on its standard input alone. `start`, `complete` and
-`end` each return the attempt's `claude.Signin`, never its code, and hand `told` each state it enters. No workflow of
-3.0 calls this module."""
+device; docs/architecture/engine/10-guest.md §16.10): the helper's signin-* verbs run as the machine's account, the code
+handed to the attempt's pipe by WRITER, a plain command that takes it on its standard input alone. `start`, `complete`
+and `end` each return the attempt's `claude.Signin`, never its code, and hand `told` each state it enters. No workflow
+of 3.0 calls this module."""
 
 from __future__ import annotations
 

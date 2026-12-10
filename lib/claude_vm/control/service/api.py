@@ -1,7 +1,7 @@
 """The service's API: one JSON-RPC 2.0 request a line on the socket it is handed, each decoded strictly against its
 operation's arguments, a verb's of the table of verbs and options held by the one check, and served by the one
 `Api.dispatch` the page's handlers call too. An error is a code of the API's one table, said by the table's message for
-that code and never by the input (docs/architecture/engine.md §16.11)."""
+that code and never by the input (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 

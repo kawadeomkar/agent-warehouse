@@ -1,7 +1,7 @@
-"""The updater (card L15, docs/architecture/engine.md §16.11): one JSON line on the connection systemd hands it from
-names.UPDATER_SOCKET asks root for one of four things, update to a release, reboot, restart the service, or report, and
-one JSON line answers. Run as `python3 -I -S` by the distribution's interpreter, it imports the standard library alone
-and reads names.py by its path."""
+"""The updater (card L15, docs/architecture/engine/11-control.md §16.11): one JSON line on the connection systemd hands
+it from names.UPDATER_SOCKET asks root for one of four things, update to a release, reboot, restart the service, or
+report, and one JSON line answers. Run as `python3 -I -S` by the distribution's interpreter, it imports the standard
+library alone and reads names.py by its path."""
 
 from __future__ import annotations
 

@@ -1,5 +1,5 @@
-"""GitHub's REST API on the one transport: the account a token belongs to, an account's profile, its repositories
-with their pages, and the rate limit (docs/architecture/engine.md §16.7). Which repositories are kept and which are
+"""GitHub's REST API on the one transport: the account a token belongs to, an account's profile, its repositories with
+their pages, and the rate limit (docs/architecture/engine/7-vendors.md §16.7). Which repositories are kept and which are
 empty is roles/github_projects/library/github_repos.py's. A token is a Secret that no answer, repr or error says: a
 public call's error leaves as a fresh copy, with no frame, chain or note below the call, and any failure but GitHub's,
 the transport's or an interrupt's is Malformed, naming the call's first request. Thread-safe as the transport is."""

@@ -260,7 +260,7 @@ class Interrupts:
 
     def _set(self) -> None:
         """The handler set for each of SIGNALS not ignored, the one found kept first: a function of its own, so a raise
-        at its loop's back edge comes out at taken()'s call, which its try covers (engine.md §16.8)."""
+        at its loop's back edge comes out at taken()'s call, which its try covers (§16.8)."""
         import signal
 
         for name in self.SIGNALS:

@@ -1,7 +1,7 @@
 """The audit trail: one row for every act the service admits or refuses, written in the act's own transaction into a
 table the store's triggers keep from a bug's update or delete, each row's hash covering the one before, which shows an
 edit made outside the service's code; and a copy of each committed row sent to journald, the one evidence against the
-service's own account, which can rewrite the table and every hash (docs/architecture/engine.md §16.11)."""
+service's own account, which can rewrite the table and every hash (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 

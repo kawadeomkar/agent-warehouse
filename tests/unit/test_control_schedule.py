@@ -1,5 +1,5 @@
 """The scheduler's tick, the attention list and the health record, lib/claude_vm/control/service/schedule.py,
-attention.py and health.py (docs/architecture/engine.md §16.11), with a clock the test owns.
+attention.py and health.py (docs/architecture/engine/11-control.md §16.11), with a clock the test owns.
 
 What is due is a row of the store, started through the one dispatch as the service's own request and recorded; a tick is
 held while the store is sealed, and a row due meanwhile runs once when it is released; a row whose job is still open is

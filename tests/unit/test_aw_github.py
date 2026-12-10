@@ -1,4 +1,4 @@
-"""GitHub's REST calls (lib/claude_vm/vendors/github.py; docs/architecture/engine.md §16.7).
+"""GitHub's REST calls (lib/claude_vm/vendors/github.py; docs/architecture/engine/7-vendors.md §16.7).
 
 Every call goes to the fake GitHub (tests/molecule/fake_github_api.py) over TLS, serving a certificate that
 tests/unit/pki.py made, whose CA the client is given as the setting tls_ca_file gives one; the fake keeps every request

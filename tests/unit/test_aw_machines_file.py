@@ -1,5 +1,5 @@
 """machines.yml read from the fleet's files, held to its shape, and never written (lib/claude_vm/fleet/machines.py;
-docs/architecture/engine.md §16.9).
+docs/architecture/engine/9-fleet.md §16.9).
 
 Every case runs in this process against a fleet in the test's own home (conftest.py's aw_home): one host, nuc, at a
 made-up name of its own, and the file written by the test. The example init prints loads two machines; each fault the

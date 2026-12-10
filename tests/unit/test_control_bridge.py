@@ -1,4 +1,4 @@
-"""The bridge's forced command, lib/claude_vm/control/bridge/forced.py (docs/architecture/engine.md §16.11).
+"""The bridge's forced command, lib/claude_vm/control/bridge/forced.py (docs/architecture/engine/11-control.md §16.11).
 
 sshd runs it for a device's key as `bridge <device>`. The channel is what the client asked for, compared with a fixed
 set (api, which no command means too; input; bulk <save>) and never evaluated: anything else exits before connecting

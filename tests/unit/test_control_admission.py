@@ -1,4 +1,5 @@
-"""Admission to the service's API, lib/claude_vm/control/service/admission.py (docs/architecture/engine.md §16.11).
+"""Admission to the service's API, lib/claude_vm/control/service/admission.py (docs/architecture/engine/11-control.md
+§16.11).
 
 A connection to the API's socket is admitted by the account of its peer, read from the kernel when it connects, to a
 role's frozen set of methods: root's (the updater runs as root, and no socket tells it from any other root process),

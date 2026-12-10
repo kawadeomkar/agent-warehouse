@@ -1,5 +1,5 @@
 """A fleet with no Proxmox host, from init onward (card J14; lib/claude_vm/engine/init.py's road for machines alone,
-engine/init_machines.py, fleet/opened.py's machines_alone; docs/architecture/engine.md §16.4 and §16.9).
+engine/init_machines.py, fleet/opened.py's machines_alone; docs/architecture/engine/4-engine.md §16.4 and §16.9).
 
 In this process: init --machines beside each option that belongs to Proxmox refused with its sentence; the line init
 --check says of each marker read; the client of a run with no Proxmox host, which sends nothing; and init --check's

@@ -1,7 +1,7 @@
 """The health record, one call that says what would otherwise be found too late: the release, the schema's and the
 store's versions, SQLite's, uptime, the jobs by state and the oldest open one, the scheduler's held flag and last tick,
 the last backup, the newest status read, the seal, free disk, the addresses sshd listens on, and a restart pending
-(docs/architecture/engine.md §16.11)."""
+(docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 

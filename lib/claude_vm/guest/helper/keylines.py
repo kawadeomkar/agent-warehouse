@@ -1,7 +1,7 @@
 """The helper's verbs keylines-connection, keylines-files, keylines-list and keylines-remove: the account's connection;
 the files sshd reads its keys from for it, as root by sshd -T; each key line of them by its fingerprint, as the account;
-the lines of some keys taken out, each file replaced whole under a lock on its folder (docs/architecture/engine.md
-§16.10). Each prints one JSON line and exits DONE, or BAD; LATE, with no line, once DEADLINE has passed. Python 3.10.
+the lines of some keys taken out, each file replaced whole under a lock on its folder (§16.10). Each prints one JSON
+line and exits DONE, or BAD; LATE, with no line, once DEADLINE has passed. Python 3.10.
 """
 
 from __future__ import annotations

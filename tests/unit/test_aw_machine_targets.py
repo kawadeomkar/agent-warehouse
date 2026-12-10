@@ -1,7 +1,7 @@
 """A machine machines.yml lists as a target of the engine (lib/claude_vm/engine/fleet.py's `listed_refusal`, card J3;
-docs/architecture/engine.md §16.4). All in this process, nothing started: each refusal's sentence by name, before
-anything else of a run, for what only a VM takes (--cores, --memory, --disk, --start, --repos with the line to write,
---host beside a listed machine), a deletion of one, a deploy of one that configures nothing (--only provision or
+docs/architecture/engine/4-engine.md §16.4). All in this process, nothing started: each refusal's sentence by name,
+before anything else of a run, for what only a VM takes (--cores, --memory, --disk, --start, --repos with the line to
+write, --host beside a listed machine), a deletion of one, a deploy of one that configures nothing (--only provision or
 ssh-config, --check; card J7 lifted the rest), any other verb's run of one (code's, login's), a release of a VM (J13's
 verb), and a deploy that names nothing in a fleet with no Proxmox host; and nothing refused of a VM. The one check
 (fleet.refusal, owned) says a listed machine is never the fleet's. The word a listed machine's host is (`fleet.LISTED`)

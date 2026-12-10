@@ -1,5 +1,5 @@
 """init --export: one sealed file that carries a fleet, and its one reader (lib/claude_vm/fleet/export.py;
-docs/architecture/engine.md §16.9; card D14, built on base-next).
+docs/architecture/engine/9-fleet.md §16.9; card D14, built on base-next).
 
 - The members are exactly the list: the manifest, the key made for this export alone, `fleet.json`, the vault sealed to
   that key, the fleet's `settings.yml` and `machines.yml`, and each host's `host.yml`, `settings.yml` and anchor, each

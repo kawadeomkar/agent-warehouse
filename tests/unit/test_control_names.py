@@ -1,4 +1,4 @@
-"""The add-on's names, spelled once in lib/claude_vm/control/names.py (docs/architecture/engine.md §16.11).
+"""The add-on's names, spelled once in lib/claude_vm/control/names.py (docs/architecture/engine/11-control.md §16.11).
 
 Every account, group, unit, socket, directory, file, peer role and job kind the add-on gives a controller is a constant
 of names.py, and no other file under lib/claude_vm/control/ or roles/controller/ spells one, in its text or its own

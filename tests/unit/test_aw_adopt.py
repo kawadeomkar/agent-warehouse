@@ -1,6 +1,6 @@
 """A listed machine adopted by its first named deploy (card J7), or taken by its typed name (card J9);
 lib/claude_vm/engine/deploy.py's `adopting` and `_typed`, engine/configure.py's machine and engine/adoption.py's `kept`;
-docs/architecture/engine.md §16.4.
+docs/architecture/engine/4-engine.md §16.4.
 
 In this process, nothing started: the question's list of what changes, by the variables the machine's play is made from
 (a switch kept for it, or the run's --set, among them; review 379); --only configure never asking; and `kept`, which

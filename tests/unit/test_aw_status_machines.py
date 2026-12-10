@@ -1,6 +1,6 @@
 """aw status shows the machines machines.yml lists (card J4; lib/claude_vm/cli/status_pool.py's Listed and Hostless,
-cli/status_inputs.py's listed and hostless; docs/architecture/engine.md §16.3), against the fake Proxmox on E4's fleet
-folder and stand-in machines (tests/unit/aw_machine.py).
+cli/status_inputs.py's listed and hostless; docs/architecture/engine/3-cli.md §16.3), against the fake Proxmox on E4's
+fleet folder and stand-in machines (tests/unit/aw_machine.py).
 
 Beside the pool's VMs a listed machine is one row more, of kind "machine", every key a VM's row has and its Proxmox ones
 null, and every VM's row of kind "vm"; else the report is today's of the tagged fleet (G16's comparison, one

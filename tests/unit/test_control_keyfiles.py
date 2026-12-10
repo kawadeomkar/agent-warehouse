@@ -1,5 +1,5 @@
-"""The key files the service keeps for sshd, lib/claude_vm/control/service/keyfiles.py (docs/architecture/engine.md
-§16.11).
+"""The key files the service keeps for sshd, lib/claude_vm/control/service/keyfiles.py
+(docs/architecture/engine/11-control.md §16.11).
 
 sshd looks nothing up at a login: the bridge's account reads a file with one line for each device not revoked, its key
 forced to the bridge with the device's name and nothing else allowed, and the jump's a file with one line for each

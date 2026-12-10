@@ -1,7 +1,7 @@
 """The scheduler: what is due is a row of the store's schedules, and a tick each minute starts each due row as the
 operation it names, through the one dispatch as the service's own request, and records it; the tick is held while the
 store is sealed, a row whose job is still open is not started again, and scheduler.kick wakes it at once
-(docs/architecture/engine.md §16.11)."""
+(docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
 """An account's key lines on a machine: listed by fingerprint and removed by key from every file sshd reads for the
 account, under a lock on each file's folder (lib/claude_vm/guest/keylines.py and guest/helper/keylines.py;
-docs/architecture/engine.md §16.10; card J17, experiments M-4, M-5 and M-9).
+docs/architecture/engine/10-guest.md §16.10; card J17, experiments M-4, M-5 and M-9).
 
 The verbs run as the test's own account in a home of the test's own: in this process where a table holds the cases, in
 a Python of the test's where a case needs a process of its own (the verb's own time, the helper's floor), and through

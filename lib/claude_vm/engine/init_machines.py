@@ -1,4 +1,4 @@
-"""init's checks of a fleet of machines alone (card J14; docs/architecture/engine.md §16.4): for each machine
+"""init's checks of a fleet of machines alone (card J14; docs/architecture/engine/4-engine.md §16.4): for each machine
 machines.yml lists, whether its host key is filed here, whether it answers, how sudo answers and what its marker says,
 each a line of init_checks.py's Check, every machine at once. Every call is a read."""
 

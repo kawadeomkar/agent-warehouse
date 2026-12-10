@@ -1,7 +1,7 @@
 """The key holder: the sealed store behind its socket, one JSON-RPC 2.0 request a line as the service's API frames it,
 each verb admitted by the peer's account, a bridge's by the kind of the device it attaches; a grant redeemed on the
 job's own connection from the unit the service named, an input taken once, and every release, and every refusal on a
-grant, a line of a log the key holder's account alone writes (docs/architecture/engine.md §16.11)."""
+grant, a line of a log the key holder's account alone writes (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 

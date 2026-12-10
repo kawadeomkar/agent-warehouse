@@ -1,5 +1,5 @@
-"""The key holder, lib/claude_vm/control/keys/service.py and its store, keys/store.py (docs/architecture/engine.md
-§16.11).
+"""The key holder, lib/claude_vm/control/keys/service.py and its store, keys/store.py
+(docs/architecture/engine/11-control.md §16.11).
 
 One process holds the sealed store behind its socket and tells its callers apart by the peer's account. The service and
 the bridge may unlock, put a secret and put an input, and never get a value back; a bridge's connection first attaches a

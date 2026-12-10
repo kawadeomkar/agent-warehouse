@@ -1213,7 +1213,7 @@ def _storage_items(storages: Iterable[Part]) -> list[Record]:
 
 def _listed_machine(vm: Record, parts: Part, ssh_wanted: bool, live: bool) -> Record:
     """A machine aw status reads over SSH alone (its kind "machine"): its row with none of a VM's Proxmox half, up where
-    its probe reached it, its uptime and memory as the probe read them (docs/architecture/engine.md §16.3)."""
+    its probe reached it, its uptime and memory as the probe read them (docs/architecture/engine/3-cli.md §16.3)."""
     ssh = parts.get("ssh")
     system = (ssh or {}).get("system") or {}
     memory = system.get("memory") or {}

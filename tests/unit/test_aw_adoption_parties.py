@@ -1,6 +1,6 @@
 """The decision for every party (lib/claude_vm/engine/adoption.py's decide_party and party_of, card J6a;
-docs/architecture/engine.md §16.4): a computer, a client of a controller and the controller, with who carries each
-answer out and the token of the read it was made on, beside J6's decide, which it calls unchanged for a computer.
+docs/architecture/engine/4-engine.md §16.4): a computer, a client of a controller and the controller, with who carries
+each answer out and the token of the read it was made on, beside J6's decide, which it calls unchanged for a computer.
 
 - The table: experiment M-3's 26 rows by its four ways of asking and a fifth, yes, carried as data with the corrections
   N-23 section 13 and the trims make (today's one line, M-3's legacy row, and a malformed marker are J5's unreadable,

@@ -1,4 +1,4 @@
-"""The service's API, lib/claude_vm/control/service/api.py (docs/architecture/engine.md §16.11).
+"""The service's API, lib/claude_vm/control/service/api.py (docs/architecture/engine/11-control.md §16.11).
 
 One JSON-RPC 2.0 request a line on the socket the service is handed, a line at most 262,144 bytes before its newline;
 a longer one is answered request.too_long and its connection closed, and the server never removes the socket's path,

@@ -1,6 +1,6 @@
 """The service's store: one SQLite file on one connection that one worker thread owns, migrated by its user_version,
 every write one transaction of its own, and a backup made by the connection's own copy and checked before it replaces
-the last (docs/architecture/engine.md §16.11)."""
+the last (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 

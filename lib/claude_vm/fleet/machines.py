@@ -1,7 +1,7 @@
 """machines.yml: the machines the owner lists by hand in the fleet's folder, held to their shape and never written
-(docs/architecture/engine.md §16.9). `load(home, vms=...)` returns them in the file's order, or refuses the file with
-its path, the line and the reason, never a value back. `EXAMPLE` is the block a person copies into it.
-Standard library, the overrides' reader of literals and the hosts' folders at import; YAML in the functions that read.
+(docs/architecture/engine/9-fleet.md §16.9). `load(home, vms=...)` returns them in the file's order, or refuses the file
+with its path, the line and the reason, never a value back. `EXAMPLE` is the block a person copies into it. Standard
+library, the overrides' reader of literals and the hosts' folders at import; YAML in the functions that read.
 """
 
 from __future__ import annotations

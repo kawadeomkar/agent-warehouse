@@ -1,7 +1,8 @@
 """A listed machine signed in as a VM is, less the fleet's Tailscale key, each login the product made marked (card J10;
 lib/claude_vm/engine/login.py's `deciding`, guest/layer2/tailscale.py, guest/layer2/claude_settings.py and
-engine/signin_claude.py's `mark`; docs/architecture/engine.md §16.4 and §16.10). Against F30's stand-in machines; the
-whole login in this process against the fake Proxmox, the sign-ins' stand-ins the harness's claude, gh and tailscale.
+engine/signin_claude.py's `mark`; docs/architecture/engine/4-engine.md §16.4 and §16.10). Against F30's stand-in
+machines; the whole login in this process against the fake Proxmox, the sign-ins' stand-ins the harness's claude, gh and
+tailscale.
 """
 
 from __future__ import annotations

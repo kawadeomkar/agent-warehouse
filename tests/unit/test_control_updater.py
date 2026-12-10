@@ -1,4 +1,4 @@
-"""The updater (lib/claude_vm/control/updater/updater.py; docs/architecture/engine.md §16.11).
+"""The updater (lib/claude_vm/control/updater/updater.py; docs/architecture/engine/11-control.md §16.11).
 
 Against releases that are tags of a bare repository the test makes, signed with an Ed25519 key the test makes, and
 folders of the test's own in place of /opt, /etc and systemd: a newer signed release is cloned afresh, checked, built by

@@ -1,8 +1,8 @@
 """The key holder's sealed store, one JSON document in its folder: each named secret its own age ciphertext to the
 store's own recipient (never the vault's), kept in clear so a put needs no passphrase, and the identity wrapped by each
-slot's secret (docs/architecture/engine.md §16.11). So while sealed a writer of the file, the key holder's account or
-root, could replace a value or put an older one back, or change the recipient to have later puts sealed to a key of its
-own until an unlock finds it; it reads no value put before. age, the names and the atomic write are the base's."""
+slot's secret (§16.11). So while sealed a writer of the file, the key holder's account or root, could replace a value or
+put an older one back, or change the recipient to have later puts sealed to a key of its own until an unlock finds it;
+it reads no value put before. age, the names and the atomic write are the base's."""
 
 from __future__ import annotations
 

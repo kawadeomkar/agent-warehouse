@@ -1,5 +1,5 @@
 """init --import: this computer's folder of a fleet written from an export (lib/claude_vm/fleet/importing.py and
-lib/claude_vm/engine/init_import.py; docs/architecture/engine.md §16.9; card D15, built on base-next).
+lib/claude_vm/engine/init_import.py; docs/architecture/engine/9-fleet.md §16.9; card D15, built on base-next).
 
 - The export is opened with this computer's own key, or the passphrase typed at a terminal; its hosts' addresses with
   the SHA-256 fingerprint of the certificate each pins, and its machines' addresses, are shown, and nothing is sent to a

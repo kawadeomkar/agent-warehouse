@@ -1,4 +1,4 @@
-"""Jobs in the service's store, lib/claude_vm/control/service/jobs.py (docs/architecture/engine.md §16.11).
+"""Jobs in the service's store, lib/claude_vm/control/service/jobs.py (docs/architecture/engine/11-control.md §16.11).
 
 A job-starting call names its whole lock set and is admitted in one transaction that refuses a revoked device, answers
 a device's repeat of its request_id with the job already made and refuses one with other arguments, refuses a conflict

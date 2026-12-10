@@ -1,6 +1,6 @@
 """A listed machine's one decision before any change (lib/claude_vm/engine/adoption.py, card J6;
-docs/architecture/engine.md §16.4): five states of its marker by five ways of asking, of one party, a computer whose
-fleet names no control VM.
+docs/architecture/engine/4-engine.md §16.4): five states of its marker by five ways of asking, of one party, a computer
+whose fleet names no control VM.
 
 - The table: its cells as data, each cell's outcome, question and sentence held row by row.
 - The exhaustive checks, after experiment M-3's attack.py for one party: every class of marker (this fleet's, another

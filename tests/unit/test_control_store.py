@@ -1,4 +1,4 @@
-"""The service's store, lib/claude_vm/control/service/store.py (docs/architecture/engine.md §16.11).
+"""The service's store, lib/claude_vm/control/service/store.py (docs/architecture/engine/11-control.md §16.11).
 
 One SQLite file in the service's state directory, on one connection that one worker thread owns, with a rollback
 journal and synchronous=EXTRA: with one connection WAL would buy nothing and add two files that must travel with the

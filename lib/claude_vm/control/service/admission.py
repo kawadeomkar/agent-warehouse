@@ -1,7 +1,7 @@
 """Admission: a peer of the API's socket is admitted by its account, read when it connects, to its role's frozen set of
 methods; the bridge's peer must first attach a device, whose kind narrows the set again; a request of the page is
 admitted by its session's device to the page's set. A revoke marks the device, closes its connections and has the key
-file rewritten without it (docs/architecture/engine.md §16.11)."""
+file rewritten without it (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 

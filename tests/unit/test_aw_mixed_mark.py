@@ -1,5 +1,5 @@
 """A mixed fleet's copy of the pool's mark in fleet.json (card J18: lib/claude_vm/fleet/mode.py, engine/init.py's
-mark_copied, engine/init_import.py, status's and init --check's line; docs/architecture/engine.md §16.9).
+mark_copied, engine/init_import.py, status's and init --check's line; docs/architecture/engine/9-fleet.md §16.9).
 
 In this process: copy_mark takes the mark's controller, at the add-on's format where it names one, keeping a hand-over,
 and refuses another fleet's mark or another control VM than its hand-over's, naming both, and a copy above record.FORMAT

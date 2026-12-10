@@ -1,6 +1,6 @@
 """The attention list: what waits for a person, derived each time it is asked from the newest succeeded status read
 job's documents and the store, and never kept as text; a person's dismissal is a mark by the item's kind and machine,
-which is forgotten once its item is gone (docs/architecture/engine.md §16.11)."""
+which is forgotten once its item is gone (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 

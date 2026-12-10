@@ -1,6 +1,6 @@
 """Claude Code's sign-in kept waiting on a machine, lib/claude_vm/guest/signin/keeper.py and the helper's verbs
 signin-start, signin-complete and signin-end, lib/claude_vm/guest/helper/signin.py (card F16a, the add-on's;
-docs/architecture/engine.md §16.10).
+docs/architecture/engine/10-guest.md §16.10).
 
 Every machine is F30's stand-in (tests/unit/aw_machine.py), reached through B3's runner and the stand-in ssh; its claude
 is F38's stand-in (tests/unit/aw_signins.py), whose every call but the sign-in is tests/molecule/fake_claude.sh's. It
