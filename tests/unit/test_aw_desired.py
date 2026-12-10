@@ -168,7 +168,7 @@ def test_the_version_is_every_file_layer_1_runs_and_nothing_beside(tmp_path, mon
         "playbooks/system.yml",
         "lib/claude_vm/guest/ansible",
         "lib/claude_vm/guest/helper/main.py",
-        "playbooks/module_utils/status_probe.py",
+        "lib/claude_vm/guest/helper/status_probe.py",
         "lib/claude_vm/guest/bundle.py",
     ):
         copy = tmp_path / f"copy-{changed.replace('/', '-')}"

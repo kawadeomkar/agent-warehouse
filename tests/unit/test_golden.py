@@ -55,8 +55,8 @@ MADE_BY_ANSIBLE = ("ansible_", "inventory_", "play_", "role_")
 # resolved, so a VM whose name differs resolves another value, and clones the base.
 READ_BY_A_DEFAULT = {
     ("common_extra_packages", "vm_extra_packages"): (
-        "today's setting of local.yml.example (inventory/group_vars/all/local.yml.example), a list of packages that"
-        " tells no VM apart and is no secret; the new engine hands common_extra_packages itself (guest/wiring.py)"
+        "the fleet's setting of that name (lib/claude_vm/fleet/registry.py), a list of packages that tells no VM"
+        " apart and is no secret; the engine hands common_extra_packages itself (guest/wiring.py)"
     ),
 }
 # Jinja as Ansible evaluates a conditional and renders a template file: every string literal decoded.
