@@ -109,7 +109,7 @@ tracked-file guard, the file map, the commands named, the package's imports, the
 CI's workflows, the list of what the project writes on this machine (every place that writes, `CLAUDE.md`'s words for
 each, the security model's table), and the tests that read every tracked file or every file of `tests/unit/`: the live
 output's variable, the facts read and a run's own `ansible.cfg`, a golden template turned on, a live test's name,
-`tools/status` run outside its harness, the MCP server's package reading the environment, and the launcher `aw`'s
+the MCP server's package reading the environment, and the launcher `aw`'s
 Python. `TREE` was found by planting the faults such a change can make and running
 the whole suite over them once, and the launcher's test by reading: `test_aw_guards.py`'s `FOUND` keeps the tests each
 fault failed, and the launcher's under what found it, and fails where one of them is not marked, where an entry of
@@ -239,13 +239,6 @@ pytest over `tests/unit/`, file by file:
   left to the temporary folder every pytest of the account shares cleans it as it ends, beside every other test's
   child, and a race lost there adds a warning to its summary; and pytest deletes the folder `--basetemp` names as it
   starts.
-- **The hosts core** (`test_hosts_core.py`): the core in-process - which host, in its order, the names hyphenated, a
-  refusal carrying the notes said before it; choosing and listing never open a vault or run a password script;
-  `resolve` reads the environment it is given; the vault check decides and writes nothing; init, the switch and the
-  removal are plans - and what `tools/host` keeps of before: stderr's three moments, the host it prints equal to the
-  core's, nothing of a host's `local.yml` in its JSON but what `just host` shows, and `just host --json`'s bytes as
-  they were before the core made them. `test_claude_vm.py` holds that no module of the core imports `ansible` or
-  writes a file.
 - **The MCP server with more than one host** (`test_mcp_hosts.py`): a copy of the checkout with two hosts, through
   the real just, which records every command line: the names reach `just host --json --for` hyphenated, a host given
   reaches the read and the run, no run gets a `--host` the call did not give but `destroy`'s pin of the host
@@ -291,43 +284,6 @@ pytest over `tests/unit/`, file by file:
   of its own, a stash, untracked files - every file of them, `.git` included, as it was after. Each editor's windows
   are counted under the editors list's keys,
   `vscode_windows` kept as 1.0 has it, and the ACCESS line names the editor that is set.
-- **`just settings`** (`test_settings.py`): `tools/settings` against inventories of its own, made from the
-  example files with fake, low-entropy values and a vault under a throwaway password, never the checkout's
-  settings; each run with a `HOME` of its own and the collections' path pinned beside it. Every role's rows
-  are its `argument_specs`; every line within 100 columns. The attacks: a `pipe` lookup behind a group
-  variable in `hosts.yml` (refused, never run), an executable in `inventory/` (never run), a secret vaulted
-  inline in `local.yml` and a setting reading `vault_vm_password` (masked), a GitHub username of `local` kept in the vault (no
-  report refused), a secret copied in under a computed name (nothing printed, exit 1), a control sequence in a
-  value; a write started while another holds `local.yml`'s lock waits for it, then writes. Where values come
-  from: `proxmox_vm` evaluated on `claude_vm_pending`, `proxmox_template` on the
-  Proxmox host with its host variable, a short setting followed to the role variable it feeds, what `just
-  deploy`, `just login` and `just destroy` set beside the value other runs use, a default that lives in a
-  role's `default()`. The vault refused without a password and with a wrong one, opened from
-  `ANSIBLE_VAULT_PASSWORD_FILE` as `ansible-playbook` opens it; the inventory's files unchanged after. Every
-  run fails if any fake secret is in what it printed. `--value`, each write into a copy of its own: in place
-  of the example's line, of the line that set it with its further lines, or at the end past an inline `!vault`
-  that stays byte for byte; a wired role variable written as its setting; each type as the role's
-  `argument_specs` take it, and refused when they do not; every secret refused for `just vault`, its value
-  never said; a per-VM name, what a run sets, the host's address, an internal value, an expression (its
-  `pipe` never run), a control character, a vault secret as a plain value, two lines of one name and an alias
-  the edit would break all refused with the file unchanged; an unchanged value written over by nothing; what
-  outranks `local.yml` said; the file's mode kept and no scratch file left. `--reset`: a value set and then reset
-  leaves `local.yml` byte for byte as it was, in place or at the end; a role variable's setting and its own line
-  both taken out; nothing written where nothing is set; a per-VM name set by hand taken out; a secret, the host's
-  address and an inline `!vault` refused. From the review: `--changed` beside a name at its default, an internal
-  name shown alone, an unknown name or a refused value never said back, a role variable set by hand written where
-  it is and named after a reset, a quoted key never written twice, `hosts.yml`'s group vars ranked below
-  `local.yml`, and no host-pattern warning.
-  The 1.1 name pairs: the new name fed from 1.0's while it is unset, `--value` on either writing the new name and
-  taking the old one's line out, `--reset` on either taking both.
-- **The stdout callback** (`test_attention_callback.py`): `callback_plugins/agent_warehouse.py` run
-  for real - untagged output byte for byte the default's, no hook failing, the browser block, one
-  waiting line for a tagged retry, NEXT STEPS from `set_stats` records, colour on the screen and never in
-  the log, `just init`'s two matters before a VM's, a probe filter file executed in one process however many
-  tasks template it, under either stdout callback - and statically, the six tasks that carry
-  `attention_browser`, every prompt drawn by `banner` (seven, `just init`'s two among them),
-  and every report followed by its record, `just init`'s two among them. Each role's own tests then assert what it records, in every
-  state they run.
 - **What every live output draws with** (`test_live_region.py`, `test_screen.py`, `test_vt.py`): the
   region against a stand-in `Display` - what is printed above it, a frame cut to the screen, a pause and a
   vars prompt each with the screen to themselves, the route, a screen too small, the echo off on a
@@ -339,9 +295,7 @@ pytest over `tests/unit/`, file by file:
   terminal the live tests read back through, reading status's and deploy's streams the same cut anywhere. Every
   test that runs something at a terminal opens it through `harness._at_a_pseudo_terminal`, and every live test
   through `tests/unit/live_kit.py`, which gives each run a `HOME` of its own.
-- **The live output** (`test_run_view.py`, `test_deploy_live.py`, `test_login_live.py`,
-  `test_destroy_live.py`, `test_code_live.py`, `test_lint_live.py`, `test_init_live.py`,
-  `test_test_live.py`, `test_live_recipes.py`, `test_live_commands.py`): the model, fed
+- **The live output** (`test_run_view.py`, `test_lint_live.py`, `test_test_live.py`): the model, fed
   events with the time given - a running, a waiting, a failed, a dry and a fleet run's frame, a wait known
   by how long it runs, a step's time its own tasks', a running stage's ended steps whole, a report a later
   report on its matter made old left out of the summary, as under `just deploy`, no line wider than the

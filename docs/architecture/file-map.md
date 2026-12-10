@@ -5,9 +5,10 @@ Ansible, and the repository's own tasks. The 2.x engine's files that are still i
 [until 3.0.0](#until-300-the-2x-engines-files), each under the change of the 3.0 plan that removes it.
 
 ```
-ansible.cfg                       Ansible's settings for the runs the repository's tasks start and for the 2.x
-                                  playbooks: the inventory, the stdout callback, YAML results (K27 rewrites it); the
-                                  system layer's child gets its configuration from the engine (§7.27)
+ansible.cfg                       Ansible's settings for the runs from the checkout: a developer's run of the layer-1
+                                  play, the syntax check, ansible-lint and the guest roles' scenarios; no inventory, no
+                                  callback of its own. The system layer's child gets its configuration from the engine
+                                  (§7.27)
 .logs/                            one log per run of the repository's tasks that ran Ansible, by tools/run-logged
                                   (git-ignored, 0700, pruned after 14 days); aw's own runs log in its state folder (§7.25)
 .sessions/                        the Claude Code sessions aw destroy saved from each VM, by destroy_sessions_dir's
@@ -39,9 +40,8 @@ aw                                the launcher (§7.20): finds its checkout from
 tools/docs.py                     just docs: the generated reference sections; templates/role.md.j2 for docsible
 tools/templates/role.md.j2        the role pages' template, which docsible renders for tools/docs.py
 tools/env-run                     run a tool from the project's environment (the git hooks) - yours, or the checkout's own - or --bin: its bin (the justfile); --data, --collections: the checkout's folder
-tools/check                       the justfile's checks: the checkout, the run's host, the vaults, the collections,
-                                  names, a project; K27 removes its parts that hold a name, a size, a repository list,
-                                  a project or a session, and its settings, host, vault and lock parts
+tools/check                       the justfile's checks: the checkout, the task's start, the collections, the short
+                                  set
 tools/git-hook                    the pre-commit git hook aw install puts in place: pre-commit from the committing
                                   checkout's environment
 tools/run-logged                  run a command with its Ansible output logged to .logs/ (just vagrant, tools/live)
@@ -51,8 +51,6 @@ tools/mcp                         the agents' server aw mcp registers with Claud
                                   each tool a verb and each run aw run as a child (§7.12)
 tools/aw                          aw, the program: this checkout's lib/ first on the path, then
                                   lib/claude_vm/cli/main.py (§7.20)
-tools/aw-mcp                      the same server as tools/mcp under its earlier name, read verbs only; nothing
-                                  registers or starts it
 tools/comments                    just lint comments and the commit hook: each comment of a kind a check reads, the new
                                   engine's prose held to tests/unit/comments.json (docs/development/comments.md)
 tools/stale_scripts.py            just install: the locked packages whose commands start another Python, to reinstall
@@ -139,8 +137,7 @@ roles/                            one role per concern, each with defaults/, met
 lib/claude_vm/                    the package (§7.10), and at its top the modules its parts reuse: records.py, every
                                   record's base, and wire.py, its one way out; refs.py, a VM and a command as data;
                                   proc.py, the processes under one, and their end; store.py, a file replaced
-                                  atomically under a lock on its folder; wiring.py, the settings' wiring, which
-                                  tools/docs.py renders and the system layer's variables are made by; plugin.py, what
+                                  atomically under a lock on its folder; __init__.py, what
                                   a filter adapter shares, and the check tools/aw, tools/mcp and tools/docs.py make
                                   of their package; init.py, the
                                   rules an answer to a fleet's first settings follows; text.py and desktop.py, what a
@@ -150,20 +147,22 @@ lib/claude_vm/                    the package (§7.10), and at its top the modul
                                   choices share (§7.11); golden.py, a golden template's key (§7.13); openpgp.py, a
                                   vendor's signature (§7.15); trust.py, the API's certificate (§7.16); route.py, how
                                   this machine reaches a host's VMs (§7.17); repo_sync.py, the repository sync's
-                                  decisions (§7.18); secret.py (below); vault.py (K27, below)
+                                  decisions (§7.18); secret.py (below)
 lib/claude_vm/tui/                every live output (§7.8): live_region.py, the region drawn in place at the bottom of a
                                   terminal, all else above, and screen.py, its lines: styled segments, cut, aligned,
                                   coloured in one palette; choose.py, a question with a few answers asked as a menu
                                   picked with the arrow keys; typed.py, a line typed at a terminal for a verb that is
                                   no run, its wait never deaf to a Ctrl-C; status.py, aw status's report drawn;
-                                  run.py (K27, below)
+                                  run.py, a run of tools/live's drawn: its frame, a line per step, the summary
 lib/claude_vm/status/             aw status's model and its run (§7.7): engine.py the run, reach.py and found.py what
                                   it reads, lines.py what a VM's sign-ins leave to do, model.py its model, hosts.py
-                                  every host's run at once, a child each; settings.py (K27, below)
+                                  every host's run at once, a child each; inputs.py, the run's words and each VM's view
+                                  of the settings aw status works out
 lib/claude_vm/run/                next_steps.py, NEXT STEPS from the reports' records, by VM and matter, as a run says
-                                  them (§7.25); model.py and recipes.py (K27, below)
-lib/claude_vm/ansible/            parts.py, a run in parts: the driver the repository's drawn tasks share, a command
-                                  drawn as a part, the state between parts, the run's end (§7.8); engine.py (K27, below)
+                                  them (§7.25); tools/live's run (§7.8): parts.py, a run in parts, the driver the
+                                  repository's drawn tasks share, a command drawn as a part, the state between parts,
+                                  the run's end; model.py, a run as stages, steps and tasks; recipes.py, just lint's
+                                  and just test's runs, declared
 lib/claude_vm/editors/            the editors' windows as plans (§7.3): model.py, the records; family.py, the seam;
                                   common.py, what more than one family uses, the helpers' directory and the marker
                                   among it; vscode.py and zed.py, each family's plan of its window; registry.py, which
@@ -171,10 +170,10 @@ lib/claude_vm/editors/            the editors' windows as plans (§7.3): model.p
 lib/claude_vm/vpn/                the VPN's members as a plan (§7.11): model.py, family.py, common.py, tailscale.py
                                   and registry.py
 lib/claude_vm/hosts/              the kinds of host and which host a run is against (§7.14): kinds.py, model.py and
-                                  choose.py; layout.py, resolve.py and setup.py (K27, below)
+                                  choose.py
 lib/claude_vm/mcp/                the agents' server's parts (§7.12): config.py, environment.py, checkout.py,
-                                  results.py, runs.py, jobs.py, cancels.py, confirm.py and server.py; recipes.py (K27,
-                                  below)
+                                  results.py, runs.py, jobs.py, cancels.py, confirm.py and server.py; recipes.py, the
+                                  2.x server's tools from just --dump
 lib/claude_vm/schema/             the command line as data (§7.19, §16.2), literals written by hand: patterns.py, the
                                   one home of the patterns, each with what a value may be in words and its examples,
                                   form, which says it, and full, which holds a value to one; words.py, the table: each
@@ -347,39 +346,6 @@ molecule/
 What 3.0 no longer runs, still in the tree while the changes before 3.0.0 remove it, in an order that keeps every
 branch green; each heading names the change and what it removes. A file the 2.x engine shares with 3.0 is in the map
 above, and says there what of it goes.
-
-### K27: the Ansible live engine, the callback, the settings, hosts and vault adapters, the inventory
-
-```
-callback_plugins/agent_warehouse.py   the default output, the waits set apart, NEXT STEPS after the recap, just deploy
-                                  drawn live (§7.5)
-hosts/                            the checkout's hosts but the first, one folder each - hosts.yml,
-                                  group_vars/all/local.yml and vault.yml - and current, the current host's name
-                                  (git-ignored; just host, §7.14)
-tools/status                      just status: the engine's command line (lib/claude_vm/status/engine.py, §7.7)
-tools/host                        the checkout's hosts (tools/check host): the hosts core's one adapter, which prints
-                                  the host of a run and the files it is read from, and performs just host's switch and
-                                  removal and just init --host's files (lib/claude_vm/hosts/, §7.14)
-tools/settings                    just settings: each setting's value and where it was set, from Ansible's own variables
-                                  (§7.9)
-inventory/hosts.yml.example       the only address anyone supplies
-inventory/controller.yml          localhost, so it picks up group_vars/all
-inventory/group_vars/all/defaults.yml   shared defaults + the role wiring
-inventory/group_vars/all/local.yml.example   every setting, commented: the settings reference is rendered from it
-inventory/group_vars/all/vault.yml.example   every secret, for the vault
-lib/claude_vm/ansible/engine.py   the engine that draws a playbook run live: Ansible's events in, the region, the run's
-                                  own words and the summary out; the stdout callback hands it every event (§7.5)
-lib/claude_vm/run/model.py        a live run as stages, steps and tasks, and run/recipes.py, every command drawn live,
-                                  declared (§7.5)
-lib/claude_vm/tui/run.py          a live run drawn: its frame, a line per step, the summary (§7.5)
-lib/claude_vm/status/settings.py  tools/status's settings, asked of Ansible (§7.7)
-lib/claude_vm/hosts/layout.py     with resolve.py and setup.py: the inventory's hosts as files, a run's checks, init,
-                                  the switch and the removal as plans (§7.14)
-lib/claude_vm/mcp/recipes.py      the 2.x server's tools from just --dump (§7.12)
-lib/claude_vm/vault.py            the 2.x vault read without Ansible: its names for the hosts' check, its values for
-                                  tools/status (§7)
-tools/templates/host/             the files a 2.x host's folder starts from
-```
 
 ### K28: the guest roles' 2.x tasks, github_projects, and the filters made one small plugin
 

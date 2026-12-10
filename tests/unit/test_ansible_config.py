@@ -1,13 +1,12 @@
-"""What ansible.cfg makes of the connections and inventories every recipe runs with.
+"""What ansible.cfg makes of the connections and inventories a run from the checkout reads: a developer's run of the
+layer-1 play, the syntax check, ansible-lint and the guest roles' scenarios.
 
 Pipelining is on for the modules run on this machine as for those on the VMs. Set only for ssh, it left each module the
-controller runs - every uri request, which carry the Proxmox token, and the Tailscale API's, which carry its credential
-- written into ~/.ansible/tmp as a file before it ran, and left there by a run killed part way.
-ANSIBLE_KEEP_REMOTE_FILES=1 still turns pipelining off and keeps each file: only just init refuses it.
+controller runs written into ~/.ansible/tmp as a file before it ran, and left there by a run killed part way.
 
-Only the inventory plugins the project's inventories need are enabled: never script, which runs any executable file in
-the inventory folder, nor auto, which loads any inventory plugin a YAML file there names. Each inventory the project
-hands Ansible still parses with them: inventory/'s files, init's own and the one Vagrant's provisioner writes.
+Only the inventory plugins a run here needs are enabled: never script, which runs any executable file in the inventory
+folder, nor auto, which loads any inventory plugin a YAML file there names. A YAML inventory beside an executable file
+parses and the file never runs, and the inventory Vagrant's provisioner writes parses.
 """
 
 from __future__ import annotations
@@ -15,7 +14,6 @@ from __future__ import annotations
 import configparser
 import json
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -80,17 +78,16 @@ def _hosts(tmp_path: Path, source: Path) -> dict:
     return json.loads(result.stdout)
 
 
-def test_every_inventory_the_project_hands_ansible_parses_and_none_runs(tmp_path: Path) -> None:
+def test_an_inventory_parses_beside_an_executable_that_never_runs_and_vagrant_s_parses(tmp_path: Path) -> None:
     folder = tmp_path / "inventory"
     folder.mkdir()
-    shutil.copy(REPO / "inventory" / "controller.yml", folder)
-    shutil.copy(REPO / "inventory" / "hosts.yml.example", folder / "hosts.yml")
+    (folder / "hosts.yml").write_text("all:\n  children:\n    proxmox:\n      hosts:\n        pve: {}\n")
     ran = tmp_path / "ran"
     script = folder / "listing"
     script.write_text(f'#!/bin/sh\ntouch "{ran}"\necho "{{}}"\n')
     script.chmod(0o755)
     listed = _hosts(tmp_path, folder)
-    assert "localhost" in listed["_meta"]["hostvars"] and listed["proxmox"]["hosts"] == ["pve"]
+    assert listed["proxmox"]["hosts"] == ["pve"]
     assert not ran.exists(), "an executable file in the inventory folder was run"
     vagrant = tmp_path / "vagrant_ansible_inventory"
     vagrant.write_text(VAGRANT_INVENTORY)

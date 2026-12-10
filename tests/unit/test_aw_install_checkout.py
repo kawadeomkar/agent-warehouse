@@ -633,9 +633,7 @@ def test_tools_aw_refuses_below_the_floor_before_it_imports_anything_of_the_chec
     assert ast.unparse(check.body[-1]).startswith("sys.exit(")
     # Before the checkout's lib/ is put on the path, and before any import but the standard library's.
     first_of_ours = next(
-        index
-        for index, node in enumerate(body)
-        if "sys.path" in ast.unparse(node) or (isinstance(node, ast.ImportFrom) and node.module == "claude_vm")
+        index for index, node in enumerate(body) if "sys.path" in ast.unparse(node) or "claude_vm" in ast.unparse(node)
     )
     assert body.index(check) < first_of_ours
     imports = [node for node in body[: body.index(check)] if isinstance(node, (ast.Import, ast.ImportFrom))]

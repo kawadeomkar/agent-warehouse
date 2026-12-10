@@ -1,7 +1,7 @@
 """The role options passed through (lib/claude_vm/fleet/passthrough.py; docs/architecture/engine/9-fleet.md §16.9).
 
-Every option of the roles is one of three, and none is left out: a row's (its name, or reached by a row's setting
-through the wiring), passed through, or refused with why. An option passed through carries its role's spec - its
+Every option of the roles is one of three, and none is left out: a row's (its name, or reached by a row's setting:
+passthrough.reached), passed through, or refused with why. An option passed through carries its role's spec - its
 type, choices, list elements and description, and the entry point that first lists it - and is held to that spec when
 typed and in a file: a value outside its type or its choices is refused, a list's elements are held, a path on the
 machine is kept as typed. A secret is never passed through, whatever reaches it, nor a value the project's defaults, a
@@ -18,22 +18,16 @@ two whose value is several lines by what they are, an armored key and a whole CL
 fleet's file as YAML's block holds them and read back whole, the vendored key itself among them, with no control
 character but the line's end and no expression, and never typed, the refusal naming the file.
 
-Until the cutover, today's tools/settings is run as a child, against an inventory made from the example files, with a
-home and a collections path of its own: every name it lets a person set (its change starts with its own command) is
-taken here, as a row or as an option passed through, but the ten of today's settings the table has no row for and the
-options left out by name, which the test names; every option it writes through another setting is refused here
-through that setting's row; and every name it refuses is no option here, refused for today's reason. After the cutover
-the same test reads the roles' specs alone.
+The roles' specs are read alone: 2.x's settings tool, which these tests were held to until the cutover, went with
+K27.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import functools
-import json
 import os
 import re
-import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
@@ -43,7 +37,6 @@ import yaml
 from aw_kit import imports_of
 from harness import REPO
 
-from claude_vm import wiring
 from claude_vm.fleet import overrides, passthrough, paths, registry
 from claude_vm.fleet.overrides import Refused, Value
 from claude_vm.fleet.passthrough import (
@@ -62,8 +55,7 @@ from claude_vm.guest.variables import NAME
 from claude_vm.secret import Secret
 
 MODULE = "claude_vm.fleet.passthrough"
-TOOL = REPO / "tools" / "settings"
-ROLES = wiring.roles()
+ROLES = passthrough.roles()
 # What a person may have typed where it does not belong: no refusal says it back.
 TYPED = "swordfish-0000"
 # The five older names today's files still read that the table gives no row (review/clean-slate/PROPOSAL.md, decision
@@ -71,17 +63,8 @@ TYPED = "swordfish-0000"
 # old form of vpn, a typed option of the tailscale role, which the run sets from vpn and which is left out by name.
 OLDER = ("vscode_claude_terminal", "vscode_workspaces_dir", "vscode_session_notes", "vscode_claude_sessions")
 OLDER_VPN = "tailscale_enabled"
-# Five of today's documented settings the table has no row for: the API's port, the token's user and its ID are fields
-# of each host's host.yml, the API's certificate is always checked, and an OAuth client's ID is the sealed store's.
-LEFT = (
-    "proxmox_api_user",
-    "proxmox_api_token_id",
-    "proxmox_api_port",
-    "proxmox_validate_certs",
-    "tailscale_oauth_client_id",
-)
-# The one option those five fed that a role still has, left out by name with that reason: the proxmox_vm role's four
-# went with it (K25).
+# The one option of 2.x's documented settings the table has no row for that a role still has, left out by name: an
+# OAuth client's ID is the sealed store's.
 LEFT_WITH_THEM = ("tailscale_oauth_client_id",)
 # The options another part of the engine holds, which today's tool writes by their own names, left out by name with why:
 # the one naming vpn in the VPN's messages, each machine's own repositories and Tailscale login (its record), the three
@@ -96,37 +79,9 @@ HELD_ELSEWHERE = (
     "claude_code_ssh_via",
     "github_projects_ssh_via",
 )
-# The roles' options only the sign-in and destroy plays set, which today's tool took for a run's own until K24 deleted
-# them, and the engine still refuses as a run's (passthrough.BY_A_RUN): the role files that read them are reached by no
-# play now, and go with the 2.x roles.
-SET_BY_THE_PLAYS_K24_DELETED = (
-    "claude_code_login_interactive",
-    "github_projects_login_ask",
-    "github_projects_login_interactive",
-    "github_projects_login_role_follows",
-    "tailscale_login_ask",
-    "tailscale_login_interactive",
-    "tailscale_release_other_vms",
-)
-# Today's settable names the engine does not take: the ten with no row, the one of the four options today's tool
-# writes by its own name, the options another part of the engine holds, and those the gone plays set.
-NOT_TAKEN = (*OLDER, OLDER_VPN, *LEFT, *HELD_ELSEWHERE, *SET_BY_THE_PLAYS_K24_DELETED)
 # An option today's tool writes by its own name that a row of another name takes, with today's behaviour (D4): the one
 # there was, proxmox_vm_allow_untagged_delete, went with its role (K25).
 TAKEN_AS: dict[str, str] = {}
-# Today's refused names that are rows: one that may hold a secret, never given for one run and refused a value by the
-# settings verb (D10); and the two whose default is the machine's name, refused today since one setting would give every
-# VM the same, which the table makes each machine's own (scope machine, D4).
-REFUSED_TODAY_ROWS = {
-    "claude_code_settings": "a row that may hold a secret",
-    "claude_code_remote_control_name": "a row of each machine's own",
-    "tailscale_hostname": "a row of each machine's own",
-}
-# How today's tool says why, after the name.
-TODAY_PER_VM = "made from each VM's own name"
-TODAY_BY_A_RUN = "set by a run itself"
-TODAY_VAULT = "just vault"
-TODAY_WRITES = "just settings "
 
 
 def _where() -> paths.Home:
@@ -160,7 +115,7 @@ def _spec_files(role: str) -> dict:
 
 
 def test_every_option_of_the_roles_is_a_row_s_passed_through_or_refused_and_none_is_left_out() -> None:
-    specs = wiring.specs()
+    specs = passthrough.specs()
     rows, passed = _row_names(), _passed()
     names = [name for role in ROLES for name in specs[role]]
     assert len(names) == len(set(names)), "an option's name is two roles'"
@@ -175,7 +130,7 @@ def test_every_option_of_the_roles_is_a_row_s_passed_through_or_refused_and_none
 
 
 def test_an_option_passed_through_carries_its_role_s_spec() -> None:
-    specs = wiring.specs()
+    specs = passthrough.specs()
     for each in passthrough.options():
         spec = specs[each.role][each.name]
         assert each.type == spec.get("type", "str"), each.name
@@ -251,12 +206,10 @@ def test_a_new_kind_of_option_is_refused_before_it_is_passed_through() -> None:
 
 
 def test_an_option_a_row_s_setting_reaches_is_set_through_that_row_alone() -> None:
-    _defaults, feeds = wiring.wiring()
-    specs = wiring.specs()
     rows = _row_names()
     reached = {}
     for each in registry.rows():
-        for variable in wiring.set_by(each.name, feeds, specs):
+        for variable in passthrough.reached(each.name):
             reached.setdefault(variable, each.name)
     through = {name: row for name, row in reached.items() if name not in rows and name not in LEFT_OUT}
     assert through, "no row reaches an option"
@@ -269,7 +222,7 @@ def test_an_option_a_row_s_setting_reaches_is_set_through_that_row_alone() -> No
 
 
 def test_a_secret_is_never_passed_through_whatever_reaches_it() -> None:
-    specs = wiring.specs()
+    specs = passthrough.specs()
     rows = _row_names()
     marked = {name for role in ROLES for name, spec in specs[role].items() if spec.get("no_log")}
     assert len(marked) == 8
@@ -284,7 +237,7 @@ def test_a_secret_is_never_passed_through_whatever_reaches_it() -> None:
 
 
 def test_the_options_left_out_by_name_are_each_a_role_s_option_refused_for_its_reason() -> None:
-    specs = wiring.specs()
+    specs = passthrough.specs()
     every = {name for role in ROLES for name in specs[role]}
     assert set(LEFT_OUT) == {*LEFT_WITH_THEM, OLDER_VPN, "tailscale_wanted", *TAKEN_AS, *HELD_ELSEWHERE}
     assert len(HELD_ELSEWHERE) == len(set(HELD_ELSEWHERE)) == 8
@@ -307,7 +260,7 @@ def test_the_options_left_out_by_name_are_each_a_role_s_option_refused_for_its_r
 
 
 def test_a_machine_s_own_a_run_s_own_and_one_of_any_value_are_refused() -> None:
-    specs = wiring.specs()
+    specs = passthrough.specs()
     every = {name for role in ROLES for name in specs[role]}
     assert len(BY_A_RUN) == 11 and BY_A_RUN <= every
     for name in BY_A_RUN:
@@ -580,7 +533,7 @@ def _loaded(folder: Path, suffixes: tuple[str, ...] = LOADED) -> list[Path]:
 
 
 def _set_in_the_tree(root: Path = REPO) -> _Scan:
-    """Every name the project's defaults.yml gives a value, and every name a role or a play sets for the play by each
+    """Every name a role or a play sets for the play by each
     road the scan reads - a set_fact by any of its names, given its names directly (a templated one as a pattern of the
     names it can make), through action: or local_action: (text or a mapping, split as ansible-core splits it), args: or
     a module_defaults, a register, a vars: at any depth of a role's task files and handlers or of a play's file, a
@@ -590,10 +543,6 @@ def _set_in_the_tree(root: Path = REPO) -> _Scan:
     whose names the scan cannot read is noted as unread, and so is an include of a file or a role it does not read and a
     role's dependencies."""
     scan = _Scan()
-    defaults = root / "inventory" / "group_vars" / "all" / "defaults.yml"
-    if defaults.is_file():
-        for name in yaml.safe_load(defaults.read_text()) or {}:
-            _noted(scan.names, name, defaults.relative_to(root))
     roles = sorted(path for path in (root / "roles").glob("*") if path.is_dir())
     tasks = [path for folder in roles for kind in ("tasks", "handlers") for path in _loaded(folder / kind)]
     variables = [path for folder in roles for path in _loaded(folder / "vars")]
@@ -623,8 +572,8 @@ def _set_here(scan: _Scan) -> dict[str, list[str]]:
     return found
 
 
-def test_no_option_passed_through_is_one_defaults_yml_a_role_or_a_play_sets() -> None:
-    # A value the project's defaults, a role's own task or a play sets is the run's or the role's, never a person's
+def test_no_option_passed_through_is_one_a_role_or_a_play_sets() -> None:
+    # A value a role's own task or a play sets is the run's or the role's, never a person's
     # setting: a person's value for it, handed to the play as an extra variable, would outrank the role's own set_fact
     # or the play's own vars for the whole run. Each such option is a row's, refused, or left out by name with why.
     found = _set_in_the_tree()
@@ -633,11 +582,9 @@ def test_no_option_passed_through_is_one_defaults_yml_a_role_or_a_play_sets() ->
     # module_defaults gives arguments to a group: the Proxmox modules' was the one, and went with K25.
     assert found.unread == {}, found.unread
     assert found.groups == {}, found.groups
-    # The scan reads what it is meant to: a line of defaults.yml, a mapping there, a role's set_fact, a task's vars, a
-    # register, a role's vars/main.yml, the system play's own vars and register; a play's vars_files is planted below,
-    # since no play left has one (K26 deleted the last).
-    assert "inventory/group_vars/all/defaults.yml" in found.names["proxmox_vm_api_host"]
-    assert "inventory/group_vars/all/defaults.yml" in found.names["tailscale_off_setting"]
+    # The scan reads what it is meant to: a role's set_fact, a task's vars, a register, a role's vars/main.yml, the
+    # system play's own vars and register; a play's vars_files is planted below, since no play left has one (K26 deleted
+    # the last).
     assert "roles/claude_code/tasks/remote_control.yml" in found.names["claude_code_unit_retired"]
     assert "roles/common/tasks/sudo.yml" in found.names["common_user_password_salt"]
     assert "roles/common/vars/main.yml" in found.names["common_ssh_path"]
@@ -941,14 +888,17 @@ def test_a_module_defaults_group_is_noted_and_another_module_s_entry_sets_nothin
     assert scan == _Scan(groups={group: {PLAY}})
 
 
-def test_the_module_imports_the_standard_library_the_table_and_today_s_wiring_alone(home) -> None:
+def test_the_module_imports_the_standard_library_the_table_and_the_guest_s_table_alone(home) -> None:
     added = imports_of(module=MODULE, home=home) - imports_of(module="claude_vm.fleet", home=home)
     assert MODULE in added, sorted(added)
     assert sorted({name.split(".")[0] for name in added} - set(sys.stdlib_module_names) - {"claude_vm"}) == []
     assert sorted(name for name in added if name.startswith("claude_vm.")) == [
         "claude_vm.fleet.passthrough",
         "claude_vm.fleet.registry",
-        "claude_vm.wiring",
+        "claude_vm.guest",
+        "claude_vm.guest.wiring",
+        "claude_vm.schema",
+        "claude_vm.schema.patterns",
     ]
 
 
@@ -1199,133 +1149,9 @@ def test_an_option_s_value_that_holds_a_secret_the_vault_holds_is_refused_for_on
     assert "not-a-real-token-0000" not in str(refused.value) and "common_timezone" in str(refused.value)
 
 
-# ---------------------------------------------------------------- against today's tools/settings ----
-
-
-def _inventory(root: Path) -> Path:
-    """An inventory made from the example files, as tests/unit/test_settings.py's _scenario makes its plain one, but
-    with none of its attacks, which test what the tool prints and change nothing of what it lets a person set: the
-    project's defaults and the controller's group, the hosts' example as hosts.yml, and the examples of local.yml and
-    vault.yml as they are, every setting at its default and the vault holding its placeholders, in the clear."""
-    inventory = root / "inventory"
-    (inventory / "group_vars" / "all").mkdir(parents=True)
-    for each in ("controller.yml", "group_vars/all/defaults.yml"):
-        (inventory / each).write_text((REPO / "inventory" / each).read_text())
-    (inventory / "hosts.yml").write_text((REPO / "inventory" / "hosts.yml.example").read_text())
-    for each in ("local.yml", "vault.yml"):
-        example = REPO / "inventory" / "group_vars" / "all" / f"{each}.example"
-        (inventory / "group_vars" / "all" / each).write_text(example.read_text())
-    return inventory
-
-
-def _today(root: Path, *args: str) -> list[dict]:
-    """Today's tools/settings' report, as JSON, of the inventory made from the examples: run as a child with a home of
-    its own and the collections' path pinned (the recipes export it; no role loads without them), nothing on stdin."""
-    home = root / "home"
-    (home / ".ssh").mkdir(parents=True)
-    env = {
-        "PATH": os.environ["PATH"],
-        "LANG": "en_US.UTF-8",
-        "HOME": str(home),
-        "ANSIBLE_VERBOSITY": "0",
-        "ANSIBLE_DEBUG": "0",
-        "ANSIBLE_COLLECTIONS_PATH": os.environ.get("ANSIBLE_COLLECTIONS_PATH")
-        or str(Path.home() / ".ansible" / "collections"),
-    }
-    result = subprocess.run(
-        [sys.executable, str(TOOL), "--inventory", str(_inventory(root)), "--json=true", *args],
-        cwd=REPO,
-        env=env,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=180,
-    )
-    assert result.returncode == 0, result.stderr[-2000:]
-    return json.loads(result.stdout)["settings"]
-
-
-def _refused_here(name: str) -> bool:
-    """Whether the engine refuses a name for one run: what it takes in a file it takes with --set too."""
-    try:
-        overrides.run_values([f"{name}=x"], secrets=())
-    except Refused as refused:
-        return not str(refused).startswith(f"{name} takes")
-    return False
-
-
-@pytest.mark.parametrize("args", [("--", role) for role in ROLES] + [("--all=true",)], ids=[*ROLES, "all"])
-def test_every_name_today_s_tool_lets_a_person_set_is_taken_and_every_name_it_refuses_is_no_option(
-    tmp_path, args
-) -> None:
-    report = _today(tmp_path, *args)
-    assert report, args
-    rows, passed = _row_names(), _passed()
-    writes: dict[str, str] = {}
-    refused: dict[str, tuple[str, str]] = {}
-    for each in report:
-        change = each.get("change") or ""
-        if change.startswith(TODAY_WRITES):
-            writes[each["name"]] = change.split()[2]
-        else:
-            refused[each["name"]] = (change, each.get("why") or "")
-    # Every name it writes is taken here, as a row or as an option passed through, but those the test names.
-    left = sorted({written for written in writes.values()} - rows - set(passed) - set(NOT_TAKEN) - set(TAKEN_AS))
-    assert left == [], f"settable today and taken by no row or option here: {left}"
-    for name in {written for written in writes.values()} & {*NOT_TAKEN, *TAKEN_AS}:
-        assert _refused_here(name), name
-    for name, row in TAKEN_AS.items():
-        assert writes.get(name, name) == name and row in rows
-    # Every option it writes through another setting is refused here through that setting's row, or, where that
-    # setting is one the table has no row for, left out by name; but a row of its own here, as the table made it
-    # (claude_code_remote_control_dir, which today's tool writes as vm_projects_dir, its default here).
-    for name, written in writes.items():
-        if name == written or name in rows:
-            continue
-        if written in rows:
-            assert passthrough.refusal(name) == THROUGH.format(row=written), name
-        else:
-            assert written in (*LEFT, OLDER_VPN) and name in LEFT_OUT, name
-    # Every option of a role it writes by its own name, and that no row takes, is passed through, and no other.
-    if args[0] == "--":
-        role = args[1]
-        own = {name for name, written in writes.items() if name == written and name not in rows}
-        assert own - set(NOT_TAKEN) - set(TAKEN_AS) == {name for name, each in passed.items() if each.role == role}
-    # Every name it refuses is no option here, and is refused for today's reason, but the rows the test names.
-    for name, (change, why) in refused.items():
-        assert name not in passed, name
-        if name in rows:
-            assert name in REFUSED_TODAY_ROWS, name
-            row = registry.row(name)
-            assert row.secret if REFUSED_TODAY_ROWS[name].endswith("secret") else row.scope == "machine"
-            continue
-        ours = passthrough.refusal(name)
-        if TODAY_PER_VM in why:
-            assert ours == PER_MACHINE, name
-        elif TODAY_BY_A_RUN in why:
-            assert ours in (SET_BY_A_RUN, ANY_VALUE), name
-        elif change == TODAY_VAULT and ours is not None:
-            assert ours == SECRET, name
-        else:
-            # A name of today's that is no role's option: the host's address and the vault's own names, unknown here.
-            assert ours is None and _refused_here(name), name
-    # The refusals by kind are today's, role by role.
-    if args[0] == "--":
-        role = args[1]
-        mine = {name for name in wiring.specs()[role]}
-        for kind, today in [(PER_MACHINE, TODAY_PER_VM), (SET_BY_A_RUN, TODAY_BY_A_RUN)]:
-            gone = set(SET_BY_THE_PLAYS_K24_DELETED) & mine if kind == SET_BY_A_RUN else set()
-            assert {name for name in mine if passthrough.refusal(name) == kind} == {
-                name for name, (_change, why) in refused.items() if today in why and name not in rows
-            } - {name for name in mine if passthrough.refusal(name) == ANY_VALUE} | gone, kind
-        assert {name for name in mine if passthrough.refusal(name) == SECRET} - set(LEFT) == {
-            name for name, (change, _why) in refused.items() if change == TODAY_VAULT
-        } - rows
-
-
 def _table_read(monkeypatch: pytest.MonkeyPatch, *, pure: bool) -> tuple[tuple, tuple, set]:
-    """The table built anew, and today's wiring read, by the pure-Python loader or by libyaml's: each in a plain form,
-    with every loader the reads used."""
+    """The table built anew, and the roles' specs and defaults read, by the pure-Python loader or by libyaml's: each in
+    a plain form, with every loader the reads used."""
     used: set = set()
     real = yaml.load
 
@@ -1338,7 +1164,7 @@ def _table_read(monkeypatch: pytest.MonkeyPatch, *, pure: bool) -> tuple[tuple, 
             patch.delattr(yaml, "CSafeLoader")
         patch.setattr(yaml, "load", load)
         table = passthrough._table.__wrapped__()
-        wired = (wiring.specs(), wiring.wiring())
+        wired = (passthrough.specs(), passthrough.role_defaults())
     return _plain(table), wired, used
 
 
@@ -1363,14 +1189,14 @@ def test_the_table_libyaml_reads_is_the_table_the_pure_python_loader_reads(monke
 
 
 def test_the_table_reads_and_parses_each_of_the_roles_files_once(monkeypatch) -> None:
-    # Every role's spec and defaults, and the project's defaults: each read from disk once and parsed once, for
-    # wiring.specs and the entry points alike.
-    files = [wiring.ROOT / "roles" / role / "meta" / "argument_specs.yml" for role in wiring.roles()]
-    files += sorted((wiring.ROOT / "roles").glob("*/defaults/main.yml")) + [wiring.GROUP_VARS / "defaults.yml"]
+    # Every role's spec and defaults: each read from disk once and parsed once, for the specs and the entry points
+    # alike.
+    files = [REPO / "roles" / role / "meta" / "argument_specs.yml" for role in ROLES]
+    files += sorted((REPO / "roles").glob("*/defaults/main.yml"))
     texts = {path: path.read_text() for path in files}
     read: Counter = Counter()
     parsed: Counter = Counter()
-    real_read, real_load = Path.read_text, wiring._load
+    real_read, real_load = Path.read_text, passthrough._load
 
     def read_text(self, *args, **kwargs):
         read[self] += 1
@@ -1381,11 +1207,9 @@ def test_the_table_reads_and_parses_each_of_the_roles_files_once(monkeypatch) ->
         return real_load(text)
 
     monkeypatch.setattr(Path, "read_text", read_text)
-    monkeypatch.setattr(wiring, "_load", load)
+    monkeypatch.setattr(passthrough, "_load", load)
     passthrough._table.__wrapped__()
     alike = Counter(texts.values())
-    assert len(files) > len(wiring.roles()) + 1
-    assert {path.relative_to(wiring.ROOT): read[path] for path in files if read[path] != 1} == {}
-    assert {
-        path.relative_to(wiring.ROOT): parsed[text] for path, text in texts.items() if parsed[text] != alike[text]
-    } == {}
+    assert len(files) > len(ROLES)
+    assert {path.relative_to(REPO): read[path] for path in files if read[path] != 1} == {}
+    assert {path.relative_to(REPO): parsed[text] for path, text in texts.items() if parsed[text] != alike[text]} == {}

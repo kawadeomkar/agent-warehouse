@@ -16,13 +16,13 @@ of a string must have (`form`) or the least an integer may be (`least`), which f
 row that names a secret and that an agent may change cannot be built.
 
 `ROWS` holds today's documented settings that the new engine keeps as settings, each under its name, with its type and
-choices from the argument spec of the role variable it feeds, its default from the project's defaults or the role's,
-and its description from the comment above it in today's example file. `ADDED` holds the settings the new engine adds,
-which today's example does not document, counted apart, and `CONNECTION` the settings of this computer's own SSH that
-today's guides document outside that file, counted apart too. Nothing generates this table, and nothing is generated
-from it into a tracked file: a change to a row is a change to this file. What it must agree with in today's files is
-the cutover's check (tests/unit/test_aw_fleet_registry_today.py), which goes with them, and which names today's
-settings that have no row; tests/unit/test_aw_fleet_registry.py holds the table itself.
+choices from the argument spec of the role variable it feeds, its default from the project's defaults or the role's, and
+its description from the comment above it in today's example file. `ADDED` holds the settings the new engine adds, which
+today's example does not document, counted apart, and `CONNECTION` the settings of this computer's own SSH that today's
+guides document outside that file, counted apart too. Nothing generates this table, and nothing is generated from it
+into a tracked file: a change to a row is a change to this file. What it must agree with in today's files is the
+cutover's check, which K27 deleted with them, and which named today's settings that have no row;
+tests/unit/test_aw_fleet_registry.py holds the table itself.
 
 The overrides, the settings verb, the agents' server and what a play is handed are other modules', which read this
 one. Standard library only.

@@ -11,6 +11,6 @@ if _LIB not in sys.path:
 
 class FilterModule:
     def filters(self):
-        from claude_vm import plugin
+        import claude_vm
 
-        return plugin.filters(_LIB, "desktop", ("page_opener", "controller_run", "controller_run_state"))
+        return claude_vm.filters(_LIB, "desktop", ("page_opener", "controller_run", "controller_run_state"))

@@ -162,7 +162,7 @@ if TYPE_CHECKING:
     from ..runs.job import Job
 
 # The tree of the program that runs, whose fleet's home init writes: this module's own checkout or release, which
-# tools/aw holds to the one it runs from (plugin.own), as cli/main.py's checkout works it out from tools/aw's path.
+# tools/aw holds to the one it runs from (claude_vm.own), as cli/main.py's checkout works it out from tools/aw's path.
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 # The names init writes for a host where none is given are the engine's own, engine/access.py's, their one home (card
 # E1; ruling B1, rule 1): access.USER, access.TOKEN and access.POOL. The first host's name is today's first host's.

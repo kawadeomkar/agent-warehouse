@@ -7,9 +7,9 @@ twice under two names, a marker read where none was ever written. So each is lis
 change to one fails this test. It holds the names 3.0 leaves: where the new engine writes them (aw code's directory and
 what is in it, its sessions' mirror and manifest, the notes, the helpers), and where the roles and the files 3.0 still
 runs spell them. A 1.x or 2.x name goes out with the code that reads it, in the changes before 3.0.0 that remove that
-code: K24 took those of the 2.x code play and its session tasks, K25 those of the Proxmox roles. 2.0, which named the
-project agent-warehouse, moved the names with a migration: each by its new name, and the 1.x name still read beside it,
-while the code that reads it is there, so that neither half can go unseen.
+code: K24 took those of the 2.x code play and its session tasks, K25 those of the Proxmox roles, K27 the inventory
+defaults'. 2.0, which named the project agent-warehouse, moved the names with a migration: each by its new name, and the
+1.x name still read beside it, while the code that reads it is there, so that neither half can go unseen.
 
 A name is held whole: a variable's value as YAML reads it, or the exact line that spells it. A substring would pass a
 new name that contains the old one (gh-login-v2 for gh-login), which strands as surely as any other rename.
@@ -27,41 +27,8 @@ REPO = Path(__file__).resolve().parents[2]
 
 # (file, variable, its value): a variable of a vars, defaults or inventory file, compared as YAML reads it.
 VALUES = [
-    # On every VM, in Proxmox: the ownership tag, the mark of a VM whose provisioning did not finish, the default name.
-    ("inventory/group_vars/all/defaults.yml", "claude_vm_tag", "agent-warehouse"),
-    # Its 1.x name, owned beside it while it is the default, and every tag made from either: what each reader takes as
-    # the project's, the Tailscale record above all, and what provisioning writes under the new one (2.x).
-    (
-        "inventory/group_vars/all/defaults.yml",
-        "claude_vm_tag_1x",
-        "{{ 'claude-on-proxmox' if claude_vm_tag | lower == 'agent-warehouse' else '' }}",
-    ),
-    (
-        "inventory/group_vars/all/defaults.yml",
-        "claude_vm_tags_owned",
-        "{{ [claude_vm_tag | lower] + ([claude_vm_tag_1x] if claude_vm_tag_1x | length > 0 else []) }}",
-    ),
-    ("inventory/group_vars/all/defaults.yml", "proxmox_vm_tags_1x", "{{ claude_vm_tags_owned[1:] }}"),
-    # 2.6 ends them at the end of the text (\Z) where they ended at a newline that ends it ($): Proxmox's tags end in
-    # none, so they match every tag they matched, and strand no VM.
-    (
-        "inventory/group_vars/all/defaults.yml",
-        "claude_vm_tag_pattern",
-        "(?i)(^|[;,])({{ claude_vm_tags_owned | map('regex_escape') | join('|') }})([;,]|\\Z)",
-    ),
-    (
-        "inventory/group_vars/all/defaults.yml",
-        "claude_vm_tailscale_tag_pattern",
-        "(?i)(^|[;,])({{ claude_vm_tags_owned | map('regex_escape') | join('|') }})-tailscale([;,]|\\Z)",
-    ),
-    ("inventory/group_vars/all/defaults.yml", "vm_default_name", "agent-warehouse-default"),
-    # Its 1.x name, which a bare deploy or destroy refuses to miss (tasks/default_name_1x.yml, 2.x), and the default it
-    # is refused beside.
-    ("inventory/group_vars/all/defaults.yml", "claude_vm_default_name_1x", "claude-on-proxmox-default"),
-    ("inventory/group_vars/all/defaults.yml", "claude_vm_default_name_2_0", "agent-warehouse-default"),
-    # The record of a VM's Tailscale join made from the tag, as the inventory and the role spell it: the record that
-    # keeps the vault's auth key from a VM again.
-    ("inventory/group_vars/all/defaults.yml", "claude_vm_tailscale_tag", "{{ claude_vm_tag | lower }}-tailscale"),
+    # The record of a VM's Tailscale join made from the label, as the role spells it: the record that keeps the vault's
+    # auth key from a VM again.
     ("roles/tailscale/defaults/main.yml", "tailscale_joined_tag", "agent-warehouse-tailscale"),
     # On a VM: the roles' markers and drop-ins, by their names from 2.0 and through 1.x, which each role's names.yml
     # moves them from (the directory while it is the default) and ownership.yml reads until then (2.x).
@@ -126,19 +93,6 @@ VALUES = [
         ],
     ),
     ("roles/common/vars/main.yml", "common_tmux_marker_1x", "# {mark} claude-on-proxmox: common_tmux_settings"),
-    # On this machine: the managed SSH config, by its name from 2.0, and by its 1.x name beside it, which the first
-    # alias write moves it from and the prune and just status read until then (through 2.x).
-    (
-        "inventory/group_vars/all/defaults.yml",
-        "claude_ssh_config_file",
-        "{{ lookup('ansible.builtin.env', 'HOME') }}/.ssh/agent-warehouse.conf",
-    ),
-    (
-        "inventory/group_vars/all/defaults.yml",
-        "claude_ssh_config_legacy_file",
-        "{{ (claude_ssh_config_file | dirname) ~ '/claude-on-proxmox.conf'\n"
-        "   if claude_ssh_config_file | basename == 'agent-warehouse.conf' else '' }}",
-    ),
 ]
 
 # (file, the line as it is there, stripped): where the name is a task's argument, a play's variable, code or text.
@@ -227,6 +181,13 @@ LINES = [
     # On the Proxmox host: the record of the template's build in its notes.
     ("lib/claude_vm/proxmox.py", 'TEMPLATE_RECORD = "Built by agent-warehouse:"'),
     ("lib/claude_vm/proxmox.py", 'TEMPLATE_RECORD_1X = "Built by claude-on-proxmox:"'),
+    # On every VM, in Proxmox: the label the fleet's VMs carry, the default name, and the tag patterns status reads the
+    # fleet's VMs and their Tailscale records by (2.x's inventory defaults spelt them until K27 deleted the file).
+    ("lib/claude_vm/engine/configure.py", 'TAG = "agent-warehouse"'),
+    ("lib/claude_vm/fleet/registry.py", '"agent-warehouse-default",'),
+    ("lib/claude_vm/cli/status_inputs.py", '"tailscale_tag_pattern": _pattern(owned, "-tailscale"),'),
+    # On this machine: the managed SSH config, by its name from 2.0, where each VM's alias records its host.
+    ("lib/claude_vm/fleet/hosts.py", 'ALIASES = (".ssh", "agent-warehouse.conf")'),
     # On this machine: the managed SSH config's blocks, written with 2.0's markers by the engine's aliases, read with
     # either; the checkout's own folder by both names; the git hook's text, both known.
     ("lib/claude_vm/engine/aliases.py", 'MARK = "agent-warehouse"'),

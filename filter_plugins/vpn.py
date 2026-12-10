@@ -13,8 +13,8 @@ if _LIB not in sys.path:
 
 class FilterModule:
     def filters(self):
-        from claude_vm import plugin
+        import claude_vm
 
-        return plugin.filters(_LIB, "vpn.registry", ("vpn_member_plan",)) | plugin.filters(
+        return claude_vm.filters(_LIB, "vpn.registry", ("vpn_member_plan",)) | claude_vm.filters(
             _LIB, "vpn.tailscale", ("tailscale_label", "tailscale_sibling_labels")
         )

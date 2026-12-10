@@ -851,7 +851,7 @@ def test_a_vm_with_no_host_key_filed_is_told_of_no_release_before_the_fleet_s_on
     road = {"lines": status_inputs.lines(""), "ways": status_inputs.ways("nuc", "")}
     aw, today = "\n".join(_said(road, refused)), "\n".join(_said({}, refused))
     assert "2.6" not in aw and "aw deploy alpha --only configure" in aw and not TODAY_S.search(aw), aw
-    assert "just deploy alpha --only ssh-config carries over one this machine kept by its address before 2.6" in today
+    assert "aw deploy alpha --only ssh-config carries over one this machine kept by its address before 2.6" in today
 
 
 def test_a_disk_smaller_than_the_settings_ask_is_no_drift_where_no_repair_resizes_it(tmp_path) -> None:

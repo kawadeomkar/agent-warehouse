@@ -323,7 +323,7 @@ spec = importlib.util.spec_from_file_location("adapter", {str(layer1.FILTERS / "
 adapter = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(adapter)
 filters = adapter.FilterModule().filters()
-loaded = sorted(m for m in sys.modules if m.split(".")[0] == "claude_vm" and m not in ("claude_vm", "claude_vm.plugin"))
+loaded = sorted(m for m in sys.modules if m.split(".")[0] == "claude_vm" and m != "claude_vm")
 given = {{"plain_text": ("a\\x1b[31mb\\x07c",), "sshd_match_spec": ("192.0.2.1 50000 192.0.2.2 22", "alpha")}}
 same = {{}}
 for name, call in filters.items():

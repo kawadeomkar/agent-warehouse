@@ -108,7 +108,8 @@ class MemberPlan(Checked):
 
 
 def vpns_from(raw: object) -> dict[str, Vpn]:
-    """The inventory defaults' claude_vpns, as tools/settings reads it: parsed on every call."""
+    """A list of VPNs' rows (2.x's inventory defaults' claude_vpns), as the filters are handed it: parsed on every
+    call."""
     return rows_from(raw, "claude_vpns", lambda key, row: Vpn(key=key, **row))
 
 

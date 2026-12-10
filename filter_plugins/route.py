@@ -14,9 +14,9 @@ if _LIB not in sys.path:
 
 class FilterModule:
     def filters(self):
-        from claude_vm import plugin
+        import claude_vm
 
-        return plugin.filters(
+        return claude_vm.filters(
             _LIB,
             "route",
             (

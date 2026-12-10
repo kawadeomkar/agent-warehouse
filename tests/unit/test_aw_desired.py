@@ -183,7 +183,7 @@ def test_every_file_the_play_reaches_is_in_the_version() -> None:
         if "__pycache__" not in path.parts
     }
     # What the filter plugins import of the engine.
-    reached |= {REPO / "lib" / "claude_vm" / name for name in ("plugin.py", "text.py", "checks.py")}
+    reached |= {REPO / "lib" / "claude_vm" / name for name in ("__init__.py", "text.py", "checks.py")}
     assert sorted(str(path.relative_to(REPO)) for path in reached - files) == []
 
 

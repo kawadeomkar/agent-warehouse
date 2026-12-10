@@ -180,7 +180,7 @@
   # it is recorded here and raised at the end of the run, by the last play
   # below. From tasks:, which run after roles: and before
   # post_tasks:. import_role, not include_role: a static import takes the
-  # block's tag, so just deploy <vm> --tags tailscale runs every task of the role,
+  # block's tag, so aw deploy <vm> --tags tailscale runs every task of the role,
   # where an include's tag would reach only the include.
   #
   # Off (vpn not tailscale: tailscale_wanted), the role runs only on a VM where it
@@ -222,7 +222,7 @@
               {{ claude_vm_configure_failures | default([])
                  + [(inventory_hostname ~ ': Tailscale failed at "' ~ (ansible_failed_task.name | default('a task'))
                      ~ '": ' ~ claude_vm_tailscale_why)
-                    | retry_line('just deploy ' ~ inventory_hostname ~ ' --tags tailscale' ~ claude_host_flag | default(''))] }}
+                    | retry_line('aw deploy ' ~ inventory_hostname ~ ' --tags tailscale' ~ claude_host_flag | default(''))] }}
 
         - name: Say why, and go on
           ansible.builtin.debug:

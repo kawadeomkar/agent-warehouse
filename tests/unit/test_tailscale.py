@@ -52,8 +52,6 @@ from pathlib import Path
 
 import pytest
 import yaml
-from ansible.parsing.dataloader import DataLoader
-from ansible.template import Templar, trust_as_template
 from harness import (
     GETENT,
     GUARDED_TOOLS,
@@ -73,6 +71,9 @@ from harness import (
     _run,
     _scenario_vars,
 )
+
+from claude_vm.cli import status_inputs
+from claude_vm.fleet import registry
 
 REPO = Path(__file__).resolve().parents[2]
 ROLE = REPO / "roles" / "tailscale"
@@ -319,7 +320,7 @@ def test_a_node_whose_key_expired_is_never_handed_the_key(configured):
     root, first, first_calls, second = configured
     assert _ups(_calls(root, "expired-key-set")) == []
     assert _said(first)["expired-key-set"] == (
-        "expired-key-set: signed out of Tailscale (its key expired). just login expired-key-set --only tailscale"
+        "expired-key-set: signed out of Tailscale (its key expired). aw login expired-key-set --only tailscale"
         " signs it in again."
     )
 
@@ -352,16 +353,16 @@ def test_a_vm_that_joined_before_is_never_handed_the_key_again(configured):
         assert _ups(_calls(root, host)) == [], host
         assert "[key on stdin]" not in _calls(root, host), host
     assert _said(first)["joined-before"] == (
-        "joined-before: Tailscale is installed but not signed in. just login joined-before --only tailscale signs it"
+        "joined-before: Tailscale is installed but not signed in. aw login joined-before --only tailscale signs it"
         " in from your browser; tailscale_auth_key is not sent again to a VM that joined before."
     )
     assert _failures(first)["joined-before-key"] == (
         "tailscale : connect | Fail when the key would go to a VM that joined before: joined-before-key had a"
         " Tailscale login before, as its tag in Proxmox records (agent-warehouse-tailscale), and has none now:"
         " something on the VM logged it out. vault_tailscale_auth_key is not sent to a VM again,"
-        " and tailscale_auth_method key signs none in by the browser. Set tailscale_auth_method to auto and run just"
+        " and tailscale_auth_method key signs none in by the browser. Set tailscale_auth_method to auto and run aw"
         " login joined-before-key --only tailscale; or, if you logged it out yourself, remove that tag from the VM in"
-        " Proxmox and run just deploy joined-before-key --tags tailscale."
+        " Proxmox and run aw deploy joined-before-key --tags tailscale."
     )
 
 
@@ -395,8 +396,8 @@ def test_a_refused_key_is_a_report_naming_tailscale_s_reason(configured):
     assert "refused" not in _failures(first) and "slow" not in _failures(first)
     assert _said(first)["refused"] == (
         "refused: Tailscale refused tailscale_auth_key (invalid key: API key does not exist) - it has expired,"
-        " been used up or been revoked. Put a new one in the vault (reusable, pre-approved, tagged) and run just"
-        " deploy refused --tags tailscale, or sign in by the browser: just login refused"
+        " been used up or been revoked. Put a new one in the vault (reusable, pre-approved, tagged) and run aw"
+        " deploy refused --tags tailscale, or sign in by the browser: aw login refused"
         " --only tailscale"
     )
     # A refusal that came back as the timeout is named from the health message.
@@ -410,8 +411,8 @@ def test_a_join_still_under_way_is_this_role_s_and_a_refused_one_leaves_nothing(
     assert (root / "late" / "markers" / "tailscale-joined").read_text() == "pending\n"
     assert _said(first)["late"] == (
         "late: Tailscale did not join with tailscale_auth_key (timeout waiting for Tailscale service to enter a"
-        ' Running state; check health with "tailscale status"). just deploy late --tags tailscale tries'
-        " again, or sign in by the browser: just login late --only tailscale"
+        ' Running state; check health with "tailscale status"). aw deploy late --tags tailscale tries'
+        " again, or sign in by the browser: aw login late --only tailscale"
     )
     for host in ("refused", "denied-tags"):
         assert not (root / host / "markers" / "tailscale-joined").exists(), host
@@ -438,8 +439,8 @@ def test_a_join_refused_in_other_words_leaves_nothing_pending(configured):
     assert "denied-tags" not in _failures(first)
     assert _said(first)["denied-tags"] == (
         "denied-tags: Tailscale did not join with tailscale_auth_key (backend error: requested tags"
-        " [tag:claude-vm] are invalid or not permitted). just deploy denied-tags --tags tailscale tries"
-        " again, or sign in by the browser: just login denied-tags --only tailscale"
+        " [tag:claude-vm] are invalid or not permitted). aw deploy denied-tags --tags tailscale tries"
+        " again, or sign in by the browser: aw login denied-tags --only tailscale"
     )
 
 
@@ -448,7 +449,7 @@ def test_an_oauth_secret_without_tags_is_refused_before_any_up(configured):
     assert _ups(_calls(root, "client-no-tags")) == []
     assert _said(first)["client-no-tags"] == (
         "client-no-tags: Tailscale refused tailscale_auth_key (oauth authkeys require --advertise-tags): an"
-        " OAuth client secret needs the tags it may apply in tailscale_advertise_tags. Set them and run just deploy"
+        " OAuth client secret needs the tags it may apply in tailscale_advertise_tags. Set them and run aw deploy"
         " client-no-tags --tags tailscale"
     )
 
@@ -526,7 +527,7 @@ def test_a_page_still_waiting_is_said_before_an_expired_key(configured):
     assert _ups(_calls(root, "page-waiting-expired")) == []
     assert _said(first)["page-waiting-expired"] == (
         "page-waiting-expired: not signed in to Tailscale yet - the page stays valid for 7 days and"
-        " page-waiting-expired joins by itself once you approve it; just login page-waiting-expired"
+        " page-waiting-expired joins by itself once you approve it; aw login page-waiting-expired"
         " --only tailscale gives a fresh page."
     )
     # The old key is not the login the page will give.
@@ -552,7 +553,7 @@ def test_a_node_still_starting_is_reported_not_changed(configured):
     root, first, first_calls, second = configured
     assert [call for call in _calls(root, "starting") if call.startswith(("set ", "up "))] == []
     assert _said(first)["starting"] == (
-        "starting: Tailscale is still connecting (Starting) after 2 seconds, so nothing was changed. just deploy"
+        "starting: Tailscale is still connecting (Starting) after 2 seconds, so nothing was changed. aw deploy"
         " starting --tags tailscale reads it again."
     )
 
@@ -577,11 +578,11 @@ def test_a_node_with_no_key_is_left_for_the_web_login(configured):
     root, first, first_calls, second = configured
     assert _ups(_calls(root, "fresh-no-key")) == []
     assert _said(first)["fresh-no-key"] == (
-        "fresh-no-key: Tailscale is installed but not signed in. just login fresh-no-key --only tailscale"
+        "fresh-no-key: Tailscale is installed but not signed in. aw login fresh-no-key --only tailscale"
         " signs it in from your browser."
     )
     assert _said(first)["fresh-no-key-deploy"] == (
-        "fresh-no-key-deploy: Tailscale is installed; just deploy signs it in next, in this run."
+        "fresh-no-key-deploy: Tailscale is installed; aw deploy signs it in next, in this run."
     )
 
 
@@ -590,7 +591,7 @@ def test_tailscale_auth_method_decides_whether_the_key_is_used(configured):
     # web: a key in the vault is left unused, and only the browser is named.
     assert _ups(_calls(root, "web-with-key")) == []
     assert _said(first)["web-with-key"] == (
-        "web-with-key: Tailscale is installed but not signed in. just login web-with-key --only tailscale"
+        "web-with-key: Tailscale is installed but not signed in. aw login web-with-key --only tailscale"
         " signs it in from your browser."
     )
     # key: the key joins a fresh node, as under auto.
@@ -601,21 +602,21 @@ def test_tailscale_auth_method_decides_whether_the_key_is_used(configured):
     assert _said(first)["key-method-expired"] == (
         "key-method-expired: signed out of Tailscale (its key expired), and tailscale_auth_method key never signs a"
         " VM in by the browser nor sends the key to a node that had a login: run sudo tailscale logout on it, then"
-        " just deploy key-method-expired --tags tailscale joins it with the key."
+        " aw deploy key-method-expired --tags tailscale joins it with the key."
     )
     # Recorded in Proxmox as having joined, the key comes back only once the record is gone too.
     assert _ups(_calls(root, "key-method-expired-recorded")) == []
     assert _said(first)["key-method-expired-recorded"] == (
         "key-method-expired-recorded: signed out of Tailscale (its key expired), and tailscale_auth_method key never"
         " signs a VM in by the browser nor sends the key to a node that had a login: run sudo tailscale logout on it,"
-        " delete the line joined: tailscale from its notes in Proxmox, then just deploy key-method-expired-recorded"
+        " delete the line joined: tailscale from its notes in Proxmox, then aw deploy key-method-expired-recorded"
         " --tags tailscale joins it with the key."
     )
 
 
 # ------------------------------------------------------- what reaches text ---
 def test_next_steps_keep_what_is_left_to_do_and_nothing_where_it_runs_as_it_should(configured):
-    # What the run's last lines list (callback_plugins/agent_warehouse.py):
+    # What the run's last lines list (its NEXT STEPS):
     # the report itself while something is left, whether or not it names a just
     # command - a stopped node, missing tags, an admin's approval.
     root, first, first_calls, second = configured
@@ -654,9 +655,8 @@ def test_no_key_reaches_a_report_an_argument_or_a_file(configured):
 
 
 def test_tailscale_login_auto_start_defaults_to_on():
-    defaults = yaml.safe_load((REPO / "inventory" / "group_vars" / "all" / "defaults.yml").read_text())
-    assert defaults["tailscale_login_auto_start"] is True
-    assert defaults["tailscale_auth_method"] == "auto"
+    assert registry.row("tailscale_login_auto_start").default is True
+    assert registry.row("tailscale_auth_method").default == "auto"
 
 
 # --------------------------------------------------------------- check mode ---
@@ -674,12 +674,12 @@ def test_check_mode_says_what_a_run_would_do_and_does_none_of_it(tmp_path):
     assert _failures(report) == {}
     said = _said(report)
     assert said["check-no-package"] == (
-        "check-no-package: Tailscale is not installed, and check mode installs nothing; just deploy"
+        "check-no-package: Tailscale is not installed, and check mode installs nothing; aw deploy"
         " check-no-package --only configure installs it."
     )
     assert _calls(tmp_path, "check-no-package") == []
     assert said["check-would-join"] == (
-        "check-would-join: Tailscale would join with tailscale_auth_key; check mode sends nothing. just"
+        "check-would-join: Tailscale would join with tailscale_auth_key; check mode sends nothing. aw"
         " deploy check-would-join --tags tailscale joins it."
     )
     assert _ups(_calls(tmp_path, "check-would-join")) == []
@@ -727,7 +727,7 @@ def test_a_tailscale_failure_leaves_the_vm_its_workspace_and_fails_the_run_at_it
     line = (
         'badname: Tailscale failed at "Fail when tailscale_hostname is not one DNS label": tailscale_hostname is'
         ' "bad_name!", which Tailscale refuses as a machine name: it must be one DNS label - letters, digits and'
-        " hyphens, at most 63, not starting or ending with a hyphen. Retry it with: just deploy badname"
+        " hyphens, at most 63, not starting or ending with a hyphen. Retry it with: aw deploy badname"
         " --tags tailscale"
     )
     assert _failures(report) == {"badname": f"Fail where Tailscale failed: {line}"}, _failures(report)
@@ -742,11 +742,7 @@ def test_tailscale_auth_method_key_without_a_key_fails_by_name(tmp_path):
 
 # ----------------------------------------- the join's record, by name ---
 def test_the_role_names_the_record_s_tag_through_an_input_of_its_own():
-    defaults = yaml.safe_load((REPO / "inventory" / "group_vars" / "all" / "defaults.yml").read_text())
-    assert defaults["claude_vm_tailscale_tag"] == "{{ claude_vm_tag | lower }}-tailscale"
-    # The role names the tag through an input of its own, wired there as every role input is, and reads no
-    # variable of the playbooks'.
-    assert defaults["tailscale_joined_tag"] == "{{ claude_vm_tailscale_tag }}"
+    # The role names the tag through an input of its own and reads no variable of the playbooks'.
     role = REPO / "roles" / "tailscale"
     reads = [
         (path.name, line.strip())
@@ -769,26 +765,15 @@ def test_the_role_names_the_record_s_tag_through_an_input_of_its_own():
         ("agent-warehouse", "not-agent-warehouse-tailscale", False),
         ("agent-warehouse", "agent-warehouse", False),
         ("agent-warehouse", "", False),
-        # The record 1.x wrote, under the ownership tag through 1.x: still the record while the tag is the default,
-        # on a VM provisioning has not written its tags anew on, or has.
-        ("agent-warehouse", "claude-on-proxmox;claude-on-proxmox-tailscale", True),
-        ("agent-warehouse", "agent-warehouse;claude-on-proxmox-tailscale", True),
-        ("Agent-Warehouse", "CLAUDE-ON-PROXMOX-TAILSCALE", True),
-        ("agent-warehouse", "claude-on-proxmox;not-claude-on-proxmox-tailscale", False),
-        ("agent-warehouse", "claude-on-proxmox;claude-on-proxmox-tailscale-old", False),
         # Another person's tag on a shared host: lowercased as Proxmox stores it, its dot a dot.
         ("Team.A", "team.a;team.a-tailscale", True),
         ("Team.A", "team.a;teamxa-tailscale", False),
-        # A tag of one's own has no 1.x name.
-        ("Team.A", "team.a;claude-on-proxmox-tailscale", False),
     ],
 )
 def test_the_record_s_pattern_matches_the_whole_tag_in_either_list(tag, tags, recorded):
-    # What just status reads as tailscale_joined_before: `is regex`, a search.
-    defaults = yaml.safe_load((REPO / "inventory" / "group_vars" / "all" / "defaults.yml").read_text())
-    names = ("claude_vm_tag_1x", "claude_vm_tags_owned", "claude_vm_tailscale_tag", "claude_vm_tailscale_tag_pattern")
-    variables = {"claude_vm_tag": tag, **{name: trust_as_template(defaults[name]) for name in names}}
-    pattern = Templar(loader=DataLoader(), variables=variables).template(variables["claude_vm_tailscale_tag_pattern"])
+    # What aw status reads as the join's record (cli/status_inputs.py's tailscale_tag_pattern), a search; 2.x's
+    # inventory defaults made the same pattern, with 1.x's tag beside, until K27 deleted them.
+    pattern = status_inputs._pattern([tag], "-tailscale")
     assert bool(re.search(pattern, tags)) is recorded
 
 
@@ -1033,11 +1018,6 @@ def test_a_harness_run_finds_a_stand_in_tailscale_never_this_machine_s(tmp_path)
     assert shutil.which("tailscale", path=f"{tmp_path / 'bin'}:{path}") == str(tmp_path / "bin" / "tailscale")
 
 
-def test_the_inventory_wires_the_desktop_switch_into_the_role():
-    defaults = yaml.safe_load((REPO / "inventory" / "group_vars" / "all" / "defaults.yml").read_text())
-    assert re.fullmatch(r"\{\{\s*login_desktop\s*\}\}", defaults["tailscale_login_desktop"])
-
-
 @pytest.mark.parametrize(
     ("name", "label"),
     [
@@ -1052,7 +1032,7 @@ def test_the_inventory_wires_the_desktop_switch_into_the_role():
     ],
 )
 def test_a_vm_s_name_is_made_one_dns_label(name, label):
-    from claude_vm.status import settings
+    from claude_vm.status import inputs as settings
     from claude_vm.vpn.tailscale import tailscale_label
 
     assert tailscale_label(name) == label == settings.dns_label(name)

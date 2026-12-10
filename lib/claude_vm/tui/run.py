@@ -17,7 +17,7 @@ from collections.abc import Collection, Hashable, Iterable, Mapping, Sequence
 from ..run import model, recipes
 from ..run.model import one_line
 from . import screen
-from .screen import MARKS, failure_lines, first_sentence, report_lines  # noqa: F401 - two, ansible/engine.py's
+from .screen import MARKS, failure_lines, first_sentence, report_lines  # noqa: F401
 
 # A bar's cells, in a stage's or a step's row.
 BAR = 20

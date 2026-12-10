@@ -2,22 +2,21 @@
 
 The table holds every variable of the play's roles' specs, every entry point's (Tailscale's entry system's alone, the
 one the play imports), once, but the internals, each with its reason: no variable of a role is left out and none is
-made up. Each that a setting makes is the row today's wiring reaches it from (inventory/group_vars/all/defaults.yml
-and the roles' defaults, read by lib/claude_vm/wiring.py), and every variable today's wiring reaches from a row is that
-row's here, tailscale_wanted vpn's choice; each the role's own option is one fleet/passthrough.py passes through, and
+made up. Each that a setting makes is the row 2.x's wiring reached it from (its inventory's defaults and the roles',
+frozen here as REACHED_IN_2X when K27 deleted both), and every variable that wiring reached from a row is that row's
+here, tailscale_wanted vpn's choice; each the role's own option is one fleet/passthrough.py passes through, and
 every option of the roles passed through is one here; the machine's name makes the hostname; and the internal
 password is never the play's variable, refused wherever a run could set it.
 
 The function's output, for the registry's defaults and for four sets of overrides (the rows the play reads, twice, with
 their switches set apart; every option of its roles set, the fact-made defaults among them; and values given for one run
-with --set), equals, variable by variable, in type and value, what Ansible gives the same roles from today's example
-inventory with the same values in local.yml: a child of the locked ansible-core asks each role's play for each variable
-of its spec, with a machine's facts set, on today's side over the inventory made from the example files with host alpha
-among the VMs, and on the new side over the one host's inventory layer 1 writes, named by an identity, no group_vars
-beside it, and the variables file the play's own writer made from the function's output, loaded as extra variables as
-layer 1 gives it. The comparison tells true from 1, and its cases set every two rows the play reads apart in one case
-at least, so that a row read in another's place is a difference. The comparison asks Ansible in the test alone; the
-module imports the standard library and the patterns.
+with --set), is what Ansible gives the same roles, variable by variable, in type and value: a child of the locked
+ansible-core asks each role's play for each variable of its spec, with a machine's facts set, over the one host's
+inventory layer 1 writes, named by an identity, no group_vars beside it, and the variables file the play's own writer
+made from the function's output, loaded as extra variables as layer 1 gives it. Each case's values are held by name
+too. Until K27 the same cases were compared with what Ansible gave from 2.x's example inventory. The comparison tells
+true from 1, and its cases set every two rows the play reads apart in one case at least. The comparison asks Ansible
+in the test alone; the module imports the standard library and the patterns.
 
 The names the play's variables may hold are one list, made from the table: the play's own and each role variable, every
 one of which the function makes when every option is set, and never an internal.
@@ -40,7 +39,6 @@ import yaml
 from aw_kit import imports_of
 from harness import REPO, ansible_config
 
-from claude_vm import wiring as todays
 from claude_vm.fleet import overrides, passthrough, paths, registry
 from claude_vm.fleet.overrides import Value
 from claude_vm.guest import layer1, system, wiring
@@ -51,7 +49,7 @@ from claude_vm.ssh import runner
 MODULE = "claude_vm.guest.wiring"
 ROLES = system.PARTS
 # The machine's name, as a person chose it, and a made-up key of this computer's: vm_ssh_public_keys' default reads
-# ~/.ssh/id_ed25519.pub, and today's lookup reads the same file of the same home.
+# ~/.ssh/id_ed25519.pub of the test's own home.
 NAME = "alpha"
 THIS_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF7WiringTestKeyDoNotUse000000000000000000 person@computer"
 # What the machine's facts say: an arm64 virtual machine, so that the two defaults made from facts are not what a
@@ -61,7 +59,8 @@ FACTS = {"architecture": "aarch64", "virtualization_type": "kvm"}
 
 def _specs() -> dict[str, dict[str, dict]]:
     """Each role's variables, every entry point's, but a role of ENTRY's: that entry's alone."""
-    every, read = todays.specs(), todays.argument_specs()
+    read = passthrough.argument_specs()
+    every = passthrough.specs(read)
     return {
         role: {name: every[role][name] for name in read[role][ENTRY[role]]["options"]} if role in ENTRY else every[role]
         for role in ROLES
@@ -108,34 +107,35 @@ def test_every_variable_of_the_roles_specs_is_in_the_table_or_an_internal_once_a
         entries = [listed[ENTRY[role]]] if role in ENTRY else listed.values()
         every = {name for entry in entries for name in ((entry or {}).get("options") or {})}
         assert every == set(specs[role]), role
-    # Tailscale's entry system, the package alone: whether it is the VPN is vpn's, as today's wiring makes it.
+    # Tailscale's entry system, the package alone: whether it is the VPN is vpn's, as 2.x's wiring made it.
     assert ENTRY == {"tailscale": "system"}
     assert TABLE["tailscale"]["tailscale_wanted"] == wiring.Source(CHOSEN, "vpn", "tailscale")
 
 
-def test_each_setting_is_the_row_today_s_wiring_reaches_the_variable_from_and_none_is_missed() -> None:
+# Each variable of the play's roles that 2.x's wiring reached from a row of another name, with the row, as its
+# inventory's defaults and its wiring module made them until K27 deleted both.
+REACHED_IN_2X = {
+    ("common_user", "vm_user"),
+    ("vscode_server_user", "vm_user"),
+    ("dev_tools_user", "vm_user"),
+    ("common_user_ssh_public_keys", "vm_ssh_public_keys"),
+    ("common_extra_packages", "vm_extra_packages"),
+    ("vscode_server_enabled", "vscode_remote"),
+}
+
+
+def test_each_setting_is_the_row_2x_s_wiring_reached_the_variable_from_and_none_is_missed() -> None:
     specs = _specs()
-    _defaults, feeds = todays.wiring()
-    every = todays.specs()
     variables = {name for role in ROLES for name in specs[role]}
-    today: set[tuple[str, str]] = set()
-    for row in registry.rows():
-        if row.name in variables:
-            today.add((row.name, row.name))
-        for variable in todays.set_by(row.name, feeds, every):
-            if variable in variables:
-                today.add((variable, row.name))
+    today = {(row.name, row.name) for row in registry.rows() if row.name in variables} | REACHED_IN_2X
     ours = {
         (name, str(source.setting)) for role in ROLES for name, source in TABLE[role].items() if source.kind == SETTING
     }
     assert ours == today
-    # A choice is made from a row through today's own variable of it, which set_by does not follow: vpn's, through the
-    # VPN's key, as today's wiring makes tailscale_wanted.
+    # A choice is made from a row through 2.x's own variable of it, which its wiring did not follow: vpn's, through
+    # the VPN's key (claude_vpn_key, "{{ vpn | default('none', true) | string }}"), as 2.x made tailscale_wanted.
     chosen = {(name, str(source.setting), source.chosen) for role in ROLES for name, source in TABLE[role].items()}
     assert {each for each in chosen if each[2] is not None} == {("tailscale_wanted", "vpn", "tailscale")}
-    wired = yaml.safe_load((REPO / "inventory" / "group_vars" / "all" / "defaults.yml").read_text())
-    assert wired["claude_vpn_key"] == "{{ vpn | default('none', true) | string }}"
-    assert wired["tailscale_wanted"] == "{{ claude_vpn_key == 'tailscale' }}"
     ours |= {("tailscale_wanted", "vpn")}
     for source in PLAY.values():
         assert source.kind == SETTING and registry.row(str(source.setting)).home == "run"
@@ -339,7 +339,7 @@ def test_the_module_imports_the_standard_library_and_the_patterns_alone(home) ->
     }
 
 
-# ---------------------------------------------------------------- against what Ansible gives today ----
+# ---------------------------------------------------------------- against what Ansible gives ----
 
 # What the locked ansible-core gives each role's play: each variable of the role's spec, and the play's own, templated
 # as a task would read them, with the machine's facts set, for one host of one inventory and the extra variables a run
@@ -438,27 +438,12 @@ def _asked(work: Path, side: str, sources: list[str], host: str, extra_vars: lis
     return json.loads(shown.stdout.splitlines()[-1])
 
 
-def _today(work: Path, local: dict[str, object]) -> dict[str, dict]:
-    """Today's side: an inventory made from the example files, as the passthrough test makes one, with the values in
-    local.yml and host alpha among the VMs, as a run's add_host puts it there."""
-    inventory = work / "inventory"
-    (inventory / "group_vars" / "all").mkdir(parents=True)
-    for each in ("controller.yml", "group_vars/all/defaults.yml"):
-        (inventory / each).write_text((REPO / "inventory" / each).read_text())
-    hosts = yaml.safe_load((REPO / "inventory" / "hosts.yml.example").read_text())
-    hosts["all"]["children"]["claude_vms"]["hosts"] = {NAME: None}
-    (inventory / "hosts.yml").write_text(yaml.safe_dump(hosts))
-    example = REPO / "inventory" / "group_vars" / "all"
-    (inventory / "group_vars" / "all" / "vault.yml").write_text((example / "vault.yml.example").read_text())
-    (inventory / "group_vars" / "all" / "local.yml").write_text(
-        (example / "local.yml.example").read_text() + "\n" + (yaml.safe_dump(local) if local else "")
-    )
-    return _asked(work, "today", [str(inventory)], NAME, [])
-
-
-def _new(work: Path, where: paths.Home, fleet: dict[str, object], run: tuple[str, ...]) -> dict[str, dict]:
-    """The new side: the values in the fleet's settings.yml through the overrides' writer, those for one run through
-    --set, the function's output written by the play's own writer, and the one host's inventory layer 1 writes."""
+def _new(
+    work: Path, where: paths.Home, fleet: dict[str, object], run: tuple[str, ...]
+) -> tuple[dict[str, dict], dict[str, object]]:
+    """What Ansible gives each role, and the function's output it was given: the values in the fleet's settings.yml
+    through the overrides' writer, those for one run through --set, the function's output written by the play's own
+    writer, and the one host's inventory layer 1 writes."""
     digest = overrides.MISSING
     for name, value in fleet.items():
         digest = overrides.set(where, name, value, None, digest)
@@ -471,7 +456,7 @@ def _new(work: Path, where: paths.Home, fleet: dict[str, object], run: tuple[str
     inventory = work / f"{layer1.INVENTORY_PREFIX}{identity}{layer1.INVENTORY_SUFFIX}"
     inventory.write_text(json.dumps(layer1.inventory_document(target, NAME), indent=2) + "\n")
     assert sorted(path.name for path in work.iterdir()) == sorted(["vars.json", inventory.name]), "nothing beside it"
-    return _asked(work, "new", [str(inventory)], identity, [f"@{written}"])
+    return _asked(work, "new", [str(inventory)], identity, [f"@{written}"]), dict(document)
 
 
 def _another(option: passthrough.Option) -> object:
@@ -578,18 +563,16 @@ def test_the_cases_set_every_two_rows_the_play_reads_apart(where) -> None:
 
 
 @pytest.mark.parametrize("case", CASES)
-def test_the_variables_are_what_ansible_gives_the_roles_from_today_s_inventory(tmp_path, where, case) -> None:
+def test_the_variables_are_what_ansible_gives_the_roles_from_the_play_s_variables_file(tmp_path, where, case) -> None:
     fleet, run = _case(case)
     local = {**fleet, **overrides.run_values(run, secrets=())}
-    (tmp_path / "today").mkdir()
     (tmp_path / "new").mkdir()
-    today = _today(tmp_path / "today", local)
-    new = _new(tmp_path / "new", where, fleet, run)
+    new, written = _new(tmp_path / "new", where, fleet, run)
     specs = _specs()
     for role in ROLES:
         names = [*PLAY, *specs[role]]
-        assert sorted(today[role]) == sorted(new[role]) == sorted(names), role
-        assert _differ(today[role], new[role], names) == {}, role
+        assert sorted(new[role]) == sorted(names), role
+        assert _differ(written, new[role], [name for name in names if name in written]) == {}, role
     # What was set reached the roles, not their defaults: every value set, and the machine's name.
     given = {name: value for role in ROLES for name, value in new[role].items()}
     assert given["common_hostname"] == NAME

@@ -1,6 +1,6 @@
 """What a run says of a machine, and its NEXT STEPS record straight after: lib/claude_vm/engine/report.py's `say`
 (card G6; docs/architecture/engine/4-engine.md §16.4), which carries for the new engine what
-tests/unit/test_attention_callback.py holds for today's callback (that file unchanged).
+2.x's callback test held for its callback, until K27 deleted both.
 
 Without the fake: `say` emits the report, then the `next` record of its machine and matter, the line or "" once nothing
 is left; it refuses a matter MATTERS has not, a line of more than one line and a form; the engine's matters sit at their
@@ -13,7 +13,7 @@ lib/claude_vm/engine/ and lib/claude_vm/guest/ fails on a `report` or `next` eve
 Against the fake and F30's stand-in machines, each VM made first by G3's `aw deploy --only provision`: a configure of
 two prints a summary line for each and the NEXT STEPS block in today's order, through `aw deploy` as a person runs it;
 with two hosts, each line that names a VM ends with its host, configure's and a provision's of a VM left stopped (the
-case of today's test_every_line_that_names_a_vm_names_its_host, carried; tests/unit/test_hosts.py unchanged); and in
+case of 2.x's test_every_line_that_names_a_vm_names_its_host, carried); and in
 this process, one VM reached through layer 1 and one left stopped, each report followed by its record.
 """
 
@@ -223,16 +223,18 @@ def _tailscale(**given: object) -> dict:
         ({"key_wanted": True}, "joins it on the next {program} deploy --only configure."),
     ],
 )
-def test_status_lines_name_the_program_by_its_parameter_just_by_default(given, said) -> None:
+def test_status_lines_name_the_program_by_its_parameter_which_every_caller_gives(given, said) -> None:
+    # 2.x's just was the default until K27 took it out: a caller that names no program is refused.
     facts = _tailscale(**given)
-    assert said.format(program="just") in lines.tailscale_report(facts)["line"]
     assert said.format(program="aw") in lines.tailscale_report(facts, program="aw")["line"]
     assert "just" not in lines.tailscale_report(facts, program="aw")["line"]
+    with pytest.raises(TypeError):
+        lines.tailscale_report(facts)
 
 
 BROWSER = "Tailscale is installed but not signed in. LOGIN signs it in from your browser"
 NOT_SIGNED_IN = {
-    ("auto", True, False): f"{BROWSER}; tailscale_auth_key joins it on the next just deploy --only configure.",
+    ("auto", True, False): f"{BROWSER}; tailscale_auth_key joins it on the next aw deploy --only configure.",
     ("auto", True, True): f"{BROWSER}; tailscale_auth_key is not sent again to a VM that joined before.",
     ("auto", False, False): f"{BROWSER}.",
     ("auto", False, True): f"{BROWSER}.",
@@ -262,7 +264,7 @@ def test_the_not_signed_in_line_names_the_key_only_where_one_is_filed() -> None:
     as found.py, the role's report.yml, aw status and the sign-in's flag give it, never the key. Card G42."""
     for (method, filed, before), said in NOT_SIGNED_IN.items():
         facts = _tailscale(auth_method=method, key_wanted=filed, joined_before=before, key_held_back=filed and before)
-        made = lines.tailscale_report(facts)
+        made = lines.tailscale_report({**facts, "vault_command": "aw vault tailscale_auth_key"}, "aw")
         assert (made["case"], made["line"], made["left"]) == ("NeedsLogin", said, True), (method, filed, before)
         vault = {"key_name": "tailscale_auth_key", "vault_command": "VAULT"}
         line = str(lines.tailscale_report({**facts, **vault}, "aw")["line"])
@@ -271,25 +273,23 @@ def test_the_not_signed_in_line_names_the_key_only_where_one_is_filed() -> None:
 
 def test_the_line_that_files_the_key_names_it_as_each_road_s_vault_keeps_it() -> None:
     """Under key with none filed, a VM never joined: the line names the store's own name and the printer's aw vault
-    line, given in the facts on aw's road, a ValueError where none is (review 255, 2), and the same by default on
-    today's (K16c's builder: 3.0's names)."""
+    line, given in the facts, a ValueError where none is (review 255, 2); 2.x's default line went with K27."""
     facts = _tailscale(auth_method="key")
     with pytest.raises(ValueError, match="vault_command"):
         lines.tailscale_report(facts, program="aw")
     assert secrets.row("tailscale_auth_key") is not None
     vault = printer.line("vault", {"name": "tailscale_auth_key"}, refused=False)
     given = {**facts, "key_name": "tailscale_auth_key", "vault_command": vault}
-    for said in (lines.tailscale_report(given, "aw")["line"], lines.tailscale_report(facts)["line"]):
-        assert "no tailscale_auth_key filed: put one in the vault (aw vault tailscale_auth_key)" in said, said
-        assert "vault_tailscale_auth_key" not in said, said
+    said = lines.tailscale_report(given, "aw")["line"]
+    assert "no tailscale_auth_key filed: put one in the vault (aw vault tailscale_auth_key)" in said, said
+    assert "vault_tailscale_auth_key" not in said, said
     assert "just" not in lines.tailscale_report(given, "aw")["line"]
 
 
 @pytest.mark.parametrize("backend", [{"check_without_package": True}, {"backend": "Running", "daemon_up": False}])
 def test_a_line_status_lines_names_a_vm_by_is_the_caller_s_whole_line_on_aw_s_road(backend) -> None:
-    # Today's just writes check mode's line itself; on aw's road the caller gives the printer's line, with its host.
+    # The caller gives the printer's line, with its host (2.x's just wrote check mode's line itself until K27).
     facts = _tailscale(check_mode=True, **backend)
-    assert "just deploy alpha --only configure" in lines.tailscale_report(facts)["line"]
     with pytest.raises(ValueError, match="reconfigure_command"):
         lines.tailscale_report(facts, program="aw")
     again = printer.line("deploy", {"names": ["alpha"], "only": "configure"}, refused=False, host_flag="pve")

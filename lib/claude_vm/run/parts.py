@@ -6,8 +6,7 @@ and Molecule - and each is drawn as one run (docs/architecture/custom-code.md §
 - The state. Each part takes over the run's model from the parts before it - every task, step, report and record, as
   claude_vm.run.model's Run.dump keeps it - draws them as done, works, and saves it for the next. It is a file in
   LIVE_DIR named for the run's stamp and its top recipe, both from checked parts only, made by the run's first part,
-  0600 in a 0700 directory, and a part takes over only a state of its own run's title. The playbook engine
-  (engine.py) does the same for a playbook that is a part.
+  0600 in a 0700 directory, and a part takes over only a state of its own run's title.
 - A command (run): the child's stdin is /dev/null, its stdout and stderr one pipe, its environment this one without the
   live switch, the state's path or the run log's, with colour off and Python unbuffered. Every line it prints goes to
   the run's log through Ansible's Display, in the log's format and order; the region shows the part's step running,
@@ -21,7 +20,7 @@ and Molecule - and each is drawn as one run (docs/architecture/custom-code.md §
 - The end (end): the summary and NEXT STEPS from the state, whatever ended the run - the recipe's trap runs it - and
   the state removed. A run with no state, every part passed through, ends with nothing said.
 
-Imported as claude_vm.ansible.parts, by tools/live and the playbook engine (docs/architecture/custom-code.md §7.10).
+Imported as claude_vm.run.parts, by tools/live (docs/architecture/custom-code.md §7.10).
 """
 
 from __future__ import annotations
@@ -44,11 +43,11 @@ from ansible.utils.display import Display
 
 from .. import proc as processes
 from .. import text
-from ..run import model as view
-from ..run import next_steps as steps
 from ..tui import live_region as live
 from ..tui import run as drawn
 from ..tui import screen
+from . import model as view
+from . import next_steps as steps
 
 LIVE_ENV = "AGENT_WAREHOUSE_LIVE"
 STATE_ENV = "AGENT_WAREHOUSE_LIVE_STATE"
@@ -180,10 +179,9 @@ def say_end(out, run, now, failed_hosts, next_steps):
 
 
 class Drawn:
-    """What drives a drawn run around its model, whatever it runs - a playbook (engine.py's Engine) or a command
-    (Part): one Output for the region and the run's own words; live where stdout can take the region, else a line
-    as each step ends; and for a part of a run in parts, the parts before it, taken over from the state at
-    state_path ("" for a run of one playbook). Neither the frame nor the lines know what runs."""
+    """What drives a drawn run around its model, a command of a run in parts (Part): one Output for the region and
+    the run's own words; live where stdout can take the region, else a line as each step ends; and the parts before
+    it, taken over from the state at state_path. Neither the frame nor the lines know what runs."""
 
     def __init__(self, display, title, state_path, on_prompt=None):
         self.display = display

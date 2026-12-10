@@ -1,10 +1,11 @@
-"""Every `just` command drawn live, declared: what each recipe's run is made of, and nothing about how it is drawn.
+"""The repository's tasks drawn live, declared: what `just lint`'s and `just test`'s runs are made of, and nothing
+about how they are drawn.
 
 A recipe that is drawn live exports AGENT_WAREHOUSE_LIVE, its title, whose first word names its declaration here
-(RECIPES). A declaration says what the run is made of - its stages, each stage's steps and how a play or a task is
-matched to them - and run/model.py, tui/run.py and ansible/engine.py draw any run from it alone. A
-command extends the shared engine only through a declaration: anything a declaration cannot say becomes a new field
-here and new code in the engine, never code of one command's own (docs/architecture/custom-code.md §7.8).
+(RECIPES). A declaration says what the run is made of - its stages, each stage's steps and how a part or a task is
+matched to them - and run/model.py and tui/run.py draw any run from it alone, through run/parts.py. A
+run extends the shared model only through a declaration: anything a declaration cannot say becomes a new field
+here and new code in the model, never code of one task's own (docs/architecture/custom-code.md §7.8).
 
 Pure data: nothing here reads, writes or imports anything of the project's. Imported as claude_vm.run.recipes
 (docs/architecture/custom-code.md §7.10). tests/unit/test_test_live.py holds lint's and test's declarations to the
@@ -126,195 +127,11 @@ class Recipe:
         self.failures = failures
 
 
-# Each sign-in, as both just deploy and just login run it: its playbook, and each VM's outcome in it from the facts
-# its role and play set - signed in now, skipped (Enter at Claude's prompt, a browser that never came back), failed,
-# or the work after it failed.
-SIGN_INS = (
-    Step(
-        "Claude",
-        plays=["claude_login.yml"],
-        outcomes=[
-            Outcome("claude_vm_claude_login_failure", "failed"),
-            Outcome("claude_code_login_skipped", "skipped"),
-            Outcome("claude_code_login_done", "done"),
-        ],
-    ),
-    Step(
-        "GitHub",
-        plays=["github_login.yml"],
-        outcomes=[
-            Outcome("claude_vm_github_login_failure", "failed"),
-            Outcome("github_projects_login_done", "done"),
-        ],
-    ),
-    Step(
-        "Tailscale",
-        plays=["tailscale_login.yml"],
-        outcomes=[Outcome("claude_vm_tailscale_login_failure", "failed")],
-    ),
-)
-# What a sign-in's play rescues, for its last play, or just login's, to raise: the sign-in itself, the work after it,
-# and a VM its ping could not reach.
-SIGN_IN_FAILURES = Causes(
-    blocks=[
-        "Sign this VM in",
-        "Start Remote Control as just deploy --only configure would",
-        "Configure the repositories now that gh is signed in",
-    ],
-    unreachable=True,
-)
-
-# What configuration and the sign-ins rescue and record in claude_vm_configure_failures, for a last play to raise:
-# Tailscale's role in configure, and the work after a sign-in.
-CONFIGURE_FAILURES = Causes(
-    blocks=[
-        "Install Tailscale and keep it joined",
-        "Start Remote Control as just deploy --only configure would",
-        "Configure the repositories now that gh is signed in",
-    ]
-)
-
-
-# The window, as just code and just deploy open it: code.yml's own tasks between its imports, each run starting at a
-# task, and the task files it imports. Each editor's two files are steps by their first task, as drawn, without its
-# file's prefix: it begins the step for the rest of the file and for the rescue after it, where a file's step would
-# leave the rescue to the step before. Every editor's window file begins with the helpers' directory, so one name
-# begins the window for each of them.
-# The folder is looked for here and then on the VM, around the alias, and so is a checkout around just code's own
-# directory: one step.
-WINDOW = (
-    Step("find the VM", starts=["Refuse an editor just code cannot open", "Refuse anything but one VM"]),
-    Step("reach it", starts=["Reach the VM the way just deploy --only configure does"]),
-    Step("read the sessions", files=["tasks/session_read.yml"]),
-    Step("the folder", starts=["Settle the folder to open", "Look for the folder on the VM"]),
-    Step("alias", files=["tasks/ssh_config.yml"]),
-    Step("read the repo", files=["tasks/repo_read.yml"]),
-    Step("the editor here", starts=["Look for VS Code on this machine", "Look for Zed's commands on this machine"]),
-    Step("the directory", starts=["Look for just code's own directory on the VM"]),
-    Step("copy the sessions", files=["tasks/session_write.yml"]),
-    Step("carry the repo", files=["tasks/repo_write.yml"]),
-    Step("the notes", starts=["Read the session notes already on the VM"]),
-    Step("window", starts=["Look for just code's directories on the VM"]),
-)
-# just init's questions, each a step from the include that asks it, and the vault the answers go into.
-INIT_QUESTIONS = (
-    Step("GitHub", starts=["Ask for the GitHub username"]),
-    Step("Tailscale", starts=["Ask whether the VMs use Tailscale"]),
-    Step("Proxmox host", starts=["Ask for the Proxmox host's address"]),
-    Step("API token", starts=["Ask for the API token's ID"]),
-    Step("access offer", starts=["Offer to set up the API access on the Proxmox host"]),
-    Step("secret", starts=["Ask for the API token's secret"]),
-    Step("vault", starts=["Put the answers into the vault's text"]),
-)
 # just lint's checks, as its parts name them.
 LINT = ("lock", "yaml", "ansible", "python", "types", "comments", "just", "syntax", "hooks")
-# What code.yml's rescue raises again outside just deploy: whatever stopped the window, which the block's rescue took.
-WINDOW_FAILURES = Causes(blocks=["Open the VM in the editor"])
 
 
 RECIPES = {
-    # just deploy, every form of it: the whole of deploy.yml, and each --only stage's playbook alone.
-    "deploy": Recipe(
-        stages=[
-            Stage("template", plays=["template.yml", "golden.yml"], vms=False),
-            Stage("provision", plays=["provision.yml"], info="vm"),
-            Stage("configure", plays=["configure.yml"]),
-            Stage("SSH aliases", plays=["ssh_config.yml"]),
-            Stage("sign in", steps=SIGN_INS),
-            Stage("editor", plays=["code.yml"], steps=WINDOW),
-            # The deploy.yml play that raises what failed after the sign-ins once the editor has opened.
-            Stage("finish", plays=["deploy.yml:Fail each VM whose work after a sign-in failed"], quiet=True),
-            # Its build VM is no VM of the run's: it is made, imaged and made a template here, the VMs already ready.
-            Stage("golden template", plays=["golden_build.yml"], vms=False),
-        ],
-        plan=["deploy.yml"],
-        raises={
-            "Fail where the work after a sign-in failed": CONFIGURE_FAILURES,
-            "Fail where Tailscale failed": CONFIGURE_FAILURES,
-        },
-    ),
-    # just login: the three sign-ins one VM after another, or each VM's state of them; one stage, so its sign-ins are
-    # the rows. Discovery and each sign-in's own discovery, which login.yml turns off, are counted, never shown.
-    "login": Recipe(
-        stages=[
-            Stage("discover", plays=["discover.yml"], quiet=True),
-            Stage("sign in", steps=SIGN_INS),
-            Stage("finish", plays=["login.yml:Fail each VM whose sign-in, or the work after one, failed"], quiet=True),
-        ],
-        window=3,
-        raises={
-            "Fail where a sign-in, or the work after one, failed": SIGN_IN_FAILURES,
-            # just login --only <sign-in>: that playbook's own last play.
-            "Fail where the sign-in failed": SIGN_IN_FAILURES,
-            "Fail where the work after the sign-in failed": SIGN_IN_FAILURES,
-        },
-        noun="sign-in",
-        columns=("time",),
-        addresses_from=["discover.yml"],
-    ),
-    # just destroy: the check (and starting a stopped VM to release it), each VM's release, its deletion, and the
-    # aliases and the report. Its release's steps are its blocks, since one role's entry points fall in two of them.
-    "destroy": Recipe(
-        stages=[
-            Stage(
-                "check",
-                plays=["destroy.yml:Confirm and check what to destroy"],
-                info=Info("claude_vm_release_started", "started"),
-            ),
-            Stage(
-                "release",
-                plays=["destroy.yml:Release each VM from what it signed in to"],
-                steps=[
-                    Step("sessions", blocks=["Save what of the VM's Claude Code sessions is only there"]),
-                    Step("Claude", blocks=["Sign Claude Code out, and stop Remote Control"]),
-                    Step("GitHub", blocks=["Sign gh out"]),
-                    Step("Tailscale", blocks=["Take the VM off the tailnet"]),
-                ],
-            ),
-            Stage(
-                "delete",
-                plays=["destroy.yml:Delete the VMs on Proxmox"],
-                outcomes=[
-                    Outcome("claude_vm_delete_error", "failed"),
-                    Outcome("claude_vm_save_error", "skipped"),
-                    Outcome("claude_vm_deleted", "done"),
-                ],
-            ),
-            Stage("aliases", plays=["destroy.yml:Forget the SSH alias of each deleted VM"]),
-        ],
-        window=3,
-        raises={
-            "Fail for each VM that was not deleted": Causes(
-                blocks=[
-                    "Delete the VM, or remember why not",
-                    "Save what of the VM's Claude Code sessions is only there",
-                ],
-                hosts="any",
-            ),
-        },
-        declines={"Abort unless confirmed": "Nothing was deleted: the deletion was not confirmed."},
-    ),
-    # just code: one stage, so its steps are the rows, and the VM it opens is said in the header - its ID and address
-    # as vm_addresses.yml read them from Proxmox and the guest agent.
-    "code": Recipe(
-        stages=[Stage("editor", plays=["code.yml"], steps=WINDOW, info="vm")],
-        window=1,
-        raises={"Fail as just code does, outside just deploy": WINDOW_FAILURES},
-        columns=("time", "tasks"),
-        addresses_from=["vm_addresses.yml"],
-    ),
-    # just init, after just install: its questions, then its checks of what just deploy will need, two playbooks
-    # drawn as one run in parts. The checks are drawn as init_check.yml records them, and its last task's failure is
-    # theirs.
-    "init": Recipe(
-        stages=[
-            Stage("settings", plays=["init_settings.yml"], steps=INIT_QUESTIONS),
-            Stage("checks", plays=["init_check.yml"], checklist="init_results"),
-        ],
-        window=1,
-        raises={"Fail when a check found a problem": Causes(checklist=True)},
-        marks={"ok": "g", "!!": "r", "--": "d", "NOTICE": "y"},
-    ),
     # just test: lint, nested; pytest, each test a task as live_pytest.py reports it - the unit tests, the new
     # engine's alone (engine), or with --short theirs and today's that read the tree (short); then each Molecule
     # scenario a step, its actions its tasks - or, with --jobs, the scenarios side by side as one part,
@@ -343,8 +160,8 @@ RECIPES = {
     ),
 }
 
-# A run whose title names no declaration is drawn as one, as deploy's is.
-DEFAULT = "deploy"
+# A run whose title names no declaration is drawn as lint's is.
+DEFAULT = "lint"
 
 
 def recipe(title):

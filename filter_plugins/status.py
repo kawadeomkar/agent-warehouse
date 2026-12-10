@@ -13,6 +13,6 @@ LINES = ("github_too_old_said", "github_login_report", "tailscale_report")
 
 class FilterModule:
     def filters(self):
-        from claude_vm import plugin
+        import claude_vm
 
-        return plugin.filters(_LIB, "status.lines", LINES)
+        return claude_vm.filters(_LIB, "status.lines", LINES)

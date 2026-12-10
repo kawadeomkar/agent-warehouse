@@ -36,7 +36,6 @@ NEW_MODULES = (*NEW, "secret")
 # take their place), ansible (today's engine of playbooks), and the rest of run - which the new engine's own code never
 # imports, though REUSED's modules bring some of them in (REACHED).
 REUSED = {
-    "plugin": "tools/aw checks with plugin.own that the claude_vm imported is this checkout's",
     "store": "a file replaced whole and atomically (store.replace), never its folder's lock (store.locked): the"
     " fleet's files, the settings, a job's record",
     "text": "what a machine printed made plain before a message quotes it, or a run's event or record keeps it",
@@ -51,7 +50,6 @@ REUSED = {
     "proc": "the processes under a run, and their end, a detached task worker's included",
     "golden": "a golden template's toolchain digest and key",
     "init": "what an answer to one of init's questions must look like, and its normal form",
-    "wiring": "each role's argument_specs and the settings that reach it, for the role options passed through",
     "catalogue": "the choices a checkout makes once, the editor and the VPN, as rows of a list",
     "wire": "the one JSON form a reused record of today's leaves in",
     "claude_config": "what of this machine's Claude Code the verb code carries beside the sessions",
@@ -76,7 +74,6 @@ REACHED = {
     "refs": "a VM's name and reference and a NEXT STEPS line, which editors, status, vpn and run.model take from it",
     "run.model": "the run as a person reads it, which tui.run draws: reused only for the live drawing it serves",
     "run.recipes": "each drawn recipe's declaration, which tui.run and run.model read",
-    "vault": "an ansible-vault file read without Ansible, and its lenient YAML, which hosts and status.settings read",
 }
 
 # What of today's product may name the new engine, each with why: a file, or a function or class of a Python file's
@@ -89,6 +86,11 @@ ALLOWED: dict[str, str] = {
     "tools/docs.py::commands_from_table": _DOCS_READER,
     "tools/docs.py::settings_from_table": _DOCS_READER,
     "tools/docs.py::controller_writes_from": _DOCS_READER,
+    # The role pages: each role variable a setting or a secret reaches, and the guest's roles' specs, read through
+    # passthrough since K27 deleted 2.x's wiring.py.
+    "tools/docs.py::set_through": _DOCS_READER,
+    "tools/docs.py::_role_section": _DOCS_READER,
+    "tools/docs.py::expected": _DOCS_READER,
     "tools/mcp": "the agents' server's entry, which aw mcp registers: since the flip (K14) it starts the new engine's "
     "server (cli/mcp_serve.py), its one backend",
     "lib/claude_vm/status/model.py::aliases_line": "status's line for the aliases where the settings give none, which "
@@ -107,8 +109,6 @@ TODAY = (
     "playbooks",
     "roles",
     "filter_plugins",
-    "callback_plugins",
-    "inventory",
     "tools",
 )
 NAMES_NEW = re.compile(
@@ -185,9 +185,9 @@ def _names_the_new_engine(path: Path, text: str) -> bool:
 
 
 def _where_named(path: Path, text: str) -> list[str]:
-    """Where a file of today's names tools/aw or imports a module of the new engine: a Python file read as a syntax
-    tree (its imports, relative ones included; its strings; a filter's module handed to plugin.filters), each function
-    or class of its top level that does as <file>::<name> and its module level as <file>; any other file as text."""
+    """Where a file of today's names tools/aw or imports a module of the new engine: a Python file read as a syntax tree
+    (its imports, relative ones included; its strings; a filter's module handed to claude_vm.filters), each function or
+    class of its top level that does as <file>::<name> and its module level as <file>; any other file as text."""
     rel = str(path.relative_to(REPO))
     try:
         tree = ast.parse(text) if _is_python(path, text) else None
@@ -323,7 +323,7 @@ def test_aw_refuses_what_is_not_built_in_one_sentence_that_repeats_nothing(tmp_p
 def test_nothing_of_today_names_tools_aw_or_imports_the_new_engine() -> None:
     texts = _today_texts()
     read = {path for path, _ in texts}
-    assert len(texts) > 250 and {REPO / "justfile", TODAYS_CFG, REPO / "Vagrantfile"} <= read, len(texts)
+    assert len(texts) > 230 and {REPO / "justfile", TODAYS_CFG, REPO / "Vagrantfile"} <= read, len(texts)
     found = sorted(where for path, text in texts for where in _where_named(path, text))
     assert [path for path in found if path not in ALLOWED] == [], "today's product must not reach the new engine"
     assert [path for path in ALLOWED if path not in found] == [], "it no longer does: take it out of ALLOWED"
@@ -367,15 +367,15 @@ def test_reused_and_reached_name_modules_of_today_and_never_ansible() -> None:
         ("from .. import cli", "lib/claude_vm/run/model.py", True),
         ("import claude_vm.runs.record", "playbooks/library/x.py", True),
         ("from claude_vm import secret", "filter_plugins/x.py", True),
-        ("importlib.import_module('claude_vm.fleet')", "callback_plugins/x.py", True),
-        ("plugin.filters(LIB, 'pve.client', ['x'])", "filter_plugins/x.py", True),
+        ("importlib.import_module('claude_vm.fleet')", "playbooks/library/y.py", True),
+        ("claude_vm.filters(LIB, 'pve.client', ['x'])", "filter_plugins/x.py", True),
         ("COMMAND = ['tools/aw', 'deploy']", "lib/claude_vm/mcp/x.py", True),
-        ("callback_plugins = callback_plugins:lib/claude_vm/guest/ansible", TODAYS_CFG.name, True),
+        ("filter_plugins = filter_plugins:lib/claude_vm/guest/ansible", TODAYS_CFG.name, True),
         ('ansible.playbook_command = "python3 tools/aw deploy"', "Vagrantfile", True),
-        ("callback_plugins = callback_plugins", TODAYS_CFG.name, False),
-        ("from ..status import engine", "lib/claude_vm/ansible/x.py", False),
+        ("filter_plugins = filter_plugins", TODAYS_CFG.name, False),
+        ("from ..status import engine", "lib/claude_vm/run/x.py", False),
         ("from claude_vm.ansible import engine", "tools/x.py", False),
-        ("from claude_vm import plugin  # not tools/aw", "tools/x.py", False),
+        ("import claude_vm  # not tools/aw", "tools/x.py", False),
     ],
 )
 def test_the_scan_of_today_sees_each_way_in(source, where, names) -> None:
@@ -390,7 +390,7 @@ def test_the_scan_of_today_sees_each_way_in(source, where, names) -> None:
         ("class C:\n    def m(self):\n        import claude_vm.engine", ["tools/x.py::C"]),
         ('"""Reads lib/claude_vm/schema/words.py."""\ndef f():\n    pass', ["tools/x.py"]),
         ("import claude_vm.cli\ndef f():\n    import claude_vm.fleet", ["tools/x.py", "tools/x.py::f"]),
-        ("def f():\n    from claude_vm import plugin", []),
+        ("def f():\n    import claude_vm", []),
     ],
 )
 def test_the_scan_says_which_function_of_today_s_names_the_new_engine(source, found) -> None:
@@ -402,7 +402,7 @@ def test_the_scan_says_which_function_of_today_s_names_the_new_engine(source, fo
 @pytest.mark.parametrize(
     ("source", "outside"),
     [
-        ("from claude_vm import plugin, store", []),
+        ("import claude_vm\nfrom claude_vm import store", []),
         ("from claude_vm.run import next_steps", []),
         ("from ..status import engine", []),
         ("from . import main\nfrom ..fleet import paths", []),

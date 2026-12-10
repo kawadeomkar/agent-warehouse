@@ -23,8 +23,9 @@ from ..fleet import paths
 class Row:
     """One place the engine writes on the computer: its id, where it is, what it holds, who writes it, when, what takes
     it out, the files of the new engine that write it (by their path in the checkout), the function of fleet/paths.py
-    that gives the place where one does, the setting that moves or turns it off where one does, the editor whose own
-    row it is where it is one editor's, and the card that builds a write not built yet."""
+    that gives the place where one does, the setting that moves or turns it off where one does, the editor family whose
+    own row it is where it is one family's (aw code installs by the family: engine/code.py's SETTINGS_FAMILY), and the
+    card that builds a write not built yet."""
 
     id: str
     path: str

@@ -201,8 +201,8 @@ sys.exit(status)
 """
 
 # aw status's probe on a machine: the script on its standard input given to the bootstrap the line carried, argv[2],
-# what it is asked pointed at the machine's directory, argv[1], as today's _vms points tools/status's, and apt's
-# simulation, which would be this computer's, answered with nothing to install.
+# what it is asked pointed at the machine's directory, argv[1], as test_status_vms.py's _vms points its probe's, and
+# apt's simulation, which would be this computer's, answered with nothing to install.
 STATUS_PROBE = r"""
 import io, json, os, sys
 

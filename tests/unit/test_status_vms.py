@@ -46,11 +46,13 @@ from test_status import PROMISED_KEYS, S, T, _status_run, status_command, status
 from test_status_work import _commit, _git
 from test_tailscale import DPKG_QUERY, KEYS, NODE, _joined
 
+from claude_vm.cli import status_inputs
 from claude_vm.editors.model import ProcessMatch
 from claude_vm.editors.registry import editor_servers
 
 PROBE = REPO / "playbooks" / "module_utils" / "status_probe.py"
-ROWS = yaml.safe_load((REPO / "inventory" / "group_vars" / "all" / "defaults.yml").read_text())["claude_editors"]
+# The editors' rows, as aw status hands them (2.x's inventory defaults' claude_editors, which K27 deleted).
+ROWS = dict(status_inputs.EDITORS)
 # The probe's editors as the engine hands them over: the rows' matches, from the core.
 EDITORS = editor_servers(ROWS)
 
@@ -712,7 +714,7 @@ def test_the_states_held_equal_are_as_various_as_the_lines() -> None:
 
 
 def test_a_vm_s_name_makes_the_dns_label_the_role_makes() -> None:
-    from claude_vm.status import settings
+    from claude_vm.status import inputs as settings
 
     defaults = (REPO / "roles" / "tailscale" / "defaults" / "main.yml").read_text()
     assert 'tailscale_hostname: "{{ inventory_hostname | tailscale_label }}"' in defaults

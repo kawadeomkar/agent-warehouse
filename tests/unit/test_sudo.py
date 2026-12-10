@@ -22,18 +22,16 @@ from __future__ import annotations
 
 import json
 import re
-from pathlib import Path
 
 import jinja2
 import pytest
 import yaml
-from harness import REPO, _every_task, _run
+from harness import REPO, _every_task
 
 from claude_vm.guest import layer1, system
 
 COMMON = REPO / "roles" / "common"
 SUDO = COMMON / "tasks" / "sudo.yml"
-DEFAULTS = REPO / "inventory" / "group_vars" / "all" / "defaults.yml"
 
 
 def _module(task: dict) -> str:
@@ -151,48 +149,6 @@ def test_docker_off_takes_the_user_out_of_the_docker_group() -> None:
     leaving = _named(tasks, "out of the docker group")
     assert leaving["ansible.builtin.command"]["argv"] == ["gpasswd", "--delete", "{{ dev_tools_user }}", "docker"]
     assert "not dev_tools_install_docker" in leaving["when"]
-
-
-@pytest.mark.parametrize(
-    ("settings", "password"),
-    [
-        ({"common_user_passwordless_sudo": False}, "console-password-for-tests"),
-        # On, sudo never asks; but the run that turns it back on meets the VM still without its passwordless rule.
-        ({"common_user_passwordless_sudo": True}, "console-password-for-tests"),
-        ({"vault_vm_password": ""}, ""),
-    ],
-)
-def test_every_play_becomes_root_through_sudo_s_path_with_the_vm_password(
-    tmp_path: Path, settings: dict, password: str
-) -> None:
-    playbook = tmp_path / "become.yml"
-    playbook.write_text(
-        yaml.safe_dump(
-            [
-                {
-                    "hosts": "claude_vms",
-                    "gather_facts": False,
-                    "vars_files": [str(DEFAULTS)],
-                    "tasks": [
-                        {
-                            "name": "Show how the play would become root",
-                            "ansible.builtin.debug": {"msg": "{{ ansible_become_exe }}|{{ ansible_become_password }}"},
-                        }
-                    ],
-                }
-            ]
-        )
-    )
-    report = _run(
-        tmp_path,
-        playbook,
-        {"alpha": {"ansible_connection": "local"}},
-        "-e",
-        json.dumps({"vault_vm_password": "console-password-for-tests", **settings}),
-    )
-    assert report["rc"] == 0, report["stderr"]
-    shown = report["plays"][0]["tasks"][0]["hosts"]["alpha"]["msg"]
-    assert shown == f"/usr/bin/sudo|{password}"
 
 
 def test_the_system_play_becomes_root_through_sudo_s_path_and_nothing_else_names_one() -> None:

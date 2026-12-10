@@ -163,7 +163,6 @@ def test_the_scan_sees_what_it_guards():
     assert NAME.findall("{{ ansible_facts.ansible_architecture }}") == ["ansible_facts", "ansible_architecture"]
     assert NAME.findall("{{ ansible_facts['ansible_architecture'] }}") == ["ansible_facts", "ansible_architecture"]
     assert REPO / "roles" / "common" / "handlers" / "main.yml" in _tracked()
-    assert REPO / "inventory" / "group_vars" / "all" / "local.yml.example" in _tracked()
 
 
 def test_the_config_guard_sees_what_it_guards():

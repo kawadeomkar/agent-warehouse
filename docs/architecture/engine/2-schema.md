@@ -103,8 +103,8 @@ and `STATUS_EXITS` those of `status` (today's 0, 1, 2 and 3, and 3 for a read a 
 gives it, in its run of one host and of several); a refusal of `status` before it reads anything, the parser's or its
 handler's, exits `EXITS`' 1, the number of "a problem" in its report; within each, no meaning has two numbers and no
 number two meanings, but `status`'s 3, which today means a read that failed and one a person cancelled, and a script may
-read. A `status` cancelled before its read starts ends as any verb's run does, with `EXITS`' 130, as today's recipe does in its checks
-before `tools/status` reads anything: a cancelled `status` exits 130 before its read and 3 during it. The table holds no
+read. A `status` cancelled before its read starts ends as any verb's run does, with `EXITS`' 130: a cancelled `status` exits
+130 before its read and 3 during it. The table holds no
 option whose value is a secret: a secret reaches a verb from a file it names or from the terminal. Two options take free
 text a person may type one into: `--set`, whose values `fleet/overrides.py`'s `run_values` types and refuses a secret's
 name or value in, never saying it back ([§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)), and `settings --value`, whose write is to hold its value the same way.

@@ -1,9 +1,10 @@
-"""just status without ansible-playbook: what every VM this project created is doing, in the time it takes to ask.
+"""aw status's engine: what every VM the fleet made is doing, in the time it takes to ask.
 
-The outline is drawn first, before anything is read. The settings come from a snapshot, or from Ansible in this
-process (claude_vm.status.settings). The Proxmox API is read in two waves of GETs at once, each VM drawn the moment
-the listing lands, and each VM's probe (claude_vm.status.reach) starts as soon as its own address is read. One
-connection per VM, one program there reading everything at once: docs/architecture/lifecycle.md §4.6.
+The outline is drawn first, before anything is read. The settings are aw status's (cli/status_inputs.py's load), handed
+in by the run's loader; each VM's own view of them is claude_vm.status.inputs'. The Proxmox API is read in two waves of
+GETs at once, each VM drawn the moment the listing lands, and each VM's probe (claude_vm.status.reach) starts as soon as
+its own address is read. One connection per VM, one program there reading everything at once:
+docs/architecture/lifecycle.md §4.6.
 
 Read-only information, and it must never change anything: GETs to the Proxmox API, and over SSH only reads. It writes
 only into its own folder (.cache/status/) and the run's log.
@@ -12,13 +13,11 @@ Drawn through the one live region every live output shares (claude_vm.tui.live_r
 same functions for the frames and the finished report. Piped, under --json, or at a terminal that cannot draw it,
 nothing is drawn.
 
-Which of the listing's VMs are the fleet's is the reader's to say (`run`'s reader): today's, `Tagged`, the VMs whose
-tags hold the project's, the one tools/status runs with; aw status hands it another, its reader of the pool (`Pool`),
-which reads the pool's members and each one's record (§16.3). Each of Tagged's methods is
-a place where the two part, and each does what this engine did before there was a second. `program` is the name the
-run's own messages give the program: just for tools/status, aw for aw status; the commands a report names are today's
-lines unless the settings give them printed whole under "lines" (aw status's, model.py's printed_line), which the
-drawing is given too.
+Which of the listing's VMs are the fleet's is the reader's to say (`run`'s reader): aw status's reader of the pool
+(cli/status_pool.py's `Pool`), which reads the pool's members and each one's record (§16.3), or `Tagged`, 2.x's, the
+VMs whose tags hold the project's, each of whose methods is a place where the two part. `program` is the name the run's
+own messages give the program, aw; the commands a report names are printed whole under the settings' "lines" (aw
+status's, model.py's printed_line), which the drawing is given too.
 """
 
 from __future__ import annotations
@@ -48,7 +47,7 @@ from ..text import one_line
 from ..tui import live_region as live
 from ..tui import status as status_view
 from . import found as vm_found
-from . import model, reach, settings
+from . import inputs, model, reach
 from .model import Json, Part, Record
 
 GET_WORKERS = 8
@@ -76,7 +75,7 @@ class Display:
                 handler = logging.FileHandler(log_path, encoding="utf-8")
             except OSError as error:
                 # As ansible-core does with a log it cannot write: said, and the run goes on.
-                print(f"[WARNING]: just status cannot write its log: {error}", file=sys.stderr)
+                print(f"[WARNING]: status cannot write its log: {error}", file=sys.stderr)
                 return
             self._log = logging.getLogger("status")
             handler.setFormatter(
@@ -106,7 +105,7 @@ class Display:
             self._log.info(msg)
 
     def prompt_until(self, *args: object, **kwargs: object) -> NoReturn:
-        raise RuntimeError("just status never asks")
+        raise RuntimeError("status never asks")
 
     do_var_prompt = prompt_until
 
@@ -552,13 +551,10 @@ def _aliases(fleet: Part) -> list[str] | None:
 class Run:
     """One run: the fleet read, each VM read beside it, each piece drawn as it lands."""
 
-    # A command (model.status_clean's: a VM's, an attention item's, a way on) cut to a field's length on today's
-    # road, kept whole on aw's.
-    commands = model.FIELD_LIMIT
+    # A command (model.status_clean's: a VM's, an attention item's, a way on) kept whole.
+    commands = model.LINE_LIMIT
 
-    def __init__(
-        self, opts: settings.Opts, screen: Screen, config: Record, reader: Reader | None = None, program: str = "just"
-    ) -> None:
+    def __init__(self, opts: inputs.Opts, screen: Screen, config: Record, reader: Reader | None, program: str) -> None:
         self.opts = opts
         self.reader = reader or Tagged()
         self.screen = screen
@@ -567,14 +563,11 @@ class Run:
         self.names = config["run"]["names"]
         self.sections = list(screen.sections)
         self.settings = {**self.fleet["settings"], "names": self.names, "sections": self.sections}
-        # The program Tailscale's line names where it names one of its own (lines.py's tailscale_report), and on aw's
-        # road a VM's commands kept whole.
-        if program != "just":
-            self.settings["program"] = program
-            self.commands = model.LINE_LIMIT
+        # The program Tailscale's line names where it names one of its own (lines.py's tailscale_report).
+        self.settings["program"] = program
         self.over_ssh = model.status_needs_ssh(self.sections)
         self.cache = Path(opts.cache) if opts.cache else None
-        self.known = (settings.read_json(self.cache / "upgrades.json") or {}) if self.cache else {}
+        self.known = (inputs.read_json(self.cache / "upgrades.json") or {}) if self.cache else {}
         self.kept: dict[str, Record] = {}
         self.lock = threading.Lock()
         self.password_lock = threading.Lock()
@@ -931,12 +924,12 @@ class Run:
         if not address:
             return
         name = vm["name"]
-        how = {**settings.reach_for(self.config, name), "host": address}
+        how = {**inputs.reach_for(self.config, name), "host": address}
         # Its host key held where every run holds it: the project's own file, under the VM's identity from Proxmox,
         # never the address it reports (status_ssh_args, first, still takes no new key).
         how["ssh_args"] = f"{how['ssh_args']} {vm_ssh_args(row['key_alias'], how['known_hosts'])}"
         before = self.reader.joined(self, entry)
-        vm_settings = settings.for_vm(self.config, name)
+        vm_settings = inputs.for_vm(self.config, name)
         # A VM this computer has filed no host key for is not dialled: said, with the way on, as the hop's are.
         unkeyed, way = self.reader.unkeyed(self, name, how, row["key_alias"])
         if unkeyed:
@@ -1038,7 +1031,7 @@ class Run:
             part = {
                 "api": model.status_vm_api(_picked(mine, "api"), time.time(), listed.get("created")),
                 "drift": proxmox_reads.proxmox_vm_drift(
-                    config, self.reader.wanted(self, settings.for_vm(self.config, name), listed, config)
+                    config, self.reader.wanted(self, inputs.for_vm(self.config, name), listed, config)
                 ),
             }
             self.screen.land(name, self.clean(part), merge=True)
@@ -1117,12 +1110,12 @@ class Run:
         else:
             self.from_inventory()
         if self.kept and self.cache:
-            settings.write_json(self.cache / "upgrades.json", {**self.known, **self.kept})
+            inputs.write_json(self.cache / "upgrades.json", {**self.known, **self.kept})
 
 
 # The program the run's last line names, set by run before it ends for a Ctrl-C (the engine is not safe twice in one
-# process): just, or aw for aw status.
-_SAID_AS = ["just"]
+# process).
+_SAID_AS = ["aw"]
 
 
 def _end_for_an_interrupt(screen: Screen | None) -> NoReturn:
@@ -1136,19 +1129,17 @@ def _end_for_an_interrupt(screen: Screen | None) -> NoReturn:
     os._exit(130)
 
 
-# What gives a run its settings: settings.load, today's, or aw status's, which hands it the settings it worked out.
-type Loader = Callable[[settings.Opts, settings.Say | None], Record]
+# What gives a run its settings: aw status's, which hands it the settings it worked out.
+type Loader = Callable[[inputs.Opts, inputs.Say | None], Record]
 
 
-def run(
-    opts: settings.Opts, loader: Loader = settings.load, reader: Reader | None = None, program: str = "just"
-) -> int:
-    """One just status: the report on screen and in the log, printed as JSON with ``--json``; its exit code. loader
-    gives the run's settings, called as settings.load is, with opts and where Ansible's warnings are said: today's own,
-    or aw status's, which hands it the settings it worked out before the run. reader says which VMs are the fleet's
-    (Tagged, today's, where none is given), and program is the name the run's own messages give the program."""
+def run(opts: inputs.Opts, loader: Loader, reader: Reader | None, program: str) -> int:
+    """One status read: the report on screen and in the log, printed as JSON with ``--json``; its exit code. loader
+    gives the run's settings, called with opts and where a warning is said: aw status's, which hands it the settings
+    it worked out before the run. reader says which VMs are the fleet's (Tagged, 2.x's, where it is None), and program
+    is the name the run's own messages give the program."""
     try:
-        sections = settings.sections(opts.only)
+        sections = inputs.sections(opts.only)
     except ValueError as error:
         print(f"{program} status: {error}", file=sys.stderr)
         return 3
@@ -1158,11 +1149,9 @@ def run(
             return Emitter(sections)
         return Screen(sections, opts.json, os.environ.get("ANSIBLE_LOG_PATH", ""))
 
-    # A password script may ask at the terminal: the outline waits for its answer rather than being drawn over it.
-    screen = None if settings.may_ask(opts) else drawn()
+    screen = drawn()
     try:
-        config = loader(opts, screen.display.display if screen else None)
-        screen = screen or drawn()
+        config = loader(opts, screen.display.display)
         if isinstance(screen, Screen):
             screen.lines = config["fleet"]["settings"].get("lines")
         if opts.emit:
@@ -1172,7 +1161,7 @@ def run(
             lines = fleet["settings"].get("lines")
             screen.emit({"settings": {**{key: fleet.get(key) for key in keys}, "lines": lines}})
         if config["run"].get("only") and not opts.only:
-            screen.sections = sections = settings.sections(config["run"]["only"])
+            screen.sections = sections = inputs.sections(config["run"]["only"])
         reading = Run(opts, screen, config, reader, program)
         if isinstance(screen, Screen):
             screen.commands = reading.commands

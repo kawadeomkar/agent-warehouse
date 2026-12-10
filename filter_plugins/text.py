@@ -17,6 +17,6 @@ FILTERS = ("plain_text", "one_line", "banner", "full_stop", "retry_line", "and_l
 
 class FilterModule:
     def filters(self):
-        from claude_vm import plugin
+        import claude_vm
 
-        return plugin.filters(_LIB, "text", FILTERS)
+        return claude_vm.filters(_LIB, "text", FILTERS)

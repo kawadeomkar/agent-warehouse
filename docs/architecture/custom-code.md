@@ -40,8 +40,8 @@ code is a pointer to a section, a test or an upstream issue, or a tool's directi
 | [7.27](#727-libclaude_vmguest--the-helper-the-system-layers-inputs-layer-2) | `guest/`: the helper, the system layer's inputs, layer 2 | [16.10](engine/10-guest.md) |
 | [7.28](#728-libclaude_vmcontrol--what-exists-only-with-a-control-vm) | `control/`: what exists only with a control VM | [16.11](engine/11-control.md) |
 
-The 2.x engine's files that are still in the tree - the filter adapters, the stdout callback, `tools/settings`,
-`tools/status`, `tools/host`, and the modules only they reach - are described under
+The 2.x engine's files that are still in the tree - the filter adapters, the guest roles' 2.x tasks, and the modules
+only they reach - are described under
 [Until 3.0.0](#until-300-the-2x-engines-files) at this page's end, each part going with the change that removes its
 files.
 
@@ -159,8 +159,8 @@ destroy one it was given ([§4.5](lifecycle.md#45-aw-destroy-confirm-save-releas
 case as given: split on `;`, as Proxmox joins them on the wire, or `,`, as `proxmox_kvm` sends them and
 some versions echo them back ([§3](README.md#3-the-identity-model)). The one parser of them:
 `proxmox_vm`'s lookup, the VMs' marks (`tasks/vm_marks.yml`, Tailscale's record among them), which write them back as
-Proxmox gave them, and `aw status`'s model; the whole-tag patterns in
-`inventory/group_vars/all/defaults.yml` match the joined form.
+Proxmox gave them, and `aw status`'s model; the whole-tag patterns `aw status` matches with
+(`cli/status_inputs.py`) match the joined form.
 
 **`proxmox_vm_drift(config, wanted)`** — what of a VM's settings differs from what `aw deploy` would
 send, from its config as Proxmox reads it and the settings the role works out (`present.yml`):
@@ -258,16 +258,12 @@ answer what it likes; ansible-core turns them into summaries that Display prints
 through - and in the run log. `plain_summary` rebuilds such a summary (a frozen dataclass of events) with
 every string through `visible_text`, so no bidi override reorders a `[WARNING]` line either; inside
 `plain_events`, a stdout callback's `_handle_warnings` and `_handle_exception` read the current result's
-summaries that way. Both stdout callbacks wrap the two methods in it, so every hook prints them plain;
-`agent_warehouse` also passes a diff's text - a file as the VM holds it - through `plain_text`, which
-keeps the file's own characters. Covered by `test_attention_callback.py`, which runs a stand-in module returning escape sequences through both
-stdout callbacks, by `test_deploy_live.py`, which runs it in a live deploy, and by `test_status.py`'s
-test of the status callback's hooks.
+summaries that way. 2.x's two stdout callbacks wrapped the two methods in it, and went with K27; nothing of
+3.0 calls it yet, and `tests/unit/test_text_filter.py` holds what it does.
 
 **`visible_text(text)`** — `plain_text`, then every Unicode format, line or paragraph separator (bidi
 controls and zero-width characters among them) replaced by a space, its lines, tabs and indents kept: a
-line that reads in the order it was written. What every live run keeps of a report's lines
-(`lib/claude_vm/ansible/engine.py`, §7.5). Covered by `tests/unit/test_text_filter.py`.
+line that reads in the order it was written. What a live run kept of a report's lines (2.x's live engine, §7.5). Covered by `tests/unit/test_text_filter.py`.
 
 **`one_line(text, limit=120)`** — `visible_text`, which removes every control character but tab and
 newline (a carriage return is removed, not made a space), then each newline and tab replaced by a space,
@@ -530,8 +526,8 @@ Covered by `tests/unit/test_aw_handoff.py`, with real git checkouts and canned t
 from the pool and each member's record by `cli/status_pool.py`
 ([§16.4](engine/4-engine.md#164-engine--the-workflows-one-module-a-verb)); with more than one host, and no host nor VM
 named, a child of the program for each host, drawn as one report (`status/hosts.py`). Read-only, it changes nothing
-([§4.6](lifecycle.md#46-aw-status-read-only-drawn-live)). Until 3.0.0, `tools/status` runs the same engine over the
-2.x inventory, its settings asked of Ansible (`status/settings.py`).
+([§4.6](lifecycle.md#46-aw-status-read-only-drawn-live)). 2.x's status tool, which ran the same engine over the
+inventory with its settings asked of Ansible, went with K27.
 
 **`status_fleet(listing, tagged, requested, ...)`** — the fleet the engine
 found, as data: this project's VMs with what the listing, their config and their agent said, each marked
@@ -595,11 +591,9 @@ finished report printed once - in colour on the screen, plain in the log - or, u
 standard output and the report to the log, without even `tools/run-logged`'s line naming the log (`STATUS_QUIET`),
 since whatever reads the report reads standard error for what the run warned of.
 
-**`status/settings.py`** — `tools/status`'s settings, asked of Ansible in this process (its `VariableManager` and templar, as
-`tools/settings` asks them), or from the snapshot [§4.6](lifecycle.md#toolsstatus--read-only-drawn-live) describes: nothing of Ansible's precedence is written again.
-`aw status`'s are `cli/status_inputs.py`'s, worked out from the fleet's files.
-What is the same for every VM is rendered once for a placeholder host, whose name is replaced in what comes back; a
-VM with a file in `inventory/host_vars/` is rendered as itself.
+**`status/inputs.py`** — what the engine is given and keeps: the run's words (`Opts`), the files apt's answers are
+kept in, and each VM's own view of the settings `aw status` works out (`cli/status_inputs.py`'s `load`), the
+placeholder host's name in them made the VM's own.
 
 **`status/reach.py`** — one connection per VM: `ssh` with `status_ssh_args` first, then the inventory's own ssh
 options, port and key, BatchMode, the same ControlPersist, or `docker exec` or the local interpreter for a host of the
@@ -643,7 +637,7 @@ terminal, a pipe, and a warning of Ansible's above the frame), and `tests/unit/t
 fixture trees and held to its reads, the reads inside stand-in VMs and that they change nothing there, the engine
 held to the roles' own tasks state by state, and the host key's options and refusals), and
 `tests/unit/test_status_work.py` (the checkouts' `work` over real throwaway repositories, which it leaves as they
-were), and `tests/unit/test_status_settings.py` (what is kept, what it may not hold, and when it is believed).
+were).
 
 ## 7.8 `lib/claude_vm/tui/` — every live output
 
@@ -717,27 +711,17 @@ has stepped aside for it, so there is still one way of drawing: every line cut s
 redraw in synchronized output, the cursor never hidden, the menu erased once answered and the answer said on one
 line (`collapsed`), to the screen and the log.
 
-- **The answers ride along in built-in types.** An action asks as `pause` does - the same
-  text, the same `user_input`, Ctrl-C then C or A - and hands `prompt_until` a `complete_input` of Enter's two bytes
-  and one entry more: `MARKER`, two NULs about a name, and the menu as JSON (`marked`). The prompt crosses from
-  Ansible's worker to its main process by pickle, and a class of the project's would need the main process to
-  import the project's code: where it cannot - a run without the live display, the unit harness's among them -
-  Ansible's results thread, which catches only `OSError` and `EOFError` around its read, dies on the message, and
-  the worker waits for its answer for good. Where nothing hooks the prompt, Ansible compares one key at a time with
-  the list, which never equals the marked entry: the typed answer works as before. A hidden question carries no
-  menu, whatever it is handed: a menu shows its answers.
-- **The engine asks it** (`engine.choosing`, around `Display.prompt_until` under the region's own wrapper): a marked,
-  shown prompt with no timeout, at a terminal of the run's foreground that can draw (`can_choose`), is asked as a
-  menu under `Display`'s lock, as `prompt_until` reads under it; anything else - no menu, a hidden question, no
-  terminal, `TERM=dumb`, a run with `-v`, which has no engine - goes to Ansible's own prompt. A Ctrl-C at the menu
-  raises what `prompt_until` raises, so `pause`'s continue-or-abort follows.
+- **The answers ride along in built-in types** (`Menu`): the title the collapsed line says, the prompt's last words,
+  each answer's value, text and note, and the one marked first. 2.x's hook that asked the menu inside an Ansible
+  run (`engine.choosing`), and the marker that carried it through Ansible's prompt (`MARKER`, `marked`), went with
+  2.x's live engine (`claude_vm.ansible.engine`, K27): `runs/ask.py`'s `asked` and `cli/habits.py`'s `ask` call it.
 - **The keys**, read from stdin, never `/dev/tty`, with the terminal's echo, line editing and signal keys off and
   set back however the menu ends (the loop that reads them a function of its own, which the `try` that sets them back
   calls, since CPython 3.14 can leave a loop's back edge out of the `try`'s exception table:
   [§16.8](engine/8-runs.md#168-runs--a-runs-record-and-text-log-the-locks-a-detached-run)): up and down in both cursor modes, Home and End, a digit for the answer it numbers,
   an answer's first letter (`y` and `n` for a yes or no), Enter to choose, Esc to decide later. A long list scrolls
-  in a window, the hint saying where the marked answer is; the terminal's size is read at each redraw, since
-  `prompt_until` runs in Ansible's results thread, where no SIGWINCH handler can be set.
+  in a window, the hint saying where the marked answer is; the terminal's size is read at each redraw, so no
+  SIGWINCH handler is needed.
 - **The same menu, for the engine** (`asked`): its keys read by a coroutine of the caller's, as a read on the
   run's event loop gives them, several at once or a sequence in parts, and cut as `ask` reads them one at a time
   (`split`); the drawing (`Shown`), the terminal's settings (`raw`) and the keys' meaning are `ask`'s own, and its
@@ -776,7 +760,7 @@ is drawn as one run, its parts in turn:
   `ANSIBLE_ARGS`, no run log (`LOG_DIR=`), no state to carry the run between its parts (`LIVE_DIR=`), or no PyYAML
   and ansible-core. Otherwise it runs itself again
   through `tools/run-logged` under the title's recipe, so a command's run has a log under its rules, and hands the
-  command to `lib/claude_vm/ansible/parts.py`, the driver of a run in parts, which `tools/live` imports and 3.0 keeps
+  command to `lib/claude_vm/run/parts.py`, the driver of a run in parts, which `tools/live` imports and 3.0 keeps
   for the repository's own tasks.
 - **A command, drawn.** Its child gets `/dev/null` for stdin, one pipe for stdout and stderr, a session of its own
   with no terminal - what would ask at `/dev/tty`, git or ssh as pre-commit fetches its hooks, fails at once and
@@ -893,8 +877,9 @@ a module, so `claude-start.sh` keeps a copy of the shared test of a running `cla
 [§16.1](engine/1-the-two-engines.md#161-the-rule-between-the-two-engines)'s: the engine imports only the modules
 `tests/unit/test_aw_layout.py`'s `REUSED` names, each with why.
 
-- **Nothing outside `claude_vm/guest/ansible/` and `claude_vm/ansible/` imports `ansible`**: the engine runs Ansible
-  only as a child, whose plugins are the first. No module imports `yaml`, `subprocess` or `asyncio` when it is
+- **Only the files `tests/unit/test_aw_ansible_imports.py` lists import `ansible`**: the system layer's plugins
+  under `claude_vm/guest/ansible/`, which run in its child, and `run/parts.py`, `tools/live`'s driver, which draws
+  through Ansible's display; the engine runs Ansible only as a child. No module imports `yaml`, `subprocess` or `asyncio` when it is
   imported, only inside the function that needs one - but `proc.py`, the process table, whose every user runs
   programs anyway. The package's `__init__.py`, and no subpackage's but `runs/`'s, the run's one
   entry, imports nothing.
@@ -903,10 +888,7 @@ a module, so `claude-start.sh` keeps a copy of the shared test of a running `cla
   start and its record (`held`, `unheld`).
 - **`secret.py`** - a secret the engine holds, which is never said: wrapped in a `Secret` as soon as it is read, it is
   a mark wherever it is shown, and it refuses to be pickled.
-- **`wiring.py`** - the settings' wiring, read from the checkout's own files: each role's `argument_specs`, and which
-  role variable each setting reaches. `tools/docs.py` renders the wiki's reference pages from it, and the system
-  layer's variables are made by the same table (§7.27).
-- **`plugin.py`** - what a filter adapter shares: filters that import their core module only when one is called, and
+- **`__init__.py`** - what a filter adapter shares: filters that import their core module only when one is called, and
   the check that the `claude_vm` imported is the adapter's own checkout's, by `os.path.samefile` (`own`), which
   `tools/aw`, `tools/mcp` and `tools/docs.py` make of their package too. The system layer's
   filter plugin (`guest/ansible/filter_plugins/aw_filters.py`) is one.
@@ -949,11 +931,13 @@ values it takes that are no row (`vpn: none`); `rows_from`, the one way a list's
   the VMs it was given. A VM's name made the one DNS label Tailscale is asked for is `fleet/registry.py`'s
   `tailnet_label`, which the join (`guest/layer2/tailscale.py`), `aw status`'s inputs and destroy all call;
   `tailscale.py`'s `tailscale_sibling_labels`, release's comparison of the labels a VM's siblings may hold, rests on
-  this module's own `tailscale_label`, which the 2.x filter and `status/settings.py` call too.
-  `tests/unit/test_aw_fleet_registry_today.py`'s `test_the_tailnet_name_is_made_as_today_s_role_makes_it` holds the
-  two equal: they are two functions, not one.
+  this module's own `tailscale_label`, which the 2.x filter and `status/inputs.py` call too.
+  `tests/unit/test_aw_fleet_registry.py` holds the two equal: they are two functions, not one.
 
-Until 3.0.0 the 2.x playbooks read the same lists from the inventory's defaults (below).
+Each choice's members are its own module's - the editors' rows `aw status` hands (`cli/status_inputs.py`'s
+`EDITORS`), the VPNs' families (`vpn/registry.py`'s `FAMILIES`), the routes (`route.py`'s `ROUTES`) - and the
+settings table's choices say the same (`tests/unit/test_choices.py`); 2.x's inventory defaults, which listed them,
+went with K27.
 
 ## 7.12 `lib/claude_vm/mcp/` — the agents' server's parts
 
@@ -1037,8 +1021,8 @@ that, read by `fleet/hosts.py`, `aw host` and the workflows as it stands:
 - **`choose.py`** - which host a run is against, from `--host`, the VMs named and the current host, in that order,
   reading no vault, no environment and no password script, and writing nothing.
 
-Until 3.0.0, `layout.py`, `resolve.py` and `setup.py`, `kinds.py`'s `KINDS` and `tools/host` serve the 2.x
-inventory's hosts (below).
+2.x's `layout.py`, `resolve.py` and `setup.py` and its host tool, which served the inventory's hosts, went with K27;
+`kinds.py`'s `KINDS` stays, the settings' kinds of host.
 
 ## 7.15 `lib/claude_vm/openpgp.py` — a vendor's signature, checked here
 
@@ -1436,45 +1420,29 @@ The add-on's place: its services and its page. The command line alone writes not
 ## Until 3.0.0: the 2.x engine's files
 
 The files below are still in the tree, reached by nothing but their own tests, until the changes before 3.0.0 remove
-them; each part here goes with the change that removes its files. Sections 7.2, 7.5 and 7.9 keep their numbers, which
+them; each part here goes with the change that removes its files. Sections 7.2 and 7.5 keep their numbers, which
 those files' own comments cite. The subject each served, where 3.0 has one, is the numbered section above.
 
 | The 2.x files | Its subject |
 |---|---|
 | [`filter_plugins/`](#filter_plugins--the-adapters) | §7.1, §7.4, §7.6, §7.7, §7.11 |
-| [`lib/claude_vm/vault.py`](#libclaude_vmvaultpy) | the vault, `aw vault`, §7.26 |
 | [`roles/github_projects/library/github_repos.py`](#72-rolesgithub_projectslibrarygithub_repospy) | none: a VM's repositories are layer 2's ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)) |
-| [`callback_plugins/agent_warehouse.py`, `lib/claude_vm/ansible/engine.py`, `lib/claude_vm/run/model.py`, `run/recipes.py`](#75-callback_pluginsagent_warehousepy--the-waits-and-next-steps) | a run drawn live, §7.8 and §7.25 |
-| [`tools/settings`](#79-toolssettings--just-settings) | `aw settings`, §7.26 |
-| [The inventory's choices](#the-2x-side-of-711-the-choices-in-the-inventory) | §7.11 |
+| [`lib/claude_vm/run/model.py`, `run/recipes.py`, `tui/run.py`](#75-the-live-runs-model) | `tools/live`'s run, §7.8 |
 | [The server over the recipes](#the-2x-side-of-712-the-server-over-the-recipes) | §7.12 |
-| [`tools/host` and the inventory's hosts](#the-2x-side-of-714-toolshost-and-the-inventorys-hosts) | §7.14 |
 
 ### `filter_plugins/` — the adapters
 
 **The adapters.** Each file in `filter_plugins/` is an adapter: it puts its checkout's `lib/` first on `sys.path`,
 relative to its own file (never `PYTHONPATH`, a `.pth` file or an editable install, which would point every
-checkout sharing a virtualenv at one checkout's code), and its `FilterModule` returns `plugin.filters`, functions
+checkout sharing a virtualenv at one checkout's code), and its `FilterModule` returns `claude_vm.filters`, functions
 that import their core module only when one is called: every worker executes every file in `filter_plugins/` at
-its first lookup of any filter. `plugin.own` checks, once per process, that the `claude_vm` imported is the
+its first lookup of any filter. `claude_vm.own` checks, once per process, that the `claude_vm` imported is the
 adapter's own checkout's, by `os.path.samefile`, since APFS ignores case and a resolved path keeps the case it was
 given. pytest finds the package through `pythonpath` in `pyproject.toml`; ruff checks `lib/` against Python 3.13.
 
-**One filter lookup in the controller.** Both stdout callbacks look a filter up (`bool`) when the playbook
-starts, before the first worker is forked: the loader keeps the non-collection filters it found, and each worker
-inherits them rather than executing every file in `filter_plugins/` again at its first lookup, a few milliseconds
-a task. It rests on ansible-core forking its workers (not `forkserver`) and on the loader's cache; the adapters stay
-thin all the same, for the runs no callback of the project's warms (the unit harness, Molecule).
-
-### `lib/claude_vm/vault.py`
-
-**`vault.py`** reads the vault without Ansible, and imports none of it anywhere, which would cost 159 ms on a
-homelab runner: the password files in Ansible's order (the recipe's, then `ANSIBLE_VAULT_PASSWORD_FILE`'s), a
-script among them run once a process, its standard input and error left to it so that it can ask, a client
-script left to Ansible; an AES256 file opened with `cryptography`, format 1.1 or 1.2. `names` gives the names a
-vault sets, never its values, a tag such as an inline `!vault` read as `None`, for the hosts' check (§7.14);
-`values` what the vaults hold, read strictly, for `tools/status`'s snapshot (§7.7), which asks Ansible for what it
-cannot open. A vault ID's password opens nothing here.
+**Thin adapters.** Every worker executes every file in `filter_plugins/` at its first lookup of a filter, so
+each adapter imports nothing of its core until a filter is called; 2.x's stdout callbacks, which looked one up
+before the first fork, went with K27.
 
 ### 7.2 `roles/github_projects/library/github_repos.py`
 
@@ -1494,379 +1462,15 @@ and the account as `user` (`login`, `name`, `id`), from `/user` when the token i
 Written against the managed VM's Python — `ruff` targets `py310`, not the controller's 3.13+.
 Covered by 32 unit tests in `tests/unit/test_github_repos.py`.
 
-### 7.5 `callback_plugins/agent_warehouse.py` — the waits, and NEXT STEPS
+### 7.5 The live run's model
 
-The stdout callback `ansible.cfg` names (`stdout_callback`, `callback_plugins`), and nothing else does: the
-unit harness runs the JSON callback with an `ansible.cfg` that holds only `inject_facts_as_vars = false`
-(`harness.ANSIBLE_CFG`) and Molecule sets an `ANSIBLE_CONFIG` of its own, so no output a test pins goes
-through it. `just status` runs no playbook (§7.7). It subclasses the default callback and carries the
-default's `DOCUMENTATION` fragments (`default_callback`, `result_format_callback`). Without them the
-subclass has no options: every hook fails on its first `get_option`, Ansible only warns, and every task's
-result disappears from the screen and the log in a run that still exits 0. `--syntax-check` loads no
-callback, so `just lint syntax` would not notice; `tests/unit/test_attention_callback.py` runs real playbooks
-through it and compares its untagged output with the default's, byte for byte. It also draws `just deploy`
-live (below).
-
-A run waits for the person in three ways, and each is set apart:
-
-- **A prompt** - every `pause`, and destroy's `vars_prompt` - passes its own text through `banner`, titled
-  `USER INPUT REQUIRED` or `CONFIRM DELETION`: Ansible prints a prompt as written, before any callback
-  sees it. A `vars_prompt` is templated before any host is in scope, with the play's vars and the extra
-  vars only, even when `-e` answers it, so destroy's names its VMs from `vm_name` through a play var
-  (`claude_vm_confirm_names`); one naming `claude_vm_names` failed every run before it asked.
-- **A page to approve**: a debug result tagged `attention_browser` is drawn as a block titled `ACTION
-  REQUIRED IN YOUR BROWSER`, with the VM and the sign-in (from the task's role), instead of `ok: [host]
-  =>` and a YAML dump. A retried task with the tag - Claude's and Tailscale's browser waits - says once
-  per VM that it is waiting, with the time left - every check still to come and the delay before each, one
-  more than Ansible's own `retries left` counts, as the live run counts it too - instead of a
-  `FAILED - RETRYING` line every few seconds that pushed the page off the screen. Six tasks carry the tag, none looped; the device flow's
-  `wait_for` has no retries to fold, and carries it for `just deploy`'s live output (below), which tells a
-  wait that never retries by how long it runs.
-- **What is left after the run**: NEXT STEPS, after PLAY RECAP, from what the report tasks recorded.
-  Each of the 26 reports that can say what to do later registers its message and records it straight
-  after with `ansible.builtin.set_stats` under its owner's stat - `claude_code_next`,
-  `github_projects_next`, `tailscale_next`, `vpn_next` (a VPN's marks, `tasks/vm_marks.yml`), `claude_vm_next`
-  (provision, destroy and `just init`) and `code_next` - as `{vm: {matter: line}}`: the message itself while something is left, `''` once nothing is.
-  A record about no VM is keyed by words no VM is named, a VM's name being one plain word: destroy's `kept
-  SSH aliases`, and `just init`. Its two playbooks each record under a matter of their own: `init_settings`,
-  the values still to set or a vault that cannot be opened, and nothing once every value is set, the checks
-  deciding what comes next; and `init_check`, each problem with its fix, what could not be checked when
-  nothing is wrong, or else `just deploy alpha` - nothing while the GitHub username, which the first names, is
-  still the example's - and nothing at all when it ends before checking, a value still the example's.
-  The callback keeps them from those tasks' own results, merged as Ansible merges custom stats, never from
-  the run's custom stats themselves: ansible-core adds any module result's `ansible_stats` to those, so a
-  module on a VM could write another VM's line, or blank one. So no record runs under `no_log`, its own or
-  one from above it: `no_log` censors the result the record is read from, and its line would go unsaid.
-  `aggregate` merges the records, so the last one of a VM and matter wins across plays: configure's "not
-  signed in" was cleared by the sign-in's own report later in the same `just deploy`, while 2.x's sign-in
-  playbooks ran (gone with K24, with their shared failure and hold records, the only records whose stat was a
-  template). A
-  looped report records each VM in a looped `set_stats` keyed by the loop var, so the callback reads no task
-  result for this at all. Printed by VM name, the matters in a fixed order (`init_settings`, `init_check`,
-  `vm`, `claude`, `remote_control`, `github`, `github_identity`, `tailscale`, `tailscale_record`, `editor`,
-  `destroy`), each line once, nothing when nothing is left, and nothing after Ctrl-C, which has no stats event. `profile_tasks`'
-  TASKS RECAP follows it: Ansible calls collection callbacks after the stdout one.
-
-The blocks are bright yellow through `Display`, plain under `ANSIBLE_NOCOLOR` or with no terminal; the run
-log gets them plain, but never destroy's question, which `vars_prompt` reads with `input()`. The harness
-shows custom stats (`ANSIBLE_SHOW_CUSTOM_STATS=1`), so each role's own tests read what it recorded from the
-JSON report (`_left_to_do`), in every state they already run.
-
-#### `just deploy`, drawn live
-
-`AGENT_WAREHOUSE_LIVE`, which the justfile's recipes drawn live export - `deploy`, `login`, `destroy`, `code` -
-set to what was run (`deploy --check alpha`, `login alpha beta`, the run's title), hands every event of the run
-to an engine, `lib/claude_vm/ansible/engine.py`, at
-verbosity 0 and with a run log to send the stream to; any `-v`, or no log (`LOG_DIR=`), leaves it the stream above.
-The callback then keeps only its classic output, which the engine prints through it too. With more than one host the
-recipe exports `AGENT_WAREHOUSE_LIVE_HOST` beside it, the run's host, which the header and the summary say after the
-title (`deploy alpha · nuc · started 10:02`) and never inside it, whose first word names the declaration. The engine
-takes both variables out of the environment when the playbook starts, so nothing the run starts - the editor whose
-terminals a later `just destroy` may run in - inherits them. It is `live` when stdout can take the region every live output
-shares (§7.8, `can_draw`), and `lines` otherwise. The model is `lib/claude_vm/run/model.py`, which `tui/run.py`
-draws and any playbook run can be drawn with, and what a run is made of is its recipe's declaration in
-`lib/claude_vm/run/recipes.py`, named
-by the title's first word: `just deploy` is the first, and §7.8 says how another recipe joins it.
-
-What the run says above the region is the model's too, as data, in the order said: each report (its VM, its lines
-and their marks), each failure (the step, the VM, the task, how long, how, what it said and its failed loop items;
-or the causes a raise repeats), what each rescue took, the diffs of a dry run and the warnings and deprecations
-modules returned, as the callback prints them, with the log's path. The engine records each and prints what
-`tui/run.py` draws from the record, so another renderer of the model reads the same.
-
-- **Stages and steps.** A play's stage is the first of the declaration's stages that names it: by its file and
-  play name (2.x's deploy playbook's `Fail each VM whose work after a sign-in failed`, deploy's `finish`, until K25
-  deleted it), else by its file
-  (`play.get_path()`): template, provision, configure, `SSH aliases`, the three sign-in playbooks as one stage
-  `sign in`, `editor`. A play the declaration does not name - 2.x's discovery, and the deploy playbook's first,
-  until K25 deleted them - takes the stage of the play after it, else of the one before, and a test held the
-  declaration to the deploy playbook's imports and `--only`'s playbooks. A task's step is the declared step
-  whose `blocks` name a block around it, at any depth and whatever role or file it comes from (destroy's release
-  of each service, where `claude_code`'s entry points fall in two blocks, the save's and the sign-out's); else the
-  declared step whose `files` its task file ends with (`tasks/session_read.yml`: the file the import or include
-  nearest the play names, so a file another includes stays its includer's); else, in the sign-in stage, the
-  sign-in, for every play of its file; else the step the last task a declared step `starts` at began, in this play
-  (`code.yml`'s phases, runs of its own tasks between its imports, a rescue running in the step that failed); else
-  its role. An include's tasks are counted in the step they will run in, by the same rule, when the playbook
-  starts and when it announces them. `editor`, `just code`'s one stage and deploy's, is declared so: find the VM,
-  reach it, read the sessions, the folder (here and then on the VM), alias, the editor here, the directory
-  (just code's own on the VM), copy the sessions, the notes, window - the editor's two task files each a step
-  from its first task, named as drawn, without its file's prefix. A stage's row may say the VMs a fact of the run names (`Info`: destroy's check, `started
-  beta`, from `claude_vm_release_started`). A quiet stage - `finish`, the deploy play that only
-  raises again what failed after the sign-ins - is counted but never drawn, unless one of its tasks fails; a step
-  whose every task was skipped reads `–`, never `✓`. A run of one stage (`--only configure`) is drawn as that
-  stage's steps, with no row of its own: the footer says `step 2 of 6`, the summary's table is `STEPS`.
-- **How far a step is.** When the playbook starts, `play.compile()` of each play gives its static tasks with
-  the very `_uuid`s they start with, blocks' rescues and always included, and only those `--tags` and
-  `--skip-tags` leave (`evaluate_tags`, as the play's iterator filters them). An include whose file is literal -
-  `include_tasks` of a named file, `include_role` of a named role - is counted then too, from its file
-  (`count_tasks`: a block's children, a static import's file, an include as one), and that count is kept against
-  the include's ID: when the include announces itself (`v2_playbook_on_include`) it uses that count up rather than
-  adding to it. Any other include adds its file's count then. A serial play - the sign-ins, one VM at a time - runs
-  every task again for each batch, under the same IDs: once it starts, its counts are multiplied by its batches,
-  cut as Ansible cuts them (`model.batches`). A task beyond them counts as reached. A step that has ended is
-  whole, in its row and in its stage's: a rescue that never ran was never left to do. No bar and no percentage in
-  the title ever falls: each is held at the highest it has shown. A step's time is its own tasks' time added up,
-  never its first task to its last: a role's handler runs at the end of the play, after every other role.
-- **Where output goes.** The region wraps `Display.display`: each call erases the region, prints, and draws
-  it again, every call under `Display`'s lock, so every write to the log takes the locks in one order. A
-  route keeps the run's own words and anything on stderr - warnings, deprecations, errors - on the screen and
-  sends the rest, every line the default callback and `profile_tasks` print, to the log alone (`log_only`).
-  The run's own words print in colour to the screen and plain to the log, so the log is every line the stream
-  would have logged, in order, with those added (`test_deploy_live.py` runs a stand-in deploy both ways and
-  compares). They are the plan - the first play's report - and every report after it, whole: each of its lines
-  kept as a line, with its indent, wrapped to the width under that indent and never cut, its VM first unless a
-  play on this machine names it; the browser blocks and `--check`'s diffs; and each failure, headed by its step
-  (or its stage) and its VM - `✗ common · alpha: Install baseline packages` - with its message, the last 20 lines
-  of its output - a crashed module's own - and for a loop, what each item that failed said. A task's name is
-  drawn without its role's prefix, which its step says, and without its file's, such as `session_read |`. A failure
-  among a block's own tasks, where the block has a `rescue`, is the block's to handle: dim in the window, nothing
-  printed. That holds at any depth and through any import or include: a static import puts its file's block
-  under a `TaskInclude` that no block lists, so every link between the task and the block is looked at, not only
-  the one under it. One in a `rescue` or an `always` is the run's, unless a block further out has it among its
-  own, and a rescue the play's `--tags` leave no task of takes nothing, as Ansible then fails the host.
-- **A failure raised again.** A task the declaration names under `raises` - deploy's and configure's last plays'
-  `fail` of `claude_vm_configure_failures`, destroy's `Fail for each VM that was not deleted` - repeats failures
-  rescues took earlier, which the engine keeps per host with the names of the blocks around them: on its own host,
-  or with `hosts="any"` on every host, as destroy's last play, on this machine, raises what failed on each VM; the
-  VMs it repeats a failure of are then the ones the summary's head names. It is drawn under each cause the declaration's blocks name, by
-  the cause's step - `✗ tailscale · alpha: Join the tailnet` and what it said - followed by the raise's own words
-  but those that only repeat a cause's; the cause's step counts the failure, and the raise is `↑` in the window.
-  A failing task the declaration does not name is an ordinary failure, unless it is one the declaration names
-  under `declines` - destroy's `Abort unless confirmed` - which is the person's answer, not a failure: its line
-  is said once (`Nothing was deleted: the deletion was not confirmed.`), the summary is its head alone,
-  `declined`, and so is the title.
-- **What a VM may set.** Only `proxmox_vm`'s tasks give the summary a VM's ID and address: a task on the VM
-  could set any fact. A declaration may also name the playbooks and task files whose `add_host` does
-  (`addresses_from`: discovery, for `just login`), and then only the host's `ansible_host`, kept when it parses as
-  an IPv4 address, and `proxmox_vm_id`; or whose `claude_vm_addressed` does (`vm_addresses.yml`, for `just
-  code`), and then only each entry's `name`, `address` and `vmid`, held to the same rules. The ID is a number or nothing, and the address goes through `plain_text`, as everything
-  else a VM said does. The VMs the run was given come from its `vm_name` extra var, each held to a VM name's
-  pattern. Each VM's outcome in a declared step comes from the facts its declaration names (`outcomes`:
-  `claude_code_login_done`, `claude_code_login_skipped`, `claude_vm_claude_login_failure` and the like), of
-  which the engine keeps only whether each holds, never its text; a fact that says a VM failed fails the step of
-  the task that set it, as the failure its rescue took, and a stage may declare them for its steps
-  (destroy's `delete`: `claude_vm_delete_error`, `claude_vm_save_error`, `claude_vm_deleted`). A VM a task could
-  not reach though it ignored that (a sign-in's ping) is marked unreachable, and a failure raised again marks its
-  VM in its cause's step, once however often it is raised.
-- **The screen.** The region (§7.8) draws the frame, which `tui/run.py` folds to the height before the region
-  cuts it, and steps aside for every prompt. The running step's last five tasks show (the declaration's
-  `window`), never the check of an included role's arguments, and a `meta` task, which Ansible starts once for
-  each host, each just before that host's result, once: a host an `end_host` ends sends none, and is `–`, left as
-  it is. A run of two or more VMs says each VM's state on each step's row - `alpha ✓ · beta ⠴` - and the VM on
-  each task line: while a step of a play that is not serial runs, every VM still in the play is at it, and one
-  the play left or failed is so; in a serial play, whose turn it is (`alpha ⠴ (1 of 3)`, counted in the order the
-  play reaches the VMs - the cluster listing's, not the order they were named in), the VMs whose turn has not come
-  `○`. The tab's title says where the run is, and the bell rings once per wait and at the end. A wait is a task
-  tagged `attention_browser` that is not a block's `debug`: from its first retry, or once it has run two seconds
-  (`WAIT_AFTER`) - a wait that never retries, GitHub's device flow, is known by that, and a skipped one is over
-  first. Its time is counted as yours, and so is a prompt's: the region tells the engine when a prompt takes the
-  screen and when it is answered (`on_prompt`), the title says `waiting for you`, and the bell rings for a
-  prompt only when nothing has asked for the person for ten seconds. A retried task that waits for a machine -
-  the guest agent's address - says its try and its limit on its line (`try 3 of 37 · up to 2:55`).
-- **The end.** At the stats event the region is erased for good, PLAY RECAP goes to the log, and the summary
-  (`Run.summary`) and NEXT STEPS print, the title `done`, or `failed` when a VM failed. The summary's head is,
-  but for an answer that declined the run, one of three: `done in 6 min 12 s`; `done in 6 min 12 s · 1 VM failed: beta`, when the run started its last
-  play and only some of its two or more VMs failed; or `failed after 2 min 4 s at common`, naming where the first
-  failure was drawn. The summary gives each VM a line per report, cut to the width, the report being whole above:
-  one of several lines, or longer than a line, by its first sentence; a report run again in a later play - the
-  repositories, configure's and then the sign-in's - by its last run; none on a matter a later report recorded
-  again (each report's NEXT STEPS record, the `set_stats` task straight after it, names its matters:
-  configure's "not signed in", which records nothing left under `just deploy` since the sign-in follows, goes
-  once the sign-in's report on that matter comes), nor one whose line a later record replaced, nor one NEXT
-  STEPS says whole; and a play on this machine's under the one VM it names. A run of one stage, whose table is
-  its steps, names each whole up to 18 characters, says its VM at the header's right when its stage says the VM
-  (`info="vm"`, `just code`'s), and has a row for its stage's own tasks only when they did more than skip.
-  SLOWEST lists only tasks of a second or more, never a person's time. NEXT STEPS prints each line whole, as the
-  stream does: a command or a URL is copied from one line, and the terminal wraps it, never the run. Ctrl-C has
-  no stats event: the region's `atexit` erases it and the title says `stopped`. Without a terminal there is no
-  region: a line as each step ends (`Run.ended_lines`), the reports, and the summary.
-
-No test or scenario sets the variable - the harness passes on only `PASSED_ON`, and `test_deploy_live.py`
-fails if a tracked file other than the callback, the engines (a playbook's, a command's, and `tools/live`), the
-declarations, the justfile's recipes drawn live, the live tests' kit, the live tests that draw a playbook through
-the engine or a command through `tools/live` - each by name - and `test_justfile.py`, whose `ansible-playbook`
-only records, names it - so nothing a test pins is drawn.
-
-**Loading.** A filter plugin is no module another can import, and a callback cannot ask for one by name, so
-what the callbacks, the engines, `tools/` and the filters share is `lib/claude_vm/` (§7.10): each imports it with
-its checkout's `lib/` first on `sys.path`, one module object however it is reached.
-
-**Another recipe, drawn live.** A recipe whose playbook is a run joins `just deploy` without code of its own, as
-`just login`, `just destroy` and `just code` have: its recipe exports `AGENT_WAREHOUSE_LIVE` with its title, as `deploy`'s
-does, and its declaration in `lib/claude_vm/run/recipes.py`, named by the title's first word, says what its run is
-made of - its stages, by playbook or by play, a quiet one counted but never drawn (discovery, a last play that only
-raises), one whose hosts are not VMs (`vms=False`: the template's, on the Proxmox host), and the VMs a fact names on a
-stage's row (`info`); each stage's steps, by playbook, by the blocks around
-their tasks, by task file (`files`) or by the task each begins at (`starts`); each step's `outcomes`, or its stage's, the facts that mark each VM; the tasks that raise again what
-rescues took (`raises`, with their causes' blocks, their hosts, and the unreachable VMs a ping ignored); the tasks
-whose failure is a person's answer (`declines`, with the line said instead); how many tasks a window shows; the word for a step of a run of one stage (`noun`: `sign-in 2 of 3`) and the summary's columns;
-the playbooks whose `add_host` gives a VM's address and ID; and the playbook whose first play reports what the run
-will do. Its reports, waits and NEXT STEPS records follow §7.5's conventions, which the engine already reads.
-Anything a declaration cannot say becomes a new field and new code in the engine, never code of one command's
-own. A command that is a report rather than a run, as `just status` is, keeps a model and a frame function of
-its own and hands the frame to an `Output`, drawing its lines with `screen.py`. Either way its test runs it through
-`tests/unit/live_kit.py`: at a pseudo-terminal of its own (`harness._at_a_pseudo_terminal`) with a `HOME` of its
-own, read back through `vt.py`, or piped, with the checks every drawn run must pass (`Ran`); and
-`test_deploy_live.py`'s guard names each tracked file that may name the variable.
-
-**`just init`** is two playbooks in turn, after `just install`, which is never drawn - it would install the
-engine's own packages from under it - and only with a state to carry the run between them: under `LIVE_DIR=` each
-prints as it did. The settings stage's steps are its questions, each `starts` at the include that asks it; the
-checks stage has a `checklist`, `init_results`, which the engine takes in each time
-its checks play records a check - whether it passed, and its text as plain text - and draws under the running
-stage, a `✗` for each problem, and says whole in the summary. The last task, "Fail when a check found a
-problem", is a raise whose causes are the checklist's failed checks (`Causes(checklist=True)`); a report line
-that starts with one of the declaration's `marks` (`ok`, `!!`, `--`, `NOTICE`) takes its style, and the checks'
-report leaves no line in the summary, whose checklist says it. A part of a run in parts whose declaration has
-several stages is never drawn as one stage's steps: the next part would draw them otherwise.
-
-### 7.9 `tools/settings` — just settings
-
-`just settings` says what each setting is and where it was set, for one role (`just settings tailscale`), one
-variable or setting (`just settings tailscale_ssh`), or all of them (`--all`), and changes nothing but the one
-setting `--value` writes into `local.yml` and `--reset` takes out (below). Without a word
-it shows how to use it: the roles, read from their `argument_specs`, and the options; that needs no vault, so the
-recipe runs it before the vault's check.
-
-**The values are Ansible's.** Nothing of Ansible's precedence is written again: the tool loads the inventory, adds a
-host to the group the role's playbook runs it on - read from the playbooks, the play that runs the role's `main` and
-passes it nothing: `claude_vms` for the roles `configure.yml` runs, `claude_vm_pending` for `proxmox_vm` (from
-`provision.yml`, not `destroy.yml`, which passes `proxmox_vm_state`), the first `proxmox` host for
-`proxmox_template` - and asks `VariableManager` for a play naming the role, so its defaults sit at the bottom, then
-the templar for each value. `--all` adds a default that lives only in a role's `default()` (`vm_cores`), marked
-trusted as a template. What a setting is - each role's `argument_specs`, main's first, the wiring, the sections of
-`local.yml.example` - comes from `lib/claude_vm/wiring.py`, the reference pages' own model.
-
-**Where a value was set** is the highest layer that holds the name - `hosts.yml`, `vault.yml`, `local.yml`, or a
-default; for a host in `hosts/` (`--host-folder`, from the recipe's resolver), its own `vault.yml` and `local.yml`
-above the shared ones, the inventory its sources over the shared `controller.yml` as a run against it reads them, and
-`--value` and `--reset` writing its `local.yml` only with `--write-host`, when `--host` named it - and, for a default that is an expression, the names it reads, followed through the wiring (Jinja's own
-parse) to the file a person edits: `claude_code_login_desktop` is false because of `login_desktop` in
-`local.yml`. What a run sets above the inventory is read from the playbooks: a playbook no other imports is the run
-of the recipe of the same name, and the `vars:` it passes - on an import, a play, a role, an `add_host` - through
-every import; the justfile's `-e` objects too. The row keeps the value a run that sets nothing uses (`just deploy
---only configure` runs `configure.yml` without the deploy playbook's vars, until K25 deleted it) and adds "just deploy sets it from
-deploy_sign_in". A value made from the VM's name says so; one made from its facts is "worked out on the VM".
-
-**Reading changes nothing.** Every lookup goes through `lookup_loader.get`, which the tool wraps to load only `env`,
-`file`, `config`, `vars`, `first_found` and `fileglob`: `pipe` runs a command and `password` writes a file, and a
-scan of expressions misses one reached through a variable it does not read (a `hosts.yml` group var). The
-inventory is read by the `yaml` plugin alone (`ANSIBLE_INVENTORY_ENABLED`, set before Ansible reads its config):
-the default list has `script`, which runs an executable it finds. The tool's own reads of the files, to say which
-set what, use `cache="none"`: the loader caches a file without its trust as a template, and the inventory, reading
-the same file after, would template none of its values.
-
-**No secret is printed.** A value is masked when `vault.yml` holds it; when Ansible marks it as decrypted from a
-vault (`VaultHelper.get_ciphertext`), an inline `!vault` anywhere included - values of the whole-file vault carry no
-mark, hence the first rule; when its role marks the variable `no_log`; or when its expression reads a name the
-vault holds, whatever its name, or a `no_log` variable. A masked row says set, not set, or the
-example's placeholder - compared with `vault.yml.example`, as `just init` decides it - and that it changes with
-`just vault`. Last, every value about to be printed, in the text or the JSON, is checked against every secret
-Ansible decrypted; a match prints nothing and exits 1. The GitHub username and an OAuth client's ID are masked in
-their own rows but not looked for elsewhere, so a username that is a common word never refuses a report. The
-vault's password file is the one the recipe passes (`.vault_pass`, where there is one), else what
-`ansible-playbook` would take; the tool never looks for one, and a vault it cannot open is refused before anything
-is printed.
-
-**`--value` writes one setting into `local.yml`, and nothing else.** One function, `settable`, decides what a name
-can be set as, or why not, and the read view's `change` comes from it, so the report never names a command the
-writer refuses. A role variable a setting of the examples feeds is written as that setting
-(`claude_code_login_desktop` as `login_desktop`). Refused, with nothing written: anything `vault.yml`
-holds, feeds or a role marks `no_log` - for `just vault`, the value given never said back, though the shell's
-history keeps it - a value vaulted inline in `local.yml`, a name made from each VM's own (one setting would give
-every VM the same), what a run sets for itself and no example names, the Proxmox host's address (`hosts.yml`),
-anything internal to the project, and a value equal to a secret the vault holds. The value is free text on the
-`just` line but for a control character, so just never says it back; the tool refuses an expression (`{{ }}`,
-`{% %}`, `{# #}`, which Ansible would template and a lookup run) - in the text given, and in the value it parses
-to, since YAML decodes escapes and `["\x7b{ ... }}"]` is a list holding `{{ ... }}`; a vault secret is looked for
-in both the same way - and holds the rest to the type the role's
-`argument_specs` give, through Ansible's own `ArgumentSpecValidator`, as the role checks its arguments - a list as
-`a,b` or YAML, a path kept as typed, `~` and all. It is written as `just init` writes: JSON on one line, in place of
-the line that set it (with its value's further lines), else of its example's commented line, else at the end. The
-result is read back with every tag kept as text before it replaces the file - every other key as it was, an inline
-`!vault` included, or nothing is written (an alias whose anchor the edit removes, two lines of one name) - and it
-replaces it atomically, with its mode (`lib/claude_vm/store.py`): the read and the replace hold one lock, on the
-file's folder rather than a lock file beside it, so of two writes at once neither is lost. Then the files are
-read again: what outranks `local.yml` (a `hosts.yml`
-variable, a run) is said, with what applies the change - `just deploy --only configure --tags <role>`, or a VM's
-creation for `proxmox_vm`.
-
-**`--reset` takes one setting out of `local.yml`.** Its line goes, with its value's further lines - a role
-variable's own too, where one is set by hand beside the setting that feeds it - and the example's commented line
-comes back in its place, as `just init` found it, unless the file still has one: a value set and then reset
-leaves a `local.yml` that has its example's line, as `just init` makes it, byte for byte as it was. Taking a line out can make no value wrong, so `settable` refuses it
-only what is secret (for `just vault`, or an inline `!vault`) and the host's address; a name made from each VM's
-own, set by hand, may go; a role variable still set by hand beside the setting is said to outrank it. A
-role variable set by hand is what `--value` writes too, in place of its line, since the setting would change
-nothing under it, and a key not on a line of its own (a quoted key) is refused rather than set twice. An empty
-`--value` is no value: just cannot tell it from none given, so `--reset` is the way back to a default. The
-same read back holds it, and the same second look says the value the setting has
-now and what applies it.
-
-**The report** is a line per variable under its role or section, every line within 100 columns, a value cut with
-"…" in the table and shown whole in the one-variable view, colour only at a terminal (`screen.py`'s palette and
-cut, §7.8), and each value one line of plain text (`one_line`, §7.4). `--json` gives the same rows, with `kind`
-(`value`, `secret`, `per_vm`, `on_the_vm`, `at_run_start`, `placeholder`), `set_in`, `via`, `set_by_run`,
-`evaluated_as` and `change`. A file in `inventory/host_vars/` is noted, since Ansible applies it to the VM of its
-name although no setting is per VM.
-
-Covered by `tests/unit/test_settings.py`, against inventories made from the example files with fake values, and the
-recipe by `tests/unit/test_justfile.py` against a stand-in `python`.
-
-### The 2.x side of §7.11: the choices in the inventory
-
-A checkout makes a few choices once, each a setting naming one row of a list in the inventory defaults: `editor`
-(`claude_editors`), `vpn` (`claude_vpns`), and, with Unraid, the host's OS. Each is read by every playbook through
-one internal key (`claude_editor_key`, `claude_vpn_key`), never the setting itself, so an empty value is the
-default's. `lib/claude_vm/catalogue.py` holds what they share and nothing more: `CHOICES`, each setting with its list
-and the values it takes that are no row (`vpn: none`); `rows_from`, the one way a list's rows are parsed into their
-records; and `pick`, the one refusal of a value that is none of them, naming them. `tools/settings` (`CHOICES_FROM`,
-`CHOICES_ALSO`) and `tools/check settings` (`CHOICES`), which cannot import the package before a run, say the same,
-and `tests/unit/test_choices.py` holds the three equal.
-
-- **A choice splits in two, each half with its pattern.** What is decided on this machine is data: a family module
-  turns a row and the run's inputs into a plan, a registry holds every plan to the choice's rules, and YAML applies
-  it - the editors' windows ([§7.10](#710-libclaude_vm--the-package-its-rules-and-the-modules-at-its-top)). What converges on a
-  host stays a role with named entry points, imported statically with a literal name and a `when`, so a role's tag
-  reaches every task of it. The editor uses the first half; the VPN uses the second, its role per member, and gains
-  the first as its members' plan.
-- **No choice imports another's code.** What one gives another travels through the playbook as data.
-- **The rows are literal data**, read as they are by `tools/settings` and the tests: a row names its role, its
-  family and whether it has a sign-in, and no behaviour is decided from such a field alone.
-- **The VPN.** `vpn: tailscale | none`. Unset, it follows `tailscale_enabled`, the setting it replaces, still read:
-  `tailscale` while that is true. The Tailscale role reads `tailscale_wanted`, which the inventory sets from the key
-  (`claude_vpn_key == 'tailscale'`): the role cannot be handed `tailscale_enabled` from the key, since the key's
-  default reads it, and alone it follows `tailscale_enabled`, as do the playbooks run without the inventory's
-  defaults. `tailscale_off_setting` names, in its messages, the setting that turned Tailscale off. Each member's role
-  runs where it is chosen, or where its installed marker says it put something there - then only to say it is left
-  as it is, since choosing a VPN never removes one; its release runs at `just destroy` whatever is chosen.
-- **The VPN's members** (`vpn/`). Who is on a VPN's network is a plan, data: the marks to keep on each VM in
-  Proxmox, and what is said. Each VPN family is a module of free functions with one, `plan_members(vpn, inputs)`
-  (`tailscale.py`), the seam a one-member `typing.Protocol` (`family.py`). `model.py` holds the records: a row of
-  `claude_vpns`, each VM a run plans (`Member`: its name and VM ID from Proxmox, its marks, what its roles saw), the
-  inputs (`MemberInputs`, which grow by fields with defaults) and the plan (`MemberPlan`). Every plan passes
-  `registry.py` on every call: a refusal holds nothing else; marks only for the VMs it was given, only of the
-  family's own (`common.marks_of`), never Tailscale's record taken off; NEXT STEPS only under the family's own
-  matters, for the VMs it was given. Tailscale's record plays run in a block whose rescue says a failure and goes on,
-  as `tasks/vm_marks.yml` never failed a run. `tasks/vpn_members.yml` builds the inputs from what Proxmox and the
-  roles left and refuses what the plan refuses; `tasks/vpn_apply.yml` applies it: each VM's marks through
-  `tasks/vm_marks.yml`, what it says, and its NEXT STEPS records (`vpn_next`), a step outside the project said as it
-  is (`NextStep.text`). `tailscale.py` also holds `tailscale_label(name)`, a VM's name made the one DNS label the
-  `tailscale` role asks Tailscale for: the role's `tailscale_hostname` default, `just status`'s engine and destroy's
-  release, which compares a device's name with the fleet's other VMs' (`tailscale_sibling_labels`, each made as
-  this VM's `tailscale_hostname` is made from its name), all call it, so the three cannot drift
-  (`filter_plugins/vpn.py` gives Ansible the filters).
-- **Marks** are what a VM must not be able to change about itself, kept by the host's OS: on Proxmox, a tag beside
-  the ownership tag, `<ownership tag>-<mark>` - `tailscale` once a VM's Tailscale has held a login; any other tag
-  under it, such as the WireGuard address 2.0 kept (`wg-<address>`), is no mark and is read as none. Discovery,
-  provisioning's publish and destroy read them from the listing (`proxmox_marks`) as `claude_vm_marks`, under every
-  owned tag (`claude_vm_tags_owned`: the tag, and its 1.x name while it is the default), and `proxmox_vm` keeps them
-  whenever it replaces a VM's tags (`proxmox_vm_kept_tags`: a repair, `proxmox_vm_force_update`), a 1.x VM's under
-  the new tag (`proxmox_tags_moved`). `tasks/vm_marks.yml` is the one writer of a mark: VM by VM, its tags read and
-  written back as read with the marks added under the tag or taken off under either, only on the VM of that name and
-  VM ID that carries an owned tag, never in check mode, a
-  VM Proxmox could not answer for said and kept for NEXT STEPS under its change's matter (`vpn_next`).
+`tools/live` draws the repository's own `just lint` and `just test` (§7.8, Open point 10), and reads a run as 2.x's
+live engine did: `run/model.py` a run as stages, steps and tasks, its facts and its summary; `run/recipes.py` the two
+tasks' declarations (`Recipe`, `Stage`, `Step`, `Outcome`, `Causes`, `Info`), which say what a run is made of, never
+how it is drawn; `tui/run.py` its frame, a line per step, the summary. The stdout callback, the Ansible live engine
+that drew a playbook run, and the declarations of 2.x's deploy, login, destroy, code and init went with K27 (the
+labels of 2.x's deploy are kept as data where the engine's stage table is held to them,
+`tests/unit/test_run_view.py`'s `TODAYS`).
 
 ### The 2.x side of §7.12: the server over the recipes
 
@@ -1997,7 +1601,7 @@ of its own its modules name. Why: [§15.6](decisions.md#156-agents-run-the-recip
   downloads Claude Code from. Where a setting's type lets more through, `VALUES`
   holds its value: `claude_code_version` is `stable`, `latest` or a version, since with npm as the install method it
   is the version npm installs, and npm takes any spec there - another package, a repository - as root on every VM.
-  What `tools/settings` refuses still applies under it. `init` takes no `--token-secret-file`: the file's contents would go into the vault and to the Proxmox host as
+  What 2.x's settings tool refused still applies under it. `init` takes no `--token-secret-file`: the file's contents would go into the vault and to the Proxmox host as
   the token, any file this user can read among them.
 - **`server.py`: it always starts.** Claude Code pins a stdio server that dies within 3 s of its start to the older
   protocol revision for 7 days (2.1.318's changelog), which would outlast the fix, so a bad command line, a checkout
@@ -2016,112 +1620,3 @@ argv and `ATTENDED`, the early return and `job`, a job outliving its server, `ca
 every gated tool, the dialog's lines, `destroy --confirm` only for the code and the names, nothing for a decline, a
 cancel, a generic hook's answer or another client, the allow list; `test_mcp_register.py` runs `just mcp` with a
 stand-in `claude`.
-
-### The 2.x side of §7.14: `tools/host` and the inventory's hosts
-
-A checkout can drive more than one Proxmox host. A host is an inventory source laid over the shared one, never a
-variable: the first host stays in `inventory/` (`inventory/hosts.yml` and the shared `group_vars/all/`), and each
-other is a folder of its own, `hosts/<name>/` - its `hosts.yml`, the one host of the `proxmox` group named as the
-folder, and its `group_vars/all/local.yml` and `vault.yml`. A run against it is given
-`-i inventory/controller.yml -i hosts/<name>`: `inventory/controller.yml` as a file source loads the shared
-`group_vars/all/` beside it but not `inventory/hosts.yml`, so `groups['proxmox']` holds that host alone, and the
-host's `group_vars/all/` come second, so they outrank the shared ones. Every playbook and role then works as written:
-`proxmox_api_host`, `hosts: proxmox`, the template's build, init's checks and the name refusals all read the run's one
-host. `hosts/current` names the current host; `hosts/` is git-ignored and refused by `tests/check_no_local_files.sh`.
-
-- **One core, one adapter.** The rules are a core in `lib/claude_vm/hosts/` that reads and decides and never
-  writes: `layout.py` reads the files into `Host` records; `choose.py` answers which host a run is against, over any
-  layout that has what its `Layout` protocol names, reading no vault, no environment and no password script, and lists
-  the hosts as `just host` shows them; `resolve.py` runs every check a run's host must pass, in their order, the vault
-  check among them (`vault_check`, a decision and the key a check that passed is kept under), and `every`, each
-  host as `just status` reads it; `setup.py` plans `just init --host`, the switch and the removal; `model.py` holds the
-  records, frozen and checked (§7.10). `tools/host` is its one adapter: it reads the arguments into a `Request`,
-  prints what the core decided - shell for a recipe to
-  `eval`, JSON, a table - and performs every write, `hosts/current` and `hosts/.checked.json` through `store.py` and
-  a host's files `O_EXCL`. It says each note on standard error at one of three moments: a `--host` beside another
-  host's VM as soon as the host is chosen, a vault nothing here opens when the check runs, the routing note last, once
-  every check passed; a refusal carries the notes said before it. `Host` and `Choice` stay the core's, since a
-  `Host` holds a whole `local.yml`: `just host --json` is `HostList`, through `wire.to_wire`, and `every`'s JSON a
-  private pipe to `just status`'s parent, bare. No front end imports the core: the MCP server asks
-  `just host --json` (§7.12), as a UI would.
-- **One resolver** (`tools/check host`, which runs `tools/host`) is the one place that
-  knows a path. Each VM recipe asks it, in the line `{{ host_env }}`, after its own rules and before its lock: the
-  host of the run - `--host`, else a nested recipe's `nested_host=`, else the host the VMs named are on, as their
-  aliases record (`# origin`; names on two hosts are refused, one host per run, and beside `--host` a name another
-  host's alias records is warned of and reached on the host given), else `hosts/current`'s, else the first - and, for the
-  lines after it, `$settings_files` and `$vault_files` (the shared ones first) for the checks, `$host_sources`, each a
-  `-i` of the run's (`vm_args`, `tools/status`), `$host_extra`, the other hosts' names and addresses, which `vm_args`
-  passes as `claude_hosts_other`, and `$host_unplaced`, the names no alias places on a host, which a deploy that may
-  create them asks the other hosts about. A host's sources are never exported as `ANSIBLE_INVENTORY`: the editor and
-  every other program a run starts would inherit them, and carry them into a later run, titled for another host. A
-  run the aliases send to another host than the current one says so. With one host, and none asked for, it reads
-  nothing and a run is as it always was. `VAULT_FILE`, `SETTINGS_FILES` and `INIT_FILES` stay the first host's, and
-  given beside another host are refused; an `ANSIBLE_INVENTORY` you exported is left alone with one host, and
-  beside more refused for every run, the first host's - given no `-i`, which would read it - among them.
-- **What the files say is never a traceback.** A file that is not YAML, a stray inventory file in a host's folder -
-  any `.yml`, `.yaml` or `.json` beside its `hosts.yml`, or a folder but `group_vars` and `host_vars`, all of which
-  Ansible reads, so a Proxmox host there would be sent this host's secret - is that host's problem, said where the
-  host is: a run against another goes on, and `just status` shows it in the host's block. A host's name is held to
-  the rule wherever it comes from: the first host's, from `inventory/hosts.yml`, once there is another, since every
-  line of theirs says it as `--host <name>`.
-- **The kinds table** (`kinds.py`): for each kind of host, as literal data, its inventory group, the settings each
-  host of that kind always sets for itself, those of one network that are never inherited, its secret's two vault
-  names and what `just host` shows. The resolver, `just host` and `just status` read it and name no Proxmox setting.
-  Beside it, `FLEET_KINDS` is the same kinds for the engine's fleet of host folders
-  ([§16.9](engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)), which today's product
-  never reads: each host still sets its node, storage and bridge for itself, and may set its template's ID, which has
-  the table's default; the API's user, token ID, port and certificate checking are no settings there.
-- **What never falls through.** The first host's own settings live in the shared files, so a host in `hosts/` would
-  inherit whatever it leaves unset. Its token's secret: `proxmox_api_token_secret` in the inventory defaults reads the
-  shared `vault_proxmox_api_token_secret` only while the run's Proxmox host was defined in the shared inventory's own
-  folder (its `inventory_dir` is localhost's), and `vault_host_proxmox_api_token_secret` otherwise - one expression,
-  keyed on where Ansible recorded the host, with no variable a git-ignored file could set to switch it off. A host
-  whose vault lacks it is an undefined variable before any request. The resolver refuses either name in the other's
-  vault, reading the vaults' names in memory with the recipe's password file (`vault.py`, §7.10) - a password script
-  run as Ansible runs it; a vault no password here opens, a vault ID's or a client script's, is said and left to
-  Ansible - and keeping a check that passed in `hosts/.checked.json`, by the files' sizes and times, but for `just
-  status`'s (`--read-only`),
-  which writes only into `.cache/status/`. Nor may a settings file or a vault set what the inventory defaults make
-  from the run's host (the kind's `from_host`: `proxmox_api_host`, `proxmox_api_token_secret`, `proxmox_api_url`,
-  `proxmox_api_headers`, `proxmox_api_module_defaults`, and the certificate's `proxmox_trust_file`,
-  `proxmox_trust_kept`, `proxmox_api_validate` and `proxmox_api_ca_path`), which would outrank the rule for every host: beside another
-  host, each is refused in every file a run reads. The kind's always-written settings (for Proxmox, the node,
-  storage, bridge, API user, token ID, port, certificate checking and template VMID) are refused missing from the
-  host's `local.yml`, naming `just init --host`; and a setting of one network (`vm_ipconfig`, `vm_nameservers`,
-  `proxmox_template_custom`, `claude_ssh_host_domain`, `vm_ssh_route`) the shared `local.yml` sets and the host's
-  does not is refused, naming the line to add.
-- **The other hosts stay protected.** With one host in each run's inventory, two guards would lose sight of the
-  others: `claude_vm_inventory_hosts` and `claude_vm_inventory_addresses` add `claude_hosts_other`, so no VM is named
-  after another host and no alias takes its address. Destroy forgets no VM's key, and never one by an address.
-- **`just host`** lists the hosts from their files alone, replaces `hosts/current` whole (`store.replace`) under the
-  run lock, so a run under way ends on the host it started on. With `--json`, `--for` and `--host` ask which host a
-  run given those names and that `--host` would reach (`where`, `choose.where`): `choose` made public, no vault opened,
-  a refusal said as data. It is a preview, not a reservation: a front end that shows a host for a person to confirm
-  passes it to the run as `--host`. `--remove` deletes a host's folder after
-  its name is typed at a terminal - never the current host's or the first's, and never its VMs.
-- **`just init --host <name>`** sets one up (`tools/check host init`, [§4.12](lifecycle.md#412-aw-init-the-fleet-and-what-it-makes-on-the-host)),
-  and `just init` alone works on the current host, as every command does. For a host in `hosts/`, a value for the
-  shared files (`--github-user`, `--tailscale`) is refused, and so is an exported token secret, which the first
-  deploy's guide exports for the first host: `--token-secret-file` gives a host's own. Nor is one set up while the
-  shared vault is encrypted and no password file opens it, since init would make `.vault_pass` anew. **`just vault
-  --host`** and **`just settings`** reach a host leniently (`--lenient`): one that lacks a setting it sets for itself,
-  since they are how that is put right.
-- **`just status`** reads every host at once, a child process each, drawn as one report
-  ([§4.6](lifecycle.md#46-aw-status-read-only-drawn-live)); with `--host`, one host. It reads a host in `hosts/`
-  through its sources as `-i`, so that its files key the settings kept, every vault loaded (`--vault-file` each), and
-  the other hosts handed to it as to every run (`--host-extra`, kept with the settings, unlike `-e`), and keeps each
-  host's settings in a folder of its own, `.cache/status/<host>/`; the token's vault name is kept with the snapshot.
-  An alias from before 2.5, which records no host, whose VM no host lists is said on the current host's report: no
-  prune removes it.
-- **A line that says what to run names the host.** With more than one host, `claude_host_flag` (`" --host <name>"`,
-  empty with one) ends every `just ... <vm>` line a run prints or writes onto a VM: the retries (`retry_line`,
-  and the sign-in plays' failure record, until K24); the roles' commands, which NEXT STEPS and their messages say, through `claude_code_host_flag`,
-  `github_projects_host_flag` and `tailscale_host_flag`, wired from it; 2.x's code play's `code_editor_flag` (gone with K24), after any
-  `--editor`, and the editor's plan, which takes the two apart (`editor_flag`, `host_flag`, each held to its form) for
-  its report and the Claude terminal's lines; and the session notes, whose header names the host and which carry it
-  in a marker (`<!-- agent-warehouse:on --host <name> -->`) that `session_notes.py`, the window's notes task, reads
-  for the rows it writes - a host's name only, so no helper's arguments changed. A VM named is found by its alias
-  anyway; the flag reaches it where no alias records it. `just status`'s lines take it from its settings
-  (`host_flag`), where each command ends and before what it then says, and destroy's question and `sessions.json`
-  name the host. `tests/unit/test_hosts.py` reads every playbook, role and template for a `just` line naming a VM, or a
-  host's fleet or template, without it.

@@ -523,29 +523,14 @@ DELETED_K25 = (
     *(f"tests/molecule/{name}.yml" for name in ("prepare_pve", "pve_vm")),
     *(f"tests/unit/test_{name}.py" for name in _TESTS_K25),
 )
-# The files that still name one, each deleted by the card that lands with K25 (build apart, land together): the card
-# takes its file out of this table as it deletes it.
-LEFT_FOR = {
-    "inventory/group_vars/all/defaults.yml": "K27",
-    "inventory/hosts.yml.example": "K27",
-    "lib/claude_vm/run/model.py": "K27",
-    "lib/claude_vm/run/recipes.py": "K27",
-    "tools/settings": "K27",
-    "tests/unit/test_attention_callback.py": "K27",
-    "tests/unit/test_hosts.py": "K27",
-    "tests/unit/test_run_view.py": "K27",
-    "tests/unit/test_settings.py": "K27",
-}
 
 
 def test_no_tracked_file_names_a_path_k25_deleted():
-    """Card K25: a file left naming a deleted play, task file, role, plugin or test points at nothing, but one the
-    cards landing with it delete."""
+    """Card K25: a file left naming a deleted play, task file, role, plugin or test points at nothing. The files K26
+    and K27 deleted, which landed with it, were the last to name one."""
     texts = _tracked_texts()
     assert not set(texts) & {path for path in texts if path.startswith(DELETED_K25)}, "a deleted path is tracked again"
-    named = _names_a_deleted_path(texts, DELETED_K25)
-    assert {path: found for path, found in named.items() if path not in LEFT_FOR} == {}
-    assert sorted(set(LEFT_FOR) - set(texts)) == [], "a file the next card deleted is still left for it"
+    assert _names_a_deleted_path(texts, DELETED_K25) == {}
 
 
 @pytest.mark.parametrize(
@@ -589,23 +574,14 @@ DELETED_K26 = (
     "tools/proxmox-access.sh",
     *(f"tests/unit/test_{name}.py" for name in _TESTS_K26),
 )
-# The files that still name one, each deleted by the card that lands with K26 (build apart, land together): the card
-# takes its file out of this table as it deletes it.
-LEFT_FOR_K26 = {
-    "inventory/group_vars/all/local.yml.example": "K27",
-    "inventory/group_vars/all/vault.yml.example": "K27",
-    "tests/unit/test_attention_callback.py": "K27",
-}
 
 
 def test_no_tracked_file_names_a_path_k26_deleted():
-    """Card K26: a file left naming a deleted play, task file, plugin, script or test points at nothing, but one the
-    cards landing with it delete."""
+    """Card K26: a file left naming a deleted play, task file, plugin, script or test points at nothing. The files K27
+    deleted, which landed with it, were the last to name one."""
     texts = _tracked_texts()
     assert not set(texts) & set(DELETED_K26), "a deleted path is tracked again"
-    named = _names_a_deleted_path(texts, DELETED_K26)
-    assert {path: found for path, found in named.items() if path not in LEFT_FOR_K26} == {}
-    assert sorted(set(LEFT_FOR_K26) - set(texts)) == [], "a file the next card deleted is still left for it"
+    assert _names_a_deleted_path(texts, DELETED_K26) == {}
 
 
 @pytest.mark.parametrize(
@@ -623,6 +599,55 @@ def test_no_tracked_file_names_a_path_k26_deleted():
 )
 def test_the_k26_scan_finds_a_deleted_path_only_where_it_is_named(text, named):
     assert _names_a_deleted_path({"f": text}, DELETED_K26) == ({"f": named} if named else {})
+
+
+# What K27 deleted, each by its path from the checkout's top: the Ansible live engine and its callback, the settings,
+# hosts and vault adapters over the inventory, the inventory's files, the 2.x tools that read them, and the 2.x tests
+# that held them. The inventory's files each by its own path, so that a test's own tree may still plant an inventory/
+# folder (test_ansible_config.py's); the person's own files there were never tracked.
+_LIB_K27 = ("plugin", "vault", "wiring", "status/settings", "hosts/resolve", "hosts/setup", "hosts/layout")
+_TESTS_K27 = ("vault", "attention_callback", "settings", "aw_fleet_registry_today", "hosts")
+DELETED_K27 = (
+    "callback_plugins/agent_warehouse.py",
+    "inventory/controller.yml",
+    "inventory/hosts.yml.example",
+    *(f"inventory/group_vars/all/{name}" for name in ("defaults.yml", "local.yml.example", "vault.yml.example")),
+    "lib/claude_vm/ansible/",
+    *(f"lib/claude_vm/{name}.py" for name in _LIB_K27),
+    *(f"tools/{name}" for name in ("settings", "host", "status", "aw-mcp")),
+    "tools/templates/host/",
+    *(f"tests/unit/test_{name}.py" for name in _TESTS_K27),
+)
+
+
+def test_no_tracked_file_names_a_path_k27_deleted():
+    """Card K27: a file left naming the live engine, the callback, an adapter, the inventory's files, a 2.x tool or a
+    test deleted points at nothing."""
+    texts = _tracked_texts()
+    assert not set(texts) & {path for path in texts if path.startswith(DELETED_K27)}, "a deleted path is tracked again"
+    assert _names_a_deleted_path(texts, DELETED_K27) == {}
+
+
+@pytest.mark.parametrize(
+    ("text", "named"),
+    [
+        ("`tools/settings --json`", ["tools/settings"]),
+        ("callback_plugins/agent_warehouse.py", ["callback_plugins/agent_warehouse.py"]),
+        ("see lib/claude_vm/status/settings.py.", ["lib/claude_vm/status/settings.py"]),
+        ("inventory/group_vars/all/defaults.yml", ["inventory/group_vars/all/defaults.yml"]),
+        ("lib/claude_vm/ansible/engine.py", ["lib/claude_vm/ansible"]),
+        # The moved run in parts, the guest's own Ansible folder, a test's planted inventory and the tool kept are not.
+        ("lib/claude_vm/run/parts.py", []),
+        ("callback_plugins = the guest's folder", []),
+        ("lib/claude_vm/guest/ansible/callback_plugins/aw_events.py", []),
+        ('tmp_path / "inventory" / "hosts.yml"', []),
+        ("tools/settings_check", []),
+        ("tools/status-line", []),
+        ("lib/claude_vm/status/inputs.py", []),
+    ],
+)
+def test_the_k27_scan_finds_a_deleted_path_only_where_it_is_named(text, named):
+    assert _names_a_deleted_path({"f": text}, DELETED_K27) == ({"f": named} if named else {})
 
 
 # Card K26: what playbooks/ and filter_plugins/ may hold. Layer 1's plays, which the engine runs on a machine, and what
