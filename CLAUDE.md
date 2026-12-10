@@ -74,7 +74,7 @@ just test --role common              # one role scenario (role: every role; mole
 just test molecule --jobs 4          # the scenarios four at a time, the longest first, each in .logs/<stamp>-test-<scenario>.log
 just test system                     # layer 1's system play in a container, through its layer-1 child
 just docs                            # regenerate the wiki's reference pages; serve previews the site, build builds it strictly
-just vagrant                         # configure.yml end to end on a VirtualBox VM (destroy: the VM)
+just vagrant                         # the system play end to end on a VirtualBox VM (destroy: the VM)
 just clean                           # caches, the run logs and the built site, never your Python environment (logs, env: one of them)
 ```
 
@@ -126,7 +126,6 @@ globs that name the files it rests on as well as they can, and its test holds it
 - `.claude/rules/tests.md`: the scenarios and xdist's groups.
 - `.claude/rules/docs.md`: how a page of the wiki is written.
 - `.claude/rules/repository.md`: how every task of the justfile runs, the toolchain's traps.
-- `.claude/rules/until-3.0.0.md`: the 2.x engine's files, until K24 to K29 remove them.
 
 ## Invariants — do not break these
 

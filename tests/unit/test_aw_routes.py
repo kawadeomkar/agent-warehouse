@@ -51,7 +51,7 @@ from aw_machine import LOOPBACK, Machine, hop, hop_modes, machine, ssh_stand_in,
 from fleet_fixture import ROUTE, Template, whole_fleet, with_port
 from harness import REPO, fake_fleet, repo_files
 from pki import proxmox_pki
-from test_aw_layout import NEW_MODULES
+from test_aw_packages import NEW_MODULES
 
 from claude_vm import checks, route
 from claude_vm.engine import fleet, routes

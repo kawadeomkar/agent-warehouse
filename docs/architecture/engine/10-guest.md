@@ -281,10 +281,10 @@ refusal.
 **The system play.** `playbooks/system.yml` is layer 1's system play: one play over the one host of the inventory the
 engine writes, which runs today's three system roles, `common`, `vscode_server` and `dev_tools`, as they stand and under
 today's tags (`lib/claude_vm/guest/system.py`'s `PARTS`: a part asked for is a `--tags`, and Ansible checks every role's
-arguments against its spec under any tag), after the opening tasks of today's guest play in `playbooks/configure.yml` -
-the wait, the base's check by `raw`, the facts, cloud-init's wait and root's temporary directory - copied as they stand.
-The wait runs `wait_for_connection` only where `configure_wait_for_connection` is true, as it is by default for today's
-guest play, which waits so for a VM still booting: `wait_for_connection` begins each try with its connection's reset,
+arguments against its spec under any tag), after its opening tasks - the wait, the base's check by `raw`, the facts,
+cloud-init's wait and root's temporary directory - which 2.x's guest play ran before it was deleted (K29).
+The wait runs `wait_for_connection` only where `configure_wait_for_connection` is true, as it is by default, which
+waits so for a VM still booting: `wait_for_connection` begins each try with its connection's reset,
 `ssh -O stop` on the control path, which would end the machine's master the engine opened and every later login rides,
 so that the next asked the person's agent to sign again. The system play never runs it (its play's
 `configure_wait_for_connection: false`): the engine has waited for the machine before the child starts. Nothing else the

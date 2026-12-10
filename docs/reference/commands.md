@@ -183,7 +183,7 @@ launcher.
 | &emsp;`--lock` | Update uv.lock after editing a pin in pyproject.toml, installing nothing: aw install --lock |
 | `just lint [<part>...]` | Every linter: the lock, YAML, Ansible, Python, types, comments, the justfile, playbook syntax, pre-commit hooks |
 | &emsp;`--all-hooks` | hooks: run every pre-commit hook, the ones lint's other parts cover too |
-| &emsp;`<part>` | lock (uv.lock against pyproject.toml), yaml (yamllint --strict), ansible (ansible-lint, production profile), python (ruff check and format --check), types (pyrefly check: its strict preset over the new engine and the reused modules that pass, but for the files that [tool.pyrefly] in pyproject.toml exempts), comments (tools/comments: each comment of a kind a check reads, the new engine held to tests/unit/comments.json), just (just --fmt --check), syntax (--syntax-check on every playbook), hooks (the pre-commit hooks the others do not cover) |
+| &emsp;`<part>` | lock (uv.lock against pyproject.toml), yaml (yamllint --strict), ansible (ansible-lint, production profile), python (ruff check and format --check), types (pyrefly check: its strict preset over the new engine and the reused modules that pass, but for the files that [tool.pyrefly] in pyproject.toml exempts), comments (tools/comments: each comment of a kind a check reads, the new engine held to tests/unit/comments.json), just (just --fmt --check), syntax (--syntax-check on the plays of layer 1, playbooks/system.yml and playbooks/generalize.yml), hooks (the pre-commit hooks the others do not cover) |
 | `just test [<part>...]` | Lint, then every test: unit and Molecule (the local quality gate) |
 | &emsp;`--role ROLES` | Only these roles' scenarios, comma-separated: on its own it means the role part (just test --role common,tailscale) |
 | &emsp;`--shard SHARD` | Only the I-th of N shards of the unit tests, or of the engine part alone, each group of tests whole, as CI splits them: on its own it means the unit part (just test unit --shard 2/3, just test engine --shard 1/2) |
@@ -192,9 +192,9 @@ launcher.
 | &emsp;`<part>` | unit (pytest over tests/unit/, a worker per CPU, no network), engine (only the new engine's tests, tests/unit/test_aw_*.py, which unit runs too: a quarter of an hour, no Docker), molecule (every Molecule scenario: role, system), role (the roles' own scenarios), system (the new engine's system play, playbooks/system.yml, converged in a Docker container by its layer-1 child) |
 | `just docs [<part>]` | Regenerate the wiki's reference pages from the files they describe |
 | &emsp;`<part>` | serve (the wiki as a site at http://127.0.0.1:8000, rebuilt as you save) or build (the site in site/, failing on a broken link or anchor) |
-| `just vagrant [<part>]` | End-to-end test of configure.yml on a VirtualBox VM |
+| `just vagrant [<part>]` | End-to-end test of the system play (playbooks/system.yml) on a VirtualBox VM |
 | &emsp;`<part>` | destroy: destroy the Vagrant test VM |
-| `just clean [<part>]` | Remove caches, the run logs and the built site (never your Python environment) |
+| `just clean [<part>]` | Remove what can be made again: the fleet's ended jobs and status cache, the run logs, the caches and the built site (never the vault's key, client.yml, the fleet's folder or your Python environment) |
 | &emsp;`<part>` | logs: delete only the run logs in LOG_DIR; env: delete only this checkout's own environment and collections, which just install makes again |
 
 <!-- END_GENERATED: commands -->

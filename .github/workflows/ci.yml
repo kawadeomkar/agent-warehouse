@@ -226,7 +226,10 @@ jobs:
   # (tests/unit/test_aw_guest_helper.py runs that image with no network and
   # never pulls); macOS's runner has no docker, and the test skips there and
   # says so. Its limit is its row's system's, about twice what a half should
-  # take there: 35 minutes on macOS and 25 on Ubuntu.
+  # take there: 35 minutes on macOS and 25 on Ubuntu. On macOS the first half
+  # also runs tests/unit/test_processes.py, which holds proc.py, the end of
+  # every run of aw's, and which no test_aw_* file is: the unit shards run it
+  # on Ubuntu alone.
   engine:
     name: Engine tests (${{ matrix.os }}, Python ${{ matrix.python }}, ${{ matrix.half }}/2)
     if: >-
@@ -255,6 +258,9 @@ jobs:
         run: docker pull python:3.10-slim
       - name: Engine tests
         run: just test engine --shard ${{ matrix.half }}/2
+      - name: The processes' tests on macOS
+        if: runner.os == 'macOS' && matrix.half == 1
+        run: tools/env-run pytest tests/unit/test_processes.py -n auto --dist loadgroup
 
   # Public repository: pull requests can add dependencies. This flags any new
   # one that carries a known advisory before it is merged. It reads the

@@ -39,7 +39,7 @@ import pytest
 import test_aw_trials
 from aw_kit import searched_for
 from harness import REPO, repo_files
-from test_aw_layout import NEW
+from test_aw_packages import NEW
 from test_processes import _by_argv, _until
 
 from claude_vm import checks, route

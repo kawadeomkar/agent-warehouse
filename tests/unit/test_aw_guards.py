@@ -64,7 +64,7 @@ from aw_kit import (
 from harness import PASSED_ON, REPO, repo_files
 from servers import Server, ThreadingServer
 from test_aw_children import _dotted, _names
-from test_aw_layout import NEW
+from test_aw_packages import NEW
 from test_aw_transport import _imports
 
 from claude_vm.cli import dispatch, main
@@ -924,7 +924,7 @@ def test_no_test_runs_tools_aw_but_through_the_kit() -> None:
     # The kit's runs inherit a list of names and find the stand-ins first; a run of the test's own would inherit this
     # process's environment, the developer's ssh agent and keychain among it, and reach their real programs.
     files = [path for path in repo_files("tests", untracked=True) if path.suffix == ".py"]
-    assert UNIT / "test_aw_layout.py" in files and UNIT / "aw_kit.py" in files, len(files)
+    assert UNIT / "test_aw_packages.py" in files and UNIT / "aw_kit.py" in files, len(files)
     found = {
         str(path.relative_to(REPO)): lines
         for path in files

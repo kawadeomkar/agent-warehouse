@@ -89,7 +89,7 @@ macOS, Docker Desktop's VM, which mounts your home folder. Run `just test` in fu
 than on the machine that holds your vault and keys.
 
 Not covered by Molecule: the npm install method for Claude Code, reinstalling on an exact-version bump,
-and `common_user_passwordless_sudo: false`. `just vagrant` exercises `configure.yml` on a real VM
+and `common_user_passwordless_sudo: false`. `just vagrant` exercises the system play, `playbooks/system.yml`, on a real VM
 including the Docker service; qemu-guest-agent stays stopped there, since VirtualBox gives the VM no
 port for it.
 
@@ -125,7 +125,7 @@ they take a few minutes. CI runs them on Ubuntu and on macOS by hand alone, the 
 `.github/workflows/ci.yml` runs lint and the unit tests, every Molecule scenario, a dependency review
 and, weekly, a canary against what the project installs from outside the repository. The engine's
 tests (`just test engine`) run there in two halves on a hosted macOS runner, on Python 3.13 and 3.14, and on
-Ubuntu on 3.13 (on 3.14 the unit tests run them), so a change is tried on macOS on a throwaway machine, never on your own. What each job does is
+Ubuntu on 3.13 (on 3.14 the unit tests run them), with `tests/unit/test_processes.py` beside them on macOS (`proc.py`, which ends every run of `aw`'s), so a change is tried on macOS on a throwaway machine, never on your own. What each job does is
 in [§12](../architecture/ci.md). No job needs a secret, so the full suite runs on pull requests
 from forks; keep it that way.
 

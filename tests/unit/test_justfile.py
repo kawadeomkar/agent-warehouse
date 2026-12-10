@@ -536,10 +536,9 @@ def test_the_checks_hold_with_dependencies_switched_off(tmp_path: Path) -> None:
     assert "just vagrant takes one part, destroy" in _output(result)
 
 
-# Restored from 2.x (review 393, L5): a check of configure.yml that ran no recipe of the product.
-def test_the_tags_are_configure_s_own() -> None:
-    configure = (REPO / "playbooks" / "configure.yml").read_text()
-    used = set(re.findall(r"tags: \[(\w+)\]", configure)) - {"always"}
+def test_the_roles_with_a_scenario_are_the_parts_the_system_play_tags() -> None:
+    play = (REPO / "playbooks" / "system.yml").read_text()
+    used = set(re.findall(r"tags: \[(\w+)\]", play)) - {"always"}
     assert used == set(_evaluate("scenario_roles").split())
 
 
@@ -870,13 +869,179 @@ def test_clean_logs_deletes_only_run_logs(tmp_path: Path) -> None:
 
 
 def test_clean_never_touches_the_python_environment() -> None:
-    # Never one of yours; this checkout's own only as just clean env, the folder tools/env-run names.
+    # Never one of yours; this checkout's own only as just clean env, the folder tools/env-run names. The environment's
+    # Python runs the state folder's part, and nothing removes what it is in.
     body = json.dumps(_json()["recipes"]["clean"]["body"])
-    assert ".venv" not in body and "PYTHON" not in body and "bin" not in body
+    text = (REPO / "justfile").read_text()
+    recipe = text[text.index("\nclean *PART:") : text.index("\n\n", text.index("\nclean *PART:"))]
+    removed = re.findall(r"\brm -[a-z]+ (.+)", recipe)
+    assert removed == [
+        '"$legacy"',
+        '"$data"',
+        '"$@"',
+        ".cache .pytest_cache .ruff_cache .ansible .molecule site",
+        "{} +",
+    ]
+    assert ".venv" not in body and "find . -path ./.aw -prune -o -name __pycache__" in recipe
+    assert '"$bin/python" -I tools/clean_state.py' in recipe
     assert 'rm -rf \\"$data\\"' in body and "tools/env-run --data" in body and "*/agent-warehouse/checkouts/?*" in body
     # And the same folder by its name through 1.x, which a checkout not installed again since may still have.
     assert 'rm -rf \\"$legacy\\"' in body and "tools/env-run --legacy-data" in body
     assert "*/claude-on-proxmox/checkouts/?*" in body
+
+
+# A stand-in run in a process of its own, for a state folder: "fleet" holds the fleet's lock exclusively, as one write
+# of a verb does, and says "held", or "refused" where another holds it; "lives" makes a job whose own lock it holds, as
+# a run that lives does, and "ended" one it lets go at its end, as a run that ended leaves it, each saying its ID. The
+# two that hold wait for their stdin to close.
+HOLDER = """
+import sys
+from pathlib import Path
+from claude_vm.runs import job as jobs, locks
+kind, state = sys.argv[1], Path(sys.argv[2])
+if kind == "fleet":
+    try:
+        with locks.exclusive(state, "aw host other"):
+            print("held", flush=True)
+            sys.stdin.read()
+    except locks.Held:
+        print("refused", flush=True)
+        sys.exit(3)
+else:
+    made = jobs.create(state / "jobs", "deploy", "aw deploy alpha --check", None, [], {"kind": "terminal"}, True)
+    print(made.id, flush=True)
+    if kind == "lives":
+        sys.stdin.read()
+"""
+
+
+def _holder(kind: str, state: Path) -> tuple[subprocess.Popen[str], str]:
+    """HOLDER started for kind over state, and what it said first."""
+    process = subprocess.Popen(
+        [sys.executable, "-c", HOLDER, kind, str(state)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        env=_env({"PYTHONPATH": str(REPO / "lib")}),
+    )
+    assert process.stdout is not None
+    return process, process.stdout.readline().strip()
+
+
+def _let_go(process: subprocess.Popen[str]) -> int:
+    """Its stdin closed, and its exit once it ends."""
+    assert process.stdin is not None and process.stdout is not None
+    process.stdin.close()
+    returncode = process.wait(timeout=30)
+    process.stdout.close()
+    return returncode
+
+
+def _checkout_of_its_own(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    """A checkout the test makes, git's, with the justfile, the tools clean runs and lib/ (a link to this one's), and
+    an environment whose home, configuration, state and data folders are the test's own: the checkout and it."""
+    checkout = tmp_path / "checkout"
+    (checkout / "tools").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(checkout)], check=True, env=_git_env())
+    shutil.copy2(JUSTFILE, checkout / "justfile")
+    for tool in ("check", "env-run", "clean_state.py"):
+        shutil.copy2(REPO / "tools" / tool, checkout / "tools" / tool)
+    (checkout / "lib").symlink_to(REPO / "lib")
+    folders = {"HOME": "home", "XDG_CONFIG_HOME": "config", "XDG_STATE_HOME": "state", "XDG_DATA_HOME": "data"}
+    for folder in folders.values():
+        (tmp_path / folder).mkdir()
+    return checkout, {name: str(tmp_path / folder) for name, folder in folders.items()}
+
+
+def _written(path: Path, text: str = "x") -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+def test_clean_removes_what_can_be_made_again_and_never_the_key_files_client_yml_or_the_fleet(tmp_path: Path) -> None:
+    """The ruling V2-2: the key file is neither published nor disposable, and no cleanup removes it, nor client.yml or
+    the fleet's folder, which cannot be made again. Under the fleet's lock, so a run that holds it refuses the whole of
+    clean; and the lock files kept as they are, the same files, since a lock file unlinked under its holder lets a
+    second run take its lock beside the first (§16.8)."""
+    checkout, env = _checkout_of_its_own(tmp_path)
+    aw, data = checkout / ".aw", tmp_path / "data" / "agent-warehouse"
+    state = aw / "state"
+    _written(aw / "fleet" / "settings.yml", "vm_cores: 4\n")
+    _written(aw / "fleet" / "hosts" / "pve" / "host.yml", "address: pve.example\n")
+    # In the fleet's folder, where a pattern for the caches would reach it.
+    _written(aw / "fleet" / "__pycache__" / "kept.pyc")
+    keys = [
+        _written(aw / "client.yml", "current_host: pve\n"),
+        _written(aw / "vault-key", "AGE-SECRET-KEY-1CHECKOUT\n"),
+        _written(data / "vault-key", "AGE-SECRET-KEY-1INSTALLED\n"),
+    ]
+
+    def kept() -> dict[str, bytes]:
+        files = [path for path in sorted((aw / "fleet").rglob("*")) if path.is_file()]
+        return {str(path): path.read_bytes() for path in [*files, *keys]}
+
+    before = kept()
+    found = subprocess.run(
+        [checkout / "tools" / "env-run", "--data"], cwd=checkout, env=_env(env), capture_output=True, text=True
+    )
+    own = _written(Path(found.stdout.strip()) / "venv" / "bin" / "python").parents[2]
+    status = _written(state / "status" / "pve")
+    caches = [_written(checkout / name / "x") for name in (".cache", ".pytest_cache", "site")]
+    caches.append(_written(checkout / "lib-like" / "__pycache__" / "x.pyc"))
+    settings = [f"BIN={Path(sys.executable).parent}", f"LOG_DIR={tmp_path / 'logs'}"]
+
+    fleet, said = _holder("fleet", state)
+    try:
+        assert said == "held"
+        refused = _just("clean", settings=settings, env=env, cwd=checkout)
+    finally:
+        assert _let_go(fleet) == 0
+    assert refused.returncode == 1, _output(refused)
+    assert "error: the fleet's state folder is left as it is:" in refused.stderr
+    assert status.exists() and all(cache.exists() for cache in caches)
+
+    ended, ended_id = _holder("ended", state)
+    assert _let_go(ended) == 0
+    lives, lives_id = _holder("lives", state)
+    try:
+        locks = {path.name: path.stat().st_ino for path in (state / "locks").iterdir()}
+        assert "fleet" in locks
+        cleaned = _just("clean", settings=settings, env=env, cwd=checkout)
+        assert cleaned.returncode == 0, _output(cleaned)
+        assert sorted(path.name for path in (state / "jobs").iterdir()) == [lives_id] != [ended_id]
+        assert not status.parent.exists() and not any(cache.exists() for cache in caches)
+        assert {path.name: path.stat().st_ino for path in (state / "locks").iterdir()} == locks
+        assert kept() == before
+        for part in ("logs", "env"):
+            again = _just("clean", part, settings=settings, env=env, cwd=checkout)
+            assert again.returncode == 0, _output(again)
+            assert kept() == before, part
+        assert not own.exists() and (state / "jobs" / lives_id).is_dir()
+    finally:
+        assert _let_go(lives) == 0
+
+
+def test_a_run_started_while_clean_removes_the_jobs_is_refused(tmp_path: Path, monkeypatch) -> None:
+    from claude_vm.runs import prune
+
+    checkout, env = _checkout_of_its_own(tmp_path)
+    state = checkout / ".aw" / "state"
+    _written(state / "status" / "pve")
+    tried = []
+    removing = prune._jobs
+
+    def during(*args) -> None:
+        tried.append(_holder("fleet", state))
+        removing(*args)
+
+    monkeypatch.setattr(prune, "_jobs", during)
+    cleaned = prune.clean(checkout, "just clean", environ=env)
+    ((refused, said),) = tried
+    assert (said, _let_go(refused)) == ("refused", 3)
+    assert cleaned.directories == [state / "status"] and not (state / "status").exists()
+    after, said = _holder("fleet", state)
+    assert (said, _let_go(after)) == ("held", 0)
 
 
 # ---------------------------------------------------------------- install ----
@@ -1355,6 +1520,21 @@ def test_the_vagrantfile_never_falls_back_to_path_s_ansible_playbook() -> None:
     assert 'ENV.fetch("ANSIBLE_PLAYBOOK", "ansible-playbook")' not in text
 
 
+def test_the_vagrantfile_provisions_the_system_play_through_an_inventory_of_the_engine_s_form() -> None:
+    # The system play reads its inventory back as JSON and holds every connection variable in effect to it, so Vagrant's
+    # own INI inventory is replaced by one of the forwarded port it pins and Vagrant's key, and nothing else of the
+    # connection is passed beside it (an extra variable would fail the play's check). The one play it provisions.
+    text = (REPO / "Vagrantfile").read_text()
+    assert re.findall(r'ansible\.playbook = "([^"]+)"', text) == ["playbooks/system.yml"]
+    assert "ansible.inventory_path = INVENTORY" in text and "ansible.groups" not in text
+    forward = r'config\.vm\.network "forwarded_port", id: "ssh", guest: 22, host: SSH_PORT, host_ip: "127\.0\.0\.1"'
+    assert re.search(rf"^\s*{forward}, auto_correct: false$", text, flags=re.M)
+    connection = set(re.findall(r'^\s*"(ansible_\w+)" =>', text, flags=re.M))
+    assert connection == {"ansible_host", "ansible_port", "ansible_user", "ansible_ssh_private_key_file"}, connection
+    extra = text[text.index("ansible.extra_vars = {") :]
+    assert not re.search(r"^\s*ansible_\w+:", extra, flags=re.M)
+
+
 def test_the_vagrant_vm_gets_no_share_of_the_checkout_and_a_pinned_box() -> None:
     text = (REPO / "Vagrantfile").read_text()
     # Vagrant's default share would hand the VM .vault_pass and the vault, read-write.
@@ -1392,7 +1572,7 @@ LINTERS = {
     "python": ("ruff", ["format", "--check", "."]),
     "types": ("pyrefly", ["check"]),
     "comments": ("python", ["-I", "tools/comments"]),
-    "syntax": ("ansible-playbook", ["--syntax-check", "playbooks/configure.yml"]),
+    "syntax": ("ansible-playbook", ["--syntax-check", "playbooks/system.yml"]),
     "hooks": ("pre-commit", ["run", "--all-files"]),
 }
 

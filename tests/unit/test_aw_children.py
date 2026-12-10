@@ -39,8 +39,8 @@ from pathlib import Path
 
 import pytest
 from harness import REPO, _default_signals, repo_files
-from test_aw_layout import NEW_MODULES
 from test_aw_locks import _flocks_and_lock_folders
+from test_aw_packages import NEW_MODULES
 
 from claude_vm import proc, route
 from claude_vm.cli import main

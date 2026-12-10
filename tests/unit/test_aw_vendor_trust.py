@@ -36,7 +36,7 @@ from cryptography.x509.oid import NameOID
 from harness import REPO, repo_files
 from pki import proxmox_pki
 from servers import ThreadingServer
-from test_aw_layout import _exists, _imported, _module_files, _package, _reached, _reused_modules, _within
+from test_aw_packages import _exists, _imported, _imported_by_the_engine, _module_files, _package, _reached, _within
 from test_aw_transport import _imports, _new_engine, _rel
 
 from claude_vm.vendors import trust
@@ -96,9 +96,9 @@ MAKERS = frozenset(
         "set_default_verify_paths",
     }
 )
-# Today's modules of lib/claude_vm/ that the new engine may import (test_aw_layout.py's REUSED) and that make a TLS
-# context, give one roots or set its checks, or import one that does, each with why: a module of the new engine that
-# imports one can have a context made where no name above is written, so it is one CONTEXTS names.
+# The modules of lib/claude_vm/ outside the engine's subpackages that the engine imports, or they in turn, and that make
+# a TLS context, give one roots or set its checks, or import one that does, each with why: a module of the new engine
+# that imports one can have a context made where no name above is written, so it is one CONTEXTS names.
 TODAYS_CONTEXTS = {
     "trust": "the certificate init keeps for the Proxmox API, tried in contexts made as the run's clients make theirs",
     "status": "just status's engine, whose reads of the Proxmox API verify against the certificate kept, or not",
@@ -506,9 +506,9 @@ def test_what_makes_a_tls_context_is_found_by_any_spelling(source, makes) -> Non
 
 
 def _todays_making() -> set[str]:
-    """Each module of today's that the new engine reaches through REUSED and that names a maker or a check, or imports
-    one that does, all the way up."""
-    reached = sorted(_reached(_reused_modules()))
+    """Each module outside the engine's subpackages that the engine reaches, by its own imports and theirs in turn, and
+    that names a maker or a check, or imports one that does, all the way up."""
+    reached = sorted(_reached(_imported_by_the_engine()))
     trees = {
         module: (ast.parse(_module_files(module)[0].read_text()), _package(_module_files(module)[0]))
         for module in reached

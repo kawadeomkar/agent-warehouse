@@ -87,8 +87,8 @@ live := '"$bin/python" ' + quote(justfile_directory() / 'tools/live') + ' --log-
 # Where a run in parts keeps its state, but for the top task's name, its shell's PID - two runs started in one
 # second keep two - and .json: none without LIVE_DIR.
 live_state := if LIVE_DIR == '' { '' } else { absolute_path(LIVE_DIR) / stamp }
-# The roles with a Molecule scenario of their own (test --role): the roles configure.yml tags (test_justfile.py
-# holds them to it).
+# The roles with a Molecule scenario of their own (test --role): the parts the system play, playbooks/system.yml, tags
+# (test_justfile.py holds them to it).
 scenario_roles := 'common vscode_server dev_tools tailscale'
 # Every Molecule scenario, the longest first, as test --jobs starts them, so that the short ones fill in beside it:
 # their order of time on CI's runners (2026-11). test_justfile.py holds it to the scenarios.
@@ -152,7 +152,7 @@ install LOCK='':
 # names. The justfile's own formatting is checked only by the just CI pins,
 # since another version may format it otherwise; lint says so when it skips.
 [arg('ALL_HOOKS', long='all-hooks', value='yes', help="hooks: run every pre-commit hook, the ones lint's other parts cover too")]
-[arg('PARTS', pattern='lock|yaml|ansible|python|types|comments|just|syntax|hooks', help='lock (uv.lock against pyproject.toml), yaml (yamllint --strict), ansible (ansible-lint, production profile), python (ruff check and format --check), types (pyrefly check: its strict preset over the new engine and the reused modules that pass, but for the files that [tool.pyrefly] in pyproject.toml exempts), comments (tools/comments: each comment of a kind a check reads, the new engine held to tests/unit/comments.json), just (just --fmt --check), syntax (--syntax-check on every playbook), hooks (the pre-commit hooks the others do not cover)')]
+[arg('PARTS', pattern='lock|yaml|ansible|python|types|comments|just|syntax|hooks', help='lock (uv.lock against pyproject.toml), yaml (yamllint --strict), ansible (ansible-lint, production profile), python (ruff check and format --check), types (pyrefly check: its strict preset over the new engine and the reused modules that pass, but for the files that [tool.pyrefly] in pyproject.toml exempts), comments (tools/comments: each comment of a kind a check reads, the new engine held to tests/unit/comments.json), just (just --fmt --check), syntax (--syntax-check on the plays of layer 1, playbooks/system.yml and playbooks/generalize.yml), hooks (the pre-commit hooks the others do not cover)')]
 [doc('Every linter: the lock, YAML, Ansible, Python, types, comments, the justfile, playbook syntax, pre-commit hooks')]
 [group('develop')]
 [no-exit-message]
@@ -209,7 +209,8 @@ lint ALL_HOOKS='' *PARTS:
       fi
     fi
     if runs syntax; then
-      # One check over every playbook, each said as it starts: the first that fails ends it.
+      # One check over layer 1's plays, the system play and the generalise play, each said as it starts: the first that
+      # fails ends it.
       check syntax bash -c 'for pb in playbooks/*.yml; do echo "== $pb"; "$1/ansible-playbook" --syntax-check "$pb" || exit; done' syntax "$bin"
     fi
     if runs hooks; then
@@ -391,7 +392,7 @@ docs *PART:
 # The Vagrantfile's Ansible provisioner runs the ansible-playbook it is given
 # here, the environment's, rather than the first one on PATH.
 [arg('PART', pattern='destroy', help='destroy: destroy the Vagrant test VM')]
-[doc('End-to-end test of configure.yml on a VirtualBox VM')]
+[doc('End-to-end test of the system play (playbooks/system.yml) on a VirtualBox VM')]
 [group('develop')]
 [no-exit-message]
 [positional-arguments]
@@ -405,10 +406,13 @@ vagrant *PART:
     export ANSIBLE_PLAYBOOK="$bin/ansible-playbook"
     exec {{ run_logged }} vagrant vagrant up --provision
 
-# Only files named the way tools/run-logged names its logs, and only in
-# LOG_DIR.
+# What can be made again, and nothing else (docs/architecture/engine/8-runs.md §16.8): never the vault's key file,
+# client.yml or the fleet's folder, each path named, never a pattern that could reach them. With no part, the fleet's
+# state folder first (tools/clean_state.py: its ended jobs and its status cache, under the fleet's lock, so that a run
+# that lives refuses the whole of it, and its locks kept), then the run logs and the caches. The run logs are only
+# files named the way tools/run-logged names its logs, and only in LOG_DIR.
 [arg('PART', pattern='logs|env', help="logs: delete only the run logs in LOG_DIR; env: delete only this checkout's own environment and collections, which just install makes again")]
-[doc('Remove caches, the run logs and the built site (never your Python environment)')]
+[doc("Remove what can be made again: the fleet's ended jobs and status cache, the run logs, the caches and the built site (never the vault's key, client.yml, the fleet's folder or your Python environment)")]
 [group('develop')]
 [no-exit-message]
 [positional-arguments]
@@ -436,6 +440,10 @@ clean *PART:
       fi
       exit 0
     fi
+    if [ -z "$part" ]; then
+      {{ find_bin }}
+      "$bin/python" -I tools/clean_state.py
+    fi
     dir={{ quote(LOG_DIR) }}
     if [ -n "$dir" ]; then
       set -- "$dir"/[0-9]*-*.log
@@ -449,5 +457,6 @@ clean *PART:
     fi
     if [ "$part" != logs ]; then
       rm -rf .cache .pytest_cache .ruff_cache .ansible .molecule site
-      find . -name __pycache__ -type d -prune -exec rm -rf {} +
+      # Never inside the fleet's home, a checkout's .aw.
+      find . -path ./.aw -prune -o -name __pycache__ -type d -prune -exec rm -rf {} +
     fi

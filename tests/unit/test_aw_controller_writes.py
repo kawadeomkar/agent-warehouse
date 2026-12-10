@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 from harness import REPO, repo_files
-from test_aw_layout import NEW_MODULES
+from test_aw_packages import NEW_MODULES
 
 from claude_vm.engine import controller_writes
 from claude_vm.engine.controller_writes import ROWS

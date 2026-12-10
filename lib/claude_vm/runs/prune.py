@@ -16,6 +16,10 @@
 - that job's short-lived directory (runs/rundir.py), which a killed run leaves and nothing else removes: only where
   the record names one of its form, `aw-run-<that job's ID>-…`, a directory and never a link, this account's own.
 
+`clean(program_root, command)` is `just clean`'s part of the state folder: under the fleet's lock, held exclusively for
+its command (locks.exclusive), every job whose lock is free, whatever its age, with its run's directory, and the status
+cache; `locks/` and the rest of the state folder kept, and nothing at all where a run holds the fleet's lock.
+
 Each path is held, before it goes, to be what it is said to be: a log read and removed through a descriptor of
 LOG_DIR's folder, never by its path, a job's folder inside the jobs folder by its real path (`_inside`), and a run's
 directory by its job's name and this account's ownership. So the vault's key file, client.yml and the fleet's folder,
@@ -33,6 +37,7 @@ import re
 import shutil
 import stat
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -153,7 +158,7 @@ def _run_directory(job: jobs.Job, named: object) -> Path | None:
     return path
 
 
-def _jobs(jobs_dir: Path, days: int, now: float, pruned: Pruned) -> None:
+def _jobs(jobs_dir: Path, days: int | None, now: float, pruned: Pruned) -> None:
     for entry in _entries(jobs_dir):
         if not jobs._is_id(entry.name):
             continue
@@ -167,7 +172,7 @@ def _jobs(jobs_dir: Path, days: int, now: float, pruned: Pruned) -> None:
         job = jobs.Job(path)
         # The age first, which needs no lock: a job too young is never asked for its lock.
         record = job.read()
-        if not _older(_age(job, record, folder), days, now):
+        if days is not None and not _older(_age(job, record, folder), days, now):
             continue
         try:
             if jobs.lock_held(job):
@@ -204,3 +209,33 @@ def prune(
         _logs(Path(log_dir), days, when, pruned)
     _jobs(Path(jobs_dir), days, when, pruned)
     return pruned
+
+
+def clean(program_root: str | os.PathLike[str], command: str, environ: Mapping[str, str] | None = None) -> Pruned:
+    """The state folder of the fleet's home for the program at program_root, under the fleet's lock held for command:
+    every job whose lock is free deleted, with its run's directory, and the status cache; nothing where the state
+    folder is not there. Raises paths.Refused where the home is not known, locks.Held where the fleet's lock is held."""
+    from claude_vm.fleet import paths
+    from claude_vm.runs import locks
+
+    where = paths.home(program_root, os.environ if environ is None else environ)
+    pruned = Pruned()
+    state = paths.state(where)
+    if not stat.S_ISDIR(_mode(state)):
+        return pruned
+    with locks.exclusive(state, command):
+        _jobs(paths.jobs_dir(where), None, time.time(), pruned)
+        status = paths.status_cache(where)
+        if stat.S_ISDIR(_mode(status)) and _inside(status, state):
+            shutil.rmtree(status, ignore_errors=True)
+            if not os.path.lexists(status):
+                pruned.directories.append(status)
+    return pruned
+
+
+def _mode(path: Path) -> int:
+    """path's own mode, a link's and not its target's: 0 where nothing is there."""
+    try:
+        return os.lstat(path).st_mode
+    except OSError:
+        return 0

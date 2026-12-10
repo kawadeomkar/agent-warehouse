@@ -37,7 +37,7 @@ import pytest
 from harness import FAKES, REPO, _lines, _start, _stop
 from pki import proxmox_pki
 from signing import Signer, armor, packet
-from test_aw_layout import _imported, _package, _within
+from test_aw_packages import _imported, _package, _within
 from test_aw_transport import _new_engine, _rel, _Tunnel
 
 from claude_vm import openpgp

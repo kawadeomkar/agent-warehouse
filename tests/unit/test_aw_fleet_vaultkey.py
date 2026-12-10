@@ -68,7 +68,7 @@ WORD = "made-up-token-0000"
 NOT_A_KEY = "made-up-not-a-key-0000"
 COMMAND_WORD = "made-up-command-word-0000"
 FAKES = (WORD, NOT_A_KEY, COMMAND_WORD)
-# The new engine's subpackages, where ANSIBLE_VAULT_PASSWORD_FILE is never named (tests/unit/test_aw_layout.py's NEW).
+# The new engine's subpackages, where ANSIBLE_VAULT_PASSWORD_FILE is never named (tests/unit/test_aw_packages.py's NEW).
 NEW = ("schema", "cli", "engine", "pve", "ssh", "vendors", "runs", "fleet", "guest", "control")
 
 

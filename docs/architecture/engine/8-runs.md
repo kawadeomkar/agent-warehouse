@@ -179,6 +179,17 @@ goes, to be an entry of the jobs folder by its real path, and a run's directory 
 key file, `client.yml` and the fleet's folder, which lie outside every one of them, are never reached, whatever a record
 says. 2.x's MCP server pruned its own jobs at a fixed 14 days; this prune is the engine's.
 
+**`just clean`: `prune.clean`.** With no part, `just clean` runs `tools/clean_state.py`, which removes what can be
+made again of the fleet's state folder (the ruling V2-2): every ended job, of any age, by the prune's own reading of a
+job (one whose lock is held is a run that lives and is kept), and the status cache. It names each folder by `paths`
+(`jobs_dir`, `status_cache`), never by a pattern, and does it all inside `locks.exclusive(state, "just clean")`, so a run
+that holds the fleet's lock refuses the whole of it, nothing removed, and a run that starts meanwhile is refused in
+turn. It never removes `locks/`, whose files stay the same files, the vault's key files (the checkout's
+`.aw/vault-key` and the data folder's `vault-key`), `client.yml` or the fleet's folder, which cannot be made again;
+the recipe's search for `__pycache__` folders never enters `.aw/`. A home that is not known yet has nothing removed.
+`tests/unit/test_justfile.py::test_clean_removes_what_can_be_made_again_and_never_the_key_files_client_yml_or_the_fleet`
+and `test_a_run_started_while_clean_removes_the_jobs_is_refused` hold it.
+
 **`logs`: `listing.py`.** The handler of `logs`, which loads no pydantic, Ansible, asyncio, workflow or MCP module
 (`tests/unit/test_aw_cli_imports.py`). With no job, every job newest first (`listed`): its ID, its state (`state`), its
 start, how long it ran or has run, its command and its log's path; a lost job is said so, its record never written,
@@ -448,7 +459,7 @@ the block's end. A refusal never names that command: the record stays after the 
 also held for microseconds by holders that write no record of their own (the probe of `changing_run_lives`, a run in the
 moment before it writes its job's ID), so a run refused while the fleet is held with no running job named is told that
 "the fleet is held for one write, or by a run that is starting or ending: try again", with no line to cancel it.
-`changing_run_lives(state)`, which `clean` asks, says whether any run holds the fleet's lock, by an exclusive attempt
+`changing_run_lives(state)` says whether any run holds the fleet's lock, by an exclusive attempt
 let go at once where it is taken; a run whose kind is `none` holds none and is not seen.
 
 `section(ctx, name, shared=False, machine=None)` is an asynchronous context for one short section: it takes the
@@ -492,7 +503,8 @@ The lock is the fleet's: two fleets on one computer that write one file under `~
 yet it reads without it, as it would read after a write that was stopped part way, and init's refusal of a home that
 is a link still comes with nothing written.
 `store.locked`, today's lock of a file's folder, stays for today's product, which the cutover removes; no module of the
-new engine calls it, which a scan holds (`tests/unit/test_aw_layout.py`'s `REUSED` keeps `store` for `store.replace`).
+new engine calls it, which a scan holds
+(`tests/unit/test_aw_packages.py::test_no_file_of_the_engine_takes_today_s_lock_of_a_folder`).
 
 **What differs within one process.** On macOS's NFS (NFSv3 over loopback, experiment 40's macOS half, X40a) a `flock`
 is a lock of the whole process, not of its open file description: a second open of a lock file the process holds is

@@ -454,7 +454,7 @@ def test_the_engine_job_runs_on_linux_and_on_macos_pinned_by_its_version_on_the_
     # Each step as the unit job's: its checkout, the setup action given the matrix's Python, then its half; before
     # it, on Linux, the image of the guest helper's floor pulled, so that its test runs there and is not skipped (the
     # test never pulls; macOS's runner has no docker).
-    checkout, setup, pull, run = engine["steps"]
+    checkout, setup, pull, run, processes = engine["steps"]
     assert checkout == JOBS["unit"]["steps"][0]
     assert setup == {"uses": "./.github/actions/setup", "with": {"python-version": "${{ matrix.python }}"}}
     assert pull == {
@@ -463,6 +463,14 @@ def test_the_engine_job_runs_on_linux_and_on_macos_pinned_by_its_version_on_the_
         "run": f"docker pull {_helper_floor_image()}",
     }
     assert run == {"name": "Engine tests", "run": "just test engine --shard ${{ matrix.half }}/2"}
+    # proc.py ends every run of aw's on a Mac too, and its tests are no engine file's: the first half of each macOS row
+    # runs them after its own, and Ubuntu's unit shards run them there.
+    assert processes == {
+        "name": "The processes' tests on macOS",
+        "if": "runner.os == 'macOS' && matrix.half == 1",
+        "run": "tools/env-run pytest tests/unit/test_processes.py -n auto --dist loadgroup",
+    }
+    assert (REPO / "tests" / "unit" / "test_processes.py").is_file()
 
 
 def _helper_floor_image() -> str:

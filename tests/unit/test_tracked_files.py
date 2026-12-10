@@ -192,7 +192,6 @@ MUST_ALLOW = [
     "roles/tailscale/defaults/main.yml",
     "roles/tailscale/vars/main.yml",
     "playbooks/system.yml",
-    "playbooks/configure.yml",
     "tox.ini",
     "README.md",
     # The new engine's program and the module that says where its home is: no .aw/ folder.
@@ -494,7 +493,6 @@ def test_the_scan_finds_a_deleted_path_only_where_it_is_named(text, named):
 # What K25 deleted, each by its path from the checkout's top: deploy.yml, the provisioning, discovery, template and
 # golden plays, their task files, the two Proxmox roles and their reference pages, the golden's filter plugin, the two
 # scenario task files only the proxmox_vm role's scenario read, and the 2.x tests that held them.
-# playbooks/configure.yml keeps its guest play (K29's), so it is no deleted path.
 _PLAYS_K25 = ("provision", "discover", "template", "golden", "golden_build")
 _TASKS_K25 = (
     *("cluster_vms", "default_name_1x", "vm_addresses", "vm_names", "vms_requested", "vm_marks", "vpn_apply"),
@@ -535,7 +533,7 @@ def test_no_tracked_file_names_a_path_k25_deleted():
         ("roles/proxmox_vm_extra/", []),
         ("molecule/x/deploy.yml", []),
         ("deploy.yml.example", []),
-        ("playbooks/configure.yml", []),
+        ("playbooks/system.yml", []),
     ],
 )
 def test_the_k25_scan_finds_a_deleted_path_only_where_it_is_named(text, named):
@@ -647,6 +645,33 @@ def test_the_k27_scan_finds_a_deleted_path_only_where_it_is_named(text, named):
     assert _names_a_deleted_path({"f": text}, DELETED_K27) == ({"f": named} if named else {})
 
 
+# What K29 deleted, the last of the 2.x side: the guest play the Vagrantfile ran, which the system play now provisions,
+# the rule between the two engines (its test) and the rules file of the 2.x engine's files that named both.
+DELETED_K29 = ("playbooks/configure.yml", "tests/unit/test_aw_layout.py", ".claude/rules/until-3.0.0.md")
+
+
+def test_no_tracked_file_names_a_path_k29_deleted():
+    """Card K29: a file left naming the deleted guest play, the engines' rule or its rules file points at nothing."""
+    texts = _tracked_texts()
+    assert not set(texts) & set(DELETED_K29), "a deleted path is tracked again"
+    assert _names_a_deleted_path(texts, DELETED_K29) == {}
+
+
+@pytest.mark.parametrize(
+    ("text", "named"),
+    [
+        ("`playbooks/configure.yml`", ["playbooks/configure.yml"]),
+        ("from test_aw_packages import NEW", []),
+        ("tests/unit/test_aw_layout.py's REUSED", ["tests/unit/test_aw_layout.py"]),
+        (".claude/rules/until-3.0.0.md: the 2.x engine's files", [".claude/rules/until-3.0.0.md"]),
+        ("playbooks/configure.yml.example", []),
+        ("molecule/x/playbooks/configure.yml", []),
+    ],
+)
+def test_the_k29_scan_finds_a_deleted_path_only_where_it_is_named(text, named):
+    assert _names_a_deleted_path({"f": text}, DELETED_K29) == ({"f": named} if named else {})
+
+
 # What K28a moved into lib/claude_vm/guest/helper/, each by its old path: the probe's sources and what aw code's modules
 # share, the seven modules, and the session notes' template. Each file by its own path, so that a test's own tree may
 # still plant a library/ or module_utils/ folder beside a play (test_aw_layer1_ratchet.py's).
@@ -690,13 +715,12 @@ def test_the_k28a_scan_finds_a_moved_path_only_where_it_is_named(text, named):
 
 # Card K26: what playbooks/ and filter_plugins/ may hold. Layer 1's plays, which the engine runs on a machine, and what
 # they import; what the cutover's "Not removed" list names; and what a row of its "What this workstream removes" names,
-# with the card that removes it. A file in neither is one nobody named, and fails: any file of filter_plugins/, whose
-# adapters card K28 made one, lib/claude_vm/guest/ansible/filter_plugins/aw_filters.py.
+# with the card that removes it, none since K29 deleted configure.yml, the last. A file in neither is one nobody named,
+# and fails: any file of filter_plugins/, whose adapters card K28 made one,
+# lib/claude_vm/guest/ansible/filter_plugins/aw_filters.py.
 LAYER_1 = ("playbooks/system.yml", "playbooks/generalize.yml")
 NOT_REMOVED = ("playbooks/tasks/remote_tmp.yml", "playbooks/tasks/golden_generalize.yml", "playbooks/files/")
-REMOVED_BY = {
-    "playbooks/configure.yml": "K29, with the Vagrantfile that runs its guest play (the ruling of 2026-12-09)",
-}
+REMOVED_BY: dict[str, str] = {}
 # Kept by a reader of the engine's, and named in neither list: each with its reader. None since K28a moved aw code's
 # modules and the session notes' template into lib/claude_vm/guest/helper/ (MOVED_K28A).
 NAMED_NOWHERE: dict[str, str] = {}

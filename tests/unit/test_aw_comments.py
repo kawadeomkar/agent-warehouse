@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 from harness import REPO
-from test_aw_layout import NEW, _is_new
+from test_aw_packages import NEW, _is_new
 from test_docs import _sections
 
 TOOL = REPO / "tools" / "comments"
