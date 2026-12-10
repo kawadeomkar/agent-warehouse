@@ -594,9 +594,9 @@ since whatever reads the report reads standard error for what the run warned of.
 kept in, and each VM's own view of the settings `aw status` works out (`cli/status_inputs.py`'s `load`), the
 placeholder host's name in them made the VM's own.
 
-**`status/reach.py`** — one connection per VM: `ssh` with `status_ssh_args` first, then the inventory's own ssh
-options, port and key, BatchMode, the same ControlPersist, or `docker exec` or the local interpreter for a host of the
-inventory that says so. Once a run has ended (`end_all`), every connection still open is killed and none is made:
+**`status/reach.py`** — one connection per VM: `ssh` with `status_ssh_args` first, then the person's
+`vm_ssh_options`, port and key, BatchMode, the same ControlPersist, or `docker exec` or the local interpreter for a
+host whose way in says so. Once a run has ended (`end_all`), every connection still open is killed and none is made:
 each is started and recorded in one step under the lock `end_all` takes, as `route.py`'s ssh is, so that one being
 started as the run ends is waited for and killed with the rest. `end_all` takes that lock and kills with the
 interrupts held off (`proc.py`'s hold, [§7.10](#710-libclaude_vm--the-package-its-rules-and-the-modules-at-its-top)), its loop a

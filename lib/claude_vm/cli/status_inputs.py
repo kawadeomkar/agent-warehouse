@@ -29,7 +29,6 @@ login's marker on a VM is guest/states.py's and the ssh program the SSH runner's
 
 from __future__ import annotations
 
-import re
 import shlex
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -330,7 +329,6 @@ def _vm(
             "nameserver": _listed(value["vm_nameservers"]),
             "searchdomain": value["vm_searchdomain"],
         },
-        "sized_tag": f"{value['vm_label']}-sized",
         "claude": {
             "method": str(claude_method),
             "api_key": api_key,
@@ -433,12 +431,6 @@ def _reach(values: Mapping[str, overrides.Value], known_hosts: str, control_dir:
 # ------------------------------------------------------------------------------------------------ the fleet ----
 
 
-def _pattern(tags: Sequence[str], suffix: str = "") -> str:
-    """A VM's tags hold one of tags (with suffix, a fixed word that needs no escape), whole, as Proxmox joins them (;
-    or ,), in any case."""
-    return rf"(?i)(^|[;,])({'|'.join(re.escape(tag) for tag in tags)}){suffix}([;,]|\Z)"
-
-
 def _fleet(
     layout: hosts.Layout,
     reached: hosts.Reached,
@@ -451,15 +443,12 @@ def _fleet(
     value = {key: one.value for key, one in values.items()}
     name, fields = reached.host.name, reached.fields
     label = str(value["vm_label"])
-    owned = [label]
     custom = str(value["proxmox_template_custom"] or "")
     base = custom or str(value["proxmox_template_name"])
     editor = str(value["editor"])
     vpn = str(value["vpn"])
     aliases = paths.user_home(layout.environ).joinpath(*hosts.ALIASES)
     return {
-        "tag_pattern": _pattern(owned),
-        "tailscale_tag_pattern": _pattern(owned, "-tailscale"),
         "template_name": base,
         "storage": value["proxmox_storage"],
         "nic": value["proxmox_nic"],
@@ -471,7 +460,6 @@ def _fleet(
         "route": value["vm_ssh_route"],
         "settings": {
             "tag": label,
-            "tags_owned": owned,
             "api_user": fields.token_user,
             "template_name": base,
             "template_custom": bool(custom),
