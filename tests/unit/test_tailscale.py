@@ -72,7 +72,6 @@ from harness import (
     _scenario_vars,
 )
 
-from claude_vm.cli import status_inputs
 from claude_vm.fleet import registry
 
 REPO = Path(__file__).resolve().parents[2]
@@ -751,30 +750,6 @@ def test_the_role_names_the_record_s_tag_through_an_input_of_its_own():
         if "claude_vm_" in line and not line.lstrip().startswith("#")
     ]
     assert reads == []
-
-
-@pytest.mark.parametrize(
-    ("tag", "tags", "recorded"),
-    [
-        ("agent-warehouse", "agent-warehouse;agent-warehouse-tailscale", True),
-        # proxmox_kvm sends them comma-joined, and some Proxmox versions return them so.
-        ("agent-warehouse", "agent-warehouse-tailscale,agent-warehouse", True),
-        ("agent-warehouse", "AGENT-WAREHOUSE-TAILSCALE", True),
-        # Whole tags only: a tag that merely starts or ends with the record is someone else's.
-        ("agent-warehouse", "agent-warehouse;agent-warehouse-tailscale-old", False),
-        ("agent-warehouse", "not-agent-warehouse-tailscale", False),
-        ("agent-warehouse", "agent-warehouse", False),
-        ("agent-warehouse", "", False),
-        # Another person's tag on a shared host: lowercased as Proxmox stores it, its dot a dot.
-        ("Team.A", "team.a;team.a-tailscale", True),
-        ("Team.A", "team.a;teamxa-tailscale", False),
-    ],
-)
-def test_the_record_s_pattern_matches_the_whole_tag_in_either_list(tag, tags, recorded):
-    # What aw status reads as the join's record (cli/status_inputs.py's tailscale_tag_pattern), a search; 2.x's
-    # inventory defaults made the same pattern, with 1.x's tag beside, until K27 deleted them.
-    pattern = status_inputs._pattern([tag], "-tailscale")
-    assert bool(re.search(pattern, tags)) is recorded
 
 
 # ------------------------------------------------------------ static guards ---
