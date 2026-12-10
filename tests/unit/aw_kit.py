@@ -764,9 +764,9 @@ from pathlib import Path
 target, name, program = sys.argv[1], sys.argv[2], sys.argv[3]
 lib = str(Path(program).resolve().parents[1] / "lib")
 sys.path.insert(0, lib)
-from claude_vm import plugin
+import claude_vm
 
-plugin.own(lib)
+claude_vm.own(lib)
 module, dotted, *rest = target.split(":", 2)
 when = rest[0] if rest else ""
 held = importlib.import_module(module)
