@@ -1447,11 +1447,18 @@ def _helper(
     refresh=False,
     errexit=False,
     zone="UTC",
+    sleep_takes=None,
 ):
     """Run the helper; its exit status, the seconds it took, the notes after, and what `code` was asked."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    (bin_dir / "sleep").symlink_to("/bin/sleep")
+    if sleep_takes is None:
+        (bin_dir / "sleep").symlink_to("/bin/sleep")
+    else:
+        # A sleep that takes sleep_takes seconds whatever it is asked, and says each time it ran.
+        sleep = f'#!/bin/sh\necho "$*" >> "{tmp_path}/sleeps.log"\nexec /bin/sleep {sleep_takes}\n'
+        (bin_dir / "sleep").write_text(sleep)
+        (bin_dir / "sleep").chmod(0o755)
     for name, answer in answers.items():
         stand_in = bin_dir / name
         # printf is the shell's own: nothing but the stand-ins is on PATH.
@@ -1638,6 +1645,17 @@ def test_the_helper_exits_0_and_opens_the_notes_whatever_its_python_does(tmp_pat
     assert result.returncode == 0, result
     assert after == NOTES_TEXT.encode()
     assert asked == [f"code -r {notes}"]
+    assert took < 8, took
+
+
+def test_a_slow_sleep_does_not_stretch_the_wait_for_a_python_that_hangs(tmp_path):
+    # Where a process starts slowly (a Mac runner, a busy VM), each of the wait's sleeps takes 0.4 s:
+    # the wait still ends by the clock, within its 5 s, where fifty sleeps would take 20 s (K28b).
+    result, took, after, asked, notes = _helper(tmp_path, python="hang", sleep_takes=0.4)
+    assert result.returncode == 0, result
+    assert after == NOTES_TEXT.encode()
+    assert asked == [f"code -r {notes}"]
+    assert (tmp_path / "sleeps.log").read_text(), "the helper never ran the slow sleep"
     assert took < 8, took
 
 
