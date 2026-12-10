@@ -412,7 +412,6 @@ def _reach(values: Mapping[str, overrides.Value], known_hosts: str, control_dir:
     """How a VM is reached, but for its address: today's REACH, over ssh as the VM user, status's own options first."""
     given = _given(values["vm_ssh_options"].value)
     return {
-        "connection": "ssh",
         "user": values["vm_user"].value,
         "port": "",
         "key": values["claude_ssh_identity_file"].value or "",
@@ -472,7 +471,6 @@ def _fleet(
             "tailscale_off": f"vpn is {vpn}",
             "vm_user": value["vm_user"],
             "known_hosts": known_hosts,
-            "discovery": True,
             "api_checked": True,
             "editor": editor,
             "editor_name": str(EDITORS.get(editor, {}).get("name") or editor),

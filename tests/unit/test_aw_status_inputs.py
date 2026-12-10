@@ -165,6 +165,7 @@ def _differences(fleet) -> dict[str, tuple[object, object, str]]:
         "fleet.ca_path": ("proxmox-trust.pem beside hosts.yml", ABSENT, client),
         "fleet.trust_file": ("proxmox-trust.pem beside hosts.yml", ABSENT, client),
         "fleet.timeout": (10.0, ABSENT, client),
+        "fleet.settings.discovery": (True, ABSENT, "status reads the fleet's VMs alone, never the inventory's"),
         "vm.github.token_name": (ABSENT, "github_token", "the vault's own name for the token, aw's"),
         "reach.control_dir": ("~/.ansible/cp", control, one),
         "hop.control_dir": ("~/.ansible/cp", control, one),
@@ -214,7 +215,7 @@ def _aw_lines(at: str = "vm", vm: str = status_inputs.PLACEHOLDER) -> dict[str, 
 
 
 def _own_differences(new: dict, machines: list[str]) -> dict[str, tuple[object, object, str]]:
-    """Status's own ssh options, in each reach of new, as 2.x's were: its shared connection first."""
+    """Status's own ssh options, in each reach of new, as 2.x's were: its shared connection first; and its kind."""
     shared = "-o ControlMaster=auto -o ControlPersist=60s "
     why = "only the SSH runner's ensure opens a master (ssh/connections.py): status's own options open none"
     found = {}
@@ -222,6 +223,7 @@ def _own_differences(new: dict, machines: list[str]) -> dict[str, tuple[object, 
     for prefix, reach in reaches:
         for key in ("own", "ssh_args"):
             found[f"{prefix}.{key}"] = (shared + reach[key], reach[key], why)
+        found[f"{prefix}.connection"] = ("ssh", ABSENT, "a VM is reached over ssh alone (status/reach.py)")
     return found
 
 

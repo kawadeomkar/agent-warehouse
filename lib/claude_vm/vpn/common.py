@@ -8,7 +8,8 @@ from typing import Final
 
 from .model import FamilyName
 
-# The mark a Tailscale that has held a login leaves, <tag>-tailscale: the vault's key is never sent to its VM again.
+# The name the record's joined keeps for a Tailscale that has held a login (engine/record.py): the vault's key is never
+# sent to its VM again.
 # Written on VMs, so it stays (tests/unit/test_persisted_names.py).
 TAILSCALE: Final = "tailscale"
 # Each family's NEXT STEPS matters (lib/claude_vm/run/next_steps.py's MATTERS), the only ones its plans record under.

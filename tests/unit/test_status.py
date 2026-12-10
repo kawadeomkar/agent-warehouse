@@ -27,10 +27,20 @@ from harness import REPO
 
 from claude_vm import proxmox as proxmox_filters
 from claude_vm import text as text_filters
+from claude_vm.cli import status_inputs
 from claude_vm.status import engine
 from claude_vm.status import model as S
 from claude_vm.tui import screen
 from claude_vm.tui import status as T
+
+# The lines a report names, printed whole as aw status's settings give them (cli/status_inputs.py's LINES).
+AW_LINES = status_inputs.lines("")
+
+
+def _lined(model: dict) -> dict:
+    """model as status_lines hands it to each section: with the lines it names (tui/status.py's LINES)."""
+    return {**model, T.LINES: AW_LINES}
+
 
 # The keys of `aw status --json` that 1.x promised (CONTRIBUTING.md, Releasing): a release may add keys, never take
 # one away or rename it. Each is held where the report has it.
@@ -321,7 +331,7 @@ LISTING = [
         "node": "pve",
         "type": "qemu",
         "status": "stopped",
-        "tags": "agent-warehouse;agent-warehouse-unfinished",
+        "tags": "agent-warehouse",
         "maxcpu": 2,
         "maxmem": 4 * 1024**3,
     },
@@ -371,9 +381,13 @@ def _tagged(listing=LISTING):
 def _fleet(names=(), **kw):
     tagged = _tagged()
     requested = [e for e in tagged if not names or e.get("name") in names]
-    return S.status_fleet(
+    fleet = S.status_fleet(
         LISTING, tagged=tagged, requested=requested, settings={**SETTINGS, "names": list(names)}, **kw
     )
+    # beta's record says its deploy never finished, as the pool's reader gives it (cli/status_pool.py's Pool.fleet).
+    for vm in fleet["vms"]:
+        vm["unfinished"] = vm["vmid"] == 101
+    return fleet
 
 
 def test_golden_templates_and_build_vms_are_counted_from_the_listing() -> None:
@@ -392,50 +406,6 @@ def test_golden_templates_and_build_vms_are_counted_from_the_listing() -> None:
     assert fleet["goldens"] == {"count": 1, "building": ["agent-warehouse-build-bbbb"]}
 
 
-def test_with_a_pool_each_guest_of_the_fleet_outside_it_is_a_thing_to_do_with_the_line_that_moves_it() -> None:
-    def vm(vmid, name, **more):
-        return {"vmid": vmid, "name": name, "type": "qemu", "node": "pve", "status": "stopped", **more}
-
-    listing = [
-        vm(100, "alpha", tags="agent-warehouse", pool="agent-warehouse"),
-        vm(101, "beta", tags="agent-warehouse"),
-        vm(102, "gamma", tags="agent-warehouse", pool="bob"),
-        vm(9000, "ubuntu-24.04-cloudinit", template=1),
-        vm(150, "agent-warehouse-golden-aaaa", template=1, pool="agent-warehouse"),
-        vm(151, "agent-warehouse-golden-bbbb", template=1),
-    ]
-    tagged = _tagged(listing)
-    settings = {**SETTINGS, "pool": "agent-warehouse", "names": []}
-    # The pools the token may read the members of, Pool.Audit's: without which Proxmox names no guest's pool.
-    pools = [{"item": "cluster/resources?type=pool", "status": 200, "json": {"data": [{"pool": "agent-warehouse"}]}}]
-    fleet = S.status_fleet(listing, tagged=tagged, requested=tagged, settings=settings, lists=pools)
-    model = S.status_report({"localhost": {"fleet": fleet}}, "now", 1_800_000_000)
-    said = {it["vm"]: (it["text"], it["command"]) for it in model["attention"] if "member of pool" in it["text"]}
-    assert set(said) == {"beta", "gamma", "template"}, said
-    assert said["beta"] == (
-        "it is no member of pool agent-warehouse, so a token granted the role on the pool alone never sees it",
-        "as root on the Proxmox host: pveum pool modify agent-warehouse --vms 101",
-    )
-    assert "(it is in bob)" in said["gamma"][0] and said["gamma"][1].endswith("--vms 102 --allow-move 1")
-    texts = [it["text"] for it in model["attention"] if it["vm"] == "template"]
-    assert any("the template ubuntu-24.04-cloudinit is no member" in t for t in texts), texts
-    assert any(t.startswith("1 golden template is no member of pool") for t in texts), texts
-    # A token that may not read the pool's members: none is called outside, and that is said once, with its fix.
-    blind = S.status_fleet(listing, tagged=tagged, requested=tagged, settings=settings)
-    said = [it for it in S.status_report({"localhost": {"fleet": blind}}, "now", 1_800_000_000)["attention"]]
-    assert not [it for it in said if "member of pool" in it["text"] and "may not read" not in it["text"]]
-    assert [
-        it["vm"] for it in said if "may not read which guests are members of pool agent-warehouse" in it["text"]
-    ] == ["proxmox"]
-    # No pool set, or one that is no pool's name: nothing about pools is said.
-    for pool in ("", "a pool"):
-        plain = S.status_fleet(
-            listing, tagged=tagged, requested=tagged, settings={**settings, "pool": pool}, lists=pools
-        )
-        report = S.status_report({"localhost": {"fleet": plain}}, "now", 1_800_000_000)
-        assert not [it for it in report["attention"] if "member of pool" in it["text"]]
-
-
 def test_the_fleet_is_this_projects_vms_and_the_rest_as_totals() -> None:
     fleet = _fleet()
     assert [vm["vmid"] for vm in fleet["vms"]] == [100, 101, 102, 103, 104]
@@ -445,7 +415,6 @@ def test_the_fleet_is_this_projects_vms_and_the_rest_as_totals() -> None:
     assert by[100]["read"] and by[101]["read"]
     assert by[102]["skipped"] == by[103]["skipped"] == "duplicate"
     assert by[104]["skipped"] == "node"
-    assert by[101]["unfinished"]
 
 
 def test_a_name_given_that_matches_nothing_is_said_with_the_nameless_vms_it_may_be() -> None:
@@ -456,13 +425,6 @@ def test_a_name_given_that_matches_nothing_is_said_with_the_nameless_vms_it_may_
     unread = [it for it in model["attention"] if it["level"] == "unread" and it["vm"] == "alpah"]
     assert unread and "104" in unread[0]["text"]
     assert model["exit"] == 2
-
-
-def test_discovery_off_reads_the_inventorys_vms_and_says_so() -> None:
-    fleet = S.status_fleet([], settings={**SETTINGS, "discovery": False})
-    model = S.status_report({"localhost": {"fleet": fleet}, "claude-dev": {"x": 1}}, "now")
-    assert [vm["name"] for vm in model["vms"]] == ["claude-dev"]
-    assert "claude_vm_discovery is off" in model["title"]
 
 
 def test_proxmox_not_answering_is_one_unread_item_with_the_hint() -> None:
@@ -533,7 +495,7 @@ def test_a_template_the_next_deploy_rebuilds_is_a_thing_to_do_and_said_on_its_li
         "the template ubuntu-24.04-cloudinit differs from its settings (bridge vmbr0 → vmbr1;"
         " cpu host → x86-64-v2-AES), so the next aw deploy rebuilds it, over root SSH"
     )
-    said = "\n".join(screen.plain(line) for line in T._storage_lines(model))
+    said = "\n".join(screen.plain(line) for line in T._storage_lines(_lined(model)))
     assert "ubuntu-24.04-cloudinit (9000) · next deploy rebuilds it" in said, said
 
 
@@ -542,7 +504,7 @@ def test_a_template_with_no_record_is_said_to_be_refused_never_rebuilt() -> None
     model = S.status_report({"localhost": {"fleet": fleet}}, "now", 1_800_000_000)
     (item,) = [it for it in model["attention"] if it["vm"] == "template"]
     assert "refuses it" in item["text"] and "proxmox_template_rebuild" in item["command"]
-    said = "\n".join(screen.plain(line) for line in T._storage_lines(model))
+    said = "\n".join(screen.plain(line) for line in T._storage_lines(_lined(model)))
     assert "no record, next deploy refuses it" in said and "rebuilds" not in said, said
 
 
@@ -550,8 +512,8 @@ def test_a_missing_template_of_your_own_is_not_promised_a_build() -> None:
     fleet = _fleet()
     fleet["template"] = {"name": "mine", "missing": True, "custom": True}
     model = S.status_report({"localhost": {"fleet": fleet}}, "now", 1_800_000_000)
-    said = "\n".join(screen.plain(line) for line in T._storage_lines(model))
-    assert "mine: not on Proxmox; just deploy refuses" in said and "builds it" not in said, said
+    said = "\n".join(screen.plain(line) for line in T._storage_lines(_lined(model)))
+    assert "mine: not on Proxmox; aw deploy refuses" in said and "builds it" not in said, said
 
 
 def test_a_template_kept_as_it_is_is_no_thing_to_do() -> None:
@@ -561,7 +523,7 @@ def test_a_template_kept_as_it_is_is_no_thing_to_do() -> None:
     )
     model = S.status_report({"localhost": {"fleet": fleet}}, "now", 1_800_000_000)
     assert not [it for it in model["attention"] if it["vm"] == "template"]
-    said = "\n".join(screen.plain(line) for line in T._storage_lines(model))
+    said = "\n".join(screen.plain(line) for line in T._storage_lines(_lined(model)))
     assert "ubuntu-24.04-cloudinit (9000) · differs, kept" in said, said
 
 
@@ -570,7 +532,7 @@ def test_every_line_of_the_report_fits_100_columns() -> None:
     for vm in fleet["vms"]:
         vm["name"] = (vm["name"] or "n") + "-with-a-very-long-name-indeed"
     model = S.status_report({"localhost": {"fleet": fleet}}, "2026-10-25 14:32 PDT", 1_800_000_000)
-    lines = T.status_text(model, reading="read in 8.2 s · proxmox 0.9 s").split("\n")
+    lines = T.status_text(model, reading="read in 8.2 s · proxmox 0.9 s", lines=AW_LINES).split("\n")
     assert max(len(line) for line in lines) <= T.WIDTH, max(lines, key=len)
 
 
@@ -598,7 +560,7 @@ def test_the_access_columns_line_up_whatever_the_names() -> None:
         ],
         "settings": {"aliases_enabled": True, "tailscale_enabled": True, "editor_name": "VS Code"},
     }
-    lines = [screen.plain(line) for line in T._access_lines(model)]
+    lines = [screen.plain(line) for line in T._access_lines(_lined(model))]
     column = lines[0].index("TAILNET")
     for line in lines[1:-1]:
         assert line[column - 2 : column] == "  " and line[column] != " ", line
@@ -624,7 +586,7 @@ def test_a_vm_left_on_the_tailnet_under_none_shows_there_unmanaged_and_one_off_s
         "vms": [vm("alpha", unmanaged), vm("beta", {"case": "off"})],
         "settings": {"aliases_enabled": False, "vpn": "none", "tailscale_off": "vpn is none", "editor_name": "VS Code"},
     }
-    lines = [screen.plain(line) for line in T._access_lines(model)]
+    lines = [screen.plain(line) for line in T._access_lines(_lined(model))]
     assert lines[1].rstrip().endswith("alpha.tail0000.ts.net  100.64.0.1  unmanaged"), lines
     assert lines[2].rstrip().endswith("off: vpn is none"), lines
     assert max(len(line) for line in lines) <= T.WIDTH
@@ -644,17 +606,17 @@ def test_the_access_line_names_the_editor_just_code_opens() -> None:
             fleet["settings"]["editor"],
             fleet["settings"]["editor_name"],
         )
-        return [line for line in T.status_text(model).split("\n") if "just code <name>" in line]
+        return [line for line in T.status_text(model, lines=AW_LINES).split("\n") if "code <name>" in line]
 
     assert said({"editor": "zed", "editor_name": "Zed"}) == [
-        " Zed: just code <name> [--project <repo>] [--session <id>]"
+        " Zed: aw code <name> --project <project> --session <session>"
     ]
-    assert said({}) == [" VS Code: just code <name> [--project <repo>] [--session <id>]"]
+    assert said({}) == [" VS Code: aw code <name> --project <project> --session <session>"]
 
 
 @pytest.mark.parametrize("name", [None, ""])
 def test_a_fleet_whose_settings_name_no_editor_fails_the_report(name: str | None) -> None:
-    # A .get would put None in the model and draw "None: just code" rather than fail a test.
+    # A .get would put None in the model and draw "None: aw code" rather than fail a test.
     fleet = _fleet()
     del fleet["settings"]["editor_name"]
     if name is not None:
@@ -689,7 +651,7 @@ def test_a_name_too_long_for_its_column_ends_in_an_ellipsis_in_every_section() -
         "now": 1_800_000_000,
     }
     for section in (T._vms_lines, T._access_lines, T._signins_lines, T._system_lines, T._work_lines):
-        rows = [screen.plain(line) for line in section(model) if name[:10] in screen.plain(line)]
+        rows = [screen.plain(line) for line in section(_lined(model)) if name[:10] in screen.plain(line)]
         assert rows and all(f" {name[:12]}… " in row and name[:13] not in row for row in rows), (section, rows)
     rows = [screen.plain(line) for line in T._attention_lines(model) if name[:10] in screen.plain(line)]
     assert rows and all(f" {name[:10]}… " in row and name[:11] not in row for row in rows), rows
@@ -709,7 +671,7 @@ def test_a_hostile_value_never_starts_a_line_of_its_own() -> None:
             }
         }
     model = S.status_report(found, HOSTILE[2], 1_800_000_000)
-    rendered = T.status_text(model, color=False)
+    rendered = T.status_text(model, color=False, lines=AW_LINES)
     assert not any(line.startswith(" ● evil") for line in rendered.split("\n"))
     assert "\x1b" not in rendered and "‮" not in rendered and "\r" not in rendered
     # And --json, built from the same cleaned model, holds none of it either.
@@ -719,9 +681,9 @@ def test_a_hostile_value_never_starts_a_line_of_its_own() -> None:
 
 def test_a_live_frame_draws_a_spinner_where_a_value_is_pending_and_the_final_one_none() -> None:
     model = _model(live=True)
-    frame = T.status_text(model, glyph="⠼")
+    frame = T.status_text(model, glyph="⠼", lines=AW_LINES)
     assert "⠼" in frame and "ranked once every VM is read" in frame
-    final = T.status_text(_model())
+    final = T.status_text(_model(), lines=AW_LINES)
     assert T.PENDING not in final and "⠼" not in final and final.split("\n")[-1].startswith("exit ")
 
 
@@ -751,28 +713,96 @@ RUNS = {"run_aw", "run_launcher", "aw_at_a_terminal"}
 # The launcher's own tests, whose checkouts' tools/aw is a stand-in, or refuses the Python it is given, and reads no
 # fleet.
 LAUNCHER_ONLY = {"test_aw_cli_parse.py", "test_aw_install_checkout.py"}
+# What starts a program of its own: subprocess's, os's exec and spawn, asyncio's.
+SPAWNS = {"run", "Popen", "check_output", "check_call", "call", "create_subprocess_exec", "create_subprocess_shell"}
+# The program, or status's handler, in a program's words or a -c source: tools/aw, the module, its main.
+NAMES_STATUS = re.compile(r"(?<![\w-])tools/aw(?![\w.-])|\bcli\.status\b|\bcli import status\b|\bstatus\.main\b")
+
+
+def _status_runs(tree: ast.AST) -> list[ast.Call]:
+    """The kit's runs of aw status in a test file: a kit's name called bare or as an attribute (aw_kit.run_aw), its
+    first word "status", given as itself or first of a literal *words."""
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not node.args:
+            continue
+        if getattr(node.func, "id", getattr(node.func, "attr", "")) not in RUNS:
+            continue
+        first = node.args[0]
+        if isinstance(first, ast.Starred) and isinstance(first.value, (ast.Tuple, ast.List)) and first.value.elts:
+            first = first.value.elts[0]
+        if isinstance(first, ast.Constant) and first.value == "status":
+            found.append(node)
+    return found
+
+
+def _own_starts(tree: ast.AST) -> list[ast.Call]:
+    """The programs a test file starts of its own, outside the kit, that name the launcher (REPO / "aw"), tools/aw,
+    cli.status or status.main in their words or a -c source: given there, or by a name the file binds to a string."""
+    bound = {
+        target.id: node.value.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+    found = []
+    for node in ast.walk(tree):
+        callee = getattr(node.func, "id", getattr(node.func, "attr", "")) if isinstance(node, ast.Call) else ""
+        if not callee or not (callee in SPAWNS or callee.startswith(("exec", "spawn"))):
+            continue
+        for part in (one for given in [*node.args, *(k.value for k in node.keywords)] for one in ast.walk(given)):
+            launcher = (
+                isinstance(part, ast.BinOp)
+                and isinstance(part.op, ast.Div)
+                and isinstance(part.right, ast.Constant)
+                and part.right.value == "aw"
+            )
+            text = part.value if isinstance(part, ast.Constant) else bound.get(getattr(part, "id", ""), "")
+            if launcher or (isinstance(text, str) and NAMES_STATUS.search(text)):
+                found.append(node)
+                break
+    return found
 
 
 def test_every_status_run_in_a_test_writes_into_its_own_directory() -> None:
     # Never the developer's ~/.ssh, and no ssh of this machine's: every run of aw status in a test goes through the
-    # kit, whose home is the test's own, with an ssh stand-in first on its PATH.
+    # kit, whose home is the test's own, with an ssh stand-in first on its PATH. An engine file's (test_aw_*.py) own
+    # subprocess is held by engine_guard (conftest.py), which guards its process as a run is; any other file's would
+    # inherit this machine's HOME and PATH, so none starts the launcher or status of its own.
     from test_aw_status_pool import _aw
 
     assert "first_on_path=on_path" in inspect.getsource(_aw)
     found = []
     for path in sorted((REPO / "tests" / "unit").glob("test_*.py")):
-        for node in ast.walk(ast.parse(path.read_text())):
-            if not (isinstance(node, ast.Call) and getattr(node.func, "id", "") in RUNS and node.args):
-                continue
-            first = node.args[0]
-            if isinstance(first, ast.Constant) and first.value == "status":
-                found.append(path.name)
-                # A run given its words as a mapping (**words) names them where the mapping is made.
-                given = {keyword.arg for keyword in node.keywords}
-                assert {"first_on_path", None} & given or path.name in LAUNCHER_ONLY, (
-                    f"{path.name}:{node.lineno} runs aw status with no ssh stand-in first on its PATH"
-                )
+        tree = ast.parse(path.read_text())
+        for node in _status_runs(tree):
+            found.append(path.name)
+            # A run given its words as a mapping (**words) names them where the mapping is made.
+            given = {keyword.arg for keyword in node.keywords}
+            assert {"first_on_path", None} & given or path.name in LAUNCHER_ONLY, (
+                f"{path.name}:{node.lineno} runs aw status with no ssh stand-in first on its PATH"
+            )
+        if not path.name.startswith("test_aw_"):
+            started = [node.lineno for node in _own_starts(tree)]
+            assert not started, f"{path.name}:{started} starts aw or status of its own, outside the kit"
     assert {"test_aw_status_hosts.py", "test_aw_status_live.py"} <= set(found), found
+
+
+def test_the_scan_finds_a_status_run_by_every_road_a_test_could_take() -> None:
+    # Review 425's four: the kit's run by its module, by a literal *words, and the launcher or the handler started
+    # by a test's own subprocess.
+    planted = ast.parse(
+        "aw_kit.run_aw('status', home=home)\n"
+        "run_aw(*('status', '--json'), home=home)\n"
+        "subprocess.run([str(REPO / 'aw'), 'status', '--json'])\n"
+        "subprocess.run([sys.executable, '-I', '-c', 'from claude_vm.cli import status; status.main(None)'])\n"
+        "SOURCE = 'import claude_vm.cli.status'\n"
+        "subprocess.run([sys.executable, '-c', SOURCE])\n"
+        "subprocess.run(['git', 'status'])\n"
+    )
+    assert [node.lineno for node in _status_runs(planted)] == [1, 2]
+    assert [node.lineno for node in _own_starts(planted)] == [3, 4, 6]
 
 
 def test_the_roles_lines_are_the_ones_configure_gives() -> None:
@@ -809,13 +839,14 @@ def drawn(monkeypatch):
     monkeypatch.setattr(engine.live.Output, "spin", lambda self: None)
     handler = signal.getsignal(signal.SIGWINCH)
 
-    def make(quiet=False, log=""):
+    def make(quiet=False):
         monkeypatch.setenv("TERM", "xterm-256color")
         monkeypatch.delenv("NO_COLOR", raising=False)
         monkeypatch.setenv("ANSIBLE_NOCOLOR", "1")
         terminal = _Terminal()
         monkeypatch.setattr(sys, "stdout", terminal)
-        drew = engine.Screen(list(S.SECTIONS), quiet, log)
+        drew = engine.Screen(list(S.SECTIONS), quiet)
+        drew.lines = AW_LINES
         if drew.out.live:
             drew.out.region._terminal_size = lambda: (100, 60)
         drew.out.redraw()
@@ -839,7 +870,7 @@ def test_the_outline_is_drawn_before_anything_has_been_read(monkeypatch) -> None
     terminal = _Terminal()
     monkeypatch.setattr(sys, "stdout", terminal)
     handler = signal.getsignal(signal.SIGWINCH)
-    drew = engine.Screen(list(S.SECTIONS), False, "")
+    drew = engine.Screen(list(S.SECTIONS), False)
     drew.out.region._terminal_size = lambda: (100, 60)
     drew.out.redraw()
     said = terminal.getvalue()
@@ -921,16 +952,14 @@ def test_the_screen_writes_no_other_escape_than_its_own(drawn) -> None:
     }
 
 
-def test_under_json_nothing_is_drawn_and_the_report_goes_to_the_log_alone(drawn, tmp_path) -> None:
-    # The log of a just status --json was an empty file, which read as a run that failed before it began.
-    log = tmp_path / "run.log"
-    drew, terminal = drawn(quiet=True, log=str(log))
+def test_under_json_nothing_is_drawn_and_nothing_is_kept(drawn, tmp_path, monkeypatch) -> None:
+    # Status keeps no log: the report under --json is the JSON alone, and nothing is written here.
+    monkeypatch.chdir(tmp_path)
+    drew, terminal = drawn(quiet=True)
     fleet = _fleet()
     drew.land("localhost", {"fleet": fleet})
     drew.finish(S.status_report({"localhost": {"fleet": fleet}}, "now"))
-    assert terminal.getvalue() == ""
-    said = log.read_text()
-    assert "| agent-warehouse" in said and "VMS" in said
+    assert terminal.getvalue() == "" and list(tmp_path.iterdir()) == []
 
 
 # ------------------------------------------------------------------------------------- every state at once ----
@@ -1149,7 +1178,7 @@ def _every_state():
 
 def test_every_line_of_a_report_of_every_state_fits_100_columns() -> None:
     model = _every_state()
-    text = T.status_text(model, reading="read in 8.2 s · proxmox 0.9 s · vms 20 of 20 6.4 s")
+    text = T.status_text(model, reading="read in 8.2 s · proxmox 0.9 s · vms 20 of 20 6.4 s", lines=AW_LINES)
     widest = max(text.splitlines(), key=len)
     assert len(widest) <= T.WIDTH, widest
     # And every kind of item is there: a test of the states, not only of the width.
@@ -1192,8 +1221,8 @@ def test_the_longest_footer_and_kernel_fit_100_columns() -> None:
     model["counts"] = {"unread": 0, "problem": 0, "todo": 12}
     model["exit"] = 0
     model["proxmox"]["unread"] = ""
-    footer = T.status_text(model).splitlines()[-1]
-    assert footer == "exit 0 · nothing is wrong; 12 things wait for you · --only, --json: just help status"
+    footer = T.status_text(model, lines=AW_LINES).splitlines()[-1]
+    assert footer == "exit 0 · nothing is wrong; 12 things wait for you · --only, --json: aw help status"
     system = T._system_lines({**model, "vms": [{"name": "alpha", "needs_ssh": True, "ssh": {"system": SYSTEM}}]})
     kernel = screen.plain(system[1])
     assert "6.8.0-142 · 6.8.0-147 waits" in kernel and len(kernel) <= T.WIDTH, kernel
@@ -1292,7 +1321,7 @@ def test_memory_is_the_vms_own_count_where_it_was_read_over_ssh() -> None:
     model = S.status_report(found, "now", 1_800_000_000)
     vm = model["vms"][0]
     assert (vm["mem_source"], round(vm["mem_used"] / G, 2)) == ("guest", 1.69)
-    row = next(line for line in T.status_text(model).splitlines() if "● alpha" in line)
+    row = next(line for line in T.status_text(model, lines=AW_LINES).splitlines() if "● alpha" in line)
     assert " 1.7 / 3.8 " in row, row
     # API alone, Proxmox's figure.
     fleet["settings"]["sections"] = "vms,storage"

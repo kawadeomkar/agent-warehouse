@@ -24,8 +24,6 @@ from ..checks import proxmox_name
 from ..proxmox import (
     NO_TEMPLATE_RECORD,
     built_template,
-    pool_fix,
-    pool_outside,
     proxmox_notes_repos,
     proxmox_tags,
     scsi0_storage,
@@ -230,8 +228,6 @@ def status_fleet(
     with ``pending``, the fleet as the listing alone has it, drawn while the rest of Proxmox is read.
     """
     settings = dict(settings or {})
-    if not settings.get("discovery", True):
-        return {"settings": settings, "proxmox": {"unread": "", "off": True}, "vms": [], "aliases": aliases}
     if unread or not isinstance(listing, list):
         return {"settings": settings, "proxmox": {"unread": unread or "Proxmox did not list the VMs"}, "vms": []}
     read = {r["item"]: _data(r) for r in lists or [] if isinstance(r, dict) and isinstance(r.get("item"), str)}
@@ -337,7 +333,8 @@ def status_fleet(
                 "address": found.get("address", ""),
                 # The name its host key is filed under, from its config's SMBIOS UUID: never the address it reports.
                 "key_alias": ssh_host_key_alias(config),
-                "unfinished": f"{tag}-unfinished" in {t.lower() for t in proxmox_tags(entry.get("tags"))},
+                # The reader's to say, from the VM's record (cli/status_pool.py's Pool.fleet).
+                "unfinished": False,
                 "config": config,
                 "own_repos": found["own_repos"]["names"] if found.get("own_repos", {}).get("own") else None,
                 "created": _made(entry, config, disk_ctimes),
@@ -410,11 +407,9 @@ def status_fleet(
         },
         "aliases": aliases,
         "pending": bool(pending),
-        # The guests of the fleet that are no member of the project's pool, where one is set and the token may read
-        # its members; whether it may.
-        "pool_outside": pool_outside(
-            entries, _pool(settings) if _pool(settings) in pools_read else "", [tag], template_name
-        ),
+        # The guests of the fleet that are no member of the project's pool: the reader's to say (Pool.fleet), none
+        # here; whether the token may read its members.
+        "pool_outside": [],
         "pool_read": _pool(settings) in pools_read,
     }
 
@@ -743,8 +738,7 @@ def _vm_items(vm: Part, settings: Part, live: bool) -> list[Record]:
         add("todo", "its first deploy did not finish", deploy)
 
     api = vm.get("api")
-    # A VM of the inventory's, with discovery off, is never asked of Proxmox.
-    if api is None and not live and vm.get("read") and not vm.get("inventory"):
+    if api is None and not live and vm.get("read"):
         add("unread", "Proxmox did not answer for it")
     status = vm.get("state")
     if status == "running" and not vm.get("address") and api is not None:
@@ -1124,46 +1118,6 @@ def _pool(settings: Part) -> str:
     return pool if proxmox_name(pool, "pool") else ""
 
 
-def _pool_items(fleet: Part, settings: Part) -> list[Record]:
-    """Each guest of the fleet that is no member of the project's pool, where one is set, with the line that makes it
-    one: a VM, which a token granted the role on the pool alone never sees, and the template and golden templates,
-    which it could not clone (docs/getting-started/proxmox-access.md)."""
-    pool = _pool(settings)
-    # The early draw, before the pools are read, says nothing of them.
-    if pool and not fleet.get("pool_read", True) and not fleet.get("pending"):
-        text = (
-            f"the token may not read which guests are members of pool {pool} (Pool.Audit on /pool/{pool}), so what of"
-            " the fleet is outside it cannot be said"
-        )
-        command = printed_line(settings, "init", f"aw init{_host_flag(settings)}") + " at a terminal offers to add it"
-        return [_item("todo", "proxmox", text, command)]
-    outside = fleet.get("pool_outside") or [] if pool else []
-    items: list[Record] = []
-    for guest in outside:
-        elsewhere = f" (it is in {guest['pool']})" if guest.get("pool") else ""
-        if guest["kind"] == "vm":
-            text = (
-                f"it is no member of pool {pool}{elsewhere}, so a token granted the role on the pool alone never"
-                " sees it"
-            )
-            items.append(_item("todo", guest["name"], text, pool_fix(pool, [guest])))
-        elif guest["kind"] == "template":
-            text = (
-                f"the template {guest['name']} is no member of pool {pool}{elsewhere}, so a token granted the role on"
-                " the pool alone could not clone it"
-            )
-            items.append(_item("todo", "template", text, pool_fix(pool, [guest])))
-    goldens = [guest for guest in outside if guest["kind"] == "golden"]
-    if goldens:
-        one = len(goldens) == 1
-        text = (
-            f"{plural(len(goldens), 'golden template')} {'is' if one else 'are'} no member of pool {pool}, so a token"
-            f" granted the role on the pool alone could not clone {'it' if one else 'them'}"
-        )
-        items.append(_item("todo", "template", text, pool_fix(pool, goldens)))
-    return items
-
-
 def _template_items(template: Part, on: str = "", settings: Part | None = None) -> list[Record]:
     """The template, when the next aw deploy rebuilds it: it differs from what its settings would build, and
     proxmox_template_rebuild leaves rebuilding on. Kept as it is, it is only said on its line. settings give its lines
@@ -1275,36 +1229,10 @@ def status_report(
         else:
             vm["mem_used"], vm["mem_total"], vm["mem_source"] = vm.get("mem"), vm.get("maxmem"), "proxmox"
         vms.append(vm)
-    # With discovery off the VMs are the inventory's (claude_vms), which the API never listed: each is shown from
-    # what was read of it over SSH.
-    listed = {vm.get("name") for vm in vms}
-    inventory = (
-        sorted(h for h in found if h != "localhost" and h not in listed and found[h]) if proxmox.get("off") else []
-    )
-    for host in inventory:
-        vms.append(
-            {
-                "name": host,
-                "read": True,
-                "status": "running",
-                "state": "running",
-                "api": None,
-                "address": "",
-                "inventory": True,
-                "config": {},
-                "own_repos": None,
-                "created_ago": "",
-                "pending_api": False,
-                "alias": None,
-                "ssh": found[host].get("ssh"),
-                "needs_ssh": ssh_wanted,
-                "pending_ssh": live and ssh_wanted and found[host].get("ssh") is None,
-            }
-        )
     items: list[Record] = []
     if proxmox.get("unread"):
         _add(items, "proxmox", "unread", proxmox["unread"], _proxmox_way(settings))
-    elif not proxmox.get("off") and settings.get("api_checked") is False:
+    elif settings.get("api_checked") is False:
         # Every recipe warns of it for the host its files name; a host of several that is read here, with its token,
         # is said here too.
         _add(
@@ -1330,7 +1258,6 @@ def status_report(
         items += _ssh_items(vm, settings, live, now)
     items += _storage_items(fleet.get("storages") or [])
     items += _template_items(fleet.get("template") or {}, _host_flag(settings), settings)
-    items += _pool_items(fleet, settings)
     # Two VMs of one name each say the same thing about it: once is enough.
     seen = set()
     items = [it for it in items if (key := (it["level"], it["vm"], it["text"])) not in seen and not seen.add(key)]
@@ -1340,9 +1267,7 @@ def status_report(
     counts = {level: sum(1 for it in items if it["level"] == level) for level in LEVELS}
     exit_code = 2 if counts["unread"] else 1 if counts["problem"] else 0
     nodes = proxmox.get("nodes") or []
-    if proxmox.get("off"):
-        title = f"agent-warehouse  {read_at} · the inventory's VMs: claude_vm_discovery is off"
-    elif proxmox.get("unread"):
+    if proxmox.get("unread"):
         title = f"agent-warehouse  {read_at}"
     else:
         what = (

@@ -6,8 +6,8 @@ GETs at once, each VM drawn the moment the listing lands, and each VM's probe (c
 its own address is read. One connection per VM, one program there reading everything at once:
 docs/architecture/lifecycle.md §4.6.
 
-Read-only information, and it must never change anything: GETs to the Proxmox API, and over SSH only reads. It writes
-only into its own folder (.cache/status/) and the run's log.
+Read-only information, and it must never change anything: GETs to the Proxmox API, and over SSH only reads. It keeps
+only apt's answers, in the state folder (status/inputs.py), and no log.
 
 Drawn through the one live region every live output shares (claude_vm.tui.live_region), from the same model and the
 same functions for the frames and the finished report. Piped, under --json, or at a terminal that cannot draw it,
@@ -21,10 +21,8 @@ the run's own messages give the program, aw; the commands a report names are pri
 
 from __future__ import annotations
 
-import getpass
 import http.client
 import json
-import logging
 import os
 import re
 import ssl
@@ -64,27 +62,11 @@ FIRST_WAVE = (
 
 
 class Display:
-    """What the live region asks of Ansible's Display: a lock, and display(), with the run's log as Ansible keeps it."""
+    """What the live region asks of Ansible's Display: a lock, and display(). Status keeps no log: what goes to a log
+    alone goes nowhere."""
 
-    def __init__(self, log_path: str):
+    def __init__(self) -> None:
         self._lock = threading.RLock()
-        self._log: logging.Logger | None = None
-        if log_path:
-            try:
-                handler = logging.FileHandler(log_path, encoding="utf-8")
-            except OSError as error:
-                # As ansible-core does with a log it cannot write: said, and the run goes on.
-                print(f"[WARNING]: status cannot write its log: {error}", file=sys.stderr)
-                return
-            self._log = logging.getLogger("status")
-            handler.setFormatter(
-                logging.Formatter(
-                    f"%(asctime)s p=%(process)d u={getpass.getuser()} n=ansible %(levelname)s| %(message)s"
-                )
-            )
-            self._log.addHandler(handler)
-            self._log.setLevel(logging.INFO)
-            self._log.propagate = False
 
     def display(
         self,
@@ -100,8 +82,6 @@ class Display:
             stream = sys.stderr if stderr else sys.stdout
             stream.write(msg + ("\n" if newline else ""))
             stream.flush()
-        if self._log and not screen_only:
-            self._log.info(msg)
 
     def prompt_until(self, *args: object, **kwargs: object) -> NoReturn:
         raise RuntimeError("status never asks")
@@ -118,16 +98,16 @@ def _color_on() -> bool:
 class Screen:
     """The report as it fills: the outline until the fleet lands, then each VM as what is read of it does."""
 
-    def __init__(self, sections: list[str], quiet: bool, log_path: str) -> None:
+    def __init__(self, sections: list[str], quiet: bool) -> None:
         self.found: Record = {}
         # The commands the report names printed whole, by key (model.py's _line), once the settings are loaded.
-        self.lines: Mapping[str, object] | None = None
+        self.lines: Mapping[str, object] = {}
         # How long a command the report keeps (Run.commands), once the run is made.
         self.commands = model.FIELD_LIMIT
         self.sections = sections
         self.quiet = quiet
         self.started = time.monotonic()
-        self.display = Display(log_path)
+        self.display = Display()
         self.fleet_at: float | None = None
         self.done_at: dict[str, float] = {}
         drawing = live.can_draw() and not quiet
@@ -179,9 +159,7 @@ class Screen:
         """The line on what was read, and how long it took: proxmox, then the VMs."""
         parts = [f"read in {time.monotonic() - self.started:.1f} s"]
         proxmox = report["proxmox"]
-        if proxmox.get("off"):
-            parts.append("proxmox not asked (claude_vm_discovery is off)")
-        elif proxmox.get("unread"):
+        if proxmox.get("unread"):
             parts.append("proxmox did not answer")
         elif self.fleet_at is not None:
             parts.append(f"proxmox {self.fleet_at:.1f} s")
@@ -195,14 +173,13 @@ class Screen:
     def finish(self, report: Part) -> None:
         self.out.title("status · done")
         self.out.finish()
+        if self.quiet:
+            # Under --json the screen gets the JSON alone.
+            return
         reading = self.reading(report)
         plain = status_view.status_text(report, False, reading=reading, lines=self.lines)
-        if self.quiet:
-            # Under --json the screen gets the JSON alone; the run log still gets the report.
-            self.display.display(plain, log_only=True)
-        else:
-            coloured = status_view.status_text(report, True, reading=reading, lines=self.lines) if self.color else plain
-            self.out.print([(coloured, plain)])
+        coloured = status_view.status_text(report, True, reading=reading, lines=self.lines) if self.color else plain
+        self.out.print([(coloured, plain)])
 
 
 class Emitter(Screen):
@@ -210,7 +187,7 @@ class Emitter(Screen):
     lands written as one JSON line each on standard output, for the run that draws every host's."""
 
     def __init__(self, sections: list[str]) -> None:
-        super().__init__(sections, True, "")
+        super().__init__(sections, True)
 
     def emit(self, message: Mapping[str, object]) -> None:
         with self.display._lock:
@@ -913,15 +890,8 @@ class Run:
 
     def held_to_route(self, how: Record, address: str, takes_hop: bool) -> tuple[str, str]:
         """Why the VM's ssh, given the whole line its probe will be, would not go where the route says, asked of ssh
-        itself (ssh -G, no config read), and where to look: ("", "") where it would. Options that cannot even be split
-        into words are that VM's line alone, as under direct, never the run's end."""
-        try:
-            argv = reach.command(how, as_root=False)
-        except ValueError as error:
-            return (
-                f"its ssh options could not be read: {one_line(str(error), 120)}",
-                "fix the ssh options the VM is given (ansible_ssh_common_args, ansible_ssh_extra_args)",
-            )
+        itself (ssh -G, no config read), and where to look: ("", "") where it would."""
+        argv = reach.command(how, as_root=False)
         from .. import proc  # with subprocess: imported only where a program may be started
 
         shown = routes.ssh_shown(argv[0], argv[1:-2], argv[-2], preexec_fn=proc.unheld)
@@ -1010,32 +980,8 @@ class Run:
         self.screen.land("localhost", {"fleet": whole})
         return whole
 
-    def from_inventory(self):
-        """Discovery off: no Proxmox, the inventory's claude_vms each read as it says it is reached."""
-        fleet = model.status_fleet([], settings=self.settings, aliases=_aliases(self.fleet))
-        self.screen.land("localhost", {"fleet": self.clean(fleet)})
-        if not self.over_ssh:
-            return
-        hosts = self.config["inventory"]
-        pool = self.probes(len(hosts))
-        try:
-            jobs = [
-                pool.submit(self.probe, name, one["reach"], one["vm"], False, f"{name}/inventory")
-                for name, one in hosts.items()
-            ]
-            for job in jobs:
-                _waited(job)
-        except BaseException:
-            reach.end_all()
-            raise
-        finally:
-            pool.shutdown(wait=False, cancel_futures=True)
-
     def go(self):
-        if self.fleet["settings"]["discovery"]:
-            self.from_listing()
-        else:
-            self.from_inventory()
+        self.from_listing()
         if self.kept and self.cache:
             inputs.write_json(self.cache / "upgrades.json", {**self.known, **self.kept})
 
@@ -1061,7 +1007,7 @@ type Loader = Callable[[inputs.Opts, inputs.Say | None], Record]
 
 
 def run(opts: inputs.Opts, loader: Loader, reader: Reader, program: str) -> int:
-    """One status read: the report on screen and in the log, printed as JSON with ``--json``; its exit code. loader
+    """One status read: the report on screen, printed as JSON with ``--json``; its exit code. loader
     gives the run's settings, called with opts and where a warning is said: aw status's, which hands it the settings
     it worked out before the run. reader says which VMs are the fleet's, and program is the name the run's own
     messages give the program."""
@@ -1074,18 +1020,18 @@ def run(opts: inputs.Opts, loader: Loader, reader: Reader, program: str) -> int:
     def drawn() -> Screen:
         if opts.emit:
             return Emitter(sections)
-        return Screen(sections, opts.json, os.environ.get("ANSIBLE_LOG_PATH", ""))
+        return Screen(sections, opts.json)
 
     screen = drawn()
     try:
         config = loader(opts, screen.display.display)
         if isinstance(screen, Screen):
-            screen.lines = config["fleet"]["settings"].get("lines")
+            screen.lines = config["fleet"]["settings"]["lines"]
         if opts.emit:
             fleet = config["fleet"]
             keys = ("ssh_config", "ssh_config_file")
             assert isinstance(screen, Emitter)
-            lines = fleet["settings"].get("lines")
+            lines = fleet["settings"]["lines"]
             screen.emit({"settings": {**{key: fleet.get(key) for key in keys}, "lines": lines}})
         if config["run"].get("only") and not opts.only:
             screen.sections = sections = inputs.sections(config["run"]["only"])
