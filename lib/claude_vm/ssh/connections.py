@@ -22,7 +22,7 @@ opened by `ensure_hop`, and by `aw status` for its probes, with the engine's own
 `ProxyCommand` carries `ControlMaster=no`, so where it finds none live it makes a connection of its own and never a
 master, which would carry its child's job's marker and a layer-1 child's mark, and be ended with them. No run ever ends
 a master, the hop's or a machine's, but that of a golden's build VM, which no other run reaches (`let_go`): it ends by
-itself, `PERSIST` after its last client, as today's do; two runs never
+itself, `PERSIST` after its last client, as Ansible's do; two runs never
 ride one machine's master at once, since each holds that machine's lock (`runs/locks.py`). And `-O exit` is never sent,
 which would cut another run's sessions; `-O stop` only through `route.hop_stop`, for the hop.
 `ensure` never opens a master for a first use: its key is not filed yet, and a master opened then would carry later
@@ -30,7 +30,7 @@ runs with no key checked; a first use is a connection of its own (`ControlPath=n
 a machine's Target one where the product's file holds no key for its identity, its scratch file fresh in the run's own
 directory: what a changing verb's first connection to a machine calls, and `status`, which takes no key, never.
 
-The route is `route.py`'s, called as it stands: `route` settles it by today's rule, `target_for` gives a machine the
+The route is `route.py`'s, called as it stands: `route` settles it by route.py's rule, `target_for` gives a machine the
 hop's `ProxyCommand` to its own address (`-W <address>:%p`) unless it brings a jump of its own, `held` asks the
 machine's own `ssh` which proxy it would take and refuses any other before anything connects, and `ensure_hop` makes
 sure of the hop's shared connection, the one place the engine opens the hop's master (none where the route is direct);
@@ -73,7 +73,7 @@ if TYPE_CHECKING:
     from claude_vm.route import Verdict
     from claude_vm.runs.job import Job
 
-# How long a machine's master lives past its last client: today's, ansible.cfg's ControlPersist for a VM. The hop's is
+# How long a machine's master lives past its last client: Ansible's ControlPersist for a VM. The hop's is
 # route.py's own (route.PERSIST).
 PERSIST = "60s"
 # What a master opened beside a live one says as it goes on as a connection of its own: it is ended then, as route.py
@@ -359,9 +359,7 @@ class Connections:
             # The hop is one shared connection, its master and every machine's ProxyCommand on one socket: none can be
             # bound past the length, so the route through the host is refused, never taken without one.
             raise route.HopRefused(
-                LONG_HOP.format(label=hop["label"], socket=hop["socket"], most=route.SOCKET_MOST),
-                "set vm_ssh_route: direct where this computer reaches the VMs' network, or run from an account whose"
-                " home is shorter",
+                LONG_HOP.format(label=hop["label"], socket=hop["socket"], most=route.SOCKET_MOST), route.LONG_WAY_OUT
             )
         return {**none, "route": "host", "hop": hop, "addresses": settled["addresses"]}
 

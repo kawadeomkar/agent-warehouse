@@ -238,16 +238,30 @@ def test_no_line_of_the_new_engine_s_hop_takes_a_person_s_forwards_or_tunnel_as_
 
 
 def test_a_socket_past_the_length_is_left_to_the_new_engine_where_it_asks():
-    # Today's callers are refused with today's sentence; the new engine says it in its own words (ssh/connections.py).
+    # Status's hop is refused with route's way out; the new engine's runs say it in their own words
+    # (ssh/connections.py).
     long = "/" + "d" * 80
-    with pytest.raises(route.HopRefused, match="set ansible_control_path_dir to a shorter directory"):
+    with pytest.raises(route.HopRefused) as refused:
         route.hop_settings(host="pve", control_dir=long)
+    assert refused.value.way_out == route.LONG_WAY_OUT
     hop = route.hop_settings(host="pve", control_dir=long, sized=False)
     assert hop["socket"].startswith(f"{long}/awh-") and not route.socket_fits(hop["socket"])
     assert route.socket_fits(route.hop_settings(host="pve", control_dir="/tmp/cp")["socket"])
     # sized holds the length alone: a setting that is not one plain word is refused whatever it says.
     with pytest.raises(route.HopRefused, match="control directory"):
         route.hop_settings(host="pve", control_dir="/tmp/%C", sized=False)
+
+
+def test_a_long_home_is_refused_with_a_way_out_a_person_can_take():
+    """3.0 has no setting for the control directory (fleet/paths.py's control_dir is the home's): past SOCKET_MOST the
+    way out is the route or a shorter home, never a setting of 2.x's (review 425, M6)."""
+    from claude_vm.fleet import paths
+
+    home = "/" + "h" * 60
+    with pytest.raises(route.HopRefused) as refused:
+        route.hop_settings(host="pve", control_dir=str(paths.control_dir({"HOME": home})))
+    assert refused.value.way_out == route.LONG_WAY_OUT and "ansible_" not in str(refused.value)
+    assert "vm_ssh_route: direct" in route.LONG_WAY_OUT and "home is shorter" in route.LONG_WAY_OUT
 
 
 def test_the_hop_s_socket_is_named_by_the_hop_and_fits_macos():
@@ -365,19 +379,19 @@ def test_vm_ssh_jump_is_one_account(value):
 @pytest.mark.parametrize(
     ("value", "said"),
     [
-        ("root@other.example", "names more than an account: set vm_ssh_jump"),
-        ("forwarder:2222", "names more than an account: set vm_ssh_jump"),
-        ("-oProxyCommand=id", "is not an account name: set vm_ssh_jump"),
-        ("for warder", "is not an account name: set vm_ssh_jump"),
+        ("root@other.example", "names more than an account: set jump"),
+        ("forwarder:2222", "names more than an account: set jump"),
+        ("-oProxyCommand=id", "is not an account name: set jump"),
+        ("for warder", "is not an account name: set jump"),
     ],
 )
 def test_vm_ssh_jump_that_is_more_than_an_account_is_refused_by_name(value, said):
     with pytest.raises(route.HopRefused, match=said) as refused:
         route.account(value)
-    # Short enough to be read whole where a line is cut, the way out beside it (just status's line and its hint).
+    # Short enough to be read whole where a line is cut, the way out beside it (aw status's line and its hint).
     assert len(refused.value.reason) < 60
     assert refused.value.way_out == (
-        "set vm_ssh_jump on the host's entry to one account on that host, or vm_ssh_route: direct"
+        "set jump in the host's host.yml to one account on that host, or set vm_ssh_route: direct"
     )
 
 
@@ -573,7 +587,7 @@ def test_a_control_directory_that_cannot_be_made_is_said_never_raised(tmp_path, 
 
 
 def test_every_ssh_of_the_hop_still_running_is_ended_for_a_caller_that_ends_at_once(tmp_path, monkeypatch):
-    # just status's Ctrl-C ends its process at once (os._exit), while a thread of its waits on the hop's login: the
+    # aw status's Ctrl-C ends its process at once (os._exit), while a thread of its waits on the hop's login: the
     # login's ssh is ended first, never left to run on under init - one whose start is still under way too. That start
     # is held open here, its ssh running and Popen not yet returned, and let go only once end_all has run or must wait
     # for it: the moment that, met by chance on a loaded machine, once left the ssh running.
@@ -618,7 +632,7 @@ def test_every_ssh_of_the_hop_still_running_is_ended_for_a_caller_that_ends_at_o
 
 
 def test_no_ssh_of_the_hop_s_is_started_once_the_run_has_ended(tmp_path, monkeypatch):
-    # A thread of just status's that came to start one after its Ctrl-C ended the others would start it just before
+    # A thread of aw status's that came to start one after its Ctrl-C ended the others would start it just before
     # os._exit, to run on by itself.
     monkeypatch.setattr(route, "_OVER", threading.Event())
     ran = tmp_path / "ran"
@@ -631,7 +645,7 @@ def test_no_ssh_of_the_hop_s_is_started_once_the_run_has_ended(tmp_path, monkeyp
 
 @pytest.mark.parametrize("asked", ["route_settle", "route_settle, the new engine's", "ssh_shown"])
 def test_an_ssh_g_being_started_is_ended_by_end_all_with_the_rest(tmp_path, monkeypatch, asked):
-    # route_settle's ssh -G reads the person's own ssh config, whose Match exec may run anything: one that just status's
+    # route_settle's ssh -G reads the person's own ssh config, whose Match exec may run anything: one that aw status's
     # Ctrl-C meets while it starts is ended with the hop's other ssh, never left to run on under init. Its start is held
     # open here, the ssh -G running and Popen not yet returned, as the hop's login's is above. Its limit is far past the
     # bound below: one end_all missed is waited for to its limit, which the bound must tell from an end at once.
@@ -922,7 +936,7 @@ def test_an_ssh_of_the_new_engine_s_is_ended_with_its_group_and_the_match_exec_s
         waiting.join(10)
 
 
-# Today's caller, just status, in a process group of its own as a shell starts one, with a program of its own in its
+# Today's caller, aw status, in a process group of its own as a shell starts one, with a program of its own in its
 # group: it runs the stand-in ssh as it does (no process_group), ends it at its limit or by end_all, and then says what
 # it saw, which it can only where its own group was never signalled.
 TODAYS_CALLER = r"""
@@ -1331,7 +1345,7 @@ def test_a_name_that_gets_no_answer_in_time_does_not_resolve(monkeypatch):
 def test_a_refused_setting_of_the_hop_names_where_to_change_it():
     with pytest.raises(route.HopRefused) as refused:
         route.hop_settings(host="pve", key="/keys/a b", control_dir="/tmp/cp")
-    assert "set ansible_ssh_private_key_file on the Proxmox host's entry" in str(refused.value)
+    assert "set ssh_identity_file to one that is" in str(refused.value) and "ansible_" not in str(refused.value)
     assert str(refused.value).endswith("or set vm_ssh_route: direct")
 
 
@@ -1424,11 +1438,11 @@ def test_the_core_names_no_host_key_policy_of_its_own():
 
 
 def test_a_first_contact_that_fails_says_where_to_look_by_the_route():
-    # Through the host, ssh says only that the connection closed: the host's view is just status's. Under direct, the
+    # Through the host, ssh says only that the connection closed: the host's view is aw status's. Under direct, the
     # setting that goes through it. Nothing for a VM that brings its own jump, nor for a run that settled no route.
     through = route.vm_unanswered(ROUTE, "-J root@pve.example.ts.net", "alpha", " --host nuc")
     assert through == (
-        "It did not answer through pve (root@pve.example.ts.net): `just status alpha --host nuc` says what the host"
+        "It did not answer through pve (root@pve.example.ts.net): `aw status alpha --host nuc` says what the host"
         " reports for it."
     )
     assert "vm_ssh_route: host" in route.vm_unanswered({"route": "direct"}, "", "alpha")
@@ -1445,14 +1459,14 @@ def test_a_first_contact_that_fails_says_where_to_look_by_the_route():
         ("kex_exchange_identification: Connection closed by remote host", True),
         ("Received disconnect from UNKNOWN port 65535:2: Too many authentication failures", False),
         ("Received disconnect from UNKNOWN port 65535:11: Bye\nConnection closed by UNKNOWN port 65535", False),
-        # just status's own line for a VM that took the connection and said nothing: its sshd is up.
+        # aw status's own line for a VM that took the connection and said nothing: its sshd is up.
         ("it took the connection and said nothing for 20 s: timed out", False),
         ("Permission denied (publickey).", False),
         ("Host key verification failed.", False),
     ],
 )
 def test_only_ssh_s_words_for_a_connection_that_ended_before_the_vm_spoke_are_the_hop_s(said, unanswered):
-    # One list, read by just status and just destroy alike.
+    # One list, read by aw status and aw destroy alike.
     assert route.hop_unanswered(said) is unanswered
 
 
@@ -1563,19 +1577,19 @@ def test_a_vm_given_a_jump_must_show_one_on_its_whole_line_and_on_its_own_args_a
 
 
 def test_a_vm_whose_ansible_host_is_not_the_address_its_hop_goes_to_is_refused_by_that():
-    # A host var or -e outranked its ansible_host, not the common args, which are the project's: the hop's own command
+    # A host var or -e outranked its address, not the common args, which are the project's: the hop's own command
     # to the address it was published with.
     common = route.hop_option(HOP, "192.0.2.77", "accept-new")
     shown = route.ssh_shown(_real_ssh(), shlex.split(common), "192.0.2.99")
     assert route.vm_route_refusal(ROUTE, "192.0.2.99", True, shown) == (
-        "its ansible_host, 192.0.2.99, is not the address it was published with, 192.0.2.77, which the hop forwards to"
+        "its address, 192.0.2.99, is not the address it was published with, 192.0.2.77, which the hop forwards to"
     )
 
 
 def test_a_vm_whose_ansible_host_is_a_name_is_refused_by_name():
     shown = {"ok": True, "proxycommand": "", "proxyjump": "", "said": ""}
     assert route.vm_route_refusal(ROUTE, "vm01.lan", True, shown) == (
-        "its ansible_host, vm01.lan, is not the address it was published with"
+        "its address, vm01.lan, is not the address it was published with"
     )
 
 
@@ -1587,7 +1601,7 @@ def test_an_ssh_that_cannot_be_asked_is_a_refusal(tmp_path):
 
 @pytest.mark.parametrize("via", ["", "-J root@pve.example.ts.net"])
 def test_the_gh_line_names_the_hop_s_words_after_ssh_and_nothing_else(via):
-    # The role's report and just status's are one function's (lib/claude_vm/status/lines.py).
+    # The role's report and aw status's are one function's (lib/claude_vm/status/lines.py).
     from claude_vm.status import lines
 
     facts = {
@@ -1614,7 +1628,7 @@ def test_the_gh_line_names_the_hop_s_words_after_ssh_and_nothing_else(via):
 
 def test_the_words_of_a_vm_destroy_keeps_and_of_one_it_deletes():
     # Kept only where the road is still what fails, named; deleted: the VM's own fault, what the host's forward
-    # showed, never just status.
+    # showed, never aw status.
     answered = {"why": "answered"}
     made = {"ok": True, "said": ""}
     ended = "Failed to connect to the host via ssh: Connection closed by UNKNOWN port 65535"
@@ -1660,7 +1674,7 @@ def test_the_words_of_a_vm_destroy_keeps_and_of_one_it_deletes():
     )
     # Not asked: its connection worked, and nothing of the hop is said.
     assert route.vm_gone_said(ROUTE, via, {"skipped": True}) == ""
-    assert route.vm_gone_said(ROUTE, "") == "" and "just status" not in route.vm_gone_said(ROUTE, via, refused)
+    assert route.vm_gone_said(ROUTE, "") == "" and "aw status" not in route.vm_gone_said(ROUTE, via, refused)
     assert "vm_ssh_route: host" in route.vm_gone_said({"route": "direct"}, "")
 
 

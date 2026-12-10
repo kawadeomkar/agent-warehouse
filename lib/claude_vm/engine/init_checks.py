@@ -1,9 +1,9 @@
-"""init's checks: what a first deploy needs of the host, each said as one of today's `ok` and `!!` lines
+"""init's checks: what a first deploy needs of the host, each said as one of the `ok` and `!!` lines
 (docs/architecture/engine/4-engine.md §16.4).
 
 `check(home, host, environ=, job=, write=, staged=)` opens the host as every workflow does (fleet/opened.py's `connect`,
 lenient as `settings` and `vault` are, so that a host whose own settings.yml sets no node yet is opened), and `run(host,
-job=, own=, write=, staged=)` checks it, in today's order: the API answers and is Proxmox VE 9 or later, and the token
+job=, own=, write=, staged=)` checks it, in this order: the API answers and is Proxmox VE 9 or later, and the token
 is accepted; the pool is there and its mark names this fleet with `controller=none` (fleet/mark.py's `may_change`, D2's
 sentence for any other); the node, settled where the host's own settings.yml sets none (the one node online, else the
 node root SSH says the host is, `hostname -s`); the base template, compared with its settings (engine/template.py's
@@ -17,8 +17,8 @@ be rebuilt; the route to the VMs, settled by engine/routes.py, and the hop's log
 SSH connection that runs nothing; the storage and, before the template is built, the bridge, each as the node lists it
 to the token; and that the machines get an SSH key.
 
-Each check is a `Check(state, text, fix)`, its state one of today's four prefixes (`ok`, `!!`, `--` and `note`), its
-line today's form (`line`). A `!!` is a problem for deploy, and init exits 1 exactly when it said one (`Checked.exit`).
+Each check is a `Check(state, text, fix)`, its state one of the four prefixes (`ok`, `!!`, `--` and `note`), its
+line in its form (`line`). A `!!` is a problem for deploy, and init exits 1 exactly when it said one (`Checked.exit`).
 Every call the checks make is a read: the client's GETs, which follow no redirect (B's client's rule, the transport
 following none), and over root SSH `true` and `hostname -s`. Nothing is written but, under init's own writing rule
 (write true: never `init --check`), the node, the storage and the bridge settled, each only where the host's own
@@ -29,7 +29,7 @@ settings.yml sets none, or none of them, said (`_keep`). No request carries the 
 the certificate: the host is opened through the anchor init kept, and a run whose certificate was refused (an
 `impostor`'s among them) never reaches here.
 
-Standard library, fleet/, hosts/, pve/, ssh/, schema/, engine/access.py, routes.py and template.py and today's text.py
+Standard library, fleet/, hosts/, pve/, ssh/, schema/, engine/access.py, routes.py and template.py and text.py
 at import; asyncio inside the coroutines.
 """
 
@@ -59,7 +59,7 @@ if TYPE_CHECKING:
 
 __all__ = ["NOTE", "OK", "PROBLEM", "STATES", "UNCHECKED", "Check", "Checked", "check", "run"]
 
-# Today's four prefixes: what passed, a problem for deploy, what could not be checked, and what is said beside them.
+# The four prefixes: what passed, a problem for deploy, what could not be checked, and what is said beside them.
 OK, PROBLEM, UNCHECKED, NOTE = STATES = ("ok", "!!", "--", "note")
 PREFIX = {OK: "  ok   ", PROBLEM: "  !!   ", UNCHECKED: "  --   ", NOTE: "  note "}
 # The most characters of what the host or ssh said that a line says.
@@ -89,7 +89,7 @@ class Check:
 
     @property
     def line(self) -> str:
-        """The line said, today's form: the prefix, what was found and, after a colon, what fixes it."""
+        """The line said: the prefix, what was found and, after a colon, what fixes it."""
         return f"{PREFIX[self.state]}{self.text}{f': {self.fix}' if self.fix else ''}"
 
 

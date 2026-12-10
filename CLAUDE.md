@@ -69,7 +69,7 @@ just test                            # lint, then every test: unit and every Mol
 just test unit                       # pytest over tests/unit/, a worker per CPU (pytest-xdist loadgroup)
 just test unit --shard 2/6           # one of the six shards CI runs (tests/unit/durations.json balances them)
 just test engine                     # only the new engine's tests (tests/unit/test_aw_*.py, marked engine): a quarter of an hour
-just test --short                    # lint, the engine's tests and today's that read the tree: for a change to no file of main's but CLAUDE.md, .claude/rules/, docs/ and zensical.toml
+just test --short                    # lint, the engine's tests and the others that read the tree: for a change to no file of main's but CLAUDE.md, .claude/rules/, docs/ and zensical.toml
 just test --role common              # one role scenario (role: every role; molecule: every scenario)
 just test molecule --jobs 4          # the scenarios four at a time, the longest first, each in .logs/<stamp>-test-<scenario>.log
 just test system                     # layer 1's system play in a container, through its layer-1 child
@@ -84,8 +84,8 @@ page and the agents' schemas. Options go after the verb; `--attended` goes befor
 (`aw --attended=1 deploy alpha`). `just` lists the tasks and `just help <task>` one's options; each task's `[doc()]`
 and each option's `[arg(..., help=)]` are that text. A task's settings (`PYTHON`, `LOG_DIR`) are exported or go
 before it (`just PYTHON=... install`). `tests/unit/test_commands.py` holds every `aw` and `just` line a file names to
-the table and the justfile, and refuses a `just <verb>` of `aw`'s outside the files its `NOT_YET_AW` lists: the wiki's
-pages, the top-level pages and the 2.x files, each with the card that rewrites or deletes it.
+the table and the justfile, and refuses a `just <verb>` of `aw`'s anywhere but on a line a run left on a machine
+(`tests/unit/test_persisted_names.py`).
 
 **A change to behaviour changes the wiki in the same commit.** The page for it is in `docs/`
 (`docs/README.md` maps them; `docs/architecture/` for the design, cited by section number). Four sections are

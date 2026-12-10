@@ -2,7 +2,7 @@
 certificate file, Tailscale's calls, and downloads held to their vendor's signature or digest
 (docs/architecture/engine/7-vendors.md §16.7).
 
-It imports schema/, and of today's lib/claude_vm/ only the modules it needs; nothing of
-engine/, cli/ or control/, no pydantic, and never today's claude_vm.ansible. Imported by pve/, engine/ and the rest of
-the new engine that calls out; nothing of today's product imports it.
+It imports schema/, and of lib/claude_vm/'s own modules only those it needs; nothing of
+engine/, cli/ or control/, and no pydantic. Imported by pve/, engine/ and the rest of
+the new engine that calls out; none of lib/claude_vm/'s own modules imports it.
 """

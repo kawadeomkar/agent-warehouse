@@ -11,7 +11,7 @@ from the task output around it: in a pause or vars_prompt prompt, which
 ansible-core prints as written, and in 2.x's stdout callback, so both looked the
 same.
 
-one_line keeps a value a VM chose to one line of a report: `just status`
+one_line keeps a value a VM chose to one line of a report: `aw status`
 (claude_vm.status.model) draws its report from them, and every live run
 (claude_vm.run.model) its reports, and a newline in a directory's name
 would otherwise start a line of its own - a forged item with a command to run.

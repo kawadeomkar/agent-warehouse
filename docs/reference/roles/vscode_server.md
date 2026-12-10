@@ -13,7 +13,7 @@ Using it: [VS Code](../../guides/vscode.md#what-the-vm-gets), [Zed](../../guides
 
 Writes an sshd drop-in that keeps port forwarding enabled - VS Code's server is reached through it, and an editor's port forwards and Claude's sign-in in the browser use it - and adds keepalives, asserts the values sshd actually runs with, and raises the inotify watch limit an editor's file watcher needs. Disabled, it removes both files.
 
-It runs whichever editor just code opens - Claude's sign-in in the browser and Zed's port forwards use the same forwarding, and any editor's file watcher the same limit - and keeps VS Code's name through 1.x, the --tags name 1.0 promised.
+It runs whichever editor aw code opens - Claude's sign-in in the browser and Zed's port forwards use the same forwarding, and any editor's file watcher the same limit - and keeps VS Code's name through 1.x, the --tags name 1.0 promised.
 
 | Variable | Type | Default | Description |
 |---|---|---|---|

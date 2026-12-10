@@ -4,7 +4,7 @@ and the writes of one typed value, --value, --reset and edit (docs/architecture/
 
 `settings` is the handler words.py's row of settings names: --value is `write`'s, --reset `reset`'s, the word edit
 `edit`'s, and anything else a read, `show`'s. The reads' forms, each on screen or, with --json, as one document alone
-on standard output with today's keys:
+on standard output with these keys:
 
 - alone: how to use it, and the groups, each role with its spec's description and how many settings it lists;
 - a group (a role, `common`, `connection`): its rows, and for a role every option of its spec that no row names
@@ -17,7 +17,7 @@ on standard output with today's keys:
 - --host <name>: that host's values, where the current host's are read otherwise.
 
 Every row names its home: the fleet's settings.yml, a host's, this computer's client.yml (the computer's own settings,
-shown beside the fleet's as today's settings shows local.yml's), or a value for one run alone. A secret is shown by
+shown beside the fleet's as hosts/ shows a host's), or a value for one run alone. A secret is shown by
 its row's kind alone, never by its value: a row that may hold one (`secret`), an option its role marks the vault's,
 and each name of the vault's list, which is said set or not set. --all alone opens the vault, with the key the
 settings name (fleet/vaultkey.py), to read which names it holds, and says so in one line where it cannot; no other read
@@ -28,12 +28,12 @@ on the digest read at the start, under the file's short lock those take, and no 
 written as comes from one function, `settable`: a secret, a name the vault holds, a row that may hold a secret, an
 option its role marks the vault's or one set through a row, an option made from each machine's own name, one a run
 sets for itself, a value given for one run alone, the host's address and its other fields, and an internal value are
-each refused with today's sentence, which names aw vault where today's named just vault. A value is typed by
+each refused with its sentence, which names aw vault for a secret. A value is typed by
 overrides.typed, which refuses an expression and a control character in the text and in the value it parses to; before
 that and after it, a value that holds a secret the vault holds is refused, the vault opened for it with its key, and
 never said back; KEY_ROWS are written with the vault shut too (_Hunt), and an age key is never one's value. A
 file the overrides' reader refuses (an inline !vault among what it refuses) is never written over. After a write it
-says what applies it, as today. `edit` writes every setting it can write, each under its description, to a file of the
+says what applies it. `edit` writes every setting it can write, each under its description, to a file of the
 editor's own, and on return applies each changed line as the same typed write, all or
 none: a line refused is said by its number and the file is offered again. It refuses with no terminal.
 
@@ -79,7 +79,7 @@ EDIT = "edit"
 # The parts of a configure, which deploy --only configure --tags <part> applies (schema/rules.py's CONFIGURE_ROLES,
 # held equal by tests/unit/test_aw_settings_verb.py).
 CONFIGURED = ("common", "vscode_server", "dev_tools", "claude_code", "github_projects", "tailscale")
-# Today's names of the host's address and its hop's account, each a field of the host's own host.yml now.
+# Ansible's names of the host's address and its hop's account, each a field of the host's own host.yml.
 HOST_NAMES = {"ansible_host": "address", "vm_ssh_jump": "jump"}
 
 # The lines a sentence here names.
@@ -145,7 +145,7 @@ AT_DEFAULT = "{file} does not set {name}, so it is at its default already: nothi
 WHOLE = "the file is written whole, so no comment in it is kept"
 FLEET_WIDE = "{name} is the fleet's, one value for every host: --host does not change where it is written"
 NOW = "{name} is now {value}, from {source}"
-# What applies a value, by the roles of the variables it sets (today's applies).
+# What applies a value, by the roles of the variables it sets (applies).
 CONFIGURES = "{deploy} applies it to every VM"
 CREATED = (
     "a VM gets it when it is created: one that exists keeps what it was made with ({status} shows one that differs)"
@@ -647,8 +647,8 @@ def show(
 
 # Where a name settable refuses changes instead: with aw vault, in the host's own host.yml, or in the file of its home.
 VAULT, HOST_YML, FILE = "vault", "host.yml", "file"
-# The one name of the vault's that is an identifier, never looked for in a value: an OAuth client's ID, as today's
-# list of what is hunted leaves out the identifiers. A secret shorter than LEAST is never looked for either, as today:
+# The one name of the vault's that is an identifier, never looked for in a value: an OAuth client's ID, as the
+# list of what is hunted leaves out the identifiers. A secret shorter than LEAST is never looked for either:
 # one that short is in every other value.
 IDENTIFIERS = ("tailscale_oauth_client_id",)
 LEAST = 4

@@ -1,4 +1,4 @@
-"""What makes the Proxmox API's certificate verify, as just init works it out (lib/claude_vm/trust.py): against a local
+"""What makes the Proxmox API's certificate verify, as aw init works it out (lib/claude_vm/trust.py): against a local
 TLS server that serves a node's certificate alone, as pveproxy does, signed by a CA made the way Proxmox makes one -
 with no keyUsage, as every Proxmox VE 8 host's, or with it - and never a real host.
 
@@ -197,7 +197,7 @@ def test_just_status_checks_against_the_trust_file_and_says_a_certificate_that_c
             " local issuer certificate (_ssl.c:1032)>",
             "inventory/proxmox-trust.pem",
             "does not verify against inventory/proxmox-trust.pem. If Proxmox renewed it or the host was reinstalled,"
-            " just init reads the host's own",
+            " aw init reads the host's own",
         ),
         (
             "certificate verify failed: self-signed certificate in certificate chain",
@@ -224,11 +224,11 @@ def test_a_certificate_that_did_not_verify_is_said_with_what_to_do(msg, trust_fi
     # Never a way out through a run that checks nothing: no turning checking off, no deleting the file it checks by.
     assert "false" not in hint and "delete" not in hint, hint
     if "verify against" in said:
-        assert "just init reads the host's own over root SSH and asks before it trusts one in its place" in hint
+        assert "aw init reads the host's own over root SSH and asks before it trusts one in its place" in hint
 
 
 def test_every_request_to_the_api_checks_as_one_value_says():
-    # proxmox_api_validate - the setting, or the trust file 2.x's just init wrote - and the CA beside it; never the
+    # proxmox_api_validate - the setting, or the trust file 2.x's init wrote - and the CA beside it; never the
     # setting alone, which a trust file turns on without changing. The inventory defaults that worked the two out went
     # with K27, and the engine's client checks by the host's anchor (pve/pin.py).
     import re
@@ -300,7 +300,7 @@ def test_nothing_answering_presents_nothing():
 
 
 def test_no_probe_waits_on_the_answer_proxmox_delays(tmp_path):
-    # A GET took three seconds a probe, nine for the certificate's step of a live just init.
+    # A GET took three seconds a probe, nine for the certificate's step of a live aw init.
     pki = proxmox_pki(tmp_path / "pve9", key_usage=True)
     server, url = _serve(pki, _ProxmoxDelaying)
     try:
@@ -352,7 +352,7 @@ def test_a_block_shaped_as_a_certificate_that_is_none_is_refused_not_raised(pve_
 
 def test_every_request_that_carries_the_token_follows_no_redirect():
     # Ansible's uri follows a GET's redirect with its headers, the token's among them: a redirect is an answer, never
-    # a place to send the token to. just status refuses redirects too (its _NoRedirect).
+    # a place to send the token to. aw status refuses redirects too (its _NoRedirect).
     import re
 
     for path in [*(REPO / "playbooks").rglob("*.yml"), *(REPO / "roles").rglob("*.yml")]:
@@ -361,16 +361,3 @@ def test_every_request_that_carries_the_token_follows_no_redirect():
         for task in re.split(r"(?m)^\s*- name: ", path.read_text()):
             if 'headers: "{{ proxmox_api_headers }}"' in task:
                 assert re.search(r"(?m)^\s+follow_redirects: none$", task), (path, task.splitlines()[0])
-
-
-def test_status_says_while_nothing_checks_a_host_s_certificate():
-    from claude_vm.status import model
-
-    for checked, said in ((False, True), (True, False)):
-        given = {"api_checked": checked, "host_flag": " --host nuc", "editor_name": "VS Code"}
-        fleet = model.status_fleet([], settings=given)
-        report = model.status_report({"localhost": {"fleet": fleet}}, "now")
-        items = [it for it in report["attention"] if it["vm"] == "proxmox" and "not checked" in it["text"]]
-        assert bool(items) is said, report["attention"]
-        if said:
-            assert items[0]["level"] == "todo" and items[0]["command"] == "aw init --host nuc sets checking up"

@@ -1327,9 +1327,9 @@ _FILLED = re.escape(FIELD) + r"|\{|%|\$|-"
 COMMAND = re.compile(
     # aw, which is no word of prose: before any of those, anywhere in a string.
     rf"(?<![\w/.-])(?:\./)?aw\s+(?:\Z|{_FILLED}|{_WORD})"
-    # Today's just, an English word too: before a value, a field or an option; after run, a backtick or a quote; and
+    # just, an English word too: before a value, a field or an option; after run, a backtick or a quote; and
     # where no word of prose comes before it, a recipe the string ends at, or that a value, an option or a closing
-    # mark follows. So prose that says just (just deploy it, you just install uv) is left alone.
+    # mark follows. So prose that says just (just lint it, you just install uv) is left alone.
     rf"|(?<![\w/.-])just\s+(?:\Z|{_FILLED})"
     rf"|(?:(?<=\b[Rr]un\s)|(?<=[`'\"(]))just\s+{_WORD}"
     rf"|(?<![\w/.-])(?<![A-Za-z]\s)just\s+{_WORD}(?=\Z|\s*(?:{_FILLED}|[`'\")]))"
@@ -2480,7 +2480,7 @@ def test_the_scan_of_a_line_extended_sees_every_road(source: str, lines: list) -
         ('def g():\n    return ("aw help", "x")', [(2, "g")]),
         ('x = "aw help deploy"', [(1, "")]),
         # Anywhere in a string, as review/code/H9.md found them: in a sentence, indented, as ./aw, after a tab, a
-        # field of str.format, and today's just.
+        # field of str.format, and just.
         ('x = "error: aw deploy refused"', [(1, "")]),
         ('x = f"error: the fleet is held by job {job}: `aw cancel {job}` stops it"', [(1, "")]),
         ("x = f'  aw login {vm} --only github'", [(1, "")]),
@@ -2492,13 +2492,13 @@ def test_the_scan_of_a_line_extended_sees_every_road(source: str, lines: list) -
         ('x = "aw %s" % verb', [(1, "")]),
         ('x = "aw %s --only %s" % (verb, stage)', [(1, "")]),
         ('x = Template("aw $verb")', [(1, "")]),
-        # Today's just as a command: alone, before an option or a value, in backticks, after a sentence's colon.
-        ('x = "just deploy"', [(1, "")]),
-        ('x = "error: just deploy --only configure"', [(1, "")]),
+        # just as a command: alone, before an option or a value, in backticks, after a sentence's colon.
+        ('x = "just lint"', [(1, "")]),
+        ('x = "error: just test --short"', [(1, "")]),
         ("x = 'use `just test unit` first'", [(1, "")]),
-        ('x = f"until then, use today\'s just {verb}"', [(1, "")]),
+        ('x = f"use the repository\'s just {verb}"', [(1, "")]),
         # Prose that says just, which the scan leaves alone (review/code/H25.md 6).
-        ('x = "just deploy it"', []),
+        ('x = "just lint it"', []),
         ('x = "you just install uv"', []),
         ('x = "it will just help"', []),
         # Prose that names the program, and what the scan cannot see: pieces joined at run time, which only the

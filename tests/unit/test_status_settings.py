@@ -280,7 +280,7 @@ def _over_ssh(tmp_path: Path) -> tuple[str, str]:
 
 
 def test_a_connection_being_started_is_ended_by_end_all_before_the_run_ends_at_once(tmp_path) -> None:
-    # just status's Ctrl-C ends every probe, then its process at once: a connection whose start was still under way
+    # aw status's Ctrl-C ends every probe, then its process at once: a connection whose start was still under way
     # when end_all ran is waited for and ended with the rest, never left to run on by itself under init.
     program = _executable(tmp_path / "python", "#!/bin/sh\nexec sleep 60\n")
     pid_file = tmp_path / "pid"
@@ -493,8 +493,8 @@ GITHUB = {
     "auth_method": "auto",
     "token_wanted": False,
     "token_set": False,
-    "configure_command": "just deploy x --tags github_projects",
-    "login_command": "just login x --only github",
+    "configure_command": "aw deploy x --only configure",
+    "login_command": "aw login x --only github",
     "workflow_asked": False,
 }
 ALL_SETTINGS = {

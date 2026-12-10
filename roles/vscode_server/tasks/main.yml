@@ -8,7 +8,7 @@
 # role writes the other two, and checks the sshd one against what sshd
 # actually runs with.
 #
-# None of it is VS Code's alone, so the role runs whichever editor just code
+# None of it is VS Code's alone, so the role runs whichever editor aw code
 # opens: Claude's sign-in in the browser forwards its callback to the VM over
 # `ssh -L` for every editor (aw login --only claude), Zed's
 # port forwards are `ssh -L` too, the keepalives reap any editor's session left

@@ -10,7 +10,7 @@ from typing import Final
 
 from .model import Editor, OpenInputs, Probe, vm_path
 
-# The helpers' directory in just code's own on the VM: code_helpers_dir, a promised name.
+# The helpers' directory in aw code's own on the VM: code_helpers_dir, a promised name.
 HELPERS: Final = "helpers"
 # The first line of every file in JSON with comments aw code writes for an editor to read: one there without it is
 # someone else's, and left as it is. Written on VMs, so it is held (tests/unit/test_persisted_names.py).
@@ -19,7 +19,7 @@ MARKER: Final = "// Written by aw code (agent-warehouse); edits here are overwri
 MARKER_1X: Final = "// Written by just code (claude-on-proxmox); edits here are overwritten."
 # The program a line names where the inputs give none: aw, whose code always gives it (engine/code.py's PRODUCT).
 PROGRAM: Final = "aw"
-# The folders of just code's directory that YAML writes itself, the session copies and the notes: never a plan's.
+# The folders of aw code's directory that YAML writes itself, the session copies and the notes: never a plan's.
 KEPT: Final = ("claude-sessions", "session")
 # What a helper's path may hold to be handed to an editor's task as it is, an argument no editor quotes for a shell.
 HELPER_PATH: Final = re.compile(r"/[A-Za-z0-9._/-]+")

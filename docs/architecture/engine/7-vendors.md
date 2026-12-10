@@ -2,7 +2,7 @@
 
 `lib/claude_vm/vendors/` is where the vendors' side goes: one HTTPS transport, which the Proxmox client uses too,
 the computer's certificates, which it uses too where a host keeps no anchor, Tailscale's calls, and downloads held to
-their vendor's signature or digest. It imports `schema/`, `secret.py` and, of today's modules, what `REUSED` names
+their vendor's signature or digest. It imports `schema/`, `secret.py` and, of `lib/claude_vm/`'s own modules, what `REUSED` names
 (`text`, to make what a peer said one line, and `openpgp`, to check a vendor's signature, in `downloads.py` alone); of
 other packages, `certifi`, in `trust.py` alone. It imports nothing of `engine/`, `cli/` or `control/`, and no
 pydantic.
@@ -34,7 +34,7 @@ builds no context and reads no setting.
   the one call that writes the CONNECT's head. The connection is a CONNECT tunnel, asked for and read by the
   transport itself, so TLS and the peer's check are end to end with the server, and the proxy sees the server's name
   and port and nothing else. Of the proxy's answer only its status is ever said, never its words. Another scheme,
-  `socks5://` or `https://`, is refused by name, as `requests` refuses SOCKS today without its extra package. No
+  `socks5://` or `https://`, is refused by name, as `requests` refuses SOCKS without its extra package. No
   message quotes the URL, which may hold a password.
 - **Bounded.** An answer's body is held to `most` bytes and read no further (`TooLarge`). Every wait is held to
   `connect` or `read` seconds. A whole call, its tries and their pauses included, is held to `deadline` (120 s where
@@ -167,7 +167,7 @@ vendors' trust to roots of one's own.
   the session's keys to. Nothing of the environment is read, macOS's keychain is never asked, and there is no table of
   each system's paths.
 - **Checked as Python's own context checks.** The server's name is checked and a certificate required. The flags
-  that the standard library's ready-made context, and today's `requests` on it, set are set by hand, since a context
+  that the standard library's ready-made context, and `requests` on it, set are set by hand, since a context
   made by hand has neither: strict checking, and a chain that may end at an intermediate a file holds. So a CA with no
   keyUsage, as Proxmox VE 8 makes one, does not verify.
 - **A file that cannot be used** (not there, not readable, or holding no certificate, such as a revocation list alone,
@@ -177,12 +177,12 @@ vendors' trust to roots of one's own.
 - **The proxy is not this module's.** `proxy.choose` gives it to the transport beside this context.
 - **The one context.** Of the new engine, only `trust.py` makes a TLS context, gives one roots or sets its checks:
   the transport takes any `ssl.SSLContext`, so a module that made its own could hand it one that checks nothing. The
-  Proxmox client's pin (16.5) is the other, with its reason: the host's anchor alone, made by today's
+  Proxmox client's pin (16.5) is the other, with its reason: the host's anchor alone, made by
   `lib/claude_vm/trust.py`'s `anchored_context`, which `pin.py` binds alone, never the module, so that nothing reaches
-  the rest of today's `trust` through its names. Today's modules that make a context are a door the names cannot see,
-  so the rule holds imports too: of the new engine, only the modules `CONTEXTS` names import today's `trust` or
+  the rest of `trust` through its names. The reused modules that make a context are a door the names cannot see,
+  so the rule holds imports too: of the new engine, only the modules `CONTEXTS` names import `trust` or
   `status`, which make contexts, or any module the new engine may reuse that makes one or imports one that does; no
-  module takes `trust` or `status` from a module `CONTEXTS` names; and those take names of today's modules, never a
+  module takes `trust` or `status` from a module `CONTEXTS` names; and those take names of the reused modules, never a
   module whole. And no module of the new engine, those two included, names the interpreter's own store.
 - **What the rules cannot see.** They hold what a module writes, by any written spelling, and what it imports. A name
   built at run time (`getattr` of a string made there, `sys.modules`, `import_module` of a relative name or a
@@ -206,11 +206,11 @@ modules `CONTEXTS` names, each with why, name what makes a TLS context or gives 
 ready-made and unverified ones, `get_server_certificate`, `load_verify_locations`, `load_default_certs`,
 `set_default_verify_paths`, by any written spelling but as a type; and a call's `ssl=True`, asyncio's way to a ready-made
 one), set one of its checks (`CHECKS`: `check_hostname`, `verify_mode`, `verify_flags`, `hostname_checks_common_name`),
-or import today's modules that do (`TODAYS_CONTEXTS`, `trust` and `status`, which a test holds to every reused module
+or import the reused modules that do (`REUSED_CONTEXTS`, `trust` and `status`, which a test holds to every reused module
 that makes a context or imports one that does).
 
 **Tailscale's calls: `tailscale.py`.** `Tailscale(base_url, tls_ca_file=None, proxy=None)` is the client of Tailscale's
-API at the address its caller gives (today's `tailscale_api_url`, `https://api.tailscale.com`), on the one transport,
+API at the address its caller gives (the setting `tailscale_api_url`, `https://api.tailscale.com`), on the one transport,
 with the context `trust.context(tls_ca_file)` makes and the proxy `proxy.choose` gave. It makes the three calls 2.x's
 release made (the role's `api_delete.yml`, which K28 deleted), and no other:
 
@@ -231,10 +231,10 @@ The token of the last two is the one an OAuth client was exchanged for, or an AP
 on twice would read every device as gone already.
 
 - **The node's ID** is what a machine reported, and an access token may delete any device of the tailnet: it goes
-  into a path only once it is held whole, with `fullmatch`, to `NODE_ID`, letters and digits, the pattern of today's
+  into a path only once it is held whole, with `fullmatch`, to `NODE_ID`, letters and digits, the pattern of
   `tailscale_node_id_pattern`, so that no `/` or `..` takes the token to another endpoint. One that is not is
   `NotANodeId`, with nothing sent, whose sentence shows what was given as JSON, cut, so that a newline is seen. The
-  machine chose its length: every error says an ID cut at 200 characters (`SHOWN`, today's release's cut), and the
+  machine chose its length: every error says an ID cut at 200 characters (`SHOWN`), and the
   path holds it whole.
 - **Refusals.** A 401 or a 403 is `Denied`, by its status alone; why a 403 refused a device is the release workflow's
   to say, which knows which credential the token is. Any other answer but the call's own is `Refused`, with
@@ -246,12 +246,12 @@ on twice would read every device as gone already.
   which the workflow settles by reading the device. Each error survives a copy and a pickle (`__reduce__`), made again
   from what it was made of and saying its sentence once, as the transport's `Untrusted` and the Proxmox client's
   `Denied` and `Refused` do.
-- **Not here.** Which device a release may delete (today's rules of its name), which credential is used where none is
+- **Not here.** Which device a release may delete (destroy's rules of its name), which credential is used where none is
   held (open, in the standalone resolutions' section 7), and what is said to a person are the release workflow's. No
-  key is minted for a join: a join takes the vault's `tailscale_auth_key`, as today.
+  key is minted for a join: a join takes the vault's `tailscale_auth_key`.
 
 `tests/unit/test_aw_tailscale_api.py` runs each call against `tests/molecule/fake_tailscale_api.py`, which serves
-HTTPS when given a certificate and its key (`--tls`) and plain HTTP to today's tests as before, its certificate's CA
+HTTPS when given a certificate and its key (`--tls`) and plain HTTP to the other tests, its certificate's CA
 standing in for one of `certifi`'s roots: the exchange, the read, the deletion and its 404, and each refusal. It holds
 that an ID with a slash, a newline or a dot never reaches the fake (its `/fake/asked` lists every request made of the
 API), that `NODE_ID` is the role's pattern by its text and by its answer for every ID tried, that a base address with
@@ -280,7 +280,7 @@ that do call these two functions, and never `openpgp` themselves.
   Then the release's `manifest.json` and, once it is in hand, `manifest.json.sig`, each under 1 MiB; `openpgp.verify`
   with the vendored key; and only then is the manifest read, which must name the version it was fetched as.
 - **An image.** `signed_digest(list_url, signature_url, file_name, *, key, fingerprint, tls_ca_file, list_proxy,
-  signature_proxy)` fetches the checksum list and then its detached signature, each from a URL of its own (today's
+  signature_proxy)` fetches the checksum list and then its detached signature, each from a URL of its own (the settings
   image checksum and signature settings give the two), so a person's own signed image may name its list and its
   signature as it likes, on two hosts, a pre-signed URL's query kept; each over https only, on a transport of its own
   URL's host, through the proxy its caller chose for that URL (`proxy.choose`, which decides by the URL's host, so a
@@ -288,9 +288,9 @@ that do call these two functions, and never `openpgp` themselves.
   A URL is held to one `https://` address with no user, password or fragment, and a path that does not begin with
   `//` (which the transport would send as another), before anything is fetched, and said without its query, which may
   carry a signature. The key is Ubuntu's cloud image key by default, a `keys.Key`, or the armored text of a person's
-  own with the `fingerprint` of a primary key in it, as today's image key and fingerprint settings give one: a
+  own with the `fingerprint` of a primary key in it, as the image key and fingerprint settings give one: a
   fingerprint that names none of its primary keys (a subkey's) is refused before anything is fetched, never said to be
-  missing from the vendored keys. It returns the digest of the one line that names the image, read as today's role
+  missing from the vendored keys. It returns the digest of the one line that names the image, read as 2.x's role
   reads it, or `NotListed` where no line or more than one does. `listed_digest(list_url, file_name, *, tls_ca_file,
   proxy)` reads an unsigned list, an image held to its checksum alone (`sha256:<the list's URL>`), with the same line
   reader, through the proxy chosen for its URL.
@@ -314,6 +314,6 @@ the image, a redirect, a certificate that does not verify, a URL that is not one
 one, a fingerprint that names no primary key of a key given as text, a path that begins with `//`. A list and its
 signature on two servers, with names of their own and a query, verify, each through the proxy chosen for it, and so
 does a key given as its text; a document that could not be fetched is said by its name and URL. It holds the
-release's pattern, the first signed release, the caps, the files' names and the line of a list equal to today's roles',
+release's pattern, the first signed release, the caps, the files' names and the line of a list equal to 2.x's roles',
 and one rule: of the new engine, only `downloads.py` reaches `openpgp` - by an import, by its
 `openpgp` or `verify` taken from `downloads.py`, or read off a name - and only `keys.py` names a vendored key file.

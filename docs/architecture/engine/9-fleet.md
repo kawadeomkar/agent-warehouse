@@ -18,7 +18,7 @@ reads at most two `client.yml` files, and creates, writes and removes nothing: t
 
 A program that is neither is refused, and told to set `AGENT_WAREHOUSE_HOME`: a copy with no `.git` never drives the
 installed program's fleet by default. A checkout drives a fleet of its own, so a new worktree has none and changes
-nothing until `init` runs in it, which is the isolation the checkout guard keeps today
+nothing until `init` runs in it, which is the isolation the checkout guard keeps
 ([§15.3](../decisions.md#153-the-command-line-is-just-not-make)).
 
 Under the home, `client.yml` is the computer's own settings and never travels, and `fleet/` is what a person copies to
@@ -26,8 +26,8 @@ a second computer: `hosts/<name>/`, `settings.yml`, `machines.yml`, `vault.age` 
 names at the top, `client.yml`, `fleet`, `state` and `vault-key`, and `BENEATH_STATE` the names beneath the state
 folder that `jobs_dir`, `locks_dir`, `logs_dir`, `status_cache` and `computer_file` return: `jobs`, `locks`, `logs`,
 `status` and `computer`, this computer's own ID (`runs/computer.py`, 16.4's `claims.py`).
-`control_dir()` is the one shared control directory of every SSH connection, Ansible's `~/.ansible/cp`, which today's
-hop and `just status` use, and the same for every fleet on the computer.
+`control_dir()` is the one shared control directory of every SSH connection, Ansible's `~/.ansible/cp`, which `route.py`'s
+hop and `aw status` use, and the same for every fleet on the computer.
 
 **One way from one home to the other.** A line `fleet_home: <path>` in the default home's `client.yml` points a
 checkout at the installed program's home, or the reverse. It is followed once: a `client.yml` there that points again
@@ -47,7 +47,7 @@ the `.aw` itself, the four names `OWN` gives at its top, the fleet's `hosts/` an
 `BENEATH_STATE`. Each link's text is read in its turn, from the real folder it is in, as the kernel reads it, and as
 many links are followed as Linux follows, 40: a walk cut there is refused, never ended unsaid. A hop is a checkout's
 `.aw` by its identity, or by its name where it is not there yet, its parent a checkout of agent-warehouse (one that
-holds `lib/claude_vm/`, as every tree of the project does, today's 2.x among them), so the `.aw` of another project is
+holds `lib/claude_vm/`, as every tree of the project does, 2.x's among them), so the `.aw` of another project is
 none; a checkout that cannot be told, for an error of the look, is taken for one. A sparse checkout without `lib/` is
 not told. Where `.aw` is no link, a place whose real path stays within it reaches no other home, though `.aw` itself
 lies in an installed folder. The check comes before any `client.yml` is read, and so before any verb reads a fleet's
@@ -91,7 +91,7 @@ the fleet's, never told by a name (16.4). What a person backs up is `fleet/` and
 the literal list `READ_THE_KEY` in `tests/unit/test_aw_fleet_paths.py` names it with its reason. The rest is held where
 it can be: each change that removes files keeps the key byte for byte in its own test.
 
-**The folder the roles share.** On a machine the product configured, today's roles keep a sign-in's files in
+**The folder the roles share.** On a machine the product configured, the roles keep a sign-in's files in
 `~/.config/agent-warehouse/`, the installed program's home by the same name. Their names are reserved in
 `RESERVED_ON_A_MACHINE` (`claude-login.*`, `gh-login*`, `gh-device-login`, and the new engine's
 `gh-device-flow`, `aw login`'s mark of a flow under way), which share nothing with `OWN`, and
@@ -113,32 +113,32 @@ followed. `tests/unit/test_aw_fleet_paths.py` holds the homes, the pointer, the 
 the scans for who names the folders and the key, and the guard, a child `pytest` among its tests.
 
 **The settings table: `registry.py`.** One typed row for every setting a person may write, written by hand as literals,
-standard library only: `ROWS`, the 94 settings today's `local.yml.example` documents that the engine keeps as settings
+standard library only: `ROWS`, the 94 settings 2.x's `local.yml.example` documented that the engine keeps as settings
 (not its five older names - the four 1.0 names of the editor's settings, and `tailscale_enabled`, the old form of
 `vpn` - nor the API's port, the token's user and its ID, which are fields of each host's `host.yml`, nor whether the
 API's certificate is checked, which it always is, nor an OAuth client's ID, the sealed store's); `ADDED`, counted apart, the settings the engine adds: the vault's key
 file and command, `tls_ca_file`, `network_proxy`, `run_lock`, `run_forks`, `run_detached_limit`, `machine_claims`,
 `agents_vm_cap`, `proxmox_audit_scope`, `vm_label`, `vm_first_boot_upgrade`, `destroy_confirm`,
 `destroy_allow_unrecorded`, and two for one run alone; and `CONNECTION`, counted apart, this
-computer's own SSH that today's guides document outside the example (`ssh_identity_file`, `ssh_executable`,
+computer's own SSH that 2.x's guides documented outside the example (`ssh_identity_file`, `ssh_executable`,
 `vm_ssh_options`). A `Row` is the setting's name; its type (`TYPES`: `bool`, `int`, `str`, `path`, `list[str]`, `dict`,
 `size`, `text`; a `text`, no row's but a role's option of several lines alone (`passthrough.py`'s `TEXT`, below), a
 string that may hold line breaks; a `size`, `vm_disk_size`'s alone, a whole number with G or T after it, in either case, as `deploy --disk` takes
 one, and kept with its unit capital; a `path`, of which there are seven, is a path on this computer, and `overrides.py`
 reads one, typed or in a file, with `~` at its start the user's home, refuses one still relative, `~user` among them, by
 the setting's name, and keeps `""` as unset, never the working folder) and choices, the argument spec's of the role
-variable it feeds, or for one that feeds none its literal default's type (`path` for the three of today's whose literal
-is `""` that the cutover's check names with why) and the choices today's checks hold it to; its default, a literal, or
+variable it feeds, or for one that feeds none its literal default's type (`path` for the three whose literal
+is `""`) and the choices 2.x's checks held it to; its default, a literal, or
 one of the module's named functions (`COMPUTED`) where it is worked out from something else, whose keyword-only
 parameters name what it reads, each a row or one of `GIVEN`, the machine's name, this computer's user home and the key
 file `paths.py` names; its scope (`SCOPES`: `global`, `host`, `machine`); its home (`HOMES`: the fleet's `settings.yml`,
 which holds a row of scope `machine` in its map `machines`, a host's, `client.yml`, which holds a row of scope `host` in
 its map `hosts` and one of scope `machine` in its map `machines`, or `run`, no file, a value given with `--set` for one
-run alone); its group, the role today's `just settings` lists it with, `common` for a setting that reaches no role's
-variable; its description, today's comment above it for today's settings and written here for the added ones, which
+run alone); its group, the role `aw settings` lists it with, `common` for a setting that reaches no role's
+variable; its description, 2.x's comment above it for 2.x's settings and written here for the added ones, which
 names a verb alone and says nothing of an older version; `secret`, whether its value may hold a secret
 (`claude_code_settings`, whose role marks it `no_log`); `agent`, whether an agent may ask to change it, the 36 the
-agents' server allows today; `values`, a `ValueRule` for what an agent may give a setting whose type lets more through
+agents' server allows; `values`, a `ValueRule` for what an agent may give a setting whose type lets more through
 (`claude_code_version`: a channel or a release, never another spec for npm); and, where its readers need more than its
 type, `form`, a `ValueRule` every value of a string must match (`vm_label` one Proxmox tag, which a `,` or a `;` would
 make two, held equal to `pve/client.py`'s `TAG`; `github_username` a GitHub account's name, as `init --github-user`
@@ -146,18 +146,18 @@ takes one; `proxmox_pool` a pool's name as Proxmox makes one, or none, by `POOL_
 which `engine/access.py` reads), or `least`, the least an integer may be (`run_forks` 1). `run_lock`'s choices are
 `runs/locks.py`'s `POLICIES`, and `network_proxy` is held by `vendors/proxy.py`'s one check of it ([§16.7](7-vendors.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads)). A row that
 names a secret and that an agent may change, that has a rule for an agent's values and that no agent may change, or that
-has a form or a least value its type has not, raises as it is made. A setting each host sets for itself today, or that
+has a form or a least value its type has not, raises as it is made. A setting each host sets for itself, or that
 the shared files may never supply, is each host's own, and so is `vm_searchdomain`, one network's as the nameservers
 are; of them `claude_ssh_host_domain` and `vm_ssh_route`, how this computer finds and reaches a host's VMs, are this
 computer's, in `client.yml`'s map `hosts`, so that another computer that copies the fleet's folder reaches them its own
 way. A setting whose default is made from the machine's name is each machine's own. A list's default is a tuple and a
 mapping's read-only, so no reader changes the table: `plain(default)` is the copy a reader hands on or prints, and a row
 is compared by identity alone, so that one whose default is a mapping can be hashed. A description names no Ansible,
-playbook, today's `local.yml` or `hosts.yml`, nor a vault variable: a name with `vault_` before it is a row's. `rows()`,
+playbook, `local.yml` or `hosts.yml`, nor a vault variable: a name with `vault_` before it is a row's. `rows()`,
 `row(name)` and `group(name)` read it. Nothing generates
 it, and nothing is generated from it into a tracked file. `tests/unit/test_aw_fleet_registry.py` holds the table, with
-the place of each of today's settings in two literal sets (this computer's, by scope, and each host's, by home), every
-other one the fleet's. The cutover's check, which held it to 2.x's files setting by setting, went with them in K27.
+the place of each setting in two literal sets (this computer's, by scope, and each host's, by home), every
+other one the fleet's.
 
 **The overrides: `overrides.py`.** What a person sets is kept in plain files of literals, written by hand or by the
 engine, never sealed, each a YAML mapping of setting names to values and nothing else: no expression, no anchor, alias,
@@ -208,7 +208,7 @@ refusals with no value said, a size read alike, the reader of `client.yml` again
 
 **The role options passed through: `passthrough.py`.** Every typed option of the roles that no row names - neither a
 row's name nor reached by a row's setting through the play's wiring (`guest/wiring.py`: `vm_cores` reaches `proxmox_vm_cores`) -
-may be set under the role's own name, as today's settings verb lets a person set it, held to its role's own
+may be set under the role's own name, as the settings verb lets a person set it, held to its role's own
 `meta/argument_specs.yml` and handed to the role variable of the same name unchanged: no row is made for it and no fate
 entered by hand, so the spec is the one source of its type, choices and description. `options()` lists each, with its
 role, the entry point that first lists it (main first), the spec's type, choices, list elements, `no_log` and
@@ -217,7 +217,7 @@ it, in the words a refusal says after its name. The vault's is one the spec mark
 holds reaches, so no secret is ever passed through; each machine's own is one made from the machine's name; a run's own
 is one a run sets for itself (`BY_A_RUN`); and `LEFT_OUT` names twenty-four with their reasons, each held elsewhere: the
 host's connection, a field of each host's `host.yml` or the anchor beside it, and the certificate's switch the client
-has not (the four options today's connection settings fed, the address and the anchor's path); the client's own bound
+has not (the four options 2.x's connection settings fed, the address and the anchor's path); the client's own bound
 on a call; the ownership tags, since a VM is the fleet's by its pool and its record; the two the run sets from `vpn` and
 the one that names it in the VPN's messages; the template a run chooses and the golden's build VM a role sets for
 itself; a folder of this computer's; each machine's own repositories and whether its Tailscale had a login, which its
@@ -227,7 +227,7 @@ spec marks it none. `options()` lists too each option a row's setting reaches, r
 through that row alone, with the row's name (`through`), and the one whose spec takes any value, which has no type: so a
 role's every option is there for the settings verb to list beside its rows. `refusal(name)` says the same why by name,
 `default(option)` gives the role's own default, which applies where an option is set nowhere, and `described()` each
-role's short description. Of today's 203 options, 71 are passed through.
+role's short description. Of 2.x's 203 options, 71 are passed through.
 The two whose value is several lines by what it is (`TEXT`: `proxmox_template_image_key`, an armored key, and
 `claude_code_global_instructions`, a whole `CLAUDE.md`) are each read by a row of type `text`.
 `overrides.py` takes the name of one passed through where it takes a row's, at home `fleet` and scope `global`: at the
@@ -273,8 +273,8 @@ they stand: `hosts_rel` is `fleet/hosts`; a `Host`'s
 table's defaults, which `defaults()` gives; its `first` marks the fleet's one host. The current host is `client.yml`'s
 `current_host`, this computer's own; with one host and none current a run reaches it, and with several and none current
 a run that names none is refused, since which one is this computer's to choose. A VM named is reached on the host its
-alias records, `# origin:` in the managed SSH config under this computer's home, as today, with `claude_ssh_config` off
-recording none. `reach(layout, request)` decides a run's host by today's rules (`choose.choose`), then keeps the
+alias records, `# origin:` in the managed SSH config under this computer's home, with `claude_ssh_config` off
+recording none. `reach(layout, request)` decides a run's host by `choose.choose`'s rules, then keeps the
 refusals that still have a meaning: a host whose files cannot be used, and one whose `settings.yml` does not set each of
 `FLEET_KINDS`' `always` (`hosts/kinds.py`'s second table: the node, the storage and the bridge, which `init` writes;
 the template's ID has the table's default, and a host may set its own), taken all the same by a lenient request
@@ -298,10 +298,10 @@ puts right what a stopped one left. A `host.yml` that gives a kind beside no anc
 took out, every reader refuses, naming `init` as the way back; `Layout.state` gives it as a host that keeps none, so
 that a write that keeps an anchor, or none, mends it, and a write that leaves the anchor as it is is refused.
 `tests/unit/test_aw_fleet_host_writer.py` holds it, a run stopped after each step of each kind of change among its
-cases. A `Host`'s `local_file`, `vault_file`, `hosts_file` and `sources` name today's
-inventory and are read by no module of the new engine. `tests/unit/test_aw_fleet_hosts.py` holds it: today's cases of
+cases. A `Host`'s `local_file`, `vault_file`, `hosts_file` and `sources` name 2.x's
+inventory and are read by no module of the new engine. `tests/unit/test_aw_fleet_hosts.py` holds it: 2.x's cases of
 the layout and the choice on the new folders, each field's rule with no value said, the anchor beside its kind, the one
-writer of the current host, the literal list of `host.yml`'s fields, and the scan for today's files.
+writer of the current host, the literal list of `host.yml`'s fields, and the scan for 2.x's files.
 
 **The fleet's folders: `files.py`.** Every folder of the fleet's and of its state is made by `folder(path)`: where it is
 missing, it and each missing folder above it at 0700, from the top down, the mode set and never left to the umask;
@@ -409,7 +409,7 @@ the program is built to read: a name comes into the list with what reads it. A s
 name and a host's own as `<name>@<host>` (`entry` makes the key, `parsed`
 reads one back); a name outside the list is refused, by its name only where it has a name's shape, and no refusal says
 a value. Each value is held to its row's kind (`KINDS`): a token's secret a UUID as Proxmox prints one, a password one
-line with no control character, a vendor's token one word, and Tailscale's auth key as today's `init` holds one, never
+line with no control character, a vendor's token one word, and Tailscale's auth key as `init` holds one, never
 an API token. `fleet.json`'s number for the vault is the one
 `record.refuse_newer` reads, before anything is decrypted, and the most the vault may be in: the vault's own `format`
 at or below it is read, as after a newer program raised the record over a vault an older one wrote, and one above it
@@ -621,8 +621,8 @@ them (O16 item 17 waits on the owner). A secret is masked by its row's kind alon
 a value; the check of every printed value against every decrypted secret that 2.x's settings tool made goes for the
 reads. `--all` alone opens the vault, with the key `vaultkey.open` finds from `vault_key_file` and
 `vault_key_command`, to read which names it holds, and says in one note where it cannot; no read writes, starts a child
-or imports Ansible. `--json` prints today's keys (`target`, `changed_only`, `settings`, `notes`; each row every key of
-today's, `home` added, and each row of `--all` its `section`, its group). A read of one name adds `agent`, what the
+or imports Ansible. `--json` prints 2.x's keys (`target`, `changed_only`, `settings`, `notes`; each row every key of
+2.x's, `home` added, and each row of `--all` its `section`, its group). A read of one name adds `agent`, what the
 agents' server asks before its dialog ([§16.3](3-cli.md#163-cli--the-aw-program)): `may`, `true` exactly where `settable`
 takes the name and its row, or the row `passthrough.row` reads an option passed through by, is marked `agent`; where it
 may, `file`, the file a write changes, and `values`, the row's rule as `pattern` and `said`; where it may not, `why`, the
@@ -632,22 +632,22 @@ hosts, it names the host read (`_host_flag`), as the row's own `change` does. No
 
 The writes change one setting in the file that is its home, through `overrides.set` and `overrides.unset`,
 compare-and-swap on the digest `overrides.read` gave at the start, under the file's short lock those take and no lock of
-a run, as today's `just settings` takes none; `--host` names the host whose file a host's row is written in, and a
+a run, as 2.x's settings recipe took none; `--host` names the host whose file a host's row is written in, and a
 fleet's row says that it is the fleet's. What a name can be written as is one function, `settable`: a name the vault
-holds (its closed list, or today's `vault_` names: a `vault_` name is looked up in the table first, so the table's two
+holds (its closed list, or the `vault_` names: a `vault_` name is looked up in the table first, so the table's two
 rows of the vault's key, `vault_key_file`, a path, and `vault_key_command`, a list of words, are this computer's
 settings in `client.yml`, set and reset there under the rules below, while an agent is still refused them,
 `AGENT_REFUSED`; every other `vault_` name is the vault's), the host's address and the other fields of its
-`host.yml` (today's `ansible_host` and `vm_ssh_jump` among them), each role option `passthrough.refusal` refuses (a
-secret, set through a row, made from each machine's name, set by a run), an internal value of today's defaults, a row
+`host.yml` (2.x's `ansible_host` and `vm_ssh_jump` among them), each role option `passthrough.refusal` refuses (a
+secret, set through a row, made from each machine's name, set by a run), an internal value of the defaults, a row
 that may hold a secret, one given for one run alone (`--set`) and one that is each machine's own are refused with
-today's sentence, which names `aw vault` where today's named `just vault`, and says a name back only where it is one
+its sentence, which names `aw vault` for a secret, and says a name back only where it is one
 the program knows. A value is typed by `overrides.typed`; before that and after it, a value that holds a secret the
 vault holds is refused, said to
 be one where it is one and to hold one otherwise, and with `--value`, which the shell's history keeps whatever is
 refused, the sentence says so and names `aw vault <name>` as the way to put a secret; looked for
 by `overrides.holds_a_secret` in the text and in every string `overrides.strings` finds in the value, the vault opened
-with its key (a vault that cannot be opened refuses the write; no vault yet holds nothing), as today but for the
+with its key (a vault that cannot be opened refuses the write; no vault yet holds nothing), as 2.x's but for the
 identifier and a secret of fewer than four characters, whose length `_hunted` alone reads (`REVEALS`). No row takes an
 age key, which would put the fleet's own in a file in the clear: whatever the vault, a value that holds a key's start
 with some of its data after it (`secrets.typed_in`, in any case, so that a file or a keychain item named like one is
@@ -665,7 +665,7 @@ nothing written (`editor.held`), and a Ctrl-\ ends it as a Ctrl-C does, its docu
 (`editor.quit_as_ctrl_c`). No refusal says the value back. A file the overrides' reader
 refuses (an inline `!vault` among what it refuses) is never written over; the file is written whole, which the
 sentence after a write says, with what applies the value, by the roles of the variables it sets (`wiring`; the roles
-configure runs are `CONFIGURED`), and `--json` today's `wrote`/`reset`, `now` and
+configure runs are `CONFIGURED`), and `--json` 2.x's `wrote`/`reset`, `now` and
 `notes`. `--reset` takes the setting out of its file, and that is all: a file of overrides keeps no example's line to
 put back. `edit` refuses with no terminal; it writes every setting `settable` takes and one line holds, each under its
 description, set or commented out with its value, to a file in a folder of its own, opens `VISUAL`, `EDITOR` or `vi` on
@@ -678,8 +678,8 @@ write is refused, the files written before it are named. An editor that fails, a
 `VISUAL` or `EDITOR` no shell would split each refuse with nothing written. A row that may hold a secret is never in
 the document. `tests/unit/test_aw_settings_verb.py` holds it.
 
-**The host verb: `host_verb.py`.** `host` is `host`'s handler. The list and its JSON are today's `hosts/choose.py`'s
-`listing` and `where` over `hosts.py`'s layout, from the files alone, the JSON through `wire.to_wire` with today's keys
+**The host verb: `host_verb.py`.** `host` is `host`'s handler. The list and its JSON are `hosts/choose.py`'s
+`listing` and `where` over `hosts.py`'s layout, from the files alone, the JSON through `wire.to_wire` with 2.x's keys
 but a row's `first`: no host of several is first, and a fleet of one is a list of one (the agents' server counts them);
 `--for` and `--host` beside `--json` say which host that run would reach, and `hosts/choose.py`'s warning of a name
 another host's alias records names the runs that would write it as the layout's `writing_runs`, in `aw`'s words. With a
@@ -722,10 +722,10 @@ backups, VS Code's hot exit) are the person's to turn off; `settings edit`, whos
 editor as given. A `vi` that resolves to no vim (nvi, busybox), which refuses `-i`, is run as given too.
 
 **The vault verb: `vault_verb.py`.** `vault` is `vault`'s handler; it is no run, makes no job and takes no lock of a
-run, as today's `just vault` takes none: each write is one write of the whole vault through `sealed.py`, under the short
+run, as 2.x's vault recipe took none: each write is one write of the whole vault through `sealed.py`, under the short
 lock that takes itself. It opens the vault with the key `vaultkey.open` finds from `vault_key_file` and
 `vault_key_command`, and the host whose own secret `token` is, `--host`'s or the current one, reached as `settings`
-reaches it; with no `vault.age` it says today's `vault.1`, the file missing and `aw init`, with `--host <name>` where
+reaches it; with no `vault.age` it says `vault.1`, the file missing and `aw init`, with `--host <name>` where
 one was given. `--list` says each name of the closed list set or not set (a host's `token` for its host, a machine's for
 the machines that have one), with `--host` that host's own alone, never a value. `vault <name>` checks the name before
 anything is read, then puts one value, read from `--file` (one line's end taken off, at most 8 KiB, a file other

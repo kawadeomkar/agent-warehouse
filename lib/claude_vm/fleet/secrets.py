@@ -29,7 +29,7 @@ from claude_vm.schema import patterns
 # What a secret's value must be, by its row's kind. A value is never empty: a secret not set is not in the vault.
 KINDS: Mapping[str, ValueRule] = MappingProxyType(
     {
-        # A Proxmox token's secret, as pveum prints it (today's init holds it the same way: lib/claude_vm/init.py's
+        # A Proxmox token's secret, as pveum prints it (init.py holds it the same way: lib/claude_vm/init.py's
         # _UUID, held equal by tests/unit/test_aw_fleet_sealed.py).
         "uuid": ValueRule(
             r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
@@ -42,7 +42,7 @@ KINDS: Mapping[str, ValueRule] = MappingProxyType(
         ),
         # A vendor's token or key: one word, as each vendor prints one.
         "word": ValueRule(r"[!-~]{1,4096}", "one word of printable ASCII with no space, at most 4096 characters"),
-        # Tailscale's auth key, as today's init holds one (lib/claude_vm/init.py's _AUTH_KEY, held equal by the same
+        # Tailscale's auth key, as init.py holds one (lib/claude_vm/init.py's _AUTH_KEY, held equal by the same
         # test): never an API access token, which the same Keys page makes and which joins nothing.
         "auth_key": ValueRule(
             r"(?!tskey-api-)[A-Za-z0-9._:/?=&+-]{20,512}",

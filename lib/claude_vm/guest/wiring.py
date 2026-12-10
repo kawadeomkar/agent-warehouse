@@ -4,7 +4,7 @@ Layer 1 hands the system play one variables file (guest/variables.py) and an inv
 no group_vars, no host_vars, and no template of 2.x's wiring (its inventory defaults, which K27 deleted) is read. So
 every variable the play's roles read that a person's settings decide is here, in `TABLE`: for each role of the play, in
 its order, each variable of its meta/argument_specs.yml, every entry point's (for `tailscale`, whose other entries are
-today's play's, its entry `system`'s alone: `ENTRY`), with where its value comes from, written by hand as plain data, a
+its entry `system`'s alone: `ENTRY`), with where its value comes from, written by hand as plain data, a
 `Source` of one of four kinds:
 
 - `setting`: the value of a row of the settings table (fleet/registry.py), by the row's name: `common_user`,
@@ -40,8 +40,8 @@ is a copy. Refused, naming it, before anything is made: a part that is none of t
 that is no VM name; a profile's name that is no setting or option of the table; and a name of the settings that is a
 role variable made here and no row of its own name - `common_user`, made from `vm_user`, `common_hostname`, the
 machine's name, or the internal `common_user_password` - which a run whose overrides set it never hands the play.
-tests/unit/test_aw_guest_wiring.py holds the table to the roles' specs and to today's wiring, and its output, setting by
-setting, to what Ansible gives the same roles from today's inventory.
+tests/unit/test_aw_guest_wiring.py holds the table to the roles' specs, and its output, setting by
+setting, to what Ansible gives the same roles from an inventory.
 
 Standard library and the patterns: the settings are read by their attributes, never by importing fleet/.
 """
@@ -170,7 +170,7 @@ TABLE: Mapping[str, Mapping[str, Source]] = MappingProxyType(
     }
 )
 # The entry point of a role whose variables alone the table holds, where the play imports that entry and the role's
-# others are today's play's.
+# others are none of the play's.
 ENTRY: Mapping[str, str] = MappingProxyType({"tailscale": "system"})
 # The parts of the play, each a role of it, in its order.
 PARTS = tuple(TABLE)

@@ -280,7 +280,7 @@ ROWS: tuple[Row, ...] = (
         path="Ansible's own `~/.ansible/cp`",
         what=(
             "the SSH connection sockets a run shares, the one through the Proxmox host among them where the VMs are"
-            " reached through it: Ansible's own folder, which today's runs write already"
+            " reached through it: Ansible's own folder, which layer 1's runs write too"
         ),
         writer="every run that reaches a machine (ssh/connections.py)",
         when="every run that reaches a machine",

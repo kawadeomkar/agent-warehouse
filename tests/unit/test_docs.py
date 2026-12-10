@@ -112,7 +112,7 @@ def site(tmp_path_factory) -> tuple[Path, subprocess.CompletedProcess]:
     under the config's directory, and a developer's own working documents are no part of the wiki."""
     zensical = Path(sys.executable).parent / "zensical"
     if not zensical.exists():
-        pytest.fail(f"{zensical} is missing: run just init")
+        pytest.fail(f"{zensical} is missing: run just install")
     root = tmp_path_factory.mktemp("wiki")
     shutil.copy(REPO / "zensical.toml", root)
     for page in _files("docs"):
@@ -315,7 +315,7 @@ def test_no_guide_of_3_0_shows_ansible_args():
 
 def test_no_guide_of_3_0_shows_a_just_line_of_a_verb_aw_took():
     """A guide this list calls 3.0 says aw for every verb aw took, so a just line of one there is a command that is
-    gone; test_commands.py holds the rest of the wiki, but the pages its NOT_YET_AW names."""
+    gone; test_commands.py holds the rest of the wiki."""
     from test_commands import _aw_verbs_after_just
 
     shown = [
@@ -324,6 +324,28 @@ def test_no_guide_of_3_0_shows_a_just_line_of_a_verb_aw_took():
         for _, line, verb in _aw_verbs_after_just((DOCS / "guides" / name).read_text(), name)
     ]
     assert shown == []
+
+
+# The words of a page written while 2.x and the engine were both in the tree, which a page of 3.0 says as what 3.0 does.
+BETWEEN_VERSIONS = re.compile(r"\btoday(?:'s)?\b|\bcutover\b|\buntil 3\.0\b", re.I)
+
+
+def test_no_page_says_what_3_0_does_against_today_or_the_cutover():
+    """The wiki, the root pages and the rules describe 3.0 as it is: "today's", "the cutover" or "until 3.0" was 2.x's
+    tree, gone with K24 to K29, so a page that still says one compares 3.0 with a product that is no longer there."""
+    said = [
+        f"{path.relative_to(REPO)}:{number}: {found.group(0)}"
+        for path in [*_pages(), *(REPO / name for name in [*ROOT_PAGES, *RULE_FILES])]
+        for number, line in enumerate(path.read_text().splitlines(), 1)
+        for found in BETWEEN_VERSIONS.finditer(line)
+    ]
+    assert said == []
+    assert [found.group(0) for found in BETWEEN_VERSIONS.finditer("Today's run; the cutover; until 3.0.0")] == [
+        "Today's",
+        "cutover",
+        "until 3.0",
+    ]
+    assert BETWEEN_VERSIONS.search("TODAYS_CONTEXTS, a cutoff, until 3.01") is None
 
 
 FENCE = re.compile(r"^```[^\n]*\n(.*?)^```", re.M | re.S)

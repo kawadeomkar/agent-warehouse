@@ -25,7 +25,7 @@ def manifest_key(folder: str, session: str) -> str:
 
 
 def read_manifest(path: str, part: str = "sessions") -> dict[str, str]:
-    """The copies just code recorded in ``path``, or {}: by default ``<folder>/<id>.jsonl`` to the digest it wrote.
+    """The copies aw code recorded in ``path``, or {}: by default ``<folder>/<id>.jsonl`` to the digest it wrote.
 
     ``part`` names another record of the same file: ``subagents``, ``<folder>/<id>/subagents/<name>`` to the
     digest of each subagent file written with its session. A reader that knows only ``sessions`` ignores it.

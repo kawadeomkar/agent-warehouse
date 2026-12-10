@@ -8,21 +8,18 @@ fleet's `settings.yml` (at scope `machine` in its map `machines`, by `<host>/<ma
 computer's own `client.yml` (at scope `host` in its map `hosts`, by the host's name, and at scope `machine` in its map
 `machines`, by `<host>/<machine>`), or `run`, no file at all: a value given with `--set` for one run alone; its group,
 the role whose variables `settings <role>` lists it with (`common` for a setting that reaches no role's variable, as
-today's `just settings` places one); its description, what a person reads of it; whether its value may hold a secret
+`aw settings` places one); its description, what a person reads of it; whether its value may hold a secret
 (`secret`), so that it is never shown, never said back and never taken for one run; whether an agent may ask to change
 it (`agent`), which the agents' server reads; for such a setting whose type lets more through than an agent may
 give, the values an agent may give it (`values`); and, where its readers need more than its type, the form every value
 of a string must have (`form`) or the least an integer may be (`least`), which fleet/overrides.py holds a value to. A
 row that names a secret and that an agent may change cannot be built.
 
-`ROWS` holds today's documented settings that the new engine keeps as settings, each under its name, with its type and
-choices from the argument spec of the role variable it feeds, its default from the project's defaults or the role's, and
-its description from the comment above it in today's example file. `ADDED` holds the settings the new engine adds, which
-today's example does not document, counted apart, and `CONNECTION` the settings of this computer's own SSH that today's
-guides document outside that file, counted apart too. Nothing generates this table, and nothing is generated from it
-into a tracked file: a change to a row is a change to this file. What it must agree with in today's files is the
-cutover's check, which K27 deleted with them, and which named today's settings that have no row;
-tests/unit/test_aw_fleet_registry.py holds the table itself.
+`ROWS` holds the settings the inventory's example file documented, each under its name, with its type and choices
+from the argument spec of the role variable it feeds, its default from the project's defaults or the role's, and its
+description; `ADDED` the settings the engine adds beside them, counted apart; and `CONNECTION` the settings of this
+computer's own SSH, counted apart too. Nothing generates this table, and nothing is generated from it into a tracked
+file: a change to a row is a change to this file. tests/unit/test_aw_fleet_registry.py holds the table.
 
 The overrides, the settings verb, the agents' server and what a play is handed are other modules', which read this
 one. Standard library only.
@@ -132,7 +129,7 @@ def machine_name(*, machine: str) -> str:
 def tailnet_label(*, machine: str) -> str:
     """tailscale_hostname's default: the machine's name made one DNS label, as Tailscale needs a machine name -
     lowercased, each run of anything but a letter, a digit or a hyphen made one hyphen, none at either end, at most 63
-    characters (today's lib/claude_vm/vpn/tailscale.py's tailscale_label, held equal by the cutover's check)."""
+    characters (lib/claude_vm/vpn/tailscale.py's tailscale_label)."""
     label = re.sub(r"[^a-z0-9-]+", "-", machine.lower())
     return re.sub(r"-+\Z", "", re.sub(r"^-+|-+\Z", "", label)[:63])
 
@@ -251,7 +248,7 @@ def _run(name: str, type_: str, default: object, group: str, description: str) -
     return Row(name, type_, (), default, "global", "run", group, description)
 
 
-# ---------------------------------------------------------------- today's documented settings ----
+# ---------------------------------------------------------------- the documented settings ----
 
 ROWS: tuple[Row, ...] = (
     # Proxmox.
@@ -351,7 +348,7 @@ ROWS: tuple[Row, ...] = (
     _fleet(
         "vm_ssh_public_keys",
         "list[str]",
-        this_computers_key,  # computed: this computer's ~/.ssh/id_ed25519.pub, as today's lookup reads it
+        this_computers_key,  # computed: this computer's ~/.ssh/id_ed25519.pub, as the lookup reads it
         "proxmox_vm",
         "Public keys cloud-init installs for the login user. Default: this machine's ~/.ssh/id_ed25519.pub; list your "
         "own here if yours is another key.",
@@ -682,7 +679,7 @@ ROWS: tuple[Row, ...] = (
     _client(
         "editor_claude_terminal",
         "bool",
-        True,  # today's default is the 1.0 name's, vscode_claude_terminal, which has no row: its literal
+        True,  # the literal the 1.0 name vscode_claude_terminal defaulted to, which has no row
         "common",
         "In VS Code, code opens a workspace file that starts claude in a terminal of the window, once you have "
         "trusted the folder and allowed automatic tasks. In Zed (docs/guides/zed.md) it writes a task, Claude, which "
@@ -693,7 +690,7 @@ ROWS: tuple[Row, ...] = (
     _client(
         "editor_files_dir",
         "str",
-        "",  # today's default is the 1.0 name's, vscode_workspaces_dir, which has no row: its literal
+        "",  # the literal the 1.0 name vscode_workspaces_dir defaulted to, which has no row
         "common",
         "Where those files go on the VM, as an absolute path of its own, never inside a repository: code refuses one "
         "in a checkout of vm_projects_dir. Empty: .agent-warehouse in vm_projects_dir. A directory that already "
@@ -702,7 +699,7 @@ ROWS: tuple[Row, ...] = (
     _client(
         "editor_session_notes",
         "bool",
-        True,  # today's default is the 1.0 name's, vscode_session_notes, which has no row: its literal
+        True,  # the literal the 1.0 name vscode_session_notes defaulted to, which has no row
         "common",
         "A page about the VM - addresses, what is signed in, the commands - that code writes on the VM. In VS Code it "
         "opens beside the Claude terminal each time the window opens, its sign-in status read from the VM then, so it "
@@ -712,7 +709,7 @@ ROWS: tuple[Row, ...] = (
     _client(
         "claude_sessions_sync",
         "bool",
-        True,  # today's default is the 1.0 name's, vscode_claude_sessions, which has no row: its literal
+        True,  # the literal the 1.0 name vscode_claude_sessions defaulted to, which has no row
         "common",
         "Copy this machine's Claude Code sessions of the VM's repositories - matched by git origin - the last 30 days "
         "of them, to the VM on every code, so /resume there lists them (Ctrl+A for every project). Their transcripts "
@@ -1039,7 +1036,7 @@ ROWS: tuple[Row, ...] = (
     _fleet(
         "vpn",
         "str",
-        "none",  # today's default follows tailscale_enabled, which has no row: none, its value unset
+        "none",  # a default that follows tailscale_enabled, which has no row: none, its value unset
         "common",
         "The VPN each VM joins: tailscale or none (docs/guides/remote-access.md). none is right for a VPN you "
         "already run that routes this LAN - WireGuard on your router, a Tailscale subnet router - which reaches the "
@@ -1156,8 +1153,8 @@ ROWS: tuple[Row, ...] = (
 
 # ---------------------------------------------------------------- the settings the new engine adds ----
 
-# Settings today's example does not document: the new engine's own, the rows that keep today's behaviour where the
-# design had none (the owner's answers to O15), the label on a VM, the Proxmox roles' options the engine reads by
+# Settings the example file did not document: the engine's own, the rows that keep a behaviour the
+# design had none for (the owner's answers to O15), the label on a VM, the Proxmox roles' options the engine reads by
 # name, and two that the repository prints or documents for one run, which are kept in no file.
 ADDED: tuple[Row, ...] = (
     # The vault's key.
@@ -1470,10 +1467,9 @@ ADDED: tuple[Row, ...] = (
 
 # ---------------------------------------------------------------- this computer's own SSH ----
 
-# The settings of this computer's ssh that today's guides document outside the example file: the key and the ssh the
-# Proxmox host's entry names today (ansible_ssh_private_key_file, ansible_ssh_executable), and a person's own options
-# and jump for the machines (ansible_ssh_common_args, for every host, for the VMs or for one VM). The host's account,
-# port, address and jump are fields of its host.yml, not rows.
+# The settings of this computer's ssh: the key and the ssh the Proxmox host is reached with (ssh_identity_file,
+# ssh_executable), and a person's own options and jump for the machines (vm_ssh_options, for every host, for the VMs
+# or for one VM). The host's account, port, address and jump are fields of its host.yml, not rows.
 CONNECTION: tuple[Row, ...] = (
     _client(
         "ssh_identity_file",
@@ -1526,7 +1522,7 @@ def plain(value: object) -> object:
 
 
 def rows() -> tuple[Row, ...]:
-    """Every row: today's documented settings, then the settings the new engine adds, then this computer's own SSH."""
+    """Every row: the documented settings, then the settings the new engine adds, then this computer's own SSH."""
     return _ALL
 
 

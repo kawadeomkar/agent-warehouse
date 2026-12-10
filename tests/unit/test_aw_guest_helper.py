@@ -15,7 +15,7 @@ docs/architecture/engine/10-guest.md §16.10).
   python3.10, or `python:3.10-slim` under docker where it is pulled (a lane), the test skipped and saying so where
   neither is - which parses every carried file with its own parser and finds every import in its own standard library;
   and ruff's rules that would write past 3.10 kept off the helper's folder.
-- The invariant with a test of its own: the rule `just status` rests on holds over the whole bundle. At run time, the
+- The invariant with a test of its own: the rule aw status rests on holds over the whole bundle. At run time, the
   script started by a test-only bootstrap that first sets an audit hook (PEP 578) recording every program started,
   every file opened, every file-system write, every socket and every signal sent of the machine's Python: each program
   one of `ALLOWED`'s reads or git_checkouts.py's, each open without a flag that writes, no write, no socket, no signal.
@@ -145,7 +145,7 @@ REACHING_FUNCTIONS = {
 NEVER_REACHED = {
     ("ansible.module_utils.agent_warehouse", "process_argv"): "ps, for running_claude",
     ("ansible.module_utils.agent_warehouse", "running_claude"): "whether a pid is a claude, for the session modules",
-    ("ansible.module_utils.git_checkouts", "overwrites"): "git diff, for just code's fast-forward: the probe asks no"
+    ("ansible.module_utils.git_checkouts", "overwrites"): "git diff, for aw code's fast-forward: the probe asks no"
     " target",
 }
 # git's reads as git_checkouts.py makes them for the probe, by subcommand, with the words a subcommand that also writes
@@ -161,7 +161,7 @@ GIT_READS: dict[str, tuple[str, ...] | None] = {
     "stash": ("list",),
     "worktree": ("list",),
 }
-NOT_THE_PROBES = {"diff": "overwrites', for just code's fast-forward"}
+NOT_THE_PROBES = {"diff": "overwrites', for aw code's fast-forward"}
 # The audit events the test's bootstrap records (PEP 578): each way a Python starts a program, opens a file, or writes
 # to the file system.
 STARTING = (
@@ -255,7 +255,7 @@ def _ran(argv: list[str], text: str | bytes, env: dict[str, str] | None = None) 
 
 
 def _today(python: str) -> list[str]:
-    """How today's just status runs its probe on a VM: reach.py's own words."""
+    """How status's engine runs its probe on a VM: reach.py's own words."""
     return [python, "-I", "-B", "-c", reach.BOOTSTRAP]
 
 

@@ -16,14 +16,14 @@ failed. A member on a node that is down cannot be read, so it is never judged an
 says so. Every other member's configuration is read, a template's too, and the twins are found among them all by
 pve/ownership.py's twins, the engine's rule. A template is never a VM of the report, nor a golden image's build VM.
 
-**The record** gives what today's tags gave: whether its first deploy finished (its stage), its own list of
-repositories, whether it joined the tailnet before, and whether it was made with a size of its own (engine/record.py's
-`Record.sized`), against which its size is never drift; and its mark that an agent's run made it, each JSON row's
-made_by_agent, which the agents' server counts against agents_vm_cap (cli/mcp_runs.py). Drift is the three kinds the
-design names: an observed difference (today's), a deep diff (deploy --check's, card G20), and an unapplied change, whose
-digests differ (the record's against guest/desired.py's of the settings and code now, `desired` given), said with
-the line that applies it, and "not known" while the record keeps no digest to compare (card F28). The template is
-judged by pve/template.py's `judge`, on the engine's record, never today's notes line.
+**The record** gives whether its first deploy finished (its stage), its own list of repositories, whether it joined the
+tailnet before, and whether it was made with a size of its own (engine/record.py's `Record.sized`), against which its
+size is never drift; and its mark that an agent's run made it, each JSON row's made_by_agent, which the agents' server
+counts against agents_vm_cap (cli/mcp_runs.py). Drift is the three kinds the design names: an observed difference
+(status's own), a deep diff (deploy --check's, card G20), and an unapplied change, whose digests differ (the record's
+against guest/desired.py's of the settings and code now, `desired` given), said with the line that applies it, and "not
+known" while the record keeps no digest to compare (card F28). The template is judged by pve/template.py's `judge`, on
+the engine's record, never another notes line.
 
 **Lines.** Every command a line names says aw: the model's and Tailscale's through the program they are given, and
 each of this module's through the printer (schema/printer.py), a whole line or a sentence `said` writes. New lines: a
@@ -39,12 +39,12 @@ disks says what it counts where it counts less than every VM's.
 VM.Config.Disk on it, which the grant on /vms (VM.Audit) does not give: so of each VM outside the pool its configuration
 is read (VM.Audit gives that), after every read of the fleet's and only where the storage or capacity section is asked
 for, and of it only each disk's storage and size are kept, made an entry of that storage's content, so that the model
-counts the storage's figure as it does today. The figure is then a floor: an unused disk names no size, and a volume no
+counts the storage's figure as it does. The figure is then a floor: an unused disk names no size, and a volume no
 configuration names (a deleted VM's, a snapshot's state) is never seen. Under pool they are not read at all.
 
 It writes nothing: the engine writes its cache, the run's log and ssh's sockets. Standard library, pve/, the fleet's
-mark and record, the transport's error, runs/job.py, runs/computer.py's read, schema/, ssh/hostkeys.py and today's
-text.py: none of claude_vm.engine, today's status, pydantic, Ansible or the MCP SDK (card G15's boundary,
+mark and record, the transport's error, runs/job.py, runs/computer.py's read, schema/, ssh/hostkeys.py and
+text.py: none of claude_vm.engine, status/, pydantic, Ansible or the MCP SDK (card G15's boundary,
 tests/unit/test_aw_cli_imports.py).
 """
 
@@ -71,8 +71,8 @@ from claude_vm.ssh import hostkeys
 from claude_vm.text import one_line
 from claude_vm.vendors.transport import TransportError
 
-# The levels of an item, worst first, and the exit each gives, as today's model ranks them (status/model.py's LEVELS and
-# status_report's exit): held equal by tests/unit/test_aw_status_pool.py.
+# The levels of an item, worst first, and the exit each gives, as status's model ranks them (status/model.py's LEVELS
+# and status_report's exit): held equal by tests/unit/test_aw_status_pool.py.
 LEVELS: Final = ("unread", "problem", "todo")
 EXIT_OF: Final = {"unread": 2, "problem": 1}
 GET_SECONDS: Final = 10.0
@@ -90,7 +90,7 @@ VOLUME: Final = re.compile(r"([^:,=]+):[^,]*")
 SIZE: Final = re.compile(r"(?:^|,)size=([0-9]+(?:\.[0-9]+)?)([KMGT])(?:,|\Z)")
 # The sections whose rows count a storage's disks or the node's guests: only they read the other VMs' configurations.
 COUNTING: Final = frozenset({"storage", "capacity"})
-# The key the document gains beside today's read_at and now: a control VM's age of what it shows, here the run's own
+# The key the document gains beside read_at and now: a control VM's age of what it shows, here the run's own
 # time, since nothing is older than the run.
 KNOWN_AT: Final = "known_at"
 # What a VM's row says of an unapplied change: none, one, or not known while its record keeps no digest (card F28).
@@ -150,12 +150,12 @@ def disks(config: Mapping[str, Any]) -> list[tuple[str, int]]:
 
 
 def _not_templates(entries: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The entries that are no template, as today's not_templates has it."""
+    """The entries that are no template, as status's not_templates has it."""
     return [entry for entry in entries if not int(entry.get("template") or 0)]
 
 
 class Pool:
-    """The reader of the fleet aw status hands today's engine: see the module's docstring. given is what
+    """The reader of the fleet aw status hands status's engine: see the module's docstring. given is what
     cli/status_inputs.py's load gives under "pool"."""
 
     def __init__(self, given: Mapping[str, Any]) -> None:

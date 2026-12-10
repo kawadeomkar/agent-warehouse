@@ -150,8 +150,8 @@ MISMATCH_RE = re.compile(r"[Hh]ostname mismatch|match target host|not valid for|
 
 def proxmox_untrusted_hint(msg: object, trust_file: object = "") -> str:
     """What to do when a request to the API failed because its certificate did not verify (``msg``, the error), or ""
-    for any other failure. ``trust_file`` is the file it was checked against, just init's (proxmox_trust_file), or ""
-    for this machine's trust store. Never "turn checking off": just init reads the host's certificates over root SSH
+    for any other failure. ``trust_file`` is the file it was checked against, aw init's (proxmox_trust_file), or ""
+    for this machine's trust store. Never "turn checking off": aw init reads the host's certificates over root SSH
     with checking on, and puts one that verifies in place only on a yes that shows both fingerprints, or the new one's
     given (docs/getting-started/proxmox-access.md). A certificate that stopped verifying is also what someone answering
     in the host's place presents."""
@@ -169,7 +169,7 @@ def proxmox_untrusted_hint(msg: object, trust_file: object = "") -> str:
         )
     return (
         f"Proxmox presents a certificate that does not verify against {against}. If Proxmox renewed it or the host was"
-        " reinstalled, just init reads the host's own over root SSH and asks before it trusts one in its place; if"
+        " reinstalled, aw init reads the host's own over root SSH and asks before it trusts one in its place; if"
         " not, something else may answer at that address"
     )
 
@@ -395,7 +395,7 @@ def proxmox_vm_drift(config: Json, wanted: Json) -> Drift:
 
     ``config`` is the VM's config as /nodes/<node>/qemu/<vmid>/config gives it; ``wanted`` what the role sends, from
     its own variables. Deploy applies these only to a new VM or under
-    proxmox_vm_force_update, so an edited vm_cores never reaches an existing VM by itself: this is how `just status`
+    proxmox_vm_force_update, so an edited vm_cores never reaches an existing VM by itself: this is how aw status
     sees it. Hardware differences are ``{setting, wanted, has}``, the disk's size in bytes and only when it is
     smaller than asked, since the role grows a disk and never shrinks one; the cloud-init settings that differ are
     named. A config not read gives no difference at all. A VM sized when it was created (``wanted["sized"]``, its
@@ -476,7 +476,7 @@ TEMPLATE_FIELDS = (
 )
 
 
-# What just deploy --repos records in a VM's notes: the repositories that VM clones, in place of the fleet's list. One
+# What aw deploy --repos records in a VM's notes: the repositories that VM clones, in place of the fleet's list. One
 # line beside the build record, found by this marker wherever it is among the notes a person may have added, and in
 # Proxmox, where the VM cannot change it: what is cloned onto a VM is never the VM's to say.
 VM_REPOS_RECORD = "agent-warehouse repositories:"
@@ -579,19 +579,19 @@ def proxmox_template_drift(config: Json, wanted: Json) -> list[str]:
     ]
 
 
-# The role 2.x's just init's offer made for the API token's user.
+# The role 2.x's init offered to make for the API token's user (aw init's are engine/access.py's ROLES).
 ACCESS_ROLE = "AnsibleVM"
 
 
 def proxmox_read_grant(node: object, user: object, on: str = "", cluster: bool = False, init: str = "") -> list[str]:
-    """How the API token comes to read a node's CPU threads and memory: Sys.Audit, read only, in the role just init's
+    """How the API token comes to read a node's CPU threads and memory: Sys.Audit, read only, in the role init's
     offer makes, granted on the node, where Proxmox looks for it - the role alone is not enough where it is granted
-    elsewhere. The lines just status prints under the node, and an agent reads in its JSON. On a host of one node,
-    just init at a terminal offers both, by its access script over root SSH, which adds to the role what it lacks
+    elsewhere. The lines aw status prints under the node, and an agent reads in its JSON. On a host of one node,
+    aw init at a terminal offers both, by its access script over root SSH, which adds to the role what it lacks
     and grants it on the node it runs on: the lines name that run, ``on`` (" --host <name>", or "") ending it as every
-    just line ends, so it reaches this host whichever is current. In a cluster that node may be another, so the lines
+    aw line ends, so it reaches this host whichever is current. In a cluster that node may be another, so the lines
     are the two commands, which hold for any node (docs/getting-started/proxmox-access.md). init is that run's line
-    where the caller printed it whole (aw status's), else just init's."""
+    where the caller printed it whole (aw status's), else aw init's."""
     user = user or "ansible@pve"
     if cluster:
         return [
@@ -601,7 +601,7 @@ def proxmox_read_grant(node: object, user: object, on: str = "", cluster: bool =
         ]
     return [
         f"to read them, {user} needs Sys.Audit on /nodes/{node}, read-only:",
-        f"{init or 'just init' + on}, at a terminal and with root SSH to the host, offers to add it to the role"
+        f"{init or 'aw init' + on}, at a terminal and with root SSH to the host, offers to add it to the role"
         f" {ACCESS_ROLE} and grant it there",
     ]
 

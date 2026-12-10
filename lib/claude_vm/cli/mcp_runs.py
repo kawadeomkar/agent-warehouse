@@ -289,8 +289,8 @@ def released(tree: Path) -> bool:
 
 
 def branch_refusal(server: Any) -> str:
-    """Why a run may not start from the checkout as it is, or "": the branch guard of today's server, said with aw; none
-    for a release, a clone of its tag, told as fleet/paths.py's kind tells it (§16.4)."""
+    """Why a run may not start from the checkout as it is, or "": the branch guard of mcp/server.py's, said with aw;
+    none for a release, a clone of its tag, told as fleet/paths.py's kind tells it (§16.4)."""
     from claude_vm.mcp import checkout
 
     config = server.config
@@ -629,7 +629,7 @@ def tools(server: Any) -> "list[Tool]":
     from mcp_types import CallToolResult
 
     from claude_vm.mcp import confirm
-    from claude_vm.mcp import server as today
+    from claude_vm.mcp import server as shared
 
     made = {tool.name: tool for tool in mcp_backend.tools()}
     cap_held = asyncio.Lock()
@@ -644,7 +644,7 @@ def tools(server: Any) -> "list[Tool]":
         config = server.check(vault=False)
         if tool in GATED_TOOLS:
             line = terminal or Line(mcp_backend.runs()[tool], host_flag="")
-            refusal = today.client_refusal(ctx, tool, printer.said("{line}", {"line": line}))
+            refusal = shared.client_refusal(ctx, tool, printer.said("{line}", {"line": line}))
             if refusal:
                 raise ToolError(refusal)
         return config
@@ -735,13 +735,13 @@ def tools(server: Any) -> "list[Tool]":
         if names and not host and not check and only in ("", "provision"):
             listed = await hosts_for(names)
             where = listed.get("where")
-            unplaced = today.many_hosts(listed) and isinstance(where, dict) and bool(where.get("unplaced"))
+            unplaced = shared.many_hosts(listed) and isinstance(where, dict) and bool(where.get("unplaced"))
         refusal = deploy_refusal(names or [], only, check, host, unplaced)
         if refusal:
             raise ToolError(refusal)
         if not names or check or only not in ("", "provision"):
             return await run("deploy", argv, wait_seconds, ctx)
-        on = host or (today.run_host(listed) if listed else "")
+        on = host or (shared.run_host(listed) if listed else "")
         async with cap_held:
             refusal = await capped(names, on, on or current_host(listed))
             if refusal:
@@ -766,7 +766,7 @@ def tools(server: Any) -> "list[Tool]":
         wait_seconds: int | None = None,
     ) -> str:
         config = ready("code", ctx)
-        refusal = today.session_refusal(config, server.environ, session)
+        refusal = shared.session_refusal(config, server.environ, session)
         if refusal:
             raise ToolError(refusal)
         arguments = {"name": name, "project": project, "editor": editor, "host": host, "session": session}
@@ -811,22 +811,22 @@ def tools(server: Any) -> "list[Tool]":
             raise ToolError("destroy deletes the VMs named, and none were: name them")
         command("destroy", {"names": named, "host": host}, {"confirm": ",".join(named)})
         ready("destroy", ctx, destroy_line(named, host))
-        return named, today.run_host(await hosts_for(named, host))
+        return named, shared.run_host(await hosts_for(named, host))
 
     def destroy_code(named: list[str], where: str) -> str:
         return f"{confirm.code('destroy', *([where] if where else []), *named)} {' '.join(named)}"
 
     async def ask_destroy(
         about: Annotated[tuple[list[str], str], Resolve(destroyed)], host: str = ""
-    ) -> Elicit[today.Typed]:
+    ) -> Elicit[shared.Typed]:
         named, where = about
         arguments = {"names": named, "only": "vms,work", "host": where or host}
         report, _ = await server.report("status", arguments, {0, 1, 2})
-        return Elicit(confirm.destroy_message(named, report, destroy_code(named, where), where), today.Typed)
+        return Elicit(confirm.destroy_message(named, report, destroy_code(named, where), where), shared.Typed)
 
     async def destroy(
         ctx: Context,
-        answer: Annotated[ElicitationResult[today.Typed], Resolve(ask_destroy)],
+        answer: Annotated[ElicitationResult[shared.Typed], Resolve(ask_destroy)],
         about: Annotated[tuple[list[str], str], Resolve(destroyed)],
         names: list[str] | None = None,
         host: str = "",
@@ -834,7 +834,7 @@ def tools(server: Any) -> "list[Tool]":
     ) -> str:
         named, where = await destroyed(ctx, names, host)
         shown = about[1]
-        refused, on = today.answered(answer, destroy_code(named, shown)), shown
+        refused, on = shared.answered(answer, destroy_code(named, shown)), shown
         if not refused and where != shown:
             refused, on = moved(shown, where), where
         if refused:
@@ -860,7 +860,7 @@ def tools(server: Any) -> "list[Tool]":
 
     async def ask_setting(
         ctx: Context, name: str = "", value: str = "", reset: bool = False, host: str = ""
-    ) -> Elicit[today.Typed]:
+    ) -> Elicit[shared.Typed]:
         terminal = setting_asked(ctx, name, value, reset, host)
         report, _ = await server.report("settings", {"name": name, "host": host}, {0})
         rows = report.get("settings")
@@ -883,18 +883,18 @@ def tools(server: Any) -> "list[Tool]":
         current = json.dumps(row["value"]) if row.get("kind") == "value" and row.get("value") is not None else ""
         typed = setting_code(name, value, reset, host)
         said = confirm.setting_message(name, current, "" if reset else value, typed, str(agent.get("file")))
-        return Elicit(said, today.Typed)
+        return Elicit(said, shared.Typed)
 
     async def settings_set(
         ctx: Context,
-        answer: Annotated[ElicitationResult[today.Typed], Resolve(ask_setting)],
+        answer: Annotated[ElicitationResult[shared.Typed], Resolve(ask_setting)],
         name: str = "",
         value: str = "",
         reset: bool = False,
         host: str = "",
     ) -> CallToolResult:
         terminal = setting_asked(ctx, name, value, reset, host)
-        refused = today.answered(answer, setting_code(name, value, reset, host))
+        refused = shared.answered(answer, setting_code(name, value, reset, host))
         if refused:
             said = {"why": refused, "line": terminal}
             raise ToolError(printer.said("Nothing was changed: {why}. At a terminal: {line}", said))
@@ -970,9 +970,9 @@ def tools(server: Any) -> "list[Tool]":
         (job, "job"),
         (cancel, "cancel"),
     ):
-        annotations = today.CHANGES if name in (*RUN_TOOLS, "cancel", "settings_set") else today.READ_ONLY
-        annotations = today.DELETES if name == "destroy" else annotations
-        meta = today.GATED if name in GATED_TOOLS else None
+        annotations = shared.CHANGES if name in (*RUN_TOOLS, "cancel", "settings_set") else shared.READ_ONLY
+        annotations = shared.DELETES if name == "destroy" else annotations
+        meta = shared.GATED if name in GATED_TOOLS else None
         structured = None if name == "settings_set" else False
         tool = Tool.from_function(fn, name=name, annotations=annotations, meta=meta, structured_output=structured)
         extra = DESCRIBED[name]

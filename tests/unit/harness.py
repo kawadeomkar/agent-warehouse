@@ -159,7 +159,7 @@ PASSED_ON = frozenset(
         "ANSIBLE_COLLECTIONS_PATH",
         "ANSIBLE_COLLECTIONS_PATHS",
         # The new engine's home, which tests/unit/conftest.py puts in each test's own directory: never the
-        # developer's fleet folder (fleet/paths.py). Nothing of today's product reads it.
+        # developer's fleet folder (fleet/paths.py). Nothing of lib/claude_vm/'s own modules reads it.
         "AGENT_WAREHOUSE_HOME",
     }
 )
@@ -390,16 +390,6 @@ def _env(root: Path, config: str = "", **settings: str) -> dict:
     return env
 
 
-def _left_to_do(report: dict) -> dict:
-    """What a run's reports recorded for NEXT STEPS: {vm: {matter: line}}, an empty line for nothing left."""
-    records: dict = {}
-    for stat, by_vm in (report.get("global_custom_stats") or {}).items():
-        if stat.endswith("_next"):
-            for vm, matters in by_vm.items():
-                records.setdefault(vm, {}).update(matters)
-    return records
-
-
 def _inventory(root: Path, hosts: dict, ordered: bool) -> Path:
     """An inventory of hosts, by name or, with ordered, in the order given; never the project's."""
     inventory = root / "hosts.yml"
@@ -448,7 +438,7 @@ def _run(
         [str(ANSIBLE_PLAYBOOK), "-i", str(inventory), *args, str(playbook)],
         cwd=root,
         # Custom stats shown: the report then carries what the run recorded
-        # for NEXT STEPS (2.x's stdout callback's), _left_to_do.
+        # for NEXT STEPS (2.x's stdout callback's).
         env=_env(root, ANSIBLE_STDOUT_CALLBACK="ansible.builtin.json", ANSIBLE_SHOW_CUSTOM_STATS="1", **(env or {})),
         # Never the developer's terminal: a pause would wait on it. With no
         # terminal the sign-in's prompt returns at once, as in an unattended run.
@@ -591,7 +581,7 @@ def _at_a_pseudo_terminal(
     explain(process, master) says of it after its output, when given.
     Every test that runs something at a terminal goes through here: the
     sign-ins' and init's prompts (_run_at_a_terminal), the live outputs
-    (test_aw_status_live.py, test_test_live.py), and just code's Claude
+    (test_aw_status_live.py, test_test_live.py), and aw code's Claude
     terminal (test_aw_session_notes.py). The terminal stays open on this side, as
     a person's shell keeps theirs, until the run has ended and what it holds
     is read (_held): on macOS a terminal's last close throws away what its
@@ -859,13 +849,6 @@ def _task_seconds(report: dict, task: str, host: str) -> float:
                 )
                 return (end - start).total_seconds()
     raise AssertionError(f"no task {task!r} ran for {host}")
-
-
-def _init_next(report: dict) -> dict:
-    """What a run of just init's recorded for NEXT STEPS, by matter: just init's only, under a key no VM can have."""
-    left = _left_to_do(report)
-    assert set(left) <= {"just init"}, left
-    return left.get("just init", {})
 
 
 def _leaked(report: dict, secrets) -> list:

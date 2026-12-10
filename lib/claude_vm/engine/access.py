@@ -51,7 +51,7 @@ variables, made from the list of a host of placeholders, and held at every rende
 with and without the template, over one bridge and two. The checks of each value and the sentences the script says are
 this module's and fleet/mark.py's, rendered: what the script decides is what `plan` decides of the same host. This
 module runs nothing against a host and writes nothing. Standard library only, with fleet/'s mark and settings table,
-pve/'s table of privileges, template judgement and the script's fixed text, and today's checks.py and text.py.
+pve/'s table of privileges, template judgement and the script's fixed text, and checks.py and text.py.
 """
 
 from __future__ import annotations
@@ -116,7 +116,7 @@ CLONE_ROLE = "AgentWarehouseClone"
 # path the list does not make is said, never taken away.
 ROLES = (ROLE, AUDIT_ROLE, CLONE_ROLE)
 POOL = "aw-fleet"
-# What the user's comment says in Proxmox's page: whose it is, as today's does. The pool's and the token's are the
+# What the user's comment says in Proxmox's page: whose it is. The pool's and the token's are the
 # fleet's mark (card E8): one user serves every fleet on a host, each fleet's token its own.
 COMMENT = mark.WORD
 # The privilege a template is cloned with (pve/privileges.py's clone row on its source).
@@ -129,7 +129,7 @@ NODE_SCOPE = "node"
 # which proxmox_pool's form holds a value to where it is written, as SCOPES is the table's.
 POOL_NAME = re.compile(registry.POOL_NAME.pattern)
 POOL_RULE = registry.POOL_NAME.said
-# A user as Proxmox names one, name@realm (verify_username: three to 64 characters), in today's script's characters.
+# A user as Proxmox names one, name@realm (verify_username: three to 64 characters), in the script's characters.
 USER_NAME = re.compile(r"[A-Za-z0-9._-]+@[A-Za-z][A-Za-z0-9._-]+")
 USER_MOST = 64
 # A token's ID, the part after its user's !: Proxmox's pattern, two characters at least.

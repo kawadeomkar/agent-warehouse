@@ -619,16 +619,16 @@ def test_a_failed_task_fails_the_vm_naming_the_task_and_cloud_init_s_in_this_eng
     assert _fed(heard).outcomes[machine.identity].outcome == "failed"
     # The run's line on it and its clearing alone (card G22: tests/unit/test_aw_claims.py).
     assert len(made.writes(sent)) == 2 and made.record(vmid).job == "" and made.record(vmid).stage != "finished"
-    # cloud-init's failure, in this engine's lines: no just, no ANSIBLE_ARGS.
+    # cloud-init's failure, in this engine's lines: never the play's own.
     heard.clear()
     swapped.write(
-        [{"name": configure.CLOUD_INIT_TASK, "ansible.builtin.fail": {"msg": "just destroy x"}, "tags": ["always"]}]
+        [{"name": configure.CLOUD_INIT_TASK, "ansible.builtin.fail": {"msg": "the play's own"}, "tags": ["always"]}]
     )
     [done] = _configured(("delta",), configure.Plan.read(), job)
     [(_, why, outcome)] = _ends(heard)
     assert outcome == "failed" and "cloud-init's first boot ended in an error" in why, why
     assert "aw destroy delta, then aw deploy delta --only provision and aw deploy delta --only configure" in why
-    assert "--set configure_wait_for_cloud_init=false" in why and "just" not in why and "ANSIBLE_ARGS" not in why
+    assert "--set configure_wait_for_cloud_init=false" in why and "the play's own" not in why
 
 
 # X42's error at a new cloud-init instance of a configured VM (its snapd masked), as `cloud-init status --long` showed

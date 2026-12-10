@@ -1975,7 +1975,7 @@ def test_the_gate_runs_the_new_engine_s_tests_once_in_the_unit_part(tmp_path: Pa
     assert _runs(tmp_path, "pytest") == [UNIT]
 
 
-# The short set's one run, after lint: the new engine's tests and today's that read the tree (conftest.py's TREE), on
+# The short set's one run, after lint: the engine's tests and the others that read the tree (conftest.py's TREE), on
 # the unit part's workers and groups.
 SHORT = ["-p", "live_pytest", "tests/unit", "-m", "engine or tree", "-n", "auto", "--dist", "loadgroup"]
 
@@ -2161,10 +2161,10 @@ def test_the_short_set_names_every_file_of_main_s_a_change_touches(tmp_path: Pat
     ]
 
 
-# A new file in a folder today's product reads whole, which today's guards of that folder would read, none of them in
+# A new file in a folder Ansible reads whole, which the guards of that folder would read, none of them in
 # the short set: review 18's three plants (a playbook's task file, a helper of playbooks/files/, a role's task file),
 # then one in each other such folder.
-NEW_IN_TODAYS = "new in a folder today's product reads whole, whose guards the short set does not run"
+NEW_IN_ANSIBLE_S = "new in a folder Ansible reads whole, whose guards the short set does not run"
 
 
 @pytest.mark.parametrize(
@@ -2193,7 +2193,7 @@ def test_the_short_set_refuses_a_new_file_in_a_folder_today_s_product_reads_whol
         _git(work, env, "commit", "-q", "-m", "the card")
     check = _short_check(tmp_path, env)
     assert check.returncode == 1, check.stdout + check.stderr
-    assert check.stderr.splitlines()[1:-1] == [f"  {path}, {NEW_IN_TODAYS}"], check.stderr
+    assert check.stderr.splitlines()[1:-1] == [f"  {path}, {NEW_IN_ANSIBLE_S}"], check.stderr
     assert check.stdout == ""
 
 
@@ -2204,7 +2204,7 @@ QUOTED = [
     ("tests/unit/test_t\tx.py", f"tests/unit/test_t?x.py, {NOT_RUN}"),
     ('tests/unit/test_q"x.py', f'tests/unit/test_q"x.py, {NOT_RUN}'),
     ("tests/unit/test_b\\x.py", f"tests/unit/test_b\\x.py, {NOT_RUN}"),
-    ("playbooks/tasks/aw\nprobe.yml", f"playbooks/tasks/aw?probe.yml, {NEW_IN_TODAYS}"),
+    ("playbooks/tasks/aw\nprobe.yml", f"playbooks/tasks/aw?probe.yml, {NEW_IN_ANSIBLE_S}"),
 ]
 
 

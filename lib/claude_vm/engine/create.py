@@ -6,7 +6,7 @@ run that stopped before it was provisioned, resumed from where that run left it.
 **The steps of one VM**, each an event of the run and each safe to run again:
 
 1. Before anything is created: a VM with no key in vm_ssh_public_keys and no console password (the vault's
-   vm_password) is refused with today's sentence; one with a password and no key is made, as today. So is one whose
+   vm_password) is refused with its sentence; one with a password and no key is made. So is one whose
    common_user_passwordless_sudo is false with no vm_password, which no configure could become root on
    (guest/system.py's unserved). A node is read once a run (Rooms), and only for a VM the run sends cores or memory
    (sends_size, the parts kept_size leaves): the new VMs' up front, a lost run's clone's before it is taken up, any
@@ -18,7 +18,7 @@ run that stopped before it was provisioned, resumed from where that run left it.
 2. The source is engine/template.py's comparison: this engine's base template as its settings would build it, or one
    of the person's own that proxmox_template_custom names (only read and cloned). Any other is never cloned: the
    sentence says why, and the `deploy --only template` line that builds it, or says why it cannot. Nor is one with no
-   cloud-init drive, which a VM's user and keys reach it by: its configuration read once, as today's custom template
+   cloud-init drive, which a VM's user and keys reach it by: its configuration read once, as a custom template
    check reads one.
 3. Under the short section `nextid-<host>`, the next free VMID asked and the clone sent onto it, in full, onto the
    fleet's storage, into the pool, with the record's first form as its notes; `template-<host>` held shared until its
@@ -36,11 +36,11 @@ run that stopped before it was provisioned, resumed from where that run left it.
    the label vm_label, which Proxmox refusing is said, and the VM goes on. The VM's events, named until now by the
    run's stand-in key, are joined to its identity. A VM that lacks the label is given it by a later run's converge,
    nothing else of its tags changed, and said again where refused again.
-5. The settings call, through the client's edit_config, which holds the VM's UUID: today's parameters (settings_call).
+5. The settings call, through the client's edit_config, which holds the VM's UUID (settings_call).
 6. The root disk resized to its size, at the VM's create alone: a repair never resizes, since Proxmox cannot shrink a
    disk a person grew, and writes a size back in other units.
 7. Its status read, and the VM started where it does not run; its network card's MAC read (a VM with none is refused
-   with today's sentence) and its address waited for from its guest agent, then held against every running member's
+   with its sentence) and its address waited for from its guest agent, then held against every running member's
    that the fleet owns (fleet.requested); then one record write sets provisioned, and the size the run gave it.
 8. The route settled once a run (engine/routes.py); the VM's Target taken from Route.targets; for a VM whose record
    says no key was filed (keyed), one connection in the runner's first-use mode, retried with the same Target while
@@ -113,7 +113,7 @@ STEPS = (
     Step("key", "host key"),
 )
 DECLARED = Declared("deploy", (Stage(STAGE, "provision", steps=STEPS),))
-# The VM's root disk, as today's role names it (proxmox_vm_disk).
+# The VM's root disk (proxmox_vm_disk).
 DISK = "scsi0"
 # How many VMIDs a clone asks for before it gives up: each one taken by another's clone that came first.
 ATTEMPTS = 5
@@ -279,8 +279,8 @@ class Plan:
 
 
 def need_configuration(found: record.Record | None, config: VmConfig, force: bool = False) -> bool:
-    """Whether the VM still needs its settings call, its start and the record write after it (today's
-    proxmox_vm_needs_configuration): its configuration has no cloud-init user, which only the settings call writes; its
+    """Whether the VM still needs its settings call, its start and the record write after it: its
+    configuration has no cloud-init user, which only the settings call writes; its
     record is none, or still the first form; it is not provisioned; or the run repairs it (force,
     proxmox_vm_force_update). Never the stage beyond the first form, and never the ownership: what decides is the record
     and the configuration read."""
@@ -299,7 +299,7 @@ def need_configuration(found: record.Record | None, config: VmConfig, force: boo
 
 def kept_size(found: record.Record | None, size: Size) -> tuple[str, ...]:
     """The parts of its size a VM created with a size of its own keeps on a repair, each one the run does not give
-    (today's proxmox_vm_kept_size): cores, memory (and its minimum) and disk."""
+    (proxmox_vm_kept_size): cores, memory (and its minimum) and disk."""
     if found is None or not found.sized:
         return ()
     given = {"cores": size.cores is not None, "memory": bool(size.memory), "disk": bool(size.disk)}
@@ -315,8 +315,8 @@ def sends_size(found: record.Record | None, size: Size) -> bool:
 def settings_call(
     values: Mapping[str, object], size: Size, password: Secret | None, kept: Sequence[str] = ()
 ) -> dict[str, object]:
-    """The settings call's changes, every one before the first start (today's "Apply hardware and cloud-init
-    settings"): the cloud-init user and its keys, its network (DHCP unless a person set an address), the nameservers and
+    """The settings call's changes, every one before the first start: the
+    cloud-init user and its keys, its network (DHCP unless a person set an address), the nameservers and
     the search domain where set, the start at boot, the guest agent, the cores, the memory and its minimum (the balloon)
     but the parts kept, ciupgrade=0 only where vm_first_boot_upgrade is false, and the console password where the vault
     holds one, never where it does not. values are the run's settings, by name."""

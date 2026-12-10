@@ -95,7 +95,7 @@ CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 # What a text of several lines may never hold: every control character CONTROL refuses but the line's end, \n.
 TEXT_CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029]")
 EXPRESSION = "takes a value, never an expression ({{ }}, {% %} or {# #})"
-# Typed text for a boolean, in either case, as today's settings take it.
+# Typed text for a boolean, in either case.
 TRUE = ("true", "yes", "on", "y", "t", "1")
 FALSE = ("false", "no", "off", "n", "f", "0")
 # A whole number typed: at most 18 digits, more than any setting takes, so that int() never meets Python's limit of

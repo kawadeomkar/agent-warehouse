@@ -2,7 +2,7 @@
 docs/reference/commands.md shows between its generated markers, in the form tools/docs.py's commands() writes the
 justfile's own tasks. tools/docs.py's commands_from_table calls commands() each time it writes the page.
 
-One table for each group of verbs, help aside as today's page leaves it: a row for each verb, its usage line and its
+One table for each group of verbs, help aside: a row for each verb, its usage line and its
 doc, and under it a row for each of its options, --detach last on a verb whose run is a job, and one for the words it
 takes, each with its help, but the words of a verb that refuses any and an option the table marks as a later card's.
 Then a table of the options given before any verb, but the hidden one. The usage lines and options are help's

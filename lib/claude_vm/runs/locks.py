@@ -23,7 +23,7 @@ same name and takes the same lock beside the first. Nothing here removes one. Th
 (runs.run, which works the kind out with lock_sets.locks_for): for the kind `machines`, the fleet's lock shared where
 machines are named and exclusive where none are, then each machine's exclusive; for `fleet`, the fleet's exclusive
 whatever is named; for `none`, nothing. The policy is the setting run_lock's, `machine` or `fleet`, under which every
-run that takes a lock takes the fleet's exclusively, today's one lock. Nothing waits: each lock is tried without
+run that takes a lock takes the fleet's exclusively. Nothing waits: each lock is tried without
 waiting, and all or none: on the first refused, every lock taken is let go and `Held` is raised with its sentence. They
 are tried in the order of the files' names, whatever order the machines were given in, so that of two runs over
 overlapping machines one always goes on: the run refused at a lock was refused by one that is past it, so a chain of
@@ -98,7 +98,7 @@ if TYPE_CHECKING:
 KINDS = lock_sets.KINDS
 MACHINES, FLEET_KIND, NONE = KINDS
 # The policies a run takes its locks under: the setting run_lock's two values, machine (the default) and fleet (every
-# run that takes a lock takes the fleet's exclusively, today's one lock).
+# run that takes a lock takes the fleet's exclusively).
 POLICIES = ("machine", "fleet")
 # The fleet's lock file, and the start of a machine's.
 FLEET = "fleet"
@@ -327,7 +327,7 @@ def _held_exclusively(path: Path) -> bool:
 
 
 def _when(started: float) -> str:
-    """When a run started, as today's run lock says it: in UTC, its spaces collapsed."""
+    """When a run started, as a run lock says it: in UTC, its spaces collapsed."""
     moment = time.gmtime(started)
     return f"{time.strftime('%a %b', moment)} {moment.tm_mday} {time.strftime('%H:%M:%S %Y', moment)} UTC"
 

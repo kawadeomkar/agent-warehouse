@@ -162,7 +162,7 @@ def test_status_clean_cuts_a_roles_line_longer_than_a_field() -> None:
     assert len(cleaned["claude"]["line"]) == S.LINE_LIMIT
     assert len(cleaned["claude"]["version"]) == S.FIELD_LIMIT
     assert cleaned["claude"]["n"] == 3 and cleaned["claude"]["on"] is True
-    # A node's grant lines carry a command too - just init's, ending with the host's --host - and are kept as long.
+    # A node's grant lines carry a command too - aw init's, ending with the host's --host - and are kept as long.
     (node,) = S.status_clean({"capacity": [{"node": "n" * 1000, "grant": ["g" * 1000]}]})["capacity"]
     assert len(node["grant"][0]) == S.LINE_LIMIT and len(node["node"]) == S.FIELD_LIMIT
 
@@ -979,7 +979,7 @@ def _claude(**kw):
         "remote_control_wanted": True,
         "service": RUNNING_RC,
         "path_unit": {},
-        "login_command": "just login x --only claude",
+        "login_command": "aw login x --only claude",
         "unit": "claude-remote-control",
         **kw,
     }
@@ -1020,7 +1020,7 @@ GITHUB = {
     "unchecked": False,
     "account": "",
     "managed": True,
-    "line": "not signed in to GitHub, so only public repositories are cloned and git push fails there. Run just login"
+    "line": "not signed in to GitHub, so only public repositories are cloned and git push fails there. Run aw login"
     " x --only github to sign in by the device flow; that run clones the private repositories too.",
     "left": True,
 }
@@ -1078,7 +1078,7 @@ SSH_STATES = {
             dns_name="",
             left=True,
             line="not signed in to Tailscale yet - the page stays valid for 7 days and x joins by itself"
-            " once you approve it; just login x --only tailscale gives a fresh page.",
+            " once you approve it; aw login x --only tailscale gives a fresh page.",
         )
     },
     "unread": {"unread": {"system": "x", "claude": "y", "github": "z", "tailscale": "w", "work": "v"}},

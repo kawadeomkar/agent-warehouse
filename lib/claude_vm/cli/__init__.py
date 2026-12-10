@@ -2,8 +2,8 @@
 workflow (docs/architecture/engine/3-cli.md §16.3); the printer of a command is schema/'s. main.py is the entry tools/aw
 runs.
 
-It imports schema/ and the other subpackages it needs to answer at once, and of today's lib/claude_vm/ only the
-modules it needs; engine/ only inside the function that dispatches a verb that changes
+It imports schema/ and the other subpackages it needs to answer at once, and of lib/claude_vm/'s own
+modules only those it needs; engine/ only inside the function that dispatches a verb that changes
 something, so a refusal, help or a read never loads it. Never Ansible, which the engine only ever runs as a child;
 never control/, and never pydantic. Imported by tools/aw, and by tools/mcp, the agents' server's
 entry (mcp_serve.py), which runs aw as a child for every run.

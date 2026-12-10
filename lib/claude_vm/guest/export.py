@@ -421,7 +421,7 @@ async def receive(
 
 
 def manifest(projects: str = "", editor_files: str = "") -> str:
-    """Where just code's manifest of its copies is on a machine, from vm_projects_dir and editor_files_dir, as
+    """Where aw code's manifest of its copies is on a machine, from vm_projects_dir and editor_files_dir, as
     sessions.py names the folders: under ~, which the helper expands there, where neither names one."""
     return f"{sessions.just_code_dir(sessions.projects_dir(projects, '~'), editor_files)}/claude-sessions/manifest.json"
 
@@ -487,7 +487,7 @@ async def save(
     whole: float = WHOLE,
 ) -> Saved | NotSaved:
     """What of vm's Claude Code sessions exists only there, saved into folder (made here, 0700, only where there is
-    some): each with a message that is not a copy still as just code wrote it, its folder, and every auto memory folder
+    some): each with a message that is not a copy still as aw code wrote it, its folder, and every auto memory folder
     (sessions.claude_sessions_saved), under folder/projects, with sessions.json beside it. host is vm's Proxmox host,
     for sessions.json; manifest the helper's; most, idle and whole receive's."""
     folder = Path(folder)

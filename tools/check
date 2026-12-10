@@ -9,7 +9,7 @@
 #   tools/check collections <bin>      the Galaxy collections are requirements.yml's pins
 #   tools/check short <base> <main>    just test --short: the tree differs from <base>'s tip in no file of <main>'s
 #                                        but CLAUDE.md, .claude/rules/, docs/ and zensical.toml, in no new file of a
-#                                        folder today's product reads whole, nor in a test file the short set does not
+#                                        folder Ansible reads whole, nor in a test file the short set does not
 #                                        run
 set -eu
 # The character sets below are spelt out rather than written as ranges, so
@@ -96,8 +96,8 @@ short)
   # tracks nor ignores, as a test run reads them - for a branch on that tip, its commits and what is not committed yet.
   # Never <base>...HEAD: a machine sent a worktree's files over a checkout of main has none of its commits, so HEAD
   # there is main's. Each changed path <main> has is refused by name, but those four, a deleted or renamed one too
-  # (--no-renames); so is a new file in a folder today's product reads whole - roles/, playbooks/,
-  # callback_plugins/, inventory/, molecule/, tests/molecule/ - which meets today's guards of that folder, none of them
+  # (--no-renames); so is a new file in a folder Ansible reads whole - roles/, playbooks/,
+  # callback_plugins/, inventory/, molecule/, tests/molecule/ - which meets the guards of that folder, none of them
   # in the set, so that a change that adds one, the new engine's own included, runs the whole set; and so is a test file
   # of tests/unit/ that is no engine file (test_aw_*.py) - pytest's test_*.py or *_test.py - which the set would not
   # run. A branch it cannot read is a refusal, never a pass.
@@ -132,7 +132,7 @@ short)
     $0 == "CLAUDE.md" || $0 == "zensical.toml" || /^docs\// || /^\.claude\/rules\// { next }
     $0 in main { print "  " $0 ", which " name " has"; next }
     /^(roles|playbooks|callback_plugins|inventory|molecule|tests\/molecule)\// {
-      print "  " $0 ", new in a folder today\047s product reads whole, whose guards the short set does not run"
+      print "  " $0 ", new in a folder Ansible reads whole, whose guards the short set does not run"
       next
     }
     /^tests\/unit\/(.*\/)?(test_[^\/]*|[^\/]*_test)\.py$/ && !/(^|\/)test_aw_[^\/]*$/ {

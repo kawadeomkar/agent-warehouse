@@ -804,7 +804,7 @@ def test_every_title_tag_is_a_label_and_every_label_a_section_of_the_notes(tmp_p
             ["enhancement", "python"],
             ["DELETE repos/o/r/issues/7/labels/enhancement", "POST repos/o/r/issues/7/labels -f labels[]=bug"],
         ),
-        ("[docs] Show just status", ["documentation"], []),
+        ("[docs] Show aw status", ["documentation"], []),
         ("[ci] Shard the unit tests", [], ["POST repos/o/r/issues/7/labels -f labels[]=ci"]),
     ],
 )

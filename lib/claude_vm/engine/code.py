@@ -1,9 +1,9 @@
 """`code`: one VM opened in the editor over its SSH alias (card G17; docs/architecture/engine/4-engine.md §16.4).
 
-The 2.x code play's window step (gone with K24) in plain code, over today's pure decisions, unchanged: the editor's plan
+The window step in plain code, over the pure decisions of editors/: the editor's plan
 (editors/registry.py's `editor_open_plan`, each family's), the projects directory and `code`'s own directory on the VM
 (sessions.py's `projects_dir` and `just_code_dir`), the alias's write (engine/aliases.py's `one`). The editors are
-today's list (`claude_editors`, cli/status_inputs.py's `EDITORS`, held to the inventory defaults by its test).
+the list (`claude_editors`, cli/status_inputs.py's `EDITORS`, held to the inventory defaults by its test).
 
 **Refused before anything is written**, here or on the VM, each in one sentence: an editor `code` cannot open (the
 `editor` setting, or `--editor`); the managed SSH file switched off (`claude_ssh_config`); a VM the fleet does not own
@@ -36,7 +36,7 @@ where it is held, and the mark removed, by its ID, on every way out; then the wr
 one in `code`'s own directory:
 that directory where anything goes into it (0755 where new, one that exists keeping its mode); the handoff's copies,
 then the carry's; then the repository sync's directory, and beyond code's own directory `git send-pack` into the
-checkout's own refs and today's `git_sync_apply`, the one writer in the checkout (engine/repository.py); the session
+checkout's own refs and `git_sync_apply`, the one writer in the checkout (engine/repository.py); the session
 notes where they are on (`editor_session_notes`, with the Claude terminal or for an editor whose window runs no
 task), those there read for their live section, kept as it is, the rest rendered from
 vm_session.md.j2 by jinja2 alone with `aw` the program (`PRODUCT`, the product's name as text, as controller_writes.py's

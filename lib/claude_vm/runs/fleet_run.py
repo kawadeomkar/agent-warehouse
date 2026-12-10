@@ -3,7 +3,7 @@ and its own outcome (docs/architecture/engine/8-runs.md §16.8).
 
 `each(context, machines, body, most)` starts `body(machine)` for each machine, by the key its events name it by (its
 identity, or a VM's stand-in until its join, runs/job.py), never more than `most` at once: the setting `run_forks`, 20
-by default as today's `forks` (ansible.cfg), which `--set run_forks=30` changes for one run and the verb passes. The
+by default as Ansible's `forks`, which `--set run_forks=30` changes for one run and the verb passes. The
 machines begin in the order given, one as soon as another ends. A machine's failure (an `Exception` its body raised) is
 caught and recorded, and ends no other machine; a body that raises `asyncio.CancelledError` by itself (a section's wait
 the run's stop ended) is that machine cancelled. Once the run is cancelled (`context.cancelled`, a person's Ctrl-C or

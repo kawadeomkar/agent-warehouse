@@ -295,14 +295,14 @@ def test_the_trials_are_left_out_of_every_run_but_one_given_a_folder_for_their_f
         assert [item for item in seen if item["trial"]] == [], given
 
 
-# The tests of today's suite that failed when the faults a short-set change can make were planted and the whole suite
-# was run over them once, on a test machine (docs/architecture/testing.md §11.1), and the one found by reading: by
-# fault, each test by its file and its name, every case of it. Each must be marked `tree` through conftest.py's TREE,
-# so that just test --short runs it, and each entry of TREE must hold one of them, so that none is there unsaid.
-# Planted too, and failing nothing but the file map or a generated page: a new playbook, group_vars file, tool and
-# scenario file, a new task file of a role, and a new engine test that tests/unit/durations.json does not name. A new
-# file in a folder today's product reads whole meets more of today's guards when it carries a fault of theirs (review
-# 18 planted three), none of them in the set: tools/check short refuses it instead.
+# The tests outside the engine's that failed when the faults a short-set change can make were planted and the whole
+# suite was run over them once, on a test machine (docs/architecture/testing.md §11.1), and the one found by reading: by
+# fault, each test by its file and its name, every case of it. Each must be marked `tree` through conftest.py's TREE, so
+# that just test --short runs it, and each entry of TREE must hold one of them, so that none is there unsaid. Planted
+# too, and failing nothing but the file map or a generated page: a new playbook, group_vars file, tool and scenario
+# file, a new task file of a role, and a new engine test that tests/unit/durations.json does not name. A new file in a
+# folder Ansible reads whole meets more of the guards when it carries a fault of theirs (review 18 planted three), none
+# of them in the set: tools/check short refuses it instead.
 FOUND: dict[str, set[str]] = {
     "a pattern that ends in a dollar, held with match, in a new module": {
         "test_anchors.py::test_every_pattern_that_holds_a_value_ends_at_the_end_of_the_text",

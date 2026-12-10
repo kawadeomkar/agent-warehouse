@@ -11,7 +11,7 @@ The block is `key: value` lines between a line that names the format they are wr
     end of agent-warehouse record
 
 Only a block under that first line with a format number this module reads is a record. Anything else in the notes is a
-person's text, kept as it is and never parsed here: a person's own lines, and the lines of today's product. A block
+person's text, kept as it is and never parsed here: a person's own lines, and the lines of other tools. A block
 that is this engine's and that it cannot read - a format number it does not read, a line that is no `key: value` of the
 format's, a key twice, a second block, an end with no start - is Unreadable: refused, and never rewritten, so that what
 a newer program or a person wrote is never lost to an older one.
@@ -20,7 +20,7 @@ a newer program or a person wrote is never lost to an older one.
 tuple each. `copied(fields, identity)` says whether they name a UUID that is not the VM's own: a clone made without a
 description of its own carries its source's notes, record and all (experiment 6), so such a record is a copy, which
 engine/record.py's read refuses (Copy) and status reads by the same function. A VM's first form alone names no UUID,
-and cannot be told from a copy of one. `repositories` keeps today's rule for a VM's own list
+and cannot be told from a copy of one. `repositories` keeps proxmox.py's rule for a VM's own list
 (lib/claude_vm/proxmox.py's line of repositories): names split on commas, each kept only where it is a repository's
 name, so that a mangled line is still the VM's list and clones nothing it does not name; an empty value is a list too,
 of none, where a line left out is no list.
@@ -36,8 +36,8 @@ Every field's value is held to its form here, by both: the UUID to the form Prox
 8-4-4-4-12), the name and the size to the command line's patterns (schema/patterns.py), the job to its line (`JOB`, read
 by `claim`), a template's build to a whole number from 1, the digests to SHA-256's hex, its image's URL to an http or
 https URL, its packages to Debian's names, a golden's or a build's key to SHA-256's hex and when it was built (a build
-VM's when its build began, a golden's when it was made) to a time in UTC (`STAMP`, today's records' form), and the VPNs
-to today's mark of one (vpn/model.py's, which a test holds VPN equal to), each list naming each of its items once. So
+VM's when its build began, a golden's when it was made) to a time in UTC (`STAMP`), and the VPNs
+to the mark of one (vpn/model.py's, which a test holds VPN equal to), each list naming each of its items once. So
 `parse` refuses, Unreadable, every value engine/record.py's typed Record refuses, and status, which reads a record by
 `parse` alone, judges what the engine judges (card G28). The rules across fields - a VM's record names its stage, and
 every record but a VM's first form names its UUID (`first_form`, `NO_UUID`) - are each reader's judge's:
@@ -76,7 +76,7 @@ _BEGIN = re.compile(r"agent-warehouse record \(format ([^()]*)\)")
 END = "end of agent-warehouse record"
 # The fields of format 1, in the order render writes them: what the record is of; the SMBIOS UUID of the VM it was
 # written for (none in the first form a clone carries); the name the run asked for; the stage; whether the first start
-# went well (today's removal of the unfinished tag); that its host key was filed (keyed); its own repositories; the
+# went well; that its host key was filed (keyed); its own repositories; the
 # size it was created with, each part where the run gave one; the version of the build steps a template was built by;
 # the digest of the image it was made from, the URL that image was fetched from and the packages put into it, which a
 # template's configuration cannot show (pve/template.py judges them); the VPNs a login of which was seen on it; the
@@ -115,7 +115,7 @@ KINDS = ("vm", "build", "golden", "template")
 STAGES = ("cloning", "unfinished", "finished")
 # The words a field takes, where the format names them.
 WORDS = {"kind": KINDS, "stage": STAGES}
-# A repository's name on a VM's own list: today's rule, as lib/claude_vm/proxmox.py's _REPO_NAME_RE holds one, and
+# A repository's name on a VM's own list: as lib/claude_vm/proxmox.py's _REPO_NAME_RE holds one, and
 # each name of the command line's repos pattern (schema/patterns.py), which a test holds both equal to.
 REPOSITORY = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}")
 # A VM's identity as Proxmox gives it in smbios1 (proxmox.smbios_uuid): lower case, 8-4-4-4-12.
@@ -138,7 +138,7 @@ JOB = re.compile(
     rf"(?: from (?P<computer>{COMPUTER.pattern}) \(computer (?P<id>[0-9a-f]{{16}})\),"
     rf" pid (?P<pid>[1-9][0-9]{{0,9}}), since (?P<since>{STAMP.pattern}))?"
 )
-# A VPN a login of which was seen on a VM: today's mark of one, vpn/model.py's MARK, which a test holds this equal to
+# A VPN a login of which was seen on a VM: the mark of one, vpn/model.py's MARK, which a test holds this equal to
 # (that module is not this one's to import: status reads a record with the standard library alone).
 VPN = re.compile(r"tailscale")
 # The most characters a VM's notes hold, the record with whatever a person typed there: Proxmox VE's bound on a
@@ -360,7 +360,7 @@ def _held(field: str, value: str | Sequence[str]) -> str:
 
 def _read(field: str, value: str) -> str | tuple[str, ...]:
     """A line's value as parse gives it: a list split on its commas - a repository's kept only where it is a name, as
-    today's line of repositories is read - and any other held as render would write it."""
+    proxmox.py's line of repositories is read - and any other held as render would write it."""
     if field == "repositories":
         return tuple(name for name in (part.strip() for part in value.split(",")) if REPOSITORY.fullmatch(name))
     read: str | tuple[str, ...] = value

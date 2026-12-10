@@ -360,7 +360,7 @@ def writes_table(rows: list[tuple[str, str, str, str, str, str]], also: list[str
 # ---------------------------------------------------------- from the tables ----
 
 
-# The justfile's recipes that are the repository's own tasks, which the cutover keeps: install is aw install's, run
+# The justfile's recipes that are the repository's own tasks, which 3.0 keeps: install is aw install's, run
 # from the checkout. Every other recipe that names a verb of aw's is the product's, which the one table lists.
 REPOSITORY_TASKS = ("install", "lint", "test", "docs", "vagrant", "clean")
 # The heading the repository's tasks share on the commands page.

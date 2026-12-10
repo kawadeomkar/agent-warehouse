@@ -22,7 +22,7 @@ The token is the client's alone, and nothing here sends any request but a GET (t
 Proxmox's API paths are the client's: the one path written here is an ACL path, the template's ID under `/vms`, which
 GET /access/permissions takes as its query.
 
-`build(ctx, host, settings)` builds the base template on host over root SSH with today's role's steps (card E12),
+`build(ctx, host, settings)` builds the base template on host over root SSH with the template's steps (card E12),
 holding the host's template section exclusively (runs/locks.py), so that it waits for clones in flight and they for it.
 The image's checksum is held to its form first: an image with no checksum to hold it to, a custom image with the
 default's, and a signature with no list to sign are refused before anything is read. Then it reads, as root, what the
@@ -208,11 +208,11 @@ def compare(client: Proxmox, settings: Mapping[str, object], *, pool: str, host_
 
 # ------------------------------------------------------------------------------------------- the build ----
 
-# The engine's own image directory on the host, where proxmox_template_image_dir names none: never today's role's.
+# The engine's own image directory on the host, where proxmox_template_image_dir names none.
 IMAGE_DIR = "/var/lib/vz/aw-images"
 # A mode as stat's %a says it: octal, with the set-ID and sticky bits where set.
 OCTAL = re.compile(r"[0-7]{3,4}")
-# The image tool, as today's role installs it: dhcpcd-base beside libguestfs-tools, which Proxmox VE 9 does not pull
+# The image tool: dhcpcd-base beside libguestfs-tools, which Proxmox VE 9 does not pull
 # in, and without which the tool's appliance has no DHCP and --install cannot resolve a mirror.
 IMAGE_TOOL = ("libguestfs-tools", "dhcpcd-base")
 # dpkg's state of a package that is there, and those of one that is not, as `dpkg-query --show` says them, and its
@@ -221,7 +221,7 @@ IMAGE_TOOL = ("libguestfs-tools", "dhcpcd-base")
 PRESENT = "installed"
 ABSENT = ("not-installed", "config-files")
 NONE_FOUND = "no packages found matching"
-# A checksum list of Ubuntu's own, which Ubuntu signs beside it, as today's role tells one: its signature is the list's
+# A checksum list of Ubuntu's own, which Ubuntu signs beside it, as Ubuntu tells one: its signature is the list's
 # URL and .gpg, unless proxmox_template_image_signature names another, or "" for none.
 UBUNTU_LIST = re.compile(r"sha256:https?://cloud-images[.]ubuntu[.]com/\S*/SHA256SUMS")
 # A digest given as the checksum itself, and a checksum list's URL.
@@ -635,7 +635,7 @@ def _target(host: Host) -> runner.Target:
 async def build(
     ctx: Context, host: Host, settings: Mapping[str, object], *, target: runner.Target | None = None
 ) -> Compared:
-    """The base template on host built with today's role's steps over root SSH, where it is missing or differs from
+    """The base template on host built with its steps over root SSH, where it is missing or differs from
     settings (see the module's docstring): the run's settings against host, every row's value, as compare takes them;
     target the host's root SSH, routes.py's unless given. Returns the template as it is judged after: as its settings
     would build it, or as it was where nothing was to be built (the same, or a difference kept). Refused, with the
