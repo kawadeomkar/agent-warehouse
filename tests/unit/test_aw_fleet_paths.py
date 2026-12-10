@@ -42,7 +42,9 @@ VARIABLE = paths.VARIABLE
 # The one module that may name the fleet's folders, and the modules that may name the key file: no cleanup, prune or
 # sweep elsewhere can then reach the key by its name (docs/architecture/engine/9-fleet.md §16.9).
 NAME_THE_FOLDERS = ("lib/claude_vm/fleet/paths.py",)
-NAME_THE_KEY = ("lib/claude_vm/fleet/paths.py", "lib/claude_vm/fleet/vaultkey.py")
+# And the repository sync's patterns of what it never carries to a VM, the key file's name among them: kept here.
+NEVER_CARRIED = "lib/claude_vm/guest/helper/git_sync.py"
+NAME_THE_KEY = ("lib/claude_vm/fleet/paths.py", "lib/claude_vm/fleet/vaultkey.py", NEVER_CARRIED)
 # The modules beside paths.py that name a variable of the fleet's folders, each in one line of its own that defines a
 # constant, and nowhere else in their text: the lines, and why. Each passes the variables on to a run and works
 # nothing out of them, which a test of its own holds by the module's syntax.

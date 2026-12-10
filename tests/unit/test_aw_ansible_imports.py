@@ -18,6 +18,18 @@ ALLOWED = {
     "lib/claude_vm/guest/ansible/callback_plugins/aw_events.py",
     # Layer 1's lookup of a secret the run hands the play, loaded there too.
     "lib/claude_vm/guest/ansible/lookup_plugins/aw_secret.py",
+    # The helper's modules and what they share, which import ansible.module_utils as the script defines it on a machine,
+    # with no Ansible there (guest/bundle.py).
+    "lib/claude_vm/guest/helper/claude_config_carry.py",
+    "lib/claude_vm/guest/helper/claude_config_info.py",
+    "lib/claude_vm/guest/helper/claude_sessions_copy.py",
+    "lib/claude_vm/guest/helper/claude_sessions_info.py",
+    "lib/claude_vm/guest/helper/git_checkouts.py",
+    "lib/claude_vm/guest/helper/git_checkouts_info.py",
+    "lib/claude_vm/guest/helper/git_sync.py",
+    "lib/claude_vm/guest/helper/git_sync_apply.py",
+    "lib/claude_vm/guest/helper/git_sync_info.py",
+    "lib/claude_vm/guest/helper/status_probe.py",
     # tools/live's run in parts, which draws ansible-lint's and Molecule's output with Ansible's display.
     "lib/claude_vm/run/parts.py",
 }

@@ -1302,6 +1302,10 @@ NAMED_IN_A_SENTENCE = {
     ("lib/claude_vm/engine/controller_writes.py", ""): "the list of what the engine writes on the computer, data a "
     "person reads as 2.x's list of them was, names the commands that write and take out each "
     "place: no line to run, so none the printer writes",
+    ("lib/claude_vm/guest/helper/claude_config_info.py", ""): "an Ansible module's documentation, which says what"
+    " the module is for: no line to run, so none the printer writes",
+    ("lib/claude_vm/guest/helper/claude_sessions_info.py", ""): "an Ansible module's documentation, which says what"
+    " the module is for: no line to run, so none the printer writes",
     ("lib/claude_vm/cli/main.py", "version"): "aw --version's line, the program, the release that runs and its folder "
     "(aw v3.0.0, installed in <folder>), names a version, not a command: no line to run, so none the printer writes",
 }

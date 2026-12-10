@@ -191,8 +191,8 @@ or `/usr/share/ansible` is searched (a vars plugin in `~/.ansible/plugins/vars` 
 module the system play's roles call is `ansible.builtin`'s (the ratchet, below), so the play needs no Galaxy
 collection. Ansible still adds the play's own folders beside it
 (`library/` and `module_utils/`, none since card K28a) and each role's, and searches a `collections/`
-beside the play whatever the configuration names: the ratchet (below) holds the play's folder to those two, none
-holding a name of Ansible's own, and the roles to none. `ssh_args`, the one place ahead
+beside the play whatever the configuration names: the ratchet (below) holds the play's folder and the roles to
+no folder of plugins. `ssh_args`, the one place ahead
 of Ansible's own words to `ssh`, holds `-o PreferredAuthentications=publickey -o GSSAPIAuthentication=no -o
 HostbasedAuthentication=no`, a key and no other way to log in, as the SSH runner offers, and never Ansible's default,
 which would put `ControlMaster=auto` ahead of the host's options and make the child a connection's master. The one
@@ -351,8 +351,8 @@ out of the checkout,
 through which Ansible would read a folder the test never saw, on the computer the play runs on (review 67); and what
 Ansible takes from the
 play's folder that the walk does not read - `group_vars/` or `host_vars/`, whose variables reach the host whenever it
-joins a group, `collections/`, a folder of any kind of plugin but the two `BESIDE_THE_PLAY` lists with its reason
-(`library`, `module_utils`), and in those two a name of Ansible's own module, action or
+joins a group, `collections/`, a folder of any kind of plugin but those `BESIDE_THE_PLAY` lists with its reason
+(none since card K28a moved `library/` and `module_utils/` out of `playbooks/`), and in them a name of Ansible's own module, action or
 module_utils, which Ansible looks for there first under `ansible.legacy` (a local `normal.py` runs here for every module
 that has no action of its own) - and any folder of plugins in a role, each kind and name read from Ansible itself.
 Four tests read what it found. A `command`, `shell`, `raw`, `script` or `expect` is listed in `REASONS` with its reason
