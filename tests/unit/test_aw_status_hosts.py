@@ -1,13 +1,12 @@
 """aw status against one host of a fleet of two (lib/claude_vm/cli/status.py and status_inputs.py; docs/architecture/
-§16.3): the new path's cases of tests/unit/test_status_hosts.py, which stays as it is and holds today's
-status.
+§16.3).
 
 The fleet is E4's folder with a second host, nuc, set up by init against a fake Proxmox of its own, each with a token of
 its own. A run reads the host --host names, else the current one (client.yml's current_host), and nothing of the other:
 its API, its token and its settings are the host's own, every command a line names ends with ` --host <host>`, and the
 other host's name is one no VM may be named after. `aw status --host nuc --json` sends its GETs to nuc's fake alone,
 none to pve's. A run that names no host and no VM reads every host at once, a child of the program each (card G44):
-merged as today's are, the vault opened once, and ended whole by a Ctrl-C.
+merged as one report, the vault opened once, and ended whole by a Ctrl-C.
 """
 
 from __future__ import annotations
@@ -38,7 +37,7 @@ from claude_vm.fleet import hosts, overrides, paths, vaultkey
 from claude_vm.runs import children
 from claude_vm.schema.words import STATUS_EXITS, VERBS
 from claude_vm.secret import Secret
-from claude_vm.status import engine, settings
+from claude_vm.status import engine, inputs
 from claude_vm.status import hosts as across
 from claude_vm.status.model import FIELD_LIMIT, status_clean
 from claude_vm.text import one_line
@@ -190,16 +189,15 @@ def test_every_line_of_a_report_of_the_second_host_ends_with_its_host(two, home,
         assert sum(wanted in line for line in named) >= 2, (wanted, named)
 
 
-def test_aw_s_printed_lines_and_commands_are_kept_whole_and_today_s_commands_cut_as_before() -> None:
-    # A command from a checkout at a long path: aw's run keeps it whole, today's cuts it at a field's limit, as before;
-    # any other field is cut on both roads, and aw's printed lines (settings' "lines") are kept whole.
+def test_aw_s_printed_lines_and_commands_are_kept_whole_and_any_other_field_cut() -> None:
+    # A command from a checkout at a long path: aw's run keeps it whole, where 2.x's cut it at a field's limit; any
+    # other field is cut, and aw's printed lines (settings' "lines") are kept whole.
     long = f"/{'a-long-path/' * 12}aw deploy alpha --only configure --host nuc"
     assert len(long) > FIELD_LIMIT
     vm, cut = {"configure_command": long, "name": long}, one_line(long, FIELD_LIMIT)
     opts, screen = SimpleNamespace(cache=None), SimpleNamespace(sections=["vms"])
     config = {"fleet": {"settings": {}}, "run": {"names": []}}
-    assert engine.Run(opts, screen, config, program="aw").clean(vm) == {"configure_command": long, "name": cut}
-    assert engine.Run(opts, screen, config).clean(vm) == {"configure_command": cut, "name": cut}
+    assert engine.Run(opts, screen, config, None, "aw").clean(vm) == {"configure_command": long, "name": cut}
     for key in ("lines", "ways"):
         assert status_clean({key: {"reconfigure": long}}) == {key: {"reconfigure": long}}
 
@@ -335,7 +333,7 @@ def test_an_interrupt_before_the_reads_or_in_their_merge_is_said_once_the_screen
 
     monkeypatch.setattr(across, "HostsScreen", Screen)
     if where != "made":
-        monkeypatch.setattr(*((settings, "sections") if where == "sections" else (across, "reconcile")), interrupted)
+        monkeypatch.setattr(*((inputs, "sections") if where == "sections" else (across, "reconcile")), interrupted)
     if where == "twice":
         monkeypatch.setattr(across, "_ended", lambda _children: signal.raise_signal(signal.SIGINT))
     monkeypatch.setattr(sys, "stderr", SimpleNamespace(write=said.append, flush=lambda: None))
@@ -387,7 +385,7 @@ def test_a_read_that_cannot_be_started_ends_those_before_it() -> None:
     every = [{"name": name, "current": False, "problem": ""} for name in (HOST, OTHER)]
     try:
         with pytest.raises(OSError, match="no process is free"):
-            across.run(status_inputs.Opts(), every, start)
+            across.run(status_inputs.Opts(), every, start, "aw")
         assert started[0].wait(timeout=5) == -signal.SIGTERM
     finally:
         started[0].kill()

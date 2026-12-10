@@ -13,28 +13,28 @@ Using it: [GitHub](../../guides/github.md). How it works: [§5.6](../../architec
 
 | Variable | Type | Default | Description |
 |---|---|---|---|
-| `github_projects_user` | str | `dev` | Local user that owns the checkouts. Set through `vm_user` in local.yml. |
-| `github_projects_username` | str | `""` | **Required.** GitHub account to list repositories for. Set through `github_username` in local.yml. |
-| `github_projects_token` | str | `""` | Lists private repositories and, with github_projects_auth, signs gh in on the VM where gh is signed out or signed in by this role. A login made by hand stays, and the token then only lists. A secret: never logged. Set through `vault_github_token` in vault.yml. |
+| `github_projects_user` | str | `dev` | Local user that owns the checkouts. Set through the setting `vm_user`. |
+| `github_projects_username` | str | `""` | **Required.** GitHub account to list repositories for. Set through the setting `github_username`. |
+| `github_projects_token` | str | `""` | Lists private repositories and, with github_projects_auth, signs gh in on the VM where gh is signed out or signed in by this role. A login made by hand stays, and the token then only lists. A secret: never logged. Set through the vault's `github_token`. |
 | `github_projects_api_url` | str | `https://api.github.com` | Base URL of the GitHub REST API that lists the repositories and, for ssh clones, GitHub's host keys. Tests point it at a stand-in. |
 | `github_projects_home` | path | `""` | Home directory of github_projects_user. Empty looks it up on the VM. |
-| `github_projects_dir` | path | `""` | Destination directory. Defaults to ~/projects. Set through `vm_projects_dir` in local.yml. |
+| `github_projects_dir` | path | `""` | Destination directory. Defaults to ~/projects. Set through the setting `vm_projects_dir`. |
 | `github_projects_include_forks` | bool | `false` | Also clone repositories that are forks. |
 | `github_projects_include_archived` | bool | `false` | Also clone archived repositories. |
-| `github_projects_include` | list of `str` | `[]` | Repository names to clone. Empty means every repository of the user. Set through `github_projects` in local.yml. |
+| `github_projects_include` | list of `str` | `[]` | Repository names to clone. Empty means every repository of the user. Set through the setting `github_projects`. |
 | `github_projects_exclude` | list of `str` | `[]` | Repository names never cloned, even when github_projects_include names them. |
 | `github_projects_vm_repos` | dict | `{}` | This VM's own list of repositories, when it has one - own (true) and names - in place of github_projects_include. A fork or an archived repository named on it is cloned. Published with the VM from its notes in Proxmox (just deploy --repos), never read from the VM. |
 | `github_projects_clone_protocol` | str | `https` | https clones private repositories through gh; ssh needs a key of the user's own on the VM, and trusts GitHub's published host keys. One of `https`, `ssh`. |
 | `github_projects_update_existing` | bool | `false` | Pull checkouts that already exist on every run. Off, a re-run never disturbs local work. |
 | `github_projects_depth` | str | `""` | Shallow clone depth. Empty clones the full history. |
 | `github_projects_clone_jobs` | int | `8` | How many repositories are cloned at once, each into a partial folder renamed into place once whole. 1 clones them one at a time. |
-| `github_projects_auth` | bool | `true` | Sign gh in (from the token, or by a device-flow login the user makes once) and make it git's credential helper. Set through `github_auth` in local.yml. |
-| `github_projects_auth_method` | str | `auto` | auto takes the token when set, else the device flow; web is the device flow always; token is the token only, put over any login gh holds. One of `auto`, `web`, `token`. Set through `github_auth_method` in local.yml. |
-| `github_projects_login_scopes` | list of `str` | `[]` | Scopes the device flow asks for on top of gh's own (repo, read:org, gist). Set through `github_login_scopes` in local.yml. |
-| `github_projects_login_desktop` | bool | `true` | During the device flow, open the page and copy the code on the controller. Off in every test. Set through `login_desktop` in local.yml. |
+| `github_projects_auth` | bool | `true` | Sign gh in (from the token, or by a device-flow login the user makes once) and make it git's credential helper. Set through the setting `github_auth`. |
+| `github_projects_auth_method` | str | `auto` | auto takes the token when set, else the device flow; web is the device flow always; token is the token only, put over any login gh holds. One of `auto`, `web`, `token`. Set through the setting `github_auth_method`. |
+| `github_projects_login_scopes` | list of `str` | `[]` | Scopes the device flow asks for on top of gh's own (repo, read:org, gist). Set through the setting `github_login_scopes`. |
+| `github_projects_login_desktop` | bool | `true` | During the device flow, open the page and copy the code on the controller. Off in every test. Set through the setting `login_desktop`. |
 | `github_projects_sign_in_follows` | bool | `false` | The sign-ins come next in this run (just deploy), so the message for a signed-out VM says so rather than naming just login --only github. |
-| `github_projects_git_user_name` | str | `""` | git user.name for github_projects_user, written always. Empty derives it from the GitHub account, and only where ~/.gitconfig has none yet. Set through `git_user_name` in local.yml. |
-| `github_projects_git_user_email` | str | `""` | git user.email for github_projects_user, written always. Empty uses GitHub's noreply address for the account, and only where ~/.gitconfig has none yet. Set through `git_user_email` in local.yml. |
+| `github_projects_git_user_name` | str | `""` | git user.name for github_projects_user, written always. Empty derives it from the GitHub account, and only where ~/.gitconfig has none yet. Set through the setting `git_user_name`. |
+| `github_projects_git_user_email` | str | `""` | git user.email for github_projects_user, written always. Empty uses GitHub's noreply address for the account, and only where ~/.gitconfig has none yet. Set through the setting `git_user_email`. |
 | `github_projects_host_flag` | str | `""` | What ends each just line naming this VM, in NEXT STEPS, a retry or a message - " --host &lt;name&gt;" where the checkout has more than one Proxmox host (claude_host_flag), so a line pasted later reaches the VM's host. Empty with one host. |
 | `github_projects_ssh_via` | str | `""` | What each ssh line a message prints for this VM gains after ssh - -J and the Proxmox host, where the VM is reached through it (claude_vm_ssh_via, vm_ssh_route). Empty where it is reached directly or by a jump of its own. |
 
@@ -60,13 +60,13 @@ Signs gh out, and records what became of the login in github_projects_release_sa
 
 | Variable | Type | Default | Description |
 |---|---|---|---|
-| `github_projects_token` | str | `""` | The vault token, only to say that a login with it is every VM's. A secret: never logged. Set through `vault_github_token` in vault.yml. |
+| `github_projects_token` | str | `""` | The vault token, only to say that a login with it is every VM's. A secret: never logged. Set through the vault's `github_token`. |
 
 Also takes, as described under `main`: `github_projects_user`, `github_projects_home`.
 
 ## Internal values
 
-Set in `roles/github_projects/vars/main.yml`. These are not settings: Ansible ranks a role's vars above `local.yml`, so a value set there has no effect. 66 of the 73 are computed during a run, from earlier tasks' results. Each one's purpose is the first sentence of the comment above it, where it has one of its own.
+Set in `roles/github_projects/vars/main.yml`. These are not settings: no setting and no option reaches them. 66 of the 73 are computed during a run, from earlier tasks' results. Each one's purpose is the first sentence of the comment above it, where it has one of its own.
 
 | Name | Purpose | Value |
 |---|---|---|

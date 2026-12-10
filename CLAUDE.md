@@ -91,8 +91,7 @@ pages, the top-level pages and the 2.x files, each with the card that rewrites o
 (`docs/README.md` maps them; `docs/architecture/` for the design, cited by section number). Four sections are
 generated, never edited by hand: the commands from `lib/claude_vm/schema/words.py` and the justfile's `[doc]` and
 `[arg]` help, the settings from `lib/claude_vm/fleet/registry.py` and `secrets.py`, each role's page from its
-`meta/argument_specs.yml`, `vars/main.yml` and task files (with the setting of the 2.x example files that reaches each
-variable through `lib/claude_vm/wiring.py`, until K27), and the security model's list from
+`meta/argument_specs.yml`, `vars/main.yml` and task files, and the security model's list from
 `lib/claude_vm/engine/controller_writes.py`: edit those and run `just docs` (the pre-commit hook does too); a task
 change is a docs change. A new setting is a row of `fleet/registry.py` and a new role default an entry of
 `argument_specs.yml`, or the page misses it; an internal value's purpose is the comment above it in `vars/main.yml`.

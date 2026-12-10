@@ -36,9 +36,9 @@ if sys.version_info < FLOOR:
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "lib"))  # the controller's package (docs/architecture/custom-code.md §7.10)
 
-from claude_vm import plugin
+import claude_vm
 
-plugin.own(str(REPO / "lib"))  # this checkout's package, never another's that sys.path had first
+claude_vm.own(str(REPO / "lib"))  # this checkout's package, never another's that sys.path had first
 
 from claude_vm.cli import main
 

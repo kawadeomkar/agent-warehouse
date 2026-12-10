@@ -1,6 +1,6 @@
-"""`just status`: what each VM this project created is doing, and what needs doing next, as one model.
+"""`aw status`: what each VM this project created is doing, and what needs doing next, as one model.
 
-The engine (claude_vm.status.engine) reads, and these turn what it read into one model: what `just status --json`
+The engine (claude_vm.status.engine) reads, and these turn what it read into one model: what `aw status --json`
 prints. claude_vm.tui.status draws the report from it twice: once finished, when the run ends, and over and over while
 it runs, with a spinner wherever a value is still being read (docs/architecture/lifecycle.md §4.6).
 
@@ -86,14 +86,15 @@ CONFIG_KEYS = (
 
 
 # The VM's name in a line the settings give printed whole (aw status's, cli/status_inputs.py's): each VM's put in its
-# place, as status/settings.py's PLACEHOLDER is.
+# place, as status/inputs.py's PLACEHOLDER is.
 LINE_NAME = "status_placeholder.vm"
 
 
 def printed_line(settings: Part, key: str, today: str, name: object = "") -> str:
     """The line key names: the one the settings give under "lines", printed whole with its host's flag by aw's printer
     (cli/status_inputs.py's LINES), or the sentence they give under "ways" (its ways), the VM called name put in for
-    LINE_NAME; else today, today's line, as just status says it. A name a shell would read otherwise is quoted."""
+    LINE_NAME; else today, the line as aw says it where the settings give none. A name a shell would read otherwise is
+    quoted."""
     printed = (settings.get("lines") or {}).get(key) or (settings.get("ways") or {}).get(key)
     if printed is None:
         return today
@@ -114,7 +115,7 @@ def _proxmox_way(settings: Part) -> str:
 
 
 def _host_flag(settings: Part) -> str:
-    """What ends every just line status says of a VM, with more than one host: " --host <name>", as a run's own lines
+    """What ends every aw line status says of a VM, with more than one host: " --host <name>", as a run's own lines
     end - its space put back, since status_clean made the setting one line, trimmed - else ""."""
     flag = str(settings.get("host_flag") or "").strip()
     return f" {flag}" if flag else ""
@@ -223,7 +224,7 @@ def status_fleet(
     the VM it read as ``claude_vm_item``; ``lists`` the results of reading /version and the storages' listing;
     ``contents`` the results of reading each storage's disks, each with its ``item``; ``template_config`` the result
     of reading the template's config, and ``template_drift`` how it differs from what its settings would build
-    (proxmox_template_drift), which the next just deploy rebuilds; ``aliases`` the names the managed SSH config holds,
+    (proxmox_template_drift), which the next aw deploy rebuilds; ``aliases`` the names the managed SSH config holds,
     or None with the aliases off; ``settings`` what the inventory says; ``unread`` why Proxmox could not be read, if it
     could not; ``hosts`` the inventory's own hosts (claude_vm_inventory_hosts), whose names a VM is never read under;
     with ``pending``, the fleet as the listing alone has it, drawn while the rest of Proxmox is read.
@@ -429,7 +430,7 @@ def status_capacity(
     the size of the next one: how much memory is in use now and free, and how much the running VMs could take of it
     (``unallocated``, which ballooning and an idle guest can leave above what is free). A node's figures are read only
     with Sys.Audit; without it Proxmox lists the node alone, ``read`` is false, and ``grant`` says how to give it to
-    ``user``, the API token's: the lines the report prints, and an agent reads in the JSON - just init's run, ending
+    ``user``, the API token's: the lines the report prints, and an agent reads in the JSON - aw init's run, ending
     with ``host_flag``, on a host of one node, and the commands in a cluster, where that run grants it on
     one node only. init is that run's line where the caller printed it (aw status's), else today's."""
     # Each node a JSON object of Proxmox's, its figures read as numbers only where read holds each to be one.
@@ -695,7 +696,7 @@ def _drift_item(vm: Part, drift: Part, settings: Part) -> Record | None:
     if cloud_init:
         parts.append(f"{'Its' if parts else 'its'} cloud-init {and_list(cloud_init)} differ from the settings")
     text = ". ".join(parts)
-    command = f"just ANSIBLE_ARGS='-e proxmox_vm_force_update=true' deploy {name} --only provision{on}"
+    command = f"aw deploy {name} --only provision --set proxmox_vm_force_update=true{on}"
     note = f"(this also resets {name}'s tags, and starts it if it is stopped"
     if "repair" in (settings.get("lines") or {}):
         # The repair one run's --set gives (card G3's), which keeps the VM's tags as they are.
@@ -716,7 +717,7 @@ def _vm_items(vm: Part, settings: Part, live: bool) -> list[Record]:
     """The attention items of one VM, from what was read of it."""
     items: list[Record] = []
     name = vm.get("name") or f"VMID {vm.get('vmid')}"
-    # With more than one host, what ends each just line, so that pasted later it reaches this host's VM.
+    # With more than one host, what ends each aw line, so that pasted later it reaches this host's VM.
     on = _host_flag(settings)
     add = functools.partial(_add, items, name)
     skipped = vm.get("skipped")
@@ -741,7 +742,7 @@ def _vm_items(vm: Part, settings: Part, live: bool) -> list[Record]:
     if skipped == "nameless":
         return items
     if vm.get("unfinished"):
-        deploy = printed_line(settings, "deploy", f"just deploy {name}{on}", name)
+        deploy = printed_line(settings, "deploy", f"aw deploy {name}{on}", name)
         add("todo", "its first deploy did not finish", deploy)
 
     api = vm.get("api")
@@ -871,7 +872,7 @@ def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
     user = settings.get("vm_user") or "dev"
     on = _host_flag(settings)
     said = ssh.get("unreachable") or ""
-    configure = printed_line(settings, "configure", f"just deploy {name} --only configure{on}", name)
+    configure = printed_line(settings, "configure", f"aw deploy {name} --only configure{on}", name)
     kind = ssh.get("refusal") or status_refusal(said)
     alias = vm.get("key_alias") or ""
     held = f"{alias} in {settings.get('known_hosts') or 'the project known_hosts file'}" if alias else address
@@ -898,7 +899,7 @@ def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
             ""
             if settings.get("lines")
             else ". Nothing here has connected to it since its key was filed under its identity:"
-            f" just deploy {name} --only ssh-config{on} carries over one this machine kept by its address before 2.6"
+            f" aw deploy {name} --only ssh-config{on} carries over one this machine kept by its address before 2.6"
         )
         return (
             f"not read: this machine holds no SSH host key for {name} ({held}), and status adds none{carried}",
@@ -926,7 +927,7 @@ def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
         return (
             f"not read: through {hop}, it did not answer in time: {one_line(said, 120)}",
             "over a slow link to the Proxmox host a read can take longer than status waits: "
-            + printed_line(settings, "status_one", f"just status {name}{on}", name)
+            + printed_line(settings, "status_one", f"aw status {name}{on}", name)
             + f" again, then {console}",
         )
     # Straight to its address with a Proxmox host to go through: the setting that would, as the playbooks say it.
@@ -991,8 +992,8 @@ def _ssh_items(vm: Part, settings: Part, live: bool, now: float) -> list[Record]
     user = settings.get("vm_user") or "dev"
     on = _host_flag(settings)
     ssh_config = printed_line(settings, "ssh_config", aliases_line(on))
-    claude_code = printed_line(settings, "claude_code", f"just deploy {name} --tags claude_code{on}", name)
-    tailscale_line = printed_line(settings, "tailscale", f"just deploy {name} --tags tailscale{on}", name)
+    claude_code = printed_line(settings, "claude_code", f"aw deploy {name} --tags claude_code{on}", name)
+    tailscale_line = printed_line(settings, "tailscale", f"aw deploy {name} --tags tailscale{on}", name)
     ssh = vm.get("ssh")
     if not vm.get("needs_ssh"):
         return items
@@ -1073,7 +1074,7 @@ def _ssh_items(vm: Part, settings: Part, live: bool, now: float) -> list[Record]
             add(
                 "todo",
                 "not signed in. Run "
-                + (claude.get("login_command") or f"just login {name} --only claude{on}")
+                + (claude.get("login_command") or f"aw login {name} --only claude{on}")
                 + " to sign in from your machine: it opens the sign-in page and asks for the code the page shows.",
                 source="claude_code",
             )
@@ -1137,7 +1138,7 @@ def _pool_items(fleet: Part, settings: Part) -> list[Record]:
             f"the token may not read which guests are members of pool {pool} (Pool.Audit on /pool/{pool}), so what of"
             " the fleet is outside it cannot be said"
         )
-        command = printed_line(settings, "init", f"just init{_host_flag(settings)}") + " at a terminal offers to add it"
+        command = printed_line(settings, "init", f"aw init{_host_flag(settings)}") + " at a terminal offers to add it"
         return [_item("todo", "proxmox", text, command)]
     outside = fleet.get("pool_outside") or [] if pool else []
     items: list[Record] = []
@@ -1167,14 +1168,14 @@ def _pool_items(fleet: Part, settings: Part) -> list[Record]:
 
 
 def _template_items(template: Part, on: str = "", settings: Part | None = None) -> list[Record]:
-    """The template, when the next just deploy rebuilds it: it differs from what its settings would build, and
+    """The template, when the next aw deploy rebuilds it: it differs from what its settings would build, and
     proxmox_template_rebuild leaves rebuilding on. Kept as it is, it is only said on its line. settings give its lines
     where they give them printed (printed_line)."""
     settings = settings or {}
     drift = template.get("drift") or []
     if template.get("missing") or not drift or not template.get("rebuild", True):
         return []
-    deploy = printed_line(settings, "deploy_all", "just deploy")
+    deploy = printed_line(settings, "deploy_all", "aw deploy")
     if NO_TEMPLATE_RECORD in drift:
         text = f"the template {template.get('name')} keeps no record of its build, so the next {deploy} refuses it"
         fix = "remove it in Proxmox if it is an old build of this project's, else set proxmox_template_rebuild to false"
@@ -1183,7 +1184,7 @@ def _template_items(template: Part, on: str = "", settings: Part | None = None) 
         f"the template {template.get('name')} differs from its settings ({'; '.join(drift)}), so the next {deploy}"
         " rebuilds it, over root SSH"
     )
-    rebuilds = printed_line(settings, "template", f"just deploy --only template{on}")
+    rebuilds = printed_line(settings, "template", f"aw deploy --only template{on}")
     return [_item("todo", "template", text, f"{rebuilds} rebuilds it now")]
 
 
@@ -1314,7 +1315,7 @@ def status_report(
             "proxmox",
             "todo",
             "the API's certificate is not checked, so the token goes to whatever answers at the host's address",
-            printed_line(settings, "init", f"just init{_host_flag(settings)}") + " sets checking up",
+            printed_line(settings, "init", f"aw init{_host_flag(settings)}") + " sets checking up",
         )
     # Through the Proxmox host: a hop that could not be used, once, the VMs then each not read for its sake.
     if settings.get("hop_said") and ssh_wanted:
@@ -1325,7 +1326,7 @@ def status_report(
         if nameless:
             vmids = ", ".join(str(n.get("vmid")) for n in nameless)
             text += f"; Proxmox lists {plural(len(nameless), 'VM')} without a name, on a node that is down: {vmids}"
-        lists = printed_line(settings, "status", "just status") + " lists every VM this project created"
+        lists = printed_line(settings, "status", "aw status") + " lists every VM this project created"
         _add(items, name, "unread", text, lists)
     for vm in vms:
         items += _vm_items(vm, settings, live)

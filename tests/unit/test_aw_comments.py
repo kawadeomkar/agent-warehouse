@@ -317,8 +317,6 @@ def test_the_whole_checkout_is_what_git_lists_and_a_count_of_a_file_gone_fails(t
 @pytest.mark.parametrize(
     "path",
     [
-        "inventory/group_vars/all/local.yml.example",
-        "inventory/group_vars/all/vault.yml.example",
         "roles/common/defaults/main.yml",
         "roles/common/vars/main.yml",
         "roles/common/meta/argument_specs.yml",
@@ -389,7 +387,7 @@ def test_the_new_engine_is_the_layout_s_and_tools_comments() -> None:
     assert tool.NEW == NEW
     for path in REPO.glob("lib/claude_vm/**/*.py"):
         assert tool.is_new(str(path.relative_to(REPO))) == _is_new(path), path
-    assert tool.is_new("tools/aw") and tool.is_new("tools/aw-mcp") and tool.is_new("tools/comments")
+    assert tool.is_new("tools/aw") and tool.is_new("tools/comments")
     assert not tool.is_new("tools/live")
 
 

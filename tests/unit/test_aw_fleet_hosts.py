@@ -1,10 +1,10 @@
 """The hosts as a folder each, the first included, read by today's core (lib/claude_vm/fleet/hosts.py;
 docs/architecture/engine/9-fleet.md §16.9).
 
-The cases of tests/unit/test_hosts.py that are about the layout and the choice, on the new folders: one host and
-nothing to choose; a second host, the current one, --host; a VM named on the host its alias records; names on two hosts
-refused; a host without a setting each host sets for itself refused in its own place while a run against another goes
-on; the other hosts' names and addresses; a host's SSH account and port read, and its key from client.yml's map for
+The cases of 2.x's hosts test (K27 deleted it) that are about the layout and the choice, on the new folders: one host
+and nothing to choose; a second host, the current one, --host; a VM named on the host its alias records; names on two
+hosts refused; a host without a setting each host sets for itself refused in its own place while a run against another
+goes on; the other hosts' names and addresses; a host's SSH account and port read, and its key from client.yml's map for
 that host alone. Every fleet is two or three hosts in the test's own folder (AGENT_WAREHOUSE_HOME, conftest.py's
 aw_home), with made-up addresses of the documentation's range. The invariants: host.yml holds no field of one
 computer's, by a literal list of its keys; and no module of the new engine reads a Host's today's files.

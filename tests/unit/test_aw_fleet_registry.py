@@ -9,8 +9,8 @@ the card placed it, and `CONNECTION` this computer's three SSH rows; a row that 
 change, and one that would be cannot be built; an agent may give claude_code_version a channel or a release alone; a row
 made from the machine's name is each machine's own; the table cannot be changed by a reader; and the module imports the
 standard library alone. Every option of the two Proxmox roles the engine reads by name is a row (card K25). What the
-rows must agree with in today's files is tests/unit/test_aw_fleet_registry_today.py's,
-which goes with those files at the cutover.
+rows had to agree with in 2.x's files was the cutover's check's, which went with those files
+(K27).
 """
 
 from __future__ import annotations
@@ -484,6 +484,31 @@ def test_a_row_that_names_a_secret_is_never_one_an_agent_may_change() -> None:
     assert len([each for each in registry.rows() if each.agent]) == 39
 
 
+# The rows an agent may change, by name (review 12): a literal set, so that a row marked or unmarked fails here by its
+# name, now that no list of 2.x's server holds the column.
+AGENT_MAY_CHANGE = frozenset(
+    {
+        *("claude_code_login_approval_timeout", "claude_code_remote_control", "claude_code_version"),
+        *("claude_extensions_sync", "claude_history_sync", "claude_instructions_sync", "claude_memory_sync"),
+        *("claude_plugins_sync", "claude_sessions_sync", "claude_sessions_sync_max_size"),
+        *("claude_sessions_sync_subagents", "claude_settings_sync"),
+        *("deploy_code", "deploy_sign_in", "destroy_release", "destroy_save_sessions"),
+        *("dev_tools_install_docker", "dev_tools_install_gh", "dev_tools_install_node", "dev_tools_install_rust"),
+        *("dev_tools_install_uv", "dev_tools_node_major"),
+        *("editor", "editor_claude_terminal", "editor_session_notes"),
+        *("github_login_auto_start", "github_projects", "github_projects_exclude"),
+        *("github_projects_include_archived", "github_projects_include_forks"),
+        *("repo_sync", "repo_sync_ignored", "repo_sync_max_size", "tailscale_login_auto_start"),
+        *("vm_cores", "vm_default_name", "vm_disk_size", "vm_memory_mb", "vm_memory_min_mb"),
+    }
+)
+
+
+def test_the_rows_an_agent_may_change_are_a_literal_set() -> None:
+    assert sorted(each.name for each in registry.rows() if each.agent) == sorted(AGENT_MAY_CHANGE)
+    assert len(AGENT_MAY_CHANGE) == 39
+
+
 @pytest.mark.parametrize(
     ("marks", "refused"),
     [
@@ -590,9 +615,8 @@ def test_the_table_imports_nothing_outside_the_standard_library(home) -> None:
     assert sorted(name for name in added if name.startswith("claude_vm.") and name != MODULE) == []
 
 
-# The 2.x facts today's Ansible engine and its model of a run read back from a run, which card K27 deletes with
-# them: no setting.
-FACTS = ("lib/claude_vm/ansible/engine.py", "lib/claude_vm/run/model.py")
+# The 2.x facts tools/live's model of a run reads back from a run: no setting.
+FACTS = ("lib/claude_vm/run/model.py",)
 
 
 def test_every_option_of_the_proxmox_roles_the_engine_reads_by_name_is_a_row() -> None:

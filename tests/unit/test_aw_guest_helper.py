@@ -229,8 +229,8 @@ def job(home: Path) -> Iterator[jobs.Job]:
 
 
 def _asked(home: Path, system: Path) -> dict:
-    """What today's just status asks a VM's probe for, in status/settings.py's ASKED shape, for a stand-in whose home
-    and system files are home and system: every read, but apt's simulation, which would run this computer's apt."""
+    """What aw status asks a VM's probe for, in the shape cli/status_inputs.py's load gives it, for a stand-in whose
+    home and system files are home and system: every read, but apt's simulation, which would run this computer's apt."""
     return {
         "user": pwd.getpwuid(os.getuid()).pw_name,
         "limit": 25,

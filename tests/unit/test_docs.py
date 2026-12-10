@@ -31,10 +31,10 @@ from pathlib import Path
 import pytest
 import tomllib
 import yaml
-from harness import load_module, repo_files, repo_texts
+from harness import repo_files, repo_texts
 from markdown_it import MarkdownIt
 
-from claude_vm import wiring
+from claude_vm.fleet import passthrough
 
 REPO = Path(__file__).resolve().parents[2]
 DOCS = REPO / "docs"
@@ -106,10 +106,6 @@ def _links(page: Path) -> list[str]:
     return [t for t in LINK.findall(_prose(page.read_text())) if not re.match(r"^[a-z][a-z0-9+.-]*:", t)]
 
 
-def _generator():
-    return load_module("tools/docs.py", "docs_generator", register=False)
-
-
 @pytest.fixture(scope="module")
 def site(tmp_path_factory) -> tuple[Path, subprocess.CompletedProcess]:
     """The site built strictly from a copy: the config and the pages git knows of. The site must land
@@ -148,71 +144,14 @@ def test_generated_sections_are_up_to_date():
     assert result.returncode == 0, result.stderr + result.stdout
 
 
-def test_every_setting_that_reaches_a_role_is_in_an_example_file():
-    """The settings page is generated from local.yml.example and vault.yml.example, so a setting missing
-    from both is missing from the page, which calls everything it leaves out internal."""
-    gen = _generator()
-    _, feeds = gen.wiring()
-    role_specs = gen.specs()
-    documented = set()
-    for name, secret in (("local.yml.example", False), ("vault.yml.example", True)):
-        for _, groups in gen.parse_example(gen.GROUP_VARS / name, secret):
-            documented |= {setting for _, found in groups for setting, _ in found}
-    # Set from a vault_* secret, which the page lists in its place.
-    from_vault = {var for source, targets in feeds.items() if source.startswith("vault_") for var in targets}
-    not_settings = {
-        "inventory_hostname": "Ansible's own: the VM's name",
-        "proxmox_api_host": "taken from inventory/hosts.yml",
-        "claude_vm_api_timeout": "how long each request to the Proxmox API waits: the reads', and the modules'",
-        "claude_vm_tailscale_tag": "made from claude_vm_tag: <ownership tag>-tailscale",
-        "claude_vm_tags_owned": "made from claude_vm_tag: it, and its 1.x name while it is the default",
-        "claude_vm_inventory_addresses": "made from the inventory: each of its hosts' ansible_host",
-        "claude_vm_repos": "a VM's own list, published with it from its notes in Proxmox",
-        "proxmox_template_base": "made from proxmox_template_custom and proxmox_template_name: what new VMs clone",
-        "vault_host_proxmox_api_token_secret": "a host's own token, in its vault in hosts/<name>/",
-        "claude_host_flag": "made from the run's host and the others: --host <name> where there is more than one",
-        "claude_ssh_known_hosts_file": "beside claude_ssh_config_file: the VMs' host keys, each under its identity",
-        "proxmox_api_validate": "made from proxmox_validate_certs and the trust file just init keeps beside hosts.yml",
-        "proxmox_api_ca_path": "the trust file just init keeps beside hosts.yml, or REQUESTS_CA_BUNDLE",
-        "claude_vm_ssh_via": "a VM's own, published with it: -J and the Proxmox host where it is reached through it",
-    }
-    missing = [
-        source
-        for source in sorted(feeds)
-        if wiring.set_by(source, feeds, role_specs)
-        and source not in documented | from_vault | set(not_settings)
-        and not wiring.role_of(source, role_specs)  # a role variable is on its role's page
-    ]
-    assert missing == [], "add these to inventory/group_vars/all/local.yml.example (or the vault example)"
-
-
 def test_every_role_default_is_in_its_argument_specs():
     """The role pages list what argument_specs.yml lists; a default missing there is missing from the page."""
-    gen = _generator()
-    role_specs = gen.specs()
+    role_specs = passthrough.specs()
     missing = []
-    for role in gen.roles():
+    for role in passthrough.roles():
         defaults = yaml.safe_load((REPO / "roles" / role / "defaults" / "main.yml").read_text()) or {}
         missing += [f"{role}: {var}" for var in sorted(set(defaults) - set(role_specs[role]))]
     assert missing == []
-
-
-def test_a_role_default_defaults_yml_repeats_is_the_role_s():
-    """defaults.yml repeats a role default only for a playbook that reads it outside the role, where the role's
-    defaults are not seen (proxmox_template_rebuild). Group vars outrank role defaults, so a role default changed on
-    its own would change nothing: each literal there is held to the role's."""
-    project = yaml.safe_load((REPO / "inventory" / "group_vars" / "all" / "defaults.yml").read_text())
-    differ = []
-    for path in sorted((REPO / "roles").glob("*/defaults/main.yml")):
-        defaults = yaml.safe_load(path.read_text()) or {}
-        differ += [
-            f"{name}: {value!r} in defaults.yml, {defaults[name]!r} in {path.relative_to(REPO)}"
-            for name, value in project.items()
-            if name in defaults
-            and "{{" not in yaml.safe_dump(value)
-            and (type(value), value) != (type(defaults[name]), defaults[name])
-        ]
-    assert differ == []
 
 
 # ---------------------------------------------------------------- the site ----
@@ -908,13 +847,9 @@ FILE_MAP_FOLDERS = {
     ".config/ansible-lint-rules",
     ".config/molecule",
     ".github",
-    "callback_plugins",
     "docs/architecture/engine",
     "filter_plugins",
-    "inventory",
-    "inventory/group_vars/all",
     "lib/claude_vm",
-    "lib/claude_vm/ansible",
     "lib/claude_vm/editors",
     "lib/claude_vm/hosts",
     "lib/claude_vm/mcp",

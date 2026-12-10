@@ -26,8 +26,7 @@ from harness import REPO, pytest_command, repo_files
 from test_justfile import _stand_in, _testing
 from test_lint_live import _drawn_just
 
-from claude_vm.ansible import parts
-from claude_vm.run import recipes
+from claude_vm.run import parts, recipes
 
 # The last test's ID has a "/" of its own, as a parameter's may.
 TESTS = """
@@ -463,16 +462,14 @@ def test_no_other_test_or_scenario_draws_a_run():
         for path in repo_files()
         if path.suffix != ".md" and "AGENT_WAREHOUSE_LIVE" in path.read_text(errors="replace")
     )
-    # The callback that hands the run to the engine, the engines that read it - a playbook's, a command's and the
-    # tool that decides whether a command is drawn, and pytest's plugin, whose file it names - and the declarations
-    # its title names, the tasks that set it, and the tests, each by name: the live kit sets it for the live tests,
+    # The engine that reads it - the parts of a command's run, the tool that decides whether a command is drawn, and
+    # pytest's plugin, whose file it names - and the declarations its title names, the tasks that set it, and the
+    # tests, each by name: the live kit sets it for the live tests,
     # this one names it, and test_justfile.py reads the title a run exports, from a stand-in that runs nothing. No
     # scenario or config, and no other test - test_status_live.py's run is drawn by a callback of its own.
     assert mentions == [
-        "callback_plugins/agent_warehouse.py",
         "justfile",
-        "lib/claude_vm/ansible/engine.py",
-        "lib/claude_vm/ansible/parts.py",
+        "lib/claude_vm/run/parts.py",
         "lib/claude_vm/run/recipes.py",
         "tests/unit/live_kit.py",
         "tests/unit/live_pytest.py",

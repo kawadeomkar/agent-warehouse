@@ -10,12 +10,7 @@ encrypted, LOG_DIR into tmp_path. Nothing could reach a real ansible-playbook
 even if a guard regressed.
 
 - just holds each argument to its [arg] pattern before anything runs, so a
-  quote, a space, a shell metacharacter or a newline never reaches a script;
-  the script checks what goes into JSON again (tools/check names, project).
-  The one free-text value is what just settings --value writes, refused only
-  for a control character: it reaches the script as a positional argument
-  and is run by nothing (a test passes it $(...) and backticks), and
-  tools/settings holds it to the setting's type.
+  quote, a space, a shell metacharacter or a newline never reaches a script.
 - The names reach Ansible as one JSON extra-var. `-e vm_name=...` splits on
   whitespace and once silently provisioned half a fleet.
 - The rules - --tags beside names, --check with --only, a stage as a VM name
@@ -541,46 +536,7 @@ def test_the_checks_hold_with_dependencies_switched_off(tmp_path: Path) -> None:
     assert "just vagrant takes one part, destroy" in _output(result)
 
 
-# Restored from 2.x (review 393, L5): checks of tools/check and configure.yml that ran no recipe of the product.
-def test_the_names_check_holds_the_json_whatever_reaches_it() -> None:
-    # The script's own check, behind the pattern: tools/check names.
-    for name in ('a"b', "a b", "a\\b", "", "-x", ",a"):
-        result = subprocess.run(
-            [str(REPO / "tools" / "check"), "names", name], capture_output=True, text=True, check=False
-        )
-        assert result.returncode != 0 and "VM names start with a letter or a digit" in result.stderr, name
-    assert subprocess.run([str(REPO / "tools" / "check"), "names", "alpha", "b-2.c-d,e"], check=False).returncode == 0
-
-
-SESSION_ID = "0a608ad8-1b2c-4d3e-8f90-123456789abc"
-SESSION_ERROR = "--session is a Claude Code session ID"
-BAD_SESSIONS = [
-    pytest.param(SESSION_ID.upper(), id="uppercase"),
-    pytest.param(SESSION_ID + "0", id="too-long"),
-    pytest.param(SESSION_ID[:-1], id="too-short"),
-    pytest.param("../" + SESSION_ID, id="path"),
-    pytest.param(SESSION_ID + "' -e 'x=1", id="quote"),
-    pytest.param(SESSION_ID + '"}', id="json"),
-    pytest.param("$(x)", id="command-substitution"),
-    pytest.param(SESSION_ID + "\nother", id="newline"),
-    pytest.param("-" * 36, id="dashes"),
-]
-
-
-@pytest.mark.parametrize("value", BAD_SESSIONS)
-def test_the_session_check_holds_the_json_whatever_reaches_it(value: str) -> None:
-    # The script's own check, behind the pattern: tools/check session.
-    result = subprocess.run(
-        [str(REPO / "tools" / "check"), "session", value], capture_output=True, text=True, check=False
-    )
-    assert result.returncode != 0 and SESSION_ERROR in result.stderr, value
-
-
-@pytest.mark.parametrize("value", [SESSION_ID, ""])
-def test_the_session_check_takes_a_session_id_or_none(value: str) -> None:
-    assert subprocess.run([str(REPO / "tools" / "check"), "session", value], check=False).returncode == 0
-
-
+# Restored from 2.x (review 393, L5): a check of configure.yml that ran no recipe of the product.
 def test_the_tags_are_configure_s_own() -> None:
     configure = (REPO / "playbooks" / "configure.yml").read_text()
     used = set(re.findall(r"tags: \[(\w+)\]", configure)) - {"always"}
@@ -756,8 +712,9 @@ OLD_ENGINE = {
 def test_no_task_runs_a_playbook_or_a_product_verb_s_tool_but_lint_s_syntax_part_and_vagrant() -> None:
     bodies = {name: json.dumps(recipe["body"]) for name, recipe in _json()["recipes"].items()}
     for name, body in bodies.items():
-        for tool in ("tools/settings", "tools/host", "tools/status"):
-            assert tool not in body, (name, tool)
+        # Every tool a task names is one the checkout has: 2.x's settings, host and status tools went with K27.
+        for tool in re.findall(r"tools/[\w-]+(?:\.py)?", body):
+            assert (REPO / tool).is_file(), (name, tool)
     assert {name for name, body in bodies.items() if "ansible-playbook" in body} == set(OLD_ENGINE)
     for name, (tool, allowed) in OLD_ENGINE.items():
         assert bodies[name].count(tool) == bodies[name].count(allowed) > 0, (name, bodies[name])

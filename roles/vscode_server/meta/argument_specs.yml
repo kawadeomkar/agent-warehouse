@@ -14,8 +14,7 @@ argument_specs:
       vscode_server_enabled:
         type: bool
         description:
-          - Write the sshd drop-in and the inotify limit, and check what sshd applies. false removes both files. Set
-            through vscode_remote in local.yml.
+          - Write the sshd drop-in and the inotify limit, and check what sshd applies. false removes both files.
       vscode_server_user:
         type: str
         description: The user the editor connects as, whose connection the sshd check evaluates Match blocks for.

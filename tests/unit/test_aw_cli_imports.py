@@ -91,7 +91,7 @@ LOADS = """annotationlib argparse ast bz2 collections compression contextlib cop
     fcntl fnmatch functools gettext glob grp importlib inspect io itertools keyword linecache locale lzma ntpath opcode
     operator pathlib pwd re reprlib shlex shutil token tokenize types typing unicodedata warnings weakref zlib
     claude_vm claude_vm.cli claude_vm.cli.before claude_vm.cli.dispatch claude_vm.cli.habits claude_vm.cli.main
-    claude_vm.cli.parse claude_vm.plugin claude_vm.schema claude_vm.schema.check claude_vm.schema.patterns
+    claude_vm.cli.parse claude_vm.schema claude_vm.schema.check claude_vm.schema.patterns
     claude_vm.schema.printer claude_vm.schema.rules claude_vm.schema.words"""
 HELP_LOADS = frozenset(f"{LOADS} textwrap claude_vm.cli.help".split())
 LOGS_LOADS = frozenset(

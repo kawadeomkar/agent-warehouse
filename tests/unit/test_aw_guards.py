@@ -95,7 +95,7 @@ REVEALS: dict[str, str] = {
     " engine asks for one and sent on the probe's standard input alone (password_of), and Tailscale's key read for its"
     " kind alone (_vm), never kept or said",
     "lib/claude_vm/fleet/settings_verb.py": "each secret the vault holds, read in _hunted alone for its length, so that"
-    " a write looks for none shorter than four characters in a value, as today's tools/settings does, and the key that"
+    " a write looks for none shorter than four characters in a value, as 2.x's settings tool did, and the key that"
     " opened it, read there for its data, which no value may hold: never sent on, written or said",
     "lib/claude_vm/fleet/vault_verb.py": "the vault's values, read in _plain alone: written into the editor's document,"
     " the one file that holds them in the clear, at 0600 in a folder of its own and deleted once the editor ends, and"
@@ -1844,9 +1844,9 @@ TOP_LEVEL = {"ansible-core": "ansible"}
 
 
 def _engine_python() -> list[Path]:
-    """The new engine's Python: its subpackages of lib/claude_vm/, secret.py, tools/aw and tools/aw-mcp."""
+    """The new engine's Python: its subpackages of lib/claude_vm/, secret.py and tools/aw."""
     kept = []
-    for listed in repo_files("lib/claude_vm", "tools/aw", "tools/aw-mcp", untracked=True):
+    for listed in repo_files("lib/claude_vm", "tools/aw", untracked=True):
         parts = listed.relative_to(REPO).parts
         if parts[0] == "tools" or parts == ("lib", "claude_vm", "secret.py"):
             kept.append(listed)
@@ -1863,7 +1863,7 @@ def _leaving(source: str) -> set[str]:
 
 def test_no_module_of_the_new_engine_imports_a_package_the_cutover_removes_or_pydantic_but_control() -> None:
     files = _engine_python()
-    assert {AW, REPO / "tools" / "aw-mcp", REPO / "lib" / "claude_vm" / "control" / "__init__.py"} <= set(files)
+    assert {AW, REPO / "lib" / "claude_vm" / "control" / "__init__.py"} <= set(files)
     found = [
         (str(path.relative_to(REPO)), package)
         for path in files

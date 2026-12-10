@@ -6,7 +6,7 @@
     msg: "{{ inventory_hostname }}: {{ tailscale_report_result.line }}"
   register: tailscale_report_reported
 
-# NEXT STEPS (callback_plugins/agent_warehouse.py): the line above while
+# NEXT STEPS (the run's report of what is left): the line above while
 # something is left to do - a page waiting, a login expired, a key refused,
 # a node stopped or still connecting, an approval or a sign-in to come, a
 # name taken or tags missing - and nothing once it runs as it should, or

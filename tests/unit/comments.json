@@ -114,6 +114,5 @@
   "lib/claude_vm/vendors/tailscale.py": 14,
   "lib/claude_vm/vendors/transport.py": 48,
   "lib/claude_vm/vendors/trust.py": 5,
-  "tools/aw": 7,
-  "tools/aw-mcp": 3
+  "tools/aw": 7
 }

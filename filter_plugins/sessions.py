@@ -23,6 +23,6 @@ FILTERS = (
 
 class FilterModule:
     def filters(self):
-        from claude_vm import plugin
+        import claude_vm
 
-        return plugin.filters(_LIB, "sessions", FILTERS)
+        return claude_vm.filters(_LIB, "sessions", FILTERS)

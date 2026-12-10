@@ -2,13 +2,11 @@
 paths:
   - "playbooks/**"
   - "roles/**"
-  - "inventory/**"
   - "filter_plugins/**"
-  - "callback_plugins/**"
   - "tools/**"
   - "/{justfile,ansible.cfg,Vagrantfile}"
   - "lib/claude_vm/*.py"
-  - "lib/claude_vm/{ansible,hosts,run,status,vpn}/**"
+  - "lib/claude_vm/{hosts,run,status,vpn}/**"
   - "lib/claude_vm/engine/controller_writes.py"
   - "/CLAUDE.md"
   - "tests/unit/test_{aw_layout,aw_controller_writes,aw_layer1_play}.py"
@@ -20,8 +18,8 @@ removes its files, and this file with the last. `CLAUDE.md`'s groups hold here t
 ## Until 3.0.0: the 2.x engine's files
 
 The 2.x engine's files - its playbooks but the layer-1 play's, `roles/github_projects` and `roles/claude_code`'s tasks,
-the inventory, `filter_plugins/`, `callback_plugins/`, its tools and their tests - stay in the tree until the removal
-cards K24 to K29 take them out. The product runs none of them but `playbooks/tasks/remote_tmp.yml`, which the layer-1
+`filter_plugins/`, its tools and their tests - stay in the tree until the removal cards K24 to K29 take them out (K27
+took the inventory and the callback). The product runs none of them but `playbooks/tasks/remote_tmp.yml`, which the layer-1
 play imports, and the modules `guest/bundle.py` packs for `aw code` from `playbooks/library/` and
 `playbooks/module_utils/`, which K28 moves. A group here binds such a file while it stays and a change can still break a
 test, and goes with the card that removes it; the wiki's "Until 3.0.0" sections describe the rest of them.

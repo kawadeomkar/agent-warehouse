@@ -1,8 +1,8 @@
-"""aw status's settings, worked out in this process from the fleet's files (§16.3): `load`
-gives today's status engine (lib/claude_vm/status/engine.py) the one dict today's lib/claude_vm/status/settings.py's
-`load` gives it, key for key, made from the registry's defaults under the overrides - the fleet's settings.yml, the
-host's own file and client.yml - with the run's `--set` values on top of them all, and the host's host.yml, its anchor
-and the vault's secrets. No Ansible is asked, nothing is kept: every value is worked out again at each run.
+"""aw status's settings, worked out in this process from the fleet's files (§16.3): `load` gives the status engine
+(lib/claude_vm/status/engine.py) the one dict it reads, key for key, as 2.x's status/settings.py's `load` gave it until
+K27 deleted that, made from the registry's defaults under the overrides - the fleet's settings.yml, the host's own file
+and client.yml - with the run's `--set` values on top of them all, and the host's host.yml, its anchor and the vault's
+secrets. No Ansible is asked, nothing is kept: every value is worked out again at each run.
 
 What `--set` gives is typed by fleet/overrides.py's `run_values` before any file is read, so a name that is no
 setting's, a secret's row and a value of the wrong type are each refused first, never said back; once the vault is
@@ -13,7 +13,7 @@ and the certificate the host keeps.
 
 Where today's settings named something of 1.x's - a tag a VM of 1.x carried, its markers on a VM, its managed SSH
 config - this names none (the clean slate). The lines a VM's report says to run are aw's, each the printer's whole
-line (schema/printer.py), where today's settings.py builds them with `just`; and the program Tailscale's line names
+line (schema/printer.py), where 2.x's settings.py built them with `just`; and the program Tailscale's line names
 is aw's (status/lines.py's tailscale_report, which takes it). Status's own ssh options open no shared connection, where
 today's did (OWN_SSH): the new engine opens a master in one place.
 
@@ -22,8 +22,8 @@ Beside today's settings, `load` gives under "pool" what aw status's reader of th
 token may read beyond it (proxmox_audit_scope), the base template the settings name, the fleet's home, for this
 computer's jobs, and the host a line names.
 
-Of today's status it imports nothing: what it shares with it - the placeholder each VM's name replaces in what is
-known of one VM, and the editors' rows - is held equal to today's by tests/unit/test_aw_status_inputs.py. The gh
+Of the status engine it imports nothing: what it shares with it - the placeholder each VM's name replaces in what is
+known of one VM (status/inputs.py's PLACEHOLDER) - is held equal by tests/unit/test_aw_status_inputs.py. The gh
 login's marker on a VM is guest/states.py's and the ssh program the SSH runner's, each named once.
 """
 
@@ -51,8 +51,8 @@ from claude_vm.schema.words import Line
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
 
-# The name what is known of one VM is worked out for, which today's engine replaces with each VM's own (for_vm): today's
-# status/settings.py's PLACEHOLDER.
+# The name what is known of one VM is worked out for, which the engine replaces with each VM's own (for_vm):
+# status/inputs.py's PLACEHOLDER.
 PLACEHOLDER: Final = "status_placeholder.vm"
 
 # The editors, by their key, as today's inventory defaults list them (claude_editors): each one's name, for the line
@@ -119,10 +119,9 @@ class Refused(Exception):
 
 @dataclass(frozen=True)
 class Opts:
-    """The run's words, as today's engine reads its options: the VMs named, comma-joined; the sections; --json; and the
-    folder apt's answers are kept in, "" for none. set is the run's --set words as typed, which load types. emit is a
-    host's read's, which another run draws. The rest are today's options that aw status has no word for, each as
-    tools/status has it given none: no vault file nor password file, no -e, no --private-key, no -i and no --taken."""
+    """The run's words, as the engine reads its options (status/inputs.py's Opts): the VMs named, comma-joined; the
+    sections; --json; and the folder apt's answers are kept in, "" for none. set is the run's --set words as typed,
+    which load types. emit is a host's read's, which another run draws."""
 
     names: str = ""
     only: str = ""
@@ -130,12 +129,6 @@ class Opts:
     set: tuple[str, ...] = ()
     cache: str = ""
     emit: bool = False
-    vault_file: tuple[str, ...] = ()
-    vault_password_file: str = ""
-    extra: tuple[str, ...] = ()
-    private_key: str = ""
-    inventory: tuple[str, ...] = ()
-    taken: bool = False
 
 
 def _words(error: BaseException) -> str:

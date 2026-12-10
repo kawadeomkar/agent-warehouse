@@ -103,11 +103,10 @@ project-includes = [
     "lib/claude_vm/control",
     "lib/claude_vm/secret.py",
     "tools/aw",
-    "tools/aw-mcp",
     "tools/comments",
     # The modules the new engine reuses in place that pass the preset: a list that only grows.
     "lib/claude_vm/store.py",
-    "lib/claude_vm/plugin.py",
+    "lib/claude_vm/__init__.py",
     "lib/claude_vm/catalogue.py",
     "lib/claude_vm/wire.py",
     "lib/claude_vm/openpgp.py",
@@ -119,7 +118,6 @@ project-includes = [
     "lib/claude_vm/mcp",
     "lib/claude_vm/checks.py",
     "lib/claude_vm/hosts",
-    "lib/claude_vm/wiring.py",
     "lib/claude_vm/trust.py",
     "lib/claude_vm/init.py",
     "lib/claude_vm/text.py",
@@ -148,13 +146,9 @@ src = [".", "lib"]
 # The tools that are Python with no .py, which ruff finds by extension only: just lint checks them as the rest.
 extend-include = [
     "tools/aw",
-    "tools/aw-mcp",
     "tools/comments",
-    "tools/host",
     "tools/live",
     "tools/mcp",
-    "tools/settings",
-    "tools/status",
 ]
 
 [tool.ruff.lint]

@@ -1093,6 +1093,7 @@ class Opening:
             "claude_ssh_origin": self.host.name,
             "code_editor": self.key,
             "code_editor_name": self.editor_name,
+            "code_editor_family": str(self.editor.get("family") or ""),
             "code_editor_tasks": bool(self.editor.get("window_tasks")),
             "code_editor_claude": str(self.editor.get("claude_terminal") or "none"),
             "code_editor_flag": ("" if self.key == setting else f" --editor {self.key}") + host_flag,
@@ -1133,7 +1134,8 @@ def vm_of(target: fleet.Target) -> dict[str, object]:
 
 def written_here() -> dict[str, object]:
     """The notes' list of what is written on this computer, by code.yml's names: controller_writes.py's rows that are
-    built, each its place, what, writer, when, what takes it out and one editor's its editor, and the lines beside."""
+    built, each its place, what, writer, when, what takes it out and one editor family's its family, and the lines
+    beside."""
     fields = ("path", "what", "writer", "when", "removed_by")
     rows = [
         {**{field: getattr(row, field) for field in fields}, **({"editor": row.editor} if row.editor else {})}

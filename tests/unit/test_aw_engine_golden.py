@@ -745,6 +745,38 @@ def test_a_build_another_computer_stamped_ahead_of_this_clock_is_fresh(lab) -> N
     assert {9320, 9321} <= set(lab.vms()) and 9322 not in lab.vms()
 
 
+def test_a_golden_template_built_an_hour_ago_is_never_a_build_left_over(lab) -> None:
+    """Each config leftovers hands build_leftovers says template 0, so a golden older than FRESH, which golden_pick
+    still picks up to MAX_AGE, is kept out of the sweep by engine/golden.py's filter and engine/fleet.py's read of no
+    template's record, each the other's backstop. Review 422's M1."""
+    built = "2026-11-28T11:00:00Z"
+    mine = {"kind": "golden", "uuid": "{uuid}", "job": ANOTHER_JOB, "key": DIGEST, "built": built, "build": "1"}
+    lab.plant(9330, PREFIX + "d" * 12, {**mine, "disk": "12G"}, template=True)
+    assert [target.vmid for target, _ in golden._images(lab.host) if target.template] == [9330]
+    assert golden.leftovers(lab.host, "", at=NOW) == golden.Collected()
+    assert 9330 in lab.vms() and lab.writes() == []
+
+
+def test_a_fresh_golden_of_the_key_on_another_node_of_the_pool_is_never_selected(lab, monkeypatch) -> None:
+    """select reads a golden's config on its own node and says that node in what golden_pick is given, so the filter
+    on the node alone keeps out a golden of another node, which a clone through this node's path would fail on.
+    Review 422's L2."""
+    choice = _select(lab)
+    mine = {"kind": "golden", "uuid": "{uuid}", "job": ANOTHER_JOB, "key": choice.key, "built": JUST_NOW, "build": "1"}
+    lab.plant(9313, PREFIX + choice.key[:12], {**mine, "disk": "12G"}, template=True)
+    assert _select(lab).golden == 9313
+    client = lab.host.client
+    reading = client.pool
+
+    def elsewhere(poolid: str):
+        pool = reading(poolid)
+        members = tuple(dataclasses.replace(each, node="pve2") if each.vmid == 9313 else each for each in pool.members)
+        return dataclasses.replace(pool, members=members)
+
+    monkeypatch.setattr(client, "pool", elsewhere)
+    assert _select(lab).golden is None
+
+
 def test_each_deletion_of_an_old_golden_reads_the_pool_again(lab, monkeypatch) -> None:
     old = {"kind": "golden", "uuid": "{uuid}", "job": ANOTHER_JOB, "built": LONG_AGO, "build": "1"}
     lab.plant(9300, PREFIX + "e" * 12, {**old, "key": "e" * 64}, template=True)

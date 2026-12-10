@@ -898,7 +898,7 @@ organisation that disabled Remote Control - leaves no path unit behind to start 
 
 `just status` reads, and never runs `claude`: whether `claude auth status`
 can refresh a login's token, and so write, is still to be checked on a real VM, and `just status` changes
-nothing ([`tools/status`](lifecycle.md#toolsstatus--read-only-drawn-live)). It reads where the native
+nothing ([§4.6](lifecycle.md#46-aw-status-read-only-drawn-live)). It reads where the native
 installer's `~/.local/bin/claude` link points - its version, the target's name - whether
 `~/.claude/.credentials.json` is there (the file's being there, never what it holds), and Remote Control's
 service and path unit with `systemctl show`, which reads a unit and starts nothing. `just status` then says the login as

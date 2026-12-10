@@ -106,7 +106,7 @@ def test_every_fixture_made_on_each_worker_is_a_module_fixture_of_its_own_module
             names = [getattr(target, "id", "") for target in node.targets] if isinstance(node, ast.Assign) else []
             if names == ["EACH_WORKER"]:
                 declared[path.name] = (ast.literal_eval(node.value), _module_fixtures(tree))
-    assert set(declared) >= {"test_github_auth.py", "test_settings.py", "test_aw_code.py"}, sorted(declared)
+    assert set(declared) >= {"test_github_auth.py", "test_aw_status_pool.py", "test_aw_code.py"}, sorted(declared)
     for module, (names, fixtures) in declared.items():
         assert names and names <= fixtures, (module, sorted(names - fixtures))
 

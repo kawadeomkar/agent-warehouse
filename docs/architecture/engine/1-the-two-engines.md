@@ -27,14 +27,13 @@ The rule is one-way, and `tests/unit/test_aw_layout.py` holds both halves of it.
   `status` and `vpn` build their records; `run.model` and `run.recipes`, which `tui.run` draws; and `vault`, an
   ansible-vault file read without Ansible, which `hosts` and `status`'s settings read. None of them is `ansible`, by any
   road.
-- **No package the cutover removes, and no pydantic.** No module of the subpackages, `secret.py`, `tools/aw` or
-  `tools/aw-mcp` imports `proxmoxer` or `requests`, which leave with the 2.x playbooks, or `httpx2`, which only the MCP
+- **No package the cutover removes, and no pydantic.** No module of the subpackages, `secret.py` or `tools/aw` imports `proxmoxer` or `requests`, which leave with the 2.x playbooks, or `httpx2`, which only the MCP
   SDK brings (the test reads those four; `tools/mcp`, the server `aw mcp` registers, is not among them); only `control/` imports pydantic, which the base does not use. `tests/unit/test_aw_guards.py` holds it.
   Of the product's own dependencies `certifi` is imported by `vendors/trust.py` alone, and of the standard library
   `urllib.request` by `vendors/proxy.py` alone (16.7).
 
 `tools/aw` is the program, on the model of `tools/mcp`. Run as `python -I`, it puts this checkout's `lib/` first on
-`sys.path`, checks with `plugin.own` that the `claude_vm` imported is this checkout's, and runs
+`sys.path`, checks with `claude_vm.own` that the `claude_vm` imported is this checkout's, and runs
 `lib/claude_vm/cli/main.py`'s `main` with its own path first and then the words typed, which 16.3 reads. A person
 starts it with the launcher at the checkout's top, `aw` (16.3). `--version` alone answers with one line, `aw from the
 checkout <path>`. The path is worked out from `tools/aw`'s own path and from nothing else, and a checkout has no

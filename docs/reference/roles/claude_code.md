@@ -13,16 +13,16 @@ Using it: [Remote Control](../../guides/remote-control.md). How it works: [§5.5
 
 | Variable | Type | Default | Description |
 |---|---|---|---|
-| `claude_code_user` | str | `dev` | User Claude Code is set up for. Its ~/.claude is written, its login read, and Remote Control run as it. Set through `vm_user` in local.yml. |
+| `claude_code_user` | str | `dev` | User Claude Code is set up for. Its ~/.claude is written, its login read, and Remote Control run as it. Set through the setting `vm_user`. |
 | `claude_code_install_method` | str | `native` | native installs Anthropic's signed release, its manifest's signature checked on the controller and the binary held to the manifest's digest, a self-updating binary in the user's ~/.local/bin; npm installs @anthropic-ai/claude-code globally and needs Node.js. One of `native`, `npm`. |
 | `claude_code_version` | str | `stable` | stable, latest or an exact semantic version. |
 | `claude_code_download_url` | str | `https://downloads.claude.ai/claude-code-releases` | Where the native method reads a release - the channels, each release's manifest and its signature, and its binaries. The manifest must verify by Anthropic's key, whatever serves it. Tests point it at a stand-in. |
-| `claude_code_anthropic_api_key` | str | `""` | Written to the env block of ~/.claude/settings.json. Clearing it removes the key an earlier run wrote there. A secret: never logged. Set through `vault_anthropic_api_key` in vault.yml. |
+| `claude_code_anthropic_api_key` | str | `""` | Written to the env block of ~/.claude/settings.json. Clearing it removes the key an earlier run wrote there. A secret: never logged. Set through the vault's `anthropic_api_key`. |
 | `claude_code_settings` | dict | `{}` | Merged recursively into ~/.claude/settings.json. Its env block can carry a key or a token, which is why it is no_log. A secret: never logged. |
 | `claude_code_global_instructions` | str | `""` | Content of ~/.claude/CLAUDE.md, the instructions Claude Code applies in every project. Empty writes nothing and leaves a file already there. |
 | `claude_code_remote_control` | bool | `true` | Run a Claude Code Remote Control server on the VM, so its session appears at claude.ai/code and in the Claude mobile app while executing here. On by default, but it means "when this VM can". The role turns it off when claude_code_anthropic_api_key is set, because a key outranks the claude.ai login Remote Control requires; and it prepares but does not start the service when no login exists yet, because nothing can create one non- interactively. Set false to turn it off. Either way off, the service an earlier run installed is stopped, disabled and its unit removed. |
 | `claude_code_remote_control_name` | str | same as `inventory_hostname` | Session title at claude.ai/code. Defaults to the VM name. |
-| `claude_code_remote_control_dir` | str | `""` | Directory the sessions open in. Empty resolves to ~/projects. Not the home directory - Claude Code never saves workspace trust for one. |
+| `claude_code_remote_control_dir` | str | `""` | Directory the sessions open in. Empty resolves to ~/projects. Not the home directory - Claude Code never saves workspace trust for one. Set through the setting `vm_projects_dir`. |
 | `claude_code_remote_control_permission_mode` | str | `default` | Starting permission mode for sessions the server creates, such as acceptEdits or plan. Passed as --permission- mode, which outranks permissions.defaultMode in claude_code_settings, so that setting does not reach these sessions. Deliberately not constrained to a list of choices here. Claude Code validates the mode at startup and prints the ones it accepts, so a mode added upstream works without a change to this role - whereas a hard- coded list would reject it before Claude Code ever saw it. |
 | `claude_code_remote_control_spawn` | str | `same-dir` | How the server creates sessions. One of `same-dir`, `worktree`, `session`. |
 | `claude_code_remote_control_service` | str | `claude-remote-control` | Name of the systemd unit installed for the server. |
@@ -42,13 +42,13 @@ Decides with the same definitions the main entry point starts Remote Control fro
 
 | Variable | Type | Default | Description |
 |---|---|---|---|
-| `claude_code_user` | str | `dev` | The user whose login is read and, when asked, made. The commands that read or make it run as this user, through become. Set through `vm_user` in local.yml. |
-| `claude_code_anthropic_api_key` | str | `""` | With a key set the browser sign-in is not offered, and the report says Remote Control is off on purpose. Set through vault_anthropic_api_key in vault.yml. A secret: never logged. Set through `vault_anthropic_api_key` in vault.yml. |
+| `claude_code_user` | str | `dev` | The user whose login is read and, when asked, made. The commands that read or make it run as this user, through become. Set through the setting `vm_user`. |
+| `claude_code_anthropic_api_key` | str | `""` | With a key set the browser sign-in is not offered, and the report says Remote Control is off on purpose. A secret: never logged. Set through the vault's `anthropic_api_key`. |
 | `claude_code_login_interactive` | bool | `false` | Sign a VM with no Claude login and no API key in by the browser flow (browser_login.yml), then start Remote Control. Set by the playbooks; without it this entry point only reports. |
-| `claude_code_login_desktop` | bool | `true` | Open the sign-in page in the controller's browser. Off in every test. Set through `login_desktop` in local.yml. |
+| `claude_code_login_desktop` | bool | `true` | Open the sign-in page in the controller's browser. Off in every test. Set through the setting `login_desktop`. |
 | `claude_code_host_flag` | str | `""` | What ends each just line for this VM, as main has it. |
 | `claude_code_ssh_via` | str | `""` | What each ssh line for this VM gains after ssh, as main has it. |
-| `claude_code_login_redirect` | bool | same as `claude_code_login_desktop` | Bring the browser back to the VM by itself once you authorise, with nothing to paste - claude's callback port forwarded from the controller over SSH for the sign-in. Defaults to claude_code_login_desktop, since only a browser on the controller reaches that forward; where the forward fails, the code is pasted. Set through `login_desktop` in local.yml. |
+| `claude_code_login_redirect` | bool | same as `claude_code_login_desktop` | Bring the browser back to the VM by itself once you authorise, with nothing to paste - claude's callback port forwarded from the controller over SSH for the sign-in. Defaults to claude_code_login_desktop, since only a browser on the controller reaches that forward; where the forward fails, the code is pasted. Set through the setting `login_desktop`. |
 | `claude_code_login_approval_timeout` | int | `300` | Seconds the run waits for you to authorise in the browser when it comes back by itself. |
 | `claude_code_login_args` | list of `str` | `[]` | Extra arguments for `claude auth login`, such as --sso or --email. |
 | `claude_code_login_timeout` | int | `120` | Seconds to wait, once the code is pasted, for claude to accept it. |
@@ -104,7 +104,7 @@ Also takes, as described under `main`: `claude_code_user`, `claude_code_install_
 
 ## Internal values
 
-Set in `roles/claude_code/vars/main.yml`. These are not settings: Ansible ranks a role's vars above `local.yml`, so a value set there has no effect. 52 of the 62 are computed during a run, from earlier tasks' results. Each one's purpose is the first sentence of the comment above it, where it has one of its own.
+Set in `roles/claude_code/vars/main.yml`. These are not settings: no setting and no option reaches them. 52 of the 62 are computed during a run, from earlier tasks' results. Each one's purpose is the first sentence of the comment above it, where it has one of its own.
 
 | Name | Purpose | Value |
 |---|---|---|

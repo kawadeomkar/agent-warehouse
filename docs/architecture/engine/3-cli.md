@@ -466,8 +466,8 @@ own in the virtualenv it activates for the launcher, since `-X importtime` lists
 the parser's formatter asks for no colour, whose module `argparse` would load for text `aw` never prints.
 
 `aw status` runs today's status engine, `lib/claude_vm/status/engine.py`, in the command's own process, with settings
-worked out from the fleet's files in place of the ones `status/settings.py` asks Ansible for or keeps.
-`cli/status_inputs.py`'s `load` gives the engine the dict `settings.load` gives it, key for key: the registry's
+worked out from the fleet's files in place of the ones 2.x's `status/settings.py` asked Ansible for or kept.
+`cli/status_inputs.py`'s `load` gives the engine the dict 2.x's `settings.load` gave it, key for key: the registry's
 defaults under the fleet's `settings.yml`, the host's own file and `client.yml`, with the run's `--set` values on top
 of them all, and the host's `host.yml`, its anchor and the vault's secrets. What `--set` gives is typed by
 `fleet/overrides.py`'s `run_values` before any file is read, so a name that is no setting's, a secret's row and a value
@@ -480,14 +480,13 @@ Status's own ssh options open no shared connection, where today's did: only the 
 of 1.x's is named, and nothing is kept but apt's answers for a VM, in the host's folder of the fleet's state
 (`fleet/paths.py`'s `status_cache`). `cli/status.py`'s `main` is the handler:
 a refusal is said before the engine starts, and exits 1, as the parser's does (16.2). The engine's `run` takes
-the loader as a parameter, today's `settings.load` unless given, so `tools/status` passes nothing new; and every wait
+the loader as a parameter, `status_inputs.load`'s; and every wait
 of its main thread on the API's answers and on the probes takes slices, as `_off_main`'s does, so a Ctrl-C lands within
 one even where a signal wakes no wait of a lock (macOS). `status_inputs` imports nothing of today's status, and
 `cli/status.py` takes two names of it, the engine's `run` and `status/hosts.py`'s.
 
-With more than one host, and neither `--host` nor a VM named, `aw status` reads every host at once, a child each, as
-`tools/status` does: the engine is not safe twice in one process. `status/hosts.py`'s `run` draws and merges them, as it
-does today's, given how a host's read is started and the program's name. A child is `aw --emit status --host <host>`
+With more than one host, and neither `--host` nor a VM named, `aw status` reads every host at once, a child each: the engine is not safe twice in one process. `status/hosts.py`'s
+`run` draws and merges them, given how a host's read is started and the program's name. A child is `aw --emit status --host <host>`
 with the run's `--only` and `--set`, started by `children.start_read` (16.8): it reads its host alone, as `aw status
 --host <host>` does, from that host's settings, anchor and token and into that host's folder of `status_cache`, and
 writes what lands, then its finished report, as JSON lines. The vault's key is opened once, by the run that draws, where
@@ -502,9 +501,8 @@ and SIGHUP taken, and where both were ignored, as a SIGINT, each held off a chil
 the run says it was interrupted, a signal while it is made, in the merge or as the reads are ended too, so that its
 erase at exit leaves the line. A child given no key on its standard input is refused: it never opens the vault itself.
 
-The engine takes the reader of the fleet as a parameter beside the loader, today's `Tagged` unless given, and the
-program its own messages name, `just` unless given, so `tools/status` passes nothing new and prints what it prints. aw
-status gives it `cli/status_pool.py`'s `Pool` and `aw`, and its settings give every command the model and the drawing
+The engine takes the reader of the fleet as a parameter beside the loader, 2.x's `Tagged` where it is none, and the
+program its own messages name. aw status gives it `cli/status_pool.py`'s `Pool` and `aw`, and its settings give every command the model and the drawing
 name printed whole by the printer, with the host's flag (`status_inputs.lines`, read by `status/model.py`'s
 `printed_line`, each VM's name put in its place), so that no line of aw's is written by hand; and where today's words
 name a file or a setting of today's, `status_inputs.ways` gives the fleet's, read by `printed_line` too. Where Proxmox
@@ -552,16 +550,16 @@ after every read of the fleet's and only where the storage or capacity section i
 storage and size are kept of it, so the storage's figure is a floor, and says so. Under `pool` they are not read at all,
 the node's other VMs are shown empty and one line says so. Every line a report says names `aw`, each the printer's; the
 JSON document gains `known_at`, the run's own time.
-`tests/unit/test_aw_status_pool.py` holds it against the fake: the same report as `tools/status` on the same VMs, one
-fleet by its tags and the other by its pool and records, but for the commands, `known_at` and `unapplied`; GETs alone;
+`tests/unit/test_aw_status_pool.py` holds it against the fake: the same report as the engine's `Tagged` reader gives on
+the same VMs, one fleet by its tags and the other by its pool and records, but for the commands, `known_at` and
+`unapplied`; GETs alone;
 each new line; each way on by its key; a host held to its kept certificate; two hosts; both scopes; and nothing of a VM outside the pool but its disks' sizes in the report, the
 JSON or the log.
 
-`tests/unit/test_aw_status_inputs.py` holds `load` equal to today's `settings.load`,
-difference by difference with why, for E4's fleet folder beside the example files and with a setting of each file's
-and each secret set, and the refusals; `tests/unit/test_aw_status_hosts.py` holds a fleet of two hosts, each read with
+`tests/unit/test_aw_status_inputs.py` holds `load`'s keys and each of its differences from 2.x's settings, with why,
+for E4's fleet folder and with a setting of each file's and each secret set, and the refusals; `tests/unit/test_aw_status_hosts.py` holds a fleet of two hosts, each read with
 its own API, token and settings, and both at once; `tests/unit/test_aw_status_live.py` runs `aw status --json` against
-the fake beside `tools/status --json`, and a Ctrl-C while `read_fleet` waits on a probe and on the API's answers.
+the fake, and a Ctrl-C while `read_fleet` waits on a probe and on the API's answers.
 
 **The agents' tools: `cli/mcp_backend.py`.** The new backend of the agents' server, beside today's
 `lib/claude_vm/mcp/recipes.py` ([§7.12](../custom-code.md#712-libclaude_vmmcp--the-agents-servers-parts)), which stays until the

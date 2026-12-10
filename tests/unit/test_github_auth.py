@@ -68,7 +68,6 @@ from pathlib import Path
 import pytest
 import yaml
 from ansible.parsing.dataloader import DataLoader
-from ansible.parsing.vault import VaultLib, VaultSecret
 from ansible.template import Templar, trust_as_template
 from harness import (
     GETENT,
@@ -91,6 +90,8 @@ from harness import (
     _scenario_vars,
     _serve,
 )
+
+from claude_vm.fleet import registry
 
 REPO = Path(__file__).resolve().parents[2]
 ROLE = REPO / "roles" / "github_projects"
@@ -758,7 +759,7 @@ def test_under_deploy_a_signed_out_vm_is_told_the_sign_in_comes_next(configured)
 
 
 def test_next_steps_keep_each_sign_in_left_to_do_and_nothing_where_none_is(configured):
-    # What the run's last lines list (callback_plugins/agent_warehouse.py):
+    # What the run's last lines list (its NEXT STEPS):
     # recorded beside each message, the message itself, or nothing.
     _, first, _ = configured
     left = _left_to_do(first)
@@ -793,8 +794,7 @@ def test_a_second_run_changes_nothing(configured):
 def test_the_device_flow_asks_for_no_scope_beyond_gh_s_own_by_default():
     # workflow lets a push change .github/workflows/, the road to a repository's Actions secrets.
     defaults = yaml.safe_load((ROLE / "defaults" / "main.yml").read_text())
-    inventory = yaml.safe_load((REPO / "inventory" / "group_vars" / "all" / "defaults.yml").read_text())
-    assert defaults["github_projects_login_scopes"] == [] and inventory["github_login_scopes"] == []
+    assert defaults["github_projects_login_scopes"] == [] and registry.row("github_login_scopes").default == ()
 
 
 def _task(report: dict, name: str, host: str) -> dict | None:
@@ -993,35 +993,6 @@ def test_a_no_log_taken_off_a_task_that_prints_a_token_is_caught_though_ansible_
     assert _leaked(report, CANNED) == [MASKED]
 
 
-def test_the_github_username_prints_beside_a_whole_file_vault(tmp_path, fake_github):
-    """Review 124, 1: ansible-core 2.22 masks every value of a whole-file vault wherever it prints, as a substring, so
-    the username lives where just init writes it, outside the vault. The product's own inventory files, each example
-    with the username in place of its placeholder, and the vault encrypted whole: the role names the account."""
-    group_vars = tmp_path / "group_vars" / "all"
-    group_vars.mkdir(parents=True)
-    examples = REPO / "inventory" / "group_vars" / "all"
-    (group_vars / "defaults.yml").symlink_to(examples / "defaults.yml")
-    placeholder = re.compile(rf'^(?:# ?)?(\w+): "?{re.escape("your-github-username")}"?$', re.M)
-    filled = 0
-    for name in ("local.yml", "vault.yml"):
-        text, count = placeholder.subn(rf"\1: {USERNAME}", (examples / f"{name}.example").read_text())
-        filled += count
-        (group_vars / name).write_text(text)
-    assert filled == 1
-    secret = VaultSecret(b"a-throwaway-vault-password")
-    vault = group_vars / "vault.yml"
-    vault.write_bytes(VaultLib(secrets=[("default", secret)]).encrypt(vault.read_bytes(), secret))
-    password = tmp_path / "vault-password"
-    password.write_text("a-throwaway-vault-password\n")
-    hosts = _hosts(tmp_path, {"vaulted": {"token": ""}}, fake_github)
-    del hosts["vaulted"]["github_projects_username"]
-    report = _role_run(tmp_path, hosts, "--vault-password-file", str(password))
-    assert report["rc"] == 0, report["stderr"][-2000:]
-    listed = sorted(name for name, _host, _result in _results(report) if "List repositories" in name)
-    assert _ran(report, f"clone | List repositories of {USERNAME}"), listed
-    assert _leaked(report, CANNED) == []
-
-
 def _group_vars_all(scenario: Path) -> dict:
     # A directory's files load in sorted order, defaults.yml (the committed
     # wiring, linked in) before the scenario's own.
@@ -1049,16 +1020,6 @@ def test_every_playbook_scenario_keeps_the_device_flow_off_the_developer_s_deskt
         assert {**group_all, **host_vars}.get("login_desktop") is False, (scenario.name, host)
 
 
-def test_the_inventory_wires_the_desktop_switch_into_the_role():
-    # The scenarios set the user-facing login_desktop; the role reads its own
-    # variable, which defaults to true. Without this line the switch reaches
-    # nothing, and every guard above passes while the page opens.
-    defaults = yaml.safe_load((REPO / "inventory" / "group_vars" / "all" / "defaults.yml").read_text())
-    assert re.fullmatch(r"\{\{\s*login_desktop\s*\}\}", defaults["github_projects_login_desktop"]), defaults[
-        "github_projects_login_desktop"
-    ]
-
-
 @pytest.mark.parametrize("converge", sorted((REPO / "roles" / "github_projects" / "molecule").glob("*/converge.yml")))
 def test_the_role_scenario_keeps_the_device_flow_off_the_developer_s_desktop(converge):
     text = converge.read_text()
@@ -1071,5 +1032,4 @@ def test_the_harness_keeps_the_device_flow_off_the_developer_s_desktop(tmp_path)
 
 
 def test_github_login_auto_start_defaults_to_on():
-    defaults = yaml.safe_load((REPO / "inventory" / "group_vars" / "all" / "defaults.yml").read_text())
-    assert defaults["github_login_auto_start"] is True
+    assert registry.row("github_login_auto_start").default is True

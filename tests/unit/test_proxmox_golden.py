@@ -132,6 +132,15 @@ OLD = "2026-11-09T10:00:00Z"
         ),
         # The listing still showed a build VM, and its own config says it is a template by now.
         ({"name": "agent-warehouse-golden-a", "template": 1, "description": ""}, False),
+        # The same, its golden's record built long ago: a template is never a build VM left over, whatever its age.
+        (
+            {
+                "name": "agent-warehouse-golden-a",
+                "template": 1,
+                "description": proxmox.golden_record({"key": "x", "built": OLD}),
+            },
+            False,
+        ),
         # Named as one and nothing else says so: someone's.
         ({"name": "agent-warehouse-build-a", "description": ""}, False),
         ({"name": "agent-warehouse-golden-a", "description": ""}, False),
@@ -356,6 +365,13 @@ def test_a_template_with_another_boot_disk_or_nic_names_the_setting():
 
 def test_a_tag_that_only_resembles_the_project_s_is_the_user_s():
     assert _custom({**GOOD_TEMPLATE, "tags": "not-agent-warehouse;agent-warehousex"}) == []
+
+
+def test_a_template_whose_config_could_not_be_read_is_refused():
+    entry = {"vmid": 500, "name": "mine", "template": 1, "node": "pve", "type": "qemu"}
+    for configs in ({}, {"500": {}}):
+        problems = proxmox.custom_template_problems([entry], configs, "mine", "pve", "scsi0", "net0", [])
+        assert problems == ['the config of "mine" could not be read']
 
 
 def test_a_missing_template_a_vm_of_that_name_another_node_and_two_of_a_name_are_said():

@@ -28,8 +28,8 @@ declared a second time. It is not used, because:
 - **A failure is a warning.** ansible-core turns any error in an inventory plugin, Proxmox not
   answering or the token refused among them, into "Unable to parse ... as an inventory source", keeps
   what was parsed before it, and the run goes on, its plays matching no hosts, to exit 0.
-  `[inventory] unparsed_is_failed` fires only when no source parsed at all, and `inventory/controller.yml`
-  always does. `any_unparsed_is_failed` makes the error fatal, but for every command, whenever Proxmox
+  `[inventory] unparsed_is_failed` fires only when no source parsed at all, and the controller's own
+  inventory file always did. `any_unparsed_is_failed` makes the error fatal, but for every command, whenever Proxmox
   cannot be reached.
 - **Some losses say nothing.** The VMs of a node that is offline are left out without a word. Two VMs
   with one name become one host, the later one's variables over the earlier one's, and on 2.1.0 one VM's
@@ -307,7 +307,7 @@ In 3.0 the same server is a thin layer over `aw`: a read runs `aw` and returns w
 - **The person confirms a deletion and a setting, in Claude Code's own prompt.** A dialog alone could be answered by
   a hook of the project the agent works in; `requiresUserInteraction`'s prompt cannot be, so it is the gate, and the
   dialog shows what is at stake. A client whose prompt was never seen gets the terminal command instead.
-- **An allow list of settings, not a deny list.** `tools/settings` can set any role variable; a deny list drawn from
+- **An allow list of settings, not a deny list.** 2.x's settings tool could set any role variable; a deny list drawn from
   the example files missed the URLs the vault's tokens are sent to and the installer every VM runs as root. What an
   agent may change is listed, and every other setting of the example is refused by name.
 
@@ -342,17 +342,17 @@ One checkout drives more than one Proxmox host - a homelab and a NUC - and movin
 `inventory/hosts.yml` and the vault's token by hand, while a prune against one deleted the other's SSH aliases.
 
 - **A host is a folder of its own settings, laid over the shared ones** ([§7.14](custom-code.md#714-libclaude_vmhosts--the-kinds-of-host-and-which-host-a-run-is-against)):
-  `hosts/<name>/`, a second inventory source after `inventory/controller.yml`. With it, `groups['proxmox']` holds
+  `hosts/<name>/`, a second inventory source after the controller's own. With it, `groups['proxmox']` holds
   that host alone, so no playbook or role changes: Ansible's own precedence does the rest. Rejected: a variable
   naming the host in every playbook, which every read of the API, every `hosts: proxmox` play and every guard would
   have had to learn; and one run over several hosts, which every interlock - the name refusals, the ownership tag's
   checks, the token - would have had to learn per host.
 - **The first host stays where it is**, in `inventory/`: no migration, and a checkout of one host sees nothing new.
   Moving every host under `hosts/` is a change to the resolver alone, should it be wanted.
-- **One core knows the layout, behind `tools/host`; front ends ask the command line**
+- **One core knows the layout, behind the host tool; front ends ask the command line**
   ([§7.14](custom-code.md#714-libclaude_vmhosts--the-kinds-of-host-and-which-host-a-run-is-against)): every recipe asks
   `tools/check host` for its run's host and the files and sources that host is read from, never a path of its own.
-  The rules are records and functions in `lib/claude_vm/hosts/` that read and decide and never write, and `tools/host`
+  The rules are records and functions in `lib/claude_vm/hosts/` that read and decide and never write, and the host tool
   is their one adapter, which prints and performs the writes. No front end imports them: the MCP server asks
   `just host --json` which host a run would reach, since its long-lived process would go on deciding by the code it
   loaded after a pull, and a UI gets a contract over `just`. Rejected (11 November 2026): a second copy of the choosing

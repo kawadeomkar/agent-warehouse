@@ -10,9 +10,9 @@
 # held the device flow back at GitHub's ten (GitHub's line then the one said in
 # its place); the VM's name; the session notes' helper, their path, the
 # Remote Control unit and the time zone, the helper empty without notes -
-# reached by shift; the program GitHub's retry line names, where 14 are given,
-# and the host's flag it ends with, where 15 are (the new engine's task gives
-# both, today's code.yml neither); and --session, empty without one, read
+# reached by shift; aw, where 14 are given, which every line here names
+# whether given or not, and the host's flag it ends with, where 15 are (aw
+# code's task gives both); and --session, empty without one, read
 # first as the last argument. Under the new engine's task the device flow
 # starts only where the go aw code leaves beside this file (github-go) once
 # its count passed was under 15 minutes old by this machine's clock when the
@@ -80,7 +80,8 @@
 # with a for loop, which leaves its variable at the last word.
 set -o pipefail
 for resume; do :; done
-program=just
+program=aw
+engine=
 host=
 go=
 fresh=
@@ -89,7 +90,7 @@ id=
 n=0
 for word; do
   n=$((n + 1))
-  if [ "$#" -ge 14 ] && [ "$n" -eq 13 ] && [ "$word" = aw ]; then program=aw; fi
+  if [ "$#" -ge 14 ] && [ "$n" -eq 13 ] && [ "$word" = aw ]; then engine=1; fi
   if [ "$#" -ge 15 ] && [ "$n" -eq 14 ]; then host=$word; fi
 done
 # Whether $1 is a file, no link, last written under $2 seconds ago by this machine's clock (date -r reads a file's
@@ -97,7 +98,7 @@ done
 young() {
   [ -f "$1" ] && [ ! -L "$1" ] && t=$(date -r "$1" +%s 2>/dev/null) && [ $(($(date +%s) - t)) -lt "$2" ]
 }
-if [ "$program" = aw ]; then
+if [ -n "$engine" ]; then
   go=$(dirname -- "$0")/github-go
   flow=$(dirname -- "$0")/github-flow
   ! young "$go" 900 || fresh=1

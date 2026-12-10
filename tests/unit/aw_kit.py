@@ -648,9 +648,9 @@ from pathlib import Path
 given, program = json.loads(sys.argv[1]), sys.argv[2]
 lib = str(Path(program).resolve().parents[1] / "lib")
 sys.path.insert(0, lib)
-from claude_vm import plugin
+import claude_vm
 
-plugin.own(lib)
+claude_vm.own(lib)
 from claude_vm.engine import configure
 from claude_vm.guest import layer1, system
 
@@ -684,9 +684,9 @@ from pathlib import Path
 shm, program = sys.argv[1], sys.argv[2]
 lib = str(Path(program).resolve().parents[1] / "lib")
 sys.path.insert(0, lib)
-from claude_vm import plugin
+import claude_vm
 
-plugin.own(lib)
+claude_vm.own(lib)
 from claude_vm.fleet import vault_verb
 
 vault_verb.SHM = shm
@@ -706,9 +706,9 @@ from types import MappingProxyType
 known, shm, program = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3]
 lib = str(Path(program).resolve().parents[1] / "lib")
 sys.path.insert(0, lib)
-from claude_vm import plugin
+import claude_vm
 
-plugin.own(lib)
+claude_vm.own(lib)
 from claude_vm.fleet import record
 
 record.KNOWN = MappingProxyType(known)

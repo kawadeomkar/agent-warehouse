@@ -1,18 +1,17 @@
 """aw status's settings, worked out from the fleet's files in the command's own process
 (lib/claude_vm/cli/status_inputs.py; docs/architecture/engine/3-cli.md §16.3).
 
-The settings half of tests/unit/test_status_settings.py, which stays as it is. For E4's fleet folder as init makes it
-(tests/unit/fleet_fixture.py) beside the example files filled in as init fills them, and for the same fleet with a
-setting of each file's and each secret set, `load` gives what today's status/settings.py's `load` gives for the
-inventory that says the same, path for path, but for the differences `_differences` names, each checked to be what it
-says, with why. Today's is asked in a Python of its own, as today's status asks it. A value given for one run with --set
-outranks every file; a secret's row, a name that is no setting's, a value of the wrong type and a value that is one of
-the vault's secrets are each refused, the word given never said back, the first three before any file is read. The
-person's own ssh options reach ssh each pair one word, held to the SSH runner's rule for every other verb. `load`
-sends nothing, starts no ssh (a refusing one is first on PATH) and keeps nothing. What aw status imports is held by
-tests/unit/test_aw_cli_imports.py alone. The lines a VM's report says are aw's, each the printer's whole line, where
-today's are just's (each such difference below), and `load` gives under "pool" what aw status's reader of the fleet
-reads by (lib/claude_vm/cli/status_pool.py, tests/unit/test_aw_status_pool.py), which today's has no key of.
+For E4's fleet folder as init makes it (tests/unit/fleet_fixture.py), and for the same fleet with a setting of each
+file's and each secret set, `load` gives the engine every key it reads, and each value where it differs from what 2.x's
+status/settings.py's `load` gave for the inventory that said the same is the one `_differences` names, with why: until
+K27 deleted that reader, these held the two equal path for path but for those, and its side is kept as the record. A
+value given for one run with --set outranks every file; a secret's row, a name that is no setting's, a value of the
+wrong type and a value that is one of the vault's secrets are each refused, the word given never said back, the first
+three before any file is read. The person's own ssh options reach ssh each pair one word, held to the SSH runner's rule
+for every other verb. `load` sends nothing, starts no ssh (a refusing one is first on PATH) and keeps nothing. What aw
+status imports is held by tests/unit/test_aw_cli_imports.py alone. The lines a VM's report says are aw's, each the
+printer's whole line, where 2.x's were just's (each such difference below), and `load` gives under "pool" what aw
+status's reader of the fleet reads by (lib/claude_vm/cli/status_pool.py, tests/unit/test_aw_status_pool.py).
 """
 
 from __future__ import annotations
@@ -21,16 +20,11 @@ import dataclasses
 import json
 import os
 import shlex
-import shutil
-import subprocess
-import sys
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import yaml
 from fleet_fixture import HOST, Template, refusing_ssh, whole_fleet
-from harness import ENGINE_POOL, ENGINE_TOKEN, ENGINE_USER, REPO, _env, fake_fleet
+from harness import ENGINE_POOL, ENGINE_TOKEN, ENGINE_USER, REPO, fake_fleet
 from pki import proxmox_pki
 from test_aw_transport import _Tunnel
 
@@ -39,28 +33,9 @@ from claude_vm.cli import status_inputs
 from claude_vm.fleet import overrides, paths, registry, sealed, vaultkey
 from claude_vm.secret import Secret
 from claude_vm.status import engine, found
-from claude_vm.status import settings as todays
+from claude_vm.status import inputs as engine_inputs
 
-# The project's ansible.cfg's settings that today's status reads: how many machines a run reaches at once, and ssh's
-# own options, which status's are made of.
-CFG = (
-    "forks = 20\n"
-    "[ssh_connection]\n"
-    "ssh_args = -o ControlMaster=auto -o ControlPersist=60s -o StrictHostKeyChecking=accept-new\n"
-)
-# Today's settings.load, in a Python of its own as today's status runs it, printed as JSON: the password function asked
-# for the placeholder's and for every VM's own.
-TODAYS = r"""
-import argparse, json, sys
-sys.path.insert(0, sys.argv[1])
-from claude_vm.status import settings
-opts = argparse.Namespace(inventory=[sys.argv[2]], extra=[], names="", only="", cache="", vault_file=[],
-    vault_password_file="", private_key="", host_extra="")
-config = settings.load(opts)
-config["password"] = {name: config["password"](name) for name in ["", *json.loads(sys.argv[3])]}
-print(json.dumps(config, sort_keys=True, default=str))
-"""
-# The secrets the "set" fleet's vault holds, each by its row, with the name today's inventory gives it.
+# The secrets the "set" fleet's vault holds, each by its row, with the name 2.x's inventory gave it.
 SECRETS = {
     "anthropic_api_key": ("vault_anthropic_api_key", "unit-test-anthropic-key"),
     "github_token": ("vault_github_token", "unit-test-github-token"),
@@ -87,8 +62,6 @@ SETTINGS = {
 }
 # The machine alpha's own, in the fleet's file and in client.yml.
 MACHINE_SETTINGS = {"tailscale_hostname": "alpha-box", "vm_ssh_options": {"ServerAliveInterval": "20"}}
-# Today's name for each that today names otherwise, or None for one no inventory gives (run_forks: ansible.cfg's forks).
-TODAYS_NAMES = {"vm_ssh_options": None, "run_forks": None}
 ABSENT = "<absent>"
 
 
@@ -142,69 +115,13 @@ def _set_each(where: paths.Home) -> None:
         sealed.put(where, key, name, Secret(value))
 
 
-def _ssh_args(options: dict) -> str:
-    return " ".join(f"-o {name}={value}" for name, value in options.items())
-
-
-def _todays_inventory(root: Path, fleet, more: dict | None = None, machines: dict | None = None) -> Path:
-    """The inventory today's status reads for the same fleet: localhost, and the Proxmox host as the example's hosts.yml
-    names it at the fake's address; the example local.yml and vault.yml, and what init gives a host beside them (the
-    token's user, ID and secret, the node, the pool, the route, the certificate kept beside hosts.yml); then more, and
-    each machine's own in host_vars/. Returns the inventory's hosts.yml."""
-    inventory = yaml.safe_load((REPO / "inventory" / "hosts.yml.example").read_text())
-    inventory["all"]["hosts"] = {"localhost": {"ansible_connection": "local"}}
-    inventory["all"]["children"]["proxmox"]["hosts"]["pve"].update(ansible_host="127.0.0.1", ansible_user="root")
-    root.mkdir(parents=True)
-    (root / "hosts.yml").write_text(yaml.safe_dump(inventory))
-    group_vars = root / "group_vars" / "all"
-    group_vars.mkdir(parents=True)
-    examples = REPO / "inventory" / "group_vars" / "all"
-    (group_vars / "defaults.yml").symlink_to(examples / "defaults.yml")
-    shutil.copy2(examples / "local.yml.example", group_vars / "local.yml")
-    vault = yaml.safe_load((examples / "vault.yml.example").read_text())
-    shutil.copy2(fleet.home / "fleet" / "hosts" / HOST / "proxmox-trust.pem", root / "proxmox-trust.pem")
-    init = {
-        "proxmox_api_port": fleet.port,
-        "proxmox_api_user": ENGINE_USER,
-        "proxmox_api_token_id": ENGINE_TOKEN,
-        "vault_proxmox_api_token_secret": fleet.secret,
-        "proxmox_node": "pve",
-        "proxmox_pool": ENGINE_POOL,
-        "vm_ssh_route": "direct",
-    }
-    (group_vars / "fleet.yml").write_text(yaml.safe_dump({**vault, **init, **(more or {})}))
-    if machines:
-        host_vars = root / "host_vars"
-        host_vars.mkdir()
-        for name, values in machines.items():
-            (host_vars / f"{name}.yml").write_text(yaml.safe_dump(values))
-    return root / "hosts.yml"
-
-
-def _todays(root: Path, inventory: Path, machines: list[str]) -> dict:
-    """Today's settings.load for inventory, asked as today's status asks it, the password function asked for
-    machines'."""
-    done = subprocess.run(
-        [sys.executable, "-I", "-c", TODAYS, str(REPO / "lib"), str(inventory), json.dumps(machines)],
-        cwd=root,
-        env=_env(root, CFG),
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=300,
-        check=False,
-    )
-    assert done.returncode == 0, done.stderr[-3000:]
-    return json.loads(done.stdout)
-
-
 def _new(where: paths.Home, machines: list[str]) -> dict:
     config = status_inputs.load(where, None, status_inputs.Opts(), environ=os.environ)
     config["password"] = {name: config["password"](name) for name in ["", *machines]}
-    # What aw status's reader of the fleet reads by, which today's has no key of (tests/unit/test_aw_status_pool.py).
+    # What aw status's reader of the fleet reads by, which 2.x's had no key of (tests/unit/test_aw_status_pool.py).
     pool = config.pop("pool")
     assert (pool["pool"], pool["host"], pool["host_flag"]) == (ENGINE_POOL, HOST, "")
-    # Every command the model and its drawing name, printed whole, which today's makes in the model: aw's, with no
+    # Every command the model and its drawing name, printed whole, which 2.x's made in the model: aw's, with no
     # host's flag where the fleet has one host (tests/unit/test_aw_status_pool.py holds each in a report).
     printed = config["fleet"]["settings"].pop("lines")
     assert printed == status_inputs.lines("") and all(line.startswith("aw ") for line in printed.values())
@@ -223,8 +140,8 @@ def _flat(value: object, prefix: str = "") -> dict[str, object]:
     return {prefix.removesuffix("."): value}
 
 
-def _differences(fleet, root: Path) -> dict[str, tuple[object, object, str]]:
-    """Each value that is not today's, by its dotted path: today's, the new one's, and why."""
+def _differences(fleet) -> dict[str, tuple[object, object, str]]:
+    """Each value that is not 2.x's, by its dotted path: 2.x's, the new one's, and why."""
     user_home = paths.user_home(os.environ)
     control = str(paths.control_dir(os.environ))
     owned_1x = r"(?i)(^|[;,])(agent\-warehouse|claude\-on\-proxmox){}([;,]|\Z)"
@@ -243,8 +160,8 @@ def _differences(fleet, root: Path) -> dict[str, tuple[object, object, str]]:
         "fleet.url": (f"{fleet.base}/api2/json", ABSENT, client),
         "fleet.headers.Authorization": (f"PVEAPIToken={ENGINE_USER}!{ENGINE_TOKEN}={fleet.secret}", ABSENT, client),
         "fleet.validate": (True, ABSENT, client),
-        "fleet.ca_path": (str(root / "proxmox-trust.pem"), ABSENT, client),
-        "fleet.trust_file": (str(root / "proxmox-trust.pem"), ABSENT, client),
+        "fleet.ca_path": ("proxmox-trust.pem beside hosts.yml", ABSENT, client),
+        "fleet.trust_file": ("proxmox-trust.pem beside hosts.yml", ABSENT, client),
         "fleet.timeout": (10.0, ABSENT, client),
         "vm.github.token_name": (ABSENT, "github_token", "the vault's own name for the token, aw's"),
         "reach.control_dir": ("~/.ansible/cp", control, one),
@@ -255,7 +172,7 @@ def _differences(fleet, root: Path) -> dict[str, tuple[object, object, str]]:
             "1",
             "pve/template.py's wanted gives each field as a string, as proxmox_template_drift compares them",
         ),
-        "hop.port": ("", 22, "host.yml's ssh_port is 22 unless set; today's port was ssh's own where none was set"),
+        "hop.port": ("", 22, "host.yml's ssh_port is 22 unless set; 2.x's port was ssh's own where none was set"),
         **_aw_lines(),
     }
 
@@ -272,7 +189,7 @@ LINES = {
 
 def _aw_lines(at: str = "vm", vm: str = status_inputs.PLACEHOLDER) -> dict[str, tuple[object, object, str]]:
     """Each line the block at at of VM vm says (the placeholder's, which each VM's name replaces, unless given): aw's,
-    the printer's whole line, where today's is just's; and the program Tailscale's line names, which today's leaves to
+    the printer's whole line, where 2.x's was just's; and the program Tailscale's line names, which 2.x's left to
     tailscale_report's default (just)."""
     why = "every line aw status says names aw, the printer's whole line"
     found = {
@@ -283,19 +200,19 @@ def _aw_lines(at: str = "vm", vm: str = status_inputs.PLACEHOLDER) -> dict[str, 
     found[f"{at}.tailscale.reconfigure_command"] = (
         ABSENT,
         f"aw deploy {vm} --only configure",
-        "the line tailscale_report names to configure it again, printed whole, where today's writes its own",
+        "the line tailscale_report names to configure it again, printed whole, where 2.x's wrote its own",
     )
     found[f"{at}.tailscale.key_name"] = (ABSENT, "tailscale_auth_key", "the vault's own name for the key, aw's")
     found[f"{at}.tailscale.vault_command"] = (
         ABSENT,
         "aw vault tailscale_auth_key",
-        "the line tailscale_report names to file the key, printed whole, where today's writes just vault",
+        "the line tailscale_report names to file the key, printed whole, where 2.x's wrote just vault",
     )
     return found
 
 
 def _own_differences(new: dict, machines: list[str]) -> dict[str, tuple[object, object, str]]:
-    """Status's own ssh options, in each reach of new, as today's were: its shared connection first."""
+    """Status's own ssh options, in each reach of new, as 2.x's were: its shared connection first."""
     shared = "-o ControlMaster=auto -o ControlPersist=60s "
     why = "only the SSH runner's ensure opens a master (ssh/connections.py): status's own options open none"
     found = {}
@@ -306,40 +223,32 @@ def _own_differences(new: dict, machines: list[str]) -> dict[str, tuple[object, 
     return found
 
 
-def _keys_differences(today: dict, new: dict) -> dict[str, tuple[object, object, str]]:
+def _keys_differences(new: dict) -> dict[str, tuple[object, object, str]]:
     """Card G50: aw status compares the listed keys with the VM user's authorized_keys, sent with its probe as
     `<type> <base64>`, never with Proxmox's copy, which configure never changes."""
     why = "aw status reads the VM user's authorized_keys against the listed keys, never Proxmox's sshkeys (card G50)"
-    moved = (
-        ("vm.drift.sshkeys", today["vm"]["drift"]["sshkeys"], 0),
-        ("vm.asked.keys.listed", new["vm"]["asked"]["keys"]["listed"], 1),
-    )
-    found = {}
-    for at, value, side in moved:
-        for path, one in _flat(value).items():
-            found[f"{at}.{path}" if path else at] = (ABSENT, one, why) if side else (one, ABSENT, why)
+    found = {"vm.drift.sshkeys": ("Proxmox's sshkeys", ABSENT, why)}
+    for path, one in _flat(new["vm"]["asked"]["keys"]["listed"]).items():
+        found[f"vm.asked.keys.listed.{path}" if path else "vm.asked.keys.listed"] = (ABSENT, one, why)
     return found
 
 
-def _compare(today: dict, new: dict, differences: dict, machines: list[str]) -> None:
-    """today and new equal path for path, once each difference is checked to be what it says."""
-    flat_today, flat_new = _flat(today), _flat(new)
-    differing = {
-        path: (flat_today.get(path, ABSENT), flat_new.get(path, ABSENT))
-        for path in sorted(flat_today.keys() | flat_new.keys())
-        if flat_today.get(path, ABSENT) != flat_new.get(path, ABSENT)
-    }
+# The keys the engine reads of the settings (status/engine.py), "pool" taken out by _new.
+KEYS = {"fleet", "vm", "reach", "hop", "per_vm", "inventory", "run", "password"}
+
+
+def _holds(new: dict, differences: dict, machines: list[str]) -> None:
+    """new has every key the engine reads, and at each difference's path the new value it names (every VM's own block
+    too, for a difference of the placeholder's)."""
+    assert set(new) == KEYS
+    flat = _flat(new)
     expected = dict(differences)
     for path, difference in differences.items():
         if path.startswith(("vm.", "reach.")):
             for name in machines:
                 expected.setdefault(f"per_vm.{name}.{path}", difference)
-    unmet = {
-        path: (differing.get(path), why)
-        for path, (was, now, why) in expected.items()
-        if differing.pop(path, None) != (was, now)
-    }
-    assert (differing, unmet) == ({}, {})
+    found = {path: flat.get(path, ABSENT) for path in expected}
+    assert found == {path: now for path, (_was, now, _why) in expected.items()}
 
 
 def test_a_probe_through_the_hop_makes_no_master_and_today_s_status_s_still_may() -> None:
@@ -352,46 +261,30 @@ def test_a_probe_through_the_hop_makes_no_master_and_today_s_status_s_still_may(
         assert f"ControlMaster={master}" in route.hop_option(settled["hop"], "192.0.2.60", settled["policy"])
 
 
-def test_e4_s_fleet_is_today_s_settings_for_the_example_files_path_for_path(made, tmp_path) -> None:
-    root = tmp_path / "today"
-    today = _todays(root, _todays_inventory(root, made), [])
+def test_e4_s_fleet_gives_every_key_and_each_value_that_is_not_2x_s_as_its_difference_says(made) -> None:
     new = _new(paths.home(REPO), [])
-    differences = {**_differences(made, root), **_own_differences(new, []), **_keys_differences(today, new)}
-    _compare(today, new, differences, [])
+    _holds(new, {**_differences(made), **_own_differences(new, []), **_keys_differences(new)}, [])
 
 
-def test_a_setting_of_each_file_and_each_secret_set_is_today_s_settings_path_for_path(made, tmp_path) -> None:
+def test_a_setting_of_each_file_and_each_secret_set_gives_each_value_that_is_not_2x_s_as_said(made) -> None:
     where = paths.home(REPO)
     _set_each(where)
-    more = {
-        **{name: value for name, value in SETTINGS.items() if TODAYS_NAMES.get(name, name)},
-        "ansible_ssh_common_args": _ssh_args(SETTINGS["vm_ssh_options"]),
-        **dict(SECRETS.values()),
-    }
-    machine = {
-        "tailscale_hostname": MACHINE_SETTINGS["tailscale_hostname"],
-        "ansible_ssh_common_args": _ssh_args(MACHINE_SETTINGS["vm_ssh_options"]),
-    }
-    root = tmp_path / "today"
-    today = _todays(root, _todays_inventory(root, made, more, {MACHINE: machine}), [MACHINE])
     new = _new(where, [MACHINE])
     assert new["per_vm"][MACHINE]["vm"]["tailscale"]["hostname"] == "alpha-box"
     assert new["password"] == dict.fromkeys(["", MACHINE], SECRETS["vm_password"][1])
     assert new["vm"]["tailscale"]["key_wanted"] and not new["vm"]["tailscale"]["key_refused_locally"]
-    differences = _differences(made, root)
-    forks = "run_forks is client.yml's; today's is the forks of Ansible's configuration"
+    differences = _differences(made)
+    forks = "run_forks is client.yml's; 2.x's was the forks of Ansible's configuration"
     differences["fleet.forks"] = (20, SETTINGS["run_forks"], forks)
     differences.update(_own_differences(new, [MACHINE]))
     differences.update(_aw_lines(f"per_vm.{MACHINE}.vm", MACHINE))
-    differences.update(_keys_differences(today, new))
-    _compare(today, new, differences, [MACHINE])
+    differences.update(_keys_differences(new))
+    _holds(new, differences, [MACHINE])
 
 
-def test_what_is_shared_with_today_s_status_is_today_s() -> None:
-    # The placeholder each VM's name replaces, and the editors' rows.
-    defaults = yaml.safe_load((REPO / "inventory" / "group_vars" / "all" / "defaults.yml").read_text())
-    assert status_inputs.PLACEHOLDER == todays.PLACEHOLDER
-    assert defaults["claude_editors"] == status_inputs.EDITORS
+def test_the_placeholder_is_the_engine_s() -> None:
+    # The placeholder each VM's name replaces, which the engine's for_vm replaces.
+    assert status_inputs.PLACEHOLDER == engine_inputs.PLACEHOLDER
 
 
 # ---------------------------------------------------------------- --set for one run ----
@@ -441,7 +334,7 @@ def test_a_value_that_is_one_of_the_vault_s_secrets_is_refused_never_said(made) 
 
 
 def test_a_vm_ssh_option_s_value_with_a_space_reaches_ssh_as_one_word(made) -> None:
-    # Today's engine splits reach's ssh_args as a shell does: each pair is one word there, so a ProxyCommand with spaces
+    # The engine splits reach's ssh_args as a shell does: each pair is one word there, so a ProxyCommand with spaces
     # is the VM's own jump, as the engine reads one, never ssh's own -W and another host. The machine with options of
     # its own has a reach of its own, which the run's outrank.
     where = paths.home(REPO)

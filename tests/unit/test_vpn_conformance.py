@@ -25,7 +25,8 @@ from claude_vm.vpn.family import Family
 from claude_vm.vpn.model import FamilyName, MarkChange, MemberPlan, Said
 
 REPO = Path(__file__).resolve().parents[2]
-ROWS = yaml.safe_load((REPO / "inventory/group_vars/all/defaults.yml").read_text())["claude_vpns"]
+# The VPNs' rows, as 2.x's inventory defaults held them (claude_vpns) until K27 deleted the file: the filters' input.
+ROWS = {"tailscale": {"name": "Tailscale", "family": "tailscale", "role": "tailscale", "sign_in": True}}
 ALPHA, BETA = {"name": "alpha", "vmid": 4013}, {"name": "beta", "vmid": 4014}
 
 

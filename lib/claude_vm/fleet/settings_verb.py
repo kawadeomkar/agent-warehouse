@@ -37,9 +37,9 @@ says what applies it, as today. `edit` writes every setting it can write, each u
 editor's own, and on return applies each changed line as the same typed write, all or
 none: a line refused is said by its number and the file is offered again. It refuses with no terminal.
 
-The line builders are today's tools/settings' (`shown`, `source`, `table`, `tail`, `one`), less everything that asked
-Ansible. Standard library, the table, the overrides and today's wiring at import; the YAML reader through the
-overrides, and pyrage through the vault's key, for --all and the writes alone.
+The line builders are 2.x's settings tool' (`shown`, `source`, `table`, `tail`, `one`), less everything that asked
+Ansible. Standard library, the table, the overrides and the options passed through at import; the YAML reader through
+the overrides and the roles' files, and pyrage through the vault's key, for --all and the writes alone.
 """
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from claude_vm import text, wiring
+from claude_vm import text
 from claude_vm.fleet import editor, hosts, overrides, passthrough, paths, registry, secrets
 from claude_vm.hosts import model
 from claude_vm.schema import patterns, printer
@@ -659,7 +659,7 @@ KEY_ROWS = ("vault_key_file", "vault_key_command")
 
 def settable(name: str) -> tuple[registry.Row | None, str, str]:
     """What --value, --reset and edit write for a name, or why not: (its row, "", ""), or (None, why, where it changes
-    instead: VAULT, HOST_YML, FILE or ""). The one function that decides it, as today's tools/settings' settable: a
+    instead: VAULT, HOST_YML, FILE or ""). The one function that decides it, as 2.x's settings tool' settable: a
     name the vault holds, the host's address and its other fields, an option that is no setting (passthrough's why: a
     secret, set through a row, made from each machine's name, set by a run), an internal value, a row that may hold a
     secret, one given for one run alone and one that is each machine's own are refused. Why says a name back only where
@@ -681,7 +681,7 @@ def settable(name: str) -> tuple[registry.Row | None, str, str]:
                 return None, f"{name} {why}", VAULT if why == passthrough.SECRET else ""
             if name in hosts.FIELDS:
                 return None, f"{name} {HOST_FIELD}", HOST_YML
-            if name in wiring.wiring()[0]:
+            if passthrough.defaulted(name):
                 return None, f"{name} {INTERNAL}", ""
             return None, _unknown(name), ""
     if row.secret:
@@ -858,11 +858,10 @@ def _proxmox_role(variable: str) -> str | None:
 
 
 def applies(name: str, host_flag: str) -> list[str]:
-    """What puts a setting to use, by the roles of the variables it sets, as today's settings says it."""
-    _defaults, feeds = wiring.wiring()
-    specs = wiring.specs(wiring.argument_specs())
-    fed = {name, *wiring.set_by(name, feeds, specs)}
-    roles = {wiring.role_of(each, specs) or _proxmox_role(each) for each in fed} - {None}
+    """What puts a setting to use, by the roles of the variables it sets (its own, and those its row reaches:
+    passthrough.reached), as 2.x's settings said it."""
+    fed = {name, *passthrough.reached(name)}
+    roles = {passthrough.role_of(each) or _proxmox_role(each) for each in fed} - {None}
     roles |= {role for role, read in READ_BY.items() if name in read}
     found = []
     configured = [role for role in CONFIGURED if role in roles]

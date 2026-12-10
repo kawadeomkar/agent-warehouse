@@ -9,7 +9,7 @@
     msg: "{{ inventory_hostname }}: {{ github_projects_login_report.line }}"
   register: github_projects_login_reported
 
-# NEXT STEPS (callback_plugins/agent_warehouse.py): the line above while
+# NEXT STEPS (the run's report of what is left): the line above while
 # there is something left to do - a gh too old to say where gh is the role's
 # business, a device-flow login without the workflow scope, a sign-out that nothing in this run ends - and
 # nothing otherwise: signed in, gh left alone (github_auth: false), gh not

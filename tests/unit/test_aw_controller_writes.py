@@ -107,10 +107,23 @@ INVARIANT = {
 }
 
 
+# The group's bold opening, from which it runs to the next group.
+GROUP = "- **The product writes on this computer, outside the checkout, only what one list names.**"
+
+
+def _group(text: str) -> str:
+    """The group of CLAUDE.md that GROUP opens, up to the next group, its words joined by single spaces."""
+    start = text.index(GROUP)
+    end = text.find("\n- **", start + len(GROUP))
+    return " ".join(text[start : end if end >= 0 else len(text)].split())
+
+
 def test_claude_md_s_group_names_each_of_2x_s_rows_in_its_words() -> None:
     assert set(INVARIANT) <= {row.id for row in ROWS}
-    text = " ".join((REPO / "CLAUDE.md").read_text().split())
-    assert [id_ for id_, words in INVARIANT.items() if words not in text] == []
+    group = _group((REPO / "CLAUDE.md").read_text())
+    assert [id_ for id_, words in INVARIANT.items() if words not in group] == []
+    # The group alone is read: a row's words elsewhere in the file are not the group's.
+    assert "`destroy_sessions_dir`" not in _group(f"{GROUP} x\n- **Next.** `destroy_sessions_dir`\n")
 
 
 def test_every_place_that_makes_a_row_s_write_is_one_of_its_sources() -> None:

@@ -454,8 +454,8 @@ every file written finds no bare string leaf. They are among the tests that must
 ([§13](../toolchain.md)).
 
 **The play's variables from the settings.** Layer 1 hands the system play one variables file and an inventory of one
-host, and nothing else: no `group_vars` or `host_vars`, and none of today's wiring in
-`inventory/group_vars/all/defaults.yml`, is read. `lib/claude_vm/guest/wiring.py`'s
+host, and nothing else: no `group_vars` or `host_vars`, and none of 2.x's wiring (its inventory defaults, which K27
+deleted), is read. `lib/claude_vm/guest/wiring.py`'s
 `role_variables(settings, target, parts, profile={})` makes that file's document as a pure function of the settings:
 `settings` is `overrides.resolve`'s for the machine's run, `target` the machine's name, one VM name as layer 1 holds it,
 `parts` the play's parts asked for, whose roles' variables it gives after the play's own

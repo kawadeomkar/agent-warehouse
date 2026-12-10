@@ -12,7 +12,7 @@ that took it reads the option by its name.
 
 `options()` returns every option of the roles whose name is no row's, with its role, the entry point that first lists
 it, the spec's type, choices, list elements, no_log and description, and `refused`: None for one passed through, else
-why it is no setting, as today's tools/settings refuses it, in the words a refusal says after its name: one a row's
+why it is no setting, as 2.x's settings tool refused it, in the words a refusal says after its name: one a row's
 setting reaches is set through that row alone; one whose spec takes any value has no
 type to hold a value to; one the spec marks no_log, or that a name the vault holds reaches, is the vault's; one made
 from the machine's name is each machine's own; one a run sets for itself (`BY_A_RUN`); and `LEFT_OUT`, each with its
@@ -25,9 +25,11 @@ typed, never made this computer's. `row(name)` is the row overrides.py reads an 
 row of type text: line breaks and no other control character, kept in the fleet's settings.yml as YAML's block holds
 it, and never typed.
 
-Which setting reaches which role variable is today's wiring (lib/claude_vm/wiring.py: the roles' defaults and the
-project's) until the cutover, when the guest's own table of the role variables takes its place. Standard library, the
-table and today's wiring at import; the roles' files are read by today's wiring, each parsed once for the table.
+Which setting reaches which role variable is the guest's own table of the system play's (guest/wiring.py's `TABLE`,
+its machine's name and the internal it hands the play itself), and `REACHED` and `THE_VAULT_S` for the role variables
+beyond the play's, as layer 2 and the engine read them by name. The roles' own files are read here: each role's
+meta/argument_specs.yml and defaults/main.yml, each parsed once for the table. Standard library, the table and the
+guest's table at import.
 """
 
 from __future__ import annotations
@@ -35,12 +37,15 @@ from __future__ import annotations
 import functools
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-from claude_vm import wiring
 from claude_vm.fleet import registry
 from claude_vm.fleet.registry import Row
+from claude_vm.guest import wiring as guest
+
+ROOT = Path(__file__).resolve().parents[3]
 
 # Each type a role's spec gives an option, as the row overrides.py holds its value to. A path is one on the machine
 # the role runs on, so it is held as one line of text and kept as typed: the table's path is this computer's, whose ~
@@ -58,10 +63,39 @@ TEXT = MappingProxyType(
 )
 # The entry point a role runs by default, which comes first where an option is listed by several.
 MAIN = "main"
-# Whose a value made from the machine's name is: the name a role's default reads it from.
-MACHINE_NAME = "inventory_hostname"
-# A name the vault holds starts so, in today's wiring.
+# A name the vault held started so before the cutover, which the settings verb still refuses as the vault's.
 VAULT_NAME = "vault_"
+# §16.9
+REACHED: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {
+        "git_user_email": ("github_projects_git_user_email",),
+        "git_user_name": ("github_projects_git_user_name",),
+        "github_auth": ("github_projects_auth",),
+        "github_auth_method": ("github_projects_auth_method",),
+        "github_login_scopes": ("github_projects_login_scopes",),
+        "github_projects": ("github_projects_include",),
+        "github_username": ("github_projects_username",),
+        "login_desktop": (
+            *("claude_code_login_desktop", "claude_code_login_redirect", "github_projects_login_desktop"),
+            "tailscale_login_desktop",
+        ),
+        "vm_projects_dir": ("claude_code_remote_control_dir", "github_projects_dir"),
+        "vm_user": ("claude_code_user", "github_projects_user"),
+    }
+)
+# §16.9
+THE_VAULT_S: Mapping[str, str] = MappingProxyType(
+    {
+        "claude_code_anthropic_api_key": "anthropic_api_key",
+        "github_projects_token": "github_token",
+        "tailscale_api_token": "tailscale_api_token",
+        "tailscale_auth_key": "tailscale_auth_key",
+        "tailscale_oauth_client_secret": "tailscale_oauth_client_secret",
+        "common_user_password": "vm_password",
+    }
+)
+# §16.9
+MACHINE_S = frozenset({"claude_code_remote_control_name"})
 
 # Why an option is no setting, as a refusal says it after the option's name. THROUGH names the row.
 THROUGH = "is set through {row}, a setting of its own: set {row} instead"
@@ -70,7 +104,7 @@ PER_MACHINE = "is made from each machine's own name: one setting would give ever
 SET_BY_A_RUN = "is set by a run for itself: it is no setting"
 ANY_VALUE = "takes any value, which no type holds: it is no setting"
 
-# The options a run sets for itself, as today's tools/settings finds them in the playbooks and the recipes: each
+# The options a run sets for itself, as 2.x's settings tool found them in its playbooks and recipes: each
 # sign-in's follow-up, question and whether a person is at the screen, a node's join that Proxmox recorded, and the
 # other VMs a release reads.
 BY_A_RUN = frozenset(
@@ -97,7 +131,7 @@ SSH_VIA = "is set by the run: how a machine is reached is the route's, which the
 # the one setting that chooses the VPN, and the one that names vpn in its messages; a secret; what each machine's
 # record keeps (its own repositories, whether its Tailscale had a login); and the lines that name a machine's host and
 # the route to it, the run's. tests/unit/test_aw_fleet_passthrough.py fails on an option passed through that
-# defaults.yml, a role or a play sets for itself, by each road its scan reads, and on a road it cannot read or an
+# a role or a play sets for itself, by each road its scan reads, and on a road it cannot read or an
 # include it does not follow.
 LEFT_OUT = MappingProxyType(
     {
@@ -143,11 +177,68 @@ class _Table:
     rows: Mapping[str, Row]
     defaults: Mapping[str, object]
     described: Mapping[str, str]
+    # Each variable of a role's spec, row or not, with its role; and every name a role's defaults/main.yml holds.
+    owners: Mapping[str, str]
+    defaulted: frozenset[str]
+
+
+def roles() -> list[str]:
+    """Every role with a meta/argument_specs.yml, by name."""
+    return sorted(p.parent.parent.name for p in (ROOT / "roles").glob("*/meta/argument_specs.yml"))
+
+
+def _load(text: str) -> Any:
+    """text as YAML's safe loader reads it: libyaml's where PyYAML was built with it, the same values several times
+    faster, else PyYAML's own."""
+    import yaml
+
+    return yaml.load(text, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+
+
+def argument_specs() -> dict[str, dict[str, Any]]:
+    """Each role's meta/argument_specs.yml, parsed once: its entry points, by role, as the file has them."""
+    return {
+        role: _load((ROOT / "roles" / role / "meta" / "argument_specs.yml").read_text())["argument_specs"]
+        for role in roles()
+    }
+
+
+def specs(read: Mapping[str, Mapping[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
+    """Every role variable's argument_specs entry, by role: the main entry point's wins. read is argument_specs()'s,
+    given by a caller that reads the entry points too, so that each file is parsed once."""
+    out: dict[str, dict[str, Any]] = {}
+    for role, entry_points in (argument_specs() if read is None else read).items():
+        merged: dict[str, Any] = {}
+        for _, spec in sorted(entry_points.items(), key=lambda kv: kv[0] != MAIN):
+            for var, details in ((spec or {}).get("options") or {}).items():
+                merged.setdefault(var, details or {})
+        out[role] = merged
+    return out
+
+
+def role_defaults() -> dict[str, Any]:
+    """Every role's defaults/main.yml, merged in the roles' order: the value each names has where nothing sets it."""
+    found: dict[str, Any] = {}
+    for path in sorted((ROOT / "roles").glob("*/defaults/main.yml")):
+        found.update(_load(path.read_text()) or {})
+    return found
+
+
+def reached(name: str) -> tuple[str, ...]:
+    """The role variables a row's setting reaches, the play's (guest/wiring.py's TABLE: those it sets, and those a
+    choice of it makes) first, then REACHED's."""
+    play = tuple(
+        variable
+        for role in guest.TABLE.values()
+        for variable, source in role.items()
+        if source.kind in (guest.SETTING, guest.CHOSEN) and source.setting == name and variable != name
+    )
+    return play + REACHED.get(name, ())
 
 
 def _entry_points(read: Mapping[str, Mapping[str, Any] | None]) -> dict[str, str]:
-    """Each option of a role's spec, as wiring.argument_specs read it, with the first entry point that lists it, main
-    first, as wiring.specs merges them."""
+    """Each option of a role's spec, as argument_specs read it, with the first entry point that lists it, main
+    first, as specs merges them."""
     found: dict[str, str] = {}
     for entry_point, spec in sorted(read.items(), key=lambda item: item[0] != MAIN):
         for name in (spec or {}).get("options") or {}:
@@ -182,25 +273,25 @@ def _row_type(name: str, spec: Mapping[str, object]) -> str:
 @functools.cache
 def _table() -> _Table:
     """Every option of the roles, sorted out once: the ones a row names, the ones passed through, the ones refused."""
-    read = wiring.argument_specs()
-    specs = wiring.specs(read)
-    defaults, feeds = wiring.wiring()
+    read = argument_specs()
+    every = specs(read)
+    defaults = role_defaults()
     rows = registry.rows()
     reached_by_a_row: dict[str, str] = {}
     for each in rows:
-        for variable in wiring.set_by(each.name, feeds, specs):
+        for variable in reached(each.name):
             reached_by_a_row.setdefault(variable, each.name)
-    the_vault_s = {
-        variable for name in feeds if name.startswith(VAULT_NAME) for variable in wiring.set_by(name, feeds, specs)
+    the_vault_s = {*THE_VAULT_S, *guest.INTERNALS}
+    per_machine = MACHINE_S | {
+        variable for role in guest.TABLE.values() for variable, source in role.items() if source.kind == guest.MACHINE
     }
-    per_machine = set(wiring.set_by(MACHINE_NAME, feeds, specs))
     row_names = {each.name for each in rows}
     options: list[Option] = []
     refusals: dict[str, str] = {}
     made: dict[str, Row] = {}
     for role in read:
         entry_points = _entry_points(read[role])
-        for name, spec in specs[role].items():
+        for name, spec in every[role].items():
             if name in row_names:
                 continue
             no_log = bool(spec.get("no_log"))
@@ -250,7 +341,19 @@ def _table() -> _Table:
         described=MappingProxyType(
             {role: _one_line(((read[role] or {}).get(MAIN) or {}).get("short_description")) for role in read}
         ),
+        owners=MappingProxyType({name: role for role in every for name in every[role]}),
+        defaulted=frozenset(defaults),
     )
+
+
+def role_of(variable: str) -> str | None:
+    """The role whose spec lists the variable, a row's or an option's, or None for a variable no role takes."""
+    return _table().owners.get(variable)
+
+
+def defaulted(name: str) -> bool:
+    """Whether a role's defaults/main.yml holds the name: a role's option, or one of its internals."""
+    return name in _table().defaulted
 
 
 def options() -> tuple[Option, ...]:

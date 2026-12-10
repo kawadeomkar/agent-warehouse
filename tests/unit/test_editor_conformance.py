@@ -12,7 +12,6 @@ import typing
 from pathlib import Path
 
 import pytest
-import yaml
 from harness import EDITOR_FILES_DIR as FD
 from harness import EDITOR_PROBE as FOUND
 from harness import EDITOR_ROOT as ROOT
@@ -21,6 +20,7 @@ from harness import ZEDITOR as ZED
 from harness import editor_inputs as given
 from harness import repo_texts
 
+from claude_vm.cli import status_inputs
 from claude_vm.editors import common, model, registry
 from claude_vm.editors.family import Family
 from claude_vm.editors.model import FamilyName, OpenPlan, VmDirectory, VmFile
@@ -28,7 +28,8 @@ from claude_vm.engine import handoff
 from claude_vm.refs import NextStep, VmRef
 
 REPO = Path(__file__).resolve().parents[2]
-ROWS = yaml.safe_load((REPO / "inventory/group_vars/all/defaults.yml").read_text())["claude_editors"]
+# The editors' rows, as aw status hands them (2.x's inventory defaults' claude_editors, which K27 deleted).
+ROWS = {key: dict(row) for key, row in status_inputs.EDITORS.items()}
 # The inputs, as code.yml gives them: given(), harness.editor_inputs, ZFS's zed first on PATH (FOUND).
 
 
@@ -298,7 +299,7 @@ def test_each_row_s_window_match_goes_to_the_module_as_its_fields_alone():
 # match, so the table tightens by itself. Raising a number is a decision, made in the commit that needs it and said in
 # its message. Moved from 2.x's test_ratchets.py with card K25, which deleted its Proxmox table with the Proxmox roles.
 # The code: what runs, and what decides how it runs. Not the docs, the tests or the scenarios, which describe it.
-CODE_DIRS = ["playbooks", "roles", "lib", "filter_plugins", "callback_plugins", "tools", "justfile", "inventory"]
+CODE_DIRS = ["playbooks", "roles", "lib", "filter_plugins", "tools", "justfile"]
 
 
 def _lines_naming(pattern: str, own: re.Pattern, kept: str = "") -> dict[str, int]:
@@ -330,10 +331,8 @@ def _held(found: dict[str, int], allowed: dict[str, int], what: str) -> None:
 # its files on every VM, the vscode_windows key of just status --json.
 VSCODE_OWN = re.compile(r"^(roles/vscode_server/|lib/claude_vm/editors/vscode\.py$)")
 VSCODE_ELSEWHERE = {
-    "inventory/group_vars/all/defaults.yml": 7,
-    "inventory/group_vars/all/local.yml.example": 7,
-    # aw status's settings carry the editors' rows today's inventory defaults hold (claude_editors), for the probe's
-    # windows and the line under ACCESS, held equal to those by test_aw_status_inputs.py: data, by design (card G15).
+    # aw status's settings carry the editors' rows 2.x's inventory defaults held (claude_editors), for the probe's
+    # windows and the line under ACCESS: data, by design (card G15).
     "lib/claude_vm/cli/status_inputs.py": 4,
     "lib/claude_vm/editors/model.py": 1,
     "lib/claude_vm/editors/registry.py": 5,
@@ -341,7 +340,6 @@ VSCODE_ELSEWHERE = {
     # The new engine's settings table carries today's settings and their sentences, which name the editors as data, by
     # design: editor's default and choices, and the descriptions of the editor's own settings.
     "lib/claude_vm/fleet/registry.py": 7,
-    "lib/claude_vm/run/recipes.py": 1,
     # The new engine's patterns of the command line name the editors as data, by design: code's --editor.
     "lib/claude_vm/schema/patterns.py": 1,
     # The new engine's table of verbs carries today's help sentences, which name the editors: code's and --editor's.
@@ -375,8 +373,6 @@ def test_vs_code_is_named_outside_its_own_files_no_more_than_it_is_now() -> None
 # names it.
 ZED_OWN = re.compile(r"^(lib/claude_vm/editors/zed\.py)$")
 ZED_ELSEWHERE = {
-    "inventory/group_vars/all/defaults.yml": 9,
-    "inventory/group_vars/all/local.yml.example": 3,
     # aw status's settings carry the editors' rows, as VS Code's table says (card G15).
     "lib/claude_vm/cli/status_inputs.py": 6,
     "lib/claude_vm/editors/model.py": 1,
@@ -385,7 +381,6 @@ ZED_ELSEWHERE = {
     "lib/claude_vm/engine/code.py": 1,
     # The new engine's settings table names the editors as data, by design: editor's choices and its sentences.
     "lib/claude_vm/fleet/registry.py": 4,
-    "lib/claude_vm/run/recipes.py": 1,
     # The new engine's patterns of the command line name the editors as data, by design: code's --editor.
     "lib/claude_vm/schema/patterns.py": 1,
     # The new engine's table of verbs carries today's help sentences, which name the editors: --editor's.

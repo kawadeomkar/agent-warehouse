@@ -70,6 +70,6 @@ CHECKS = (
 
 class FilterModule:
     def filters(self):
-        from claude_vm import plugin
+        import claude_vm
 
-        return plugin.filters(_LIB, "proxmox", PROXMOX) | plugin.filters(_LIB, "checks", CHECKS)
+        return claude_vm.filters(_LIB, "proxmox", PROXMOX) | claude_vm.filters(_LIB, "checks", CHECKS)

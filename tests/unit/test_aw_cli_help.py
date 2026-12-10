@@ -623,7 +623,7 @@ def test_aw_help_loads_nothing_of_the_engine(home, words) -> None:
     # The dispatch imports help.py by importlib, which -X importtime does not time: what help.py imports is listed.
     loaded = imports_of(*words, home=home)
     assert [name for name in loaded if name.split(".")[0] in HEAVY or name.startswith(HEAVY[-1])] == []
-    assert {name.split(".")[1] for name in loaded if name.startswith("claude_vm.")} <= {"cli", "schema", "plugin"}
+    assert {name.split(".")[1] for name in loaded if name.startswith("claude_vm.")} <= {"cli", "schema"}
 
 
 # ---------------------------------------------------------------- the command reference ----

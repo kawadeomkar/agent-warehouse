@@ -402,7 +402,7 @@ def test_never_is_the_tracked_file_guard_less_docs_env_and_logs_with_all_of_cach
         "hosts/current", "inventory/proxmox-trust.pem", ".sessions/a/b.jsonl", "sub/.sessions/x", ".logs/run.txt",
         "sub/.logs/x.txt", ".cache/status/x.json", ".cache/live/s", ".cache/run.lock", ".cache/mcp/jobs/1/out",
         ".cache/init/c.pem", ".cache/golden/k", "hosts.json", "sub/hosts.ini", ".env", "sub/.env.local", "run.log",
-        "docs/plan-x.md", "src/local_settings.py", "locale.yml", "inventory/group_vars/all/defaults.yml",
+        "docs/plan-x.md", "src/local_settings.py", "locale.yml", "roles/common/defaults/main.yml",
         ".cache/other/file", ".aw/fleet/x", "sub/.aw/y", "tests/unit/pve_schema.json",
         ".claude/settings.local.json", "sub/.claude/worktrees/a/file", ".claude/settings.json",
     ]  # fmt: skip

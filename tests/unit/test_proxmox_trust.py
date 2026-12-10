@@ -15,7 +15,6 @@ import time
 from http.server import BaseHTTPRequestHandler
 
 import pytest
-import yaml
 from harness import REPO
 from pki import proxmox_pki
 from servers import ThreadingServer
@@ -229,8 +228,9 @@ def test_a_certificate_that_did_not_verify_is_said_with_what_to_do(msg, trust_fi
 
 
 def test_every_request_to_the_api_checks_as_one_value_says():
-    # proxmox_api_validate (inventory defaults) - the setting, or the trust file just init wrote - and the CA beside it;
-    # never the setting alone, which a trust file turns on without changing.
+    # proxmox_api_validate - the setting, or the trust file 2.x's just init wrote - and the CA beside it; never the
+    # setting alone, which a trust file turns on without changing. The inventory defaults that worked the two out went
+    # with K27, and the engine's client checks by the host's anchor (pve/pin.py).
     import re
 
     paths = [
@@ -245,24 +245,6 @@ def test_every_request_to_the_api_checks_as_one_value_says():
                 assert match.group(1) in ('"{{ proxmox_api_validate }}"', '"{{ proxmox_vm_validate_certs }}"'), (
                     f"{path}:{number}"
                 )
-    defaults = yaml.safe_load((REPO / "inventory" / "group_vars" / "all" / "defaults.yml").read_text())
-    assert defaults["proxmox_vm_validate_certs"] == "{{ proxmox_api_validate }}"
-    assert defaults["proxmox_vm_ca_path"] == "{{ proxmox_api_ca_path }}"
-    assert defaults["proxmox_api_module_defaults"]["validate_certs"] == "{{ proxmox_api_validate }}"
-    assert defaults["proxmox_api_module_defaults"]["ca_path"] == "{{ proxmox_api_ca_path }}"
-
-
-def test_just_status_reads_the_same_and_its_snapshot_sees_the_file_come_and_go(tmp_path):
-    from claude_vm.status import settings
-
-    assert settings.API["validate"] == "{{ proxmox_api_validate | bool }}"
-    assert settings.API["ca_path"] == "{{ proxmox_api_ca_path | default('', true) }}"
-    assert settings.API["trust_file"] == "{{ proxmox_trust_file if proxmox_trust_kept | bool else '' }}"
-    # Another host's hosts.yml is given alone: the file beside it is part of the snapshot's key all the same.
-    hosts = tmp_path / "hosts" / "nuc" / "hosts.yml"
-    hosts.parent.mkdir(parents=True)
-    hosts.write_text("all: {}\n")
-    assert tmp_path / "hosts" / "nuc" / "proxmox-trust.pem" in set(settings._inventory_files(hosts))
 
 
 def test_of_a_node_certificate_file_only_the_node_s_own_is_kept(pve_9):
@@ -381,10 +363,9 @@ def test_every_request_that_carries_the_token_follows_no_redirect():
                 assert re.search(r"(?m)^\s+follow_redirects: none$", task), (path, task.splitlines()[0])
 
 
-def test_just_status_says_while_nothing_checks_a_host_s_certificate():
-    from claude_vm.status import model, settings
+def test_status_says_while_nothing_checks_a_host_s_certificate():
+    from claude_vm.status import model
 
-    assert settings.FLEET["settings"]["api_checked"] == "{{ proxmox_api_validate | bool }}"
     for checked, said in ((False, True), (True, False)):
         given = {"api_checked": checked, "host_flag": " --host nuc", "editor_name": "VS Code"}
         fleet = model.status_fleet([], settings=given)
@@ -392,4 +373,4 @@ def test_just_status_says_while_nothing_checks_a_host_s_certificate():
         items = [it for it in report["attention"] if it["vm"] == "proxmox" and "not checked" in it["text"]]
         assert bool(items) is said, report["attention"]
         if said:
-            assert items[0]["level"] == "todo" and items[0]["command"] == "just init --host nuc sets checking up"
+            assert items[0]["level"] == "todo" and items[0]["command"] == "aw init --host nuc sets checking up"

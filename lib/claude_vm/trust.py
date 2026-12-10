@@ -1,7 +1,7 @@
-"""The certificate a Proxmox host's API is checked against, as 2.x's just init worked it out
-(docs/architecture/lifecycle.md §4.13): which of what this machine could trust makes the API's certificate verify, as
-the run's own clients verify it, and whether what the address presents is the host's at all. Stdlib only, but for
-certifi's bundle where it is there. No probe here sends the token.
+"""The certificate a Proxmox host's API is checked against, as aw init's certificate step works it out
+(engine/certificate.py, pve/pin.py; docs/architecture/lifecycle.md §4.13): which of what this machine could trust makes
+the API's certificate verify, as the run's own clients verify it, and whether what the address presents is the host's at
+all. Stdlib only, but for certifi's bundle where it is there. No probe here sends the token.
 
 No single file works for every host. On every Python the project runs on (3.13 or later) the standard library's client
 context verifies strictly - ssl's VERIFY_X509_STRICT, which Ansible's uri and urllib3 from 2.4, so requests and every

@@ -2,10 +2,10 @@
 saying aw: lib/claude_vm/engine/code.py's notes step and notes_text (card G19; §16.4).
 
 test_session_notes.py's cases, moved here when K24 deleted that file: each of its sets of facts rendered by notes_text
-alone as Ansible renders vm_session.md.j2, `just` where no program is given; with aw and the engine's own
-list of the writes on this computer, the notes are today's for the same facts but for the program's name, and every
-command line in them is the printer's, read back through the one check. Each helper given aw prints aw, and today's
-call, which gives none, prints just as before: test_code_session.py's cases of the helpers, moved here too. Without the
+alone as Ansible renders vm_session.md.j2, aw where no program is given (2.x's just went with K27); with the engine's
+own list of the writes on this computer, every command line in them is the printer's, read back through the one check.
+Each helper prints aw, given it or not, and never the value it is given: test_code_session.py's cases of the helpers,
+moved here too. Without the
 fake: the notes are on where today's window had them on.
 
 On F30's stand-in machine, after `aw code` in Zed and in VS Code: no file in
@@ -34,7 +34,6 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-import yaml
 from harness import EDITOR_FILES_DIR as PLANNED_FD
 from harness import (
     REPO,
@@ -45,10 +44,10 @@ from harness import (
     editor_inputs,
 )
 from pki import proxmox_pki
-from test_aw_code import Editors, _code, _folder, _opening, _ready, no_editor_but_the_test_s  # noqa: F401
+from test_aw_code import Editors, _code, _folder, _opening, _plan, _ready, no_editor_but_the_test_s  # noqa: F401
 from test_aw_create import Made, _making, _ok
 
-from claude_vm.cli import parse
+from claude_vm.cli import parse, status_inputs
 from claude_vm.editors import common
 from claude_vm.editors import registry as editors_registry
 from claude_vm.engine import code
@@ -93,11 +92,9 @@ def test_each_of_today_s_sets_of_facts_renders_by_jinja2_alone_as_ansible_render
         assert code.notes_text({**FACTS, **VARIANTS[name]}) == text, name
 
 
-def test_with_aw_and_the_engine_s_writes_the_notes_are_today_s_but_for_the_program_s_name(tmp_path) -> None:
+def test_with_the_engine_s_writes_the_notes_name_aw_whether_the_program_is_given_or_not(tmp_path) -> None:
     for name, text in _rendered(tmp_path, code.written_here()).items():
-        assert JUST.search(text), name
-        assert _aw(name) == re.sub(r"\bjust ", f"{AW} ", text), name
-        assert not JUST.search(_aw(name)), name
+        assert _aw(name) == text and not JUST.search(text), name
 
 
 @pytest.mark.parametrize("name", ["default", "on nuc", "zed, task", "zed, --editor zed", "switched off"])
@@ -128,11 +125,11 @@ def test_every_command_line_of_the_notes_is_the_printer_s_read_back_by_the_one_c
         assert line in text.splitlines(), line
 
 
-def test_the_start_helper_names_the_program_its_task_sets_and_just_where_it_sets_none(tmp_path) -> None:
+def test_the_start_helper_names_aw_whether_its_task_sets_it_or_not(tmp_path) -> None:
     empty = tmp_path / "bin"
     empty.mkdir()
     said = "Claude Code is not installed on this VM yet: on your machine, {} deploy <vm> --only configure.\n"
-    for given, program in (({common.PROGRAM_ENV: AW}, AW), ({}, "just")):
+    for given, program in (({common.PROGRAM_ENV: AW}, AW), ({}, AW)):
         ran = subprocess.run(
             ["/bin/bash", str(code.FILES / code.START_HELPER)],
             cwd=tmp_path,
@@ -148,7 +145,7 @@ def test_the_start_helper_names_the_program_its_task_sets_and_just_where_it_sets
 @pytest.mark.parametrize(
     "planted", [f"{AW}; touch planted", f"\x1b[2J{AW}", f"{AW}\x1b]0;x\x07", f" {AW}", f"{AW} ", "AW", "aws"]
 )
-def test_the_start_helper_names_just_for_any_value_of_its_variable_but_aw_itself(tmp_path, planted) -> None:
+def test_the_start_helper_names_aw_for_any_value_of_its_variable(tmp_path, planted) -> None:
     """The line is a command the person runs on their own machine: a value the VM's environment holds, a `;` or an
     escape sequence in it, is never printed there (review 125, finding 1)."""
     empty = tmp_path / "bin"
@@ -162,7 +159,7 @@ def test_the_start_helper_names_just_for_any_value_of_its_variable_but_aw_itself
         check=False,
         timeout=30,
     )
-    said = "Claude Code is not installed on this VM yet: on your machine, just deploy <vm> --only configure.\n"
+    said = f"Claude Code is not installed on this VM yet: on your machine, {AW} deploy <vm> --only configure.\n"
     assert (ran.returncode, ran.stdout, ran.stderr) == (0, said, ""), ran
 
 
@@ -174,9 +171,9 @@ def test_the_claude_terminal_s_github_line_names_the_program_given_before_sessio
     # Run in tmp_path, the folder whose conversation _terminal files, so that the script continues it.
     ran = subprocess.run(argv, env=env, cwd=tmp_path, capture_output=True, text=True, check=False, timeout=60)
     said = "Not signed in to GitHub. From your machine: {} login alpha --only github\n"
-    assert ran.returncode == 0 and said.format(program or "just") in ran.stdout, ran
+    assert ran.returncode == 0 and said.format(AW) in ran.stdout, ran
     assert _lines(tmp_path / "claude.log")[-1].strip() == "claude --continue"
-    assert program is None or not JUST.search(ran.stdout + ran.stderr)
+    assert not JUST.search(ran.stdout + ran.stderr)
 
 
 @pytest.mark.parametrize(("name", "host"), [("default", ""), ("on nuc", " --host nuc")])
@@ -196,16 +193,16 @@ def test_the_notes_python_names_the_program_the_notes_say_wrote_them(tmp_path, n
 
 
 @pytest.mark.parametrize("word", ["rmrf", "aws"])
-def test_the_notes_python_names_just_where_the_notes_say_another_word_wrote_them(tmp_path, word) -> None:
-    """The notes are the VM's own file: a header naming another program than aw or just makes no row name it
+def test_the_notes_python_names_aw_where_the_notes_say_another_word_wrote_them(tmp_path, word) -> None:
+    """The notes are the VM's own file: a header naming another program than aw or 2.x's just makes no row name it
     (review 125)."""
     text = _aw("default").replace(f"written by `{AW} code`", f"written by `{word} code`", 1)
     assert f"written by `{word} code`" in text
     result, _, after, _, _ = _helper(tmp_path, answers=SIGNED_OUT, text=text)
     live = _live(after)
     assert result.returncode == 0 and word not in live, live
-    assert "| Claude Code | not signed in: just login alpha --only claude on your machine |" in live
-    assert "| GitHub (`gh`) | not signed in: just login alpha --only github on your machine |" in live
+    assert f"| Claude Code | not signed in: {AW} login alpha --only claude on your machine |" in live
+    assert f"| GitHub (`gh`) | not signed in: {AW} login alpha --only github on your machine |" in live
 
 
 def test_the_notes_are_on_with_the_claude_terminal_or_in_an_editor_whose_window_runs_no_task_and_off_by_setting():
@@ -380,7 +377,13 @@ def _outside(text: str) -> str:
 
 
 # An editor whose window runs no task, and lists its Claude task (Zed), as code.yml says it.
-LISTED = {"code_editor": "zed", "code_editor_name": "Zed", "code_editor_tasks": False, "code_editor_claude": "listed"}
+LISTED = {
+    "code_editor": "zed",
+    "code_editor_family": "zed",
+    "code_editor_name": "Zed",
+    "code_editor_tasks": False,
+    "code_editor_claude": "listed",
+}
 # Every set of facts a test renders the notes with, by name: each rendered once, for the module (notes).
 VARIANTS = {
     "default": {},
@@ -395,7 +398,11 @@ VARIANTS = {
     "zed, task unset": LISTED,
     # A run whose --editor is not the setting's editor (code.yml's code_editor_flag).
     "zed, --editor zed": {**LISTED, "code_claude_task_there": True, "code_editor_flag": " --editor zed"},
-    "vscode, --editor vscode": {"code_editor": "vscode", "code_editor_flag": " --editor vscode"},
+    "vscode, --editor vscode": {
+        "code_editor": "vscode",
+        "code_editor_family": "vscode",
+        "code_editor_flag": " --editor vscode",
+    },
     # A VM on another of more than one host: claude_host_flag, which code.yml's code_editor_flag ends with too.
     "on nuc": {"claude_host_flag": " --host nuc", "claude_ssh_origin": "nuc", "code_editor_flag": " --host nuc"},
     "switched off": {"tailscale_enabled": False, "claude_code_remote_control": False, "github_auth": False},
@@ -421,11 +428,11 @@ def test_the_sections_in_order_with_the_placeholder_until_the_window_has_opened(
     live = text[text.index(START) : text.index(END) + len(END)]
     placeholder = 'Opening the window fills this in; "Tasks: Run Task", **Session notes** refreshes it.'
     assert live == f"{START}\n## Signed in\n\n{placeholder}\n{END}"
-    assert text.startswith("# alpha\n\nVM 101 on Proxmox node **pve** · written by `just code` on your machine")
+    assert text.startswith("# alpha\n\nVM 101 on Proxmox node **pve** · written by `aw code` on your machine")
 
 
 LISTED_TASK = (
-    "- In the window of `just code alpha`, the task **Claude (just code)** runs Claude Code in a terminal of Zed's,"
+    "- In the window of `aw code alpha`, the task **Claude (aw code)** runs Claude Code in a terminal of Zed's,"
     " which is this VM's: it picks the folder's conversation up, or starts a fresh one where a `claude` already has it"
     " open; `/clear` starts afresh. In any other window, run `claude` in its terminal. How to start the task:"
     " `docs/guides/zed.md` in the project."
@@ -437,9 +444,9 @@ def test_in_an_editor_whose_window_runs_no_task_the_notes_say_what_to_do_instead
     # section or to run by hand, and none of VS Code's own fixes.
     zed = notes["zed, no task"]
     live = zed[zed.index(START) : zed.index(END) + len(END)]
-    placeholder = "Zed does not fill this in: `just status alpha` on your machine says what is signed in."
+    placeholder = "Zed does not fill this in: `aw status alpha` on your machine says what is signed in."
     assert live == f"{START}\n## Signed in\n\n{placeholder}\n{END}"
-    assert "| Zed | `just code alpha`, or one repository: `just code alpha --project <repo>` |" in zed
+    assert "| Zed | `aw code alpha`, or one repository: `aw code alpha --project <repo>` |" in zed
     assert "- Run `claude` in Zed's terminal, which is this VM's:" in zed
     for vs_code in ("Tasks:", "VS Code", "The terminal below", "Restricted Mode", "Session notes**"):
         assert vs_code not in zed, vs_code
@@ -447,8 +454,8 @@ def test_in_an_editor_whose_window_runs_no_task_the_notes_say_what_to_do_instead
     assert notes["vscode said"] == notes["default"]
 
 
-def test_the_notes_say_a_listed_claude_task_only_where_just_code_wrote_it(notes):
-    # There - written, just code's directory inside the projects directory, and over no tasks file of someone else's
+def test_the_notes_say_a_listed_claude_task_only_where_aw_code_wrote_it(notes):
+    # There - written, aw code's directory inside the projects directory, and over no tasks file of someone else's
     # - the task is named by its label, with the editor's guide for how to start it and no key; every window of the
     # VM opens these notes, so they say which window lists it, and nothing of one window's.
     written = notes["zed, task"]
@@ -465,44 +472,44 @@ def test_the_notes_say_a_listed_claude_task_only_where_just_code_wrote_it(notes)
     assert not re.search(r"\bzed\b", TEMPLATE.read_text(), re.I)
 
 
-# A bare just code opens the editor setting's editor: where --editor chose another, code.yml's code_editor_flag puts
-# it on every just code line of the notes, so they open this run's window again.
+# A bare aw code opens the editor setting's editor: where --editor chose another, code.yml's code_editor_flag puts
+# it on every aw code line of the notes, so they open this run's window again.
 RUNS = {
-    "no --editor": ("default", "just code alpha", "trusting the window of `just code alpha` once"),
+    "no --editor": ("default", "aw code alpha", "trusting the window of `aw code alpha` once"),
     "the setting vscode, --editor zed": (
         "zed, --editor zed",
-        "just code alpha --editor zed",
-        "- In the window of `just code alpha --editor zed`, the task **Claude (just code)**",
+        "aw code alpha --editor zed",
+        "- In the window of `aw code alpha --editor zed`, the task **Claude (aw code)**",
     ),
     "the setting zed, --editor vscode": (
         "vscode, --editor vscode",
-        "just code alpha --editor vscode",
-        "trusting the window of `just code alpha --editor vscode` once",
+        "aw code alpha --editor vscode",
+        "trusting the window of `aw code alpha --editor vscode` once",
     ),
 }
 
 
 @pytest.mark.parametrize("run", RUNS)
-def test_the_notes_just_code_lines_open_the_window_of_the_run_s_editor(notes, run):
+def test_the_notes_aw_code_lines_open_the_window_of_the_run_s_editor(notes, run):
     variant, line, also = RUNS[run]
     text = notes[variant]
     assert f"`{line}`, or one repository: `{line} --project <repo>` |" in text, text
     assert f"| `{line}` | open this window again |" in text, text
     assert also in text, text
-    if line != "just code alpha":
-        assert "`just code alpha`" not in text, text
+    if line != "aw code alpha":
+        assert "`aw code alpha`" not in text, text
 
 
-def test_with_more_than_one_host_the_notes_name_the_vms_host_on_every_just_line(notes):
+def test_with_more_than_one_host_the_notes_name_the_vms_host_on_every_aw_line(notes):
     text = notes["on nuc"]
-    assert text.startswith("# alpha\n\nVM 101 on Proxmox host **nuc**, node **pve** · written by `just code`")
+    assert text.startswith("# alpha\n\nVM 101 on Proxmox host **nuc**, node **pve** · written by `aw code`")
     # The marker the window's notes task reads, so the rows it writes name the host too (session_notes.py).
     assert "\n<!-- agent-warehouse:on --host nuc -->\n" in text
-    lines = re.findall(r"`(just (?:code|login|deploy|destroy) alpha[^`]*)`", text)
+    lines = re.findall(r"`(aw (?:code|login|deploy|destroy) alpha[^`]*)`", text)
     assert lines and all(line.endswith(" --host nuc") or " --host nuc " in line for line in lines), lines
     # With one host, no line names one, nor the marker: the vault's row alone says the option, in its words.
     assert "agent-warehouse:on" not in notes["default"]
-    assert [line for line in re.findall(r"`(just [^`]*)`", notes["default"]) if "--host" in line] == []
+    assert [line for line in re.findall(r"`(aw [^`]*)`", notes["default"]) if "--host" in line] == []
 
 
 def test_what_the_window_wrote_is_carried_over_as_it_is(notes):
@@ -519,11 +526,11 @@ def test_the_vm_s_facts_and_the_commands_with_its_name(notes):
     for command in (
         "`ssh alpha`",
         "`ssh dev@192.0.2.51`",
-        "`just code alpha`",
-        "`just login alpha --only claude`",
-        "`just login alpha --only github`",
-        "`just login alpha --only tailscale`",
-        "`just destroy alpha`",
+        "`aw code alpha`",
+        "`aw login alpha --only claude`",
+        "`aw login alpha --only github`",
+        "`aw login alpha --only tailscale`",
+        "`aw destroy alpha`",
         "`ssh-keygen -R 192.0.2.51 -f ~/.ssh/agent-warehouse.known_hosts`",
         "`systemctl status claude-remote-control`",
     ):
@@ -586,10 +593,24 @@ def test_another_editor_s_notes_leave_out_a_row_of_vs_code_s(notes):
     assert zed < vscode
 
 
+def test_the_extension_s_row_goes_by_the_editor_s_family_as_aw_code_installs_it() -> None:
+    # aw code installs the extension for an editor of VS Code's family (engine/code.py's SETTINGS_FAMILY), whatever its
+    # key: the notes list the write for such an editor, and leave it out for one of another family named vscode.
+    extension = "| VS Code's Remote - SSH extension, in `~/.vscode/extensions/`"
+    of = {"code_editor_name": "VS Code Insiders", "code_editor_tasks": True, "code_editor_claude": "started"}
+    insiders = _written(_aw("default", **of, code_editor="insiders", code_editor_family="vscode"))
+    assert any(row.startswith(extension) for row in insiders)
+    other = _written(_aw("default", **of, code_editor="vscode", code_editor_family="zed"))
+    assert not any(row.startswith(extension) for row in other)
+    assert code.SETTINGS_FAMILY == "vscode"
+    # The engine hands the notes the editor's family, as the window it plans is of (test_aw_code.py's _plan, VS Code's).
+    assert _plan()[1]["code_editor_family"] == "vscode"
+
+
 # ------------------------------------------------- test_code_session.py's cases of the helpers, moved here ----
 
 
-# The helpers just code copies to the VM unchanged, which the workspace's tasks run there by path.
+# The helpers aw code copies to the VM unchanged, which the workspace's tasks run there by path.
 HELPERS = REPO / "playbooks" / "files"
 
 
@@ -617,7 +638,7 @@ SIGNING_IN = "Signing in to Claude first. Your browser opens the sign-in page; i
 NOT_SIGNED_IN = 'Not signed in to Claude. To try again, reload the window or run "Tasks: Run Task", Claude.'
 
 
-GITHUB_SIGNED_IN = "Signed in to GitHub; run just deploy --only configure to clone the private repositories."
+GITHUB_SIGNED_IN = "Signed in to GitHub; run aw deploy --only configure to clone the private repositories."
 
 
 GITHUB_SIGNING_IN = (
@@ -638,7 +659,7 @@ GITHUB_LOGIN_OWN = "gh auth login -h github.com -p https -w --skip-ssh-key"
 GITHUB_PAGE = "browser https://github.com/login/device"
 
 
-GITHUB_FAILED = "Not signed in to GitHub. From your machine: just login alpha --only github"
+GITHUB_FAILED = "Not signed in to GitHub. From your machine: aw login alpha --only github"
 
 
 # What the terminal says where aw code's go is past its fifteen minutes, or not there (card K14b).
@@ -909,8 +930,7 @@ def _script_at_a_terminal(tmp_path: Path, keys: bytes, *, after: str, **case) ->
 
 def _planned(editor: str, **over) -> dict:
     """An editor's plan of a window, as the core makes it from inputs as code.yml gives them."""
-    rows = yaml.safe_load((REPO / "inventory" / "group_vars" / "all" / "defaults.yml").read_text())["claude_editors"]
-    return editors_registry.editor_open_plan(editor, rows, editor_inputs(**over))
+    return editors_registry.editor_open_plan(editor, status_inputs.EDITORS, editor_inputs(**over))
 
 
 def _workspace_planned(**over) -> dict:
@@ -1491,7 +1511,7 @@ def test_the_helper_rewrites_the_live_section_only_and_opens_the_notes(tmp_path)
 
 
 def test_the_helper_finds_the_live_section_as_1x_marked_it_and_writes_it_with_2_0_s_markers(tmp_path):
-    # Notes 1.x wrote, read before just code writes them again: the section is still found, and written back marked
+    # Notes 1.x wrote, read before aw code writes them again: the section is still found, and written back marked
     # as from 2.0, so the next run finds it by either.
     old = NOTES_TEXT.replace("agent-warehouse:live", "claude-on-proxmox:live")
     result, _, after, _, _ = _helper(tmp_path, text=old)
@@ -1501,7 +1521,7 @@ def test_the_helper_finds_the_live_section_as_1x_marked_it_and_writes_it_with_2_
     assert "| Claude Code | `dev@example.com` · claude.ai, max plan |" in _live(after)
 
 
-# The time is said in the zone of the machine just code ran on, which the VM's clock (UTC) is not; for a zone the VM's
+# The time is said in the zone of the machine aw code ran on, which the VM's clock (UTC) is not; for a zone the VM's
 # tzdata lacks, or no zone, it is still said, in UTC.
 @pytest.mark.parametrize(
     ("zone", "label"), [("Asia/Kolkata", "IST"), ("Mars/Olympus", "UTC"), ("../../etc/passwd", "UTC"), ("", "UTC")]
@@ -1514,26 +1534,26 @@ def test_the_helper_says_its_time_in_the_zone_it_is_given_or_in_utc(tmp_path, zo
 def test_a_vm_signed_in_nowhere_names_each_sign_in(tmp_path):
     _, _, after, _, _ = _helper(tmp_path, answers=SIGNED_OUT)
     live = _live(after)
-    assert "| Claude Code | not signed in: just login alpha --only claude on your machine |" in live
+    assert "| Claude Code | not signed in: aw login alpha --only claude on your machine |" in live
     assert "| Remote Control | not running (inactive) |" in live
-    assert "| GitHub (`gh`) | not signed in: just login alpha --only github on your machine |" in live
-    assert "| Tailscale | NeedsLogin: just login alpha --only tailscale signs it in |" in live
+    assert "| GitHub (`gh`) | not signed in: aw login alpha --only github on your machine |" in live
+    assert "| Tailscale | NeedsLogin: aw login alpha --only tailscale signs it in |" in live
 
 
 def test_with_more_than_one_host_each_sign_in_line_names_the_vms_host(tmp_path):
-    # The host just code wrote into the notes (vm_session.md.j2's marker), on every just line of the rows, as on the
+    # The host aw code wrote into the notes (vm_session.md.j2's marker), on every aw line of the rows, as on the
     # notes' own lines; anything at the marker but a host's name is nothing.
     marked = NOTES_TEXT.replace("VM 101\n", "VM 101\n<!-- agent-warehouse:on --host nuc -->\n")
     (tmp_path / "nuc").mkdir()
     (tmp_path / "odd").mkdir()
     _, _, after, _, _ = _helper(tmp_path / "nuc", answers=SIGNED_OUT, text=marked)
     live = _live(after)
-    assert "| Claude Code | not signed in: just login alpha --only claude --host nuc on your machine |" in live
-    assert "| GitHub (`gh`) | not signed in: just login alpha --only github --host nuc on your machine |" in live
-    assert "| Tailscale | NeedsLogin: just login alpha --only tailscale --host nuc signs it in |" in live
+    assert "| Claude Code | not signed in: aw login alpha --only claude --host nuc on your machine |" in live
+    assert "| GitHub (`gh`) | not signed in: aw login alpha --only github --host nuc on your machine |" in live
+    assert "| Tailscale | NeedsLogin: aw login alpha --only tailscale --host nuc signs it in |" in live
     odd = NOTES_TEXT.replace("VM 101\n", "VM 101\n<!-- agent-warehouse:on --host nuc; rm -rf ~ -->\n")
     _, _, after, _, _ = _helper(tmp_path / "odd", answers=SIGNED_OUT, text=odd)
-    assert "| Claude Code | not signed in: just login alpha --only claude on your machine |" in _live(after)
+    assert "| Claude Code | not signed in: aw login alpha --only claude on your machine |" in _live(after)
 
 
 def test_what_a_tool_prints_is_read_as_utf_8_whatever_the_locale(tmp_path):
@@ -1588,7 +1608,7 @@ def test_the_helper_removes_what_plain_text_removes():
 @pytest.mark.parametrize(
     ("gh", "row"),
     [
-        pytest.param('{"hosts":{"github.com":[]}}', "not signed in: just login ", id="an empty github.com"),
+        pytest.param('{"hosts":{"github.com":[]}}', "not signed in: aw login ", id="an empty github.com"),
         pytest.param("", "unknown (gh auth status gave no status; it needs gh 2.81.0 or newer)", id="no JSON"),
         pytest.param('{"error":"unknown flag"}', "unknown (gh auth status gave no status", id="not gh's JSON"),
     ],

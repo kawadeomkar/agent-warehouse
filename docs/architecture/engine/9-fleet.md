@@ -157,12 +157,7 @@ playbook, today's `local.yml` or `hosts.yml`, nor a vault variable: a name with 
 `row(name)` and `group(name)` read it. Nothing generates
 it, and nothing is generated from it into a tracked file. `tests/unit/test_aw_fleet_registry.py` holds the table, with
 the place of each of today's settings in two literal sets (this computer's, by scope, and each host's, by home), every
-other one the fleet's; `tests/unit/test_aw_fleet_registry_today.py`, the cutover's check, which goes with today's files,
-holds it to them: every documented setting has exactly one row but the ten, each named, and the five that left with
-where each went, each type, choice, literal default and group as today's, a secret where the role variable is `no_log`,
-the rows an agent may change today's `ALLOWED` with `VALUES`' rule, every name of `ALLOWED` and `REFUSED` a row but the
-ten, `run_forks` as many as `ansible.cfg`'s `forks`, and a setting added to the example without a row fails by its
-name.
+other one the fleet's. The cutover's check, which held it to 2.x's files setting by setting, went with them in K27.
 
 **The overrides: `overrides.py`.** What a person sets is kept in plain files of literals, written by hand or by the
 engine, never sealed, each a YAML mapping of setting names to values and nothing else: no expression, no anchor, alias,
@@ -217,7 +212,7 @@ may be set under the role's own name, as today's settings verb lets a person set
 `meta/argument_specs.yml` and handed to the role variable of the same name unchanged: no row is made for it and no fate
 entered by hand, so the spec is the one source of its type, choices and description. `options()` lists each, with its
 role, the entry point that first lists it (main first), the spec's type, choices, list elements, `no_log` and
-description, and `refused`: none for one passed through, else why it is no setting, as today's `tools/settings` refuses
+description, and `refused`: none for one passed through, else why it is no setting, as 2.x's settings tool refused
 it, in the words a refusal says after its name. The vault's is one the spec marks `no_log` or that a name the vault
 holds reaches, so no secret is ever passed through; each machine's own is one made from the machine's name; a run's own
 is one a run sets for itself (`BY_A_RUN`); and `LEFT_OUT` names twenty-four with their reasons, each held elsewhere: the
@@ -258,11 +253,8 @@ whitespace of any kind, or a mapping's `module` split the same way, beside the r
 variable, is not read);
 each refusal's reason; a value held to its spec typed and in a file; each `text` read back whole from the fleet's file,
 the vendored key among them, a control character but the line's end and an expression refused by its line, and neither
-typed; and, against today's `tools/settings` run
-as a child over an inventory made from the example files, every name it lets a person set taken here as a row or an
-option, but the ten of today's settings with no row and the options left out by name, which the test names; every
-option it writes through another setting refused here through that setting's row; and every name it refuses no option
-here, refused for today's reason, role by role.
+typed. The comparison with 2.x's settings tool, run as a child over the inventory's example files, went with them in
+K27.
 
 **The hosts: `hosts.py`.** Each host is a folder of the fleet's files, `fleet/hosts/<name>/`, the first included, named
 as any host is (`hosts/model.py`'s `name_refusal`): `host.yml`, its own fields, which travel with the folder;
@@ -626,8 +618,8 @@ change; `--host` names whose values. The host is the one `hosts.reach` gives a l
 has none yet; the values are `overrides.resolve`'s, each row naming its file and its home, the computer's own among
 them (O16 item 17 waits on the owner). A secret is masked by its row's kind alone: a row that may hold one
 (`claude_code_settings`), an option its role marks the vault's, and each of the vault's names are set or not set, never
-a value; the check of every printed value against every decrypted secret that today's `tools/settings` makes goes for
-the reads. `--all` alone opens the vault, with the key `vaultkey.open` finds from `vault_key_file` and
+a value; the check of every printed value against every decrypted secret that 2.x's settings tool made goes for the
+reads. `--all` alone opens the vault, with the key `vaultkey.open` finds from `vault_key_file` and
 `vault_key_command`, to read which names it holds, and says in one note where it cannot; no read writes, starts a child
 or imports Ansible. `--json` prints today's keys (`target`, `changed_only`, `settings`, `notes`; each row every key of
 today's, `home` added, and each row of `--all` its `section`, its group). A read of one name adds `agent`, what the

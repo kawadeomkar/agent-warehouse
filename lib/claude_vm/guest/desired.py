@@ -34,7 +34,7 @@ CODE = (
     "playbooks/system.yml",
     "playbooks/tasks/remote_tmp.yml",
     "lib/claude_vm/guest/ansible",
-    "lib/claude_vm/plugin.py",
+    "lib/claude_vm/__init__.py",
     "lib/claude_vm/text.py",
     "lib/claude_vm/checks.py",
 )
@@ -194,7 +194,7 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             sha256="89203132d34f6880c32c13564c1ec20248dcf8c08b8ad78ccabcefcc21f04106"
         ),
         "roles/tailscale/tasks/ownership.yml": Read(
-            sha256="c4a6c9dd17b436ae0a7203c0368217f2f828e7653dafa456ca2b66d89778c7c0",
+            sha256="1a505556206d0c5873d315844869b5654cbcace6e7aa23ba584349669c552ff4",
             held=("roles/tailscale/vars/main.yml",),
             paths=(
                 "{tailscale_foreign_paths}",
@@ -205,7 +205,7 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             when="tailscale_wanted",
         ),
         "roles/tailscale/tasks/install.yml": Read(
-            sha256="da36dc321fa6b50a30e530d8b8f5b32e76a5a20d989fa399642c25dd9b11afeb",
+            sha256="5fb1707923236a1604c2cbcf4b781953d46be5e07217c18a7bedefbfdada9822",
             held=("roles/tailscale/vars/main.yml",),
             paths=(
                 "/etc/systemd/system/tailscaled.service.d/*",

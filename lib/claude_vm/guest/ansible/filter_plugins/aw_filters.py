@@ -24,9 +24,9 @@ FILTERS = {"text": ("plain_text",), "checks": ("sshd_match_spec",)}
 
 class FilterModule:
     def filters(self):
-        from claude_vm import plugin
+        import claude_vm
 
         found: dict[str, Callable[..., object]] = {}
         for module, names in FILTERS.items():
-            found |= plugin.filters(_LIB, module, names)
+            found |= claude_vm.filters(_LIB, module, names)
         return found

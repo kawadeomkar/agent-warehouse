@@ -1,8 +1,8 @@
-"""What a VM's reads mean: the probe's answers (playbooks/module_utils/status_probe.py) made the parts just status's
+"""What a VM's reads mean: the probe's answers (playbooks/module_utils/status_probe.py) made the parts aw status's
 model keeps, with the words the roles themselves say (claude_vm.status.lines).
 
 The state is worked out here as the roles' vars/main.yml work it out from their own reads, for ansible-core's check
-mode, which is what just status is to them: tests/unit/test_status_vms.py runs the roles' own tasks and these on the
+mode, which is what aw status is to them: tests/unit/test_status_vms.py runs the roles' own tasks and these on the
 same stand-in VMs, and holds the two equal. Whatever a VM sent is data, read with care for its shape: its root
 chooses every byte.
 
@@ -237,12 +237,11 @@ def tailscale_found(part: model.Part, settings: model.Part, name: str, joined_be
             "admin_page": settings["admin_page"],
             "configure_command": settings["configure_command"],
             "login_command": settings["login_command"],
-            # The line that configures it again and the key's name and vault line, where the settings give them (aw
-            # status's): else tailscale_report writes today's.
+            # The line that configures it again and the key's name and vault line, where the settings give them.
             **{key: settings[key] for key in ("reconfigure_command", "key_name", "vault_command") if settings.get(key)},
         },
-        # The program the line names where it names one of its own: today's just, unless the settings say (aw status's).
-        settings.get("program") or "just",
+        # The program the line names where it names one of its own.
+        settings["program"],
     )
     case = report["case"] if wanted else "unmanaged" if unmanaged else "off"
     return {

@@ -1599,8 +1599,8 @@ to name each of 2.x's rows.
 layer-2 step tells a person something: it emits the `report`, printed above the region and kept for the summary, and
 straight after it the `next` record of that machine and matter, the line while something is left and `""` once nothing
 is, which takes back a line an earlier report of the same machine and matter left. So NEXT STEPS is recorded by each
-report and never read off what was said, as today's report tasks record theirs
-([§7.5](../custom-code.md#75-callback_pluginsagent_warehousepy--the-waits-and-next-steps)). The machine is its identity, or a VM's stand-in key until its join, or none for the
+report and never read off what was said, as 2.x's report tasks recorded theirs for its callback. The machine is its
+identity, or a VM's stand-in key until its join, or none for the
 run's own; the matter is one of `run/next_steps.py`'s `MATTERS`, today's and the engine's own, which no report of today's
 records, each at a named place (`fleet`, `route` and `template` after `init`'s two, `configure` after `vm`, `aliases`
 after

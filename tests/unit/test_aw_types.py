@@ -20,10 +20,10 @@ from harness import repo_texts
 
 REPO = Path(__file__).resolve().parents[2]
 NEW = ("schema", "cli", "engine", "pve", "ssh", "vendors", "runs", "fleet", "guest", "control")
-PROGRAMS = ("tools/aw", "tools/aw-mcp", "tools/comments")
+PROGRAMS = ("tools/aw", "tools/comments")
 REUSED = (
     "lib/claude_vm/store.py",
-    "lib/claude_vm/plugin.py",
+    "lib/claude_vm/__init__.py",
     "lib/claude_vm/catalogue.py",
     "lib/claude_vm/wire.py",
     "lib/claude_vm/openpgp.py",
@@ -35,7 +35,6 @@ REUSED = (
     "lib/claude_vm/mcp",
     "lib/claude_vm/checks.py",
     "lib/claude_vm/hosts",
-    "lib/claude_vm/wiring.py",
     "lib/claude_vm/trust.py",
     "lib/claude_vm/init.py",
     "lib/claude_vm/text.py",
@@ -138,7 +137,7 @@ def test_the_reused_modules_that_pass_stay_held():
     assert not set(REUSED) & set(_config()["project-excludes"])
     assert {
         "lib/claude_vm/store.py",
-        "lib/claude_vm/plugin.py",
+        "lib/claude_vm/__init__.py",
         "lib/claude_vm/catalogue.py",
         "lib/claude_vm/wire.py",
         "lib/claude_vm/openpgp.py",
@@ -150,7 +149,6 @@ def test_the_reused_modules_that_pass_stay_held():
         "lib/claude_vm/mcp",
         "lib/claude_vm/checks.py",
         "lib/claude_vm/hosts",
-        "lib/claude_vm/wiring.py",
         "lib/claude_vm/trust.py",
         "lib/claude_vm/init.py",
         "lib/claude_vm/text.py",

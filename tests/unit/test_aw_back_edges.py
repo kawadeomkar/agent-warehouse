@@ -30,7 +30,7 @@ from harness import REPO
 
 from claude_vm import proc
 from claude_vm.status import engine, hosts, reach
-from claude_vm.status import settings as status_settings
+from claude_vm.status import inputs as status_inputs
 
 LIB = REPO / "lib" / "claude_vm"
 # The Pythons the lists below were read on, to the patch release, each a column of their counts, which a Python of the
@@ -374,12 +374,12 @@ def test_a_probe_s_connection_started_on_a_thread_of_the_pool_takes_the_interrup
 # taken in its process, or the new engine's ladder holds whatever thread takes the signal (runs/attached.py's _held).
 # asyncio.to_thread runs on a loop's own executor: the new engine's (_Threads) or the agents' server's.
 THREADS = {
-    ("ansible/parts.py", "Part.work"): (1, "hold", "the poller"),
     ("cli/mcp_runs.py", "stop"): (1, "none", "the agents' server's, which takes no hold"),
     ("guest/helper/clones.py", "run"): (1, "none", "the machine's helper, which takes no hold"),
     ("mcp/cancels.py", "tee_stdin"): (1, "none", "the agents' server's, which takes no hold"),
     ("proc.py", "_killing"): (1, "hold", "a kill's stop, reads and kill, on a thread that runs no handler"),
     ("route.py", "addresses_of"): (1, "maker", "a lookup: on status's pools, or the new engine's _Threads"),
+    ("run/parts.py", "Part.work"): (1, "hold", "the poller"),
     ("runs/attached.py", "_Threads.submit"): (1, "none", "the new engine's, whose programs take every signal"),
     ("runs/children.py", "StopTakingWatcher.add_child_handler"): (1, "none", "the new engine's, as _Threads"),
     ("status/engine.py", "_pool"): (1, "pool", "the probes' pool and the reads'"),
@@ -590,20 +590,18 @@ def test_every_program_status_asks_route_py_for_takes_the_interrupts_unblocked()
 def test_a_raise_anywhere_in_status_s_reads_of_its_hosts_ends_every_child_it_started(monkeypatch, capsys) -> None:
     """A Ctrl-C at any point of hosts.run where Python runs a handler, the interrupts not held off there, ends each
     child it started that has not ended (run's except KeyboardInterrupt, _ended): none is left reading on in its own
-    session, one started and not yet stored among them, since each is started and stored inside proc's hold (_started).
-    Each child takes the interrupts unblocked (proc.unheld); its reader, started inside the hold, keeps its mask."""
+    session, one started and not yet stored among them, since each is started (by the caller's start, cli/status.py's)
+    and stored inside proc's hold (_started). Its reader, started inside the hold, keeps its mask."""
     pids = itertools.count(100)
     ended: list[int] = []
     seen: list[list[hosts.Child]] = []
     made: list[Process] = []
     masks: list[set[int]] = []
-    unheld: list[bool] = []
 
     class Process:
-        def __init__(self, *_args: object, **kwargs: object) -> None:
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
             self.pid, self.returncode = next(pids), None
             self.stdout, self.stderr = iter(()), io.BytesIO()
-            unheld.append(kwargs.get("preexec_fn") is proc.unheld)
             made.append(self)
 
         def poll(self) -> int | None:
@@ -621,24 +619,20 @@ def test_a_raise_anywhere_in_status_s_reads_of_its_hosts_ends_every_child_it_sta
         def child(self, name: str) -> hosts.Child | None:
             return next((each for each in seen[-1] if each.name == name), None)
 
-    monkeypatch.setattr(hosts, "subprocess", SimpleNamespace(Popen=Process, PIPE=-1, DEVNULL=-3))
     started = lambda: masks.append({int(each) for each in _signal.pthread_sigmask(signal.SIG_BLOCK, ())})  # noqa: E731
     reader = SimpleNamespace(start=started, join=int)
     monkeypatch.setattr(hosts, "threading", SimpleNamespace(Thread=lambda **_kwargs: reader))
     monkeypatch.setattr(hosts, "HostsScreen", Screen)
-    monkeypatch.setattr(hosts, "command", lambda _opts, _host: ["status"])
-    monkeypatch.setattr(hosts, "_environment", dict)
     monkeypatch.setattr(hosts.proc, "end", lambda pid, **_kwargs: ended.append(pid))
-    monkeypatch.setattr(status_settings, "sections", lambda _only: ["vms"])
-    monkeypatch.setattr(status_settings, "may_ask", lambda _opts: False)
-    opts = SimpleNamespace(inventory=None, only=None, taken=True, json=False, names="")
+    monkeypatch.setattr(status_inputs, "sections", lambda _only: ["vms"])
+    opts = SimpleNamespace(only=None, json=False, names="")
 
     def raise_() -> None:
         if signal.SIGINT not in _signal.pthread_sigmask(signal.SIG_BLOCK, ()):
             raise raises.Raised()
 
     left = []
-    run = lambda: hosts.run(opts, [{"name": "pve"}, {"name": "nuc"}])  # noqa: E731
+    run = lambda: hosts.run(opts, [{"name": "pve"}, {"name": "nuc"}], Process, "aw")  # noqa: E731
     found = _unblocked()
     try:
         codes = raises.codes(hosts.run, hosts._ran, hosts._started, proc._held_off)
@@ -649,5 +643,5 @@ def test_a_raise_anywhere_in_status_s_reads_of_its_hosts_ends_every_child_it_sta
     finally:
         _signal.pthread_sigmask(signal.SIG_SETMASK, found)
     capsys.readouterr()
-    assert left == [] and ended and all(unheld), (left, unheld)
+    assert left == [] and ended, left
     assert masks and all(HELD <= mask for mask in masks), masks
