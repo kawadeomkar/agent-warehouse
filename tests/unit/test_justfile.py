@@ -1531,8 +1531,9 @@ def test_the_vagrantfile_provisions_the_system_play_through_an_inventory_of_the_
     assert re.search(rf"^\s*{forward}, auto_correct: false$", text, flags=re.M)
     connection = set(re.findall(r'^\s*"(ansible_\w+)" =>', text, flags=re.M))
     assert connection == {"ansible_host", "ansible_port", "ansible_user", "ansible_ssh_private_key_file"}, connection
-    extra = text[text.index("ansible.extra_vars = {") :]
-    assert not re.search(r"^\s*ansible_\w+:", extra, flags=re.M)
+    start = text.index("ansible.extra_vars = {")
+    extra = text[start : text.index("\n    }", start)]
+    assert not re.search(r"\bansible_\w+\s*:", extra), extra
 
 
 def test_the_vagrant_vm_gets_no_share_of_the_checkout_and_a_pinned_box() -> None:
