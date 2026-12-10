@@ -1,7 +1,7 @@
 """The Claude Code sessions aw code carries from this machine to a VM, and aw destroy brings back.
 
-aw code's window reads both ends with the helper's modules in
-lib/claude_vm/guest/helper/ and decides here, from what they read, which session goes
+aw code's window reads both ends with the modules its helper carries
+and decides here, from what they read, which session goes
 to which checkout on the VM. A session belongs to the repository its first
 recorded directory is a checkout of, by that checkout's git origin: never by
 a folder's name, which a renamed clone, a subfolder or another owner's

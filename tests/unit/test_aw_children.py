@@ -1458,6 +1458,9 @@ def test_a_kill_s_handler_reads_route_s_ssh_without_the_lock_its_own_thread_may_
 
 # ---------------------------------------------------------------- the rules ----
 
+# The helper's modules, said of each below.
+HELPER_MODULE = "a module of the helper's, a program for a machine run by the machine's own python3 and never imported"
+HELPER_MODULE += " by a run"
 # The modules of the new engine's code that start a child process, each with why: the SSH runner starts its ssh
 # children through children.start too. route.py, which opens and checks the hop to a host's VMs, is today's and lies
 # outside it.
@@ -1471,6 +1474,18 @@ STARTERS = {
     "lib/claude_vm/guest/helper/clones.py": "the helper's verb clones, a program for a machine run by the machine's own"
     " python3 and never imported by a run: its git commands, in git_run alone, each in a process group of its own"
     " (tests/unit/test_aw_clones.py)",
+    "lib/claude_vm/guest/helper/agent_warehouse.py": HELPER_MODULE
+    + ": ps, where /proc cannot say a process's command line (tests/unit/test_aw_handoff.py)",
+    "lib/claude_vm/guest/helper/claude_config_info.py": HELPER_MODULE
+    + ": the machine's claude, asked its plugins (tests/unit/test_aw_handoff.py)",
+    "lib/claude_vm/guest/helper/claude_sessions_info.py": HELPER_MODULE
+    + ": the machine's claude, asked its version, and a pool of readers forked from the module"
+    " (tests/unit/test_aw_handoff.py)",
+    "lib/claude_vm/guest/helper/git_sync_apply.py": HELPER_MODULE
+    + ": O_NOFOLLOW, an attribute of os read by its name where a system has none, which starts nothing"
+    " (tests/unit/test_repo_sync.py)",
+    "lib/claude_vm/guest/helper/status_probe.py": HELPER_MODULE
+    + ": the probe's reads, each a program of the machine's (tests/unit/test_status_vms.py)",
     "lib/claude_vm/guest/helper/basic.py": "the helper's stand-in of Ansible's AnsibleModule, a program for a"
     " machine run by the machine's own python3 (or this computer's, as a run's child, for code's reads here) and"
     " never imported by a run: a module's commands, in AnsibleModule.run_command alone (tests/unit/test_aw_handoff.py)",
@@ -1548,6 +1563,13 @@ STARTING_MODULES = {
 STARTS_ANYWHERE = {"Popen", "create_subprocess_exec", "create_subprocess_shell", "subprocess_exec", "subprocess_shell"}
 # What forks a process with no exec after it.
 FORKS = {"os.fork", "os.forkpty", "pty.fork", "posix.fork", "posix.forkpty"}
+# The modules that fork with no exec, each with why: programs for a machine, which hold no lock.
+FORKERS = {
+    "lib/claude_vm/guest/helper/claude_sessions_info.py": HELPER_MODULE
+    + ": its readers, forked from it since Ansible's zip cannot be imported afresh",
+    "lib/claude_vm/guest/helper/status_probe.py": HELPER_MODULE
+    + ": the child that becomes the machine's user for its reads",
+}
 
 
 def _code() -> list[Path]:
@@ -1745,7 +1767,10 @@ def test_no_process_is_forked_without_an_exec() -> None:
     # A forked child keeps every descriptor, a lock's among them, until it execs: one that never does holds the lock
     # past its run's end.
     found = {_rel(path): where for path in _code() if (where := _forks(path.read_text()))}
-    assert found == {}, "a process is forked only to exec at once, as children.start's does"
+    assert {path: where for path, where in found.items() if path not in FORKERS} == {}, (
+        "a process is forked only to exec at once, as children.start's does"
+    )
+    assert set(FORKERS) <= set(found), "an exception that names nothing any more"
 
 
 def test_pass_fds_and_set_inheritable_appear_only_where_handing_names() -> None:

@@ -48,6 +48,7 @@ JUMP = dis.opmap["JUMP_BACKWARD"]
 # descriptor a finally closes, which the process's end closes too, is nothing left behind; a lock, a child, a thread, a
 # terminal's mode or a line is, and such a loop is a function of its own on either.
 CLOSES = "its finally closes a descriptor, which the process's end closes; its except catches OSError alone"
+MACHINE = "the machine's helper, which sets no handler and holds no lock: a raise there ends the program"
 HARMLESS = {
     ("cli/mcp_runs.py", "follow"): (1, 1, "its try catches asyncio.CancelledError alone"),
     ("engine/aliases.py", "forget"): (1, 1, "its try catches Refused and OSError alone"),
@@ -68,7 +69,15 @@ HARMLESS = {
     ("guest/ansible/lookup_plugins/aw_secret.py", "ask"): (1, 0, "a client socket, closed by the end a Ctrl-C makes"),
     ("guest/export.py", "_made"): (1, 1, "its try catches OSError alone"),
     ("guest/export.py", "_write"): (1, 0, "the file object closes with its frame; a failed save keeps what arrived"),
+    ("guest/helper/agent_warehouse.py", "own_processes"): (1, 1, MACHINE),
+    ("guest/helper/agent_warehouse.py", "process_argv"): (1, 1, MACHINE),
+    ("guest/helper/claude_config_carry.py", "carry"): (2, 2, MACHINE),
+    ("guest/helper/claude_config_carry.py", "carry_history"): (3, 2, MACHINE),
+    ("guest/helper/claude_sessions_copy.py", "copy_sessions"): (3, 3, MACHINE),
+    ("guest/helper/claude_sessions_info.py", "summary_of_part"): (1, 2, MACHINE),
     ("guest/helper/export.py", "summarize"): (2, 2, "the machine's helper, where no handler raises; its file closes"),
+    ("guest/helper/git_sync_apply.py", "tree_step"): (2, 2, MACHINE),
+    ("guest/helper/status_probe.py", "reboot"): (2, 2, MACHINE),
     ("guest/states.py", "document"): (1, 1, "its try catches OSError alone"),
     ("mcp/cancels.py", "tee_stdin.<locals>.pump"): (2, 1, "a thread of its own, where no signal's handler runs"),
     ("runs/attached.py", "_Ladder.run"): (1, 1, "inside runs.run's hold of TAKEN, before any of its handlers is set"),
@@ -376,6 +385,11 @@ def test_a_probe_s_connection_started_on_a_thread_of_the_pool_takes_the_interrup
 THREADS = {
     ("cli/mcp_runs.py", "stop"): (1, "none", "the agents' server's, which takes no hold"),
     ("guest/helper/clones.py", "run"): (1, "none", "the machine's helper, which takes no hold"),
+    ("guest/helper/status_probe.py", "_at_once"): (1, "none", "the machine's helper, which takes no hold"),
+    ("guest/helper/status_probe.py", "probe"): (2, "none", "the machine's helper, which takes no hold"),
+    ("guest/helper/status_probe.py", "run_all"): (1, "none", "the machine's helper, which takes no hold"),
+    ("guest/helper/status_probe.py", "user_reads"): (1, "none", "the machine's helper, which takes no hold"),
+    ("guest/helper/status_probe.py", "work"): (1, "none", "the machine's helper, which takes no hold"),
     ("mcp/cancels.py", "tee_stdin"): (1, "none", "the agents' server's, which takes no hold"),
     ("proc.py", "_killing"): (1, "hold", "a kill's stop, reads and kill, on a thread that runs no handler"),
     ("route.py", "addresses_of"): (1, "maker", "a lookup: on status's pools, or the new engine's _Threads"),
