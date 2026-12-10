@@ -205,9 +205,11 @@ def test_a_ctrl_c_while_read_fleet_waits_ends_the_run_within_a_slice(made, tmp_p
 
 
 # Runs aw status's handler with the model's reading of a VM's Proxmox reads failing, as a bug or an answer nobody
-# expected would, every probe held as a VM still being read: what the run does when it fails part way.
+# expected would, every probe held as a VM still being read: what the run does when it fails part way. The held
+# probes are this script's own sleeps, which nothing of a run's can end (a real probe is an ssh the run ends,
+# reach.py's end_all), so the script leaves by os._exit once the handler has returned.
 FAILING = r"""
-import sys, time
+import os, sys, time
 from types import SimpleNamespace
 sys.path.insert(0, sys.argv[1])
 from claude_vm.cli import status
@@ -229,7 +231,8 @@ try:
     code = status.main(SimpleNamespace(set=()), json=True)
 finally:
     print(f"ended after {time.monotonic() - started:.2f} s", file=sys.stderr, flush=True)
-sys.exit(code)
+sys.stdout.flush()
+os._exit(code)
 """
 
 
