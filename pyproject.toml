@@ -28,7 +28,7 @@ dependencies = [
 # group by default.
 dev = [
     "ansible-lint==26.11.1",
-    "molecule==26.11.1",
+    "molecule==26.12.0",
     "molecule-plugins[docker]==26.11.0",
     # Required by the Docker driver for Molecule
     "docker==7.2.0",
@@ -41,10 +41,10 @@ dev = [
     "ruff==0.17.6",
     # just lint types: the one type checker, over the new engine's code ([tool.pyrefly] below). Pinned exactly, since it
     # releases often and a new release may find what the last did not.
-    "pyrefly==1.4.1",
+    "pyrefly==1.5.2",
     # The uv CI runs: .github/actions/setup installs the version uv.lock pins, so Dependabot
     # bumps it with everything else.
-    "uv==0.13.10",
+    "uv==0.13.12",
 ]
 # The wiki in docs/: docsible renders each role's reference page - its variables, tasks and a
 # flowchart of each task file - with tools/templates/role.md.j2 (just docs), and Zensical builds the
