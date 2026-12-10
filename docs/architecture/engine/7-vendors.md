@@ -271,22 +271,22 @@ given, `Authorization: Bearer` with the token, a `Secret` the transport alone re
 
 - `account(token)`: `/user`, the account the token belongs to, an `Account(login, name, id, type)`.
 - `user(name)`: `/users/<name>`, with no token, the account's public profile; the name is escaped whole into the path.
-- `repositories(name, token=None, include_forks=False, include_archived=False)`: the account's repositories as today's
-  `roles/github_projects/library/github_repos.py` lists them, a `Listing(repositories, total, account)`. With a token,
-  its account is read first (and handed back, the account a git identity is derived from), and where it is `name`, in
-  ASCII's case as GitHub compares logins (a name outside ASCII is never the token's own),
-  `/user/repos?affiliation=owner` lists every repository, private included; otherwise
+- `repositories(name, token=None, include_forks=False, include_archived=False)`: the account's repositories as the
+  machine's listing (`lib/claude_vm/guest/layer2/clones.py`'s `LISTING`, made of 2.x's `github_repos.py` at K28) lists
+  them, a `Listing(repositories, total, account)`. With a token, its account is read first (and handed back, the account
+  a git identity is derived from), and where it is `name`, in ASCII's case as GitHub compares logins (a name outside
+  ASCII is never the token's own), `/user/repos?affiliation=owner` lists every repository, private included; otherwise
   `/users/<name>/repos?type=owner`, the public ones, and with no token the profile is never asked, which costs one more
   of an unauthenticated address's sixty requests an hour. Each page asks for a hundred, GitHub's most, and the `Link`
-  header's next page is followed only to the API's own scheme, host, port and path, held by its segments, none of
-  them `.` or `..`, raw or escaped, or an escaped slash: anywhere else is `Unfollowed`, never asked, since the token
-  goes with every page; a thousand pages at most (`PAGES`). A repository whose name, or full name's owner and name
-  either side of a `/`, is not of GitHub's characters (`[A-Za-z0-9._-]+`), or is `.` or `..`, or whose text holds a
-  lone surrogate, is no repository (`Malformed`), so its branches are never asked outside the API's path; so is an
-  account whose login is not, but for a bot's `[bot]` suffix. A caller's name with a `.` or `..` part, or a lone
-  surrogate, is a `ValueError`; any other is escaped whole, as today's module escapes it. Every error of a listing names
-  its own first request, never a path or host a `Link` header gave, which is GitHub's words and may echo the token: a
-  link not in printable ASCII, or that the standard library cannot split, is `Unfollowed` too. `select` is the module's
+  header's next page is followed only to the API's own scheme, host, port and path, held by its segments, none of them
+  `.` or `..`, raw or escaped, or an escaped slash: anywhere else is `Unfollowed`, never asked, since the token goes
+  with every page; a thousand pages at most (`PAGES`). A repository whose name, or full name's owner and name either
+  side of a `/`, is not of GitHub's characters (`[A-Za-z0-9._-]+`), or is `.` or `..`, or whose text holds a lone
+  surrogate, is no repository (`Malformed`), so its branches are never asked outside the API's path; so is an account
+  whose login is not, but for a bot's `[bot]` suffix. A caller's name with a `.` or `..` part, or a lone surrogate, is a
+  `ValueError`; any other is escaped whole, as the machine's listing escapes it. Every error of a listing names its own
+  first request, never a path or host a `Link` header gave, which is GitHub's words and may echo the token: a link not
+  in printable ASCII, or that the standard library cannot split, is `Unfollowed` too. `select` is the module's
   `filter_repos`: forks and archived ones out unless asked for, each kept with the module's fields and whether it is
   empty (never pushed to, or, asked only of one GitHub sizes at 0, with no branch: `/repos/<owner>/<name>/branches`),
   sorted by name in any case. An answer of the branches that is not a list of them leaves the repository to clone.
@@ -296,16 +296,15 @@ given, `Authorization: Bearer` with the token, a `Secret` the transport alone re
 A 401 to a token is `Denied`, by its status alone: `bad-token` in the fake. Any other answer but a 200 is `Refused`,
 with GitHub's words (its JSON's `message`, else its status line's), the token struck from them as they came and once
 made plain, before they are cut; a 3xx is one, never followed. A 200 that is not the answer asked for, a page with an
-item that is not a repository among them, is `Malformed`, and never quoted. The transport's own errors pass as they
-are, a token with a newline its `NotMade`, nothing sent: the token is never read here to strip it, as the module strips
-it. Each public call is one boundary: GitHub's and the transport's errors, and an interrupt (a `KeyboardInterrupt`,
+item that is not a repository among them, is `Malformed`, and never quoted. The transport's own errors pass as they are,
+a token with a newline its `NotMade`, nothing sent: the token is never read here to strip it, as the module strips it.
+Each public call is one boundary: GitHub's and the transport's errors, and an interrupt (a `KeyboardInterrupt`,
 `SystemExit` or `GeneratorExit`, whose frames below would hold a `Link`), leave it as fresh copies, their words alone,
 with no frame, cause, context or note below the call's; any other failure, a standard-library error on a value of
-GitHub's that would carry the value, is `Malformed`, naming the call's first request and the error's kind alone,
-raised outside the handler with no cause or context.
-Each error survives a copy and a pickle. The decisions are written three times until the cutover - today's module,
-the machine's listing (`guest/layer2/clones.py`'s `filter_repos`) and `select` - and
-`tests/unit/test_aw_github.py` holds the three equal, and today's module and the client equal on one fake.
+GitHub's that would carry the value, is `Malformed`, naming the call's first request and the error's kind alone, raised
+outside the handler with no cause or context. Each error survives a copy and a pickle. The decisions are written twice -
+the machine's listing (`guest/layer2/clones.py`'s `filter_repos`) and `select` - and `tests/unit/test_aw_github.py`
+holds the two equal, and the machine's listing and the client equal on one fake.
 
 - **Not here.** The device flow and `gh` on a machine are the sign-ins'; the clones and the listing on a machine
   (`guest/layer2/clones.py`, which runs where the token is) are layer 2's; where the listing runs from this computer,
@@ -313,10 +312,10 @@ the machine's listing (`guest/layer2/clones.py`'s `filter_repos`) and `select` -
 
 `tests/unit/test_aw_github.py` runs the calls against `tests/molecule/fake_github_api.py` over TLS (`--tls`), its
 certificate's CA given as `tls_ca_file`; the fake keeps every request with its version header and the login its token
-belongs to (`/fake/asked`), and answers `/rate_limit`. It carries `tests/unit/test_github_repos.py`'s cases by name,
-and holds that every request carried the version header, that no exception, log line or `repr` says the token (written
-to a file `aw_kit.searched_for` reads, GitHub's words echoing it included), and that a page linking its next page to
-another host, scheme, port, user or path is not followed.
+belongs to (`/fake/asked`), and answers `/rate_limit`. It carries the cases of 2.x's `test_github_repos.py` (gone with
+K28) by name, and holds that every request carried the version header, that no exception, log line or `repr` says the
+token (written to a file `aw_kit.searched_for` reads, GitHub's words echoing it included), and that a page linking its
+next page to another host, scheme, port, user or path is not followed.
 
 **Verified downloads: `keys.py` and `downloads.py`.** What a machine installs that its vendor signs is held to the
 signature here, on the computer, before a digest from it goes anywhere, as 2.x's roles held it

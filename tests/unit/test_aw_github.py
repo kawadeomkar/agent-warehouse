@@ -3,32 +3,33 @@
 Every call goes to the fake GitHub (tests/molecule/fake_github_api.py) over TLS, serving a certificate that
 tests/unit/pki.py made, whose CA the client is given as the setting tls_ca_file gives one; the fake keeps every request
 made of it, with its version header and the login its token belongs to (/fake/asked). The cases of
-tests/unit/test_github_repos.py are carried by name, each against the fake where what goes on the wire is the point,
-and through a stand-in transport where the answer is one the fake never gives; two are carried under a name of their
-own, where the engine's rule is another (a token over plain http, and one with a trailing newline). Today's module and
-the client list the same fake alike. The rules with a test of their own: `bad-token` is the typed refusal, every request
-carries the version header, no exception, log line or repr says the token, and a page that links its next page to
-another address is never followed.
+tests/unit/test_github_repos.py are carried by name, each against the fake where what goes on the wire is the point, and
+through a stand-in transport where the answer is one the fake never gives; two are carried under a name of their own,
+where the engine's rule is another (a token over plain http, and one with a trailing newline). The machine's listing
+(guest/layer2/clones.py's LISTING, which K28 made of that module) and the client list the same fake alike. The rules
+with a test of their own: `bad-token` is the typed refusal, every request carries the version header, no exception, log
+line or repr says the token, and a page that links its next page to another address is never followed.
 """
 
 from __future__ import annotations
 
 import copy
 import dataclasses
-import functools
+import io
 import itertools
 import json
 import logging
 import pickle
 import ssl
+import sys
 import traceback
 import urllib.parse
+import urllib.request
 from pathlib import Path
 
 import pytest
 from aw_kit import searched_for
-from conftest import run_main
-from harness import FAKES, _start, load_module
+from harness import FAKES, _start
 from pki import proxmox_pki
 from test_aw_transport import _said
 
@@ -49,14 +50,6 @@ from claude_vm.vendors.github import (
     select,
 )
 from claude_vm.vendors.transport import Answer, NotMade, Transport, Unreachable
-
-
-@functools.cache
-def todays():
-    """Today's roles/github_projects/library/github_repos.py, loaded where a test compares with it, never when this file
-    is imported: the cutover removes the role (K28), and these tests' others stay."""
-    return load_module("roles/github_projects/library/github_repos.py", "github_repos_b10", register=False)
-
 
 # The module's certificate authority, cheap enough to make again on each worker (tests/unit/conftest.py).
 EACH_WORKER = {"pki"}
@@ -203,7 +196,7 @@ def test_filter_repos_returns_only_known_fields_sorted_case_insensitively() -> N
     result = select([repo("Zeta"), repo("alpha")], False, False)
     assert [r.name for r in result] == ["alpha", "Zeta"]
     assert tuple(field.name for field in dataclasses.fields(Repository)) == github.FIELDS + ("empty",)
-    assert github.FIELDS == todays().FIELDS
+    assert github.FIELDS == clones.FIELDS
 
 
 def test_filter_repos_flags_never_pushed_repositories_as_empty() -> None:
@@ -231,8 +224,8 @@ def test_filter_repos_asks_for_branches_only_of_a_repository_sized_at_zero() -> 
 
 
 def test_the_selection_is_github_repos_py_s_and_the_machine_s_listing_s() -> None:
-    """The one decision, held equal where it is written three times until the cutover: today's module, the listing
-    on a machine (guest/layer2/clones.py), and this client, for every kind of repository and both switches."""
+    """The one decision, held equal where it is written twice: the listing on a machine (guest/layer2/clones.py, which
+    K28 made of github_repos.py), and this client, for every kind of repository and both switches."""
     repos = [
         repo("created", size=0),
         repo("unsized", size=0),
@@ -248,7 +241,6 @@ def test_the_selection_is_github_repos_py_s_and_the_machine_s_listing_s() -> Non
 
     for forks, archived in itertools.product((False, True), repeat=2):
         ours = [dataclasses.asdict(r) for r in select(repos, forks, archived, no_branch)]
-        assert ours == todays().filter_repos(repos, forks, archived, no_branch)
         assert ours == clones.filter_repos(repos, forks, archived, no_branch)
 
 
@@ -475,18 +467,37 @@ def test_invalid_scheme_is_refused() -> None:
     ],
     ids=["no token", "a token", "a token, every kind"],
 )
-def test_today_s_module_and_the_client_list_the_same_fake_alike(fake, patch_module, monkeypatch, given) -> None:
-    module = todays()
-    monkeypatch.setattr(module, "fetch_url", functools.partial(module.fetch_url, ca_path=str(fake.ca)))
-    today = run_main(module.main, {"username": USERNAME, "api_url": fake.base, **given})
-    token = Secret(given["token"]) if "token" in given else None
+def test_the_machine_s_listing_and_the_client_list_the_same_fake_alike(fake, monkeypatch, capsys, given) -> None:
+    """The machine's listing run here as layer 2 runs it there - asked by its one argument, the token on its standard
+    input, its opener trusting the fake's CA - its repositories put through the engine's selection, as the step puts
+    them; and the client, on the same fake, with the same token and switches."""
     flags = {key: value for key, value in given.items() if key.startswith("include_")}
+    namespace: dict = {"__name__": "listing"}
+    exec(compile(clones.LISTING, "listing", "exec"), namespace)
+    trusted = urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=str(fake.ca)))
+    monkeypatch.setitem(namespace, "OPENER", urllib.request.build_opener(namespace["Unfollowed"], trusted))
+    asked = {
+        "api_url": fake.base,
+        "username": USERNAME,
+        "account": False,
+        "include_forks": False,
+        "include_archived": False,
+    }
+    asked.update(flags)
+    monkeypatch.setattr(sys, "argv", ["listing", json.dumps(asked)])
+    monkeypatch.setattr(sys, "stdin", io.StringIO(given.get("token", "")))
+    namespace["main"]()
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    machine = clones.filter_repos(
+        [line["repo"] for line in lines[:-1]], asked["include_forks"], asked["include_archived"], clones.no_branch
+    )
+    token = Secret(given["token"]) if "token" in given else None
     with fake.client() as client:
         listing = client.repositories(USERNAME, token, **flags)
 
-    assert [dataclasses.asdict(r) for r in listing.repositories] == today["repos"]
-    assert listing.total == today["total"]
-    assert (dataclasses.asdict(listing.account) if listing.account else {}) == today["user"]
+    assert [dataclasses.asdict(r) for r in listing.repositories] == machine
+    assert listing.total == lines[-1]["total"]
+    assert (dataclasses.asdict(listing.account) if listing.account else {}) == lines[-1]["user"]
     versions = [one["version"] for one in fake.asked()]
     assert versions == ["2022-11-28"] * (len(versions) // 2) + [VERSION] * (len(versions) // 2)
 
