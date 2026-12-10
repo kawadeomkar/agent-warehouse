@@ -274,7 +274,6 @@ def status_fleet(
     unmatched = [n for n in given if n not in named]
     nameless = [{"vmid": e.get("vmid"), "node": e.get("node")} for e in ours if "name" not in e] if unmatched else []
     tag = str(settings.get("tag", "agent-warehouse")).lower()
-    owned = [str(t).lower() for t in settings.get("tags_owned") or [tag]]
     # Each config by the VM its result names, never by position: a read that was skipped would shift the rest.
     read_configs: dict[object, Part] = {}
     for result in (configs or {}).get("results", []) if isinstance(configs, dict) else configs or []:
@@ -338,9 +337,7 @@ def status_fleet(
                 "address": found.get("address", ""),
                 # The name its host key is filed under, from its config's SMBIOS UUID: never the address it reports.
                 "key_alias": ssh_host_key_alias(config),
-                "unfinished": bool(
-                    {f"{t}-unfinished" for t in owned} & {t.lower() for t in proxmox_tags(entry.get("tags"))}
-                ),
+                "unfinished": f"{tag}-unfinished" in {t.lower() for t in proxmox_tags(entry.get("tags"))},
                 "config": config,
                 "own_repos": found["own_repos"]["names"] if found.get("own_repos", {}).get("own") else None,
                 "created": _made(entry, config, disk_ctimes),
@@ -416,7 +413,7 @@ def status_fleet(
         # The guests of the fleet that are no member of the project's pool, where one is set and the token may read
         # its members; whether it may.
         "pool_outside": pool_outside(
-            entries, _pool(settings) if _pool(settings) in pools_read else "", owned, template_name
+            entries, _pool(settings) if _pool(settings) in pools_read else "", [tag], template_name
         ),
         "pool_read": _pool(settings) in pools_read,
     }

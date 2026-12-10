@@ -62,7 +62,7 @@ TREE = {
     "test_editor_conformance.py::test_vs_code_is_named_outside_its_own_files_no_more_than_it_is_now",
     "test_editor_conformance.py::test_zed_is_named_outside_its_own_files_no_more_than_it_is_now",
     "test_shards.py",
-    # Every test file that names tools/status.
+    # Every test file that runs aw status.
     "test_status.py::test_every_status_run_in_a_test_writes_into_its_own_directory",
     "test_tracked_files.py",
 }

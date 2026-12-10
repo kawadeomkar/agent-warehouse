@@ -1,15 +1,14 @@
 """aw status's reader of the fleet, the pool's members and their records (lib/claude_vm/cli/status_pool.py;
 docs/architecture/engine/3-cli.md §16.3), against the fake Proxmox on E4's fleet folder.
 
-The reference is tools/status, which reads the fleet by its tags: run on the same fake, the VMs tagged, then the tags
-taken off and the VMs read by aw status as the pool's members by their records, the two reports are the same but for
-what DIFFERENT names, each with why. aw status sends GETs alone; a member with no record, or a copy's, is no VM of the
-report and is said in a line; a job a record names that this computer has none of is said as another computer's, and a
-lost one of its own as lost; a VM with no host key filed here is never dialled; a VM's unapplied change is "not known";
-under proxmox_audit_scope: node each VM outside the pool is read for its disks alone, and only where the storage or
-capacity section is asked for, so that nothing else of it reaches the report, the JSON or the log; under pool the node's
-other VMs are not read at all and a line says so; every line names aw and parses back through the one check; and
-nothing of the fleet's folder is written. What aw status imports is held by tests/unit/test_aw_cli_imports.py.
+The pool's members, by their records, are the fleet's VMs, with every key the report has kept since 1.x and the run's
+own time beside them; aw status sends GETs alone; a member with no record, or a copy's, is no VM of the report and is
+said in a line; a job a record names that this computer has none of is said as another computer's, and a lost one of
+its own as lost; a VM with no host key filed here is never dialled; a VM's unapplied change is "not known"; under
+proxmox_audit_scope: node each VM outside the pool is read for its disks alone, and only where the storage or capacity
+section is asked for, so that nothing else of it reaches the report, the JSON or the log; under pool the node's other
+VMs are not read at all and a line says so; every line names aw and parses back through the one check; and nothing of
+the fleet's folder is written. What aw status imports is held by tests/unit/test_aw_cli_imports.py.
 """
 
 from __future__ import annotations
@@ -21,9 +20,7 @@ import json
 import os
 import re
 import shlex
-import subprocess
 import threading
-import time
 import urllib.parse
 from pathlib import Path
 from types import SimpleNamespace
@@ -34,10 +31,7 @@ from aw_machine import _made_up_key, filed, machine, planted, ssh_stand_in
 from fleet_fixture import HOST, Template, recorded, refusing_ssh, whole_fleet
 from harness import (
     ENGINE_POOL,
-    ENGINE_TOKEN,
-    ENGINE_USER,
     REPO,
-    _env,
     _json_lines,
     _pve,
     _pve_requests,
@@ -48,7 +42,7 @@ from pki import proxmox_pki
 from test_aw_cli_imports import _checkout
 from test_aw_hostkeys import IDENTITY
 from test_aw_hostkeys import OTHER as UNKEPT
-from test_status import ED25519, status_command, status_root
+from test_status import ED25519, PROMISED_KEYS
 from test_status_vms import CASES
 
 from claude_vm import proxmox, trust
@@ -77,27 +71,8 @@ LONG = "a-checkout-at-a-long-path-" * 4
 API_ONLY = "vms,storage,capacity"
 # A fleet's ID, the one the pool's mark is held to, and another's.
 FLEET, ANOTHER = (f"{each * 8}-{each * 4}-4{each * 3}-8{each * 3}-{each * 12}" for each in "12")
-# What differs between tools/status's report and aw status's, by key, each with why: dropped from both before they are
-# compared.
-DIFFERENT = {
-    "now": "the moment each run read at",
-    "read_at": "the moment each run read at",
-    "title": "names the moment each run read at",
-    "known_at": "aw's document alone has it: the run's own time, a control VM's age of what it shows",
-    "unapplied": "aw's rows alone have it: an unapplied change, not known while the record keeps no digest (F28)",
-    "made_by_agent": "aw's rows alone have it: the record's mark that an agent's run made the VM (I5)",
-    "tags": "the tags taken off for aw status, which reads none",
-    "uptime": "grows between the two runs",
-    "created_ago": "grows between the two runs",
-    "built_ago": "grows between the two runs",
-    "command": "the line a person types: today's just's, aw's printed whole by the printer (held to aw, and to the one"
-    " check, by test_every_line_names_aw_and_parses_back_through_the_one_check)",
-}
-# The one line of each report the other has no place for, by its subject and words, each with why: today's on what
-# of a fleet read by its tags is outside the pool, where aw's fleet is the pool; and aw's on the fake's template,
-# judged by pve/template.py's judge (card E11), which refuses it, being no member of the pool with no record of this
-# engine's build, where today's compares it with its settings alone.
-TODAY_ALONE = ("proxmox", "which guests are members of pool")
+# aw's line on the fake's template, judged by pve/template.py's judge (card E11), which refuses it, being no member of
+# the pool with no record of this engine's build.
 AW_ALONE = ("template", "is no member of the pool")
 # A VM outside the pool, under scope node, and what of its configuration would be found where more of it were kept
 # than its disks' sizes.
@@ -165,48 +140,6 @@ def _report(ran) -> dict:
     return json.loads(ran.stdout)
 
 
-def _today(made, tmp_path, *words) -> subprocess.CompletedProcess:
-    root = status_root(
-        tmp_path,
-        made.base,
-        {
-            "proxmox_api_user": ENGINE_USER,
-            "proxmox_api_token_id": ENGINE_TOKEN,
-            "vault_proxmox_api_token_secret": made.secret,
-            "proxmox_node": "pve",
-            "proxmox_pool": ENGINE_POOL,
-            "proxmox_trust_file": str(made.home / "fleet" / "hosts" / HOST / "proxmox-trust.pem"),
-        },
-    )
-    return subprocess.run(
-        status_command(root, None, *words),
-        cwd=root,
-        env=_env(root),
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=180,
-        check=False,
-    )
-
-
-def _plain(value):
-    """value with DIFFERENT's keys dropped, and each line's program named aw: today's just, and aw's path, the
-    checkout's launcher the test runs."""
-    if isinstance(value, dict):
-        return {key: _plain(one) for key, one in value.items() if key not in DIFFERENT}
-    if isinstance(value, list):
-        return [_plain(one) for one in value]
-    if isinstance(value, str):
-        return re.sub(rf"(?:\bjust|\S*/checkout/aw) (?={_VERB})", "aw ", value)
-    return value
-
-
-def _untagged(made) -> None:
-    for vmid in FLEET_VMS:
-        _pve(made.base, "PUT", f"nodes/pve/qemu/{vmid}/config", delete="tags")
-
-
 def _lines(report: dict) -> list[str]:
     """Every command the report names: each item's, and every *_command of the document."""
     found: list[str] = []
@@ -236,70 +169,22 @@ def _tree(root: Path, leave: Path) -> dict[str, str]:
 # ------------------------------------------------------------------------------------------ the comparison ----
 
 
-def test_the_pool_and_its_records_give_today_s_report_of_the_tagged_fleet(made, home, tmp_path) -> None:
-    # beta and gamma made two days ago, as alpha was (harness.fake_fleet): a VM made just now has a point of its day
-    # more for each minute it lives, and the two reports are read moments apart, often a minute apart.
-    for vmid in (9011, 9012):
-        _pve(made.base, "PUT", "fake/disk-ctime", vmid=vmid, ctime=int(time.time()) - 2 * 86400)
-    # Each disk as large as the settings ask: a smaller one is today's drift, and none of aw's, which resizes none.
-    for vmid in FLEET_VMS:
-        _pve(made.base, "PUT", f"nodes/pve/qemu/{vmid}/resize", disk="scsi0", size="32G")
-    today = _today(made, tmp_path, "--json", "--only", API_ONLY)
-    assert today.returncode in (0, 1, 2), today.stderr[-2000:]
-    _untagged(made)
-    new = _report(_aw(made, home, tmp_path, "--json", "--only", API_ONLY))
-    old = json.loads(today.stdout)
-    listed = [(vm.get("vmid"), vm.get("name"), vm.get("skipped")) for vm in old["vms"]]
-    down = _held_apart(made, old, new)
-    assert [vm["name"] for vm in new["vms"]] == [vm["name"] for vm in old["vms"]] == LISTED, listed
-    assert sorted(new) == sorted([*old, status_pool.KNOWN_AT]) and down
-    assert new[status_pool.KNOWN_AT] == new["now"]
-    plain_old, plain_new = _plain(old), _plain(new)
-    for plain, (subject, words) in ((plain_old, TODAY_ALONE), (plain_new, AW_ALONE)):
-        alone = [item for item in plain["attention"] if item["vm"] == subject and words in item["text"]]
-        assert len(alone) == 1, plain["attention"]
-        plain["attention"].remove(alone[0])
-    differing = {
-        key: (plain_old.get(key), plain_new.get(key)) for key in plain_new if plain_old.get(key) != plain_new.get(key)
-    }
-    assert differing == {}, "\n".join(_where_they_part(plain_old, plain_new))[-4000:]
-    assert new["exit"] == old["exit"]
-
-
-def _where_they_part(old, new, at: str = "") -> list[str]:
-    """Each place the two reports differ, by its path, with each side's value cut short."""
-    if isinstance(old, dict) and isinstance(new, dict):
-        keys = sorted({*old, *new})
-        return [line for key in keys for line in _where_they_part(old.get(key), new.get(key), f"{at}.{key}")]
-    if isinstance(old, list) and isinstance(new, list) and len(old) == len(new):
-        pairs = enumerate(zip(old, new, strict=True))
-        return [line for i, (one, other) in pairs for line in _where_they_part(one, other, f"{at}[{i}]")]
-    return [] if old == new else [f"{at}: today {str(old)[:300]} / aw {str(new)[:300]}"]
-
-
-def _held_apart(made, old: dict, new: dict) -> list[dict]:
-    """DOWN held apart, as its comment says: its row and today's line on it taken out of today's report, aw's line on
-    it out of aw's, and it counted among today's other VMs, as aw counts it. Each line taken out, aw's first."""
-    taken = []
+def test_the_pool_and_its_records_give_the_fleet_s_report(made, home, tmp_path) -> None:
+    """The pool's members by their records are the report's VMs, in the listing's order, with every key the report has
+    kept since 1.x and the run's own time; the member on a node that is down is one unread line and no VM; the fake's
+    template is said as the judge refuses it; and the exit is the report's own."""
+    ran = _aw(made, home, tmp_path, "--json", "--only", API_ONLY)
+    report = _report(ran)
+    assert [vm["name"] for vm in report["vms"]] == LISTED, report["vms"]
+    assert set(PROMISED_KEYS["report"]) <= set(report) and report[status_pool.KNOWN_AT] == report["now"]
+    for vm in report["vms"]:
+        assert set(PROMISED_KEYS["vm"]) <= set(vm), sorted(set(PROMISED_KEYS["vm"]) - set(vm))
     for vmid in DOWN:
-        [entry] = [one for one in _pve(made.base, "GET", "cluster/resources", type="vm")["data"] if one["vmid"] == vmid]
-        subject = f"VMID {vmid}"
-        [said] = [item for item in new["attention"] if item["vm"] == subject]
+        [said] = [item for item in report["attention"] if item["vm"] == f"VMID {vmid}"]
         assert said["level"] == "unread" and "on a node that is down" in said["text"], said
-        assert not [vm for vm in new["vms"] if vm.get("vmid") == vmid], new["vms"]
-        old["vms"] = [vm for vm in old["vms"] if vm.get("vmid") != vmid]
-        today = [item for item in old["attention"] if item["vm"] == subject]
-        new["attention"].remove(said)
-        for item in today:
-            old["attention"].remove(item)
-        others = old["others"]
-        others["count"] += 1
-        others["vcpus"] += int(entry.get("maxcpu") or 0)
-        others["mem"] += int(entry.get("maxmem") or 0)
-        others["running"] += entry.get("status") == "running"
-        others["nodes"] = sorted({*others["nodes"], entry["node"]})
-        taken += [said, *today]
-    return taken
+    subject, words = AW_ALONE
+    assert len([item for item in report["attention"] if item["vm"] == subject and words in item["text"]]) == 1
+    assert ran.returncode == report["exit"], ran.stderr[-2000:]
 
 
 def _agent_reads_decided(directory: Path) -> set[tuple[int, str]]:
@@ -788,8 +673,15 @@ def _unread(sends, settings: dict, vms: bool) -> dict:
     """The fleet today's engine lands where every read is answered as sends says; with vms, where the listing is read
     and a VM's configuration is not."""
     landed: dict = {}
-    fleet = {"hosts": [], "ssh_config": False, "template_name": "", "storage": "", "tag_pattern": "none"}
-    run = SimpleNamespace(settings=settings, fleet=fleet, names=[], reader=engine.Tagged(), clean=lambda value: value)
+    fleet = {"hosts": [], "ssh_config": False, "template_name": "", "storage": ""}
+    reader = SimpleNamespace(
+        sends=lambda: None,
+        members=lambda run, api, data, waited: [],
+        ready=lambda item: None,
+        later=lambda run, requested: [],
+        fleet=lambda run, fleet, results: fleet,
+    )
+    run = SimpleNamespace(settings=settings, fleet=fleet, names=[], reader=reader, clean=lambda value: value)
     run.screen = SimpleNamespace(land=lambda host, part: landed.update(part["fleet"]))
     run.probes = lambda count: engine._pool(1)
     refused = [{"item": {"kind": "config", "vmid": 9010}, **sends("nodes/pve/qemu/9010/config")}]

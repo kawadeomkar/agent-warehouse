@@ -501,8 +501,7 @@ and SIGHUP taken, and where both were ignored, as a SIGINT, each held off a chil
 the run says it was interrupted, a signal while it is made, in the merge or as the reads are ended too, so that its
 erase at exit leaves the line. A child given no key on its standard input is refused: it never opens the vault itself.
 
-The engine takes the reader of the fleet as a parameter beside the loader, 2.x's `Tagged` where it is none, and the
-program its own messages name. aw status gives it `cli/status_pool.py`'s `Pool` and `aw`, and its settings give every command the model and the drawing
+The engine takes the reader of the fleet as a parameter beside the loader, and the program its own messages name. aw status gives it `cli/status_pool.py`'s `Pool` and `aw`, and its settings give every command the model and the drawing
 name printed whole by the printer, with the host's flag (`status_inputs.lines`, read by `status/model.py`'s
 `printed_line`, each VM's name put in its place), so that no line of aw's is written by hand; and where today's words
 name a file or a setting of today's, `status_inputs.ways` gives the fleet's, read by `printed_line` too. Where Proxmox
@@ -550,9 +549,8 @@ after every read of the fleet's and only where the storage or capacity section i
 storage and size are kept of it, so the storage's figure is a floor, and says so. Under `pool` they are not read at all,
 the node's other VMs are shown empty and one line says so. Every line a report says names `aw`, each the printer's; the
 JSON document gains `known_at`, the run's own time.
-`tests/unit/test_aw_status_pool.py` holds it against the fake: the same report as the engine's `Tagged` reader gives on
-the same VMs, one fleet by its tags and the other by its pool and records, but for the commands, `known_at` and
-`unapplied`; GETs alone;
+`tests/unit/test_aw_status_pool.py` holds it against the fake: the pool's members by their records are the report's
+VMs, with every key the report has kept since 1.x and `known_at`; GETs alone;
 each new line; each way on by its key; a host held to its kept certificate; two hosts; both scopes; and nothing of a VM outside the pool but its disks' sizes in the report, the
 JSON or the log.
 

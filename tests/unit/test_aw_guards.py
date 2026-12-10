@@ -194,6 +194,9 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     "test_aw_status_inputs.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_status_live.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_status_pool.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_status_read.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_status_roles.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_status_route.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_carry.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_claims.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_code.py::worker_fleet": "the same folder, for this module's tests, made the same way",
@@ -366,7 +369,7 @@ FOUND: dict[str, set[str]] = {
     "a new engine test named as a live test, test_aw_*_live.py": {
         "test_test_live.py::test_every_live_test_runs_a_real_playbook_only_as_its_own_tests_do",
     },
-    "a new engine test that names tools/status without the harness's status_root": {
+    "a new engine test that runs aw status with no ssh stand-in first on its PATH": {
         "test_status.py::test_every_status_run_in_a_test_writes_into_its_own_directory",
     },
     "a workflow whose checkout leaves its token in git's config": {

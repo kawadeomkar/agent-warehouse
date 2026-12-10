@@ -109,7 +109,7 @@ where every one parses within a second; or more than it may send, in bytes or in
 refused whole. `lib/claude_vm/guest/states.py`'s `read(job, target, parts, settings=...)` runs `probe` for the parts
 asked (`system`, `claude`, `github`, `work`, `tailscale`) and returns today's `lib/claude_vm/status/found.py`'s records
 of its answer (`ssh_found`), the parts not asked left out, so that a layer-2 step and status say each state by one
-definition, today's, which `tests/unit/test_status_vms.py` holds to the roles' own tasks, but for one: GitHub's
+definition, today's, which `tests/unit/test_aw_status_roles.py` holds to the roles' own tasks, but for one: GitHub's
 refusal, which layer 2 and the sign-in take from `HTTP 401` alone (`REFUSED`, below), while the new `aw status` still
 reads today's rule, `HTTP 40[13]` (`lib/claude_vm/status/found.py`'s `unchecked`), until the cutover (card K28);
 `settings` is one machine's in the shape status keeps, the probe's ask under `asked`. It runs as root only where a part root reads is asked

@@ -1,425 +1,49 @@
-"""`just status`'s engine in parts: what it keeps (lib/claude_vm/status/settings.py), how it reaches a VM
-(lib/claude_vm/status/reach.py), apt's answer kept (playbooks/module_utils/status_probe.py) and what it makes of a VM's
-reads (found.py).
+"""aw status's engine in parts: how it reaches a VM (lib/claude_vm/status/reach.py), apt's answer kept
+(playbooks/module_utils/status_probe.py), what it makes of a VM's reads (found.py), and what is known of one VM by its
+name (status/inputs.py).
 
-Every run keeps in a folder of the test's own, and every connection is to a stand-in: nothing here reaches a VM or
-this machine's ssh, or reads the developer's ~/.ssh.
+Every connection is to a stand-in: nothing here reaches a VM or this machine's ssh, or reads the developer's ~/.ssh.
 """
 
 from __future__ import annotations
 
-import argparse
 import getpass
 import json
-import re
-import shutil
 import socket
 import subprocess
 import sys
-import tempfile
 import threading
 from pathlib import Path
 
 import pytest
-import yaml
-from ansible.parsing.vault import VaultLib, VaultSecret
-from harness import PVE_SECRET, REPO, _env, _executable, _inventory, ansible_config, fake_fleet, load_module
+from harness import REPO, _executable, load_module
 from test_route import _end, _until_gone
-from test_status import STATUS, status_command, status_root
 
-from claude_vm import wiring
-from claude_vm.status import engine, found, reach, settings
+from claude_vm.status import engine, found, inputs, reach
 from claude_vm.status import model as S
 
 PROBE = load_module(REPO / "playbooks" / "module_utils" / "status_probe.py", "status_probe_settings", register=False)
 
 
-@pytest.fixture
-def fake_pve(tmp_path):
-    yield from fake_fleet(tmp_path)
-
-
-# -------------------------------------------------------------------------------------------- what is kept ----
-
-
-def _run_with_cache(
-    root: Path, cache: Path, vault: Path, *python: str, env: dict | None = None
-) -> subprocess.CompletedProcess[str]:
-    """tools/status keeping in cache, as the recipe runs it; python's flags go to the interpreter, env's settings to its
-    environment. The inventory is written once: it is one of the files what is kept is keyed by."""
-    inventory = root / "hosts.yml"
-    if not inventory.exists():
-        _inventory(root, {}, False)
-    argv = [STATUS, "-i", inventory, "--json", "--cache", cache, "--vault-file", vault]
-    return subprocess.run(
-        [sys.executable, *python, *map(str, argv)],
-        cwd=root,
-        env=_env(root, **(env or {})),
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
-
-
-def _imports_ansible(done: subprocess.CompletedProcess[str]) -> bool:
-    return any("| ansible" in line or "| ansible." in line for line in done.stderr.splitlines())
-
-
-def _plain_vault(root: Path, secret: str = PVE_SECRET, **more: str) -> Path:
-    vault = root / "vault.yml"
-    vault.write_text(json.dumps({"vault_proxmox_api_token_secret": secret, **more}))
-    return vault
-
-
-def test_a_second_run_starts_without_ansible_and_says_the_same(tmp_path, fake_pve) -> None:
-    root = status_root(tmp_path, fake_pve)
-    cache, vault = tmp_path / "cache", _plain_vault(root)
-    first = _run_with_cache(root, cache, vault, "-X", "importtime")
-    assert first.returncode in (0, 1, 2), first.stderr[-2000:]
-    assert _imports_ansible(first)
-    second = _run_with_cache(root, cache, vault, "-X", "importtime")
-    assert second.returncode == first.returncode, second.stderr[-2000:]
-    assert not _imports_ansible(second)
-    keep = ("exit", "sections")
-    one, two = json.loads(first.stdout), json.loads(second.stdout)
-    assert {k: one[k] for k in keep} == {k: two[k] for k in keep}
-    # The title says the minute it was read at, and the second run may be in the next one.
-    assert re.sub(r"\d\d:\d\d", "", one["title"]) == re.sub(r"\d\d:\d\d", "", two["title"])
-    assert [vm["name"] for vm in one["vms"]] == [vm["name"] for vm in two["vms"]]
-    assert one["settings"] == two["settings"]
-
-
-def test_a_change_to_a_file_the_settings_are_made_from_asks_ansible_again(tmp_path, fake_pve) -> None:
-    root = status_root(tmp_path, fake_pve)
-    cache, vault = tmp_path / "cache", _plain_vault(root)
-    _run_with_cache(root, cache, vault)
-    changed = root / "group_vars" / "all" / "more.yml"
-    changed.write_text("vm_cores: 4\n")
-    done = _run_with_cache(root, cache, vault, "-X", "importtime")
-    assert _imports_ansible(done)
-    assert any("the settings ask for 4 cores" in it["text"] for it in json.loads(done.stdout)["attention"])
-
-
-def test_the_hop_s_settings_are_kept_and_the_route_worked_out_again_at_each_run(tmp_path, fake_pve) -> None:
-    # The Proxmox host's own settings for the hop are kept; whether auto goes through it is read each run, by address
-    # (lib/claude_vm/route.py), so a laptop that moved never reads a route another network made.
-    from test_route import STAND_IN
-
-    sockets = tempfile.mkdtemp(prefix="aw-", dir="/tmp")
-    try:
-        root = status_root(tmp_path, fake_pve, {"vm_ssh_route": "auto"})
-        hop = tmp_path / "hop"
-        hop.mkdir()
-        (hop / "ssh").write_text(STAND_IN)
-        (hop / "ssh").chmod(0o755)
-        (hop / "mode").write_text("open")
-        pve = {
-            "ansible_host": "100.64.0.7",
-            "ansible_user": "root",
-            "ansible_ssh_executable": str(hop / "ssh"),
-            "ansible_control_path_dir": sockets,
-        }
-        inventory = {"claude_vms": {"hosts": {}, "vars": {"vm_user": "dev"}}, "proxmox": {"hosts": {"pve": pve}}}
-        (root / "hosts.yml").write_text(yaml.safe_dump(inventory))
-        cache, vault = tmp_path / "cache", _plain_vault(root)
-        first = _run_with_cache(root, cache, vault)
-        assert first.returncode in (0, 1, 2), first.stderr[-2000:]
-        kept = json.loads((cache / "settings.json").read_text())
-        kept = (json.loads(kept) if isinstance(kept, str) else kept)["config"]
-        assert kept["hop"]["host"] == "100.64.0.7" and kept["hop"]["user"] == "root"
-        assert kept["fleet"]["route"] == "auto" and "addresses" not in json.dumps(kept)
-        logins = (hop / "calls").read_text().count(" -O check ")
-        second = _run_with_cache(root, cache, vault, "-X", "importtime")
-        assert second.returncode == first.returncode and not _imports_ansible(second), second.stderr[-2000:]
-        # Worked out again, and the hop's login made again: ssh -G for the host, then -O check.
-        calls = (hop / "calls").read_text()
-        assert calls.count(" -O check ") > logins
-        assert sum(1 for line in calls.splitlines() if line.startswith("-G ")) == 2
-    finally:
-        shutil.rmtree(sockets, ignore_errors=True)
-
-
-def test_extra_vars_neither_read_nor_write_a_snapshot(tmp_path, fake_pve) -> None:
-    root = status_root(tmp_path, fake_pve)
-    cache, vault = tmp_path / "cache", _plain_vault(root)
-    argv = [*status_command(root, {}, "--json", "--cache", str(cache), "--vault-file", str(vault)), "-e", "vm_cores=4"]
-    done = subprocess.run(
-        argv, cwd=root, env=_env(root), stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False
-    )
-    assert done.returncode in (0, 1, 2), done.stderr[-2000:]
-    assert not (cache / "settings.json").exists()
-
-
-def test_what_is_kept_holds_no_secret_and_only_this_user_may_read_it(tmp_path, fake_pve) -> None:
-    root = status_root(tmp_path, fake_pve)
-    cache, vault = tmp_path / "cache", _plain_vault(root, vault_vm_password="a-long-password")
-    (root / "group_vars" / "all" / "pw.yml").write_text('vault_vm_password: "a-long-password"\n')
-    done = _run_with_cache(root, cache, vault)
-    assert done.returncode in (0, 1, 2), done.stderr[-2000:]
-    kept = cache / "settings.json"
-    assert kept.is_file() and kept.stat().st_mode & 0o077 == 0
-    text = kept.read_text()
-    assert PVE_SECRET not in text and "a-long-password" not in text
-    assert settings.SECRET_MARK in text
-
-
-def test_a_token_that_is_not_the_vaults_is_never_kept(tmp_path, fake_pve) -> None:
-    root = status_root(tmp_path, fake_pve)
-    cache, vault = tmp_path / "cache", _plain_vault(root, secret="another-secret-altogether")
-    _run_with_cache(root, cache, vault)
-    assert not (cache / "settings.json").exists()
-
-
-@pytest.mark.parametrize(
-    ("setting", "value"),
-    [("vm_user", "the-vaults-own-value"), ("vm_projects_dir", '/srv/the "quoted" \\ projects')],
-)
-def test_a_snapshot_that_would_hold_a_vault_value_is_not_kept_and_the_log_says_which(
-    tmp_path, fake_pve, setting: str, value: str
-) -> None:
-    # A quote or a backslash is escaped where JSON writes the value: it is looked for so.
-    root = status_root(tmp_path, fake_pve, {setting: value})
-    cache, vault = tmp_path / "cache", _plain_vault(root, vault_something=value)
-    log = tmp_path / "status.log"
-    done = _run_with_cache(root, cache, vault, env={"ANSIBLE_LOG_PATH": str(log)})
-    assert done.returncode in (0, 1, 2), done.stderr[-2000:]
-    assert not (cache / "settings.json").exists()
-    said = log.read_text()
-    assert "the settings are not kept for the next run, since what the vault's vault_something holds" in said
-    assert value not in said
-
-
-def test_a_vault_only_ansible_can_read_still_gives_a_report(tmp_path, fake_pve) -> None:
-    # !unsafe, the way to keep a password holding braces: Ansible reads it, a plain YAML reader refuses it.
-    root = status_root(tmp_path, fake_pve)
-    cache, vault = tmp_path / "cache", root / "vault.yml"
-    vault.write_text(f'vault_proxmox_api_token_secret: "{PVE_SECRET}"\nvault_vm_password: !unsafe "a{{{{b"\n')
-    done = _run_with_cache(root, cache, vault)
-    assert done.returncode in (0, 1, 2), done.stderr[-2000:]
-    assert not (cache / "settings.json").exists()
-
-
-PASSWORDS = """
-import argparse, json, sys
-sys.path.insert(0, {lib!r})
-from claude_vm.status import settings
-opts = argparse.Namespace(
-    inventory=[sys.argv[1]],
-    extra=[],
-    names="",
-    only="",
-    cache="",
-    vault_file="",
-    vault_password_file="",
-    private_key="",
-)
-config = settings.load(opts)
-print(json.dumps({{name: config["password"](name) for name in ("alpha", "beta")}}))
-"""
-
-
-def test_a_vm_with_a_sudo_password_of_its_own_is_given_that_one_and_nothing_is_kept(tmp_path, fake_pve) -> None:
-    root = status_root(tmp_path, fake_pve, {"ansible_become_password": "the-fleets-own"})
-    (root / "host_vars").mkdir()
-    (root / "host_vars" / "beta.yml").write_text("ansible_become_password: betas-own\n")
-    cache, vault, log = tmp_path / "cache", _plain_vault(root), tmp_path / "status.log"
-    done = _run_with_cache(root, cache, vault, env={"ANSIBLE_LOG_PATH": str(log)})
-    assert done.returncode in (0, 1, 2), done.stderr[-2000:]
-    assert not (cache / "settings.json").exists() and "a VM has a sudo password of its own" in log.read_text()
-    script = tmp_path / "passwords.py"
-    script.write_text(PASSWORDS.format(lib=str(REPO / "lib")))
-    said = subprocess.run(
-        [sys.executable, str(script), str(root / "hosts.yml")],
-        cwd=root,
-        env=_env(root),
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
-    assert said.returncode == 0, said.stderr[-2000:]
-    assert json.loads(said.stdout) == {"alpha": "the-fleets-own", "beta": "betas-own"}
-
-
-def test_a_password_script_given_by_its_bare_name_is_run_from_here_not_found_on_path(tmp_path, monkeypatch) -> None:
-    _executable(tmp_path / ".vault_pass", "#!/bin/sh\necho the-password\n")
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("PATH", "/nonexistent")
-    assert settings._password(".vault_pass") == b"the-password"
-
-
-def test_a_github_username_in_the_settings_still_lets_them_be_kept(tmp_path, fake_pve) -> None:
-    # A vm_user named as the GitHub account, the username kept in the vault though it is no secret: just settings never
-    # looks for it either.
-    root = status_root(tmp_path, fake_pve, {"vm_user": "octocat-dev"})
-    cache, vault = tmp_path / "cache", _plain_vault(root, github_username="octocat-dev")
-    done = _run_with_cache(root, cache, vault)
-    assert done.returncode in (0, 1, 2), done.stderr[-2000:]
-    assert (cache / "settings.json").is_file()
-
-
-@pytest.mark.parametrize("kind", ["file", "script"])
-def test_the_vault_opens_with_the_password_file_ansible_s_own_setting_names(tmp_path, fake_pve, kind: str) -> None:
-    # No .vault_pass, as getting-started offers: ANSIBLE_VAULT_PASSWORD_FILE names the password, and an executable one
-    # is run for it, as ansible-playbook does. The vault is the inventory's, so Ansible must open it too.
-    root = status_root(tmp_path, fake_pve)
-    secret = VaultSecret(b"the-vault-password")
-    plain = json.dumps({"vault_proxmox_api_token_secret": PVE_SECRET}).encode()
-    vault = root / "group_vars" / "all" / "vault.yml"
-    vault.write_bytes(bytes(VaultLib(secrets=[("default", secret)]).encrypt(plain, secret)))
-    if kind == "file":
-        password = tmp_path / "vault-password"
-        password.write_text("the-vault-password\n")
-    else:
-        asked = f'echo asked >> "{tmp_path / "asked"}"\n'
-        password = _executable(tmp_path / "vault-password.sh", f"#!/bin/sh\n{asked}echo the-vault-password\n")
-    cache, env = tmp_path / "cache", {"ANSIBLE_VAULT_PASSWORD_FILE": str(password)}
-    first = _run_with_cache(root, cache, vault, "-X", "importtime", env=env)
-    assert first.returncode in (0, 1, 2), first.stderr[-2000:]
-    assert _imports_ansible(first) and json.loads(first.stdout)["vms"][0]["api"]["read"]
-    # Once in a run, whichever of Ansible, the snapshot and the token's own read needs it: it may have had to ask.
-    assert kind == "file" or (tmp_path / "asked").read_text() == "asked\n"
-    second = _run_with_cache(root, cache, vault, "-X", "importtime", env=env)
-    assert second.returncode == first.returncode, second.stderr[-2000:]
-    assert not _imports_ansible(second) and json.loads(second.stdout)["vms"][0]["api"]["read"]
-    assert kind == "file" or (tmp_path / "asked").read_text() == "asked\nasked\n"
-
-
-def test_a_password_file_that_can_ask_holds_the_outline_back_wherever_it_is_named(tmp_path, monkeypatch) -> None:
-    script = _executable(tmp_path / "asks.sh", "#!/bin/sh\n")
-    plain = tmp_path / "password"
-    plain.write_text("a-password\n")
-    environ = {}
-    monkeypatch.setattr(settings.os, "environ", environ)
-    opts = argparse.Namespace(vault_password_file=str(plain))
-    assert not settings.may_ask(opts)
-    assert settings.may_ask(argparse.Namespace(vault_password_file=str(script)))
-    environ["ANSIBLE_VAULT_PASSWORD_FILE"] = str(script)
-    assert settings.may_ask(opts)
-    del environ["ANSIBLE_VAULT_PASSWORD_FILE"]
-    environ["ANSIBLE_CONFIG"] = ansible_config(tmp_path, f"vault_password_file = {script}\n")
-    assert settings.may_ask(opts)
-
-
-def test_what_the_vault_holds_that_is_no_secret_is_one_rule_for_settings_and_status() -> None:
-    specs, (_, feeds) = wiring.specs(), wiring.wiring()
-    names = yaml.safe_load((REPO / "inventory" / "group_vars" / "all" / "vault.yml.example").read_text())
-    # Review 124, 1: ansible-core 2.22 masks every value of the vault wherever it prints, so it holds secrets alone.
-    assert {name for name in names if wiring.identifier(name, feeds, specs)} == set()
-    assert wiring.identifier("github_username", feeds, specs)
-    assert "wiring.identifier(vault_name, self.feeds, self.specs)" in (REPO / "tools" / "settings").read_text()
-    assert (
-        "wiring.identifier(name, feeds, specs)" in (REPO / "lib" / "claude_vm" / "status" / "settings.py").read_text()
-    )
-
-
-def test_collections_that_differ_from_their_pins_are_refused_when_ansible_is_asked(tmp_path, fake_pve) -> None:
-    # Ansible resolves the roles' module_defaults group from the collections installed: the check every recipe that
-    # runs Ansible makes, made by the engine where it asks Ansible, since in the recipe it would hold back the outline.
-    root = status_root(tmp_path, fake_pve)
-    cache, vault = tmp_path / "cache", _plain_vault(root)
-    first = _run_with_cache(root, cache, vault)
-    assert first.returncode in (0, 1, 2), first.stderr[-2000:]
-    empty = tmp_path / "no-collections"
-    empty.mkdir()
-    # Another set of collections is another key: the snapshot made with the pinned ones does not hold.
-    done = _run_with_cache(root, cache, vault, env={"ANSIBLE_COLLECTIONS_PATH": str(empty)})
-    assert done.returncode == 3, done.stderr[-2000:]
-    assert "the installed Galaxy collections are not the ones requirements.yml pins. Run: just install" in done.stderr
-
-
-def test_the_snapshot_is_made_again_when_a_filter_ansible_core_or_a_collection_changes(tmp_path, monkeypatch) -> None:
-    repo = tmp_path / "repo"
-    manifest = tmp_path / "collections" / "ansible_collections" / "community" / "proxmox" / "MANIFEST.json"
-    changed = ("filter_plugins/status.py", "lib/claude_vm/editors/registry.py", "requirements.yml")
-    for path in [*(repo / name for name in changed), manifest]:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("as it was\n")
-    core = tmp_path / "site" / "ansible_core-2.21.5.dist-info" / "METADATA"
-    core.parent.mkdir(parents=True)
-    core.write_text("")
-    monkeypatch.setattr(settings, "REPO", repo)
-    monkeypatch.setattr(settings, "_ansible_core", lambda: [core])
-    monkeypatch.setenv("ANSIBLE_COLLECTIONS_PATH", str(tmp_path / "collections"))
-    opts = argparse.Namespace(inventory=[str(repo / "inventory")], vault_password_file="", private_key="")
-    keys = [settings._digest(opts)]
-    keys.append(settings._digest(argparse.Namespace(**{**vars(opts), "private_key": "/a/key/given"})))
-    for path in [*(repo / name for name in changed), manifest]:
-        path.write_text("changed by a pull, or a just install\n")
-        keys.append(settings._digest(opts))
-    upgraded = tmp_path / "site" / "ansible_core-2.21.6.dist-info" / "METADATA"
-    core.parent.rename(upgraded.parent)
-    monkeypatch.setattr(settings, "_ansible_core", lambda: [upgraded])
-    keys.append(settings._digest(opts))
-    assert len(set(keys)) == len(keys)
-
-
-def test_the_installed_ansible_core_is_found_by_its_version_without_importing_it() -> None:
-    import ansible.release
-
-    found = [path.parent.name for path in settings._ansible_core()]
-    assert found == [f"ansible_core-{ansible.release.__version__}.dist-info"]
-
-
-def test_a_vault_is_opened_as_ansible_vault_seals_it() -> None:
-    plain = b"vault_proxmox_api_token_secret: a-secret\n"
-    secret = VaultSecret(b"the-password")
-    sealed = VaultLib(secrets=[("default", secret)]).encrypt(plain, secret)
-    assert settings._vault_open(bytes(sealed), b"the-password") == plain
-    with pytest.raises(settings.Stale):
-        settings._vault_open(bytes(sealed), b"not-the-password")
+# ------------------------------------------------------------------------------------- what one VM is known as ----
 
 
 def test_each_vm_gets_its_own_name_in_what_is_said_of_it() -> None:
     config = {
         "per_vm": {"special": {"vm": {"marker": "kept as it was rendered"}, "reach": {"port": "2200"}}},
         "vm": {
-            "claude": {"login_command": f"just login {settings.PLACEHOLDER} --only claude"},
-            "tailscale": {"hostname": settings.dns_label(settings.PLACEHOLDER)},
+            "claude": {"login_command": f"aw login {inputs.PLACEHOLDER} --only claude"},
+            "tailscale": {"hostname": inputs.dns_label(inputs.PLACEHOLDER)},
         },
         "reach": {"port": ""},
     }
-    alpha = settings.for_vm(config, "Alpha.lab")
-    assert alpha["claude"]["login_command"] == "just login Alpha.lab --only claude"
+    alpha = inputs.for_vm(config, "Alpha.lab")
+    assert alpha["claude"]["login_command"] == "aw login Alpha.lab --only claude"
     assert alpha["tailscale"]["hostname"] == "alpha-lab"
-    assert settings.for_vm(config, "special") == {"marker": "kept as it was rendered"}
-    # Reached as its own host_vars file says, too.
-    assert settings.reach_for(config, "special") == {"port": "2200"}
-    assert settings.reach_for(config, "alpha") == {"port": ""}
-
-
-def test_with_discovery_off_no_token_is_asked_for(tmp_path) -> None:
-    # A Vagrant box or the configure scenario's container: no Proxmox to ask, and no vault with its token.
-    root = status_root(tmp_path, "https://127.0.0.1:9", {"claude_vm_discovery": False})
-    fake_api = root / "group_vars" / "all" / "fake_api.yml"
-    fake_api.write_text(
-        "".join(line + "\n" for line in fake_api.read_text().splitlines() if "token_secret" not in line)
-    )
-    argv = [*status_command(root, {}, "--json"), "-e", json.dumps({"claude_vm_discovery": False})]
-    done = subprocess.run(
-        argv, cwd=root, env=_env(root), stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False
-    )
-    assert done.returncode in (0, 1, 2), done.stderr[-2000:]
-    assert "claude_vm_discovery is off" in json.loads(done.stdout)["title"]
-
-
-def test_a_vm_is_reached_with_the_system_s_python_and_sudo_by_its_path_and_the_host_key_held() -> None:
-    # The VM user's PATH over SSH starts with directories the user owns: a python3 or a sudo there would run as root.
-    assert settings.REACH["python"] == "{{ claude_vm_python }}"
-    assert settings.REACH["become_exe"] == "{{ ansible_become_exe | default('sudo') }}"
-    # status's own options first, since ssh keeps the first value it is given: the inventory's cannot loosen them.
-    assert settings.REACH["ssh_args"].startswith("{{ status_ssh_args }} ")
-    assert settings.REACH["connection"] == "ssh"
-
-
-def test_whether_a_vm_had_a_tailscale_login_is_read_from_the_listing_never_from_the_vm() -> None:
-    # What keeps the vault's key from a VM a role once logged in: Proxmox's record, which the VM cannot change.
-    assert settings.FLEET["tailscale_tag_pattern"] == "{{ claude_vm_tailscale_tag_pattern }}"
-    source = (REPO / "lib" / "claude_vm" / "status" / "engine.py").read_text()
-    assert "before = bool(re.search(joined, tags))" in source and 'tags = str(entry.get("tags") or "")' in source
+    assert inputs.for_vm(config, "special") == {"marker": "kept as it was rendered"}
+    # Reached as its own settings under machines say, too.
+    assert inputs.reach_for(config, "special") == {"port": "2200"}
+    assert inputs.reach_for(config, "alpha") == {"port": ""}
 
 
 # ------------------------------------------------------------------------------------------- reaching a VM ----
@@ -704,8 +328,10 @@ def test_a_vm_not_read_further_gets_none_of_its_own_reads() -> None:
     assert {item["vmid"] for item in items if item["kind"] == "api"} == {9000}
 
 
-def test_no_more_vms_are_read_at_once_than_ansible_s_forks() -> None:
-    assert settings.FLEET["forks"] == "{{ lookup('ansible.builtin.config', 'DEFAULT_FORKS') }}"
+def test_no_more_vms_are_read_at_once_than_run_forks() -> None:
+    assert (
+        '"forks": _count(value["run_forks"])' in (REPO / "lib" / "claude_vm" / "cli" / "status_inputs.py").read_text()
+    )
     run = engine.Run.__new__(engine.Run)
     run.fleet = {"forks": "20"}
     sizes = []
@@ -897,7 +523,8 @@ def test_a_device_flow_login_lacks_the_workflow_scope_only_where_the_settings_as
 
 
 def test_the_engine_asks_whether_the_login_scopes_name_workflow() -> None:
-    assert settings.VM["github"]["workflow_asked"] == "{{ 'workflow' in github_projects_login_scopes }}"
+    source = (REPO / "lib" / "claude_vm" / "cli" / "status_inputs.py").read_text()
+    assert '"workflow_asked": "workflow" in _listed(value["github_login_scopes"])' in source
 
 
 def test_garbage_from_a_vm_is_said_not_raised() -> None:

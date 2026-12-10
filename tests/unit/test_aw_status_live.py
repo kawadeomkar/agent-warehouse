@@ -1,31 +1,40 @@
-"""aw status run whole against the fake Proxmox, on E4's fleet folder (lib/claude_vm/cli/status.py; docs/architecture/
-§16.3): the new path's cases of tests/unit/test_status_live.py, which stays as it is and holds tools/status.
+"""aw status at a terminal and when its run is cut short, against the fake Proxmox on E4's fleet folder
+(lib/claude_vm/cli/status.py, status/engine.py's Screen; docs/architecture/lifecycle.md §4.6).
 
-`aw status --json`, through the launcher of a checkout the test makes whose table gives status its handler, as the
-repository's own gives it, prints a report with today's keys (and known_at) and today's VMs, read as its pool's members
-by their records where today's reads their tags (tests/unit/test_aw_status_pool.py holds the rest): tools/status --json,
-run against the same fake as test_status.py runs it (status_root) and told what the fleet's host is, is the reference. A
-Ctrl-C at the main thread while read_fleet waits - on a VM's probe, or on the API's answers its probe waits for - ends
-the run within a slice of the wait (status/engine.py's _waited), never once the awaited call returns: sent as
+At a pseudo-terminal of its own whose size the test sets, read back through vt.VT, a small terminal: the live report
+drawn and redrawn in place, in colour at a colour terminal, then the finished one alone; a window shorter and narrower
+than the report shows its top, never wraps, and says how much more there is; a resize pushes every frame into the
+scrollback and the finished report is printed whole; a Ctrl-C erases the live region and ends the run; a dumb
+terminal, and a pipe, are given the finished report alone. The finished report is the run log's, which the engine
+writes where ANSIBLE_LOG_PATH names, and the live frames never reach. Where a test acts on a frame, the fake holds the
+API's answer to the first VM's history until the test releases it (harness.fake_fleet's fake/hold).
+
+Given names, aw status reads those VMs alone; a word refused exits as a refusal before anything is sent. A Ctrl-C at the
+main thread while read_fleet waits - on a VM's probe, or on the API's answers its probe waits for - ends the run
+within a slice of the wait (status/engine.py's _waited), never once the awaited call returns: sent as
 `_thread.interrupt_main` sends it, which wakes no wait of a lock on any system, as a signal wakes none on macOS, and
-only once the main thread is seen waiting there, so that it never lands in code that runs before the wait. Every run
-here has a refusing ssh first on PATH, and keeps nothing outside the test's own directory.
+only once the main thread is seen waiting there, so that it never lands in code that runs before the wait. A run whose
+reading of a VM fails part way ends its probes and exits at once. Every run here has a refusing ssh first on PATH, and
+keeps nothing outside the test's own directory.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
+import signal
 import subprocess
 import sys
 
+import live_kit as kit
 import pytest
-from aw_kit import run_launcher
-from fleet_fixture import HOST, Template, recorded, refusing_ssh, whole_fleet
-from harness import ENGINE_POOL, ENGINE_TOKEN, ENGINE_USER, REPO, _env, _text, fake_fleet
+from aw_kit import aw_at_a_terminal, run_aw, run_launcher
+from fleet_fixture import Template, recorded, refusing_ssh, whole_fleet
+from harness import REPO, _pve, _text, fake_fleet
 from pki import proxmox_pki
 from test_aw_cli_imports import _checkout
-from test_status import status_command, status_root
+from vt import VT
 
 from claude_vm.schema.words import EXITS
 
@@ -146,54 +155,10 @@ def made(home, tmp_path, pki, engine_guard, worker_fleet):
     directory.mkdir()
     for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"])):
         fleet = whole_fleet(home, base, directory, pki, template=worker_fleet)
-        # The fleet's VMs are its pool's members, each with its record: what aw status reads, where tools/status reads
-        # their tags.
+        # The fleet's VMs are its pool's members, each with its record: what aw status reads.
         recorded(base, (9010, 9011, 9012), down=(8001,))
         engine_guard.first_on_path(refusing_ssh(home))
         yield fleet
-
-
-def test_aw_status_json_against_the_fake_prints_today_s_report(made, home, tmp_path) -> None:
-    # tools/status as test_status.py runs it (status_root: the managed SSH config, ssh and its sockets the test's own),
-    # told what init tells the fleet's host: the token, the node, the pool and the anchor the host keeps.
-    root = status_root(
-        tmp_path,
-        made.base,
-        {
-            "proxmox_api_user": ENGINE_USER,
-            "proxmox_api_token_id": ENGINE_TOKEN,
-            "vault_proxmox_api_token_secret": made.secret,
-            "proxmox_node": "pve",
-            "proxmox_pool": ENGINE_POOL,
-            "proxmox_trust_file": str(made.home / "fleet" / "hosts" / HOST / "proxmox-trust.pem"),
-        },
-    )
-    today = subprocess.run(
-        status_command(root, None, "--json"),
-        cwd=root,
-        env=_env(root),
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=180,
-        check=False,
-    )
-    assert today.returncode in (0, 1, 2), today.stderr[-2000:]
-    checkout = _checkout(tmp_path / "made", {"status": "cli.status:main"})
-    refusing = (refusing_ssh(home),)
-    ran = run_launcher("status", "--json", home=home, launcher=checkout / "aw", first_on_path=refusing, timeout=180)
-    assert ran.returncode == today.returncode, ran.stderr[-2000:]
-    old, new = json.loads(today.stdout), json.loads(ran.stdout)
-    # The one key aw's document adds: the run's own time, a control VM's age of what it shows (status_pool.KNOWN_AT).
-    assert sorted(new) == sorted([*old, "known_at"])
-    # 8001, on a node that is down: today's a row by its tag, aw's never judged and so never a row (one line of its
-    # own; test_aw_status_pool.py holds the rest of the case).
-    listed = [(vm.get("vmid"), vm.get("name"), vm.get("skipped")) for vm in old["vms"]]
-    kept = [vm for vm in old["vms"] if vm.get("vmid") != 8001]
-    assert len(kept) == len(old["vms"]) - 1, listed
-    assert [vm["name"] for vm in new["vms"]] == [vm["name"] for vm in kept], listed
-    assert {"alpha", "beta", "gamma"} <= {vm["name"] for vm in new["vms"]}
-    assert [vm["state"] for vm in new["vms"]] == [vm["state"] for vm in kept]
 
 
 @pytest.mark.parametrize("names", [("alpha",), ("alpha", "beta")], ids=["one", "two"])
@@ -237,3 +202,191 @@ def test_a_ctrl_c_while_read_fleet_waits_ends_the_run_within_a_slice(made, tmp_p
     assert "interrupted" in done.stderr
     [after] = re.findall(r"landed after ([0-9.]+) s", done.stderr)
     assert float(after) < 3, done.stderr[-2000:]
+
+
+# Runs aw status's handler with the model's reading of a VM's Proxmox reads failing, as a bug or an answer nobody
+# expected would, every probe held as a VM still being read: what the run does when it fails part way.
+FAILING = r"""
+import sys, time
+from types import SimpleNamespace
+sys.path.insert(0, sys.argv[1])
+from claude_vm.cli import status
+from claude_vm.status import engine, model
+
+
+def held(self, *args, **kwargs):
+    time.sleep(60)
+
+
+def failing(*args, **kwargs):
+    raise RuntimeError("a read nobody expected")
+
+
+engine.Run.reach_vm = held
+model.status_vm_api = failing
+started = time.monotonic()
+try:
+    code = status.main(SimpleNamespace(set=()), json=True)
+finally:
+    print(f"ended after {time.monotonic() - started:.2f} s", file=sys.stderr, flush=True)
+sys.exit(code)
+"""
+
+
+def test_a_run_that_fails_part_way_ends_its_probes_and_exits_at_once(made, tmp_path) -> None:
+    done = subprocess.run(
+        [sys.executable, "-I", "-c", FAILING, str(REPO / "lib")],
+        cwd=tmp_path,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 3, done.stderr[-2000:]
+    assert "aw status: the run failed: a read nobody expected" in done.stderr
+    [after] = re.findall(r"ended after ([0-9.]+) s", done.stderr)
+    assert float(after) < 30, done.stderr[-2000:]
+
+
+# ------------------------------------------------------------------------------------------- at a terminal ----
+
+FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+# UTF-8 whatever this machine's locale: the engine draws only for a terminal that takes the spinner.
+LIVE = {"PYTHONUTF8": "1"}
+
+
+def _at_a_terminal(
+    made, home, tmp_path, cols, rows, *, term="xterm-256color", resize=None, interrupt=False, colour=False
+):
+    """aw status at a pseudo-terminal of cols x rows: its rc, the VT the bytes went through, the raw bytes and the run
+    log. resize, (cols, rows), changes the size once the first frame with the VMs is drawn; interrupt sends Ctrl-C's
+    SIGINT to the run's process group once the fake holds the answer to the first VM's history.
+
+    Either has the fake hold that answer until the test releases it: a Linux pty takes the rest of the run's output
+    without blocking it, so the run could end before the test reads that frame. A resize releases it once the region
+    has pushed the screen up at the new size; an interrupt never does."""
+    state = tmp_path / "fake" / "pve"
+    if resize or interrupt:
+        _pve(made.base, "PUT", "fake/hold", suffix="rrddata", methods="GET")
+    log = tmp_path / "run.log"
+    env = {"TERM": term, "ANSIBLE_LOG_PATH": str(log), **({} if colour else {"NO_COLOR": "1"}), **LIVE}
+    screen = VT(cols, rows)
+    acted: list[int] = []
+    # The screen pushed up at the new size: a newline (the terminal's \r\n) for each of its rows, then up all but one.
+    pushed = re.compile(rb"(\r?\n){%d}\x1b\[%dA" % (resize[1], resize[1] - 1)) if resize else None
+
+    def act(chunk, output, master, process):
+        screen.feed(chunk)
+        if not acted and resize and b"VMID" in output:
+            acted.append(len(output))
+            kit.resize(master, screen, *resize)
+            os.killpg(process.pid, signal.SIGWINCH)
+        if not acted and interrupt and (state / "held").exists():
+            acted.append(len(output))
+            os.killpg(process.pid, signal.SIGINT)
+        if pushed and acted and not (state / "release").exists() and pushed.search(output, acted[0]):
+            (state / "release").touch()
+
+    on_path = (refusing_ssh(home),)
+    rc, raw = aw_at_a_terminal(
+        "status", home=home, env=env, first_on_path=on_path, act=act, size=(cols, rows), timeout=180, poll=0.1
+    )
+    if interrupt:
+        (state / "release").touch()
+    return rc, screen, raw, log.read_text() if log.exists() else ""
+
+
+def _report(log: str) -> list[str]:
+    """The finished report, as the run log holds it: from its title to its exit line."""
+    lines = log.splitlines()
+    start = next(i for i, line in enumerate(lines) if re.search(r"\| agent-warehouse  \d{4}-", line))
+    end = next(i for i in range(start, len(lines)) if re.match(r"exit \d", lines[i]))
+    return [lines[start].split("| ", 1)[1]] + lines[start + 1 : end + 1]
+
+
+def _wrapped(lines: list[str], cols: int) -> list[str]:
+    """lines as a terminal of cols shows them: each one longer than cols on as many rows as it takes."""
+    out = []
+    for line in lines:
+        line = line.rstrip()
+        out += [line[i : i + cols].rstrip() for i in range(0, len(line), cols)] or [""]
+    return out
+
+
+def _shown(vt: VT) -> list[str]:
+    return [line.rstrip() for line in vt.transcript()]
+
+
+def test_a_report_that_fits_is_redrawn_in_place_in_colour_and_leaves_only_the_finished_one(made, home, tmp_path):
+    # At a colour terminal, as a person's is: a live smoke at one found the run log full of the report's colour codes.
+    rc, vt, output, log = _at_a_terminal(made, home, tmp_path, 100, 60, colour=True)
+    assert rc == 2, output.decode(errors="replace")
+    assert output.count(b"\x1b[?2026h") >= 3, "the report was not drawn live"
+    assert b"\x1b[1;36mVMS" in output
+    report = _report(log)
+    # Everything the live frames drew was erased: the screen and its scrollback hold the finished report alone.
+    assert _shown(vt) == [line.rstrip() for line in report]
+    assert not vt.unknown and vt.frame_wraps == 0
+    assert max(vt.ups) < 60
+    # The colour reaches the screen and never the log.
+    assert not any(glyph in log for glyph in FRAMES) and "\x1b" not in log
+
+
+def test_a_short_narrow_window_shows_its_top_never_wraps_and_says_how_much_more(made, home, tmp_path) -> None:
+    # Shorter than the report and narrower than its lines: the frame is cut to both, and the line that says how
+    # much more is left fits 60 columns.
+    rc, vt, output, log = _at_a_terminal(made, home, tmp_path, 60, 14)
+    assert rc == 2, output.decode(errors="replace")
+    assert b"more lines, shown when the run ends" in output
+    # Cut to the height, a frame never scrolls, and cut to the width it never wraps: nothing of it is left in the
+    # scrollback.
+    assert max(vt.ups) <= 13 and vt.frame_wraps == 0 and not vt.unknown
+    # The finished report is printed whole, as text: the terminal wraps it, and nothing else is left.
+    assert _shown(vt) == _wrapped(_report(log), 60)
+
+
+@pytest.mark.parametrize(("before", "after"), [((100, 40), (70, 20)), ((70, 20), (100, 40))])
+def test_a_resize_keeps_every_frame_in_the_scrollback_and_the_finished_report_whole(
+    made, home, tmp_path, before, after
+) -> None:
+    rc, vt, output, log = _at_a_terminal(made, home, tmp_path, *before, resize=after)
+    assert rc == 2, output.decode(errors="replace")
+    report = _wrapped(_report(log), after[0])
+    shown = _shown(vt)
+    assert shown[-len(report) :] == report
+    # The screen was pushed up rather than drawn over: what went before is whole lines, never a frame overwritten
+    # part way, and the report is printed once.
+    assert sum(1 for line in shown if line.startswith("agent-warehouse  ") and "·" in line) >= 2
+    assert sum(1 for line in shown if re.match(r"exit \d", line)) == 1
+    # A frame worked out for the old size can still be on its way when the window shrinks, and wrap: that is what
+    # pushing the screen up and drawing afresh is for, so no count of wraps holds across a resize.
+
+
+def test_ctrl_c_erases_the_live_region_and_ends_the_run(made, home, tmp_path) -> None:
+    rc, vt, output, log = _at_a_terminal(made, home, tmp_path, 100, 60, interrupt=True)
+    # 130, as every cancelled run (the clean slate's decision 9); 2 would be a report, which an interrupted run never
+    # gives.
+    assert rc == 130, output.decode(errors="replace")
+    shown = "\n".join(_shown(vt))
+    assert not any(glyph in shown for glyph in FRAMES), shown
+    assert "interrupted" in shown.lower(), shown
+
+
+def test_a_dumb_terminal_and_a_pipe_are_given_the_finished_report_only(made, home, tmp_path) -> None:
+    rc, vt, output, log = _at_a_terminal(made, home, tmp_path, 100, 60, term="dumb")
+    assert rc == 2, output.decode(errors="replace")
+    assert b"\x1b" not in output
+    assert _shown(vt) == [line.rstrip() for line in _report(log)]
+    # No terminal at all, stdout and stderr one pipe: what is printed is the finished report, and nothing else.
+    piped = tmp_path / "piped.log"
+    ran = run_aw(
+        "status",
+        home=home,
+        first_on_path=(refusing_ssh(home),),
+        env={"ANSIBLE_LOG_PATH": str(piped), "TERM": "xterm-256color", **LIVE},
+        timeout=180,
+    )
+    assert ran.returncode == 2, ran.stderr[-2000:]
+    assert ran.stdout.splitlines() == _report(piped.read_text()) and ran.stderr == ""
+    assert "\x1b" not in ran.stdout

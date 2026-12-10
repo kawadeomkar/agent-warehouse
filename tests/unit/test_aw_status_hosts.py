@@ -229,6 +229,10 @@ def test_a_run_that_names_no_host_reads_each_once_and_a_silent_one_fails_it_only
     of = {one["name"]: one["report"] for one in report["hosts"]}
     assert report["proxmox"] == of[HOST]["proxmox"] and report["known_at"] == of[HOST]["known_at"]
     assert {(vm["host"], vm["name"]) for vm in report["vms"]} >= {(HOST, "alpha"), (OTHER, "alpha")}
+    shared = [
+        (it["host"], it["level"]) for it in report["attention"] if it["vm"] == "alpha" and "name too" in it["text"]
+    ]
+    assert sorted(shared) == sorted([(HOST, "problem"), (OTHER, "problem")]), report["attention"]
     assert _text(asked) == "\n"
     for directory, sent in zip((first_dir, second_dir), before, strict=True):
         assert {request["method"] for request in _pve_requests(directory)[sent:]} == {"GET"}
@@ -261,7 +265,8 @@ def test_a_run_stopped_ends_every_host_s_read_and_what_it_started(two, home, sen
                 process.send_signal(sent)
 
     try:
-        rc, output = aw_at_a_terminal("status", home=home, act=act, size=(100, 30), timeout=120)
+        on_path = (refusing_ssh(home),)
+        rc, output = aw_at_a_terminal("status", home=home, first_on_path=on_path, act=act, size=(100, 30), timeout=120)
         until = time.monotonic() + 3
         while (left := [pid for pid, (_, start) in proc._table().items() if reads.get(pid) == start]) and (
             time.monotonic() < until
