@@ -3,12 +3,12 @@ cli/status_inputs.py's listed and hostless; docs/architecture/engine/3-cli.md §
 fleet folder and stand-in machines (tests/unit/aw_machine.py).
 
 Beside the pool's VMs a listed machine is one row more, of kind "machine", every key a VM's row has and its Proxmox ones
-null, and every VM's row of kind "vm"; else the report is today's of the tagged fleet (G16's comparison, one
-machine added). A machine is read by status's own probe at its own address and account, its host key
-checked under its identity in the product's known-hosts file and never by its address, and the VMs' password is never
-handed to it; one whose key this computer has not filed is never dialled, and says so with its deploy line. With two
-hosts it is read once, by a read of its own. Where no Proxmox host is read - every name a machine's, or a fleet with no
-host - nothing is sent to the fake, the exit is today's, and nothing is written but the status cache.
+null, and every VM's row of kind "vm"; else the report is aw's own of the fleet with no machine listed. A machine is
+read by status's own probe at its own address and account, its host key checked under its identity in the product's
+known-hosts file and never by its address, and the VMs' password is never handed to it; one whose key this computer has
+not filed is never dialled, and says so with its deploy line. With two hosts it is read once, by a read of its own.
+Where no Proxmox host is read - every name a machine's, or a fleet with no host - nothing is sent to the fake, the exit
+is 0, or 2 where a machine is unread, and nothing is written but the status cache.
 """
 
 from __future__ import annotations
@@ -26,22 +26,8 @@ from fleet_fixture import HOST, Template
 from harness import REPO, _pve, _pve_requests
 from pki import proxmox_pki
 from test_aw_status_hosts import OTHER, _current, two  # noqa: F401
-from test_aw_status_pool import (
-    API_ONLY,
-    AW_ALONE,
-    FLEET_VMS,
-    LISTED,
-    TODAY_ALONE,
-    _aw,
-    _held_apart,
-    _plain,
-    _report,
-    _today,
-    _tree,
-    _untagged,
-    _where_they_part,
-    made,  # noqa: F401
-)
+from test_aw_status_pool import API_ONLY, LISTED, _aw, _report, _tree, made  # noqa: F401
+from test_status import PROMISED_KEYS
 
 from claude_vm.cli import status, status_inputs, status_pool
 from claude_vm.fleet import hosts, paths, sealed, vaultkey
@@ -105,36 +91,68 @@ def _probes(one) -> list[dict]:
 # ------------------------------------------------------------------------------------------ the comparison ----
 
 
-def test_a_listed_machine_is_one_entry_more_than_today_s_report_and_each_vm_is_of_kind_vm(made, home, tmp_path) -> None:  # noqa: F811
-    """G16's comparison with one machine listed: the two reports differ in kind and the machine's entry alone."""
-    pi = machine(tmp_path / "machines", "pi")
-    _listed(pi)
-    # As G16's comparison makes them: beta and gamma made two days ago, as alpha was, and each disk as large as the
-    # settings ask.
+# The keys that differ between two reports of one fleet read moments apart, each with why: dropped from both before
+# they are compared.
+MOMENT = {
+    "now": "the moment each run read at",
+    "read_at": "the moment each run read at",
+    "known_at": "the run's own time",
+    "title": "names the moment each run read at",
+    "uptime": "grows between the two runs",
+    "created_ago": "grows between the two runs",
+    "built_ago": "grows between the two runs",
+}
+
+
+def _steady(value):
+    """value with MOMENT's keys dropped, at every depth."""
+    if isinstance(value, dict):
+        return {key: _steady(one) for key, one in value.items() if key not in MOMENT}
+    if isinstance(value, list):
+        return [_steady(one) for one in value]
+    return value
+
+
+def _where_they_part(alone, listed, at: str = "") -> list[str]:
+    """Each place the two reports differ, by its path, with each side's value cut short."""
+    if isinstance(alone, dict) and isinstance(listed, dict):
+        keys = sorted({*alone, *listed})
+        return [line for key in keys for line in _where_they_part(alone.get(key), listed.get(key), f"{at}.{key}")]
+    if isinstance(alone, list) and isinstance(listed, list) and len(alone) == len(listed):
+        pairs = enumerate(zip(alone, listed, strict=True))
+        return [line for i, (one, other) in pairs for line in _where_they_part(one, other, f"{at}[{i}]")]
+    return [] if alone == listed else [f"{at}: alone {str(alone)[:300]} / listed {str(listed)[:300]}"]
+
+
+def test_a_listed_machine_is_one_entry_more_than_the_fleet_s_report_and_each_vm_is_of_kind_vm(
+    made,  # noqa: F811
+    home,
+    tmp_path,
+) -> None:
+    """One machine listed: the report is aw's own of the fleet with none listed but for the machine's entry, of kind
+    machine with every key the report promises a VM and its Proxmox ones null, and every VM's of kind vm."""
+    # beta and gamma made two days ago, as alpha was (harness.fake_fleet): a VM made just now has a point of its day
+    # more for each minute it lives, and the two reports are read moments apart, often a minute apart.
     for vmid in (9011, 9012):
         _pve(made.base, "PUT", "fake/disk-ctime", vmid=vmid, ctime=int(time.time()) - 2 * 86400)
-    for vmid in FLEET_VMS:
-        _pve(made.base, "PUT", f"nodes/pve/qemu/{vmid}/resize", disk="scsi0", size="32G")
-    today = _today(made, tmp_path, "--json", "--only", API_ONLY)
-    assert today.returncode in (0, 1, 2), today.stderr[-2000:]
-    _untagged(made)
-    new = _report(_aw(made, home, tmp_path, "--json", "--only", API_ONLY))
-    old = json.loads(today.stdout)
-    _held_apart(made, old, new)
+    alone = _report(_aw(made, home, tmp_path, "--json", "--only", API_ONLY))
+    pi = machine(tmp_path / "machines", "pi")
+    _listed(pi)
+    ran = _aw(made, home, tmp_path, "--json", "--only", API_ONLY)
+    new = _report(ran)
+    assert set(PROMISED_KEYS["report"]) <= set(new), sorted(set(PROMISED_KEYS["report"]) - set(new))
     *vms, listed = new["vms"]
     assert [vm["name"] for vm in vms] == LISTED and {vm["kind"] for vm in vms} == {"vm"}, new["vms"]
     assert listed["kind"] == "machine" and listed["name"] == "pi" and set(listed) == set(vms[0]) | OWN_KEYS, listed
+    assert set(PROMISED_KEYS["vm"]) <= set(listed), sorted(set(PROMISED_KEYS["vm"]) - set(listed))
     assert [key for key in PROXMOX_KEYS if listed[key] is not None] == [], listed
     assert (listed["mem_source"], listed["key_alias"]) == ("guest", "agent-warehouse-machine-pi"), listed
     assert listed["address"] == pi.address, listed
     new["vms"] = vms
-    plain_old, plain_new = _plain(old), _plain(new)
-    for plain, (subject, words) in ((plain_old, TODAY_ALONE), (plain_new, AW_ALONE)):
-        [alone] = [item for item in plain["attention"] if item["vm"] == subject and words in item["text"]]
-        plain["attention"].remove(alone)
-    differing = {key for key in plain_new if plain_old.get(key) != plain_new.get(key)}
-    assert differing == set(), "\n".join(_where_they_part(plain_old, plain_new))[-4000:]
-    assert new["exit"] == old["exit"]
+    steady_alone, steady_new = _steady(alone), _steady(new)
+    differing = {key for key in {*steady_alone, *steady_new} if steady_alone.get(key) != steady_new.get(key)}
+    assert differing == set(), "\n".join(_where_they_part(steady_alone, steady_new))[-4000:]
+    assert ran.returncode == new["exit"] == alone["exit"], ran.stderr[-2000:]
 
 
 # ------------------------------------------------------------------------------------ beside the fleet's VMs ----

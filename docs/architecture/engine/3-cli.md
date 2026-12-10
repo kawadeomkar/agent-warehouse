@@ -574,27 +574,27 @@ listed machine's, `resolve(home, ADOPTED, machine=<name>)`, no secret of the vau
 own address, port and account, with status's strict options first and its host key checked in the product's known-hosts
 file under its identity (`HostKeyAlias=agent-warehouse-machine-<name>`, never its address); the VMs' password is never
 handed to one, and its sudo is asked with `-n` alone. `status_pool.Listed` gives the engine, through two methods of its
-reader (`listed`, `machines`), each machine to probe once the pool's members are
-known, or once Proxmox was not read, and its row after the VMs': kind `machine`, every key a VM's row has and Proxmox's
-null (`vmid`, `node`, `drift`, `created`, `config`, ...), its own `user` and `port`, its memory and uptime from the
-probe (`mem_source: "guest"`), its VMID drawn `-`; and every VM's row gains kind `vm`, the one difference from today's
-document where none is listed. Its lines are its own where a VM's would be false (`status/model.py`: the lines of its
-own in `MACHINE_LINES`, said by `_for_machine`; its account and `-p <port>`, where the port is not 22, put by `_login`
-into the lines it shares with a VM; and the branches of `_ssh_refusal` and `_ssh_items` on `_is_machine` that drop a
-VM's way on): no Proxmox console, no configure and no rename. Where one host is read, a machine whose name its pool
-lists is `machines.yml`'s refusal, `fleet/machines.py`'s `load` asked with the members' names as every verb asks it,
-said as one unread line for `machines` in place of them all; with several hosts the machines' own read holds them to no
-host's pool. One whose key this computer has not filed is never dialled, and says so with its `deploy <machine>` line.
-Where no Proxmox host is read (the reader's `reads_proxmox` false: `status_pool.Hostless`, from
+reader (`listed`, `machines`), each machine to probe once the pool's members are known, or once Proxmox was not read,
+and its row after the VMs': kind `machine`, every key a VM's row has and Proxmox's null (`vmid`, `node`, `drift`,
+`created`, `config`, ...), its own `user` and `port`, its memory and uptime from the probe (`mem_source: "guest"`), its
+VMID drawn `-`; and every VM's row has kind `vm`. Its lines are its own where a VM's would be false (`status/model.py`:
+the lines of its own in `MACHINE_LINES`, said by `_for_machine`; its account and `-p <port>`, where the port is not 22,
+put by `_login` into the lines it shares with a VM; and the branches of `_ssh_refusal` and `_ssh_items` on `_is_machine`
+that drop a VM's way on): no Proxmox console, no configure and no rename. Where one host is read, a machine whose name
+its pool lists is `machines.yml`'s refusal, `fleet/machines.py`'s `load` asked with the members' names as every verb
+asks it, said as one unread line for `machines` in place of them all; with several hosts the machines' own read holds
+them to no host's pool. One whose key this computer has not filed is never dialled, and says so with its `deploy
+<machine>` line. Where no Proxmox host is read (the reader's `reads_proxmox` false: `status_pool.Hostless`, from
 `status_inputs.hostless`, with no host, no vault and no password) they are read alone: a fleet with no host folder, a
 run whose every name is a listed machine's, and, with several hosts, the machines' own read, one child more named as
 their host is (`machines`, `--emit --host machines`) beside each host's, whose own reads list none, so that each is read
 once; that child alone is handed no vault key. A machine's CPU count and root disk are not read: the probe reads
-neither, and adding them changes today's document. `tests/unit/test_aw_status_machines.py` holds it: G16's comparison
-with one machine added, a machine read under its identity, strict options first and no password though the vault holds
-one, beside one never dialled; one read with Proxmox's listing refused, and none where the pool lists its name; two
-hosts and one machine read once; no request to the fake where no host is read, with today's exits and nothing written
-but the status cache; and each of a machine's own lines.
+neither, and adding them changes today's document. `tests/unit/test_aw_status_machines.py` holds it: the fleet's report
+with one machine added, aw's own with none listed but for the machine's row, a machine read under its identity, strict
+options first and no password though the vault holds one, beside one never dialled; one read with Proxmox's listing
+refused, and none where the pool lists its name; two hosts and one machine read once; no request to the fake where no
+host is read, exit 0, or 2 where a machine is unread, and nothing written but the status cache; and each of a machine's
+own lines.
 
 **The agents' tools: `cli/mcp_backend.py`.** The backend of the agents' server
 ([§7.12](../custom-code.md#712-libclaude_vmmcp--the-agents-servers-parts)), whose 2.x backend over the recipes K27
