@@ -207,7 +207,7 @@ refusals with no value said, a size read alike, the reader of `client.yml` again
 `write`.
 
 **The role options passed through: `passthrough.py`.** Every typed option of the roles that no row names - neither a
-row's name nor reached by a row's setting through today's wiring (`wiring.py`: `vm_cores` reaches `proxmox_vm_cores`) -
+row's name nor reached by a row's setting through the play's wiring (`guest/wiring.py`: `vm_cores` reaches `proxmox_vm_cores`) -
 may be set under the role's own name, as today's settings verb lets a person set it, held to its role's own
 `meta/argument_specs.yml` and handed to the role variable of the same name unchanged: no row is made for it and no fate
 entered by hand, so the spec is the one source of its type, choices and description. `options()` lists each, with its
@@ -266,7 +266,7 @@ where it is another; `trust_kind`, `node` or `ca`, beside the anchor and only th
 it; and `made`, what this fleet made on the host, each by what it is, its ID and who made it (`engine` or
 `administrator`), which a cleanup removes and nothing else. No field is one computer's: a key's path is the row
 `ssh_identity_file` in `client.yml`'s map `hosts`, and a setting given in `host.yml` is refused, saying where it is
-kept. `Layout(home)` is a second layout beside today's `hosts/layout.py`, with every method and attribute today's core
+kept. `Layout(home)` is the fleet's layout, with every method and attribute the core
 uses of one (`hosts/choose.py`'s `Layout` protocol names them), so `hosts/choose.py` and `hosts/model.py` read it as
 they stand: `hosts_rel` is `fleet/hosts`; a `Host`'s
 `local` is its resolved settings of scope `host`, from its own `settings.yml` and `client.yml`'s map for it over the

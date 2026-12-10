@@ -3,7 +3,7 @@ VM's own view of the settings aw status works out (cli/status_inputs.py's load).
 
 A VM's settings are the fleet's with a placeholder host's name in them (PLACEHOLDER), made the VM's own as it is read:
 its name, and the DNS label made from it as tailscale_hostname makes one. A VM the settings hold a view of its own for
-(per_vm) is read by that view. Standard library and the model alone.
+(per_vm) is read by that view. Standard library, the model and vpn/tailscale.py's label alone.
 """
 
 from __future__ import annotations

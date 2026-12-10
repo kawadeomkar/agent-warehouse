@@ -1563,10 +1563,8 @@ def test_once_the_work_is_done_only_a_sigterm_or_a_sigquit_changes_what_the_run_
     assert ended(term, status=None, limited=True, dies_of=term) == ("failed", 2)
 
 
-def test_the_grace_is_today_s_stop_grace() -> None:
-    from claude_vm.mcp import jobs as mcp_jobs
-
-    assert attached.STOP_GRACE == mcp_jobs.STOP_GRACE == 30 and attached.SETTLE == 5
+def test_the_grace_is_2x_s_stop_grace() -> None:
+    assert attached.STOP_GRACE == 30 and attached.SETTLE == 5
 
 
 # ---------------------------------------------------------------- a call in a thread ----

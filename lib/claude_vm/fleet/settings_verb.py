@@ -117,7 +117,6 @@ SECRET_ROW = "may hold a secret, so it is never typed or said back"
 ADDRESS = "the Proxmox host's address is a field of the host's own host.yml"
 JUMP = "the hop's account is set on the Proxmox host's own entry in its host.yml, as jump"
 HOST_FIELD = "is a field of the host's own host.yml"
-INTERNAL = "is no setting: it is internal to the project"
 FOR_ONE_RUN = "is given for one run alone, with --set: no file keeps it"
 # §16.3
 AGENT_REFUSED = (
@@ -661,8 +660,8 @@ def settable(name: str) -> tuple[registry.Row | None, str, str]:
     """What --value, --reset and edit write for a name, or why not: (its row, "", ""), or (None, why, where it changes
     instead: VAULT, HOST_YML, FILE or ""). The one function that decides it, as 2.x's settings tool' settable: a
     name the vault holds, the host's address and its other fields, an option that is no setting (passthrough's why: a
-    secret, set through a row, made from each machine's name, set by a run), an internal value, a row that may hold a
-    secret, one given for one run alone and one that is each machine's own are refused. Why says a name back only where
+    secret, set through a row, made from each machine's name, set by a run), a row that may hold a secret, one given for
+    one run alone and one that is each machine's own are refused. Why says a name back only where
     it is a name this program knows, never one the person alone typed."""
     if name in HOST_NAMES:
         return None, ADDRESS if HOST_NAMES[name] == "address" else JUMP, HOST_YML
@@ -681,8 +680,6 @@ def settable(name: str) -> tuple[registry.Row | None, str, str]:
                 return None, f"{name} {why}", VAULT if why == passthrough.SECRET else ""
             if name in hosts.FIELDS:
                 return None, f"{name} {HOST_FIELD}", HOST_YML
-            if passthrough.defaulted(name):
-                return None, f"{name} {INTERNAL}", ""
             return None, _unknown(name), ""
     if row.secret:
         return None, f"{name} {SECRET_ROW}", FILE

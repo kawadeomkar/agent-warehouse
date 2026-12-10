@@ -177,8 +177,7 @@ its ID and kept, never read as free. A log is read and removed through the descr
 run's, or one the prune opens as a folder itself where it is given a path alone), a job's folder is held, before it
 goes, to be an entry of the jobs folder by its real path, and a run's directory to be of its job's name and this account's, so the vault's
 key file, `client.yml` and the fleet's folder, which lie outside every one of them, are never reached, whatever a record
-says. Today's MCP server prunes its own jobs at a fixed 14 days (`lib/claude_vm/mcp/server.py`); this prune is the new
-engine's.
+says. 2.x's MCP server pruned its own jobs at a fixed 14 days; this prune is the engine's.
 
 **`logs`: `listing.py`.** The handler of `logs`, which loads no pydantic, Ansible, asyncio, workflow or MCP module
 (`tests/unit/test_aw_cli_imports.py`). With no job, every job newest first (`listed`): its ID, its state (`state`), its

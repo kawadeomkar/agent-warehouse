@@ -140,8 +140,8 @@ PATTERNS: dict[str, Pattern] = {
     ),
     # settings' word: a role, or one variable or setting.
     "setting_name": Pattern("[a-z][a-z0-9_]*", f"a setting's or a role's name: {_LOWER_NAME}", ("vm_cores",)),
-    # A job's ID, which logs and cancel take: sixteen hex digits, as the agents' server makes and finds one today
-    # (lib/claude_vm/mcp/jobs.py). No recipe of the justfile takes one.
+    # A job's ID, which logs and cancel take: sixteen hex digits, as runs/job.py makes one. No recipe of the justfile
+    # takes one.
     "job_id": Pattern("[0-9a-f]{16}", "a job's ID: sixteen lower-case hex digits", ("3f9a0c1e7b2d4a58",)),
     # code's --editor: the editors it can open.
     "editor": Pattern("(vscode|zed)?", "vscode or zed", ("zed",), shown=False),

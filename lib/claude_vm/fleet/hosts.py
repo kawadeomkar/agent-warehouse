@@ -1,5 +1,5 @@
-"""The hosts, a folder each, the first included: a second layout beside today's hosts/layout.py, read by today's core,
-hosts/choose.py and hosts/model.py, as they stand (docs/architecture/engine/9-fleet.md §16.9).
+"""The hosts, a folder each, the first included: the fleet's layout, read by the core, hosts/choose.py and
+hosts/model.py, as they stand (docs/architecture/engine/9-fleet.md §16.9).
 
 A host is a folder of the fleet's files, `fleet/hosts/<name>/`, named as any host is (hosts/model.py's `name_refusal`).
 It holds:
@@ -31,7 +31,7 @@ A VM's host is the one its alias records in the managed SSH config, `# origin: <
 which is this computer's and not moved.
 
 `reach` decides which host a run is against with hosts/choose.py's rules - `--host`, the host the VMs named are on,
-the current host, the fleet's one host - and keeps the refusals of today's hosts/resolve.py that still have a meaning
+the current host, the fleet's one host - and keeps the refusals of 2.x's hosts/resolve.py that still have a meaning
 here: a host whose files cannot be used, and one that lacks a setting each host sets for itself (FLEET_KINDS' `always`,
 in its own settings.yml). A setting the fleet's file may not supply for a host is refused by the overrides' reader, in
 the fleet's file. The checks about Ansible's inventory and today's two vaults have nothing to act on here. What a host's

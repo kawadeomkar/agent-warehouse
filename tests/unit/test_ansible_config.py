@@ -7,6 +7,10 @@ controller runs written into ~/.ansible/tmp as a file before it ran, and left th
 Only the inventory plugins a run here needs are enabled: never script, which runs any executable file in the inventory
 folder, nor auto, which loads any inventory plugin a YAML file there names. A YAML inventory beside an executable file
 parses and the file never runs, and the inventory Vagrant's provisioner writes parses.
+
+Its keys are the cutover's list (card K27), and no other: what pointed at what K24 to K27 deleted (the inventory, the
+2.x stdout callback and its folder, the modules' and actions' folders) and ssh_args, whose one source is the layer-1
+child's generated configuration, stay gone.
 """
 
 from __future__ import annotations
@@ -57,6 +61,31 @@ def test_modules_run_on_this_machine_are_pipelined_as_those_on_the_vms(tmp_path:
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.split("\n")[:2] == ["local True", "ssh True"], result.stdout
+
+
+# Each section's keys, as card K27 rewrote the file.
+KEYS = {
+    "defaults": {
+        "roles_path",
+        "filter_plugins",
+        "module_utils",
+        "interpreter_python",
+        "retry_files_enabled",
+        "callback_result_format",
+        "callbacks_enabled",
+        "inject_facts_as_vars",
+        "forks",
+    },
+    "inventory": {"enable_plugins"},
+    "connection": {"pipelining"},
+}
+
+
+def test_the_file_holds_the_cutover_s_keys_and_no_other() -> None:
+    config = _config()
+    assert {section: set(config[section]) for section in config.sections()} == KEYS
+    assert config.get("defaults", "inject_facts_as_vars") == "false"
+    assert config.get("connection", "pipelining") == "true"
 
 
 def test_no_inventory_plugin_runs_or_loads_code() -> None:
