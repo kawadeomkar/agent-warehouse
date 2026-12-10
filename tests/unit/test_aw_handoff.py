@@ -2088,7 +2088,8 @@ def test_a_manifest_an_earlier_version_wrote_reads_each_copy_once_more(tmp_path,
 EDITS_SOURCE = {
     1: "2615ac647ce6d5489278686ab679d8702fff33e06f23a5f7663831145d95ba54",
     # A subagent's transcript, edited as its session's but never given the session's own two entries (own=False); the
-    # source as card K28a typed it, its syntax tree without the annotations and docstrings the same as before.
+    # source as card K28a typed it, its syntax tree without the annotations and docstrings the same as before but for
+    # one tuple assignment split in two (edit_transcript's out and bound).
     2: "2d34ed0da67ae3bb85e8e4af5bbaefd1af2e2685318d0542645f3e924fedea94",
 }
 
