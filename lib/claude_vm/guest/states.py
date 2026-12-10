@@ -10,14 +10,14 @@ REFUSED). `settings` is one machine's, in the shape status keeps (cli/status_inp
 under `asked`).
 
 The probe runs as root only where a part root reads is asked (Tailscale's): then through `sudo`, by remote.py's rule,
-and where `sudo` refuses, as the machine's user once more, the root part said not read, as today's `just status` does,
+and where `sudo` refuses, as the machine's user once more, the root part said not read, as aw status does,
 within what is left of `limits.seconds`, the whole read's time. Every other read is the user's, with no `sudo` at all.
 `password` is the run's (remote.Password), handed to each read of the run. `document` gives the probe's document in
-today's shape (status/reach.py's `read`): its reads, `{"unreachable": True, "msg": ...}` or
+status's shape (status/reach.py's `read`): its reads, `{"unreachable": True, "msg": ...}` or
 `{"failed": True, "msg": ...}`, and a verb out of its time keeps the reads it sent before apt's simulation, the
 upgrades said not read.
 
-found.py is reused as it stands, a name taken from it and never the module: today's `status` makes a TLS context
+found.py is reused as it stands, a name taken from it and never the module: `status` makes a TLS context
 elsewhere, so this module is one tests/unit/test_aw_vendor_trust.py's CONTEXTS names, with why. Standard library and
 found.py only; nothing of Ansible is loaded, now or when a machine is read.
 """
@@ -68,7 +68,7 @@ def asked(ask: Mapping[str, object], parts: Iterable[str]) -> dict[str, object]:
 
 
 def _document(outcome: remote.Outcome) -> dict[str, object]:
-    """The probe's answer in today's shape (status/reach.py's read): its last whole document; or, where it ended
+    """The probe's answer in status's shape (status/reach.py's read): its last whole document; or, where it ended
     without one, the reads it sent before apt's simulation with the upgrades said not read; or why not."""
     if isinstance(outcome, remote.NotAnswered) and not outcome.reached:
         return {"unreachable": True, "msg": outcome.why}
@@ -108,7 +108,7 @@ async def document(
 ) -> dict[str, object]:
     """What the probe read on target for ask, the probe's ask (asked's): as root where a part of AS_ROOT is asked,
     and where sudo refuses that, as the user once more within what is left of limits.seconds, root's part said not
-    read; in today's shape."""
+    read; in status's shape."""
     if not isinstance(limits, runner.Limits):
         raise runner.Refused("limits is a Limits")
     until = time.monotonic() + limits.seconds

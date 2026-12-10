@@ -1,18 +1,18 @@
 #!/usr/bin/python
-"""Write on the VM what just code carries of another machine's Claude Code beside the sessions."""
+"""Write on the VM what aw code carries of another machine's Claude Code beside the sessions."""
 
 from __future__ import annotations
 
 DOCUMENTATION = r"""
 ---
 module: claude_config_carry
-short_description: Write what just code carries of another machine's Claude Code beside the sessions
+short_description: Write what the code verb carries of another machine's Claude Code beside the sessions
 version_added: "2.8.0"
 description:
   - Writes under O(dest), the VM user's C(~/.claude), each file of O(files) from O(mirror), where rsync left the
     other machine's, and each of O(generated), by one rule (docs/architecture/custom-code.md §7.6). An item is
     written where there is none, or where it is still what the last run wrote, as O(manifest) records by digest;
-    one already as it would be is left; any other was changed on the VM, or was never just code's, and is left
+    one already as it would be is left; any other was changed on the VM, or was never the code verb's, and is left
     as it is and named. A file the manifest records under one of O(scopes) that is no longer asked for is removed
     while it is still as written, unless it is at or below one of O(held), what the other machine could not read.
   - O(appended) adds a line to a file as it is written, once, where the file does not hold it already.
@@ -25,7 +25,7 @@ description:
     one of C(managed); nothing is removed while C(unreadable).
     Every other key of the file is kept as it is; the file is replaced through one beside it, 0600, written as
     Claude Code writes it, two-space JSON. A file that is a link or no JSON object is left whole, and said.
-  - Every path is relative to O(dest), under one of O(scopes), each of a form just code carries; no link is
+  - Every path is relative to O(dest), under one of O(scopes), each of a form the code verb carries; no link is
     followed, on the way to a file or in its place. Files are 0600, or 0700 where the mirror's can run, folders made
     0700, each written through a file beside it.
   - O(manifest) is written after each item, so a run that stops part way still records what it wrote, and an item
@@ -66,7 +66,7 @@ options:
         type: str
         required: true
   generated:
-    description: Files just code makes itself, each its path under O(dest) and its text.
+    description: Files the code verb makes itself, each its path under O(dest) and its text.
     type: list
     elements: dict
     default: []
@@ -134,7 +134,7 @@ unchanged:
   returned: always
   type: int
 left:
-  description: The paths left as they are, changed on the VM since the last run or never just code's.
+  description: The paths left as they are, changed on the VM since the last run or never the code verb's.
   returned: always
   type: list
   elements: str

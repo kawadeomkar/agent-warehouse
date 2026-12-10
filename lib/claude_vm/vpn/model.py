@@ -26,7 +26,7 @@ class Vpn(Checked):
     name: str
     family: FamilyName
     role: str  # the role that runs it on each VM
-    sign_in: bool  # a sign-in of its own, a stage of just login and just deploy
+    sign_in: bool  # a sign-in of its own, a stage of aw login and aw deploy
 
     @override
     def validate(self) -> None:

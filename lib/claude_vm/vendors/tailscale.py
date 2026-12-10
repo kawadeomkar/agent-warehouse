@@ -1,16 +1,16 @@
 """Tailscale's API: an OAuth client exchanged for an access token, and a device read and deleted by its node's ID, as
-today's release deletes one (docs/architecture/engine/7-vendors.md §16.7).
+aw destroy deletes one (docs/architecture/engine/7-vendors.md §16.7).
 
 Three calls, on the one transport, verified against the computer's certificates (vendors/trust.py: certifi's list, with
 the file the setting tls_ca_file names added), through the proxy its caller gives: POST /api/v2/oauth/token, the
 client's ID and secret as form fields; GET and DELETE /api/v2/device/<node ID>, carrying an access token as a Bearer
 token - the one an OAuth client was exchanged for, or an API access token held as it is. The base address is its
-caller's (today's tailscale_api_url), so a test points it at tests/molecule/fake_tailscale_api.py; one written with
+caller's (the setting tailscale_api_url), so a test points it at tests/molecule/fake_tailscale_api.py; one written with
 the API's own path, https://api.tailscale.com/api/v2 as Tailscale's documentation writes it, has that path taken off,
 so that it reads devices as the host's address does, where it would read every device as gone.
 
 The node's ID is what a machine reported, so the machine chooses it, and an access token may delete any device of the
-tailnet: it goes into the path only once it is held whole, with fullmatch, to NODE_ID, the pattern of today's
+tailnet: it goes into the path only once it is held whole, with fullmatch, to NODE_ID, the pattern of
 tailscale_node_id_pattern, letters and digits alone, so that no / or .. takes the token to another endpoint. One that
 is not is NotANodeId, and nothing is sent; an ID is said cut at SHOWN characters, where the path holds it whole. A 404
 is a device that is not there - deleted already, or in a tailnet the token does not reach: device() answers None, and
@@ -22,7 +22,7 @@ an answer, never followed. A 200 that is not the answer asked for is Malformed, 
 holds a token. The transport's own errors pass as they are: a DELETE that left with no answer is its Unknown, never sent
 again, which the workflow settles by reading the device.
 
-Which device may be deleted (the name rules of today's release), which credential is used where none is held, and what
+Which device may be deleted (the name rules of destroy's release), which credential is used where none is held, and what
 is said to a person are the release workflow's, never this module's. The client secret and every access token are a
 Secret, revealed by the transport alone; the access token an exchange answers is one from the moment it is read, in a
 frame of its own that has ended before any error is raised. No method returns a secret the caller gave, and no error
@@ -53,12 +53,12 @@ API = "/api/v2"
 NODE_ID = re.compile(r"[A-Za-z0-9]+")
 # What the client calls itself in a request's User-Agent: the Proxmox client's own word (pve/pin.py).
 USER_AGENT = "agent-warehouse"
-# A call's deadline, its connection included, in seconds: today's uri's 30 s for each of its waits, twice.
+# A call's deadline, its connection included, in seconds: 30 s for each of its waits, twice.
 DEADLINE = 60.0
 # An answer's body at most, in bytes: a device's JSON is a few kilobytes.
 MOST = 1024 * 1024
 # How much of Tailscale's words a refusal says, once made one line of plain text; and of a node ID, where an error
-# says one, refused or asked for: today's release cuts one at 200.
+# says one, refused or asked for: cut at 200.
 WORDS = 200
 SHOWN = 200
 # An access token as an exchange answers one: visible ASCII, which a header's value carries as it is.
@@ -202,7 +202,7 @@ def _words(answer: Answer, secrets: tuple[Secret, ...]) -> str:
 
 
 class Tailscale:
-    """The client of Tailscale's API at base_url (https://api.tailscale.com, today's tailscale_api_url; a trailing
+    """The client of Tailscale's API at base_url (https://api.tailscale.com, the setting tailscale_api_url; a trailing
     /api/v2 taken off), its connections verified against the computer's certificates and the file tls_ca_file names,
     where it names one, through proxy, an http:// URL, where there is one (proxy.choose gives it for the API's
     address). Raises trust.Unusable where those certificates cannot be used."""

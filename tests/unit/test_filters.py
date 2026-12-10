@@ -245,7 +245,7 @@ class TestGuestAddresses:
 
     def test_reads_the_nic_it_is_given(self):
         # A template whose LAN NIC is net1: reading net0 regardless is the bug
-        # that left such a VM out of just deploy --only configure and blank in just status.
+        # that left such a VM out of 2.x's deploy --only configure and blank in its status.
         config = uri_result({"net0": "virtio=02:00:00:00:00:01,bridge=vmbr1", "net1": NET0})
         network = uri_result({"result": [LO, DOCKER0, ETH0]})
         assert guest_addresses([ALPHA], [config], [network], "net1")[0]["address"] == "192.0.2.51"
@@ -441,7 +441,7 @@ class TestSshAliasRefusal:
 
 
 class TestSshHostname:
-    """Where an alias points: the alias's block, the Include check and just code's connection read the one rule."""
+    """Where an alias points: the alias's block, the Include check and aw code's connection read the one rule."""
 
     def test_the_address_the_agent_reported(self):
         assert checks.ssh_hostname({"name": "alpha", "address": "192.0.2.51"}) == "192.0.2.51"
@@ -480,7 +480,7 @@ class TestSshdMatchSpec:
 
 
 class TestProxmoxName:
-    # just init writes what the host reported into local.yml, which every later run reads as a template: a node,
+    # 2.x's init wrote what the host reported into local.yml, which every later run reads as a template: a node,
     # storage or bridge name that Proxmox would never give is neither offered nor written.
     @pytest.mark.parametrize(
         ("value", "kind"),
@@ -559,7 +559,7 @@ class TestSshConfigBlocks:
         assert ssh_config_blocks(text) == []
 
     def test_reads_the_blocks_of_a_file_as_1x_marked_them(self):
-        # The managed file under its 1.x name, which the prune and just status read until a write moves it.
+        # The managed file under its 1.x name, which the prune and status read until a write moves it.
         assert ssh_config_blocks(MANAGED.replace("agent-warehouse", "claude-on-proxmox")) == ssh_config_blocks(MANAGED)
 
     def test_a_block_whose_markers_name_two_spellings_is_not_a_block(self):

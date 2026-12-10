@@ -267,7 +267,7 @@ def test_the_probe_runs_no_claude_and_never_says_a_token() -> None:
 
 
 def test_the_projects_directory_is_the_cores_definition() -> None:
-    # The probe cannot import the core: the one line it holds, against the function just code and the roles name it by.
+    # The probe cannot import the core: the one line it holds, against the function aw code and the roles name it by.
     from claude_vm.sessions import projects_dir
 
     source = PROBE.read_text()

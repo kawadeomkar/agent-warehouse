@@ -78,10 +78,10 @@ def _job_id(description: str) -> Schema:
     return {"type": "string", "pattern": _anchored("job_id"), "description": description}
 
 
-# A run's text log's name, as runs/textlog.py's name makes it and tools/run-logged made today's: the run's start, its
+# A run's text log's name, as runs/textlog.py's name makes it and tools/run-logged makes a task's: the run's start, its
 # verb and a part its patterns checked. The server finds the job of a log so named in the list logs prints.
 LOG_NAME = r"[0-9]{8}-[0-9]{6}-[a-z][a-z0-9_-]{0,79}\.log"
-# How many lines of a log one call reads, the fewest and the most, as today's server reads them.
+# How many lines of a log one call reads, the fewest and the most, as the server reads them.
 LOG_LINES = (1, 2000)
 
 # The server's own reads, which run no verb of their own: log reads one job's text log through logs (I2), by the job's

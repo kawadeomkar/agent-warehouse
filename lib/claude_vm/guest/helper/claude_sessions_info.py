@@ -39,8 +39,8 @@ options:
     default: false
   manifest:
     description:
-      - The manifest just code's copies are recorded in on this machine (claude_sessions_copy). With it, each
-        session says whether just code copied it here, and whether its copy is still as just code wrote it.
+      - The manifest aw code's copies are recorded in on this machine (claude_sessions_copy). With it, each
+        session says whether aw code copied it here, and whether its copy is still as aw code wrote it.
     type: path
   memory:
     description: Also return the folders under C(projects/) whose auto memory folder holds a file.
@@ -54,7 +54,7 @@ options:
     default: false
   mirror:
     description:
-      - Also return, for each session the folder just code's rsync copies this machine's sessions into holds
+      - Also return, for each session the folder aw code's rsync copies this machine's sessions into holds
         (on the VM), the bytes it holds of it, so that a copy is bounded by what that mirror lacks.
     type: path
   claude:
@@ -129,7 +129,7 @@ sessions:
       description: Whether O(manifest) records a copy of it, in this folder or another it moved to; false without one.
       type: bool
     copied:
-      description: Whether it is the copy O(manifest) records, still as just code wrote it; false without one.
+      description: Whether it is the copy O(manifest) records, still as aw code wrote it; false without one.
       type: bool
 memory:
   description: The folders whose auto memory folder holds a file, sorted; [] without O(memory).
@@ -346,7 +346,7 @@ def list_sessions(
 ) -> list[dict[str, Any]]:
     """Every transcript under ``path``/projects written in the last ``days`` days, named in ``ids``, or with ``every``.
 
-    With ``manifest`` - just code's record of its copies here, read_manifest's - each session also says
+    With ``manifest`` - aw code's record of its copies here, read_manifest's - each session also says
     whether it was copied here and whether its copy is still as written. ``opened`` is open_sessions'. ``said`` gains
     why the transcripts were read by this process alone, where they were to be read together."""
     now = time.time() if now is None else now

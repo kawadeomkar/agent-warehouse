@@ -1,10 +1,10 @@
 """Configuring a machine, `deploy --only configure` (cards G4 and G9; §16.4): each VM is
 reached, its system layer brought to its settings by layer 1's child (guest/layer1.py) running the system play
-(guest/system.py), layer 2's steps run on it in today's order (guest/layer2/), Tailscale last, its user's real home
+(guest/system.py), layer 2's steps run on it in their order (guest/layer2/), Tailscale last, its user's real home
 read, its record written once every part asked for has run, and its SSH alias written (engine/aliases.py's one). The
 sign-ins are the chain's, after it (deploy.py): where they follow (`Plan.follows`), layer 2 says none of their lines.
 
-**The parts.** A configure asks for parts: today's six (schema/rules.py's `CONFIGURE_ROLES`), every one where `--tags`
+**The parts.** A configure asks for parts: the six (schema/rules.py's `CONFIGURE_ROLES`), every one where `--tags`
 names none, or those it names. The system play runs the three of layer 1 (`SYSTEM_PARTS`); then layer 2's steps of
 `claude_code` and of `github_projects` (`layer_2`), each a failure of the VM's as a task of layer 1's is; then
 `tailscale`, last: the system play's part `tailscale` where `vpn` is tailscale, which installs the package, and the step
@@ -316,7 +316,7 @@ def record_joined(
 
 
 def stage_after(ran: Sequence[str]) -> str | None:
-    """The stage a VM's record takes once a configure ran the parts ran: finished where it ran every one of today's six
+    """The stage a VM's record takes once a configure ran the parts ran: finished where it ran every one of the six
     parts in that one configure, else None, the stage left as it is."""
     return FINISHED if set(CONFIGURE_ROLES) <= set(ran) else None
 

@@ -44,7 +44,7 @@ def tailscale_sibling_labels(others: object, hostname: str, name: str) -> list[s
 def _unwritten(vm: str) -> str:
     return (
         f"{vm}: Proxmox could not record that it joined Tailscale ({{reason}}), so vault_tailscale_auth_key could be"
-        f" sent to it again if it is logged out. The next just deploy {vm} --only configure records it."
+        f" sent to it again if it is logged out. The next aw deploy {vm} --only configure records it."
     )
 
 

@@ -225,7 +225,7 @@ def _option(verb: str, option: Option, value: object) -> str | None:
 
 def _words(verb: str, words: Words, value: object) -> str | None:
     """The sentence that refuses a verb's words by their type or their pattern, or None where they hold. Their number is
-    held after the rules (_number), which say today's sentence for more than one where today's has one."""
+    held after the rules (_number), which say their sentence for more than one where there is one."""
     if words.plural:
         if not _strings(value):
             return _words_type(verb, words)

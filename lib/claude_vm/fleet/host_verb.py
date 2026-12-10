@@ -1,9 +1,9 @@
 """aw host: the fleet's hosts listed, one made this computer's current host, or one removed, over fleet/hosts/
 (docs/architecture/engine/9-fleet.md §16.9).
 
-`host` is the handler words.py's row of host names. With no name, the list and its JSON come from today's
+`host` is the handler words.py's row of host names. With no name, the list and its JSON come from the
 hosts/choose.py's `listing` and `where` over fleet/hosts.py's layout, from the files alone, no vault opened, and the
-JSON is written by wire.to_wire, so its keys are today's but a row's `first`, which no host of several is; --for and
+JSON is written by wire.to_wire, so its keys are hosts/'s but a row's `first`, which no host of several is; --for and
 --host beside --json say which host a run given those names and that --host would reach. With a name, it is no run and
 makes no job: it takes the fleet's lock exclusively for its one change, where runs/lock_sets.py's `locks_for` says
 `fleet`, through runs/locks.py's `exclusive`, so it is refused, naming the run, while any run of the fleet lives, and a
@@ -12,7 +12,7 @@ run is refused while it holds the lock. `host <name>` writes client.yml's curren
 fleet's lock, so that no run is refused while the question waits, and once the name is typed makes its checks again
 under that lock and deletes that host's folder, under the lock its host.yml's writer takes: never the current host's,
 nor the fleet's one host's. Its VMs stay on it and their aliases here, and its token stays in the vault, which the line
-it prints names (the owner's word waits at O16 item 18). This typed confirmation is this verb's own, as today's recipe's
+it prints names (the owner's word waits at O16 item 18). This typed confirmation is this verb's own, as the old recipe's
 is.
 
 Standard library, the hosts' layout, the locks and the printer of a command at import; the YAML reader through the

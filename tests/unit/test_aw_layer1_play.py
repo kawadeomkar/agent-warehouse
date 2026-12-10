@@ -2,7 +2,7 @@
 
 Its opening tasks are the wait, the base's check by raw, the facts, cloud-init's wait and root's temporary directory,
 each under every tag, after one of its own: the check that the connection is the one the engine wrote, made whole. Its
-roles are today's three system roles under today's tags, and Tailscale's package by its role's entry system under the
+roles are the three system roles, each under its own tag, and Tailscale's package by its role's entry system under the
 tag tailscale (card F14), so that a part asked for with --tags runs that role alone (ansible-playbook's own --list-tasks
 says which). The check is run here as the play has it, through layer 1's child on a stand-in machine over the test-only
 local connection: the inventory the engine wrote passes it, and every source of the host's variables that outranks the
@@ -139,7 +139,7 @@ def test_the_play_runs_the_three_system_roles_under_today_s_tags_then_tailscale_
     roles = [{"role": part, "tags": [part]} for part in system.PARTS[:-1]]
     assert SYSTEM["roles"] == roles
     # Tailscale's package alone, by its role's entry system, imported so that its tag reaches every task it includes;
-    # never main, which today's play runs (card F14). Then Claude's sign-in page writer (card F16), and an image's part,
+    # never the role's whole (card F14). Then Claude's sign-in page writer (card F16), and an image's part,
     # under the tag image alone (card F20). The cloud-init drop-in first, under every tag (card F22).
     assert SYSTEM["tasks"][:2] == [DROP_IN_FOLDER, DROP_IN]
     assert SYSTEM["tasks"][2:] == [

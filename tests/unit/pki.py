@@ -1,4 +1,4 @@
-"""Certificates made the way Proxmox VE makes them, for the tests of just init's trust in the API's certificate: a CA
+"""Certificates made the way Proxmox VE makes them, for the tests of aw init's trust in the API's certificate: a CA
 with no keyUsage, as every Proxmox VE 8 host's and every 9 host's made before pve-cluster 9.1.8 has, or with one, as
 later ones do; and a node's certificate it signs, which names the node's address. Fake, made per test: no key of them
 is in the repository."""

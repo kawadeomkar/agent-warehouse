@@ -183,7 +183,7 @@ class Screen:
 
 
 class Emitter(Screen):
-    """The screen of a host's read for just status across hosts (claude_vm.status.hosts): nothing drawn, and what
+    """The screen of a host's read for aw status across hosts (claude_vm.status.hosts): nothing drawn, and what
     lands written as one JSON line each on standard output, for the run that draws every host's."""
 
     def __init__(self, sections: list[str]) -> None:
@@ -360,7 +360,7 @@ def _hop_words(name: str, hop: Record, address: str, verdict: Part | None) -> tu
         return (
             f"{label} refused to forward to {address}",
             "allow forwarding to the VMs in the host's sshd (AllowTcpForwarding, PermitOpen), or name an account that"
-            " may (vm_ssh_jump)",
+            " may (jump, in the host's host.yml)",
         )
     if why == "refused":
         why_not = one_line(reason.group(1), 60) if reason else said

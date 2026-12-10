@@ -17,7 +17,7 @@ public keys and no other way to log in, as the runner offers (Ansible's own `Pre
 host-based first), never Ansible's default, which would put `ControlMaster=auto` ahead of the host's options and make
 the child a connection's master. The inventory's one host is named by the machine's identity, `agent-warehouse-<its
 SMBIOS UUID>`, never by a name a person chose, which is a variable (`NAME_VARIABLE`): a VM named after an inventory host
-once had today's status send the API token to the address its own agent reported. Its variables are the address, the
+once had 2.x's status send the API token to the address its own agent reported. Its variables are the address, the
 account, `/usr/bin/python3` and `/usr/bin/sudo` by their paths, and the connection exactly as the SSH runner makes it
 (`runner.ansible_vars`): its options first, `StrictHostKeyChecking=yes` against the product's own known-hosts file under
 the identity, the shared control socket (the master `connections.ensure` opened before) with `ControlMaster=no`, and the
@@ -223,7 +223,7 @@ TEST_HOST_VARIABLES = frozenset(
     }
 )
 
-# A part asked for with --tags: a role's name, as today's tags are.
+# A part asked for with --tags: a role's name, as each role's tag is.
 _TAG = re.compile(r"[a-z][a-z0-9_]{0,63}")
 # What opens a template where Ansible templates a value: an inventory's strings are trusted as templates.
 _TEMPLATE = ("{{", "{%", "{#")

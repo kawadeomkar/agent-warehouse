@@ -5,7 +5,7 @@ what it answered read back bounded and typed (docs/architecture/engine/10-guest.
 bundle.py's script, always (nothing is installed on a machine), with the verb, its words and what it is asked inside
 it, then `stdin`, the verb's own input, after the script's marked end; the command line is the machine's interpreter
 given the bootstrap and nothing else, so no word of the verb's, nothing it is asked and nothing of its input is ever on
-the argument list of the `ssh` child. It runs under the runner's limits (today's: a line of 16 MiB, 45 s in all, 20 s
+the argument list of the `ssh` child. It runs under the runner's limits (a line of 16 MiB, 45 s in all, 20 s
 to say anything), `limits.seconds` being the call's whole time, a second session's and the parse of the answer
 included, and `LINES` lines at most where the limits set no bound on them.
 
@@ -241,7 +241,7 @@ def _finite(word: str) -> float:
 
 
 def loads(line: str) -> object:
-    """One line's JSON, as today's status reads a VM's (status/reach.py's loads, held equal by
+    """One line's JSON, as status reads a VM's (status/reach.py's loads, held equal by
     tests/unit/test_aw_guest_remote.py): Python's parser takes NaN and makes 1e999 infinity, neither an answer."""
     return json.loads(line, parse_float=_finite, parse_constant=_no_number)
 

@@ -35,7 +35,7 @@ MUST_BLOCK = [
     "inventory/group_vars/local.yml",
     "inventory/group_vars/vault.yml",
     "inventory/group_vars/prod/local.yaml",
-    # The scratch file a just settings write leaves for a moment, and an editor's swap file of the vault.
+    # The scratch file an aw settings write leaves for a moment, and an editor's swap file of the vault.
     "inventory/group_vars/all/.local.yml.k2x9q1.tmp",
     "inventory/group_vars/all/.vault.yml.swp",
     "inventory/host_vars/pve.yml",
@@ -96,7 +96,7 @@ MUST_BLOCK = [
     "hosts/nuc/group_vars/all/vault.yml",
     "hosts/nuc/notes.txt",
     "hosts/.checked.json",
-    # The certificate just init keeps names the host and its address.
+    # The certificate aw init keeps names the host and its address.
     "inventory/proxmox-trust.pem",
     "hosts/nuc/proxmox-trust.pem",
     "inventory/prod/proxmox-trust.pem",
@@ -106,10 +106,10 @@ MUST_BLOCK = [
     "roles/common/.logs/20261007-203015-molecule.log",
     "ansible.log",
     "molecule/system/verify.log",
-    # Sessions just destroy saved hold whatever their tools printed.
+    # Sessions aw destroy saved hold whatever their tools printed.
     ".sessions/alpha-20261023-153000/projects/-home-dev-projects-demo/0a608ad8-1b2c-4d3e-8f90-123456789abc.jsonl",
     ".sessions/alpha-20261023-153000/sessions.json",
-    # just status's report names every VM by address.
+    # aw status's report names every VM by address.
     ".cache/status/20261025-143200.json",
     # A run in parts' state names every VM by address, as its reports do.
     ".cache/live/20261026-131050-init.json",
@@ -117,7 +117,7 @@ MUST_BLOCK = [
     ".cache/run.lock",
     ".cache/mcp/jobs/3f9c0a1b2c3d4e5f/output.txt",
     ".cache/golden/known_hosts-0123456789ab",
-    # A certificate a run of just init was checked against names the host's address.
+    # A certificate a run of aw init was checked against names the host's address.
     ".cache/init/proxmox-trust.pem",
     # The new engine's home in a checkout: the fleet's files and secrets, the key that opens them, the computer's own
     # settings, the state of its runs; at any depth.

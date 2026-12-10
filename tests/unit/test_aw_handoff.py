@@ -798,7 +798,7 @@ def test_on_the_vm_a_github_origin_names_its_repository(url):
         "/srv/git/octo/demo.git",  # a local path names folders, not a repository
         "file:///srv/git/octo/demo.git",
         "https://gitlab.com/octo/demo.git",  # another host's repository of the same name
-        "git@github-work:octo/demo",  # an SSH alias: the VM's checkouts are just deploy's, which uses none
+        "git@github-work:octo/demo",  # an SSH alias: the VM's checkouts are aw deploy's, which uses none
         "https://github.com.example.com/octo/demo",
         "https://github.com/octo/demo/tree/main",
         "https://github.com/../demo",
@@ -826,7 +826,7 @@ def test_the_projects_directory_is_one_definition_for_every_reader():
     assert filters.projects_dir("", "/home/dev") == "/home/dev/projects"
     assert filters.projects_dir(None, "/home/dev/") == "/home/dev/projects"
     # vm_projects_dir as written, but for a trailing "/": configure.yml's alias line said "(opens /srv/code/)"
-    # where just code and just status said /srv/code.
+    # where 2.x's code and status said /srv/code.
     assert filters.projects_dir("/srv/code/", "/home/dev") == "/srv/code"
     assert filters.projects_dir("/srv/code", "") == "/srv/code"
     assert filters.projects_dir("/", "/home/dev") == "/"
@@ -876,7 +876,7 @@ def _plan(sessions, here, there=THERE, version="2.1.308", repo_paths=None, **kwa
 
 
 def _placed(plan):
-    """The sessions a plan copies, and those it leaves out for a reason just code says."""
+    """The sessions a plan copies, and those it leaves out for a reason aw code says."""
     return plan["sessions"] + plan["newer"] + plan["ambiguous"] + plan["twice"] + plan["open"]
 
 
@@ -1127,7 +1127,7 @@ def test_a_session_a_claude_on_the_vm_has_open_is_left_as_it_is():
 def test_a_vm_without_the_repository_is_named_with_the_run_that_clones_it():
     plan = _plan([_session()], HERE_DEMO, there=[], wanted=ID, vm="alpha")
     problem = plan["session"]["problem"]
-    assert problem.startswith("alpha has no checkout of octo/demo. just deploy alpha --only configure")
+    assert problem.startswith("alpha has no checkout of octo/demo. aw deploy alpha --only configure")
 
 
 # ------------------------------------------------------------------------ claude_sessions_info ---
@@ -1316,7 +1316,7 @@ def test_only_the_window_and_the_ids_asked_for_are_listed(tmp_path):
     assert [item["id"] for item in info.list_sessions(str(root), 30, [])] == [ID]
     assert [item["id"] for item in info.list_sessions(str(root), 0, [OTHER])] == [OTHER]
     assert info.list_sessions(str(root), 0, []) == []
-    # A name that is an ID and a newline is no session of Claude Code's: just destroy's save would refuse it.
+    # A name that is an ID and a newline is no session of Claude Code's: aw destroy's save would refuse it.
     root = _claude_dir(tmp_path / "newline", {("-Users-me-demo", ID + "\n"): transcript()})
     assert info.list_sessions(str(root), 30, []) == []
     # A stub with no message is listed, and says so; the plan leaves it out.
@@ -1841,7 +1841,7 @@ def test_a_memory_folder_named_in_a_form_just_code_does_not_know_is_not_copied()
     # A Claude Code that words the prompt otherwise: the folder of this machine's would be sent as it is.
     data = transcript().replace(b"persistent file-based memory at", b"memory, kept at")
     edited, why = copy.edit_transcript(data, ID, CHECKOUT, VM_MEMORY, HERE)
-    assert edited == b"" and "a form just code does not know" in why
+    assert edited == b"" and "a form the copy does not know" in why
 
 
 VM_RESULTS = f"/home/dev/.claude/projects/-Users-me-demo/{ID}/tool-results"
@@ -1892,7 +1892,7 @@ def test_another_project_s_memory_folder_a_prompt_quotes_is_left_as_text():
     # The session's own, named otherwise than the rewrite knows, is still refused.
     other_form = transcript().replace(b"persistent file-based memory at", b"memory, kept at")
     edited, why = copy.edit_transcript(other_form, ID, CHECKOUT, VM_MEMORY, HERE, folder="-Users-me-demo")
-    assert edited == b"" and "a form just code does not know" in why
+    assert edited == b"" and "a form the copy does not know" in why
 
 
 def test_only_complete_lines_are_copied():
@@ -2089,8 +2089,9 @@ EDITS_SOURCE = {
     1: "2615ac647ce6d5489278686ab679d8702fff33e06f23a5f7663831145d95ba54",
     # A subagent's transcript, edited as its session's but never given the session's own two entries (own=False); the
     # source as card K28a typed it, its syntax tree without the annotations and docstrings the same as before but for
-    # one tuple assignment split in two (edit_transcript's out and bound).
-    2: "2d34ed0da67ae3bb85e8e4af5bbaefd1af2e2685318d0542645f3e924fedea94",
+    # one tuple assignment split in two (edit_transcript's out and bound). Recorded again by card K29a, whose change is
+    # the words of edit_transcript's two refusals alone, which write no byte of a copy.
+    2: "d310bc3363a36aedb1fba74a13a444dc189ad11417c5ebeff2a55ef4ee2f6495",
 }
 
 

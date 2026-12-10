@@ -1,6 +1,6 @@
 """A live region at the bottom of a terminal, for a stdout callback: drawn in place, with Display's output above it.
 
-Every live output draws with it (docs/architecture/custom-code.md §7.8): `just status`'s report
+Every live output draws with it (docs/architecture/custom-code.md §7.8): `aw status`'s report
 (claude_vm.status.engine) and every live run (tools/live's `just lint` and `just test`). Imported as
 claude_vm.tui.live_region (docs/architecture/custom-code.md §7.10).
 

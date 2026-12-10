@@ -206,7 +206,7 @@ user's choice. What was decided, and why:
   key of its own in `just status --json`, every editor's windows one map by the editors list's keys beside the
   `vscode_windows` 1.0 promised; and the shared helper (`claude-start.sh`) and the ownership marker - the first
   line of every file in JSON with comments that `just code` writes for an editor to read from 1.1 on, a tasks or
-  settings file (`.zed/tasks.json` today, any other editor's later), which 1.1 wrote as
+  settings file (`.zed/tasks.json` then, any other editor's later), which 1.1 wrote as
   `// Written by just code (claude-on-proxmox); edits here are overwritten.` (`MARKER_1X`; the product writes
   `MARKER` of `lib/claude_vm/editors/common.py` now), without which such a file there is someone else's and left
   as it is - are any editor's, never one editor's names. The helpers and the notes, a
@@ -259,7 +259,7 @@ such choices: the host's OS (Proxmox VE, and Unraid later), the VPN and the edit
   share a shape, not a lifecycle); and the Tailscale role's VM-side decisions moved into Python, which read the VM's
   live state and keep the auth key from ever reaching a node that joined.
 - **What a VM must not change about itself is kept by the host's OS**: on Proxmox a tag beside the ownership tag
-  (`<tag>-tailscale` today), on Unraid later in the domain's metadata. A VPN says which marks to keep; it never
+  (`<tag>-tailscale` then), on Unraid later in the domain's metadata. A VPN says which marks to keep; it never
   calls the hypervisor's API itself.
 - **The host's OS will be the setting `os`**, the third choice, `proxmox` by default.
 - **No VPN unless one is chosen, and choosing one never removes another** (decided 9 November 2026, 2.1). A VPN
@@ -314,7 +314,7 @@ In 3.0 the same server is a thin layer over `aw`: a read runs `aw` and returns w
 ## 15.7 `just status` runs no playbook
 
 Decided on measurements, in 190 runs of 19 versions on a homelab runner against a real Proxmox and two VMs, over a LAN
-and a 28 ms tunnel, cold SSH each time. Today's playbook drew its first VM rows after 5.0 s and finished at 21 s, using
+and a 28 ms tunnel, cold SSH each time. 2.x's playbook drew its first VM rows after 5.0 s and finished at 21 s, using
 14.6 s of CPU; the proposal that replaced it draws rows at 0.23 s and finishes at 2.2 s, using 0.4.
 
 - **Why not a faster playbook.** Ansible spends 0.3 to 0.6 s on every task of every host, whatever the task does, and

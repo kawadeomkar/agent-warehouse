@@ -48,7 +48,7 @@ type Record = dict[str, Any]
 SECTIONS = ("vms", "storage", "capacity", "access", "sign-ins", "system", "work")
 SSH_SECTIONS = frozenset({"access", "sign-ins", "system", "work"})
 # A field a VM supplies is cut to this; a role's whole line, which carries a command, to the longer - and a node's
-# grant lines, which carry just init's with the host's --host, and aw's printed lines (key "lines", which today's
+# grant lines, which carry aw init's with the host's --host, and aw's printed lines (key "lines", which other
 # settings have not got), each the printer's whole line with its --host, which would lose their end to a field's limit.
 FIELD_LIMIT = 120
 LINE_LIMIT = 400
@@ -88,14 +88,14 @@ CONFIG_KEYS = (
 LINE_NAME = "status_placeholder.vm"
 
 
-def printed_line(settings: Part, key: str, today: str, name: object = "") -> str:
+def printed_line(settings: Part, key: str, default: str, name: object = "") -> str:
     """The line key names: the one the settings give under "lines", printed whole with its host's flag by aw's printer
     (cli/status_inputs.py's LINES), or the sentence they give under "ways" (its ways), the VM called name put in for
-    LINE_NAME; else today, the line as aw says it where the settings give none. A name a shell would read otherwise is
+    LINE_NAME; else default, the line as aw says it where the settings give none. A name a shell would read otherwise is
     quoted."""
     printed = (settings.get("lines") or {}).get(key) or (settings.get("ways") or {}).get(key)
     if printed is None:
-        return today
+        return default
     return printed.replace(LINE_NAME, shlex.quote(str(name))) if name else printed
 
 
@@ -424,7 +424,7 @@ def status_capacity(
     with Sys.Audit; without it Proxmox lists the node alone, ``read`` is false, and ``grant`` says how to give it to
     ``user``, the API token's: the lines the report prints, and an agent reads in the JSON - aw init's run, ending
     with ``host_flag``, on a host of one node, and the commands in a cluster, where that run grants it on
-    one node only. init is that run's line where the caller printed it (aw status's), else today's."""
+    one node only. init is that run's line where the caller printed it (aw status's), else the default."""
     # Each node a JSON object of Proxmox's, its figures read as numbers only where read holds each to be one.
     named: list[Json] = sorted(
         (n for n in nodes or [] if isinstance(n, dict) and n.get("node")), key=lambda n: n["node"]
@@ -997,7 +997,7 @@ def _ssh_items(vm: Part, settings: Part, live: bool, now: float) -> list[Record]
     if ssh.get("unreachable"):
         add("unread", *_ssh_refusal(vm, ssh, settings))
         return items
-    # The VM user's keys against vm_ssh_public_keys: aw status's alone (found.py's keys_found), today's reads none.
+    # The VM user's keys against vm_ssh_public_keys: aw status's alone (found.py's keys_found).
     keys = ssh.get("keys")
     if isinstance(keys, dict) and keys.get("unread"):
         add("unread", f"its account's authorized keys were not read: {keys['unread']}")
@@ -1232,16 +1232,6 @@ def status_report(
     items: list[Record] = []
     if proxmox.get("unread"):
         _add(items, "proxmox", "unread", proxmox["unread"], _proxmox_way(settings))
-    elif settings.get("api_checked") is False:
-        # Every recipe warns of it for the host its files name; a host of several that is read here, with its token,
-        # is said here too.
-        _add(
-            items,
-            "proxmox",
-            "todo",
-            "the API's certificate is not checked, so the token goes to whatever answers at the host's address",
-            printed_line(settings, "init", f"aw init{_host_flag(settings)}") + " sets checking up",
-        )
     # Through the Proxmox host: a hop that could not be used, once, the VMs then each not read for its sake.
     if settings.get("hop_said") and ssh_wanted:
         _add(items, "proxmox", "problem", settings["hop_said"], settings.get("hop_hint", ""))

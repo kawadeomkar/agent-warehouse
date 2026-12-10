@@ -99,9 +99,9 @@ MAKERS = frozenset(
 # The modules of lib/claude_vm/ outside the engine's subpackages that the engine imports, or they in turn, and that make
 # a TLS context, give one roots or set its checks, or import one that does, each with why: a module of the new engine
 # that imports one can have a context made where no name above is written, so it is one CONTEXTS names.
-TODAYS_CONTEXTS = {
+REUSED_CONTEXTS = {
     "trust": "the certificate init keeps for the Proxmox API, tried in contexts made as the run's clients make theirs",
-    "status": "just status's engine, whose reads of the Proxmox API verify against the certificate kept, or not",
+    "status": "status's engine, whose reads of the Proxmox API verify against the certificate kept, or not",
 }
 # What loosens a context's checks once it is made: its name check, whether a certificate is required, its flags
 # (VERIFY_X509_STRICT among them), and a name taken from the subject's common name.
@@ -527,9 +527,9 @@ def _todays_making() -> set[str]:
 def test_todays_contexts_names_every_module_of_today_that_makes_one() -> None:
     making = _todays_making()
     assert {"claude_vm.trust", "claude_vm.status.engine"} <= making, sorted(making)
-    assert sorted(module for module in making if not _within(module, TODAYS_CONTEXTS)) == []
-    assert [name for name in TODAYS_CONTEXTS if not any(_within(module, (name,)) for module in making)] == []
-    assert all(reason.strip() for reason in TODAYS_CONTEXTS.values())
+    assert sorted(module for module in making if not _within(module, REUSED_CONTEXTS)) == []
+    assert [name for name in REUSED_CONTEXTS if not any(_within(module, (name,)) for module in making)] == []
+    assert all(reason.strip() for reason in REUSED_CONTEXTS.values())
 
 
 def _contexts_modules() -> set[str]:
@@ -556,14 +556,14 @@ def _taken_from_contexts(tree: ast.AST, package: str | None) -> list[str]:
         if isinstance(node, ast.ImportFrom):
             base = _base(node, package)
             for alias in node.names:
-                if base in contexts and alias.name in TODAYS_CONTEXTS:
+                if base in contexts and alias.name in REUSED_CONTEXTS:
                     found.append(f"{base}.{alias.name}")
                 if f"{base}.{alias.name}" in contexts:
                     bound.add(alias.asname or alias.name)
         elif isinstance(node, ast.Import):
             bound |= {alias.asname for alias in node.names if alias.name in contexts and alias.asname}
     for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and node.attr in TODAYS_CONTEXTS and getattr(node.value, "id", "") in bound:
+        if isinstance(node, ast.Attribute) and node.attr in REUSED_CONTEXTS and getattr(node.value, "id", "") in bound:
             found.append(f"{node.value.id}.{node.attr}")  # type: ignore[attr-defined]
     return found
 
@@ -571,35 +571,35 @@ def _taken_from_contexts(tree: ast.AST, package: str | None) -> list[str]:
 def _contexts_made(source: str, path: Path) -> list[str]:
     """What a file of the new engine at path, whose text is source, does that only the modules CONTEXTS names may: it
     makes a TLS context, gives one roots or sets its checks (_makes_a_context), or imports one of today's modules that
-    does (TODAYS_CONTEXTS), relative imports resolved, or takes one from a module CONTEXTS names
+    does (REUSED_CONTEXTS), relative imports resolved, or takes one from a module CONTEXTS names
     (_taken_from_contexts)."""
     tree = ast.parse(source)
-    todays = {module for module in _imported(tree, _package(path), every=True) if _within(module, TODAYS_CONTEXTS)}
+    todays = {module for module in _imported(tree, _package(path), every=True) if _within(module, REUSED_CONTEXTS)}
     return _makes_a_context(tree) + sorted(todays) + _taken_from_contexts(tree, _package(path))
 
 
 def _todays_modules_whole(source: str, path: Path) -> list[str]:
-    """Each of today's modules that make a context (TODAYS_CONTEXTS) that a file at path imports whole, as a module:
+    """Each of today's modules that make a context (REUSED_CONTEXTS) that a file at path imports whole, as a module:
     `import claude_vm.trust`, `from .. import trust`, `from ..status import engine`, import_module of one. A name taken
     from one (`from ..trust import anchored_context`) is not."""
     tree, package = ast.parse(source), _package(path)
     found = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
-            found += [alias.name for alias in node.names if _within(alias.name, TODAYS_CONTEXTS)]
+            found += [alias.name for alias in node.names if _within(alias.name, REUSED_CONTEXTS)]
         elif isinstance(node, ast.ImportFrom):
             base = _base(node, package)
             found += [
                 f"{base}.{alias.name}"
                 for alias in node.names
-                if _exists(f"{base}.{alias.name}") and _within(f"{base}.{alias.name}", TODAYS_CONTEXTS)
+                if _exists(f"{base}.{alias.name}") and _within(f"{base}.{alias.name}", REUSED_CONTEXTS)
             ]
             if not node.names or any(alias.name == "*" for alias in node.names):
-                found += [base] if _within(base, TODAYS_CONTEXTS) else []
+                found += [base] if _within(base, REUSED_CONTEXTS) else []
         elif isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant):
             name = getattr(node.func, "attr", getattr(node.func, "id", ""))
             value = node.args[0].value
-            if name in ("import_module", "__import__") and isinstance(value, str) and _within(value, TODAYS_CONTEXTS):
+            if name in ("import_module", "__import__") and isinstance(value, str) and _within(value, REUSED_CONTEXTS):
                 found.append(value)
     return found
 

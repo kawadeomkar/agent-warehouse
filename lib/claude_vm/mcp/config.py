@@ -1,8 +1,8 @@
-"""The server's configuration: the arguments of the command just mcp registered, and nothing of its environment.
+"""The server's configuration: the arguments of the command aw mcp registered, and nothing of its environment.
 
 A project's .claude/settings.json `env` reaches a server Claude Code starts in that project (verified on 2.1.309), so a
 variable could be set by any repository the session opens; an argument of the registered command only by the person,
-through just mcp. A bad command line never ends the server: it is kept as the refusal every tool answers with.
+through aw mcp. A bad command line never ends the server: it is kept as the refusal every tool answers with.
 """
 
 from __future__ import annotations
@@ -17,23 +17,23 @@ from typing import override
 class Config:
     # The checkout the server runs, its justfile's folder.
     checkout: Path
-    # The Python just mcp found there (tools/env-run): every run's PYTHON= and the server's own.
+    # The Python aw mcp found there (tools/env-run): every run's PYTHON= and the server's own.
     python: str
-    # The just and the uv just mcp ran with, by absolute path; aw mcp's registration names neither (review 393, L4).
+    # A just and a uv by absolute path, which aw mcp's registration names neither of (review 393, L4).
     just: str
     uv: str
-    # The PATH of the shell just mcp ran in: every run's, never the session's.
+    # The PATH of the shell aw mcp ran in: every run's, never the session's.
     path: str
     # Its HOME, and its XDG_DATA_HOME where it set one - where tools/env-run finds the checkout's own folder, the
     # collections Ansible loads among it: every run's, never the session's.
     home: str
     data_home: str = ""
-    # Its CLAUDE_CONFIG_DIR where it set one: the Claude Code whose user scope just mcp registered the server in keeps
-    # its sessions there, which the code tool's session is looked for in and just code copies.
+    # Its CLAUDE_CONFIG_DIR where it set one: the Claude Code whose user scope aw mcp registered the server in keeps
+    # its sessions there, which the code tool's session is looked for in and aw code copies.
     claude_config_dir: str = ""
     # Whether someone is at this machine's screen for the sign-ins a run opens: "1" yes, "0" no, "" decided per session.
     attended: str = ""
-    # A run on a branch other than main, or with tracked changes, allowed (just mcp --any-branch).
+    # A run on a branch other than main, or with tracked changes, allowed (aw mcp --any-branch).
     any_branch: bool = False
     # Where ansible-vault reads the vault's password, when it is not the checkout's .vault_pass.
     vault_password_file: str = ""
@@ -71,10 +71,10 @@ def parse(argv: list[str]) -> tuple[Config | None, str]:
     try:
         args = parser.parse_args(argv)
     except _Refused as refused:
-        return None, f"the server's registered command is not one just mcp writes ({refused}). Run just mcp again."
+        return None, f"the server's registered command is not one aw mcp writes ({refused}). Run aw mcp again."
     checkout = Path(args.checkout)
     if not checkout.is_absolute() or not (checkout / "justfile").is_file():
-        return None, f"{checkout} is not a checkout of agent-warehouse with a justfile. Run just mcp in the checkout."
+        return None, f"{checkout} is not a checkout of agent-warehouse with a justfile. Run aw mcp in the checkout."
     return (
         Config(
             checkout=checkout,

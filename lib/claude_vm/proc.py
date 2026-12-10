@@ -41,7 +41,7 @@ jump an `if` with no `else` ends a loop's body with, where a handler's raise pas
 A mask is a thread's own: a signal sent to the process goes to any thread that does not block it, and Python then runs
 its handler in the main thread wherever that is, inside the hold too. So in a process whose main thread takes this hold
 every thread starts with HELD blocked and keeps it - a pool's by its initializer (`held`), any other started inside the
-hold, since a thread takes its maker's mask - and a signal sent meanwhile waits for the hold's end: `just status`'s
+hold, since a thread takes its maker's mask - and a signal sent meanwhile waits for the hold's end: `aw status`'s
 pools and its hosts' readers, what a probe's thread starts, the parts' engine's poller and the live region's spinner.
 A child takes its thread's mask through exec, so a program such a thread starts unblocks them before its exec
 (`unheld`, its preexec_fn) and takes a Ctrl-C, a hangup or a kill as any other. The new engine's run holds by its

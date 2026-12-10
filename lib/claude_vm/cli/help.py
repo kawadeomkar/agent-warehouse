@@ -1,19 +1,19 @@
-"""aw help: today's two levels of just help, printed from the one table (docs/architecture/engine/3-cli.md §16.3).
+"""aw help: two levels of help, printed from the one table (docs/architecture/engine/3-cli.md §16.3).
 
 `aw help`, and `aw` alone, lists every verb of the table in its order, each with the words it takes, [options] where
 it has any, and its doc, as `just` alone lists the recipes: help first, then each group under its name. Then the
 options given before any verb, but the hidden one, which the one check's refusal of such an option sends a person here
-for; then today's closing paragraph, with aw where it said just, command where it said recipe, and -v and --set where
+for; then the closing paragraph, with -v and --set
 it named ANSIBLE_ARGS, each named on the verbs the table gives it. `aw help <command>` prints one verb: its usage line
-as today's command reference writes a recipe's (`aw deploy [<name>...]`) and its doc, each option with its value's
+as the command reference writes it (`aw deploy [<name>...]`) and its doc, each option with its value's
 placeholder (`--cores <cores>`, words.py's `placeholder`) and its help, `--detach` last on a verb whose run is a job,
 then the words it takes with theirs. After the help of each option and of the words that the table holds to a pattern
 comes what a value may be, in words and with an example (the check's `form_of`: `[a whole number from 1 to 999 with no
 leading 0, e.g. 8]`), the option's or the words' own where the table gives them (init --bridge's `e.g. vmbr1`, not a
 storage's name), never the pattern itself, as the refusal of a value outside it says it too, but for the words of a
 verb that refuses any. An option the table marks as a later card's (`until`) is left out until that card. A verb no
-card has built yet is listed and helped as today: it is refused only when it runs. A second word after the verb is
-refused before this runs, in today's sentence (rules.py's help.1); a word that is no verb is refused here in the one
+card has built yet is listed and helped: it is refused only when it runs. A second word after the verb is
+refused before this runs, in rules.py's help.1; a word that is no verb is refused here in the one
 check's sentence, which never says it.
 
 Every command help prints is the program as it was started, quoted, as the printer writes it: the usage lines, which
@@ -59,7 +59,7 @@ BEFORE_ANY = "Options before the command:"
 USAGE = "Usage:"
 OPTIONS = "Options:"
 WORDS = "Words:"
-# Today's closing paragraph of just help (the justfile's help recipe), each sentence wrapped on lines of its own: aw
+# The closing paragraph, each sentence wrapped on lines of its own: aw
 # where it said just, and command where it said recipe; -v and --set where it named ANSIBLE_ARGS, which aw reads no
 # more, each on the verbs whose row has it; the commands to paste written by the printer.
 CLOSING = (
@@ -71,7 +71,7 @@ CLOSING = (
     "With more than one Proxmox host, every command runs against the current one ({hosts} lists them), or the one "
     "--host names.",
 )
-# The closing paragraph's example: deploy alpha, saying the most of what the system layer does, as today's said it.
+# The closing paragraph's example: deploy alpha, saying the most of what the system layer does, as it always has.
 EXAMPLE = ("deploy", {"names": ["alpha"], "verbosity": 3})
 # The widest help is wrapped at, whatever the terminal's width: longer lines are hard to read. Where there is no
 # terminal to ask (a pipe, a file, a test), help is this wide.
@@ -111,7 +111,7 @@ def _taken(verb: Verb) -> list[str]:
 
 
 def usage(verb: Verb) -> str:
-    """A verb's usage line, as today's command reference writes a recipe's: the program as it was started and the verb,
+    """A verb's usage line, as the command reference writes it: the program as it was started and the verb,
     as the printer writes them (the check's command), and the words it takes, its options in the rows below it
     (aw deploy [<name>...])."""
     return " ".join([checks.command(verb.name), *_taken(verb)])
@@ -179,7 +179,7 @@ def _having(option: Option) -> list[str]:
 
 
 def closing(width: int | None = None) -> list[str]:
-    """Today's closing paragraph, as aw says it: each sentence wrapped at width, the terminal's by default (columns),
+    """The closing paragraph, as aw says it: each sentence wrapped at width, the terminal's by default (columns),
     never inside an option and its value, the program or a command a person pastes."""
     width = columns() if width is None else width
     whole = {

@@ -15,5 +15,5 @@ selects them by the settings or the machine's own list, sets the git identity on
 is missing and pulls what is there by the helper's verb clones, naming what it skipped. tailscale.py joins the
 Tailscale layer 1 installed with the store's key, once, from a settled state, the key on tailscale up's standard input
 alone, holds the settings of the login it made, and leaves alone a Tailscale or a login it did not make and one where
-Tailscale is not the VPN. Imported by engine/ and that one reader; nothing of today's product imports it.
+Tailscale is not the VPN. Imported by engine/ and that one reader; none of lib/claude_vm/'s own modules imports it.
 """

@@ -1622,8 +1622,8 @@ def test_a_listing_of_a_type_proxmox_s_schema_refuses_is_a_400_to_a_made_token_a
 ) -> None:
     """The cluster's listing takes vm, storage, node and sdn for its type (pve-manager's PVE/API2/Cluster.pm): pool is a
     type its answer names, never one a request may ask for, and Proxmox's schema refuses it before anything else
-    (pve-common's PVE/JSONSchema.pm). So does the fake to a token made through /access, enforcement on or off; today's
-    tokens keep today's answer, the pools listed, which today's just status reads."""
+    (pve-common's PVE/JSONSchema.pm). So does the fake to a token made through /access, enforcement on or off; the
+    fake's own tokens keep the plain answer, the pools listed, which aw status reads."""
     base, token = enforced
     why = SAID["ENUM_REFUSED"].format(value="pool", values="vm, storage, node, sdn")
     for on in (1, 0):

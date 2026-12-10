@@ -239,7 +239,7 @@ def test_to_wire_puts_format_version_and_kind_first_and_derived_values_after_the
 
 
 def test_a_model_imports_nothing_of_its_drawing() -> None:
-    # The run's and just status's models are data; tui/ draws them, from public names. A second renderer (the events
+    # The run's and aw status's models are data; tui/ draws them, from public names. A second renderer (the events
     # of phase 3) then needs the model alone.
     lib = REPO / "lib" / "claude_vm"
     for model in ("run/model.py", "status/model.py"):
@@ -317,25 +317,6 @@ print(json.dumps({{"loaded": loaded, "found": found}}))
     said = json.loads(_python(script))
     assert said["loaded"] == []
     assert said["found"] and all(made == [name, name, True] for name, made in said["found"].items()), said["found"]
-
-
-def test_two_writers_through_the_store_lose_none_of_each_other_s_changes(tmp_path) -> None:
-    # Read, change, replace, 300 times in each of two processes at once, as two writers of one file do: unlocked, about
-    # half were lost.
-    counter = tmp_path / "counter"
-    counter.write_text("0")
-    script = f"""
-import sys
-sys.path.insert(0, {str(LIB)!r})
-from pathlib import Path
-from claude_vm import store
-for _ in range(300):
-    with store.locked({str(counter)!r}):
-        store.replace({str(counter)!r}, str(int(Path({str(counter)!r}).read_text()) + 1))
-"""
-    writers = [subprocess.Popen([sys.executable, "-I", "-c", script]) for _ in range(2)]
-    assert [writer.wait(timeout=120) for writer in writers] == [0, 0]
-    assert counter.read_text() == "600"
 
 
 def test_a_replace_keeps_the_file_s_mode_and_leaves_no_scratch_file(tmp_path) -> None:

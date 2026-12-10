@@ -12,7 +12,7 @@ once its job is dropped, and a call for another process's job is refused, as `ma
 
 What goes there: the layer-1 child's generated files, and a machine's first use's scratch known-hosts file
 (ssh/connections.py). No secret is ever written here: a named secret, the vault's key, a token, Claude's code and a
-Tailscale key travel on standard input or stay in memory, as today. No control socket is made here either: every
+Tailscale key travel on standard input or stay in memory. No control socket is made here either: every
 shared connection lives in the one control directory (`paths.control_dir`). This module makes and removes the
 directory, and writes no file in it.
 """

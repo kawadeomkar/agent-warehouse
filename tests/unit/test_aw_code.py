@@ -21,7 +21,7 @@ anything is written - a stopped VM with the line that starts it, code's director
 not there with the projects there, the managed file off, more than one name and a --project that is not one folder -
 with no write on the VM, no alias and no editor started. Every run here has claude_sessions_sync and the carry's
 switches off (OFF): the handoff is test_aw_handoff.py's, the carry test_aw_carry.py's. At a terminal
-(test_code_live.py's cases, which stays as it is for today's `just code`): the window drawn by its steps with its VM,
+(test_code_live.py's cases): the window drawn by its steps with its VM,
 and opened; and a VM that is not there, said under the step it failed in.
 """
 

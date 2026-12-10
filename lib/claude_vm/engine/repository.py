@@ -1,7 +1,7 @@
 """`code`'s repository sync (cards G53 to G56; §16.4): what it carries from the folder `aw` was started in
 (cli/started.py's source) to the VM's checkout of the same repository. The decisions are repo_sync.py's; the reads are
-today's git_sync_info, run by the helper here and on the VM; the refs go by git send-pack, the files of the changes not
-committed and the ignored ones by rsync into the sync's mirror there, and today's git_sync_apply, run there, alone
+git_sync_info, run by the helper here and on the VM; the refs go by git send-pack, the files of the changes not
+committed and the ignored ones by rsync into the sync's mirror there, and git_sync_apply, run there, alone
 writes in the checkout. Nothing it meets fails the run: it is said, and the window opens."""
 
 from __future__ import annotations

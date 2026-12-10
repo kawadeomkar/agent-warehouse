@@ -14,11 +14,11 @@ account, port, ssh program, options or hop are no longer what the route decided 
 other way of changing one), so that nothing dials a machine by a road the route did not give it: a first use's
 known-hosts file is all that changes after the route. The Proxmox host itself is the second form of it
 (`proxmox_host`), for root SSH and as the hop: no identity, its key in the person's own known-hosts file, taken at first
-use as `ssh` reaches it today, and no mark.
+use as `ssh` reaches it, and no mark.
 
 `argv` builds the whole command line, each value one word and none through a shell: the product's options first, since
 `ssh` keeps the first value it is given for an option, then the hop's, then the person's, then `--`, the address and the
-command joined with `shlex.join`. No `-F`: the person's own `~/.ssh/config` is read, as today, where a key, an agent or
+command joined with `shlex.join`. No `-F`: the person's own `~/.ssh/config` is read, where a key, an agent or
 a jump of theirs is named. Every `ssh` here carries `BatchMode=yes`, so a key that wants a passphrase fails in one
 sentence and never waits at a terminal it cannot reach, and `ControlMaster=no`: a child rides a master the engine opened
 in the shared directory (`connections.py`'s `ensure`), or connects alone where none lives, and is never a master itself.
@@ -98,14 +98,14 @@ if TYPE_CHECKING:
 KNOWN_HOSTS = Path("~/.ssh/agent-warehouse.known_hosts")
 # The person's own known-hosts files, which a first use never writes: the Proxmox host's key alone is kept there.
 PERSONS_KNOWN_HOSTS = (Path("~/.ssh/known_hosts"), Path("~/.ssh/known_hosts2"))
-# The ssh program where ssh_executable names none: the one found on PATH. aw status hands it to today's status engine.
+# The ssh program where ssh_executable names none: the one found on PATH. aw status hands it to status's engine.
 SSH_PROGRAM = "ssh"
 # The policy of the two forms that take a key at first use - a machine's first connection, into a scratch file, and the
-# Proxmox host's, into the person's own file as ansible.cfg's ssh_args take it today - and of every other connection.
+# Proxmox host's, into the person's own file as Ansible's ssh_args take it - and of every other connection.
 ACCEPT_NEW = "accept-new"
 STRICT = "yes"
 
-# Today's limits on a connection to a VM, as status/reach.py has them (tests/unit/test_aw_ssh_runner.py holds them
+# The limits on a connection to a VM, as status/reach.py has them (tests/unit/test_aw_ssh_runner.py holds them
 # equal, since the new engine imports nothing of status/, which makes TLS contexts): a line of 16 MiB, 45 s in all,
 # 10 s to connect, 20 s to say a first word.
 LINE_BYTES = 16 * 1024 * 1024
@@ -117,7 +117,7 @@ START_SECONDS = 20
 # after them and the forwards' clearing after PreferredAuthentications (_pinned): a child, never a master; no prompt,
 # ever; the computer's X display never handed to the machine, and no program run here for a connection (each known to
 # every OpenSSH, so pinned, where a person's ForwardX11 yes or Ubuntu's own ForwardX11Trusted would otherwise reach
-# it); today's limits on a connection and on its silence; a key and nothing else; no terminal; and ssh's own words kept
+# it); the limits on a connection and on its silence; a key and nothing else; no terminal; and ssh's own words kept
 # to its errors (the hop's ssh keeps INFO, which route.py reads).
 FIRST = ("ControlMaster=no", "BatchMode=yes", "ForwardX11=no", "PermitLocalCommand=no")
 MACHINE_FIRST = ("GlobalKnownHostsFile=/dev/null",)  # §16.6
@@ -781,7 +781,7 @@ class Limits:
                 raise Refused(f"the limit {name} is a number of seconds, more than 0")
 
 
-# Today's: a line of 16 MiB, 45 s in all, 20 s to say a first word, 64 KiB of standard error (status/reach.py's), and
+# A line of 16 MiB, 45 s in all, 20 s to say a first word, 64 KiB of standard error (status/reach.py's), and
 # four of the longest lines in all.
 LIMITS = Limits()
 # ssh -G's: it reads the configuration and dials nothing, though a person's Match exec may take a few seconds.

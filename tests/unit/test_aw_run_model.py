@@ -36,7 +36,7 @@ import itertools
 import pytest
 from aw_kit import imports_of
 from harness import REPO
-from test_run_view import TODAYS
+from test_run_view import PLAYBOOK_RUNS
 
 from claude_vm.fleet import paths
 from claude_vm.run import next_steps as todays_next_steps
@@ -1056,7 +1056,7 @@ def test_a_machines_failed_end_right_after_a_failed_step_of_its_open_stage_says_
 
 
 def test_deploys_stages_are_todays_labels() -> None:
-    todays = TODAYS["deploy"]
+    todays = PLAYBOOK_RUNS["deploy"]
     assert [stage.label for stage in DEPLOY.stages] == [stage.key for stage in todays.stages]
     assert [stage.quiet for stage in DEPLOY.stages] == [stage.quiet for stage in todays.stages]
     assert [stage.each_machine for stage in DEPLOY.stages] == [stage.vms for stage in todays.stages]

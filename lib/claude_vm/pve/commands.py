@@ -5,7 +5,7 @@ engine/template.py's `build` runs each through the SSH runner as root on the hos
 shlex.join, so that the host's shell reads every value as one word: nothing of the project's is sent to the host, no
 script and no program, and nothing on a command's standard input. They are the host's own programs, by name, as
 root's PATH there finds them: Proxmox's `pvesh` and `qm`, libguestfs's `virt-cat` and `virt-customize`, `apt-get` and
-`dpkg-query`, `curl`, `sha256sum` and coreutils, as a stock Proxmox VE host has them, and today's role runs them.
+`dpkg-query`, `curl`, `sha256sum` and coreutils, as a stock Proxmox VE host has them, and the build runs them.
 
 Every value is held to its form before a list is made, so that no word a setting gave is read as another option, a
 second word or a path outside the one meant: a guest's ID a whole number in Proxmox's range; a path absolute, of plain
@@ -84,9 +84,9 @@ NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,61}[A-Za-z0-9])?")
 # The CPU type and OS type of a guest, as qm takes them.
 CPU = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}")
 OSTYPE = re.compile(r"[a-z0-9]{1,16}")
-# The guest agent on, as today's role turns it on: what pve/template.py's AGENT reads back as.
+# The guest agent on: what pve/template.py's AGENT reads back as.
 AGENT = "enabled=1"
-# Where libguestfs runs: its own appliance, as today's role runs it, never through libvirt.
+# Where libguestfs runs: its own appliance, never through libvirt.
 GUESTFS = ("env", "LIBGUESTFS_BACKEND=direct")
 # apt's, with no question asked.
 APT = ("env", "DEBIAN_FRONTEND=noninteractive", "apt-get")
@@ -131,7 +131,7 @@ def config(node: str, guest: int) -> list[str]:
 
 
 def folder(path: str) -> list[str]:
-    """The image directory made, with its parents, where it is not there: itself 0755 whatever the umask, as today's
+    """The image directory made, with its parents, where it is not there: itself 0755 whatever the umask, as the
     role makes it."""
     return ["mkdir", "-p", "-m", "0755", _path(path, "the image directory")]
 
@@ -234,7 +234,7 @@ def create(
     notes: str,
     pool: str,
 ) -> list[str]:
-    """qm create of the template at guest, with today's role's settings, the SMBIOS UUID made for it, the record as
+    """qm create of the template at guest, with the template's settings, the SMBIOS UUID made for it, the record as
     its description (notes, pve/record.py's render) and the fleet's pool, of which it is a member from the start."""
     if not isinstance(notes, str) or not notes or notes.startswith("-"):
         raise ValueError("a template's notes are its record, as pve/record.py renders it")

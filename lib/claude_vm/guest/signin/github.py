@@ -338,14 +338,14 @@ def _held(ctx: Context) -> tuple[str, bool]:
 
 def due(found: github.Found, want: github.Wanted) -> bool:
     """Whether the device flow is what signs gh in: the run manages gh, the method takes the web (web, or auto with no
-    token), gh reports its state, and holds no login but one GitHub refused. Unlike today's github_projects_login_due
-    it leaves a login gh could not check with GitHub (§16.10)."""
+    token), gh reports its state, and holds no login but one GitHub refused. It leaves a login gh could not check with
+    GitHub (§16.10)."""
     web = want.method == "web" or (want.method == "auto" and want.token is None)
     return want.auth and found.gh and found.status == 0 and web and (not found.held or found.refused)
 
 
 def command(want: github.Wanted, protocol: str) -> list[str]:
-    """gh's device flow as today's github_projects_login_args runs it, the scopes set joined as gh takes them."""
+    """gh's device flow, the scopes set joined as gh takes them."""
     words = ["gh", "auth", "login", "--hostname", github.HOST, "--git-protocol", protocol, "--web", "--skip-ssh-key"]
     return words + (["--scopes", ",".join(want.scopes)] if want.scopes else [])
 
@@ -360,7 +360,7 @@ def _stop(said: str) -> str:
 
 
 def shown(want: github.Wanted, code: str, found: Count, *, opens: bool, foreign: bool) -> str:
-    """The one line that shows the code and the page, today's "Say the code and the page", and the count."""
+    """The one line that shows the code and the page, and the count."""
     how = " (the page opens in your browser and the code is on your clipboard, if this machine allows it)"
     return (
         f"{want.name}: enter the code {code} at {PAGE} and authorise GitHub CLI there{how if opens else ''}."

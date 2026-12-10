@@ -193,7 +193,7 @@ def ssh_hostname(vm: object, domain: object = "") -> str:
     """Where a VM's alias points, its ``HostName``: ``<name>.<domain>`` where the network resolves VM names
     (``domain``, claude_ssh_host_domain), else the address its guest agent reported, ``""`` for none.
 
-    The alias's block, the check that the user's ssh config reaches it, and the connection just code makes all
+    The alias's block, the check that the user's ssh config reaches it, and the connection aw code makes all
     read it here, so the editor and Ansible connect to the same place.
     """
     if not isinstance(vm, dict):

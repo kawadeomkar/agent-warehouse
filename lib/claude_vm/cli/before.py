@@ -2,9 +2,9 @@
 
 `RunWords` is one frozen record of what shapes a run of any verb rather than what the verb does: the system layer's
 verbosity (-v) and the settings for one run (--set, as typed: D5 types them) from after the verb; --detach, which C13
-acts on; --attended=1, the agents' server's word that someone is at the screen with no terminal, where ATTENDED=1 stands
-on a just line today; the hidden --detached-run, which C13's starter gives the run it starts, and --emit, which aw
-status gives each host's read it starts; and LOG_DIR and LOG_RETENTION_DAYS, read from the environment as today. Nothing
+acts on; --attended=1, the agents' server's word that someone is at the screen with no terminal; the
+hidden --detached-run, which C13's starter gives the run it starts, and --emit, which aw
+status gives each host's read it starts; and LOG_DIR and LOG_RETENTION_DAYS, read from the environment. Nothing
 else is read from the environment: an exported RUN_LOCK or ATTENDED changes nothing, and no word makes a run take no
 lock (runs/lock_sets.py says which locks each verb's run takes).
 
@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 # The fields of a verb's values that are the run's own, which move from the values into RunWords.
 RUNS_OWN = ("verbosity", "set", "detach")
-# What is read from the environment, as today's justfile reads it: where each run's text log goes (empty, none), and
+# What is read from the environment: where each run's text log goes (empty, none), and
 # how many days logs are kept. As given; the runs layer (C12) types them.
 ENVIRONMENT = ("LOG_DIR", "LOG_RETENTION_DAYS")
 

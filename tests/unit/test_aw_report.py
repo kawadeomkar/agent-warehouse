@@ -136,7 +136,7 @@ def test_the_engine_s_matters_are_at_their_named_places_and_today_s_keep_their_o
         assert matters.index(matter) == matters.index(after) + 1, matter
     # Today's records give today's lines, in today's order: no report of today's records an engine's matter.
     records = {
-        "claude_vm_next": {"b": {"destroy": "b left"}, "a": {"vm": "a stopped"}, "just init": {"init_check": "c"}},
+        "claude_vm_next": {"b": {"destroy": "b left"}, "a": {"vm": "a stopped"}, "init": {"init_check": "c"}},
         "tailscale_next": {"a": {"tailscale": "a ts"}},
         "claude_code_next": {"a": {"remote_control": "a rc", "claude": "a claude"}},
         "code_next": {"a": {"something_new": "new", "editor": "open"}},

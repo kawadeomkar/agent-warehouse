@@ -281,7 +281,7 @@ FINGERPRINT = re.compile(r"SHA256:[A-Za-z0-9+/]{43}\Z")
 
 
 def keys_found(part: model.Part) -> model.Record:
-    """The probe's keys read (aw status's alone: today's settings ask none): the fingerprints of the listed keys the
+    """The probe's keys read (aw status's): the fingerprints of the listed keys the
     VM user's authorized_keys does not hold."""
     missing = part["missing"]
     if not isinstance(missing, list) or not all(isinstance(one, str) and FINGERPRINT.match(one) for one in missing):
@@ -355,7 +355,7 @@ def ssh_found(
         "work": work,
         "unread": unread,
     }
-    # aw status's alone (cli/status_inputs.py asks it), so today's report is as it was.
+    # aw status's alone (cli/status_inputs.py asks it).
     if "keys" in user:
         found["keys"] = _part(user, "keys", keys_found, unread) or {"unread": unread.pop("keys")}
     return found

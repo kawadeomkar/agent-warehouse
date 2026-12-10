@@ -1124,14 +1124,14 @@ class Proxmox:
         return answers.task(self._send("POST", f"nodes/{node}/qemu/{vmid}/template", vmid), node, "template", vmid)
 
     def delete(self, vm: Owned, purge: bool = False) -> Task:
-        """DELETE vm, an Owned, with its disks, those its configuration no longer lists but that carry its VMID too, as
-        today's role deletes one (destroy-unreferenced-disks): the Task. Proxmox's deletion takes no digest, so its
-        configuration is read again first and held to the read vm was owned on: Changed, with nothing sent, where
-        another VM holds its VMID now, or its configuration is not that one (a change made since, a stop that applied
-        pending changes among them: own it again from a read made after). Nothing else is changed on the host: without
-        purge, which is sent only where a caller asks for it, Proxmox leaves its backup jobs, replication and HA as they
-        are, and refuses to delete a VM a person put under HA or replication, as it refuses today's deletion; with it,
-        the VMID is taken out of each of them too, a change outside the VM."""
+        """DELETE vm, an Owned, with its disks, those its configuration no longer lists but that carry its VMID too
+        (destroy-unreferenced-disks): the Task. Proxmox's deletion takes no digest, so its configuration is read again
+        first and held to the read vm was owned on: Changed, with nothing sent, where another VM holds its VMID now, or
+        its configuration is not that one (a change made since, a stop that applied pending changes among them: own it
+        again from a read made after). Nothing else is changed on the host: without purge, which is sent only where a
+        caller asks for it, Proxmox leaves its backup jobs, replication and HA as they are, and refuses to delete a VM a
+        person put under HA or replication, as it refuses any deletion of one; with it, the VMID is taken out of each of
+        them too, a change outside the VM."""
         node, vmid = _owned(vm, deleting=True)
         if not isinstance(purge, bool):
             raise TypeError("purge is True or False")

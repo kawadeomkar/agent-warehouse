@@ -6,7 +6,7 @@ ansible.cfg, PYTHONPATH would decide what ansible-playbook imports with .vault_p
 and uv run, HOME or XDG_DATA_HOME which collections it loads (tools/env-run --collections), and SHELL the program
 ssh starts a ProxyCommand, a ProxyJump and a Match exec with, a jump host in the inventory or the user's ssh config
 among them. So a run gets the few variables a login needs from the server's environment, the PATH, HOME and
-XDG_DATA_HOME just mcp recorded, the shell of the account, and what the server's own arguments say - nothing of
+XDG_DATA_HOME aw mcp recorded, the shell of the account, and what the server's own arguments say - nothing of
 Claude Code's (CLAUDECODE, CLAUDE_CODE_*: the messaging token among them, which an editor's terminals would inherit)
 and nothing of Ansible's, Python's or just's.
 """
@@ -47,7 +47,7 @@ def login_shell() -> str:
 
 def run_env(config: Config, environ: dict[str, str] | None = None) -> dict[str, str]:
     """A run's environment: PASSED from the server's, the recorded PATH, HOME, XDG_DATA_HOME and CLAUDE_CONFIG_DIR, the
-    account's shell, no colour, and the vault password file or browser just mcp recorded."""
+    account's shell, no colour, and the vault password file or browser aw mcp recorded."""
     environ = dict(os.environ if environ is None else environ)
     env = {name: environ[name] for name in PASSED if name in environ}
     env |= {name: value for name, value in environ.items() if name.startswith(PASSED_PREFIX)}

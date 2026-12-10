@@ -211,7 +211,7 @@ default ("worked out" where it is made from something else at run time), the fil
 | `tailscale_login_server` | `str` | `""` | the fleet |  | A control server of your own, such as Headscale. Empty: Tailscale's. |
 | `tailscale_upload_logs` | `bool` | `true` | the fleet |  | false keeps tailscaled from uploading its logs to Tailscale, which also ends Tailscale's technical support for the VMs. |
 | `tailscale_login_timeout` | `int` | `300` | the fleet |  | Seconds the web login waits for your approval. The page stays valid for 7 days, and a VM approved later joins by itself. |
-| `tailscale_hostname` | `str` | worked out: the machine's name made one DNS label, as Tailscale needs a machine name - lowercased, each run of anything but a letter, a digit or a hyphen made one hyphen, none at either end, at most 63 characters (today's lib/claude_vm/vpn/tailscale.py's tailscale_label, held equal by the cutover's check). | the fleet, for each machine |  | The machine name, when the VM's own name is not the one you want there. |
+| `tailscale_hostname` | `str` | worked out: the machine's name made one DNS label, as Tailscale needs a machine name - lowercased, each run of anything but a letter, a digit or a hyphen made one hyphen, none at either end, at most 63 characters (lib/claude_vm/vpn/tailscale.py's tailscale_label). | the fleet, for each machine |  | The machine name, when the VM's own name is not the one you want there. |
 | `tailscale_up_args` | `list[str]` | `[]` | the fleet |  | More flags for a join. Never an auth key, which the vault holds: these flags are shown and recorded. |
 | `tailscale_daemon_flags` | `list[str]` | `[]` | the fleet |  | More flags for tailscaled itself. |
 

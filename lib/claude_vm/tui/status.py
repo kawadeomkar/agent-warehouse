@@ -1,4 +1,4 @@
-"""`just status`'s report, drawn from its model (claude_vm.status.model): a section of lines each, every line within
+"""`aw status`'s report, drawn from its model (claude_vm.status.model): a section of lines each, every line within
 WIDTH, the same functions finished and live (docs/architecture/lifecycle.md §4.6).
 
 The report is drawn as every live output is: lines of styled segments (screen.py).
@@ -220,7 +220,7 @@ def _capacity_lines(model: Part) -> list[Line]:
             more = f"its stopped {_guests(stopped)} would take {plural(stopped['vcpus'], 'vCPU')}"
             more += f" and {fmt_gib(stopped['memory'])} GiB more"
             lines.append([seg(f"{'':12}{more}", "d")])
-        # Wrapped to the report's width: just init's line ends with the host's name, which may be a long one.
+        # Wrapped to the report's width: aw init's line ends with the host's name, which may be a long one.
         for said in node.get("grant") or []:
             for line in textwrap.wrap(said, WIDTH - 13, break_on_hyphens=False, subsequent_indent="  ") or [""]:
                 lines.append([seg(f"{'':12}{line}", "d")])

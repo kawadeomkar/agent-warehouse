@@ -24,7 +24,7 @@ _zed: Family = zed
 def editor_open_plan(key: object, rows: object, inputs: object) -> dict[str, Any]:
     """The plan of the window of editor key, from claude_editors and code.yml's inputs, as the wire carries it."""
     editors, given = editors_from(rows), inputs_from(inputs)
-    editor = pick(key, editors, "an editor just code opens")
+    editor = pick(key, editors, "an editor aw code opens")
     return to_wire(checked(editor, given, FAMILIES[editor.family].plan_open(editor, given)))
 
 
@@ -49,7 +49,7 @@ def checked(editor: Editor, inputs: OpenInputs, plan: OpenPlan) -> OpenPlan:
         # A plan's writes are its own: never the session copies' or the notes' folders, never over a helper.
         first = posixpath.normpath(write.path).split("/")[0]
         if first in common.KEPT or (isinstance(write, VmFile) and first == common.HELPERS):
-            raise ValueError(f"{editor.key}'s plan writes {write.path}, which is just code's own")
+            raise ValueError(f"{editor.key}'s plan writes {write.path}, which is aw code's own")
     if plan.helpers and inside(inputs.files_dir, common.HELPERS) not in dirs:
         raise ValueError(f"{editor.key}'s plan copies helpers without making {common.HELPERS}/")
     opens = vm_path(plan.opens, f"{editor.key}'s plan's folder to open")
@@ -65,7 +65,7 @@ def checked(editor: Editor, inputs: OpenInputs, plan: OpenPlan) -> OpenPlan:
 
 def inside(root: str, name: str) -> str:
     """root/name, strictly inside root (common.below, on the normalised join), and never in "/" itself."""
-    root = vm_path(root, "just code's directory")
+    root = vm_path(root, "aw code's directory")
     path = posixpath.normpath(posixpath.join(root, name))
     if root == "/" or not common.below(path, root):
         raise ValueError(f"{name!r} is not inside {root}")

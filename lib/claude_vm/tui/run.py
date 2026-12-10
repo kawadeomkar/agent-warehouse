@@ -1,6 +1,6 @@
 """A run drawn, from its model (claude_vm.run.model): every drawn recipe's.
 
-Lines are drawn with screen.py and put on the screen by live_region.py, as `just status`'s report is
+Lines are drawn with screen.py and put on the screen by live_region.py, as `aw status`'s report is
 (docs/architecture/custom-code.md §7.8); docs/guides/runs.md shows what a person sees, and §7.5 how this works.
 
 What is drawn: the live frame (the stages, the running stage's steps, the running step's last tasks with a timer on
@@ -576,14 +576,14 @@ class Run(model.Run):
         if flat:
             stage = self._shown()[0]
             rows = [(key, step) for key, step in stage.steps.items() if key is not None and step.tasks]
-            # The stage's own tasks, a row only when they did something: just code's skips just deploy's fleet.
+            # The stage's own tasks, a row only when they did something: aw code's skips aw deploy's fleet.
             own = stage.steps.get(None)
             if own is not None and own.tasks and not own.skipped():
                 rows.insert(0, (stage.key, own))
         else:
             stage = None
             rows = [(stage_.key, stage_) for stage_ in self._shown() if stage_.tasks]
-        # Each name whole, up to a step's width in the frame: just code's "read the sessions".
+        # Each name whole, up to a step's width in the frame: aw code's "read the sessions".
         label = min(18, max([11, *(len(str(key)) for key, _ in rows)]))
         said_head = f"{title:<{label + 3}}"
         said_head += "".join(f"{name:>{width}}" for name, width, key in heads if key in columns)
@@ -648,7 +648,7 @@ class Run(model.Run):
         # What a play on this machine said about a VM - its address, its alias, its window - is that VM's.
         said = [(self._about(note, vms), note) for note in self.notes]
         # A report on a matter a later report recorded again is over: configure's "not signed in" once the sign-in
-        # reports the login, under just deploy, where configure records nothing left since the sign-in follows.
+        # reports the login, under aw deploy, where configure records nothing left since the sign-in follows.
         later: set[str] = set()
         over: set[int] = set()
         for _, note in reversed(said):

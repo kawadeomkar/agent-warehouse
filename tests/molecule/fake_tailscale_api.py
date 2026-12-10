@@ -17,7 +17,7 @@
   GET    /fake/exchanged         the client ID of every exchange asked for
   GET    /fake/asked             the path of every request made of the API
 
-It never reaches Tailscale: there is no network code but the listener. Plain HTTP, as today's tailscale role's
+It never reaches Tailscale: there is no network code but the listener. Plain HTTP, as the tailscale role's
 tests reach it; given --tls with a certificate's file and its key's, it serves HTTPS with that certificate alone, as
 the new engine's one transport, which takes an https:// address only, reaches it
 (tests/unit/test_aw_tailscale_api.py).

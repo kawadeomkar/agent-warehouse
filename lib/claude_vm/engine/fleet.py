@@ -25,7 +25,7 @@ changing read gives each target it returns its Owned (`Target.owned`); a read th
 golden image's build (card E18) judges a target by pve/ownership.py's other roads, through `built`, `building` and
 `aged` here, each of what its read read, as `owned` judges.
 
-**Names.** `requested(host, names, create=..., change=...)` holds each name before Proxmox is asked anything: today's
+**Names.** `requested(host, names, create=..., change=...)` holds each name before Proxmox is asked anything: the
 pattern of a VM's name, and for a deploy that would create, the name Proxmox takes for a VM (pve/client.py's VM_NAME);
 no name of a host of the fleet's, nor `localhost` (a VM's SSH alias would take this computer's connections to that
 host); with the aliases on, no name ssh would take for another host (`checks.ssh_alias_refusal`, a dot allowed in a name
@@ -37,20 +37,20 @@ names, each is the one member of its name: a name two members carry is refused, 
 would create asks for the default VM (`vm_default_name`) and every other run for every member, a member named after a
 host, one whose name another member carries, and, for a changing run, one the run may not change each left out and
 said. A deploy that would create looks each name to create up among the host's VMs outside the pool, wherever the token
-may read `/vms` (`VM.Audit` there, which `init` grants by default), and refuses one it finds with today's sentence (a
+may read `/vms` (`VM.Audit` there, which `init` grants by default), and refuses one it finds with its sentence (a
 clone in flight there, under `lock: clone`, is said as one); an entry the listing gives with no name, as it lists a VM
 made seconds ago whose node has not reported it yet, is read by its own configuration first, a clone in flight that
 names no VM yet refused as one that may be of the name, and one that cannot be read said; where the token may not read
 `/vms`, it says so, and the plan the run prints before it creates says it too (`Requested.outside`). And it asks every
-other host of the fleet whether a VM of each name no alias places is its own, refusing one found there with today's
+other host of the fleet whether a VM of each name no alias places is its own, refusing one found there with the
 sentence, and saying and passing a host that does not answer.
 
 **State and address.** Whether a VM runs is read from the VM's own endpoint (`current`), never a listing's status, the
 cluster's or a pool's, which lags what a run itself just changed by up to ten seconds; where that read is refused or
 fails, the VM reads as not running, with the sentence that says so (`Target.state_unread`), which a reader says in place
 of "stopped" (`Target.runs_unread`, with why a member's configuration was not read). A VM's address is taken from
-its guest agent alone, on its own network card (the MAC of `proxmox_nic`), through pve/agent.py's `address` (today's
-`checks.guest_ipv4`): one IPv4 address `ipaddress` parses, never 0.0.0.0, multicast or reserved. A VM whose address
+its guest agent alone, on its own network card (the MAC of `proxmox_nic`), through pve/agent.py's `address`: one
+IPv4 address `ipaddress` parses, never 0.0.0.0, multicast or reserved. A VM whose address
 another running member the fleet owns reports too is left without one, and said: in a read, among every such member of
 the pool, the targets asked or not, so that a VM asked alone is never given its sibling's address; and in `address`, the
 road for one VM a run just started, `Shared`. A token Proxmox refuses the agent's call (`Denied`, by its status alone)
@@ -64,7 +64,7 @@ judging no ownership.
 
 Every refusal is `Refused`, one sentence with no "error: " before it, which never says the token or a secret. Blocking,
 as the client is: a workflow calls these in a thread. Standard library, fleet/, pve/, schema/, vendors/transport.py,
-engine/record.py and today's checks.py, hosts/ and text.py at import.
+engine/record.py and checks.py, hosts/ and text.py at import.
 """
 
 from __future__ import annotations
@@ -771,8 +771,8 @@ def _outside(
     host: Host, everyone: Sequence[Target], new: Sequence[str], waited: Sequence[int] = ()
 ) -> tuple[bool, list[str]]:
     """Whether each name to create was looked for among the host's VMs outside the pool, and the lines that say it was
-    not, or that an entry listed with no name could not be read; Refused for a VM of such a name found there, as today's
-    role refuses an existing VM it does not own, and for a clone in flight there that names no VM yet, but at a VMID of
+    not, or that an entry listed with no name could not be read; Refused for a VM of such a name found there, an
+    existing VM the fleet does not own, and for a clone in flight there that names no VM yet, but at a VMID of
     waited, a clone of a name to create by a job that no longer runs, which the run waits for (§16.4)."""
     held: Mapping[str, bool]
     try:
@@ -900,7 +900,7 @@ def elsewhere(host: Host) -> Elsewhere:
 
 def _elsewhere(host: Host, names: Sequence[str]) -> list[str]:
     """Each other host of the fleet asked whether a VM of a name no alias places on a host is a member of its pool:
-    Refused for one found there, with today's sentence; each host that does not answer said and passed."""
+    Refused for one found there, with its sentence; each host that does not answer said and passed."""
     others = _others(host)
     if not others:
         return []

@@ -8,7 +8,6 @@ by NEW and its imports through the helpers here.
 from __future__ import annotations
 
 import ast
-import re
 import sys
 from pathlib import Path
 
@@ -123,15 +122,6 @@ def test_each_subpackage_is_a_package_that_says_what_it_holds_and_imports(name) 
     init = LIB / "claude_vm" / name / "__init__.py"
     doc = ast.get_docstring(ast.parse(init.read_text())) or ""
     assert "import" in doc, init
-
-
-def test_no_file_of_the_engine_takes_today_s_lock_of_a_folder() -> None:
-    # store.locked, a folder's lock of today's, is no lock of the engine's, whose are runs/locks.py's (§16.8).
-    taking = re.compile(r"\bstore\.locked\b|from claude_vm\.store import[^\n]*\blocked\b")
-    files = [path for path in repo_files("lib/claude_vm", "tools", untracked=True) if _is_new(path)]
-    assert AW in files and len(files) > 50, len(files)
-    assert [str(path) for path in files if taking.search(path.read_text())] == []
-    assert taking.search("from claude_vm.store import replace, locked") and not taking.search("store.locked_out")
 
 
 def test_the_import_cost_test_walks_every_new_subpackage() -> None:

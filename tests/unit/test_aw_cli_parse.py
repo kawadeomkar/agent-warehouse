@@ -1372,7 +1372,7 @@ print(json.dumps({{"argv": sys.argv, "synced": os.path.exists({synced!r}), "hook
 def test_aw_init_in_a_fresh_clone_installs_the_environment_and_the_hook_before_init_asks_anything(
     home, tmp_path
 ) -> None:
-    # Since the flip (K14) there is no just init to install first: the launcher's own first use does it.
+    # Since the flip (K14) there is no init recipe to install first: the launcher's own first use does it.
     checkout = _checkout(tmp_path, "clone")
     hook = checkout / ".git" / "hooks" / "pre-commit"
     (checkout / "tools" / "aw").write_text(FIRST_SEEN.format(synced=str(tmp_path / "uv.args"), hook=str(hook)))

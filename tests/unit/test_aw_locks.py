@@ -21,9 +21,8 @@ by a probe, a read of its record or a second take, which is refused; two tasks o
 one after the other, and two shared go side by side in one hold by one descriptor, a build waiting for both and a clone
 for the build, even while the build still waits for another run, so two clones of one run in create's own clone follow
 side by side while another run finds nextid free (review 228's finding 2); and the short writes take a short lock of
-their own, a lock file in the locks folder named from the target's real path, never a folder's flock (no module of the
-new engine calls store.locked, by a scan), and two writers under one keep both changes, in two processes and in two
-threads.
+their own, a lock file in the locks folder named from the target's real path, never a folder's flock (the flock
+scan), and two writers under one keep both changes, in two processes and in two threads.
 
 The rules with a test of their own: no child of a run holds a lock (the child of a killed run, and C2's refusal of each
 lock's descriptor); no module of runs/ keeps a pid or reads a process to decide a lock; only this module and job.py
@@ -1363,7 +1362,6 @@ def _flocks_and_lock_folders(rel: str, source: str) -> set[str]:
         ("from claude_vm.fleet.paths import LOCKS as THERE\nfolder = state / THERE", {"the locks' folder"}),
         # The table's column of the locks a verb takes is no folder.
         ("LOCKS = ('machines', 'fleet', 'none', 'words')\nx = words.LOCKS", set()),
-        ("store.locked(path)", set()),
         # A flock by another name, a POSIX lock, and the folder by its literal name (C6.md 6).
         ("from fcntl import flock as hold\nhold(fd, 2)", {"a flock"}),
         ("fcntl.fcntl(fd, fcntl.F_SETLKW, data)", {"a POSIX lock"}),
@@ -2395,8 +2393,8 @@ def test_each_short_write_waits_while_another_process_holds_its_short_lock(
     home, state, tmp_path, own_job, write
 ) -> None:
     # A write of the fleet's files reads the file and writes it from what it read: a second writer between the two
-    # would lose the first's change. Each takes its file's short lock (never store.locked, a flock on its folder, which
-    # macOS's NFS takes and keeps nothing by: X40a's c09), so it waits for a writer of another process.
+    # would lose the first's change. Each takes its file's short lock (never a flock on its folder, which macOS's NFS
+    # takes and keeps nothing by: X40a's c09), so it waits for a writer of another process.
     writes = _short_writes(state, tmp_path, own_job)
     if write != "fleet.json":
         record.write(paths.home(REPO), record.first(record.new_id()))
@@ -2437,61 +2435,3 @@ def test_each_short_write_waits_while_another_process_holds_its_short_lock(
             if stream is not None and not stream.closed:
                 stream.close()
     assert not [name for name in locks.locks_held().values() if name.startswith("the short lock")]
-
-
-def _takes_store_s_lock(source: str) -> list[int]:
-    """The lines of source that take store's folder lock: store.locked by any import of store, or locked imported from
-    it, called or named."""
-    tree = ast.parse(source)
-    stores, names = {"claude_vm.store"}, set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and (node.module == "claude_vm" or (node.level and not node.module)):
-            stores |= {alias.asname or alias.name for alias in node.names if alias.name == "store"}
-        if isinstance(node, ast.ImportFrom) and (node.module or "").endswith("store") and node.module != "claude_vm":
-            names |= {alias.asname or alias.name for alias in node.names if alias.name == "locked"}
-        if isinstance(node, ast.Import):
-            stores |= {alias.asname or alias.name for alias in node.names if alias.name == "claude_vm.store"}
-    found = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and node.attr == "locked" and ast.unparse(node.value) in stores:
-            found.add(node.lineno)
-        if isinstance(node, ast.Name) and node.id in names:
-            found.add(node.lineno)
-        if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "getattr" and len(node.args) >= 2:
-            on, what = node.args[0], node.args[1]
-            if ast.unparse(on) in stores and isinstance(what, ast.Constant) and what.value == "locked":
-                found.add(node.lineno)
-    return sorted(found)
-
-
-@pytest.mark.parametrize(
-    ("source", "found"),
-    [
-        ("from claude_vm import store\nwith store.locked(p):\n    pass", [2]),
-        ("from claude_vm import store as kept\nkept.locked(p)", [2]),
-        ("from .. import checks, store\nstore.locked(p)", [2]),
-        ("import claude_vm.store as kept\nkept.locked(p)", [2]),
-        ("import claude_vm.store\nclaude_vm.store.locked(p)", [2]),
-        ("from claude_vm.store import locked\nlocked(p)", [2]),
-        ("from claude_vm.store import locked as held\nwith held(p):\n    pass", [2]),
-        ("from ..store import locked\nlocked(p)", [2]),
-        ("from claude_vm import store\ngetattr(store, 'locked')(p)", [2]),
-        # What stays: a file replaced whole, a short lock, another thing's locked.
-        ("from claude_vm import store\nstore.replace(p, 'x')", []),
-        ("from claude_vm.runs import locks\nwith locks.short(state, p):\n    pass", []),
-        ("job.locked(p)", []),
-    ],
-)
-def test_the_scan_sees_store_s_folder_lock_taken(source, found) -> None:
-    assert _takes_store_s_lock(source) == found
-
-
-def test_no_module_of_the_new_engine_takes_store_s_folder_lock() -> None:
-    # store.locked is a flock on a folder, which macOS's NFS takes without an error and keeps nothing by (X40a, c09):
-    # today's product keeps it until the cutover, and the new engine takes a short lock of runs/locks.py's instead.
-    taking = {}
-    for path in [*_new_modules(), LIB / "claude_vm" / "secret.py"]:
-        lines = _takes_store_s_lock(path.read_text())
-        if lines:
-            taking[path.relative_to(REPO).as_posix()] = lines
-    assert taking == {}

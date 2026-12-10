@@ -1,27 +1,12 @@
-"""The core's one module that writes a file that persists: a file replaced whole and atomically, under a lock held
-across the read and the write, so that of two writers neither loses the other's change. Only tools/ import it, never
-a plugin (docs/architecture/custom-code.md §7.10)."""
+"""The core's one module that writes a file that persists: a file replaced whole and atomically. A writer that reads
+the file first takes its short lock (runs/locks.py, docs/architecture/engine/8-runs.md §16.8), so that of two writers
+neither loses the other's change."""
 
 from __future__ import annotations
 
-import contextlib
-import fcntl
 import os
 import stat
-from collections.abc import Iterator
 from pathlib import Path
-
-
-@contextlib.contextmanager
-def locked(path: Path | str) -> Iterator[None]:
-    """An exclusive lock on path's folder for the block: every writer through this module waits for the one before.
-    The folder rather than a lock file beside path, so nothing is left in it; closing releases it."""
-    folder = os.open(Path(path).parent, os.O_RDONLY)
-    try:
-        fcntl.flock(folder, fcntl.LOCK_EX)
-        yield
-    finally:
-        os.close(folder)
 
 
 def replace(path: Path | str, text: str, mode_if_new: int | None = None, *, encoding: str | None = None) -> None:

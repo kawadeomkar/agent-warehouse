@@ -1,5 +1,5 @@
 """aw's entry, which tools/aw runs (§16.3): the words typed read against the one table, held
-by the one check, today's habits applied, and the verb handed to its handler or refused in one sentence.
+by the one check, the habits applied, and the verb handed to its handler or refused in one sentence.
 
     aw [--attended=1] <verb> [<word>...] [<option>...]
 
@@ -76,7 +76,7 @@ def main(argv: list[str]) -> int:
         try:
             values = habits.stage(verb, values, sys.stdin, sys.stderr)
         except KeyboardInterrupt:
-            # Ctrl-C at deploy's question, before anything ran: ended as today's recipe is, with nothing more said.
+            # Ctrl-C at deploy's question, before anything ran: ended with nothing more said.
             return EXITS["cancelled"]
         run, values = before.run_words(reading.before, values, os.environ)
         sourced = _sourced(verb.name, values, run, checkout(program))

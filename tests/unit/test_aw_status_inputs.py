@@ -209,7 +209,7 @@ def _aw_lines(at: str = "vm", vm: str = status_inputs.PLACEHOLDER) -> dict[str, 
     found[f"{at}.tailscale.vault_command"] = (
         ABSENT,
         "aw vault tailscale_auth_key",
-        "the line tailscale_report names to file the key, printed whole, where 2.x's wrote just vault",
+        "the line tailscale_report names to file the key, printed whole, where 2.x's wrote its vault recipe",
     )
     return found
 
