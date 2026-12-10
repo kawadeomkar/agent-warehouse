@@ -82,6 +82,7 @@ _DOCS_READER = (
     "a reader of tools/docs.py's, which writes its reference page from the new engine's tables since the flip (K14),"
     " importing the new engine inside itself"
 )
+_ADAPTER = "the roles' one filter adapter, lib/claude_vm/guest/ansible/filter_plugins/, which their tasks call"
 ALLOWED: dict[str, str] = {
     "tools/docs.py::commands_from_table": _DOCS_READER,
     "tools/docs.py::settings_from_table": _DOCS_READER,
@@ -95,11 +96,18 @@ ALLOWED: dict[str, str] = {
     "server (cli/mcp_serve.py), its one backend",
     "lib/claude_vm/status/model.py::aliases_line": "status's line for the aliases where the settings give none, which "
     "only 2.x's status tool reaches: aw's printer writes it since K14c, imported inside the function",
+    "lib/claude_vm/status/found.py::github_found": "a login GitHub refused is layer 2's REFUSED, so aw status and aw "
+    "login read a 403 alike (K28), imported inside the function",
+    # The roles' filters are the one adapter beside the system play (K28): every run of a role finds them there, as
+    # TODAYS_CFG says below.
+    "roles/common/molecule/default/molecule.yml": _ADAPTER,
+    "roles/vscode_server/molecule/default/molecule.yml": _ADAPTER,
 }
 
 # The settings every ansible-playbook run of today's reads, where the engine's Ansible folder is never named: its
 # child's own configuration names it.
 TODAYS_CFG = REPO / "ansible.cfg"
+ALLOWED[TODAYS_CFG.name] = _ADAPTER
 # Today's product: what runs a playbook, a recipe or a tool, today's modules of lib/claude_vm/, TODAYS_CFG, and the
 # Vagrantfile, which runs today's configure.yml.
 TODAY = (
@@ -108,7 +116,6 @@ TODAY = (
     "Vagrantfile",
     "playbooks",
     "roles",
-    "filter_plugins",
     "tools",
 )
 NAMES_NEW = re.compile(
@@ -323,7 +330,7 @@ def test_aw_refuses_what_is_not_built_in_one_sentence_that_repeats_nothing(tmp_p
 def test_nothing_of_today_names_tools_aw_or_imports_the_new_engine() -> None:
     texts = _today_texts()
     read = {path for path, _ in texts}
-    assert len(texts) > 230 and {REPO / "justfile", TODAYS_CFG, REPO / "Vagrantfile"} <= read, len(texts)
+    assert len(texts) > 150 and {REPO / "justfile", TODAYS_CFG, REPO / "Vagrantfile"} <= read, len(texts)
     found = sorted(where for path, text in texts for where in _where_named(path, text))
     assert [path for path in found if path not in ALLOWED] == [], "today's product must not reach the new engine"
     assert [path for path in ALLOWED if path not in found] == [], "it no longer does: take it out of ALLOWED"

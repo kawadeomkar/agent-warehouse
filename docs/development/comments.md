@@ -50,7 +50,7 @@ pages of `docs/architecture/` is refused before any file is read, with exit 2: a
 
 - **The new engine** (the ten subpackages of `lib/claude_vm/` and `secret.py` beside them, `tools/aw` and
   `tools/comments`): every kind.
-- **Today's product's Python** (`playbooks/`, `roles/`, `filter_plugins/`, the rest of `tools/`, and today's modules
+- **Today's product's Python** (`playbooks/`, `roles/`, the rest of `tools/`, and today's modules
   of `lib/claude_vm/`): `CMT001` alone, since the cutover retires it.
 - **Not read**: `tests/` and the Molecule scenarios, where a rule and its why go; the files the wiki's reference pages
   are generated from (`*.example`, a role's `defaults/main.yml`, `vars/main.yml` and `argument_specs.yml`), whose

@@ -3,9 +3,8 @@
 - The probe's reads, run in this process on fixture trees: the OS, the kernels, the reboot flag, the load, memory and
   uptime, apt's simulation, and the user's own claude processes and each editor's windows; the programs it runs and
   the files it opens held to reads.
-- The stand-in VMs' states (CASES, STATES) and their homes (_vms), which tests/unit/aw_machine.py makes its machines
-  from: tests/unit/test_aw_status_read.py has aw status read them and change nothing there, and
-  tests/unit/test_aw_status_roles.py holds what it says of each state to what the roles' own tasks say.
+- The stand-in VMs' states (CASES) and their homes (_vms), which tests/unit/aw_machine.py makes its machines from:
+  tests/unit/test_aw_status_read.py has aw status read them and change nothing there.
 - The host key: status's own ssh options (status_inputs.OWN_SSH) take effect (ssh -G).
 - A Ctrl-C as an ssh of the hop's starts, or while the main thread waits on the pool, ends the run at once.
 """
@@ -31,7 +30,6 @@ from harness import (
 )
 from test_route import _end, _until_gone
 from test_status_work import _commit, _git
-from test_tailscale import DPKG_QUERY, KEYS, NODE, _joined
 
 from claude_vm.cli import status_inputs
 from claude_vm.editors.model import ProcessMatch
@@ -280,6 +278,30 @@ def test_the_projects_directory_is_the_cores_definition() -> None:
 
 # --------------------------------------------------------------------------------- the stand-in VMs ----
 
+DPKG_QUERY = """#!/bin/sh
+# Stand-in dpkg-query: what dpkg says about tailscale on this host.
+cat "$STAND_IN/dpkg-status" 2>/dev/null || { echo "dpkg-query: no packages found matching tailscale" >&2; exit 1; }
+"""
+# The node key of a login the role made, as its joined marker holds it.
+NODE = "1" * 64
+
+
+def _joined(name: str, **prefs: str) -> dict:
+    """The stand-in tailscale's files for a node signed in by the role's own join: Running, its node key NODE."""
+    return {
+        "nodekey": NODE,
+        "state": "Running",
+        "prefs-touched": "",
+        "prefs-loggedout": "false",
+        "prefs-wantrunning": "true",
+        "prefs-hostname": prefs.get("hostname", name),
+        "prefs-ssh": prefs.get("ssh", "false"),
+        "prefs-routes": prefs.get("routes", "false"),
+        "prefs-dns": prefs.get("dns", "false"),
+        **{key: value for key, value in prefs.items() if key not in {"hostname", "ssh", "routes", "dns"}},
+    }
+
+
 SYSTEMCTL = """#!/bin/sh
 # Stand-in systemctl: a unit's state from units/<unit> in the host's own directory, as `systemctl show` gives it,
 # and every call logged. Nothing else is taken.
@@ -341,16 +363,6 @@ CASES = {
             ),
         },
     },
-}
-# What a run is told beyond each host's own: become off, as every harness has it - this machine has no sudo to
-# give - and Tailscale outside dpkg looked for in each host's own directory.
-EXTRA = {
-    "claude_vm_discovery": False,
-    "ansible_become": False,
-    # Tailscale chosen: off is the default from 2.1, and these VMs are read as a fleet on Tailscale.
-    "tailscale_enabled": True,
-    "tailscale_foreign_paths": ["~/foreign/tailscaled"],
-    "tailscale_login_desktop": False,
 }
 
 
@@ -415,123 +427,6 @@ def _files(root: Path) -> dict:
             continue
         kept[str(relative)] = path.readlink() if path.is_symlink() else path.read_bytes()
     return kept
-
-
-# ------------------------------------------------------------------------------ what the roles themselves say ----
-
-# The state just status works out for itself, the roles' own way: a task file put in a copy of each role, which reads
-# and reports through the role's own tasks and vars, for the same stand-ins. In check mode, and with no wait, as
-# status.
-TAILSCALE_AS_STATUS = """---
-- ansible.builtin.include_tasks: ownership.yml
-
-- ansible.builtin.include_tasks: state.yml
-  vars:
-    tailscale_settle_seconds: 0
-  when: tailscale_wanted | bool or tailscale_status_unmanaged | bool
-
-- ansible.builtin.include_tasks: report.yml
-  vars:
-    tailscale_settle_seconds: 0
-  when: tailscale_wanted | bool
-
-- vars:
-    tailscale_settle_seconds: 0
-    read: "{{ tailscale_wanted | bool or tailscale_status_unmanaged | bool }}"
-  ansible.builtin.set_fact:
-    role_tailscale:
-      enabled: "{{ tailscale_wanted | bool }}"
-      installed: "{{ tailscale_installed | bool }}"
-      ours: "{{ tailscale_ours | bool }}"
-      daemon_up: "{{ tailscale_daemon_up | bool if read | bool else false }}"
-      backend: "{{ tailscale_backend if read | bool else '' }}"
-      case: >-
-        {{ tailscale_report_case if tailscale_wanted | bool
-           else 'unmanaged' if tailscale_status_unmanaged | bool else 'off' }}
-      dns_name: "{{ tailscale_dns_name if read | bool else '' }}"
-      ipv4: "{{ tailscale_ipv4 if read | bool else '' }}"
-      key_expiry: "{{ tailscale_self.KeyExpiry | default('') if read | bool else '' }}"
-      line: "{{ tailscale_report_result.line if tailscale_wanted | bool else '' }}"
-      left: "{{ tailscale_report_left | bool if tailscale_wanted | bool else false }}"
-"""
-GITHUB_AS_STATUS = """---
-- ansible.builtin.include_tasks: login_read.yml
-
-- ansible.builtin.include_tasks: login_report.yml
-
-- ansible.builtin.set_fact:
-    role_github:
-      installed: "{{ github_projects_gh_found | bool }}"
-      readable: "{{ github_projects_gh_found | bool and github_projects_auth_status.rc | default(1) == 0 }}"
-      signed_in: "{{ github_projects_signed_in | bool }}"
-      unchecked: "{{ github_projects_auth_unchecked | bool }}"
-      error: "{{ github_projects_auth_account.error | default('') if github_projects_auth_unchecked | bool else '' }}"
-      account: "{{ github_projects_auth_account.login | default('') if github_projects_signed_in | bool else '' }}"
-      kind: "{{ github_projects_login_kind }}"
-      managed: "{{ github_projects_auth | bool }}"
-      line: "{{ github_projects_login_report.line }}"
-      left: "{{ github_projects_login_left | bool and not (github_projects_auth_unchecked | bool) }}"
-"""
-ROLES_AS_STATUS = """---
-- name: The roles' own reads
-  hosts: claude_vms
-  gather_facts: false
-  tasks:
-    - ansible.builtin.include_role:
-        name: github_projects
-        tasks_from: as_status
-    - ansible.builtin.include_role:
-        name: tailscale
-        tasks_from: as_status
-"""
-# One VM per state the two roles' lines tell apart.
-TOKEN = "ghp_" + "2" * 36
-STATES = {
-    "ready": {"ts": _joined("ready"), "marker": NODE},
-    "ts-renamed": {"ts": _joined("ts-renamed", hostname="other", ssh="true"), "marker": NODE},
-    "ts-by-hand": {"ts": _joined("ts-by-hand"), "marker": "9" * 64},
-    "ts-taken": {"ts": {**_joined("ts-taken"), "name-taken": ""}, "marker": NODE},
-    "ts-tailnet": {"ts": {**_joined("ts-tailnet"), "tailnet": "example.github"}, "marker": NODE},
-    "ts-pending-login": {"ts": _joined("ts-pending-login"), "marker": "pending", "raw_marker": True},
-    "ts-expired": {"ts": {"expired": NODE}, "marker": NODE},
-    "ts-expired-by-hand": {"ts": {"expired": "3" * 64}, "marker": "9" * 64},
-    "ts-signed-out": {"ts": {}},
-    "ts-signed-out-keyed": {"ts": {}, "key": KEYS["good"]},
-    "ts-page": {"ts": {"state": "NeedsLogin", "authurl": "https://login.tailscale.com/a/abc"}},
-    "ts-starting": {"ts": {**_joined("ts-starting"), "starting": ""}, "marker": NODE},
-    "ts-stopped": {"ts": {**_joined("ts-stopped"), "state": "Stopped"}, "marker": NODE},
-    "ts-approval": {"ts": {**_joined("ts-approval"), "state": "NeedsMachineAuth"}, "marker": NODE},
-    "ts-daemon-down": {"ts": {"daemon-down": ""}},
-    "ts-no-package": {"ts": {}, "no_package": True},
-    "ts-not-ours": {"ts": _joined("ts-not-ours"), "no_marker": True},
-    "gh-pat-ours": {"gh": {"fake-token": TOKEN, "fake-login": "octocat"}, "gh_marker": True},
-    "gh-pat-own": {"gh": {"fake-token": TOKEN, "fake-login": "octocat"}},
-    "gh-device": {"gh": {"fake-token": "gho_" + "4" * 36, "fake-login": "octocat"}},
-    "gh-env": {"gh": {"fake-token": TOKEN, "fake-source": "GH_TOKEN"}},
-    "gh-unchecked": {"gh": {"fake-token": TOKEN, "fake-unchecked": ""}},
-    "gh-refused": {"gh": {"fake-token": TOKEN, "fake-refused": ""}},
-    "gh-too-old": {"gh": {"fake-old": ""}},
-}
-
-
-def test_the_states_held_equal_are_as_various_as_the_lines() -> None:
-    # A table that stopped covering the lines would still pass: the cases it reaches are named.
-    source = Path(__file__).read_text()
-    for name in ("ts-page", "ts-expired", "ts-expired-by-hand", "ts-approval", "gh-device", "gh-too-old"):
-        assert f'"{name}"' in source
-
-
-def test_a_vm_s_name_makes_the_dns_label_the_role_makes() -> None:
-    from claude_vm.status import inputs as settings
-
-    defaults = (REPO / "roles" / "tailscale" / "defaults" / "main.yml").read_text()
-    assert 'tailscale_hostname: "{{ inventory_hostname | tailscale_label }}"' in defaults
-    assert settings.dns_label("My_Alpha.lab") == "my-alpha-lab"
-    assert settings.dns_label("--a--") == "a"
-    assert settings.dns_label("a" * 62 + "-b") == "a" * 62
-
-
-# ------------------------------------------------------------------------------------------- host keys ----
 
 
 def test_a_run_never_reaches_this_machines_gh_or_claude() -> None:

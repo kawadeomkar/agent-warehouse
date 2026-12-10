@@ -1564,9 +1564,7 @@ def test_every_role_scenario_runs_one_after_another(tmp_path: Path) -> None:
     assert _molecule(tmp_path)["role"] == _evaluate("scenario_roles").split()
 
 
-@pytest.mark.parametrize(
-    ("roles", "expect"), [("common", ["common"]), ("common,claude_code", ["common", "claude_code"])]
-)
+@pytest.mark.parametrize(("roles", "expect"), [("common", ["common"]), ("common,tailscale", ["common", "tailscale"])])
 def test_role_narrows_the_role_scenarios(tmp_path: Path, roles: str, expect: list[str]) -> None:
     result = _just("test", "--role", roles, settings=_testing(tmp_path))
     assert result.returncode == 0, _output(result)
@@ -1904,9 +1902,8 @@ NEW_IN_TODAYS = "new in a folder today's product reads whole, whose guards the s
     [
         "playbooks/tasks/aw_probe.yml",
         "playbooks/files/aw-probe.txt",
-        "roles/github_projects/tasks/aw_probe.yml",
+        "roles/tailscale/tasks/aw_probe.yml",
         "roles/common/molecule/default/aw_probe.yml",
-        "filter_plugins/aw_probe.py",
         "callback_plugins/aw_probe.py",
         "inventory/group_vars/all/aw_probe.yml",
         "molecule/system/aw_probe.yml",

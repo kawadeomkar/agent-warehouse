@@ -97,6 +97,8 @@ def claude_found(part: model.Part, settings: model.Part) -> model.Record:
 
 
 def github_found(part: model.Part, settings: model.Part, host: str) -> model.Record:
+    from claude_vm.guest.layer2.github import REFUSED
+
     found = bool(part.get("found"))
     status = _map(part.get("status"))
     rc = status.get("rc", 0)
@@ -107,7 +109,7 @@ def github_found(part: model.Part, settings: model.Part, host: str) -> model.Rec
     state = account.get("state", "")
     signed_in = state == "success"
     error = str(account.get("error") or "")
-    unchecked = state == "error" and not re.match(r"HTTP 40[13]", error)
+    unchecked = state == "error" and REFUSED.match(error) is None
     if not signed_in:
         kind = "none"
     elif re.match(r".*_TOKEN\Z", str(account.get("tokenSource") or "")):

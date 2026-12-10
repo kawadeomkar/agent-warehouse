@@ -419,7 +419,7 @@ def _asked(work: Path, side: str, sources: list[str], host: str, extra_vars: lis
         "ANSIBLE_CONFIG": ansible_config(work),
         "ANSIBLE_COLLECTIONS_PATH": _collections(),
         "ANSIBLE_ROLES_PATH": str(REPO / "roles"),
-        "ANSIBLE_FILTER_PLUGINS": str(REPO / "filter_plugins"),
+        "ANSIBLE_FILTER_PLUGINS": str(REPO / "lib" / "claude_vm" / "guest" / "ansible" / "filter_plugins"),
         "ANSIBLE_INVENTORY_ENABLED": "yaml",
         "ANSIBLE_VERBOSITY": "0",
         "ANSIBLE_DEBUG": "0",

@@ -31,8 +31,7 @@ from harness import REPO, _lines
 from pki import proxmox_pki
 from test_aw_configure import TOUCHED, Swapped, _provisioned, _tasks
 from test_aw_create import Made, _making, _ok, _open
-from test_aw_tailscale import ON_STDIN
-from test_tailscale import KEYS, NODE
+from test_aw_tailscale import KEYS, NODE, ON_STDIN
 
 from claude_vm.engine import aliases, configure, fleet
 from claude_vm.engine.record import Record

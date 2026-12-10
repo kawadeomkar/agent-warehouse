@@ -23,7 +23,7 @@ UBUNTU = (
 CLAUDE = (
     (FIXTURES / "claude-code-2.1.311-manifest.json").read_bytes(),
     (FIXTURES / "claude-code-2.1.311-manifest.json.sig").read_text(),
-    (REPO / "roles" / "claude_code" / "files" / "claude-code.asc").read_text(),
+    (REPO / "lib" / "claude_vm" / "vendors" / "claude-code.asc").read_text(),
     "31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE",
 )
 DATA = b'{"version": "2.1.400"}\n'

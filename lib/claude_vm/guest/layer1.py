@@ -7,8 +7,8 @@ machines starts one child a machine, each with an inventory of its own. The conf
 (`CALLBACK`) and no other, one fork, facts kept under `ansible_facts`, pipelining, the `yaml` inventory plugin alone,
 the roles of this checkout or release (`ROLES`), Ansible's home and local temporary files in the run's directory, and
 every folder Ansible looks for a plugin or a collection in: the product's own (the callback's, `CALLBACKS`, and the two
-filters the roles call, `FILTERS`, a folder of the engine's own beside the callback's that holds them alone - never
-today's filter_plugins/, whose filters reach out from this computer - and its one lookup, `LOOKUPS`' aw_secret), and an
+filters the roles call, `FILTERS`, a folder of the engine's own beside the callback's that holds them alone - and its
+one lookup, `LOOKUPS`' aw_secret), and an
 empty folder of the run's directory
 (`NONE`) for every other kind and for the collections, with Python's path not scanned for collections, so that nothing
 under the caller's HOME or under /usr/share/ansible is searched (a vars plugin in ~/.ansible/plugins/vars runs without
@@ -134,8 +134,7 @@ CALLBACKS = Path(__file__).resolve().parent / "ansible" / "callback_plugins"
 # The roles of this checkout or release: the folder beside lib/ that holds this module.
 ROLES = Path(__file__).resolve().parents[3] / "roles"
 # The two filters the roles call, plain_text and sshd_match_spec, in a folder of the engine's own beside the callback's
-# that holds them alone: today's filter_plugins/ holds filters that reach out from this computer (proxmox_trust_holds
-# opens a connection to the address it is given), which a play could call.
+# that holds them alone.
 FILTERS = Path(__file__).resolve().parent / "ansible" / "filter_plugins"
 LOOKUPS = Path(__file__).resolve().parent / "ansible" / "lookup_plugins"
 SECRET_LOOKUP = "aw_secret"

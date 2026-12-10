@@ -1210,29 +1210,16 @@ def test_own_and_the_names_reserved_on_a_machine_never_meet() -> None:
             assert not fnmatch.fnmatchcase(reserved, name), (name, reserved)
 
 
-def test_every_file_a_role_writes_into_the_folder_on_a_machine_is_reserved() -> None:
-    # The installed program's home is ~/.config/agent-warehouse/, where today's roles keep a sign-in's files on every
-    # machine the product configured: a new one there is reserved, or a later installed program could take it.
-    written = {}
-    for role, folder in (("claude_code", "claude_code_login_dir"), ("github_projects", "github_projects_state_dir")):
-        values = yaml.safe_load((REPO / "roles" / role / "vars" / "main.yml").read_text())
-        assert values[folder].endswith(paths.ON_A_MACHINE.removeprefix("~")), (role, values[folder])
-        written[role] = {
-            name
-            for _, text in repo_texts("roles", "playbooks")
-            for name in re.findall(rf"{{{{ {folder} }}}}/([^\"'\s]+)", text)
-        }
-    assert written == {
-        "claude_code": {f"claude-login.{end}" for end in ("out", "in", "pid", "run", "browser", "page", "forward.pid")},
-        "github_projects": {"gh-login", "gh-login.out", "gh-login.pid", "gh-device-login"},
-    }
-    unreserved = [
-        name
-        for names in written.values()
-        for name in names
-        if not any(fnmatch.fnmatchcase(name, reserved) for reserved in paths.RESERVED_ON_A_MACHINE)
-    ]
-    assert unreserved == [], "reserve each in paths.RESERVED_ON_A_MACHINE"
+def test_no_role_or_play_writes_into_the_folder_on_a_machine_but_the_golden_scrub_deleting_it() -> None:
+    # The installed program's home is ~/.config/agent-warehouse/, where 2.x's roles kept a sign-in's files on every
+    # machine the product configured, each name reserved there still. The sign-ins are layer 2's since K28, whose names
+    # the tests below hold to paths.RESERVED_ON_A_MACHINE; of the roles and plays, only a golden's scrub names it.
+    naming = sorted(
+        str(path.relative_to(REPO))
+        for path, text in repo_texts("roles", "playbooks")
+        if ".config/agent-warehouse" in text
+    )
+    assert naming == ["playbooks/tasks/golden_generalize.yml"]
 
 
 # ---------------------------------------------------------------- who names them ----

@@ -5,9 +5,6 @@
 # the PATH drop-in for ssh commands (it reads the connection's address), and the
 # masked units - baked in, the masked snapd failed every clone's first-boot
 # upgrade at `snap refresh`, and configure then refused each one.
-- name: image | Move this role's files from their 1.x names
-  ansible.builtin.include_tasks: names.yml
-
 - name: image | Configure apt, and bring the packages up to date
   ansible.builtin.include_tasks: apt.yml
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Tiny stand-in for the GitHub REST API used by Molecule scenarios and unit tests.
+"""Tiny stand-in for the GitHub REST API used by the unit tests.
 
-Serves the requests the github_projects role makes, with a Link header for
+Serves the requests layer 2's clones makes, with a Link header for
 pagination exactly like GitHub's, and points clone URLs at local bare
-repositories so the role can be tested without network access:
+repositories so the step can be tested without network access:
 
   /users/<name>          the account (login, id, name, type)
   /users/<name>/repos    the public repositories, with or without a token

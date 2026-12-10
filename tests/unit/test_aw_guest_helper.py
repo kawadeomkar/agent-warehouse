@@ -236,18 +236,13 @@ def _asked(home: Path, system: Path) -> dict:
         "limit": 25,
         "system": {"root": str(system), "upgrades": False, "timeout": 5, "editors": EDITORS, "known": {}},
         "claude": {"unit": "claude-remote-control"},
-        "github": {
-            "marker": str(home / ".config" / "agent-warehouse" / "gh-login"),
-            "marker_1x": str(home / ".config" / "claude-on-proxmox" / "gh-login"),
-        },
+        "github": {"marker": str(home / ".config" / "agent-warehouse" / "gh-login")},
         "work": {"dir": str(home / "projects")},
         "tailscale": {
             "wanted": True,
             "foreign": [str(home / "foreign" / "tailscaled")],
             "marker": str(home / "markers" / "tailscale-installed"),
-            "marker_1x": "",
             "joined": str(home / "markers" / "tailscale-joined"),
-            "joined_1x": "",
         },
     }
 

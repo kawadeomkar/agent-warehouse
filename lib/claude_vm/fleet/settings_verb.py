@@ -76,8 +76,8 @@ VAULT_FILE = "fleet/vault.age"
 OPTIONS = ("NAME", "--all", "--changed", "--json", "--host", "--value", "--reset")
 # The word that opens the settings in an editor, in place of a setting's name: no setting is named so.
 EDIT = "edit"
-# The roles configure.yml runs, which deploy --only configure --tags <role> applies (today's configured_roles; held
-# to playbooks/configure.yml by tests/unit/test_aw_settings_verb.py).
+# The parts of a configure, which deploy --only configure --tags <part> applies (schema/rules.py's CONFIGURE_ROLES,
+# held equal by tests/unit/test_aw_settings_verb.py).
 CONFIGURED = ("common", "vscode_server", "dev_tools", "claude_code", "github_projects", "tailscale")
 # Today's names of the host's address and its hop's account, each a field of the host's own host.yml now.
 HOST_NAMES = {"ansible_host": "address", "vm_ssh_jump": "jump"}
@@ -660,7 +660,7 @@ def settable(name: str) -> tuple[registry.Row | None, str, str]:
     """What --value, --reset and edit write for a name, or why not: (its row, "", ""), or (None, why, where it changes
     instead: VAULT, HOST_YML, FILE or ""). The one function that decides it, as 2.x's settings tool' settable: a
     name the vault holds, the host's address and its other fields, an option that is no setting (passthrough's why: a
-    secret, set through a row, made from each machine's name, set by a run), a row that may hold a secret, one given for
+    secret, set through a row, made from each machine's name), a row that may hold a secret, one given for
     one run alone and one that is each machine's own are refused. Why says a name back only where
     it is a name this program knows, never one the person alone typed."""
     if name in HOST_NAMES:
@@ -854,11 +854,24 @@ def _proxmox_role(variable: str) -> str | None:
     return next((role for role in ("proxmox_vm", "proxmox_template") if variable.startswith(f"{role}_")), None)
 
 
+def _parts_reading(names: set[str]) -> set[str]:
+    """The configure parts whose layer-2 step reads one of names: its ROWS, OPTIONS or RUN_SET."""
+    from claude_vm.guest.layer2 import claude_install, claude_settings, clones, github, remote_control, tailscale
+
+    found: set[str] = set()
+    for module in (claude_install, claude_settings, clones, github, remote_control, tailscale):
+        read = {*getattr(module, "ROWS", ()), *getattr(module, "OPTIONS", {}), *getattr(module, "RUN_SET", {})}
+        if read & names:
+            found |= {each.part for each in vars(module).values() if isinstance(getattr(each, "part", None), str)}
+    return found
+
+
 def applies(name: str, host_flag: str) -> list[str]:
     """What puts a setting to use, by the roles of the variables it sets (its own, and those its row reaches:
-    passthrough.reached), as 2.x's settings said it."""
+    passthrough.reached) and the parts whose layer-2 step reads it, as 2.x's settings said it."""
     fed = {name, *passthrough.reached(name)}
     roles = {passthrough.role_of(each) or _proxmox_role(each) for each in fed} - {None}
+    roles |= _parts_reading(fed)
     roles |= {role for role, read in READ_BY.items() if name in read}
     found = []
     configured = [role for role in CONFIGURED if role in roles]

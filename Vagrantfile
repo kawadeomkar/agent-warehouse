@@ -5,14 +5,12 @@
 # VirtualBox gives the VM no guest-agent port.
 #
 #   just vagrant        # ~10 minutes on first run
-#   vagrant ssh            # then: sudo -iu dev claude
+#   vagrant ssh
 #   just vagrant destroy
 #
 # Vagrant generates its own inventory, so inventory/group_vars is not loaded;
-# role variables are passed directly. No real credentials are needed. Set
-# GITHUB_USERNAME (and optionally GITHUB_TOKEN, ANTHROPIC_API_KEY) to use yours.
-# Secrets are read from the environment inside the play (lookup), never placed
-# on the ansible-playbook command line.
+# role variables are passed directly. No credentials are needed: the play is
+# the system layer alone, with no sign-in.
 SSH_PUBLIC_KEY = ENV.fetch("SSH_PUBLIC_KEY") do
   path = File.expand_path("~/.ssh/id_ed25519.pub")
   # Vagrant injects its own key; this one only needs to be well-formed.
@@ -63,18 +61,11 @@ Vagrant.configure("2") do |config|
       configure_wait_for_cloud_init: false,
       common_manage_hostname: false,
       common_user_ssh_public_keys: [SSH_PUBLIC_KEY],
-      github_projects_username: ENV.fetch("GITHUB_USERNAME", "octocat"),
-      github_projects_token: "{{ lookup('ansible.builtin.env', 'GITHUB_TOKEN') }}",
-      github_projects_include: ENV.key?("GITHUB_USERNAME") ? [] : ["Hello-World"],
-      claude_code_anthropic_api_key: "{{ lookup('ansible.builtin.env', 'ANTHROPIC_API_KEY') }}",
       # The real tailscaled is installed here, and a test never reaches
-      # Tailscale: logs off from its first start, and no key, so the VM is
-      # never joined - configure reports it not signed in. Chosen, as no VPN
-      # is from 2.1 unless one is, and with no inventory here the role reads
-      # tailscale_enabled itself.
-      tailscale_enabled: true,
+      # Tailscale: logs off from its first start, and nothing joins. Chosen
+      # as the VPN, as the engine's wiring hands the role.
+      tailscale_wanted: true,
       tailscale_upload_logs: false,
-      tailscale_auth_key: "",
     }
   end
 end

@@ -1,5 +1,4 @@
-"""claude_vm: the controller's Python as one package, for `aw`, the adapters in filter_plugins/, the callbacks and
-tools/.
+"""claude_vm: the controller's Python as one package, for `aw`, layer 1's filter adapter, the callbacks and tools/.
 
 Importing the package imports nothing of it: each module is imported where it is used (custom-code.md §7.10). It holds
 the two things every entry shares: `own`, the check that the claude_vm imported is the caller's own checkout's, and

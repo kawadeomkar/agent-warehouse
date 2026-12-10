@@ -122,17 +122,11 @@ roles/                            one role per concern, each with defaults/, met
   vscode_server/                  sshd forwarding drop-in checked with sshd -T, inotify limit
   dev_tools/                      Node.js, Docker, gh, uv, Rust  (files/*.asc are vendored signing keys); tasks/image.yml
                                   and image_options.yml, what a golden template carries and is built with (§7.13)
-  claude_code/                    native or npm install - the native one from Anthropic's signed release, by
-                                  files/claude-code.asc (§7.15) -, settings.json, Remote Control and the path unit that
-                                  starts it when a login lands; install.yml, the binary, which image.yml bakes into a
-                                  golden template, and image_options.yml, the options it is built with (§7.13); K28
-                                  leaves only the entry points layer 1 reaches, and the sign-in's and release's tasks
-                                  go: login.yml, browser_login.yml, after_login.yml, home.yml, unit_absent.yml,
-                                  release.yml, release_pause.yml, release_resume.yml
-  tailscale/                      system.yml, layer 1's: the package alone (§16.10); files/tailscale.asc, the vendored
-                                  signing key; K28 removes the 2.x tasks: ownership.yml, install.yml, state.yml,
-                                  connect.yml (the key), settings.yml, report.yml, unmanaged.yml (off), login.yml and
-                                  web_login.yml (the sign-in)
+  claude_code/                    no tasks: defaults/ and meta/argument_specs.yml, the options layer 2's Claude steps
+                                  are passed (lib/claude_vm/fleet/passthrough.py), and templates/, Remote Control's
+                                  units, which lib/claude_vm/guest/layer2/remote_control.py renders (§16.10)
+  tailscale/                      system.yml, layer 1's: the package alone, with install.yml and ownership.yml it
+                                  includes (§16.10); files/tailscale.asc, the vendored signing key
 
 lib/claude_vm/                    the package (§7.10), and at its top the modules its parts reuse: records.py, every
                                   record's base, and wire.py, its one way out; refs.py, a VM and a command as data;
@@ -346,44 +340,11 @@ What 3.0 no longer runs, still in the tree while the changes before 3.0.0 remove
 branch green; each heading names the change and what it removes. A file the 2.x engine shares with 3.0 is in the map
 above, and says there what of it goes.
 
-### K28: the guest roles' 2.x tasks, github_projects, and the filters made one small plugin
+### K28: the modules aw code's helper sends, still under playbooks/
 
 ```
-roles/github_projects/            tasks/auth.yml (gh sign-in, credential helper), clone.yml, login.yml (login_read.yml,
-                                  login_report.yml), device_flow.yml (the sign-in); library/github_repos.py, the
-                                  listing, and git_clone_many.py, the clones, several at a time, each whole or not at
-                                  all (§5.6)
-filter_plugins/proxmox.py         the adapter of lib/claude_vm/proxmox.py and checks.py, reading guest agent output:
-                                  net_mac, guest_ipv4, guest_addresses; a VM's tailnet address: tailnet_ipv4; a refused
-                                  token told from a slow boot: proxmox_access_denied; the managed SSH config:
-                                  ssh_config_blocks, ssh_config_prune, ssh_alias_refusal; vms_not_named, the listing
-                                  without a VM named like an inventory host; built_template, the template of that name
-                                  in a listing; duplicate_names, the names two VMs of it carry; proxmox_tags, a VM's
-                                  tags as a list
-filter_plugins/text.py            the adapter of lib/claude_vm/text.py: plain_text, what a VM printed made safe to
-                                  quote; one_line, one line of it; full_stop, retry_line and and_list, the words
-                                  messages are built with; banner, the block a prompt is set in; and plain_summary, a
-                                  module's warnings and errors made plain, which the callbacks import
-filter_plugins/status.py          the adapter of lib/claude_vm/status/lines.py: what the roles say of a VM's sign-ins
-                                  (§7.7)
-filter_plugins/route.py           the adapter of lib/claude_vm/route.py: vm_hop, a VM's hop through the Proxmox host;
-                                  ssh_jump and ssh_proxy_any, the proxy options among ssh arguments (§7.17)
-filter_plugins/openpgp.py         the adapter of lib/claude_vm/openpgp.py: openpgp_verified, a vendor's detached
-                                  signature checked with a vendored key, here (§7.15)
-filter_plugins/repo_sync.py       the adapter of lib/claude_vm/repo_sync.py: repo_sync_match, one repository by origin;
-                                  repo_sync_refs and repo_sync_sources, what a send carries; repo_sync_plan, what goes
-                                  within the bound; repo_sync_said, the report, and repo_sync_next, its NEXT STEPS line
-                                  (§7.18)
-filter_plugins/editors.py         the adapter of lib/claude_vm/editors/registry.py: editor_servers, each editor's window
-                                  as just status's probe knows it (§7.10)
-filter_plugins/desktop.py         the adapter of lib/claude_vm/desktop.py: page_opener, the sign-ins' browser command;
-                                  controller_run and its state, the run a Claude sign-in waits for (§7.4)
-filter_plugins/sessions.py        the adapter of lib/claude_vm/sessions.py: claude_sessions_plan, which session goes to
-                                  which VM checkout by origin, owner/repo of a remote URL here and of a GitHub one on
-                                  the VM; claude_project_folder, Claude Code's folder for a path; claude_session_dirs;
-                                  projects_dir, the projects directory on a VM; just_code_dir, just code's own directory
-                                  on a VM; claude_sessions_saved, what of a VM's sessions destroy saves;
-                                  claude_sessions_listed, how just code says the sessions it left out
-filter_plugins/vpn.py             the adapter of lib/claude_vm/vpn/: vpn_member_plan, the plan of who is on a VPN's
-                                  network; tailscale_label and tailscale_sibling_labels (§7.11)
+playbooks/library/                the helper's modules (claude_config_info, claude_config_carry, claude_sessions_info,
+                                  claude_sessions_copy, git_checkouts_info, git_sync_info, git_sync_apply) and
+playbooks/module_utils/           what they import, with playbooks/templates/vm_session.md.j2: K28 moves them into
+                                  lib/claude_vm/guest/helper/
 ```

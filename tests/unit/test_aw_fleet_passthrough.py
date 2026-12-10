@@ -14,9 +14,9 @@ read (an include_vars, a template in their place, a free-form name of no variabl
 role the scan does not read, and no role's dependencies is in a role's or a play's files. A loop's variable is not read.
 The overrides take its name where they take a row's, at the top of the fleet's settings.yml and with --set, and refuse
 one of the roles' options that is no setting by its name and why, in a file and for one run, never saying the value. The
-two whose value is several lines by what they are, an armored key and a whole CLAUDE.md, are each a text: taken from the
-fleet's file as YAML's block holds them and read back whole, the vendored key itself among them, with no control
-character but the line's end and no expression, and never typed, the refusal naming the file.
+two rows whose value is several lines by what they are, an armored key and a whole CLAUDE.md, are each a text: taken
+from the fleet's file as YAML's block holds them and read back whole, the vendored key itself among them, with no
+control character but the line's end and no expression, and never typed, the refusal naming the file.
 
 The roles' specs are read alone: 2.x's settings tool, which these tests were held to until the cutover, went with
 K27.
@@ -41,14 +41,9 @@ from claude_vm.fleet import overrides, passthrough, paths, registry
 from claude_vm.fleet.overrides import Refused, Value
 from claude_vm.fleet.passthrough import (
     ANY_VALUE,
-    BY_A_RUN,
-    HOST_FLAG,
     LEFT_OUT,
     PER_MACHINE,
     SECRET,
-    SET_BY_A_RUN,
-    SSH_VIA,
-    TEXT,
     THROUGH,
 )
 from claude_vm.guest.variables import NAME
@@ -59,29 +54,10 @@ ROLES = passthrough.roles()
 # What a person may have typed where it does not belong: no refusal says it back.
 TYPED = "swordfish-0000"
 # The five older names today's files still read that the table gives no row (review/clean-slate/PROPOSAL.md, decision
-# 10): the four 1.0 names of the editor's settings, no role's option and unknown names here, and tailscale_enabled, the
-# old form of vpn, a typed option of the tailscale role, which the run sets from vpn and which is left out by name.
+# 10): the four 1.0 names of the editor's settings, and tailscale_enabled, the old form of vpn, whose role option went
+# with the tailscale role's 2.x tasks (K28): no role's option, and unknown names here.
 OLDER = ("vscode_claude_terminal", "vscode_workspaces_dir", "vscode_session_notes", "vscode_claude_sessions")
-OLDER_VPN = "tailscale_enabled"
-# The one option of 2.x's documented settings the table has no row for that a role still has, left out by name: an
-# OAuth client's ID is the sealed store's.
-LEFT_WITH_THEM = ("tailscale_oauth_client_id",)
-# The options another part of the engine holds, which today's tool writes by their own names, left out by name with why:
-# the one naming vpn in the VPN's messages, each machine's own repositories and Tailscale login (its record), the three
-# lines naming a machine's host and the two routes to it (the run's). The Proxmox roles' went with them (K25).
-HELD_ELSEWHERE = (
-    "tailscale_off_setting",
-    "github_projects_vm_repos",
-    "tailscale_joined_tag",
-    "claude_code_host_flag",
-    "github_projects_host_flag",
-    "tailscale_host_flag",
-    "claude_code_ssh_via",
-    "github_projects_ssh_via",
-)
-# An option today's tool writes by its own name that a row of another name takes, with today's behaviour (D4): the one
-# there was, proxmox_vm_allow_untagged_delete, went with its role (K25).
-TAKEN_AS: dict[str, str] = {}
+OLDER += ("tailscale_enabled",)
 
 
 def _where() -> paths.Home:
@@ -125,8 +101,8 @@ def test_every_option_of_the_roles_is_a_row_s_passed_through_or_refused_and_none
     # What options() lists is every option no row names, each passed or refused, and nothing else.
     listed = {each.name for each in passthrough.options()}
     assert set(passed) <= listed <= set(names) and not listed & rows
-    # 126 options today: 44 passed through, the rest a row's or refused.
-    assert (len(names), len(passed)) == (126, 44)
+    # 55 options today: 36 passed through, the rest a row's or refused.
+    assert (len(names), len(passed)) == (55, 36)
 
 
 def test_an_option_passed_through_carries_its_role_s_spec() -> None:
@@ -172,16 +148,11 @@ def test_an_option_is_read_by_a_row_of_its_spec_s_type_the_fleet_s_for_the_whole
             "fleet",
             each.role,
         )
-        assert row.type == ("text" if each.name in TEXT else passthrough.ROW_TYPES[each.type]), each.name
+        assert row.type == passthrough.ROW_TYPES[each.type], each.name
         assert not (row.secret or row.agent or row.values or row.form or row.least is not None)
-    # The two of several lines by what they are, each passed through as a text, a string of its spec with no choices.
-    assert sorted(TEXT) == ["claude_code_global_instructions"]
-    for name in TEXT:
-        assert _passed()[name].type == "str" and not _passed()[name].choices, name
-        assert passthrough.row(name).type == "text" and "text" in registry.TYPES
     # A path is one on the machine the role runs on: a string, never this computer's path.
     assert passthrough.row("tailscale_marker_dir").type == "str"
-    for name in ("tailscale_enabled", "common_user", "vm_cores", "tailscale_auth_key", TYPED):
+    for name in ("tailscale_wanted", "common_user", "vm_cores", "common_user_password", TYPED):
         with pytest.raises(KeyError):
             passthrough.row(name)
 
@@ -195,11 +166,6 @@ def test_a_new_kind_of_option_is_refused_before_it_is_passed_through() -> None:
     ]:
         with pytest.raises(ValueError, match=said):
             passthrough._row_type("made_up_option", spec)
-    # A text is a string of its spec with no choices: a spec that changed its type or gained choices is refused.
-    for spec in ({"type": "list", "elements": "str"}, {"type": "str", "choices": ["a"]}, {"type": "path"}):
-        with pytest.raises(ValueError, match="only a string with no choices holds"):
-            passthrough._row_type("claude_code_global_instructions", spec)
-    assert passthrough._row_type("claude_code_global_instructions", {"type": "str"}) == "text"
 
 
 # ---------------------------------------------------------------- what is no setting ----
@@ -217,54 +183,34 @@ def test_an_option_a_row_s_setting_reaches_is_set_through_that_row_alone() -> No
         assert passthrough.refusal(name) == THROUGH.format(row=row), name
         assert name not in _passed()
     assert passthrough.refusal("common_user") == THROUGH.format(row="vm_user")
-    assert passthrough.refusal("claude_code_login_redirect") == THROUGH.format(row="login_desktop")
-    assert passthrough.refusal("github_projects_username") == THROUGH.format(row="github_username")
+    assert passthrough.refusal("claude_code_user") == THROUGH.format(row="vm_user")
 
 
 def test_a_secret_is_never_passed_through_whatever_reaches_it() -> None:
     specs = passthrough.specs()
     rows = _row_names()
     marked = {name for role in ROLES for name, spec in specs[role].items() if spec.get("no_log")}
-    assert len(marked) == 8
-    for name in marked - rows:
+    assert marked == {"common_user_password"} and not marked & rows
+    for name in marked:
         assert passthrough.refusal(name) == SECRET, name
-    # The one row among them is the table's one secret, which a run is never given.
-    assert {name for name in marked & rows} == {"claude_code_settings"} and registry.row("claude_code_settings").secret
-    # The fleet's sealed store holds it, though its spec marks it no secret: left out by name as one.
-    assert not specs["tailscale"]["tailscale_oauth_client_id"].get("no_log")
-    assert passthrough.refusal("tailscale_oauth_client_id") == SECRET
+    # A name the vault holds reaches is the vault's, though its spec marked it no secret.
+    assert set(passthrough.THE_VAULT_S) <= {name for role in ROLES for name in specs[role]}
+    assert all(passthrough.refusal(name) == SECRET for name in passthrough.THE_VAULT_S)
     assert not [each.name for each in passthrough.options() if each.refused is None and each.no_log]
 
 
 def test_the_options_left_out_by_name_are_each_a_role_s_option_refused_for_its_reason() -> None:
     specs = passthrough.specs()
     every = {name for role in ROLES for name in specs[role]}
-    assert set(LEFT_OUT) == {*LEFT_WITH_THEM, OLDER_VPN, "tailscale_wanted", *TAKEN_AS, *HELD_ELSEWHERE}
-    assert len(HELD_ELSEWHERE) == len(set(HELD_ELSEWHERE)) == 8
+    assert set(LEFT_OUT) == {"tailscale_wanted"}
     for name, why in LEFT_OUT.items():
         assert name in every and name not in _row_names(), name
         assert passthrough.refusal(name) == why == passthrough.option(name).refused
-    for name, row in TAKEN_AS.items():
-        assert LEFT_OUT[name] == THROUGH.format(row=row) and registry.row(row).type == "bool"
-    assert {name for name, why in LEFT_OUT.items() if why == HOST_FLAG} == {
-        "claude_code_host_flag",
-        "github_projects_host_flag",
-        "tailscale_host_flag",
-    }
-    assert {name for name, why in LEFT_OUT.items() if why == SSH_VIA} == {
-        "claude_code_ssh_via",
-        "github_projects_ssh_via",
-    }
-    for name in ("github_projects_vm_repos", "tailscale_joined_tag"):
-        assert LEFT_OUT[name].startswith("is each machine's own: its record keeps"), name
 
 
-def test_a_machine_s_own_a_run_s_own_and_one_of_any_value_are_refused() -> None:
+def test_a_machine_s_own_and_one_of_any_value_are_refused() -> None:
     specs = passthrough.specs()
     every = {name for role in ROLES for name in specs[role]}
-    assert len(BY_A_RUN) == 11 and BY_A_RUN <= every
-    for name in BY_A_RUN:
-        assert passthrough.refusal(name) == SET_BY_A_RUN, name
     per_machine = sorted(name for name in every if passthrough.refusal(name) == PER_MACHINE)
     assert per_machine == ["common_hostname"]
     assert sorted(name for name in every if passthrough.refusal(name) == ANY_VALUE) == []
@@ -585,7 +531,7 @@ def test_no_option_passed_through_is_one_a_role_or_a_play_sets() -> None:
     # The scan reads what it is meant to: a role's set_fact, a task's vars, a register, a role's vars/main.yml, the
     # system play's own vars and register; a play's vars_files is planted below, since no play left has one (K26 deleted
     # the last).
-    assert "roles/claude_code/tasks/remote_control.yml" in found.names["claude_code_unit_retired"]
+    assert "roles/tailscale/tasks/install.yml" in found.names["tailscale_repo"]
     assert "roles/common/tasks/sudo.yml" in found.names["common_user_password_salt"]
     assert "roles/common/vars/main.yml" in found.names["common_ssh_path"]
     assert "playbooks/system.yml" in found.names["system_connection_variables"]
@@ -1012,12 +958,11 @@ def test_a_text_holds_no_control_character_but_the_line_s_end_and_no_expression(
 def test_a_text_is_never_typed_and_its_refusal_names_the_file_it_is_written_in(home) -> None:
     said = f"claude_code_global_instructions {overrides.TEXT_TYPED}"
     assert "settings.yml" in said and "name: |" in said
-    option = passthrough.option("claude_code_global_instructions")
+    name = "claude_code_global_instructions"
     for refusing in (
-        lambda: overrides.run_values(["claude_code_global_instructions=one line"], secrets=()),
-        lambda: passthrough.typed(option, "one line"),
-        lambda: overrides.typed(passthrough.row(option.name), "one line"),
-        lambda: overrides.resolve(_where(), None, {option.name: "one line"}),
+        lambda: overrides.run_values([f"{name}=one line"], secrets=()),
+        lambda: overrides.typed(registry.row(name), "one line"),
+        lambda: overrides.resolve(_where(), None, {name: "one line"}),
     ):
         with pytest.raises(Refused) as refused:
             refusing()
@@ -1028,7 +973,7 @@ def test_a_text_is_never_typed_and_its_refusal_names_the_file_it_is_written_in(h
 
 
 def test_an_option_refused_is_refused_typed_for_its_reason() -> None:
-    for name in ("tailscale_enabled", "tailscale_login_ask", "common_hostname", "tailscale_auth_key"):
+    for name in ("tailscale_wanted", "claude_code_user", "common_hostname", "common_user_password"):
         option = passthrough.option(name)
         with pytest.raises(Refused) as refused:
             passthrough.typed(option, TYPED)
@@ -1089,16 +1034,11 @@ def test_set_and_unset_write_an_option_at_the_top_of_the_fleet_s_file(home) -> N
 @pytest.mark.parametrize(
     "name",
     [
-        "tailscale_auth_key",
-        "tailscale_oauth_client_id",
+        "common_user_password",
         "common_user",
-        "github_projects_username",
+        "claude_code_user",
         "common_hostname",
-        "tailscale_login_ask",
-        "tailscale_enabled",
         "tailscale_wanted",
-        "github_projects_host_flag",
-        "github_projects_vm_repos",
     ],
 )
 def test_a_role_s_option_that_is_no_setting_is_refused_by_name_and_why_never_saying_the_value(home, name) -> None:

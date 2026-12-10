@@ -333,7 +333,7 @@ FOUND: dict[str, set[str]] = {
     "a generated section edited by hand, and a new task file of a role": {
         "test_docs.py::test_generated_sections_are_up_to_date",
     },
-    "a new file in tools/, tests/molecule/, filter_plugins/, playbooks/ and inventory/group_vars/all/": {
+    "a new file in tools/, tests/molecule/, playbooks/ and inventory/group_vars/all/": {
         "test_docs.py::test_the_file_map_names_every_file_of_the_folders_it_lists",
     },
     "an aw command line no verb takes, and a just one no recipe takes, on a page": {

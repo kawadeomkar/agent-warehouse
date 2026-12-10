@@ -222,37 +222,6 @@ def _executable(path: Path, text: str) -> Path:
     return path
 
 
-# Every user on the Ubuntu VMs the github_projects role configures has a group
-# of the same name, which its directory task sets; macOS has none for the
-# developer. Asked for that group, the modules of a host made with own_group
-# get the user's own primary group instead, so the role runs to its end here
-# as on a VM. It is the sitecustomize of OWN_GROUP_PYTHON, the interpreter
-# wrapper with root/pylib on its PYTHONPATH.
-OWN_GROUP = """import grp
-import os
-import pwd
-
-_getgrnam = grp.getgrnam
-_me = pwd.getpwuid(os.getuid()).pw_name
-
-
-def _getgrnam_or_own(name):
-    try:
-        return _getgrnam(name)
-    except KeyError:
-        if name != _me:
-            raise
-        return grp.getgrgid(os.getgid())
-
-
-grp.getgrnam = _getgrnam_or_own
-"""
-_WRAPPER = STAND_INS["python"].splitlines(keepends=True)
-_EXEC = next(index for index, line in enumerate(_WRAPPER) if line.startswith("exec "))
-OWN_GROUP_PYTHON = "".join(
-    [*_WRAPPER[:_EXEC], 'PYTHONPATH="$(dirname "$(dirname "$0")")/pylib"\n', "export PYTHONPATH\n", *_WRAPPER[_EXEC:]]
-)
-
 # ssh, scp and sftp for a VM that is down: what ssh says when nothing listens,
 # and the exit status the ssh plugin takes for "unreachable".
 SSH_REFUSED = """#!/bin/sh
@@ -279,22 +248,17 @@ printf '%s:x:1000:1000:%s:%s:/bin/bash\\n' "$2" "$2" "$HOME"
 """
 
 
-def _local_hosts(
-    root: Path, names: Iterable[str], tools: dict | None = None, *, own_group: bool = False, address: str = "192.0.2.10"
-) -> dict:
+def _local_hosts(root: Path, names: Iterable[str], tools: dict | None = None, *, address: str = "192.0.2.10") -> dict:
     """Stand-in VMs over the local connection, one per name, each with a directory of its own under root; their
     hostvars, which the caller adds to.
 
-    root/bin holds the interpreter wrapper (STAND_INS["python"], or with own_group OWN_GROUP_PYTHON) and each of
-    tools, {name: text}, which the wrapper puts first on the modules' PATH; each host's interpreter is a link to it in
-    its own directory, its HOME. address is the ansible_host each is given, none when empty.
+    root/bin holds the interpreter wrapper (STAND_INS["python"]) and each of tools, {name: text}, which the wrapper puts
+    first on the modules' PATH; each host's interpreter is a link to it in its own directory, its HOME. address is the
+    ansible_host each is given, none when empty.
     """
     bin_dir = root / "bin"
     bin_dir.mkdir(parents=True)
-    _executable(bin_dir / "python", OWN_GROUP_PYTHON if own_group else STAND_INS["python"])
-    if own_group:
-        (root / "pylib").mkdir()
-        (root / "pylib" / "sitecustomize.py").write_text(OWN_GROUP)
+    _executable(bin_dir / "python", STAND_INS["python"])
     for name, text in (tools or {}).items():
         _executable(bin_dir / name, text)
     hosts = {}
@@ -419,7 +383,7 @@ def _env(root: Path, config: str = "", **settings: str) -> dict:
     env.update(
         ANSIBLE_CONFIG=ansible_config(root, config),
         ANSIBLE_ROLES_PATH=str(REPO / "roles"),
-        ANSIBLE_FILTER_PLUGINS=str(REPO / "filter_plugins"),
+        ANSIBLE_FILTER_PLUGINS=str(REPO / "lib" / "claude_vm" / "guest" / "ansible" / "filter_plugins"),
         # As ansible.cfg's library and module_utils: playbooks a test writes elsewhere use just code's and destroy's
         # modules too, and those import what they share.
         ANSIBLE_LIBRARY=str(REPO / "playbooks" / "library"),
@@ -1059,7 +1023,7 @@ GIT_ENV = {
 
 def _bare_repos(git_root: Path, specs: Iterable[str]) -> None:
     """One bare repository in git_root per spec - a name, or name:visibility as the fake GitHub takes it - with a
-    commit on main, as the Molecule prepare makes them: what tests/molecule/fake_github_api.py serves from there."""
+    commit on main: what tests/molecule/fake_github_api.py serves from there."""
     env = {**os.environ, **GIT_ENV}
     for spec in specs:
         name = spec.split(":")[0]

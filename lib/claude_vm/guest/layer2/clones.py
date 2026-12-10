@@ -1,12 +1,11 @@
-"""The account's repositories listed and cloned on a machine: layer 2's step `clones`, today's
-roles/github_projects/tasks/clone.yml and the two modules it runs, github_repos.py and git_clone_many.py, in plain code
-(§16.10). The two modules stay in the role, which today's product runs, until the cutover.
+"""The account's repositories listed and cloned on a machine: layer 2's step `clones`, 2.x's github_projects role's
+clone.yml and the two modules it ran, github_repos and git_clone_many (gone with card K28), in plain code (§16.10).
 
 Its settings: the rows `github_username`, `github_projects` (the names to clone, none for all),
 `github_projects_exclude`, `github_projects_include_forks`, `github_projects_include_archived`,
 `github_projects_clone_protocol`, `git_user_name`, `git_user_email` and `vm_projects_dir`, and over ssh `tls_ca_file`
-and `network_proxy`, for this computer's one read; the role's options passed through by their own names (`OPTIONS`,
-the role's own defaults where none is set); gh's sign-in's settings, read as github.py reads them, the store's
+and `network_proxy`, for this computer's one read; the rows 2.x's role options became (`OPTIONS`, each its row's
+default where none is set); gh's sign-in's settings, read as github.py reads them, the store's
 `github_token` among them; and what the run sets for itself (`RUN_SET`): the machine's own list of repositories, its
 record's (None where it has none and follows the setting).
 
@@ -72,9 +71,9 @@ from claude_vm.guest.layer2.step import Context, Difference, Failed
 from claude_vm.ssh import runner
 from claude_vm.vendors import proxy, transport, trust
 
-# The settings this step reads, by name: the rows; the role's options passed through, each with the role's own default
-# where none is set (roles/github_projects/defaults/main.yml, held equal by tests/unit/test_aw_clones.py); and what the
-# run sets for itself, the machine's own list of repositories (None: it has none, and follows github_projects).
+# The settings this step reads, by name: the rows; the rows 2.x's role options became, each with its row's default
+# where none is set (held equal by tests/unit/test_aw_clones.py); and what the run sets for itself, the machine's own
+# list of repositories (None: it has none, and follows github_projects).
 ROWS = (
     "github_username",
     "github_projects",
@@ -585,7 +584,7 @@ def select(
     credential: bool,
     reason: str = "",
 ) -> Selection:
-    """The role's selection (roles/github_projects/vars/main.yml): see the module's docstring."""
+    """The selection 2.x's role made in its vars: see the module's docstring."""
     names = [str(repo["name"]) for repo in listed]
     dotted = [name for name in names if DOTTED.match(name)]
     own_names = list(own or ())

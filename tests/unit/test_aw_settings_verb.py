@@ -57,7 +57,7 @@ from claude_vm.fleet import (
     vaultkey,
 )
 from claude_vm.runs import locks
-from claude_vm.schema import printer
+from claude_vm.schema import printer, rules
 from claude_vm.schema.words import EXITS, PLACEHOLDER
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
@@ -517,7 +517,6 @@ def test_a_control_character_is_refused(capsys) -> None:
         ("tailscale_hostname", "made from each machine's own name"),
         ("proxmox_vm_force_update", "given for one run alone"),
         ("common_user", "set through vm_user"),
-        ("tailscale_sign_in_follows", "set by a run"),
         ("ansible_host", "the Proxmox host's address is a field of the host's own host.yml"),
         ("vm_ssh_jump", "the hop's account"),
         ("address", "is a field of the host's own host.yml"),
@@ -723,23 +722,13 @@ def test_no_setting_is_named_edit() -> None:
     assert settings_verb.EDIT not in names
 
 
-def test_the_roles_deploy_configures_are_configure_yml_s() -> None:
-    found: list[str] = []
-
-    def walk(tasks) -> None:
-        for task in tasks or []:
-            if isinstance(task, dict):
-                for key in ("ansible.builtin.import_role", "ansible.builtin.include_role"):
-                    if key in task:
-                        found.append(task[key]["name"])
-                for key in ("block", "rescue", "always"):
-                    walk(task.get(key))
-
-    for play in yaml.safe_load((REPO / "playbooks" / "configure.yml").read_text(encoding="utf-8")):
-        found.extend(each["role"] if isinstance(each, dict) else each for each in play.get("roles") or [])
-        for section in ("pre_tasks", "tasks", "post_tasks", "handlers"):
-            walk(play.get(section))
-    assert set(found) == set(settings_verb.CONFIGURED)
+def test_the_parts_deploy_configures_are_the_rules_and_each_layer_2_step_reads_for_its_own() -> None:
+    assert settings_verb.CONFIGURED == rules.CONFIGURE_ROLES
+    # A setting layer 2 alone reads is applied by its step's part; one no part reads, by the next run.
+    assert settings_verb._parts_reading({"tailscale_ssh"}) == {"tailscale"}
+    assert settings_verb._parts_reading({"github_projects_depth"}) == {"github_projects"}
+    assert settings_verb._parts_reading({"claude_code_settings"}) == {"claude_code"}
+    assert settings_verb._parts_reading({"run_lock"}) == set()
 
 
 # ------------------------------------------------------------------------------------------------- edit ----

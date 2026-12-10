@@ -4,9 +4,9 @@
 # Two VMs: one that has never had Tailscale, and one where it was installed and
 # signed in by hand, which the role must leave exactly as it is, on and off.
 # Nothing here reaches Tailscale: the real package and daemon are installed,
-# the daemon with log upload off from its first start, and every `tailscale`
-# the role runs is tests/molecule/fake_tailscale.sh, installed by prepare.yml
-# ahead of the package's binary - tests/unit/test_tailscale.py checks both.
+# the daemon with log upload off from its first start, and any `tailscale` run
+# is tests/molecule/fake_tailscale.sh, installed by prepare.yml ahead of the
+# package's binary - tests/unit/test_tailscale.py checks both.
 platforms:
   - name: agent-warehouse-tailscale
     image: "${MOLECULE_IMAGE:-geerlingguy/docker-ubuntu2404-ansible@sha256:29e6f9d736c3401815d98f626a41c55a54a4ef1edb9d1d1223018746d3acba14}"
@@ -28,12 +28,9 @@ provisioner:
   env:
     # Resolve roles from this repository's roles/ directory (not Galaxy).
     ANSIBLE_ROLES_PATH: ${MOLECULE_PROJECT_DIRECTORY}/..
-    # The report quotes what the VM says through plain_text, and the address
-    # through tailnet_ipv4.
-    ANSIBLE_FILTER_PLUGINS: ${MOLECULE_PROJECT_DIRECTORY}/../../filter_plugins
 scenario:
   # check before converge: converge in check mode on a VM that has never had
-  # Tailscale, as every VM is at the first `just deploy --check` after the upgrade.
+  # Tailscale, as every VM is at its first `aw deploy --check`.
   test_sequence:
     - dependency
     - cleanup

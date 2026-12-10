@@ -211,8 +211,8 @@ that makes a context or imports one that does).
 
 **Tailscale's calls: `tailscale.py`.** `Tailscale(base_url, tls_ca_file=None, proxy=None)` is the client of Tailscale's
 API at the address its caller gives (today's `tailscale_api_url`, `https://api.tailscale.com`), on the one transport,
-with the context `trust.context(tls_ca_file)` makes and the proxy `proxy.choose` gave. It makes the three calls today's
-release makes (`roles/tailscale/tasks/api_delete.yml`), and no other:
+with the context `trust.context(tls_ca_file)` makes and the proxy `proxy.choose` gave. It makes the three calls 2.x's
+release made (the role's `api_delete.yml`, which K28 deleted), and no other:
 
 - `access_token(client_id, client_secret)`: `POST /api/v2/oauth/token`, the OAuth client's ID and secret as form
   fields with `grant_type=client_credentials`, OAuth's grant for a client's own credentials, which Tailscale's own Go
@@ -263,17 +263,15 @@ says.
 **Verified downloads: `keys.py` and `downloads.py`.** What a machine installs that its vendor signs is held to the
 signature here, on the computer, before a digest from it goes anywhere, as 2.x's roles held it
 ([§7.15](../custom-code.md#715-libclaude_vmopenpgppy--a-vendors-signature-checked-here)). Their two task files were the
-specification, `roles/claude_code/tasks/install_native.yml` and the template role's `image_signature.yml` (gone with
+specification, `claude_code`'s `install_native.yml` (gone with K28) and the template role's `image_signature.yml` (gone with
 K25): their URLs, caps, first signed release and order of checks are kept, and `lib/claude_vm/openpgp.py` is called
 directly, where they called it as a filter. Nothing is downloaded on a machine here, installed or imported: the steps
 that do call these two functions, and never `openpgp` themselves.
 
 - **The keys.** `keys.py` is a table of each vendored key file and the fingerprint its key is found by: Anthropic's
-  Claude Code release key and Ubuntu's cloud image key, read when a key is asked for: Claude Code's from where
-  today's role keeps it, `roles/claude_code/files/claude-code.asc`, and Ubuntu's beside the module,
-  `lib/claude_vm/vendors/ubuntu-cloudimage.asc`, where K25 moved it. K28 moves Claude Code's, and this table is the one
-  place that changes; `tests/unit/test_pins.py` holds it to the
-  files and fingerprints it holds the vendors' to.
+  Claude Code release key and Ubuntu's cloud image key, read when a key is asked for, each beside the module:
+  `lib/claude_vm/vendors/claude-code.asc`, which K28 moved there from the role, and `ubuntu-cloudimage.asc`, which
+  K25 moved; `tests/unit/test_pins.py` holds the table to the files and fingerprints it holds the vendors' to.
 - **Claude Code.** `claude_release(base, wanted, *, key, tls_ca_file, proxy)` takes a channel, `stable` or `latest`,
   or a version, and returns a `Release(version, checksums)`: the SHA-256 of each platform's binary, by the manifest's
   name for the platform, read-only. A version asked for is held to the release's pattern and to 2.1.89, the first

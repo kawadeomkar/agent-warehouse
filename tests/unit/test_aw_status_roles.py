@@ -1,10 +1,10 @@
-"""aw status says of Tailscale and gh on a VM what the roles themselves say (lib/claude_vm/status/found.py; roles/
-tailscale and roles/github_projects), on E4's fleet folder against the fake Proxmox.
+"""aw status says of Tailscale and gh on a VM what the 2.x roles said (lib/claude_vm/status/found.py), on E4's fleet
+folder against the fake Proxmox.
 
-One VM per state tests/unit/test_status_vms.py's STATES names, each a stand-in machine (tests/unit/aw_machine.py) its
-VM reports, is read by aw status; the same states, as stand-in hosts of today's harness (test_status_vms._vms), are
-read by the roles' own tasks in check mode, put in a copy of each role. Each state's tailscale and github parts are the
-same both ways. Under auto, a VM signed out and never joined is told the web login alone with no key in the vault,
+One VM per state STATES names, each a stand-in machine (tests/unit/aw_machine.py) its VM reports, is read by aw status.
+tests/unit/status_roles.json holds what the tailscale and github_projects roles' own tasks said of the same states, read
+in check mode at the last commit that had them (card K28 deleted them); each state's tailscale and github parts are
+the same both ways. Under auto, a VM signed out and never joined is told the web login alone with no key in the vault,
 and the key with one: a second run, the key put in the vault. Every run here has an ssh stand-in first on PATH.
 """
 
@@ -12,32 +12,52 @@ from __future__ import annotations
 
 import hashlib
 import json
-import shutil
+from pathlib import Path
 
 import pytest
 from aw_machine import Machine, filed, machine, planted, ssh_stand_in
 from fleet_fixture import Template, recorded
-from harness import REPO, _pve, _pve_vars, _pve_vm, _run
+from harness import REPO, _pve, _pve_vm
 from pki import proxmox_pki
 from test_aw_status_inputs import _key
 from test_aw_status_pool import LONG, _aw, _made, _report
-from test_status import S
-from test_status_vms import (
-    EXTRA,
-    GITHUB_AS_STATUS,
-    ROLES_AS_STATUS,
-    RUNNING,
-    STATES,
-    TAILSCALE_AS_STATUS,
-    TOKEN,
-    _vms,
-)
-from test_tailscale import KEYS
+from test_aw_tailscale import KEYS
+from test_status_vms import NODE, RUNNING, _joined
 
 from claude_vm.cli import status_inputs
 from claude_vm.fleet import hosts, paths, sealed
 from claude_vm.secret import Secret
 
+# One VM per state the two roles' lines tell apart.
+TOKEN = "ghp_" + "2" * 36
+STATES = {
+    "ready": {"ts": _joined("ready"), "marker": NODE},
+    "ts-renamed": {"ts": _joined("ts-renamed", hostname="other", ssh="true"), "marker": NODE},
+    "ts-by-hand": {"ts": _joined("ts-by-hand"), "marker": "9" * 64},
+    "ts-taken": {"ts": {**_joined("ts-taken"), "name-taken": ""}, "marker": NODE},
+    "ts-tailnet": {"ts": {**_joined("ts-tailnet"), "tailnet": "example.github"}, "marker": NODE},
+    "ts-pending-login": {"ts": _joined("ts-pending-login"), "marker": "pending", "raw_marker": True},
+    "ts-expired": {"ts": {"expired": NODE}, "marker": NODE},
+    "ts-expired-by-hand": {"ts": {"expired": "3" * 64}, "marker": "9" * 64},
+    "ts-signed-out": {"ts": {}},
+    "ts-signed-out-keyed": {"ts": {}, "key": KEYS["good"]},
+    "ts-page": {"ts": {"state": "NeedsLogin", "authurl": "https://login.tailscale.com/a/abc"}},
+    "ts-starting": {"ts": {**_joined("ts-starting"), "starting": ""}, "marker": NODE},
+    "ts-stopped": {"ts": {**_joined("ts-stopped"), "state": "Stopped"}, "marker": NODE},
+    "ts-approval": {"ts": {**_joined("ts-approval"), "state": "NeedsMachineAuth"}, "marker": NODE},
+    "ts-daemon-down": {"ts": {"daemon-down": ""}},
+    "ts-no-package": {"ts": {}, "no_package": True},
+    "ts-not-ours": {"ts": _joined("ts-not-ours"), "no_marker": True},
+    "gh-pat-ours": {"gh": {"fake-token": TOKEN, "fake-login": "octocat"}, "gh_marker": True},
+    "gh-pat-own": {"gh": {"fake-token": TOKEN, "fake-login": "octocat"}},
+    "gh-device": {"gh": {"fake-token": "gho_" + "4" * 36, "fake-login": "octocat"}},
+    "gh-env": {"gh": {"fake-token": TOKEN, "fake-source": "GH_TOKEN"}},
+    "gh-unchecked": {"gh": {"fake-token": TOKEN, "fake-unchecked": ""}},
+    "gh-refused": {"gh": {"fake-token": TOKEN, "fake-refused": ""}},
+    "gh-too-old": {"gh": {"fake-old": ""}},
+}
+# What the 2.x roles' own tasks said of each state.
+ROLES_SAID = Path(__file__).resolve().parent / "status_roles.json"
 # The VMs of the states: clones of the fake's template from here on, past E4's fleet.
 FIRST_VMID = 9100
 KEYED = "ts-signed-out-keyed"
@@ -111,38 +131,6 @@ def _machines(made, home, tmp_path, cases: dict[str, dict]) -> list[Machine]:
     return made_here
 
 
-def _roles(tmp_path, cases: dict[str, dict]) -> dict[str, dict]:
-    """The roles' own reads of each state, in check mode: {vm: its facts, made plain as status makes its own}."""
-    hosts_vars = _vms(tmp_path / "vms", cases)
-    for name, case in cases.items():
-        _as_stated(tmp_path / "vms" / name, case)
-        if case.get("key"):
-            hosts_vars[name]["tailscale_auth_key"] = case["key"]
-    root = tmp_path / "roles"
-    for role, tasks in (("tailscale", TAILSCALE_AS_STATUS), ("github_projects", GITHUB_AS_STATUS)):
-        shutil.copytree(REPO / "roles" / role, root / "roles" / role)
-        (root / "roles" / role / "tasks" / "as_status.yml").write_text(tasks)
-    _pve_vars(root, "https://127.0.0.1:9", {"vm_ssh_public_keys": []})
-    playbook = root / "as_status.yml"
-    playbook.write_text(ROLES_AS_STATUS)
-    env = {"ANSIBLE_ROLES_PATH": str(root / "roles")}
-    ran = _run(root, playbook, hosts_vars, "--check", "-e", json.dumps(EXTRA), "--forks", "8", timeout=900, env=env)
-    failed = [
-        (task["task"]["name"], host, result.get("msg", ""))
-        for play in ran["plays"]
-        for task in play["tasks"]
-        for host, result in task["hosts"].items()
-        if result.get("failed") or result.get("unreachable")
-    ]
-    assert ran["rc"] == 0, (failed[:6], ran["stderr"][-3000:])
-    facts: dict[str, dict] = {}
-    for play in ran["plays"]:
-        for task in play["tasks"]:
-            for host, result in task["hosts"].items():
-                facts.setdefault(host, {}).update(result.get("ansible_facts") or {})
-    return {name: S.status_clean(found) for name, found in facts.items()}
-
-
 def _same(aw: object, role: object) -> bool:
     """aw's value and the role's alike: aw cuts a line past a field's limit (status/model.py's FIELD_LIMIT), measured
     with the program's path, the test's long one, in it."""
@@ -167,9 +155,7 @@ def test_aw_status_says_of_each_state_what_the_roles_say_and_the_key_only_where_
     engine = json.loads(
         json.dumps({vm["name"]: vm["ssh"] for vm in [*report["vms"], *keyed["vms"]]}).replace(program, "aw ")
     )
-    # The github_projects role's login line still names just (its vars' github_projects_login_command), where
-    # tailscale's names aw: held equal but for that word, until the role's line is aw's.
-    roles = json.loads(json.dumps(_roles(tmp_path, cases)).replace(". Run just login ", ". Run aw login "))
+    roles = json.loads(ROLES_SAID.read_text())
     assert sorted(engine) == sorted(cases)
     differ = {
         name: {
@@ -198,3 +184,10 @@ def test_aw_status_says_of_each_state_what_the_roles_say_and_the_key_only_where_
         "Tailscale would join with tailscale_auth_key; check mode sends nothing."
     ), signed_out_keyed
     assert KEYS["good"] not in json.dumps(keyed)
+
+
+def test_the_states_held_equal_are_as_various_as_the_lines() -> None:
+    # A table that stopped covering the lines would still pass: the cases it reaches are named.
+    source = Path(__file__).read_text()
+    for name in ("ts-page", "ts-expired", "ts-expired-by-hand", "ts-approval", "gh-device", "gh-too-old"):
+        assert f'"{name}"' in source

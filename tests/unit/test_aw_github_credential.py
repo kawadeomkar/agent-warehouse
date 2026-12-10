@@ -1,8 +1,8 @@
 """gh's sign-in, layer 2's step github-auth (lib/claude_vm/guest/layer2/github.py; §16.10).
 
 Every machine is F30's stand-in (tests/unit/aw_machine.py), reached through B3's runner and the stand-in ssh, its gh
-tests/molecule/fake_gh.sh, the login a file in the machine's home; the token a canned one of test_github_auth.py's,
-never a real one. test_github_auth.py is unchanged and still holds today's role.
+tests/molecule/fake_gh.sh, the login a file in the machine's home; the token a canned one of TOKENS, never a real
+one.
 
 - Its cases of the sign-in, carried against the step: a token signs gh in once, again only when it changes, and marks
   the login with its digest at 0600; a login made by hand (a device flow's, a token pasted into gh) is not put over
@@ -28,6 +28,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import re
 import subprocess
 import threading
 from pathlib import Path
@@ -35,13 +36,34 @@ from pathlib import Path
 import pytest
 from aw_machine import Machine, filed, machine, ssh_stand_in, target
 from harness import GH_CALLS, REPO, _lines
-from test_github_auth import CANNED, CONTROL, ESCAPES, TOKENS, USERNAME
 
 from claude_vm.fleet import passthrough, paths, registry, secrets
 from claude_vm.guest.layer2 import github, step
 from claude_vm.guest.layer2.github import GitHubAuth
 from claude_vm.runs import job as jobs
 from claude_vm.secret import Secret
+
+# The canned tokens gh is handed or holds, never a real one: the vault's, an older one, a device flow's, one from the
+# environment, and a classic token with repo alone, as earlier versions asked for.
+USERNAME = "molecule"
+TOKENS = {
+    "vault": "ghp_vault00000000",
+    "old": "ghp_old0000000000",
+    "oauth": "gho_user000000000",
+    "env": "ghp_env0000000000",
+    "repo_only": "ghp_repoonly00000",
+}
+# What the stand-in gh stores at a device-flow login, and a fine-grained token a login report meets.
+DEVICE_TOKEN = "gho_device0000000000"
+FINE_GRAINED = "github_pat_000000000000"
+# Every token any test hands a step or gh holds: none may reach a report.
+CANNED = (*TOKENS.values(), "bad-token", DEVICE_TOKEN, FINE_GRAINED)
+NOREPLY = f"4242+{USERNAME}@users.noreply.github.com"
+# Control characters a machine's user could put in what gh prints: a title, a clipboard write (OSC 52) and a colour.
+ESCAPES = "\x1b]0;owned\x07\x1b]52;c;b3duZWQ=\x07\x1b[31m"
+# A page a machine's gh could name instead of GitHub's, made to look like it.
+FOREIGN_PAGE = "https://github.com.login-device.example/device"
+CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 SOURCE = REPO / "lib" / "claude_vm" / "guest" / "layer2" / "github.py"
 LOGIN = "auth login --hostname github.com --git-protocol https --with-token --insecure-storage"
@@ -549,6 +571,7 @@ def test_the_settings_read_are_the_rows_the_secret_and_what_the_run_sets():
     }
     # The step's part is a row's name too, github_projects (the repositories cloned), and the tag its lines name.
     assert named - {GitHubAuth.part} == {*github.ROWS, *(name for name in github.RUN_SET if name in every)}
-    assert passthrough.option("github_projects_sign_in_follows").refused == passthrough.SET_BY_A_RUN
+    # What the run sets is no setting: no row, and no option of a role's.
+    assert "github_projects_sign_in_follows" not in every
     assert secrets.row(github.SECRET) is not None
     assert registry.row("github_auth_method").choices == github.METHODS

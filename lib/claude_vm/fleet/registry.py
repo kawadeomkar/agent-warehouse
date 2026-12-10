@@ -527,6 +527,44 @@ ROWS: tuple[Row, ...] = (
         "The git identity's email on each VM. Empty: GitHub's noreply address for your account, so no private email "
         "lands in commits by default.",
     ),
+    _fleet(
+        "github_projects_api_url",
+        "str",
+        "https://api.github.com",
+        "github_projects",
+        "Base URL of the GitHub REST API that lists the repositories and, for ssh clones, GitHub's host keys.",
+    ),
+    _fleet(
+        "github_projects_home",
+        "str",
+        "",
+        "github_projects",
+        "Home directory of the VM user the repositories are cloned for. Empty looks it up on the VM.",
+    ),
+    _fleet(
+        "github_projects_update_existing",
+        "bool",
+        False,
+        "github_projects",
+        "Pull checkouts that already exist on every run, by a fast-forward alone. Off, a re-run never disturbs local "
+        "work.",
+    ),
+    _fleet(
+        "github_projects_depth",
+        "str",
+        "",
+        "github_projects",
+        "Shallow clone depth, a whole number. Empty clones the full history.",
+    ),
+    _fleet(
+        "github_projects_clone_jobs",
+        "int",
+        8,
+        "github_projects",
+        "How many repositories are cloned at once, each into a partial folder renamed into place once whole. 1 clones "
+        "them one at a time.",
+        least=1,
+    ),
     # Packages and tools.
     _fleet(
         "vm_extra_packages",
@@ -909,6 +947,21 @@ ROWS: tuple[Row, ...] = (
         "same-dir: every session shares the directory above. worktree: each session gets its own git worktree (needs "
         "a repository there). session: serve one session and reject further connections.",
         choices=("same-dir", "worktree", "session"),
+    ),
+    _fleet(
+        "claude_code_remote_control_service",
+        "str",
+        "claude-remote-control",
+        "claude_code",
+        "Name of the systemd unit the Remote Control server runs as.",
+    ),
+    _fleet(
+        "claude_code_global_instructions",
+        "text",
+        "",
+        "claude_code",
+        "Content of ~/.claude/CLAUDE.md, the instructions Claude Code applies in every project. Empty writes nothing "
+        "and leaves a file already there.",
     ),
     # Sign-ins and teardown.
     _client(

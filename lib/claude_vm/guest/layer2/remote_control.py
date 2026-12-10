@@ -1,6 +1,6 @@
-"""Remote Control on a machine: layer 2's step `remote-control`, today's roles/claude_code/tasks/remote_control.yml and
-the removal of its units in main.yml, in plain code (docs/architecture/engine/10-guest.md §16.10). It runs after
-`claude-settings`, whose settings.json it reads.
+"""Remote Control on a machine: layer 2's step `remote-control`, 2.x's claude_code role's remote_control.yml and the
+removal of its units in main.yml (gone with card K28), in plain code (docs/architecture/engine/10-guest.md §16.10). It
+runs after `claude-settings`, whose settings.json it reads.
 
 **Wanted or not** is decided once, by `remote_control_wanted(settings)`, today's `claude_code_remote_control_wanted`:
 `claude_code_remote_control` is true and no Anthropic API key is set, since a key outranks the claude.ai login Remote
@@ -59,9 +59,9 @@ from claude_vm.guest.layer2.step import Context, Difference, Failed
 from claude_vm.schema import printer
 from claude_vm.ssh import runner
 
-# The settings this step reads, by name: the role's options passed through, each with the role's own default where
-# none is set (held equal to roles/claude_code/defaults/main.yml by tests/unit/test_aw_claude_settings.py), and the
-# rows; the vault's key is claude_settings.SECRET.
+# The settings this step reads, by name: the role's option passed through and a row 2.x's role option became, each
+# with its default where none is set (held equal by tests/unit/test_aw_claude_settings.py), and the rows; the vault's
+# key is claude_settings.SECRET.
 SERVICE = "claude_code_remote_control_service"
 OPTIONS = {"claude_code_install_method": "native", SERVICE: "claude-remote-control"}
 ROWS = (

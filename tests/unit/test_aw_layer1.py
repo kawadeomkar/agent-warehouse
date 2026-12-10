@@ -7,7 +7,7 @@ words it was given. The generated configuration read back by ansible-config is a
 folder of collections but its own empty one, whatever the caller's environment says, or a test's own beside a test-only
 connection; a play of one ping runs, its child in a session of its own and in the run's registry with its pid, with
 nothing on this process's terminal; the child knows the two filters of the engine's own folder, each the core's, and
-none of today's filter_plugins/, and runs in the run's directory, so a task file in the caller's folder never runs; the
+no other function of the core, and runs in the run's directory, so a task file in the caller's folder never runs; the
 caller's ANSIBLE_*, PYTHON* and an exported stdout callback never reach the child, whose environment is the allow list
 and the engine's own; a target that is no machine's, a first use's, one with no key filed, an inventory name that is not
 an identity, and every other value that is not one are refused before anything is written or started; SIGINT to the
@@ -313,9 +313,9 @@ def test_every_folder_ansible_would_search_under_home_is_named(made) -> None:
 
 
 def test_the_filter_folder_holds_one_adapter_of_the_two_filters_the_roles_call_each_the_core_s() -> None:
-    # Review 50's high 3: today's filter_plugins/ runs filters here that reach out (proxmox_trust_holds opens a
-    # connection to the address it is given). The engine's folder holds one adapter, which loads nothing of the core
-    # until a filter is called, as today's adapters do, and each filter it names is the core's function of its name.
+    # Review 50's high 3: the core has functions that reach out (proxmox_trust_holds opens a connection to the address
+    # it is given). The engine's folder holds one adapter, which loads nothing of the core until a filter is called,
+    # and each filter it names is the core's function of its name.
     assert sorted(entry.name for entry in layer1.FILTERS.iterdir() if entry.name != "__pycache__") == ["aw_filters.py"]
     script = f"""
 import importlib, importlib.util, json, sys
@@ -385,8 +385,9 @@ def test_a_play_runs_no_vars_plugin_of_the_caller_s_home_and_leaves_its_ansible_
     assert directory is not None and list((directory / layer1.ANSIBLE_HOME).iterdir()) != []
 
 
-# Filters of today's filter_plugins/ the child must not know: one that opens a connection from here, and two others.
-TODAYS_FILTERS = ("proxmox_trust_holds", "one_line", "route_said")
+# Functions of the core the 2.x adapters gave as filters, which the child must not know: one that opens a connection
+# from here, and two others.
+TODAYS_FILTERS = ("proxmox_trust_holds", "one_line", "vm_hop")
 
 
 def test_the_child_knows_the_two_filters_of_its_own_folder_and_none_of_today_s(made, root, tmp_path) -> None:

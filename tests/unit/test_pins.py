@@ -119,7 +119,7 @@ def test_the_wheel_s_tags_say_which_pythons_it_serves(wheel, minors) -> None:
 KEYS = {
     # Anthropic's Claude Code release key, which signs each release's manifest from 2.1.89
     # (https://code.claude.com/docs/en/setup, "Binary integrity and code signing").
-    "roles/claude_code/files/claude-code.asc": {"31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"},
+    "lib/claude_vm/vendors/claude-code.asc": {"31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"},
     "roles/dev_tools/files/docker.asc": {"9DC858229FC7DD38854AE2D88D81803C0EBFCD88"},
     "roles/dev_tools/files/github-cli.asc": {
         "2C6106201985B60E6C7AC87323F3D4EA75716059",
@@ -180,18 +180,12 @@ def _primary_fingerprints(data: bytes) -> set[str]:
     return found
 
 
-def test_the_release_keys_the_roles_verify_by_are_the_pinned_ones() -> None:
-    # The fingerprint a role finds its key by, and the one held here, are one.
-    claude = yaml.safe_load((REPO / "roles" / "claude_code" / "vars" / "main.yml").read_text())
-    assert {claude["claude_code_release_fingerprint"]} == KEYS["roles/claude_code/files/claude-code.asc"]
-
-
 def test_the_new_engine_verifies_by_the_pinned_files_and_fingerprints() -> None:
     # lib/claude_vm/vendors/keys.py, the table the new engine's verified downloads find a key by, names the vendored
-    # files and the fingerprints held here: Ubuntu's beside it (K25), Claude Code's where its role keeps it (K28).
+    # files and the fingerprints held here, each beside it.
     table = {key.file.relative_to(REPO).as_posix(): {key.fingerprint} for key in keys.KEYS.values()}
     assert set(table) == {
-        "roles/claude_code/files/claude-code.asc",
+        "lib/claude_vm/vendors/claude-code.asc",
         "lib/claude_vm/vendors/ubuntu-cloudimage.asc",
     }
     for path, fingerprints in table.items():

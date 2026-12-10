@@ -156,6 +156,11 @@ default ("worked out" where it is made from something else at run time), the fil
 | `github_login_scopes` | `list[str]` | `[]` | the fleet |  | Scopes the device flow asks for on top of gh's own (repo, read:org, gist). None by default: [workflow] lets the VM's agent push a change to .github/workflows/, which is the road to a repository's Actions secrets; without it GitHub refuses such a push, naming the scope. A login made before keeps the scopes it has. |
 | `git_user_name` | `str` | `""` | the fleet |  | The git identity's name on each VM. Empty: your GitHub display name (or login). |
 | `git_user_email` | `str` | `""` | the fleet |  | The git identity's email on each VM. Empty: GitHub's noreply address for your account, so no private email lands in commits by default. |
+| `github_projects_api_url` | `str` | `https://api.github.com` | the fleet |  | Base URL of the GitHub REST API that lists the repositories and, for ssh clones, GitHub's host keys. |
+| `github_projects_home` | `str` | `""` | the fleet |  | Home directory of the VM user the repositories are cloned for. Empty looks it up on the VM. |
+| `github_projects_update_existing` | `bool` | `false` | the fleet |  | Pull checkouts that already exist on every run, by a fast-forward alone. Off, a re-run never disturbs local work. |
+| `github_projects_depth` | `str` | `""` | the fleet |  | Shallow clone depth, a whole number. Empty clones the full history. |
+| `github_projects_clone_jobs` | `int` | `8` | the fleet |  | How many repositories are cloned at once, each into a partial folder renamed into place once whole. 1 clones them one at a time. |
 
 ### `dev_tools`
 
@@ -189,6 +194,8 @@ default ("worked out" where it is made from something else at run time), the fil
 | `claude_code_remote_control_dir` | `str` | worked out: vm_projects_dir's value. | the fleet |  | Where sessions open. Empty means ~/projects of the VM user, where github_projects clones; it must not be the home directory itself. |
 | `claude_code_remote_control_permission_mode` | `str` | `default` | the fleet |  | Permission mode remote sessions start in, passed as --permission-mode, which outranks permissions.defaultMode in claude_code_settings. |
 | `claude_code_remote_control_spawn` | `str`, one of `same-dir`, `worktree`, `session` | `same-dir` | the fleet |  | same-dir: every session shares the directory above. worktree: each session gets its own git worktree (needs a repository there). session: serve one session and reject further connections. |
+| `claude_code_remote_control_service` | `str` | `claude-remote-control` | the fleet |  | Name of the systemd unit the Remote Control server runs as. |
+| `claude_code_global_instructions` | `text` | `""` | the fleet |  | Content of ~/.claude/CLAUDE.md, the instructions Claude Code applies in every project. Empty writes nothing and leaves a file already there. |
 | `login_desktop` | `bool` | `true` | this computer |  | Open the sign-in pages (and copy GitHub's code) on this machine. Off, the run only prints them, for a controller with no desktop. |
 
 ### `tailscale`

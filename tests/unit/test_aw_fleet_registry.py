@@ -90,11 +90,12 @@ def test_every_row_is_well_formed(each: Row) -> None:
 
 
 def test_a_text_is_the_type_of_an_option_of_several_lines_alone() -> None:
-    # A text, a string that may hold line breaks, is fleet/passthrough.py's TEXT's, a role's option whose value is
-    # several lines by what it is, and the image's armored key's, the Proxmox role's option until card K25. Every other
-    # setting of the table is one line, typed or in a file.
+    # A text, a string that may hold line breaks, is an option whose value is several lines by what it is: the
+    # instructions layer 2 writes to ~/.claude/CLAUDE.md, a role's option until card K28, and the image's armored key,
+    # the Proxmox role's until card K25. Every other setting of the table is one line, typed or in a file.
     assert TYPES == ("bool", "int", "str", "path", "list[str]", "dict", "size", "text")
-    assert [each.name for each in registry.rows() if each.type == "text"] == ["proxmox_template_image_key"]
+    texts = [each.name for each in registry.rows() if each.type == "text"]
+    assert texts == ["claude_code_global_instructions", "proxmox_template_image_key"]
 
 
 @pytest.mark.parametrize("each", registry.rows(), ids=lambda each: each.name)
@@ -150,7 +151,8 @@ def test_no_two_rows_share_a_name() -> None:
 
 
 def test_today_s_documented_settings_the_engine_keeps_are_93_rows_and_the_other_nine_have_none() -> None:
-    assert len(ROWS) == 98
+    # 98, and the seven options of claude_code's and github_projects' 2.x tasks layer 2 reads as rows since card K28.
+    assert len(ROWS) == 105
     for name in (*OLDER, OLDER_VPN, *LEFT):
         with pytest.raises(KeyError):
             registry.row(name)
@@ -412,6 +414,7 @@ def test_five_rows_are_held_to_more_than_their_type_by_one_rule_each() -> None:
         "run_forks": 1,
         "run_detached_limit": 0,
         "agents_vm_cap": 0,
+        "github_projects_clone_jobs": 1,
     }
     assert registry.row("run_lock").choices == locks.POLICIES
 

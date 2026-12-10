@@ -386,8 +386,6 @@ def github(asked, home, env):
         said = run(["gh", "auth", "token", "--hostname", "github.com"], env=env)
         token = said["stdout"].strip() if said["rc"] == 0 else ""
         digest = _file(os.path.join(home, asked["marker"]))
-        if digest is None and asked.get("marker_1x"):
-            digest = _file(os.path.join(home, asked["marker_1x"]))
         found["kind"] = (
             "pat" if token.startswith(("ghp_", "github_pat_")) else "oauth" if token.startswith("gho_") else "other"
         )
@@ -592,11 +590,9 @@ def tailscale(asked):
     found = {
         "package": package,
         "foreign": any(_exists(path) for path in asked["foreign"]),
-        "marker": _exists(asked["marker"]) or bool(asked["marker_1x"] and _exists(asked["marker_1x"])),
+        "marker": _exists(asked["marker"]),
     }
     joined = _file(asked["joined"])
-    if joined is None and asked["joined_1x"]:
-        joined = _file(asked["joined_1x"])
     found["joined"] = joined or ""
     if package == "installed" and (asked["wanted"] or found["marker"]):
         status = run(["tailscale", "status", "--json"])

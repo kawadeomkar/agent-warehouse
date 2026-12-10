@@ -18,7 +18,6 @@ from pathlib import Path
 
 import jinja2
 import jinja2.lexer
-import pytest
 import yaml
 from harness import repo_files
 
@@ -377,53 +376,3 @@ def test_a_literal_is_decoded_as_ansible_s_own_templar_decodes_it():
     # Written once there, it reads the same, with the warning the scan finds.
     warned: list[str] = []
     assert _decoded("'a\\Z'", warned=warned) == "a\\Z" and warned
-
-
-def _literal(path: str, before: str) -> str:
-    """The pattern written as the first string literal after ``before`` in ``path``, as Ansible reads it: YAML reads
-    the scalar first; then a literal inside {{ }} of a value Ansible templates is read as written, and a conditional's
-    decoded as Jinja's lexer decodes it; a scalar that is the pattern itself, outside any expression (a variable whose
-    value is the pattern), is what YAML gives."""
-    text = (REPO / path).read_text(encoding="utf-8")
-    at = text.index(before) + len(before)
-    for document in yaml.compose_all(text, Loader=yaml.SafeLoader):
-        for node, key in _scalars(document):
-            start, end = node.start_mark.index, node.end_mark.index
-            if start < at < end:
-                made = _expression(node, key, data=False)
-                assert made, f"{before!r} in {path} is in no expression"
-                source, escaping = made
-                after = source.index(before) + len(before)
-                _at, raw, escaped = next(one for one in _literals(source, escaping) if one[0] >= after)
-                return _decoded(raw, escaped)
-            if start >= at:
-                return node.value
-    raise AssertionError(f"no scalar after {before!r} in {path}")
-
-
-@pytest.mark.parametrize(
-    ("what", "pattern", "good"),
-    [
-        (
-            "Tailscale's sign-in page",
-            _literal("roles/tailscale/vars/main.yml", "tailscale_web_page is match("),
-            "https://login.tailscale.com/a/0123abcd",
-        ),
-        # A device's name, as the role holds it to the hostname it joined as.
-        (
-            "a device's name",
-            "^"
-            + re.escape("web")
-            + _literal(
-                "roles/tailscale/vars/main.yml",
-                "tailscale_api_device_name is match('^' ~ (tailscale_hostname | lower | regex_escape) ~",
-            ),
-            "web-2",
-        ),
-    ],
-)
-def test_each_value_held_to_a_shape_refuses_a_trailing_newline(what, pattern, good):
-    # Ansible's match test is re.match: the newline is what $ lets through.
-    assert re.match(pattern, good), what
-    assert not re.match(pattern, good + "\n"), what
-    assert not re.match(pattern, good + "\nProxyCommand x"), what

@@ -96,9 +96,8 @@ import pytest
 import servers
 from aw_kit import SESSIONS, in_sessions, sessions, stand_ins
 from harness import FAKES, GETENT, STAND_INS
-from test_status_vms import SYSTEMCTL, _tree
+from test_status_vms import DPKG_QUERY, SYSTEMCTL, _tree
 from test_status_work import _commit, _git
-from test_tailscale import DPKG_QUERY
 
 from claude_vm import proxmox
 from claude_vm.cli import status_inputs

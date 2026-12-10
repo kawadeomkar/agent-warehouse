@@ -73,7 +73,7 @@ def _taking(module: str, fixture: str) -> set[str]:
 
 @pytest.mark.parametrize(
     ("module", "fixture"),
-    [("test_github_auth.py", "configured"), ("test_tailscale.py", "configured"), ("test_aw_session_notes.py", "notes")],
+    [("test_cloud_init_wait.py", "waited"), ("test_ci.py", "tagged"), ("test_aw_session_notes.py", "notes")],
 )
 def test_the_tests_that_share_a_fixture_are_never_split(everything, module, fixture, tmp_path) -> None:
     shards = [_collected(tmp_path, "--shard", f"{index}/3") for index in range(1, 4)]
@@ -106,7 +106,7 @@ def test_every_fixture_made_on_each_worker_is_a_module_fixture_of_its_own_module
             names = [getattr(target, "id", "") for target in node.targets] if isinstance(node, ast.Assign) else []
             if names == ["EACH_WORKER"]:
                 declared[path.name] = (ast.literal_eval(node.value), _module_fixtures(tree))
-    assert set(declared) >= {"test_github_auth.py", "test_aw_status_pool.py", "test_aw_code.py"}, sorted(declared)
+    assert set(declared) >= {"test_aw_claude_install.py", "test_aw_status_pool.py", "test_aw_code.py"}, sorted(declared)
     for module, (names, fixtures) in declared.items():
         assert names and names <= fixtures, (module, sorted(names - fixtures))
 

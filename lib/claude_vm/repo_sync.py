@@ -1,4 +1,4 @@
-"""Carrying a local git repository to its checkout on a VM: the filters of filter_plugins/repo_sync.py.
+"""Carrying a local git repository to its checkout on a VM.
 
 aw code's window reads both ends with git_sync_info and decides here, from what it read: whether to sync
 at all - the checkout just was started in and the VM's checkout of the project must name the same repository by their

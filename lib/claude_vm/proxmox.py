@@ -1,5 +1,5 @@
-"""Proxmox's API and qm read: guest agent output, a refused token, the managed SSH config's blocks, the built template
-and the duplicated names in a listing, a VM's tags, the drift of a VM's and a template's settings. Stdlib only,
+"""Proxmox's API and qm read: guest agent output, the managed SSH config's blocks, the built template, a VM's tags,
+the drift of a VM's and a template's settings. Stdlib only,
 nothing read or written (docs/architecture/custom-code.md §7.1)."""
 
 from __future__ import annotations
@@ -12,7 +12,6 @@ from typing import Any, TypedDict, overload
 from urllib.parse import unquote
 
 from .checks import _alias_refusal, _ipv4, guest_ipv4
-from .vpn.model import MARK
 
 # A value a filter is handed - an answer of Proxmox's API, a config qm printed, a play's variable - is JSON's, read
 # where it is used (docs/architecture/custom-code.md §7.1).
@@ -41,13 +40,6 @@ class Leftovers(TypedDict):
 
 
 MAC_RE = re.compile(r"([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")
-
-# proxmoxer words every API error "<status> <reason>: <detail>", and a
-# community.proxmox module puts its own "...: " in front. 401 and 403 are only
-# looked for in that status position: Proxmox names the VM in the detail, so
-# "500 Internal Server Error: VM 4013 is not running" must not read as a 401.
-DENIED_RE = re.compile(r"(?:^|: )40[13] |[Pp]ermission|[Aa]uthentication")
-
 
 _RAISE = object()
 
@@ -96,53 +88,6 @@ def tailnet_ipv4(addresses: Json) -> str:
         if ip is not None and ip in _TAILNET_V4:
             return str(ip)
     return ""
-
-
-# A mark: a fact about a VM that the VM cannot change, kept as a tag beside the ownership tag, <tag>-<mark>
-# (docs/architecture/custom-code.md §7.11): tailscale.
-MARK_RE = MARK  # the core's own pattern (lib/claude_vm/vpn/model.py), so the two never disagree
-
-
-def _tag_list(tags: Json) -> list[str]:
-    """A VM's tags as proxmox_tags reads them, from its string or a list of them, each lowercased, as the ownership
-    tag is matched."""
-    return [tag.lower() for tag in proxmox_tags(tags if isinstance(tags, str) else ";".join(map(str, tags or ())))]
-
-
-def _owned(tag: Json) -> list[str]:
-    """The ownership tags, lowercased: one, or every tag a VM of the project may carry as its own (claude_vm_tags_owned:
-    the tag, and its name through 1.x while the tag is the default)."""
-    return [str(each).lower() for each in ([tag] if isinstance(tag, str) else tag or ())]
-
-
-def proxmox_marks(tags: Json, tag: Json) -> list[str]:
-    """The marks a VM's tags hold, the ownership tag's prefix taken off, in the order Proxmox gave them, once each: a
-    mark under any of the ownership tags is the VM's."""
-    marks: list[str] = []
-    for each in _tag_list(tags):
-        for owned in _owned(tag):
-            mark = each[len(owned) + 1 :] if each.startswith(f"{owned}-") else ""
-            if MARK_RE.fullmatch(mark) and mark not in marks:
-                marks.append(mark)
-    return marks
-
-
-def proxmox_tags_moved(tags: Json, tag: Json, old: Json) -> list[str]:
-    """A VM's tags, each one the project gave it under ``old`` - its ownership tag through 1.x, a mark under it and its
-    unfinished tag - under ``tag`` in its place, and every other tag as Proxmox gave it, none twice. ``old`` is a list,
-    empty when the tag is not the default: a tag set in local.yml has no other name."""
-    moved: list[str] = []
-    for each in proxmox_tags(tags if isinstance(tags, str) else ";".join(map(str, tags or ()))):
-        for was in _owned(old):
-            rest = each.lower()[len(was) :]
-            if each.lower().startswith(was) and (
-                rest in ("", "-unfinished") or (rest.startswith("-") and MARK_RE.fullmatch(rest[1:]))
-            ):
-                each = f"{str(tag).lower()}{rest}"
-                break
-        if each.lower() not in [m.lower() for m in moved]:
-            moved.append(each)
-    return moved
 
 
 def guest_addresses(vms: Json, configs: Json, networks: Json, nic: str = "net0") -> list[dict[str, Json]]:
@@ -227,16 +172,6 @@ def proxmox_untrusted_hint(msg: object, trust_file: object = "") -> str:
         " reinstalled, just init reads the host's own over root SSH and asks before it trusts one in its place; if"
         " not, something else may answer at that address"
     )
-
-
-def proxmox_access_denied(msg: object) -> bool:
-    """Whether a community.proxmox error means the API refused the token.
-
-    That is worth failing on straight away: it applies to every VM, and waiting
-    or skipping would only hide it. Anything else - a stopped VM, an agent that
-    is not up yet, a node that is down - is about one VM and is not.
-    """
-    return isinstance(msg, str) and DENIED_RE.search(msg) is not None
 
 
 # The managed SSH config on the controller (engine/aliases.py writes it):
@@ -378,18 +313,6 @@ def ssh_config_prune(
     return result
 
 
-def vms_not_named(vms: Json, names: Json) -> list[Json]:
-    """The entries of ``vms`` (the cluster listing's) whose name is none of ``names``, in their order.
-
-    An entry without a name - a VM on a node that is down - is kept: it can never
-    be taken for a host by its name, and the listing still shows it.
-    """
-    if isinstance(vms, (str, dict)) or not hasattr(vms, "__iter__"):
-        raise ValueError(f"vms_not_named expects a list, got {type(vms).__name__}")
-    taken = set(names or [])
-    return [vm for vm in vms if not (isinstance(vm, dict) and "name" in vm and vm["name"] in taken)]
-
-
 # A VM's SMBIOS UUID as its config gives it (smbios1's uuid=): Proxmox makes one anew for each VM it creates and each
 # clone, where a VM ID is used again - the lowest free one - for a VM made after one was deleted.
 _SMBIOS_UUID_RE = re.compile(r"(?:^|,)uuid=([0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12})(?:,|\Z)")
@@ -434,19 +357,6 @@ def proxmox_tags(tags: object) -> list[str]:
     agent-warehouse-staging.
     """
     return [tag.strip() for tag in re.split(r"[;,]", str(tags or "")) if tag.strip()]
-
-
-def duplicate_names(vms: Json) -> list[Json]:
-    """The names more than one entry of ``vms`` (the cluster listing's) carries, sorted as Jinja's sort sorts them,
-    regardless of case; an entry without a name is none of them.
-
-    Proxmox lets two VMs share a name, and what finds a VM by its name - add_host, an alias, destroy's release -
-    would act on one of them only, unpredictably.
-    """
-    if isinstance(vms, (str, dict)) or not hasattr(vms, "__iter__"):
-        raise ValueError(f"duplicate_names expects a list, got {type(vms).__name__}")
-    counts = Counter(vm["name"] for vm in vms if isinstance(vm, dict) and vm.get("name"))
-    return sorted((name for name, count in counts.items() if count > 1), key=lambda name: str(name).lower())
 
 
 _SIZE_RE = re.compile(r"^\s*([0-9.]+)\s*([KMGT])?B?\s*\Z", re.I)
@@ -591,17 +501,6 @@ def proxmox_notes_repos(notes: object, given: Iterable[str] | None = ()) -> Repo
     if recorded is None and not given:
         return {"own": False, "names": []}
     return {"own": True, "names": list(dict.fromkeys([*(recorded or []), *(given or [])]))}
-
-
-def proxmox_notes_with_repos(notes: object, given: Iterable[str] | None) -> str:
-    """``notes`` with the line of repositories holding what it held and ``given``: the line replaced where it is, or
-    added last, and every other line as it was."""
-    line = f"{VM_REPOS_RECORD} {','.join(proxmox_notes_repos(notes, given)['names'])}"
-    lines = str(notes or "").splitlines()
-    at = next((i for i, each in enumerate(lines) if each.strip().startswith(VM_REPOS_RECORD)), None)
-    if at is None:
-        return "\n".join([*lines, line])
-    return "\n".join([*lines[:at], line, *lines[at + 1 :]])
 
 
 def qm_config(text: object) -> dict[str, str]:
@@ -972,48 +871,9 @@ def golden_targets(choices: Json) -> dict[str, Json]:
     }
 
 
-def build_vms(listing: Json, node: object, prefixes: Iterable[str]) -> list[dict[str, Json]]:
-    """The VMs that may be left over from a build, by their names in the listing: on the node, named with one of
-    prefixes, never a template. build_leftovers then holds each to its own config, and nothing else here deletes one."""
-    return [
-        {"node": entry["node"], "vmid": str(entry["vmid"]), "name": entry.get("name", "")}
-        for entry in listing or []
-        if entry.get("type") == "qemu"
-        and not int(entry.get("template") or 0)
-        and entry.get("node") == node
-        and str(entry.get("name", "")).startswith(tuple(prefixes))
-    ]
-
-
-def build_vm_ours(config: Json, prefixes: Iterable[str]) -> bool:
-    """Whether the VM a run cloned for a build is one its rescue may delete, from the VM's own config: never a template,
-    and named with one of prefixes, for a build or, once golden_template has renamed it, as a golden. Its tag cannot
-    say: the clone has none yet, and golden_template deletes it."""
-    return (
-        isinstance(config, dict)
-        and not int(config.get("template") or 0)
-        and str(config.get("name", "")).startswith(tuple(prefixes))
-    )
-
-
-def golden_templates(listing: Json, node: object, prefix: str) -> list[dict[str, Json]]:
-    """The goldens on the node, by name prefix, as [{node, vmid, name}]: golden_collectable then holds each to its
-    record."""
-    return [
-        {"node": e["node"], "vmid": str(e["vmid"]), "name": e.get("name", "")}
-        for e in _templates(listing, node, prefix=prefix)
-    ]
-
-
 def not_templates(guests: Json) -> list[Json]:
     """The entries of a listing that are no template: one carrying the ownership tag is never a VM of the fleet."""
     return [guest for guest in guests or [] if not int(guest.get("template") or 0)]
-
-
-def template_recorded(config: Json) -> bool:
-    """Whether a template's notes keep the record this project's builds leave: one with none was not built by it, or
-    so long ago that nothing says so, and is never rebuilt, which would destroy it."""
-    return isinstance(config, dict) and _template_record(config) is not None
 
 
 def os_release_debian(text: object) -> bool:

@@ -299,7 +299,7 @@ def test_each_row_s_window_match_goes_to_the_module_as_its_fields_alone():
 # match, so the table tightens by itself. Raising a number is a decision, made in the commit that needs it and said in
 # its message. Moved from 2.x's test_ratchets.py with card K25, which deleted its Proxmox table with the Proxmox roles.
 # The code: what runs, and what decides how it runs. Not the docs, the tests or the scenarios, which describe it.
-CODE_DIRS = ["playbooks", "roles", "lib", "filter_plugins", "tools", "justfile"]
+CODE_DIRS = ["playbooks", "roles", "lib", "tools", "justfile"]
 
 
 def _lines_naming(pattern: str, own: re.Pattern, kept: str = "") -> dict[str, int]:
@@ -354,7 +354,6 @@ VSCODE_ELSEWHERE = {
     "playbooks/files/session-notes.sh": 3,
     "playbooks/module_utils/status_probe.py": 1,
     "playbooks/templates/vm_session.md.j2": 6,
-    "roles/github_projects/vars/main.yml": 1,
 }
 
 

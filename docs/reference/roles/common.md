@@ -50,7 +50,7 @@ Also takes, as described under `main`: `common_user`, `common_user_shell`, `comm
 
 ## Internal values
 
-Set in `roles/common/vars/main.yml`. These are not settings: no setting and no option reaches them. 2 of the 14 are computed during a run, from earlier tasks' results. Each one's purpose is the first sentence of the comment above it, where it has one of its own.
+Set in `roles/common/vars/main.yml`. These are not settings: no setting and no option reaches them. 2 of the 12 are computed during a run, from earlier tasks' results. Each one's purpose is the first sentence of the comment above it, where it has one of its own.
 
 | Name | Purpose | Value |
 |---|---|---|
@@ -66,8 +66,6 @@ Set in `roles/common/vars/main.yml`. These are not settings: no setting and no o
 | `common_backslash` |  | `\` |
 | `common_sshd_hardening` | The sshd hardening and apt's setting, by path. | `/etc/ssh/sshd_config.d/10-agent-warehouse.conf` |
 | `common_apt_downloads` |  | `/etc/apt/apt.conf.d/90agent-warehouse-downloads` |
-| `common_names_1x` | Each file by its name through 1.x and its name from 2.0, which names.yml moves it to (2.x), and the tmux block's 1.x marker, which tmux.yml takes out. | `[{"old": "/etc/ssh/sshd_config.d/10-claude-on-proxmox.conf", "new": "{{ common_sshd_hardening }}"}, {"old": "/etc/ssh/sshd_config.d/15-claude-on-proxmox-path.conf", "new": "{{ common_ssh_path_dropin }}"}, {"old": "/etc/apt/apt.conf.d/90claude-on-proxmox-downloads", "new": "{{ common_apt_downloads }}"}, {"old": "/etc/cloud/cloud.cfg.d/99-claude-on-proxmox-user.cfg", "new": "{{ common_cloud_init_user_cfg }}"}]` |
-| `common_tmux_marker_1x` |  | `# {mark} claude-on-proxmox: common_tmux_settings` |
 
 ## Tasks
 
@@ -78,7 +76,6 @@ each file. Generated from the task files, so a task added, renamed or removed sh
 
 | Task | Module | When |
 |---|---|---|
-| Move this role's files from their 1.x names | `ansible.builtin.include_tasks` |  |
 | Configure apt, and bring the packages up to date | `ansible.builtin.include_tasks` |  |
 | Set the timezone | `ansible.builtin.include_tasks` |  |
 | Set hostname | `ansible.builtin.hostname` | <code>common_manage_hostname and ansible_facts['virtualization_type'] not in common_container_virt_types</code> |
@@ -104,20 +101,19 @@ classDef importRole stroke:#699ba7,stroke-width:2px;
 classDef includeVars stroke:#8e44ad,stroke-width:2px;
 classDef rescue stroke:#665352,stroke-width:2px;
 
-  Start-->|Include task| Move_this_role_s_files_from_their_1_x_names_names_yml_0[move this role s files from their 1 x names<br>include_task: names yml]:::includeTasks
-  Move_this_role_s_files_from_their_1_x_names_names_yml_0-->|Include task| Configure_apt__and_bring_the_packages_up_to_date_apt_yml_1[configure apt  and bring the packages up to date<br>include_task: apt yml]:::includeTasks
-  Configure_apt__and_bring_the_packages_up_to_date_apt_yml_1-->|Include task| Set_the_timezone_timezone_yml_2[set the timezone<br>include_task: timezone yml]:::includeTasks
-  Set_the_timezone_timezone_yml_2-->|Task| Set_hostname3[set hostname<br>When: **common manage hostname and ansible facts <br>virtualization type   not in common container virt<br>types**]:::task
-  Set_hostname3-->|Include task| Create_the_user_user_yml_4[create the user<br>include_task: user yml]:::includeTasks
-  Create_the_user_user_yml_4-->|Include task| Grant_or_take_away_passwordless_sudo_sudo_yml_5[grant or take away passwordless sudo<br>include_task: sudo yml]:::includeTasks
-  Grant_or_take_away_passwordless_sudo_sudo_yml_5-->|Include task| Authorise_SSH_keys_keys_yml_6[authorise ssh keys<br>include_task: keys yml]:::includeTasks
-  Authorise_SSH_keys_keys_yml_6-->|Include task| Harden_sshd__or_take_the_hardening_away_sshd_yml_7[harden sshd  or take the hardening away<br>include_task: sshd yml]:::includeTasks
-  Harden_sshd__or_take_the_hardening_away_sshd_yml_7-->|Include task| Put____local_bin_on_PATH_for_all_users_profile_yml_8[put    local bin on path for all users<br>include_task: profile yml]:::includeTasks
-  Put____local_bin_on_PATH_for_all_users_profile_yml_8-->|Include task| Put_the_per_user_directories_on_PATH_for_ssh_commands_ssh_path_yml_9[put the per user directories on path for ssh<br>commands<br>include_task: ssh path yml]:::includeTasks
-  Put_the_per_user_directories_on_PATH_for_ssh_commands_ssh_path_yml_9-->|Include task| Write_the_tmux_settings_tmux_yml_10[write the tmux settings<br>include_task: tmux yml]:::includeTasks
-  Write_the_tmux_settings_tmux_yml_10-->|Include task| Enable_and_start_services_services_yml_11[enable and start services<br>When: **ansible facts  service mgr       systemd**<br>include_task: services yml]:::includeTasks
-  Enable_and_start_services_services_yml_11-->|Include task| Mask_the_services_a_headless_VM_has_no_use_for_masked_units_yml_12[mask the services a headless vm has no use for<br>When: **ansible facts  service mgr       systemd  and<br>common masked units   length   0**<br>include_task: masked units yml]:::includeTasks
-  Mask_the_services_a_headless_VM_has_no_use_for_masked_units_yml_12-->End
+  Start-->|Include task| Configure_apt__and_bring_the_packages_up_to_date_apt_yml_0[configure apt  and bring the packages up to date<br>include_task: apt yml]:::includeTasks
+  Configure_apt__and_bring_the_packages_up_to_date_apt_yml_0-->|Include task| Set_the_timezone_timezone_yml_1[set the timezone<br>include_task: timezone yml]:::includeTasks
+  Set_the_timezone_timezone_yml_1-->|Task| Set_hostname2[set hostname<br>When: **common manage hostname and ansible facts <br>virtualization type   not in common container virt<br>types**]:::task
+  Set_hostname2-->|Include task| Create_the_user_user_yml_3[create the user<br>include_task: user yml]:::includeTasks
+  Create_the_user_user_yml_3-->|Include task| Grant_or_take_away_passwordless_sudo_sudo_yml_4[grant or take away passwordless sudo<br>include_task: sudo yml]:::includeTasks
+  Grant_or_take_away_passwordless_sudo_sudo_yml_4-->|Include task| Authorise_SSH_keys_keys_yml_5[authorise ssh keys<br>include_task: keys yml]:::includeTasks
+  Authorise_SSH_keys_keys_yml_5-->|Include task| Harden_sshd__or_take_the_hardening_away_sshd_yml_6[harden sshd  or take the hardening away<br>include_task: sshd yml]:::includeTasks
+  Harden_sshd__or_take_the_hardening_away_sshd_yml_6-->|Include task| Put____local_bin_on_PATH_for_all_users_profile_yml_7[put    local bin on path for all users<br>include_task: profile yml]:::includeTasks
+  Put____local_bin_on_PATH_for_all_users_profile_yml_7-->|Include task| Put_the_per_user_directories_on_PATH_for_ssh_commands_ssh_path_yml_8[put the per user directories on path for ssh<br>commands<br>include_task: ssh path yml]:::includeTasks
+  Put_the_per_user_directories_on_PATH_for_ssh_commands_ssh_path_yml_8-->|Include task| Write_the_tmux_settings_tmux_yml_9[write the tmux settings<br>include_task: tmux yml]:::includeTasks
+  Write_the_tmux_settings_tmux_yml_9-->|Include task| Enable_and_start_services_services_yml_10[enable and start services<br>When: **ansible facts  service mgr       systemd**<br>include_task: services yml]:::includeTasks
+  Enable_and_start_services_services_yml_10-->|Include task| Mask_the_services_a_headless_VM_has_no_use_for_masked_units_yml_11[mask the services a headless vm has no use for<br>When: **ansible facts  service mgr       systemd  and<br>common masked units   length   0**<br>include_task: masked units yml]:::includeTasks
+  Mask_the_services_a_headless_VM_has_no_use_for_masked_units_yml_11-->End
 ```
 
 ### `apt.yml`
@@ -158,7 +154,6 @@ classDef rescue stroke:#665352,stroke-width:2px;
 
 | Task | Module | When |
 |---|---|---|
-| Move this role's files from their 1.x names | `ansible.builtin.include_tasks` |  |
 | Configure apt, and bring the packages up to date | `ansible.builtin.include_tasks` |  |
 | Set the timezone | `ansible.builtin.include_tasks` |  |
 | Create the user | `ansible.builtin.include_tasks` |  |
@@ -179,15 +174,14 @@ classDef importRole stroke:#699ba7,stroke-width:2px;
 classDef includeVars stroke:#8e44ad,stroke-width:2px;
 classDef rescue stroke:#665352,stroke-width:2px;
 
-  Start-->|Include task| image___Move_this_role_s_files_from_their_1_x_names_names_yml_0[image   move this role s files from their 1 x<br>names<br>include_task: names yml]:::includeTasks
-  image___Move_this_role_s_files_from_their_1_x_names_names_yml_0-->|Include task| image___Configure_apt__and_bring_the_packages_up_to_date_apt_yml_1[image   configure apt  and bring the packages up<br>to date<br>include_task: apt yml]:::includeTasks
-  image___Configure_apt__and_bring_the_packages_up_to_date_apt_yml_1-->|Include task| image___Set_the_timezone_timezone_yml_2[image   set the timezone<br>include_task: timezone yml]:::includeTasks
-  image___Set_the_timezone_timezone_yml_2-->|Include task| image___Create_the_user_user_yml_3[image   create the user<br>include_task: user yml]:::includeTasks
-  image___Create_the_user_user_yml_3-->|Include task| image___Harden_sshd__or_take_the_hardening_away_sshd_yml_4[image   harden sshd  or take the hardening away<br>include_task: sshd yml]:::includeTasks
-  image___Harden_sshd__or_take_the_hardening_away_sshd_yml_4-->|Include task| image___Put____local_bin_on_PATH_for_all_users_profile_yml_5[image   put    local bin on path for all users<br>include_task: profile yml]:::includeTasks
-  image___Put____local_bin_on_PATH_for_all_users_profile_yml_5-->|Include task| image___Write_the_tmux_settings_tmux_yml_6[image   write the tmux settings<br>include_task: tmux yml]:::includeTasks
-  image___Write_the_tmux_settings_tmux_yml_6-->|Include task| image___Enable_and_start_services_services_yml_7[image   enable and start services<br>When: **ansible facts  service mgr       systemd**<br>include_task: services yml]:::includeTasks
-  image___Enable_and_start_services_services_yml_7-->End
+  Start-->|Include task| image___Configure_apt__and_bring_the_packages_up_to_date_apt_yml_0[image   configure apt  and bring the packages up<br>to date<br>include_task: apt yml]:::includeTasks
+  image___Configure_apt__and_bring_the_packages_up_to_date_apt_yml_0-->|Include task| image___Set_the_timezone_timezone_yml_1[image   set the timezone<br>include_task: timezone yml]:::includeTasks
+  image___Set_the_timezone_timezone_yml_1-->|Include task| image___Create_the_user_user_yml_2[image   create the user<br>include_task: user yml]:::includeTasks
+  image___Create_the_user_user_yml_2-->|Include task| image___Harden_sshd__or_take_the_hardening_away_sshd_yml_3[image   harden sshd  or take the hardening away<br>include_task: sshd yml]:::includeTasks
+  image___Harden_sshd__or_take_the_hardening_away_sshd_yml_3-->|Include task| image___Put____local_bin_on_PATH_for_all_users_profile_yml_4[image   put    local bin on path for all users<br>include_task: profile yml]:::includeTasks
+  image___Put____local_bin_on_PATH_for_all_users_profile_yml_4-->|Include task| image___Write_the_tmux_settings_tmux_yml_5[image   write the tmux settings<br>include_task: tmux yml]:::includeTasks
+  image___Write_the_tmux_settings_tmux_yml_5-->|Include task| image___Enable_and_start_services_services_yml_6[image   enable and start services<br>When: **ansible facts  service mgr       systemd**<br>include_task: services yml]:::includeTasks
+  image___Enable_and_start_services_services_yml_6-->End
 ```
 
 ### `image_options.yml` - entry point `image_options`
@@ -275,28 +269,6 @@ classDef rescue stroke:#665352,stroke-width:2px;
   masked_units___Read_which_of_the_units_failed2-->|Task| masked_units___Clear_the_failed_state_a_unit_was_left_in3[masked units   clear the failed state a unit was<br>left in<br>When: **common masked units failed   length   0**]:::task
   masked_units___Clear_the_failed_state_a_unit_was_left_in3-.->|End of Block| masked_units___Stop_and_mask_the_units2_block_start_0
   masked_units___Clear_the_failed_state_a_unit_was_left_in3-->End
-```
-
-### `names.yml`
-
-| Task | Module | When |
-|---|---|---|
-| Move each file to its name from 2.0 | `ansible.builtin.command` |  |
-
-```mermaid
-flowchart TD
-Start
-classDef block stroke:#3498db,stroke-width:2px;
-classDef task stroke:#4b76bb,stroke-width:2px;
-classDef includeTasks stroke:#16a085,stroke-width:2px;
-classDef importTasks stroke:#34495e,stroke-width:2px;
-classDef includeRole stroke:#2980b9,stroke-width:2px;
-classDef importRole stroke:#699ba7,stroke-width:2px;
-classDef includeVars stroke:#8e44ad,stroke-width:2px;
-classDef rescue stroke:#665352,stroke-width:2px;
-
-  Start-->|Task| names___Move_each_file_to_its_name_from_2_00[names   move each file to its name from 2 0]:::task
-  names___Move_each_file_to_its_name_from_2_00-->End
 ```
 
 ### `profile.yml`
@@ -494,7 +466,6 @@ classDef rescue stroke:#665352,stroke-width:2px;
 | Task | Module | When |
 |---|---|---|
 | Look for /etc/tmux.conf | `ansible.builtin.stat` |  |
-| Take the settings' block by its 1.x marker out of /etc/tmux.conf | `ansible.builtin.blockinfile` | <code>common_tmux_conf.stat.exists</code> |
 | Write the settings into /etc/tmux.conf | `ansible.builtin.blockinfile` | <code>common_tmux_settings &#124; length > 0</code> |
 | Take the settings out of /etc/tmux.conf | `ansible.builtin.blockinfile` | <code>common_tmux_settings &#124; length == 0 and common_tmux_conf.stat.exists</code> |
 
@@ -511,10 +482,9 @@ classDef includeVars stroke:#8e44ad,stroke-width:2px;
 classDef rescue stroke:#665352,stroke-width:2px;
 
   Start-->|Task| tmux___Look_for__etc_tmux_conf0[tmux   look for  etc tmux conf]:::task
-  tmux___Look_for__etc_tmux_conf0-->|Task| tmux___Take_the_settings__block_by_its_1_x_marker_out_of__etc_tmux_conf1[tmux   take the settings  block by its 1 x marker<br>out of  etc tmux conf<br>When: **common tmux conf stat exists**]:::task
-  tmux___Take_the_settings__block_by_its_1_x_marker_out_of__etc_tmux_conf1-->|Task| tmux___Write_the_settings_into__etc_tmux_conf2[tmux   write the settings into  etc tmux conf<br>When: **common tmux settings   length   0**]:::task
-  tmux___Write_the_settings_into__etc_tmux_conf2-->|Task| tmux___Take_the_settings_out_of__etc_tmux_conf3[tmux   take the settings out of  etc tmux conf<br>When: **common tmux settings   length    0 and common tmux<br>conf stat exists**]:::task
-  tmux___Take_the_settings_out_of__etc_tmux_conf3-->End
+  tmux___Look_for__etc_tmux_conf0-->|Task| tmux___Write_the_settings_into__etc_tmux_conf1[tmux   write the settings into  etc tmux conf<br>When: **common tmux settings   length   0**]:::task
+  tmux___Write_the_settings_into__etc_tmux_conf1-->|Task| tmux___Take_the_settings_out_of__etc_tmux_conf2[tmux   take the settings out of  etc tmux conf<br>When: **common tmux settings   length    0 and common tmux<br>conf stat exists**]:::task
+  tmux___Take_the_settings_out_of__etc_tmux_conf2-->End
 ```
 
 ### `user.yml`

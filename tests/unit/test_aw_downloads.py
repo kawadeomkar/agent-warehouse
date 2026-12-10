@@ -34,7 +34,6 @@ from pathlib import Path
 
 import certifi
 import pytest
-import yaml
 from harness import FAKES, REPO, _lines, _start, _stop
 from pki import proxmox_pki
 from signing import Signer, armor, packet
@@ -66,8 +65,6 @@ from claude_vm.vendors.transport import Unreachable, Untrusted
 EACH_WORKER = {"pki", "other_pki", "signer", "stranger"}
 FAKE = FAKES / "fake_downloads.py"
 FIXTURES = Path(__file__).resolve().parent / "openpgp"
-CLAUDE_VARS = REPO / "roles" / "claude_code" / "vars" / "main.yml"
-INSTALL_NATIVE = REPO / "roles" / "claude_code" / "tasks" / "install_native.yml"
 RELEASE = "2.1.400"
 DIGEST = hashlib.sha256(b"a binary of Claude Code").hexdigest()
 IMAGE = "noble-minimal-cloudimg-amd64.img"
@@ -733,24 +730,7 @@ def test_a_refusal_of_openpgp_s_with_no_words_is_a_refusal(vendor, stranger, mon
             call()
 
 
-# ------------------------------------------------------------------------ held equal to today's roles ----
-
-
-def test_the_release_s_pattern_and_the_first_signed_release_are_the_role_s() -> None:
-    held = yaml.safe_load(CLAUDE_VARS.read_text())
-    assert f"^{downloads.RELEASE.pattern}\\Z" == held["claude_code_release_pattern"]
-    assert downloads.SIGNED_SINCE == str(held["claude_code_signed_since"])
-    assert keys.CLAUDE_CODE.fingerprint == held["claude_code_release_fingerprint"]
-
-
-def test_the_caps_and_the_files_are_the_install_s() -> None:
-    text = INSTALL_NATIVE.read_text()
-    # The channel's answer under 256 characters; the manifest and its signature under 1 MiB.
-    assert re.findall(r"\| length < ([0-9]+)", text) == [str(POINTER_MOST + 1)]
-    assert re.findall(r"\| max < ([0-9]+)", text) == [str(DOCUMENT_MOST + 1)]
-    assert "loop: [manifest.json, manifest.json.sig]" in text
-    assert (downloads.MANIFEST, downloads.MANIFEST_SIGNATURE) == ("manifest.json", "manifest.json.sig")
-    assert set(downloads.CHANNELS) == {"stable", "latest"} and "claude_code_version in ['stable', 'latest']" in text
+# ------------------------------------------------------------------------ held equal to the template's rows ----
 
 
 def test_the_list_and_its_signature_are_the_template_s_rows() -> None:
@@ -855,9 +835,9 @@ def test_the_scan_sees_each_way_to_openpgp(source) -> None:
 
 
 def test_every_vendored_key_is_read_from_where_its_one_reader_keeps_it() -> None:
-    # Claude Code's where today's role keeps it; Ubuntu's beside the engine's vendors, since its role went (K25).
+    # Each beside the engine's vendors, since the roles that kept them went (K25, K28).
     kept = {
-        "claude-code": REPO / "roles" / "claude_code" / "files",
+        "claude-code": REPO / "lib" / "claude_vm" / "vendors",
         "ubuntu-cloud-image": REPO / "lib" / "claude_vm" / "vendors",
     }
     assert set(keys.KEYS) == set(kept)

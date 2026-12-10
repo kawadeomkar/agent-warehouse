@@ -21,13 +21,11 @@ import dataclasses
 import json
 import logging
 import pickle
-import re
 import ssl
 from pathlib import Path
 
 import certifi
 import pytest
-import yaml
 from harness import FAKES, REPO, _start, _stop
 from pki import proxmox_pki
 from test_aw_transport import _said
@@ -35,7 +33,6 @@ from test_aw_transport import _said
 from claude_vm.secret import MARK, Secret
 from claude_vm.vendors import tailscale, trust
 from claude_vm.vendors.tailscale import (
-    NODE_ID,
     Denied,
     Device,
     Malformed,
@@ -317,15 +314,6 @@ def test_a_base_address_written_with_the_api_s_own_path_reads_devices_as_the_hos
                 "nALPHA1CNTRL", "alpha.tail1234.ts.net", "ubuntu"
             )
     assert fake.asked() == ["/api/v2/device/nALPHA1CNTRL"] * 2
-
-
-def test_the_node_id_pattern_is_the_tailscale_role_s() -> None:
-    """Today's release holds the ID with Ansible's match test, re.match of '^[A-Za-z0-9]+\\Z'; the client with
-    fullmatch of its pattern. The same text, and the same answer for every ID here."""
-    role = yaml.safe_load(ROLE_VARS.read_text())["tailscale_node_id_pattern"]
-    assert role == f"^{NODE_ID.pattern}\\Z"
-    for given in [*DEVICES, "n1", "1234567890", *(one for one in NOT_IDS if isinstance(one, str))]:
-        assert bool(re.match(role, given)) == bool(NODE_ID.fullmatch(given)), given
 
 
 # ------------------------------------------------------------------------------------------- the connection ----

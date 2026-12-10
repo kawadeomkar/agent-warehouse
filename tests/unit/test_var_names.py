@@ -56,5 +56,5 @@ def test_no_task_var_is_named_like_a_register_or_a_fact(place):
 
 
 def test_the_scan_sees_the_places_it_guards():
-    facts, task_vars = _names(PLACES["roles/claude_code"])
-    assert "claude_code_login_prompt" in facts and "claude_code_login_why" in task_vars
+    facts, task_vars = _names(PLACES["roles/common"])
+    assert "common_masked_units_listed" in facts and "common_masked_units_present" in task_vars

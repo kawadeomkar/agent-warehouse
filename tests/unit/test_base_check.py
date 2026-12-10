@@ -190,11 +190,3 @@ def test_the_system_play_checks_a_base_as_configure_does(tmp_path, machine):
 )
 def test_an_image_s_family_is_read_from_its_os_release(text, debian):
     assert proxmox.os_release_debian(text) is debian
-
-
-def test_a_template_with_this_project_s_record_is_recorded_and_one_without_is_not():
-    built = {"description": proxmox.proxmox_template_record({"build": 1, "image": "u", "packages": "", "sha256": "a"})}
-    assert proxmox.template_recorded(built)
-    assert proxmox.template_recorded({"description": "Built by claude-on-proxmox: build=1"})
-    assert not proxmox.template_recorded({"description": "my own template"})
-    assert not proxmox.template_recorded({})
