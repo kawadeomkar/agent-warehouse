@@ -253,7 +253,7 @@ def test_a_host_that_cannot_be_read_is_said_in_its_block_and_the_other_is_read(t
     (hosts.Layout(paths.home(REPO)).hosts_dir / OTHER / overrides.SETTINGS).unlink()
     why = (
         "does not set proxmox_node, proxmox_storage, proxmox_bridge, which each host sets for itself:"
-        f" aw init --host {OTHER} writes them"
+        " aw init --host nuc writes them"
     )
     on_path = (refusing_ssh(home),)
     ran = run_aw("status", "--json", "--only", "vms", home=home, first_on_path=on_path, timeout=180)
