@@ -17,7 +17,7 @@ from pathlib import Path
 
 NEW = ("schema", "cli", "engine", "pve", "ssh", "vendors", "runs", "fleet", "guest", "control")
 NEW_FILES = ("secret.py", "tui/typed.py")
-TODAY = ("playbooks/", "roles/", "lib/", "filter_plugins/", "tools/")
+TODAY = ("playbooks/", "roles/", "lib/", "tools/")
 EXEMPT = re.compile(r"(?:.*/)?(?:defaults/main|vars/main|argument_specs)\.yml\Z")
 COUNTS = "tests/unit/comments.json"
 CAP = 5

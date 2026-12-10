@@ -89,10 +89,10 @@ live := '"$bin/python" ' + quote(justfile_directory() / 'tools/live') + ' --log-
 live_state := if LIVE_DIR == '' { '' } else { absolute_path(LIVE_DIR) / stamp }
 # The roles with a Molecule scenario of their own (test --role): the roles configure.yml tags (test_justfile.py
 # holds them to it).
-scenario_roles := 'common vscode_server dev_tools claude_code github_projects tailscale'
+scenario_roles := 'common vscode_server dev_tools tailscale'
 # Every Molecule scenario, the longest first, as test --jobs starts them, so that the short ones fill in beside it:
 # their order of time on CI's runners (2026-11). test_justfile.py holds it to the scenarios.
-molecule_order := 'system tailscale claude_code common dev_tools vscode_server github_projects'
+molecule_order := 'system tailscale common dev_tools vscode_server'
 # Hooks lint already runs itself, so its hooks part skips them, the
 # production-profile ansible-lint, ruff and tools/comments never running a second time
 # (ruff-format even rewriting files). gitleaks is in it because its hook scans
@@ -235,7 +235,7 @@ lint ALL_HOOKS='' *PARTS:
 # 7.5 four at a time on an 8-core runner.
 [arg('SHORT', long='short', value='yes', help="The short set, for a change that touches no file of main's but CLAUDE.md, .claude/rules/, docs/ and zensical.toml, and adds none to a folder today's product reads whole, any other refused naming the file (tools/check short): lint, the new engine's tests and the tests of today's suite that read the tree (tests/unit/conftest.py's TREE), in minutes where unit takes half an hour; a set of its own, with no part or other option")]
 [arg('JOBS', long='jobs', pattern='[1-9]?', help="Run the Molecule scenarios this many at a time, the longest first, each one's whole output in a log of its own and a line as each ends; one at a time without it, as their images share one disk (just test molecule --jobs 4)")]
-[arg('ROLES', long='role', pattern='[a-z_,]*', help="Only these roles' scenarios, comma-separated: on its own it means the role part (just test --role common,claude_code)")]
+[arg('ROLES', long='role', pattern='[a-z_,]*', help="Only these roles' scenarios, comma-separated: on its own it means the role part (just test --role common,tailscale)")]
 [arg('PARTS', pattern='unit|engine|molecule|role|system', help="unit (pytest over tests/unit/, a worker per CPU, no network), engine (only the new engine's tests, tests/unit/test_aw_*.py, which unit runs too: a quarter of an hour, no Docker), molecule (every Molecule scenario: role, system), role (the roles' own scenarios), system (the new engine's system play, playbooks/system.yml, converged in a Docker container by its layer-1 child)")]
 [arg('SHARD', long='shard', pattern='([1-9][0-9]*/[1-9][0-9]*)?', help='Only the I-th of N shards of the unit tests, or of the engine part alone, each group of tests whole, as CI splits them: on its own it means the unit part (just test unit --shard 2/3, just test engine --shard 1/2)')]
 [doc('Lint, then every test: unit and Molecule (the local quality gate)')]

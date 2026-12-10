@@ -1,4 +1,4 @@
-"""Text a VM printed, made safe before a message on this machine quotes it; filter_plugins/text.py's filters.
+"""Text a VM printed, made safe before a message on this machine quotes it.
 
 The VM's user controls what claude, gh and ssh print there, and ansible-core
 2.21 writes a failure's [ERROR] line to the terminal and the run log raw, so an
@@ -25,8 +25,6 @@ retries a failure, a list said as "a, b and c".
 
 from __future__ import annotations
 
-import dataclasses
-import enum
 import re
 import shutil
 import unicodedata
@@ -159,32 +157,6 @@ def banner(body: object, title: object, host: object = "", topic: object = "", w
     lines = body if isinstance(body, (list, tuple)) else [body]
     text = "\n".join(plain_text(line) for line in lines if line is not None).strip("\n")
     return f"{rule}\n##  {heading}\n{rule}\n" + (f"{text}\n" if text else "")
-
-
-def plain_summary(summary: object) -> object:
-    """Return ansible-core's warning, deprecation or error summary with every string in it through visible_text.
-
-    A module's result chooses its warnings' and deprecations' text, and a failed
-    one its message, which Display prints as [WARNING], [DEPRECATION WARNING]
-    and [ERROR] lines, raw, on the terminal and in the run log: a VM's root can
-    make any module on it return them. visible_text, as every live report has:
-    no escape sequence, and no bidi override to make a line read in an order of
-    its own. The summary is a frozen dataclass of events, chained events and
-    plugin details, rebuilt here field by field; an enum is kept as it is (some
-    are strings), and None stays None.
-    """
-    if isinstance(summary, enum.Enum):
-        return summary
-    if isinstance(summary, str):
-        return visible_text(summary)
-    if isinstance(summary, tuple):
-        return tuple(plain_summary(item) for item in summary)
-    if dataclasses.is_dataclass(summary) and not isinstance(summary, type):
-        fields = dataclasses.fields(summary)
-        return dataclasses.replace(
-            summary, **{field.name: plain_summary(getattr(summary, field.name)) for field in fields if field.init}
-        )
-    return summary
 
 
 def plural(count: int, word: str, words: str | None = None) -> str:

@@ -1,9 +1,8 @@
-"""What the roles say of a VM's sign-ins, as functions of what is known of it: the line, and whether it leaves something
+"""What is said of a VM's sign-ins, as functions of what is known of it: the line, and whether it leaves something
 to do.
 
-One definition for every one who says it: the roles' own reports (roles/github_projects/tasks/login_report.yml and
-roles/tailscale/tasks/report.yml, through filter_plugins/status.py), layer 2's (guest/layer2/), and aw status, which
-reads the same state its own way (claude_vm.status.found) and shows the same line. NEXT STEPS and the report never say
+One definition for every one who says it: layer 2's sign-ins (guest/layer2/), and aw status, which reads the same
+state its own way (claude_vm.status.found) and shows the same line. NEXT STEPS and the report never say
 two things of one VM.
 
 Nothing here reads or writes anything, and no token or key reaches it: each takes whether one is set. A command a
@@ -19,8 +18,7 @@ from typing import Any
 
 from ..text import one_line, plain_text
 
-# What a line is said from: a role's report hands it through Ansible's filter (filter_plugins/status.py) as Jinja made
-# each value, and found.py and layer 2 make it; each line reads the facts it names.
+# What a line is said from, as found.py and layer 2 make it; each line reads the facts it names.
 type Facts = Mapping[str, Any]
 
 

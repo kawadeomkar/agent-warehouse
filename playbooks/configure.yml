@@ -1,9 +1,9 @@
 ---
-# Configure the VMs: OS baseline, developer tooling, Claude Code, a checkout
-# of every GitHub project and, last, Tailscale, on the hosts of claude_vms the
-# inventory names. Its guest play stays for the Vagrantfile's end-to-end test
-# (card K29) and as the roles' list settings_verb.CONFIGURED and the layer-1
-# play are held to; aw deploy configures a VM through the engine.
+# Configure the VMs' system layer: OS baseline, developer tooling and, where it
+# is the VPN, Tailscale's package, on the hosts of claude_vms the inventory
+# names. Its guest play stays for the Vagrantfile's end-to-end test (card K29)
+# and as the opening the layer-1 play is held to; aw deploy configures a VM
+# through the engine.
 - name: Configure Claude development VMs
   hosts: claude_vms
   become: true
@@ -171,90 +171,11 @@
       tags: [vscode_server]
     - role: dev_tools
       tags: [dev_tools]
-    - role: claude_code
-      tags: [claude_code]
-    - role: github_projects
-      tags: [github_projects]
 
-  # Tailscale last, and never the VM's undoing: it is optional, so a failure in
-  # it is recorded here and raised at the end of the run, by the last play
-  # below. From tasks:, which run after roles: and before
-  # post_tasks:. import_role, not include_role: a static import takes the
-  # block's tag, so aw deploy <vm> --tags tailscale runs every task of the role,
-  # where an include's tag would reach only the include.
-  #
-  # Off (vpn not tailscale: tailscale_wanted), the role runs only on a VM where it
-  # installed Tailscale, or began to - the marker install.yml writes first - and
-  # only to say that it is left as it is, unmanaged: choosing a VPN never removes
-  # one, and taking Tailscale off is by hand. A VM without the marker gets this
-  # one read and nothing else of Tailscale's. The condition is the import's, so
-  # each of the role's tasks carries it, and on the task rather than the block,
-  # whose condition would be its rescue's too.
+  # Tailscale, where it is the VPN: its package alone, by the role's entry system, as the layer-1 play installs it.
   tasks:
-    - name: Install Tailscale and keep it joined
+    - name: Install Tailscale where it is the VPN
+      ansible.builtin.import_role:
+        name: tailscale
+        tasks_from: system
       tags: [tailscale]
-      block:
-        - name: Look for a Tailscale this project installed, now that it is off
-          ansible.builtin.stat:
-            path: "{{ tailscale_installed_marker_path }}"
-          register: claude_vm_tailscale_marker
-          when: not (tailscale_wanted | bool)
-
-        # Its marker by the directory's 1.x name, which the role moves first.
-        - name: Look for one by its marker's 1.x directory
-          ansible.builtin.stat:
-            path: "{{ tailscale_marker_dir_1x }}/{{ tailscale_installed_marker_path | basename }}"
-          register: claude_vm_tailscale_marker_1x
-          when: not (tailscale_wanted | bool) and tailscale_marker_dir_1x | length > 0
-
-        - name: Run the tailscale role
-          ansible.builtin.import_role:
-            name: tailscale
-          when: >-
-            tailscale_wanted | bool or claude_vm_tailscale_marker.stat.exists | default(false)
-            or claude_vm_tailscale_marker_1x.stat.exists | default(false)
-      rescue:
-        - name: Remember that Tailscale failed, for the end of the run
-          vars:
-            claude_vm_tailscale_why: "{{ ansible_failed_result.msg | default('no message', true) | one_line(none) }}"
-          ansible.builtin.set_fact:
-            claude_vm_configure_failures: >-
-              {{ claude_vm_configure_failures | default([])
-                 + [(inventory_hostname ~ ': Tailscale failed at "' ~ (ansible_failed_task.name | default('a task'))
-                     ~ '": ' ~ claude_vm_tailscale_why)
-                    | retry_line('aw deploy ' ~ inventory_hostname ~ ' --tags tailscale' ~ claude_host_flag | default(''))] }}
-
-        - name: Say why, and go on
-          ansible.builtin.debug:
-            msg: "{{ claude_vm_configure_failures | last }}"
-
-  # What the editor opens: vm_projects_dir, or ~/projects of the VM user,
-  # resolved here on the VM where the home directory is known rather than
-  # guessed on the controller (Ansible's own user_dir fact is the connecting
-  # user's home, which under Molecule is root's). Last, so a host that failed
-  # a role never records one.
-  post_tasks:
-    - name: Look up the VM user's home directory
-      ansible.builtin.getent:
-        database: passwd
-        key: "{{ vm_user }}"
-      tags: [always]
-
-    - name: Record where the code lives
-      ansible.builtin.set_fact:
-        claude_vm_workspace: >-
-          {{ vm_projects_dir | default('', true) | projects_dir(ansible_facts.getent_passwd[vm_user][4]) }}
-      tags: [always]
-
-# What failed in a configured VM - Tailscale's role, which configure carries on
-# past - fails it here, at the end.
-- name: Fail each VM whose configuration failed past a rescue
-  hosts: claude_vms
-  gather_facts: false
-  tags: [always]
-
-  tasks:
-    - name: Fail where Tailscale failed
-      ansible.builtin.fail:
-        msg: "{{ claude_vm_configure_failures | join(' ') }}"
-      when: claude_vm_configure_failures | default([]) | length > 0

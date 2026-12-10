@@ -1,4 +1,4 @@
-"""A golden template's image entry points, its toolchain digest and key (docs/architecture/custom-code.md §7.13).
+"""A golden template's image entry points and its key (docs/architecture/custom-code.md §7.13).
 
 The static guard is the reason a golden can be shared by every VM of one key: everything an image entry point does reads
 only that entry point's options, whose values the key holds, and the OS facts, which the base's identity covers. A
@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import subprocess
 import sys
 from functools import cache, cached_property
@@ -24,6 +23,7 @@ from harness import REPO, _executable, _failures, _json_lines, _run
 
 from claude_vm import golden
 from claude_vm.fleet import registry
+from claude_vm.guest import image
 
 # Each literal is read as Ansible reads it, so none warns of an escape Python does not know.
 pytestmark = pytest.mark.filterwarnings("error:.*invalid escape sequence:DeprecationWarning")
@@ -220,7 +220,7 @@ def _guard(role: str) -> list[str]:
     return problems
 
 
-@pytest.mark.parametrize("role", golden.BAKED)
+@pytest.mark.parametrize("role", image.PARTS)
 def test_an_image_entry_point_reads_only_its_options_and_the_os_facts(role):
     assert _guard(role) == []
 
@@ -257,7 +257,7 @@ def test_the_guard_lets_an_option_an_os_fact_and_a_file_of_the_role_s_own_throug
     assert _problems(text, {"common_user"}, REPO / "roles" / "dev_tools" / "files", "x.yml") == []
 
 
-@pytest.mark.parametrize("role", golden.BAKED)
+@pytest.mark.parametrize("role", image.PARTS)
 def test_image_options_records_exactly_the_image_entry_points_options_but_those_reading_facts(role):
     specs = _specs(role)
     (task,) = _yaml(REPO / "roles" / role / "tasks" / "image_options.yml")
@@ -270,13 +270,12 @@ def test_image_options_records_exactly_the_image_entry_points_options_but_those_
     assert set(specs["image_options"]["options"]) == set(recorded)
 
 
-def test_the_vpn_and_editor_roles_are_never_baked():
-    # The golden is independent of them: neither has an image entry point, and the digest reads none of their files.
-    assert set(golden.BAKED) == {"common", "dev_tools", "claude_code"}
-    for role in ("tailscale", "vscode_server", "github_projects"):
+def test_only_common_and_dev_tools_have_an_image_entry_point():
+    # Claude Code is baked by layer 2's install step (guest/image.py's BAKED); the VPN's and the editor's roles never.
+    assert image.PARTS == ("common", "dev_tools")
+    for role in ("tailscale", "vscode_server", "claude_code"):
         assert not (REPO / "roles" / role / "tasks" / "image.yml").exists()
         assert "image" not in _specs(role)
-    assert not [path for path in golden.files() if path.parts[-3] in ("tailscale", "vscode_server")]
 
 
 def test_common_s_image_leaves_out_what_a_vm_is_told_apart_by_and_the_masked_units():
@@ -285,53 +284,11 @@ def test_common_s_image_leaves_out_what_a_vm_is_told_apart_by_and_the_masked_uni
     assert not names & {"sudo.yml", "ssh_path.yml", "masked_units.yml", "main.yml"}
 
 
-def test_claude_code_s_image_installs_and_does_nothing_else():
-    names = {path.name for path in golden.reached("claude_code") if path.parent.name == "tasks"}
-    assert names == {"image.yml", "install.yml", "install_native.yml", "install_npm.yml"}
-
-
-# --------------------------------------------------------------------------------------- the digest and key ---
-
-OPTIONS = {role: {"a": 1} for role in golden.BAKED}
-
-
-def _copy(tmp_path: Path) -> Path:
-    """A copy of what the digest reads, to change one file of."""
-    for path in golden.files():
-        target = tmp_path / path.relative_to(REPO)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(path, target)
-    return tmp_path
-
-
-def test_the_digest_is_the_same_for_the_same_files_and_options():
-    assert golden.toolchain_digest(OPTIONS) == golden.toolchain_digest(json.loads(json.dumps(OPTIONS)))
-    assert re.fullmatch(r"[0-9a-f]{64}", golden.toolchain_digest(OPTIONS))
-
-
-def test_the_digest_changes_with_an_option():
-    changed = {**OPTIONS, "dev_tools": {"a": 2}}
-    assert golden.toolchain_digest(changed) != golden.toolchain_digest(OPTIONS)
-
-
-def test_the_digest_changes_with_a_file_the_image_reaches_and_not_with_one_it_does_not(tmp_path):
-    repo = _copy(tmp_path)
-    before = golden.toolchain_digest(OPTIONS, repo=repo)
-    (repo / "roles" / "claude_code" / "tasks" / "login.yml").write_text("---\n[]\n")
-    assert golden.toolchain_digest(OPTIONS, repo=repo) == before
-    (repo / "roles" / "claude_code" / "tasks" / "install.yml").write_text("---\n[]\n")
-    assert golden.toolchain_digest(OPTIONS, repo=repo) != before
-
-
-def test_the_digest_needs_each_baked_role_s_options_and_no_others():
-    with pytest.raises(ValueError, match="each, and no others"):
-        golden.toolchain_digest({"common": {}})
-    with pytest.raises(ValueError, match="each, and no others"):
-        golden.toolchain_digest({**OPTIONS, "tailscale": {}})
+# ---------------------------------------------------------------------------------------------- the key ---
 
 
 def test_the_key_changes_with_the_build_the_base_and_the_digest():
-    digest = golden.toolchain_digest(OPTIONS)
+    digest = "0" * 64
     key = golden.golden_key(1, "base-a", digest)
     assert len({key, golden.golden_key(2, "base-a", digest), golden.golden_key(1, "base-b", digest)}) == 3
     with pytest.raises(ValueError):
@@ -346,13 +303,6 @@ def test_the_walk_refuses_an_include_it_cannot_follow(tmp_path):
     (root / "image.yml").write_text("- ansible.builtin.include_tasks: '{{ which }}.yml'\n")
     with pytest.raises(ValueError, match="templated file name"):
         golden.reached("r", repo=tmp_path)
-
-
-def test_an_option_holding_a_secret_is_named_and_a_value_too_short_to_be_one_is_not():
-    options = {**OPTIONS, "common": {"common_extra_packages": ["vim", "pkg-s3cret-vault-value"]}}
-    assert golden.secret_options(options, ["s3cret-vault-value", ""]) == ["common.common_extra_packages"]
-    # The example vault leaves its values empty, and a 3-character value would match half of any option's text.
-    assert golden.secret_options(options, ["", "vim"]) == []
 
 
 def test_golden_templates_stay_off_wherever_a_test_or_the_vagrantfile_runs_a_deploy():

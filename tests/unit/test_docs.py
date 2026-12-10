@@ -848,7 +848,6 @@ FILE_MAP_FOLDERS = {
     ".config/molecule",
     ".github",
     "docs/architecture/engine",
-    "filter_plugins",
     "lib/claude_vm",
     "lib/claude_vm/editors",
     "lib/claude_vm/hosts",

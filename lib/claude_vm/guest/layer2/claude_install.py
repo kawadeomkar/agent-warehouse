@@ -4,8 +4,8 @@ installed (docs/architecture/engine/10-guest.md §16.10).
 Its settings: `claude_code_install_method` (native, the default, or npm) and `claude_code_download_url`, the role's
 options passed through by their own names, each the role's own default where none is set; `claude_code_version`
 (stable, latest or a version); and, for the release's documents on this computer, `tls_ca_file` and `network_proxy`.
-What it does is today's role's, task by task (roles/claude_code/tasks/install_native.yml and install_npm.yml), which
-stay as they are until the cutover.
+What it does is 2.x's claude_code role's, task by task (its install_native.yml and install_npm.yml, gone with card
+K28).
 
 **Native**, the default. The probe reads, as the machine's account, what `~/.local/bin/claude` resolves to and that
 file's SHA-256, and runs nothing of it: no launcher is no install. An install counts only where the launcher resolves to

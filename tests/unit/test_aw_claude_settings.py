@@ -8,8 +8,8 @@ logins (tests/unit/harness.py's LOGINS); its systemctl a stand-in of this file's
 the probe of guest.states reads it, refuses a unit whose file changed since the last daemon-reload, and, on a `tick`
 of its own, does what systemd's watch of each active path unit does, by the unit's own directive: `PathChanged=`
 starts the unit when the file changed, `PathExists=` whenever the file is there and the unit is not active. The units'
-folder is one of the machine's own. test_remote_control_playbooks.py and test_remote_control_unit.py are unchanged and
-still hold today's role.
+folder is one of the machine's own. It carries the cases of the deleted test_remote_control_playbooks.py (card K28);
+test_remote_control_unit.py holds the units' templates, which remote_control.render renders.
 
 - Their cases, carried against the steps: the canned logins Remote Control cannot use, each named with what to do;
   the settings that disable it named rather than fatal; the sign-in named as what is left unless one follows, a blocker
@@ -43,11 +43,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import yaml
 from aw_machine import Machine, filed, machine, ssh_stand_in, target
 from harness import LOGINS, REPO, _executable, _json_lines
 from test_aw_guest_remote import _settings as _status_settings
-from test_remote_control_playbooks import SETTINGS as BLOCKED
 from test_remote_control_unit import VALUES, _render
 
 from claude_vm.fleet import passthrough, paths, registry, secrets
@@ -60,6 +58,30 @@ from claude_vm.secret import Secret
 from claude_vm.status import model
 
 ROLE = REPO / "roles" / "claude_code"
+# settings.json contents seeded on a signed-in machine, and the names the blocker message must list for each: exactly
+# these, nothing else. The good ANTHROPIC_BASE_URL forms are the ones a person types: bare, trailing slash, port and
+# path.
+BLOCKED = {
+    "clean": ({"theme": "dark", "env": {"KEEP_ME": "1"}}, []),
+    **{f"env-{key.lower()}": ({"env": {key: "1"}}, [key]) for key in remote_control.BLOCKING_ENV},
+    "api-key-helper": ({"apiKeyHelper": "/home/dev/bin/key.sh"}, ["apiKeyHelper"]),
+    "base-url": ({"env": {"ANTHROPIC_BASE_URL": "https://api.anthropic.com"}}, []),
+    "base-url-slash": ({"env": {"ANTHROPIC_BASE_URL": "https://api.anthropic.com/"}}, []),
+    "base-url-port-path": ({"env": {"ANTHROPIC_BASE_URL": "https://api.anthropic.com:443/v1"}}, []),
+    "base-url-proxy": ({"env": {"ANTHROPIC_BASE_URL": "http://proxy.internal:8080"}}, ["ANTHROPIC_BASE_URL"]),
+    "everything": (
+        {
+            "apiKeyHelper": "/home/dev/bin/key.sh",
+            "env": {
+                "DO_NOT_TRACK": "1",
+                "KEEP_ME": "1",
+                "CLAUDE_CODE_USE_BEDROCK": "1",
+                "ANTHROPIC_BASE_URL": "http://proxy.internal:8080",
+            },
+        },
+        ["DO_NOT_TRACK", "CLAUDE_CODE_USE_BEDROCK", "apiKeyHelper", "ANTHROPIC_BASE_URL"],
+    ),
+}
 SOURCES = {
     claude_settings: REPO / "lib" / "claude_vm" / "guest" / "layer2" / "claude_settings.py",
     remote_control: REPO / "lib" / "claude_vm" / "guest" / "layer2" / "remote_control.py",
@@ -690,21 +712,24 @@ def test_the_units_render_as_ansible_s_template_module_renders_them(tmp_path, na
 
 
 # ---------------------------------------------------------------------------------------------- the settings ---
-def test_the_options_read_are_claude_code_s_passed_through_with_the_role_s_own_defaults():
-    defaults = yaml.safe_load((ROLE / "defaults" / "main.yml").read_text())
+def test_the_options_read_are_claude_code_s_rows_or_passed_through_each_with_its_default():
     # The names the settings verb reads by: the rows, and each option passed through or refused as no setting; one a
     # row's setting reaches (`through`) or that takes any value is read by no name of its own (claude_code_user is
     # vm_user's, and only the unit's template names it).
-    every = {row.name for row in registry.rows()} | {
+    rows = {row.name for row in registry.rows()}
+    every = rows | {
         option.name
         for option in passthrough.options()
         if option.through is None and option.refused != passthrough.ANY_VALUE
     }
     for module, source in SOURCES.items():
         for name, default in module.OPTIONS.items():
+            if name in rows:
+                assert registry.row(name).default == default, name
+                continue
             option = passthrough.option(name)
             assert (option.role, option.refused) == ("claude_code", None), option
-            assert defaults[name] == default
+            assert passthrough.default(option) == (True, default)
         assert all(registry.row(name).name == name for name in module.ROWS)
         named = {
             node.value
@@ -714,5 +739,3 @@ def test_the_options_read_are_claude_code_s_passed_through_with_the_role_s_own_d
         run_set = set(getattr(module, "RUN_SET", ()))
         assert named - run_set == {*module.OPTIONS, *module.ROWS}, module.__name__
     assert secrets.row(claude_settings.SECRET) is not None
-    blocking = yaml.safe_load((ROLE / "vars" / "main.yml").read_text())["claude_code_remote_control_blocking_env"]
-    assert list(remote_control.BLOCKING_ENV) == blocking

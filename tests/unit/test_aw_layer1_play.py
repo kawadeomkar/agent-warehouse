@@ -528,15 +528,14 @@ def test_what_the_engine_serves_is_written_by_the_variables_writer(made, documen
 
 # Names of a role variable's shape that the system play's variables never hold, and an extra variable would outrank for
 # every task: the play's own facts and registers (its check that the connection is the engine's, the guest play's
-# base), a role's registers and internals (common's list of files moved as root, its sshd settings, the password's
-# salt), a loop's variable, a setting's row, and a role variable of another play's.
+# base), a role's registers and internals (common's sshd settings, the password's salt), a loop's variable, a
+# setting's row, and a role variable of another play's.
 NOT_TAKEN = [
     "system_not_written",
     "system_connection_variables",
     "configure_base",
     "configure_wait_for_connection",
     "configure_no_connection",
-    "common_names_1x",
     "common_sshd_hardening",
     "common_user_password_salt",
     "item",

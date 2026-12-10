@@ -3,7 +3,7 @@
 `python3 session_notes.py <notes> <vm> <Remote Control unit> <time zone>`, on the VM, as the VM user. It reads,
 at once and 2 seconds each, claude auth status, the Remote Control unit, gh's login and tailscale status, and
 rewrites only the part of the notes between the live markers, atomically, mode 0600, and only in a regular file
-that has them. Every value is cleaned as plain_text cleans (filter_plugins/text.py), no command it runs prints a
+that has them. Every value is cleaned as plain_text cleans (lib/claude_vm/text.py), no command it runs prints a
 token, and the Tailscale row carries the way in over Tailscale, which only the VM knows. Fixed text, copied to the
 VM unchanged by code (aw code's notes step); it runs on the VM's own Python 3. Every command it writes names aw,
 whichever program the notes say wrote them (2.x's said just).
@@ -30,7 +30,7 @@ ON = re.compile(r"^<!-- agent-warehouse:on --host ([a-z0-9][a-z0-9-]{0,30}) -->$
 on = ""
 # The program every command here starts with.
 PROGRAM = "aw"
-# What plain_text removes (filter_plugins/text.py): whole escape sequences, then every control character.
+# What plain_text removes (lib/claude_vm/text.py): whole escape sequences, then every control character.
 SEQUENCES = re.compile(
     r"(?:\x1b[\]PX^_]|[\x9d\x90\x98\x9e\x9f])[^\x07\x1b\x9c\n]*(?:\x07|\x1b\\|\x9c)?"
     r"|(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]?"

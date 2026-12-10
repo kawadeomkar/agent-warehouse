@@ -15,7 +15,7 @@ provisioner:
     ANSIBLE_ROLES_PATH: ${MOLECULE_PROJECT_DIRECTORY}/..
     # The sshd -T -C check builds its Match spec through the repository's
     # sshd_match_spec filter.
-    ANSIBLE_FILTER_PLUGINS: ${MOLECULE_PROJECT_DIRECTORY}/../../filter_plugins
+    ANSIBLE_FILTER_PLUGINS: ${MOLECULE_PROJECT_DIRECTORY}/../../lib/claude_vm/guest/ansible/filter_plugins
   inventory:
     host_vars:
       agent-warehouse-vscode_server:

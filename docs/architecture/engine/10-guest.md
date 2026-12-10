@@ -717,9 +717,9 @@ difference carries it. `tests/unit/test_aw_github_credential.py` carries `test_g
 against `tests/molecule/fake_gh.sh` on stand-in machines, greps every event, file of the run and call of the stand-in
 `ssh` for every canned token, and holds that no sign-out is decided from a token's prefix.
 
-**The listing and the clones.** `lib/claude_vm/guest/layer2/clones.py`'s step `clones` is today's
-`roles/github_projects/tasks/clone.yml` and the two modules it runs, `github_repos.py` and `git_clone_many.py`, in plain
-code; the modules stay in the role until the cutover. The listing runs on the machine, where the token is: `LISTING`, a
+**The listing and the clones.** `lib/claude_vm/guest/layer2/clones.py`'s step `clones` is 2.x's
+`clone.yml` of the role `github_projects` and the two modules it ran, `github_repos.py` and `git_clone_many.py`, in
+plain code; K28 deleted the role. The listing runs on the machine, where the token is: `LISTING`, a
 program for the machine's `python3` of the standard library alone, started with the store's token on its standard input
 where one is held, else with the token gh stored there, which `gh auth token` pipes into it on the machine, so that gh's
 token never leaves the machine and this computer makes no call to GitHub with one. It asks GitHub's API as

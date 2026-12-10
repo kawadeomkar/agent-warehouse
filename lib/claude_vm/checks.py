@@ -9,7 +9,7 @@ import ipaddress
 import json
 import re
 import shlex
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from typing import TypedDict
 
 # A name ssh could read as an IPv4 address, by its spelling alone: one to four
@@ -174,51 +174,6 @@ def vm_control_name(alias: object, address: object, hop: object = "") -> str:
     return f"aw-{hashlib.sha256(named.encode()).hexdigest()[:12]}"
 
 
-def vm_ssh_unheld(
-    vms: Iterable[object] | None, hostvars: Mapping[str, Mapping[str, object]] | None, known_hosts: object
-) -> list[str]:
-    """The names of ``vms`` (records with a name, or names) whose connection, as ``hostvars`` has it, would not hold
-    the host key to the project's file: no ``UserKnownHostsFile`` of it among their ssh_common_args, or another
-    identity than their own. A host var or an extra var of the same name outranks the publisher's."""
-    wanted = f"UserKnownHostsFile={vm_ssh_word(known_hosts)}"
-    unheld: list[str] = []
-    for vm in vms or []:
-        name = str(vm.get("name") if isinstance(vm, dict) else vm)
-        host: Mapping[str, object] = (hostvars or {}).get(name) or {}
-        try:
-            words: list[str] = shlex.split(str(host.get("ansible_ssh_common_args") or ""))
-        except ValueError:
-            words = []
-        options = [words[at + 1] for at, word in enumerate(words[:-1]) if word == "-o"]
-        alias = str(host.get("claude_vm_host_key_alias") or "")
-        aliases = [option.split("=", 1)[1] for option in options if option.startswith("HostKeyAlias=")]
-        if wanted not in options or (alias and aliases[:1] != [alias]):
-            unheld.append(name)
-    return unheld
-
-
-def known_hosts_due(
-    vms: Iterable[object] | None, lines: Iterable[str] | None, kept: Iterable[object] | None
-) -> list[dict[object, object]]:
-    """Of ``vms`` ({name, address, key_alias, created}), each whose host keys are still to be carried over: an identity
-    and an address, no key under that identity in the project's file (``kept``, ``ssh-keygen -F`` of it, looped over
-    the same records), and no mark that its carry-over was made among the file's ``lines``."""
-    marked = {line.split()[-1] for line in lines or [] if str(line).startswith("# agent-warehouse carried ")}
-    held = {
-        str(result["claude_host_keys_vm"].get("key_alias"))
-        for result in kept or []
-        if isinstance(result, dict) and result.get("rc") == 0 and isinstance(result.get("claude_host_keys_vm"), dict)
-    }
-    due: list[dict[object, object]] = []
-    for vm in vms or []:
-        if not isinstance(vm, dict):
-            continue
-        alias, address = str(vm.get("key_alias") or ""), str(vm.get("address") or "")
-        if alias and address and HOST_KEY_ALIAS_RE.fullmatch(alias) and alias not in marked | held:
-            due.append({**vm, "created": bool(vm.get("created"))})
-    return due
-
-
 # The key types a known_hosts line may carry, as OpenSSH names them; and its key, base64.
 KNOWN_KEY_TYPES = frozenset(
     {
@@ -232,35 +187,6 @@ KNOWN_KEY_TYPES = frozenset(
     }
 )
 KNOWN_KEY_RE = re.compile(r"[A-Za-z0-9+/]+={0,2}")
-
-
-def ssh_args_split(text: object) -> list[str]:
-    """ssh arguments as Ansible splits ssh_common_args and ssh_extra_args, for an ssh the project runs itself: the
-    forward of Claude's sign-in reaches the VM as every run does (vm_ssh_args among them)."""
-    return shlex.split(str(text or ""))
-
-
-def known_hosts_keys(results: Iterable[object] | None, loop_var: object) -> list[dict[str, object]]:
-    """The keys ``ssh-keygen -F`` found in each looped result, as [{name, key_alias, key}]: the VM the result's
-    ``loop_var`` holds ({name, key_alias}), and ``key`` the line's "<type> <base64>" with its host field left off, so
-    that it can be filed under the VM's identity. Only a plain key line is taken: a comment, a @cert-authority or
-    @revoked marker, an unknown type or a key that is not base64 is left out."""
-    keys: list[dict[str, object]] = []
-    for result in results or []:
-        if not isinstance(result, dict) or result.get("rc") != 0 or result.get("skipped"):
-            continue
-        vm = result.get(loop_var)
-        if not isinstance(vm, dict) or not HOST_KEY_ALIAS_RE.fullmatch(str(vm.get("key_alias") or "")):
-            continue
-        for line in str(result.get("stdout") or "").splitlines():
-            fields = line.split()
-            if len(fields) < 3 or fields[0].startswith(("#", "@")):
-                continue
-            if fields[1] in KNOWN_KEY_TYPES and KNOWN_KEY_RE.fullmatch(fields[2]):
-                keys.append(
-                    {"name": str(vm.get("name") or ""), "key_alias": vm["key_alias"], "key": f"{fields[1]} {fields[2]}"}
-                )
-    return keys
 
 
 def ssh_hostname(vm: object, domain: object = "") -> str:

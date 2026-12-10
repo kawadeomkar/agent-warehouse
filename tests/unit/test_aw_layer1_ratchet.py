@@ -179,8 +179,7 @@ DELIMITERS = (
 MODULE_DEFAULTS = "module_defaults"
 
 # Every command the play reaches, by its file and name: why no state module serves it, then the module and its arguments
-# exactly as Ansible's own parser reads them from the task, so that a reason is held to what runs. Those of today's
-# roles stay as they stand until the cutover trims the roles (K28); the 1.x move is a no-op on a new machine until then.
+# exactly as Ansible's own parser reads them from the task, so that a reason is held to what runs.
 REASONS: dict[tuple[str, str], tuple[str, str, dict]] = {
     ("playbooks/system.yml", "Read what the VM's base has"): (
         "raw, before anything needs Python: what the base lacks and what it can never run, read once",
@@ -217,15 +216,6 @@ REASONS: dict[tuple[str, str], tuple[str, str, dict]] = {
         "ansible.builtin.command",
         {
             "cmd": "cloud-init status --long",
-        },
-    ),
-    ("roles/common/tasks/names.yml", "names | Move each file to its name from 2.0"): (
-        "the 1.x moves, mv -n with creates and removes: a no-op on a new machine until K28 deletes it",
-        "ansible.builtin.command",
-        {
-            "argv": ["mv", "-n", "{{ common_names_item.old }}", "{{ common_names_item.new }}"],
-            "creates": "{{ common_names_item.new }}",
-            "removes": "{{ common_names_item.old }}",
         },
     ),
     ("roles/common/tasks/sudo.yml", "sudo | Hash the user's password"): (
@@ -1259,8 +1249,8 @@ def test_the_walk_reaches_what_the_play_runs() -> None:
         "roles/dev_tools/tasks/node.yml",
         "roles/dev_tools/tasks/rust.yml",
     } <= files, files
-    # Nothing of the roles the play does not run; of an image, the entries of common and dev_tools its image mode runs.
-    assert not [each for each in files if each.startswith(("roles/claude_code/", "roles/github_projects/"))]
+    # Nothing of the role the play does not run; of an image, the entries of common and dev_tools its image mode runs.
+    assert not [each for each in files if each.startswith("roles/claude_code/")]
     assert {"roles/common/tasks/image.yml", "roles/dev_tools/tasks/image.yml"} <= files
     # The roles' defaults and internals, whose variables the third rule reads, and the templates the fourth reads.
     assert {_where(path, REPO) for path in found.variables} == {

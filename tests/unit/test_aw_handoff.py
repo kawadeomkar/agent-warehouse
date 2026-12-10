@@ -820,9 +820,6 @@ def test_a_vm_checkout_names_its_repository_only_by_a_github_origin():
 def test_just_code_s_own_directory_on_the_vm_is_one_definition_for_code_and_destroy():
     assert filters.just_code_dir("/home/dev/projects/") == "/home/dev/projects/.agent-warehouse"
     assert filters.just_code_dir("/home/dev/projects", "/home/dev/workspaces/") == "/home/dev/workspaces"
-    # By its 1.x name, which code.yml moves it from: the default's only, never a directory editor_files_dir names.
-    assert filters.just_code_dir_1x("/home/dev/projects/") == "/home/dev/projects/.claude-on-proxmox"
-    assert filters.just_code_dir_1x("/home/dev/projects", "/home/dev/workspaces/") == ""
 
 
 def test_the_projects_directory_is_one_definition_for_every_reader():
@@ -833,16 +830,18 @@ def test_the_projects_directory_is_one_definition_for_every_reader():
     assert filters.projects_dir("/srv/code/", "/home/dev") == "/srv/code"
     assert filters.projects_dir("/srv/code", "") == "/srv/code"
     assert filters.projects_dir("/", "/home/dev") == "/"
-    # Each reader names it through the filter, and none adds /projects to a home of its own.
-    # just status's probe holds its copy of the one line, which test_status_vms.py holds to this function.
+    # Each reader names it through the one function, and none adds /projects to a home of its own.
+    # aw status's probe holds its copy of the one line, which test_status_vms.py holds to this function.
     readers = (
-        "playbooks/configure.yml",
-        "roles/claude_code/vars/main.yml",
-        "roles/github_projects/tasks/main.yml",
+        "lib/claude_vm/engine/code.py",
+        "lib/claude_vm/engine/configure.py",
+        "lib/claude_vm/guest/layer2/clones.py",
+        "lib/claude_vm/guest/layer2/remote_control.py",
+        "lib/claude_vm/guest/signin/github.py",
     )
     for path in readers:
         text = (REPO / path).read_text()
-        assert "| projects_dir(" in text and "~ '/projects'" not in text, path
+        assert "sessions.projects_dir(" in text and '/projects"' not in text, path
 
 
 def test_the_sessions_left_out_are_said_list_by_list_by_their_first_eight_characters():

@@ -15,9 +15,10 @@ with ones that fail the test if they are called.
   otherwise than Linux.
 - **The scenarios that remain** (§11.2, §11.3). Molecule converges, in a container standing in for a machine, the
   system layer that `aw` hands to Ansible: the `system` scenario, `playbooks/system.yml` run by its layer-1 child, and
-  the role scenarios of the roles it runs, `common`, `vscode_server`, `dev_tools`, `claude_code` and `tailscale`. The
-  2.x playbooks' scenarios, `provision`, `configure` and `image`, went with K24; the 2.x roles', `proxmox_vm`,
-  `proxmox_template` and `github_projects`, run until the changes before 3.0.0 remove them with their roles. `just vagrant` (§11.5) converges a real VirtualBox VM, by hand alone.
+  the role scenarios of the roles it runs, `common`, `vscode_server`, `dev_tools` and `tailscale` (`claude_code` holds
+  no task since K28, and so no scenario). The 2.x playbooks' scenarios, `provision`, `configure` and `image`, went with
+  K24, and the 2.x roles', `proxmox_vm`, `proxmox_template` and `github_projects`, with their roles (K25, K28).
+  `just vagrant` (§11.5) converges a real VirtualBox VM, by hand alone.
 
 ## 11.1 Unit — `just test unit`
 
@@ -93,7 +94,7 @@ close on each system.
 engines share one suite, a change of the new engine's own files. `tools/check short` compares the tree it runs in - the
 work tree, and what git neither tracks nor ignores - with the tip of `base-first`, the branch the new engine is built
 on, and refuses by name each path that differs and that `main` has, a deleted or renamed one too; a new file in a
-folder today's product reads whole, `roles/`, `playbooks/`, `filter_plugins/`, `callback_plugins/`, `inventory/`,
+folder today's product reads whole, `roles/`, `playbooks/`, `callback_plugins/`, `inventory/`,
 `molecule/` or `tests/molecule/`, which today's guards of that folder would read, none of them in the set (that a
 request carrying the token follows no redirect, that a task rendering a token is `no_log`, that a line naming a VM
 names its host, that each helper is in an editor's list), so that a change that adds one, the new engine's own
@@ -201,8 +202,10 @@ pytest over `tests/unit/`, file by file:
   copies Ansible's values into exact types, `to_wire` puts `format_version` and `kind` first; an adapter's filter
   imports its module only when called and refuses another checkout's `claude_vm`, known by file, not by spelling;
   two writers through `store.py`, 300 changes each at once, lose none, and a replace keeps the file's mode;
-  and every file in `filter_plugins/` is an adapter that loads nothing of the core when loaded, each of its filters
-  the core's function of that name.
+  and every file of the system layer's filter folder (`lib/claude_vm/guest/ansible/filter_plugins/`) is an adapter
+  that loads nothing of the core when loaded, each of its filters the core's function of that name; every filter a
+  role, a play or a scenario calls is Jinja's, Ansible's or that adapter's, and each of the adapter's is called
+  (`test_aw_filter_scan.py`).
 - **The engine's guards** (`test_aw_guards.py`): every test of a `test_aw_*.py` file, collected as the suite
   collects it, is marked `engine` and set up with `conftest.py`'s own `aw_home`, made for it alone, and a 2.x file's
   tests are not marked; in a pytest of its own, an engine test that runs `ssh` by name meets the stand-in and fails,
@@ -360,8 +363,7 @@ pytest over `tests/unit/`, file by file:
   them, and with nothing written the window opens whatever `editor_files_dir` names; no write leaves just code's
   directory or goes into the folders YAML writes itself; each of the registry's rules bites, alone, on a plan built to
   break it; the inputs and rows are held to their types, a row's window match naming its program first; each row's
-  match goes to just status's probe as its fields alone, through `filter_plugins/editors.py`'s `editor_servers`, the one
-  filter left of the two (the other, and its test through `ansible-playbook`, went with the code play in K24).
+  match goes to just status's probe as its fields alone, through `editor_servers`, which `cli/status_inputs.py` calls.
 - **Processes** (`test_processes.py`): `lib/claude_vm/proc.py` listing a grandchild in a session of its own
   and ending it with its parent, where a kill of the group left it reparented; a child of pytest's own group
   ended alone, never the group; a pid remembered by its start signalled only while the process of that start is
@@ -405,36 +407,11 @@ pytest over `tests/unit/`, file by file:
   their cases (`test_aw_signin_claude.py`, `test_aw_login.py`, `test_aw_destroy.py`, `test_aw_release.py`,
   `test_aw_code.py`), and the cases of the modules the helper packs, of the save's unpack and of the notes moved
   whole into `test_aw_carry.py`, `test_aw_handoff.py`, `test_aw_export.py` and `test_aw_session_notes.py`.
-- **Remote Control** (`test_remote_control_playbooks.py`): `remote_control.yml`
-  against canned logins and stand-ins, and the harness they share (`tests/unit/harness.py`: an
-  allowlisted environment, desktop stand-ins - and this machine's tailscale, gh and claude - that fail a run
-  that reaches for them, no terminal).
-- **The GitHub sign-in** (`test_github_auth.py`): the `github_projects` role's `auth.yml`,
-  `clone.yml` and `device_flow.yml` for real against the stand-in `gh` and the fake
-  GitHub API on a loopback port, one host per sign-in state, twice over for idempotence, with `git
-  credential fill` proving that git itself gets the token through the config written, every task that renders a token held to `no_log`, and the whole output, module arguments
-  injected (`ansible_inject_invocation`), searched for every canned token and for the `$REDACTED$` ansible-core
-  prints in place of a value it registered, which a run with no `no_log` taken off holds none of (a copy of the
-  role with one taken off is caught by it); the role run beside the product's own inventory files and a vault
-  encrypted whole, naming the GitHub account; and the page opened and shown GitHub's own whether gh named it or
-  another, never quoted where a failure quotes gh's own lines - gh's status page among them.
-- **Tailscale** (`test_tailscale.py`): the role's files from `ownership.yml` on, against the stand-in `tailscale`, with stand-ins for `dpkg-query` and
-  `getent`: a first join once, with the key on stdin and in no report, argument or file; no key for a node
-  whose key expired, and a node logged out by hand joined again - unless Proxmox records the VM as having
-  joined (`tailscale_joined_before`, its tag matched whole in a `;`- or `,`-joined list), when the key is
-  held back, under `key` by name; any login the role's
-  Tailscale has had, or a sign-in under way, held to be recorded by configure, and
-  the record (`tasks/vpn_members.yml`, `tasks/vm_marks.yml`) after each, against the fake Proxmox: tagging only the VM of that
-  name and VMID that is the project's, its tags written back as read, never in check mode, and VM by VM -
-  one Proxmox cannot answer for said and kept for NEXT STEPS while the others are written; a refused
-  key and an OAuth secret without tags as reports; one `set` for drift; a login or a Tailscale made by hand only read; tags compared only
-  when configured; `NoState` reads, `Starting` and a silent daemon; check mode;
-  a join still under way marked pending - an earlier key's refusal still in Health included - a refused
-  key or refused tags leaving nothing; an expired
-  login made by hand left to whoever made it; a page still waiting reported
-  before an expired or refused key; a Tailscale dpkg does not know only
-  read; `tailscale_auth_method` `key` and `web`; NEXT STEPS keeping what is left to do; `configure.yml`'s rescue and last play; and the guards
-  that keep every scenario, the Vagrantfile and this harness off Tailscale, and the role in the justfile's `scenario_roles` and CI.
+- **The 2.x guest roles' tasks, gone with K28.** `test_remote_control_playbooks.py`, `test_github_auth.py`,
+  `test_github_repos.py`, `test_git_clone_many.py` and `test_signed_downloads.py` went with the tasks and modules they
+  ran, and `test_tailscale.py` keeps the role's `system` entry alone: layer 2's tests carry their cases
+  (`test_aw_claude_settings.py`, `test_aw_github_credential.py`, `test_aw_clones.py`, `test_aw_claude_install.py`,
+  `test_aw_tailscale.py`), and the harness's own guards, which the first held, moved whole into `test_harness.py`.
 - **The repository sync** (`test_repo_sync.py`): the match by origin and its one line, said only for a run
   started in another repository; send-pack's lines from this machine's refs alone, a name that could be read as another
   line or an option left out; the bound, git objects and files, the changes all or none; the selection over a made-up
@@ -912,9 +889,6 @@ no host key, no login and no identity is left.
   was made, which `PUT /api2/json/fake/disk-ctime?vmid=&ctime=` backdates. No change waits for a restart, and
   every VM's root disk is 11 GiB used of 31.
 
-`tests/molecule/prepare_github.yml` starts the fake GitHub API in a scenario's container, once `tests/molecule/boot_wait.yml`
-has waited for its boot (§11.2).
-
 The fake answers what the engine's Proxmox client asks; whether a real host would take it is Proxmox's own
 schema's to say. `tests/unit/pve_schema.py` holds every request the client sends in a test of its own files
 (`tests/unit/test_aw_pve_*.py`) to Proxmox VE 9.2's schema, whatever transport the test gave it, a stand-in's included:
@@ -948,7 +922,7 @@ runs next. `test_justfile.py` holds both.
 
 ## 11.6 Which scenarios need the network
 
-`common`, `vscode_server`, `dev_tools`, `claude_code`, `github_projects`, `tailscale` and the `system`
+`common`, `vscode_server`, `dev_tools`, `tailscale` and the `system`
 scenario install packages inside the container and need working Docker DNS. `proxmox_vm` and `proxmox_template`
 talk only to local fakes and still run offline.
 

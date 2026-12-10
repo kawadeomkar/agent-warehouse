@@ -88,14 +88,9 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             sha256="07abdbdac4ab97662c7054ebecb143db82849a5f3cb4072efe499e5a72e8dc8c"
         ),
         "roles/common/tasks/main.yml": Read(
-            sha256="f5fbb70fd17d6279d1a830f125d9b5e57b9a6646e6b825f62c6a1e024f6b5805",
+            sha256="1f12776db22ebe004578e1b62afebc803a65d3cab3429494e5b768c6ec333783",
             paths=("/etc/hostname",),
             account=True,
-        ),
-        "roles/common/tasks/names.yml": Read(
-            sha256="5ed8bbbb2587e77f1485ca29f7df165359b27062f32c8ed51f5fda16936ca368",
-            paths=("/etc/apt/apt.conf.d/90claude-on-proxmox-downloads", "/etc/cloud/cloud.cfg.d/*", *SSHD),
-            held=("roles/common/vars/main.yml",),
         ),
         "roles/common/tasks/apt.yml": Read(
             sha256="eb92de0201cd7b3c56927d9be81d7cd8149683033619c9641fd29a9dfcbac6d3",
@@ -133,7 +128,7 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             account=True,
         ),
         "roles/common/tasks/tmux.yml": Read(
-            sha256="4e0b97257495c56e8ef60d0b6f249a607ffc01a328743c4dba7389d075fba161", paths=("/etc/tmux.conf",)
+            sha256="2701269e327b89c49153513534f9848249044b43220e7b2a9b17e4e704006fdc", paths=("/etc/tmux.conf",)
         ),
         "roles/common/tasks/services.yml": Read(
             sha256="8f31303c28818a42c3ad4f1db6902f93ccc4c782c8304474bd6fab14704857b1",
@@ -146,7 +141,7 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             units=("{common_masked_units}",),
         ),
         "roles/vscode_server/tasks/main.yml": Read(
-            sha256="8c2f044e097502526dbfd00031402439ae3a1a3063fd5420d3b0338365afc422",
+            sha256="3ad33ac69f031d7db35c7776694721b0cb876f3fb9cfd2d5ef94c4c9ccb7e218",
             paths=(*SSHD, "/etc/sysctl.d/60-vscode-server.conf", "/proc/sys/fs/inotify/max_user_watches"),
             packages=("bash", "tar"),
         ),
@@ -191,21 +186,20 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             when="dev_tools_install_rust",
         ),
         "roles/tailscale/tasks/system.yml": Read(
-            sha256="89203132d34f6880c32c13564c1ec20248dcf8c08b8ad78ccabcefcc21f04106"
+            sha256="ded06a2e2f295bc73df0e0856784c1abed53569e7ddf2d9ab88497570d5bdb5d"
         ),
         "roles/tailscale/tasks/ownership.yml": Read(
-            sha256="1a505556206d0c5873d315844869b5654cbcace6e7aa23ba584349669c552ff4",
+            sha256="c28bf2289bb2427581574966804826a1c61ce99c61aa0defb0b053cb46d97da9",
             held=("roles/tailscale/vars/main.yml",),
             paths=(
                 "{tailscale_foreign_paths}",
                 "{tailscale_marker_dir}/tailscale-installed",
-                "/var/lib/claude-on-proxmox/tailscale-installed",
                 "{tailscale_marker_dir}/tailscale-joined",
             ),
             when="tailscale_wanted",
         ),
         "roles/tailscale/tasks/install.yml": Read(
-            sha256="5fb1707923236a1604c2cbcf4b781953d46be5e07217c18a7bedefbfdada9822",
+            sha256="3a6e36d14541032e183af198d657fc80e04b831913f0eb137f151cc4e742903e",
             held=("roles/tailscale/vars/main.yml",),
             paths=(
                 "/etc/systemd/system/tailscaled.service.d/*",

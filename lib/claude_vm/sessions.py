@@ -1,5 +1,4 @@
-"""The Claude Code sessions just code carries from this machine to a VM, and just destroy brings back: the filters of
-filter_plugins/sessions.py.
+"""The Claude Code sessions aw code carries from this machine to a VM, and aw destroy brings back.
 
 aw code's window reads both ends with the modules in
 playbooks/library/ and decides here, from what they read, which session goes
@@ -118,15 +117,6 @@ def just_code_dir(projects: object, given: object = "") -> str:
     """
     path = str(given or "") or f"{str(projects).rstrip('/')}/.agent-warehouse"
     return path.rstrip("/") or "/"
-
-
-def just_code_dir_1x(projects: object, given: object = "") -> str:
-    """The same directory by its 1.x name, .claude-on-proxmox in ``projects``, or "" when ``given`` names one.
-
-    code.yml moves it to just_code_dir's, once, and just destroy's save reads the manifest from it while it is the one
-    there. A directory of the user's own (editor_files_dir) has no other name.
-    """
-    return "" if str(given or "") else f"{str(projects).rstrip('/')}/.claude-on-proxmox"
 
 
 def _worktree_checkout(path: object) -> str:

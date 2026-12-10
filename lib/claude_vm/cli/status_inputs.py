@@ -379,16 +379,14 @@ def _vm(
                 "editors": editor_servers(EDITORS),
             },
             "claude": {"unit": str(unit), **({"npm": True} if claude_method == "npm" else {})},
-            "github": {"marker": GH_MARKER, "marker_1x": ""},
+            "github": {"marker": GH_MARKER},
             "work": {"dir": projects},
             "keys": {"listed": _keys(value["vm_ssh_public_keys"])},
             "tailscale": {
                 "wanted": tailscale,
                 "foreign": list(TAILSCALE_FOREIGN),
                 "marker": f"{TAILSCALE_DIR}/tailscale-installed",
-                "marker_1x": "",
                 "joined": f"{TAILSCALE_DIR}/tailscale-joined",
-                "joined_1x": "",
             },
         },
     }

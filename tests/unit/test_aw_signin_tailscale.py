@@ -25,7 +25,7 @@ from pathlib import Path
 import pytest
 from aw_machine import Machine, filed, machine, ssh_stand_in, target
 from harness import REPO, _lines
-from test_tailscale import KEYS, NODE
+from test_aw_tailscale import KEYS, NODE
 
 from claude_vm.fleet import registry
 from claude_vm.guest.layer2 import step, tailscale

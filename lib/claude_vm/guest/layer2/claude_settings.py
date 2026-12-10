@@ -1,10 +1,10 @@
-"""Claude Code's user settings: layer 2's step `claude-settings`, today's roles/claude_code/tasks/settings.yml and the
-CLAUDE.md task of its main.yml in plain code (docs/architecture/engine/10-guest.md §16.10).
+"""Claude Code's user settings: layer 2's step `claude-settings`, 2.x's claude_code role's settings.yml and the
+CLAUDE.md task of its main.yml (gone with card K28) in plain code (docs/architecture/engine/10-guest.md §16.10).
 
 Its settings: `claude_code_settings`, the one row of the registry that may hold a secret; the vault's
-`anthropic_api_key`, a `Secret` or none; `claude_code_version`; and `claude_code_install_method` and
-`claude_code_global_instructions`, the role's options passed through by their own names, each the role's own default
-where none is set. What the run writes is today's, decided as settings.yml decides it:
+`anthropic_api_key`, a `Secret` or none; `claude_code_version` and `claude_code_global_instructions`, rows; and
+`claude_code_install_method`, the role's option passed through by its own name, the role's own default where none is
+set. What the run writes is 2.x's, decided as its settings.yml decided it:
 
 - The managed settings are `claude_code_settings`, the key in its `env` block where one is set, and, natively, the
   update channel (`autoUpdatesChannel`) where `claude_code_version` is stable or latest: merged as Ansible's `combine`
@@ -39,9 +39,9 @@ from claude_vm.guest.layer2.step import Context, Difference, Failed
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
 
-# The settings this step reads, by name: the role's options passed through, each with the role's own default where
-# none is set (roles/claude_code/defaults/main.yml, held equal by tests/unit/test_aw_claude_settings.py), the rows,
-# and the vault's secret.
+# The settings this step reads, by name: the role's option passed through and a row 2.x's role option became, each
+# with its default where none is set (held equal by tests/unit/test_aw_claude_settings.py), the rows, and the vault's
+# secret.
 OPTIONS = {"claude_code_install_method": "native", "claude_code_global_instructions": ""}
 ROWS = ("claude_code_settings", "claude_code_version")
 SECRET = "anthropic_api_key"

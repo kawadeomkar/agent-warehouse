@@ -1,11 +1,9 @@
 """The vendors' signing keys the new engine verifies a download by: each vendored key file and the fingerprint its key
 is found by (docs/architecture/engine/7-vendors.md §16.7).
 
-Read from lib/claude_vm/vendors/ubuntu-cloudimage.asc, beside this module, and from
-roles/claude_code/files/claude-code.asc, where today's role reads it until card K28 moves it here, and then this table
-is the one place that changes. tests/unit/test_pins.py holds each row to the same fingerprints it holds the files to,
-which are the vendors' published ones, and to the fingerprint today's role finds its key by. A file is read when a
-key is asked for, never when this module is imported.
+Read from lib/claude_vm/vendors/ubuntu-cloudimage.asc and claude-code.asc, beside this module.
+tests/unit/test_pins.py holds each row to the same fingerprints it holds the files to, which are the vendors' published
+ones. A file is read when a key is asked for, never when this module is imported.
 
 Standard library only; downloads.py alone verifies with these keys.
 """
@@ -14,8 +12,6 @@ from __future__ import annotations
 
 import dataclasses
 from pathlib import Path
-
-REPO = Path(__file__).resolve().parents[3]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -32,10 +28,8 @@ class Key:
 
 
 # Anthropic's Claude Code release key, "Anthropic Claude Code Release Signing <security@anthropic.com>", which signs
-# each release's manifest from 2.1.89 (today's claude_code_release_fingerprint).
-CLAUDE_CODE = Key(
-    REPO / "roles" / "claude_code" / "files" / "claude-code.asc", "31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"
-)
+# each release's manifest from 2.1.89.
+CLAUDE_CODE = Key(Path(__file__).resolve().with_name("claude-code.asc"), "31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE")
 # Ubuntu's cloud image key, "UEC Image Automatic Signing Key <cdimage@ubuntu.com>", which signs each release's
 # SHA256SUMS.
 UBUNTU_CLOUD_IMAGE = Key(

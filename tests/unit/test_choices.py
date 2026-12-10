@@ -38,12 +38,12 @@ def test_every_place_that_knows_a_choice_s_members_says_the_same():
         assert row.default in row.choices, setting
 
 
-def test_each_vpn_s_role_is_its_family_s_which_configure_imports_by_name():
-    imported = json.dumps(yaml.safe_load((REPO / "playbooks" / "configure.yml").read_text()))
+def test_each_vpn_s_role_is_its_family_s_which_the_system_play_imports_by_name():
+    imported = json.dumps(yaml.safe_load((REPO / "playbooks" / "system.yml").read_text()))
     for family in vpns.FAMILIES:
-        assert (REPO / "roles" / family / "tasks" / "main.yml").is_file()
+        assert (REPO / "roles" / family / "tasks" / "system.yml").is_file()
         # A literal name, so that the role's tag reaches every task of it (--tags <role>).
-        assert json.dumps({"name": family}) in imported, family
+        assert json.dumps({"name": family, "tasks_from": "system"}) in imported, family
 
 
 def test_rows_parse_in_their_order_and_a_value_that_is_no_member_is_refused_naming_them():
@@ -62,16 +62,16 @@ def test_tailscale_is_off_unless_chosen_wherever_the_default_is_said():
     # The role's own default, and every spec that says it: a fallback that said on would turn it on wherever the
     # role runs without the engine's variables.
     role = REPO / "roles" / "tailscale"
-    assert yaml.safe_load((role / "defaults" / "main.yml").read_text())["tailscale_enabled"] is False
+    assert yaml.safe_load((role / "defaults" / "main.yml").read_text())["tailscale_wanted"] is False
     specs = yaml.safe_load((role / "meta" / "argument_specs.yml").read_text())["argument_specs"]
     said = [
-        spec["options"]["tailscale_enabled"]["default"]
+        spec["options"]["tailscale_wanted"].get("default", False)
         for spec in specs.values()
-        if "tailscale_enabled" in spec["options"]
+        if "tailscale_wanted" in spec["options"]
     ]
     assert said and set(said) == {False}
     for path in (REPO / "playbooks").rglob("*.yml"):
-        assert "tailscale_enabled | default(true)" not in path.read_text(), path
+        assert "tailscale_wanted | default(true)" not in path.read_text(), path
 
 
 def test_the_tailscale_role_reads_what_the_vpn_setting_decided_never_tailscale_enabled():

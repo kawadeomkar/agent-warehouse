@@ -331,7 +331,7 @@ def test_the_files_the_wiki_is_generated_from_are_exempt(tmp_path: Path, path: s
 
 def test_today_s_product_is_held_to_cmt001_alone(tmp_path: Path) -> None:
     text = '"""One.\n\n\n\n\n"""\n# Why this is so.\nx = 1  # §16.99\ny = 2  # a workaround\n'
-    files = {path: text for path in (TODAYS, "playbooks/library/m.py", "filter_plugins/f.py", "tools/x.py")}
+    files = {path: text for path in (TODAYS, "playbooks/library/m.py", "tools/x.py")}
     root = _checkout(tmp_path, files)
     for path in files:
         assert _found(root, path) == [f"{path}:9:8: {WORKAROUND}"], path

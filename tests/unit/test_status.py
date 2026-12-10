@@ -22,7 +22,6 @@ import signal
 import sys
 
 import pytest
-import yaml
 from harness import REPO
 
 from claude_vm import proxmox as proxmox_filters
@@ -805,17 +804,13 @@ def test_the_scan_finds_a_status_run_by_every_road_a_test_could_take() -> None:
     assert [node.lineno for node in _own_starts(planted)] == [3, 4, 6]
 
 
-def test_the_roles_lines_are_the_ones_configure_gives() -> None:
-    # status shows the line a role's own report gives and records for NEXT STEPS, one function both call, never one
-    # of its own making.
-    assert "github_projects_login_report.line" in (REPO / "roles/github_projects/tasks/login_report.yml").read_text()
-    assert "tailscale_report_result.line" in (REPO / "roles/tailscale/tasks/report.yml").read_text()
+def test_the_sign_ins_lines_are_the_ones_layer_2_gives() -> None:
+    # status shows the line layer 2's sign-ins give and record for NEXT STEPS, one function both call, never one of
+    # its own making.
     found = (REPO / "lib/claude_vm/status/found.py").read_text()
     assert "github_login_report(" in found and "tailscale_report(" in found
-    login = yaml.safe_load((REPO / "roles" / "github_projects" / "tasks" / "login.yml").read_text())
-    assert [t.get("ansible.builtin.include_tasks") for t in login if "ansible.builtin.include_tasks" in t][-1] == (
-        "login_report.yml"
-    )
+    assert "github_login_report(" in (REPO / "lib/claude_vm/guest/layer2/github.py").read_text()
+    assert "tailscale_report(" in (REPO / "lib/claude_vm/guest/layer2/tailscale.py").read_text()
 
 
 # ------------------------------------------------------------------------------------------------- the screen ----

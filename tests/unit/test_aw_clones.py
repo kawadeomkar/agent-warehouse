@@ -4,8 +4,8 @@ helper's verb clones (lib/claude_vm/guest/helper/clones.py; docs/architecture/en
 Every machine is F30's stand-in (tests/unit/aw_machine.py), reached through B3's runner and the stand-in ssh, its gh
 tests/molecule/fake_gh.sh; GitHub is tests/molecule/fake_github_api.py on loopback, its clone URLs local bare
 repositories; GitHub's published SSH host keys a TLS fake of tests/molecule/fake_downloads.py's. The tokens are
-test_github_auth.py's canned ones. test_github_repos.py, test_git_clone_many.py, test_vm_repos.py and
-test_github_auth.py are unchanged and still hold today's role.
+tests/unit/test_aw_github_credential.py's canned ones. It carries the cases of the deleted github_projects role's
+tests (card K28).
 
 - The listing with whatever token the machine holds: none and no login, the public ones alone cloned and the rest
   named, and a second run that changes nothing; the store's token signing gh in, the private ones cloned; gh's own
@@ -14,20 +14,21 @@ test_github_auth.py are unchanged and still hold today's role.
   hand, or ssh), never keyed off github_auth alone.
 - The git identity: the account's name and noreply address, a value of the settings over one set by hand, one set by
   hand kept key by key, none written with github_auth off, and an organisation said under NEXT STEPS.
-- The machine's own list (test_vm_repos.py's and test_github_auth.py's): it replaces github_projects, a name GitHub
+- The machine's own list (test_vm_repos.py's and the github_projects role's): it replaces github_projects, a name GitHub
   does not list is named, a private name waits for a sign-in, a list with no name clones nothing, the exclude list wins,
   naming a fork or an archived repository asks for it; without one, forks and archived ones are skipped; a leading dot
   never cloned; nothing removes a checkout.
-- The copy: filter_repos and today's module's choose the same repositories for the same listings, the listing's
-  marks of a branchless repository included; LISTING's requests carry test_github_repos.py's cases (paging, a next
+- The listing: filter_repos chooses on this computer what the listing's marks on the machine choose, a branchless
+  repository's included; LISTING's requests carry the role's module's cases (paging, a next
   link elsewhere, the token's own account, a token another's, a bad token, a token over plain http, a scheme).
-- The verb (test_git_clone_many.py's cases): whole clones and nothing partial left, submodules, one failure named and
+- The verb (the role's clone module's cases): whole clones and nothing partial left, submodules, one failure named and
   the rest cloned, a partial folder and a link at its place, an existing folder kept, depth, a clone out of time, a
   name that is no folder name, ssh's URL, check mode, no folder, and jobs; the pull by a fast-forward alone, local
   changes and a diverged branch named and left; known_hosts written 0600, idempotent, a stale key replaced.
 - The rest: the check says what would change and changes nothing; no token reaches an event, an argument or the run's
   folder, and it joins the redaction list before anything is read; each carried file is Python 3.10; the verb starts a
-  program in git_run alone; the settings read are the rows, the role's options with its defaults, and what the run sets.
+  program in git_run alone; the settings read are the rows, each default the step holds its row's, and what the run
+  sets.
 """
 
 from __future__ import annotations
@@ -46,13 +47,12 @@ from pathlib import Path
 
 import certifi
 import pytest
-import yaml
 from aw_machine import Machine, filed, machine, ssh_stand_in, target
-from harness import FAKES, GIT_ENV, REPO, _bare_repos, _lines, _start, _stop, load_module
+from harness import FAKES, GIT_ENV, REPO, _bare_repos, _lines, _start, _stop
 from pki import proxmox_pki
 from servers import ThreadingServer
+from test_aw_github_credential import CANNED, NOREPLY, TOKENS, USERNAME
 from test_aw_guest_helper import FLOOR, FLOOR_CHECK, _floor_python, _ran, _starting_functions
-from test_github_auth import CANNED, NOREPLY, TOKENS, USERNAME
 
 from claude_vm.fleet import passthrough, paths, registry, secrets
 from claude_vm.guest import bundle
@@ -65,14 +65,12 @@ from claude_vm.secret import Secret
 
 SOURCE = REPO / "lib" / "claude_vm" / "guest" / "layer2" / "clones.py"
 VERB = REPO / "lib" / "claude_vm" / "guest" / "helper" / "clones.py"
-ROLE = REPO / "roles" / "github_projects"
 FAKE_API = FAKES / "fake_github_api.py"
 REPOS = ["pub-one", "pub-two", "secret:private", "fresh:empty"]
 KINDS = ["pub-one", "forked:fork", "old:archived"]
 DOTTED = ["pub-one", ".claude", ".vscode"]
 UNLISTED = " Private repositories are not listed until gh is signed in."
 META_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMoleculeTestKeyDoNotUse0000000000000000000"
-github_repos = load_module("roles/github_projects/library/github_repos.py", "github_repos_for_clones", register=False)
 
 
 # ------------------------------------------------------------------ the kit ----
@@ -519,12 +517,9 @@ def test_the_token_joins_the_run_s_redaction_list_before_anything_is_read(job, r
     assert held and all(held), held
 
 
-def test_the_settings_read_are_the_rows_the_role_s_options_and_what_the_run_sets():
-    defaults = yaml.safe_load((ROLE / "defaults" / "main.yml").read_text())
+def test_the_settings_read_are_the_rows_with_their_defaults_and_what_the_run_sets():
     for name, default in clones.OPTIONS.items():
-        option = passthrough.option(name)
-        assert (option.role, option.refused) == ("github_projects", None), option
-        assert defaults[name] == default, name
+        assert registry.row(name).default == default, name
     every = {row.name for row in registry.rows()} | {
         option.name
         for option in passthrough.options()
@@ -539,8 +534,8 @@ def test_the_settings_read_are_the_rows_the_role_s_options_and_what_the_run_sets
     assert named == {*clones.ROWS, *clones.OPTIONS, *(name for name in clones.RUN_SET if name in every)}
     assert Clones.part in clones.ROWS and secrets.row(github.SECRET) is not None
     assert registry.row("github_projects_clone_protocol").choices == clones.PROTOCOLS
-    # The machine's own list is its record's, never a setting: the role's option is left out of the settings.
-    assert passthrough.option("github_projects_vm_repos").refused is not None
+    # The machine's own list is its record's, never a setting.
+    assert "github_projects_vm_repos" not in every
 
 
 # ------------------------------------------------------------------ the copy ----
@@ -579,7 +574,7 @@ def _listing_namespace() -> dict:
 
 
 @pytest.mark.parametrize(("forks", "archived"), list(itertools.product((False, True), repeat=2)))
-def test_the_copy_chooses_what_today_s_module_chooses(forks, archived):
+def test_the_listing_s_marks_choose_what_the_filter_chooses(forks, archived):
     repos = _listings()
     asked: list[str] = []
 
@@ -587,12 +582,9 @@ def test_the_copy_chooses_what_today_s_module_chooses(forks, archived):
         asked.append(repo["name"])
         return repo["branchless"]
 
-    today = github_repos.filter_repos(repos, forks, archived, todays_no_branch)
-    todays_asked, asked[:] = list(asked), []
-    assert today == clones.filter_repos(repos, forks, archived, todays_no_branch)
-    assert asked == todays_asked
-    assert clones.FIELDS == github_repos.FIELDS and clones.USER_FIELDS == github_repos.USER_FIELDS
-    # The listing marks on the machine what the engine's filter then reads: branches asked of what today's asks.
+    today = clones.filter_repos(repos, forks, archived, todays_no_branch)
+    todays_asked = list(asked)
+    # The listing marks on the machine what the engine's filter then reads: branches asked of what the filter asks.
     mark, marked_asked = _listing_namespace()["mark"], []
 
     def listing_no_branch(repo):
@@ -614,8 +606,8 @@ def test_the_copy_chooses_what_today_s_module_chooses(forks, archived):
         ('<https://x/a?page=3>;rel="next"', "https://x/a?page=3"),
     ],
 )
-def test_the_listing_reads_a_next_link_as_today_s_module_does(header, expected):
-    assert _listing_namespace()["parse_next_link"](header) == expected == github_repos.parse_next_link(header)
+def test_the_listing_reads_a_next_link(header, expected):
+    assert _listing_namespace()["parse_next_link"](header) == expected
 
 
 API = "https://api.github.com"

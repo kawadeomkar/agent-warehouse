@@ -156,34 +156,6 @@ def test_a_build_vm_whose_notes_could_not_be_read_is_neither_busy_nor_left_over(
     assert _leftovers([{"vmid": "201"}], reads) == {"busy": False, "stale": []}
 
 
-@pytest.mark.parametrize(
-    ("config", "ours"),
-    [
-        ({"name": "agent-warehouse-build-aaaa", "tags": "agent-warehouse-build"}, True),
-        # Before golden_build tags it, and after golden_template deletes the tag and renames it.
-        ({"name": "agent-warehouse-build-aaaa"}, True),
-        ({"name": "agent-warehouse-golden-aaaa"}, True),
-        ({"name": "agent-warehouse-golden-aaaa", "template": 1}, False),
-        ({"name": "someones-vm"}, False),
-        ({}, False),
-    ],
-)
-def test_a_rescue_deletes_only_a_vm_named_for_a_build_or_as_a_golden_and_never_a_template(config, ours):
-    assert proxmox.build_vm_ours(config, ["agent-warehouse-build-", "agent-warehouse-golden-"]) is ours
-
-
-def test_build_vms_are_those_named_for_a_build_or_as_a_golden_and_never_a_template():
-    listing = _listing(
-        {"vmid": 301, "name": "agent-warehouse-build-aaaa"},
-        {"vmid": 302, "name": "agent-warehouse-golden-bbbb"},
-        {"vmid": 303, "name": "someones-vm"},
-        {"vmid": 304, "name": "agent-warehouse-build-cccc", "template": 1},
-        {"vmid": 305, "name": "agent-warehouse-build-dddd", "node": "pve2"},
-    )
-    found = proxmox.build_vms(listing, "pve", ["agent-warehouse-build-", "agent-warehouse-golden-"])
-    assert [vm["vmid"] for vm in found] == ["301", "302"]
-
-
 def _choice(listing, configs, **kwargs):
     args = {
         "vm": "alpha",
@@ -283,16 +255,6 @@ def test_the_first_vm_that_wants_a_golden_names_what_is_built():
     }
     assert proxmox.golden_targets(choices) == {"key": "k2", "base": "9000", "disk": "12G", "vms": ["b", "c"]}
     assert proxmox.golden_targets({"a": choices["a"]}) == {}
-
-
-def test_only_goldens_on_the_node_by_name_are_collection_candidates():
-    listing = _listing(
-        {"vmid": 150, "name": "agent-warehouse-golden-aaaa", "template": 1},
-        {"vmid": 151, "name": "agent-warehouse-golden-bbbb", "template": 0},
-        {"vmid": 152, "name": "base", "template": 1},
-        {"vmid": 153, "name": "agent-warehouse-golden-cccc", "template": 1, "node": "pve2"},
-    )
-    assert [g["vmid"] for g in proxmox.golden_templates(listing, "pve", "agent-warehouse-golden-")] == ["150"]
 
 
 def test_a_template_carrying_the_ownership_tag_is_no_vm_of_the_fleet():

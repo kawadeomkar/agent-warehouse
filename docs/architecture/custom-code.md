@@ -40,10 +40,8 @@ code is a pointer to a section, a test or an upstream issue, or a tool's directi
 | [7.27](#727-libclaude_vmguest--the-helper-the-system-layers-inputs-layer-2) | `guest/`: the helper, the system layer's inputs, layer 2 | [16.10](engine/10-guest.md) |
 | [7.28](#728-libclaude_vmcontrol--what-exists-only-with-a-control-vm) | `control/`: what exists only with a control VM | [16.11](engine/11-control.md) |
 
-The 2.x engine's files that are still in the tree - the filter adapters, the guest roles' 2.x tasks, and the modules
-only they reach - are described under
-[Until 3.0.0](#until-300-the-2x-engines-files) at this page's end, each part going with the change that removes its
-files.
+The 2.x engine's files that are still in the tree - the live run's model - are described under
+[Until 3.0.0](#until-300-the-2x-engines-files) at this page's end, going with the change that removes them.
 
 ## 7.1 `lib/claude_vm/proxmox.py` and `checks.py` — what Proxmox answers, and what a VM or a person supplies
 
@@ -51,9 +49,8 @@ The readings of what Proxmox answers - a listing, a VM's config, its agent's rep
 functions, `lib/claude_vm/proxmox.py`'s, and the checks of what a VM or a person supplies, `lib/claude_vm/checks.py`'s
 (`guest_ipv4`, `ssh_alias_refusal`, `sshd_match_spec`), stdlib only and reading and writing nothing (§7.10); a refusal
 is a `ValueError`. The engine calls them from `pve/`, `engine/` and `ssh/` (§7.22, §7.21, §7.23), and `aw status`'s
-model from `status/` (§7.7). Until 3.0.0, `filter_plugins/proxmox.py` gives them to the 2.x playbooks as filters, and
-seven of them have no other caller: `proxmox_access_denied`, `vms_not_named`, `duplicate_names`, `known_hosts_due`,
-`known_hosts_keys`, `vm_ssh_unheld` and `ssh_args_split`.
+model from `status/` (§7.7). The system layer's filter adapter gives the roles one of
+them, `sshd_match_spec` (§7.27).
 
 **`net_mac(net_config, default=_RAISE)`** — extracts the MAC from `virtio=BC:24:11:0E:72:04,bridge=vmbr0`.
 It **raises by default**, because a caller about to act on one specific VM wants to know its NIC is
@@ -192,8 +189,7 @@ every "inside" by `common.below`, and writes and launches them exactly as `code.
 only where its row says the window has one (VS Code's, `started`; Zed's task file only at a helper path a task can
 be handed as it is). A row's `server` (`ProcessMatch`) is how `aw status` knows one of the editor's windows on
 the VM, a program named first, since a match on the arguments alone would count any of the user's programs.
-Until 3.0.0, `filter_plugins/editors.py` gives 2.x's status `editor_servers`, the rows' matches as the probe's
-`editors` (§7.7).
+`editor_servers` gives `aw status`'s probe the rows' matches as its `editors` (`cli/status_inputs.py`, §7.7).
 
 **`vscode_setting(text, key, default="", unparsable="unparsable")`** — the value VS Code's
 `settings.json` gives `key`, for VS Code's plan to say whether the Claude terminal will start on its
@@ -223,42 +219,15 @@ the URL as a command line of its own, and a page's query string - in a page the 
 command run here. The page is then printed for the person to open. Covered by
 `tests/unit/test_desktop_filter.py`.
 
-**`controller_run(_)`, `controller_run_state(recorded)`** — the run a Claude sign-in waits for, which the
-attempt records on the VM beside its pid, and whether that run is still under way
-([§5.5](roles.md#the-browser-sign-in)): a run stopped while it waits (Ctrl-C) runs no `always`, so the next
-sign-in of the VM tells a run still at its prompt from one that is gone by this record alone. `controller_run`
-ignores its input and gives `{host, boot, pid, start}`: this machine's name; this start of it (Linux's
-`/proc/sys/kernel/random/boot_id`, or the start of PID 1 elsewhere); the pid of the run's own
-`ansible-playbook` - `multiprocessing.parent_process()` of the worker ansible-core forks for each task, this
-process where there is none - and that process's start (ticks since boot from `/proc/<pid>/stat` on Linux,
-which a clock set since leaves alone; elsewhere `ps -o lstart=` with `LC_ALL=C` and `TZ=UTC0`, since lstart is
-local time in the locale's words, and runs under another zone would read one process's start as two).
-`controller_run_state` reads the record back as JSON text the VM may have written anything into, and gives
-`{state, host, pid}`: `running` - this machine's, and its process still the one of that start; `gone` - this
-machine's, since it last started, and no process of that start at its pid, none or another; `elsewhere` -
-another machine's name or another start of this one, which cannot be asked about; `unknown` - nothing
-recorded, a record that does not parse or lacks a start, or a start that cannot be read now. Only `gone`
-lets the sign-in end what that run left; `host` and `pid` are said only when they are a host name and a pid
-(`''` and `0` otherwise). Covered by `tests/unit/test_desktop_filter.py`.
-
 **`plain_text(text)`** — what a VM printed, safe to quote in a message on this machine: every escape
 sequence removed whole (OSC up to its terminator or the end of its line, DCS and the other string
 sequences, CSI with its parameters, two-byte ESC sequences, the 8-bit forms), then every control
 character but tab and newline. The VM's user controls what `claude`, `gh` and `ssh` print there, and
 ansible-core 2.21 writes a failure's `[ERROR]` line to the terminal and the run log raw; removing only
 the control characters left a clipboard write's base64 or a window title behind as text. Every message
-that quotes the VM's text goes through it: the Claude sign-in's (`claude_code_login_said`), gh's
-(`github_projects_login_text`, `_status_said`, `_token_said`) and `aw code`'s SSH failure. Covered by
+that quotes the VM's text goes through it: the sign-ins' (`guest/signin/`), layer 2's steps' and `aw code`'s SSH
+failure. Covered by
 `tests/unit/test_text_filter.py`, and by the sign-in tests, which feed both flows escape sequences.
-
-**`plain_summary(summary)`** — what a module returns as warnings or deprecations, and a failed module's
-message, are its to choose, and a VM's root makes every module there answer what it likes; ansible-core
-turns them into summaries that Display prints as `[WARNING]`, `[DEPRECATION WARNING]` and `[ERROR]` lines,
-raw, on the screen - stderr, which the live region lets through - and in the run log. `plain_summary`
-rebuilds such a summary (a frozen dataclass of events) with every string through `visible_text`, so no
-bidi override reorders a `[WARNING]` line either. 2.x's two stdout callbacks printed their results' events
-through it, and went with K27; nothing of 3.0 calls it yet, and `tests/unit/test_text_filter.py` holds what
-it does.
 
 **`visible_text(text)`** — `plain_text`, then every Unicode format, line or paragraph separator (bidi
 controls and zero-width characters among them) replaced by a space, its lines, tabs and indents kept: a
@@ -299,10 +268,8 @@ and `$` doubled. A control character is a `ValueError`: no quoting carries a new
 `tests/unit/test_text_filter.py`.
 
 These are `lib/claude_vm/text.py`'s (§7.10), stdlib only, which the engine, the agents' server and `aw status`'s
-model import; `page_opener` and `controller_run` with its state are `lib/claude_vm/desktop.py`'s, and the sign-ins
-open a page with `page_opener` (`guest/signin/`, §7.27). Until 3.0.0, `filter_plugins/text.py` and
-`filter_plugins/desktop.py` give them to the 2.x playbooks as filters, and `controller_run`, `controller_run_state`
-and `plain_summary` serve only those playbooks.
+model import; `page_opener` is `lib/claude_vm/desktop.py`'s, with which the sign-ins
+open a page (`guest/signin/`, §7.27). The system layer's filter adapter gives the roles `plain_text` (§7.27).
 
 ## 7.6 `lib/claude_vm/sessions.py` and `claude_config.py`, and the session modules — the session handoff
 
@@ -566,8 +533,8 @@ draw the frames and the finished report.
 
 **`status/lines.py`** — what a VM's sign-ins leave to do: `github_login_report` and `tailscale_report`, each the
 line and whether it leaves something to do, called by `aw status`, which works out the state its own way
-(`status/found.py`), and, until 3.0.0, by the 2.x roles' own reports (`login_report.yml`, `report.yml`, through
-`filter_plugins/status.py`), so NEXT STEPS and the report never say two things of one VM.
+(`status/found.py`), and by layer 2's steps `github-auth` and `vpn-join`, so NEXT STEPS and a deploy's report never say two
+things of one VM.
 
 **`status/engine.py`** — the run: the screen (`Screen`, the outline, then each VM as what is read of it lands, in the
 region every live output shares, §7.8, the lines its frame leaves out said to be "shown when the run ends"), the
@@ -930,7 +897,7 @@ values it takes that are no row (`vpn: none`); `rows_from`, the one way a list's
   the VMs it was given. A VM's name made the one DNS label Tailscale is asked for is `fleet/registry.py`'s
   `tailnet_label`, which the join (`guest/layer2/tailscale.py`), `aw status`'s inputs and destroy all call;
   `tailscale.py`'s `tailscale_sibling_labels`, release's comparison of the labels a VM's siblings may hold, rests on
-  this module's own `tailscale_label`, which the 2.x filter and `status/inputs.py` call too.
+  this module's own `tailscale_label`, which `status/inputs.py` calls too.
   `tests/unit/test_aw_fleet_registry.py` holds the two equal: they are two functions, not one.
 
 Each choice's members are its own module's - the editors' rows `aw status` hands (`cli/status_inputs.py`'s
@@ -986,18 +953,6 @@ a mistake in it can leave a VM less ready, never wrong.
   `playbooks/generalize.yml`; its key is a digest of its options, the files its plays run and its layer-2 steps' own
   sources. This module gives it the walk of the files an entry point reaches (`reached`), the scrub's files and
   `BAKED`.
-- **What the 2.x image carries**, until 3.0.0. The `image` entry point of `common`, `dev_tools` and `claude_code` (`BAKED`), each doing less
-  than its role's `main`, never more: `common`'s apt, packages, timezone, user, sshd hardening, PATH, tmux and
-  services, without the hostname, the keys, sudo, the PATH drop-in for ssh commands or the masked units, which baked
-  in failed every clone's first-boot upgrade; all of `dev_tools`, under its switches; `claude_code`'s binary and an
-  empty `~/.claude`, without settings, Remote Control or a sign-in. The VPN's and the editors' roles have no `image`
-  entry point: a golden never carries them, so they stay independent of it.
-- **The toolchain digest** (`toolchain_digest`) hashes every file the three entry points reach - the task files they
-  include by literal name, the templates and files those name, each role's defaults and internals, a module of its
-  library - with the scrub the build runs, and the options each role's `image_options` entry point resolves, its
-  defaults included. `reached` is that walk: a pull that changes only a role's sign-in makes no new golden. An option
-  that holds a vault value of 4 characters or more (`secret_options`) means no golden is built or used, said by the
-  option's name and never its value.
 - **The key** (`golden_key`) is the build number, the base's identity and the digest, hashed. The base's identity is
   the provider's to give, so the digest knows no hypervisor.
 - **The static guard** (`tests/unit/test_golden.py`) holds every expression in the files an `image` entry point
@@ -1031,9 +986,7 @@ What a machine is given that its vendor signs is verified on this machine before
 Code's release manifest, signed by Anthropic, before layer 2 installs the binary held to the digest it gives
 (`guest/layer2/claude_install.py`), and Ubuntu's `SHA256SUMS`, signed by Ubuntu's cloud image key, before the base
 template's image is fetched held to its digest (`engine/template.py`): both through `vendors/downloads.py` (§7.24),
-which calls `openpgp.verify` with the vendored key and reads the document only once it returns. Until 3.0.0, the 2.x
-role does the same through the `openpgp_verified` filter (`filter_plugins/openpgp.py`):
-`roles/claude_code/tasks/install_native.yml`, as the template role's `image_signature.yml` did until K25 deleted it.
+which calls `openpgp.verify` with the vendored key and reads the document only once it returns.
 
 It is the standard library alone, and only as much of OpenPGP (RFC 4880, the version 4 parts of RFC 9580) as those two
 files need; anything else is refused by name rather than half understood: one ASCII-armored signature, its checksum
@@ -1045,24 +998,21 @@ computed from its own packet, never by the key ID a signature names, and must be
 revoked nor expired by a signature of its own over it (a certification by another key says nothing of its life). The
 RSA step builds the PKCS #1 v1.5 block the digest must give and compares it whole, in constant time, with what the
 signature raises to the key's exponent - building and comparing, never parsing what came out, which is the way past
-Bleichenbacher's forgery against a parser that stops after the digest. Claude Code's key is `claude_code`'s own
-`files/` (the golden rules allow a lookup of those alone), found by a fingerprint in its `vars/main.yml`; Ubuntu's is
-`lib/claude_vm/vendors/ubuntu-cloudimage.asc`, which the engine alone reads since K25 deleted the template's role, and
-the settings rows `proxmox_template_image_key` and `_image_fingerprint` name another for a custom image.
+Bleichenbacher's forgery against a parser that stops after the digest. Both keys are files beside
+`lib/claude_vm/vendors/keys.py`, which names each with its fingerprint: `claude-code.asc`, which K28 moved there from
+the role `claude_code`, and `ubuntu-cloudimage.asc`, which K25 moved; the settings rows `proxmox_template_image_key` and `_image_fingerprint` name another for a custom image.
 `tests/unit/test_pins.py` holds both to the vendors' published fingerprints.
 
 `gpgv` or `sqv` on the target would have done the cryptography with no code of the project's, but Proxmox VE 8 has
 `gpgv`, 9 has `sqv`, which refuses the older copy of Ubuntu's key, and a VM's base has neither: one verifier here is
 one behaviour everywhere, tested offline against the real signatures. Covered by `tests/unit/test_openpgp.py`, against
 the vendors' files (`tests/unit/openpgp/`) and signatures a key made for the test (`tests/unit/signing.py`) gets wrong
-one way at a time, and `tests/unit/test_signed_downloads.py`, which runs `claude_code`'s task file against stand-in
-hosts and a stand-in for the download server (`tests/molecule/fake_downloads.py`); the template's half went with its
-role (K25), and `tests/unit/test_aw_engine_template.py` holds the engine's.
+one way at a time, `tests/unit/test_aw_claude_install.py`, which runs layer 2's install against stand-in machines and a stand-in for
+the download server (`tests/molecule/fake_downloads.py`), and `tests/unit/test_aw_engine_template.py`, the template's.
 
-The engine calls `verify` directly, where the 2.x roles call the filter: `lib/claude_vm/vendors/downloads.py` fetches
-the same two documents and their signatures on this machine, with the same caps and checks in the same order, verifies
-them with the same keys, which `lib/claude_vm/vendors/keys.py` reads (Ubuntu's beside it, Claude Code's from
-`claude_code`'s `files/`), and returns only the
+The engine calls `verify` directly: `lib/claude_vm/vendors/downloads.py` fetches the two documents and their
+signatures on this machine, with the caps and checks 2.x's tasks made in the same order, verifies them with the keys
+`lib/claude_vm/vendors/keys.py` reads, and returns only the
 version and the digests of a document that verified
 ([§16.7](engine/7-vendors.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads)). `test_pins.py` holds that
 table of keys to the same fingerprints, and `tests/unit/test_aw_downloads.py` covers the rest, against the same
@@ -1146,8 +1096,7 @@ that takes, and runs nothing of Ansible's.
   in ssh's spellings: `-o Name=value`, `-oName=value`, `-o 'Name value'`, a keyword in quotes or after a `=`, and `-J`
   among flags run together. `vm_hop(route, address, given, extra)` is a VM's hop: the words its common args gain, its
   socket's part of the name, and `-J user@host` for a person's own ssh - none where the route is direct, the VM has no
-  address, or it brings a jump of its own (`ssh_jump`: a proxy of `none`, in any case, is no jump). The filters of
-  `filter_plugins/route.py`. The finder decides which VM brings a jump and the words a run says; it need not be
+  address, or it brings a jump of its own (`ssh_jump`: a proxy of `none`, in any case, is no jump). The finder decides which VM brings a jump and the words a run says; it need not be
   complete, since what ssh will take is asked of ssh itself.
 - **What ssh itself shows.** `ssh_shown(ssh, words, destination)` asks ssh (`-G`, 5 s) which proxy a connection with
   a VM's whole line would take, with `-F /dev/null` first, so the line decides and nothing of the user's config is
@@ -1421,46 +1370,12 @@ The add-on's place: its services and its page. The command line alone writes not
 ## Until 3.0.0: the 2.x engine's files
 
 The files below are still in the tree, reached by nothing but their own tests, until the changes before 3.0.0 remove
-them; each part here goes with the change that removes its files. Sections 7.2 and 7.5 keep their numbers, which
-those files' own comments cite. The subject each served, where 3.0 has one, is the numbered section above.
+them; each part here goes with the change that removes its files. Section 7.5 keeps its number, which those files'
+own comments cite. The subject each served, where 3.0 has one, is the numbered section above.
 
 | The 2.x files | Its subject |
 |---|---|
-| [`filter_plugins/`](#filter_plugins--the-adapters) | §7.1, §7.4, §7.6, §7.7, §7.11 |
-| [`roles/github_projects/library/github_repos.py`](#72-rolesgithub_projectslibrarygithub_repospy) | none: a VM's repositories are layer 2's ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)) |
 | [`lib/claude_vm/run/model.py`, `run/recipes.py`, `tui/run.py`](#75-the-live-runs-model) | `tools/live`'s run, §7.8 |
-
-### `filter_plugins/` — the adapters
-
-**The adapters.** Each file in `filter_plugins/` is an adapter: it puts its checkout's `lib/` first on `sys.path`,
-relative to its own file (never `PYTHONPATH`, a `.pth` file or an editable install, which would point every
-checkout sharing a virtualenv at one checkout's code), and its `FilterModule` returns `claude_vm.filters`, functions
-that import their core module only when one is called: every worker executes every file in `filter_plugins/` at
-its first lookup of any filter. `claude_vm.own` checks, once per process, that the `claude_vm` imported is the
-adapter's own checkout's, by `os.path.samefile`, since APFS ignores case and a resolved path keeps the case it was
-given. pytest finds the package through `pythonpath` in `pyproject.toml`; ruff checks `lib/` against Python 3.13.
-
-**Thin adapters.** Every worker executes every file in `filter_plugins/` at its first lookup of a filter, so
-each adapter imports nothing of its core until a filter is called; 2.x's stdout callbacks, which looked one up
-before the first fork, went with K27.
-
-### 7.2 `roles/github_projects/library/github_repos.py`
-
-An Ansible module listing a GitHub account's repositories, following `Link`-header pagination - only to
-the API's own scheme and host, since the token goes with every request: a next page anywhere else fails the
-listing rather than carry it there. With a
-token belonging to the queried user it uses the authenticated endpoint and includes private repos;
-otherwise it falls back to the public listing, which GitHub documents as public repositories only.
-Returns a compact, sorted list carrying `name`, `full_name`, `clone_url`, `ssh_url`,
-`default_branch`, `fork`, `archived`, `private` and `empty` (no branch, so nothing to clone: never pushed to, or
-created and given no commit yet, which GitHub lists with its creation's push time and a size of 0 - so a repository
-GitHub sizes at 0 costs one more request, for its branches, and one with content none; an answer that is not a
-list of branches leaves it to clone, as before),
-and the account as `user` (`login`, `name`, `id`), from `/user` when the token is the user's own and
-`/users/<login>` otherwise, for the git identity the role derives.
-
-Written against the managed VM's Python — `ruff` targets `py310`, not the controller's 3.13+.
-Covered by 32 unit tests in `tests/unit/test_github_repos.py`.
 
 ### 7.5 The live run's model
 

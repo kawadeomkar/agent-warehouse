@@ -12,18 +12,15 @@ that took it reads the option by its name.
 
 `options()` returns every option of the roles whose name is no row's, with its role, the entry point that first lists
 it, the spec's type, choices, list elements, no_log and description, and `refused`: None for one passed through, else
-why it is no setting, as 2.x's settings tool refused it, in the words a refusal says after its name: one a row's
-setting reaches is set through that row alone; one whose spec takes any value has no
-type to hold a value to; one the spec marks no_log, or that a name the vault holds reaches, is the vault's; one made
-from the machine's name is each machine's own; one a run sets for itself (`BY_A_RUN`); and `LEFT_OUT`, each with its
-reason. So a role's every option is listed beside its rows by the settings verb. `refusal(name)` says the same why by
-name, and `default(option)` gives the role's own default, which applies where the option is set nowhere. `typed(option,
-text)` holds typed text to the option's spec as overrides.typed holds text to a row: its type, its choices, the
-elements of a list, no expression and no control character; a path is one on the machine the role runs on, kept as
-typed, never made this computer's. `row(name)` is the row overrides.py reads an option passed through by. An option
-`TEXT` names, whose value is text of several lines by what it is (a whole CLAUDE.md), is read by a
-row of type text: line breaks and no other control character, kept in the fleet's settings.yml as YAML's block holds
-it, and never typed.
+why it is no setting, as 2.x's settings tool refused it, in the words a refusal says after its name: one a row's setting
+reaches is set through that row alone; one whose spec takes any value has no type to hold a value to; one the spec marks
+no_log, or that a name the vault holds reaches, is the vault's; one made from the machine's name is each machine's own;
+and `LEFT_OUT`, each with its reason. So a role's every option is listed beside its rows by the settings verb.
+`refusal(name)` says the same why by name, and `default(option)` gives the role's own default, which applies where the
+option is set nowhere. `typed(option, text)` holds typed text to the option's spec as overrides.typed holds text to a
+row: its type, its choices, the elements of a list, no expression and no control character; a path is one on the machine
+the role runs on, kept as typed, never made this computer's. `row(name)` is the row overrides.py reads an option passed
+through by.
 
 Which setting reaches which role variable is the guest's own table of the system play's (guest/wiring.py's `TABLE`,
 its machine's name and the internal it hands the play itself), and `REACHED` and `THE_VAULT_S` for the role variables
@@ -53,101 +50,26 @@ ROOT = Path(__file__).resolve().parents[3]
 ROW_TYPES = MappingProxyType(
     {"bool": "bool", "int": "int", "str": "str", "path": "str", "list": "list[str]", "dict": "dict"}
 )
-# The options whose value is text of several lines by what it is, each with why: a string of the spec read by a row of
-# type text, which may hold line breaks and no other control character, kept in the fleet's settings.yml as YAML's
-# block holds it and never typed (fleet/overrides.py). Every other string is one line.
-TEXT = MappingProxyType(
-    {
-        "claude_code_global_instructions": "a whole CLAUDE.md, the instructions Claude Code applies in every project",
-    }
-)
 # The entry point a role runs by default, which comes first where an option is listed by several.
 MAIN = "main"
 # A name the vault held started so before the cutover, which the settings verb still refuses as the vault's.
 VAULT_NAME = "vault_"
 # §16.9
-REACHED: Mapping[str, tuple[str, ...]] = MappingProxyType(
-    {
-        "git_user_email": ("github_projects_git_user_email",),
-        "git_user_name": ("github_projects_git_user_name",),
-        "github_auth": ("github_projects_auth",),
-        "github_auth_method": ("github_projects_auth_method",),
-        "github_login_scopes": ("github_projects_login_scopes",),
-        "github_projects": ("github_projects_include",),
-        "github_username": ("github_projects_username",),
-        "login_desktop": (
-            *("claude_code_login_desktop", "claude_code_login_redirect", "github_projects_login_desktop"),
-            "tailscale_login_desktop",
-        ),
-        "vm_projects_dir": ("claude_code_remote_control_dir", "github_projects_dir"),
-        "vm_user": ("claude_code_user", "github_projects_user"),
-    }
-)
+REACHED: Mapping[str, tuple[str, ...]] = MappingProxyType({"vm_user": ("claude_code_user",)})
 # §16.9
-THE_VAULT_S: Mapping[str, str] = MappingProxyType(
-    {
-        "claude_code_anthropic_api_key": "anthropic_api_key",
-        "github_projects_token": "github_token",
-        "tailscale_api_token": "tailscale_api_token",
-        "tailscale_auth_key": "tailscale_auth_key",
-        "tailscale_oauth_client_secret": "tailscale_oauth_client_secret",
-        "common_user_password": "vm_password",
-    }
-)
-# §16.9
-MACHINE_S = frozenset({"claude_code_remote_control_name"})
+THE_VAULT_S: Mapping[str, str] = MappingProxyType({"common_user_password": "vm_password"})
 
 # Why an option is no setting, as a refusal says it after the option's name. THROUGH names the row.
 THROUGH = "is set through {row}, a setting of its own: set {row} instead"
 SECRET = "is a secret, which the vault holds: it is no setting"
 PER_MACHINE = "is made from each machine's own name: one setting would give every machine the same"
-SET_BY_A_RUN = "is set by a run for itself: it is no setting"
 ANY_VALUE = "takes any value, which no type holds: it is no setting"
 
-# The options a run sets for itself, as 2.x's settings tool found them in its playbooks and recipes: each
-# sign-in's follow-up, question and whether a person is at the screen, a node's join that Proxmox recorded, and the
-# other VMs a release reads.
-BY_A_RUN = frozenset(
-    {
-        "claude_code_sign_in_follows",
-        "claude_code_login_interactive",
-        "github_projects_sign_in_follows",
-        "github_projects_login_interactive",
-        "github_projects_login_ask",
-        "github_projects_login_role_follows",
-        "tailscale_joined_before",
-        "tailscale_sign_in_follows",
-        "tailscale_login_interactive",
-        "tailscale_login_ask",
-        "tailscale_release_other_vms",
-    }
-)
-
-# Why an option of the sign-ins' and the VPN's roles is no setting: each line that names a machine names its host as the
-# printer of a command writes it, and how a machine is reached is the route's, which the SSH runner takes.
-HOST_FLAG = "is set by the run: a line that names a machine names its host as the printer of a command writes it"
-SSH_VIA = "is set by the run: how a machine is reached is the route's, which the SSH runner takes"
-# The options left out by name, each with why, as a refusal says it after the name: the two the run sets from vpn,
-# the one setting that chooses the VPN, and the one that names vpn in its messages; a secret; what each machine's
-# record keeps (its own repositories, whether its Tailscale had a login); and the lines that name a machine's host and
-# the route to it, the run's. tests/unit/test_aw_fleet_passthrough.py fails on an option passed through that
-# a role or a play sets for itself, by each road its scan reads, and on a road it cannot read or an
-# include it does not follow.
-LEFT_OUT = MappingProxyType(
-    {
-        "tailscale_enabled": "is set by the run from vpn, the setting that chooses the VPN",
-        "tailscale_oauth_client_id": SECRET,
-        "tailscale_wanted": "is set by the run from vpn, the setting that chooses the VPN",
-        "tailscale_off_setting": "is set by the run: the setting its messages name is vpn, which chooses the VPN",
-        "github_projects_vm_repos": "is each machine's own: its record keeps the repositories deploy's --repos gave it",
-        "tailscale_joined_tag": "is each machine's own: its record keeps whether its Tailscale had a login",
-        "claude_code_host_flag": HOST_FLAG,
-        "github_projects_host_flag": HOST_FLAG,
-        "tailscale_host_flag": HOST_FLAG,
-        "claude_code_ssh_via": SSH_VIA,
-        "github_projects_ssh_via": SSH_VIA,
-    }
-)
+# The options left out by name, each with why, as a refusal says it after the name: the one the run sets from vpn, the
+# setting that chooses the VPN. tests/unit/test_aw_fleet_passthrough.py fails on an option passed through that a role
+# or a play sets for itself, by each road its scan reads, and on a road it cannot read or an include it does not
+# follow.
+LEFT_OUT = MappingProxyType({"tailscale_wanted": "is set by the run from vpn, the setting that chooses the VPN"})
 
 
 @dataclass(frozen=True)
@@ -245,6 +167,12 @@ def _entry_points(read: Mapping[str, Mapping[str, Any] | None]) -> dict[str, str
     return found
 
 
+def _first_entry(read: Mapping[str, Mapping[str, Any] | None] | None) -> Mapping[str, Any]:
+    """A role's entry point that comes first, main first, as argument_specs read it; {} for a role with none."""
+    entries = sorted((read or {}).items(), key=lambda item: item[0] != MAIN)
+    return (entries[0][1] or {}) if entries else {}
+
+
 def _one_line(description: object) -> str:
     if isinstance(description, list):
         return " ".join(" ".join(str(each).split()) for each in description)
@@ -253,13 +181,8 @@ def _one_line(description: object) -> str:
 
 def _row_type(name: str, spec: Mapping[str, object]) -> str:
     """The row's type of a spec, or ValueError for a kind no row holds, a list of anything but strings and choices of
-    anything but a string among them: a new kind of option needs its rule here before it is passed through. One TEXT
-    names is a text, and its spec's type must be a string with no choices."""
+    anything but a string among them: a new kind of option needs its rule here before it is passed through."""
     kind = spec.get("type", "str")
-    if name in TEXT:
-        if kind != "str" or spec.get("choices"):
-            raise ValueError(f"{name} is text of several lines, which only a string with no choices holds")
-        return "text"
     if kind == "list" and spec.get("elements") != "str":
         raise ValueError(f"{name} is a list of {spec.get('elements')}, which no row holds a value of")
     if kind not in ROW_TYPES:
@@ -281,7 +204,7 @@ def _table() -> _Table:
         for variable in reached(each.name):
             reached_by_a_row.setdefault(variable, each.name)
     the_vault_s = {*THE_VAULT_S, *guest.INTERNALS}
-    per_machine = MACHINE_S | {
+    per_machine = {
         variable for role in guest.TABLE.values() for variable, source in role.items() if source.kind == guest.MACHINE
     }
     row_names = {each.name for each in rows}
@@ -304,8 +227,6 @@ def _table() -> _Table:
                 refused = SECRET
             elif name in per_machine:
                 refused = PER_MACHINE
-            elif name in BY_A_RUN:
-                refused = SET_BY_A_RUN
             else:
                 refused = None
             choices = tuple(str(each) for each in spec.get("choices") or ())
@@ -338,7 +259,7 @@ def _table() -> _Table:
         rows=MappingProxyType(made),
         defaults=MappingProxyType({each.name: defaults[each.name] for each in options if each.name in defaults}),
         described=MappingProxyType(
-            {role: _one_line(((read[role] or {}).get(MAIN) or {}).get("short_description")) for role in read}
+            {role: _one_line(_first_entry(read[role]).get("short_description")) for role in read}
         ),
         owners=MappingProxyType({name: role for role in every for name in every[role]}),
     )
@@ -357,7 +278,8 @@ def options() -> tuple[Option, ...]:
 
 
 def described() -> Mapping[str, str]:
-    """Each role, by its name, with its spec's short description, in the order the roles are read."""
+    """Each role, by its name, with the short description of its spec's first entry point, main first, in the order
+    the roles are read."""
     return _table().described
 
 

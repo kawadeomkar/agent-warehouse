@@ -2,15 +2,15 @@
 
 Every machine is F30's stand-in (tests/unit/aw_machine.py), reached through B3's runner and the stand-in ssh, which runs
 a command as sshd does (F39); its gh is F38's (tests/unit/aw_signins.py), which prints its device flow as gh 2.106.0
-does, all of it on standard error, and never reads its input nor ends with its channel. It carries
-test_github_auth.py's device-flow cases, which stays as it is and still holds today's role: the code and GitHub's own
-page shown, the approval found by gh's state and not its words, an expired code, a gh that shows no code or hangs, one
-that quits after naming another page, never quoted, the scopes set, the desktop's steps off, and its two opened_*
-runs with recorders first on PATH. Its own: X26's wrapper in the command word for word, the code read from standard
-error, the code shown and in no event, record or text log, the default shown only at an attached run's terminal and in
-no detached run's log, due's gates and the unchecked login it leaves, the login marked as the product's by its own
-marker, the flow ended at Ctrl-C, at the run's end and with the run killed with nothing of it left on the machine,
-gh's sign-out recording its revoke, and a private repository cloned after the sign-in.
+does, all of it on standard error, and never reads its input nor ends with its channel. It carries the device-flow cases
+of the deleted github_projects role's tests (card K28): the code and GitHub's own page shown, the approval found by gh's
+state and not its words, an expired code, a gh that shows no code or hangs, one that quits after naming another page,
+never quoted, the scopes set, the desktop's steps off, and its two opened_* runs with recorders first on PATH. Its own:
+X26's wrapper in the command word for word, the code read from standard error, the code shown and in no event, record or
+text log, the default shown only at an attached run's terminal and in no detached run's log, due's gates and the
+unchecked login it leaves, the login marked as the product's by its own marker, the flow ended at Ctrl-C, at the run's
+end and with the run killed with nothing of it left on the machine, gh's sign-out recording its revoke, and a private
+repository cloned after the sign-in.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ from aw_signins import DEVICE_CODE, DEVICE_TOKEN, EXPIRED, REVOKED
 from harness import REPO, _default_signals, _lines
 from test_aw_clones import _settings as clone_settings
 from test_aw_clones import _there
-from test_github_auth import CANNED, FOREIGN_PAGE, TOKENS, USERNAME
+from test_aw_github_credential import CANNED, FOREIGN_PAGE, TOKENS, USERNAME
 
 from claude_vm.fleet import paths, registry
 from claude_vm.guest import signin as signins

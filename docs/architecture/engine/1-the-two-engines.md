@@ -3,7 +3,7 @@
 The rule is one-way, and `tests/unit/test_aw_layout.py` holds both halves of it.
 
 - **Nothing of today's product reaches the new engine.** No file of the `justfile`, `ansible.cfg`, the
-  `Vagrantfile`, `playbooks/`, `roles/`, `filter_plugins/`, `callback_plugins/`, `inventory/` or `tools/` (but
+  `Vagrantfile`, `playbooks/`, `roles/`, `callback_plugins/`, `inventory/` or `tools/` (but
   `tools/aw` itself, and `tools/comments`, which names the new engine's files to hold them to the comment rule),
   and no module of `lib/claude_vm/` outside the new subpackages, names `tools/aw` or imports a
   module of the new engine. A Python file is read as a syntax tree: its imports, the relative ones resolved, the

@@ -291,12 +291,12 @@ def test_an_adapter_knows_its_own_lib_by_file_not_by_spelling(tmp_path) -> None:
     claude_vm.own(str(link))  # the same directory, spelled another way
 
 
-ADAPTERS = sorted((REPO / "filter_plugins").glob("*.py"))
+ADAPTERS = sorted((REPO / "lib" / "claude_vm" / "guest" / "ansible" / "filter_plugins").glob("*.py"))
 
 
 @pytest.mark.parametrize("path", ADAPTERS, ids=lambda path: path.name)
 def test_every_adapter_loads_no_core_module_and_each_filter_is_the_core_s_of_its_name(path) -> None:
-    # Every worker executes every file in filter_plugins/ at its first filter lookup: an adapter loads nothing of the
+    # Every worker executes every file of the filter folder at its first filter lookup: an adapter loads nothing of the
     # core there, and each filter it names calls the core's function of that name when it is called.
     script = f"""
 import importlib, importlib.util, inspect, json, sys

@@ -8,8 +8,9 @@ change to one fails this test. It holds the names 3.0 leaves: where the new engi
 what is in it, its sessions' mirror and manifest, the notes, the helpers), and where the roles and the files 3.0 still
 runs spell them. A 1.x or 2.x name goes out with the code that reads it, in the changes before 3.0.0 that remove that
 code: K24 took those of the 2.x code play and its session tasks, K25 those of the Proxmox roles, K27 the inventory
-defaults'. 2.0, which named the project agent-warehouse, moved the names with a migration: each by its new name, and the
-1.x name still read beside it, while the code that reads it is there, so that neither half can go unseen.
+defaults', K28 the guest roles' 1.x names and github_projects' and claude_code's own. 2.0, which named the project
+agent-warehouse, moved the names with a migration: each by its new name, and the 1.x name still read beside it, while
+the code that reads it is there, so that neither half can go unseen.
 
 A name is held whole: a variable's value as YAML reads it, or the exact line that spells it. A substring would pass a
 new name that contains the old one (gh-login-v2 for gh-login), which strands as surely as any other rename.
@@ -27,23 +28,8 @@ REPO = Path(__file__).resolve().parents[2]
 
 # (file, variable, its value): a variable of a vars, defaults or inventory file, compared as YAML reads it.
 VALUES = [
-    # The record of a VM's Tailscale join made from the label, as the role spells it: the record that keeps the vault's
-    # auth key from a VM again.
-    ("roles/tailscale/defaults/main.yml", "tailscale_joined_tag", "agent-warehouse-tailscale"),
-    # On a VM: the roles' markers and drop-ins, by their names from 2.0 and through 1.x, which each role's names.yml
-    # moves them from (the directory while it is the default) and ownership.yml reads until then (2.x).
+    # On a VM: the tailscale role's markers and drop-in, by their names from 2.0.
     ("roles/tailscale/defaults/main.yml", "tailscale_marker_dir", "/var/lib/agent-warehouse"),
-    ("roles/tailscale/vars/main.yml", "tailscale_marker_dir_default", "/var/lib/agent-warehouse"),
-    (
-        "roles/tailscale/vars/main.yml",
-        "tailscale_marker_dir_1x",
-        "{{ '/var/lib/claude-on-proxmox' if tailscale_marker_dir == tailscale_marker_dir_default else '' }}",
-    ),
-    (
-        "roles/tailscale/vars/main.yml",
-        "tailscale_dropin_path_1x",
-        "/etc/systemd/system/tailscaled.service.d/10-claude-on-proxmox.conf",
-    ),
     (
         "roles/tailscale/vars/main.yml",
         "tailscale_installed_marker_path",
@@ -55,48 +41,21 @@ VALUES = [
         "tailscale_dropin_path",
         "/etc/systemd/system/tailscaled.service.d/10-agent-warehouse.conf",
     ),
-    # The sign-in state's directory, github_projects' and claude_code's, by its name from 2.0 and through 1.x, which
-    # each role's names.yml moves it from and just status and the release read until then (2.x).
-    ("roles/github_projects/vars/main.yml", "github_projects_marker_file", "{{ github_projects_state_dir }}/gh-login"),
-    (
-        "roles/github_projects/vars/main.yml",
-        "github_projects_device_marker_file",
-        "{{ github_projects_state_dir }}/gh-device-login",
-    ),
-    (
-        "roles/github_projects/vars/main.yml",
-        "github_projects_state_dir",
-        "{{ github_projects_home_dir }}/.config/agent-warehouse",
-    ),
-    (
-        "roles/github_projects/vars/main.yml",
-        "github_projects_state_dir_1x",
-        "{{ github_projects_home_dir }}/.config/claude-on-proxmox",
-    ),
-    ("roles/claude_code/vars/main.yml", "claude_code_login_dir", "{{ claude_code_home }}/.config/agent-warehouse"),
-    ("roles/claude_code/vars/main.yml", "claude_code_login_dir_1x", "{{ claude_code_home }}/.config/claude-on-proxmox"),
-    # common's drop-ins and files, by their names from 2.0, and each by its 1.x name, which names.yml moves it from:
-    # the cloud-init file among them, written with passwordless sudo off and removed when it is turned on - under a new
-    # name the old one would stay, and take the sudo rule away again at the VM's next cloud-init instance.
+    # common's drop-ins and files, by their names from 2.0: the cloud-init file among them, written with passwordless
+    # sudo off and removed when it is turned on - under a new name the old one would stay, and take the sudo rule away
+    # again at the VM's next cloud-init instance.
     ("roles/common/vars/main.yml", "common_ssh_path_dropin", "/etc/ssh/sshd_config.d/15-agent-warehouse-path.conf"),
     ("roles/common/vars/main.yml", "common_cloud_init_user_cfg", "/etc/cloud/cloud.cfg.d/99-agent-warehouse-user.cfg"),
     ("roles/common/vars/main.yml", "common_sshd_hardening", "/etc/ssh/sshd_config.d/10-agent-warehouse.conf"),
     ("roles/common/vars/main.yml", "common_apt_downloads", "/etc/apt/apt.conf.d/90agent-warehouse-downloads"),
-    (
-        "roles/common/vars/main.yml",
-        "common_names_1x",
-        [
-            {"old": "/etc/ssh/sshd_config.d/10-claude-on-proxmox.conf", "new": "{{ common_sshd_hardening }}"},
-            {"old": "/etc/ssh/sshd_config.d/15-claude-on-proxmox-path.conf", "new": "{{ common_ssh_path_dropin }}"},
-            {"old": "/etc/apt/apt.conf.d/90claude-on-proxmox-downloads", "new": "{{ common_apt_downloads }}"},
-            {"old": "/etc/cloud/cloud.cfg.d/99-claude-on-proxmox-user.cfg", "new": "{{ common_cloud_init_user_cfg }}"},
-        ],
-    ),
-    ("roles/common/vars/main.yml", "common_tmux_marker_1x", "# {mark} claude-on-proxmox: common_tmux_settings"),
 ]
 
 # (file, the line as it is there, stripped): where the name is a task's argument, a play's variable, code or text.
 LINES = [
+    # On a VM: the sign-ins' state directory and GitHub's markers in it, as layer 2 and aw status read them.
+    ("lib/claude_vm/fleet/paths.py", 'ON_A_MACHINE = "~/.config/agent-warehouse"'),
+    ("lib/claude_vm/guest/states.py", 'GITHUB_MARKER = paths.ON_A_MACHINE + "/gh-login"'),
+    ("lib/claude_vm/guest/states.py", 'GITHUB_DEVICE_MARKER = paths.ON_A_MACHINE + "/gh-device-login"'),
     # On a VM: common's and vscode_server's files, the latter VS Code's name on any editor's VM through 1.x.
     ("roles/common/tasks/sshd.yml", 'dest: "{{ common_sshd_hardening }}"'),
     ("roles/common/tasks/apt.yml", 'dest: "{{ common_apt_downloads }}"'),
@@ -105,15 +64,9 @@ LINES = [
     # The settings' block in /etc/tmux.conf, written and taken out by its marker: under a new one, blockinfile would
     # add a second block and never take the first out.
     ("roles/common/tasks/tmux.yml", 'marker: "# {mark} agent-warehouse: common_tmux_settings"'),
-    ("roles/common/tasks/tmux.yml", 'marker: "{{ common_tmux_marker_1x }}"'),
     # aw code's own directory on a VM, and what is in it: the sessions' mirror and manifest, written by aw code and
     # read by destroy's save; the notes; the workspace files.
     ("lib/claude_vm/sessions.py", 'path = str(given or "") or f"{str(projects).rstrip(\'/\')}/.agent-warehouse"'),
-    # By its 1.x name, which sessions.py still names (the 2.x code play moved it from there until K24 deleted it).
-    (
-        "lib/claude_vm/sessions.py",
-        'return "" if str(given or "") else f"{str(projects).rstrip(\'/\')}/.claude-on-proxmox"',
-    ),
     ("lib/claude_vm/engine/handoff.py", 'SUBDIR = "claude-sessions"'),
     ("lib/claude_vm/engine/handoff.py", '"mirror": f"{self.dir}/mirror",'),
     ("lib/claude_vm/engine/handoff.py", '"manifest": f"{self.dir}/manifest.json",'),
@@ -171,11 +124,6 @@ LINES = [
     ),
     # In Proxmox, beside the ownership tag: the mark of a VM whose Tailscale has held a login, <tag>-tailscale.
     ("lib/claude_vm/vpn/common.py", 'TAILSCALE: Final = "tailscale"'),
-    # In Proxmox: the mark of a VM whose provisioning did not finish, read under the tag or its 1.x name.
-    (
-        "lib/claude_vm/proxmox.py",
-        'rest in ("", "-unfinished") or (rest.startswith("-") and MARK_RE.fullmatch(rest[1:]))',
-    ),
     # On the Proxmox host: where the engine keeps the image it builds a template from.
     ("lib/claude_vm/engine/template.py", 'IMAGE_DIR = "/var/lib/vz/aw-images"'),
     # On the Proxmox host: the record of the template's build in its notes.

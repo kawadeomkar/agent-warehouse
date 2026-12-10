@@ -649,7 +649,8 @@ def test_the_k27_scan_finds_a_deleted_path_only_where_it_is_named(text, named):
 
 # Card K26: what playbooks/ and filter_plugins/ may hold. Layer 1's plays, which the engine runs on a machine, and what
 # they import; what the cutover's "Not removed" list names; and what a row of its "What this workstream removes" names,
-# with the card that removes it. A file in neither is one nobody named, and fails.
+# with the card that removes it. A file in neither is one nobody named, and fails: any file of filter_plugins/, whose
+# adapters card K28 made one, lib/claude_vm/guest/ansible/filter_plugins/aw_filters.py.
 LAYER_1 = ("playbooks/system.yml", "playbooks/generalize.yml")
 NOT_REMOVED = ("playbooks/tasks/remote_tmp.yml", "playbooks/tasks/golden_generalize.yml", "playbooks/files/")
 NOT_REMOVED += ("playbooks/module_utils/",)
@@ -662,7 +663,6 @@ REMOVED_BY = {
             "claude_config_info",
         )
     },
-    "filter_plugins/": "K24 to K28: twelve adapters become one",
 }
 # Kept by a reader of the engine's, and named in neither list: each with its reader.
 NAMED_NOWHERE = {
@@ -716,4 +716,4 @@ def test_playbooks_and_filter_plugins_hold_only_layer_1_s_files_and_those_the_cu
 def test_a_file_under_playbooks_nobody_named_is_found():
     allowed = {each for play in LAYER_1 for each in _imported(play)} | set(NOT_REMOVED) | set(REMOVED_BY)
     assert not _named("playbooks/tasks/vm_route.yml", allowed) and not _named("playbooks/new.yml", allowed)
-    assert _named("playbooks/files/claude-start.sh", allowed) and _named("filter_plugins/text.py", allowed)
+    assert _named("playbooks/files/claude-start.sh", allowed) and not _named("filter_plugins/text.py", allowed)
