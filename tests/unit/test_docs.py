@@ -982,7 +982,7 @@ def _imports_of_the_package(source: str) -> set[str]:
         if (REPO / f"{folder}.py").is_file():
             found.add(f"{folder}.py")
         else:
-            found |= {f"{folder}/{name.strip()}.py" for name in names.split(",")}
+            found |= {f"{folder}/{name.split()[0]}.py" for name in names.split(",")}
     return found
 
 
@@ -999,7 +999,7 @@ def test_the_docs_hook_runs_for_every_file_the_generated_sections_are_read_from(
     alternatives = re.findall(r"^\s+(\S+)\|$", hook["files"], flags=re.M)
     assert len(alternatives) >= 5, alternatives
     assert [one for one in alternatives if not any(re.fullmatch(one, path) for path in tracked)] == []
-    assert _imports_of_the_package("    from claude_vm.fleet import passthrough, registry\n") == {
+    assert _imports_of_the_package("    from claude_vm.fleet import passthrough, registry as kept\n") == {
         "lib/claude_vm/fleet/passthrough.py",
         "lib/claude_vm/fleet/registry.py",
     }
