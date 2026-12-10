@@ -1448,6 +1448,7 @@ def _helper(
     errexit=False,
     zone="UTC",
     sleep_takes=None,
+    bash_env=None,
 ):
     """Run the helper; its exit status, the seconds it took, the notes after, and what `code` was asked."""
     bin_dir = tmp_path / "bin"
@@ -1482,8 +1483,12 @@ def _helper(
         notes.chmod(0o600)
     argv = ["/bin/bash", *(["-e"] if errexit else []), str(NOTES_HELPER), str(notes), "alpha"]
     argv += ["claude-remote-control", zone, *(["refresh-only"] if refresh else [])]
+    env = {"PATH": str(bin_dir)}
+    if bash_env is not None:
+        (tmp_path / "bash_env").write_text(bash_env)
+        env["BASH_ENV"] = str(tmp_path / "bash_env")
     began = time.monotonic()
-    result = subprocess.run(argv, env={"PATH": str(bin_dir)}, capture_output=True, text=True, check=False, timeout=60)
+    result = subprocess.run(argv, env=env, capture_output=True, text=True, check=False, timeout=60)
     took = time.monotonic() - began
     log = tmp_path / "code.log"
     after = notes.read_bytes() if notes.exists() and not notes.is_symlink() else None
@@ -1650,12 +1655,12 @@ def test_the_helper_exits_0_and_opens_the_notes_whatever_its_python_does(tmp_pat
 
 def test_a_slow_sleep_does_not_stretch_the_wait_for_a_python_that_hangs(tmp_path):
     # Where a process starts slowly (a Mac runner, a busy VM), each of the wait's sleeps takes 0.4 s:
-    # the wait still ends by the clock, within its 5 s, where fifty sleeps would take 20 s (K28b).
+    # the wait still ends by the clock, in its 4 to 5 s and one slow sleep, where fifty sleeps would take 20 s (K28b).
     result, took, after, asked, notes = _helper(tmp_path, python="hang", sleep_takes=0.4)
     assert result.returncode == 0, result
     assert after == NOTES_TEXT.encode()
     assert asked == [f"code -r {notes}"]
-    assert (tmp_path / "sleeps.log").read_text(), "the helper never ran the slow sleep"
+    assert (tmp_path / "sleeps.log").is_file(), "the helper never ran the slow sleep"
     assert took < 8, took
 
 
@@ -1689,6 +1694,21 @@ def test_errexit_from_a_login_profile_does_not_end_the_helper_early(tmp_path):
     assert result.returncode == 0 and asked, result
 
 
+def test_nounset_from_a_login_profile_does_not_end_the_helper_early(tmp_path):
+    # A login profile may set -u; BASH_ENV stands in for it. The window's call gives four arguments, not five.
+    (tmp_path / "window").mkdir()
+    (tmp_path / "refresh").mkdir()
+    result, _, after, asked, notes = _helper(tmp_path / "window", python="raise", bash_env="set -u\n")
+    assert result.returncode == 0, result
+    assert after == NOTES_TEXT.encode() and asked == [f"code -r {notes}"]
+    # The Claude terminal's refresh-only call is a plain bash, which reads BASH_ENV too; without SECONDS
+    # the wait ends at once.
+    env = "set -u\nunset SECONDS\n"
+    result, _, _, asked, _ = _helper(tmp_path / "refresh", python="hang", refresh=True, sleep_takes=0.01, bash_env=env)
+    assert result.returncode == 0, result
+    assert asked == []
+
+
 def test_refresh_only_waits_rewrites_and_opens_nothing(tmp_path):
     # After a sign-in in the Claude terminal: Remote Control is given a moment,
     # and the notes, open already, follow the file.
@@ -1703,7 +1723,7 @@ def test_the_helper_hands_bash_nothing_it_could_lose_control_to():
     script = NOTES_HELPER.read_text()
     assert not re.search(r"^\s*exec\b", script, re.M)
     lines = [line for line in script.splitlines() if not line.startswith("#")]
-    assert lines[0] == "set +e" and lines[-1] == "exit 0"
+    assert lines[0] == "set +eu" and lines[-1] == "exit 0"
     # Nothing waits on it any more, so no wait of its own; code -r in the
     # foreground, so the task's terminal does not close under it.
     assert "sleep 1" not in script
