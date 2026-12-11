@@ -387,7 +387,9 @@ removes the other. `tests/unit/test_aw_install.py` holds it, with releases the t
 repository of its own and a stand-in `uv`, the vault's key file beside `releases/` byte for byte after every case, the
 person's git config sending hooks into the tree among them; and `tests/unit/test_aw_release_signers.py` holds the
 tracked `release_signers` to the owner's one key, and `tests/unit/test_docs.py` the line
-[Installing aw](../../getting-started/install.md) gives to that file's, and its check's settings to `release.git`'s.
+[Installing aw](../../getting-started/install.md) gives to that file's, its check's settings to `release.git`'s, and
+its steps, run, to refuse a clone of a branch named as the tag and a tag signed as another release, as `checked` and
+`verify` refuse them.
 
 **A release's check: `release.py`.** A release is an annotated git tag the owner signs with an SSH key (`git tag -s`
 under `gpg.format=ssh`, at their own terminal); nothing is built, uploaded or copied, and the tree is the tag's tree.

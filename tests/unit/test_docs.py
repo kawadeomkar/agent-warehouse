@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import os
 import re
 import shlex
 import shutil
@@ -34,7 +35,7 @@ from pathlib import Path
 import pytest
 import tomllib
 import yaml
-from harness import repo_files, repo_texts
+from harness import GIT_ENV, repo_files, repo_texts
 from markdown_it import MarkdownIt
 
 from claude_vm.fleet import passthrough
@@ -1114,6 +1115,8 @@ def test_the_quick_start_matches_the_wiki():
 
 SIGNERS_LINE = re.compile(r'[\w.@+-]+ namespaces="[^"]*" ssh-[a-z0-9-]+ [A-Za-z0-9+/]+=*')
 FINGERPRINT = re.compile(r"SHA256:[A-Za-z0-9+/]{43}")
+RELEASE_NAME = re.compile(r"\bv\d+\.\d+\.\d+(?:-[0-9A-Za-z.]*[0-9A-Za-z])?")
+INSTALL_PAGE = DOCS / "getting-started" / "install.md"
 
 
 def test_the_first_install_checks_the_tag_with_release_signers_line_as_aw_install_does():
@@ -1123,7 +1126,7 @@ def test_the_first_install_checks_the_tag_with_release_signers_line_as_aw_instal
     release_signers and the page in one commit."""
     from claude_vm.cli import release
 
-    page = (DOCS / "getting-started" / "install.md").read_text()
+    page = INSTALL_PAGE.read_text()
     signers = [each for each in (REPO / "release_signers").read_text().splitlines() if each and each[0] != "#"]
     assert len(signers) == 1 and SIGNERS_LINE.findall(page) == signers
     principal, key = signers[0].split()[0], signers[0].split()[-1]
@@ -1138,6 +1141,75 @@ def test_the_first_install_checks_the_tag_with_release_signers_line_as_aw_instal
     wanted = dict(pinned[i + 1].split("=", 1) for i, word in enumerate(pinned) if word == "-c")
     assert given["gpg.ssh.allowedSignersFile"].replace("$HOME/", "~/", 1) == written
     assert {**given, "gpg.ssh.allowedSignersFile": written} == wanted
+    assert words[words.index("verify-tag") + 1] == "refs/tags/$tag"
+    [tag] = re.findall(r"^tag=(\S+)$", page, flags=re.M)
+    assert set(RELEASE_NAME.findall(page)) - {"v2.7.0"} == {tag}
+
+
+FENCE_BASH = re.compile(r"^```bash\n(.*?)^```", re.M | re.S)
+
+
+def _steps(page: str) -> str:
+    """The bash blocks of Installing aw's steps 1 to 4, in order, as one script."""
+    sections = re.split(r"^## ", page, flags=re.M)
+    return "\n".join(
+        block
+        for section in sections
+        if section[:2] in {"1.", "2.", "3.", "4."}
+        for block in FENCE_BASH.findall(section)
+    )
+
+
+@pytest.mark.parametrize("planted", ["nothing", "a branch named as the tag", "the tag signed as another release"])
+def test_the_first_install_s_steps_refuse_a_clone_its_signed_tag_does_not_hold(tmp_path, planted):
+    """Steps 1 to 4 of Installing aw, run by bash as they stand but for the repository and the key, the test's own: a
+    signed release passes; a branch named as the tag, which git clone --branch takes before the tag, and a tag object
+    the key signed as another release, under the tag's name, are each refused before step 5 runs anything."""
+    page = INSTALL_PAGE.read_text()
+    [tag] = re.findall(r"^tag=(\S+)$", page, flags=re.M)
+    [shown] = SIGNERS_LINE.findall(page)
+    home, work, origin, key = (tmp_path / name for name in ("home", "work", "origin.git", "key"))
+    home.mkdir()
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "k", "-f", str(key)], check=True, timeout=60)
+    public = Path(f"{key}.pub").read_text().split()
+    line = " ".join([*shown.split()[:2], *public[:2]])
+    env = {**os.environ, **GIT_ENV}
+    signing = ["-c", "gpg.format=ssh", "-c", f"user.signingkey={key}"]
+
+    def git(*words: str) -> None:
+        subprocess.run(["git", "-C", str(work), *words], env=env, check=True, capture_output=True, timeout=60)
+
+    subprocess.run(["git", "init", "-q", "-b", "main", str(work)], env=env, check=True, timeout=60)
+    git("commit", "-q", "--allow-empty", "-m", "the release")
+    if planted == "the tag signed as another release":
+        git(*signing, "tag", "-s", "-m", "another", "v0.0.1")
+        git("update-ref", f"refs/tags/{tag}", "refs/tags/v0.0.1")
+    else:
+        git(*signing, "tag", "-s", "-m", "the release", tag)
+    if planted == "a branch named as the tag":
+        git("commit", "-q", "--allow-empty", "-m", "not the release")
+        git("branch", tag)
+    subprocess.run(["git", "clone", "-q", "--bare", str(work), str(origin)], env=env, check=True, timeout=60)
+    script = _steps(page).replace("https://github.com/kawadeomkar/agent-warehouse.git", str(origin))
+    assert script.count(shown) == 1 and str(origin) in script
+    done = subprocess.run(
+        ["bash", "-c", script.replace(shown, line)],
+        cwd=home,
+        env={"HOME": str(home), "PATH": "/usr/bin:/bin", "LANG": "C", "GIT_CONFIG_NOSYSTEM": "1"},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    good = f'Good "git" signature for {shown.split()[0]} with ED25519 key'
+    if planted == "nothing":
+        assert done.returncode == 0, done.stderr
+        assert good in done.stderr
+        assert done.stdout.splitlines()[-1] == f"checked: {home}/aw-{tag} holds the release {tag}, signed by its key"
+        return
+    assert done.returncode != 0 and "checked:" not in done.stdout, done.stdout
+    refused = "was signed as another release" if planted.startswith("the tag") else "holds another commit than the tag"
+    assert good in done.stderr, done.stderr
+    assert done.stdout.startswith("refused: ") and refused in done.stdout, done.stdout
 
 
 def test_the_security_models_permission_rules_are_the_ones_aw_mcp_prints():
