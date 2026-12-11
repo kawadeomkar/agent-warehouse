@@ -614,6 +614,20 @@ def test_a_sign_in_that_follows_leaves_the_sign_in_off_next_steps(job, signed_ou
     assert nexts == {"remote_control": "", "claude": ""}
 
 
+def test_a_path_unit_whose_text_changed_is_installed_and_reloaded_and_restarts_nothing(job, signed_out):
+    # Its words end no session: it is there only while no login is, when the service is stopped.
+    assert _run(job, signed_out).outcome == "succeeded"
+    unit = _units(signed_out) / PATH_UNIT
+    unit.write_text(unit.read_text().replace("aw login", "a sign-in of an earlier version"))
+    first = len(_systemctl_calls(signed_out))
+    assert _run(job, signed_out).outcome == "succeeded"
+    calls = [call["args"] for call in _systemctl_calls(signed_out)[first:] if call["root"]]
+    assert ["daemon-reload"] in calls, calls
+    assert not [args for args in calls if args[0] in ("start", "restart", "try-restart", "reload-or-restart")], calls
+    assert "aw login" in unit.read_text()
+    assert _active(signed_out, SERVICE) == "inactive" and _active(signed_out, PATH_UNIT) == "active"
+
+
 def test_the_path_unit_watches_with_path_changed_never_path_exists():
     for name in ("alpha", "web%h"):
         values = {**VALUES, "claude_code_remote_control_name": name}

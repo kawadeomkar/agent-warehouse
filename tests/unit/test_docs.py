@@ -326,17 +326,23 @@ def test_no_guide_of_3_0_shows_a_just_line_of_a_verb_aw_took():
     assert shown == []
 
 
-# The words of a page written while 2.x and the engine were both in the tree, which a page of 3.0 says as what 3.0 does.
+# The words of a page or a file written while 2.x and the engine were both in the tree, which 3.0's say as what 3.0
+# does.
 BETWEEN_VERSIONS = re.compile(r"\btoday(?:'s)?\b|\bcutover\b|\buntil 3\.0\b", re.I)
 
 
 def test_no_page_says_what_3_0_does_against_today_or_the_cutover():
-    """The wiki, the root pages and the rules describe 3.0 as it is: "today's", "the cutover" or "until 3.0" was 2.x's
-    tree, gone with K24 to K29, so a page that still says one compares 3.0 with a product that is no longer there."""
+    """The wiki, the root pages, the rules and the files of lib/, tools/, playbooks/, roles/ and the justfile describe
+    3.0 as it is: "today's", "the cutover" or "until 3.0" was 2.x's tree, gone with K24 to K29, so a line that still
+    says one compares 3.0 with a product that is no longer there."""
+    read = [
+        *((path, path.read_text()) for path in [*_pages(), *(REPO / name for name in [*ROOT_PAGES, *RULE_FILES])]),
+        *_texts("lib", "tools", "playbooks", "roles", "justfile"),
+    ]
     said = [
         f"{path.relative_to(REPO)}:{number}: {found.group(0)}"
-        for path in [*_pages(), *(REPO / name for name in [*ROOT_PAGES, *RULE_FILES])]
-        for number, line in enumerate(path.read_text().splitlines(), 1)
+        for path, text in read
+        for number, line in enumerate(text.splitlines(), 1)
         for found in BETWEEN_VERSIONS.finditer(line)
     ]
     assert said == []

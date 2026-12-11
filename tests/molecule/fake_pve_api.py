@@ -269,7 +269,7 @@ sent it.
 
 A HEAD is answered 501, as pveproxy answers it, token or not. PUT /api2/json/fake/tokenless?answer=none has every
 request with no token go unanswered from then on, the connection closed with nothing said: something answering in the
-host's place, which can tell the probes just init sends with no token from the request that carries one. PUT
+host's place, which can tell the probes aw init sends with no token from the request that carries one. PUT
 /api2/json/fake/redirect?location= has the next request that carries a token answered 302, to location, once: a
 client that followed it would carry the token there.
 

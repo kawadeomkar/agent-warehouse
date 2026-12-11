@@ -201,7 +201,7 @@ pytest over `tests/unit/`, file by file:
   its modules; each record refuses a field its annotation cannot hold (`True` as an `int` among them), `plain`
   copies Ansible's values into exact types, `to_wire` puts `format_version` and `kind` first; an adapter's filter
   imports its module only when called and refuses another checkout's `claude_vm`, known by file, not by spelling;
-  two writers through `store.py`, 300 changes each at once, lose none, and a replace keeps the file's mode;
+  a replace through `store.py` keeps the file's mode;
   and every file of the system layer's filter folder (`lib/claude_vm/guest/ansible/filter_plugins/`) is an adapter
   that loads nothing of the core when loaded, each of its filters the core's function of that name; every filter a
   role, a play or a scenario calls is Jinja's, Ansible's or that adapter's, and each of the adapter's is called
@@ -460,17 +460,17 @@ pytest over `tests/unit/`, file by file:
   runs on checks: the certificate that makes the API verify picked from this machine's store, the host's CA and its
   node's own certificate, a CA without key usage refused, a key or a block that is no certificate never kept, and
   what the address presents told from the host's own. The HTTP client the modules use verifying against the file kept, every API request that
-  carries the token following no redirect, and `aw status` saying a certificate that changed, or a host whose
-  certificate nothing checks.
+  carries the token following no redirect, and `aw status` saying a certificate that changed.
 - **Patterns and units**: `test_anchors.py` (every pattern that holds a value to a shape - in a `match`, `search` or
   `regex` test, in Python, or in a `*_pattern` variable - ends at `\Z`, never a `$` a trailing newline gets past, a `$`
   last in a closing group included; the values a VM or a setting supplies refuse one; and no Jinja string literal of
   a file Ansible reads holds a backslash written once but `\n`, `\t` or a quote's where
   Ansible decodes it - a conditional's, `break_when`'s and `debug`'s `var` among them, a `{% %}` block's or a template
   file's, never one inside `{{ }}`, whose backslashes Ansible's lexer escapes first - the rule held to Ansible's own
-  templar), `test_remote_control_unit.py` (Remote Control's two units, rendered by Ansible's template
-  module beside the ones 2.5 shipped, kept verbatim in `tests/unit/units/`, byte for byte alike for a VM's values,
-  since a unit that changed is restarted; a value systemd would split or expand quoted as systemd reads it).
+  templar), `test_remote_control_unit.py` (Remote Control's service unit, rendered by Ansible's template
+  module beside the one 2.5 shipped, kept verbatim in `tests/unit/units/`, byte for byte alike for a VM's values,
+  since a service unit that changed is restarted; a value systemd would split or expand quoted as systemd reads it;
+  the path unit is not held, since a changed one is only reloaded, while the service is stopped).
 - **Smaller ones**: `test_var_names.py` (no task var
   named like a register or fact, in any playbook or role), `test_cloud_init_wait.py` (a first boot
   that failed is said with what failed and how to build the VM again), `test_gathered_facts.py` (no

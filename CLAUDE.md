@@ -85,7 +85,7 @@ page and the agents' schemas. Options go after the verb; `--attended` goes befor
 and each option's `[arg(..., help=)]` are that text. A task's settings (`PYTHON`, `LOG_DIR`) are exported or go
 before it (`just PYTHON=... install`). `tests/unit/test_commands.py` holds every `aw` and `just` line a file names to
 the table and the justfile, and refuses a `just <verb>` of `aw`'s anywhere but on a line a run left on a machine
-(`tests/unit/test_persisted_names.py`).
+(`tests/unit/test_persisted_names.py`), outside decisions.md's history and the two tests that name one on purpose.
 
 **A change to behaviour changes the wiki in the same commit.** The page for it is in `docs/`
 (`docs/README.md` maps them; `docs/architecture/` for the design, cited by section number). Four sections are

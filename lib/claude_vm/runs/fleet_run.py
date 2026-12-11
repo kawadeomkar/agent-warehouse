@@ -3,15 +3,15 @@ and its own outcome (docs/architecture/engine/8-runs.md §16.8).
 
 `each(context, machines, body, most)` starts `body(machine)` for each machine, by the key its events name it by (its
 identity, or a VM's stand-in until its join, runs/job.py), never more than `most` at once: the setting `run_forks`, 20
-by default as Ansible's `forks`, which `--set run_forks=30` changes for one run and the verb passes. The
-machines begin in the order given, one as soon as another ends. A machine's failure (an `Exception` its body raised) is
-caught and recorded, and ends no other machine; a body that raises `asyncio.CancelledError` by itself (a section's wait
-the run's stop ended) is that machine cancelled. Once the run is cancelled (`context.cancelled`, a person's Ctrl-C or
-`cancel`), no machine begins: each left is recorded cancelled, not begun, and those under way end by their own steps.
-Where `each` itself is cancelled (the stop's grace ended, an enclosing group's or a timeout's cancel, no stop set) or
-the runner's own record fails, no machine begins after it, every machine still under way is cancelled and waited for
-before it returns or raises (a `TaskGroup`), so that nothing of the run, a question among it, is left running past the
-loop's end.
+by default as `forks` in the repository's ansible.cfg, which `--set run_forks=30` changes for one run and the verb
+passes. The machines begin in the order given, one as soon as another ends. A machine's failure (an `Exception` its body
+raised) is caught and recorded, and ends no other machine; a body that raises `asyncio.CancelledError` by itself (a
+section's wait the run's stop ended) is that machine cancelled. Once the run is cancelled (`context.cancelled`, a
+person's Ctrl-C or `cancel`), no machine begins: each left is recorded cancelled, not begun, and those under way end by
+their own steps. Where `each` itself is cancelled (the stop's grace ended, an enclosing group's or a timeout's cancel,
+no stop set) or the runner's own record fails, no machine begins after it, every machine still under way is cancelled
+and waited for before it returns or raises (a `TaskGroup`), so that nothing of the run, a question among it, is left
+running past the loop's end.
 
 Each machine's end is one `end` event, emitted here alone, with its outcome and its why; the stage is the record's, the
 one the machine's own last `stage` event named since the job was made (a stand-in's moved to its identity by the join,
