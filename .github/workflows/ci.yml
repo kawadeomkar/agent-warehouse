@@ -154,9 +154,9 @@ jobs:
   # with a worker on each, and 7.3-9 for the slowest of four shards while every
   # test of a module that shared a fixture ran on one worker (2026-11). Each
   # shard now keeps together only the tests that share one fixture's run, the
-  # longest about two and a half minutes here, so six shards end close to the
-  # configure scenario's job: on a homelab runner pinned to four CPUs, the
-  # slowest of six took 188 s against 330 s for the slowest of four before.
+  # longest about two and a half minutes here: on a homelab runner pinned to
+  # four CPUs, the slowest of six took 188 s against 330 s for the slowest of
+  # four before.
   # tests/unit/durations.json balances them, recorded from these shards as
   # they run (tools/unit_durations.py); test_shards.py holds that they run
   # every test exactly once.
@@ -226,7 +226,10 @@ jobs:
   # (tests/unit/test_aw_guest_helper.py runs that image with no network and
   # never pulls); macOS's runner has no docker, and the test skips there and
   # says so. Its limit is its row's system's, about twice what a half should
-  # take there: 35 minutes on macOS and 25 on Ubuntu.
+  # take there: 35 minutes on macOS and 25 on Ubuntu. On macOS the first half
+  # also runs tests/unit/test_processes.py, which holds proc.py, the end of
+  # every run of aw's, and which no test_aw_* file is: the unit shards run it
+  # on Ubuntu alone.
   engine:
     name: Engine tests (${{ matrix.os }}, Python ${{ matrix.python }}, ${{ matrix.half }}/2)
     if: >-
@@ -255,6 +258,9 @@ jobs:
         run: docker pull python:3.10-slim
       - name: Engine tests
         run: just test engine --shard ${{ matrix.half }}/2
+      - name: The processes' tests on macOS
+        if: runner.os == 'macOS' && matrix.half == 1
+        run: tools/env-run pytest tests/unit/test_processes.py -n auto --dist loadgroup
 
   # Public repository: pull requests can add dependencies. This flags any new
   # one that carries a known advisory before it is merged. It reads the
@@ -287,7 +293,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        role: [common, vscode_server, dev_tools, claude_code, github_projects, tailscale, proxmox_template, proxmox_vm]
+        role: [common, vscode_server, dev_tools, tailscale]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -339,62 +345,46 @@ jobs:
         with:
           persist-credentials: false
 
-      # The Molecule scenarios never fetch the real cloud image: the template
-      # scenario serves a random file from 127.0.0.1. So the image URL and the
-      # SHA256SUMS the role verifies it against are checked here, as the role
-      # has them - a moved image or a renamed checksum file fails this run
-      # instead of a user's first `just deploy`. Nothing is downloaded: a HEAD
-      # on the image and a GET of the (small) checksum list.
-      - name: Check the Ubuntu cloud image is where the role expects it
+      # No test fetches the real cloud image: the engine's build tests serve a
+      # file of their own. So the image URL and the SHA256SUMS a build holds it
+      # to are checked here, as the settings table's defaults have them
+      # (proxmox_template_image_url and proxmox_template_image_checksum) - a
+      # moved image or a renamed checksum file fails this run instead of a
+      # user's first `aw deploy`. Nothing is downloaded: a HEAD on the image and
+      # a GET of the (small) checksum list.
+      - name: Check the Ubuntu cloud image is where the settings expect it
         run: |
-          defaults=roles/proxmox_template/defaults/main.yml
-          image=$(sed -n 's/^proxmox_template_image_url: *//p' "$defaults")
-          sums=$(sed -n 's/^proxmox_template_image_checksum: *sha256://p' "$defaults")
-          test -n "$image" && test -n "$sums" || { echo "::error::could not read the image URL and checksum URL from $defaults"; exit 1; }
+          source=lib/claude_vm/fleet/registry.py
+          image=$(grep -oE '"https://cloud-images\.ubuntu\.com/[^"]+\.img"' "$source" | tr -d '"')
+          sums=$(grep -oE '"sha256:https://cloud-images\.ubuntu\.com/[^"]+/SHA256SUMS"' "$source" | sed 's/^"sha256://; s/"$//')
+          if [ "$(echo "$image" | wc -w)" != 1 ] || [ "$(echo "$sums" | wc -w)" != 1 ]; then
+            echo "::error::could not read one image URL and one checksum URL from $source"
+            exit 1
+          fi
           echo "image:    $image"
           echo "checksum: $sums"
           curl -fsSIL --retry 3 "$image" > /dev/null
           curl -fsSL --retry 3 "$sums" | grep -F "$(basename "$image")"
 
       - uses: ./.github/actions/setup
-      - name: Molecule test (full configure playbook)
-        run: just test integration
+      - name: Molecule test (the system play)
+        run: just test system
 
-  playbooks:
-    name: Molecule (${{ matrix.name }})
+  # The new engine's system play, converged in a container by its layer-1 child.
+  system:
+    name: Molecule (system play)
     if: >-
       !(startsWith(github.head_ref, 'stack/') && startsWith(github.base_ref, 'stack/')
       && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      # Each job says its scenario; just test calls the configure scenario's
-      # part integration. The provision scenario's checks run as two jobs side
-      # by side, each half with a converge of its own: whole, at about eight
-      # minutes, it was the run's longest job (molecule/provision/verify.yml).
-      matrix:
-        include:
-          - name: configure playbook
-            type: integration
-          - name: provision playbook, the fleet
-            type: provision
-            verify: verify_fleet.yml
-          - name: provision playbook, just code
-            type: provision
-            verify: verify_code.yml
-          # The new engine's system play, converged in a container by its layer-1 child.
-          - name: system play
-            type: system
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - name: Molecule test
-        run: just test ${{ matrix.type }}
-        env:
-          MOLECULE_PROVISION_VERIFY: ${{ matrix.verify }}
+        run: just test system
 
   # Not part of the gate: started by hand alone, a manual run with trials set.
   # The trials of the runs layer as built, with real children - an
@@ -441,7 +431,7 @@ jobs:
   # request of the repository's own from stack/ onto stack/, where no job runs.
   result:
     name: CI result
-    needs: [lint, unit, unit-oldest, engine, dependency-review, molecule, debian, playbooks]
+    needs: [lint, unit, unit-oldest, engine, dependency-review, molecule, debian, system]
     if: >-
       always() && !(startsWith(github.head_ref, 'stack/') && startsWith(github.base_ref, 'stack/')
       && github.event.pull_request.head.repo.full_name == github.repository)

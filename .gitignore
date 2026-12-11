@@ -1,7 +1,7 @@
 # --- Local, environment-specific configuration (never commit) ---
 # Mirrors tests/check_no_local_files.sh, which explains each rule; the two must
 # agree. Ansible loads group_vars/ and host_vars/ beside every inventory source
-# and every playbook - deploy.yml at the root, the rest in playbooks/ - so these
+# and every playbook - those in playbooks/ - so these
 # match at any depth, and tracked fixtures are re-included by name.
 #
 # Real inventories.

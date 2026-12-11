@@ -2,7 +2,7 @@
 SSH arguments made by one function (docs/architecture/engine/4-engine.md §16.4).
 
 `settle(run, host)` works out the route to the machines of the host a run is against (engine/fleet.py's `Host`) by
-today's rule, route.py's as it stands, called through ssh/connections.py: the setting `vm_ssh_route` as this computer
+route.py's rule, called through ssh/connections.py: the setting `vm_ssh_route` as this computer
 keeps it for that host (client.yml's map `hosts`, never another host's, never a fleet's file), `direct` or `host` as
 it says, and under `auto` `host` where every address `ssh` dials for the host is a tailnet one - the host as its own
 `ssh -G` resolves it, a `HostName` of the person's among it, then that name's addresses here - worked out at each run
@@ -44,7 +44,7 @@ the machines are reached through the host, each machine reached by a jump of its
 process group of its own and off the loop; never `-O exit`. `Route.proxy_jump` is the hop as an alias's `ProxyJump`
 names it, only once its login was made: an alias gains it only through a hop that was checked.
 
-Standard library, ssh/, fleet/, schema/ and today's route.py at import; asyncio inside the coroutines.
+Standard library, ssh/, fleet/, schema/ and route.py at import; asyncio inside the coroutines.
 """
 
 from __future__ import annotations

@@ -1,21 +1,21 @@
 """aw settings's reads, from the settings table under the overrides, with no Ansible, and its writes of one typed value
 (lib/claude_vm/fleet/settings_verb.py; docs/architecture/engine/9-fleet.md §16.9).
 
-The scenario of tests/unit/test_settings.py on the new files: two hosts, lab current and lab2, each with the settings
-it sets for itself and a value of its own; a value of the fleet's (vm_cores 4, tailscale_ssh on), one of this
+The scenario of 2.x's settings test (K27 deleted it) on the new files: two hosts, lab current and lab2, each with the
+settings it sets for itself and a value of its own; a value of the fleet's (vm_cores 4, tailscale_ssh on), one of this
 computer's, and a row that may hold a secret holding a made-up one; and a vault, with its key, that holds each host's
 token and a made-up GitHub token. Each form: the usage and its JSON; every role's group, holding every option its spec
-lists, as today's settings <role> does; a name, its value, its file and the line that changes it; --all, every row,
-each name of today's documented settings with a row and each of the vault's, set or not set, and every key today's
-JSON promises; --changed; --host. No made-up secret is in anything any form prints. The vault is opened by --all alone,
-and once, and a vault it cannot open is one note. A run of tools/aw for each form starts no child, with stand-ins that
+lists, as today's settings <role> does; a name, its value, its file and the line that changes it; --all, every row, each
+name of today's documented settings with a row and each of the vault's, set or not set, and every key today's JSON
+promises; --changed; --host. No made-up secret is in anything any form prints. The vault is opened by --all alone, and
+once, and a vault it cannot open is one note. A run of tools/aw for each form starts no child, with stand-ins that
 refuse for ansible-playbook and ssh first on PATH.
 
 The writes, each of the tests of test_settings.py that holds today's --value and --reset run against the new verb: a
 value takes its place in the file of its home and the same again changes nothing; a write waits while another writer
 holds the file; a secret, a name the vault holds and a value equal to a secret the vault holds are refused and the
 value never said, the last looked for in the text and again in the value YAML's escapes spell; an expression (a
-statement and a comment too, as tests/unit/test_init_local_setting.py holds for init's writes) and a control character
+statement and a comment too, as 2.x's test_init_local_setting.py held for init's writes) and a control character
 are refused; what is not one setting for every machine is refused with today's sentence; a value set and then reset
 leaves the file as it was; --reset of a secret or of the host's address is refused; --host's file is the one changed.
 edit, with a stand-in editor that rewrites its file: no change writes nothing, one changed line is one write, a line
@@ -41,17 +41,8 @@ import yaml
 from aw_kit import ctrl_c_as_the_read_begins, run_aw
 from fleet_fixture import pinned
 from harness import REPO
-from test_aw_fleet_registry_today import EXAMPLE, NO_ROW
 from test_aw_vault_verb import _ctrl_c_first
-from test_settings import (
-    PROMISED_KEYS,
-    PROMISED_RESET_KEYS,
-    PROMISED_ROW_KEYS,
-    PROMISED_SETTING_ROW_KEYS,
-    PROMISED_WRITE_KEYS,
-)
 
-from claude_vm import wiring
 from claude_vm.fleet import (
     editor,
     hosts,
@@ -66,11 +57,21 @@ from claude_vm.fleet import (
     vaultkey,
 )
 from claude_vm.runs import locks
-from claude_vm.schema import printer
+from claude_vm.schema import printer, rules
 from claude_vm.schema.words import EXITS, PLACEHOLDER
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
 
+# The keys of the JSON reports 2.x's settings tool promised, which the verb keeps: a read's, a write's and a reset's,
+# every row's, and a row of the settings' own view (--all), which says its section.
+PROMISED_KEYS = {"changed_only", "notes", "settings", "target"}
+PROMISED_WRITE_KEYS = {"wrote", "now", "notes"}
+PROMISED_RESET_KEYS = {"reset", "now", "notes"}
+PROMISED_ROW_KEYS = {
+    *("change", "changed", "entry_point", "evaluated_as", "kind", "name", "role", "secret", "set_by_run", "set_in"),
+    *("value", "via", "why", "wiring", "wiring_in"),
+}
+PROMISED_SETTING_ROW_KEYS = {"section"}
 FLEET = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 HOSTS = {"lab": "192.0.2.20", "lab2": "192.0.2.21"}
 TOKEN = {"token_user": "aw@pve", "token_id": "aw"}
@@ -94,7 +95,7 @@ FORMS = {
     "a secret's row": {"name": "claude_code_settings"},
     "a secret's row as JSON": {"name": "claude_code_settings", "json": True},
     "a name of the vault's": {"name": "github_token"},
-    "an option passed through": {"name": "proxmox_vm_cores"},
+    "an option passed through": {"name": "common_user"},
     "--changed": {"changed": True},
     "--changed as JSON": {"changed": True, "json": True},
     "--changed of a group": {"name": "claude_code", "changed": True},
@@ -155,12 +156,6 @@ def _by_name(report: dict) -> dict[str, dict]:
     return {row["name"]: row for row in report["settings"]}
 
 
-@functools.cache
-def _documented() -> tuple[str, ...]:
-    sections = wiring.parse_example(EXAMPLE, secret=False)
-    return tuple(name for _title, groups in sections for _prose, found in groups for name, _example in found)
-
-
 @pytest.mark.parametrize("values", [*FORMS.values(), *EVERY.values()], ids=[*FORMS, *EVERY])
 def test_each_read_form_ends_done_and_never_prints_a_secret(capsys, values) -> None:
     _fleet()
@@ -172,22 +167,22 @@ def test_each_read_form_ends_done_and_never_prints_a_secret(capsys, values) -> N
 def test_the_usage_lists_each_group_and_each_role_with_its_spec_s_description(capsys) -> None:
     _fleet()
     _status, out, _err = _show(capsys)
-    for name in [*registry.GROUPS, *wiring.roles()]:
+    for name in [*registry.GROUPS, *passthrough.roles()]:
         assert f"  {name} " in out, name
     usage = _json(capsys)
     roles = {each["role"]: each for each in usage["roles"]}
-    assert set(roles) >= set(wiring.roles()) | set(registry.GROUPS)
+    assert set(roles) >= set(passthrough.roles()) | set(registry.GROUPS)
     assert roles["tailscale"]["description"] == passthrough.described()["tailscale"] != ""
     assert usage["options"] == list(settings_verb.OPTIONS)
 
 
-@pytest.mark.parametrize("role", wiring.roles())
+@pytest.mark.parametrize("role", passthrough.roles())
 def test_a_role_s_group_lists_every_option_its_spec_lists_and_its_rows(capsys, role: str) -> None:
     _fleet()
     report = _json(capsys, name=role)
     names = [row["name"] for row in report["settings"]]
     assert len(names) == len(set(names)), "a name listed twice"
-    assert set(wiring.specs()[role]) <= set(names), set(wiring.specs()[role]) - set(names)
+    assert set(passthrough.specs()[role]) <= set(names), set(passthrough.specs()[role]) - set(names)
     assert {each.name for each in registry.rows() if each.group == role} <= set(names)
     assert report["target"] == {"kind": "role", "name": role}
 
@@ -202,7 +197,6 @@ def test_every_setting_and_every_name_of_the_vault_s_is_one_row_of_all_with_toda
     assert len(names) == len(set(names))
     assert {each.name for each in registry.rows()} <= set(names)
     assert set(secrets.names()) <= set(names)
-    assert set(_documented()) - set(NO_ROW) <= set(names)
     assert all(set(PROMISED_ROW_KEYS) | PROMISED_SETTING_ROW_KEYS <= set(row) for row in rows)
     by_name = _by_name(report)
     # The vault's names, read from the vault: one set, one not; the host's token is the current host's.
@@ -242,10 +236,11 @@ def test_a_name_says_its_value_its_file_its_default_and_the_line_that_changes_it
 
 
 def test_an_option_set_through_a_row_shows_that_row_s_value_and_one_passed_through_its_role_s_default(capsys) -> None:
-    _fleet()
-    through = _by_name(_json(capsys, name="proxmox_vm_cores"))["proxmox_vm_cores"]
-    assert through["value"] == 4 and through["via"] == [{"name": "vm_cores", "file": "fleet/settings.yml"}]
-    assert through["why"] == passthrough.refusal("proxmox_vm_cores")
+    where = _fleet()
+    overrides.set(where, "vm_user", "ops", None, overrides.read(where, None).fleet.digest)
+    through = _by_name(_json(capsys, name="common_user"))["common_user"]
+    assert through["value"] == "ops" and through["via"] == [{"name": "vm_user", "file": "fleet/settings.yml"}]
+    assert through["why"] == passthrough.refusal("common_user")
     passed = next(each for each in passthrough.options() if each.refused is None and each.role == "tailscale")
     row = _by_name(_json(capsys, name=passed.name))[passed.name]
     has, default = passthrough.default(passed)
@@ -414,6 +409,17 @@ def test_a_write_says_what_applies_it(capsys) -> None:
     assert json.loads(out)["notes"] == [settings_verb.NEXT_RUN]
 
 
+def test_the_template_s_rows_and_the_shared_ones_it_reads_say_the_template_gets_them(capsys) -> None:
+    # The Proxmox roles' notes outlive their specs (READ_BY): a shared row the template's build read, and its own.
+    _fleet()
+    for name, value in (("proxmox_bridge", "vmbr1"), ("proxmox_template_cpu_type", "x86-64-v3")):
+        _status, out, _err = _settings(capsys, name=name, value=value, json=True)
+        assert json.loads(out)["notes"] == [settings_verb.BUILT], name
+    _status, out, _err = _settings(capsys, name="proxmox_vm_disk", value="scsi1", json=True)
+    notes = json.loads(out)["notes"]
+    assert settings_verb.BUILT not in notes and any("a VM gets it when it is created" in note for note in notes), notes
+
+
 def test_a_fleet_with_no_vault_yet_is_written(capsys) -> None:
     where = _fleet(vault=False)
     status, _out, err = _settings(capsys, name="vm_cores", value="6")
@@ -449,7 +455,6 @@ def test_a_secret_is_refused_and_the_value_never_said(capsys, name) -> None:
         "tailscale_auth_key",
         "vault_tailscale_auth_key",
         "github_projects_token",
-        "proxmox_vm_password",
         "vault_vm_password",
         "github_projects_username",
         "claude_code_anthropic_api_key",
@@ -511,12 +516,10 @@ def test_a_control_character_is_refused(capsys) -> None:
     [
         ("tailscale_hostname", "made from each machine's own name"),
         ("proxmox_vm_force_update", "given for one run alone"),
-        ("proxmox_vm_cores", "set through vm_cores"),
-        ("tailscale_sign_in_follows", "set by a run"),
+        ("common_user", "set through vm_user"),
         ("ansible_host", "the Proxmox host's address is a field of the host's own host.yml"),
         ("vm_ssh_jump", "the hop's account"),
         ("address", "is a field of the host's own host.yml"),
-        ("proxmox_api_module_defaults", "internal to the project"),
     ],
 )
 def test_what_is_not_one_setting_for_every_machine_is_refused(capsys, name, says) -> None:
@@ -719,23 +722,13 @@ def test_no_setting_is_named_edit() -> None:
     assert settings_verb.EDIT not in names
 
 
-def test_the_roles_deploy_configures_are_configure_yml_s() -> None:
-    found: list[str] = []
-
-    def walk(tasks) -> None:
-        for task in tasks or []:
-            if isinstance(task, dict):
-                for key in ("ansible.builtin.import_role", "ansible.builtin.include_role"):
-                    if key in task:
-                        found.append(task[key]["name"])
-                for key in ("block", "rescue", "always"):
-                    walk(task.get(key))
-
-    for play in yaml.safe_load((REPO / "playbooks" / "configure.yml").read_text(encoding="utf-8")):
-        found.extend(each["role"] if isinstance(each, dict) else each for each in play.get("roles") or [])
-        for section in ("pre_tasks", "tasks", "post_tasks", "handlers"):
-            walk(play.get(section))
-    assert set(found) == set(settings_verb.CONFIGURED)
+def test_the_parts_deploy_configures_are_the_rules_and_each_layer_2_step_reads_for_its_own() -> None:
+    assert settings_verb.CONFIGURED == rules.CONFIGURE_ROLES
+    # A setting layer 2 alone reads is applied by its step's part; one no part reads, by the next run.
+    assert settings_verb._parts_reading({"tailscale_ssh"}) == {"tailscale"}
+    assert settings_verb._parts_reading({"github_projects_depth"}) == {"github_projects"}
+    assert settings_verb._parts_reading({"claude_code_settings"}) == {"claude_code"}
+    assert settings_verb._parts_reading({"run_lock"}) == set()
 
 
 # ------------------------------------------------------------------------------------------------- edit ----

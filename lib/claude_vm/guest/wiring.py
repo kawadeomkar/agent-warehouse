@@ -1,18 +1,18 @@
 """The system play's variables for one machine, a pure function of the settings (§16.10).
 
 Layer 1 hands the system play one variables file (guest/variables.py) and an inventory of one host, and nothing else:
-no group_vars, no host_vars, and no template of today's wiring (inventory/group_vars/all/defaults.yml) is read. So
+no group_vars, no host_vars, and no template of 2.x's wiring (its inventory defaults, which K27 deleted) is read. So
 every variable the play's roles read that a person's settings decide is here, in `TABLE`: for each role of the play, in
 its order, each variable of its meta/argument_specs.yml, every entry point's (for `tailscale`, whose other entries are
-today's play's, its entry `system`'s alone: `ENTRY`), with where its value comes from, written by hand as plain data, a
+its entry `system`'s alone: `ENTRY`), with where its value comes from, written by hand as plain data, a
 `Source` of one of four kinds:
 
 - `setting`: the value of a row of the settings table (fleet/registry.py), by the row's name: `common_user`,
   `vscode_server_user` and `dev_tools_user` are `vm_user`'s; `common_user_ssh_public_keys` is `vm_ssh_public_keys`',
   `common_extra_packages` `vm_extra_packages`' and `vscode_server_enabled` `vscode_remote`'s; and each of the six of
   `dev_tools` that is a row of its own name is that row's;
-- `chosen`: whether a row holds one value: `tailscale_wanted`, whether `vpn` is `tailscale`, as today's wiring makes it
-  from the VPN's key (inventory/group_vars/all/defaults.yml), so that Tailscale's part installs the package only where
+- `chosen`: whether a row holds one value: `tailscale_wanted`, whether `vpn` is `tailscale`, as 2.x's wiring made it
+  from the VPN's key (its inventory defaults), so that Tailscale's part installs the package only where
   it is the VPN;
 - `machine`: the name a person chose for the machine: `common_hostname`, whose role default reads `inventory_hostname`,
   which layer 1's inventory makes the machine's identity, never its name;
@@ -40,8 +40,8 @@ is a copy. Refused, naming it, before anything is made: a part that is none of t
 that is no VM name; a profile's name that is no setting or option of the table; and a name of the settings that is a
 role variable made here and no row of its own name - `common_user`, made from `vm_user`, `common_hostname`, the
 machine's name, or the internal `common_user_password` - which a run whose overrides set it never hands the play.
-tests/unit/test_aw_guest_wiring.py holds the table to the roles' specs and to today's wiring, and its output, setting by
-setting, to what Ansible gives the same roles from today's inventory.
+tests/unit/test_aw_guest_wiring.py holds the table to the roles' specs, and its output, setting by
+setting, to what Ansible gives the same roles from an inventory.
 
 Standard library and the patterns: the settings are read by their attributes, never by importing fleet/.
 """
@@ -170,7 +170,7 @@ TABLE: Mapping[str, Mapping[str, Source]] = MappingProxyType(
     }
 )
 # The entry point of a role whose variables alone the table holds, where the play imports that entry and the role's
-# others are today's play's.
+# others are none of the play's.
 ENTRY: Mapping[str, str] = MappingProxyType({"tailscale": "system"})
 # The parts of the play, each a role of it, in its order.
 PARTS = tuple(TABLE)

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Stateful stand-in for Proxmox's `qm` so roles/proxmox_template can be tested
-# in a container. Stores one config file per VMID under $FAKE_QM_STATE in the
-# same "key: value" format as `qm config`, and appends every invocation to
+# Stateful stand-in for Proxmox's `qm` so the engine's template build can be
+# tested in a container. Stores one config file per VMID under $FAKE_QM_STATE in
+# the same "key: value" format as `qm config`, and appends every invocation to
 # $FAKE_QM_STATE/calls.log.
 set -euo pipefail
 STATE="${FAKE_QM_STATE:-/var/lib/fake-qm}"

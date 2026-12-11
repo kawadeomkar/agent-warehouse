@@ -18,9 +18,9 @@ ladder takes are held off, so that a Ctrl-C, a hangup or a kill in between reach
 never leaving a job that reads lost. Its modules are imported only when it is called, so that what reads a job
 (logs, cancel) loads none of them.
 
-It imports schema/, the printer of a command among it for the line that cancels a run, and fleet/, and of today's
-lib/claude_vm/ only what tests/unit/test_aw_layout.py's REUSED names; nothing of cli/, engine/ or control/, no
-pydantic, and never today's claude_vm.ansible. Imported by cli/ and engine/; nothing of today's product imports it.
+It imports schema/, the printer of a command among it for the line that cancels a run, and fleet/, and of
+lib/claude_vm/'s own modules only those it needs; nothing of cli/, engine/ or control/, and no pydantic. Imported by
+cli/ and engine/; none of lib/claude_vm/'s own modules imports it.
 """
 
 from __future__ import annotations

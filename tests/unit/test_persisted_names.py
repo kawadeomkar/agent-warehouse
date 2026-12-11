@@ -1,13 +1,16 @@
-"""The names the 2.x playbooks and roles leave on VMs, on the Proxmox host and on this machine, as 2.x spells them.
+"""The names agent-warehouse leaves on VMs, on the Proxmox host and on this machine, as 3.0's code spells them.
 
-Each is data a 2.x run finds again on a later run: a tag on a VM, a marker file, a drop-in it owns, a block in the
-managed SSH config, a path inside a workspace file VS Code reopens. Renamed in the 2.x code, every VM and machine it
-deployed would be stranded - a VM no longer found as this project's, a drop-in written twice under two names, a marker
-read where none was ever written. So each is listed here as the code spells it, and a change to one fails this test.
-It holds 2.x's names alone: 3.0 starts from a clean slate, reads none of them and writes no migration, so the test goes
-with the 2.x files it reads, in the changes before 3.0.0 that remove them. 2.0, which named the project
-agent-warehouse, moved them with a migration: each by its new name, and the 1.x name it still reads through 2.x beside
-it, so that neither half can go unseen.
+Each is data a run finds again on a later run: a tag on a VM, a marker file, a drop-in it owns, a block in the managed
+SSH config, a path inside a workspace file VS Code reopens, a file in aw code's own directory on a VM. Renamed in the
+code, every VM and machine it deployed would be stranded - a VM no longer found as this project's, a drop-in written
+twice under two names, a marker read where none was ever written. So each is listed here as the code spells it, and a
+change to one fails this test. It holds the names 3.0 leaves: where the new engine writes them (aw code's directory and
+what is in it, its sessions' mirror and manifest, the notes, the helpers), and where the roles and the files 3.0 still
+runs spell them. A 1.x or 2.x name goes out with the code that reads it, in the changes before 3.0.0 that remove that
+code: K24 took those of the 2.x code play and its session tasks, K25 those of the Proxmox roles, K27 the inventory
+defaults', K28 the guest roles' 1.x names and github_projects' and claude_code's own. 2.0, which named the project
+agent-warehouse, moved the names with a migration: each by its new name, and the 1.x name still read beside it, while
+the code that reads it is there, so that neither half can go unseen.
 
 A name is held whole: a variable's value as YAML reads it, or the exact line that spells it. A substring would pass a
 new name that contains the old one (gh-login-v2 for gh-login), which strands as surely as any other rename.
@@ -25,70 +28,8 @@ REPO = Path(__file__).resolve().parents[2]
 
 # (file, variable, its value): a variable of a vars, defaults or inventory file, compared as YAML reads it.
 VALUES = [
-    # On every VM, in Proxmox: the ownership tag, the mark of a VM whose provisioning did not finish, the default name.
-    ("inventory/group_vars/all/defaults.yml", "claude_vm_tag", "agent-warehouse"),
-    # Its 1.x name, owned beside it while it is the default, and every tag made from either: what each reader takes as
-    # the project's, the Tailscale record above all, and what provisioning writes under the new one (2.x).
-    (
-        "inventory/group_vars/all/defaults.yml",
-        "claude_vm_tag_1x",
-        "{{ 'claude-on-proxmox' if claude_vm_tag | lower == 'agent-warehouse' else '' }}",
-    ),
-    (
-        "inventory/group_vars/all/defaults.yml",
-        "claude_vm_tags_owned",
-        "{{ [claude_vm_tag | lower] + ([claude_vm_tag_1x] if claude_vm_tag_1x | length > 0 else []) }}",
-    ),
-    ("inventory/group_vars/all/defaults.yml", "proxmox_vm_tags_1x", "{{ claude_vm_tags_owned[1:] }}"),
-    # 2.6 ends them at the end of the text (\Z) where they ended at a newline that ends it ($): Proxmox's tags end in
-    # none, so they match every tag they matched, and strand no VM.
-    (
-        "inventory/group_vars/all/defaults.yml",
-        "claude_vm_tag_pattern",
-        "(?i)(^|[;,])({{ claude_vm_tags_owned | map('regex_escape') | join('|') }})([;,]|\\Z)",
-    ),
-    (
-        "inventory/group_vars/all/defaults.yml",
-        "claude_vm_tailscale_tag_pattern",
-        "(?i)(^|[;,])({{ claude_vm_tags_owned | map('regex_escape') | join('|') }})-tailscale([;,]|\\Z)",
-    ),
-    (
-        "roles/proxmox_vm/vars/main.yml",
-        "proxmox_vm_tags_now",
-        "{{ proxmox_vm_tags_given | proxmox_tags_moved(proxmox_vm_sent_tags[0], proxmox_vm_tags_1x) }}",
-    ),
-    ("inventory/group_vars/all/defaults.yml", "vm_default_name", "agent-warehouse-default"),
-    # Its 1.x name, which a bare deploy or destroy refuses to miss (tasks/default_name_1x.yml, 2.x), and the default it
-    # is refused beside.
-    ("inventory/group_vars/all/defaults.yml", "claude_vm_default_name_1x", "claude-on-proxmox-default"),
-    ("inventory/group_vars/all/defaults.yml", "claude_vm_default_name_2_0", "agent-warehouse-default"),
-    ("roles/proxmox_vm/vars/main.yml", "proxmox_vm_unfinished_tag", "{{ proxmox_vm_sent_tags[0] }}-unfinished"),
-    # The same tag as the role spells it when no inventory gives it one, and the record of a VM's Tailscale join made
-    # from it, as the inventory and each role spell it: the record that keeps the vault's auth key from a VM again.
-    ("roles/proxmox_vm/defaults/main.yml", "proxmox_vm_tags", ["agent-warehouse"]),
-    ("roles/proxmox_vm/defaults/main.yml", "proxmox_vm_tags_1x", ["claude-on-proxmox"]),
-    ("inventory/group_vars/all/defaults.yml", "claude_vm_tailscale_tag", "{{ claude_vm_tag | lower }}-tailscale"),
-    ("roles/proxmox_vm/vars/main.yml", "proxmox_vm_tailscale_tag", "{{ proxmox_vm_sent_tags[0] }}-tailscale"),
-    ("roles/tailscale/defaults/main.yml", "tailscale_joined_tag", "agent-warehouse-tailscale"),
-    # On the Proxmox host: where the template's image is built.
-    ("roles/proxmox_template/defaults/main.yml", "proxmox_template_image_dir", "/var/lib/vz/agent-warehouse"),
-    # And by its 1.x name, which the build moves it from (2.x), beside the default it moves to.
-    ("roles/proxmox_template/vars/main.yml", "proxmox_template_image_dir_1x", "/var/lib/vz/claude-on-proxmox"),
-    ("roles/proxmox_template/vars/main.yml", "proxmox_template_image_dir_default", "/var/lib/vz/agent-warehouse"),
-    # On a VM: the roles' markers and drop-ins, by their names from 2.0 and through 1.x, which each role's names.yml
-    # moves them from (the directory while it is the default) and ownership.yml reads until then (2.x).
+    # On a VM: the tailscale role's markers and drop-in, by their names from 2.0.
     ("roles/tailscale/defaults/main.yml", "tailscale_marker_dir", "/var/lib/agent-warehouse"),
-    ("roles/tailscale/vars/main.yml", "tailscale_marker_dir_default", "/var/lib/agent-warehouse"),
-    (
-        "roles/tailscale/vars/main.yml",
-        "tailscale_marker_dir_1x",
-        "{{ '/var/lib/claude-on-proxmox' if tailscale_marker_dir == tailscale_marker_dir_default else '' }}",
-    ),
-    (
-        "roles/tailscale/vars/main.yml",
-        "tailscale_dropin_path_1x",
-        "/etc/systemd/system/tailscaled.service.d/10-claude-on-proxmox.conf",
-    ),
     (
         "roles/tailscale/vars/main.yml",
         "tailscale_installed_marker_path",
@@ -100,64 +41,21 @@ VALUES = [
         "tailscale_dropin_path",
         "/etc/systemd/system/tailscaled.service.d/10-agent-warehouse.conf",
     ),
-    # The sign-in state's directory, github_projects' and claude_code's, by its name from 2.0 and through 1.x, which
-    # each role's names.yml moves it from and just status and the release read until then (2.x).
-    ("roles/github_projects/vars/main.yml", "github_projects_marker_file", "{{ github_projects_state_dir }}/gh-login"),
-    (
-        "roles/github_projects/vars/main.yml",
-        "github_projects_device_marker_file",
-        "{{ github_projects_state_dir }}/gh-device-login",
-    ),
-    (
-        "roles/github_projects/vars/main.yml",
-        "github_projects_state_dir",
-        "{{ github_projects_home_dir }}/.config/agent-warehouse",
-    ),
-    (
-        "roles/github_projects/vars/main.yml",
-        "github_projects_state_dir_1x",
-        "{{ github_projects_home_dir }}/.config/claude-on-proxmox",
-    ),
-    ("roles/claude_code/vars/main.yml", "claude_code_login_dir", "{{ claude_code_home }}/.config/agent-warehouse"),
-    ("roles/claude_code/vars/main.yml", "claude_code_login_dir_1x", "{{ claude_code_home }}/.config/claude-on-proxmox"),
-    # common's drop-ins and files, by their names from 2.0, and each by its 1.x name, which names.yml moves it from:
-    # the cloud-init file among them, written with passwordless sudo off and removed when it is turned on - under a new
-    # name the old one would stay, and take the sudo rule away again at the VM's next cloud-init instance.
+    # common's drop-ins and files, by their names from 2.0: the cloud-init file among them, written with passwordless
+    # sudo off and removed when it is turned on - under a new name the old one would stay, and take the sudo rule away
+    # again at the VM's next cloud-init instance.
     ("roles/common/vars/main.yml", "common_ssh_path_dropin", "/etc/ssh/sshd_config.d/15-agent-warehouse-path.conf"),
     ("roles/common/vars/main.yml", "common_cloud_init_user_cfg", "/etc/cloud/cloud.cfg.d/99-agent-warehouse-user.cfg"),
     ("roles/common/vars/main.yml", "common_sshd_hardening", "/etc/ssh/sshd_config.d/10-agent-warehouse.conf"),
     ("roles/common/vars/main.yml", "common_apt_downloads", "/etc/apt/apt.conf.d/90agent-warehouse-downloads"),
-    (
-        "roles/common/vars/main.yml",
-        "common_names_1x",
-        [
-            {"old": "/etc/ssh/sshd_config.d/10-claude-on-proxmox.conf", "new": "{{ common_sshd_hardening }}"},
-            {"old": "/etc/ssh/sshd_config.d/15-claude-on-proxmox-path.conf", "new": "{{ common_ssh_path_dropin }}"},
-            {"old": "/etc/apt/apt.conf.d/90claude-on-proxmox-downloads", "new": "{{ common_apt_downloads }}"},
-            {"old": "/etc/cloud/cloud.cfg.d/99-claude-on-proxmox-user.cfg", "new": "{{ common_cloud_init_user_cfg }}"},
-        ],
-    ),
-    ("roles/common/vars/main.yml", "common_tmux_marker_1x", "# {mark} claude-on-proxmox: common_tmux_settings"),
-    # Inside every workspace file VS Code reopens from its recent list: VS Code's helpers, by path (their directory,
-    # code_helpers_dir, is code.yml's, below).
-    ("playbooks/vars/vscode.yml", "code_helpers", ["claude-terminal.sh", "session-notes.sh", "session_notes.py"]),
-    # On this machine: the managed SSH config, by its name from 2.0, and by its 1.x name beside it, which the first
-    # alias write moves it from and the prune and just status read until then (through 2.x).
-    (
-        "inventory/group_vars/all/defaults.yml",
-        "claude_ssh_config_file",
-        "{{ lookup('ansible.builtin.env', 'HOME') }}/.ssh/agent-warehouse.conf",
-    ),
-    (
-        "inventory/group_vars/all/defaults.yml",
-        "claude_ssh_config_legacy_file",
-        "{{ (claude_ssh_config_file | dirname) ~ '/claude-on-proxmox.conf'\n"
-        "   if claude_ssh_config_file | basename == 'agent-warehouse.conf' else '' }}",
-    ),
 ]
 
 # (file, the line as it is there, stripped): where the name is a task's argument, a play's variable, code or text.
 LINES = [
+    # On a VM: the sign-ins' state directory and GitHub's markers in it, as layer 2 and aw status read them.
+    ("lib/claude_vm/fleet/paths.py", 'ON_A_MACHINE = "~/.config/agent-warehouse"'),
+    ("lib/claude_vm/guest/states.py", 'GITHUB_MARKER = paths.ON_A_MACHINE + "/gh-login"'),
+    ("lib/claude_vm/guest/states.py", 'GITHUB_DEVICE_MARKER = paths.ON_A_MACHINE + "/gh-device-login"'),
     # On a VM: common's and vscode_server's files, the latter VS Code's name on any editor's VM through 1.x.
     ("roles/common/tasks/sshd.yml", 'dest: "{{ common_sshd_hardening }}"'),
     ("roles/common/tasks/apt.yml", 'dest: "{{ common_apt_downloads }}"'),
@@ -166,37 +64,19 @@ LINES = [
     # The settings' block in /etc/tmux.conf, written and taken out by its marker: under a new one, blockinfile would
     # add a second block and never take the first out.
     ("roles/common/tasks/tmux.yml", 'marker: "# {mark} agent-warehouse: common_tmux_settings"'),
-    ("roles/common/tasks/tmux.yml", 'marker: "{{ common_tmux_marker_1x }}"'),
-    # just code's own directory on a VM, and what is in it: the sessions' mirror and manifest, written by just code and
+    # aw code's own directory on a VM, and what is in it: the sessions' mirror and manifest, written by aw code and
     # read by destroy's save; the notes; the workspace files.
     ("lib/claude_vm/sessions.py", 'path = str(given or "") or f"{str(projects).rstrip(\'/\')}/.agent-warehouse"'),
-    # By its 1.x name, which code.yml moves it from and destroy's save reads the manifest from until then (2.x).
+    ("lib/claude_vm/engine/handoff.py", 'SUBDIR = "claude-sessions"'),
+    ("lib/claude_vm/engine/handoff.py", '"mirror": f"{self.dir}/mirror",'),
+    ("lib/claude_vm/engine/handoff.py", '"manifest": f"{self.dir}/manifest.json",'),
     (
-        "lib/claude_vm/sessions.py",
-        'return "" if str(given or "") else f"{str(projects).rstrip(\'/\')}/.claude-on-proxmox"',
+        "lib/claude_vm/guest/export.py",
+        "return f\"{sessions.just_code_dir(sessions.projects_dir(projects, '~'), editor_files)}"
+        '/claude-sessions/manifest.json"',
     ),
-    (
-        "playbooks/code.yml",
-        "{{ code_root_given | just_code_dir_1x(editor_files_dir | default(vscode_workspaces_dir"
-        " | default('', true))) }}",
-    ),
-    ("playbooks/code.yml", 'argv: [mv, -n, "{{ code_ws_dir_1x }}", "{{ code_ws_dir }}"]'),
-    ("playbooks/code.yml", 'code_session_dir: "{{ code_ws_dir }}/claude-sessions"'),
-    ("playbooks/tasks/session_write.yml", 'mirror: "{{ code_session_dir }}/mirror"'),
-    ("playbooks/tasks/session_write.yml", 'manifest: "{{ code_session_dir }}/manifest.json"'),
-    (
-        "playbooks/tasks/session_save.yml",
-        "else claude_vm_save_projects | just_code_dir(claude_vm_save_code_given)) }}/claude-sessions/manifest.json",
-    ),
-    (
-        "playbooks/tasks/session_save.yml",
-        'claude_vm_save_code_1x: "{{ claude_vm_save_projects | just_code_dir_1x(claude_vm_save_code_given) }}"',
-    ),
-    ("playbooks/code.yml", "code_notes_dir: \"{{ code_ws_dir_given ~ '/session' }}\""),
-    (
-        "playbooks/code.yml",
-        "code_notes_file: \"{{ code_ws_dir_given ~ '/session/' ~ claude_vm_names[0] ~ '-session.md' }}\"",
-    ),
+    ("lib/claude_vm/editors/common.py", 'KEPT: Final = ("claude-sessions", "session")'),
+    ("lib/claude_vm/engine/code.py", '"notes_file": f"{files_dir}/session/{name}-session.md",'),
     # VS Code's workspace files, one project's in project/, and the helpers its tasks run, by path.
     ("lib/claude_vm/editors/vscode.py", 'WORKSPACE_SUFFIX = ".code-workspace"'),
     ("lib/claude_vm/editors/vscode.py", 'return f"project/{inputs.project}{WORKSPACE_SUFFIX}"'),
@@ -206,15 +86,14 @@ LINES = [
     ),
     ("lib/claude_vm/editors/vscode.py", 'f"{helpers}/claude-terminal.sh",'),
     ("lib/claude_vm/editors/vscode.py", 'notes_helper = f"{helpers}/session-notes.sh"'),
-    # Zed's tasks file in just code's directory, which Zed reads from the window's tree.
+    ("lib/claude_vm/editors/vscode.py", 'HELPERS = ("claude-terminal.sh", "session-notes.sh", "session_notes.py")'),
+    # Zed's tasks file in aw code's directory, which Zed reads from the window's tree.
     ("lib/claude_vm/editors/zed.py", 'TASKS: Final = ".zed/tasks.json"'),
-    # The helpers' directory, which every editor's helpers are in, and the shared helper, whose path is in the
-    # tasks file just code writes and in a task of the user's own (docs/guides/zed.md): <projects>/.agent-warehouse/
-    # helpers/claude-start.sh by default, and through 2.x the link at its 1.x path, written where the directory moves.
-    ("playbooks/code.yml", 'code_helpers_dir: "{{ code_ws_dir }}/helpers"'),
-    ("playbooks/code.yml", "code_shared_helpers: [claude-start.sh]"),
-    ("playbooks/code.yml", 'code_start_helper: "{{ code_helpers_dir }}/claude-start.sh"'),
-    # The same two names as the editors' plans write them: the directory they make, and the helper Zed's task runs.
+    # The helpers' directory, which every editor's helpers are in, and the shared helper, whose path is in the tasks
+    # file aw code writes and in a task of the user's own (docs/guides/zed.md): <projects>/.agent-warehouse/helpers/
+    # claude-start.sh by default. As the engine and the editors' plans write them: the helpers aw code copies, the
+    # directory they make, and the helper Zed's task runs.
+    ("lib/claude_vm/engine/code.py", 'SHARED_HELPERS = ("claude-start.sh",)'),
     ("lib/claude_vm/editors/common.py", 'HELPERS: Final = "helpers"'),
     ("lib/claude_vm/editors/zed.py", 'HELPER: Final = "claude-start.sh"'),
     # The first line of every file in JSON with comments aw code writes for an editor to read from 1.1 on
@@ -223,18 +102,14 @@ LINES = [
         "lib/claude_vm/editors/common.py",
         'MARKER: Final = "// Written by aw code (agent-warehouse); edits here are overwritten."',
     ),
-    (
-        "lib/claude_vm/editors/common.py",
-        'MARKER_1X: Final = "// Written by just code (claude-on-proxmox); edits here are overwritten."',
-    ),
-    ("lib/claude_vm/editors/zed.py", "foreign = head is not None and head not in (common.MARKER, common.MARKER_1X)"),
+    ("lib/claude_vm/editors/zed.py", "foreign = head is not None and head != common.MARKER"),
     # The note aw code writes beside a carried memory folder's notes on the VM, which a later copy writes again while it
     # is as written and leaves otherwise.
     ("lib/claude_vm/claude_config.py", 'NOTE = "carried-by-aw-code.md"'),
     # The notes' live section, as the template writes it and the helper finds it, and as 1.x wrote it, which the helper
-    # and code.yml's carry-over read and write again with 2.0's.
-    ("playbooks/templates/vm_session.md.j2", "<!-- agent-warehouse:live -->"),
-    ("playbooks/templates/vm_session.md.j2", "<!-- /agent-warehouse:live -->"),
+    # reads and writes again with 2.0's.
+    ("lib/claude_vm/guest/helper/vm_session.md.j2", "<!-- agent-warehouse:live -->"),
+    ("lib/claude_vm/guest/helper/vm_session.md.j2", "<!-- /agent-warehouse:live -->"),
     (
         "playbooks/files/session_notes.py",
         'START, END = "<!-- agent-warehouse:live -->", "<!-- /agent-warehouse:live -->"',
@@ -243,28 +118,36 @@ LINES = [
         "playbooks/files/session_notes.py",
         'START_1X, END_1X = "<!-- claude-on-proxmox:live -->", "<!-- /claude-on-proxmox:live -->"',
     ),
-    # In Proxmox, beside the ownership tag: the mark of a VM whose Tailscale has held a login, <tag>-tailscale.
+    # The name the record's joined keeps for a Tailscale that held a login.
     ("lib/claude_vm/vpn/common.py", 'TAILSCALE: Final = "tailscale"'),
+    # On the Proxmox host: where the engine keeps the image it builds a template from.
+    ("lib/claude_vm/engine/template.py", 'IMAGE_DIR = "/var/lib/vz/aw-images"'),
     # On the Proxmox host: the record of the template's build in its notes.
     ("lib/claude_vm/proxmox.py", 'TEMPLATE_RECORD = "Built by agent-warehouse:"'),
-    ("lib/claude_vm/proxmox.py", 'TEMPLATE_RECORD_1X = "Built by claude-on-proxmox:"'),
-    # On this machine: the managed SSH config's blocks, written with 2.0's markers, read with either, and the 1.x
-    # markers of a moved file rewritten; the checkout's own folder by both names; the git hook's text, both known.
-    ("playbooks/tasks/ssh_config.yml", 'marker: "# {mark} agent-warehouse: {{ claude_ssh_vm.name }}"'),
-    ("playbooks/tasks/ssh_config.yml", "regexp: '^# (BEGIN|END) claude-on-proxmox: (\\S+)$'"),
+    # On every VM, in Proxmox: the label the fleet's VMs carry and the default name (2.x's inventory defaults spelt
+    # them until K27 deleted the file).
+    ("lib/claude_vm/engine/configure.py", 'TAG = "agent-warehouse"'),
+    ("lib/claude_vm/fleet/registry.py", '"agent-warehouse-default",'),
+    # The name the record's joined keeps for a Tailscale that held a login (vpn/common.py).
+    ("lib/claude_vm/vpn/common.py", 'TAILSCALE: Final = "tailscale"'),
+    # On this machine: the managed SSH config, by its name from 2.0, where each VM's alias records its host.
+    ("lib/claude_vm/fleet/hosts.py", 'ALIASES = (".ssh", "agent-warehouse.conf")'),
+    # On this machine: the managed SSH config's blocks, written and read with 2.0's markers by the engine's aliases;
+    # the checkout's own folder by both names; the git hook's text, both known.
+    ("lib/claude_vm/engine/aliases.py", 'MARK = "agent-warehouse"'),
+    ("lib/claude_vm/engine/aliases.py", 'block = f"# BEGIN {MARK}: {name}\\n{body}# END {MARK}: {name}\\n"'),
     (
         "lib/claude_vm/proxmox.py",
-        'r"^# BEGIN (?P<by>agent-warehouse|claude-on-proxmox): (?P<name>\\S+)$\\n(?P<body>.*?)'
-        '^# END (?P=by): (?P=name)$",',
+        'r"^# BEGIN agent-warehouse: (?P<name>\\S+)$\\n(?P<body>.*?)^# END agent-warehouse: (?P=name)$", re.M | re.S',
     ),
     # And the host each block records its VM was found on (2.5), which the prune, destroy and the next write go by:
     # written as a comment line of the block, read by one pattern.
-    ("playbooks/tasks/ssh_config.yml", "# origin: {{ claude_ssh_origin }}"),
+    ("lib/claude_vm/engine/aliases.py", 'lines = [f"# origin: {rules.origin}"] if rules.origin else []'),
     ("lib/claude_vm/proxmox.py", 'ORIGIN_RE = re.compile(r"^# origin: (?P<origin>\\S+)$", re.M)'),
     ("tools/env-run", 'checkout=$(basename "$here")-$(printf %s "$here" | cksum | cut -d \' \' -f 1)'),
     ("tools/env-run", "data=${XDG_DATA_HOME:-$HOME/.local/share}/agent-warehouse/checkouts/$checkout"),
     ("tools/env-run", "legacy=${XDG_DATA_HOME:-$HOME/.local/share}/claude-on-proxmox/checkouts/$checkout"),
-    # The git hook just init copied into a clone's hooks folder, and the launcher's install does since the flip (K14),
+    # The git hook 2.x's init copied into a clone's hooks folder, and the launcher's install does since the flip (K14),
     # which a later install knows as its own by its text, 2.0's or 1.x's: by neither, it would take an installed hook
     # for someone else's, keep it as pre-commit.legacy, and pre-commit would run that one too. Its reader moved from
     # the justfile's init to the launcher, the line unchanged (rewritten in place).

@@ -7,7 +7,7 @@ only where deploy_sign_in is on and a person can answer, at the terminal or atte
 configure failed goes no further, the run exits 2, and so does the work after a sign-in that failed, raised at the
 finish; the names are read and the route settled before the template, and a refusal there exits 1 with no link
 run. What a deploy says before its minutes of configuring carries
-tests/unit/test_deploy_report.py's cases (opening); its template's sentence is engine/template.py's, which
+2.x's test_deploy_report.py's cases (opening); its template's sentence is engine/template.py's, which
 tests/unit/test_aw_engine_template.py holds, a template with no record of this engine's refused and never rebuilt
 among them.
 
@@ -976,8 +976,8 @@ def _deployed(
 def test_a_deploy_that_stood_back_offers_its_own_line_which_walks_every_link_to_the_editor(made, tmp_path) -> None:
     """Under machine_claims: refuse, a bare deploy stands back from another computer's line on delta (exit 2, nothing
     asked, no window) and offers its own line, a bare deploy with --take-over. Run as printed at a terminal, it takes
-    the line over and, as today's `just deploy alpha`, ends at the window with every sign-in skipped by Enter: exit 0,
-    the sign-in's line left in NEXT STEPS, its five stages drawn in today's order (review 249, finding 1)."""
+    the line over and, as a bare `aw deploy alpha` does, ends at the window with every sign-in skipped by Enter: exit 0,
+    the sign-in's line left in NEXT STEPS, its five stages drawn in their order (review 249, finding 1)."""
     machine = _delta(made)
     _ok(made.deploy("delta"))
     theirs = _theirs(made, tmp_path)

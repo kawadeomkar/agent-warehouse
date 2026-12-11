@@ -22,7 +22,6 @@ import hashlib
 import json
 import os
 import pwd
-import re
 import shutil
 import time
 from pathlib import Path
@@ -183,7 +182,7 @@ def test_every_file_the_play_reaches_is_in_the_version() -> None:
         if "__pycache__" not in path.parts
     }
     # What the filter plugins import of the engine.
-    reached |= {REPO / "lib" / "claude_vm" / name for name in ("plugin.py", "text.py", "checks.py")}
+    reached |= {REPO / "lib" / "claude_vm" / name for name in ("__init__.py", "text.py", "checks.py")}
     assert sorted(str(path.relative_to(REPO)) for path in reached - files) == []
 
 
@@ -243,13 +242,9 @@ def test_each_row_was_read_against_its_task_file_as_it_is() -> None:
     held = {path: row.held for path, row in desired.TABLE.items() if row.held}
     tailscale = ("roles/tailscale/vars/main.yml",)
     assert held == {
-        "roles/common/tasks/names.yml": ("roles/common/vars/main.yml",),
         "roles/tailscale/tasks/ownership.yml": tailscale,
         "roles/tailscale/tasks/install.yml": tailscale,
     }
-    # Review 307: the installed marker ownership.yml looks for under its 1.x folder is read too.
-    [old] = re.findall(r"'(/var/lib/[^']+)' if tailscale_marker_dir ==", (REPO / tailscale[0]).read_text())
-    assert f"{old}/tailscale-installed" in desired.TABLE["roles/tailscale/tasks/ownership.yml"].paths
     moved = {
         path: _read_against(path, row) for path, row in desired.TABLE.items() if _read_against(path, row) != row.sha256
     }

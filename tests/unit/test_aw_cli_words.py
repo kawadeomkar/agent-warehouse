@@ -691,7 +691,7 @@ def _function(path: Path, name: str) -> ast.FunctionDef:
 
 def test_a_cancelled_status_exits_as_every_cancelled_run_does() -> None:
     # The reused status ends a read a person cancelled in _end_for_an_interrupt, by os._exit
-    # (tests/unit/test_status_live.py holds it at a terminal): the table's cancelled status is that number, EXITS'.
+    # (tests/unit/test_aw_status_live.py holds it at a terminal): the table's cancelled status is that number, EXITS'.
     end = _function(STATUS_ENGINE, "_end_for_an_interrupt")
     calls = [node for node in ast.walk(end) if isinstance(node, ast.Call) and ast.unparse(node.func) == "os._exit"]
     assert [ast.literal_eval(call.args[0]) for call in calls] == [STATUS_EXITS["cancelled"]]

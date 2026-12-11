@@ -4,7 +4,7 @@
 (harness.fake_fleet, with the engine's pool, role, user and token, its requests held to the engine's table) and a
 whole fleet folder (fleet_fixture.whole_fleet), with a refusing ssh first on PATH as the local stand-in for the host's
 root SSH. A host set up as init sets one up - the grants of E1's list, the engine's template, an SSH key - passes every
-check, each said with today's `ok` prefix; the tests of tests/unit/test_init_check.py that hold today's checks, carried:
+check, each said with today's `ok` prefix; the tests of 2.x's test_init_check.py that held today's checks, carried:
 a privilege of A6's table the token lacks, named with its path; a template with no record of the engine's build, a
 problem since deploy refuses it, and root SSH that fails where the template is missing, with the line that installs the
 key; the template's bridge without SDN.Use; the hop's login where the route goes through the host. And the pool's mark
@@ -44,7 +44,7 @@ from test_aw_engine_template import Fleet as Templates
 
 from claude_vm import trust
 from claude_vm.engine import init_checks
-from claude_vm.fleet import overrides, paths, record
+from claude_vm.fleet import overrides, paths, record, sealed, vaultkey
 from claude_vm.pve import pin, privileges
 from claude_vm.pve.client import Token
 from claude_vm.secret import Secret
@@ -259,6 +259,27 @@ def test_a_pool_that_is_not_there_is_a_problem_said_never_a_traceback(lab) -> No
     assert any(each.startswith(f"{PROBLEM}the pool not-there could not be read") for each in _lines(ran, PROBLEM)), (
         ran.stdout
     )
+
+
+def test_a_wrong_secret_names_the_token_and_the_vault_s_line_and_says_no_secret(lab) -> None:
+    # 2.x's test_init_check.py held the play's check (K26 deleted it): Proxmox refuses the token, the run says which
+    # token and the line that puts its secret right, checks nothing else of the host, and the secret is said nowhere.
+    lab.set_up()
+    where = paths.home(REPO)
+    wrong = "00000000-1111-4222-8333-444444444444"
+    sealed.put(where, vaultkey.open(where, key_file="", key_command=()), "token", Secret(wrong), host=lab.made.host)
+    ran = lab.aw("--check")
+    assert ran.returncode == 1 and "Traceback" not in ran.stderr, ran
+    refused = [each for each in _lines(ran, PROBLEM) if "refused the token" in each]
+    assert len(refused) == 1, ran.stdout
+    assert f"Proxmox at 127.0.0.1:{lab.made.port} refused the token {ENGINE_USER}!{ENGINE_TOKEN} (" in refused[0]
+    assert f"aw vault token --host {lab.made.host}" in ran.stdout, ran.stdout
+    assert _lines(ran, UNCHECKED) == [
+        f"{UNCHECKED}nothing else of the Proxmox host is checked: the API did not take the token, as above"
+    ], ran.stdout
+    assert not any(each.startswith(f"{OK}the pool") or "privilege" in each for each in _lines(ran, OK)), ran.stdout
+    for secret in (wrong, lab.made.secret):
+        assert secret not in ran.stdout + ran.stderr
 
 
 # ---------------------------------------------------------------- the template and root SSH ----

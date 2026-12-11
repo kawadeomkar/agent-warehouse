@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""aw, the program of the engine that replaces the playbooks at 3.0, built beside them and reached through this file
-alone until then (docs/architecture/engine/1-the-two-engines.md §16.1). Nothing of today's product runs it.
+"""aw, agent-warehouse's program (docs/architecture/engine/1-the-two-engines.md §16.1), reached through
+this file.
 
     <python> -I tools/aw <verb> [<word>...] [<option>...]
 
@@ -36,9 +36,9 @@ if sys.version_info < FLOOR:
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "lib"))  # the controller's package (docs/architecture/custom-code.md §7.10)
 
-from claude_vm import plugin
+import claude_vm
 
-plugin.own(str(REPO / "lib"))  # this checkout's package, never another's that sys.path had first
+claude_vm.own(str(REPO / "lib"))  # this checkout's package, never another's that sys.path had first
 
 from claude_vm.cli import main
 

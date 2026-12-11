@@ -1,15 +1,16 @@
 """The settings table (lib/claude_vm/fleet/registry.py; docs/architecture/engine/9-fleet.md §16.9).
 
-Every row is well formed: a type the reader knows, never a text (a role's option of several lines alone), choices that
-hold its default, a scope and a home that agree with each other, a group and a description of one line that names no
+Every row is well formed: a type the reader knows, a text for the image's armored key alone, choices that hold its
+default, a scope and a home that agree with each other, a group and a description of one line that names no
 command as text, and its marks for a secret and an agent; a computed default is one of the module's named functions,
 reading only rows and what `GIVEN` names; no two rows share a name; today's documented settings the engine keeps are 94
 rows, and the five older names and the four that left have none; `ADDED` holds the settings the engine adds, each where
 the card placed it, and `CONNECTION` this computer's three SSH rows; a row that names a secret is never one an agent may
 change, and one that would be cannot be built; an agent may give claude_code_version a channel or a release alone; a row
 made from the machine's name is each machine's own; the table cannot be changed by a reader; and the module imports the
-standard library alone. What the rows must agree with in today's files is tests/unit/test_aw_fleet_registry_today.py's,
-which goes with those files at the cutover.
+standard library alone. Every option of the two Proxmox roles the engine reads by name is a row (card K25). What the
+rows had to agree with in 2.x's files was the cutover's check's, which went with those files
+(K27).
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from types import MappingProxyType
 
 import pytest
 from aw_kit import imports_of
+from harness import REPO
 
 from claude_vm.fleet import registry
 from claude_vm.fleet.registry import ADDED, CONNECTION, GIVEN, HOMES, ROWS, SCOPES, TYPES, Row, ValueRule
@@ -49,7 +51,7 @@ def _of_type(value: object, kind: str) -> bool:
         return isinstance(value, bool)
     if kind == "int":
         return isinstance(value, int) and not isinstance(value, bool)
-    if kind in ("str", "path"):
+    if kind in ("str", "path", "text"):
         return isinstance(value, str)
     if kind == "size":
         return isinstance(value, str) and re.fullmatch(r"[1-9][0-9]{0,5}[GT]", value) is not None
@@ -87,11 +89,13 @@ def test_every_row_is_well_formed(each: Row) -> None:
         assert each.type == "str", "choices are a string's"
 
 
-def test_a_text_is_the_type_of_a_role_s_option_of_several_lines_alone_and_of_no_row() -> None:
-    # A text, a string that may hold line breaks, is fleet/passthrough.py's TEXT's: a role's option whose value is
-    # several lines by what it is. No setting of the table is one: each is one line, typed or in a file.
+def test_a_text_is_the_type_of_an_option_of_several_lines_alone() -> None:
+    # A text, a string that may hold line breaks, is an option whose value is several lines by what it is: the
+    # instructions layer 2 writes to ~/.claude/CLAUDE.md, a role's option until card K28, and the image's armored key,
+    # the Proxmox role's until card K25. Every other setting of the table is one line, typed or in a file.
     assert TYPES == ("bool", "int", "str", "path", "list[str]", "dict", "size", "text")
-    assert [each.name for each in registry.rows() if each.type == "text"] == []
+    texts = [each.name for each in registry.rows() if each.type == "text"]
+    assert texts == ["claude_code_global_instructions", "proxmox_template_image_key"]
 
 
 @pytest.mark.parametrize("each", registry.rows(), ids=lambda each: each.name)
@@ -147,7 +151,8 @@ def test_no_two_rows_share_a_name() -> None:
 
 
 def test_today_s_documented_settings_the_engine_keeps_are_93_rows_and_the_other_nine_have_none() -> None:
-    assert len(ROWS) == 98
+    # 98, and the seven options of claude_code's and github_projects' 2.x tasks layer 2 reads as rows since card K28.
+    assert len(ROWS) == 105
     for name in (*OLDER, OLDER_VPN, *LEFT):
         with pytest.raises(KeyError):
             registry.row(name)
@@ -258,6 +263,42 @@ def test_the_reader_finds_a_row_and_a_group_and_refuses_what_the_table_lacks() -
 
 # ---------------------------------------------------------------- the settings the engine adds ----
 
+# The Proxmox roles' options the engine reads by name, rows since card K25 deleted the roles, each under its name, with
+# the role's type and default: but the image's directory, the engine's own when none is named, and its key and the
+# key's fingerprint, Ubuntu's that the product carries when none is given.
+BUILD_OPTIONS = {
+    "proxmox_template_image_url": (
+        "str",
+        "global",
+        "fleet",
+        "https://cloud-images.ubuntu.com/minimal/releases/noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img",
+        (),
+    ),
+    "proxmox_template_image_checksum": (
+        "str",
+        "global",
+        "fleet",
+        "sha256:https://cloud-images.ubuntu.com/minimal/releases/noble/release/SHA256SUMS",
+        (),
+    ),
+    "proxmox_template_image_signature": ("str", "global", "fleet", registry.ubuntu_list_signature, ()),
+    "proxmox_template_image_key": ("text", "global", "fleet", "", ()),
+    "proxmox_template_image_fingerprint": ("str", "global", "fleet", "", ()),
+    "proxmox_template_image_dir": ("str", "global", "fleet", "", ()),
+    "proxmox_template_install_guest_agent": ("bool", "global", "fleet", True, ()),
+    "proxmox_template_customize_packages": ("list[str]", "global", "fleet", ("qemu-guest-agent",), ()),
+    "proxmox_template_manage_libguestfs": ("bool", "global", "fleet", True, ()),
+    "proxmox_template_cpu_type": ("str", "global", "fleet", "host", ()),
+    "proxmox_template_ostype": ("str", "global", "fleet", "l26", ()),
+    "proxmox_template_bridge": ("str", "global", "fleet", "", ()),
+    "proxmox_template_storage": ("str", "global", "fleet", "", ()),
+    "proxmox_template_cores": ("int", "global", "fleet", 2, ()),
+    "proxmox_template_memory_mb": ("int", "global", "fleet", 2048, ()),
+    "proxmox_template_golden_cores": ("int", "global", "fleet", 2, ()),
+    "proxmox_template_golden_memory_mb": ("int", "global", "fleet", 4096, ()),
+    "proxmox_template_golden_disk_size": ("str", "global", "fleet", "12G", ()),
+    "proxmox_vm_disk": ("str", "global", "fleet", "scsi0", ()),
+}
 # Each, as the card places it: its type, scope, home and default, and its choices.
 PLACED = {
     "vault_key_file": ("path", "global", "client", registry.the_homes_key_file, ()),
@@ -274,6 +315,7 @@ PLACED = {
     "vm_first_boot_upgrade": ("bool", "global", "fleet", True, ()),
     "destroy_confirm": ("str", "global", "fleet", "yes", ("yes", "names")),
     "destroy_allow_unrecorded": ("bool", "global", "fleet", False, ()),
+    **BUILD_OPTIONS,
     "proxmox_vm_force_update": ("bool", "global", "run", False, ()),
     "configure_wait_for_cloud_init": ("bool", "global", "run", True, ()),
 }
@@ -299,6 +341,11 @@ def test_o15_s_five_rows_keep_today_s_behaviour_by_default() -> None:
     assert re.search(rf"\b{proxy.NONE}, no proxy\b", registry.row("network_proxy").description)
     for name in ("proxmox_audit_scope", "destroy_confirm"):
         assert registry.row(name).choices[0] == TODAY_S_BEHAVIOUR[name], "today's behaviour is listed first"
+
+
+def test_the_two_sign_ins_start_by_themselves_unless_set_off() -> None:
+    for name in ("github_login_auto_start", "tailscale_login_auto_start"):
+        assert registry.row(name).default is True, name
 
 
 def test_a_vm_s_label_is_the_product_s_name_by_default() -> None:
@@ -372,6 +419,7 @@ def test_five_rows_are_held_to_more_than_their_type_by_one_rule_each() -> None:
         "run_forks": 1,
         "run_detached_limit": 0,
         "agents_vm_cap": 0,
+        "github_projects_clone_jobs": 1,
     }
     assert registry.row("run_lock").choices == locks.POLICIES
 
@@ -442,6 +490,31 @@ def test_a_row_that_names_a_secret_is_never_one_an_agent_may_change() -> None:
     # claude_code_settings may carry an API key in its env, as today's role marks it.
     assert [each.name for each in registry.rows() if each.secret] == ["claude_code_settings"]
     assert len([each for each in registry.rows() if each.agent]) == 39
+
+
+# The rows an agent may change, by name (review 12): a literal set, so that a row marked or unmarked fails here by its
+# name, now that no list of 2.x's server holds the column.
+AGENT_MAY_CHANGE = frozenset(
+    {
+        *("claude_code_login_approval_timeout", "claude_code_remote_control", "claude_code_version"),
+        *("claude_extensions_sync", "claude_history_sync", "claude_instructions_sync", "claude_memory_sync"),
+        *("claude_plugins_sync", "claude_sessions_sync", "claude_sessions_sync_max_size"),
+        *("claude_sessions_sync_subagents", "claude_settings_sync"),
+        *("deploy_code", "deploy_sign_in", "destroy_release", "destroy_save_sessions"),
+        *("dev_tools_install_docker", "dev_tools_install_gh", "dev_tools_install_node", "dev_tools_install_rust"),
+        *("dev_tools_install_uv", "dev_tools_node_major"),
+        *("editor", "editor_claude_terminal", "editor_session_notes"),
+        *("github_login_auto_start", "github_projects", "github_projects_exclude"),
+        *("github_projects_include_archived", "github_projects_include_forks"),
+        *("repo_sync", "repo_sync_ignored", "repo_sync_max_size", "tailscale_login_auto_start"),
+        *("vm_cores", "vm_default_name", "vm_disk_size", "vm_memory_mb", "vm_memory_min_mb"),
+    }
+)
+
+
+def test_the_rows_an_agent_may_change_are_a_literal_set() -> None:
+    assert sorted(each.name for each in registry.rows() if each.agent) == sorted(AGENT_MAY_CHANGE)
+    assert len(AGENT_MAY_CHANGE) == 39
 
 
 @pytest.mark.parametrize(
@@ -548,3 +621,48 @@ def test_the_table_imports_nothing_outside_the_standard_library(home) -> None:
     assert MODULE in added, sorted(added)
     assert sorted({name.split(".")[0] for name in added} - set(sys.stdlib_module_names) - {"claude_vm"}) == []
     assert sorted(name for name in added if name.startswith("claude_vm.") and name != MODULE) == []
+
+
+# The 2.x facts tools/live's model of a run reads back from a run: no setting.
+FACTS = ("lib/claude_vm/run/model.py",)
+
+
+def test_every_option_of_the_proxmox_roles_the_engine_reads_by_name_is_a_row() -> None:
+    # Card K25: the roles went, so a name of theirs the engine reads is a row or a setting no one can give.
+    named = re.compile(r"""["'](proxmox_(?:template|vm)_[a-z0-9_]+)["']""")
+    package = REPO / "lib" / "claude_vm"
+    read = {
+        name
+        for path in package.rglob("*.py")
+        if path.relative_to(REPO).as_posix() not in FACTS
+        for name in named.findall(path.read_text(encoding="utf-8"))
+    }
+    assert set(BUILD_OPTIONS) <= read
+    rows = {each.name for each in registry.rows()}
+    assert sorted(name for name in read if name not in rows) == []
+
+
+@pytest.mark.parametrize(
+    ("checksum", "signature"),
+    [
+        (
+            "sha256:https://cloud-images.ubuntu.com/minimal/releases/noble/release/SHA256SUMS",
+            "https://cloud-images.ubuntu.com/minimal/releases/noble/release/SHA256SUMS.gpg",
+        ),
+        (
+            "sha256:https://cloud-images.ubuntu.com/releases/24.04/release-20261105/SHA256SUMS",
+            "https://cloud-images.ubuntu.com/releases/24.04/release-20261105/SHA256SUMS.gpg",
+        ),
+        # Over http too: the signature holds the list, whatever carried it.
+        ("sha256:http://cloud-images.ubuntu.com/x/SHA256SUMS", "http://cloud-images.ubuntu.com/x/SHA256SUMS.gpg"),
+        # Another's list, a host that only starts as Ubuntu's, a list's name of another, and a digest are held to the
+        # checksum alone.
+        ("sha256:https://files.example.com/SHA256SUMS", ""),
+        ("sha256:https://cloud-images.ubuntu.com.example.com/x/SHA256SUMS", ""),
+        ("sha256:https://cloud-images.ubuntu.com/x/SHA256SUMS.txt", ""),
+        ("sha256:" + "a" * 64, ""),
+        ("", ""),
+    ],
+)
+def test_the_image_s_signature_is_ubuntu_s_beside_its_own_list_alone(checksum: str, signature: str) -> None:
+    assert registry.ubuntu_list_signature(proxmox_template_image_checksum=checksum) == signature

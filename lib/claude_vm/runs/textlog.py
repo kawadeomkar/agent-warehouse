@@ -12,7 +12,7 @@ one, so no child holds it. The record's `log` names the file.
 
 Where the folder is (`logs`): LOG_DIR as the environment gives it, a relative one from the folder the run started in;
 LOG_DIR empty, no text log for a run at a terminal, and its job's folder for a detached one, which nobody could follow
-otherwise; LOG_DIR not set, a checkout's `.logs/` where the fleet's home is the checkout's own (as today's justfile has
+otherwise; LOG_DIR not set, a checkout's `.logs/` where the fleet's home is the checkout's own (as the justfile has
 it), and else the state folder's `logs/` (fleet/paths.py's logs_dir). LOG_RETENTION_DAYS is the prune's
 (runs/prune.py), 14 where it is not set.
 
@@ -44,10 +44,10 @@ from claude_vm.runs.whole import HOLD
 from claude_vm.schema import patterns
 from claude_vm.text import one_line, plain_text
 
-# A checkout's own folder of run logs, at its top, as today's justfile's LOG_DIR: git-ignored, and refused by
+# A checkout's own folder of run logs, at its top, as the justfile's LOG_DIR: git-ignored, and refused by
 # tests/check_no_local_files.sh.
 CHECKOUT_LOGS = ".logs"
-# How many days logs and ended jobs are kept where LOG_RETENTION_DAYS is not set, as today's justfile keeps them.
+# How many days logs and ended jobs are kept where LOG_RETENTION_DAYS is not set, as the justfile keeps them.
 RETENTION_DAYS = "14"
 # The patterns a log's part is held to: deploy's --only and login's --only; and the one flag that names a part, deploy's
 # --check. Never a pattern a machine's name is held to.

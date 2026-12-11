@@ -3,7 +3,7 @@
 On a whole fleet folder (tests/unit/fleet_fixture.py, made by `aw init` with nobody there) against the fake Proxmox
 (tests/molecule/fake_pve_api.py), the engine's token held to its table of privileges: the pool's members are the fleet's
 VMs, each with its identity, record, state from its own endpoint and address from its guest agent on its own network
-card. Carried from tests/unit/test_vm_names.py, which stays as it is: a VM named after a host of the fleet is left out
+card. Carried from 2.x's test_vm_names.py, gone with card K25: a VM named after a host of the fleet is left out
 of a fleet-wide read and said, and refused when named before Proxmox is asked anything; so are a name ssh reads as an
 address, one this computer reaches a host by, and, for a deploy that would create, one another host's alias records;
 and a name with a dot given passes. And from tests/unit/test_filters.py's guest_addresses: a sibling's address, and an

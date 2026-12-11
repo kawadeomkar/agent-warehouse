@@ -30,7 +30,7 @@ from pki import proxmox_pki
 from test_aw_configure import _provisioned
 from test_aw_create import Made, _making, _open
 from test_aw_signin_tailscale import LATE, _calls, _joined, _settings, _ups
-from test_tailscale import NODE
+from test_aw_tailscale import NODE
 
 from claude_vm.engine import configure, fleet, login, record, signin_tailscale
 from claude_vm.fleet import hosts, overrides, paths

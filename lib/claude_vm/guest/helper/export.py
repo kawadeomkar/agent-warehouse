@@ -1,5 +1,5 @@
 """The helper's verb `export`: what of a machine's Claude Code sessions a save reads, as the machine's account, from
-`~/.claude`: each transcript's summary and whether just code's manifest records it, and each auto memory folder
+`~/.claude`: each transcript's summary and whether aw code's manifest records it, and each auto memory folder
 (docs/architecture/engine/10-guest.md §16.10). Asked `manifest`, a path there or "", it prints one JSON document:
 `sessions` and `memory`, or `error`, why nothing was read. Python 3.10 and the standard library alone.
 """
@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+from typing import Any
 
 SESSION_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 MANIFEST_FORMAT = 1
@@ -17,13 +18,13 @@ VERSION = re.compile(r"\d+(?:\.\d+)+")
 CLAUDE = "~/.claude"
 
 
-def manifest_key(folder, session):
+def manifest_key(folder: str, session: str) -> str:
     """The manifest's name for the copy of ``session`` in ``folder``: its transcript's path under projects/."""
     return f"{folder}/{session}.jsonl"
 
 
-def read_manifest(path, part="sessions"):
-    """The copies just code recorded in ``path``, or {}: by default ``<folder>/<id>.jsonl`` to the digest it wrote.
+def read_manifest(path: str, part: str = "sessions") -> dict[str, str]:
+    """The copies aw code recorded in ``path``, or {}: by default ``<folder>/<id>.jsonl`` to the digest it wrote.
 
     ``part`` names another record of the same file: ``subagents``, ``<folder>/<id>/subagents/<name>`` to the
     digest of each subagent file written with its session. A reader that knows only ``sessions`` ignores it.
@@ -37,7 +38,7 @@ def read_manifest(path, part="sessions"):
     return {str(key): str(value) for key, value in copies.items()} if isinstance(copies, dict) else {}
 
 
-def file_digest(path):
+def file_digest(path: str) -> str:
     """The SHA-256 of the file at ``path``, as the manifest records a copy's."""
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
@@ -46,7 +47,7 @@ def file_digest(path):
     return digest.hexdigest()
 
 
-def transcript_entry(line):
+def transcript_entry(line: str | bytes) -> dict[str, Any]:
     """One line of a transcript as the object it holds, or {} for a line that is not a JSON object."""
     try:
         entry = json.loads(line)
@@ -55,7 +56,7 @@ def transcript_entry(line):
     return entry if isinstance(entry, dict) else {}
 
 
-def folders(path):
+def folders(path: str) -> list[os.DirEntry[str]]:
     """The folders directly in ``path``, sorted by name, never one reached through a link; [] when it cannot be read."""
     try:
         return sorted(
@@ -65,7 +66,7 @@ def folders(path):
         return []
 
 
-def version_key(text):
+def version_key(text: str) -> tuple[int, ...]:
     """The numbers in ``text``, in order: 2.1.310 sorts after 2.1.39, and the kernel 6.8.0-87 after 6.8.0-9."""
     return tuple(int(part) for part in re.findall(r"\d+", text))
 
@@ -74,11 +75,12 @@ class Refused(Exception):
     """What the verb was asked is not what it takes: why."""
 
 
-def summarize(path):
+def summarize(path: str) -> dict[str, Any] | None:
     """What the transcript at path says about itself, its complete lines alone: cwd, version, branch and
     conversation; None where it cannot be read."""
     cwd = version = branch = ""
-    best, conversation = None, False
+    best: tuple[int, ...] | None = None
+    conversation = False
     try:
         with open(path, "rb") as handle:
             for line in handle:
@@ -101,11 +103,11 @@ def summarize(path):
     return {"cwd": cwd, "version": version, "branch": branch, "conversation": conversation}
 
 
-def list_sessions(path, manifest):
+def list_sessions(path: str, manifest: dict[str, str]) -> list[dict[str, Any]]:
     """Every transcript under path/projects, sorted by folder and ID, each with what a save reads of it: manifest, just
     code's record of its copies (read_manifest's), says whether it was copied there and is still as written."""
     copied_ids = {os.path.basename(key)[: -len(".jsonl")] for key in manifest}
-    sessions = []
+    sessions: list[dict[str, Any]] = []
     for folder in folders(os.path.join(path, "projects")):
         try:
             files = sorted(os.scandir(folder.path), key=lambda entry: entry.name)
@@ -141,9 +143,9 @@ def list_sessions(path, manifest):
     return sessions
 
 
-def memory_folders(path):
+def memory_folders(path: str) -> list[str]:
     """The folders under path/projects whose memory/ holds at least one file, at any depth."""
-    found = []
+    found: list[str] = []
     for folder in folders(os.path.join(path, "projects")):
         memory = os.path.join(folder.path, "memory")
         if os.path.isdir(memory) and not os.path.islink(memory) and any(files for _, _, files in os.walk(memory)):
@@ -151,7 +153,7 @@ def memory_folders(path):
     return found
 
 
-def read(asked):
+def read(asked: dict[str, Any]) -> dict[str, Any]:
     """The verb's document for asked; Refused where asked is not what it takes."""
     if set(asked) != {"manifest"} or not isinstance(asked["manifest"], str) or "\0" in asked["manifest"]:
         raise Refused("export is asked manifest alone, a path on the machine or none")
@@ -160,7 +162,7 @@ def read(asked):
     return {"sessions": list_sessions(path, manifest), "memory": memory_folders(path)}
 
 
-def main(asked):
+def main(asked: dict[str, Any]) -> None:
     """The verb, run with asked: one JSON document on standard output."""
     try:
         document = read(asked)

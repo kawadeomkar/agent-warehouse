@@ -6,7 +6,7 @@ record lines among them, and notes with no block of the engine's hold no record.
 format number, a line of no field, a key twice, two blocks, a start with no end - is refused and never rewritten. A
 value with a line break, or anything else that is not plain text on one line, is refused; so are notes past Proxmox's
 8192 characters, counted in characters, before anything is sent. A VM's own list of repositories keeps today's rule,
-carried case by case from tests/unit/test_vm_repos.py, which stays as it is.
+carried case by case from 2.x's test_vm_repos.py, gone with card K25.
 
 Against the fake Proxmox (tests/molecule/fake_pve_api.py), with the engine's token held to its table of privileges: a
 record written reads back field for field; of two writers the second is refused for its stale digest, reads again and
@@ -80,7 +80,7 @@ WHOLE = Record(
     job="3f9a0c1e7b2d4a58 from laptop (computer 0a1b2c3d4e5f6071), pid 4242, since 2026-11-23T10:00:00Z",
 )
 # Today's record line, as the fake's template carries it and every clone of it inherits: a person's text here.
-TODAY = proxmox.TEMPLATE_RECORD_1X + " build=1; sha256=" + "0" * 64
+TODAY = proxmox.TEMPLATE_RECORD + " build=1; sha256=" + "0" * 64
 
 
 def _block(*lines: str, number: str = "1") -> str:
@@ -575,7 +575,7 @@ def test_a_record_written_reads_back_field_for_field_beside_the_notes_the_vm_had
     # alpha was cloned from the fake's template, so its notes began as the template's: today's record line, which is a
     # person's text here, kept.
     had = fleet.notes()
-    assert had.startswith(proxmox.TEMPLATE_RECORD_1X) and block.parse(had) is None
+    assert had.startswith(proxmox.TEMPLATE_RECORD) and block.parse(had) is None
     whole = dataclasses.replace(WHOLE, uuid=fleet.identity())
     with fleet.client() as client:
         assert record.write(client, fleet.owned(), lambda current: whole) == whole

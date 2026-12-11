@@ -8,21 +8,18 @@ fleet's `settings.yml` (at scope `machine` in its map `machines`, by `<host>/<ma
 computer's own `client.yml` (at scope `host` in its map `hosts`, by the host's name, and at scope `machine` in its map
 `machines`, by `<host>/<machine>`), or `run`, no file at all: a value given with `--set` for one run alone; its group,
 the role whose variables `settings <role>` lists it with (`common` for a setting that reaches no role's variable, as
-today's `just settings` places one); its description, what a person reads of it; whether its value may hold a secret
+`aw settings` places one); its description, what a person reads of it; whether its value may hold a secret
 (`secret`), so that it is never shown, never said back and never taken for one run; whether an agent may ask to change
 it (`agent`), which the agents' server reads; for such a setting whose type lets more through than an agent may
 give, the values an agent may give it (`values`); and, where its readers need more than its type, the form every value
 of a string must have (`form`) or the least an integer may be (`least`), which fleet/overrides.py holds a value to. A
 row that names a secret and that an agent may change cannot be built.
 
-`ROWS` holds today's documented settings that the new engine keeps as settings, each under its name, with its type and
-choices from the argument spec of the role variable it feeds, its default from the project's defaults or the role's,
-and its description from the comment above it in today's example file. `ADDED` holds the settings the new engine adds,
-which today's example does not document, counted apart, and `CONNECTION` the settings of this computer's own SSH that
-today's guides document outside that file, counted apart too. Nothing generates this table, and nothing is generated
-from it into a tracked file: a change to a row is a change to this file. What it must agree with in today's files is
-the cutover's check (tests/unit/test_aw_fleet_registry_today.py), which goes with them, and which names today's
-settings that have no row; tests/unit/test_aw_fleet_registry.py holds the table itself.
+`ROWS` holds the settings the inventory's example file documented, each under its name, with its type and choices
+from the argument spec of the role variable it feeds, its default from the project's defaults or the role's, and its
+description; `ADDED` the settings the engine adds beside them, counted apart; and `CONNECTION` the settings of this
+computer's own SSH, counted apart too. Nothing generates this table, and nothing is generated from it into a tracked
+file: a change to a row is a change to this file. tests/unit/test_aw_fleet_registry.py holds the table.
 
 The overrides, the settings verb, the agents' server and what a play is handed are other modules', which read this
 one. Standard library only.
@@ -52,6 +49,8 @@ HOMES = ("fleet", "host", "client", "run")
 # What a computed default may read besides the other rows' values, by its parameters' names: the machine's name, this
 # computer's user home, and the key file fleet.paths names for the running program's home.
 GIVEN = ("machine", "user_home", "key_file")
+# test: tests/unit/test_aw_engine_template.py::test_the_build_s_options_are_rows_and_their_defaults_the_rows_own
+UBUNTU_LIST = r"sha256:https?://cloud-images[.]ubuntu[.]com/\S*/SHA256SUMS"
 
 
 @dataclass(frozen=True)
@@ -130,9 +129,17 @@ def machine_name(*, machine: str) -> str:
 def tailnet_label(*, machine: str) -> str:
     """tailscale_hostname's default: the machine's name made one DNS label, as Tailscale needs a machine name -
     lowercased, each run of anything but a letter, a digit or a hyphen made one hyphen, none at either end, at most 63
-    characters (today's lib/claude_vm/vpn/tailscale.py's tailscale_label, held equal by the cutover's check)."""
+    characters (lib/claude_vm/vpn/tailscale.py's tailscale_label)."""
     label = re.sub(r"[^a-z0-9-]+", "-", machine.lower())
     return re.sub(r"-+\Z", "", re.sub(r"^-+|-+\Z", "", label)[:63])
+
+
+def ubuntu_list_signature(*, proxmox_template_image_checksum: str) -> str:
+    """proxmox_template_image_signature's default: the checksum list's URL with .gpg after it, where the checksum names
+    a list of Ubuntu's own on cloud-images.ubuntu.com, else none (engine/template.py's UBUNTU_LIST)."""
+    if re.fullmatch(UBUNTU_LIST, proxmox_template_image_checksum):
+        return proxmox_template_image_checksum.removeprefix("sha256:") + ".gpg"
+    return ""
 
 
 def the_homes_key_file(*, key_file: Path) -> str:
@@ -147,6 +154,7 @@ COMPUTED: tuple[Callable[..., object], ...] = (
     same_as_vm_projects_dir,
     machine_name,
     tailnet_label,
+    ubuntu_list_signature,
     the_homes_key_file,
 )
 
@@ -240,7 +248,7 @@ def _run(name: str, type_: str, default: object, group: str, description: str) -
     return Row(name, type_, (), default, "global", "run", group, description)
 
 
-# ---------------------------------------------------------------- today's documented settings ----
+# ---------------------------------------------------------------- the documented settings ----
 
 ROWS: tuple[Row, ...] = (
     # Proxmox.
@@ -340,7 +348,7 @@ ROWS: tuple[Row, ...] = (
     _fleet(
         "vm_ssh_public_keys",
         "list[str]",
-        this_computers_key,  # computed: this computer's ~/.ssh/id_ed25519.pub, as today's lookup reads it
+        this_computers_key,  # computed: this computer's ~/.ssh/id_ed25519.pub, as the lookup reads it
         "proxmox_vm",
         "Public keys cloud-init installs for the login user. Default: this machine's ~/.ssh/id_ed25519.pub; list your "
         "own here if yours is another key.",
@@ -516,6 +524,44 @@ ROWS: tuple[Row, ...] = (
         "The git identity's email on each VM. Empty: GitHub's noreply address for your account, so no private email "
         "lands in commits by default.",
     ),
+    _fleet(
+        "github_projects_api_url",
+        "str",
+        "https://api.github.com",
+        "github_projects",
+        "Base URL of the GitHub REST API that lists the repositories and, for ssh clones, GitHub's host keys.",
+    ),
+    _fleet(
+        "github_projects_home",
+        "str",
+        "",
+        "github_projects",
+        "Home directory of the VM user the repositories are cloned for. Empty looks it up on the VM.",
+    ),
+    _fleet(
+        "github_projects_update_existing",
+        "bool",
+        False,
+        "github_projects",
+        "Pull checkouts that already exist on every run, by a fast-forward alone. Off, a re-run never disturbs local "
+        "work.",
+    ),
+    _fleet(
+        "github_projects_depth",
+        "str",
+        "",
+        "github_projects",
+        "Shallow clone depth, a whole number. Empty clones the full history.",
+    ),
+    _fleet(
+        "github_projects_clone_jobs",
+        "int",
+        8,
+        "github_projects",
+        "How many repositories are cloned at once, each into a partial folder renamed into place once whole. 1 clones "
+        "them one at a time.",
+        least=1,
+    ),
     # Packages and tools.
     _fleet(
         "vm_extra_packages",
@@ -633,7 +679,7 @@ ROWS: tuple[Row, ...] = (
     _client(
         "editor_claude_terminal",
         "bool",
-        True,  # today's default is the 1.0 name's, vscode_claude_terminal, which has no row: its literal
+        True,  # the literal the 1.0 name vscode_claude_terminal defaulted to, which has no row
         "common",
         "In VS Code, code opens a workspace file that starts claude in a terminal of the window, once you have "
         "trusted the folder and allowed automatic tasks. In Zed (docs/guides/zed.md) it writes a task, Claude, which "
@@ -644,7 +690,7 @@ ROWS: tuple[Row, ...] = (
     _client(
         "editor_files_dir",
         "str",
-        "",  # today's default is the 1.0 name's, vscode_workspaces_dir, which has no row: its literal
+        "",  # the literal the 1.0 name vscode_workspaces_dir defaulted to, which has no row
         "common",
         "Where those files go on the VM, as an absolute path of its own, never inside a repository: code refuses one "
         "in a checkout of vm_projects_dir. Empty: .agent-warehouse in vm_projects_dir. A directory that already "
@@ -653,7 +699,7 @@ ROWS: tuple[Row, ...] = (
     _client(
         "editor_session_notes",
         "bool",
-        True,  # today's default is the 1.0 name's, vscode_session_notes, which has no row: its literal
+        True,  # the literal the 1.0 name vscode_session_notes defaulted to, which has no row
         "common",
         "A page about the VM - addresses, what is signed in, the commands - that code writes on the VM. In VS Code it "
         "opens beside the Claude terminal each time the window opens, its sign-in status read from the VM then, so it "
@@ -663,7 +709,7 @@ ROWS: tuple[Row, ...] = (
     _client(
         "claude_sessions_sync",
         "bool",
-        True,  # today's default is the 1.0 name's, vscode_claude_sessions, which has no row: its literal
+        True,  # the literal the 1.0 name vscode_claude_sessions defaulted to, which has no row
         "common",
         "Copy this machine's Claude Code sessions of the VM's repositories - matched by git origin - the last 30 days "
         "of them, to the VM on every code, so /resume there lists them (Ctrl+A for every project). Their transcripts "
@@ -899,6 +945,21 @@ ROWS: tuple[Row, ...] = (
         "a repository there). session: serve one session and reject further connections.",
         choices=("same-dir", "worktree", "session"),
     ),
+    _fleet(
+        "claude_code_remote_control_service",
+        "str",
+        "claude-remote-control",
+        "claude_code",
+        "Name of the systemd unit the Remote Control server runs as.",
+    ),
+    _fleet(
+        "claude_code_global_instructions",
+        "text",
+        "",
+        "claude_code",
+        "Content of ~/.claude/CLAUDE.md, the instructions Claude Code applies in every project. Empty writes nothing "
+        "and leaves a file already there.",
+    ),
     # Sign-ins and teardown.
     _client(
         "deploy_sign_in",
@@ -975,7 +1036,7 @@ ROWS: tuple[Row, ...] = (
     _fleet(
         "vpn",
         "str",
-        "none",  # today's default follows tailscale_enabled, which has no row: none, its value unset
+        "none",  # a default that follows tailscale_enabled, which has no row: none, its value unset
         "common",
         "The VPN each VM joins: tailscale or none (docs/guides/remote-access.md). none is right for a VPN you "
         "already run that routes this LAN - WireGuard on your router, a Tailscale subnet router - which reaches the "
@@ -1092,9 +1153,9 @@ ROWS: tuple[Row, ...] = (
 
 # ---------------------------------------------------------------- the settings the new engine adds ----
 
-# Settings today's example does not document: the new engine's own, the rows that keep today's behaviour where the
-# design had none (the owner's answers to O15), the label on a VM, and two that the repository prints or documents
-# for one run, which are kept in no file.
+# Settings the example file did not document: the engine's own, the rows that keep a behaviour the
+# design had none for (the owner's answers to O15), the label on a VM, the Proxmox roles' options the engine reads by
+# name, and two that the repository prints or documents for one run, which are kept in no file.
 ADDED: tuple[Row, ...] = (
     # The vault's key.
     _client(
@@ -1238,6 +1299,150 @@ ADDED: tuple[Row, ...] = (
         "another fleet's record names; a VM outside the pool stays out of reach and is refused, naming the pool. Off, "
         "such a VM is refused, so that a name collision cannot destroy a VM this fleet never made.",
     ),
+    _fleet(
+        "proxmox_template_image_url",
+        "str",
+        "https://cloud-images.ubuntu.com/minimal/releases/noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img",
+        "proxmox_template",
+        "The cloud image the template's root disk is built from. Another needs a proxmox_template_image_checksum of "
+        "its own (docs/guides/base-image.md).",
+    ),
+    _fleet(
+        "proxmox_template_image_checksum",
+        "str",
+        "sha256:https://cloud-images.ubuntu.com/minimal/releases/noble/release/SHA256SUMS",
+        "proxmox_template",
+        "What the image is held to before it is built into the template: sha256:<its digest>, or sha256:<the URL of a "
+        "checksum list that names it>.",
+    ),
+    _fleet(
+        "proxmox_template_image_signature",
+        "str",
+        ubuntu_list_signature,
+        "proxmox_template",
+        "The URL of the detached signature the checksum list is held to, by proxmox_template_image_key, before the "
+        "image is held to the list. Worked out for a list of Ubuntu's own on cloud-images.ubuntu.com (its "
+        'SHA256SUMS.gpg); "" holds the image to its checksum alone.',
+    ),
+    _fleet(
+        "proxmox_template_image_key",
+        "text",
+        "",
+        "proxmox_template",
+        "The armored OpenPGP key the checksum list's signature is by, for an image of your own signed by a key of "
+        "yours. Empty: Ubuntu's cloud image key, which the product carries.",
+    ),
+    _fleet(
+        "proxmox_template_image_fingerprint",
+        "str",
+        "",
+        "proxmox_template",
+        "The fingerprint of proxmox_template_image_key's primary key, which the key is found by among its packets: 40 "
+        "hex digits. Empty with no key of your own.",
+    ),
+    _fleet(
+        "proxmox_template_image_dir",
+        "str",
+        "",
+        "proxmox_template",
+        "The directory on the Proxmox host the downloaded image is kept in, root's own. Empty: /var/lib/vz/aw-images. "
+        "Keep it outside a storage's content directories, or Proxmox lists the image.",
+    ),
+    _fleet(
+        "proxmox_template_install_guest_agent",
+        "bool",
+        True,
+        "proxmox_template",
+        "Install qemu-guest-agent into the image as the template is built: Proxmox needs it to say the address DHCP "
+        "gave a VM. false installs none of proxmox_template_customize_packages either.",
+    ),
+    _fleet(
+        "proxmox_template_customize_packages",
+        "list[str]",
+        ("qemu-guest-agent",),
+        "proxmox_template",
+        "The packages installed into the image as the template is built, with the guest agent.",
+    ),
+    _fleet(
+        "proxmox_template_manage_libguestfs",
+        "bool",
+        True,
+        "proxmox_template",
+        "Install the image tool (libguestfs-tools) on the Proxmox host when a build needs it. false where it is "
+        "already there.",
+    ),
+    _fleet(
+        "proxmox_template_cpu_type",
+        "str",
+        "host",
+        "proxmox_template",
+        "The CPU type (qm --cpu) the template is built with, which every VM cloned from it keeps.",
+    ),
+    _fleet(
+        "proxmox_template_ostype",
+        "str",
+        "l26",
+        "proxmox_template",
+        "The guest OS type (qm --ostype) the template is built with: l26 is Linux 2.6 or later.",
+    ),
+    _fleet(
+        "proxmox_template_bridge",
+        "str",
+        "",
+        "proxmox_template",
+        "The bridge the template's network card is on, and so every VM's cloned from it; empty, proxmox_bridge's.",
+    ),
+    _fleet(
+        "proxmox_template_storage",
+        "str",
+        "",
+        "proxmox_template",
+        "The Proxmox storage the template's root disk and cloud-init drive are made on; empty, proxmox_storage's.",
+    ),
+    _fleet(
+        "proxmox_template_cores",
+        "int",
+        2,
+        "proxmox_template",
+        "The CPU cores of the template itself. Each VM is given its own, vm_cores.",
+    ),
+    _fleet(
+        "proxmox_template_memory_mb",
+        "int",
+        2048,
+        "proxmox_template",
+        "The memory of the template itself, in MB. Each VM is given its own, vm_memory_mb.",
+    ),
+    _fleet(
+        "proxmox_template_golden_cores",
+        "int",
+        2,
+        "proxmox_template",
+        "The CPU cores of the VM a golden template is built on.",
+    ),
+    _fleet(
+        "proxmox_template_golden_memory_mb",
+        "int",
+        4096,
+        "proxmox_template",
+        "The memory, in MB, of the VM a golden template is built on.",
+    ),
+    _fleet(
+        "proxmox_template_golden_disk_size",
+        "str",
+        "12G",
+        "proxmox_template",
+        "The least a golden template's disk is built at; a larger base keeps its own. A VM with a smaller disk than "
+        "the golden's clones the base template.",
+    ),
+    _fleet(
+        "proxmox_vm_disk",
+        "str",
+        "scsi0",
+        "proxmox_vm",
+        "A VM's boot disk, as its template names it: the disk a VM is resized as, which a template of your own must "
+        "have.",
+    ),
     # For one run alone.
     _run(
         "proxmox_vm_force_update",
@@ -1262,10 +1467,9 @@ ADDED: tuple[Row, ...] = (
 
 # ---------------------------------------------------------------- this computer's own SSH ----
 
-# The settings of this computer's ssh that today's guides document outside the example file: the key and the ssh the
-# Proxmox host's entry names today (ansible_ssh_private_key_file, ansible_ssh_executable), and a person's own options
-# and jump for the machines (ansible_ssh_common_args, for every host, for the VMs or for one VM). The host's account,
-# port, address and jump are fields of its host.yml, not rows.
+# The settings of this computer's ssh: the key and the ssh the Proxmox host is reached with (ssh_identity_file,
+# ssh_executable), and a person's own options and jump for the machines (vm_ssh_options, for every host, for the VMs
+# or for one VM). The host's account, port, address and jump are fields of its host.yml, not rows.
 CONNECTION: tuple[Row, ...] = (
     _client(
         "ssh_identity_file",
@@ -1318,7 +1522,7 @@ def plain(value: object) -> object:
 
 
 def rows() -> tuple[Row, ...]:
-    """Every row: today's documented settings, then the settings the new engine adds, then this computer's own SSH."""
+    """Every row: the documented settings, then the settings the new engine adds, then this computer's own SSH."""
     return _ALL
 
 

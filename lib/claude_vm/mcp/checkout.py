@@ -1,11 +1,10 @@
 """What the server knows of the checkout it runs: its branch and commit, said on every result; whether a run may
-change anything from it; whether what the server runs changed since it started; whether its vault can be read.
+change anything from it; whether what the server runs changed since it started.
 
 The settings and the vault live in one checkout, whose branch other sessions switch, so a run that changes something
-runs only on main with no tracked change, unless just mcp was given --any-branch (the branch guard). A pull, a branch
-or an edit changes H2's table, and with it the tools' schemas, or the server's own code, which it imported at its
-start and each job's supervisor imports anew: every tool then answers "restart" rather than run a schema that no
-longer matches, or older code beside newer.
+runs only on main with no tracked change, unless aw mcp was given --any-branch (the branch guard). A pull, a branch or
+an edit changes H2's table, and with it the tools' schemas, or the server's own code, which it imported at its start:
+every tool then answers "restart" rather than run a schema that no longer matches, or older code beside newer.
 """
 
 from __future__ import annotations
@@ -57,13 +56,13 @@ def run_refusal(config: Config, at: Head) -> str:
         return ""
     return (
         f"The checkout {config.checkout} is {at.said()}: these tools run only main, with no tracked change, since the "
-        "settings and the vault are that checkout's. Switch it back, or run just mcp --any-branch to allow any branch."
+        "program and its fleet are that checkout's. Switch it back, or run aw mcp --any-branch to allow any branch."
     )
 
 
-# What the server runs, from the checkout: tools/mcp, which a job's supervisor runs anew, and the package, which the
-# server imported at its start and a supervisor imports anew, H2's table its tools are made from among it
-# (lib/claude_vm/schema/words.py). Since the flip (K14) the justfile holds the repository's tasks alone, no tool's.
+# What the server runs, from the checkout: tools/mcp, and the package, which the server imported at its start, H2's
+# table its tools are made from among it (lib/claude_vm/schema/words.py). Since the flip (K14) the justfile holds the
+# repository's tasks alone, no tool's.
 RUNS = ("tools/mcp", "lib/claude_vm")
 
 
@@ -96,24 +95,4 @@ def changed_refusal(config: Config, at_start: str) -> str:
     return (
         f"The checkout {config.checkout} changed since this server started (a pull, a branch, an edit): restart this "
         "server with /mcp, so that it runs the checkout's code and its tools match the checkout's again."
-    )
-
-
-VAULT_FILE = Path("inventory") / "group_vars" / "all" / "vault.yml"
-VAULT_PASS = ".vault_pass"
-
-
-def vault_refusal(config: Config) -> str:
-    """Why a recipe that reads the vault cannot run without a terminal, or nothing: a vault ansible-vault would ask the
-    password of, since a run has no terminal to ask at. The recipes refuse the rest (tools/check vault)."""
-    vault = config.checkout / VAULT_FILE
-    try:
-        encrypted = vault.read_bytes()[:14] == b"$ANSIBLE_VAULT"
-    except OSError:
-        return ""
-    if not encrypted or (config.checkout / VAULT_PASS).is_file() or config.vault_password_file:
-        return ""
-    return (
-        f"The vault is encrypted and {config.checkout} has no {VAULT_PASS}, so a run here could not read it. just init "
-        "makes one; or run just mcp --vault-password-file <file> to name where the password is."
     )

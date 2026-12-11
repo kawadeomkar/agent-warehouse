@@ -1,6 +1,6 @@
 """What every live output draws with: lib/claude_vm/tui/screen.py's lines of styled segments.
 
-`just status`'s report and every live run cut, pad, align, colour and measure their lines here, so each rule is
+aw status's report and every live run cut, pad, align, colour and measure their lines here, so each rule is
 checked once: a cut line ends in a dim "…" at exactly the width, a tail is dropped before it would crowd the line,
 colour is the palette's or none and PENDING becomes the spinner's glyph, a bar fills by its fraction, and a
 duration reads as the reports say it (docs/architecture/custom-code.md §7.8).

@@ -229,11 +229,6 @@ def test_with_no_full_page_the_paste_alone_is_offered(job, alpha, monkeypatch) -
     assert any(call.startswith("BROWSER not run") for call in _calls(alpha)), _calls(alpha)
 
 
-def test_the_page_pattern_is_the_role_s() -> None:
-    role = yaml.safe_load((REPO / "roles" / "claude_code" / "vars" / "main.yml").read_text())
-    assert claude.PAGE_PATTERN == role["claude_code_login_page_pattern"]
-
-
 # ------------------------------------------------------------------ the code ----
 
 

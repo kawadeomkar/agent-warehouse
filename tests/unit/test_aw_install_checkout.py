@@ -633,9 +633,7 @@ def test_tools_aw_refuses_below_the_floor_before_it_imports_anything_of_the_chec
     assert ast.unparse(check.body[-1]).startswith("sys.exit(")
     # Before the checkout's lib/ is put on the path, and before any import but the standard library's.
     first_of_ours = next(
-        index
-        for index, node in enumerate(body)
-        if "sys.path" in ast.unparse(node) or (isinstance(node, ast.ImportFrom) and node.module == "claude_vm")
+        index for index, node in enumerate(body) if "sys.path" in ast.unparse(node) or "claude_vm" in ast.unparse(node)
     )
     assert body.index(check) < first_of_ours
     imports = [node for node in body[: body.index(check)] if isinstance(node, (ast.Import, ast.ImportFrom))]
@@ -707,6 +705,39 @@ def test_a_relative_data_home_names_the_checkout_s_environment_never_the_working
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == f'{{"checkout": "relative", "prefix": "{sys.prefix}"}}'
     assert not mark.exists() and _uv_runs(tmp_path) == [] and result.stderr == ""
+
+
+def test_install_on_a_checkout_with_no_environment_yet_syncs_it_once(home, tmp_path) -> None:
+    """Review 393's L8: the launcher made the environment first, then aw install's step synced it again. The step
+    syncs no second time where the launcher made it as that install started, and only then: an inherited word that it
+    was made is never taken."""
+    checkout = _checkout(tmp_path, "first")
+    _uv(tmp_path)
+    uv = tmp_path / "uv-bin" / "uv"
+    # This uv makes the environment it syncs, a wrapper of the suite's own Python, as _managed does.
+    made = '"$UV_PROJECT_ENVIRONMENT/bin/python"'
+    making = (
+        f'if [ "$1" = sync ]; then mkdir -p "$UV_PROJECT_ENVIRONMENT/bin"; printf "#!/bin/sh\\nexec %s \\"\\$@\\"\\n"'
+        f' "{sys.executable}" > {made}; chmod 755 {made}; fi\n'
+    )
+    uv.write_text(uv.read_text().replace('exit "${UV_STAND_IN_EXIT:-0}"', making + 'exit "${UV_STAND_IN_EXIT:-0}"'))
+    env = {"PYTHON": "", "UV": str(uv), **NO_GIT_CONFIG}
+    no_virtualenv = (_no_virtualenv(tmp_path),)
+    result = run_launcher(
+        "install", home=home, launcher=checkout / "aw", cwd=tmp_path, env=env, first_on_path=no_virtualenv
+    )
+    assert result.returncode == EXITS["done"], result.stderr
+    assert [run[0] for run in _uv_runs(tmp_path)] == ["sync"], _uv_runs(tmp_path)
+    assert result.stderr.startswith("This checkout has no Python environment yet: it is made first"), result.stderr
+    assert "was made from uv.lock as this install started: it is not synced again." in result.stdout, result.stdout
+    # Run again with the word inherited, as from a process the first left it to: the environment is there, and synced.
+    venv = Path(_uv_env(tmp_path)[0].split("=", 1)[1])
+    again = {**env, "AGENT_WAREHOUSE_ENV_MADE": str(venv / "bin" / "python")}
+    result = run_launcher(
+        "install", home=home, launcher=checkout / "aw", cwd=tmp_path, env=again, first_on_path=no_virtualenv
+    )
+    assert result.returncode == EXITS["done"], result.stderr
+    assert [run[0] for run in _uv_runs(tmp_path)] == ["sync", "sync"] and "not synced again" not in result.stdout
 
 
 def test_a_moved_data_home_names_both_folders_before_another_environment_is_made(home, tmp_path) -> None:

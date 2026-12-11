@@ -2,14 +2,14 @@
 
 `lib/claude_vm/runs/` is where a run goes: its one record and its text log, the kernel's file locks the run holds, the
 run's end on a signal, a run detached as the same program in a session of its own, and the run as a person reads it,
-from the stages its verb declares and the events it emits, drawn as today's runs are. It imports
+from the stages its verb declares and the events it emits, drawn as the repository's tasks' runs are. It imports
 `schema/`, the printer of a command among it for the line that cancels a run, and `fleet/`, and nothing of `cli/`,
 `engine/` or `control/`, and no pydantic.
 
 **A job: `job.py`.** Every run is a job, at a terminal or detached. `create(jobs_dir, verb, command, host, machines,
 starter, attached)` makes `jobs/<id>/` in the state folder (`paths.jobs_dir`), with any folder above it that is
 missing, at mode 0700, the jobs folder through `fleet/files.py` (16.9), refused where a link stands in its place, the ID
-sixteen hex digits as today's MCP jobs have. Before anything else is written it opens the
+sixteen hex digits as the MCP server's jobs have. Before anything else is written it opens the
 job's `lock` (0600) and takes `flock(LOCK_EX)` on it; then it writes `job.json` (0600). The descriptor stays open for
 the life of the process that made the job, and, as Python opens every descriptor, no child inherits it: the kernel lets
 the lock go when that process ends, however it ends, so nothing is ever left to clear. Every value is checked before
@@ -128,7 +128,7 @@ unlinked while the drop holds the record's short lock.
 
 **The text log: `textlog.py`.** Each run writes one plain-text log, a listener of its job's events registered before the
 live view: `<LOG_DIR>/<stamp>-<verb>[-<part>].log`, the stamp the run's start (`YYYYMMDD-HHMMSS`, as `tools/run-logged`
-names today's), the verb a row of the table whose run is a job, and the part one of the values of a pattern that is no
+names its logs), the verb a row of the table whose run is a job, and the part one of the values of a pattern that is no
 machine's (deploy's `--only`, login's `--only`) or `check`, so that no word a person typed as a name becomes a file's
 (`name`). The folder is made where it is missing and kept at mode 0700; the file is made new at 0600, never through a
 link, and a second run of a verb in the same second takes the next free name (`-2.log`). Its first line names the job
@@ -142,7 +142,7 @@ written is said once on standard error, and the run goes on without it: the list
 names the file. Where it goes (`logs(home, run)`): `LOG_DIR` as the environment gives it (`RunWords`), a relative one
 from the folder the run started in; `LOG_DIR` empty, no text log for a run at a terminal and the job's own folder for a
 detached one, which nobody could follow otherwise; not set, a checkout's `.logs/` where the fleet's home is the
-checkout's own, as today's justfile has it, and the state folder's `logs/` for the installed program and for a home
+checkout's own, as the justfile has it, and the state folder's `logs/` for the installed program and for a home
 `AGENT_WAREHOUSE_HOME` names, a test's among them. A `LOG_DIR` given that lies in another home's places is refused
 (`paths.another_home`, by the file system's identity, a `..` after a link read as the kernel reads it: the installed
 program's config, state or data folder, for a run whose home is not that program's, the deepest place that holds it
@@ -164,7 +164,7 @@ job, leaves no log either.
 **The prune: `prune.py`.** When a run that writes a log starts, `prune(log_dir, jobs_dir, retention)` deletes what is
 older than `LOG_RETENTION_DAYS` (14 where it is not set; a value that is no whole number prunes nothing and says so), as
 `find -mtime +<days>` counts it, and three kinds of thing alone: a file at `LOG_DIR`'s top named as a log is
-(`LOG_NAME`, today's `[0-9]*-*.log`), never a link, and only where `LOG_DIR` is itself a folder: `runs.run` holds it to
+(`LOG_NAME`, `[0-9]*-*.log`), never a link, and only where `LOG_DIR` is itself a folder: `runs.run` holds it to
 be one (textlog's `_kept`, never a link, never another home's) before the prune, and a `LOG_DIR` that is a link or
 another home's has nothing in it pruned and the run no log, its jobs pruned still; a job's folder, named by a job's ID,
 a directory and never a link, whose lock is free (`lock_held`), aged by its end, else its record's last change (a run
@@ -174,11 +174,29 @@ prune's; and the short-lived directory that job's run left (`rundir.py`'s, which
 killed), only where the record names one of its form, `aw-run-<that job's ID>-…`, a directory, this account's. A job
 whose lock is held is a run that lives and is never pruned, whatever its age; one whose lock cannot be read is said by
 its ID and kept, never read as free. A log is read and removed through the descriptor of `LOG_DIR`'s folder (the
-run's, or one the prune opens as a folder itself where it is given a path alone), a job's folder is held, before it
-goes, to be an entry of the jobs folder by its real path, and a run's directory to be of its job's name and this account's, so the vault's
+run's, or one the prune opens as a folder itself where it is given a path alone), the jobs folder is walked only where
+it is a folder of its own, never a link, and a job's folder is held, before it goes, to be a folder of its own and an
+entry of the jobs folder by its real path (`_inside`), and a run's directory to be of its job's name and this account's, so the vault's
 key file, `client.yml` and the fleet's folder, which lie outside every one of them, are never reached, whatever a record
-says. Today's MCP server prunes its own jobs at a fixed 14 days (`lib/claude_vm/mcp/server.py`); this prune is the new
-engine's.
+says. 2.x's MCP server pruned its own jobs at a fixed 14 days; this prune is the engine's.
+
+**`just clean`: `prune.clean`.** With no part, `just clean` runs `tools/clean_state.py`, which removes what can be
+made again of the fleet's state folder (the ruling V2-2): every ended job whose folder last changed a minute ago or
+more (`FLOOR`), whatever its end, by the prune's own reading of a job (one whose lock is held is a run that lives and is
+kept), and the status cache. It names each folder by `paths` (`jobs_dir`, `status_cache`), never by a pattern, and
+walks or removes each only where it is a folder of its own, never a link, inside the state folder by its real path,
+and nothing where the state folder itself is a link: what is a link is said and kept, and nothing is reached through
+it. It does it all inside `locks.exclusive(state, "just clean")`, so a run that holds the fleet's lock refuses the
+whole of it, nothing removed. A run that starts meanwhile keeps its job: `create` makes its folder before the run takes
+any lock, so the folder has changed within the floor and is never asked for its lock (the prune's age guard, for a
+clean that reads no age of days); a run that locks is then refused at the fleet's lock, and a `deploy --check`, which
+takes none, is kept by its own job's lock once the floor is past. A locks folder that is a link refuses the whole of
+it in one line, nothing removed. It never removes `locks/`, whose files stay the same files, the vault's key files (the checkout's
+`.aw/vault-key` and the data folder's `vault-key`), `client.yml` or the fleet's folder, which cannot be made again;
+the recipe's search for `__pycache__` folders never enters `.aw/`. A home that is not known yet has nothing removed.
+`tests/unit/test_justfile.py::test_clean_removes_what_can_be_made_again_and_never_the_key_files_client_yml_or_the_fleet`
+`test_a_run_started_while_clean_removes_the_jobs_is_refused` and
+`test_clean_walks_no_link_below_the_state_folder_and_keeps_a_job_made_a_moment_ago` hold it.
 
 **`logs`: `listing.py`.** The handler of `logs`, which loads no pydantic, Ansible, asyncio, workflow or MCP module
 (`tests/unit/test_aw_cli_imports.py`). With no job, every job newest first (`listed`): its ID, its state (`state`), its
@@ -255,7 +273,7 @@ cancel's own ends its wait, says the line that follows the job and exits 130. Th
 `Ctrl-C`; its `stop` says the cancel. `tests/unit/test_aw_cancel.py` holds it.
 
 **A run's children: `children.py`.** Every process a run starts carries the job's marker, `AGENT_WAREHOUSE_JOB`, the
-name today's MCP jobs set, with the job's ID: whatever reads it matches the ID, never the name alone. `start` gives it
+name the MCP server's jobs set, with the job's ID: whatever reads it matches the ID, never the name alone. `start` gives it
 whatever environment it is handed; `unmarked(env)` takes it away, for the two kinds of child that must not carry it,
 which no end of the run reaches: a shared SSH master, which other runs may ride after this one ends, and a child meant
 to outlive its run. Only the process that made a job marks a child with it, and a run carries no marker of its own: one
@@ -360,7 +378,8 @@ in `pydoc`, `imaplib.IMAP4_stream`'s command, `ensurepip` and `venv`, and a modu
 name among them (the standard library's starts it lists, not every one there is); `close_fds` is never anything but `True`; no process is forked
 without an exec (`os.fork`,
 `os.forkpty`, `pty.fork`, `posix`'s, a `fork` start method or context, or one named by a variable), since a forked child
-keeps every lock until it execs; and `pass_fds` and `set_inheritable(..., True)` appear only where the test's
+keeps every lock until it execs - but for the two helper modules `FORKERS` names, programs for a machine that hold
+no lock (`claude_sessions_info`'s pool of readers and the probe's child that becomes the machine's user); and `pass_fds` and `set_inheritable(..., True)` appear only where the test's
 `HANDING` names (`start`, `_in_a_session` and `start_detached` here, `detached.py`'s `detach`, the agents' server's
 `started`, `_started` and `_child` in `cli/mcp_runs.py`, layer 1's `_child` in `guest/layer1.py`), and a function there
 that takes a descriptor to hand on takes it as `pass_fds` by its name alone, so that a `pass_fds` that `outlive` or
@@ -393,7 +412,7 @@ call twice: only the process that made the directory removes it, even once its j
 remove it tries again at the same path, whatever the record says by then; a call for a job another process made is
 refused, as `make` and `path_for` refuse one, so that another process deletes nothing whatever the job's lock and
 record say: a living run's directory is its own, and one a killed run left is no other run's to judge. No secret is
-ever written there: a secret travels on standard input or stays in memory, as today. No socket is made there but layer 1's
+ever written there: a secret travels on standard input or stays in memory. No socket is made there but layer 1's
 password socket while its child runs, which goes in a folder of the run's own under `/tmp` where its path there would be
 too long for a socket ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)); a shared
 connection lives in the one control directory. `tests/unit/test_aw_rundir.py` holds it, with a scan that finds
@@ -419,7 +438,7 @@ machine. Nothing in `runs/` removes one.
 (the fleet's lock shared and each machine's, or with no machine named the fleet's exclusively), `fleet` (the fleet's
 exclusively, whatever is named) or `none`, as `lock_sets.locks_for` works it out from the table; the machines are
 `(host, name)` pairs, a machine named twice taken once; the policy is the setting `run_lock`'s, `machine` or `fleet`,
-under which every run that takes a lock takes the fleet's exclusively, today's one lock (`policy_of` holds it to the
+under which every run that takes a lock takes the fleet's exclusively, as 2.x's one lock was (`policy_of` holds it to the
 two). Nothing waits: each lock is tried with `LOCK_NB`, and all or none: on the first refused, what was taken is let go
 and `Held` is raised. They are tried in the order of the files' names, whatever order the machines were given in, **so
 that of two runs over overlapping machines one always goes on**: the run refused at a lock was refused by a holder that
@@ -441,15 +460,13 @@ starting or ending: try again". The fleet's lock held shared, refused to a run t
 holder: runs on machines of this fleet are under way, and `aw logs` lists them.
 
 `exclusive(state, command)` is for a verb that is no run but must have the fleet to itself for one write, `host <name>`
-and `vault --rotate`, and for the whole of an `install` that writes no job into the fleet, since the fleet keeps its
+and `vault --rotate`, for `just clean`'s part of the state folder (`prune.clean`), and for the whole of an `install` that writes no job into the fleet, since the fleet keeps its
 jobs in another format than the program writes (16.3, 16.9): it takes the fleet's lock exclusively without waiting, writes the command as typed in place of a
 job's ID, for a person who reads the file, refuses with `Held` where any run holds the fleet's lock, and lets it go at
 the block's end. A refusal never names that command: the record stays after the write ends, and the fleet's lock is
-also held for microseconds by holders that write no record of their own (the probe of `changing_run_lives`, a run in the
-moment before it writes its job's ID), so a run refused while the fleet is held with no running job named is told that
+also held for microseconds by a holder that writes no record of its own (a run in the moment before it writes its
+job's ID), so a run refused while the fleet is held with no running job named is told that
 "the fleet is held for one write, or by a run that is starting or ending: try again", with no line to cancel it.
-`changing_run_lives(state)`, which `clean` asks, says whether any run holds the fleet's lock, by an exclusive attempt
-let go at once where it is taken; a run whose kind is `none` holds none and is not seen.
 
 `section(ctx, name, shared=False, machine=None)` is an asynchronous context for one short section: it takes the
 section's lock and, where another run holds it, waits, with a `waiting` event that names the section (and the machine
@@ -491,8 +508,8 @@ The lock is the fleet's: two fleets on one computer that write one file under `~
 `hosts.py`'s `Layout.state`, asks it with `reading=True`, which makes nothing: where no write has made its lock file
 yet it reads without it, as it would read after a write that was stopped part way, and init's refusal of a home that
 is a link still comes with nothing written.
-`store.locked`, today's lock of a file's folder, stays for today's product, which the cutover removes; no module of the
-new engine calls it, which a scan holds (`tests/unit/test_aw_layout.py`'s `REUSED` keeps `store` for `store.replace`).
+`store.py` writes a file whole and takes no lock of its own: a flock on a folder, which macOS's NFS takes and keeps
+nothing by (X40a), is no lock of the engine's.
 
 **What differs within one process.** On macOS's NFS (NFSv3 over loopback, experiment 40's macOS half, X40a) a `flock`
 is a lock of the whole process, not of its open file description: a second open of a lock file the process holds is
@@ -500,7 +517,7 @@ granted it again, the close of any descriptor of that file lets the process's lo
 returns without an error and holds nothing. Between processes every lock held, and on APFS, home and case-sensitive,
 nothing differed from Linux. So three rules hold on every system, each with its test: **a process never opens a lock
 file it holds a second time** (the files it holds are kept by their identity, read by a `stat`, never an open: a probe
-of one, `changing_run_lives` and `job.py`'s `lock_held` and `state` on its own job among them, answers from what it
+of one, `job.py`'s `lock_held` and `state` on its own job among them, answers from what it
 holds, a second take of one is refused, and its holder's record is read through the descriptor that holds it); **a
 section's entry in the process before its file's lock** (one entry, its shared tasks counted in, above); and **no
 short write locks a folder** (`short`, above).
@@ -518,8 +535,7 @@ run in create's own clone follow side by side while another run finds `nextid` f
 a lock the test's process holds is never opened
 again by a probe, a read or a second take, each short write waits while another process holds its short lock, two
 writers under one, in two processes or two threads, keep both changes, and `take` of twenty machines beside 400 lock
-files stays under a tenth of a second; with scans that no module of the new engine calls `store.locked`, that the module
-keeps no pid, removes, moves or copies over no file, never truncates a record in any spelling and names a machine's lock from its host and name alone, that only it and `job.py` take a
+files stays under a tenth of a second; with scans that the module keeps no pid, removes, moves or copies over no file, never truncates a record in any spelling and names a machine's lock from its host and name alone, that only it and `job.py` take a
 `flock` (by any import of it) or a POSIX lock, and only it names the locks' folder (by `paths`' names, the literal
 `locks` or a constant of a module's own that holds it), that no module of the new engine removes the state folder or
 the locks' folder, which hold every lock file (a `Home`'s `state` among them, and a remover by any name the module
@@ -536,7 +552,7 @@ the verb's row and returns its kind, from the verb's values as the dispatch hand
 |---|---|
 | `code`, `destroy` | `machines` |
 | `init` (every mode), `install` | `fleet` |
-| `deploy` | `words`: `--check`, a dry run of configuration, takes `none`; any other run `machines`. So `deploy --only template`, which names no machine, takes the fleet's lock exclusively and is refused while any run lives, as today's one lock refuses it; a `deploy <name>` that finds while it runs that it must rebuild the template takes no more lock of a run for it, and waits in the template's section instead |
+| `deploy` | `words`: `--check`, a dry run of configuration, takes `none`; any other run `machines`. So `deploy --only template`, which names no machine, takes the fleet's lock exclusively and is refused while any run lives, as 2.x's one lock refused it; a `deploy <name>` that finds while it runs that it must rebuild the template takes no more lock of a run for it, and waits in the template's section instead |
 | `host` | `words`: a host named, to switch to it or to remove it, `fleet`; the list, `none` |
 | `vault` | `words`: `--rotate`, `fleet`, so that no run writes the vault under the key it read before a rotation; the list, a put, a removal and the editor, `none` |
 | `login` | `words`: names, `machines`; none, the report, which reads every machine and writes on none, `none` |
@@ -553,9 +569,9 @@ anything is made. `control` is the add-on's, and adds its row with the fleet's l
 are named here once, `nextid` and `template` (`SECTIONS`, in the order they nest), and `section_name(word, host)` gives
 the file a run passes to `locks.section`; `section` takes no other word. The other short sections, each write of the
 managed SSH config, of the known-hosts file, of the overrides and of the vault under their short lock (`short`), are
-why `settings` and a vault's put take no lock of a run, as today. No word of the command line makes a run take no lock.
+why `settings` and a vault's put take no lock of a run. No word of the command line makes a run take no lock.
 There is no desk: two runs that sign in at once go side by side, since a port another run holds makes Claude's forward
-fall back to the paste, as today, two pages open in two tabs, and a device code copied over another is also printed at
+fall back to the paste, two pages open in two tabs, and a device code copied over another is also printed at
 the terminal. `tests/unit/test_aw_lock_sets.py` holds the table of every verb and its kind, a function for every `words`
 row and a row for every function, `locks_for` over each verb's words, `vault --rotate` and `host <name>` refused through
 `exclusive` while a run holds the fleet's lock, `deploy --only template` refused while a run lives and `deploy --check`
@@ -585,7 +601,7 @@ stays ignored. The ladder:
 
 | The end | What happens | The record | The process |
 |---|---|---|---|
-| Ctrl-C, once | `cancelled` and `stopping` set; the tree under the run remembered with `proc.snapshot`, the interrupts held off while the table is read; the stop recorded, `{"by": "terminal", "at": …}`, so the job reads `cancelling` through its grace (one a `cancel` recorded is kept); SIGINT to each Ansible child's group, but one started inside a shield still up, which gets it once that shield is done, since the line says the phase finishes first; a line on standard error that the run is stopping, or that it stops once the shielded phase is finished, and that a step under way on a machine may still finish there, begun, where the record's stop is a cancel's, by who stopped it, `stopped by aw cancel from <its terminal>` (its pid where it had none), and ended by what ends it now, Ctrl-C again at a terminal and `aw cancel <id>` again for a detached run, which has none; a question up ended there. Where an Ansible child ran at the Ctrl-C, once none lives and no shield is up, the rest of the tree (an `ssh` step, a forward, a held child) is ended, since none holds anything a graceful end would save, and the body goes on to its own end (a run with no Ansible child, such as `install`'s `uv`, is left to its body's own stop of what it started); once the body and every child it started have ended, what is left is ended at once; 30 seconds after the Ctrl-C (`STOP_GRACE`, today's MCP jobs' grace) whatever still runs is ended and the body cancelled, but a shielded phase is waited for | `cancelled`, `Ctrl-C`; `stopped by aw cancel` where a cancel's stop is recorded (`attached.BY_A_CANCEL`) | exits 130 |
+| Ctrl-C, once | `cancelled` and `stopping` set; the tree under the run remembered with `proc.snapshot`, the interrupts held off while the table is read; the stop recorded, `{"by": "terminal", "at": …}`, so the job reads `cancelling` through its grace (one a `cancel` recorded is kept); SIGINT to each Ansible child's group, but one started inside a shield still up, which gets it once that shield is done, since the line says the phase finishes first; a line on standard error that the run is stopping, or that it stops once the shielded phase is finished, and that a step under way on a machine may still finish there, begun, where the record's stop is a cancel's, by who stopped it, `stopped by aw cancel from <its terminal>` (its pid where it had none), and ended by what ends it now, Ctrl-C again at a terminal and `aw cancel <id>` again for a detached run, which has none; a question up ended there. Where an Ansible child ran at the Ctrl-C, once none lives and no shield is up, the rest of the tree (an `ssh` step, a forward, a held child) is ended, since none holds anything a graceful end would save, and the body goes on to its own end (a run with no Ansible child, such as `install`'s `uv`, is left to its body's own stop of what it started); once the body and every child it started have ended, what is left is ended at once; 30 seconds after the Ctrl-C (`STOP_GRACE`, the MCP server's jobs' grace) whatever still runs is ended and the body cancelled, but a shielded phase is waited for | `cancelled`, `Ctrl-C`; `stopped by aw cancel` where a cancel's stop is recorded (`attached.BY_A_CANCEL`) | exits 130 |
 | Ctrl-C, twice | the tree ended at once from the signal's handler itself, then `Abandoned`, a `KeyboardInterrupt`, raised there while the loop runs, so that a step stuck in it cannot hold the end. One that comes once the body has ended, as a person's second soon after the first finds it at a wait the stop ends at once and sends nothing for (the guest agent's, `tests/unit/test_aw_create.py`), ends what is left of the tree and nothing more: the run's end is the first Ctrl-C's, each machine's its own | `cancelled`, `Ctrl-C twice`; `Ctrl-C` where the body had ended first; where a cancel's stop is recorded, `stopped by aw cancel, then ended at once by a second` (`stopped by aw cancel` where the body had ended first) | exits 130 |
 | SIGHUP or SIGTERM | the tree ended with that signal from the handler, as above; what ignores it is killed after five seconds (`SETTLE`), after a Ctrl-C too, never at the Ctrl-C's grace | `cancelled`, the signal's name, exit 128 and its number, over a Ctrl-C that came first; for a detached run (`away`), `ended by <signal> from outside (the session it was started in ended, or a kill)`, in its log too | its handler put back to the default, and dies of it |
 | SIGQUIT (a `Ctrl-\`) | as SIGTERM, what was typed and not read thrown away first, as at a Ctrl-C; the tree ended with SIGTERM, never SIGQUIT, whose default writes a core | `cancelled`, `SIGQUIT`, exit 131, said from outside for a detached run as above | dies of it, its core limit set to none first (`RLIMIT_CORE`) |
@@ -615,7 +631,7 @@ the terminal has not written at one. A Ctrl-Z is no end of the ladder's: the ter
 is everything under the run's process, ended by `proc.end_under(pid, remembered, signum, marked=…)`, which signals
 every process under a process, what was remembered of it, by each one's start, and each process that carries the
 job's mark (`children.MARKER`), which finds a worker whose parent exited before the end, each with what is under it and
-their groups, and never the process, its group or the caller's: today's `end` signals the root too, which here is the
+their groups, and never the process, its group or the caller's: 2.x's `end` signalled the root too, which here is the
 run. The environments are read once an end, at its first read: from `/proc` beside the table on Linux, and on macOS in
 the table's own `ps` (`-E`), so an end costs no `ps` more for the mark. An end with SIGKILL remembers nothing, since
 nothing it signals lives on for a later end to find: it stops what it found (SIGSTOP), reads the table again for what
@@ -777,7 +793,7 @@ Python a place more fails, and a place fewer fails on the patch release a count 
 later patch may cover an edge).
 The sweep of `tests/unit/raises.py` holds the three places where a raise left most behind: `status/reach.py`'s
 `end_all`, now inside `proc.py`'s hold, `status/hosts.py`'s reads of every host, and the y's phase of init. Since a mask
-is a thread's own, a process of today's code whose main thread takes `proc.py`'s hold (`just status`, the parts' engine)
+is a thread's own, a process whose main thread takes `proc.py`'s hold (`aw status`, the parts' engine)
 starts every other thread with the interrupts held off and keeps them so (status's pools and readers, the parts' poller,
 the live region's spinner), and a program such a thread starts unblocks them before its `exec` (`proc.unheld`). The run
 here takes `proc.py`'s hold too, but its threads that start a program block nothing, as said above: its ladder's
@@ -866,7 +882,7 @@ own limit.
   handed on (`printer.handed()`, `AGENT_WAREHOUSE_STARTED_AS`), so that the lines the run prints say it: the run is the
   person's own command, as it would be at their terminal, so the proxy's variables (`HTTPS_PROXY`, `ALL_PROXY`,
   `NO_PROXY` and their lower-case forms) reach it, the one place a proxy that needs a user and a password is given,
-  since `network_proxy` refuses one (16.9); the allow list of today's MCP server (`lib/claude_vm/mcp/environment.py`)
+  since `network_proxy` refuses one (16.9); the allow list of the MCP server (`lib/claude_vm/mcp/environment.py`)
   stays that server's own. `detach(argv, env)` then reads the pipe for `STARTING` seconds (60): each line the run says
   before it is under way is said again on the starter's standard error as it came, made plain, so that a refusal at its
   locks (which leaves no job), a refusal of its handler's and a line the printer would not write are all said; the line
@@ -935,11 +951,11 @@ else, but under `login_desktop` to the clipboard (card I8); its locks are taken 
   come early on waking, experiment 61's night leg showed (eleven sleeps, 32,174 s asleep: a 180 s limit came 180.6 s
   awake after its start, nine hours by the wall). So the record keeps no time of day the run ends by: one written from
   the computer's clock would read a live run as overdue after a sleep. At it the run stops as at a SIGTERM and its
-  record says `failed`, the limit as why (the ladder's table above). A run at a terminal has no limit, as today.
+  record says `failed`, the limit as why (the ladder's table above). A run at a terminal has no limit.
 
 **A run over several machines: `fleet_run.py`.** `each(context, machines, body, most, names=...)` starts `body(machine)`
 for each machine, by the key its events name it by (its identity, or a VM's stand-in until its join), never more than
-`most` at once: the setting `run_forks`, 20 by default as today's `forks` (`ansible.cfg`), which `--set run_forks=30`
+`most` at once: the setting `run_forks`, 20 by default as `forks` in the repository's `ansible.cfg`, which `--set run_forks=30`
 changes for one run, and which the verb passes. Experiment 62 kept 20 for a laptop driving a fleet, layer 1's form A
 unchanged, with two behaviours to weigh, not faults: a machine whose remote task hangs holds its turn until layer 1's
 quiet limit of 3,600 s, and after a Ctrl-C that machine's ssh master stays until its remote task ends. The machines
@@ -980,8 +996,8 @@ writes the declaration: `Declared(title, stages)`, each `Stage` with a key, whic
 person reads, its `Step`s (each a key and a label), whether its work is each machine's (its rows mark each machine; the
 template's and the golden template's are the host's and mark none), and whether it is quiet (counted, and drawn only
 once something in it failed). Keys are lower-case words joined by hyphens; a stage declares every step its events may
-name, or none. Pure data. `stages.DEPLOY` is `deploy`'s, with today's labels (`lib/claude_vm/run/recipes.py`): template,
-provision, configure, SSH aliases, sign in (Claude, GitHub, Tailscale), editor (today's window's ten steps), a quiet
+name, or none. Pure data. `stages.DEPLOY` is `deploy`'s, with 2.x's labels (`lib/claude_vm/run/recipes.py`): template,
+provision, configure, SSH aliases, sign in (Claude, GitHub, Tailscale), editor (the window's ten steps), a quiet
 finish, golden template.
 
 `model.Run(declared, now, machines)` takes each event of the run in its own process, `feed(event, now)`, the time given
@@ -992,7 +1008,7 @@ name a person chose rides beside it, as an event's `name` (layer 1's steps carry
 mapping of identity to name; the model keeps each identity's name (`names`, `name(machine)`), and a drawer says the name
 wherever it says a machine. Every emitter passes the identity: an event whose machine is the name the run keeps for
 another key, or whose `name` is another key of the run's, is refused, so one machine is never two rows drawn under one
-name. A VM the run is making has its row from its first event all the same, as today's run draws each VM by its name
+name. A VM the run is making has its row from its first event all the same, as `tui/run.py` draws each VM by its name
 from the start: its events name it by its stand-in key, the first of them with its `name` (or the run's machines given
 with it and its name), and the `join` event moves everything the model keeps under the stand-in to the identity, in its
 place (`JOINED`): the machine's row in `machines`, its name, its part in every stage and step with their times and
@@ -1018,7 +1034,7 @@ A `stage` or a `step` is for one machine, or with no machine for every machine o
 own in a stage or a step reads every machine's part where that began before the machine's own end, by the order the
 events came in, so a machine that has ended takes no part in a stage begun after it; its own begin while that part runs
 takes the part's start, so its time in the stage goes on. A stage that ended reads failed for a machine where a step of
-it failed for that machine, and for the run where one did for any: the failure wins, as today's. A wait for the person
+it failed for that machine, and for the run where one did for any: the failure wins. A wait for the person
 is one with no section (a short section's wait, `locks.section`'s, is never for the person); a wait also ends when its
 machine ends, at the cancel (`cancel(now)`, when a person stops the run: nobody is asked any more) and at the run's end.
 So a clear of one machine's wait, or of a wait with no section, never ends another machine's or a section's, where the
@@ -1049,31 +1065,31 @@ step still open or a stage in which no failure was said for it; and the run's ow
 nothing failed before or where it cut short a part still open; so a machine that ends failed only because of a failure
 already said, a step's of the stage it is in among them, says nothing twice, nor does a run that fails only because its
 machines did, with nothing left open), `outcomes` (each machine's), the run's `outcome`, `exit` and `why`, `latest`,
-`names` and `name(machine)`, and `next_steps()`: NEXT STEPS by machine, by the name a person chose as today's orders by
-VM name, the run's own first, then by matter in today's order, each line once, through
+`names` and `name(machine)`, and `next_steps()`: NEXT STEPS by machine, by the name a person chose as `run/next_steps.py` orders by
+VM name, the run's own first, then by matter in its order, each line once, through
 `lib/claude_vm/run/next_steps.py` as it stands.
 `tests/unit/test_aw_run_model.py` holds it with canned runs (one machine, three, one failing in configure, one waiting for
 a sign-in, one cancelled), each event's effect, every refusal leaving the model as it was, a run fed by a job's own
 `emit`, and each rule above with a test of its own.
 
-**The run drawn: `view.py`.** `View(run, started_at=..., title, log, host, check)` draws the model as today's runs are
+**The run drawn: `view.py`.** `View(run, started_at=..., title, log, host, check)` draws the model as the repository's tasks' runs are
 drawn, with `tui/screen.py` alone: its lines, palette and cut, and the marks, a report's and a failure's lines, a
 report's first sentence and a summary's head and parts (`MARKS`, `report_lines`, `failure_lines`, `first_sentence`,
-`cut_head`, `flow`), which `tui/run.py` draws today's runs with from there too. `tui/run.py` draws today's model of
+`cut_head`, `flow`), which `tui/run.py` draws those runs with from there too. `tui/run.py` draws `run/`'s model of
 Ansible's tasks, whose counts, bars and windows of tasks the new model has not, so no base class is shared, and an
-import of `view.py` loads neither it nor today's model (`run/model.py`, `run/recipes.py`):
+import of `view.py` loads neither it nor `run/`'s model (`run/model.py`, `run/recipes.py`):
 `tests/unit/test_aw_run_view.py` holds it in a fresh interpreter. It gives `frame(now, cols, rows, glyph, color)`: the header (the run's title,
 its host beside a second, the clock it started, a dry run), every stage drawn but a quiet one where nothing failed, each
 row its mark, its label and its time at the right edge and, where the run has two machines or more and the work is each
 machine's, each machine's mark (`alpha ✓ · beta ⠴ · gamma ○`, or their count where they do not fit; a machine that has
 ended is to come, `○`, in a stage begun after its end); under the running
-stage its steps, and under the stage or step under way each machine's latest line of work (`latest`, where today's
+stage its steps, and under the stage or step under way each machine's latest line of work (`latest`, where `tui/run.py`'s
 window of tasks stood) and each wait for another run's section, with the time since; a wait for you on the stage's row,
-with what the run waits for, whose and since when; folded to the height as today's (the steps to come, then the stages to
+with what the run waits for, whose and since when; folded to the height as `tui/run.py`'s (the steps to come, then the stages to
 come, on a line each); a run of one stage drawn as its steps; and a footer (the run's clock, the stage or step it is at,
 waiting for you, stopping once a person stopped it, the log). `title_text(now)` says where the run is, waiting for you, or
 how it ended (done, failed, stopped, declined), with no percentage, since nothing counts tasks. `ended_lines(now)` gives a line as
-each step and stage ends, and as each wait begins, for output that is no terminal, in today's columns and the order they
+each step and stage ends, and as each wait begins, for output that is no terminal, in its columns and the order they
 happened: a stage of each machine's work is said once every machine of the run is through it or ended (or the run is
 over), so a fleet whose machines reach a stage one after another says it once; a wait is said once, with its stage and
 step, whose and what it waits for, a wait for you said so (`⏸ sign in / Claude ... waiting for you · alpha: Approve the
@@ -1082,18 +1098,18 @@ since its last call, in the order said: each report whole, under its machine, wr
 with where, whose, why and the log, the run's own among them. `summary(now, cols, color, next_steps)` gives how the run
 ended (done; done with the machines that failed; failed, and where, with the run's own why in place of the clock where
 it failed of its own error; stopped, and where; or `declined · <time>`, a run the person declined, its head alone, as
-today's, with no ✗ and no failed count), each stage's mark and time with each machine's mark and its steps' times and your time in
+with no ✗ and no failed count), each stage's mark and time with each machine's mark and its steps' times and your time in
 them, what it never reached, each machine's reports a line each (the run's own under THIS MACHINE) but what NEXT STEPS
-says whole, and the totals; NEXT STEPS itself is the caller's to print after it, as today's run prints it. No line of a
+says whole, and the totals; NEXT STEPS itself is the caller's to print after it, as a run of the repository's prints it. No line of a
 frame or a summary is wider than `cols - 1`. A machine is said by the name a person chose (the model's `name`), never by
 its identity, wherever a machine is said: the title, the marks, a line of work, a wait, a report's head, a failure's
-whose and the summary's headings. What the events said is made visible before it is drawn, as today's engine makes every
+whose and the summary's headings. What the events said is made visible before it is drawn, as every
 report: a wait's words, a line of work and a name one line (`text.one_line`: no line break, tab, control or format
 character), and each line of a report or a failure visible (`text.visible_text`), its tabs expanded and its blank first
 and last lines dropped. Nothing in it prints, reads a clock, a file or the terminal: the caller, the live view, prints
 what it gets. Provision's row says no VM ID or address: nothing declared carries them, and the
 run's report that the machine is up says its address above and under the machine in the summary.
-`tests/unit/test_aw_run_view.py` holds it with canned runs, each timed as the matching run of today's
+`tests/unit/test_aw_run_view.py` holds it with canned runs, each timed as the matching run of
 `tests/unit/test_run_view.py` and compared with it row for row where the two have the same stages, at every width and
 with `tests/unit/vt.py`, which counts no line wrapped at 80 or 100 columns, and each rule above with a test of its own.
 
@@ -1129,7 +1145,7 @@ ignored). Where the stream is no terminal, what is said above and a line as
 each step and stage ends (`View.ended_lines`); where it is the run's own text log, as a detached run's standard output
 is, what is said above is not, nor each event under `-v`, since the log holds each as its line already. With any `-v`
 (`RunWords.verbosity`), each event as one line, its kind,
-machine, text and data (`streamed`), and nothing drawn, as today any `-v` gives the stream. At the run's own end (the
+machine, text and data (`streamed`), and nothing drawn, as any `-v` gives the stream. At the run's own end (the
 `end` event with no machine, which `attached.py` emits last, before it puts the terminal back as the run found it, so
 that a question that ended with the settings changed leaves them so only until then) the region goes and the echo
 comes back, standard error is the run's own again, and the summary is printed with NEXT STEPS after it, whole, in
@@ -1264,7 +1280,7 @@ and says them once the question ends, however it ends, in the order they came (a
 summary, where a second Ctrl-C ends the run with the question still up), so that nothing lands inside the question;
 while it is up the terminal's title says the run waits for you, and the wait it opens rings the bell only where the
 person has had nothing to answer for `QUIET_SECONDS` (ten seconds, since the view began, the last bell or the last
-answer), as today's prompt rings it.
+answer), as a prompt rings it.
 `tests/unit/test_aw_ask.py` holds it at a pseudo-terminal, a run made by `runs.run` in a child process asking through a
 live view: a yes or no picked with the arrow keys, a choice typed and picked at a terminal that cannot draw the menu, a
 choice whose words and note hold an OSC, an erase of the screen, a colour and a newline drawn as plain text (the

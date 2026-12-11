@@ -1,5 +1,5 @@
-"""gh's sign-in on a machine: layer 2's step `github-auth`, today's roles/github_projects/tasks/auth.yml and
-auth_status.yml in plain code (docs/architecture/engine/10-guest.md §16.10).
+"""gh's sign-in on a machine: layer 2's step `github-auth`, 2.x's github_projects role's auth.yml and auth_status.yml
+(gone with card K28) in plain code (docs/architecture/engine/10-guest.md §16.10).
 
 Its settings: the rows `github_auth`, `github_auth_method` and `github_login_scopes`; the store's `github_token`, a
 `Secret` or none; and what the run sets for itself (`RUN_SET`): the machine's name, the host its lines name, and whether
@@ -69,7 +69,7 @@ from claude_vm.guest.layer2.step import Context, Difference, Failed
 from claude_vm.schema import printer
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
-from claude_vm.status.lines import github_login_report, github_too_old_said
+from claude_vm.status.lines import REFUSED, github_login_report, github_too_old_said
 
 # The settings this step reads, by name: the rows, the store's secret, and what the run sets for itself, each with its
 # value where it sets none (the machine's name is required).
@@ -95,9 +95,6 @@ GITHUB = runner.Limits(seconds=90.0, silent=None)
 ACCOUNT = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*")
 # gh as git's helper, as gh writes its entry: its path, then its words.
 GH_HELPER = re.compile(r"!(?:[^ ]*/)?gh(?: |\Z)")
-# gh's check of a login refused by GitHub, as gh's state error says it, a 401 alone; any other error, a 403 among
-# them, is a login gh could not check with GitHub (§16.10).
-REFUSED = re.compile(r"HTTP 401")
 # A token's source gh names where it came from the environment (GH_TOKEN, GITHUB_TOKEN).
 FROM_ENV = re.compile(r".*_TOKEN\Z")
 # A placeholder as the printer writes one: a word gh said that looks like one is said without its brackets, since a

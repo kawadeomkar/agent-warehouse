@@ -5,7 +5,7 @@ Each pattern is a `Pattern` under a name that the table of verbs and options giv
 inner text, with no anchor, which holds a value; its form in words, what a value may be as a person reads it; and values
 it takes, for an example. `full` holds a value whole to the text, with re.fullmatch, so nothing comes before or after
 it, a newline included: `$` would take "web\\n" (tests/unit/test_anchors.py). An option's pattern takes the empty value
-where today's does, since an empty value is no value given. A rule that is more than one pattern is the check's, never
+since an empty value is no value given. A rule that is more than one pattern is the check's, never
 this module's: two values together, a word that starts with -, a length beside a list (--repos' 2000 characters), a
 value the pattern takes and a rule refuses (--project's . and ..), a list of names held to the roles there are
 (--tags).
@@ -57,7 +57,7 @@ _HOST = (
 _LOWER_NAME = "lower-case letters, digits and underscores, starting with a letter"
 
 # Every pattern of the command line, by its name: its text, its words and its examples, written by hand, which nothing
-# generates or copies into another file. Where today's justfile uses it is said above each.
+# generates or copies into another file. What uses it is said above each.
 PATTERNS: dict[str, Pattern] = {
     # The VMs a verb is given as its words (deploy, login, status and destroy; code's one, and aw's release): a name
     # starts with a letter or a digit, and one word may name several, comma-separated, which the words leave to
@@ -81,7 +81,7 @@ PATTERNS: dict[str, Pattern] = {
     # deploy's --cores, --memory and --disk, for each VM it creates: 1 to 999 cores; memory in MiB, or with M or G; a
     # disk with G or T. Each a whole number that starts with no 0. A unit is taken capital or small, which the reader of
     # a size makes one value (the owner's answer of 2026-11-22: review/code/OWNER-11.md 1, in the plan's folder), where
-    # today's justfile and tools/check size take a capital one alone; the examples are capital.
+    # tools/check size takes a capital one alone; the examples are capital.
     "cores": Pattern("([1-9][0-9]{0,2})?", "a whole number from 1 to 999 with no leading 0", ("8",)),
     "memory": Pattern(
         "([1-9][0-9]{0,6}[MGmg]?)?",
@@ -140,8 +140,8 @@ PATTERNS: dict[str, Pattern] = {
     ),
     # settings' word: a role, or one variable or setting.
     "setting_name": Pattern("[a-z][a-z0-9_]*", f"a setting's or a role's name: {_LOWER_NAME}", ("vm_cores",)),
-    # A job's ID, which logs and cancel take: sixteen hex digits, as the agents' server makes and finds one today
-    # (lib/claude_vm/mcp/jobs.py). No recipe of the justfile takes one.
+    # A job's ID, which logs and cancel take: sixteen hex digits, as runs/job.py makes one. No recipe of the justfile
+    # takes one.
     "job_id": Pattern("[0-9a-f]{16}", "a job's ID: sixteen lower-case hex digits", ("3f9a0c1e7b2d4a58",)),
     # code's --editor: the editors it can open.
     "editor": Pattern("(vscode|zed)?", "vscode or zed", ("zed",), shown=False),

@@ -1,4 +1,4 @@
-"""Unit tests for lib/claude_vm/proxmox.py and checks.py, the filters of filter_plugins/proxmox.py."""
+"""Unit tests for lib/claude_vm/proxmox.py and checks.py, which 2.x's Proxmox filters were."""
 
 from __future__ import annotations
 
@@ -13,7 +13,6 @@ net_mac = proxmox_filters.net_mac
 guest_ipv4 = checks.guest_ipv4
 tailnet_ipv4 = proxmox_filters.tailnet_ipv4
 guest_addresses = proxmox_filters.guest_addresses
-proxmox_access_denied = proxmox_filters.proxmox_access_denied
 
 
 def iface(name, mac, addresses):
@@ -209,39 +208,6 @@ class TestTailnetIpv4:
         assert tailnet_ipv4(["100.64.0.2 x", "100.127.255.254"]) == "100.127.255.254"
 
 
-class TestProxmoxAccessDenied:
-    @pytest.mark.parametrize(
-        "msg",
-        [
-            # A token that fails authentication: the module's first API call.
-            "401 Unauthorized: authentication failure - {'errors': b''}",
-            # A token without guest-agent access, as proxmox_vm_info reports it.
-            "Failed to retrieve QEMU VMs information: 403 Forbidden: Permission check failed (/vms/4013, VM.Monitor)",
-        ],
-    )
-    def test_true_for_a_refused_token(self, msg):
-        assert proxmox_access_denied(msg) is True
-
-    @pytest.mark.parametrize(
-        "msg",
-        [
-            # VMIDs containing 401 or 403, in the detail Proxmox writes: a
-            # stopped VM like this used to fail the listing for the whole fleet.
-            "Failed to retrieve QEMU VMs information: 500 Internal Server Error: VM 4013 is not running",
-            "Failed to retrieve QEMU VMs information: 500 Internal Server Error: VM 401 is not running",
-            "Failed to retrieve QEMU VMs information: 500 Internal Server Error: VM 14030 is not running",
-            "Failed to retrieve QEMU VMs information: 500 Internal Server Error: QEMU guest agent is not running",
-            "Failed to retrieve QEMU VMs information: 595 Errors during connect(): No route to host",
-            "",
-        ],
-    )
-    def test_false_for_a_problem_with_one_vm(self, msg):
-        assert proxmox_access_denied(msg) is False
-
-    def test_false_for_no_message(self):
-        assert proxmox_access_denied(None) is False
-
-
 def uri_result(data=None, status=200, skipped=False):
     """What a `uri` loop registers for one VM: a JSON body, or nothing."""
     if skipped:
@@ -279,7 +245,7 @@ class TestGuestAddresses:
 
     def test_reads_the_nic_it_is_given(self):
         # A template whose LAN NIC is net1: reading net0 regardless is the bug
-        # that left such a VM out of just deploy --only configure and blank in just status.
+        # that left such a VM out of 2.x's deploy --only configure and blank in its status.
         config = uri_result({"net0": "virtio=02:00:00:00:00:01,bridge=vmbr1", "net1": NET0})
         network = uri_result({"result": [LO, DOCKER0, ETH0]})
         assert guest_addresses([ALPHA], [config], [network], "net1")[0]["address"] == "192.0.2.51"
@@ -358,33 +324,6 @@ def vm(name, vmid, tags="agent-warehouse", kind="qemu"):
     return entry
 
 
-class TestVmsNotNamed:
-    """The listing without the VMs named after a host of the inventory, which add_host would merge into it."""
-
-    LISTING = [
-        {"vmid": 100, "name": "alpha"},
-        {"vmid": 101, "name": "pve"},
-        {"vmid": 102},
-        {"vmid": 103, "name": "localhost"},
-        {"vmid": 104, "name": "beta"},
-    ]
-
-    def test_leaves_out_the_inventory_s_names_and_keeps_the_order(self):
-        kept = proxmox_filters.vms_not_named(self.LISTING, ["pve", "localhost"])
-        assert [vm["vmid"] for vm in kept] == [100, 102, 104]
-
-    def test_a_vm_without_a_name_is_kept(self):
-        assert proxmox_filters.vms_not_named([{"vmid": 102}], ["pve"]) == [{"vmid": 102}]
-
-    def test_takes_what_selectattr_hands_on(self):
-        names = (vm for vm in self.LISTING if "name" in vm)
-        assert [vm["vmid"] for vm in proxmox_filters.vms_not_named(names, ["pve"])] == [100, 103, 104]
-
-    def test_refuses_what_is_no_listing(self):
-        with pytest.raises(ValueError):
-            proxmox_filters.vms_not_named({"vmid": 100}, [])
-
-
 class TestBuiltTemplate:
     """The template deploy, init and status find by its name: a qemu VM of that name that is a template."""
 
@@ -441,68 +380,6 @@ class TestProxmoxTags:
 
 
 OWNED = ["agent-warehouse", "claude-on-proxmox"]
-
-
-class TestTheTagThrough1x:
-    """A VM 1.x made: its tags under the ownership tag through 1.x, read as the new one's and written so once."""
-
-    def test_the_project_s_own_tags_move_in_their_places_and_every_other_stays_as_given(self):
-        tags = (
-            "claude-on-proxmox;Keep.Me;claude-on-proxmox-Tailscale;claude-on-proxmox-unfinished;"
-            "claude-on-proxmox-wg-198.51.100.130-reached;claude-on-proxmox-staging;not-claude-on-proxmox"
-        )
-        assert proxmox_filters.proxmox_tags_moved(tags, "agent-warehouse", ["claude-on-proxmox"]) == [
-            "agent-warehouse",
-            "Keep.Me",
-            "agent-warehouse-tailscale",
-            "agent-warehouse-unfinished",
-            # Not a tag the project makes now - WireGuard's address, which 2.0 alone wrote - nor a lookalike.
-            "claude-on-proxmox-wg-198.51.100.130-reached",
-            "claude-on-proxmox-staging",
-            "not-claude-on-proxmox",
-        ]
-
-    @pytest.mark.parametrize(
-        ("tags", "moved"),
-        [
-            # Both, as on a VM someone tagged by hand: once, where the first was.
-            ("claude-on-proxmox;agent-warehouse;ansible", ["agent-warehouse", "ansible"]),
-            ("agent-warehouse,agent-warehouse-tailscale", ["agent-warehouse", "agent-warehouse-tailscale"]),
-            # A tag that is no mark: left as it is.
-            ("claude-on-proxmox;claude-on-proxmox-wg-999.0.0.1", ["agent-warehouse", "claude-on-proxmox-wg-999.0.0.1"]),
-            ("", []),
-        ],
-    )
-    def test_a_vm_s_tags_are_written_once_each(self, tags, moved):
-        assert proxmox_filters.proxmox_tags_moved(tags, "agent-warehouse", ["claude-on-proxmox"]) == moved
-
-    def test_a_tag_of_one_s_own_moves_nothing(self):
-        tags = ["team.a", "claude-on-proxmox", "claude-on-proxmox-tailscale"]
-        assert proxmox_filters.proxmox_tags_moved(tags, "team.a", []) == tags
-
-    def test_a_mark_under_either_tag_is_the_vm_s_once(self):
-        tags = "claude-on-proxmox;claude-on-proxmox-tailscale;agent-warehouse-tailscale;agent-warehouse-wg-198.51.100.9"
-        assert proxmox_filters.proxmox_marks(tags, OWNED) == ["tailscale"]
-        # One tag alone reads its own marks only: a reader that forgets the 1.x name misses the record.
-        assert proxmox_filters.proxmox_marks("claude-on-proxmox-tailscale", "agent-warehouse") == []
-
-
-class TestDuplicateNames:
-    """The names two VMs carry, which discovery, the alias refresh and destroy refuse to act on."""
-
-    def test_each_name_more_than_one_vm_carries_once_sorted_as_jinja_sorts(self):
-        names = ["twin", "Beta", "alpha", "twin", "beta", "twin", "solo", "Beta", "alpha"]
-        listing = [vm(name, vmid) for vmid, name in enumerate(names, start=100)]
-        assert proxmox_filters.duplicate_names(listing) == ["alpha", "Beta", "twin"]
-
-    def test_a_vm_without_a_name_is_none_of_them(self):
-        listing = [vm(None, 100), vm(None, 101), vm("", 102), vm("", 103), vm("alpha", 104)]
-        assert proxmox_filters.duplicate_names(listing) == []
-        assert proxmox_filters.duplicate_names([]) == []
-
-    def test_refuses_what_is_no_listing(self):
-        with pytest.raises(ValueError):
-            proxmox_filters.duplicate_names({"name": "twin"})
 
 
 class TestSshAliasRefusal:
@@ -564,7 +441,7 @@ class TestSshAliasRefusal:
 
 
 class TestSshHostname:
-    """Where an alias points: the alias's block, the Include check and just code's connection read the one rule."""
+    """Where an alias points: the alias's block, the Include check and aw code's connection read the one rule."""
 
     def test_the_address_the_agent_reported(self):
         assert checks.ssh_hostname({"name": "alpha", "address": "192.0.2.51"}) == "192.0.2.51"
@@ -603,7 +480,7 @@ class TestSshdMatchSpec:
 
 
 class TestProxmoxName:
-    # just init writes what the host reported into local.yml, which every later run reads as a template: a node,
+    # 2.x's init wrote what the host reported into local.yml, which every later run reads as a template: a node,
     # storage or bridge name that Proxmox would never give is neither offered nor written.
     @pytest.mark.parametrize(
         ("value", "kind"),
@@ -681,9 +558,10 @@ class TestSshConfigBlocks:
         text = "# BEGIN agent-warehouse: alpha\nHost alpha\n# END agent-warehouse: beta\n"
         assert ssh_config_blocks(text) == []
 
-    def test_reads_the_blocks_of_a_file_as_1x_marked_them(self):
-        # The managed file under its 1.x name, which the prune and just status read until a write moves it.
-        assert ssh_config_blocks(MANAGED.replace("agent-warehouse", "claude-on-proxmox")) == ssh_config_blocks(MANAGED)
+    def test_a_block_1x_marked_is_no_block(self):
+        # 3.0 reads nothing 1.x left (docs/architecture/decisions.md, 15.18): its markers are no block of the file.
+        marked_1x = MANAGED.replace("agent-warehouse", "claude-on-proxmox")
+        assert ssh_config_blocks(MANAGED) and ssh_config_blocks(marked_1x) == []
 
     def test_a_block_whose_markers_name_two_spellings_is_not_a_block(self):
         text = "# BEGIN claude-on-proxmox: alpha\nHost alpha\n# END agent-warehouse: alpha\n"
@@ -815,7 +693,8 @@ class TestSshConfigElsewhere:
 
 import ast
 
-import yaml
+from claude_vm.fleet import registry
+from claude_vm.pve import template as judging
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 qm_config = proxmox_filters.qm_config
@@ -857,10 +736,11 @@ def test_a_template_its_settings_would_build_differs_in_nothing():
     assert proxmox_template_drift(BUILT, WANTED) == []
 
 
-def test_a_template_whose_record_1x_wrote_differs_in_nothing_for_that():
-    # Every template 1.x built keeps its record under 1.x's name: read as the record, so none is rebuilt for it.
+def test_a_template_whose_record_1x_wrote_keeps_no_record():
+    # 3.0 reads nothing 1.x left (docs/architecture/decisions.md, 15.18): a record under 1.x's name is none.
     old = RECORD.replace("Built by agent-warehouse:", "Built by claude-on-proxmox:")
-    assert old != RECORD and proxmox_template_drift({**BUILT, "description": old}, WANTED) == []
+    drift = proxmox_template_drift({**BUILT, "description": old}, WANTED)
+    assert old != RECORD and drift == proxmox_template_drift({**BUILT, "description": ""}, WANTED), drift
 
 
 def _qm(value) -> str:
@@ -875,13 +755,13 @@ def test_qm_config_reads_as_the_api_gives_it():
 
 
 def test_qm_config_decodes_the_description_proxmox_ve_9_2_printed():
-    # As qm config 9000 printed a template this role built through 1.x, on Proxmox VE 9.2.24; the API gave it decoded.
+    # Encoded as qm config 9000 printed a template's notes on Proxmox VE 9.2.24; the API gave them decoded.
     line = (
-        "description: Built by claude-on-proxmox%3A build=1; image=https%3A//cloud-images.ubuntu.com/minimal/releases/"
+        "description: Built by agent-warehouse%3A build=1; image=https%3A//cloud-images.ubuntu.com/minimal/releases/"
         "noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img; packages=qemu-guest-agent; sha256=3839f148c5a3"
     )
     config = qm_config(f"name: ubuntu-24.04-cloudinit\n{line}\ncpu: host")
-    assert config["description"].startswith(f"Built by claude-on-proxmox: build=1; image={IMAGE}; packages=")
+    assert config["description"].startswith(f"Built by agent-warehouse: build=1; image={IMAGE}; packages=")
     assert "no record" not in " ".join(proxmox_template_drift({**BUILT, "description": config["description"]}, WANTED))
 
 
@@ -921,24 +801,22 @@ def test_the_default_key_of_a_property_string_is_read_either_way():
     assert proxmox_template_drift({**BUILT, "agent": "1", "cpu": "cputype=host"}, WANTED) == []
 
 
-def test_a_template_with_no_record_is_one_an_earlier_version_built():
+def test_a_template_with_no_record_has_each_of_the_record_s_fields_unset():
+    # pve/template.py's judge refuses a template with no record of this engine's before it compares anything.
     assert proxmox_template_drift({**BUILT, "description": "Our homelab's template."}, WANTED) == [
-        "no record of how it was built, so it was built by an earlier version of this project"
+        "build unset → 1",
+        f"image unset → {IMAGE}",
+        "packages unset → qemu-guest-agent",
     ]
     without = {key: value for key, value in BUILT.items() if key != "description"}
-    assert len(proxmox_template_drift(without, WANTED)) == 1
+    assert len(proxmox_template_drift(without, WANTED)) == 3
 
 
 def test_the_image_digest_is_kept_but_never_compared():
     assert proxmox_template_drift({**BUILT, "description": RECORD.replace("ab12", "ffff")}, WANTED) == []
 
 
-def test_the_role_wants_each_field_the_filter_compares():
-    variables = yaml.safe_load((REPO / "roles" / "proxmox_template" / "vars" / "main.yml").read_text())
-    assert tuple(variables["proxmox_template_wanted"]) == proxmox_filters.TEMPLATE_FIELDS
-
-
-def test_the_fake_apis_template_is_what_the_role_builds_by_default():
+def test_the_fake_apis_template_is_what_the_engine_builds_by_default():
     """The scenarios' deploys find their template already built: one that differed would be rebuilt."""
     tree = ast.parse((REPO / "tests" / "molecule" / "fake_pve_api.py").read_text())
     (vms,) = [
@@ -946,19 +824,6 @@ def test_the_fake_apis_template_is_what_the_role_builds_by_default():
     ]
     template = vms.values[[key.value for key in vms.keys].index(9000)]
     config = ast.literal_eval(template.values[[key.value for key in template.keys].index("config")])
-    defaults = yaml.safe_load((REPO / "roles" / "proxmox_template" / "defaults" / "main.yml").read_text())
-    variables = yaml.safe_load((REPO / "roles" / "proxmox_template" / "vars" / "main.yml").read_text())
-    wanted = {
-        "cpu": defaults["proxmox_template_cpu_type"],
-        "ostype": defaults["proxmox_template_ostype"],
-        "bridge": defaults["proxmox_template_bridge"],
-        "storage": defaults["proxmox_template_storage"],
-        "scsihw": variables["proxmox_template_scsihw"],
-        "agent": "1",
-        "serial0": variables["proxmox_template_serial0"],
-        "vga": variables["proxmox_template_vga"],
-        "build": variables["proxmox_template_build"],
-        "image": defaults["proxmox_template_image_url"],
-        "packages": ",".join(defaults["proxmox_template_customize_packages"]),
-    }
+    rows = {name: registry.plain(registry.row(name).default) for name in ("proxmox_bridge", "proxmox_storage")}
+    wanted = judging.wanted(rows)
     assert proxmox_template_drift(config, wanted) == []

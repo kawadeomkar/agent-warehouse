@@ -1,7 +1,7 @@
-"""The certificate a Proxmox host's API is checked against, as just init works it out (playbooks/init_check.yml,
-docs/architecture/lifecycle.md §4.13): which of what this machine could trust makes the API's certificate verify, as
-the run's own clients verify it, and whether what the address presents is the host's at all. Stdlib only, but for
-certifi's bundle where it is there; the filters of filter_plugins/settings.py. No probe here sends the token.
+"""The certificate a Proxmox host's API is checked against, as aw init's certificate step works it out
+(engine/certificate.py, pve/pin.py; docs/architecture/lifecycle.md §4.13): which of what this machine could trust makes
+the API's certificate verify, as the run's own clients verify it, and whether what the address presents is the host's at
+all. Stdlib only, but for certifi's bundle where it is there. No probe here sends the token.
 
 No single file works for every host. On every Python the project runs on (3.13 or later) the standard library's client
 context verifies strictly - ssl's VERIFY_X509_STRICT, which Ansible's uri and urllib3 from 2.4, so requests and every
@@ -249,10 +249,9 @@ def _presented(url: str, timeout: float) -> bytes:
 
 def proxmox_trust_shown(url: object, timeout: float | str = 10) -> Shown:
     """What the API at ``url`` presents, read with no check and no token, whole: {"pem", "fingerprint", "why"}, the
-    certificate as PEM and its SHA-256 fingerprint, or "" for each and why nothing was read. For the init of the engine
-    that replaces the playbooks at 3.0 (§16.4), which keeps it as the host's anchor only
-    where a person vouched for it by its fingerprint, or root SSH showed it to be the host's own; nothing of today's
-    product calls it."""
+    certificate as PEM and its SHA-256 fingerprint, or "" for each and why nothing was read. For aw init (§16.4), which
+    keeps it as the host's anchor only where a person vouched for it by its fingerprint, or root SSH showed it to be the
+    host's own."""
     try:
         presented = _presented(str(url), float(timeout))
     except (OSError, ssl.SSLError, ValueError) as error:

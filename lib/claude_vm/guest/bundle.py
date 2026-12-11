@@ -12,18 +12,17 @@ and a line in front of it holds a newline only at its end. What comes after the 
 input, read on from where the bootstrap stopped (`sys.stdin.buffer`), never compiled with the script. The verb, its
 words and what it is asked travel inside the script as JSON, never on a command line.
 
-Its sources are read by `sources()` alone, the one function of the new engine that names where the probe's are: they
-stay in `playbooks/module_utils/`, which today's Ansible modules import as `ansible.module_utils`, until the cutover
-moves them into `guest/helper/` (card K28), and `sources()` finds them from this package's own place, never the working
-directory. A release is a checkout of a signed tag, so it holds the same files. A script packs its own verb's sources
+Its sources are read by `sources()` alone, every one from `guest/helper/`, this package's own folder, found from this
+module's own place, never the working directory. A release is a checkout of a signed tag, so it holds the same files.
+A verb's sources keep the names a module of Ansible's imported them by, `ansible.module_utils.<name>` for what the
+modules share, so each runs on a machine as it did. A script packs its own verb's sources
 alone: the probe's three for `probe`, and for a verb of the helper's own files (`OWN`: `clones`, the checkouts' writer,
 and `export`, a save's list), that file, so that the probe's script, held to reads, carries no writer. The script
 defines `ansible` and `ansible.module_utils` as empty modules, each source put in `sys.modules` before the one that
 imports it, so the probe's own imports resolve on a machine with no Ansible.
 
-`reach.probe_script`, today's bundler of the probe for `just status`, is not this module's: today's product never
-imports the new engine, so the two live side by side until the cutover, held to the same document by
-`tests/unit/test_aw_guest_helper.py`.
+`reach.probe_script`, status's bundler of the probe for aw status, is not this module's: the two live side by side,
+held to the same document by `tests/unit/test_aw_guest_helper.py`.
 
 Standard library only; nothing is read when this module is imported.
 """
@@ -34,8 +33,6 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 
-# The checkout this module is part of: lib/claude_vm/ is two folders below its top.
-CHECKOUT = Path(__file__).resolve().parents[3]
 # The helper's own files, in this package.
 HELPER = Path(__file__).resolve().parent / "helper"
 # What the script's own line starts with, the script's length in bytes after it: `#!agent-warehouse-helper 49152`.
@@ -64,14 +61,14 @@ BOOTSTRAP = (
 PYTHON = "/usr/bin/python3"
 # The modules the probe's sources are imported from, defined empty: no Ansible is on a machine for them.
 PACKAGES = ("ansible", "ansible.module_utils")
-# The probe's sources, as today's modules name them, in the order the script defines them: each imports only those
+# The probe's sources, as their modules name them, in the order the script defines them: each imports only those
 # before it.
 PROBE = ("agent_warehouse", "git_checkouts", "status_probe")
 # The name the script defines the dispatcher (helper/main.py) under, and calls last.
 DISPATCHER = "helper"
 # The verbs whose sources are the helper's own files, each by its verb: the file of this package and the name the
 # script defines it under, the one the dispatcher's VERBS gives. Each script packs its own verb's sources alone, so that
-# the probe's script, which `just status`'s rule holds to reads, carries no writer.
+# the probe's script, which aw status's rule holds to reads, carries no writer.
 OWN = {
     "clones": ("clones.py", "clones"),
     "export": ("export.py", "export"),
@@ -94,26 +91,29 @@ BASIC = "ansible.module_utils.basic"
 def sources(verb: str = "probe") -> dict[str, str]:
     """Every source the script for verb packs, by the module name the script defines it under, in that order: a verb
     of OWN's, its file, the probe's three before it for one of WITH_PROBE; of MODULES', helper/basic.py, its
-    module_utils and today's module; any other, the probe's three; each read where it is in this checkout, then the
-    dispatcher. OSError where one cannot be read."""
-    utils = CHECKOUT / "playbooks" / "module_utils"
+    module_utils and its module; any other, the probe's three; each read from HELPER, then the dispatcher. OSError
+    where one cannot be read."""
     if verb in OWN:
         file, name = OWN[verb]
-        packed = _probe(utils) if verb in WITH_PROBE else {}
-        packed[name] = (HELPER / file).read_text(encoding="utf-8")
+        packed = _probe() if verb in WITH_PROBE else {}
+        packed[name] = _read(file)
     elif verb in MODULES:
-        packed = {BASIC: (HELPER / "basic.py").read_text(encoding="utf-8")}
+        packed = {BASIC: _read("basic.py")}
         for name in MODULES[verb]:
-            packed[f"ansible.module_utils.{name}"] = (utils / f"{name}.py").read_text(encoding="utf-8")
-        packed[verb] = (CHECKOUT / "playbooks" / "library" / f"{verb}.py").read_text(encoding="utf-8")
+            packed[f"ansible.module_utils.{name}"] = _read(f"{name}.py")
+        packed[verb] = _read(f"{verb}.py")
     else:
-        packed = _probe(utils)
-    packed[DISPATCHER] = (HELPER / "main.py").read_text(encoding="utf-8")
+        packed = _probe()
+    packed[DISPATCHER] = _read("main.py")
     return packed
 
 
-def _probe(utils: Path) -> dict[str, str]:
-    return {f"ansible.module_utils.{name}": (utils / f"{name}.py").read_text(encoding="utf-8") for name in PROBE}
+def _read(file: str) -> str:
+    return (HELPER / file).read_text(encoding="utf-8")
+
+
+def _probe() -> dict[str, str]:
+    return {f"ansible.module_utils.{name}": _read(f"{name}.py") for name in PROBE}
 
 
 def _literal(value: object) -> str:

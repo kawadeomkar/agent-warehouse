@@ -2,10 +2,10 @@
 (docs/architecture/engine/4-engine.md §16.4).
 
 `aw init --no-prompt`, or `aw init` with no terminal, asks nothing and makes nothing on Proxmox. It takes one typed
-mapping, `Given`: each value held to its kind as today's init holds it (`claude_vm.init.init_answer`, and Proxmox's own
+mapping, `Given`: each value held to its kind (`claude_vm.init.init_answer`, and Proxmox's own
 format of a name, `checks.proxmox_name`), and the token's secret from `--token-secret-file` (made absolute from the
 working folder) or `AGENT_WAREHOUSE_TOKEN_SECRET`, never from the command line, and never both. The variable is
-taken out of the process's own environment into a `Secret` at the very start of `init` (`taken`), as today's engine
+taken out of the process's own environment into a `Secret` at the very start of `init` (`taken`), as layer 1's engine
 takes its own such variable out at once, so that nothing the run starts holds it: not root SSH's child, nor any other
 the runner or `runs/children.py` starts. A home whose root or `fleet/` is a link is refused before the run's job and
 before anything is sent or written (`_held`), so that nothing is written through it and the same command finishes once
@@ -38,7 +38,7 @@ the folder itself is put in its place. Under the fleet's lock (the verb's row: `
    person gave or set in host.yml, which may name an object of theirs that a cleanup by `made` would then remove.
 
 The names written where none is given are the engine's own, engine/access.py's (card E1; ruling B1, rule 1): the user
-`agent-warehouse@pve`, the token `aw` and the pool `aw-fleet`; and the first host is `pve`, as today's.
+`agent-warehouse@pve`, the token `aw` and the pool `aw-fleet`; and the first host is `pve`.
 
 **A further host** (card E10): `aw init --host <name> --address ...`, where the fleet holds another host's folder
 (`_further`), sets up that host's folder by the same road, at a terminal or with nobody there, its pool marked with the
@@ -54,7 +54,7 @@ what they settle, once every check has passed (engine/init_checks.py's `staged`)
 none of them, and runs against it refuse it until it has. client.yml's current host is left as it is.
 
 **The checks** (card E6, engine/init_checks.py): once the run has written, at a terminal or with nobody there, init
-checks the host as the fleet's files now open it and says one of today's `ok`, `!!`, `--` and `note` lines a check,
+checks the host as the fleet's files now open it and says one of the `ok`, `!!`, `--` and `note` lines a check,
 settling the node, the storage and the bridge where the host's own settings.yml sets none, with nobody there alone (at a
 terminal the person's answers are the rule), but a further host's (above); it exits 1 exactly where a `!!` line was
 said. `aw init --check` runs the same checks under the same lock, takes no value but `--host` (`--set` among those
@@ -68,7 +68,7 @@ never a copy left there: its `--list` where no storage or bridge is given or set
 it, else the person asked), the node read first where settings.yml names none (`hostname -s`), then its `--dry-run`,
 with `--no-token` where the vault holds the token's secret or one is given. Where something is missing, the plan (each
 object of the list with its privileges, and whether it is there), the dry run's commands and what the script said are
-shown, with today's question, "Set it up now? y or n", no first; and on y alone the script runs. Its standard output,
+shown, with the question "Set it up now? y or n", no first; and on y alone the script runs. Its standard output,
 the token's secret, is held to a UUID and sealed in the vault before anything else runs, then read back; where it is
 not there as printed, or the script printed none, or failed after it made the token, the token the run made is deleted
 again, and init stops. What it made of the engine's own names (the pool, the user, the token, the roles and their
@@ -104,11 +104,11 @@ that two prints and the offer render one ID.
 question, and no `--no-prompt`; card E5), `attended` runs the same steps and asks, in plain Python, each question whose
 value is still unset, every one through runs/ask.py's `ask` and nothing else of its own: nothing here reads the
 terminal, by its path or any other way. The run is drawn live (INIT, one stage whose steps are the questions), and each
-question is today's in its words, in the report's first-run order, the host first: the host's address; the API token's
+question is asked in the report's first-run order, the host first: the host's address; the API token's
 ID, where no host.yml names one yet (Enter keeps the engine's own, and so does a second answer that is not a token ID,
 said); whether to trust a certificate nothing on the host vouches for (E3's question, a yes or no whose safe answer is
 no); the token's secret, hidden, where the vault holds none and none is given; the node, the storage and the bridge,
-each a menu of what the host lists, read with the token, every row of it with what the token lacks there (today's
+each a menu of what the host lists, read with the token, every row of it with what the token lacks there (init.py's
 `init_candidates`), a yes or no where only one can be used, yes marked first, so that Enter writes the name the host
 reported and no or Esc leaves it, where the host's own settings.yml sets none; the SSH key the machines
 get, asked only where `vm_ssh_public_keys` is unset and `~/.ssh/id_ed25519.pub`, which its default reads, gives none, as
@@ -123,7 +123,7 @@ said, with the line that asks again, in NEXT STEPS. With the host's address left
 and only the fleet's own answers are written.
 
 Every sentence that names a command names it through the printer. Standard library, fleet/, pve/, ssh/, vendors/,
-schema/, runs/stages.py and today's init.py, checks.py and text.py at import; asyncio, the rest of runs/ and the
+schema/, runs/stages.py and init.py, checks.py and text.py at import; asyncio, the rest of runs/ and the
 Proxmox client inside the functions that use them.
 """
 
@@ -162,10 +162,10 @@ if TYPE_CHECKING:
     from ..runs.job import Job
 
 # The tree of the program that runs, whose fleet's home init writes: this module's own checkout or release, which
-# tools/aw holds to the one it runs from (plugin.own), as cli/main.py's checkout works it out from tools/aw's path.
+# tools/aw holds to the one it runs from (claude_vm.own), as cli/main.py's checkout works it out from tools/aw's path.
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 # The names init writes for a host where none is given are the engine's own, engine/access.py's, their one home (card
-# E1; ruling B1, rule 1): access.USER, access.TOKEN and access.POOL. The first host's name is today's first host's.
+# E1; ruling B1, rule 1): access.USER, access.TOKEN and access.POOL. The first host's name is pve.
 FIRST_HOST = "pve"
 # Where the token's secret is given when no file is: the environment, never the command line; the most of a file of
 # it read, more than a secret is.
@@ -225,18 +225,18 @@ INIT = Declared(
         ),
     ),
 )
-# The block every question is asked under, as today's.
+# The block every question is asked under.
 ASKED = "USER INPUT REQUIRED"
 LATER = "Enter to decide later."
 # The token the engine's own names make, which Enter keeps at the token's ID's question.
 OWN_TOKEN = OWN_NAMES["token"]
-# A yes or no, as a menu: yes first, as today's.
+# A yes or no, as a menu: yes first.
 YES, NO = "y", "n"
 
 
 @dataclasses.dataclass(frozen=True)
 class _Words:
-    """One question's words, today's: what it asks (its label: the prompt's last words, and what is said of it left),
+    """One question's words: what it asks (its label: the prompt's last words, and what is said of it left),
     the lines above it, and the kind init_answer holds a typed answer to ("" for a menu's)."""
 
     label: str
@@ -285,7 +285,7 @@ VPN = _Words(
         "changes it.",
     ),
 )
-# The VPN's two answers, none first, each with a few words beside it, as today's.
+# The VPN's two answers, none first, each with a few words beside it.
 VPN_CHOICES = (
     ("none", "your LAN, or a VPN of yours that routes it"),
     ("tailscale", "each VM joins your tailnet"),
@@ -316,7 +316,7 @@ LISTED = {
     "storage": ("proxmox_storage", "storage", "Storage", "/storage/"),
     "bridge": ("proxmox_bridge", "bridge", "Bridge", "/sdn/zones/localnetwork/"),
 }
-# What each of them is, above today's rows of what the token can see: where, the host's address or the node.
+# What each of them is, above the rows of what the token can see: where, the host's address or the node.
 QUESTIONED = {
     "node": "The node {where} that holds the template, where new VMs are cloned.",
     "storage": "The storage for VM disks, and for the template's, {where}.",
@@ -460,7 +460,7 @@ def taken(environ: MutableMapping[str, str] | None = None) -> Variable:
     """AGENT_WAREHOUSE_TOKEN_SECRET taken out of environ, the process's own environment unless another is given, and
     held to its kind at once, its secret a Secret: init's first step, so that no mapping made from the environment
     after it, and no child started after it, holds the variable - root SSH's, the runner's, any of runs/children.py's -
-    as today's engine takes its own such variable out at once (claude_vm.ansible.engine). Set and empty is none given,
+    as layer 1 takes its own such variable out at once. Set and empty is none given,
     and is taken out too."""
     value = (os.environ if environ is None else environ).pop(SECRET_VARIABLE, "")
     if not value:
@@ -479,7 +479,7 @@ def given(
 ) -> Given:
     """values as the dispatch hands them (only what was given, each held by its pattern), each held to its kind, and
     the token's secret read from --token-secret-file or taken from the environment (variable, taken's): the typed
-    mapping init takes. environ is read for the home a ~ names, never for the secret. Refused, in today's words, for the
+    mapping init takes. environ is read for the home a ~ names, never for the secret. Refused, in its words, for the
     first that is not of its kind, the secret never said."""
     address = _text(values, "address")
     if address and not answers.init_answer(address, "host"):
@@ -707,7 +707,7 @@ def _kind_of(typed: Secret, kind: str) -> Secret | None:
 
 
 def _differs(typed: Given, found: _Set) -> list[str]:
-    """Each value given that differs from the one set, naming both, in today's words."""
+    """Each value given that differs from the one set, naming both."""
     name, fields = found.name, found.state.fields
     host_file = f"{hosts.HOSTS_REL}/{name}/{hosts.HOST_FILE}"
     host_settings = f"{hosts.HOSTS_REL}/{name}/{overrides.SETTINGS}"
@@ -820,7 +820,7 @@ async def _mark(client: Proxmox, token_id: str, pool: str, address: str, host_fl
 
 
 def _held_at(client: Proxmox, path: str) -> tuple[int, dict[str, bool]]:
-    """What the token holds at an ACL path, as today's init reads it for each name listed: 200 and its privileges, or
+    """What the token holds at an ACL path, for each name listed: 200 and its privileges, or
     0 and none where the read failed, which then lacks everything."""
     from ..pve.answers import ProxmoxError
     from ..vendors.transport import TransportError
@@ -833,7 +833,7 @@ def _held_at(client: Proxmox, path: str) -> tuple[int, dict[str, bool]]:
 
 def _listed(client: Proxmox, what: str, node: str) -> list[dict[str, Any]]:
     """What the host lists of what (a node; a storage for VM disks or a bridge on node) that the token may see, each as
-    today's init_candidates gives one: its name, its type, its space free, what the token lacks of the engine's table
+    init.py's init_candidates gives one: its name, its type, its space free, what the token lacks of the engine's table
     there (pve/privileges.py's needed), whether it is inactive (a node not online), and whether its name is one Proxmox
     would not give, in the listing's order. Synchronous, so run in a thread."""
     path = LISTED[what][3]
@@ -869,7 +869,7 @@ def _usable(candidate: Mapping[str, Any]) -> bool:
 
 
 def _rows(what: str, candidates: Sequence[Mapping[str, Any]]) -> list[str]:
-    """The lines a menu's question shows above it, as today's: what can be used numbered, then the rest each with why
+    """The lines a menu's question shows above it: what can be used numbered, then the rest each with why
     not, what the token lacks there above all (init_choose_rows); a node not online is said to be offline first."""
     path = LISTED[what][3]
     if what != "node":
@@ -923,7 +923,7 @@ def _public_keys(environ: Mapping[str, str]) -> list[tuple[str, str]]:
 
 
 def _question(lines: Sequence[str], label: str, colon: bool = True) -> str:
-    """A question as runs/ask.py asks it: its lines under today's block, then its label, which ends it."""
+    """A question as runs/ask.py asks it: its lines under the block, then its label, which ends it."""
     topic = said("{init}", {"init": _init()})
     return banner(list(lines), ASKED, topic=topic) + label + (":" if colon else "")
 
@@ -1044,9 +1044,9 @@ class _Asking:
 
     async def pick(self, key: str, what: str, candidates: Sequence[Mapping[str, Any]], text: Sequence[str]) -> str:
         """One of what the host lists that the token can use, "" where it was left: a yes or no for the only one, as
-        today's, yes marked first, so that Enter takes the name the host reported and no or Esc leaves it
+        ever, yes marked first, so that Enter takes the name the host reported and no or Esc leaves it
         (the coordinator's ruling on review 54's E5.md 7: three Enters that left all three had the fleet fall back to
-        pve, local-lvm and vmbr0, wrong on a host whose names differ); a menu of several, which Enter leaves; today's
+        pve, local-lvm and vmbr0, wrong on a host whose names differ); a menu of several, which Enter leaves; the
         rows above either. None that can be used asks nothing, and is left."""
         from claude_vm.runs.ask import Choice
 
@@ -1082,7 +1082,7 @@ class _Asking:
 
 
 def _yes_no() -> tuple[Choice, ...]:
-    """A yes or no as a menu, yes first, as today's."""
+    """A yes or no as a menu, yes first."""
     from claude_vm.runs.ask import Choice
 
     return (Choice(YES, "yes"), Choice(NO, "no"))
@@ -1168,13 +1168,13 @@ Shell = Callable[[Sequence[str], str, float], Awaitable[runner.Result]]
 # after these words.
 SH = ("/bin/sh", "-s", "--")
 # The host's own short name, which Proxmox names its node by, read where the host's settings.yml names no node: the
-# script is rendered for one node, as today's script took the node from hostname -s.
+# script is rendered for one node, from hostname -s.
 NODE_COMMAND = ("hostname", "-s")
 # How long the script may take: a read (the node, --list, --dry-run), and the run, which makes each object with a pveum
 # of its own.
 READ_SECONDS = runner.SECONDS
 RUN_SECONDS = 600.0
-# The question, today's.
+# The question.
 SET_UP = "Set it up now?"
 # A dry run's own lines that say what the question says itself, left out of it: the script says them to a person who
 # runs it by hand.
@@ -1219,7 +1219,7 @@ NEXT = {"init": Line("init")}
 # 2026-11-24 to review 58's finding 5).
 SCOPE_SAID = {
     access.NODE_SCOPE: (
-        "VM.Audit on /vms, read only, lets status show the node's other VMs, as today; proxmox_audit_scope: pool"
+        "VM.Audit on /vms, read only, lets status show the node's other VMs; proxmox_audit_scope: pool"
         " keeps the token to the pool"
     ),
     "pool": (
@@ -1836,7 +1836,7 @@ async def _offer(
                 if chosen[what]:
                     continue
                 if in_effect[what] in there[what]:
-                    # The one in effect, and on the node: as today's offer settles it, unasked.
+                    # The one in effect, and on the node: as the offer settles it, unasked.
                     chosen[what] = in_effect[what]
                     continue
                 if not there[what]:
@@ -2452,7 +2452,7 @@ async def _the_fleet(
     from claude_vm.runs.ask import Choice
 
     shared = found.layers.fleet.settings
-    # The SSH key: vm_ssh_public_keys' default reads ~/.ssh/id_ed25519.pub at each run, as today's; only where that
+    # The SSH key: vm_ssh_public_keys' default reads ~/.ssh/id_ed25519.pub at each run; only where that
     # gives none, and nothing sets the setting, is the person asked which of their other public keys.
     if "vm_ssh_public_keys" in shared or found.values["vm_ssh_public_keys"].value:
         asking.passed("key")

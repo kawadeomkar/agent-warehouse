@@ -1,7 +1,7 @@
 """The aliases: one SSH alias a VM in the managed SSH config on this computer, so that `ssh alpha` and the editor follow
 the VM's address, each block naming the host the VM is on (card G8; docs/architecture/engine/4-engine.md §16.4).
 
-The sequence of today's playbooks/tasks/ssh_config.yml in plain code, over the pure functions it calls, unchanged:
+The sequence of 2.x's SSH-config task file in plain code, over the pure functions it called, unchanged:
 proxmox.py's `ssh_config_blocks`, `ssh_config_elsewhere` and `ssh_config_prune`, and checks.py's `ssh_alias_refusals`
 and `ssh_hostname`. The files (`Files.of`) are under the person's home: the managed file `~/.ssh/agent-warehouse.conf`
 (fleet/hosts.py's ALIASES), the person's own `~/.ssh/config`, which gets one `Include` line and nothing else, and the
@@ -70,12 +70,12 @@ if TYPE_CHECKING:
     from ..runs.job import Job
     from ..ssh import runner
 
-# deploy --only ssh-config's one stage, as today's declaration labels it (runs/stages.py's DEPLOY): the host's work.
+# deploy --only ssh-config's one stage, as runs/stages.py's DEPLOY labels it: the host's work.
 STAGE = "aliases"
 DECLARED = Declared("deploy", (Stage(STAGE, "SSH aliases", each_machine=False),))
 # NEXT STEPS' matter of every report the aliases say (run/next_steps.py's MATTERS).
 MATTER = "aliases"
-# A block's markers, as today's blockinfile writes them.
+# A block's markers, as Ansible's blockinfile writes them.
 MARK = "agent-warehouse"
 # The product's known-hosts file, beside the managed one, and the person's own config.
 KNOWN_HOSTS = "agent-warehouse.known_hosts"
@@ -245,7 +245,7 @@ def hostname(alias: Alias, rules: Rules) -> str:
 
 
 def body(alias: Alias, rules: Rules, files: Files) -> str:
-    """The lines of alias's block, as today's task file renders them: its origin, then what ssh reads."""
+    """The lines of alias's block, in their order: its origin, then what ssh reads."""
     lines = [f"# origin: {rules.origin}"] if rules.origin else []
     lines += [f"Host {alias.name}", f"    HostName {hostname(alias, rules)}", f"    User {alias.user}"]
     lines += [f"    ProxyJump {alias.jump}"] if alias.jump else []

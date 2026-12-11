@@ -7,18 +7,17 @@ machines starts one child a machine, each with an inventory of its own. The conf
 (`CALLBACK`) and no other, one fork, facts kept under `ansible_facts`, pipelining, the `yaml` inventory plugin alone,
 the roles of this checkout or release (`ROLES`), Ansible's home and local temporary files in the run's directory, and
 every folder Ansible looks for a plugin or a collection in: the product's own (the callback's, `CALLBACKS`, and the two
-filters the roles call, `FILTERS`, a folder of the engine's own beside the callback's that holds them alone - never
-today's filter_plugins/, whose filters reach out from this computer - and its one lookup, `LOOKUPS`' aw_secret), and an
-empty folder of the run's directory
-(`NONE`) for every other kind and for the collections, with Python's path not scanned for collections, so that nothing
-under the caller's HOME or under /usr/share/ansible is searched (a vars plugin in ~/.ansible/plugins/vars runs without
-being enabled): every module the system play's roles call is ansible.builtin's, so the play needs no Galaxy collection
+filters the roles call, `FILTERS`, a folder of the engine's own beside the callback's that holds them alone - and its
+one lookup, `LOOKUPS`' aw_secret), and an empty folder of the run's directory (`NONE`) for every other kind and for the
+collections, with Python's path not scanned for collections, so that nothing under the caller's HOME or under
+/usr/share/ansible is searched (a vars plugin in ~/.ansible/plugins/vars runs without being enabled): every module the
+system play's roles call is ansible.builtin's, so the play needs no Galaxy collection
 (tests/unit/test_aw_layer1_ratchet.py). `ssh_args`, the one place ahead of Ansible's own words to ssh, holds `SSH_ARGS`:
 public keys and no other way to log in, as the runner offers (Ansible's own `PreferredAuthentications` puts GSSAPI and
 host-based first), never Ansible's default, which would put `ControlMaster=auto` ahead of the host's options and make
 the child a connection's master. The inventory's one host is named by the machine's identity, `agent-warehouse-<its
 SMBIOS UUID>`, never by a name a person chose, which is a variable (`NAME_VARIABLE`): a VM named after an inventory host
-once had today's status send the API token to the address its own agent reported. Its variables are the address, the
+once had 2.x's status send the API token to the address its own agent reported. Its variables are the address, the
 account, `/usr/bin/python3` and `/usr/bin/sudo` by their paths, and the connection exactly as the SSH runner makes it
 (`runner.ansible_vars`): its options first, `StrictHostKeyChecking=yes` against the product's own known-hosts file under
 the identity, the shared control socket (the master `connections.ensure` opened before) with `ControlMaster=no`, and the
@@ -134,8 +133,7 @@ CALLBACKS = Path(__file__).resolve().parent / "ansible" / "callback_plugins"
 # The roles of this checkout or release: the folder beside lib/ that holds this module.
 ROLES = Path(__file__).resolve().parents[3] / "roles"
 # The two filters the roles call, plain_text and sshd_match_spec, in a folder of the engine's own beside the callback's
-# that holds them alone: today's filter_plugins/ holds filters that reach out from this computer (proxmox_trust_holds
-# opens a connection to the address it is given), which a play could call.
+# that holds them alone.
 FILTERS = Path(__file__).resolve().parent / "ansible" / "filter_plugins"
 LOOKUPS = Path(__file__).resolve().parent / "ansible" / "lookup_plugins"
 SECRET_LOOKUP = "aw_secret"
@@ -225,7 +223,7 @@ TEST_HOST_VARIABLES = frozenset(
     }
 )
 
-# A part asked for with --tags: a role's name, as today's tags are.
+# A part asked for with --tags: a role's name, as each role's tag is.
 _TAG = re.compile(r"[a-z][a-z0-9_]{0,63}")
 # What opens a template where Ansible templates a value: an inventory's strings are trusted as templates.
 _TEMPLATE = ("{{", "{%", "{#")

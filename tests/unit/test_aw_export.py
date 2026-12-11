@@ -4,9 +4,10 @@
 
 Every machine is F30's stand-in (tests/unit/aw_machine.py), reached through B3's runner and the stand-in ssh: its tar is
 this system's GNU tar, the one Debian's machines have, or a stand-in in its bin/ that sends what a machine could make
-up. test_release.py and test_session_handoff.py are unchanged and still hold today's save.
+up. K24 deleted test_release.py, whose save these cases carry, and the fetch module, whose own cases of unpack are
+here, held to its copy.
 - test_release.py's save: a session begun there and a copy continued there saved with their folders and the auto
-  memory, as they were, 0700 and 0600, with sessions.json beside them; a copy still as just code wrote it and a
+  memory, as they were, 0700 and 0600, with sessions.json beside them; a copy still as aw code wrote it and a
   transcript with no message left; a link the machine holds never followed nor kept, the file it names unchanged; a
   folder no Claude Code names so left out; the manifest read where editor_files_dir puts it; a machine with none of its
   own makes no folder; past destroy_sessions_max_size the save fails and keeps what arrived.
@@ -16,8 +17,10 @@ up. test_release.py and test_session_handoff.py are unchanged and still hold tod
   its whole time end it; a name that did not arrive, an exit of tar's but 0 and 1, ssh's 255 and a stream that is no
   whole archive fail it, a sparse number that is no number among them; neither tarfile's errors nor any other of
   reading the stream ever escapes, and save answers NotSaved; the machine's home is never changed.
-- The copies: unpack gives the stream today's module is given the same result, and the same files; the verb's list
-  is today's module's on the keys a save reads; the utilities it carries are today's, word for word.
+- The copies: the verb's list is today's module's on the keys a save reads; the utilities it carries are today's,
+  word for word.
+- The fetch module's cases of unpack: only plain files and folders at the names asked, the bounds on names, headers,
+  entries and bytes, and the sparse files that stop a save.
 - The verb's script: its own file, Python 3.10, refusing what it is not asked, starting, writing and reaching nothing.
 """
 
@@ -60,8 +63,7 @@ from claude_vm.runs import job as jobs
 from claude_vm.ssh import runner
 
 VERB = REPO / "lib" / "claude_vm" / "guest" / "helper" / "export.py"
-fetch = load_module("playbooks/library/claude_sessions_fetch.py", "claude_sessions_fetch_for_export")
-info = load_module("playbooks/library/claude_sessions_info.py", "claude_sessions_info_for_export")
+info = load_module("lib/claude_vm/guest/helper/claude_sessions_info.py", "claude_sessions_info_for_export")
 
 STARTED = "0a608ad8-1b2c-4d3e-8f90-123456789abc"
 COPIED = "bc0e637b-2c3d-4e4f-9a01-23456789abcd"
@@ -101,8 +103,8 @@ def _transcript(sid: str, cwd: str, conversation: bool = True) -> bytes:
 
 
 def _sessions(home: Path, manifest_dir: Path | None = None) -> Path:
-    """test_release.py's machine: ~/.claude/projects/ as just code and the machine's own sessions leave it, with a link
-    to a file outside the home and a session in a folder no Claude Code names so, and just code's manifest. The file
+    """test_release.py's machine: ~/.claude/projects/ as aw code and the machine's own sessions leave it, with a link
+    to a file outside the home and a session in a folder no Claude Code names so, and aw code's manifest. The file
     outside."""
     projects = home / ".claude" / "projects"
     (projects / VM_FOLDER / STARTED / "subagents").mkdir(parents=True)
@@ -263,7 +265,7 @@ def _receive(job, made: Machine, dest: Path, names=ASKED, **over) -> export.Rece
 @GNU
 def test_what_only_the_machine_has_of_its_sessions_is_saved_as_it_was(job, reach, tmp_path):
     """test_release.py's first: begun there, and a copy continued there, each with its folder, and the auto memory;
-    never a copy still as just code wrote it, which this computer has, nor a transcript without a message. A link the
+    never a copy still as aw code wrote it, which this computer has, nor a transcript without a message. A link the
     machine holds is never followed, and a folder no Claude Code names so is left out: the two entries left out."""
     alpha = reach()
     outside = _sessions(alpha.home)
@@ -323,7 +325,7 @@ def test_a_link_where_a_transcript_or_a_memory_folder_is_is_never_listed_nor_fol
 
 @GNU
 def test_the_manifest_is_read_where_editor_files_dir_puts_just_code_s_directory(job, reach, tmp_path):
-    """Read from the projects folder instead, every copy just code made would be saved as begun there."""
+    """Read from the projects folder instead, every copy aw code made would be saved as begun there."""
     alpha = reach()
     _sessions(alpha.home, alpha.home / "workspaces")
     saved = _save(job, alpha, tmp_path / "there", manifest=export.manifest("", "~/workspaces"))
@@ -588,74 +590,7 @@ def test_a_held_child_s_read_takes_a_number_of_bytes_and_ends_at_the_child_s_end
     assert got == b"ab" and isinstance(result, runner.Done) and result.status == 0, result
 
 
-# ------------------------------------------------------------------------------- the copies, held alike ----
-
-
-def _alike_cases() -> dict[str, tuple[bytes, int]]:
-    def plain(name, data=b"x"):
-        return _member(name, data=data)
-
-    memory = f"./{VM_FOLDER}/memory"
-    mixed = _archive(
-        plain(f"./{VM_FOLDER}/{STARTED}.jsonl", b'{"type":"user"}\n'),
-        _member(f"./{VM_FOLDER}/{STARTED}", tarfile.DIRTYPE),
-        plain(f"./{VM_FOLDER}/{STARTED}/subagents/agent-1.jsonl", b"{}\n"),
-        plain(f"{memory}/MEMORY.md", b"- a note\n"),
-        _member(f"{memory}/link", tarfile.SYMTYPE, linkname="/etc/passwd"),
-        _member(f"{memory}/hard", tarfile.LNKTYPE, linkname=f"{memory}/MEMORY.md"),
-        _member(f"{memory}/fifo", tarfile.FIFOTYPE),
-        _member(f"{memory}/device", tarfile.CHRTYPE),
-        *(plain(f"{memory}/{name}") for name in (".git/config", "HEAD", "head", "a\x01b", "a" * 256)),
-        plain(f"{memory}/" + "/".join(["d"] * 20)),
-        *(plain(name) for name in ("../outside", "/tmp/outside", f"{memory}/../../x", f"./{VM_FOLDER}/other")),
-        plain(f"./{VM_FOLDER}/{STARTED}.jsonl/inside"),
-        plain(f"{memory}/MEMORY.md", b"twice"),
-        plain(memory),
-        _member(f"./{VM_FOLDER}/{STARTED}.jsonl", tarfile.DIRTYPE),
-    )
-    return {
-        "mixed": (mixed, export.MOST_BYTES),
-        "past-most": (mixed, 20),
-        "global": (_archive(plain(f"{memory}/MEMORY.md"), pax_headers={"comment": "x" * 100}), export.MOST_BYTES),
-        "pax-header": (_header(), export.MOST_BYTES),
-        "long-name": (_header(tarfile.GNUTYPE_LONGNAME, tarfile.GNU_FORMAT), export.MOST_BYTES),
-        "header-bound": (_header(size=export.MOST_HEADER), export.MOST_BYTES),
-        "sparse-gnu": (_sparse_gnu(), export.MOST_BYTES),
-        "sparse-0.1": (_sparse_pax({"GNU.sparse.map": "0,10", "GNU.sparse.realsize": "10"}), export.MOST_BYTES),
-        "sparse-1.0": (_sparse_pax({"GNU.sparse.major": "1", "GNU.sparse.minor": "0"}), export.MOST_BYTES),
-        "cut": (mixed[:1300], export.MOST_BYTES),
-        "junk": (b"not a tar " * 100, export.MOST_BYTES),
-        "empty": (b"", export.MOST_BYTES),
-        "entries": (_archive(*(plain(f"./{VM_FOLDER}/x{n}") for n in range(5))), export.MOST_BYTES),
-        "long-link": (_long_link(), export.MOST_BYTES),
-        **{name: (_sparse_pax(headers), export.MOST_BYTES) for name, headers in NOT_NUMBERS.items()},
-    }
-
-
-ALIKE = _alike_cases()
-
-
-def _unpacked(module, data: bytes, dest: Path, most: int):
-    dest.mkdir(mode=0o700)
-    try:
-        files, left_out, count, arrived = module.unpack(io.BytesIO(data), str(dest), ASKED, most)
-    except Exception as error:
-        return (type(error).__name__, str(error)), _tree(dest)
-    return (files, left_out, count, sorted(arrived)), _tree(dest)
-
-
-@pytest.mark.parametrize("case", sorted(ALIKE))
-def test_unpack_gives_a_stream_what_today_s_module_gives_it(tmp_path, monkeypatch, case):
-    """unpack is claude_sessions_fetch.py's, copied: the same stream, today's module and the copy, the same result or
-    the same error in the same words, and the same files with the same modes and bytes."""
-    data, most = ALIKE[case]
-    if case == "entries":
-        monkeypatch.setattr(fetch, "MOST_ENTRIES", 3)
-        monkeypatch.setattr(export, "MOST_ENTRIES", 3)
-    today = _unpacked(fetch, data, tmp_path / "today", most)
-    copied = _unpacked(export, data, tmp_path / "copied", most)
-    assert copied == today
-    assert not (tmp_path / "outside").exists() and not Path("/tmp/outside").exists()
+# ----------------------------------------------------------------------------- the copies, held to today's ----
 
 
 def test_the_verb_s_list_is_today_s_module_s_on_what_a_save_reads(tmp_path):
@@ -687,6 +622,320 @@ def test_the_utilities_the_verb_carries_are_today_s_word_for_word(name):
     assert inspect.getsource(getattr(verb, name)) == inspect.getsource(getattr(shared, name))
     assert verb.SESSION_ID.pattern == shared.SESSION_ID.pattern and verb.MANIFEST_FORMAT == shared.MANIFEST_FORMAT
     assert export.SESSION_ID == shared.SESSION_ID.pattern
+
+
+# ------------------------------------------- test_session_handoff.py's cases of the fetch module, moved here ----
+# claude_sessions_fetch.py's own cases, which K24 moved here when it deleted that module: on unpack, its copy.
+
+
+FETCH_ID = "0a608ad8-1b2c-4d3e-8f90-123456789abc"
+
+
+FETCH_OTHER = "bc0e637b-2c3d-4e4f-9a01-23456789abcd"
+
+
+FOLDER = "-home-dev-projects-demo"
+
+
+FETCH_ASKED = [f"{FOLDER}/{FETCH_ID}.jsonl", f"{FOLDER}/{FETCH_ID}", f"{FOLDER}/memory"]
+
+
+def _stream(*members):
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w", format=tarfile.PAX_FORMAT) as archive:
+        for info, data in members:
+            archive.addfile(info, data)
+    out.seek(0)
+    return out
+
+
+def _names_under(path):
+    return sorted(str(item.relative_to(path)) for item in path.rglob("*"))
+
+
+def test_only_plain_files_and_folders_at_the_names_asked_for_are_unpacked(tmp_path):
+    # Whatever the VM sends: nothing lands outside the folder, and nothing there is a link.
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "target").write_text("mine\n")
+    dest = tmp_path / "dest"
+    dest.mkdir(mode=0o700)
+    stream = _stream(
+        _member(f"./{FOLDER}/{FETCH_ID}.jsonl", data=b'{"type":"user"}\n'),
+        _member(f"./{FOLDER}/{FETCH_ID}", tarfile.DIRTYPE),
+        _member(f"./{FOLDER}/{FETCH_ID}/subagents/agent-1.jsonl", data=b"{}\n"),
+        _member(f"./{FOLDER}/memory/MEMORY.md", data=b"- a note\n"),
+        _member(f"{tmp_path}/outside/abs", data=b"x"),
+        _member(f"./{FOLDER}/../../outside/up", data=b"x"),
+        _member(f"./{FOLDER}/{FETCH_ID}/link", tarfile.SYMTYPE, linkname=str(outside / "target")),
+        _member(f"./{FOLDER}/{FETCH_ID}/hard", tarfile.LNKTYPE, linkname=f"./{FOLDER}/{FETCH_ID}.jsonl"),
+        _member(f"./{FOLDER}/memory/pipe", tarfile.FIFOTYPE),
+        _member(f"./{FOLDER}/memory/null", tarfile.CHRTYPE, devmajor=1, devminor=3),
+        _member(f"./{FOLDER}/{FETCH_OTHER}.jsonl", data=b"not asked for\n"),
+        _member(f"./{FOLDER}/{FETCH_ID}.jsonl/inside", data=b"x"),
+        _member(f"./{FOLDER}/{FETCH_ID}.jsonl", data=b"twice\n"),
+    )
+    files, left_out, count, arrived = export.unpack(stream, str(dest), FETCH_ASKED)
+    assert files == 3 and count == len(left_out) == 9
+    assert arrived == {f"{FOLDER}/{FETCH_ID}.jsonl", f"{FOLDER}/{FETCH_ID}"}
+    assert _names_under(dest) == [
+        FOLDER,
+        f"{FOLDER}/{FETCH_ID}",
+        f"{FOLDER}/{FETCH_ID}.jsonl",
+        f"{FOLDER}/{FETCH_ID}/subagents",
+        f"{FOLDER}/{FETCH_ID}/subagents/agent-1.jsonl",
+        f"{FOLDER}/memory",
+        f"{FOLDER}/memory/MEMORY.md",
+    ]
+    assert (dest / FOLDER / f"{FETCH_ID}.jsonl").read_bytes() == b'{"type":"user"}\n'
+    assert not any(path.is_symlink() for path in dest.rglob("*"))
+    assert _names_under(outside) == ["target"] and (outside / "target").read_text() == "mine\n"
+    assert [item["why"] for item in left_out] == [
+        "not a path inside the folder",
+        "not a path inside the folder",
+        "a link",
+        "a link",
+        "not a plain file or folder",
+        "not a plain file or folder",
+        "not asked for",
+        "not asked for",
+        "named twice, or a folder of that name came first",
+    ]
+    for path in dest.rglob("*"):
+        assert stat.S_IMODE(path.stat().st_mode) == (0o700 if path.is_dir() else 0o600), path
+    assert int((dest / FOLDER / f"{FETCH_ID}.jsonl").stat().st_mtime) == 1_700_000_000
+
+
+def test_a_transcript_asked_for_must_arrive_as_a_file_and_a_folder_as_a_folder(tmp_path):
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    stream = _stream(_member(f"./{FOLDER}/{FETCH_ID}.jsonl", tarfile.DIRTYPE), _member(f"./{FOLDER}/memory", data=b"x"))
+    _, left_out, _, arrived = export.unpack(stream, str(dest), FETCH_ASKED)
+    assert arrived == set() and _names_under(dest) == []
+    assert [item["why"] for item in left_out] == [
+        "a folder where a transcript is asked for",
+        "a file where a folder is asked for",
+    ]
+
+
+NOT_CLAUDE_S = "not named as Claude Code names its own"
+
+
+@pytest.mark.parametrize(
+    ("name", "why"),
+    [
+        # A .git a git run inside the saved folder would read, its hooks and fsmonitor included.
+        (f"./{FOLDER}/memory/.git/config", NOT_CLAUDE_S),
+        (f"./{FOLDER}/memory/.hidden", NOT_CLAUDE_S),
+        (f"./{FOLDER}/.{FETCH_ID}.jsonl", NOT_CLAUDE_S),
+        (f"./{FOLDER}/{FETCH_ID}/subagents/agent\x1b[2J.jsonl", NOT_CLAUDE_S),
+        (f"./{FOLDER}/{FETCH_ID}/subagents/agent\x7f.jsonl", NOT_CLAUDE_S),
+        (f"./{FOLDER}/{FETCH_ID}/" + "a" * 256, NOT_CLAUDE_S),
+        (f"./{FOLDER}/{FETCH_ID}/" + "/".join(["d"] * 15) + "/f", "deeper than a session's folder goes"),
+        # A bare repository needs no dot: HEAD beside objects/ and refs/ is one to git, whose config a git run in the
+        # folder reads. In any case, since a file system that ignores it takes head for HEAD.
+        (f"./{FOLDER}/memory/HEAD", "named as git names a repository's own"),
+        (f"./{FOLDER}/memory/sub/head", "named as git names a repository's own"),
+    ],
+)
+def test_a_name_claude_code_never_writes_is_left_out(tmp_path, name, why):
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    stream = _stream(_member(f"./{FOLDER}/memory/MEMORY.md", data=b"- a note\n"), _member(name, data=b"x"))
+    files, left_out, count, _ = export.unpack(stream, str(dest), FETCH_ASKED)
+    assert files == 1 and count == 1
+    # Said as the module keeps it: cut to NAME_SAID, a character that is not printable as ?.
+    said = "".join(ch if ch.isprintable() else "?" for ch in name[: export.NAME_SAID])
+    assert left_out == [{"name": said, "why": why}]
+    assert _names_under(dest) == [FOLDER, f"{FOLDER}/memory", f"{FOLDER}/memory/MEMORY.md"]
+
+
+def test_a_name_as_deep_and_as_long_as_claude_code_s_own_may_be_is_written(tmp_path):
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    deep = f"./{FOLDER}/{FETCH_ID}/" + "/".join(["d"] * 13) + "/" + "a" * 255
+    files, left_out, _, _ = export.unpack(_stream(_member(deep, data=b"x")), str(dest), FETCH_ASKED)
+    assert files == 1 and left_out == []
+
+
+def test_only_the_first_50_entries_left_out_are_named_and_every_one_counted(tmp_path):
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    stream = _stream(*(_member(f"./{FOLDER}/{FETCH_OTHER}-{n}.jsonl", data=b"x") for n in range(120)))
+    files, left_out, count, _ = export.unpack(stream, str(dest), FETCH_ASKED)
+    assert files == 0 and count == 120 and len(left_out) == export.LISTED == 50
+    assert left_out[-1] == {"name": f"./{FOLDER}/{FETCH_OTHER}-49.jsonl", "why": "not asked for"}
+
+
+def test_a_name_left_out_is_said_by_its_start_as_plain_text(tmp_path):
+    # Each of the 50 names kept goes into the module's result: a megabyte each would be 50 of them.
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    long = f"./{FOLDER}/{FETCH_OTHER}-" + "x\x1b" * 400 + ".jsonl"
+    _, left_out, count, _ = export.unpack(_stream(_member(long, data=b"x")), str(dest), FETCH_ASKED)
+    assert count == 1 and len(left_out[0]["name"]) == export.NAME_SAID and "\x1b" not in left_out[0]["name"]
+
+
+def test_a_path_longer_than_this_machine_takes_is_left_out_not_the_save_failed(tmp_path, monkeypatch):
+    import errno
+
+    def too_long(*args):
+        raise OSError(errno.ENAMETOOLONG, "File name too long")
+
+    monkeypatch.setattr(export, "_write", too_long)
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    stream = _stream(_member(f"./{FOLDER}/memory/a.md", data=b"x"))
+    files, left_out, count, _ = export.unpack(stream, str(dest), FETCH_ASKED)
+    assert files == 0 and count == 1 and left_out[0]["why"] == "a path longer than this machine takes"
+
+
+def test_a_global_header_stops_the_save_whatever_its_size(tmp_path):
+    # Its records go on every entry after it, a copy each: a few thousand entries after one of a megabyte is gigabytes.
+    info, data = _member(f"./{FOLDER}/memory/MEMORY.md", data=b"x")
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w", format=tarfile.PAX_FORMAT, pax_headers={"comment": "x" * 100}) as archive:
+        archive.addfile(info, data)
+    out.seek(0)
+    with pytest.raises(export.Stopped, match="^the VM sent a global header"):
+        export.unpack(out, str(tmp_path), FETCH_ASKED)
+
+
+def test_no_entry_read_is_kept_once_it_is_unpacked(tmp_path, monkeypatch):
+    # tarfile keeps every entry it reads in its members: one each of a few hundred thousand.
+    kept = []
+    original = tarfile.TarFile.next
+
+    def counting(self):
+        kept.append(len(self.members))
+        return original(self)
+
+    monkeypatch.setattr(tarfile.TarFile, "next", counting)
+    stream = _stream(*(_member(f"./{FOLDER}/memory/{n}.md", data=b"x") for n in range(50)))
+    files, _, _, _ = export.unpack(stream, str(tmp_path), FETCH_ASKED)
+    assert files == 50 and max(kept) <= 1
+
+
+def test_more_of_files_than_the_cap_stops_the_save_before_the_file_that_passes_it_is_written(tmp_path):
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    stream = _stream(
+        _member(f"./{FOLDER}/memory/a.md", data=b"x" * 600), _member(f"./{FOLDER}/memory/b.md", data=b"y" * 600)
+    )
+    said = "^the VM sent more than the 1000 bytes of files destroy_sessions_max_size"
+    with pytest.raises(export.Stopped, match=said):
+        export.unpack(stream, str(dest), FETCH_ASKED, most=1000)
+    assert _names_under(dest) == [FOLDER, f"{FOLDER}/memory", f"{FOLDER}/memory/a.md"]
+
+
+def test_a_file_longer_than_the_room_left_is_cut_off_and_stops_the_save(tmp_path):
+    with pytest.raises(export.Stopped):
+        export._write(str(tmp_path), "f", io.BytesIO(b"x" * 100), 0, 99)
+    assert (tmp_path / "f").stat().st_size == 0
+
+
+def test_a_stream_that_goes_on_past_its_bound_stops_the_save():
+    stream = export._Counted(io.BytesIO(b"x" * 2048), 1024)
+    assert stream.read(1024) == b"x" * 1024
+    with pytest.raises(export.Stopped, match="^the VM sent more than 1K in all$"):
+        stream.read(1)
+
+
+def test_more_entries_than_a_save_may_hold_stops_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(export, "MOST_ENTRIES", 5)
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    stream = _stream(*(_member(f"./{FOLDER}/memory/{n}.md", data=b"x") for n in range(6)))
+    with pytest.raises(export.Stopped, match="^the VM sent more than 5 entries$"):
+        export.unpack(stream, str(dest), FETCH_ASKED)
+
+
+def test_a_save_takes_up_to_200000_entries():
+    assert export.MOST_ENTRIES == 200_000 and export.MOST_BYTES == 4 << 30 and export.MOST_HEADER == 1 << 20
+
+
+class _Grudging(io.BytesIO):
+    """A stream that fails the test when more than ``most`` bytes of it are read."""
+
+    def __init__(self, data, most):
+        super().__init__(data)
+        self.most, self.taken = most, 0
+
+    def read(self, size=-1):
+        data = super().read(size)
+        self.taken += len(data)
+        assert self.taken <= self.most, f"read {self.taken} bytes of a header it should have refused"
+        return data
+
+
+@pytest.mark.parametrize(
+    ("kind", "fmt"),
+    [
+        (tarfile.XHDTYPE, tarfile.USTAR_FORMAT),
+        (tarfile.GNUTYPE_LONGNAME, tarfile.GNU_FORMAT),
+        (tarfile.GNUTYPE_LONGLINK, tarfile.GNU_FORMAT),
+    ],
+)
+def test_a_header_larger_than_a_name_needs_is_refused_before_it_is_read(tmp_path, kind, fmt):
+    # tarfile reads a pax header or a GNU long name whole into memory before the entry it is for.
+    header = tarfile.TarInfo("././@LongLink")
+    header.type, header.size = kind, 2 << 20
+    data = header.tobuf(fmt) + b"\0" * (2 << 20)
+    stream = _Grudging(data, 64 << 10)
+    with pytest.raises(export.Stopped, match="^the VM sent a header of 2M, more than the 1M one needs$"):
+        export.unpack(stream, str(tmp_path), FETCH_ASKED)
+
+
+def test_a_header_of_exactly_the_bound_is_read(tmp_path):
+    # One record of a pax header that is exactly MOST_HEADER long: "<length> comment=<value>\n", its length its own.
+    info, data = _member(f"./{FOLDER}/memory/MEMORY.md", data=b"x")
+    info.pax_headers = {"comment": "x" * (export.MOST_HEADER - 17)}
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w", format=tarfile.PAX_FORMAT) as archive:
+        archive.addfile(info, data)
+    out.seek(0)
+    files, _, _, _ = export.unpack(out, str(tmp_path), FETCH_ASKED)
+    assert files == 1
+
+
+def test_a_header_a_name_fits_in_is_read():
+    # The check is in tarfile's own hook, which a Python could move; a long name must still arrive.
+    out = io.BytesIO()
+    name = f"./{FOLDER}/{FETCH_ID}/" + "/".join(["a" * 200] * 3)
+    with tarfile.open(fileobj=out, mode="w", format=tarfile.GNU_FORMAT) as archive:
+        archive.addfile(*_member(name, data=b"x"))
+    out.seek(0)
+    with tarfile.open(fileobj=out, mode="r|", tarinfo=export._Header) as archive:
+        assert [member.name for member in archive] == [name]
+    assert "_proc_member" in vars(tarfile.TarInfo) and "_proc_gnusparse_10" in vars(tarfile.TarInfo)
+
+
+def _sparse_gnu_stream():
+    info = tarfile.TarInfo(f"./{FOLDER}/memory/MEMORY.md")
+    info.type = tarfile.GNUTYPE_SPARSE
+    return info.tobuf(tarfile.GNU_FORMAT) + b"\0" * 1024
+
+
+def _sparse_pax_stream(headers):
+    info, data = _member(f"./{FOLDER}/memory/MEMORY.md", data=b"x" * 10)
+    info.pax_headers = headers
+    return _stream((info, data)).getvalue()
+
+
+@pytest.mark.parametrize(
+    "archive",
+    [
+        _sparse_gnu_stream(),
+        _sparse_pax_stream({"GNU.sparse.map": "0,10", "GNU.sparse.realsize": "10"}),
+        _sparse_pax_stream({"GNU.sparse.size": "10", "GNU.sparse.offset": "0", "GNU.sparse.numbytes": "10"}),
+        _sparse_pax_stream({"GNU.sparse.major": "1", "GNU.sparse.minor": "0", "GNU.sparse.realsize": "10"}),
+    ],
+    ids=["gnu", "pax-0.1", "pax-0.0", "pax-1.0"],
+)
+def test_a_sparse_file_stops_the_save(tmp_path, archive):
+    # The VM's tar makes one only with --sparse; its map can be as long as the VM makes it.
+    with pytest.raises(export.Stopped, match="^the VM sent a sparse file"):
+        export.unpack(io.BytesIO(archive), str(tmp_path), FETCH_ASKED)
 
 
 # --------------------------------------------------------------------------------------- the verb's script ----

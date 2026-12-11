@@ -1,4 +1,4 @@
-"""The rules between options: each a plain function of one verb's values that says today's sentence, run by the one
+"""The rules between options: each a plain function of one verb's values that says its sentence, run by the one
 check (check.py) after the patterns, in the order the verb's row of the table names them, and stopping at the first
 that refuses (docs/architecture/engine/2-schema.md §16.2).
 
@@ -14,8 +14,8 @@ recipe's script.
 
 The values are the verb's as the check takes them: by the field the handler receives them by, only what was given, a
 value option's a string, a flag's a boolean, the words a list where the verb takes several and a string where it takes
-one, or a list where the parser was given more than one; an empty string is no value given, as today's empty
-parameter is. The rules are today's rules between options (the justfile's, said before any check or tool), deploy.13,
+one, or a list where the parser was given more than one; an empty string is no value given, as an empty
+parameter is. The rules between options, said before any check or tool, are deploy.13,
 the new engine's own (a dry run takes no option that writes on a machine), and the three argument checks of tools/check
 that are more than one pattern: host --for's names, split at its commas; --repos' 2000 characters; and --project's .
 and .., which its pattern takes. tools/check's other checks hold one value to what its pattern already holds, behind
@@ -42,7 +42,7 @@ Values = Mapping[str, object]
 # What fills a sentence's {name}s where a rule is broken: a value, as a string, or a command, as a Line.
 Filled = Mapping[str, object]
 
-# The roles configuration can be narrowed to (deploy --tags), as today's configure.yml tags them: with the guest's
+# The roles configuration can be narrowed to (deploy --tags), as 2.x's guest play tagged them: with the guest's
 # second layer out of Ansible they stay these six, as the parts of a configure.
 CONFIGURE_ROLES = ("common", "vscode_server", "dev_tools", "claude_code", "github_projects", "tailscale")
 # The pattern a VM's name is held to, patterns.py's: host --for's names, each, as a verb's words are.
@@ -67,7 +67,7 @@ class Rule:
 
 
 def _text(values: Values, field: str) -> str:
-    """A value option's value, or "" where it was not given: an empty value is none, as today's."""
+    """A value option's value, or "" where it was not given: an empty value is none."""
     value = values.get(field)
     return value if isinstance(value, str) else ""
 
@@ -90,7 +90,7 @@ def _words(values: Values, field: str) -> list[str]:
 
 
 def _a_name(values: Values) -> Filled | None:
-    # host --for's names, split at its commas as just host splits them before the check, an empty one dropped as the
+    # host --for's names, split at its commas as aw host splits them before the check, an empty one dropped as the
     # shell's word splitting drops it, each held to a VM name's pattern with full: the pattern takes alpha,-b whole, and
     # this refuses -b. A verb's words that name VMs are split and held the same way by the names habit (habits.py).
     bad = next((name for name in _text(values, "for_").split(",") if name and not full(VM_NAME, name)), None)
@@ -203,7 +203,7 @@ def _project_several(values: Values) -> Filled | None:
 
 
 def _set_of(names: str) -> set[str]:
-    """destroy's names as a set, each with - for _, as just destroy compares --confirm with the names given: split at
+    """destroy's names as a set, each with - for _, as aw destroy compares --confirm with the names given: split at
     the commas, an empty one kept but for the one a last comma leaves, which sort -u never saw."""
     parts = names.split(",")
     if parts[-1:] == [""]:

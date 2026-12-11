@@ -69,13 +69,13 @@ just test                            # lint, then every test: unit and every Mol
 just test unit                       # pytest over tests/unit/, a worker per CPU (pytest-xdist loadgroup)
 just test unit --shard 2/6           # one of the six shards CI runs (tests/unit/durations.json balances them)
 just test engine                     # only the new engine's tests (tests/unit/test_aw_*.py, marked engine): a quarter of an hour
-just test --short                    # lint, the engine's tests and today's that read the tree: for a change to no file of main's but CLAUDE.md, .claude/rules/, docs/ and zensical.toml
+just test --short                    # lint, the engine's tests and the others that read the tree: for a change to no file of main's but CLAUDE.md, .claude/rules/, docs/ and zensical.toml
 just test --role common              # one role scenario (role: every role; molecule: every scenario)
 just test molecule --jobs 4          # the scenarios four at a time, the longest first, each in .logs/<stamp>-test-<scenario>.log
 just test system                     # layer 1's system play in a container, through its layer-1 child
 just docs                            # regenerate the wiki's reference pages; serve previews the site, build builds it strictly
-just vagrant                         # configure.yml end to end on a VirtualBox VM (destroy: the VM)
-just clean                           # caches, the run logs and the built site, never your Python environment (logs, env: one of them)
+just vagrant                         # the system play end to end on a VirtualBox VM (destroy: the VM)
+just clean                           # the fleet's ended jobs and status cache, the logs, the caches, the site: never a key file, client.yml or the fleet's folder, and refused while a run holds the fleet's lock (logs, env: one of them)
 ```
 
 `aw help` lists the verbs and `aw help <verb>` one's options, read from the one table of verbs and options
@@ -84,15 +84,14 @@ page and the agents' schemas. Options go after the verb; `--attended` goes befor
 (`aw --attended=1 deploy alpha`). `just` lists the tasks and `just help <task>` one's options; each task's `[doc()]`
 and each option's `[arg(..., help=)]` are that text. A task's settings (`PYTHON`, `LOG_DIR`) are exported or go
 before it (`just PYTHON=... install`). `tests/unit/test_commands.py` holds every `aw` and `just` line a file names to
-the table and the justfile, and refuses a `just <verb>` of `aw`'s outside the files its `NOT_YET_AW` lists: the wiki's
-pages, the top-level pages and the 2.x files, each with the card that rewrites or deletes it.
+the table and the justfile, and refuses a `just <verb>` of `aw`'s anywhere but on a line a run left on a machine
+(`tests/unit/test_persisted_names.py`), outside decisions.md's history and the two tests that name one on purpose.
 
 **A change to behaviour changes the wiki in the same commit.** The page for it is in `docs/`
 (`docs/README.md` maps them; `docs/architecture/` for the design, cited by section number). Four sections are
 generated, never edited by hand: the commands from `lib/claude_vm/schema/words.py` and the justfile's `[doc]` and
 `[arg]` help, the settings from `lib/claude_vm/fleet/registry.py` and `secrets.py`, each role's page from its
-`meta/argument_specs.yml`, `vars/main.yml` and task files (with the setting of the 2.x example files that reaches each
-variable through `lib/claude_vm/wiring.py`, until K27), and the security model's list from
+`meta/argument_specs.yml`, `vars/main.yml` and task files, and the security model's list from
 `lib/claude_vm/engine/controller_writes.py`: edit those and run `just docs` (the pre-commit hook does too); a task
 change is a docs change. A new setting is a row of `fleet/registry.py` and a new role default an entry of
 `argument_specs.yml`, or the page misses it; an internal value's purpose is the comment above it in `vars/main.yml`.
@@ -127,7 +126,6 @@ globs that name the files it rests on as well as they can, and its test holds it
 - `.claude/rules/tests.md`: the scenarios and xdist's groups.
 - `.claude/rules/docs.md`: how a page of the wiki is written.
 - `.claude/rules/repository.md`: how every task of the justfile runs, the toolchain's traps.
-- `.claude/rules/until-3.0.0.md`: the 2.x engine's files, until K24 to K29 remove them.
 
 ## Invariants — do not break these
 

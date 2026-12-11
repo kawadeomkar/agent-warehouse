@@ -4,7 +4,7 @@ docs/architecture/engine/3-cli.md, "The cap on what agents create").
 Before the agents' server starts a deploy that may create a VM, it reads agents_vm_cap (aw settings) and the named
 host's VMs (aw status --json --only vms), each a child, and counts the rows whose record says an agent's run made them:
 past the cap it refuses, naming the setting, the count and the cap, before any job is made. Held here through
-tools/aw-mcp, with test_aw_mcp_jobs.py's stand-in aw, whose status and settings are the program's own, against the
+tools/mcp, with test_aw_mcp_jobs.py's stand-in aw, whose status and settings are the program's own, against the
 fake Proxmox of E4's whole fleet; and cap_refusal alone for what the fake cannot easily say (a host not read).
 """
 

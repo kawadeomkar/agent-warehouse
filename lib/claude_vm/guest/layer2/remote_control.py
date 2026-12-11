@@ -1,8 +1,8 @@
-"""Remote Control on a machine: layer 2's step `remote-control`, today's roles/claude_code/tasks/remote_control.yml and
-the removal of its units in main.yml, in plain code (docs/architecture/engine/10-guest.md §16.10). It runs after
-`claude-settings`, whose settings.json it reads.
+"""Remote Control on a machine: layer 2's step `remote-control`, 2.x's claude_code role's remote_control.yml and the
+removal of its units in main.yml (gone with card K28), in plain code (docs/architecture/engine/10-guest.md §16.10). It
+runs after `claude-settings`, whose settings.json it reads.
 
-**Wanted or not** is decided once, by `remote_control_wanted(settings)`, today's `claude_code_remote_control_wanted`:
+**Wanted or not** is decided once, by `remote_control_wanted(settings)`:
 `claude_code_remote_control` is true and no Anthropic API key is set, since a key outranks the claude.ai login Remote
 Control needs. Where it is not wanted, each of its units that is installed, the path unit first, is stopped, disabled
 and removed, and systemd made to forget it; where a key is what turned it off, the report says so.
@@ -11,17 +11,17 @@ and removed, and systemd made to forget it; where a key is what turned it off, t
 launcher, `~/.local/bin/claude`, or under npm the `claude` its PATH finds), `claude auth status` (the login, never
 anything it holds said), settings.json (for what in it disables Remote Control: an env key of `BLOCKING_ENV`,
 `apiKeyHelper`, an `ANTHROPIC_BASE_URL` whose host is not api.anthropic.com), `~/.claude.json` (whether the three
-prompts are answered), the sessions' directory, both units' files and what systemd says of each. From those, as
-today's vars/main.yml decides: **eligible** where the account is signed in through claude.ai, no `apiKeySource` is
+prompts are answered), the sessions' directory, both units' files and what systemd says of each. From those:
+**eligible** where the account is signed in through claude.ai, no `apiKeySource` is
 reported (any at all: a Console login reports claude.ai too) and nothing in settings.json disables it; the **path
-unit** wanted only while the login is the one thing missing (no login, no blocker). The step then, in today's order:
+unit** wanted only while the login is the one thing missing (no login, no blocker). The step then, in this order:
 
 1. makes the sessions' directory (mode 0755, as the account where it is under the home, else as root);
 2. answers onboarding, workspace trust for that directory and Remote Control's own prompt in `~/.claude.json`, only
    where one is unanswered (Claude Code owns the file and rewrites it);
-3. installs the service's unit, rendered here from today's template (`claude-remote-control.service.j2`) with jinja2
-   alone, as Ansible's template module renders it (held byte for byte to it by a test, since a unit whose text changed
-   is restarted);
+3. installs the service's unit, rendered here from the claude_code role's template (`claude-remote-control.service.j2`)
+   with jinja2 alone, as Ansible's template module renders it (held byte for byte to it by a test, since a unit whose
+   text changed is restarted);
 4. eligible with `spawn: worktree`, requires a git repository in the directory;
 5. removes the path unit where it is not wanted;
 6. eligible: enables the service and starts it, restarted where its unit changed or it is not active; where it was
@@ -59,9 +59,9 @@ from claude_vm.guest.layer2.step import Context, Difference, Failed
 from claude_vm.schema import printer
 from claude_vm.ssh import runner
 
-# The settings this step reads, by name: the role's options passed through, each with the role's own default where
-# none is set (held equal to roles/claude_code/defaults/main.yml by tests/unit/test_aw_claude_settings.py), and the
-# rows; the vault's key is claude_settings.SECRET.
+# The settings this step reads, by name: the role's option passed through and a row 2.x's role option became, each
+# with its default where none is set (held equal by tests/unit/test_aw_claude_settings.py), and the rows; the vault's
+# key is claude_settings.SECRET.
 SERVICE = "claude_code_remote_control_service"
 OPTIONS = {"claude_code_install_method": "native", SERVICE: "claude-remote-control"}
 ROWS = (
@@ -75,8 +75,7 @@ ROWS = (
 # lines name ("" where the fleet has one), and whether the run's sign-in follows this configure.
 RUN_SET = {"vm_name": None, "host_flag": "", "claude_code_sign_in_follows": False}
 SPAWNS = ("same-dir", "worktree", "session")
-# The env keys of settings.json that disable Remote Control (today's claude_code_remote_control_blocking_env, held
-# equal to the role's vars by the test), and the one host an ANTHROPIC_BASE_URL may name.
+# The env keys of settings.json that disable Remote Control, and the one host an ANTHROPIC_BASE_URL may name.
 BLOCKING_ENV = (
     "DISABLE_TELEMETRY",
     "DO_NOT_TRACK",
@@ -92,7 +91,7 @@ UNITS = "/etc/systemd/system"
 TEMPLATES = Path(__file__).resolve().parents[4] / "roles" / "claude_code" / "templates"
 # What Ansible's template module gives ansible_managed, which each unit's first line says.
 MANAGED = "Ansible managed"
-# How long a server just started must stay up (today's claude_code_remote_control_stay_up_seconds).
+# How long a server just started must stay up.
 STAY_UP = 20.0
 CLAUDE_JSON = ".claude.json"
 QUICK = runner.Limits(seconds=30.0, silent=None)
@@ -139,8 +138,8 @@ trap - EXIT
 
 
 def remote_control_wanted(settings: Mapping[str, object]) -> bool:
-    """Whether Remote Control is wanted on the machine: claude_code_remote_control, and no Anthropic API key set
-    (today's claude_code_remote_control_wanted). The one place it is decided."""
+    """Whether Remote Control is wanted on the machine: claude_code_remote_control, and no Anthropic API key set.
+    The one place it is decided."""
     return settings.get("claude_code_remote_control") is True and claude_settings.api_key(settings) is None
 
 
@@ -150,7 +149,7 @@ def unit(settings: Mapping[str, object]) -> str:
 
 
 def blockers(on_disk: Mapping[str, object]) -> list[str]:
-    """What in settings.json disables Remote Control, by name, as today's vars/main.yml lists it."""
+    """What in settings.json disables Remote Control, by name."""
     env: Mapping[str, object] = given if isinstance(given := on_disk.get("env"), Mapping) else {}
     found = [name for name in env if name in BLOCKING_ENV]
     if "apiKeyHelper" in on_disk:
@@ -464,7 +463,7 @@ class RemoteControl:
         except ValueError as error:
             raise Failed(f"Remote Control's unit could not be made: {error}") from None
 
-        # What the step does, in today's order.
+        # What the step does, in its order.
         actions: list[tuple[str, ...]] = []
         if found[0] != "mode held":
             under = target.startswith(home_dir.rstrip("/") + "/")
@@ -520,8 +519,7 @@ class RemoteControl:
         bridge: bool,
         lines: Mapping[str, str],
     ) -> tuple[str, dict[str, str]]:
-        """What is in the way of Remote Control and what to run, as today's role says them, and the NEXT STEPS
-        records."""
+        """What is in the way of Remote Control and what to run, and the NEXT STEPS records."""
         name = lines["name"]
         signed_in = status.get("loggedIn") is True
         if blocked:
@@ -654,7 +652,7 @@ class RemoteControl:
     @staticmethod
     def _say(ctx: Context, state: Found) -> None:
         """The outcome's report, then its NEXT STEPS records, by engine/report.py's say: Remote Control's matter first,
-        and the sign-in's beside it where the report records that too, as today's set_stats records both."""
+        and the sign-in's beside it where the report records that too, as both are recorded."""
         # Here alone: aw status reads remote_control_wanted from this module, and cli/ never imports the engine
         # (tests/unit/test_aw_cli_imports.py).
         from claude_vm.engine import report

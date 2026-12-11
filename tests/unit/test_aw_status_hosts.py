@@ -1,13 +1,12 @@
 """aw status against one host of a fleet of two (lib/claude_vm/cli/status.py and status_inputs.py; docs/architecture/
-§16.3): the new path's cases of tests/unit/test_status_hosts.py, which stays as it is and holds today's
-status.
+§16.3).
 
 The fleet is E4's folder with a second host, nuc, set up by init against a fake Proxmox of its own, each with a token of
 its own. A run reads the host --host names, else the current one (client.yml's current_host), and nothing of the other:
 its API, its token and its settings are the host's own, every command a line names ends with ` --host <host>`, and the
 other host's name is one no VM may be named after. `aw status --host nuc --json` sends its GETs to nuc's fake alone,
 none to pve's. A run that names no host and no VM reads every host at once, a child of the program each (card G44):
-merged as today's are, the vault opened once, and ended whole by a Ctrl-C.
+merged as one report, the vault opened once, and ended whole by a Ctrl-C.
 """
 
 from __future__ import annotations
@@ -38,7 +37,7 @@ from claude_vm.fleet import hosts, overrides, paths, vaultkey
 from claude_vm.runs import children
 from claude_vm.schema.words import STATUS_EXITS, VERBS
 from claude_vm.secret import Secret
-from claude_vm.status import engine, settings
+from claude_vm.status import engine, inputs
 from claude_vm.status import hosts as across
 from claude_vm.status.model import FIELD_LIMIT, status_clean
 from claude_vm.text import one_line
@@ -190,16 +189,15 @@ def test_every_line_of_a_report_of_the_second_host_ends_with_its_host(two, home,
         assert sum(wanted in line for line in named) >= 2, (wanted, named)
 
 
-def test_aw_s_printed_lines_and_commands_are_kept_whole_and_today_s_commands_cut_as_before() -> None:
-    # A command from a checkout at a long path: aw's run keeps it whole, today's cuts it at a field's limit, as before;
-    # any other field is cut on both roads, and aw's printed lines (settings' "lines") are kept whole.
+def test_aw_s_printed_lines_and_commands_are_kept_whole_and_any_other_field_cut() -> None:
+    # A command from a checkout at a long path: aw's run keeps it whole, where 2.x's cut it at a field's limit; any
+    # other field is cut, and aw's printed lines (settings' "lines") are kept whole.
     long = f"/{'a-long-path/' * 12}aw deploy alpha --only configure --host nuc"
     assert len(long) > FIELD_LIMIT
     vm, cut = {"configure_command": long, "name": long}, one_line(long, FIELD_LIMIT)
     opts, screen = SimpleNamespace(cache=None), SimpleNamespace(sections=["vms"])
     config = {"fleet": {"settings": {}}, "run": {"names": []}}
-    assert engine.Run(opts, screen, config, program="aw").clean(vm) == {"configure_command": long, "name": cut}
-    assert engine.Run(opts, screen, config).clean(vm) == {"configure_command": cut, "name": cut}
+    assert engine.Run(opts, screen, config, None, "aw").clean(vm) == {"configure_command": long, "name": cut}
     for key in ("lines", "ways"):
         assert status_clean({key: {"reconfigure": long}}) == {key: {"reconfigure": long}}
 
@@ -231,6 +229,10 @@ def test_a_run_that_names_no_host_reads_each_once_and_a_silent_one_fails_it_only
     of = {one["name"]: one["report"] for one in report["hosts"]}
     assert report["proxmox"] == of[HOST]["proxmox"] and report["known_at"] == of[HOST]["known_at"]
     assert {(vm["host"], vm["name"]) for vm in report["vms"]} >= {(HOST, "alpha"), (OTHER, "alpha")}
+    shared = [
+        (it["host"], it["level"]) for it in report["attention"] if it["vm"] == "alpha" and "name too" in it["text"]
+    ]
+    assert sorted(shared) == sorted([(HOST, "problem"), (OTHER, "problem")]), report["attention"]
     assert _text(asked) == "\n"
     for directory, sent in zip((first_dir, second_dir), before, strict=True):
         assert {request["method"] for request in _pve_requests(directory)[sent:]} == {"GET"}
@@ -242,6 +244,28 @@ def test_a_run_that_names_no_host_reads_each_once_and_a_silent_one_fails_it_only
     assert re.search(r"\bjust (?!now)", ran.stdout) is None, ran.stdout
     assert [line for line in lines if line.startswith(f"▸ {HOST} · ")], ran.stdout
     assert f"{OTHER} · not read" in lines and "2 hosts" in lines[0], ran.stdout
+
+
+def test_a_host_that_cannot_be_read_is_said_in_its_block_and_the_other_is_read(two, home) -> None:
+    # nuc's own settings.yml gone: nothing gives its node, storage and bridge, so its files cannot be used
+    # (fleet/hosts.py's unusable). pve, the current host, is read as ever, and the run's exit is its report's.
+    _current(HOST)
+    (hosts.Layout(paths.home(REPO)).hosts_dir / OTHER / overrides.SETTINGS).unlink()
+    why = (
+        "does not set proxmox_node, proxmox_storage, proxmox_bridge, which each host sets for itself:"
+        " aw init --host nuc writes them"
+    )
+    on_path = (refusing_ssh(home),)
+    ran = run_aw("status", "--json", "--only", "vms", home=home, first_on_path=on_path, timeout=180)
+    report = json.loads(ran.stdout)
+    rows = {one["name"]: one for one in report["hosts"]}
+    assert ran.returncode == report["exit"] == rows[HOST]["exit"], ran.stderr[-2000:]
+    assert rows[OTHER]["failed"].endswith(why) and rows[OTHER]["report"] is None, rows[OTHER]
+    assert rows[HOST]["failed"] is None and {vm["host"] for vm in report["vms"]} == {HOST}, rows[HOST]
+    ran = run_aw("status", "--only", "vms", home=home, first_on_path=on_path, timeout=180)
+    said = " ".join(ran.stdout.split())
+    assert f"{OTHER} · cannot be read: " in said and why in said, ran.stdout
+    assert ran.returncode == report["exit"] and f"▸ {HOST} · " in ran.stdout, ran.stderr[-2000:]
 
 
 @pytest.mark.parametrize("sent", [None, signal.SIGTERM, signal.SIGHUP], ids=["ctrl-c", "sigterm", "sighup"])
@@ -263,7 +287,8 @@ def test_a_run_stopped_ends_every_host_s_read_and_what_it_started(two, home, sen
                 process.send_signal(sent)
 
     try:
-        rc, output = aw_at_a_terminal("status", home=home, act=act, size=(100, 30), timeout=120)
+        on_path = (refusing_ssh(home),)
+        rc, output = aw_at_a_terminal("status", home=home, first_on_path=on_path, act=act, size=(100, 30), timeout=120)
         until = time.monotonic() + 3
         while (left := [pid for pid, (_, start) in proc._table().items() if reads.get(pid) == start]) and (
             time.monotonic() < until
@@ -335,7 +360,7 @@ def test_an_interrupt_before_the_reads_or_in_their_merge_is_said_once_the_screen
 
     monkeypatch.setattr(across, "HostsScreen", Screen)
     if where != "made":
-        monkeypatch.setattr(*((settings, "sections") if where == "sections" else (across, "reconcile")), interrupted)
+        monkeypatch.setattr(*((inputs, "sections") if where == "sections" else (across, "reconcile")), interrupted)
     if where == "twice":
         monkeypatch.setattr(across, "_ended", lambda _children: signal.raise_signal(signal.SIGINT))
     monkeypatch.setattr(sys, "stderr", SimpleNamespace(write=said.append, flush=lambda: None))
@@ -387,7 +412,7 @@ def test_a_read_that_cannot_be_started_ends_those_before_it() -> None:
     every = [{"name": name, "current": False, "problem": ""} for name in (HOST, OTHER)]
     try:
         with pytest.raises(OSError, match="no process is free"):
-            across.run(status_inputs.Opts(), every, start)
+            across.run(status_inputs.Opts(), every, start, "aw")
         assert started[0].wait(timeout=5) == -signal.SIGTERM
     finally:
         started[0].kill()

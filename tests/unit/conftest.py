@@ -30,21 +30,19 @@ ROOT = Path(__file__).resolve().parents[2]
 pytest_plugins = ("aw_kit", "pve_schema")
 # The new engine's tests: every test of a file named so, which `just test engine` runs alone (-m engine).
 ENGINE_FILES = "test_aw_"
-# The tests of today's suite that read the tree, whose result a new file or a changed page can change, marked `tree`:
-# `just test --short` runs them beside the engine's (-m "engine or tree"), for a change that touches no file of main's
-# but CLAUDE.md, .claude/rules/, docs/ and zensical.toml (docs/architecture/testing.md §11.1). Each a file, every test
-# of it, or a file and a test's name, every case of that test. Found by planting the faults such a change can make and
-# running the whole suite over them once, and by reading which of today's tests read a file only the new engine's branch
-# has (the launcher aw): test_aw_guards.py's FOUND holds what each fault failed, and what reading found, and each entry
-# here to one of them. A test of today's that a short-set change broke all the same joins it, and FOUND with it. A set
-# literal: test_aw_guards.py reads it with ast.literal_eval.
+# The tests outside the engine's that read the tree, whose result a new file or a changed page can change, marked
+# `tree`: `just test --short` runs them beside the engine's (-m "engine or tree"), for a change that touches no file of
+# main's but CLAUDE.md, .claude/rules/, docs/ and zensical.toml (docs/architecture/testing.md §11.1). Each a file, every
+# test of it, or a file and a test's name, every case of that test. Found by planting the faults such a change can make
+# and running the whole suite over them once, and by reading which of today's tests read a file only the new engine's
+# branch has (the launcher aw): test_aw_guards.py's FOUND holds what each fault failed, and what reading found, and each
+# entry here to one of them. A test of today's that a short-set change broke all the same joins it, and FOUND with it. A
+# set literal: test_aw_guards.py reads it with ast.literal_eval.
 TREE = {
     "test_anchors.py",
     "test_ci.py",
     "test_claude_vm.py",
     "test_commands.py",
-    # What the project writes on this machine: every file that makes a write, CLAUDE.md's invariant, the security model.
-    "test_controller_writes.py",
     # Every tracked file, for the live output's variable: a new module of the engine's could name it.
     "test_test_live.py::test_no_other_test_or_scenario_draws_a_run",
     "test_docs.py",
@@ -60,15 +58,17 @@ TREE = {
     "test_test_live.py::test_every_live_test_runs_a_real_playbook_only_as_its_own_tests_do",
     # The key files, and the new engine's table of them, lib/claude_vm/vendors/keys.py.
     "test_pins.py",
-    "test_ratchets.py",
+    # Each editor named outside its own files, held to what it is now.
+    "test_editor_conformance.py::test_vs_code_is_named_outside_its_own_files_no_more_than_it_is_now",
+    "test_editor_conformance.py::test_zed_is_named_outside_its_own_files_no_more_than_it_is_now",
     "test_shards.py",
-    # Every test file that names tools/status.
+    # Every test file that runs aw status.
     "test_status.py::test_every_status_run_in_a_test_writes_into_its_own_directory",
     "test_tracked_files.py",
 }
-# What the modules in playbooks/library/ share, for the tests that load one by its path: Ansible puts a playbook's
-# module_utils folder on the path it builds the playbook's modules from, and nothing does in this process.
-ansible.module_utils.__path__.append(str(ROOT / "playbooks" / "module_utils"))
+# What the helper's modules share, for the tests that load one by its path: guest/bundle.py packs it under
+# ansible.module_utils, which nothing in this process puts on that package's path.
+ansible.module_utils.__path__.append(str(ROOT / "lib" / "claude_vm" / "guest" / "helper"))
 # The Galaxy collections every Ansible a test starts reads: this checkout's own, as every recipe points Ansible at
 # them (tools/env-run --collections). just test exports the same; one set by hand is kept.
 os.environ.setdefault(
@@ -431,7 +431,7 @@ def pytest_collection_modifyitems(config, items):
     join nothing. Only this project's fixtures count: pytest's own tmp_path rests on a session-scoped one, made per
     worker anyway. First, so that xdist's own hook, which turns the marks into groups, sees them, and pytest's own,
     which selects by -m, sees the new engine's tests marked `engine` (every test of a file ENGINE_FILES names) and the
-    tests of today's that read the tree marked `tree` (TREE). Before all of it, the tests marked `trial` are left out
+    other tests that read the tree marked `tree` (TREE). Before all of it, the tests marked `trial` are left out
     (deselected), but where --trials names a folder for their findings: no shard, no -m and no gate runs one.
     """
     if not config.getoption("--trials", None):

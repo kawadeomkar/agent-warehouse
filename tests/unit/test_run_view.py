@@ -1,11 +1,12 @@
 """A live run, as drawn: lib/claude_vm/run/model.py and tui/run.py, fed events with the time given.
 
-A Run is what the callback keeps of a run - the stages deploy.yml's imports make, each step's tasks - and every
-frame, line and summary is worked out from it alone, so each is checked here without Ansible: what a running, a
-waiting, a failed and a finished run look like, that no line is wider than the terminal at any width, that a frame
-folds to the height, and that the stage table names every playbook deploy imports
-(docs/architecture/custom-code.md §7.5). The region that draws it is test_live_region.py's, the lines' helpers
-test_screen.py's, and test_deploy_live.py runs the whole of it at a pseudo-terminal.
+A Run is what a drawn run keeps - its stages, each step's tasks - and every frame, line and summary is worked out from
+it alone, so each is checked here without Ansible: what a running, a waiting, a failed and a finished run look like,
+that no line is wider than the terminal at any width, and that a frame folds to the height
+(docs/architecture/custom-code.md §7.5). The runs are fed through declarations of the test's own, `PLAYBOOK_RUNS`, the
+declarations 2.x's playbook runs had: the model and the drawing stay for the repository's tasks (run/parts.py), whose
+own declarations, lint's and test's, are held by tests/unit/test_test_live.py. The region that draws it is
+test_live_region.py's, the lines' helpers test_screen.py's.
 """
 
 from __future__ import annotations
@@ -15,20 +16,211 @@ import time
 from pathlib import Path
 
 import pytest
-import yaml
 
 REPO = Path(__file__).resolve().parents[2]
 
 
 from claude_vm.run import model as view
+from claude_vm.run.recipes import Causes, Info, Outcome, Recipe, Stage, Step
 from claude_vm.tui import run as drawn
+
+# The declarations 2.x's playbook runs had, each a run of plays the model and the drawing are held over.
+# Each sign-in, as both aw deploy and aw login run it: its playbook, and each VM's outcome in it from the facts
+# its role and play set - signed in now, skipped (Enter at Claude's prompt, a browser that never came back), failed,
+# or the work after it failed.
+SIGN_INS = (
+    Step(
+        "Claude",
+        plays=["claude_login.yml"],
+        outcomes=[
+            Outcome("claude_vm_claude_login_failure", "failed"),
+            Outcome("claude_code_login_skipped", "skipped"),
+            Outcome("claude_code_login_done", "done"),
+        ],
+    ),
+    Step(
+        "GitHub",
+        plays=["github_login.yml"],
+        outcomes=[
+            Outcome("claude_vm_github_login_failure", "failed"),
+            Outcome("github_projects_login_done", "done"),
+        ],
+    ),
+    Step(
+        "Tailscale",
+        plays=["tailscale_login.yml"],
+        outcomes=[Outcome("claude_vm_tailscale_login_failure", "failed")],
+    ),
+)
+# What a sign-in's play rescues, for its last play, or aw login's, to raise: the sign-in itself, the work after it,
+# and a VM its ping could not reach.
+SIGN_IN_FAILURES = Causes(
+    blocks=[
+        "Sign this VM in",
+        "Start Remote Control as aw deploy --only configure would",
+        "Configure the repositories now that gh is signed in",
+    ],
+    unreachable=True,
+)
+
+# What configuration and the sign-ins rescue and record in claude_vm_configure_failures, for a last play to raise:
+# Tailscale's role in configure, and the work after a sign-in.
+CONFIGURE_FAILURES = Causes(
+    blocks=[
+        "Install Tailscale and keep it joined",
+        "Start Remote Control as aw deploy --only configure would",
+        "Configure the repositories now that gh is signed in",
+    ]
+)
+
+
+# The window, as aw code and aw deploy open it: code.yml's own tasks between its imports, each run starting at a
+# task, and the task files it imports. Each editor's two files are steps by their first task, as drawn, without its
+# file's prefix: it begins the step for the rest of the file and for the rescue after it, where a file's step would
+# leave the rescue to the step before. Every editor's window file begins with the helpers' directory, so one name
+# begins the window for each of them.
+# The folder is looked for here and then on the VM, around the alias, and so is a checkout around aw code's own
+# directory: one step.
+WINDOW = (
+    Step("find the VM", starts=["Refuse an editor aw code cannot open", "Refuse anything but one VM"]),
+    Step("reach it", starts=["Reach the VM the way aw deploy --only configure does"]),
+    Step("read the sessions", files=["tasks/session_read.yml"]),
+    Step("the folder", starts=["Settle the folder to open", "Look for the folder on the VM"]),
+    Step("alias", files=["tasks/ssh_config.yml"]),
+    Step("read the repo", files=["tasks/repo_read.yml"]),
+    Step("the editor here", starts=["Look for VS Code on this machine", "Look for Zed's commands on this machine"]),
+    Step("the directory", starts=["Look for aw code's own directory on the VM"]),
+    Step("copy the sessions", files=["tasks/session_write.yml"]),
+    Step("carry the repo", files=["tasks/repo_write.yml"]),
+    Step("the notes", starts=["Read the session notes already on the VM"]),
+    Step("window", starts=["Look for aw code's directories on the VM"]),
+)
+# aw init's questions, each a step from the include that asks it, and the vault the answers go into.
+INIT_QUESTIONS = (
+    Step("GitHub", starts=["Ask for the GitHub username"]),
+    Step("Tailscale", starts=["Ask whether the VMs use Tailscale"]),
+    Step("Proxmox host", starts=["Ask for the Proxmox host's address"]),
+    Step("API token", starts=["Ask for the API token's ID"]),
+    Step("access offer", starts=["Offer to set up the API access on the Proxmox host"]),
+    Step("secret", starts=["Ask for the API token's secret"]),
+    Step("vault", starts=["Put the answers into the vault's text"]),
+)
+# What code.yml's rescue raises again outside aw deploy: whatever stopped the window, which the block's rescue took.
+WINDOW_FAILURES = Causes(blocks=["Open the VM in the editor"])
+
+
+PLAYBOOK_RUNS = {
+    # aw deploy, every form of it: the whole of its playbook, and each --only stage's playbook alone.
+    "deploy": Recipe(
+        stages=[
+            Stage("template", plays=["template.yml", "golden.yml"], vms=False),
+            Stage("provision", plays=["provision.yml"], info="vm"),
+            Stage("configure", plays=["configure.yml"]),
+            Stage("SSH aliases", plays=["ssh_config.yml"]),
+            Stage("sign in", steps=SIGN_INS),
+            Stage("editor", plays=["code.yml"], steps=WINDOW),
+            # The play that raises what failed after the sign-ins once the editor has opened.
+            Stage("finish", plays=["plan.yml:Fail each VM whose work after a sign-in failed"], quiet=True),
+            # Its build VM is no VM of the run's: it is made, imaged and made a template here, the VMs already ready.
+            Stage("golden template", plays=["golden_build.yml"], vms=False),
+        ],
+        plan=["plan.yml"],
+        raises={
+            "Fail where the work after a sign-in failed": CONFIGURE_FAILURES,
+            "Fail where Tailscale failed": CONFIGURE_FAILURES,
+        },
+    ),
+    # aw login: the three sign-ins one VM after another, or each VM's state of them; one stage, so its sign-ins are
+    # the rows. Discovery and each sign-in's own discovery, which login.yml turns off, are counted, never shown.
+    "login": Recipe(
+        stages=[
+            Stage("discover", plays=["discover.yml"], quiet=True),
+            Stage("sign in", steps=SIGN_INS),
+            Stage("finish", plays=["login.yml:Fail each VM whose sign-in, or the work after one, failed"], quiet=True),
+        ],
+        window=3,
+        raises={
+            "Fail where a sign-in, or the work after one, failed": SIGN_IN_FAILURES,
+            # aw login --only <sign-in>: that playbook's own last play.
+            "Fail where the sign-in failed": SIGN_IN_FAILURES,
+            "Fail where the work after the sign-in failed": SIGN_IN_FAILURES,
+        },
+        noun="sign-in",
+        columns=("time",),
+        addresses_from=["discover.yml"],
+    ),
+    # aw destroy: the check (and starting a stopped VM to release it), each VM's release, its deletion, and the
+    # aliases and the report. Its release's steps are its blocks, since one role's entry points fall in two of them.
+    "destroy": Recipe(
+        stages=[
+            Stage(
+                "check",
+                plays=["destroy.yml:Confirm and check what to destroy"],
+                info=Info("claude_vm_release_started", "started"),
+            ),
+            Stage(
+                "release",
+                plays=["destroy.yml:Release each VM from what it signed in to"],
+                steps=[
+                    Step("sessions", blocks=["Save what of the VM's Claude Code sessions is only there"]),
+                    Step("Claude", blocks=["Sign Claude Code out, and stop Remote Control"]),
+                    Step("GitHub", blocks=["Sign gh out"]),
+                    Step("Tailscale", blocks=["Take the VM off the tailnet"]),
+                ],
+            ),
+            Stage(
+                "delete",
+                plays=["destroy.yml:Delete the VMs on Proxmox"],
+                outcomes=[
+                    Outcome("claude_vm_delete_error", "failed"),
+                    Outcome("claude_vm_save_error", "skipped"),
+                    Outcome("claude_vm_deleted", "done"),
+                ],
+            ),
+            Stage("aliases", plays=["destroy.yml:Forget the SSH alias of each deleted VM"]),
+        ],
+        window=3,
+        raises={
+            "Fail for each VM that was not deleted": Causes(
+                blocks=[
+                    "Delete the VM, or remember why not",
+                    "Save what of the VM's Claude Code sessions is only there",
+                ],
+                hosts="any",
+            ),
+        },
+        declines={"Abort unless confirmed": "Nothing was deleted: the deletion was not confirmed."},
+    ),
+    # aw code: one stage, so its steps are the rows, and the VM it opens is said in the header - its ID and address
+    # as vm_addresses.yml read them from Proxmox and the guest agent.
+    "code": Recipe(
+        stages=[Stage("editor", plays=["code.yml"], steps=WINDOW, info="vm")],
+        window=1,
+        raises={"Fail as aw code does, outside aw deploy": WINDOW_FAILURES},
+        columns=("time", "tasks"),
+        addresses_from=["vm_addresses.yml"],
+    ),
+    # aw init, after just install: its questions, then its checks of what aw deploy will need, two playbooks
+    # drawn as one run in parts. The checks are drawn as init_check.yml records them, and its last task's failure is
+    # theirs.
+    "init": Recipe(
+        stages=[
+            Stage("settings", plays=["init_settings.yml"], steps=INIT_QUESTIONS),
+            Stage("checks", plays=["init_check.yml"], checklist="init_results"),
+        ],
+        window=1,
+        raises={"Fail when a check found a problem": Causes(checklist=True)},
+        marks={"ok": "g", "!!": "r", "--": "d", "NOTICE": "y"},
+    ),
+}
+
 
 STARTED = time.mktime((2026, 10, 25, 9, 30, 0, 0, 0, -1))
 LOG = ".logs/20261025-093000-deploy.log"
 SGR = re.compile(r"\x1b\[[0-9;]*m")
 # The plays of a deploy of one VM, as the callback hands them over: (ID, file:line, [(task ID, role)...]).
 PLAYS = [
-    ("plan", "/r/deploy.yml:39", [("plan-say", None)]),
+    ("plan", "/r/plan.yml:39", [("plan-say", None)]),
     ("template", "/r/playbooks/template.yml:4", [("t1", "proxmox_template"), ("t2", "proxmox_template")]),
     ("register", "/r/playbooks/provision.yml:21", [("p0", None)]),
     ("create", "/r/playbooks/provision.yml:137", [("p1", "proxmox_vm"), ("p2", "proxmox_vm"), ("p3", "proxmox_vm")]),
@@ -42,7 +234,7 @@ PLAYS = [
     ("discover-login", "/r/playbooks/discover.yml:3", [("d2", None)]),
     ("login", "/r/playbooks/claude_login.yml:51", [("l1", "claude_code"), ("l2", "claude_code"), ("l3", None)]),
     ("code", "/r/playbooks/code.yml:61", [("o1", None), ("o2", None)]),
-    ("raise", "/r/deploy.yml:225", [("r1", None)]),
+    ("raise", "/r/plan.yml:225", [("r1", None)]),
 ]
 
 
@@ -50,20 +242,21 @@ def _plain(lines):
     return [SGR.sub("", line) for line in lines]
 
 
-# just deploy's stage table, which is also what a run of no declaration of its own is drawn by.
-STAGE_FILES = view.stage_files(view.recipes.RECIPES["deploy"])
-
-
 def _stages_of(files):
     """Each play's (stage, step), from the file of its playbook alone."""
-    return view.stages_for([(f, None) for f in files])
+    return view.stages_for([(f, None) for f in files], PLAYBOOK_RUNS["deploy"])
+
+
+def _drawn(title, now, **given):
+    """A drawn run of title, by the declaration of PLAYBOOK_RUNS its first word names unless one is given."""
+    return drawn.Run(title, now, **{"recipe": PLAYBOOK_RUNS[title.split()[0]], **given})
 
 
 class Script:
     """A run fed events as Ansible sends them, one task at a time, the clock moved by each."""
 
     def __init__(self, check=False, plays=PLAYS, title="deploy alpha"):
-        self.run = drawn.Run(title, 0.0, check=check, log=LOG, started_at=STARTED)
+        self.run = _drawn(title, 0.0, check=check, log=LOG, started_at=STARTED)
         self.run.plays(plays)
         self.now = 0.0
 
@@ -107,13 +300,13 @@ class Script:
 
 def test_a_play_takes_its_stage_from_its_file_and_an_unnamed_one_from_a_neighbour():
     files = [
-        "/r/deploy.yml:39",
+        "/r/plan.yml:39",
         "/r/playbooks/template.yml:4",
         "/r/playbooks/discover.yml:3",
         "/r/playbooks/configure.yml:20",
         "/r/playbooks/discover.yml:3",
         "/r/playbooks/github_login.yml:66",
-        "/r/deploy.yml:225",
+        "/r/plan.yml:225",
     ]
     assert _stages_of(files) == [
         ("template", None),
@@ -126,36 +319,6 @@ def test_a_play_takes_its_stage_from_its_file_and_an_unnamed_one_from_a_neighbou
     ]
     assert _stages_of(["/elsewhere/site.yml:1"]) == [("run", None)]
     assert _stages_of([]) == []
-
-
-def _play_files(path: Path) -> list[Path]:
-    """The file of each play a playbook runs, its imports followed, in order."""
-    files = []
-    for entry in yaml.safe_load(path.read_text()):
-        imported = entry.get("ansible.builtin.import_playbook")
-        files += _play_files(path.parent / imported) if imported else [path]
-    return files
-
-
-def test_the_stage_table_names_every_playbook_deploy_runs_in_the_order_it_runs_them():
-    files = _play_files(REPO / "deploy.yml")
-    stages = _stages_of([str(f) for f in files])
-    order = [stage for index, (stage, _) in enumerate(stages) if index == 0 or stages[index - 1][0] != stage]
-    assert order == ["template", "provision", "configure", "sign in", "editor", "golden template"]
-    sign_ins = [
-        step for index, (stage, step) in enumerate(stages) if stage == "sign in" and step != stages[index - 1][1]
-    ]
-    assert sign_ins == ["Claude", "GitHub", "Tailscale"]
-    named = {f.name for f in files} - {"deploy.yml", "discover.yml"}
-    assert named <= set(STAGE_FILES), named - set(STAGE_FILES)
-    # What deploy --only names, a playbook of its own: playbooks/<the stage, - as _>.yml. The option is aw deploy's
-    # since the flip (K14), the one table's pattern: rewritten in place.
-    from claude_vm.schema.patterns import PATTERNS
-
-    only = re.fullmatch(r"\(([a-z|-]+)\)\?", PATTERNS["stage"].text).group(1).split("|")
-    for stage in only:
-        name = f"{stage.replace('-', '_')}.yml"
-        assert (REPO / "playbooks" / name).is_file() and name in STAGE_FILES, name
 
 
 def test_count_tasks_counts_what_ansible_will_start(tmp_path):
@@ -423,8 +586,8 @@ def test_the_summary_drops_a_report_a_later_one_replaced_and_keeps_every_other()
         say[key] = script.run.find(key)
     script.task("configure", "k1", "remote_control | Report where to reach the session", "claude_code", took=0.1)
     # A report and its NEXT STEPS record, as each report task and the set_stats after it make them.
-    script.run.note("alpha", "alpha: gh is not signed in. just deploy signs it in next.", task=say["g1"])
-    script.run.record("alpha", "github", "alpha: gh is not signed in. just deploy signs it in next.")
+    script.run.note("alpha", "alpha: gh is not signed in. aw deploy signs it in next.", task=say["g1"])
+    script.run.record("alpha", "github", "alpha: gh is not signed in. aw deploy signs it in next.")
     script.run.note("alpha", "24 of 24 repositories selected", task=say["r1"])
     script.run.note("alpha", "Remote Control is live for alpha.", task=script.run.find("k1"))
     script.run.record("alpha", "remote_control", "")
@@ -468,7 +631,7 @@ def test_a_report_on_a_matter_a_later_report_recorded_again_is_left_out(signed_i
         _report(script, "configure", "rc", "claude_code", "alpha", "Remote Control is live.", {"remote_control": ""})
         _report(script, "login", "li", "claude_code", "alpha", "alpha: signed in as you", {"claude": ""})
     else:
-        # Under just deploy configure records nothing left, since its sign-in follows: no line to be replaced.
+        # Under aw deploy configure records nothing left, since its sign-in follows: no line to be replaced.
         said = "Remote Control is configured on alpha but not started: no login."
         _report(script, "configure", "rc", "claude_code", "alpha", said, {"remote_control": "", "claude": ""})
         _report(script, "configure", "gh", "github_projects", "alpha", "gh is not signed in.", {"github": ""})
@@ -496,7 +659,7 @@ def test_a_failed_run_says_so_in_the_title():
 
 
 def test_a_vms_id_is_a_number_or_nothing():
-    run = drawn.Run("deploy alpha", 0.0)
+    run = _drawn("deploy alpha", 0.0)
     run.fact("alpha", "proxmox_vm_resolved_id", "104; rm -rf")
     run.fact("alpha", "proxmox_vm_address", "192.0.2.61\nProxyCommand x")
     assert run.facts["alpha"] == {"address": "192.0.2.61 ProxyCommand x"}
@@ -551,20 +714,25 @@ def test_a_title_follows_the_run_to_done():
 # --- what every drawn run shares: stages by play, counts, prompts, fleets, the summary's rules --------------------
 def test_a_play_of_a_file_can_be_a_stage_of_its_own():
     plays = [
-        ("/r/deploy.yml:39", "Check whether the cloud-init template already exists"),
+        ("/r/plan.yml:39", "Check whether the cloud-init template already exists"),
         ("/r/playbooks/template.yml:4", "Build the cloud-init VM template"),
         ("/r/playbooks/code.yml:62", "Open a VM in the editor"),
-        ("/r/deploy.yml:225", "Fail each VM whose work after a sign-in failed"),
+        ("/r/plan.yml:225", "Fail each VM whose work after a sign-in failed"),
     ]
-    assert view.stages_for(plays) == [("template", None), ("template", None), ("editor", None), ("finish", None)]
-    # By its file alone, deploy.yml's last play takes its neighbour's, as before.
+    assert view.stages_for(plays, PLAYBOOK_RUNS["deploy"]) == [
+        ("template", None),
+        ("template", None),
+        ("editor", None),
+        ("finish", None),
+    ]
+    # By its file alone, the playbook's last play takes its neighbour's, as before.
     assert _stages_of([path for path, _ in plays])[-1] == ("editor", None)
 
 
 def _finish_plays():
     return [
         *PLAYS[:-1],
-        ("raise", "/r/deploy.yml:225", [("r1", None)], "Fail each VM whose work after a sign-in failed"),
+        ("raise", "/r/plan.yml:225", [("r1", None)], "Fail each VM whose work after a sign-in failed"),
     ]
 
 
@@ -718,7 +886,7 @@ def test_the_head_says_done_failed_on_some_vms_or_failed_and_where():
 
 
 def _template_on_the_proxmox_host(script, outcome="skipped"):
-    """The template's play as deploy.yml runs it: on the Proxmox host, its tasks skipped while the template is
+    """The template's play as a deploy ran it: on the Proxmox host, its tasks skipped while the template is
     built and as it should be."""
     script.task("plan", "plan-say", "Report what this run will do", hosts=("localhost",), took=0.2)
     for key, name in (("t1", "Check for the template"), ("t2", "Build the template")):
@@ -760,14 +928,14 @@ def test_the_summary_says_a_long_report_by_its_first_sentence_and_leaves_next_st
     script = Script().to_configure()
     script.run.result("c6", "alpha", "ok", script.now)
     script.run.note("alpha", "VS Code is opening /home/dev/projects. The first connection takes a minute.", lines=2)
-    script.run.note("alpha", "alpha: just login alpha --only github")
+    script.run.note("alpha", "alpha: aw login alpha --only github")
     script.run.end(script.now)
     text = "\n".join(
-        script.run.summary(script.now, 100, color=False, next_steps=["alpha: just login alpha --only github"])
+        script.run.summary(script.now, 100, color=False, next_steps=["alpha: aw login alpha --only github"])
     )
     alpha = text.split("ALPHA", 1)[1].split("\n\n", 1)[0]
     assert " VS Code is opening /home/dev/projects.\n" in alpha + "\n" and "first connection" not in alpha, alpha
-    assert "just login alpha --only github" not in alpha, alpha
+    assert "aw login alpha --only github" not in alpha, alpha
     # Only tasks of a second or more are slow.
     slowest = text.split("SLOWEST", 1)[1].split("\n\n", 1)[0]
     assert "Harden sshd" not in slowest and "Install baseline packages" in slowest
@@ -830,7 +998,7 @@ def test_a_login_marks_each_vm_by_its_outcome_and_whose_turn_it_is():
 
 
 def test_a_serial_turn_is_counted_in_the_order_the_play_reaches_the_vms_not_the_order_they_were_named():
-    # just login gamma alpha: discovery adds the VMs in the cluster listing's order, alpha first, and the serial play
+    # aw login gamma alpha: discovery adds the VMs in the cluster listing's order, alpha first, and the serial play
     # takes them so; alpha's is the first turn.
     script = _login(("gamma", "alpha"))
     script.run.play_start("sign", batches=2)
@@ -965,15 +1133,15 @@ def _code(names=("alpha",)):
                 ("f1", None, {"name": "Say how to open each VM"}),
                 ("o1", None, {"name": "Refuse anything but one VM"}),
                 ("o2", None, {"name": "List every VM in the cluster", "file": "/r/playbooks/tasks/cluster_vms.yml"}),
-                ("o3", None, {"name": "Reach the VM the way just deploy --only configure does"}),
+                ("o3", None, {"name": "Reach the VM the way aw deploy --only configure does"}),
                 ("s1", None, {"name": "Read the sessions", "file": "/r/playbooks/tasks/session_read.yml"}),
                 ("s2", None, {"name": "Read the checkouts", "file": "/r/playbooks/tasks/session_read.yml"}),
                 ("o4", None, {"name": "Settle the folder to open"}),
                 ("a1", None, {"name": "Write the alias", "file": "/r/playbooks/tasks/ssh_config.yml"}),
                 ("o5", None, {"name": "Look for the folder on the VM"}),
                 ("o6", None, {"name": "Fail when the folder is not there"}),
-                ("w1", None, {"name": "Look for just code's directories on the VM"}),
-                ("r1", None, {"name": "Fail as just code does, outside just deploy"}),
+                ("w1", None, {"name": "Look for aw code's directories on the VM"}),
+                ("r1", None, {"name": "Fail as aw code does, outside aw deploy"}),
             ],
         )
     ]
@@ -1007,7 +1175,7 @@ def test_a_step_runs_from_a_task_it_starts_at_until_another_begins_and_a_task_fi
     assert script.run.current.step == "read the sessions"
     # A failure the rescue takes runs the rescue in the step that failed, never in the window's.
     _ran(script, "o4", "Settle the folder to open", outcome="rescued")
-    _ran(script, "r1", "Fail as just code does, outside just deploy", outcome="raised")
+    _ran(script, "r1", "Fail as aw code does, outside aw deploy", outcome="raised")
     assert script.run.current.step == "the folder"
     assert not steps["window"].tasks
 
@@ -1049,7 +1217,7 @@ def test_a_run_in_parts_shows_no_percentage_while_a_listed_stage_has_no_size():
 def test_what_is_said_above_the_region_is_kept_in_the_model_and_drawn_from_it():
     # Everything a person reads of a run is the model's, as data, so any renderer can draw it; the terminal's is
     # tui/run.py's, from the records alone.
-    run = drawn.Run("deploy alpha", 0.0)
+    run = _drawn("deploy alpha", 0.0)
     report = run.report("alpha", ["alpha: VS Code opens next", "  then the notes"], ["", ""])
     assert report == {
         "host": "alpha",
@@ -1090,7 +1258,7 @@ def test_what_is_said_above_the_region_is_kept_in_the_model_and_drawn_from_it():
 def test_a_vm_of_the_run_is_a_vm_ref_once_its_id_is_known():
     from claude_vm.refs import VmRef
 
-    run = view.Run("deploy alpha", 0.0)
+    run = view.Run("deploy alpha", 0.0, recipe=PLAYBOOK_RUNS["deploy"])
     assert run.vm_ref("alpha") is None
     run.fact("alpha", "proxmox_vm_resolved_id", "4013")
     run.fact("localhost", "proxmox_vm_resolved_id", "99")
@@ -1101,12 +1269,12 @@ def test_a_vm_of_the_run_is_a_vm_ref_once_its_id_is_known():
 def test_the_runs_host_is_said_beside_its_title_never_in_it():
     # With more than one host, the host the recipe exports beside the title: the header and the last line say it, the
     # title's first word still the declaration's name.
-    run = drawn.Run("deploy alpha", 0.0, started_at=STARTED, host="nuc")
+    run = _drawn("deploy alpha", 0.0, started_at=STARTED, host="nuc")
     started = time.strftime("%H:%M", time.localtime(STARTED))
     first = SGR.sub("", run.frame(0.0, 100, 40, "⠋", color=False)[0])
     assert first.startswith(f"agent-warehouse  deploy alpha · nuc · started {started}"), first
-    assert run.recipe is view.recipes.RECIPES["deploy"]
-    plain = drawn.Run("deploy alpha", 0.0, started_at=STARTED)
+    assert run.recipe is PLAYBOOK_RUNS["deploy"]
+    plain = _drawn("deploy alpha", 0.0, started_at=STARTED)
     assert SGR.sub("", plain.frame(0.0, 100, 40, "⠋", color=False)[0]).startswith(
         f"agent-warehouse  deploy alpha · started {started}"
     )

@@ -2,17 +2,16 @@
 - name: Converge
   hosts: all
   become: true
-  roles:
-    # A canned key that the stand-in accepts: the first join happens here, and
-    # the idempotence run that follows must neither join nor set anything again.
-    # Logs off from the daemon's first start; userspace networking, so the real
-    # tailscaled needs no TUN device, which Docker Desktop and CI's runners need
-    # not provide alike - it carries no traffic here anyway.
-    # Chosen, as off is the role's default from 2.1.
-    - role: tailscale
+  tasks:
+    # The entry layer 1's system play runs as its part tailscale: the package
+    # alone, where Tailscale is the VPN. Logs off from the daemon's first start;
+    # userspace networking, so the real tailscaled needs no TUN device, which
+    # Docker Desktop and CI's runners need not provide alike. Nothing joins.
+    - name: Install Tailscale as the system play's part tailscale does
+      ansible.builtin.include_role:
+        name: tailscale
+        tasks_from: system
       vars:
-        tailscale_enabled: true
-        tailscale_auth_key: tskey-auth-kGood0CNTRL-TestOnly000000000000000000000
+        tailscale_wanted: true
         tailscale_upload_logs: false
         tailscale_daemon_flags: [--tun=userspace-networking]
-        tailscale_login_desktop: false

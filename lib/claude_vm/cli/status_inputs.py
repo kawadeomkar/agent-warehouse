@@ -1,8 +1,8 @@
-"""aw status's settings, worked out in this process from the fleet's files (§16.3): `load`
-gives today's status engine (lib/claude_vm/status/engine.py) the one dict today's lib/claude_vm/status/settings.py's
-`load` gives it, key for key, made from the registry's defaults under the overrides - the fleet's settings.yml, the
-host's own file and client.yml - with the run's `--set` values on top of them all, and the host's host.yml, its anchor
-and the vault's secrets. No Ansible is asked, nothing is kept: every value is worked out again at each run.
+"""aw status's settings, worked out in this process from the fleet's files (§16.3): `load` gives the status engine
+(lib/claude_vm/status/engine.py) the one dict it reads, key for key, as 2.x's status/settings.py's `load` gave it until
+K27 deleted that, made from the registry's defaults under the overrides - the fleet's settings.yml, the host's own file
+and client.yml - with the run's `--set` values on top of them all, and the host's host.yml, its anchor and the vault's
+secrets. No Ansible is asked, nothing is kept: every value is worked out again at each run.
 
 What `--set` gives is typed by fleet/overrides.py's `run_values` before any file is read, so a name that is no
 setting's, a secret's row and a value of the wrong type are each refused first, never said back; once the vault is
@@ -11,25 +11,22 @@ one `--host` names, the one the VMs named are on as their aliases record, client
 Its API is read by the client every other verb opens it with (fleet/opened.py's client_for), which alone holds the token
 and the certificate the host keeps.
 
-Where today's settings named something of 1.x's - a tag a VM of 1.x carried, its markers on a VM, its managed SSH
-config - this names none (the clean slate). The lines a VM's report says to run are aw's, each the printer's whole
-line (schema/printer.py), where today's settings.py builds them with `just`; and the program Tailscale's line names
-is aw's (status/lines.py's tailscale_report, which takes it). Status's own ssh options open no shared connection, where
-today's did (OWN_SSH): the new engine opens a master in one place.
+Nothing of 1.x's is named (the clean slate). The lines a VM's report says to run are aw's, each the printer's whole
+line (schema/printer.py), and the program Tailscale's line names is aw's (status/lines.py's tailscale_report, which
+takes it). Status's own ssh options open no shared connection (OWN_SSH): the engine opens a master in one place.
 
-Beside today's settings, `load` gives under "pool" what aw status's reader of the fleet reads by
+Beside the settings, `load` gives under "pool" what aw status's reader of the fleet reads by
 (lib/claude_vm/cli/status_pool.py): the host's pool, which init writes and without which nothing is read, what the
 token may read beyond it (proxmox_audit_scope), the base template the settings name, the fleet's home, for this
 computer's jobs, and the host a line names.
 
-Of today's status it imports nothing: what it shares with it - the placeholder each VM's name replaces in what is
-known of one VM, and the editors' rows - is held equal to today's by tests/unit/test_aw_status_inputs.py. The gh
+Of the status engine it imports nothing: what it shares with it - the placeholder each VM's name replaces in what is
+known of one VM (status/inputs.py's PLACEHOLDER) - is held equal by tests/unit/test_aw_status_inputs.py. The gh
 login's marker on a VM is guest/states.py's and the ssh program the SSH runner's, each named once.
 """
 
 from __future__ import annotations
 
-import re
 import shlex
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -51,11 +48,11 @@ from claude_vm.schema.words import Line
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
 
-# The name what is known of one VM is worked out for, which today's engine replaces with each VM's own (for_vm): today's
-# status/settings.py's PLACEHOLDER.
+# The name what is known of one VM is worked out for, which the engine replaces with each VM's own (for_vm):
+# status/inputs.py's PLACEHOLDER.
 PLACEHOLDER: Final = "status_placeholder.vm"
 
-# The editors, by their key, as today's inventory defaults list them (claude_editors): each one's name, for the line
+# The editors, by their key, as status lists them (claude_editors): each one's name, for the line
 # under ACCESS, and the window its server shows on a VM (editors/registry.py's editor_servers).
 EDITORS: Final[Mapping[str, Mapping[str, Any]]] = {
     "vscode": {
@@ -77,11 +74,11 @@ EDITORS: Final[Mapping[str, Mapping[str, Any]]] = {
     },
 }
 
-# What today's settings give every run alike: how a VM is reached, what its probe is asked, and where the probe looks.
+# What the settings give every run alike: how a VM is reached, what its probe is asked, and where the probe looks.
 PYTHON: Final = "/usr/bin/python3"
 BECOME_EXE: Final = "/usr/bin/sudo"
-# Status's own ssh options, first on ssh's line, as today's status_ssh_args makes them: the host key held to what this
-# computer knows, never taken or updated. Not today's shared connection (ControlMaster=auto, ControlPersist): only the
+# Status's own ssh options, first on ssh's line, as status's engine takes them: the host key held to what this
+# computer knows, never taken or updated. No shared connection (ControlMaster=auto, ControlPersist): only the
 # SSH runner's ensure opens a master (ssh/connections.py), so a probe rides a connection that is open and opens none.
 OWN_SSH: Final = "-o StrictHostKeyChecking=yes -o UpdateHostKeys=no"
 ASKED_LIMIT: Final = 25
@@ -92,7 +89,7 @@ SYSTEM_TIMEOUT: Final = 5
 # Claude Code's method, the role's option passed through, its own default where none is set: layer 2's steps read the
 # same (guest/layer2/remote_control.py). Remote Control's unit is read through remote_control.unit().
 INSTALL_METHOD: Final = "claude_code_install_method"
-# The gh login's marker as today's settings give the probe it, from the VM user's home.
+# The gh login's marker as the settings give the probe it, from the VM user's home.
 GH_MARKER: Final = "./" + states.GITHUB_MARKER.removeprefix("~/")
 TAILSCALE_DIR: Final = "/var/lib/agent-warehouse"
 TAILSCALE_FOREIGN: Final = (
@@ -119,10 +116,9 @@ class Refused(Exception):
 
 @dataclass(frozen=True)
 class Opts:
-    """The run's words, as today's engine reads its options: the VMs named, comma-joined; the sections; --json; and the
-    folder apt's answers are kept in, "" for none. set is the run's --set words as typed, which load types. emit is a
-    host's read's, which another run draws. The rest are today's options that aw status has no word for, each as
-    tools/status has it given none: no vault file nor password file, no -e, no --private-key, no -i and no --taken."""
+    """The run's words, as the engine reads its options (status/inputs.py's Opts): the VMs named, comma-joined; the
+    sections; --json; and the folder apt's answers are kept in, "" for none. set is the run's --set words as typed,
+    which load types. emit is a host's read's, which another run draws."""
 
     names: str = ""
     only: str = ""
@@ -130,12 +126,6 @@ class Opts:
     set: tuple[str, ...] = ()
     cache: str = ""
     emit: bool = False
-    vault_file: tuple[str, ...] = ()
-    vault_password_file: str = ""
-    extra: tuple[str, ...] = ()
-    private_key: str = ""
-    inventory: tuple[str, ...] = ()
-    taken: bool = False
 
 
 def _words(error: BaseException) -> str:
@@ -172,7 +162,7 @@ def _set(found: Mapping[tuple[str, str | None], Secret], name: str) -> bool:
 # ------------------------------------------------------------------------------------- what one VM is known as ----
 
 
-# Each command today's model and drawing name, by the key status/model.py's _line and tui/status.py read it under: its
+# Each command status's model and drawing name, by the key status/model.py's _line and tui/status.py read it under: its
 # verb and values, the VM's name status/model.py's LINE_NAME where it names one, so that each VM's is put in its place.
 LINES: Final[dict[str, tuple[str, Mapping[str, object]]]] = {
     "deploy": ("deploy", {"names": [PLACEHOLDER]}),
@@ -202,9 +192,9 @@ def lines(host: str) -> dict[str, str]:
 
 
 def ways(name: str, host: str) -> dict[str, str]:
-    """What status/model.py says to do where its own words name a file or a setting of today's, said of the fleet's, by
-    the key its printed_line reads each under: name is the run's host, and host as lines takes it. The VM a sentence
-    names is LINES' placeholder."""
+    """What status/model.py says to do where its own words name a file or a setting of an inventory's, said of the
+    fleet's, by the key its printed_line reads each under: name is the run's host, and host as lines takes it. The VM a
+    sentence names is LINES' placeholder."""
     of_host = {
         "file": f"{hosts.HOSTS_REL}/{name}/{hosts.HOST_FILE}",
         "init": Line("init", {"host": name}),
@@ -261,7 +251,7 @@ def ways(name: str, host: str) -> dict[str, str]:
 
 
 def _commands(name: str, host: str) -> dict[str, str]:
-    """The lines a VM's report says to run, as today's roles make them, in aw's words: each the printer's whole line,
+    """The lines a VM's report says to run, in aw's words: each the printer's whole line,
     ending --host <host> where the fleet has more than one host (host "" where it has one)."""
 
     def line(verb: str, values: Mapping[str, object]) -> str:
@@ -300,7 +290,7 @@ def _vm(
     host: str,
     found: Mapping[tuple[str, str | None], Secret],
 ) -> dict[str, object]:
-    """What is known of the VM called name, whose tailnet name is hostname: today's VM block, made of the settings and
+    """What is known of the VM called name, whose tailnet name is hostname: status's VM block, made of the settings and
     whether each secret is set, never a secret itself; its lines end --host <host> where host is not ""."""
     value = {key: one.value for key, one in values.items()}
     lines = _commands(name, host)
@@ -337,7 +327,6 @@ def _vm(
             "nameserver": _listed(value["vm_nameservers"]),
             "searchdomain": value["vm_searchdomain"],
         },
-        "sized_tag": f"{value['vm_label']}-sized",
         "claude": {
             "method": str(claude_method),
             "api_key": api_key,
@@ -388,26 +377,24 @@ def _vm(
                 "editors": editor_servers(EDITORS),
             },
             "claude": {"unit": str(unit), **({"npm": True} if claude_method == "npm" else {})},
-            "github": {"marker": GH_MARKER, "marker_1x": ""},
+            "github": {"marker": GH_MARKER},
             "work": {"dir": projects},
             "keys": {"listed": _keys(value["vm_ssh_public_keys"])},
             "tailscale": {
                 "wanted": tailscale,
                 "foreign": list(TAILSCALE_FOREIGN),
                 "marker": f"{TAILSCALE_DIR}/tailscale-installed",
-                "marker_1x": "",
                 "joined": f"{TAILSCALE_DIR}/tailscale-joined",
-                "joined_1x": "",
             },
         },
     }
 
 
 def _given(options: object) -> str:
-    """The person's own ssh options for the VMs, as the words ssh is given after status's own (today's ssh common and
+    """The person's own ssh options for the VMs, as the words ssh is given after status's own (the ssh common and
     extra arguments, the two joined by a space): held as the SSH runner holds them for every other verb
     (runner._given: no option the product sets, such as HostKeyAlias, none that undoes what a connection holds, such
-    as LocalCommand, each value one line), then -o and the pair as one shell-quoted word, in their order, since today's
+    as LocalCommand, each value one line), then -o and the pair as one shell-quoted word, in their order, since status's
     engine splits the line as a shell does. Refused in the runner's words, which name an option, never a value."""
     try:
         pairs = runner._given(options or {})
@@ -418,10 +405,9 @@ def _given(options: object) -> str:
 
 
 def _reach(values: Mapping[str, overrides.Value], known_hosts: str, control_dir: str) -> dict[str, object]:
-    """How a VM is reached, but for its address: today's REACH, over ssh as the VM user, status's own options first."""
+    """How a VM is reached, but for its address: status's REACH, over ssh as the VM user, status's own options first."""
     given = _given(values["vm_ssh_options"].value)
     return {
-        "connection": "ssh",
         "user": values["vm_user"].value,
         "port": "",
         "key": values["claude_ssh_identity_file"].value or "",
@@ -440,12 +426,6 @@ def _reach(values: Mapping[str, overrides.Value], known_hosts: str, control_dir:
 # ------------------------------------------------------------------------------------------------ the fleet ----
 
 
-def _pattern(tags: Sequence[str], suffix: str = "") -> str:
-    """A VM's tags hold one of tags (with suffix, a fixed word that needs no escape), whole, as Proxmox joins them (;
-    or ,), in any case."""
-    return rf"(?i)(^|[;,])({'|'.join(re.escape(tag) for tag in tags)}){suffix}([;,]|\Z)"
-
-
 def _fleet(
     layout: hosts.Layout,
     reached: hosts.Reached,
@@ -453,36 +433,32 @@ def _fleet(
     host_flag: str,
     known_hosts: str,
 ) -> dict[str, object]:
-    """What the fleet is read by, and the report's own settings: today's FLEET block. Its API block is the client's
+    """What the fleet is read by, and the report's own settings: status's FLEET block. Its API block is the client's
     (_pool's), which alone knows the token and the certificate the host keeps."""
     value = {key: one.value for key, one in values.items()}
     name, fields = reached.host.name, reached.fields
     label = str(value["vm_label"])
-    owned = [label]
     custom = str(value["proxmox_template_custom"] or "")
     base = custom or str(value["proxmox_template_name"])
     editor = str(value["editor"])
     vpn = str(value["vpn"])
     aliases = paths.user_home(layout.environ).joinpath(*hosts.ALIASES)
     return {
-        "tag_pattern": _pattern(owned),
-        "tailscale_tag_pattern": _pattern(owned, "-tailscale"),
         "template_name": base,
         "storage": value["proxmox_storage"],
         "nic": value["proxmox_nic"],
         "ssh_config": value["claude_ssh_config"] is True,
         "ssh_config_file": str(aliases),
-        "ssh_config_legacy": "",
         "hosts": list(dict.fromkeys([LOCALHOST, name, *(other.name for other in reached.others)])),
-        "template_wanted": template.wanted(value),
         "forks": _count(value["run_forks"]),
         "route": value["vm_ssh_route"],
         "settings": {
             "tag": label,
-            "tags_owned": owned,
             "api_user": fields.token_user,
+            "api_token": fields.token_id,
             "template_name": base,
             "template_custom": bool(custom),
+            "template_vmid": None if custom else value["proxmox_template_vmid"],
             "template_rebuild": value["proxmox_template_rebuild"] is True,
             "storage": value["proxmox_storage"],
             "nic": value["proxmox_nic"],
@@ -492,8 +468,6 @@ def _fleet(
             "tailscale_off": f"vpn is {vpn}",
             "vm_user": value["vm_user"],
             "known_hosts": known_hosts,
-            "discovery": True,
-            "api_checked": True,
             "editor": editor,
             "editor_name": str(EDITORS.get(editor, {}).get("name") or editor),
             "editor_names": {key: str(row.get("name", "")) for key, row in EDITORS.items()},
@@ -584,7 +558,7 @@ def load(
     noted: Callable[[model.Note], None] | None = None,
     key: Secret | None = None,
 ) -> dict[str, object]:
-    """{"fleet", "vm", "reach", "hop", "per_vm", "inventory", "run", "password"}, as today's settings.load gives them,
+    """{"fleet", "vm", "reach", "hop", "per_vm", "inventory", "run", "password"}, as status's engine takes them,
     for a run against host (None: the one fleet/hosts.py's reach picks) of the fleet at fleet, with opts' --set values
     on top; each note said on choosing the host handed to noted; key is the vault's where another run opened it.
     Refused, in one sentence, before anything is sent: a --set word refused, the fleet's files not what they may be, no

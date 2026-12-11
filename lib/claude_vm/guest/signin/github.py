@@ -1,4 +1,4 @@
-"""GitHub's device flow on one machine, today's roles/github_projects/tasks/device_flow.yml (docs/architecture/
+"""GitHub's device flow on one machine, 2.x's github_projects role's device_flow.yml in plain code (docs/architecture/
 §16.10): the fleet's device-flow logins counted against GitHub's ten, an eleventh asked about first, gh auth
 login --web held as an ssh child under X26's wrapper, its one-time code read from either stream and shown only at an
 attached run's terminal, GitHub's own page opened and the code copied here under login_desktop, the wait for gh to
@@ -106,6 +106,7 @@ UNMARKING = (
     ' [ -L "$f" ] || [ "$(head -n 1 -- "$f")" != "$i" ] || rm -f -- "$f"; kill -TERM 0)',
 )
 PENDING = "pending"
+UNREACHED = "unreached"
 TWO_WAYS = "{login} at a terminal, which asks first; or one token for every machine, {vault}, then {configure}"
 WEB_WAYS = (
     "{login} at a terminal, which asks first; or one token for every machine, {vault}, {auto} (web never uses a stored"
@@ -160,6 +161,8 @@ async def _going(job: Job, target: runner.Target, env: Mapping[str, str], go: st
     for name, seconds in ((GO, GO_MINUTES * 60), (COUNTING, GO_MINUTES * 60), (FLOWING, int(WAIT))) if go else ():
         marks += [posixpath.join(helpers, name), str(seconds)]
     result = await runner.run(job, target, ["sh", "-c", GOING, "sh", *marks], None, github.QUICK, env)
+    if isinstance(result, runner.Unreachable | runner.Silent | runner.TimedOut):
+        return UNREACHED
     if not isinstance(result, runner.Done) or result.status not in (0, 1):
         return None
     return PENDING if any(line.strip() for line in result.lines) else "none"
@@ -174,7 +177,12 @@ async def signed_in(job: Job, target: runner.Target, env: Mapping[str, str]) -> 
 async def _kind(
     job: Job, target: runner.Target, env: Mapping[str, str], go: str = "", marks: bool = True
 ) -> str | None:
-    asked = {"user": target.account, "github": {"marker": COUNT_MARKER, "marker_1x": ""}}
+    # test: tests/unit/test_aw_signin_github_count.py::test_a_flow_that_ends_mid_count_is_counted_once_as_its_login
+    going = await _going(job, target, env, go) if marks else "none"
+    # test: tests/unit/test_aw_signin_github_count.py::test_a_machine_whose_marks_are_not_reached_is_unread_at_once
+    if going == UNREACHED:
+        return None
+    asked = {"user": target.account, "github": {"marker": COUNT_MARKER}}
     found = await states.document(job, target, asked, env=env, limits=github.QUICK)
     user = found.get("user")
     part = user.get("github") if isinstance(user, dict) else None
@@ -189,7 +197,7 @@ async def _kind(
     held = github.Found(True, state=str(active.get("state") or ""), error=str(active.get("error") or ""))
     if held.held and not held.signed_in and not held.refused:
         return UNCHECKED
-    return await _going(job, target, env, go) if marks else "none"
+    return going
 
 
 async def count(
@@ -330,14 +338,14 @@ def _held(ctx: Context) -> tuple[str, bool]:
 
 def due(found: github.Found, want: github.Wanted) -> bool:
     """Whether the device flow is what signs gh in: the run manages gh, the method takes the web (web, or auto with no
-    token), gh reports its state, and holds no login but one GitHub refused. Unlike today's github_projects_login_due
-    it leaves a login gh could not check with GitHub (§16.10)."""
+    token), gh reports its state, and holds no login but one GitHub refused. It leaves a login gh could not check with
+    GitHub (§16.10)."""
     web = want.method == "web" or (want.method == "auto" and want.token is None)
     return want.auth and found.gh and found.status == 0 and web and (not found.held or found.refused)
 
 
 def command(want: github.Wanted, protocol: str) -> list[str]:
-    """gh's device flow as today's github_projects_login_args runs it, the scopes set joined as gh takes them."""
+    """gh's device flow, the scopes set joined as gh takes them."""
     words = ["gh", "auth", "login", "--hostname", github.HOST, "--git-protocol", protocol, "--web", "--skip-ssh-key"]
     return words + (["--scopes", ",".join(want.scopes)] if want.scopes else [])
 
@@ -352,7 +360,7 @@ def _stop(said: str) -> str:
 
 
 def shown(want: github.Wanted, code: str, found: Count, *, opens: bool, foreign: bool) -> str:
-    """The one line that shows the code and the page, today's "Say the code and the page", and the count."""
+    """The one line that shows the code and the page, and the count."""
     how = " (the page opens in your browser and the code is on your clipboard, if this machine allows it)"
     return (
         f"{want.name}: enter the code {code} at {PAGE} and authorise GitHub CLI there{how if opens else ''}."

@@ -11,8 +11,7 @@ them is checked against `just --json`:
 - no word is a second recipe, which just would run after the first, or refuse as a part.
 
 Since the flip (K14) the justfile holds the repository's own tasks alone and the product's command is aw: a
-`just <verb>` of a verb of aw's that is no task fails, but in the files the cards after it rewrite or delete
-(NOT_YET_AW), a list that only shrinks.
+`just <verb>` of a verb of aw's that is no task fails, but on a line a run left on a machine (test_persisted_names.py).
 
 A command split by Jinja (`'just deploy ' ~ name ~ ' --tags x'`), an f-string or a shell variable is read
 with a placeholder for what it splices in.
@@ -48,7 +47,6 @@ SOURCES = [
     "SECURITY.md",
     "CLAUDE.md",
     ".claude/rules/**/*.md",
-    "deploy.yml",
     "*.cfg",
     "Vagrantfile",
     "docs/**/*.md",
@@ -59,7 +57,6 @@ SOURCES = [
     "roles/*/defaults/*.yml",
     "roles/*/templates/*",
     "inventory/group_vars/all/*",
-    "filter_plugins/*.py",
     "callback_plugins/*.py",
     "tools/*",
     "tests/unit/*.py",
@@ -245,43 +242,10 @@ def test_every_just_command_named_is_one_the_justfile_accepts() -> None:
     assert problems == [], "\n".join(problems)
 
 
-# The files that still tell a person `just <verb>` for a verb of aw's, each by the cards that rewrite or delete them:
-# the architecture's sections on the 2.x engine and the role pages generated from 2.x's role files, and
-# the old engine, its tests and the new engine's words for it, K24 to K29; and the sentences of the engine's pages that
-# still compare it with 2.x, by the sweep, K29a. Each entry still holds one
-# (test_each_file_not_yet_aw_still_names_a_verb_of_aw_s).
-NOT_YET_AW = {
-    "docs/architecture/*.md": "K24 to K29",
-    "docs/architecture/engine/*.md": "K29a",
-    "docs/reference/roles/*.md": "K25 and K28",
-    "deploy.yml": "K24 to K29",
-    # The project's Ansible configuration, by a glob: test_gathered_facts.py refuses a test that names the file.
-    "ansible.*": "K24 to K29",
-    "inventory/group_vars/all/*": "K24 to K29",
-    "playbooks/**/*.yml": "K24 to K29",
-    "playbooks/**/*.j2": "K24 to K29",
-    "roles/*/*/*": "K24 to K29",
-    "filter_plugins/*.py": "K24 to K29",
-    "callback_plugins/*.py": "K24 to K29",
-    "tools/check": "K24 to K29",
-    "tools/host": "K24 to K29",
-    "tools/proxmox-access.sh": "K24 to K29",
-    "tools/settings": "K24 to K29",
-    "tools/status": "K24 to K29",
-    ".github/workflows/ci.yml": "K24 to K29",
-    "tests/unit/*.py": "K24 to K29",
-    "lib/claude_vm/engine/certificate.py": "K24 to K29",
-    "lib/claude_vm/fleet/registry.py": "K24 to K29",
-    "lib/claude_vm/fleet/settings_verb.py": "K24 to K29",
-    "lib/claude_vm/guest/bundle.py": "K24 to K29",
-    "lib/claude_vm/guest/export.py": "K24 to K29",
-    "lib/claude_vm/guest/helper/export.py": "K24 to K29",
-    "lib/claude_vm/guest/states.py": "K24 to K29",
-    "lib/claude_vm/schema/rules.py": "K24 to K29",
-}
-# Where a `just <verb>` of aw's is looked for: where a just command is told, and the new engine's code.
-NEW_ENGINE = ("schema", "cli", "engine", "pve", "ssh", "vendors", "runs", "fleet", "guest", "control")
-AW_VERB_SOURCES = [*SOURCES, *(f"lib/claude_vm/{package}/**/*.py" for package in NEW_ENGINE)]
+# Where a `just <verb>` of aw's is looked for: where a just command is told, every module of lib/ and the fakes the
+# Molecule scenarios start; but REFUSED_ON_PURPOSE's three, decisions.md's history and the two tests that name such a
+# line to refuse it.
+AW_VERB_SOURCES = [*SOURCES, "lib/**/*.py", "tests/molecule/**/*.py"]
 
 
 def _aw_verbs_after_just(text: str, name: str = ""):
@@ -293,7 +257,8 @@ def _aw_verbs_after_just(text: str, name: str = ""):
 
 
 def _naming_aw_verbs_after_just() -> dict[str, list[str]]:
-    # A line a run left on a machine, which changes only with a migration (test_persisted_names.py), names what it did.
+    # A line a run left on a machine, which changes only with a migration, names what it did: where it is, and in
+    # test_persisted_names.py's record of it, which is read with those lines taken out.
     from test_persisted_names import LINES
 
     persisted = {(where, line) for where, line in LINES}
@@ -308,6 +273,9 @@ def _naming_aw_verbs_after_just() -> dict[str, list[str]]:
             text = path.read_text()
         except UnicodeDecodeError:
             continue
+        if name == "tests/unit/test_persisted_names.py":
+            for _, kept in LINES:
+                text = text.replace(kept, "")
         lines = text.splitlines()
         for _, line, verb in _aw_verbs_after_just(text, name):
             if (name, lines[line - 1].strip()) not in persisted:
@@ -315,27 +283,14 @@ def _naming_aw_verbs_after_just() -> dict[str, list[str]]:
     return named
 
 
-def _not_yet_aw() -> set[str]:
-    return {str(path.relative_to(REPO)) for pattern in NOT_YET_AW for path in REPO.glob(pattern)}
-
-
-def test_no_just_command_names_a_verb_of_aw_s_but_in_a_file_not_yet_aw() -> None:
-    not_yet = _not_yet_aw()
-    left = [line for name, lines in _naming_aw_verbs_after_just().items() if name not in not_yet for line in lines]
+def test_no_just_command_names_a_verb_of_aw_s() -> None:
+    left = [line for lines in _naming_aw_verbs_after_just().values() for line in lines]
     assert left == [], "the product's command is aw since the flip (K14):\n" + "\n".join(left)
     assert [verb for *_, verb in _aw_verbs_after_just("just deploy alpha, just lint, then just status --json")] == [
         "deploy",
         "status",
     ]
     assert list(_aw_verbs_after_just("aw deploy alpha; a VM just deployed; just install")) == []
-
-
-def test_each_file_not_yet_aw_still_names_a_verb_of_aw_s() -> None:
-    # An entry whose files name none any more is taken out: the list only shrinks.
-    named = _naming_aw_verbs_after_just()
-    for pattern in NOT_YET_AW:
-        matched = {str(path.relative_to(REPO)) for path in REPO.glob(pattern)}
-        assert matched & set(named), f"{pattern} names no just <verb> of aw's any more: take it out of NOT_YET_AW"
 
 
 def _misspelt(word: str) -> bool:
@@ -364,10 +319,7 @@ def test_the_check_catches_what_it_is_for() -> None:
     assert _problem(recipes["vagrant"], recipes, ["destroy"]) is None
     assert _problem(recipes["test"], recipes, ["--role", "common", "--jobs", "4"]) is None
     assert _problem(recipes["test"], recipes, ["unit", "before", "pushing"]) is None
-    assert (
-        _problem(recipes["test"], recipes, ["integartion"])
-        == "integartion is none of unit, engine, molecule, role, integration, provision, system"
-    )
+    assert _problem(recipes["test"], recipes, ["sytsem"]) == "sytsem is none of unit, engine, molecule, role, system"
     assert _problem(recipes["lint"], recipes, ["synatx"]) is not None
     assert _problem(recipes["docs"], recipes, ["serv"]) is not None
     assert _problem(recipes["test"], recipes, ["--role", "Common"]) is not None

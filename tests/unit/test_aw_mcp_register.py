@@ -53,9 +53,6 @@ def checkout(home: Path) -> Path:
     for tool in TOOLS:
         shutil.copy2(REPO / "tools" / tool, root / "tools" / tool)
     shutil.copy2(REPO / "uv.lock", root / "uv.lock")
-    defaults = Path("inventory", "group_vars", "all", "defaults.yml")
-    (root / defaults).parent.mkdir(parents=True)
-    shutil.copy2(REPO / defaults, root / defaults)
     shutil.copytree(REPO / "roles", root / "roles", ignore=shutil.ignore_patterns("__pycache__"))
     (root / "justfile").write_text("# a justfile, which aw never runs\n")
     shutil.copytree(REPO / "lib", root / "lib", ignore=shutil.ignore_patterns("__pycache__"))

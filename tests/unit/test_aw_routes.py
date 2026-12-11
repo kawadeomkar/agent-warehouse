@@ -7,7 +7,7 @@ own ssh given the test's own configuration. Nothing here reaches a real host. Th
 a short directory of the test's own, the person's home as the route reads it (the run's environment's HOME), since
 pytest's own are too long for a socket's path.
 
-Carried from tests/unit/test_vm_route.py, which stays as it is: each VM goes through the host after the product's own
+Carried from 2.x's test_vm_route.py, which K26 deleted: each VM goes through the host after the product's own
 options, its socket named with the hop, the login once at the run's start and one forward of its own to the first VM by
 name; auto both ways, worked out at each run from where ssh dials the host; a host that cannot be the hop - its login
 refused, forwarding prohibited, ssh failing to use it - stops the run before any VM is reached; a VM that says nothing
@@ -51,7 +51,7 @@ from aw_machine import LOOPBACK, Machine, hop, hop_modes, machine, ssh_stand_in,
 from fleet_fixture import ROUTE, Template, whole_fleet, with_port
 from harness import REPO, fake_fleet, repo_files
 from pki import proxmox_pki
-from test_aw_layout import NEW_MODULES
+from test_aw_packages import NEW_MODULES
 
 from claude_vm import checks, route
 from claude_vm.engine import fleet, routes
@@ -876,7 +876,7 @@ def test_the_runner_connects_to_no_target_changed_since_the_route_marked_it(
 def test_every_harness_pins_the_route_direct(made_fleet, short):
     # auto would ask this computer's ssh, through the developer's own configuration, where it dials a test's host:
     # the new engine's fleet fixture pins direct for each host it makes, in client.yml's map hosts, as today's
-    # harnesses pin it (tests/unit/test_vm_route.py holds those).
+    # harnesses pin it (2.x's test_vm_route.py held those).
     where = paths.home(REPO)
     assert overrides.resolve(where, made_fleet.host)[ROUTE] == overrides.Value(ROUTE, "direct", overrides.CLIENT)
     with _host(short) as host:
@@ -886,7 +886,7 @@ def test_every_harness_pins_the_route_direct(made_fleet, short):
 def test_every_fleet_a_test_makes_pins_the_route_before_anything_reads_it(
     home, tmp_path, pki, monkeypatch, worker_fleet
 ):
-    # Each maker of a fleet the new engine's tests have, read back as tests/unit/test_vm_route.py reads today's
+    # Each maker of a fleet the new engine's tests have, read back as 2.x's test_vm_route.py read today's
     # harnesses (review 46, G7.md 6), each in a home of its own: whole_fleet's before aw init, which reads the fleet
     # first, and its copy of the worker's fleet (card A47); with_port, which every init test writes its host with; H34's
     # fleet of the quick commands; the host the certificate's tests keep; and the settings the template's tests read.

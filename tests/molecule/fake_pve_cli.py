@@ -1,4 +1,4 @@
-"""Stateful stand-in for the Proxmox VE commands tools/proxmox-access.sh runs: pveum, pvesh, pveversion, hostname, id.
+"""Stateful stand-in for the Proxmox VE commands the access script runs: pveum, pvesh, pveversion, hostname, id.
 
 Run as `fake_pve_cli.py <state.json> <command> <args...>`, through a wrapper of
 each command's name (install() writes them). It keeps the host in one JSON file
@@ -44,7 +44,7 @@ role 'x' already exists`), and with none where it refuses before it (`no such
 user ('x')`). The stand-in's own words are for what it does not model alone:
 an option a command does not take here (PVEUM_OPTIONS, and each pvesh read's
 own), or a call it does not take, is refused as an unsupported call, never
-ignored, and a read it does not know as no such path. One answer is today's
+ignored, and a read it does not know as no such path. One answer is the fake's
 and not Proxmox's: `acl delete` refuses a delete that removes nothing.
 """
 
@@ -82,7 +82,7 @@ BY_MAJOR = {
 }
 
 # The options each pveum command takes here, as Proxmox names them: any other is refused as an unsupported call, never
-# ignored, which would answer as though Proxmox had done what it asked. A token is made with what today's script and
+# ignored, which would answer as though Proxmox had done what it asked. A token is made with what 2.x's script and
 # the new engine's init pass, and changed only to make its secret again, the one change a card asks of it.
 PVEUM_OPTIONS = {
     ("role", "add"): {"privs"},

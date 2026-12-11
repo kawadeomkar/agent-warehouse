@@ -1,29 +1,27 @@
 """The system play (playbooks/system.yml, lib/claude_vm/guest/system.py; docs/architecture/engine/10-guest.md §16.10).
 
-Its opening tasks are the guest play's of today's configure.yml, copied as they stand and held equal here, after one of
-its own: the check that the connection is the one the engine wrote, which today's product makes of a VM's effective
-ssh options (playbooks/tasks/host_keys.yml), made whole. Its roles are today's three system roles under today's tags,
-and Tailscale's package by its role's entry system under the tag tailscale (card F14),
-so that a part asked for with --tags runs that role alone (ansible-playbook's own --list-tasks says which). The check
-is run here as the play has it, through layer 1's child on a stand-in machine over the test-only local connection: the
-inventory the engine wrote passes it, and every source of the host's variables that outranks the inventory - a fact,
-a variables file of the host's or of every host's beside the play - fails it for each variable of the connection it
-sets, by name, before anything after it runs. The play's own vars and its roles' are held by the ratchet's scan
-instead (test_aw_layer1_ratchet.py). Its list of variables is held to ansible-core's own: every variable of its ssh
-connection and of sudo. The untrusted-template
-switch layer 1 gives its child is at ignore: a module's result holding {{ is read as its text by a message, a fact, a
-condition and an assert, where at error each of them fails. The check reads the inventory back by its own source,
-ansible_inventory_sources, which no source of the host's variables outranks: a variables file beside the play that
-points inventory_file at a forged copy saying what it sets fails it (review 45's low 3). Started as the engine starts
-it, the product's child loads the play and starts it with no folder of Galaxy collections at all, the collections' path
-its run's empty folder, since every module the roles call is ansible.builtin's (F6a): a module of a collection would
-fail the load (F6's finding (a)). And a setting the engine cannot serve yet is refused by
-name before anything is written: common_user_passwordless_sudo other than true. The play's variables hold the names it
-takes alone (guest/wiring.py's NAMES): a name of the play's own facts or registers, of a role's registers or internals,
-a loop's variable or a setting's row is refused by name by the play's writer, and by layer 1's hold of a variables file
-given beside the play, which takes the play's names from its own list and never from its caller, before anything is
-written or started; an extra variable would outrank each for every task (review 53's finding 1, review 65's 2).
-"""
+Its opening tasks are the wait, the base's check by raw, the facts, cloud-init's wait and root's temporary directory,
+each under every tag, after one of its own: the check that the connection is the one the engine wrote, made whole. Its
+roles are the three system roles, each under its own tag, and Tailscale's package by its role's entry system under the
+tag tailscale (card F14), so that a part asked for with --tags runs that role alone (ansible-playbook's own --list-tasks
+says which). The check is run here as the play has it, through layer 1's child on a stand-in machine over the test-only
+local connection: the inventory the engine wrote passes it, and every source of the host's variables that outranks the
+inventory - a fact, a variables file of the host's or of every host's beside the play - fails it for each variable of
+the connection it sets, by name, before anything after it runs. The play's own vars and its roles' are held by the
+ratchet's scan instead (test_aw_layer1_ratchet.py). Its list of variables is held to ansible-core's own: every variable
+of its ssh connection and of sudo. The untrusted-template switch layer 1 gives its child is at ignore: a module's result
+holding {{ is read as its text by a message, a fact, a condition and an assert, where at error each of them fails. The
+check reads the inventory back by its own source, ansible_inventory_sources, which no source of the host's variables
+outranks: a variables file beside the play that points inventory_file at a forged copy saying what it sets fails it
+(review 45's low 3). Started as the engine starts it, the product's child loads the play and starts it with no folder of
+Galaxy collections at all, the collections' path its run's empty folder, since every module the roles call is
+ansible.builtin's (F6a): a module of a collection would fail the load (F6's finding (a)). And a setting the engine
+cannot serve yet is refused by name before anything is written: common_user_passwordless_sudo other than true. The
+play's variables hold the names it takes alone (guest/wiring.py's NAMES): a name of the play's own facts or registers,
+of a role's registers or internals, a loop's variable or a setting's row is refused by name by the play's writer, and by
+layer 1's hold of a variables file given beside the play, which takes the play's names from its own list and never from
+its caller, before anything is written or started; an extra variable would outrank each for every task (review 53's
+finding 1, review 65's 2)."""
 
 from __future__ import annotations
 
@@ -50,20 +48,26 @@ from claude_vm.runs import children, rundir
 from claude_vm.runs import job as jobs
 from claude_vm.ssh import hostkeys
 
-CONFIGURE = REPO / "playbooks" / "configure.yml"
-GUEST_PLAY = "Configure Claude development VMs"
 CHECK = "Refuse a connection that is not the one the engine wrote"
-# The guest play's opening tasks the system play copies: from the wait to root's temporary directory.
-FIRST, LAST = "Wait for the VM to accept connections", "Make root's Ansible temporary directory"
+# The opening tasks after the check, from the wait to root's temporary directory: what each does is held by
+# test_base_check.py, test_cloud_init_wait.py and test_remote_tmp.py.
+OPENING = [
+    "Wait for the VM to accept connections",
+    "Read what the VM's base has",
+    "Fail when the VM's base lacks what configure needs",
+    "Fail when the VM is one configure can never run on",
+    "Fail when Ansible could not run on the VM",
+    "Gather the VM's facts",
+    "Wait for cloud-init to finish",
+    "Read what cloud-init reported",
+    "Fail with what cloud-init reported",
+    "Make root's Ansible temporary directory",
+]
 
 
 def _play(path: Path) -> dict:
     (play,) = [each for each in yaml.safe_load(path.read_text()) if "hosts" in each]
     return play
-
-
-def _guest_play() -> dict:
-    return next(each for each in yaml.safe_load(CONFIGURE.read_text()) if each.get("name") == GUEST_PLAY)
 
 
 SYSTEM = _play(system.PLAY)
@@ -124,15 +128,8 @@ def _results(heard: list[jobs.Event]) -> dict[str, dict]:
 # ---------------------------------------------------------------------------------------------- the play itself ----
 
 
-def test_the_opening_tasks_are_the_guest_play_s_own_as_they_stand() -> None:
-    guest = _guest_play()["pre_tasks"]
-    names = [task.get("name") for task in guest]
-    copied = guest[names.index(FIRST) : names.index(LAST) + 1]
-    # The check first, then the guest play's opening tasks, every key and value as configure.yml has them.
-    assert SYSTEM["pre_tasks"][0]["name"] == CHECK
-    assert SYSTEM["pre_tasks"][1:] == copied
-    # Every one of them before the check of a golden template's options, which is the engine's own to make.
-    assert names[names.index(LAST) + 1 :] == ["Check a VM cloned from a golden template against its own options"]
+def test_the_check_comes_first_then_the_opening_tasks_each_under_every_tag() -> None:
+    assert [task.get("name") for task in SYSTEM["pre_tasks"]] == [CHECK, *OPENING]
     assert all(task.get("tags") == ["always"] for task in SYSTEM["pre_tasks"])
 
 
@@ -140,9 +137,9 @@ def test_the_play_runs_the_three_system_roles_under_today_s_tags_then_tailscale_
     assert (SYSTEM["hosts"], SYSTEM["become"], SYSTEM["gather_facts"]) == ("all", True, False)
     assert system.PARTS == ("common", "vscode_server", "dev_tools", "tailscale")
     roles = [{"role": part, "tags": [part]} for part in system.PARTS[:-1]]
-    assert SYSTEM["roles"] == roles == _guest_play()["roles"][: len(roles)]
+    assert SYSTEM["roles"] == roles
     # Tailscale's package alone, by its role's entry system, imported so that its tag reaches every task it includes;
-    # never main, which today's play runs (card F14). Then Claude's sign-in page writer (card F16), and an image's part,
+    # never the role's whole (card F14). Then Claude's sign-in page writer (card F16), and an image's part,
     # under the tag image alone (card F20). The cloud-init drop-in first, under every tag (card F22).
     assert SYSTEM["tasks"][:2] == [DROP_IN_FOLDER, DROP_IN]
     assert SYSTEM["tasks"][2:] == [
@@ -527,15 +524,14 @@ def test_what_the_engine_serves_is_written_by_the_variables_writer(made, documen
 
 # Names of a role variable's shape that the system play's variables never hold, and an extra variable would outrank for
 # every task: the play's own facts and registers (its check that the connection is the engine's, the guest play's
-# base), a role's registers and internals (common's list of files moved as root, its sshd settings, the password's
-# salt), a loop's variable, a setting's row, and a role variable of another play's.
+# base), a role's registers and internals (common's sshd settings, the password's salt), a loop's variable, a
+# setting's row, and a role variable of another play's.
 NOT_TAKEN = [
     "system_not_written",
     "system_connection_variables",
     "configure_base",
     "configure_wait_for_connection",
     "configure_no_connection",
-    "common_names_1x",
     "common_sshd_hardening",
     "common_user_password_salt",
     "item",

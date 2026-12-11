@@ -39,7 +39,7 @@ from claude_vm.fleet import paths, vaultkey
 from claude_vm.mcp import checkout as checkout_state
 from claude_vm.mcp import environment, server
 from claude_vm.mcp.results import NOTE, WARNINGS, json_result
-from claude_vm.mcp.server import HOSTS_KEEP, LOG_NAME, Server
+from claude_vm.mcp.server import HOSTS_KEEP, Server
 from claude_vm.runs import listing, textlog
 from claude_vm.schema import printer
 from claude_vm.schema.patterns import PATTERNS
@@ -212,8 +212,12 @@ def world(tmp_path: Path) -> dict:
     }
 
 
+# 2.x's command that registered the server, which no answer names.
+TWO_X_LINE = " ".join(("just", "mcp"))
+
+
 def _shared(world: dict) -> list[str]:
-    """The arguments aw mcp writes that today's just mcp wrote too."""
+    """The arguments aw mcp writes that 2.x's mcp recipe wrote too."""
     return [
         f"--checkout={world['checkout']}",
         f"--python={sys.executable}",
@@ -222,8 +226,8 @@ def _shared(world: dict) -> list[str]:
     ]
 
 
-def _today(world: dict) -> list[str]:
-    """The arguments today's just mcp writes: the shared ones, and the just and the uv it ran with."""
+def _two_x(world: dict) -> list[str]:
+    """The arguments 2.x's mcp recipe wrote: the shared ones, and the just and the uv it ran with."""
     return [*_shared(world), f"--just={world['just']}", f"--uv={world['uv']}"]
 
 
@@ -308,6 +312,27 @@ def test_the_tools_are_the_reads_with_the_table_s_schemas(world) -> None:
     # Listing the tools ran nothing: no just --dump, no aw.
     assert _runs(world) == []
     _never_reached(world)
+
+
+# What lib/claude_vm/mcp/ holds since review 424 deleted 2.x's half of the server (its recipes, jobs and runs): the
+# parts aw's server takes, as docs/architecture/file-map.md lists them.
+PARTS = {
+    "__init__.py",
+    "cancels.py",
+    "checkout.py",
+    "config.py",
+    "confirm.py",
+    "environment.py",
+    "results.py",
+    "server.py",
+}
+
+
+def test_the_package_s_server_makes_the_three_reads_alone_and_holds_aw_s_parts_alone() -> None:
+    made = [tool.name for tool in server.tools(Server(None, "unread", {}, backend=None))]
+    assert made == ["status", "settings", "hosts"]
+    assert {path.name for path in (LIB / "claude_vm" / "mcp").glob("*.py")} == PARTS
+    assert not hasattr(server, "main") and not hasattr(server, "build")
 
 
 def test_a_read_that_gives_no_report_is_said_by_its_command(world) -> None:
@@ -469,8 +494,8 @@ def test_hosts_says_the_list_and_a_cut_keeps_the_keys_aw_host_promises(world) ->
 @pytest.mark.parametrize(
     ("which", "said"),
     [
-        # As 2.x's just mcp registered it: today's arguments alone.
-        ("today's", "it lacks --program, --fleet-home, --state. Run aw mcp again."),
+        # As 2.x's mcp recipe registered it: its arguments alone.
+        ("2.x's", "it lacks --program, --fleet-home, --state. Run aw mcp again."),
         ("not one", "not one aw mcp writes"),
         ("no justfile", "Run aw mcp in the checkout."),
         ("twice", "--program is given twice. Run aw mcp again."),
@@ -481,12 +506,12 @@ def test_hosts_says_the_list_and_a_cut_keeps_the_keys_aw_host_promises(world) ->
 )
 def test_the_server_never_exits_early_and_answers_each_call_with_why(world, tmp_path, which, said) -> None:
     lines = {
-        "today's": _today(world),
+        "2.x's": _two_x(world),
         "not one": ["--checkout=/nonexistent"],
         "no justfile": [*_args(world), f"--checkout={tmp_path / 'home'}"],
         "twice": [*_args(world), f"--program={world['program']}"],
         "relative": [arg if not arg.startswith("--fleet-home=") else "--fleet-home=fleet" for arg in _args(world)],
-        "no program": [*_today(world), "--program=/nonexistent/aw", f"--fleet-home={world['fleet']}", "--state=/s"],
+        "no program": [*_two_x(world), "--program=/nonexistent/aw", f"--fleet-home={world['fleet']}", "--state=/s"],
         "vault password": _args(world, vault_password_file="/nonexistent/pass"),
     }
     started = time.monotonic()
@@ -496,7 +521,7 @@ def test_the_server_never_exits_early_and_answers_each_call_with_why(world, tmp_
     assert set(talked["tools"]) == SERVED
     for result in talked["results"]:
         assert result.is_error and said in _text(result), _text(result)
-        assert "just mcp" not in _text(result)
+        assert TWO_X_LINE not in _text(result)
     assert time.monotonic() - started < 60
     assert _runs(world) == []
     _never_reached(world)
@@ -588,8 +613,6 @@ def test_a_log_s_name_is_a_text_log_s_and_its_job_is_found_in_the_list() -> None
         textlog.name(1_762_424_100.0, "deploy", "check"),
     ]
     assert all(mcp_serve.LOG_NAME.fullmatch(name) for name in made), made
-    # Today's server reads the same names.
-    assert all(LOG_NAME.match(name) for name in made)
     for refused in ("../../.vault_pass", f"{made[0]}\n", "deploy.log", "20261106-101500-Deploy.log"):
         assert not mcp_serve.LOG_NAME.fullmatch(refused), refused
     rows = [
@@ -725,13 +748,11 @@ def made_properties(name: str) -> set[str]:
 
 # Carried from test_mcp_tools.py (K14): the reused package reads the environment only through the allow list.
 def test_the_reused_server_reads_nothing_of_its_environment_but_through_the_allow_list():
-    # Its configuration is its arguments: the environment is read once, by main, and handed to environment.py's allow
-    # list for each run; nothing else in the package reads a variable.
+    # Its configuration is its arguments: the environment is read once, by cli/mcp_serve.py's main, and handed to
+    # environment.py's allow list for each run; nothing else in the package reads a variable.
     package = REPO / "lib" / "claude_vm" / "mcp"
     readers = sorted(p.name for p in package.glob("*.py") if re.search(r"os\.environ|getenv", p.read_text()))
-    assert readers == ["environment.py", "server.py"]
-    source = (package / "server.py").read_text()
-    assert source.count("os.environ") == 1 and "os.environ" in inspect.getsource(server.main)
+    assert readers == ["environment.py"]
     # The live entry tools/mcp calls, cli/mcp_serve.py's main, is likewise the one reader of the server it builds.
     cli = REPO / "lib" / "claude_vm" / "cli"
     live = sorted(p.name for p in cli.glob("mcp_*.py") if "os.environ" in p.read_text())
@@ -742,7 +763,7 @@ def test_the_reused_server_reads_nothing_of_its_environment_but_through_the_allo
 
 # Carried from test_mcp_tools.py (K14): every Claude Code session on the machine carries them.
 def test_the_instructions_stay_short():
-    assert len(server.INSTRUCTIONS) < 800 and len(mcp_serve.INSTRUCTIONS) < 800
+    assert len(mcp_serve.INSTRUCTIONS) < 800
 
 
 # Carried from test_mcp_server.py (K14).

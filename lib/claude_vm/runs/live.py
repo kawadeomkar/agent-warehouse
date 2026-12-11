@@ -12,7 +12,7 @@ runs/view.py draws it, in one of three ways, decided once at its start:
 - Where the stream is no terminal: what is said above, and a line as each step and stage ends (View.ended_lines);
   where it is the run's own text log, a detached run's, what is said above is not, nor under -v each event: each
   event is there as its line already.
-- With any -v (cli/before.py's RunWords' verbosity): each event as one line, as it comes, and nothing drawn, as today
+- With any -v (cli/before.py's RunWords' verbosity): each event as one line, as it comes, and nothing drawn
   any -v gives the stream.
 
 At the run's own end (the `end` event with no machine, which runs/attached.py emits last), the region goes, the echo
@@ -54,7 +54,7 @@ so questions one after another show no frame between them). What the view would 
 region, standard error's lines it says above the region, and the line of an event it refused - is kept, each with its
 stream, and said once the question ends, however it ends, in the order it came, so that nothing lands inside the
 question; while it is up the terminal's title says the run waits for you, and the wait it opens rings the bell only
-where the person has had nothing to answer for QUIET_SECONDS, as today's prompt does.
+where the person has had nothing to answer for QUIET_SECONDS, as a prompt does.
 """
 
 from __future__ import annotations
@@ -79,9 +79,9 @@ from claude_vm.tui import live_region, screen
 
 # The three ways a run is said: the region, a line as each step ends, and each event as a line (any -v).
 LIVE, LINES, STREAM = "live", "lines", "stream"
-# What is printed above where the stream has no width of its own: today's runs' (ansible/parts.py's terminal_width).
+# What is printed above where the stream has no width of its own: run/parts.py's terminal_width.
 WIDTH = 100
-# NEXT STEPS' block: its title, and its colour, the palette's yellow (today's run/next_steps.py says bright yellow,
+# NEXT STEPS' block: its title, and its colour, the palette's yellow (run/next_steps.py says bright yellow,
 # which tui/screen.py's palette has not; a colour is the palette's, never one of this module's own).
 NEXT_STEPS = "NEXT STEPS"
 NEXT_STEPS_STYLE = "y"
@@ -90,7 +90,7 @@ REFUSED = "aw: the live view left out an event it could not take ({event}): {err
 # What a second view of a job is refused with.
 TWICE = "job {job} has its live view already: a run is drawn by one view, made once"
 # A question's wait rings the bell only where the person has had nothing to answer for this long, since the view began
-# or the last bell or answer: they may have looked away (today's claude_vm.ansible.engine's QUIET_SECONDS).
+# or the last bell or answer: they may have looked away.
 QUIET_SECONDS = 10.0
 
 # The view of each job of this process's that has one, by the job's folder (as runs/job.py keys the jobs it holds), for

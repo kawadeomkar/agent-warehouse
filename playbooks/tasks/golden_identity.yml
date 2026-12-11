@@ -6,8 +6,8 @@
 # of its own, where two clones of one template may share an address, a host key
 # and a machine ID.
 # The UUID it is held to is claude_vm_golden_held_to, which only the play's import
-# sets, as its task vars: golden_build.yml from the one it recorded on localhost,
-# playbooks/generalize.yml from its own extra var. Set anywhere the host's vars
+# sets, as its task vars: playbooks/generalize.yml from its own extra var (2.x's
+# golden_build.yml, which K25 deleted, from the one it recorded on localhost). Set anywhere the host's vars
 # show - an inventory var, an extra var, a fact - it is refused, since it would
 # say which machine may be scrubbed.
 # Read afresh at each import, never from the facts, since a connection made again

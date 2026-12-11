@@ -59,13 +59,9 @@ The three readers of the package's tables, `commands_from_table`, `settings_from
 `controller_writes_from`, import it inside themselves, the one naming of it `tools/docs.py` may hold
 ([§16.1](../architecture/engine/1-the-two-engines.md#161-the-rule-between-the-two-engines));
 `tests/unit/test_docs_table.py` holds each section to its table, and the list of what the engine writes to every row
-the 2.x list, `playbooks/vars/controller_writes.yml`, had. The role pages' wiring of a setting to a role variable is
-still read from the 2.x example files (`tools/docs.py`'s `set_through`), until 3.0.0.
-
-The example files, which the role pages' wiring is read from until 3.0.0, are parsed strictly: in `local.yml.example` a setting is a commented `# name: value`
-line under a `# --- Section ---` banner, in `vault.yml.example` an uncommented one, and the generator
-stops on a name listed twice, a setting with no default anywhere, or an example whose type differs from
-its default's - each a comment line read as a setting.
+the 2.x list had, which K26 deleted. The role pages' wiring of a setting to a role variable is
+read from the package as well (`tools/docs.py`'s `set_through`): each role variable a row reaches
+(`passthrough.reached`), and each the vault's secrets set (`passthrough.THE_VAULT_S`).
 
 `argument_specs.yml` is the role's interface as Ansible itself reads it: Ansible checks the type and the
 choices of every variable it lists when the role runs. It does not check that the list is complete, so a
@@ -137,6 +133,8 @@ Pages) for the deploy to run.
 - a page refers to an architecture section on another page by its § without linking it;
 - a page, `CLAUDE.md` or a rules file names a repository path in backticks that is neither a file or folder of
   the checkout nor one git ignores on purpose, as a file moved or renamed leaves its old path behind;
+- a page, a root page or a rules file names a test file (`test_*.py`), in prose, a code span or a link, that is no
+  file of the repository, or not one at the path its folders give where it names them;
 - a rule group of `CLAUDE.md` or a rules file is past 8 lines, links no section of `docs/`, or names no test
   that holds it or one that does not exist; a rules file's `paths:` glob names no file of the checkout, a
   file or test one of its groups names is one its globs miss, the file is past 200 lines, or `CLAUDE.md`
@@ -147,7 +145,10 @@ Pages) for the deploy to run.
 - a file of `docs/` is past pre-commit's `check-added-large-files` limit (500 KB), or the hook passes over one:
   split the page, as §16 is split into a page a section;
 - the README's set-up commands, files table or Proxmox token commands differ from the copies in
-  [Your first deploy](../getting-started/first-deploy.md) and [Proxmox access](../getting-started/proxmox-access.md).
+  [Your first deploy](../getting-started/first-deploy.md) and [Proxmox access](../getting-started/proxmox-access.md);
+- a page, a root page, a rules file, a file of `lib/`, `tools/`, `playbooks/` or `roles/`, or the justfile describes
+  3.0 against the product before it, by the day the two stood side by side or by the switch from one to the other,
+  instead of saying what 3.0 does.
 
 ## Writing a page
 

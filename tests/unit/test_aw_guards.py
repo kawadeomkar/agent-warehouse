@@ -64,7 +64,7 @@ from aw_kit import (
 from harness import PASSED_ON, REPO, repo_files
 from servers import Server, ThreadingServer
 from test_aw_children import _dotted, _names
-from test_aw_layout import NEW
+from test_aw_packages import NEW
 from test_aw_transport import _imports
 
 from claude_vm.cli import dispatch, main
@@ -95,7 +95,7 @@ REVEALS: dict[str, str] = {
     " engine asks for one and sent on the probe's standard input alone (password_of), and Tailscale's key read for its"
     " kind alone (_vm), never kept or said",
     "lib/claude_vm/fleet/settings_verb.py": "each secret the vault holds, read in _hunted alone for its length, so that"
-    " a write looks for none shorter than four characters in a value, as today's tools/settings does, and the key that"
+    " a write looks for none shorter than four characters in a value, as 2.x's settings tool did, and the key that"
     " opened it, read there for its data, which no value may hold: never sent on, written or said",
     "lib/claude_vm/fleet/vault_verb.py": "the vault's values, read in _plain alone: written into the editor's document,"
     " the one file that holds them in the clear, at 0600 in a folder of its own and deleted once the editor ends, and"
@@ -194,6 +194,9 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     "test_aw_status_inputs.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_status_live.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_status_pool.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_status_read.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_status_roles.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_status_route.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_carry.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_claims.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_code.py::worker_fleet": "the same folder, for this module's tests, made the same way",
@@ -205,6 +208,9 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     "test_aw_repo_sync.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_release.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_fleet_keys.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_session_notes.py::notes": "test_session_notes.py's variants, each rendered by ansible-playbook through"
+    " harness._run under harness._env in a directory of its own, as that file rendered them before K24 moved its"
+    " cases here: it reaches nothing, and starts only ansible-playbook against localhost",
 }
 
 
@@ -289,14 +295,14 @@ def test_the_trials_are_left_out_of_every_run_but_one_given_a_folder_for_their_f
         assert [item for item in seen if item["trial"]] == [], given
 
 
-# The tests of today's suite that failed when the faults a short-set change can make were planted and the whole suite
-# was run over them once, on a test machine (docs/architecture/testing.md §11.1), and the one found by reading: by
-# fault, each test by its file and its name, every case of it. Each must be marked `tree` through conftest.py's TREE,
-# so that just test --short runs it, and each entry of TREE must hold one of them, so that none is there unsaid.
-# Planted too, and failing nothing but the file map or a generated page: a new playbook, group_vars file, tool and
-# scenario file, a new task file of a role, and a new engine test that tests/unit/durations.json does not name. A new
-# file in a folder today's product reads whole meets more of today's guards when it carries a fault of theirs (review
-# 18 planted three), none of them in the set: tools/check short refuses it instead.
+# The tests outside the engine's that failed when the faults a short-set change can make were planted and the whole
+# suite was run over them once, on a test machine (docs/architecture/testing.md §11.1), and the one found by reading: by
+# fault, each test by its file and its name, every case of it. Each must be marked `tree` through conftest.py's TREE, so
+# that just test --short runs it, and each entry of TREE must hold one of them, so that none is there unsaid. Planted
+# too, and failing nothing but the file map or a generated page: a new playbook, group_vars file, tool and scenario
+# file, a new task file of a role, and a new engine test that tests/unit/durations.json does not name. A new file in a
+# folder Ansible reads whole meets more of the guards when it carries a fault of theirs (review 18 planted three), none
+# of them in the set: tools/check short refuses it instead.
 FOUND: dict[str, set[str]] = {
     "a pattern that ends in a dollar, held with match, in a new module": {
         "test_anchors.py::test_every_pattern_that_holds_a_value_ends_at_the_end_of_the_text",
@@ -327,7 +333,7 @@ FOUND: dict[str, set[str]] = {
     "a generated section edited by hand, and a new task file of a role": {
         "test_docs.py::test_generated_sections_are_up_to_date",
     },
-    "a new file in tools/, tests/molecule/, filter_plugins/, playbooks/ and inventory/group_vars/all/": {
+    "a new file in tools/, tests/molecule/, playbooks/ and inventory/group_vars/all/": {
         "test_docs.py::test_the_file_map_names_every_file_of_the_folders_it_lists",
     },
     "an aw command line no verb takes, and a just one no recipe takes, on a page": {
@@ -341,19 +347,11 @@ FOUND: dict[str, set[str]] = {
     "a filter plugin that loads the core when Ansible loads it": {
         "test_claude_vm.py::test_every_adapter_loads_no_core_module_and_each_filter_is_the_core_s_of_its_name",
     },
-    "Proxmox's name for a machine's ID, VS Code and Zed, each named in a new module": {
-        "test_ratchets.py::test_proxmox_is_read_outside_its_own_files_no_more_than_it_is_now",
-        "test_ratchets.py::test_vs_code_is_named_outside_its_own_files_no_more_than_it_is_now",
-        "test_ratchets.py::test_zed_is_named_outside_its_own_files_no_more_than_it_is_now",
-    },
-    "a new module that takes a machine's host key on first use (StrictHostKeyChecking=accept-new)": {
-        "test_controller_writes.py::test_every_place_that_makes_a_row_s_write_is_one_of_its_sources",
-    },
-    "CLAUDE.md's words for one of the controller's writes changed": {
-        "test_controller_writes.py::test_the_invariant_names_every_row",
+    "VS Code and Zed, each named in a new module": {
+        "test_editor_conformance.py::test_vs_code_is_named_outside_its_own_files_no_more_than_it_is_now",
+        "test_editor_conformance.py::test_zed_is_named_outside_its_own_files_no_more_than_it_is_now",
     },
     "the security model's list of the controller's writes edited by hand": {
-        "test_controller_writes.py::test_the_notes_and_the_security_model_read_the_list",
         "test_docs.py::test_generated_sections_are_up_to_date",
     },
     "a new module that names the live output's variable": {
@@ -371,7 +369,7 @@ FOUND: dict[str, set[str]] = {
     "a new engine test named as a live test, test_aw_*_live.py": {
         "test_test_live.py::test_every_live_test_runs_a_real_playbook_only_as_its_own_tests_do",
     },
-    "a new engine test that names tools/status without the harness's status_root": {
+    "a new engine test that runs aw status with no ssh stand-in first on its PATH": {
         "test_status.py::test_every_status_run_in_a_test_writes_into_its_own_directory",
     },
     "a workflow whose checkout leaves its token in git's config": {
@@ -926,7 +924,7 @@ def test_no_test_runs_tools_aw_but_through_the_kit() -> None:
     # The kit's runs inherit a list of names and find the stand-ins first; a run of the test's own would inherit this
     # process's environment, the developer's ssh agent and keychain among it, and reach their real programs.
     files = [path for path in repo_files("tests", untracked=True) if path.suffix == ".py"]
-    assert UNIT / "test_aw_layout.py" in files and UNIT / "aw_kit.py" in files, len(files)
+    assert UNIT / "test_aw_packages.py" in files and UNIT / "aw_kit.py" in files, len(files)
     found = {
         str(path.relative_to(REPO)): lines
         for path in files
@@ -1840,18 +1838,18 @@ def test_the_scan_for_reveal_sees_each_way(source, reads) -> None:
     assert bool(_reveals(source)) is reads
 
 
-# What no module of the new engine imports, each with the folders that may: proxmoxer and requests leave at the cutover,
+# What no module of the new engine imports, each with the folders that may: proxmoxer and requests left with K25,
 # httpx2 comes only with the MCP SDK, and pydantic is the add-on's (docs/architecture/engine/1-the-two-engines.md).
 LEAVING = {"proxmoxer": (), "requests": (), "httpx2": (), "pydantic": ("lib/claude_vm/control/",)}
-# The two dependencies the cutover removes; the rest the engine needs, each by its top-level module.
+# The two dependencies K25 removed; every other the engine needs, each by its top-level module.
 CUTOVER = ("proxmoxer", "requests")
 TOP_LEVEL = {"ansible-core": "ansible"}
 
 
 def _engine_python() -> list[Path]:
-    """The new engine's Python: its subpackages of lib/claude_vm/, secret.py, tools/aw and tools/aw-mcp."""
+    """The new engine's Python: its subpackages of lib/claude_vm/, secret.py and tools/aw."""
     kept = []
-    for listed in repo_files("lib/claude_vm", "tools/aw", "tools/aw-mcp", untracked=True):
+    for listed in repo_files("lib/claude_vm", "tools/aw", untracked=True):
         parts = listed.relative_to(REPO).parts
         if parts[0] == "tools" or parts == ("lib", "claude_vm", "secret.py"):
             kept.append(listed)
@@ -1868,7 +1866,7 @@ def _leaving(source: str) -> set[str]:
 
 def test_no_module_of_the_new_engine_imports_a_package_the_cutover_removes_or_pydantic_but_control() -> None:
     files = _engine_python()
-    assert {AW, REPO / "tools" / "aw-mcp", REPO / "lib" / "claude_vm" / "control" / "__init__.py"} <= set(files)
+    assert {AW, REPO / "lib" / "claude_vm" / "control" / "__init__.py"} <= set(files)
     found = [
         (str(path.relative_to(REPO)), package)
         for path in files
@@ -1896,10 +1894,10 @@ def test_the_scan_for_a_package_that_leaves_sees_each_way(source, found) -> None
     assert _leaving(source) == found
 
 
-def test_the_engine_needs_each_package_the_product_depends_on_but_the_two_the_cutover_removes() -> None:
+def test_the_engine_needs_each_package_the_product_depends_on_and_the_two_k25_removed_are_gone() -> None:
     from claude_vm.cli import dispatch
 
     pinned = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]["dependencies"]
     names = {re.match(r"[A-Za-z0-9_.-]+", pin).group(0) for pin in pinned}
-    assert set(CUTOVER) <= names
-    assert {TOP_LEVEL.get(name, name) for name in names - set(CUTOVER)} == set(dispatch.NEEDS)
+    assert not set(CUTOVER) & names
+    assert {TOP_LEVEL.get(name, name) for name in names} == set(dispatch.NEEDS)

@@ -1,11 +1,10 @@
-"""aw status's reader of the fleet: the pool's members and each one's record, where today's status reads a tag
+"""aw status's reader of the fleet: the pool's members and each one's record, where 2.x's status read a tag
 (docs/architecture/engine/4-engine.md §16.4).
 
-aw status's entry (cli/status.py) hands `Pool` to today's engine (lib/claude_vm/status/engine.py's run) as the reader of
-the fleet, beside status_inputs' loader, as that engine's `Tagged` is today's: so tools/status keeps reading its
-tag-discovered fleet, and prints what it prints today. Every read is a GET of the host's own client (`ask`,
-pve/client.py), and the model's functions make the report as they stand; what this reader says beyond them is a
-function of its own, added beside the old output, never a change to an old function's text.
+aw status's entry (cli/status.py) hands `Pool` to the status engine (lib/claude_vm/status/engine.py's run) as the reader
+of the fleet, beside status_inputs' loader. Every read is a GET of the host's own client (`ask`, pve/client.py), and the
+model's functions make the report as they stand; what this reader says beyond them is a function of its own, added
+beside the old output, never a change to an old function's text.
 
 **What is the fleet's.** The pool's members (GET /pools?poolid=, type qemu), each one's configuration read once, before
 the VMs are drawn, and judged by pve/ownership.py's one rule (`Member.read`, `refusal`), with the other members that
@@ -17,14 +16,15 @@ failed. A member on a node that is down cannot be read, so it is never judged an
 says so. Every other member's configuration is read, a template's too, and the twins are found among them all by
 pve/ownership.py's twins, the engine's rule. A template is never a VM of the report, nor a golden image's build VM.
 
-**The record** gives what today's tags gave: whether its first deploy finished (its stage), its own list of
-repositories, whether it joined the tailnet before, and whether it was made with a size of its own (engine/record.py's
-`Record.sized`), against which its size is never drift; and its mark that an agent's run made it, each JSON row's
-made_by_agent, which the agents' server counts against agents_vm_cap (cli/mcp_runs.py). Drift is the three kinds the
-design names: an observed difference (today's), a deep diff (deploy --check's, card G20), and an unapplied change, whose
-digests differ (the record's against guest/desired.py's of the settings and code now, `desired` given), said with
-the line that applies it, and "not known" while the record keeps no digest to compare (card F28). The template is
-judged by pve/template.py's `judge`, on the engine's record, never today's notes line.
+**The record** gives whether its first deploy finished (its stage), its own list of repositories, whether it joined the
+tailnet before, and whether it was made with a size of its own (engine/record.py's `Record.sized`), against which its
+size is never drift; and its mark that an agent's run made it, each JSON row's made_by_agent, which the agents' server
+counts against agents_vm_cap (cli/mcp_runs.py). Drift is the three kinds the design names: an observed difference
+(status's own), a deep diff (deploy --check's, card G20), and an unapplied change, whose digests differ (the record's
+against guest/desired.py's of the settings and code now, `desired` given), said with the line that applies it, and "not
+known" while the record keeps no digest to compare (card F28). The template is the guest at proxmox_template_vmid
+alone, as aw deploy judges it, by pve/template.py's `listed` and `judge`, on the engine's record, never another notes
+line.
 
 **Lines.** Every command a line names says aw: the model's and Tailscale's through the program they are given, and
 each of this module's through the printer (schema/printer.py), a whole line or a sentence `said` writes. New lines: a
@@ -40,12 +40,12 @@ disks says what it counts where it counts less than every VM's.
 VM.Config.Disk on it, which the grant on /vms (VM.Audit) does not give: so of each VM outside the pool its configuration
 is read (VM.Audit gives that), after every read of the fleet's and only where the storage or capacity section is asked
 for, and of it only each disk's storage and size are kept, made an entry of that storage's content, so that the model
-counts the storage's figure as it does today. The figure is then a floor: an unused disk names no size, and a volume no
+counts the storage's figure as it does. The figure is then a floor: an unused disk names no size, and a volume no
 configuration names (a deleted VM's, a snapshot's state) is never seen. Under pool they are not read at all.
 
 It writes nothing: the engine writes its cache, the run's log and ssh's sockets. Standard library, pve/, the fleet's
-mark and record, the transport's error, runs/job.py, runs/computer.py's read, schema/, ssh/hostkeys.py and today's
-text.py: none of claude_vm.engine, today's status, pydantic, Ansible or the MCP SDK (card G15's boundary,
+mark and record, the transport's error, runs/job.py, runs/computer.py's read, schema/, ssh/hostkeys.py and
+text.py: none of claude_vm.engine, status/, pydantic, Ansible or the MCP SDK (card G15's boundary,
 tests/unit/test_aw_cli_imports.py).
 """
 
@@ -72,8 +72,8 @@ from claude_vm.ssh import hostkeys
 from claude_vm.text import one_line
 from claude_vm.vendors.transport import TransportError
 
-# The levels of an item, worst first, and the exit each gives, as today's model ranks them (status/model.py's LEVELS and
-# status_report's exit): held equal by tests/unit/test_aw_status_pool.py.
+# The levels of an item, worst first, and the exit each gives, as status's model ranks them (status/model.py's LEVELS
+# and status_report's exit): held equal by tests/unit/test_aw_status_pool.py.
 LEVELS: Final = ("unread", "problem", "todo")
 EXIT_OF: Final = {"unread": 2, "problem": 1}
 GET_SECONDS: Final = 10.0
@@ -91,7 +91,7 @@ VOLUME: Final = re.compile(r"([^:,=]+):[^,]*")
 SIZE: Final = re.compile(r"(?:^|,)size=([0-9]+(?:\.[0-9]+)?)([KMGT])(?:,|\Z)")
 # The sections whose rows count a storage's disks or the node's guests: only they read the other VMs' configurations.
 COUNTING: Final = frozenset({"storage", "capacity"})
-# The key the document gains beside today's read_at and now: a control VM's age of what it shows, here the run's own
+# The key the document gains beside read_at and now: a control VM's age of what it shows, here the run's own
 # time, since nothing is older than the run.
 KNOWN_AT: Final = "known_at"
 # What a VM's row says of an unapplied change: none, one, or not known while its record keeps no digest (card F28).
@@ -151,12 +151,12 @@ def disks(config: Mapping[str, Any]) -> list[tuple[str, int]]:
 
 
 def _not_templates(entries: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The entries that are no template, as today's not_templates has it."""
+    """The entries that are no template, as status's not_templates has it."""
     return [entry for entry in entries if not int(entry.get("template") or 0)]
 
 
 class Pool:
-    """The reader of the fleet aw status hands today's engine: see the module's docstring. given is what
+    """The reader of the fleet aw status hands status's engine: see the module's docstring. given is what
     cli/status_inputs.py's load gives under "pool"."""
 
     def __init__(self, given: Mapping[str, Any]) -> None:
@@ -463,24 +463,30 @@ class Pool:
         return UNAPPLIED[1]
 
     def _template(self, run: Any, shown: dict[str, Any], results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-        """The template's row, its drift pve/template.py's judgement of it on the engine's record: what differs, or
-        nothing where it is as its settings would build it or is refused, which its own line says."""
-        if shown.get("missing") or self.custom:
-            return shown
-        read = next((one for one in results if one.get("item", {}).get("kind") == "template"), None)
+        """The template's row, the guest at the base template's ID (status/model.py's base_template), its drift
+        pve/template.py's judgement alone, as aw deploy's: what differs, or nothing where it is as its settings would
+        build it or is refused, which its own line says. None at that ID is the row's missing, which deploy builds."""
         entry = next((one for one in self.listing if one.get("vmid") == self.base.template_id), None)
-        if read is None or entry is None or read.get("status") != 200:
+        if shown.get("missing") or self.custom or entry is None:
             return shown
         try:
-            config = answers.config(_data(read), str(entry.get("node")), int(entry["vmid"]), run.fleet["nic"])
             listed = answers.resource(entry)
         except (answers.ProxmoxError, KeyError, TypeError, ValueError):
             return shown
-        try:
-            found: Any = block.parse(config.description)
-        except block.Unreadable as unreadable:
-            found = unreadable
-        compared = template.judge(self.base, listed, config, found, self.want, readable=True)
+        compared = template.listed(self.base, listed, readable=True)
+        if compared is None:
+            read = next((one for one in results if one.get("item", {}).get("kind") == "template"), None)
+            if read is None or read.get("status") != 200:
+                return shown
+            try:
+                config = answers.config(_data(read), str(entry.get("node")), int(entry["vmid"]), run.fleet["nic"])
+            except (answers.ProxmoxError, KeyError, TypeError, ValueError):
+                return shown
+            try:
+                found: Any = block.parse(config.description)
+            except block.Unreadable as unreadable:
+                found = unreadable
+            compared = template.judge(self.base, listed, config, found, self.want, readable=True)
         shown["drift"] = list(compared.differences)
         if compared.refused:
             self.said.append(_item("todo", "template", _plain(compared.said(), 400)))

@@ -1,22 +1,17 @@
-"""A question with a few answers picked with the arrow keys: just init's yes-or-no and choice questions, asked as a
-menu at the terminal while the live region steps aside (docs/architecture/custom-code.md §7.8).
-
-The answers travel with the question from Ansible's worker to the main process in built-in types only: the action
-playbooks/action_plugins/ask.py hands prompt_until a complete_input of Enter's two bytes and one entry more, MARKER
-and the menu as JSON (marked). A class of the project's there would need the main process to import the project's
-code to unpickle the prompt, and where it cannot, Ansible's results thread dies on the message and the worker waits
-for its answer for good. Where nothing hooks the prompt, Ansible compares one key at a time with the list, which
-never equals the marker: the typed answer still works.
+"""A question with a few answers picked with the arrow keys: a yes-or-no or a choice, asked as a menu at the terminal
+while the live region steps aside (docs/architecture/custom-code.md §7.8): runs/ask.py's questions (asked) and
+cli/habits.py's (ask). The answers travel in built-in types only (Menu). 2.x's hook that asked it inside an Ansible run,
+and the marker that carried a menu through Ansible's prompt, went with 2.x's live engine (claude_vm.ansible.engine,
+K27).
 
 The menu (ask) draws with screen.py's lines, palette and cut, as every live output does: each line cut short of the
 terminal's width, so none wraps, the cursor never hidden, one write per redraw in synchronized output. It reads the
 keys from the stdin it is given, never /dev/tty: up and down (CSI and SS3 forms), Home and End, a digit for the
 answer it numbers, an answer's first letter, Enter to choose, Esc to decide later; the terminal's interrupt key
-raises Interrupted, which the hook turns into what prompt_until raises, so pause's continue-or-abort follows. The
-terminal's settings are restored whatever happens. Once chosen, the menu is erased; the hook says the answer on one
-line (collapsed).
+raises Interrupted. The terminal's settings are restored whatever happens. Once chosen, the menu is erased; its
+caller says the answer on one line (collapsed).
 
-The same menu, its keys read by a caller's coroutine (asked): the new engine's questions, which read on the run's
+The same menu, its keys read by a caller's coroutine (asked): the engine's questions, which read on the run's
 event loop, never in a thread (§16.8). Its keys come as a read gives them, several at once
 or a sequence in parts, and are split as ask reads them one at a time (split); the drawing (Shown) and the terminal's
 settings (raw) are ask's own, each change of the settings is TCSAFLUSH's, which discards what was typed and not read,
@@ -30,18 +25,15 @@ Stdlib only; imported as claude_vm.tui.choose (docs/architecture/custom-code.md 
 
 from __future__ import annotations
 
-import json
 import os
 import select
 import termios
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import IO, TypedDict
 
 from . import screen
 from .live_region import SYNC_OFF, SYNC_ON, Settings, can_draw, change, put_back, uninterrupted
 
-# The mark of a prompt whose answers ride along: a NUL each side, so no key a person types is ever it.
-MARKER = b"\x00agent-warehouse:choices\x00"
 HINT = "↑ ↓ to move · Enter to choose · Esc to decide later"
 # The keys of the CSI and SS3 sequences a terminal sends for the arrows, Home and End, in either cursor mode.
 SEQUENCES = {
@@ -77,7 +69,8 @@ class Option(TypedDict):
 
 
 class Menu(TypedDict):
-    """A menu as menu_of holds it to its shape."""
+    """A menu: the title the collapsed line says, the prompt's last words, each answer - the value given back, its
+    text and a note beside it - and the one marked first."""
 
     title: str
     label: str
@@ -86,50 +79,6 @@ class Menu(TypedDict):
 
 
 # --- the menu as data ---------------------------------------------------------------------------------------------
-def marked(menu: Mapping[str, object]) -> list[bytes]:
-    """prompt_until's complete_input for a menu: Enter's two bytes, then MARKER and the menu as JSON. menu is
-    {"title", "label", "options": [{"value", "text", "note"}], "chosen"}: the title the collapsed line says, the
-    prompt's last words, each answer - the value given back, its text and a note beside it - and the one marked
-    first."""
-    return [b"\r", b"\n", MARKER + json.dumps(menu, sort_keys=True).encode()]
-
-
-def menu_of(complete_input: Iterable[object] | None) -> Menu | None:
-    """The menu a prompt's complete_input carries, held to its shape, or None: a prompt like any other."""
-    for entry in complete_input or ():
-        if not isinstance(entry, bytes) or not entry.startswith(MARKER):
-            continue
-        try:
-            menu = json.loads(entry[len(MARKER) :])
-        except ValueError:
-            return None
-        options = menu.get("options") if isinstance(menu, dict) else None
-        if not isinstance(options, list) or not options:
-            return None
-        if not all(isinstance(o, dict) and isinstance(o.get("value"), str) and o.get("text") for o in options):
-            return None
-        chosen = menu.get("chosen", 0)
-        return {
-            "title": str(menu.get("title") or ""),
-            "label": str(menu.get("label") or ""),
-            "options": [
-                {"value": o["value"], "text": str(o["text"]), "note": str(o.get("note") or "")} for o in options
-            ],
-            "chosen": chosen if isinstance(chosen, int) and 0 <= chosen < len(options) else 0,
-        }
-    return None
-
-
-def question(msg: object, menu: Menu) -> str:
-    """What is said above the menu: the prompt's text without its last words and their colon, which the menu takes
-    the place of."""
-    text = str(msg)
-    tail = f"{menu['label']}:"
-    if menu["label"] and text.rstrip().endswith(tail):
-        text = text.rstrip()[: -len(tail)]
-    return text.rstrip("\n")
-
-
 def collapsed(menu: Menu, value: object) -> str:
     """The one line the menu leaves: the title and the answer's text, or that it is left for later."""
     answer = next((o["text"] for o in menu["options"] if o["value"] == value), "") if value else ""

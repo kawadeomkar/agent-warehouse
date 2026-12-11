@@ -53,6 +53,7 @@ default ("worked out" where it is made from something else at run time), the fil
 | `vm_searchdomain` | `str` | `""` | each host |  | The DNS search domain cloud-init gives the VMs. Empty leaves it out. One network's, so each host's own. |
 | `vm_ipconfig` | `str` | `ip=dhcp` | each host |  | Addressing is DHCP by default and the guest agent reports back what it got. To pin an address instead, set the cloud-init ipconfig line directly. Every VM a run provisions gets this same address, so use it only for a single VM, or one VM per run with a new value each time. (A router DHCP reservation is no substitute across rebuilds - every clone gets a new MAC.) |
 | `destroy_allow_unrecorded` | `bool` | `false` | the fleet |  | Let destroy delete a member of the fleet's pool that has no record of the fleet's, never a template, nor a VM another fleet's record names; a VM outside the pool stays out of reach and is refused, naming the pool. Off, such a VM is refused, so that a name collision cannot destroy a VM this fleet never made. |
+| `proxmox_vm_disk` | `str` | `scsi0` | the fleet |  | A VM's boot disk, as its template names it: the disk a VM is resized as, which a template of your own must have. |
 | `proxmox_vm_force_update` | `bool` | `false` | no file: one run's `--set` |  | Repair VMs that exist, for one run: each VM the run covers has its settings applied again, its size kept as it was created, and is started, whether or not it was shut down on purpose; where its cloud-init settings change, its next boot is a new cloud-init instance, which keeps its SSH host keys once a configure has run (the system layer sets ssh_deletekeys: false). Kept in no file. |
 
 ### `proxmox_template`
@@ -65,6 +66,24 @@ default ("worked out" where it is made from something else at run time), the fil
 | `proxmox_template_rebuild` | `bool` | `true` | the fleet |  | deploy rebuilds the template when it differs from what its settings would build - CPU type, OS type, bridge, storage, image, packages. VMs are full clones and do not depend on it. false keeps it as it is, the differences said: for a template a linked clone still uses, which Proxmox will not remove. A template at that ID and name with no record of this project's build is refused and left, since it may be yours. |
 | `proxmox_template_custom` | `str` | `""` | each host |  | A template you built yourself, by its name, already holding your toolchain, for new VMs to clone in place of the one this project builds. Only read and cloned, never changed; [docs/guides/base-image.md](../guides/base-image.md) says what it must have. |
 | `proxmox_template_golden` | `bool` | `false` | the fleet |  | Build a golden template for new VMs, with the toolchain already installed, and clone them from it: configure, which still runs every task, then finds most of its work done. A deploy that finds none clones the template above, as without this, and then builds one once its VMs are ready and its editor open, measured at 2:40 to 3:21 more for the run, while code and login are refused on the VMs it is built from. A later deploy that finds one has its VMs ready sooner, measured at 1:38, however many it creates. A golden is used for a week. false clones the template above, and golden templates already made are deleted as they age. |
+| `proxmox_template_image_url` | `str` | `https://cloud-images.ubuntu.com/minimal/releases/noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img` | the fleet |  | The cloud image the template's root disk is built from. Another needs a proxmox_template_image_checksum of its own ([docs/guides/base-image.md](../guides/base-image.md)). |
+| `proxmox_template_image_checksum` | `str` | `sha256:https://cloud-images.ubuntu.com/minimal/releases/noble/release/SHA256SUMS` | the fleet |  | What the image is held to before it is built into the template: sha256:&lt;its digest&gt;, or sha256:&lt;the URL of a checksum list that names it&gt;. |
+| `proxmox_template_image_signature` | `str` | worked out: the checksum list's URL with .gpg after it, where the checksum names a list of Ubuntu's own on cloud-images.ubuntu.com, else none (engine/template.py's UBUNTU_LIST). | the fleet |  | The URL of the detached signature the checksum list is held to, by proxmox_template_image_key, before the image is held to the list. Worked out for a list of Ubuntu's own on cloud-images.ubuntu.com (its SHA256SUMS.gpg); "" holds the image to its checksum alone. |
+| `proxmox_template_image_key` | `text` | `""` | the fleet |  | The armored OpenPGP key the checksum list's signature is by, for an image of your own signed by a key of yours. Empty: Ubuntu's cloud image key, which the product carries. |
+| `proxmox_template_image_fingerprint` | `str` | `""` | the fleet |  | The fingerprint of proxmox_template_image_key's primary key, which the key is found by among its packets: 40 hex digits. Empty with no key of your own. |
+| `proxmox_template_image_dir` | `str` | `""` | the fleet |  | The directory on the Proxmox host the downloaded image is kept in, root's own. Empty: /var/lib/vz/aw-images. Keep it outside a storage's content directories, or Proxmox lists the image. |
+| `proxmox_template_install_guest_agent` | `bool` | `true` | the fleet |  | Install qemu-guest-agent into the image as the template is built: Proxmox needs it to say the address DHCP gave a VM. false installs none of proxmox_template_customize_packages either. |
+| `proxmox_template_customize_packages` | `list[str]` | `[qemu-guest-agent]` | the fleet |  | The packages installed into the image as the template is built, with the guest agent. |
+| `proxmox_template_manage_libguestfs` | `bool` | `true` | the fleet |  | Install the image tool (libguestfs-tools) on the Proxmox host when a build needs it. false where it is already there. |
+| `proxmox_template_cpu_type` | `str` | `host` | the fleet |  | The CPU type (qm --cpu) the template is built with, which every VM cloned from it keeps. |
+| `proxmox_template_ostype` | `str` | `l26` | the fleet |  | The guest OS type (qm --ostype) the template is built with: l26 is Linux 2.6 or later. |
+| `proxmox_template_bridge` | `str` | `""` | the fleet |  | The bridge the template's network card is on, and so every VM's cloned from it; empty, proxmox_bridge's. |
+| `proxmox_template_storage` | `str` | `""` | the fleet |  | The Proxmox storage the template's root disk and cloud-init drive are made on; empty, proxmox_storage's. |
+| `proxmox_template_cores` | `int` | `2` | the fleet |  | The CPU cores of the template itself. Each VM is given its own, vm_cores. |
+| `proxmox_template_memory_mb` | `int` | `2048` | the fleet |  | The memory of the template itself, in MB. Each VM is given its own, vm_memory_mb. |
+| `proxmox_template_golden_cores` | `int` | `2` | the fleet |  | The CPU cores of the VM a golden template is built on. |
+| `proxmox_template_golden_memory_mb` | `int` | `4096` | the fleet |  | The memory, in MB, of the VM a golden template is built on. |
+| `proxmox_template_golden_disk_size` | `str` | `12G` | the fleet |  | The least a golden template's disk is built at; a larger base keeps its own. A VM with a smaller disk than the golden's clones the base template. |
 
 ### `common`
 
@@ -137,6 +156,11 @@ default ("worked out" where it is made from something else at run time), the fil
 | `github_login_scopes` | `list[str]` | `[]` | the fleet |  | Scopes the device flow asks for on top of gh's own (repo, read:org, gist). None by default: [workflow] lets the VM's agent push a change to .github/workflows/, which is the road to a repository's Actions secrets; without it GitHub refuses such a push, naming the scope. A login made before keeps the scopes it has. |
 | `git_user_name` | `str` | `""` | the fleet |  | The git identity's name on each VM. Empty: your GitHub display name (or login). |
 | `git_user_email` | `str` | `""` | the fleet |  | The git identity's email on each VM. Empty: GitHub's noreply address for your account, so no private email lands in commits by default. |
+| `github_projects_api_url` | `str` | `https://api.github.com` | the fleet |  | Base URL of the GitHub REST API that lists the repositories and, for ssh clones, GitHub's host keys. |
+| `github_projects_home` | `str` | `""` | the fleet |  | Home directory of the VM user the repositories are cloned for. Empty looks it up on the VM. |
+| `github_projects_update_existing` | `bool` | `false` | the fleet |  | Pull checkouts that already exist on every run, by a fast-forward alone. Off, a re-run never disturbs local work. |
+| `github_projects_depth` | `str` | `""` | the fleet |  | Shallow clone depth, a whole number. Empty clones the full history. |
+| `github_projects_clone_jobs` | `int` | `8` | the fleet |  | How many repositories are cloned at once, each into a partial folder renamed into place once whole. 1 clones them one at a time. |
 
 ### `dev_tools`
 
@@ -170,6 +194,8 @@ default ("worked out" where it is made from something else at run time), the fil
 | `claude_code_remote_control_dir` | `str` | worked out: vm_projects_dir's value. | the fleet |  | Where sessions open. Empty means ~/projects of the VM user, where github_projects clones; it must not be the home directory itself. |
 | `claude_code_remote_control_permission_mode` | `str` | `default` | the fleet |  | Permission mode remote sessions start in, passed as --permission-mode, which outranks permissions.defaultMode in claude_code_settings. |
 | `claude_code_remote_control_spawn` | `str`, one of `same-dir`, `worktree`, `session` | `same-dir` | the fleet |  | same-dir: every session shares the directory above. worktree: each session gets its own git worktree (needs a repository there). session: serve one session and reject further connections. |
+| `claude_code_remote_control_service` | `str` | `claude-remote-control` | the fleet |  | Name of the systemd unit the Remote Control server runs as. |
+| `claude_code_global_instructions` | `text` | `""` | the fleet |  | Content of ~/.claude/CLAUDE.md, the instructions Claude Code applies in every project. Empty writes nothing and leaves a file already there. |
 | `login_desktop` | `bool` | `true` | this computer |  | Open the sign-in pages (and copy GitHub's code) on this machine. Off, the run only prints them, for a controller with no desktop. |
 
 ### `tailscale`
@@ -185,7 +211,7 @@ default ("worked out" where it is made from something else at run time), the fil
 | `tailscale_login_server` | `str` | `""` | the fleet |  | A control server of your own, such as Headscale. Empty: Tailscale's. |
 | `tailscale_upload_logs` | `bool` | `true` | the fleet |  | false keeps tailscaled from uploading its logs to Tailscale, which also ends Tailscale's technical support for the VMs. |
 | `tailscale_login_timeout` | `int` | `300` | the fleet |  | Seconds the web login waits for your approval. The page stays valid for 7 days, and a VM approved later joins by itself. |
-| `tailscale_hostname` | `str` | worked out: the machine's name made one DNS label, as Tailscale needs a machine name - lowercased, each run of anything but a letter, a digit or a hyphen made one hyphen, none at either end, at most 63 characters (today's lib/claude_vm/vpn/tailscale.py's tailscale_label, held equal by the cutover's check). | the fleet, for each machine |  | The machine name, when the VM's own name is not the one you want there. |
+| `tailscale_hostname` | `str` | worked out: the machine's name made one DNS label, as Tailscale needs a machine name - lowercased, each run of anything but a letter, a digit or a hyphen made one hyphen, none at either end, at most 63 characters (lib/claude_vm/vpn/tailscale.py's tailscale_label). | the fleet, for each machine |  | The machine name, when the VM's own name is not the one you want there. |
 | `tailscale_up_args` | `list[str]` | `[]` | the fleet |  | More flags for a join. Never an auth key, which the vault holds: these flags are shown and recorded. |
 | `tailscale_daemon_flags` | `list[str]` | `[]` | the fleet |  | More flags for tailscaled itself. |
 

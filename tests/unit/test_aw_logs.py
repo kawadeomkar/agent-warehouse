@@ -613,15 +613,18 @@ def test_a_prune_reads_a_job_s_age_before_its_lock_and_never_tries_a_young_one_s
     assert young.is_dir()
 
 
-def test_inside_holds_an_entry_by_its_real_path_and_refuses_a_link_that_leads_out(tmp_path) -> None:
-    folder = tmp_path / "logs"
-    folder.mkdir()
-    outside = tmp_path / "20261007-203015-deploy.log"
-    outside.write_text("kept\n")
-    (folder / "20261007-203015-deploy.log").write_text("a run\n")
-    (folder / "20261007-203016-deploy.log").symlink_to(outside)
-    assert prune._inside(folder / "20261007-203015-deploy.log", folder)
-    assert not prune._inside(folder / "20261007-203016-deploy.log", folder)
+def test_inside_holds_a_folder_of_its_own_by_its_real_path_and_refuses_a_link_or_a_file(tmp_path) -> None:
+    folder = tmp_path / "jobs"
+    (folder / "0123456789abcdef").mkdir(parents=True)
+    (tmp_path / "outside").mkdir()
+    (folder / "fedcba9876543210").symlink_to(tmp_path / "outside", target_is_directory=True)
+    (folder / "a-file").write_text("x\n")
+    (tmp_path / "linked").symlink_to(folder, target_is_directory=True)
+    assert prune._inside(folder / "0123456789abcdef", folder) and prune._inside(folder, tmp_path)
+    assert not prune._inside(folder / "fedcba9876543210", folder) and not prune._inside(folder / "a-file", folder)
+    # A folder through a link above it is an entry of the link's target, never of the link.
+    assert prune._inside(tmp_path / "linked" / "0123456789abcdef", folder)
+    assert not prune._inside(tmp_path / "linked", tmp_path)
 
 
 def test_a_prune_never_reaches_the_key_file_client_yml_or_the_fleet_whatever_a_record_names(

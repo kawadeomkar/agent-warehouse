@@ -13,13 +13,9 @@ requires-python = ">=3.13"
 # What the playbooks, and the new engine beside them (tools/aw), need on the controller.
 dependencies = [
     "ansible-core==2.22.0",
-    # Required on the controller by the community.proxmox collection
-    "proxmoxer==2.3.0",
-    "requests==2.34.2",
     # The new engine's vault: one age file of named secrets, encrypted whole (lib/claude_vm/fleet/sealed.py).
     "pyrage==1.4.0",
-    # The vendors' certificates: certifi's list, named by its path (lib/claude_vm/vendors/trust.py), at the version
-    # the lock held through requests.
+    # The vendors' certificates: certifi's list, named by its path (lib/claude_vm/vendors/trust.py).
     "certifi==2026.11.20",
 ]
 
@@ -83,7 +79,7 @@ addopts = "-ra -q"
 markers = [
   "xdist_group(name): run every test of the group on one xdist worker",
   "engine: a test of the new engine, every test of a file tests/unit/test_aw_*.py, which just test engine runs alone",
-  "tree: a test of today's suite that reads the tree (tests/unit/conftest.py's TREE), which just test --short runs",
+  "tree: a test outside the engine's that reads the tree (tests/unit/conftest.py's TREE), which just test --short runs",
 ]
 
 [tool.pyrefly]
@@ -92,6 +88,10 @@ markers = [
 preset = "strict"
 python-version = "3.13"
 search-path = ["lib"]
+# The helper's modules import AnsibleModule from ansible.module_utils.basic, which Pyrefly finds as ansible-core's, while
+# a machine runs them against lib/claude_vm/guest/helper/basic.py's stand-in: a call the stand-in lacks types clean
+# here, and only tests/unit/test_aw_guest_helper.py's runs of each module's main, against the stand-in, hold the calls
+# they make.
 enabled-ignores = ["pyrefly"]
 use-ignore-files = false
 project-includes = [
@@ -107,11 +107,10 @@ project-includes = [
     "lib/claude_vm/control",
     "lib/claude_vm/secret.py",
     "tools/aw",
-    "tools/aw-mcp",
     "tools/comments",
     # The modules the new engine reuses in place that pass the preset: a list that only grows.
     "lib/claude_vm/store.py",
-    "lib/claude_vm/plugin.py",
+    "lib/claude_vm/__init__.py",
     "lib/claude_vm/catalogue.py",
     "lib/claude_vm/wire.py",
     "lib/claude_vm/openpgp.py",
@@ -123,7 +122,6 @@ project-includes = [
     "lib/claude_vm/mcp",
     "lib/claude_vm/checks.py",
     "lib/claude_vm/hosts",
-    "lib/claude_vm/wiring.py",
     "lib/claude_vm/trust.py",
     "lib/claude_vm/init.py",
     "lib/claude_vm/text.py",
@@ -137,9 +135,7 @@ project-includes = [
 ]
 # The files that failed the preset when the gate came (A17): a list that only shrinks, a file leaving it in the change
 # that makes it pass. tests/unit/test_aw_types.py holds it.
-project-excludes = [
-    "lib/claude_vm/guest/helper/export.py",
-]
+project-excludes = []
 
 [tool.ruff]
 line-length = 120
@@ -152,13 +148,9 @@ src = [".", "lib"]
 # The tools that are Python with no .py, which ruff finds by extension only: just lint checks them as the rest.
 extend-include = [
     "tools/aw",
-    "tools/aw-mcp",
     "tools/comments",
-    "tools/host",
     "tools/live",
     "tools/mcp",
-    "tools/settings",
-    "tools/status",
 ]
 
 [tool.ruff.lint]

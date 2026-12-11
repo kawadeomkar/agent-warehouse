@@ -12,9 +12,9 @@ its own marked open, until it is.
 *Decided October 2026, against `community.proxmox` 2.0.0, the pinned version, and 2.1.0, the latest, with
 ansible-core 2.21: both read in their source and run against a fake Proxmox API.*
 
-`community.proxmox` ships an inventory plugin, `community.proxmox.proxmox`, that can do the job of
-`playbooks/discover.yml`. It lists the cluster and reads each VM's guest agent; its `compose` can take the
-address on `net0`'s MAC, as `tasks/vm_addresses.yml` does, and a filter can keep the VMs tagged
+`community.proxmox` ships an inventory plugin, `community.proxmox.proxmox`, that could do the job of 2.x's
+`discover.yml` (deleted with K25, as the collection was). It lists the cluster and reads each VM's guest agent; its
+`compose` can take the address on `net0`'s MAC, as 2.x's `vm_addresses.yml` did, and a filter can keep the VMs tagged
 `agent-warehouse` as a whole tag. It never sees `group_vars`, but its URL and token take lookups, so it
 could read the address from `inventory/hosts.yml` and the token from the vault rather than have them
 declared a second time. It is not used, because:
@@ -28,8 +28,8 @@ declared a second time. It is not used, because:
 - **A failure is a warning.** ansible-core turns any error in an inventory plugin, Proxmox not
   answering or the token refused among them, into "Unable to parse ... as an inventory source", keeps
   what was parsed before it, and the run goes on, its plays matching no hosts, to exit 0.
-  `[inventory] unparsed_is_failed` fires only when no source parsed at all, and `inventory/controller.yml`
-  always does. `any_unparsed_is_failed` makes the error fatal, but for every command, whenever Proxmox
+  `[inventory] unparsed_is_failed` fires only when no source parsed at all, and the controller's own
+  inventory file always did. `any_unparsed_is_failed` makes the error fatal, but for every command, whenever Proxmox
   cannot be reached.
 - **Some losses say nothing.** The VMs of a node that is offline are left out without a word. Two VMs
   with one name become one host, the later one's variables over the earlier one's, and on 2.1.0 one VM's
@@ -151,15 +151,14 @@ user's choice. What was decided, and why:
 - **One editor at a time**, VS Code by default: the `editor` setting, or `just code <vm> --editor <editor>` for one
   run. Each editor's work on this machine is a check of `code.yml`'s own (`tasks/vscode_check.yml`, before anything
   is written on the VM), imported statically for that editor alone, with its variables in a vars file
-  (`playbooks/vars/vscode.yml`), and its family's plan of the window in the core (`lib/claude_vm/editors/vscode.py`),
+  (the VS Code vars file, gone with K24), and its family's plan of the window in the core (`lib/claude_vm/editors/vscode.py`),
   which `tasks/editor_open.yml` applies for every editor
   ([§7.10](custom-code.md#710-libclaude_vm--the-package-its-rules-and-the-modules-at-its-top)). Static, so `--tags` reaches
-  them and the allowlist in
-  `tests/unit/test_code_session.py` follows them; every name an editor's file registers starts with `code_<editor>_`,
+  them and an allowlist could follow them; every name an editor's file registers starts with `code_<editor>_`,
   since a skipped task still overwrites its register. The editors are one internal list, `claude_editors` in the
   inventory defaults - each one's name, whether its window runs just code's tasks as it opens, and how it gets its
   Claude terminal (`claude_terminal`: `started` as the window opens, `listed` for the user to pick, or `none`), every
-  value a literal - which `code.yml`, `deploy.yml` and the notes read, and a test holds to the editors' files and to
+  value a literal - which `code.yml`, the deploy playbook (until K25) and the notes read, and a test holds to the editors' files and to
   `--editor`'s pattern. VS Code's helpers (`playbooks/files/`) are VS Code's: they take what only its tasks carry.
   Making them any editor's would need a notes refresh `just code` runs on the VM, a new command there, worth it once
   a second editor can run them. One helper is every editor's: `claude-start.sh`, the Claude terminal of a task the
@@ -202,12 +201,12 @@ user's choice. What was decided, and why:
   one host, an issue drafted for the user to file.
 - **What any editor's code does, from 1.1 on**, so nothing written before the editors become a package of their
   own goes the other way: an editor's code returns data and the playbook's tasks perform every effect - no Python
-  writes a file or starts a program around the allowlist `tests/unit/test_code_session.py` walks; no editor gets a
+  writes a file or starts a program around an allowlist; no editor gets a
   key of its own in `just status --json`, every editor's windows one map by the editors list's keys beside the
   `vscode_windows` 1.0 promised; and the shared helper (`claude-start.sh`) and the ownership marker - the first
   line of every file in JSON with comments that `just code` writes for an editor to read from 1.1 on, a tasks or
-  settings file (`.zed/tasks.json` today, any other editor's later), which 1.1 wrote as
-  `// Written by just code (claude-on-proxmox); edits here are overwritten.` (`MARKER_1X`; the product writes
+  settings file (`.zed/tasks.json` then, any other editor's later), which 1.1 wrote as
+  `// Written by just code (claude-on-proxmox); edits here are overwritten.` (the product writes
   `MARKER` of `lib/claude_vm/editors/common.py` now), without which such a file there is someone else's and left
   as it is - are any editor's, never one editor's names. The helpers and the notes, a
   script and a page, carry no marker: they are `just code`'s by where they live, its helpers' and its notes'
@@ -235,8 +234,9 @@ user's choice. What was decided, and why:
   In 3.0 nothing is migrated ([§15.18](#1518-a-clean-slate-no-migration-from-1x-or-2x)): the names 3.0 writes
   are the only ones it reads. `tests/unit/test_persisted_names.py` still holds 2.x's, and goes with the 2.x carry-over
   (K24 to K29).
-- **Coupling only shrinks.** `tests/unit/test_ratchets.py` holds how many lines name VS Code outside its own files,
-  and how many read Proxmox's API outside its own roles, file by file, to what they are, and fails when one grows.
+- **Coupling only shrinks.** `tests/unit/test_editor_conformance.py` holds how many lines name VS Code, and Zed,
+  outside its own files, file by file, to what they are, and fails when one grows. Its table of the lines that read
+  Proxmox's API outside its own roles went with those roles (K25): the engine reads Proxmox through `pve/` alone.
 
 ## 15.5 The VPN as a choice, beside the editor
 
@@ -258,7 +258,7 @@ such choices: the host's OS (Proxmox VE, and Unraid later), the VPN and the edit
   share a shape, not a lifecycle); and the Tailscale role's VM-side decisions moved into Python, which read the VM's
   live state and keep the auth key from ever reaching a node that joined.
 - **What a VM must not change about itself is kept by the host's OS**: on Proxmox a tag beside the ownership tag
-  (`<tag>-tailscale` today), on Unraid later in the domain's metadata. A VPN says which marks to keep; it never
+  (`<tag>-tailscale` then), on Unraid later in the domain's metadata. A VPN says which marks to keep; it never
   calls the hypervisor's API itself.
 - **The host's OS will be the setting `os`**, the third choice, `proxmox` by default.
 - **No VPN unless one is chosen, and choosing one never removes another** (decided 9 November 2026, 2.1). A VPN
@@ -306,14 +306,14 @@ In 3.0 the same server is a thin layer over `aw`: a read runs `aw` and returns w
 - **The person confirms a deletion and a setting, in Claude Code's own prompt.** A dialog alone could be answered by
   a hook of the project the agent works in; `requiresUserInteraction`'s prompt cannot be, so it is the gate, and the
   dialog shows what is at stake. A client whose prompt was never seen gets the terminal command instead.
-- **An allow list of settings, not a deny list.** `tools/settings` can set any role variable; a deny list drawn from
+- **An allow list of settings, not a deny list.** 2.x's settings tool could set any role variable; a deny list drawn from
   the example files missed the URLs the vault's tokens are sent to and the installer every VM runs as root. What an
   agent may change is listed, and every other setting of the example is refused by name.
 
 ## 15.7 `just status` runs no playbook
 
 Decided on measurements, in 190 runs of 19 versions on a homelab runner against a real Proxmox and two VMs, over a LAN
-and a 28 ms tunnel, cold SSH each time. Today's playbook drew its first VM rows after 5.0 s and finished at 21 s, using
+and a 28 ms tunnel, cold SSH each time. 2.x's playbook drew its first VM rows after 5.0 s and finished at 21 s, using
 14.6 s of CPU; the proposal that replaced it draws rows at 0.23 s and finishes at 2.2 s, using 0.4.
 
 - **Why not a faster playbook.** Ansible spends 0.3 to 0.6 s on every task of every host, whatever the task does, and
@@ -322,7 +322,8 @@ and a 28 ms tunnel, cold SSH each time. Today's playbook drew its first VM rows 
   nothing once the reads were one module, and third-party strategy plugins are deprecated in ansible-core; several
   Ansible processes gave worse rows than one. The floor is `ansible-playbook`'s own start plus 25 tasks per VM.
 - **What it costs.** The roles' state is worked out a second way in `lib/claude_vm/status/found.py`, held equal to
-  the roles' own by `test_status_vms.py`, state by state, in check mode; the lines the roles say became one function
+  the roles' own by `test_aw_status_roles.py`, state by state, in check mode (since K28, which removed the roles'
+  tasks, to their answers frozen in `tests/unit/status_roles.json`); the lines the roles say became one function
   both call (`lib/claude_vm/status/lines.py`). The report's reads no longer pass through Ansible's `no_log`, so what
   guards a secret is what it never reads: the probe holds a token only to say its kind, inside the VM.
 - **What was kept of Ansible.** The settings, asked of its own `VariableManager` and templar in the process, so no
@@ -341,17 +342,17 @@ One checkout drives more than one Proxmox host - a homelab and a NUC - and movin
 `inventory/hosts.yml` and the vault's token by hand, while a prune against one deleted the other's SSH aliases.
 
 - **A host is a folder of its own settings, laid over the shared ones** ([§7.14](custom-code.md#714-libclaude_vmhosts--the-kinds-of-host-and-which-host-a-run-is-against)):
-  `hosts/<name>/`, a second inventory source after `inventory/controller.yml`. With it, `groups['proxmox']` holds
+  `hosts/<name>/`, a second inventory source after the controller's own. With it, `groups['proxmox']` holds
   that host alone, so no playbook or role changes: Ansible's own precedence does the rest. Rejected: a variable
   naming the host in every playbook, which every read of the API, every `hosts: proxmox` play and every guard would
   have had to learn; and one run over several hosts, which every interlock - the name refusals, the ownership tag's
   checks, the token - would have had to learn per host.
 - **The first host stays where it is**, in `inventory/`: no migration, and a checkout of one host sees nothing new.
   Moving every host under `hosts/` is a change to the resolver alone, should it be wanted.
-- **One core knows the layout, behind `tools/host`; front ends ask the command line**
+- **One core knows the layout, behind the host tool; front ends ask the command line**
   ([§7.14](custom-code.md#714-libclaude_vmhosts--the-kinds-of-host-and-which-host-a-run-is-against)): every recipe asks
   `tools/check host` for its run's host and the files and sources that host is read from, never a path of its own.
-  The rules are records and functions in `lib/claude_vm/hosts/` that read and decide and never write, and `tools/host`
+  The rules are records and functions in `lib/claude_vm/hosts/` that read and decide and never write, and the host tool
   is their one adapter, which prints and performs the writes. No front end imports them: the MCP server asks
   `just host --json` which host a run would reach, since its long-lived process would go on deciding by the code it
   loaded after a pull, and a UI gets a contract over `just`. Rejected (11 November 2026): a second copy of the choosing

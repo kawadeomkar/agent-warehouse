@@ -1,9 +1,9 @@
 """`code`: one VM opened in the editor over its SSH alias (card G17; docs/architecture/engine/4-engine.md §16.4).
 
-The window step of today's playbooks/code.yml in plain code, over today's pure decisions, unchanged: the editor's plan
+The window step in plain code, over the pure decisions of editors/: the editor's plan
 (editors/registry.py's `editor_open_plan`, each family's), the projects directory and `code`'s own directory on the VM
 (sessions.py's `projects_dir` and `just_code_dir`), the alias's write (engine/aliases.py's `one`). The editors are
-today's list (`claude_editors`, cli/status_inputs.py's `EDITORS`, held to the inventory defaults by its test).
+the list (`claude_editors`, cli/status_inputs.py's `EDITORS`, held to the inventory defaults by its test).
 
 **Refused before anything is written**, here or on the VM, each in one sentence: an editor `code` cannot open (the
 `editor` setting, or `--editor`); the managed SSH file switched off (`claude_ssh_config`); a VM the fleet does not own
@@ -36,7 +36,7 @@ where it is held, and the mark removed, by its ID, on every way out; then the wr
 one in `code`'s own directory:
 that directory where anything goes into it (0755 where new, one that exists keeping its mode); the handoff's copies,
 then the carry's; then the repository sync's directory, and beyond code's own directory `git send-pack` into the
-checkout's own refs and today's `git_sync_apply`, the one writer in the checkout (engine/repository.py); the session
+checkout's own refs and `git_sync_apply`, the one writer in the checkout (engine/repository.py); the session
 notes where they are on (`editor_session_notes`, with the Claude terminal or for an editor whose window runs no
 task), those there read for their live section, kept as it is, the rest rendered from
 vm_session.md.j2 by jinja2 alone with `aw` the program (`PRODUCT`, the product's name as text, as controller_writes.py's
@@ -99,7 +99,7 @@ if TYPE_CHECKING:
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 # The helpers' files, copied unchanged: playbooks/files/.
 FILES = PROGRAM_ROOT / "playbooks" / "files"
-NOTES_TEMPLATE = PROGRAM_ROOT / "playbooks" / "templates" / "vm_session.md.j2"
+NOTES_TEMPLATE = PROGRAM_ROOT / "lib" / "claude_vm" / "guest" / "helper" / "vm_session.md.j2"
 PRODUCT = "aw"
 # deploy's editor stage, and of its steps those built.
 STAGE = "editor"
@@ -1093,6 +1093,7 @@ class Opening:
             "claude_ssh_origin": self.host.name,
             "code_editor": self.key,
             "code_editor_name": self.editor_name,
+            "code_editor_family": str(self.editor.get("family") or ""),
             "code_editor_tasks": bool(self.editor.get("window_tasks")),
             "code_editor_claude": str(self.editor.get("claude_terminal") or "none"),
             "code_editor_flag": ("" if self.key == setting else f" --editor {self.key}") + host_flag,
@@ -1133,9 +1134,14 @@ def vm_of(target: fleet.Target) -> dict[str, object]:
 
 def written_here() -> dict[str, object]:
     """The notes' list of what is written on this computer, by code.yml's names: controller_writes.py's rows that are
-    built, each its place, what, writer, when and what takes it out, and its lines beside them."""
+    built, each its place, what, writer, when, what takes it out and one editor family's its family, and the lines
+    beside."""
     fields = ("path", "what", "writer", "when", "removed_by")
-    rows = [{field: getattr(row, field) for field in fields} for row in controller_writes.ROWS if not row.card]
+    rows = [
+        {**{field: getattr(row, field) for field in fields}, **({"editor": row.editor} if row.editor else {})}
+        for row in controller_writes.ROWS
+        if not row.card
+    ]
     return {"code_controller_writes": rows, "code_controller_also": list(controller_writes.ALSO)}
 
 

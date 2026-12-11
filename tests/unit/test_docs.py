@@ -31,10 +31,10 @@ from pathlib import Path
 import pytest
 import tomllib
 import yaml
-from harness import load_module, repo_files, repo_texts
+from harness import repo_files, repo_texts
 from markdown_it import MarkdownIt
 
-from claude_vm import wiring
+from claude_vm.fleet import passthrough
 
 REPO = Path(__file__).resolve().parents[2]
 DOCS = REPO / "docs"
@@ -106,17 +106,13 @@ def _links(page: Path) -> list[str]:
     return [t for t in LINK.findall(_prose(page.read_text())) if not re.match(r"^[a-z][a-z0-9+.-]*:", t)]
 
 
-def _generator():
-    return load_module("tools/docs.py", "docs_generator", register=False)
-
-
 @pytest.fixture(scope="module")
 def site(tmp_path_factory) -> tuple[Path, subprocess.CompletedProcess]:
     """The site built strictly from a copy: the config and the pages git knows of. The site must land
     under the config's directory, and a developer's own working documents are no part of the wiki."""
     zensical = Path(sys.executable).parent / "zensical"
     if not zensical.exists():
-        pytest.fail(f"{zensical} is missing: run just init")
+        pytest.fail(f"{zensical} is missing: run just install")
     root = tmp_path_factory.mktemp("wiki")
     shutil.copy(REPO / "zensical.toml", root)
     for page in _files("docs"):
@@ -148,71 +144,14 @@ def test_generated_sections_are_up_to_date():
     assert result.returncode == 0, result.stderr + result.stdout
 
 
-def test_every_setting_that_reaches_a_role_is_in_an_example_file():
-    """The settings page is generated from local.yml.example and vault.yml.example, so a setting missing
-    from both is missing from the page, which calls everything it leaves out internal."""
-    gen = _generator()
-    _, feeds = gen.wiring()
-    role_specs = gen.specs()
-    documented = set()
-    for name, secret in (("local.yml.example", False), ("vault.yml.example", True)):
-        for _, groups in gen.parse_example(gen.GROUP_VARS / name, secret):
-            documented |= {setting for _, found in groups for setting, _ in found}
-    # Set from a vault_* secret, which the page lists in its place.
-    from_vault = {var for source, targets in feeds.items() if source.startswith("vault_") for var in targets}
-    not_settings = {
-        "inventory_hostname": "Ansible's own: the VM's name",
-        "proxmox_api_host": "taken from inventory/hosts.yml",
-        "claude_vm_api_timeout": "how long each request to the Proxmox API waits: the reads', and the modules'",
-        "claude_vm_tailscale_tag": "made from claude_vm_tag: <ownership tag>-tailscale",
-        "claude_vm_tags_owned": "made from claude_vm_tag: it, and its 1.x name while it is the default",
-        "claude_vm_inventory_addresses": "made from the inventory: each of its hosts' ansible_host",
-        "claude_vm_repos": "a VM's own list, published with it from its notes in Proxmox",
-        "proxmox_template_base": "made from proxmox_template_custom and proxmox_template_name: what new VMs clone",
-        "vault_host_proxmox_api_token_secret": "a host's own token, in its vault in hosts/<name>/",
-        "claude_host_flag": "made from the run's host and the others: --host <name> where there is more than one",
-        "claude_ssh_known_hosts_file": "beside claude_ssh_config_file: the VMs' host keys, each under its identity",
-        "proxmox_api_validate": "made from proxmox_validate_certs and the trust file just init keeps beside hosts.yml",
-        "proxmox_api_ca_path": "the trust file just init keeps beside hosts.yml, or REQUESTS_CA_BUNDLE",
-        "claude_vm_ssh_via": "a VM's own, published with it: -J and the Proxmox host where it is reached through it",
-    }
-    missing = [
-        source
-        for source in sorted(feeds)
-        if wiring.set_by(source, feeds, role_specs)
-        and source not in documented | from_vault | set(not_settings)
-        and not wiring.role_of(source, role_specs)  # a role variable is on its role's page
-    ]
-    assert missing == [], "add these to inventory/group_vars/all/local.yml.example (or the vault example)"
-
-
 def test_every_role_default_is_in_its_argument_specs():
     """The role pages list what argument_specs.yml lists; a default missing there is missing from the page."""
-    gen = _generator()
-    role_specs = gen.specs()
+    role_specs = passthrough.specs()
     missing = []
-    for role in gen.roles():
+    for role in passthrough.roles():
         defaults = yaml.safe_load((REPO / "roles" / role / "defaults" / "main.yml").read_text()) or {}
         missing += [f"{role}: {var}" for var in sorted(set(defaults) - set(role_specs[role]))]
     assert missing == []
-
-
-def test_a_role_default_defaults_yml_repeats_is_the_role_s():
-    """defaults.yml repeats a role default only for a playbook that reads it outside the role, where the role's
-    defaults are not seen (proxmox_template_rebuild). Group vars outrank role defaults, so a role default changed on
-    its own would change nothing: each literal there is held to the role's."""
-    project = yaml.safe_load((REPO / "inventory" / "group_vars" / "all" / "defaults.yml").read_text())
-    differ = []
-    for path in sorted((REPO / "roles").glob("*/defaults/main.yml")):
-        defaults = yaml.safe_load(path.read_text()) or {}
-        differ += [
-            f"{name}: {value!r} in defaults.yml, {defaults[name]!r} in {path.relative_to(REPO)}"
-            for name, value in project.items()
-            if name in defaults
-            and "{{" not in yaml.safe_dump(value)
-            and (type(value), value) != (type(defaults[name]), defaults[name])
-        ]
-    assert differ == []
 
 
 # ---------------------------------------------------------------- the site ----
@@ -376,7 +315,7 @@ def test_no_guide_of_3_0_shows_ansible_args():
 
 def test_no_guide_of_3_0_shows_a_just_line_of_a_verb_aw_took():
     """A guide this list calls 3.0 says aw for every verb aw took, so a just line of one there is a command that is
-    gone; test_commands.py holds the rest of the wiki, but the pages its NOT_YET_AW names."""
+    gone; test_commands.py holds the rest of the wiki."""
     from test_commands import _aw_verbs_after_just
 
     shown = [
@@ -385,6 +324,34 @@ def test_no_guide_of_3_0_shows_a_just_line_of_a_verb_aw_took():
         for _, line, verb in _aw_verbs_after_just((DOCS / "guides" / name).read_text(), name)
     ]
     assert shown == []
+
+
+# The words of a page or a file written while 2.x and the engine were both in the tree, which 3.0's say as what 3.0
+# does.
+BETWEEN_VERSIONS = re.compile(r"\btoday(?:'s)?\b|\bcutover\b|\buntil 3\.0\b", re.I)
+
+
+def test_no_page_says_what_3_0_does_against_today_or_the_cutover():
+    """The wiki, the root pages, the rules and the files of lib/, tools/, playbooks/, roles/ and the justfile describe
+    3.0 as it is: "today's", "the cutover" or "until 3.0" was 2.x's tree, gone with K24 to K29, so a line that still
+    says one compares 3.0 with a product that is no longer there."""
+    read = [
+        *((path, path.read_text()) for path in [*_pages(), *(REPO / name for name in [*ROOT_PAGES, *RULE_FILES])]),
+        *_texts("lib", "tools", "playbooks", "roles", "justfile"),
+    ]
+    said = [
+        f"{path.relative_to(REPO)}:{number}: {found.group(0)}"
+        for path, text in read
+        for number, line in enumerate(text.splitlines(), 1)
+        for found in BETWEEN_VERSIONS.finditer(line)
+    ]
+    assert said == []
+    assert [found.group(0) for found in BETWEEN_VERSIONS.finditer("Today's run; the cutover; until 3.0.0")] == [
+        "Today's",
+        "cutover",
+        "until 3.0",
+    ]
+    assert BETWEEN_VERSIONS.search("TODAYS_CONTEXTS, a cutoff, until 3.01") is None
 
 
 FENCE = re.compile(r"^```[^\n]*\n(.*?)^```", re.M | re.S)
@@ -478,6 +445,14 @@ def test_every_page_is_in_the_nav_and_every_nav_entry_is_a_page():
     assert sorted(set(nav) - pages) == [], "the nav names pages that do not exist"
     assert sorted(pages - set(nav)) == [], "pages missing from the nav in zensical.toml"
     assert len(nav) == len(set(nav)), "a page is in the nav twice"
+
+
+def test_the_docs_hook_runs_when_the_settings_table_changes():
+    # The settings page is made from fleet/registry.py and secrets.py (tools/docs.py's settings_from_table).
+    config = yaml.safe_load((REPO / ".pre-commit-config.yaml").read_text())
+    hook = next(h for repo in config["repos"] for h in repo["hooks"] if h["id"] == "docs")
+    for source in ("lib/claude_vm/fleet/registry.py", "lib/claude_vm/fleet/secrets.py"):
+        assert re.search(hook["files"], source), source
 
 
 def test_no_file_of_docs_is_past_the_large_files_hook_s_limit_or_passed_over():
@@ -592,7 +567,6 @@ RULE_SECTIONS = (
     "Architecture, and why it looks like this",
     "Things that have bitten this repo",
     "Inside layer 1",
-    "Until 3.0.0: the 2.x engine's files",
 )
 GROUP_LINES = 8
 # A span that names a test: a file of tests/unit/, then a class or test in it, a test of the class, and a case's ID.
@@ -718,7 +692,7 @@ def test_every_rule_group_of_claude_md_is_its_rule_its_section_s_link_and_its_te
     rules = whole.replace("](docs/", "](../../docs/")
     assert _group_problems(rules, "x.md", "../../") == []
     assert _group_problems(whole, "x.md", "../../") == ["x.md:5: no link to the section that says why"]
-    assert _group_problems(f"{rules}## Notes\n", "x.md", "../../") == ["x.md:15: a section that is no rule section"]
+    assert _group_problems(f"{rules}## Notes\n", "x.md", "../../") == ["x.md:13: a section that is no rule section"]
 
 
 def _brace(pattern: str) -> list[str]:
@@ -890,24 +864,59 @@ def test_every_test_claude_md_names_exists():
     assert _tests_missing(spans, made_up) == gone
 
 
+# A test file's name as a page gives it, in prose, a code span or a link, with its folders or without.
+TEST_FILE = re.compile(r"(?<![\w./-])((?:[\w.-]+/)*test_\w+\.py)(?!\w)")
+
+
+def _test_files_missing(text: str, kept: set[str]) -> list[str]:
+    """Each test file text names that is not in kept, the repository's files by their paths from its top: one named
+    with its folders (a link's leading ../ taken off) at that path, one named alone by a file's name."""
+    names = {path.rsplit("/", 1)[-1] for path in kept}
+    found = []
+    for named in TEST_FILE.findall(text):
+        path = re.sub(r"^(\.\.?/)+", "", named)
+        if path not in (kept if "/" in path else names):
+            found.append(named)
+    return found
+
+
+def test_every_test_file_a_page_names_exists():
+    """A page that names a test file deleted or renamed points its reader at nothing: every test_*.py the wiki, a root
+    page or a rules file names, in prose, a code span or a link, is a file in the repository, at the path its folders
+    give where it names them (review 431's M4: testing.md named 21 gone files, which the checks of a code span's path
+    and of CLAUDE.md's tests did not read; review 432's L1)."""
+    kept = {path.relative_to(REPO).as_posix() for path in _files()}
+    pages = [*_pages(), *(REPO / name for name in [*ROOT_PAGES, *RULE_FILES])]
+    missing = {
+        str(page.relative_to(REPO)): found for page in pages if (found := _test_files_missing(page.read_text(), kept))
+    }
+    assert missing == {}
+    said = (
+        "`test_a.py`, tests/unit/test_b.py::test_c, [x](test_d.py), test_aw_*.py, my_test_e.py,"
+        " [y](../../tests/unit/test_a.py), tests/molecule/test_a.py and unit/test_a.py"
+    )
+    assert _test_files_missing(said, {"tests/unit/test_a.py"}) == [
+        "tests/unit/test_b.py",
+        "test_d.py",
+        "tests/molecule/test_a.py",
+        "unit/test_a.py",
+    ]
+
+
 # The folders docs/architecture/file-map.md names file by file, the checkout's own top among them. Each role's page
 # lists its task files, generated, and §11.1 the unit tests, so the map gives roles/ and tests/unit/ as a whole. §16's
-# pages are the new engine's sections, one a page, named with it.
+# pages are the new engine's sections, one a page, named with it. The helper's folder holds the files that were
+# playbooks/library/'s and module_utils/'s until K28a, named file by file as they were.
 FILE_MAP_FOLDERS = {
     ".",
     ".claude",
     ".claude/rules",
-    ".config/ansible-lint-rules",
     ".config/molecule",
     ".github",
-    "callback_plugins",
     "docs/architecture/engine",
-    "filter_plugins",
-    "inventory",
-    "inventory/group_vars/all",
     "lib/claude_vm",
-    "lib/claude_vm/ansible",
     "lib/claude_vm/editors",
+    "lib/claude_vm/guest/helper",
     "lib/claude_vm/hosts",
     "lib/claude_vm/mcp",
     "lib/claude_vm/run",
@@ -916,12 +925,7 @@ FILE_MAP_FOLDERS = {
     "lib/claude_vm/vpn",
     "playbooks",
     "playbooks/files",
-    "playbooks/inventory",
-    "playbooks/library",
-    "playbooks/module_utils",
     "playbooks/tasks",
-    "playbooks/templates",
-    "playbooks/vars",
     "tests",
     "tests/molecule",
     "tools",
@@ -952,9 +956,9 @@ def _file_map_entries(text: str) -> dict[str, str]:
 
 def test_the_file_map_names_every_file_of_the_folders_it_lists():
     """The file map is a tree in a fence, written by hand, which no other check reads: a file added beside the ones it
-    names went unsaid there (playbooks/tasks/vm_stop.yml, until a review found it). Every file directly in a folder it
-    lists file by file is named in that folder's entries - by its name, or a Python module by its module's name, as
-    the map names the modules of playbooks/library/ - and never only somewhere else on the page (review 411: model.py
+    names went unsaid there (a task file of playbooks/tasks/, until a review found it). Every file directly in a folder
+    it lists file by file is named in that folder's entries - by its name, or a Python module by its module's name, as
+    the map names the helper's modules - and never only somewhere else on the page (review 411: model.py
     dropped from vpn/'s entry passed, named under editors/)."""
     entries = _file_map_entries((DOCS / "architecture" / "file-map.md").read_text())
     unnamed = []
@@ -1035,6 +1039,40 @@ def test_every_section_cited_by_its_number_exists():
             continue
         missing += [f"{path.relative_to(REPO)}: §{n}" for n in SECTION_BY_NUMBER.findall(text) if n not in sections]
     assert missing == []
+
+
+def _imports_of_the_package(source: str) -> set[str]:
+    """Each file of lib/claude_vm/ a from-import of source names: the module itself, or each name of its package."""
+    found = set()
+    for package, names in re.findall(r"^\s*from (claude_vm(?:\.\w+)+) import ([\w, ]+)$", source, flags=re.M):
+        folder = "lib/" + package.replace(".", "/")
+        if (REPO / f"{folder}.py").is_file():
+            found.add(f"{folder}.py")
+        else:
+            found |= {f"{folder}/{name.split()[0]}.py" for name in names.split(",")}
+    return found
+
+
+def test_the_docs_hook_runs_for_every_file_the_generated_sections_are_read_from():
+    # The commit hook rewrites the reference pages where a source changed; a source it does not match leaves a page
+    # stale until CI's test of it, and a path of a file deleted is one it waits on for nothing.
+    config = yaml.safe_load((REPO / ".pre-commit-config.yaml").read_text())
+    (hook,) = [hook for repo in config["repos"] for hook in repo["hooks"] if hook["id"] == "docs"]
+    files = re.compile(hook["files"])
+    # tools/docs.py's own, and those of cli/reference.py, which makes the Commands page for it.
+    sources = _imports_of_the_package((REPO / "tools" / "docs.py").read_text())
+    assert "lib/claude_vm/cli/reference.py" in sources, sources
+    sources |= _imports_of_the_package((REPO / "lib" / "claude_vm" / "cli" / "reference.py").read_text())
+    assert {"lib/claude_vm/schema/words.py", "lib/claude_vm/cli/help.py"} <= sources and len(sources) >= 10, sources
+    assert sorted(source for source in sources if not files.search(source)) == []
+    tracked = [str(path.relative_to(REPO)) for path in repo_files()]
+    alternatives = re.findall(r"^\s+(\S+)\|$", hook["files"], flags=re.M)
+    assert len(alternatives) >= 5, alternatives
+    assert [one for one in alternatives if not any(re.fullmatch(one, path) for path in tracked)] == []
+    assert _imports_of_the_package("    from claude_vm.fleet import passthrough, registry as kept\n") == {
+        "lib/claude_vm/fleet/passthrough.py",
+        "lib/claude_vm/fleet/registry.py",
+    }
 
 
 def test_every_cross_page_section_reference_is_a_link():

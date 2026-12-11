@@ -1,8 +1,8 @@
 """aw host: the hosts listed, one made current, one removed, on the new layout (lib/claude_vm/fleet/host_verb.py;
 docs/architecture/engine/9-fleet.md §16.9).
 
-The cases of tests/unit/test_hosts.py's list and switch, on the folders fleet/hosts.py reads: one host and two, the
-JSON's promised keys, --for a VM whose alias another host records, the switch, and the removal typed, mistyped and
+The cases of 2.x's hosts test's list and switch (K27 deleted it), on the folders fleet/hosts.py reads: one host and two,
+the JSON's promised keys, --for a VM whose alias another host records, the switch, and the removal typed, mistyped and
 with no terminal to type at, and refused for the current host and the one host. The lock: a switch takes the fleet's
 lock where runs/lock_sets.py's locks_for says fleet, and only there; it is refused while the lock is held, and nothing
 else takes the lock while a switch holds it. The line the removal prints is parsed back as aw reads it. Every fleet is
@@ -34,7 +34,7 @@ FLEET = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 HOSTS = {"lab": "192.0.2.20", "lab2": "192.0.2.21"}
 TOKEN = {"token_user": "aw@pve", "token_id": "aw"}
 ALWAYS = {"proxmox_storage": "local-lvm", "proxmox_bridge": "vmbr0"}
-# The keys of aw host --json, the document's and each row's: today's (tests/unit/test_hosts.py's) but a row's first,
+# The keys of aw host --json, the document's and each row's: 2.x's (its hosts test's) but a row's first,
 # which 3.0 has no host for among several.
 PROMISED_KEYS = ["format_version", "kind", "current_host", "hosts", "problem"]
 PROMISED_ROW_KEYS = ["name", "address", "folder", "settings", "host_kind", "current", "problem"]

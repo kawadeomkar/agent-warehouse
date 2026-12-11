@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 from harness import REPO
-from test_aw_layout import NEW, _is_new
+from test_aw_packages import NEW, _is_new
 from test_docs import _sections
 
 TOOL = REPO / "tools" / "comments"
@@ -317,8 +317,6 @@ def test_the_whole_checkout_is_what_git_lists_and_a_count_of_a_file_gone_fails(t
 @pytest.mark.parametrize(
     "path",
     [
-        "inventory/group_vars/all/local.yml.example",
-        "inventory/group_vars/all/vault.yml.example",
         "roles/common/defaults/main.yml",
         "roles/common/vars/main.yml",
         "roles/common/meta/argument_specs.yml",
@@ -333,7 +331,7 @@ def test_the_files_the_wiki_is_generated_from_are_exempt(tmp_path: Path, path: s
 
 def test_today_s_product_is_held_to_cmt001_alone(tmp_path: Path) -> None:
     text = '"""One.\n\n\n\n\n"""\n# Why this is so.\nx = 1  # §16.99\ny = 2  # a workaround\n'
-    files = {path: text for path in (TODAYS, "playbooks/library/m.py", "filter_plugins/f.py", "tools/x.py")}
+    files = {path: text for path in (TODAYS, "playbooks/library/m.py", "tools/x.py")}
     root = _checkout(tmp_path, files)
     for path in files:
         assert _found(root, path) == [f"{path}:9:8: {WORKAROUND}"], path
@@ -389,7 +387,7 @@ def test_the_new_engine_is_the_layout_s_and_tools_comments() -> None:
     assert tool.NEW == NEW
     for path in REPO.glob("lib/claude_vm/**/*.py"):
         assert tool.is_new(str(path.relative_to(REPO))) == _is_new(path), path
-    assert tool.is_new("tools/aw") and tool.is_new("tools/aw-mcp") and tool.is_new("tools/comments")
+    assert tool.is_new("tools/aw") and tool.is_new("tools/comments")
     assert not tool.is_new("tools/live")
 
 

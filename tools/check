@@ -6,26 +6,10 @@
 #
 #   tools/check checkout <directory>   just was started there: refuse another checkout inside this one's folder
 #   tools/check started <directory>    where just was started, as one word: this, none, elsewhere or inside
-#   tools/check host <bin> env|list|switch|remove ...
-#                                        the checkout's hosts (tools/host): the host of a run and the files it is
-#                                        read from, or just host's list, switch and removal
-#   tools/check vault <file>...        each vault exists and is encrypted
 #   tools/check collections <bin>      the Galaxy collections are requirements.yml's pins
-#   tools/check names <name>...        VM names: letters, digits and . _ - , only, from a letter or digit
-#   tools/check size <cores> <memory> <disk>   deploy's size: whole numbers, memory M or G, disk G or T
-#   tools/check project <name>         one repository folder's name
-#   tools/check session <id>           one Claude Code session ID, or none
-#   tools/check sections <list>        just status's sections, comma-separated, or none
-#   tools/check lock <file> <pid> <title>   the run lock: one run that changes something at a time
-#   tools/check unheld <file>          no live run holds the run lock
-#   tools/check settings <bin> [--asking] <file>...
-#                                        no setting under a name 1.0 renamed, in local.yml or hosts.yml, nor
-#                                        one 2.1 removed with WireGuard; a name 1.1 gave a new one is still
-#                                        read, and said; and no VPN chosen, and the API's certificate not
-#                                        checked, are said, but --asking (just init, which sets both up)
 #   tools/check short <base> <main>    just test --short: the tree differs from <base>'s tip in no file of <main>'s
 #                                        but CLAUDE.md, .claude/rules/, docs/ and zensical.toml, in no new file of a
-#                                        folder today's product reads whole, nor in a test file the short set does not
+#                                        folder Ansible reads whole, nor in a test file the short set does not
 #                                        run
 set -eu
 # The character sets below are spelt out rather than written as ranges, so
@@ -77,7 +61,7 @@ checkout)
   # just looks for a justfile upward from where it was started and does not
   # stop at a checkout's .git: started in a worktree of a branch that has no
   # justfile - an older one, under .claude/worktrees/ - it runs this one, in
-  # this directory, with this checkout's inventory and vault. So another
+  # this directory, with this checkout's files. So another
   # checkout inside this one's folder is refused. A subdirectory of this
   # checkout, a directory in no repository, and another repository outside it,
   # which reached this justfile by name, are fine.
@@ -95,28 +79,6 @@ started)
   # repository sync.
   started "${2:-}"
   ;;
-host)
-  # The one place that knows where a checkout's hosts are (lib/claude_vm/hosts/): the first in inventory/, each
-  # other in hosts/<name>/. Run with the environment's Python (<bin>), which reads their YAML, and opens a vault only
-  # to read the names it sets.
-  bin=$2
-  shift 2
-  test -x "$bin/python" || { echo "error: no python in [$bin], the bin of the project's Python environment. Run: just install" >&2; exit 1; }
-  exec "$bin/python" -I "$(dirname "$0")/host" "$@"
-  ;;
-vault)
-  # Without vault.yml a playbook dies inside the cluster listing on an
-  # undefined variable; plaintext, it would be used as it is. A run against a
-  # host in hosts/ reads two: the shared one, and the host's.
-  shift
-  for file in "$@"; do
-    # A host's own, in hosts/<name>/, is made and edited for that host.
-    folder=${file%/group_vars/all/vault.yml} host=
-    case "$folder" in "$file" | inventory | */inventory) ;; *) host=" --host ${folder##*/}" ;; esac
-    test -f "$file" || { echo "error: $file missing. Run: just init$host" >&2; exit 1; }
-    head -c 14 "$file" | grep -q '^\$ANSIBLE_VAULT' || { echo "error: $file is not encrypted. Run: just vault$host" >&2; exit 1; }
-  done
-  ;;
 collections)
   # Each checkout has its own collections (tools/env-run --collections, which
   # the recipe exports as ANSIBLE_COLLECTIONS_PATH), but a pull that bumped a
@@ -127,423 +89,6 @@ collections)
   "$2/ansible-galaxy" collection install -r requirements.yml --offline </dev/null >/dev/null 2>&1 \
     || { echo "error: the installed Galaxy collections are not the ones requirements.yml pins. Run: just install" >&2; exit 1; }
   ;;
-names)
-  # just has held each name to its pattern already; this holds the JSON the
-  # names go into whatever the justfile's assignments were overridden to.
-  shift
-  for name in "$@"; do
-    # A name starts as a DNS name does, with a letter or a digit: a word that
-    # starts with - is an option, which a recipe without options takes as a word.
-    # An underscore passes: the recipe puts a hyphen in its place (hyphenate_names).
-    case "$name" in
-    '' | [!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789]* | *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._,-]*)
-      echo "error: VM names start with a letter or a digit and may contain only letters, digits and . _ - , (got: [$name])" >&2
-      exit 1
-      ;;
-    esac
-  done
-  ;;
-size)
-  # deploy's --cores, --memory and --disk: just has held each to its pattern
-  # already; this holds the JSON they go into, as names does. Cores are 1 to
-  # 999, memory MiB or with M or G, a disk G or T, each a whole number.
-  whole() {
-    case "$1" in '' | 0* | *[!0123456789]*) return 1 ;; esac
-    [ "${#1}" -le "$2" ]
-  }
-  [ -z "$2" ] || whole "$2" 3 || { echo "error: --cores is a number of cores, as 8 (got: [$2])" >&2; exit 1; }
-  if [ -n "$3" ]; then
-    case "$3" in *[MG]) memory=${3%?} ;; *) memory=$3 ;; esac
-    whole "$memory" 7 || { echo "error: --memory is MiB, as 3072, or takes M or G, as 16G (got: [$3])" >&2; exit 1; }
-  fi
-  if [ -n "$4" ]; then
-    case "$4" in *[GT]) disk=${4%?} ;; *) disk= ;; esac
-    whole "$disk" 6 || { echo "error: --disk takes G or T, as 64G (got: [$4])" >&2; exit 1; }
-  fi
-  ;;
-repos)
-  # deploy's --repos: just has held it to its pattern already; this holds the
-  # JSON it goes into, as names does. GitHub repository names, comma-separated:
-  # each starts with a letter, a digit or _ (a dot would make a folder of
-  # settings on the VM) and has at most 100 characters.
-  if [ -n "$2" ]; then
-    said="error: --repos names GitHub repositories, comma-separated: each starts with a letter, a digit or _, and has at most 100 letters, digits, . _ and - (got: [$2])"
-    case ",$2," in
-    *,,* | *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._,-]*)
-      echo "$said" >&2
-      exit 1
-      ;;
-    esac
-    test "${#2}" -le 2000 || { echo "error: --repos is longer than the 2000 characters it may be" >&2; exit 1; }
-    for repo in $(printf %s "$2" | tr , ' '); do
-      case "$repo" in [.-]*) echo "$said" >&2; exit 1 ;; esac
-      test "${#repo}" -le 100 || { echo "$said" >&2; exit 1; }
-    done
-  fi
-  ;;
-project)
-  # A GitHub repository name: at most 100 ASCII letters, digits, ".", "-" and
-  # "_". So nothing outside the projects directory and nothing nested, and not
-  # "." or "..", which name the directory itself or its parent.
-  case "$2" in
-  *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*)
-    echo "error: --project may contain only letters, digits and . _ - (got: [$2])" >&2
-    exit 1
-    ;;
-  . | ..)
-    echo "error: --project names one project folder, not [$2]" >&2
-    exit 1
-    ;;
-  esac
-  test "${#2}" -le 100 || { echo "error: --project is longer than the 100 characters a repository name can be" >&2; exit 1; }
-  ;;
-session)
-  # A Claude Code session ID, as Claude Code names a transcript: 32 lowercase
-  # hex digits in groups of 8-4-4-4-12. Empty is none: the folder's latest
-  # conversation continues.
-  h='[0123456789abcdef]'
-  case "$2" in
-  '' | $h$h$h$h$h$h$h$h-$h$h$h$h-$h$h$h$h-$h$h$h$h-$h$h$h$h$h$h$h$h$h$h$h$h) ;;
-  *)
-    echo "error: --session is a Claude Code session ID such as 0a608ad8-1b2c-4d3e-8f90-123456789abc, as /resume lists it (got: [$2])" >&2
-    exit 1
-    ;;
-  esac
-  ;;
-lock | unheld)
-  # The run lock: a record of the recipe's script that holds it - its pid,
-  # which the script keeps as it execs into the run, the start of that
-  # process, the run's title - written O_EXCL (set -C). It is the holder's
-  # while that pid still runs the process of that start, and taken over once
-  # it does not, whatever ended it, never by age; a pid reused by another
-  # process has another start. Never an fd lock: the run's children (ssh's
-  # ControlPersist masters, an editor just code starts) would inherit it and
-  # hold it. A recipe run inside the holder's (just init's install) is the
-  # holder's own, found among this process's ancestors, and takes none. An
-  # empty <file> is no lock (RUN_LOCK=).
-  file=$2
-  [ -n "$file" ] || exit 0
-  # A process's start as ps says it, in C and UTC with its spaces collapsed:
-  # read in the locale and zone of the run that reads it, or with the padding
-  # macOS's ps adds, one process's start would read as two, and a held lock
-  # as free. The MCP server reads it alike (jobs.started).
-  start_of() {
-    LC_ALL=C TZ=UTC0 ps -o lstart= -p "$1" 2>/dev/null | awk '{ $1 = $1; print }'
-  }
-  # A record's holder, when that process still runs: its pid, its start and the run's title, one per line.
-  holder() {
-    [ -f "$file" ] || return 1
-    pid=$(sed -n 1p "$file") since=$(sed -n 2p "$file") title=$(sed -n 3p "$file") job=$(sed -n 4p "$file")
-    case "$pid" in '' | *[!0123456789]*) return 1 ;; esac
-    [ -n "$since" ] && [ "$(start_of "$pid")" = "$since" ]
-  }
-  busy() {
-    echo "error: just $title is running (pid $pid, started $since UTC${job:+, MCP job $job}): one run that changes something at a time, from a terminal or an agent. Wait for it to end; just status says what the VMs are doing." >&2
-    exit 1
-  }
-  if [ "$1" = unheld ]; then
-    ! holder || busy
-    exit 0
-  fi
-  me=$3 title_given=$4
-  since_given=$(start_of "$me")
-  mkdir -p "$(dirname "$file")"
-  for attempt in 1 2 3; do
-    if (set -C; printf '%s\n%s\n%s\n%s\n' "$me" "$since_given" "$title_given" "${AGENT_WAREHOUSE_JOB:-}" > "$file") 2>/dev/null; then
-      exit 0
-    fi
-    if holder; then
-      ancestor=$me
-      while [ -n "$ancestor" ] && [ "$ancestor" -gt 1 ]; do
-        [ "$ancestor" != "$pid" ] || exit 0
-        ancestor=$(ps -o ppid= -p "$ancestor" 2>/dev/null | tr -d ' ')
-      done
-      busy
-    fi
-    # Its process is gone: taken over - the record removed, and written anew
-    # above - by one run at a time, and only while the record is still there
-    # and its process still gone. The mutex is <file>.takeover, created O_EXCL
-    # (set -C) as the record is, never by mkdir: uutils' (Ubuntu 26.04's
-    # coreutils) says it made a directory to two runs that race to make it,
-    # and both took the lock over. Under the mutex no other run removes the
-    # record, so none can have written its own in its place between that check
-    # and the removal; an empty record is one being written, never taken over.
-    if (set -C; : > "$file.takeover") 2>/dev/null; then
-      taken=
-      if [ -s "$file" ] && ! holder; then
-        rm -f "$file"
-        taken=yes
-      fi
-      rm -f "$file.takeover"
-      [ -z "$taken" ] || continue
-    fi
-    sleep 0.1
-  done
-  echo "error: the run lock $file could not be taken: remove it, and $file.takeover if it is there, once no just deploy, login, code, destroy, init or install runs" >&2
-  exit 1
-  ;;
-sections)
-  # The report's sections status's --only takes, comma-separated, or none for all
-  # of them. just has held it to its pattern; this holds the JSON it goes into.
-  case ",$2," in
-  ,,) ;;
-  *,,* | *[!abcdefghijklmnopqrstuvwxyz,-]*)
-    echo "error: --only takes the report's sections, comma-separated: vms storage capacity access sign-ins system work (got: [$2])" >&2
-    exit 1
-    ;;
-  esac
-  for section in $(printf %s "$2" | tr , ' '); do
-    case "$section" in
-    vms | storage | capacity | access | sign-ins | system | work) ;;
-    *)
-      echo "error: the report has no section [$section]: its sections are vms storage capacity access sign-ins system work" >&2
-      exit 1
-      ;;
-    esac
-  done
-  ;;
-settings)
-  # A setting 1.0 renamed, still set in local.yml or
-  # hosts.yml, would be read by nothing, without a word: each is named with the
-  # name it has now. One set to "" or left empty sets nothing and passes. The
-  # files are read as YAML by the environment's Python (<bin>): at the top of
-  # local.yml, and in hosts.yml in every group's and host's vars. vault.yml is
-  # encrypted here, so its vm_password is checked where Ansible reads it.
-  # A choice's setting (vpn) set to a value that is none of its choices is
-  # refused too, naming them: its rows are literal data in the defaults. So is
-  # a setting 2.1 removed with WireGuard, and vpn: wireguard. Where the files
-  # set neither vpn nor tailscale_enabled, since 2.1 no VPN is chosen: said, as
-  # a warning, but where the caller asks the question itself (--asking). So is
-  # an API certificate nothing checks: proxmox_validate_certs not set true, and
-  # no proxmox-trust.pem beside the host's hosts.yml, which just init writes.
-  bin=$2
-  shift 2
-  asking=
-  if [ "${1:-}" = --asking ]; then asking=1; shift; fi
-  any=
-  for file in "$@"; do [ ! -e "$file" ] || any=1; done
-  [ -n "$any" ] || exit 0
-  # The checkout first, whose inventory defaults name what 1.1 renamed and
-  # each choice's members.
-  ASKING=$asking
-  export ASKING
-  exec "$bin/python" -I - "$(dirname "$0")/.." "$@" << 'PYTHON'
-import os
-import re
-import sys
-
-import yaml
-
-# Each old name: its name from 1.0, and what to do.
-RENAMED = {
-    "claude_remote_control": ("claude_code_remote_control", "rename it there"),
-    "claude_login_args": ("claude_code_login_args", "rename it there"),
-    "claude_login_timeout": ("claude_code_login_timeout", "rename it there"),
-    "claude_login_approval_timeout": ("claude_code_login_approval_timeout", "rename it there"),
-    "claude_vm_default_name": ("vm_default_name", "rename it there"),
-    "vm_password": ("vault_vm_password", "it is a secret, so move it to vault.yml under that name, with just vault"),
-}
-
-
-# Each setting 2.1 removed with WireGuard, still set in local.yml or hosts.yml, would
-# be read by nothing, without a word. vpn_reach: lan, which changed nothing, is only warned of.
-# Read by nothing since 2.6, which installs Claude Code from its signed release rather than the installer script:
-# warned of, since a file that sets it changed what was installed through 2.5, and changes nothing now.
-REPLACED = {"claude_code_installer_url": "claude_code_download_url, where releases are read from"}
-
-RETIRED = (
-    "vpn_reach",
-    "wireguard_hub",
-    "wireguard_hub_network",
-    "wireguard_vm_prefix",
-    "wireguard_hub_public_key",
-    "wireguard_hub_endpoint",
-    "wireguard_keepalive",
-    "wireguard_hub_instance",
-    "wireguard_hub_cert_sha256",
-)
-
-# Each choice's setting checked here: the defaults' list of its members, and the values that are no member.
-CHOICES = {"vpn": ("claude_vpns", ("none",)), "vm_ssh_route": ("claude_vm_ssh_routes", ())}
-
-
-class Loader(yaml.SafeLoader):
-    """YAML as Ansible writes it: a tag such as !vault is a value, never a key."""
-
-
-Loader.add_multi_constructor("!", lambda loader, suffix, node: None)
-
-
-def named_anew(root):
-    """Each name 1.1 gave a new one, by its old name: a setting of the inventory defaults whose default is the old
-    name's value and nothing else ("{{ old }}"), neither name a role's variable, which starts with its role's name.
-    lib/claude_vm/wiring.py's named_anew finds the same pairs through the roles' argument_specs for just settings;
-    this needs neither Ansible nor that package, since it runs before every recipe. Such a name is still read
-    through 1.x, so a file that sets one is told, never refused: should the defaults not read, nothing is said,
-    rather than every recipe refused."""
-    try:
-        roles = tuple(f"{entry.name}_" for entry in os.scandir(os.path.join(root, "roles")) if entry.is_dir())
-        with open(os.path.join(root, "inventory", "group_vars", "all", "defaults.yml"), encoding="utf-8") as stream:
-            defaults = yaml.load(stream, Loader=Loader)
-        found = {}
-        for name, value in defaults.items():
-            old = re.fullmatch(r"\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}", value) if isinstance(value, str) else None
-            if old and old.group(1) in defaults and not name.startswith(roles) and not old.group(1).startswith(roles):
-                found[old.group(1)] = name
-        return found
-    except Exception:  # whatever stops it: a warning missed, never a recipe refused
-        return {}
-
-
-NAMED_ANEW = named_anew(sys.argv[1])
-
-
-def settings(data):
-    """Each (name, value) a file sets: its top level, and an inventory group's vars and hosts, all the way down."""
-    if not isinstance(data, dict):
-        return
-    for name, value in data.items():
-        yield name, value
-        if isinstance(value, dict) and value.keys() & {"hosts", "children", "vars"}:
-            yield from group(value)
-
-
-def group(data):
-    if isinstance(data.get("vars"), dict):
-        yield from data["vars"].items()
-    for host in (data.get("hosts") or {}).values() if isinstance(data.get("hosts"), dict) else ():
-        if isinstance(host, dict):
-            yield from host.items()
-    for child in (data.get("children") or {}).values() if isinstance(data.get("children"), dict) else ():
-        if isinstance(child, dict):
-            yield from group(child)
-
-
-def jumps_on_the_host(data):
-    """How many times a hosts.yml sets vm_ssh_jump where it belongs: on a host of the proxmox group."""
-    count = 0
-    for path in (("all", "children", "proxmox", "hosts"), ("proxmox", "hosts")):
-        node = data
-        for key in path:
-            node = node.get(key) if isinstance(node, dict) else None
-        if isinstance(node, dict):
-            count += sum(1 for host in node.values() if isinstance(host, dict) and "vm_ssh_jump" in host)
-    return count
-
-
-found = False
-try:
-    with open(os.path.join(sys.argv[1], "inventory", "group_vars", "all", "defaults.yml"), encoding="utf-8") as stream:
-        DEFAULTS = yaml.load(stream, Loader=Loader) or {}
-except (OSError, yaml.YAMLError):
-    DEFAULTS = {}
-chosen = False
-# Whether the API's certificate is checked: the last of the files, in their order, to set proxmox_validate_certs; a
-# template is taken to check it, since only Ansible can say.
-validate = None
-# A hosts.yml's folder is an inventory source, which Ansible reads a hosts.yaml of too: one beside it is looked at as
-# it is.
-paths = []
-for path in sys.argv[2:]:
-    paths.append(path)
-    beside = os.path.join(os.path.dirname(path), "hosts.yaml")
-    if os.path.basename(path) == "hosts.yml" and os.path.exists(beside) and beside not in sys.argv[2:]:
-        paths.append(beside)
-for path in paths:
-    try:
-        with open(path, encoding="utf-8") as stream:
-            data = yaml.load(stream, Loader=Loader)
-    except FileNotFoundError:
-        continue
-    except yaml.YAMLError as error:
-        # Where, never what: the line could hold anything.
-        mark = getattr(error, "problem_mark", None)
-        where = f" at line {mark.line + 1}" if mark else ""
-        print(f"error: {path} is not YAML{where}, so it could not be checked for renamed settings", file=sys.stderr)
-        found = True
-        continue
-    except OSError as error:
-        print(f"error: {path} could not be read ({error.strerror}), so it could not be checked for renamed settings",
-              file=sys.stderr)
-        found = True
-        continue
-    named = {name for name, _ in settings(data)}
-    chosen = chosen or bool(named & {"vpn", "tailscale_enabled"})
-    # The hop's account is the Proxmox host's own: anywhere else - a local.yml, a group's vars - every host would read
-    # it as its own, with one host as with two (docs/guides/hosts.md).
-    hosts_file = os.path.basename(path) in ("hosts.yml", "hosts.yaml")
-    jumps = sum(1 for name, _ in settings(data) if name == "vm_ssh_jump")
-    if jumps > (jumps_on_the_host(data) if hosts_file else 0):
-        print(f"error: {path} sets vm_ssh_jump other than on the Proxmox host's own entry in hosts.yml, which is the one"
-              " place it is read from (docs/guides/hosts.md)", file=sys.stderr)
-        found = True
-    # The route is the run's, set in one place: a local.yml, where localhost reads it. Refused anywhere in a hosts
-    # file, though Ansible gives localhost one in its all: vars: on the Proxmox host's own entry, or its group's, it
-    # would be taken for that host's and read by nothing.
-    if hosts_file and "vm_ssh_route" in named:
-        print(f"error: {path} sets vm_ssh_route, which is set in local.yml - the shared one for the first host,"
-              " hosts/<name>/group_vars/all/local.yml for another - and refused anywhere in a hosts file, since on the"
-              " Proxmox host's own entry, or its group's, nothing would read it: move it to local.yml"
-              " (docs/guides/remote-access.md)", file=sys.stderr)
-        found = True
-    for name, value in settings(data):
-        if name == "proxmox_validate_certs" and value not in ("", None):
-            validate = value is True or (isinstance(value, str) and ("{{" in value or value.lower() == "true"))
-    for name, value in settings(data):
-        if name in NAMED_ANEW and value not in ("", None):
-            if NAMED_ANEW[name] in named:
-                # The new name is the one read: the old one beside it changes nothing.
-                print(f"warning: {path} sets both {name} and {NAMED_ANEW[name]}: {NAMED_ANEW[name]} is the one "
-                      f"used, and {name} is ignored, so take it out", file=sys.stderr)
-            else:
-                print(f"warning: {path} sets {name}, which 1.1 calls {NAMED_ANEW[name]}: it is still read, but "
-                      "rename it there", file=sys.stderr)
-        if name == "vpn" and value == "wireguard":
-            print(f"error: {path} sets vpn to wireguard, which 2.1 removed: a VPN that routes your LAN reaches the "
-                  "VMs with vpn: none", file=sys.stderr)
-            found = True
-        elif name in CHOICES and value not in ("", None) and not (isinstance(value, str) and "{{" in value):
-            rows, also = CHOICES[name]
-            members = [*sorted(DEFAULTS.get(rows) or {}), *also]
-            if not isinstance(value, str) or value not in members:
-                # Never the value said back: it is one line of the user's file. A boolean is YAML's reading of an
-                # unquoted on, yes or true, which would make the setting "True": no choice, and Tailscale off.
-                why = " (YAML reads an unquoted on, off, yes, no, true or false as a boolean)" if isinstance(
-                    value, bool) else ""
-                print(f"error: {path} sets {name} to something that is none of its choices{why}: "
-                      f"{', '.join(members)}", file=sys.stderr)
-                found = True
-        if name == "vpn_reach" and value == "lan":
-            print(f"warning: {path} sets vpn_reach, which 2.1 removed with WireGuard: lan changed nothing, so take it "
-                  "out", file=sys.stderr)
-        elif name in RETIRED and value not in ("", None):
-            print(f"error: {path} sets {name}, which 2.1 removed with WireGuard: take it out", file=sys.stderr)
-            found = True
-        if name in REPLACED and value not in ("", None):
-            print(f"warning: {path} sets {name}, which 2.6 reads no more: Claude Code is installed from its signed "
-                  f"release, {REPLACED[name]}", file=sys.stderr)
-        if name in RENAMED and value not in ("", None):
-            new, what = RENAMED[name]
-            print(f"error: {path} sets {name}, which is {new} from 1.0: {what}",
-                  file=sys.stderr)
-            found = True
-# No VPN chosen anywhere: since 2.1 that is none, where it was Tailscale. Said once, naming the file a person sets it
-# in; never by just init, which asks the question itself.
-if not chosen and not os.environ.get("ASKING") and any(os.path.exists(path) for path in sys.argv[2:]):
-    local = next((path for path in sys.argv[2:] if path.endswith("local.yml")), sys.argv[-1])
-    print(f"warning: {local} sets no vpn: since 2.1 that is none - no VM gets Tailscale, and a VM it is on keeps it,"
-          " unmanaged. Set vpn: tailscale or vpn: none to choose, or answer just init's question", file=sys.stderr)
-# The API's certificate not checked, once a host's hosts.yml is there: every run sends the token to whatever answers at
-# its address. Said until just init sets it up - never by just init, which does (docs/getting-started/proxmox-access.md).
-hosts = [path for path in sys.argv[2:] if os.path.basename(path) == "hosts.yml" and os.path.exists(path)]
-trusted = hosts and os.path.exists(os.path.join(os.path.dirname(hosts[-1]), "proxmox-trust.pem"))
-if hosts and not validate and not trusted and not os.environ.get("ASKING"):
-    print(f"warning: nothing checks the certificate of the Proxmox API in {hosts[-1]}, so every run sends its token to "
-          "whatever answers at that address: just init sets checking up (docs/getting-started/proxmox-access.md)",
-          file=sys.stderr)
-sys.exit(1 if found else 0)
-PYTHON
-  ;;
 short)
   # just test --short, the short set (docs/architecture/testing.md §11.1): for a change that touches no file of main's
   # but CLAUDE.md, .claude/rules/, docs/ and zensical.toml, the pages' navigation, whose one test is in the set. The
@@ -551,8 +96,8 @@ short)
   # tracks nor ignores, as a test run reads them - for a branch on that tip, its commits and what is not committed yet.
   # Never <base>...HEAD: a machine sent a worktree's files over a checkout of main has none of its commits, so HEAD
   # there is main's. Each changed path <main> has is refused by name, but those four, a deleted or renamed one too
-  # (--no-renames); so is a new file in a folder today's product reads whole - roles/, playbooks/, filter_plugins/,
-  # callback_plugins/, inventory/, molecule/, tests/molecule/ - which meets today's guards of that folder, none of them
+  # (--no-renames); so is a new file in a folder Ansible reads whole - roles/, playbooks/,
+  # callback_plugins/, inventory/, molecule/, tests/molecule/ - which meets the guards of that folder, none of them
   # in the set, so that a change that adds one, the new engine's own included, runs the whole set; and so is a test file
   # of tests/unit/ that is no engine file (test_aw_*.py) - pytest's test_*.py or *_test.py - which the set would not
   # run. A branch it cannot read is a refusal, never a pass.
@@ -586,8 +131,8 @@ short)
     $0 == "" { next }
     $0 == "CLAUDE.md" || $0 == "zensical.toml" || /^docs\// || /^\.claude\/rules\// { next }
     $0 in main { print "  " $0 ", which " name " has"; next }
-    /^(roles|playbooks|filter_plugins|callback_plugins|inventory|molecule|tests\/molecule)\// {
-      print "  " $0 ", new in a folder today\047s product reads whole, whose guards the short set does not run"
+    /^(roles|playbooks|callback_plugins|inventory|molecule|tests\/molecule)\// {
+      print "  " $0 ", new in a folder Ansible reads whole, whose guards the short set does not run"
       next
     }
     /^tests\/unit\/(.*\/)?(test_[^\/]*|[^\/]*_test)\.py$/ && !/(^|\/)test_aw_[^\/]*$/ {
@@ -602,7 +147,7 @@ short)
   echo "just test --short: $count of the tree's paths differ from $base's tip, none of them $main's but CLAUDE.md, .claude/rules/, docs/ and zensical.toml"
   ;;
 *)
-  echo "usage: tools/check checkout <directory> | started <directory> | host <bin> <action> ... | vault <file>... | collections <bin> | names <name>... | project <name> | session <id> | sections <list> | settings <bin> <file>... | lock <file> <pid> <title> | unheld <file> | short <base> <main>" >&2
+  echo "usage: tools/check checkout <directory> | started <directory> | collections <bin> | short <base> <main>" >&2
   exit 2
   ;;
 esac

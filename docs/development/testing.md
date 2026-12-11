@@ -12,16 +12,14 @@ just test unit                # pytest over tests/unit/, a worker per CPU (plain
 just test unit --shard 2/6    # one of six shards of those, as CI splits them: the tests that share a run together
 just test engine              # only the engine's tests, tests/unit/test_aw_*.py, which unit runs too: a quarter of an hour
 just test engine --shard 1/2  # one half of those, as CI splits them
-just test --short             # lint, the engine's tests and today's that read the tree: for a change to no file of main's but CLAUDE.md, .claude/rules/, docs/ and zensical.toml
-just test molecule            # every Molecule (Docker) scenario: the four below
+just test --short             # lint, the engine's tests and the others that read the tree: for a change to no file of main's but CLAUDE.md, .claude/rules/, docs/ and zensical.toml
+just test molecule            # every Molecule (Docker) scenario: the two below
 just test molecule --jobs 4   # the same, four at a time: each in a log of its own (needs the disk and memory for four)
 just test role                # each role's scenario, incl. idempotence; --role common,dev_tools for some of them
-just test integration         # until 3.0.0: the 2.x playbooks/configure.yml end to end in a container
-just test provision           # until 3.0.0: the 2.x provision.yml + discover.yml against a fake Proxmox API
 just test system              # the engine's system play, playbooks/system.yml, converged in a container by its layer-1 child
-MOLECULE_PROVISION_VERIFY=verify_code.yml just test provision   # one half of the provision scenario, as one of CI's two jobs
 aw deploy --check             # what a deploy would change on your real fleet, read alone
-just vagrant                  # a real VirtualBox VM converged (just vagrant destroy removes it)
+just vagrant                  # a real VirtualBox VM converged by the system play (just vagrant destroy removes it)
+just clean                    # the fleet's ended jobs and status cache, the logs, the caches, the site: never a key file, client.yml or the fleet's folder, and refused while a run holds the fleet's lock
 ```
 
 What each unit test file holds is in [§11.1](../architecture/testing.md#111-unit--just-test-unit), and how
@@ -41,8 +39,8 @@ opens no file there.
 
 The engine's tests are the files `tests/unit/test_aw_*.py`, every test of which is marked `engine`, and
 `just test engine` runs them alone, in about a quarter of an hour. For a change that touches no file of `main`'s but
-`CLAUDE.md`, `.claude/rules/`, `docs/` and `zensical.toml`, and adds none to a folder today's product reads whole, `just test --short` lints and runs
-them with the tests of today's suite that read the tree, in minutes, and refuses any other change, naming its files ([§11.1](../architecture/testing.md#111-unit--just-test-unit)). Write one with `tests/unit/aw_kit.py`: the `home` fixture for the
+`CLAUDE.md`, `.claude/rules/`, `docs/` and `zensical.toml`, and adds none to a folder Ansible reads whole, `just test --short` lints and runs
+them with the other tests that read the tree, in minutes, and refuses any other change, naming its files ([§11.1](../architecture/testing.md#111-unit--just-test-unit)). Write one with `tests/unit/aw_kit.py`: the `home` fixture for the
 test's own home, and `run_aw` (or `aw_at_a_terminal`) to run `tools/aw`, never a `subprocess` call of your own, which
 `tests/unit/test_aw_guards.py` refuses. A run inherits only the variables it names and fails its test if it calls a
 browser opener, a clipboard, or this machine's `tailscale`, `gh`, `claude`, `ssh` or `ansible-playbook`; no test
@@ -81,7 +79,7 @@ environment's `bin` first: `PATH="$(tools/env-run --bin):$PATH" tools/env-run mo
 Molecule scenarios use `geerlingguy/docker-ubuntu2404-ansible` (pinned by digest) with systemd, and share
 `.config/molecule/config.yml`. Everything that would need a hypervisor or a third-party account is faked
 so the tests are deterministic: what each scenario proves is in
-[§11.2](../architecture/testing.md#112-role-scenarios--just-test-role) and [§11.3](../architecture/testing.md#113-playbook-scenarios--just-test-integration-and-provision), and every
+[§11.2](../architecture/testing.md#112-role-scenarios--just-test-role) and [§11.3](../architecture/testing.md#113-the-playbook-scenario--just-test-system), and every
 fake and stand-in in [§11.4](../architecture/testing.md#114-the-fakes--testsmolecule). The scenarios that
 install packages download them, so they need internet access
 ([§11.6](../architecture/testing.md#116-which-scenarios-need-the-network)). They also run what they
@@ -92,7 +90,7 @@ macOS, Docker Desktop's VM, which mounts your home folder. Run `just test` in fu
 than on the machine that holds your vault and keys.
 
 Not covered by Molecule: the npm install method for Claude Code, reinstalling on an exact-version bump,
-and `common_user_passwordless_sudo: false`. `just vagrant` exercises `configure.yml` on a real VM
+and `common_user_passwordless_sudo: false`. `just vagrant` exercises the system play, `playbooks/system.yml`, on a real VM
 including the Docker service; qemu-guest-agent stays stopped there, since VirtualBox gives the VM no
 port for it.
 
@@ -128,7 +126,7 @@ they take a few minutes. CI runs them on Ubuntu and on macOS by hand alone, the 
 `.github/workflows/ci.yml` runs lint and the unit tests, every Molecule scenario, a dependency review
 and, weekly, a canary against what the project installs from outside the repository. The engine's
 tests (`just test engine`) run there in two halves on a hosted macOS runner, on Python 3.13 and 3.14, and on
-Ubuntu on 3.13 (on 3.14 the unit tests run them), so a change is tried on macOS on a throwaway machine, never on your own. What each job does is
+Ubuntu on 3.13 (on 3.14 the unit tests run them), with `tests/unit/test_processes.py` beside them on macOS (`proc.py`, which ends every run of `aw`'s), so a change is tried on macOS on a throwaway machine, never on your own. What each job does is
 in [§12](../architecture/ci.md). No job needs a secret, so the full suite runs on pull requests
 from forks; keep it that way.
 

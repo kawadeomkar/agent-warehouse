@@ -1,4 +1,4 @@
-"""Enough of a VT100 to read back what a live region drew at a terminal: test_status_live.py's and
+"""Enough of a VT100 to read back what a live region drew at a terminal: test_aw_status_live.py's and
 test_deploy_live.py's screen.
 
 Text wraps at the right edge with the pending-wrap rule terminals use; a line feed at the bottom row scrolls the

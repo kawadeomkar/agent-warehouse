@@ -111,8 +111,8 @@ from claude_vm.tui import live_region
 if TYPE_CHECKING:
     import asyncio
 
-# How long a run stopped by Ctrl-C gives what it started to end by itself before what is left is ended: today's MCP
-# jobs' STOP_GRACE (lib/claude_vm/mcp/jobs.py), which tests/unit/test_aw_attached.py holds equal.
+# How long a run stopped by Ctrl-C gives what it started to end by itself before what is left is ended: 2.x's MCP
+# jobs' grace, which tests/unit/test_aw_attached.py holds.
 STOP_GRACE = 30
 # What ends a run from outside: a kill, the terminal closing, and a Ctrl-\ (SIGQUIT, taken as SIGTERM is). With SIGINT,
 # the signals the ladder takes.
@@ -293,7 +293,7 @@ class Context:
 
     def decline(self, why: str) -> None:
         """The person's answer ends the run, why said as its end: once the body returns a status other than 0 and 130
-        (exit 1, as today's), the record says `declined`, never `failed`, and the view says it as the answer it is. A
+        (exit 1), the record says `declined`, never `failed`, and the view says it as the answer it is. A
         Ctrl-C, a signal or an error the body raises ends the run as it would have, and a body that goes on and returns
         0 succeeded."""
         if not isinstance(why, str):

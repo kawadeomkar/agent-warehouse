@@ -2,7 +2,7 @@
 signals at their defaults, handed no descriptor but those its caller names and never a lock (docs/architecture/
 §16.8).
 
-`MARKER`, `AGENT_WAREHOUSE_JOB`, carries the job's ID into every process a run starts, as today's MCP jobs set it.
+`MARKER`, `AGENT_WAREHOUSE_JOB`, carries the job's ID into every process a run starts, as the MCP server's jobs set it.
 `start` gives each child the marker itself, whatever environment it is handed, so no caller can forget it; `unmarked`
 takes it out, for the two kinds of child that must not carry it, which a run never ends: a shared SSH master, which
 other runs may ride after this one ends, and a child meant to outlive its run (`outlive`). A run carries no marker of
@@ -61,8 +61,8 @@ if TYPE_CHECKING:
     from asyncio import AbstractEventLoop, CancelledError, Future
     from asyncio.subprocess import Process
 
-# The variable that carries the job's ID into every process a run starts: today's MCP jobs' name. Whatever reads it
-# matches the job's ID, never the name alone, since today's jobs and the new engine's live in different folders.
+# The variable that carries the job's ID into every process a run starts: the MCP server's jobs' name. Whatever reads it
+# matches the job's ID, never the name alone, since the MCP server's jobs and a run's live in different folders.
 MARKER = "AGENT_WAREHOUSE_JOB"
 
 # How a child is kept from the run's terminal: a process group of its own, or a session of its own.

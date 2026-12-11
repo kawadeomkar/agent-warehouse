@@ -1,15 +1,15 @@
 """aw status's reader of the fleet, the pool's members and their records (lib/claude_vm/cli/status_pool.py;
 docs/architecture/engine/3-cli.md §16.3), against the fake Proxmox on E4's fleet folder.
 
-The reference is tools/status, which reads the fleet by its tags: run on the same fake, the VMs tagged, then the tags
-taken off and the VMs read by aw status as the pool's members by their records, the two reports are the same but for
-what DIFFERENT names, each with why. aw status sends GETs alone; a member with no record, or a copy's, is no VM of the
-report and is said in a line; a job a record names that this computer has none of is said as another computer's, and a
-lost one of its own as lost; a VM with no host key filed here is never dialled; a VM's unapplied change is "not known";
-under proxmox_audit_scope: node each VM outside the pool is read for its disks alone, and only where the storage or
-capacity section is asked for, so that nothing else of it reaches the report, the JSON or the log; under pool the node's
-other VMs are not read at all and a line says so; every line names aw and parses back through the one check; and
-nothing of the fleet's folder is written. What aw status imports is held by tests/unit/test_aw_cli_imports.py.
+The pool's members, by their records, are the fleet's VMs, with every key the report has kept since 1.x and the run's
+own time beside them; aw status sends GETs alone; a member with no record, or a copy's, is no VM of the report and is
+said in a line; a job a record names that this computer has none of is said as another computer's, and a lost one of
+its own as lost; a VM with no host key filed here is never dialled; a VM's unapplied change is "not known"; under
+proxmox_audit_scope: node each VM outside the pool is read for its disks alone, and only where the storage or capacity
+section is asked for, so that nothing else of it reaches the report, the JSON or the log; under pool the node's other
+VMs are not read at all and a line says so; every line names aw and parses back through the one check; a node's grant
+lines name what aw init makes and, run as root, let the token read its figures; and nothing of the fleet's folder is
+written. What aw status imports is held by tests/unit/test_aw_cli_imports.py.
 """
 
 from __future__ import annotations
@@ -21,9 +21,7 @@ import json
 import os
 import re
 import shlex
-import subprocess
 import threading
-import time
 import urllib.parse
 from pathlib import Path
 from types import SimpleNamespace
@@ -34,10 +32,7 @@ from aw_machine import _made_up_key, filed, machine, planted, ssh_stand_in
 from fleet_fixture import HOST, Template, recorded, refusing_ssh, whole_fleet
 from harness import (
     ENGINE_POOL,
-    ENGINE_TOKEN,
-    ENGINE_USER,
     REPO,
-    _env,
     _json_lines,
     _pve,
     _pve_requests,
@@ -48,11 +43,12 @@ from pki import proxmox_pki
 from test_aw_cli_imports import _checkout
 from test_aw_hostkeys import IDENTITY
 from test_aw_hostkeys import OTHER as UNKEPT
-from test_status import ED25519, status_command, status_root
+from test_status import ED25519, PROMISED_KEYS
 from test_status_vms import CASES
 
 from claude_vm import proxmox, trust
 from claude_vm.cli import parse, status_inputs, status_pool
+from claude_vm.engine import access
 from claude_vm.fleet import hosts, mark, overrides, paths
 from claude_vm.fleet import record as fleet_record
 from claude_vm.guest import keys as guest_keys
@@ -60,7 +56,7 @@ from claude_vm.pve import client, privileges
 from claude_vm.pve import record as block
 from claude_vm.schema.words import EXITS, VERBS
 from claude_vm.status import engine, found, model, reach
-from claude_vm.vendors.transport import TimedOut
+from claude_vm.vendors.transport import TimedOut, TransportError
 
 # The fleet's VMs (harness.fake_fleet's): alpha and beta running, gamma stopped.
 FLEET_VMS = {9010: "alpha", 9011: "beta", 9012: "gamma"}
@@ -77,27 +73,8 @@ LONG = "a-checkout-at-a-long-path-" * 4
 API_ONLY = "vms,storage,capacity"
 # A fleet's ID, the one the pool's mark is held to, and another's.
 FLEET, ANOTHER = (f"{each * 8}-{each * 4}-4{each * 3}-8{each * 3}-{each * 12}" for each in "12")
-# What differs between tools/status's report and aw status's, by key, each with why: dropped from both before they are
-# compared.
-DIFFERENT = {
-    "now": "the moment each run read at",
-    "read_at": "the moment each run read at",
-    "title": "names the moment each run read at",
-    "known_at": "aw's document alone has it: the run's own time, a control VM's age of what it shows",
-    "unapplied": "aw's rows alone have it: an unapplied change, not known while the record keeps no digest (F28)",
-    "made_by_agent": "aw's rows alone have it: the record's mark that an agent's run made the VM (I5)",
-    "tags": "the tags taken off for aw status, which reads none",
-    "uptime": "grows between the two runs",
-    "created_ago": "grows between the two runs",
-    "built_ago": "grows between the two runs",
-    "command": "the line a person types: today's just's, aw's printed whole by the printer (held to aw, and to the one"
-    " check, by test_every_line_names_aw_and_parses_back_through_the_one_check)",
-}
-# The one line of each report the other has no place for, by its subject and words, each with why: today's on what
-# of a fleet read by its tags is outside the pool, where aw's fleet is the pool; and aw's on the fake's template,
-# judged by pve/template.py's judge (card E11), which refuses it, being no member of the pool with no record of this
-# engine's build, where today's compares it with its settings alone.
-TODAY_ALONE = ("proxmox", "which guests are members of pool")
+# aw's line on the fake's template, judged by pve/template.py's judge (card E11), which refuses it, being no member of
+# the pool with no record of this engine's build.
 AW_ALONE = ("template", "is no member of the pool")
 # A VM outside the pool, under scope node, and what of its configuration would be found where more of it were kept
 # than its disks' sizes.
@@ -165,48 +142,6 @@ def _report(ran) -> dict:
     return json.loads(ran.stdout)
 
 
-def _today(made, tmp_path, *words) -> subprocess.CompletedProcess:
-    root = status_root(
-        tmp_path,
-        made.base,
-        {
-            "proxmox_api_user": ENGINE_USER,
-            "proxmox_api_token_id": ENGINE_TOKEN,
-            "vault_proxmox_api_token_secret": made.secret,
-            "proxmox_node": "pve",
-            "proxmox_pool": ENGINE_POOL,
-            "proxmox_trust_file": str(made.home / "fleet" / "hosts" / HOST / "proxmox-trust.pem"),
-        },
-    )
-    return subprocess.run(
-        status_command(root, None, *words),
-        cwd=root,
-        env=_env(root),
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=180,
-        check=False,
-    )
-
-
-def _plain(value):
-    """value with DIFFERENT's keys dropped, and each line's program named aw: today's just, and aw's path, the
-    checkout's launcher the test runs."""
-    if isinstance(value, dict):
-        return {key: _plain(one) for key, one in value.items() if key not in DIFFERENT}
-    if isinstance(value, list):
-        return [_plain(one) for one in value]
-    if isinstance(value, str):
-        return re.sub(rf"(?:\bjust|\S*/checkout/aw) (?={_VERB})", "aw ", value)
-    return value
-
-
-def _untagged(made) -> None:
-    for vmid in FLEET_VMS:
-        _pve(made.base, "PUT", f"nodes/pve/qemu/{vmid}/config", delete="tags")
-
-
 def _lines(report: dict) -> list[str]:
     """Every command the report names: each item's, and every *_command of the document."""
     found: list[str] = []
@@ -236,70 +171,63 @@ def _tree(root: Path, leave: Path) -> dict[str, str]:
 # ------------------------------------------------------------------------------------------ the comparison ----
 
 
-def test_the_pool_and_its_records_give_today_s_report_of_the_tagged_fleet(made, home, tmp_path) -> None:
-    # beta and gamma made two days ago, as alpha was (harness.fake_fleet): a VM made just now has a point of its day
-    # more for each minute it lives, and the two reports are read moments apart, often a minute apart.
-    for vmid in (9011, 9012):
-        _pve(made.base, "PUT", "fake/disk-ctime", vmid=vmid, ctime=int(time.time()) - 2 * 86400)
-    # Each disk as large as the settings ask: a smaller one is today's drift, and none of aw's, which resizes none.
-    for vmid in FLEET_VMS:
-        _pve(made.base, "PUT", f"nodes/pve/qemu/{vmid}/resize", disk="scsi0", size="32G")
-    today = _today(made, tmp_path, "--json", "--only", API_ONLY)
-    assert today.returncode in (0, 1, 2), today.stderr[-2000:]
-    _untagged(made)
-    new = _report(_aw(made, home, tmp_path, "--json", "--only", API_ONLY))
-    old = json.loads(today.stdout)
-    listed = [(vm.get("vmid"), vm.get("name"), vm.get("skipped")) for vm in old["vms"]]
-    down = _held_apart(made, old, new)
-    assert [vm["name"] for vm in new["vms"]] == [vm["name"] for vm in old["vms"]] == LISTED, listed
-    assert sorted(new) == sorted([*old, status_pool.KNOWN_AT]) and down
-    assert new[status_pool.KNOWN_AT] == new["now"]
-    plain_old, plain_new = _plain(old), _plain(new)
-    for plain, (subject, words) in ((plain_old, TODAY_ALONE), (plain_new, AW_ALONE)):
-        alone = [item for item in plain["attention"] if item["vm"] == subject and words in item["text"]]
-        assert len(alone) == 1, plain["attention"]
-        plain["attention"].remove(alone[0])
-    differing = {
-        key: (plain_old.get(key), plain_new.get(key)) for key in plain_new if plain_old.get(key) != plain_new.get(key)
-    }
-    assert differing == {}, "\n".join(_where_they_part(plain_old, plain_new))[-4000:]
-    assert new["exit"] == old["exit"]
-
-
-def _where_they_part(old, new, at: str = "") -> list[str]:
-    """Each place the two reports differ, by its path, with each side's value cut short."""
-    if isinstance(old, dict) and isinstance(new, dict):
-        keys = sorted({*old, *new})
-        return [line for key in keys for line in _where_they_part(old.get(key), new.get(key), f"{at}.{key}")]
-    if isinstance(old, list) and isinstance(new, list) and len(old) == len(new):
-        pairs = enumerate(zip(old, new, strict=True))
-        return [line for i, (one, other) in pairs for line in _where_they_part(one, other, f"{at}[{i}]")]
-    return [] if old == new else [f"{at}: today {str(old)[:300]} / aw {str(new)[:300]}"]
-
-
-def _held_apart(made, old: dict, new: dict) -> list[dict]:
-    """DOWN held apart, as its comment says: its row and today's line on it taken out of today's report, aw's line on
-    it out of aw's, and it counted among today's other VMs, as aw counts it. Each line taken out, aw's first."""
-    taken = []
+def test_the_pool_and_its_records_give_the_fleet_s_report(made, home, tmp_path) -> None:
+    """The pool's members by their records are the report's VMs, in the listing's order, with every key the report has
+    kept since 1.x and the run's own time; the member on a node that is down is one unread line and no VM; the fake's
+    template is said as the judge refuses it; and the exit is the report's own. A value of each section is the fake's
+    own, as its API gives it: Proxmox's version and nodes, the storage's size and use, each node's guests, and each VM's
+    memory, cores, day of CPU, age and alias."""
+    aliases = paths.user_home(os.environ).joinpath(*hosts.ALIASES)
+    aliases.parent.mkdir(parents=True, exist_ok=True)
+    aliases.write_text(f"# BEGIN agent-warehouse: alpha\n# origin: {HOST}\nHost alpha\n# END agent-warehouse: alpha\n")
+    ran = _aw(made, home, tmp_path, "--json", "--only", API_ONLY)
+    report = _report(ran)
+    assert [vm["name"] for vm in report["vms"]] == LISTED, report["vms"]
+    _holds_the_fake_s_values(made.base, report)
+    assert set(PROMISED_KEYS["report"]) <= set(report) and report[status_pool.KNOWN_AT] == report["now"]
+    for vm in report["vms"]:
+        assert set(PROMISED_KEYS["vm"]) <= set(vm), sorted(set(PROMISED_KEYS["vm"]) - set(vm))
     for vmid in DOWN:
-        [entry] = [one for one in _pve(made.base, "GET", "cluster/resources", type="vm")["data"] if one["vmid"] == vmid]
-        subject = f"VMID {vmid}"
-        [said] = [item for item in new["attention"] if item["vm"] == subject]
+        [said] = [item for item in report["attention"] if item["vm"] == f"VMID {vmid}"]
         assert said["level"] == "unread" and "on a node that is down" in said["text"], said
-        assert not [vm for vm in new["vms"] if vm.get("vmid") == vmid], new["vms"]
-        old["vms"] = [vm for vm in old["vms"] if vm.get("vmid") != vmid]
-        today = [item for item in old["attention"] if item["vm"] == subject]
-        new["attention"].remove(said)
-        for item in today:
-            old["attention"].remove(item)
-        others = old["others"]
-        others["count"] += 1
-        others["vcpus"] += int(entry.get("maxcpu") or 0)
-        others["mem"] += int(entry.get("maxmem") or 0)
-        others["running"] += entry.get("status") == "running"
-        others["nodes"] = sorted({*others["nodes"], entry["node"]})
-        taken += [said, *today]
-    return taken
+    subject, words = AW_ALONE
+    assert len([item for item in report["attention"] if item["vm"] == subject and words in item["text"]]) == 1
+    assert ran.returncode == report["exit"], ran.stderr[-2000:]
+
+
+def _holds_the_fake_s_values(base: str, report: dict) -> None:
+    """Each section of report holds the fake's own values, read from its API at base (review 425's M4)."""
+    nodes = _pve(base, "GET", "nodes")["data"]
+    assert report["proxmox"]["version"] == _pve(base, "GET", "version")["data"]["version"]
+    assert report["proxmox"]["nodes"] == sorted(node["node"] for node in nodes)
+    [disk] = [
+        one for one in _pve(base, "GET", "cluster/resources", type="storage")["data"] if one["storage"] == "local-lvm"
+    ]
+    [storage] = report["storages"]
+    assert (storage["storage"], storage["total"], storage["used"]) == ("local-lvm", disk["maxdisk"], disk["disk"])
+    # Each node's guests, running and not, the template aside; the token reads no node's figures (no Sys.Audit).
+    guests = [one for one in _pve(base, "GET", "cluster/resources", type="vm")["data"] if not one.get("template")]
+    for node in report["capacity"]:
+        for state in ("running", "stopped"):
+            on = [
+                one
+                for one in guests
+                if one["node"] == node["node"] and (one["status"] == "running") == (state == "running")
+            ]
+            held = (sum(one["maxcpu"] for one in on), sum(one["maxmem"] for one in on))
+            assert (node[state]["vcpus"], node[state]["memory"]) == held, (node["node"], state, node[state])
+        assert node["read"] is False and node["threads"] is None, node
+    # alpha was made two days ago, its day of CPU the fake's whole: by two hours, 0.05 more 0.04 for each two hours of
+    # its age, over five; beta and gamma were made now, and have no history before.
+    for vm in report["vms"]:
+        config = _pve(base, "GET", f"nodes/{vm['node']}/qemu/{vm['vmid']}/config")["data"]
+        assert (vm["maxmem"], vm["vcpus"]) == (int(config["memory"]) * 1024**2, int(config["cores"])), vm["name"]
+        assert vm["alias"] is (vm["name"] == "alpha"), vm["name"]
+        assert vm["created_ago"] == ("2 d ago" if vm["name"] == "alpha" else "just now"), vm["name"]
+    alpha = report["vms"][LISTED.index("alpha")]["api"]["cpu_24h"]
+    wanted = [0.05 + 0.04 * ((11 - bucket) % 5) for bucket in range(12)]
+    assert all(abs(one - want) < 0.005 for one, want in zip(alpha, wanted, strict=True)), alpha
+    assert report["vms"][LISTED.index("beta")]["api"]["cpu_24h"][:11] == [None] * 11
 
 
 def _agent_reads_decided(directory: Path) -> set[tuple[int, str]]:
@@ -492,6 +420,33 @@ def test_a_template_that_carries_a_vm_s_uuid_makes_it_a_twin_as_the_engine_does(
     assert not [item for item in report["attention"] if item["vm"] == "delta"]
     for module in ("lib/claude_vm/cli/status_pool.py", "lib/claude_vm/engine/fleet.py"):
         assert "ownership.twins(" in (REPO / module).read_text(), module
+
+
+def test_the_template_said_is_the_guest_at_proxmox_template_vmid_in_the_judge_s_words_alone(made, home, tmp_path):
+    """Review 433's M2: with proxmox_template_vmid 9100, the fake's template of the base's name at 9000 is no template
+    of the report's; status says the guest at the ID as aw deploy judges it, missing, then a VM and a container
+    refused, never in 2.x's words of a record."""
+    where = paths.home(REPO)
+    overrides.set(where, "proxmox_template_vmid", 9100, HOST, overrides.read(where, HOST).host.digest)
+    ran = _aw(made, home, tmp_path, "--json", "--only", "storage")
+    report = _report(ran)
+    assert report["template"]["missing"] is True and "vmid" not in report["template"], report["template"]
+    assert not [item for item in report["attention"] if item["vm"] == "template"], report["attention"]
+    # A member of the pool, so that its configuration, the one read at 9100, is what judges it.
+    _pve_vm(made.base, 9100, "other", description="")
+    _pve(made.base, "PUT", "pools", poolid=ENGINE_POOL, vms="9100")
+    ran = _aw(made, home, tmp_path, "--json", "--only", "storage")
+    report = _report(ran)
+    assert report["template"]["vmid"] == 9100, report["template"]
+    [item] = [item for item in report["attention"] if item["vm"] == "template"]
+    assert item["text"].startswith("ID 9100 holds a VM, not the finished template") and "9000" not in item["text"], item
+    for text in (ran.stdout, ran.stderr):
+        assert "no record of how" not in text and "earlier version" not in text
+    # The fake's container, 9003, whose configuration is never read as a VM's: the listing alone refuses it.
+    overrides.set(where, "proxmox_template_vmid", 9003, HOST, overrides.read(where, HOST).host.digest)
+    report = _report(_aw(made, home, tmp_path, "--json", "--only", "storage"))
+    [item] = [item for item in report["attention"] if item["vm"] == "template"]
+    assert item["text"].startswith("ID 9003 holds a container"), item
 
 
 def test_a_job_another_computer_left_on_a_vm_is_said_with_its_logs_line(made, home, tmp_path) -> None:
@@ -735,27 +690,15 @@ READ = {
     "disk": {"api": {"state": "running", "root": {"used": 95 * 1024**3, "total": 100 * 1024**3}}},
     "tailscale_key": {"ssh": {"reached": True, "tailscale": {"enabled": True, "case": "would-join"}}},
 }
-# Why Proxmox was not read, by its way's key: what the client raised, and what today's own GET says of the same.
-UNREAD: dict[str, tuple[Exception, dict]] = {
-    "proxmox_address": (TimedOut("no answer within 10 s"), {"msg": "Request failed: timed out"}),
-    "proxmox_token": (client.Denied(401, "GET version"), {"status": 401, "msg": "HTTP Error 401: no such token"}),
-    "proxmox_misnamed": (
-        client.Unverified("Hostname mismatch", 62),
-        {"msg": "Request failed: certificate verify failed: Hostname mismatch"},
-    ),
-    "proxmox_certificate": (
-        client.Unverified("unable to get local issuer certificate", 20),
-        {"msg": "Request failed: certificate verify failed: unable to get local issuer certificate"},
-    ),
-    "proxmox_expired": (
-        client.Unverified("certificate has expired", client.EXPIRED),
-        {"msg": "Request failed: certificate verify failed: certificate has expired"},
-    ),
-    "proxmox_clock": (
-        client.Unverified("certificate is not yet valid", client.NOT_YET_VALID),
-        {"msg": "Request failed: certificate verify failed: certificate is not yet valid"},
-    ),
-    "proxmox_privileges": (client.Denied(403, "GET nodes/pve/qemu/9010/config"), {"status": 403}),
+# Why Proxmox was not read, by its way's key: what the client raised.
+UNREAD: dict[str, Exception] = {
+    "proxmox_address": TimedOut("no answer within 10 s"),
+    "proxmox_token": client.Denied(401, "GET version"),
+    "proxmox_misnamed": client.Unverified("Hostname mismatch", 62),
+    "proxmox_certificate": client.Unverified("unable to get local issuer certificate", 20),
+    "proxmox_expired": client.Unverified("certificate has expired", client.EXPIRED),
+    "proxmox_clock": client.Unverified("certificate is not yet valid", client.NOT_YET_VALID),
+    "proxmox_privileges": client.Denied(403, "GET nodes/pve/qemu/9010/config"),
 }
 # What each way on says on aw's road, in words of this test's own, by its key in status_inputs.ways. {on} is the host's
 # flag, where a fleet has more than one.
@@ -785,18 +728,25 @@ def _answering(tmp_path: Path, failure: Exception) -> status_pool.Pool:
 
 
 def _unread(sends, settings: dict, vms: bool) -> dict:
-    """The fleet today's engine lands where every read is answered as sends says; with vms, where the listing is read
+    """The fleet status's engine lands where every read is answered as sends says; with vms, where the listing is read
     and a VM's configuration is not."""
     landed: dict = {}
-    fleet = {"hosts": [], "ssh_config": False, "template_name": "", "storage": "", "tag_pattern": "none"}
-    run = SimpleNamespace(settings=settings, fleet=fleet, names=[], reader=engine.Tagged(), clean=lambda value: value)
+    fleet = {"hosts": [], "ssh_config": False, "template_name": "", "storage": ""}
+    reader = SimpleNamespace(
+        sends=lambda: sends,
+        members=lambda run, api, data, waited: [],
+        ready=lambda item: None,
+        later=lambda run, requested: [],
+        fleet=lambda run, fleet, results: fleet,
+    )
+    run = SimpleNamespace(settings=settings, fleet=fleet, names=[], reader=reader, clean=lambda value: value)
     run.screen = SimpleNamespace(land=lambda host, part: landed.update(part["fleet"]))
     run.probes = lambda count: engine._pool(1)
     refused = [{"item": {"kind": "config", "vmid": 9010}, **sends("nodes/pve/qemu/9010/config")}]
     run.reach_each = lambda *args: (engine._denied(refused), [])
     run.unread = functools.partial(engine.Run.unread, run)
     listed = {"status": 200, "json": {"data": []}}
-    api = engine.Proxmox({}, (lambda path: listed) if vms else sends)
+    api = engine.Proxmox((lambda path: listed) if vms else sends)
     try:
         # Where a read is refused it ends the run's connections, for good: never this process's, for the next test.
         with pytest.MonkeyPatch.context() as patched:
@@ -815,30 +765,99 @@ def _said(settings: dict, parts: dict, **fleet) -> list[str]:
     return [f"{item['text']} {item['command']}" for item in report["attention"]]
 
 
-def test_every_way_on_status_says_names_the_fleet_s_settings_and_today_s_its_own(tmp_path) -> None:
-    """Each way on that named a file or a setting of today's, in the model's words or the engine's, is said of the
-    fleet's on aw's road, its own and no other's (SAYS), and as before on today's: Proxmox's by the key the engine or
-    the reader gives, never by its words. Every way the settings give is reached."""
+def test_every_way_on_status_says_names_the_fleet_s_settings(tmp_path) -> None:
+    """Each way on that names a file or a setting, in the model's words or the engine's, is said of the fleet's, its own
+    and no other's (SAYS), and a certificate that did not verify never with a way out through checking nothing. Every
+    way the settings give is reached."""
     assert sorted([*READ, *UNREAD]) == sorted(SAYS)
     for host in ("", "nuc"):
         road = {"lines": status_inputs.lines(host), "ways": status_inputs.ways("nuc", host)}
         assert set(road["ways"]) == set(SAYS)
         for key, words in SAYS.items():
             if key in READ:
-                aw, today = _said(road, READ[key]), "\n".join(_said({}, READ[key]))
-                assert TODAY_S.search(today), (key, today)
+                aw = _said(road, READ[key])
             else:
-                failure, todays = UNREAD[key]
-                vms = key == "proxmox_privileges"
-                landed = _unread(_answering(tmp_path, failure).ask, road, vms)
+                landed = _unread(_answering(tmp_path, UNREAD[key]).ask, road, key == "proxmox_privileges")
                 aw = _said(landed["settings"], {}, proxmox=landed["proxmox"])
-                landed = _unread(lambda path, said=todays: said, {}, vms)
-                today = "\n".join(_said(landed["settings"], {}, proxmox=landed["proxmox"]))
-                assert landed["settings"]["proxmox_hint"][:100] in today, (key, today)
             said = "\n".join(aw)
             assert not TODAY_S.search(said), (key, said)
+            if isinstance(UNREAD.get(key), client.Unverified):
+                assert "false" not in said and "delete" not in said, (key, said)
             on = f" --host {host}" if host else ""
             assert [each for each, words in SAYS.items() if words.format(on=on) in said] == [key], said
+
+
+def test_a_token_refused_or_a_host_unanswered_is_said_by_its_way_alone(tmp_path) -> None:
+    """Where Proxmox refuses the token or does not answer, the engine gives the way's key and no words of its own: the
+    fleet's settings say what to do (status_inputs.ways), and nothing names a setting no fleet has (review 431's L7:
+    the engine's own words named 2.x's settings and inventory file)."""
+    for key in ("proxmox_token", "proxmox_address"):
+        landed = _unread(_answering(tmp_path, UNREAD[key]).ask, {}, False)
+        assert (landed["settings"]["proxmox_hint"], landed["settings"]["proxmox_way"]) == ("", key), landed["settings"]
+
+
+def test_every_read_is_the_reader_s_and_one_failed_or_refused_is_that_read_alone(tmp_path) -> None:
+    """status's engine sends no request of its own: its Proxmox is built on the reader's sends or not at all (review
+    432's M4: its own GET could turn certificate checks off). A read the client fails or Proxmox refuses is that read's
+    result, never the run's end."""
+    with pytest.raises(TypeError):
+        engine.Proxmox()  # type: ignore[call-arg]
+    # No module of status/ imports a way to send one (review 433's L4).
+    for module in sorted(Path(engine.__file__).parent.glob("*.py")):
+        tree = ast.parse(module.read_text())
+        imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+        imported |= {node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+        assert not {name.split(".")[0] for name in imported} & {"http", "socket", "ssl", "urllib"}, module.name
+    for failure, result in (
+        (TransportError("the answer was cut short"), {"status": -1, "msg": "the answer was cut short"}),
+        (client.Refused(500, "Oops", "GET nodes/pve/qemu/9010/config"), {"status": 500, "msg": "HTTP Error 500: Oops"}),
+    ):
+        api = engine.Proxmox(_answering(tmp_path, failure).ask)
+        try:
+            got = api.later("nodes/pve/qemu/9010/config").result()
+        finally:
+            api.pool.shutdown()
+        assert {key: got.get(key) for key in ("status", "msg", "json")} == {**result, "json": None}, got
+
+
+def test_the_grant_lines_name_the_role_the_user_and_the_token_aw_init_makes() -> None:
+    """status's names for what aw init makes are engine/access.py's, which it may not import: the role holds Sys.Audit
+    and init grants it on its node to the user and to the token, so the line of a host of one node, which sends a
+    person to aw init, says what init does there (review 431's M3: the lines named 2.x's role, given to the user)."""
+    assert proxmox.ACCESS_ROLE == access.ROLE
+    made = access.objects(access.Host(FLEET, "pve", "local-lvm", ("vmbr0",)))
+    [role] = [each for each in made if isinstance(each, access.Role) and each.name == access.ROLE]
+    full_id = f"{access.USER}!{access.TOKEN}"
+    assert "Sys.Audit" in role.privileges, role
+    granted = {(each.path, each.role, each.subject) for each in made if isinstance(each, access.Grant)}
+    assert {("/nodes/pve", access.ROLE, who) for who in (access.USER, full_id)} <= granted
+    said, run = proxmox.proxmox_read_grant("pve", access.USER, access.TOKEN, " --host nuc")
+    assert full_id in said and run.startswith("aw init --host nuc,") and f"role {access.ROLE} " in run, run
+
+
+def test_a_node_s_grant_lines_run_as_root_let_the_token_read_its_figures(held, home, tmp_path) -> None:
+    """A node of a cluster whose figures the token cannot read is said with the commands that grant them; run as
+    Proxmox's command line runs them (pveum's role modify is PUT /access/roles/<role>, its acl modify PUT /access/acl)
+    by root, the fake's own token here, the token reads them and the lines are gone (review 431's M3: a grant to the
+    user alone never reaches a token with privilege separation)."""
+
+    def pve_node() -> dict:
+        report = _report(_aw(held, home, tmp_path, "--json", "--only", "capacity"))
+        [node] = [one for one in report["capacity"] if one["node"] == "pve"]
+        return node
+
+    node = pve_node()
+    assert node["read"] is False, node
+    commands = [shlex.split(line) for line in node["grant"] if line.startswith("pveum ")]
+    assert [words[:3] for words in commands] == [["pveum", "role", "modify"], ["pveum", "acl", "modify"]], node
+    for words in commands:
+        given = {option.removeprefix("--"): value for option, value in zip(words[4::2], words[5::2], strict=True)}
+        if words[1] == "role":
+            _pve(held.base, "PUT", f"access/roles/{words[3]}", **given)
+        else:
+            _pve(held.base, "PUT", "access/acl", path=words[3], **given)
+    node = pve_node()
+    assert (node["read"], node["grant"]) == (True, []), node
 
 
 def test_a_host_too_old_for_the_engine_is_said_so_and_never_as_no_answer(tmp_path) -> None:
@@ -851,11 +870,21 @@ def test_a_vm_with_no_host_key_filed_is_told_of_no_release_before_the_fleet_s_on
     road = {"lines": status_inputs.lines(""), "ways": status_inputs.ways("nuc", "")}
     aw, today = "\n".join(_said(road, refused)), "\n".join(_said({}, refused))
     assert "2.6" not in aw and "aw deploy alpha --only configure" in aw and not TODAY_S.search(aw), aw
-    assert "just deploy alpha --only ssh-config carries over one this machine kept by its address before 2.6" in today
+    assert "aw deploy alpha --only ssh-config carries over one this machine kept by its address before 2.6" in today
+
+
+def test_a_vm_joined_the_tailnet_before_where_its_record_says_so_and_never_by_a_tag(tmp_path) -> None:
+    # 2.x's status read it from a tag, <label>-tailscale; the record's joined (engine/record.py) is 3.0's.
+    pool = status_pool.Pool(_given(tmp_path))
+    pool.read[9010] = SimpleNamespace(fields={"joined": ("tailscale",)})
+    pool.read[9011] = SimpleNamespace(fields={"joined": ()})
+    assert pool.joined(None, {"vmid": 9010, "tags": ""})
+    assert not pool.joined(None, {"vmid": 9011, "tags": "agent-warehouse;agent-warehouse-tailscale"})
+    assert not pool.joined(None, {"vmid": 9012, "tags": "agent-warehouse-tailscale"})
 
 
 def test_a_disk_smaller_than_the_settings_ask_is_no_drift_where_no_repair_resizes_it(tmp_path) -> None:
-    wanted = {"drift": {"cores": 4, "disk": "64G"}, "sized_tag": ""}
+    wanted = {"drift": {"cores": 4, "disk": "64G"}}
     asked = status_pool.Pool(_given(tmp_path)).wanted(None, wanted, {"vmid": 9010}, None)
     drift = proxmox.proxmox_vm_drift({"cores": 2, "scsi0": "local-lvm:vm-9010-disk-0,size=32G"}, asked)
     assert [one["setting"] for one in drift["hardware"]] == ["cores"], drift
@@ -902,15 +931,17 @@ def test_under_scope_node_a_vm_outside_the_pool_is_read_for_its_disks_alone(made
     _report(_aw(made, home, tmp_path, "--json", "--only", "vms"))
     asked = [request["path"] for request in _pve_requests(tmp_path / "fake")[sent:]]
     assert not [path for path in asked if path.endswith(f"/qemu/{vmid}/config")]
+    # Status keeps no log (lifecycle.md §4.6): a log Ansible's runs are told of is never written by it.
     log = tmp_path / "status.log"
     ran = _aw(made, home, tmp_path, "--json", "--only", "storage", env={"ANSIBLE_LOG_PATH": str(log)})
+    assert not log.exists()
     report = _report(ran)
     asked = [request["path"] for request in _pve_requests(tmp_path / "fake")[sent:]]
     assert [path for path in asked if path.endswith(f"/qemu/{vmid}/config")]
     [storage] = [one for one in report["storages"] if one.get("storage") == "local-lvm"]
     assert storage["counted"] == status_pool.FLOOR
     assert size > 0 and storage["provisioned"] - storage["ours"] >= size, (size, storage)
-    for text in (ran.stdout, ran.stderr, log.read_text() if log.exists() else ""):
+    for text in (ran.stdout, ran.stderr):
         assert OUTSIDE_MARK not in text
 
 

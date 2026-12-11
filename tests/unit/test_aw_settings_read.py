@@ -42,6 +42,10 @@ OTHER = {
         {"ciuser", "cores", "memory", "scsi0"},
         "a VM's configuration, as Proxmox gives it",
     ),
+    ("guest/helper/claude_config_carry.py", "settings"): (
+        {"items", "managed", "unreadable", "values"},
+        "the carry's part of a plan, as engine/carry.py hands it to the module on the VM",
+    ),
     ("engine/golden.py", "config.values"): ({"scsi0"}, "a VM's configuration, as Proxmox gives it"),
     ("engine/golden.py", "base_config.values"): ({"scsi0"}, "the base template's configuration, as Proxmox gives it"),
     ("cli/status_pool.py", "run.settings"): (

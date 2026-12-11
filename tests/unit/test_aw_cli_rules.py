@@ -903,7 +903,7 @@ def test_v_is_taken_as_often_as_its_help_says_and_no_more() -> None:
 
 
 def test_host_for_s_names_are_split_at_its_commas_and_an_empty_one_is_dropped() -> None:
-    # As today's just host splits --for before tools/check names, whose shell drops an empty word.
+    # As 2.x's host recipe split --for before tools/check names, whose shell drops an empty word.
     assert checks.check("host", {"json": True, "for_": "alpha,,beta"}) is None
     assert checks.check("host", {"json": True, "for_": "alpha,-b"}) == rules.RULES["check.names.1"].check(
         {"for_": "alpha,-b"}

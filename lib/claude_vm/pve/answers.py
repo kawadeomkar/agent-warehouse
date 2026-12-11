@@ -7,7 +7,7 @@ sent, frozen (a mapping read-only, a list a tuple), never refusing an answer for
 as Malformed, only an answer without what the record cannot be without, or nested deeper than MOST_DEPTH, which no
 answer of Proxmox's is, so that what a host sends is never a RecursionError. A guest agent's answer is the one
 exception: the VM chose all of it, so of it only the plain values a network card and its addresses have are kept, and
-nothing the VM nests deeper. A VM's MAC, its SMBIOS UUID and its tags are read by today's parsers in
+nothing the VM nests deeper. A VM's MAC, its SMBIOS UUID and its tags are read by the parsers in
 lib/claude_vm/proxmox.py, as they stand. No pydantic: an answer is the API's, the product's own records are another
 workstream's.
 
@@ -410,7 +410,7 @@ def task(value: Any, node: str, kind: str, vmid: int, source: int | None = None)
 
 
 # How a task Proxmox counts a success ended with warnings: its worker logged them (WARN: ...), and its exit status says
-# how many, as PVE::Tools::upid_read_status reads the log's last line, TASK WARNINGS: <n>. Today's community.proxmox
+# how many, as PVE::Tools::upid_read_status reads the log's last line, TASK WARNINGS: <n>. community.proxmox
 # takes it as a success (api_task_ok). A21 confirms the words on a host.
 WARNINGS = re.compile(r"WARNINGS: ([1-9][0-9]{0,8})")
 

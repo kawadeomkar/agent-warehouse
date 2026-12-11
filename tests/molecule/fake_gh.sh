@@ -1,8 +1,8 @@
 #!/bin/sh
-# Stand-in for gh: the auth commands the github_projects role and the terminal
-# just code opens run, and nothing else. The login is a file in the calling
-# user's home, so each user has their own, as with gh. Used by the Molecule
-# scenarios (installed ahead of /usr/bin/gh on PATH) and by the unit tests.
+# Stand-in for gh: the auth commands layer 2's github-auth and the terminal
+# aw code opens run, and nothing else. The login is a file in the calling
+# user's home, so each user has their own, as with gh. Used by the unit
+# tests' stand-in machines, ahead of any gh on their PATH.
 #
 # Seeding a state: write the token to $HOME/.config/gh/fake-token; a file
 # fake-source beside it is reported as the token's source (GH_TOKEN, say),

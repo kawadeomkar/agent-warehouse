@@ -1,7 +1,7 @@
 """The hosts' records, the layout's names for its files, and a refusal (docs/architecture/custom-code.md §7.14). Host
 and Choice are the core's own: a Host holds its whole local.yml, which no output carries. What a command prints is
-built from a record made for it: HostList for just host --json, which leaves through wire.to_wire, and HostRead for
-every, a private pipe to just status's parent. Stdlib only."""
+built from a record made for it: HostList for 2.x's host --json, which left through wire.to_wire, and HostRead for
+every, a private pipe to 2.x's status's parent. Stdlib only."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from .kinds import Kind
 
 # A host's name: a folder's under hosts/, a line of hosts/current, a word of the just line.
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,30}")
-# Never a host's name: the selection's file, the listed machines' origin, this machine, a stage of just deploy.
+# Never a host's name: the selection's file, the listed machines' origin, this machine, a stage of aw deploy.
 RESERVED = frozenset({"current", "machines", "localhost", "template", "provision", "configure", "check", "ssh-config"})
 SHARED = "inventory"
 SHARED_HOSTS = f"{SHARED}/hosts.yml"
@@ -63,7 +63,7 @@ class Host(Checked):
     # record: Checked holds a field to its exact class (§7.10), which a dict with its type arguments is not.
     local: dict = field(default_factory=dict)  # pyrefly: ignore[implicit-any-type-argument]
     problem: str = ""  # why it cannot be used yet: "" for a host that is set up
-    # Its files are its, but it lacks a setting it sets for itself: just settings and just vault may still reach it, to
+    # Its files are its, but it lacks a setting it sets for itself: aw settings and aw vault may still reach it, to
     # put that right.
     incomplete: bool = False
 
@@ -86,7 +86,7 @@ class Host(Checked):
         return SHARED_HOSTS if self.first else f"{self.folder}/hosts.yml"
 
     def shown(self) -> dict[str, object]:
-        """What just host shows of it, the kind's settings among it: the values as its own files set them."""
+        """What aw host shows of it, the kind's settings among it: the values as its own files set them."""
         return {name: self.local.get(name) for _, name in self.kind.shown} if self.kind else {}
 
 
@@ -106,8 +106,8 @@ class Request(Checked):
     host: str = ""  # --host
     nested: str = ""  # the host of the recipe this one runs inside
     names: tuple[str, ...] = ()  # the VMs named, hyphenated as they are taken in
-    lenient: bool = False  # just settings and just vault: a host that lacks a setting it sets for itself is taken
-    read_only: bool = False  # just status: nothing is written, hosts/.checked.json included
+    lenient: bool = False  # aw settings and aw vault: a host that lacks a setting it sets for itself is taken
+    read_only: bool = False  # aw status: nothing is written, hosts/.checked.json included
     vault_file: str = DEFAULT_VAULT  # the justfile's VAULT_FILE
     settings_files: str = DEFAULT_SETTINGS  # the justfile's SETTINGS_FILES, as given
     vault_pass: str = ""  # the recipe's password file
@@ -134,12 +134,12 @@ class Choice(Checked):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class VaultCheck(Checked):
-    """The vaults' names held to the token rule: decided here, kept in hosts/.checked.json by tools/host."""
+    """The vaults' names held to the token rule: decided here, kept in hosts/.checked.json by 2.x's host tool."""
 
     key: str  # the vault files as they are now, which a check that passed is kept under
     refusal: str = ""
     unopened: tuple[str, ...] = ()  # the vaults nothing here opens: said, and left to Ansible
-    keep: bool = False  # passed with every vault opened, and not kept already: tools/host may keep it
+    keep: bool = False  # passed with every vault opened, and not kept already: 2.x's host tool might keep it
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -157,7 +157,7 @@ class RunHost(Checked):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class HostRead(Checked):
-    """How just status reads one host: every's row, printed bare for its parent, one child per host."""
+    """How 2.x's status read one host: every's row, printed bare for its parent, one child per host."""
 
     name: str
     current: bool
@@ -170,7 +170,7 @@ class HostRead(Checked):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class HostRow(Checked):
-    """One host as just host --json shows it: a row of HostList, whose keys a release only adds to. No property: each
+    """One host as 2.x's host --json showed it: a row of HostList, whose keys a release only adds to. No property: each
     would be a key."""
 
     name: str
@@ -199,7 +199,7 @@ class Where(Checked):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class HostList(Checked):
-    """just host --json: the hosts, from their files alone, no vault opened. Leaves through wire.to_wire as host_list,
+    """2.x's host --json: the hosts, from their files alone, no vault opened. Leaves through wire.to_wire as host_list,
     the class's name: renaming it renames the document. No property: each would be a key."""
 
     current_host: str | None
@@ -210,7 +210,7 @@ class HostList(Checked):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class NewFile(Checked):
-    """A file just init --host makes for a host, which tools/host writes O_EXCL, readable by its owner alone."""
+    """A file 2.x's init --host made for a host, which its host tool wrote O_EXCL, readable by its owner alone."""
 
     path: str  # where it is written
     said: str  # as a run names it
@@ -219,7 +219,8 @@ class NewFile(Checked):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class InitPlan(Checked):
-    """What just init does for a host: the files it lacks, made by tools/host, and what its playbooks are pointed at."""
+    """What 2.x's init did for a host: the files it lacks, made by 2.x's host tool, and what its playbooks were pointed
+    at."""
 
     first: bool  # the first host's: the shared files, which the recipe copies from their examples
     # init_host_json: the files, the vault's name for its token, what it sets for itself.

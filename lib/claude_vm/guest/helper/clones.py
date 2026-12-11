@@ -1,9 +1,10 @@
 """The helper's verb `clones`: the checkouts of one machine's projects folder, cloned where missing and pulled where
 asked, run by the machine's own python3 as its account (docs/architecture/engine/10-guest.md §16.10).
 
-A program for the machine, as main.py is: Python 3.10 and the standard library alone, never claude_vm. It is today's
-roles/github_projects/library/git_clone_many.py in plain code, with what the role did around it beside: GitHub's
-published SSH host keys put in the account's known_hosts, and the checkouts that were there before pulled.
+A program for the machine, as main.py is: Python 3.10 and the standard library alone, never claude_vm. It is 2.x's
+github_projects role's module git_clone_many (gone with card K28) in plain code, with what the role did around it
+beside: GitHub's published SSH host keys put in the account's known_hosts, and the checkouts that were there before
+pulled.
 
 What it is asked, a JSON object: `dir`, the projects folder, absolute; `repos`, each repository as the engine selected
 it (`name`, `full_name`, `clone_url`, `ssh_url`, `default_branch`); `url`, which of each one's URLs is cloned

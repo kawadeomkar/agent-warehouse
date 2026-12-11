@@ -51,13 +51,13 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
-GROUP_VARS = ROOT / "inventory" / "group_vars" / "all"
+# A value that is another variable's value and nothing else ("{{ name }}").
+ALIAS = re.compile(r"^\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}\Z")
 
 sys.path.insert(0, str(ROOT / "lib"))  # the controller's package (docs/architecture/custom-code.md §7.10)
-from claude_vm import plugin
-from claude_vm.wiring import alias_of, parse_example, roles, specs, wiring
+import claude_vm
 
-plugin.own(str(ROOT / "lib"))  # this checkout's package, never another's that sys.path had first
+claude_vm.own(str(ROOT / "lib"))  # this checkout's package, never another's that sys.path had first
 
 ROLE_TEMPLATE = ROOT / "tools" / "templates" / "role.md.j2"
 
@@ -197,7 +197,8 @@ def value(v) -> str:
     if v == "":
         return '`""`'
     if isinstance(v, str) and "{{" in v:
-        same = alias_of(v)
+        same = ALIAS.match(v)
+        same = same.group(1) if same else None
         return f"same as `{same}`" if same else "computed"
     dumped = yaml.safe_dump(v, default_flow_style=True, width=1000).strip().removesuffix("...").strip()
     if "|" in dumped:
@@ -229,8 +230,8 @@ def internals(role: str) -> str:
     share = "All" if computed == len(values) else f"{computed} of the"
     count = f" {share} {len(values)} are computed during a run, from earlier tasks' results." if computed else ""
     return (
-        f"## Internal values\n\nSet in `roles/{role}/vars/main.yml`. These are not settings: Ansible ranks a "
-        f"role's vars above `local.yml`, so a value set there has no effect.{count} Each one's purpose is the first "
+        f"## Internal values\n\nSet in `roles/{role}/vars/main.yml`. These are not settings: no setting and no "
+        f"option reaches them.{count} Each one's purpose is the first "
         "sentence of the comment above it, where it has one of its own.\n\n"
         f"| Name | Purpose | Value |\n|---|---|---|\n{rows}"
     )
@@ -274,27 +275,17 @@ def _literal(v) -> str:
 
 
 def set_through() -> dict[str, str]:
-    """The sentence a role variable's description ends with when a setting of the example files reaches it through
-    the wiring: the nearest such setting, and the file it is set in. A variable that is a setting itself has none."""
-    _, feeds = wiring()
-    files = {}
-    for name, secret in (("local.yml.example", False), ("vault.yml.example", True)):
-        for _, groups in parse_example(GROUP_VARS / name, secret):
-            files.update({setting: name.removesuffix(".example") for _, found in groups for setting, _ in found})
-    sources: dict[str, list[str]] = {}
-    for setting, variables in feeds.items():
-        for var in variables:
-            sources.setdefault(var, []).append(setting)
+    """The sentence a role variable's description ends with when a setting of the fleet's reaches it
+    (passthrough.reached), or a secret of the vault's (passthrough.THE_VAULT_S). A variable that is a setting itself
+    has none."""
+    from claude_vm.fleet import passthrough, registry
+
     out = {}
-    for var in sources:
-        level, seen = [] if var in files else sources[var], set()
-        while level:
-            found = [setting for setting in level if setting in files]
-            if found:
-                out[var] = "Set through " + " or ".join(f"`{s}` in {files[s]}" for s in found) + "."
-                break
-            seen.update(level)
-            level = [source for setting in level for source in sources.get(setting, []) if source not in seen]
+    for row in registry.rows():
+        for var in passthrough.reached(row.name):
+            out.setdefault(var, f"Set through the setting `{row.name}`.")
+    for var, secret in passthrough.THE_VAULT_S.items():
+        out.setdefault(var, f"Set through the vault's `{secret}`.")
     return out
 
 
@@ -302,8 +293,10 @@ def _role_section(role: str, section: str) -> str:
     """docsible's output, finished: internal values put in, missing defaults filled, the setting each variable is set
     through said, text escaped and blank lines collapsed - outside the flowcharts' fences, which pass through as they
     are."""
+    from claude_vm.fleet import passthrough
+
     defaults = yaml.safe_load((ROOT / "roles" / role / "defaults" / "main.yml").read_text()) or {}
-    own = specs()[role]
+    own = passthrough.specs()[role]
     through = {var: said for var, said in set_through().items() if var in own}
     out: list[str] = []
     fence = False
@@ -367,7 +360,7 @@ def writes_table(rows: list[tuple[str, str, str, str, str, str]], also: list[str
 # ---------------------------------------------------------- from the tables ----
 
 
-# The justfile's recipes that are the repository's own tasks, which the cutover keeps: install is aw install's, run
+# The justfile's recipes that are the repository's own tasks, which 3.0 keeps: install is aw install's, run
 # from the checkout. Every other recipe that names a verb of aw's is the product's, which the one table lists.
 REPOSITORY_TASKS = ("install", "lint", "test", "docs", "vagrant", "clean")
 # The heading the repository's tasks share on the commands page.
@@ -449,6 +442,8 @@ def controller_writes_from(rows=None, also=None) -> tuple[str, str]:
 
 def expected() -> dict[Path, str]:
     """Every generated page, as the sources say it should read now."""
+    from claude_vm.fleet import passthrough
+
     pages: dict[Path, str] = {}
     page = DOCS / "reference" / "commands.md"
     made, source = commands_from_table()
@@ -456,7 +451,7 @@ def expected() -> dict[Path, str]:
     page = DOCS / "reference" / "settings.md"
     made, source = settings_from_table()
     pages[page] = inject(page, page.read_text(), "settings", made, source)
-    for role in roles():
+    for role in passthrough.roles():
         page = DOCS / "reference" / "roles" / f"{role}.md"
         text = (
             page.read_text()

@@ -26,6 +26,7 @@ import errno
 import itertools
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -38,8 +39,8 @@ from pathlib import Path
 
 import pytest
 from harness import REPO, _default_signals, repo_files
-from test_aw_layout import NEW_MODULES
 from test_aw_locks import _flocks_and_lock_folders
+from test_aw_packages import NEW_MODULES
 
 from claude_vm import proc, route
 from claude_vm.cli import main
@@ -1458,6 +1459,9 @@ def test_a_kill_s_handler_reads_route_s_ssh_without_the_lock_its_own_thread_may_
 
 # ---------------------------------------------------------------- the rules ----
 
+# The helper's modules, said of each below.
+HELPER_MODULE = "a module of the helper's, a program for a machine run by the machine's own python3 and never imported"
+HELPER_MODULE += " by a run"
 # The modules of the new engine's code that start a child process, each with why: the SSH runner starts its ssh
 # children through children.start too. route.py, which opens and checks the hop to a host's VMs, is today's and lies
 # outside it.
@@ -1471,6 +1475,15 @@ STARTERS = {
     "lib/claude_vm/guest/helper/clones.py": "the helper's verb clones, a program for a machine run by the machine's own"
     " python3 and never imported by a run: its git commands, in git_run alone, each in a process group of its own"
     " (tests/unit/test_aw_clones.py)",
+    "lib/claude_vm/guest/helper/agent_warehouse.py": HELPER_MODULE
+    + ": ps, where /proc cannot say a process's command line (tests/unit/test_aw_handoff.py)",
+    "lib/claude_vm/guest/helper/claude_config_info.py": HELPER_MODULE
+    + ": the machine's claude, asked its plugins (tests/unit/test_aw_handoff.py)",
+    "lib/claude_vm/guest/helper/claude_sessions_info.py": HELPER_MODULE
+    + ": the machine's claude, asked its version, and a pool of readers forked from the module"
+    " (tests/unit/test_aw_handoff.py)",
+    "lib/claude_vm/guest/helper/status_probe.py": HELPER_MODULE
+    + ": the probe's reads, each a program of the machine's (tests/unit/test_status_vms.py)",
     "lib/claude_vm/guest/helper/basic.py": "the helper's stand-in of Ansible's AnsibleModule, a program for a"
     " machine run by the machine's own python3 (or this computer's, as a run's child, for code's reads here) and"
     " never imported by a run: a module's commands, in AnsibleModule.run_command alone (tests/unit/test_aw_handoff.py)",
@@ -1548,6 +1561,13 @@ STARTING_MODULES = {
 STARTS_ANYWHERE = {"Popen", "create_subprocess_exec", "create_subprocess_shell", "subprocess_exec", "subprocess_shell"}
 # What forks a process with no exec after it.
 FORKS = {"os.fork", "os.forkpty", "pty.fork", "posix.fork", "posix.forkpty"}
+# The modules that fork with no exec, each with why: programs for a machine, which hold no lock.
+FORKERS = {
+    "lib/claude_vm/guest/helper/claude_sessions_info.py": HELPER_MODULE
+    + ": its readers, forked from it since Ansible's zip cannot be imported afresh",
+    "lib/claude_vm/guest/helper/status_probe.py": HELPER_MODULE
+    + ": the child that becomes the machine's user for its reads",
+}
 
 
 def _code() -> list[Path]:
@@ -1602,9 +1622,21 @@ def _starts(text: str) -> list[str]:
         if called in ("importlib.import_module", "__import__"):
             if isinstance(first, ast.Constant) and first.value in STARTING_MODULES:
                 found.append(f"line {node.lineno}: {first.value} imported by its name")
-        elif called == "getattr" and (_dotted(first, names) or "") in STARTING_MODULES:
-            found.append(f"line {node.lineno}: an attribute of {_dotted(first, names)} by its name")
+        elif called == "getattr" and (module := _dotted(first, names) or "") in STARTING_MODULES:
+            if not _a_constant_s_name(module, node.args[1] if len(node.args) > 1 else None):
+                found.append(f"line {node.lineno}: an attribute of {module} by its name")
     return found
+
+
+def _a_constant_s_name(module: str, name: ast.expr | None) -> bool:
+    """Whether name is a constant's, written out in capitals and no starter: getattr(os, "O_NOFOLLOW", 0) for a flag
+    a system may lack, which starts nothing."""
+    if not isinstance(name, ast.Constant) or not isinstance(name.value, str):
+        return False
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]*", name.value):
+        return False
+    dotted = f"{module}.{name.value}"
+    return not (dotted in STARTS or dotted.startswith(STARTS_PREFIXES) or name.value in STARTS_ANYWHERE)
 
 
 def _forks(text: str) -> list[str]:
@@ -1745,7 +1777,10 @@ def test_no_process_is_forked_without_an_exec() -> None:
     # A forked child keeps every descriptor, a lock's among them, until it execs: one that never does holds the lock
     # past its run's end.
     found = {_rel(path): where for path in _code() if (where := _forks(path.read_text()))}
-    assert found == {}, "a process is forked only to exec at once, as children.start's does"
+    assert {path: where for path, where in found.items() if path not in FORKERS} == {}, (
+        "a process is forked only to exec at once, as children.start's does"
+    )
+    assert set(FORKERS) <= set(found), "an exception that names nothing any more"
 
 
 def test_pass_fds_and_set_inheritable_appear_only_where_handing_names() -> None:
@@ -1886,6 +1921,9 @@ def test_every_module_of_runs_that_takes_a_lock_is_one_holders_reads() -> None:
         ),
         ("__import__('os').system('x')", ["line 1: os imported by its name"]),
         ("import os\ngetattr(os, 'system')('x')", ["line 2: an attribute of os by its name"]),
+        # A constant's name, which starts nothing, is no start; a name the call is not given is one.
+        ("import os\ngetattr(os, 'O_NOFOLLOW', 0)", []),
+        ("import os\ngetattr(os, flag, 0)", ["line 2: an attribute of os by its name"]),
         ("import importlib\nimportlib.import_module(f'claude_vm.{module}')", []),
         ("import importlib\nimportlib.import_module('claude_vm.runs')", []),
         ("getattr(module, function)", []),

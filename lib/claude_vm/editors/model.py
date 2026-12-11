@@ -27,16 +27,16 @@ def vm_path(value: str, what: str) -> str:
 
 
 def relative(path: str, mode: str) -> None:
-    """A name under just code's directory, and an octal mode."""
+    """A name under aw code's directory, and an octal mode."""
     if not path or {"", ".", ".."} & set(path.split("/")) or {"\0", "\n"} & set(path):
-        raise ValueError(f"{path!r} is not a name under just code's directory")
+        raise ValueError(f"{path!r} is not a name under aw code's directory")
     if not re.fullmatch(r"0[0-7]{3}", mode):
         raise ValueError(f"{path}: {mode!r} is not an octal mode")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ProcessMatch(Checked):
-    """How just status knows one of the editor's windows on the VM: a process of the user's whose argv holds every
+    """How aw status knows one of the editor's windows on the VM: a process of the user's whose argv holds every
     field given. The status probe is sent these, since what runs on the VM cannot import the core."""
 
     argv0_contains: str = ""  # in the program's path
@@ -54,7 +54,7 @@ class ProcessMatch(Checked):
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Editor(Checked):
     """One row of the inventory defaults' claude_editors; a fork of an editor is a row of its family, with a check file
-    of its own and its key in just code's --editor."""
+    of its own and its key in aw code's --editor."""
 
     key: str
     name: str
@@ -80,7 +80,7 @@ class Probe(Checked):
     settings_file: str = ""  # the user's editor settings, read and never written: where they are
     settings_exists: bool = False
     settings_text: str | None = ""  # None where the file could not be read
-    tasks_head: str | None = None  # the first line of the editor's tasks file in just code's directory, if there
+    tasks_head: str | None = None  # the first line of the editor's tasks file in aw code's directory, if there
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -90,14 +90,14 @@ class OpenInputs(Checked):
     vm: VmRef  # the VM by name and VM ID; its name is the SSH alias
     target: str  # the folder to open on the VM
     root: str  # the projects directory
-    files_dir: str  # just code's own directory on the VM
+    files_dir: str  # aw code's own directory on the VM
     project: str = ""  # --project's folder, or the whole directory's window
     reach: str = ""  # where the VM is reached, as the report says it
     terminal: bool
     notes: bool
     notes_file: str = ""
     notes_dir: str = ""
-    task_written: bool = False  # the editors list's task file goes into just code's directory (code.yml's)
+    task_written: bool = False  # the editors list's task file goes into aw code's directory
     editor_flag: str = ""  # code.yml's code_editor_choice: " --editor <key>" where the editor is not the setting's
     host_flag: str = ""  # claude_host_flag: " --host <name>" where the checkout has more than one Proxmox host
     session_id: str = ""
@@ -115,7 +115,7 @@ class OpenInputs(Checked):
     login_scopes: str = ""
     remote_control_unit: str = "claude-remote-control"
     timezone: str = "UTC"
-    # The program every line names: the new engine's aw; "" for code.yml's, whose helpers then take none and say just.
+    # The program every line names: aw; "" for none given, which the lines then name aw for (common.py's PROGRAM).
     program: str = ""
 
     @override
@@ -131,7 +131,7 @@ class OpenInputs(Checked):
         target, root = vm_path(self.target, "target"), vm_path(self.root, "root")
         if posixpath.commonpath([root, target]) != root:
             raise ValueError(f"{self.target} is not in {self.root}")
-        # just code's own directory is held to its rules only where something is written in it, as code.yml holds it:
+        # aw code's own directory is held to its rules only where something is written in it:
         # with the terminal and the notes off, a window opens whatever the setting names.
         if self.terminal or self.notes or self.task_written:
             files_dir = vm_path(self.files_dir, "files_dir")
@@ -142,7 +142,7 @@ class OpenInputs(Checked):
 @dataclass(frozen=True, slots=True, kw_only=True)
 class VmDirectory(Checked):
     kind: Literal["directory"]
-    path: str  # under just code's directory, which YAML joins it to
+    path: str  # under aw code's directory, which YAML joins it to
     mode_if_new: str = "0755"  # one that exists keeps its mode; the stat stays YAML
 
     @override
@@ -153,7 +153,7 @@ class VmDirectory(Checked):
 @dataclass(frozen=True, slots=True, kw_only=True)
 class VmFile(Checked):
     kind: Literal["file"]
-    path: str  # under just code's directory
+    path: str  # under aw code's directory
     mode: str
     content: str  # the whole text; a helper goes by name, never here
 
@@ -177,7 +177,7 @@ class OpenPlan(Checked):
     launch: tuple[str, ...] = ()  # the command run here: the registry's, never a family's
     report: tuple[str, ...] = ()  # said, then what YAML says of the session copies
     report_end: tuple[str, ...] = ()  # said after that
-    claude_task: bool = False  # a Claude task of just code's is in the editor's list once the window opens
+    claude_task: bool = False  # a Claude task of aw code's is in the editor's list once the window opens
     next_steps: tuple[NextStep, ...] = ()
 
 

@@ -23,6 +23,7 @@ import copy
 import dataclasses
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -38,7 +39,7 @@ import pytest
 import test_aw_trials
 from aw_kit import searched_for
 from harness import REPO, repo_files
-from test_aw_layout import NEW
+from test_aw_packages import NEW
 from test_processes import _by_argv, _until
 
 from claude_vm import checks, route
@@ -449,7 +450,7 @@ def test_the_identity_file_then_the_hop_then_the_person_s_options_follow_the_pro
 
 
 def test_the_default_limits_are_today_s() -> None:
-    # status/reach.py's, which the runner may not import: status/ makes TLS contexts (test_aw_vendor_trust.py).
+    # status/reach.py's, which the runner keeps a copy of.
     from claude_vm.status import reach
 
     assert (runner.LINE_BYTES, runner.SECONDS, runner.CONNECT_SECONDS, runner.START_SECONDS) == (
@@ -921,7 +922,7 @@ def test_a_forward_s_deadline_is_a_number_of_seconds(tmp_path, seconds) -> None:
 def test_the_ansible_child_is_given_the_same_options_in_the_same_order(tmp_path) -> None:
     for name, target in _forms(tmp_path):
         given = runner.ansible_vars(target)
-        common = checks.ssh_args_split(given["ansible_ssh_common_args"])
+        common = shlex.split(given["ansible_ssh_common_args"])
         words = runner.argv(target, ["true"])
         assert common == runner.options(target) == words[1 : words.index("-l")], name
         assert (
@@ -1082,7 +1083,7 @@ def test_the_proxmox_host_from_a_long_home_connects_alone_as_a_machine_does(stan
         for words, path in (
             (runner.argv(host, ["hostname", "-s"]), expected),
             (runner.forward_argv(host, [spec], 60), "ControlPath=none"),
-            (checks.ssh_args_split(runner.ansible_vars(host)["ansible_ssh_common_args"]), expected),
+            (shlex.split(runner.ansible_vars(host)["ansible_ssh_common_args"]), expected),
         ):
             assert [word for word in words if word.startswith("ControlPath=")] == [path], control
             assert [word for word in words if word.startswith("ControlMaster=")] == ["ControlMaster=no"], control
@@ -2071,15 +2072,14 @@ def _names_ssh(source: str, kind_named: bool = False) -> list[str]:
 # The modules that name ssh as a value of their own, never the program, each with why. There the bare word alone
 # passes: a path to ssh, a command line that starts with it, and a start of the ssh kind are found as anywhere else.
 SSH_AS_A_VALUE = {
-    "lib/claude_vm/fleet/registry.py": "the settings table: ssh is github_projects_clone_protocol's choice, as the "
-    "github_projects role's argument spec gives it",
-    "lib/claude_vm/cli/status_inputs.py": "aw status's settings in today's shape: ssh is a VM's connection kind, as"
-    " Ansible names its plugin, and the key of Tailscale's SSH setting; the program is the runner's SSH_PROGRAM",
+    "lib/claude_vm/fleet/registry.py": "the settings table: ssh is github_projects_clone_protocol's choice",
+    "lib/claude_vm/cli/status_inputs.py": "aw status's settings: ssh is the key of Tailscale's SSH setting; the program"
+    " is the runner's SSH_PROGRAM",
 }
 BARE = ": 'ssh'"
 # How many bare words each module of SSH_AS_A_VALUE holds, each a value its reason names: one more is a finding the
 # exemption would let through unseen (review/code/D3.md 7).
-SSH_BARE = {"lib/claude_vm/fleet/registry.py": 1, "lib/claude_vm/cli/status_inputs.py": 2}
+SSH_BARE = {"lib/claude_vm/fleet/registry.py": 1, "lib/claude_vm/cli/status_inputs.py": 1}
 
 
 def test_a_child_named_ssh_is_started_only_in_ssh() -> None:

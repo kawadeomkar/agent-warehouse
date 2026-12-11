@@ -14,7 +14,7 @@
 # says why. The Galaxy collections are this checkout's own too, in the same
 # folder (--collections), and every tool run here is pointed at them.
 #
-#   tools/env-run yamllint --strict inventory/group_vars/all/defaults.yml
+#   tools/env-run yamllint --strict roles/common/defaults/main.yml
 #   tools/env-run --bin           that environment's scripts directory, for the justfile's recipes
 #   tools/env-run --started=<word> --bin|--which   the same, where just was started as tools/check started says
 #   tools/env-run --which         own <python> or managed <python>, for just install

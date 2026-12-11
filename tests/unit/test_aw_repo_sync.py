@@ -41,7 +41,6 @@ from harness import REPO, _lines, load_module
 from pki import proxmox_pki
 from test_aw_code import Editors
 from test_aw_create import FIRST, Made, _making, _ok
-from test_aw_fleet_registry_today import _documented
 from test_aw_handoff import CLAUDE, ID, MARKER, Ctx, World, _commit, _git
 
 from claude_vm import repo_sync, route
@@ -166,15 +165,14 @@ def test_the_carried_cases_run_on_the_modules_the_helper_packs() -> None:
         and bundle.MODULES[repository.APPLY] == bundle.MODULES[repository.VERB]
     )
     carried = [name for name in vars(CARRIED) if name.startswith("test_")]
-    assert len(carried) == 91 and len(APPLYING - CHANGES) == 35 and len(CHANGES) == 9 and CHANGES < APPLYING
+    assert len(carried) == 90 and len(APPLYING - CHANGES) == 35 and len(CHANGES) == 9 and CHANGES < APPLYING
     assert all(globals()[name] is getattr(CARRIED, name) for name in carried)
 
 
 # ---------------------------------------------------------------- the settings and what is refused ----
 
 
-def test_the_four_settings_are_rows_as_the_example_documents_them() -> None:
-    assert set(ROWS) <= set(_documented())
+def test_the_four_settings_are_rows_of_their_types_and_defaults() -> None:
     wanted = {
         "repo_sync": ("bool", True, True),
         "repo_sync_ignored": ("bool", True, True),

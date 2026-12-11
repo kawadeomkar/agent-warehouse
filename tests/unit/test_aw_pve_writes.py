@@ -1146,7 +1146,7 @@ def test_each_write_answers_a_task_of_its_kind_that_changes_the_vm_when_it_ends(
 def test_a_deletion_sends_destroy_unreferenced_disks_alone_and_purge_only_where_it_is_asked_for(fleet) -> None:
     """With purge, Proxmox also takes the VMID out of the host's backup jobs, replication and HA, and without it refuses
     to delete a VM a person put under HA or replication: the client sends it only where a caller asks for it, as
-    today's role never does (roles/proxmox_vm/tasks/absent.yml)."""
+    today's role never does (the proxmox_vm role's absent.yml)."""
     with fleet.client() as client:
         _cloned(client)
         _cloned(client, 9021, "epsilon")
@@ -1285,7 +1285,7 @@ def test_only_a_build_vm_of_the_run_s_own_is_made_a_template(fleet) -> None:
 
 
 def test_a_golden_is_made_in_e18_s_order_and_neither_it_nor_a_clone_of_it_is_made_one_again(fleet) -> None:
-    """Card E18's order, today's (roles/proxmox_template/tasks/golden_template.yml; the coordinator's ruling on review
+    """Card E18's order, today's (the proxmox_template role's golden_template.yml; the coordinator's ruling on review
     51b's M-B): the run writes the golden's record on its own build VM, reads it back as a clone would, makes the
     Building from that read and converts, so that the conversion holds the digest of the configuration that holds the
     golden's record. A Building made before that write is Changed, nothing sent. Then the golden, a template, is never

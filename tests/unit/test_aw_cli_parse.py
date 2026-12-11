@@ -1181,6 +1181,18 @@ def test_started_in_another_repository_with_no_environment_the_launcher_makes_no
 # How a dirname first on PATH, which the launcher runs before it asks where it was started, takes that folder, its
 # working folder, away the first time it runs, as a shell left in it would have it: gone, or not to be entered.
 TAKEN_AWAY = {"gone": "rmdir", "not to be entered": "chmod 0"}
+# A shell's own word on running in a folder that is gone, which it may print before any line of the launcher runs:
+# dash's (Ubuntu's /bin/sh) and bash's. One such line ahead of aw's own is allowed, and no other (§16.3).
+SHELL_S_WORD = re.compile(
+    r"(?:sh: [0-9]+: getcwd\(\) failed|shell-init: error retrieving current directory: getcwd: cannot access parent"
+    r" directories): No such file or directory\n"
+)
+
+
+def _past_the_shell_s_word(stderr: str) -> str:
+    """stderr past one leading line of SHELL_S_WORD's, where it opens with one."""
+    found = SHELL_S_WORD.match(stderr)
+    return stderr[found.end() :] if found else stderr
 
 
 def _taken_away(tmp_path: Path, how: str) -> tuple[Path, Path, Path, dict[str, str]]:
@@ -1225,7 +1237,7 @@ def test_started_in_a_folder_it_cannot_read_the_launcher_runs_nothing_on_path(ho
     if how == "gone" or os.geteuid() != 0:
         refused = _from_taken_away(home, checkout, start, bin_dir, env, "install")
         assert (refused.returncode, refused.stdout, _uv_runs(tmp_path)) == (1, "", [])
-        assert refused.stderr == (
+        assert _past_the_shell_s_word(refused.stderr) == (
             "error: this checkout has no Python environment yet, and aw was started in a folder it cannot read, which"
             " may be another project's, so python3 on PATH is not taken: set PYTHON to a virtualenv of this project's,"
             f" or run {shlex.quote(str(checkout / 'aw'))} install from a folder it can read, which makes this"
@@ -1236,9 +1248,34 @@ def test_started_in_a_folder_it_cannot_read_the_launcher_runs_nothing_on_path(ho
     data = subprocess.check_output([checkout / "tools" / "env-run", "--data"], env=environment(home, env), text=True)
     own = _made_by_uv(Path(data.strip()) / "venv")
     result = _from_taken_away(home, checkout, start, bin_dir, env, "status")
-    assert (result.returncode, result.stderr) == (0, ""), result.stderr
+    assert (result.returncode, _past_the_shell_s_word(result.stderr)) == (0, ""), result.stderr
     assert Path(result.stdout.strip()).parent == own.parent
     assert not (tmp_path / "ran").exists()
+
+
+DASH = "sh: 0: getcwd() failed: No such file or directory\n"
+DENIED = "sh: 0: getcwd() failed: Permission denied\n"
+GONE = ": No such file or directory\n"
+BASH = (
+    "shell-init: error retrieving current directory: getcwd: cannot access parent directories: No such file or"
+    " directory\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("stderr", "past"),
+    [
+        (f"{DASH}error: x\n", "error: x\n"),
+        (f"{BASH}error: x\n", "error: x\n"),
+        (f"{DASH}{DASH}error: x\n", f"{DASH}error: x\n"),
+        (f"error: x\n{DASH}", f"error: x\n{DASH}"),
+        (f"{DENIED}error: x\n", f"{DENIED}error: x\n"),
+        ("sh: 0: cd: can't cd to x\nerror: x\n", "sh: 0: cd: can't cd to x\nerror: x\n"),
+        (f"sh: 0: cd: can't cd to x{GONE}error: x\n", f"sh: 0: cd: can't cd to x{GONE}error: x\n"),
+    ],
+)
+def test_one_word_of_the_shell_s_on_a_folder_that_is_gone_is_allowed_ahead_of_aw_s_and_no_other(stderr, past) -> None:
+    assert _past_the_shell_s_word(stderr) == past
 
 
 # The shells a launcher may run under that this machine has: dash, Ubuntu's /bin/sh, and bash, macOS's.
@@ -1335,7 +1372,7 @@ print(json.dumps({{"argv": sys.argv, "synced": os.path.exists({synced!r}), "hook
 def test_aw_init_in_a_fresh_clone_installs_the_environment_and_the_hook_before_init_asks_anything(
     home, tmp_path
 ) -> None:
-    # Since the flip (K14) there is no just init to install first: the launcher's own first use does it.
+    # Since the flip (K14) there is no init recipe to install first: the launcher's own first use does it.
     checkout = _checkout(tmp_path, "clone")
     hook = checkout / ".git" / "hooks" / "pre-commit"
     (checkout / "tools" / "aw").write_text(FIRST_SEEN.format(synced=str(tmp_path / "uv.args"), hook=str(hook)))

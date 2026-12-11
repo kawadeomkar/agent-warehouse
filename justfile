@@ -87,14 +87,12 @@ live := '"$bin/python" ' + quote(justfile_directory() / 'tools/live') + ' --log-
 # Where a run in parts keeps its state, but for the top task's name, its shell's PID - two runs started in one
 # second keep two - and .json: none without LIVE_DIR.
 live_state := if LIVE_DIR == '' { '' } else { absolute_path(LIVE_DIR) / stamp }
-# The roles configure.yml tags (test_justfile.py holds them to it), and the
-# roles with a Molecule scenario of their own (test --role): those, and the two
-# that build the template and the VMs.
-configure_roles := 'common vscode_server dev_tools claude_code github_projects tailscale'
-scenario_roles := configure_roles + ' proxmox_template proxmox_vm'
+# The roles with a Molecule scenario of their own (test --role): the parts the system play, playbooks/system.yml, tags
+# (test_justfile.py holds them to it).
+scenario_roles := 'common vscode_server dev_tools tailscale'
 # Every Molecule scenario, the longest first, as test --jobs starts them, so that the short ones fill in beside it:
 # their order of time on CI's runners (2026-11). test_justfile.py holds it to the scenarios.
-molecule_order := 'provision configure image system tailscale claude_code proxmox_vm common dev_tools vscode_server github_projects proxmox_template'
+molecule_order := 'system tailscale common dev_tools vscode_server'
 # Hooks lint already runs itself, so its hooks part skips them, the
 # production-profile ansible-lint, ruff and tools/comments never running a second time
 # (ruff-format even rewriting files). gitleaks is in it because its hook scans
@@ -154,7 +152,7 @@ install LOCK='':
 # names. The justfile's own formatting is checked only by the just CI pins,
 # since another version may format it otherwise; lint says so when it skips.
 [arg('ALL_HOOKS', long='all-hooks', value='yes', help="hooks: run every pre-commit hook, the ones lint's other parts cover too")]
-[arg('PARTS', pattern='lock|yaml|ansible|python|types|comments|just|syntax|hooks', help='lock (uv.lock against pyproject.toml), yaml (yamllint --strict), ansible (ansible-lint, production profile), python (ruff check and format --check), types (pyrefly check: its strict preset over the new engine and the reused modules that pass, but for the files that [tool.pyrefly] in pyproject.toml exempts), comments (tools/comments: each comment of a kind a check reads, the new engine held to tests/unit/comments.json), just (just --fmt --check), syntax (--syntax-check on every playbook), hooks (the pre-commit hooks the others do not cover)')]
+[arg('PARTS', pattern='lock|yaml|ansible|python|types|comments|just|syntax|hooks', help='lock (uv.lock against pyproject.toml), yaml (yamllint --strict), ansible (ansible-lint, production profile), python (ruff check and format --check), types (pyrefly check: its strict preset over the new engine and the reused modules that pass, but for the files that [tool.pyrefly] in pyproject.toml exempts), comments (tools/comments: each comment of a kind a check reads, the new engine held to tests/unit/comments.json), just (just --fmt --check), syntax (--syntax-check on the plays of layer 1, playbooks/system.yml and playbooks/generalize.yml), hooks (the pre-commit hooks the others do not cover)')]
 [doc('Every linter: the lock, YAML, Ansible, Python, types, comments, the justfile, playbook syntax, pre-commit hooks')]
 [group('develop')]
 [no-exit-message]
@@ -211,8 +209,9 @@ lint ALL_HOOKS='' *PARTS:
       fi
     fi
     if runs syntax; then
-      # One check over every playbook, each said as it starts: the first that fails ends it.
-      check syntax bash -c 'for pb in deploy.yml playbooks/*.yml; do echo "== $pb"; "$1/ansible-playbook" --syntax-check "$pb" || exit; done' syntax "$bin"
+      # One check over layer 1's plays, the system play and the generalise play, each said as it starts: the first that
+      # fails ends it.
+      check syntax bash -c 'for pb in playbooks/*.yml; do echo "== $pb"; "$1/ansible-playbook" --syntax-check "$pb" || exit; done' syntax "$bin"
     fi
     if runs hooks; then
       absbin=$(cd "$bin" && pwd -P)
@@ -235,11 +234,11 @@ lint ALL_HOOKS='' *PARTS:
 # for a machine with the room, which runs them that many at a time
 # (tools/molecule-lanes): every scenario took 28 minutes one after another and
 # 7.5 four at a time on an 8-core runner.
-[arg('SHORT', long='short', value='yes', help="The short set, for a change that touches no file of main's but CLAUDE.md, .claude/rules/, docs/ and zensical.toml, and adds none to a folder today's product reads whole, any other refused naming the file (tools/check short): lint, the new engine's tests and the tests of today's suite that read the tree (tests/unit/conftest.py's TREE), in minutes where unit takes half an hour; a set of its own, with no part or other option")]
+[arg('SHORT', long='short', value='yes', help="The short set, for a change that touches no file of main's but CLAUDE.md, .claude/rules/, docs/ and zensical.toml, and adds none to a folder Ansible reads whole, any other refused naming the file (tools/check short): lint, the engine's tests and the other tests that read the tree (tests/unit/conftest.py's TREE), in minutes where unit takes half an hour; a set of its own, with no part or other option")]
 [arg('JOBS', long='jobs', pattern='[1-9]?', help="Run the Molecule scenarios this many at a time, the longest first, each one's whole output in a log of its own and a line as each ends; one at a time without it, as their images share one disk (just test molecule --jobs 4)")]
-[arg('ROLES', long='role', pattern='[a-z_,]*', help="Only these roles' scenarios, comma-separated: on its own it means the role part (just test --role common,claude_code)")]
+[arg('ROLES', long='role', pattern='[a-z_,]*', help="Only these roles' scenarios, comma-separated: on its own it means the role part (just test --role common,tailscale)")]
+[arg('PARTS', pattern='unit|engine|molecule|role|system', help="unit (pytest over tests/unit/, a worker per CPU, no network), engine (only the new engine's tests, tests/unit/test_aw_*.py, which unit runs too: a quarter of an hour, no Docker), molecule (every Molecule scenario: role, system), role (the roles' own scenarios), system (the new engine's system play, playbooks/system.yml, converged in a Docker container by its layer-1 child)")]
 [arg('SHARD', long='shard', pattern='([1-9][0-9]*/[1-9][0-9]*)?', help='Only the I-th of N shards of the unit tests, or of the engine part alone, each group of tests whole, as CI splits them: on its own it means the unit part (just test unit --shard 2/3, just test engine --shard 1/2)')]
-[arg('PARTS', pattern='unit|engine|molecule|role|integration|provision|system', help="unit (pytest over tests/unit/, a worker per CPU, no network), engine (only the new engine's tests, tests/unit/test_aw_*.py, which unit runs too: a quarter of an hour, no Docker), molecule (every Molecule scenario: role, integration, provision, system), role (the roles' own scenarios), integration (the full configure playbook against a Docker container), provision (provision.yml and discover.yml against a fake Proxmox API), system (the new engine's system play, playbooks/system.yml, converged in a Docker container by its layer-1 child)")]
 [doc('Lint, then every test: unit and Molecule (the local quality gate)')]
 [group('develop')]
 [no-exit-message]
@@ -279,18 +278,18 @@ test ROLES='' SHARD='' JOBS='' SHORT='' *PARTS:
       done
       set -- role
     fi
-    if [ "$#" -eq 0 ]; then name=test lint=yes; set -- unit role integration provision system; else name="test-$(IFS=-; printf %s "$*")" lint=; fi
+    if [ "$#" -eq 0 ]; then name=test lint=yes; set -- unit role system; else name="test-$(IFS=-; printf %s "$*")" lint=; fi
     # The short set lints first, as the gate does.
     [ -z "$short" ] || lint=yes
     parts=" $* "
-    case "$parts" in *" molecule "*) parts="$parts role integration provision system " ;; esac
+    case "$parts" in *" molecule "*) parts="$parts role system " ;; esac
     runs() { case "$parts" in *" $1 "*) ;; *) return 1 ;; esac; }
-    if [ -n "$jobs" ] && ! runs role && ! runs integration && ! runs provision && ! runs system; then
+    if [ -n "$jobs" ] && ! runs role && ! runs system; then
       echo "error: --jobs runs Molecule scenarios side by side, and unit has none: just test molecule --jobs $jobs" >&2
       exit 1
     fi
     # The short set holds only a change that touches no file of main's but CLAUDE.md, .claude/rules/, docs/ and
-    # zensical.toml, and adds none to a folder today's product reads whole: base-first, the integration branch the new
+    # zensical.toml, and adds none to a folder Ansible reads whole: base-first, the integration branch the new
     # engine is built on, against main (docs/architecture/testing.md §11.1).
     if runs short; then tools/check short base-first main; fi
     # The scenarios --jobs runs side by side, the longest first: the parts' own, where that is more than one.
@@ -300,8 +299,6 @@ test ROLES='' SHARD='' JOBS='' SHORT='' *PARTS:
       [ -z "$roles" ] || chosen=$(printf %s "$roles" | tr , ' ')
       for scenario in {{ molecule_order }}; do
         case "$scenario" in
-        configure | image) part=integration ;;
-        provision) part=provision ;;
         system) part=system ;;
         *) part=role; case " $chosen " in *" $scenario "*) ;; *) continue ;; esac ;;
         esac
@@ -323,7 +320,7 @@ test ROLES='' SHARD='' JOBS='' SHORT='' *PARTS:
     if [ -z {{ quote(live_run) }} ]; then
       stages=
       [ -z "$lint" ] || stages=lint
-      for part in unit engine short role integration provision system; do
+      for part in unit engine short role system; do
         if runs "$part" && { [ -z "$lanes" ] || [ "$part" = unit ] || [ "$part" = engine ]; }; then stages="$stages $part"; fi
       done
       [ -z "$lanes" ] || stages="$stages molecule"
@@ -346,7 +343,7 @@ test ROLES='' SHARD='' JOBS='' SHORT='' *PARTS:
     if runs engine; then
       part engine --read pytest -- "$bin/pytest" -p live_pytest tests/unit -m engine -n auto --dist loadgroup ${shard:+--shard "$shard"}
     fi
-    # The short set, after lint: the new engine's tests and today's that read the tree (conftest.py's TREE), one run.
+    # The short set, after lint: the engine's tests and the others that read the tree (conftest.py's TREE), one run.
     if runs short; then
       part short --read pytest -- "$bin/pytest" -p live_pytest tests/unit -m 'engine or tree' -n auto --dist loadgroup
     fi
@@ -365,13 +362,6 @@ test ROLES='' SHARD='' JOBS='' SHORT='' *PARTS:
         (cd "roles/$role" && part role --step "$role" --read molecule -- bash -c 'echo "===== molecule: $1" && shift && exec "$@"' \
           molecule "$role" env PATH="$absbin:$PATH" "$absbin/molecule" test)
       done
-    fi
-    if runs integration; then
-      part integration --step configure --read molecule -- env PATH="$absbin:$PATH" "$absbin/molecule" test -s configure
-      part integration --step image --read molecule -- env PATH="$absbin:$PATH" "$absbin/molecule" test -s image
-    fi
-    if runs provision; then
-      part provision --step provision --read molecule -- env PATH="$absbin:$PATH" "$absbin/molecule" test -s provision
     fi
     if runs system; then
       part system --step system --read molecule -- env PATH="$absbin:$PATH" "$absbin/molecule" test -s system
@@ -402,7 +392,7 @@ docs *PART:
 # The Vagrantfile's Ansible provisioner runs the ansible-playbook it is given
 # here, the environment's, rather than the first one on PATH.
 [arg('PART', pattern='destroy', help='destroy: destroy the Vagrant test VM')]
-[doc('End-to-end test of configure.yml on a VirtualBox VM')]
+[doc('End-to-end test of the system play (playbooks/system.yml) on a VirtualBox VM')]
 [group('develop')]
 [no-exit-message]
 [positional-arguments]
@@ -416,10 +406,13 @@ vagrant *PART:
     export ANSIBLE_PLAYBOOK="$bin/ansible-playbook"
     exec {{ run_logged }} vagrant vagrant up --provision
 
-# Only files named the way tools/run-logged names its logs, and only in
-# LOG_DIR.
+# What can be made again, and nothing else (docs/architecture/engine/8-runs.md §16.8): never the vault's key file,
+# client.yml or the fleet's folder, each path named, never a pattern that could reach them. With no part, the fleet's
+# state folder first (tools/clean_state.py: its ended jobs and its status cache, under the fleet's lock, so that a run
+# that lives refuses the whole of it, and its locks kept), then the run logs and the caches. The run logs are only
+# files named the way tools/run-logged names its logs, and only in LOG_DIR.
 [arg('PART', pattern='logs|env', help="logs: delete only the run logs in LOG_DIR; env: delete only this checkout's own environment and collections, which just install makes again")]
-[doc('Remove caches, the run logs and the built site (never your Python environment)')]
+[doc("Remove what can be made again: the fleet's ended jobs and status cache, the run logs, the caches and the built site (never the vault's key, client.yml, the fleet's folder or your Python environment)")]
 [group('develop')]
 [no-exit-message]
 [positional-arguments]
@@ -447,6 +440,17 @@ clean *PART:
       fi
       exit 0
     fi
+    if [ -z "$part" ]; then
+      # The environment's Python cleans the state folder; with none yet, the rest is cleaned all the same.
+      started=$(tools/check started {{ quote(STARTED_IN) }})
+      bin={{ quote(BIN) }}
+      [ -n "$bin" ] || bin=$(PYTHON={{ quote(PYTHON) }} tools/env-run --started="$started" --bin) || bin=
+      if [ -n "$bin" ]; then
+        "$bin/python" -I tools/clean_state.py
+      else
+        echo "warning: no Python environment yet, so the fleet's state folder is left as it is: just install, then just clean" >&2
+      fi
+    fi
     dir={{ quote(LOG_DIR) }}
     if [ -n "$dir" ]; then
       set -- "$dir"/[0-9]*-*.log
@@ -460,5 +464,6 @@ clean *PART:
     fi
     if [ "$part" != logs ]; then
       rm -rf .cache .pytest_cache .ruff_cache .ansible .molecule site
-      find . -name __pycache__ -type d -prune -exec rm -rf {} +
+      # Never inside a fleet's home, a checkout's .aw, at any depth: another worktree's among them.
+      find . -name .aw -prune -o -name __pycache__ -type d -prune -exec rm -rf {} +
     fi

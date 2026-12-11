@@ -4,8 +4,8 @@ installed (docs/architecture/engine/10-guest.md §16.10).
 Its settings: `claude_code_install_method` (native, the default, or npm) and `claude_code_download_url`, the role's
 options passed through by their own names, each the role's own default where none is set; `claude_code_version`
 (stable, latest or a version); and, for the release's documents on this computer, `tls_ca_file` and `network_proxy`.
-What it does is today's role's, task by task (roles/claude_code/tasks/install_native.yml and install_npm.yml), which
-stay as they are until the cutover.
+What it does is 2.x's claude_code role's, task by task (its install_native.yml and install_npm.yml, gone with card
+K28).
 
 **Native**, the default. The probe reads, as the machine's account, what `~/.local/bin/claude` resolves to and that
 file's SHA-256, and runs nothing of it: no launcher is no install. An install counts only where the launcher resolves to
@@ -29,13 +29,12 @@ back, held here to the same digest and to its place, `~/.local/share/claude/vers
 removed where it is not (so that no run after takes it as installed); and the download removed, whatever happened.
 The installer script is never used: it verifies no signature.
 
-**npm**: as today's install_npm.yml, as root through the machine's sudo: `npm --version` must answer; `npm ls -g
---depth=0 --json` is read for `@anthropic-ai/claude-code`; where it is absent it is installed with `npm install -g`,
-given the version only where `claude_code_version` is an exact one, so that stable and latest install once and an exact
-version moves it, as today's `state: present` does; and what npm then lists is held to what was asked (guest/npm.py
-reads the list). A version is held
-to stable, latest or a release's pattern before anything runs: npm installs any spec given as a version - another
-package, a repository, a tarball's address - as root.
+**npm**: as 2.x's install_npm.yml, gone with K28, as root through the machine's sudo: `npm --version` must answer;
+`npm ls -g --depth=0 --json` is read for `@anthropic-ai/claude-code`; where it is absent it is installed with
+`npm install -g`, given the version only where `claude_code_version` is an exact one, so that stable and latest install
+once and an exact version moves it, as 2.x's `state: present` did; and what npm then lists is held to what was asked
+(guest/npm.py reads the list). A version is held to stable, latest or a release's pattern before anything runs: npm
+installs any spec given as a version - another package, a repository, a tarball's address - as root.
 
 The difference names the release installed and the one wanted. Standard library and the vendors' downloads; asyncio
 is imported inside the coroutines.
@@ -62,7 +61,7 @@ OPTIONS = {
 ROWS = ("claude_code_version", "tls_ca_file", "network_proxy")
 METHODS = ("native", "npm")
 CHANNELS = downloads.CHANNELS
-# A release's version: the pattern the channels name one by (today's claude_code_release_pattern).
+# A release's version: the pattern the channels name one by.
 RELEASE = downloads.RELEASE
 # The machine's platform by `uname -m`, as the role maps it; any other is named as it is, and the manifest decides.
 PLATFORMS = {"x86_64": "linux-x64", "aarch64": "linux-arm64"}
@@ -74,7 +73,7 @@ VERSIONS = ".local/share/claude/versions"
 # The install's exit status where the launcher does not resolve to the release's own file under VERSIONS.
 MISPLACED = 4
 
-# The calls' bounds: a read; the download, whose curl is bounded to 120 s on the machine, today's get_url's timeout;
+# The calls' bounds: a read; the download, whose curl is bounded to 120 s on the machine, as get_url's timeout was;
 # the install, bounded to INSTALL_SECONDS there; npm's install, bounded to NPM_SECONDS there.
 QUICK = runner.Limits(seconds=30.0, silent=None)
 DOWNLOAD_SECONDS = 120

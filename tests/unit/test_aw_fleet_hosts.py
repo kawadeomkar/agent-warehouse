@@ -1,10 +1,10 @@
 """The hosts as a folder each, the first included, read by today's core (lib/claude_vm/fleet/hosts.py;
 docs/architecture/engine/9-fleet.md §16.9).
 
-The cases of tests/unit/test_hosts.py that are about the layout and the choice, on the new folders: one host and
-nothing to choose; a second host, the current one, --host; a VM named on the host its alias records; names on two hosts
-refused; a host without a setting each host sets for itself refused in its own place while a run against another goes
-on; the other hosts' names and addresses; a host's SSH account and port read, and its key from client.yml's map for
+The cases of 2.x's hosts test (K27 deleted it) that are about the layout and the choice, on the new folders: one host
+and nothing to choose; a second host, the current one, --host; a VM named on the host its alias records; names on two
+hosts refused; a host without a setting each host sets for itself refused in its own place while a run against another
+goes on; the other hosts' names and addresses; a host's SSH account and port read, and its key from client.yml's map for
 that host alone. Every fleet is two or three hosts in the test's own folder (AGENT_WAREHOUSE_HOME, conftest.py's
 aw_home), with made-up addresses of the documentation's range. The invariants: host.yml holds no field of one
 computer's, by a literal list of its keys; and no module of the new engine reads a Host's today's files.
@@ -22,7 +22,6 @@ from typing import Union, get_args, get_origin, get_type_hints
 import pytest
 import yaml
 from harness import REPO
-from test_claude_vm import _python
 
 from claude_vm.fleet import hosts, overrides, paths, registry
 from claude_vm.fleet.hosts import Layout, reach
@@ -657,7 +656,17 @@ def _layout_uses(source: str) -> set[str]:
 
 def test_the_layout_has_every_method_and_attribute_today_s_core_uses_of_one(home) -> None:
     used = _layout_uses((REPO / "lib" / "claude_vm" / "hosts" / "choose.py").read_text())
-    assert used >= {"named", "current_name", "first", "many", "folders", "origins", "every", "defaults", "hosts_rel"}
+    assert used >= {
+        "named",
+        "current_name",
+        "first",
+        "many",
+        "origins",
+        "every",
+        "defaults",
+        "hosts_rel",
+        "writing_runs",
+    }
     layout = _layout()
     for name in used | {"others", "others_of"}:
         assert hasattr(layout, name), name
@@ -707,16 +716,3 @@ def test_no_module_of_the_new_engine_reads_a_host_s_today_s_files() -> None:
         if path.is_file() and (reads := _reads_todays_files(path.read_text()))
     }
     assert found == {}, "today's inventory files of a host are today's product's: the new road reads none"
-
-
-def test_an_aw_run_loads_neither_today_s_layout_nor_its_vault_reader() -> None:
-    # hosts/choose.py names a Layout protocol for its annotations alone, and the adapter gives its rules a layout of its
-    # own: an import of the hosts adapter, as an aw run's, in a fresh interpreter loads neither hosts/layout.py nor the
-    # vault reader it imports, which the new road never reads.
-    loaded = _python(
-        f"import sys; sys.path.insert(0, {str(REPO / 'lib')!r}); "
-        "import claude_vm.cli.main, claude_vm.engine.deploy, claude_vm.fleet.hosts; "
-        "print(' '.join(sorted(sys.modules)))"
-    ).split()
-    assert {"claude_vm.fleet.hosts", "claude_vm.hosts.choose", "claude_vm.engine.deploy"} <= set(loaded), loaded
-    assert {"claude_vm.hosts.layout", "claude_vm.vault"}.isdisjoint(loaded)

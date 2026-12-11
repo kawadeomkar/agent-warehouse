@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Minimal stateful stand-in for the Proxmox VE REST API.
 
-Implements just enough of /api2/json for community.proxmox's proxmox_vm_info,
-proxmox_kvm (clone / update / start / shutdown / delete) and proxmox_disk
-(resize) so roles/proxmox_vm can be exercised without a hypervisor, plus
-converting a VM to a template for the tests' fixtures. Every
+Implements just enough of /api2/json - a VM's listing and config, clone, update,
+start, shutdown, delete and resize - so the engine's Proxmox client can be
+exercised without a hypervisor, plus converting a VM to a template for the tests'
+fixtures. Every
 request is appended as a JSON line to <state_dir>/calls.log and the VM table is
 written to <state_dir>/state.json after each mutation, for verification.
 
@@ -51,7 +51,7 @@ does - the privilege's name as the key, 1 or 0 its propagate flag - from a
 table a fixture fills with PUT /api2/json/fake/privileges?token=&path=&privs=
 (a comma-separated list, empty for none; "VM.Clone:0" without Propagate); a
 path the table does not name holds
-the whole role tools/proxmox-access.sh makes, its guest-agent
+the whole role the access script makes, its guest-agent
 privilege the one of the version /version reports, which PUT
 /api2/json/fake/version?version= changes (8.2.4 until then).
 
@@ -85,7 +85,8 @@ take (experiment 6 put no such VMID in a pool).
 
 Users, roles, ACL entries and tokens are made as pve-access-control's API2
 modules make them: POST /access/users (userid, expire), POST /access/roles
-(roleid, privs), PUT /access/acl (path, roles, users, tokens, propagate,
+(roleid, privs), PUT /access/roles/<roleid> (privs, appended with append=1,
+else in place of the role's), PUT /access/acl (path, roles, users, tokens, propagate,
 delete; the fake has no groups), and POST
 /access/users/<userid>/token/<tokenid> (privsep, 1 unless given; expire, the
 user's unless given; comment), which answers info, value - the token's
@@ -94,7 +95,7 @@ expire and comment, deletes the comment, and with regenerate=1 makes a new
 secret, answering the token's info with value and full-tokenid. A token made
 so is accepted with its own secret alone, until its expire if it has one.
 
-GET /access/permissions answers today's tokens - any token ID with the secret
+GET /access/permissions answers the fake's own tokens - any token ID with the secret
 the fake was started with, the noagent one among them - as above, from the
 table and the whole role. A token made through /access is answered from the
 ACL entries, as PVE/RPCEnvironment.pm computes them: down from / to the path,
@@ -116,7 +117,7 @@ included; and its GET /access/permissions for another userid, its own user's
 included, is the 403 on /access. A deleted VM's ACL entries go with it, and an
 ACL entry's path Proxmox does not know is the schema's 400.
 
-Everything else a made token asks is answered as a today's token's is, nothing
+Everything else a made token asks is answered as one of the fake's own tokens is, nothing
 refused for lack of a privilege, until a fixture turns enforcement on with PUT
 /api2/json/fake/enforce?on=1 (on=0 turns it off): then each request of a made
 token is held to the engine's one table of privileges,
@@ -161,10 +162,10 @@ privilege checked first there too, a pool read by its poolid needing none; the
 pools listed with no poolid, which the engine never asks, are those held with
 POOLS_LISTED (Proxmox's own check, not the table's); one to a node the
 cluster does not have is the 403 on that node's path, to a made token without
-Sys.Audit there. Today's tokens are answered as now, enforcement or not.
+Sys.Audit there. The fake's own tokens are answered as above, enforcement or not.
 
 Whatever enforcement says, a token made through /access is answered two
-refusals of Proxmox's own that today's tokens are not: /cluster/resources asked
+refusals of Proxmox's own that the fake's own tokens are not: /cluster/resources asked
 for a type its schema does not hold - pool, which an answer names but a request
 may not ask for - is a 400 with the schema's words (ENUM_REFUSED); and a
 configuration's PUT or POST that sends no key and deletes none, digest aside, is
@@ -183,7 +184,7 @@ A second token id, "noagent", stands for a token created without the
 guest-agent privilege (VM.Monitor on PVE 8, VM.GuestAgent.Audit on 9): every
 request is accepted except the agent's, which is refused with 403.
 
-For `just status` (tools/status): /cluster/resources?type=storage lists
+For `aw status`: /cluster/resources?type=storage lists
 each storage the token may audit with its fill, and ?type=node the nodes, with
 no statistics, as a token without Sys.Audit sees them - but a node a fixture
 grants Sys.Audit on (PUT /api2/json/fake/privileges?token=&path=/nodes/<node>
@@ -269,7 +270,7 @@ sent it.
 
 A HEAD is answered 501, as pveproxy answers it, token or not. PUT /api2/json/fake/tokenless?answer=none has every
 request with no token go unanswered from then on, the connection closed with nothing said: something answering in the
-host's place, which can tell the probes just init sends with no token from the request that carries one. PUT
+host's place, which can tell the probes aw init sends with no token from the request that carries one. PUT
 /api2/json/fake/redirect?location= has the next request that carries a token answered 302, to location, once: a
 client that followed it would carry the token there.
 
@@ -358,7 +359,7 @@ STORAGE_NOT_ON_NODE = "storage '{storage}' is not available on node '{node}'"
 STORAGE_NOT_SHARED = "can't clone to non-shared storage '{storage}'"
 DISK_NOT_SHARED = "can't clone VM to node '{node}' (VM uses local storage)"
 # A linked clone that names a storage, which clone_vm dies on before it checks a storage: a 500, the source's reading,
-# as experiment 6 sent a linked clone no storage (outside/two-storages), and the words a VE 8 host said to today's
+# as experiment 6 sent a linked clone no storage (outside/two-storages), and the words a VE 8 host said to 2.x's
 # proxmox_vm_full_clone: false before present.yml left the storage out.
 LINKED_STORAGE = "parameter 'storage' not allowed for linked clones"
 # A request of a token made through /access that lacks a privilege, under enforcement (PUT /api2/json/fake/enforce):
@@ -394,7 +395,7 @@ ENUM_REFUSED_STATUS = 400
 ENUM_REFUSED = "value '{value}' does not have a value in the enumeration '{values}'"
 RESOURCE_TYPES = ("vm", "storage", "node", "sdn")
 # A configuration's write that sends no key and deletes none, digest aside, after its declared check (least/*,
-# w:nothing). Answered so to a token made through /access; today's tokens keep today's answer.
+# w:nothing). Answered so to a token made through /access; the fake's own tokens keep the plain answer.
 NO_OPTIONS_STATUS = 500
 NO_OPTIONS = "no options specified"
 # What Proxmox's schema says of a parameter it refuses, a 400: the answer's message, and the errors by parameter
@@ -477,9 +478,9 @@ VMS = {
         "node": NODE,
         "status": "stopped",
         "template": 1,
-        # As this version of roles/proxmox_template builds it with its defaults, as Proxmox VE 9.2 gives its config
-        # back (read from a real one, 2026-10-30): deploy.yml rebuilds a template that differs, so one that did here
-        # would send every deploy the scenarios run to the template play. test_filters.py holds it to the role.
+        # As this version's build makes it with its defaults, as Proxmox VE 9.2 gives its config back (read from a
+        # real one, 2026-10-30): a deploy rebuilds a template that differs, so one that did here would send every
+        # deploy a test runs to the build. test_aw_engine_template.py holds it to the build.
         "config": {
             "name": "ubuntu-24.04-cloudinit",
             "cores": 2,
@@ -497,9 +498,9 @@ VMS = {
             "net0": "virtio=BC:24:11:00:23:28,bridge=vmbr0",
             # Every VM's own, as Proxmox gives one to each VM it creates: what a VM's SSH host key is filed under.
             "smbios1": "uuid=9a0e1c2d-3b4f-4a5b-8c6d-7e8f90a1b2c3",
-            # As a 1.x build recorded it, on purpose: every scenario's deploy then holds that 2.0 rebuilds no template
-            # for its record's 1.x name alone.
-            "description": "Built by claude-on-proxmox: build=1;"
+            # 2.x's record line (proxmox.py's TEMPLATE_RECORD), which no build of 3.0's writes: a person's text to the
+            # engine, which reads its record block (pve/record.py); test_filters.py's drift of this template reads it.
+            "description": "Built by agent-warehouse: build=1;"
             " image=https://cloud-images.ubuntu.com/minimal/releases/noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img;"
             " packages=qemu-guest-agent; sha256=0000000000000000000000000000000000000000000000000000000000000000",
             "template": 1,
@@ -720,7 +721,7 @@ def privileges(token_id, path):
     else:
         agent = "VM.GuestAgent.Audit" if int(VERSION["version"].split(".")[0]) >= 9 else "VM.Monitor"
         listed = ROLE + ([] if token_id == NOAGENT_TOKEN_ID else [agent])
-        # On a pool, the role as tools/proxmox-access.sh --pool grants it there: Pool.Audit too.
+        # On a pool, the role as 2.x's access script's --pool granted it there: Pool.Audit too.
         if path.startswith("/pool/"):
             listed = [*listed, "Pool.Audit"]
     granted = {}
@@ -1409,13 +1410,13 @@ class Handler(BaseHTTPRequestHandler):
             return [f"/sdn/zones/localnetwork/{bridge}" for bridge in net_bridges(VMS[vmid]["config"])]
         return None
 
-    def _sees(self, kind, path, today):
+    def _sees(self, kind, path, plain):
         """Whether this request's token sees the entry of kind at path in a listing: under enforcement, a made token
         where it holds, for each row of its call that names that kind, any of the privileges the row names, each row
         recorded as one the request was decided by, and nowhere where no row of its call names that kind; any other,
-        today's answer, today."""
+        the plain answer, plain."""
         if not self.enforced:
-            return today
+            return plain
         if kind not in self.entries:
             return False
         granted = set(acl_privileges(self.owner, path))
@@ -1579,6 +1580,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._refused("create role failed", f"role '{roleid}' already exists")
             privs = set(privs)
             ROLES[roleid] = privs
+            return self._reply(200, None)
+        if len(rest) == 2 and rest[0] == "roles" and method == "PUT":
+            # As update_role: the role must exist; its privileges, held to those defined, are appended with append=1
+            # and replace the role's otherwise.
+            privs = split_list(params.get("privs"))
+            unknown = [privilege for privilege in privs if privilege not in DEFINED]
+            if unknown:
+                return self._parameters_refused({"privs": INVALID_PRIVILEGE.format(privilege=unknown[0])})
+            if rest[1] not in ROLES:
+                return self._refused("update role failed", f"role '{rest[1]}' does not exist")
+            ROLES[rest[1]] = (ROLES[rest[1]] if truthy(params.get("append", "0")) else set()) | set(privs)
             return self._reply(200, None)
         if rest == ["acl"] and method == "PUT":
             return self._acl(params)
@@ -1880,7 +1892,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(200, [])
         if parts == ["cluster", "resources"] and self.made and params.get("type") not in (None, *RESOURCE_TYPES):
             # As Proxmox's schema, to a token made through /access: a type its enumeration does not hold, pool among
-            # them, is a 400. Today's tokens keep today's answer, which lists the pools.
+            # them, is a 400. The fake's own tokens keep the plain answer, which lists the pools.
             why = ENUM_REFUSED.format(value=params["type"], values=", ".join(RESOURCE_TYPES))
             return self._reply(ENUM_REFUSED_STATUS, None, "Parameter verification failed.", {"type": why})
         if parts == ["cluster", "resources"] and params.get("type") == "storage":
@@ -1896,8 +1908,8 @@ class Handler(BaseHTTPRequestHandler):
                     listed.append(storage_resource(node, entry))
             return self._reply(200, listed)
         if parts == ["cluster", "resources"] and params.get("type") == "pool":
-            # Today's tokens alone, a made token's being the 400 above: the pools the token may read the members of
-            # (Pool.Audit), as the fake always listed them, which today's just status reads.
+            # The fake's own tokens alone, a made token's being the 400 above: the pools the token may read the members
+            # of (Pool.Audit), as the fake always listed them, which aw status reads.
             listed = [
                 {"id": f"/pool/{name}", "type": "pool", "pool": name}
                 for name in sorted(pool_names())
@@ -1911,8 +1923,8 @@ class Handler(BaseHTTPRequestHandler):
             for n, s in nodes:
                 entry = {"id": f"node/{n}", "type": "node", "node": n, "status": s, "level": ""}
                 audited = (token.group(2), f"/nodes/{n}") in PRIVILEGES
-                today = audited and "Sys.Audit" in privileges(token.group(2), f"/nodes/{n}")
-                if s == "online" and self._sees("node", f"/nodes/{n}", today):
+                plain = audited and "Sys.Audit" in privileges(token.group(2), f"/nodes/{n}")
+                if s == "online" and self._sees("node", f"/nodes/{n}", plain):
                     entry |= NODE_STATS
                 listed.append(entry)
             return self._reply(200, listed)
@@ -2006,7 +2018,7 @@ class Handler(BaseHTTPRequestHandler):
                 # A made token sees a VM's disk only where it holds what the table's rows of the listing name on the
                 # VM, VM.Config.Disk, which VM.Audit on /vms does not give (PVE/API2/Storage/Content.pm's index;
                 # reads/ro): its pool's members' alone, under the engine's grant (docs/architecture/engine/5-pve.md,
-                # 16.5). Today's tokens keep today's answer.
+                # 16.5). The fake's own tokens keep the plain answer.
                 at = f"/vms/{vm['vmid']}"
                 if not self._sees("vm", at, not self.made or self._holds_rows(CONTENT_ROUTE, "vm", at)):
                     continue
@@ -2192,7 +2204,8 @@ class Handler(BaseHTTPRequestHandler):
         if sub == ["clone"] and method == "POST":
             if self.made and params.get("pool") and params["pool"] not in pool_names():
                 # For the tokens made through /access, as the host said it: the token's VM.Allocate on the pool's path
-                # is refused before check_pool_exist is reached (refuse/no-such-pool). Today's keep today's answer.
+                # is refused before check_pool_exist is reached (refuse/no-such-pool). The fake's own keep the plain
+                # answer.
                 return self._reply(PERMISSION_REFUSED_STATUS, None, PERMISSION_REFUSED_ANY)
             newid = int(params["newid"])
             # As Proxmox: the call refuses a VMID whose configuration file this node holds; one a container or

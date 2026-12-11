@@ -35,7 +35,10 @@ weekly updates itself.
 runs. Each takes a part - `just lint python`, `just test unit`, `just test engine`, `just test --role common` - and
 [Testing](docs/development/testing.md) lists them all, with what each runs. `just test --short` is the quick set for a
 change to no file but `CLAUDE.md`, `.claude/rules/`, `docs/` and `zensical.toml`. Every run of these is also written
-to `.logs/`, git-ignored and refused by the tracked-file guard, since logs name hosts and addresses.
+to `.logs/`, git-ignored and refused by the tracked-file guard, since logs name hosts and addresses. `just clean`
+removes what can be made again - the fleet's ended jobs and status cache, the run logs, the caches and the built site -
+and never the vault's key, `client.yml` or the fleet's folder; it is refused while a run holds the fleet's lock.
+`just vagrant` runs the system play end to end on a VirtualBox VM, outside CI.
 
 Every role of the system layer has a Molecule scenario, and a change to a role should keep its scenario passing -
 including the idempotence stage, which reruns the converge and fails on any changed task.
@@ -71,13 +74,13 @@ canned value and a place in those searches.
 - **The Python that runs on your computer** goes in `lib/claude_vm/`, the one package, the engine in its
   subpackages: `schema/` the one table of verbs and options, `cli/` the program, `engine/` one module a verb, `pve/`
   the Proxmox client, `ssh/`, `vendors/`, `runs/`, `fleet/` and `guest/`
-  ([§7](docs/architecture/custom-code.md), and a page of §16 for each part). Nothing outside `claude_vm/ansible/` and
-  `claude_vm/guest/ansible/` imports `ansible`, and no module imports `yaml`, `asyncio` or `subprocess` when it is
+  ([§7](docs/architecture/custom-code.md), and a page of §16 for each part). Nothing outside `claude_vm/guest/ansible/` and
+  `claude_vm/run/parts.py` imports `ansible`, and no module imports `yaml`, `asyncio` or `subprocess` when it is
   imported; a record is a frozen `Checked` dataclass and leaves the package only through `to_wire`
   ([§7.10](docs/architecture/custom-code.md#710-libclaude_vm--the-package-its-rules-and-the-modules-at-its-top)).
   What runs on a VM never imports it: the helper the engine sends on standard input at each run
   (`lib/claude_vm/guest/helper/`) carries the modules it needs, standard library only. `tests/unit/test_claude_vm.py`
-  and `tests/unit/test_aw_layout.py` hold these.
+  and `tests/unit/test_aw_ansible_imports.py` hold these.
 - **A command a sentence names is a `Line`**, filled by the one printer of a command
   (`lib/claude_vm/schema/printer.py`), never written as text, so every command a person reads is the program as it
   was started ([§16.2](docs/architecture/engine/2-schema.md)).
@@ -93,7 +96,8 @@ canned value and a place in those searches.
 - **Documentation** lives in the wiki in `docs/`, and changes in the same pull request as the behaviour it describes.
   Its reference pages are generated: edit their sources - which [docs/development/docs.md](docs/development/docs.md)
   lists - and run `just docs`, which the commit hook runs too.
-- **A comment of the engine's is a pointer or a directive**: `# §16.6`, `# test: tests/unit/test_x.py::test_y`,
+- **A comment of the engine's is a pointer or a directive**: `# §16.6`,
+  `# test: tests/unit/test_aw_comments.py::test_each_allowed_kind_is_let_through`,
   `# upstream: owner/repo#N`, or a tool's directive with its rule's code; a docstring says the contract in 5 lines at
   most. Any other comment is prose, held to `tests/unit/comments.json`'s count, which only goes down; a workaround's
   comment is refused everywhere. [Comments](docs/development/comments.md) has the kinds and where each content goes;

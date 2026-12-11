@@ -1,10 +1,10 @@
-"""What a VM's reads mean: the probe's answers (playbooks/module_utils/status_probe.py) made the parts just status's
+"""What a VM's reads mean: the probe's answers (guest/helper/status_probe.py) made the parts aw status's
 model keeps, with the words the roles themselves say (claude_vm.status.lines).
 
-The state is worked out here as the roles' vars/main.yml work it out from their own reads, for ansible-core's check
-mode, which is what just status is to them: tests/unit/test_status_vms.py runs the roles' own tasks and these on the
-same stand-in VMs, and holds the two equal. Whatever a VM sent is data, read with care for its shape: its root
-chooses every byte.
+The state is worked out here as the 2.x roles' vars/main.yml worked it out from their own reads, for ansible-core's
+check mode, which is what aw status was to them: tests/unit/test_aw_status_roles.py holds the two equal on stand-in VMs,
+the roles' answers frozen at their last commit (tests/unit/status_roles.json). Whatever a VM sent is data, read with
+care for its shape: its root chooses every byte.
 
 Nothing here reads or writes anything.
 """
@@ -19,7 +19,7 @@ from collections.abc import Callable, Collection
 from ..proxmox import tailnet_ipv4
 from ..text import plain_text
 from . import model
-from .lines import github_login_report, tailscale_report
+from .lines import REFUSED, github_login_report, tailscale_report
 
 UNIT_KEYS = ("LoadState", "ActiveState", "SubState", "NRestarts", "Result", "StateChangeTimestamp")
 PATH_KEYS = ("LoadState", "ActiveState", "SubState")
@@ -107,7 +107,7 @@ def github_found(part: model.Part, settings: model.Part, host: str) -> model.Rec
     state = account.get("state", "")
     signed_in = state == "success"
     error = str(account.get("error") or "")
-    unchecked = state == "error" and not re.match(r"HTTP 40[13]", error)
+    unchecked = state == "error" and REFUSED.match(error) is None
     if not signed_in:
         kind = "none"
     elif re.match(r".*_TOKEN\Z", str(account.get("tokenSource") or "")):
@@ -237,12 +237,11 @@ def tailscale_found(part: model.Part, settings: model.Part, name: str, joined_be
             "admin_page": settings["admin_page"],
             "configure_command": settings["configure_command"],
             "login_command": settings["login_command"],
-            # The line that configures it again and the key's name and vault line, where the settings give them (aw
-            # status's): else tailscale_report writes today's.
+            # The line that configures it again and the key's name and vault line, where the settings give them.
             **{key: settings[key] for key in ("reconfigure_command", "key_name", "vault_command") if settings.get(key)},
         },
-        # The program the line names where it names one of its own: today's just, unless the settings say (aw status's).
-        settings.get("program") or "just",
+        # The program the line names where it names one of its own.
+        settings["program"],
     )
     case = report["case"] if wanted else "unmanaged" if unmanaged else "off"
     return {
@@ -282,7 +281,7 @@ FINGERPRINT = re.compile(r"SHA256:[A-Za-z0-9+/]{43}\Z")
 
 
 def keys_found(part: model.Part) -> model.Record:
-    """The probe's keys read (aw status's alone: today's settings ask none): the fingerprints of the listed keys the
+    """The probe's keys read (aw status's): the fingerprints of the listed keys the
     VM user's authorized_keys does not hold."""
     missing = part["missing"]
     if not isinstance(missing, list) or not all(isinstance(one, str) and FINGERPRINT.match(one) for one in missing):
@@ -356,7 +355,7 @@ def ssh_found(
         "work": work,
         "unread": unread,
     }
-    # aw status's alone (cli/status_inputs.py asks it), so today's report is as it was.
+    # aw status's alone (cli/status_inputs.py asks it).
     if "keys" in user:
         found["keys"] = _part(user, "keys", keys_found, unread) or {"unread": unread.pop("keys")}
     return found

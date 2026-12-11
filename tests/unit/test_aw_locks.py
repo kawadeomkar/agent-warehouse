@@ -21,9 +21,8 @@ by a probe, a read of its record or a second take, which is refused; two tasks o
 one after the other, and two shared go side by side in one hold by one descriptor, a build waiting for both and a clone
 for the build, even while the build still waits for another run, so two clones of one run in create's own clone follow
 side by side while another run finds nextid free (review 228's finding 2); and the short writes take a short lock of
-their own, a lock file in the locks folder named from the target's real path, never a folder's flock (no module of the
-new engine calls store.locked, by a scan), and two writers under one keep both changes, in two processes and in two
-threads.
+their own, a lock file in the locks folder named from the target's real path, never a folder's flock (the flock
+scan), and two writers under one keep both changes, in two processes and in two threads.
 
 The rules with a test of their own: no child of a run holds a lock (the child of a killed run, and C2's refusal of each
 lock's descriptor); no module of runs/ keeps a pid or reads a process to decide a lock; only this module and job.py
@@ -62,7 +61,7 @@ from aw_kit import environment
 from harness import ENGINE_TOKEN, ENGINE_USER, REPO, repo_files
 from test_aw_hostkeys import IDENTITY, ONE
 from test_aw_job import _reads_a_process
-from test_aw_layout import NEW
+from test_aw_packages import NEW
 from test_aw_whole import _descriptors_of
 from test_processes import _until
 
@@ -923,7 +922,6 @@ def test_exclusive_and_the_runs_refuse_each_other_and_nothing_is_left_held_after
     assert whole.wait() == 0
     before = dict(locks.locks_held())
     with locks.exclusive(state, "aw host nuc"):
-        assert locks.changing_run_lives(state)
         # Its command is the record, for a person who reads the file; a refusal never names it (C6.md 5).
         assert json.loads((state / paths.LOCKS / "fleet").read_bytes().split(b"\n")[0]) == {"command": "aw host nuc"}
         for tag, kind, machines in (("named", "machines", [("pve", "alpha")]), ("fleetwide", "fleet", [])):
@@ -933,34 +931,11 @@ def test_exclusive_and_the_runs_refuse_each_other_and_nothing_is_left_held_after
             assert said["job"] is None and "cancel" not in said["refused"] and "host" not in said["refused"]
             assert run.wait() == 1
     # Let go at the block's end, in this process that still runs: a run of the whole fleet goes on.
-    assert locks.locks_held() == before and not locks.changing_run_lives(state)
+    assert locks.locks_held() == before
     after = start("after", command="aw deploy", steps=[{}])
     assert after.first("taken")["locks"] == ["fleet:exclusive"]
     after.go(0)
     assert after.wait() == 0
-
-
-def test_whether_a_changing_run_lives_is_asked_of_the_fleet_s_lock_and_the_probe_let_go(start, state) -> None:
-    assert not locks.changing_run_lives(state)
-    assert not (state / paths.LOCKS).exists()
-    for tag, machines in (("named", [("pve", "alpha")]), ("whole", [])):
-        run = start(tag, machines=machines, steps=[{}])
-        run.first("taken")
-        assert locks.changing_run_lives(state)
-        run.go(0)
-        assert run.wait() == 0
-        assert not locks.changing_run_lives(state)
-    # Its probe let go at once: a run of the whole fleet goes on just after it.
-    whole = start("after", command="aw deploy", steps=[{}])
-    assert whole.first("taken")["locks"] == ["fleet:exclusive"]
-    whole.go(0)
-    assert whole.wait() == 0
-    # A run whose kind is none (deploy --check) holds none, and is not seen.
-    unlocked = start("unlocked", kind="none", machines=[("pve", "alpha")], command="aw deploy --check", steps=[{}])
-    assert unlocked.first("taken")["locks"] == []
-    assert not locks.changing_run_lives(state)
-    unlocked.go(0)
-    assert unlocked.wait() == 0
 
 
 # ---------------------------------------------------------------- a refusal never fails on what it reads ----
@@ -1387,7 +1362,6 @@ def _flocks_and_lock_folders(rel: str, source: str) -> set[str]:
         ("from claude_vm.fleet.paths import LOCKS as THERE\nfolder = state / THERE", {"the locks' folder"}),
         # The table's column of the locks a verb takes is no folder.
         ("LOCKS = ('machines', 'fleet', 'none', 'words')\nx = words.LOCKS", set()),
-        ("store.locked(path)", set()),
         # A flock by another name, a POSIX lock, and the folder by its literal name (C6.md 6).
         ("from fcntl import flock as hold\nhold(fd, 2)", {"a flock"}),
         ("fcntl.fcntl(fd, fcntl.F_SETLKW, data)", {"a POSIX lock"}),
@@ -1886,8 +1860,8 @@ def _opens_of(*watched: Path) -> Iterator[list[str]]:
 def test_a_lock_this_process_holds_is_never_opened_again_by_a_probe_a_read_or_a_second_take(own_job, state) -> None:
     # On macOS's NFS a flock is the process's: a second descriptor of a held lock file takes it again, and its close
     # lets the first go (X40a, c19 and c06). So the process that holds a lock answers every question of it from what it
-    # holds: its holder's record read through the held descriptor, whether it is held exclusively, whether a changing
-    # run lives, and a second take of it refused, as it is on every other system, without opening the file.
+    # holds: its holder's record read through the held descriptor, whether it is held exclusively, and a second take
+    # of it refused, as it is on every other system, without opening the file.
     assert locks.take(own_job, locks.MACHINES, [("pve", "alpha")], "machine") == [
         "fleet:shared",
         "machine-pve@alpha:exclusive",
@@ -1898,7 +1872,6 @@ def test_a_lock_this_process_holds_is_never_opened_again_by_a_probe_a_read_or_a_
         with _opens_of(fleet, alpha) as opened:
             assert locks._record(alpha) == {"job": own_job.id}
             assert locks._held_exclusively(alpha) and not locks._held_exclusively(fleet)
-            assert locks.changing_run_lives(state)
             named = locks._refusal(state, "machine-pve@alpha", fcntl.LOCK_EX, "this run")
             assert named.job == own_job.id and named.lock == "machine-pve@alpha"
             with pytest.raises(locks.Held) as refused:
@@ -1922,8 +1895,6 @@ def test_an_exclusive_write_and_the_releases_answer_for_their_own_lock_without_o
     fleet = state / paths.LOCKS / locks.FLEET
     with locks.exclusive(state, "aw host nuc"):
         with _opens_of(fleet) as opened:
-            # X40a's c06: the holder of an exclusive asks whether a changing run lives.
-            assert locks.changing_run_lives(state)
             assert locks._record(fleet) == {"command": "aw host nuc"}
             with pytest.raises(locks.Held, match="held for one write"):
                 with locks.exclusive(state, "aw vault --rotate"):
@@ -2422,8 +2393,8 @@ def test_each_short_write_waits_while_another_process_holds_its_short_lock(
     home, state, tmp_path, own_job, write
 ) -> None:
     # A write of the fleet's files reads the file and writes it from what it read: a second writer between the two
-    # would lose the first's change. Each takes its file's short lock (never store.locked, a flock on its folder, which
-    # macOS's NFS takes and keeps nothing by: X40a's c09), so it waits for a writer of another process.
+    # would lose the first's change. Each takes its file's short lock (never a flock on its folder, which macOS's NFS
+    # takes and keeps nothing by: X40a's c09), so it waits for a writer of another process.
     writes = _short_writes(state, tmp_path, own_job)
     if write != "fleet.json":
         record.write(paths.home(REPO), record.first(record.new_id()))
@@ -2464,61 +2435,3 @@ def test_each_short_write_waits_while_another_process_holds_its_short_lock(
             if stream is not None and not stream.closed:
                 stream.close()
     assert not [name for name in locks.locks_held().values() if name.startswith("the short lock")]
-
-
-def _takes_store_s_lock(source: str) -> list[int]:
-    """The lines of source that take store's folder lock: store.locked by any import of store, or locked imported from
-    it, called or named."""
-    tree = ast.parse(source)
-    stores, names = {"claude_vm.store"}, set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and (node.module == "claude_vm" or (node.level and not node.module)):
-            stores |= {alias.asname or alias.name for alias in node.names if alias.name == "store"}
-        if isinstance(node, ast.ImportFrom) and (node.module or "").endswith("store") and node.module != "claude_vm":
-            names |= {alias.asname or alias.name for alias in node.names if alias.name == "locked"}
-        if isinstance(node, ast.Import):
-            stores |= {alias.asname or alias.name for alias in node.names if alias.name == "claude_vm.store"}
-    found = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and node.attr == "locked" and ast.unparse(node.value) in stores:
-            found.add(node.lineno)
-        if isinstance(node, ast.Name) and node.id in names:
-            found.add(node.lineno)
-        if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "getattr" and len(node.args) >= 2:
-            on, what = node.args[0], node.args[1]
-            if ast.unparse(on) in stores and isinstance(what, ast.Constant) and what.value == "locked":
-                found.add(node.lineno)
-    return sorted(found)
-
-
-@pytest.mark.parametrize(
-    ("source", "found"),
-    [
-        ("from claude_vm import store\nwith store.locked(p):\n    pass", [2]),
-        ("from claude_vm import store as kept\nkept.locked(p)", [2]),
-        ("from .. import checks, store\nstore.locked(p)", [2]),
-        ("import claude_vm.store as kept\nkept.locked(p)", [2]),
-        ("import claude_vm.store\nclaude_vm.store.locked(p)", [2]),
-        ("from claude_vm.store import locked\nlocked(p)", [2]),
-        ("from claude_vm.store import locked as held\nwith held(p):\n    pass", [2]),
-        ("from ..store import locked\nlocked(p)", [2]),
-        ("from claude_vm import store\ngetattr(store, 'locked')(p)", [2]),
-        # What stays: a file replaced whole, a short lock, another thing's locked.
-        ("from claude_vm import store\nstore.replace(p, 'x')", []),
-        ("from claude_vm.runs import locks\nwith locks.short(state, p):\n    pass", []),
-        ("job.locked(p)", []),
-    ],
-)
-def test_the_scan_sees_store_s_folder_lock_taken(source, found) -> None:
-    assert _takes_store_s_lock(source) == found
-
-
-def test_no_module_of_the_new_engine_takes_store_s_folder_lock() -> None:
-    # store.locked is a flock on a folder, which macOS's NFS takes without an error and keeps nothing by (X40a, c09):
-    # today's product keeps it until the cutover, and the new engine takes a short lock of runs/locks.py's instead.
-    taking = {}
-    for path in [*_new_modules(), LIB / "claude_vm" / "secret.py"]:
-        lines = _takes_store_s_lock(path.read_text())
-        if lines:
-            taking[path.relative_to(REPO).as_posix()] = lines
-    assert taking == {}

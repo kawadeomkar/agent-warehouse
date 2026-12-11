@@ -1,18 +1,18 @@
-"""Proxmox's API and qm read: guest agent output, a refused token, the managed SSH config's blocks, the built template
-and the duplicated names in a listing, a VM's tags, the drift of a VM's and a template's settings. Stdlib only,
+"""Proxmox's API and qm read: guest agent output, the managed SSH config's blocks, the built template, a VM's tags,
+the drift of a VM's and a template's settings. Stdlib only,
 nothing read or written (docs/architecture/custom-code.md §7.1)."""
 
 from __future__ import annotations
 
 import ipaddress
 import re
+import shlex
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from typing import Any, TypedDict, overload
 from urllib.parse import unquote
 
 from .checks import _alias_refusal, _ipv4, guest_ipv4
-from .vpn.model import MARK
 
 # A value a filter is handed - an answer of Proxmox's API, a config qm printed, a play's variable - is JSON's, read
 # where it is used (docs/architecture/custom-code.md §7.1).
@@ -20,7 +20,7 @@ type Json = Any
 
 
 class Drift(TypedDict):
-    """How a VM's settings differ from what roles/proxmox_vm would send it, as proxmox_vm_drift says it."""
+    """How a VM's settings differ from what 2.x's proxmox_vm role would send it, as proxmox_vm_drift says it."""
 
     hardware: list[dict[str, object]]
     cloud_init: list[str]
@@ -41,13 +41,6 @@ class Leftovers(TypedDict):
 
 
 MAC_RE = re.compile(r"([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")
-
-# proxmoxer words every API error "<status> <reason>: <detail>", and a
-# community.proxmox module puts its own "...: " in front. 401 and 403 are only
-# looked for in that status position: Proxmox names the VM in the detail, so
-# "500 Internal Server Error: VM 4013 is not running" must not read as a 401.
-DENIED_RE = re.compile(r"(?:^|: )40[13] |[Pp]ermission|[Aa]uthentication")
-
 
 _RAISE = object()
 
@@ -96,53 +89,6 @@ def tailnet_ipv4(addresses: Json) -> str:
         if ip is not None and ip in _TAILNET_V4:
             return str(ip)
     return ""
-
-
-# A mark: a fact about a VM that the VM cannot change, kept as a tag beside the ownership tag, <tag>-<mark>
-# (docs/architecture/custom-code.md §7.11): tailscale.
-MARK_RE = MARK  # the core's own pattern (lib/claude_vm/vpn/model.py), so the two never disagree
-
-
-def _tag_list(tags: Json) -> list[str]:
-    """A VM's tags as proxmox_tags reads them, from its string or a list of them, each lowercased, as the ownership
-    tag is matched."""
-    return [tag.lower() for tag in proxmox_tags(tags if isinstance(tags, str) else ";".join(map(str, tags or ())))]
-
-
-def _owned(tag: Json) -> list[str]:
-    """The ownership tags, lowercased: one, or every tag a VM of the project may carry as its own (claude_vm_tags_owned:
-    the tag, and its name through 1.x while the tag is the default)."""
-    return [str(each).lower() for each in ([tag] if isinstance(tag, str) else tag or ())]
-
-
-def proxmox_marks(tags: Json, tag: Json) -> list[str]:
-    """The marks a VM's tags hold, the ownership tag's prefix taken off, in the order Proxmox gave them, once each: a
-    mark under any of the ownership tags is the VM's."""
-    marks: list[str] = []
-    for each in _tag_list(tags):
-        for owned in _owned(tag):
-            mark = each[len(owned) + 1 :] if each.startswith(f"{owned}-") else ""
-            if MARK_RE.fullmatch(mark) and mark not in marks:
-                marks.append(mark)
-    return marks
-
-
-def proxmox_tags_moved(tags: Json, tag: Json, old: Json) -> list[str]:
-    """A VM's tags, each one the project gave it under ``old`` - its ownership tag through 1.x, a mark under it and its
-    unfinished tag - under ``tag`` in its place, and every other tag as Proxmox gave it, none twice. ``old`` is a list,
-    empty when the tag is not the default: a tag set in local.yml has no other name."""
-    moved: list[str] = []
-    for each in proxmox_tags(tags if isinstance(tags, str) else ";".join(map(str, tags or ()))):
-        for was in _owned(old):
-            rest = each.lower()[len(was) :]
-            if each.lower().startswith(was) and (
-                rest in ("", "-unfinished") or (rest.startswith("-") and MARK_RE.fullmatch(rest[1:]))
-            ):
-                each = f"{str(tag).lower()}{rest}"
-                break
-        if each.lower() not in [m.lower() for m in moved]:
-            moved.append(each)
-    return moved
 
 
 def guest_addresses(vms: Json, configs: Json, networks: Json, nic: str = "net0") -> list[dict[str, Json]]:
@@ -197,57 +143,13 @@ def guest_addresses(vms: Json, configs: Json, networks: Json, nic: str = "net0")
     ]
 
 
-# What Python's ssl, and requests and urllib around it, say of an API certificate that did not verify: not trusted, or
-# not naming the address it was reached at.
-UNTRUSTED_RE = re.compile(r"CERTIFICATE_VERIFY_FAILED|certificate verify failed", re.I)
-MISMATCH_RE = re.compile(r"[Hh]ostname mismatch|match target host|not valid for|doesn't match", re.I)
-
-
-def proxmox_untrusted_hint(msg: object, trust_file: object = "") -> str:
-    """What to do when a request to the API failed because its certificate did not verify (``msg``, the error), or ""
-    for any other failure. ``trust_file`` is the file it was checked against, just init's (proxmox_trust_file), or ""
-    for this machine's trust store. Never "turn checking off": just init reads the host's certificates over root SSH
-    with checking on, and puts one that verifies in place only on a yes that shows both fingerprints, or the new one's
-    given (docs/getting-started/proxmox-access.md). A certificate that stopped verifying is also what someone answering
-    in the host's place presents."""
-    text = str(msg or "")
-    if not (UNTRUSTED_RE.search(text) or MISMATCH_RE.search(text)):
-        return ""
-    against = str(trust_file or "") or "this machine's trust store"
-    if MISMATCH_RE.search(text):
-        # The address is the Proxmox host's ansible_host, proxmox_api_host's default and no setting of its own: the
-        # one a person changes. Proxmox's own certificate names the node's name and LAN address, never a tailnet's.
-        return (
-            "Proxmox's certificate does not name the address it was reached at, the Proxmox host's ansible_host in"
-            " its hosts.yml: give that a name or address the certificate holds - on a tailnet, the node's own name,"
-            " which MagicDNS resolves there (docs/guides/remote-access.md)"
-        )
-    return (
-        f"Proxmox presents a certificate that does not verify against {against}. If Proxmox renewed it or the host was"
-        " reinstalled, just init reads the host's own over root SSH and asks before it trusts one in its place; if"
-        " not, something else may answer at that address"
-    )
-
-
-def proxmox_access_denied(msg: object) -> bool:
-    """Whether a community.proxmox error means the API refused the token.
-
-    That is worth failing on straight away: it applies to every VM, and waiting
-    or skipping would only hide it. Anything else - a stopped VM, an agent that
-    is not up yet, a node that is down - is about one VM and is not.
-    """
-    return isinstance(msg, str) and DENIED_RE.search(msg) is not None
-
-
-# The managed SSH config on the controller (playbooks/tasks/ssh_config.yml):
-# one blockinfile block per VM, keyed by the VM's name, marked agent-warehouse
-# from 2.0 and claude-on-proxmox through 1.x, which a file not moved yet has.
+# The managed SSH config on the controller (engine/aliases.py writes it): one block per VM, keyed by the VM's name,
+# marked agent-warehouse.
 BLOCK_RE = re.compile(
-    r"^# BEGIN (?P<by>agent-warehouse|claude-on-proxmox): (?P<name>\S+)$\n(?P<body>.*?)^# END (?P=by): (?P=name)$",
-    re.M | re.S,
+    r"^# BEGIN agent-warehouse: (?P<name>\S+)$\n(?P<body>.*?)^# END agent-warehouse: (?P=name)$", re.M | re.S
 )
-# Inside a block, the one line that is no ssh option: where the VM was found, the inventory name of the Proxmox host
-# whose run wrote it (from 2.5). A comment, so ssh, and a checkout of an older version, read the block as before.
+# Inside a block, the one line that is no ssh option: where the VM was found, the fleet's name of the Proxmox host
+# whose run wrote it. A comment, so ssh reads the block as it does any other.
 ORIGIN_RE = re.compile(r"^# origin: (?P<origin>\S+)$", re.M)
 
 
@@ -255,7 +157,7 @@ def ssh_config_blocks(content: object) -> list[dict[str, str]]:
     """The alias blocks in a managed ssh config, as ``{name, origin}``, in file order.
 
     ``origin`` is what the block records of where its VM is - a host's name - or ``""`` for a block with no record,
-    as every version before 2.5 wrote them: its host is unknown, and the next write of that VM records it.
+    as a block written by hand has none: its host is unknown, and the next write of that VM records it.
     """
     text = "" if content is None else content
     if not isinstance(text, str):
@@ -308,8 +210,8 @@ def ssh_config_prune(
     only ever written for a tagged VM, so the question is just whether that VM
     is still there - on this host. A listing says nothing of another host's VMs,
     so a block that records another host is never removed for its VM's absence
-    here, whether that host is one of ``others`` or not: a host swapped out of
-    ``inventory/hosts.yml`` by hand is still there. Returns a dict:
+    here, whether that host is one of ``others`` or not: a host taken out of
+    the fleet's hosts is still there. Returns a dict:
 
     - ``refused``: names no alias may have, whatever VM carries them: one ssh
       reads as an address, or one of ``hosts`` (``ssh_alias_refusal``). An
@@ -378,18 +280,6 @@ def ssh_config_prune(
     return result
 
 
-def vms_not_named(vms: Json, names: Json) -> list[Json]:
-    """The entries of ``vms`` (the cluster listing's) whose name is none of ``names``, in their order.
-
-    An entry without a name - a VM on a node that is down - is kept: it can never
-    be taken for a host by its name, and the listing still shows it.
-    """
-    if isinstance(vms, (str, dict)) or not hasattr(vms, "__iter__"):
-        raise ValueError(f"vms_not_named expects a list, got {type(vms).__name__}")
-    taken = set(names or [])
-    return [vm for vm in vms if not (isinstance(vm, dict) and "name" in vm and vm["name"] in taken)]
-
-
 # A VM's SMBIOS UUID as its config gives it (smbios1's uuid=): Proxmox makes one anew for each VM it creates and each
 # clone, where a VM ID is used again - the lowest free one - for a VM made after one was deleted.
 _SMBIOS_UUID_RE = re.compile(r"(?:^|,)uuid=([0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12})(?:,|\Z)")
@@ -400,24 +290,6 @@ def smbios_uuid(config: Json) -> str:
     value = config.get("smbios1") if isinstance(config, dict) else None
     found = _SMBIOS_UUID_RE.search(str(value or ""))
     return found.group(1).lower() if found else ""
-
-
-def provisioned_vms(names: Json, hostvars: Json) -> list[dict[str, str | bool]]:
-    """The VMs provision.yml published (``names``, each a host of ``hostvars``), as the host-key carry-over takes them:
-    {name, address, key_alias, created}, ``created`` where the role's lookup found no VM of the name before it cloned
-    one - a VM this run made, which nothing could have kept a key for."""
-    vms: list[dict[str, str | bool]] = []
-    for name in names or []:
-        host = (hostvars or {}).get(name) or {}
-        vms.append(
-            {
-                "name": str(name),
-                "address": str(host.get("ansible_host") or ""),
-                "key_alias": str(host.get("claude_vm_host_key_alias") or ""),
-                "created": str(host.get("proxmox_vm_exists", True)).strip().lower() in ("false", "0", "no"),
-            }
-        )
-    return vms
 
 
 def ssh_host_key_alias(config: Json) -> str:
@@ -444,38 +316,6 @@ def built_template(vms: Json, name: object) -> dict[str, Json]:
     return {}
 
 
-def pool_outside(entries: Json, pool: object, tags: Json, template_name: object) -> list[dict[str, Json]]:
-    """The guests of the fleet among ``entries`` (the cluster listing's) that are no member of ``pool``, in its order:
-    each VM carrying one of ``tags`` as a whole tag, the template named ``template_name``, and each golden template
-    named for one of them, as {"kind": "vm" | "template" | "golden", "name", "id", "pool"}, "pool" being the one it is
-    in, "" for none. [] without a pool."""
-    if not pool:
-        return []
-    owned = {str(t).lower() for t in tags or []}
-    found: list[dict[str, Json]] = []
-    for entry in entries or []:
-        if not isinstance(entry, dict) or entry.get("type", "qemu") != "qemu" or entry.get("vmid") is None:
-            continue
-        name, member = str(entry.get("name") or ""), str(entry.get("pool") or "")
-        if member == pool:
-            continue
-        if entry.get("template"):
-            golden = any(name.startswith(f"{t}-golden-") for t in owned)
-            kind = "template" if name == template_name else "golden" if golden else ""
-        else:
-            kind = "vm" if owned & {t.lower() for t in proxmox_tags(entry.get("tags"))} else ""
-        if kind:
-            found.append({"kind": kind, "name": name, "id": entry["vmid"], "pool": member})
-    return found
-
-
-def pool_fix(pool: object, guests: Json) -> str:
-    """The line that makes ``guests`` (pool_outside's) members of ``pool``, run as root on the host: with
-    --allow-move where one is in another pool, which pveum otherwise refuses."""
-    line = f"as root on the Proxmox host: pveum pool modify {pool} --vms {','.join(str(g['id']) for g in guests)}"
-    return line + (" --allow-move 1" if any(g.get("pool") for g in guests) else "")
-
-
 def proxmox_tags(tags: object) -> list[str]:
     """A VM's tags, as a list: split on ";" or ",", each trimmed, an empty one left out, the case as given.
 
@@ -484,19 +324,6 @@ def proxmox_tags(tags: object) -> list[str]:
     agent-warehouse-staging.
     """
     return [tag.strip() for tag in re.split(r"[;,]", str(tags or "")) if tag.strip()]
-
-
-def duplicate_names(vms: Json) -> list[Json]:
-    """The names more than one entry of ``vms`` (the cluster listing's) carries, sorted as Jinja's sort sorts them,
-    regardless of case; an entry without a name is none of them.
-
-    Proxmox lets two VMs share a name, and what finds a VM by its name - add_host, an alias, destroy's release -
-    would act on one of them only, unpredictably.
-    """
-    if isinstance(vms, (str, dict)) or not hasattr(vms, "__iter__"):
-        raise ValueError(f"duplicate_names expects a list, got {type(vms).__name__}")
-    counts = Counter(vm["name"] for vm in vms if isinstance(vm, dict) and vm.get("name"))
-    return sorted((name for name, count in counts.items() if count > 1), key=lambda name: str(name).lower())
 
 
 _SIZE_RE = re.compile(r"^\s*([0-9.]+)\s*([KMGT])?B?\s*\Z", re.I)
@@ -531,11 +358,11 @@ def proxmox_disk_bytes(value: object) -> int:
 
 
 def proxmox_vm_drift(config: Json, wanted: Json) -> Drift:
-    """How a VM's settings differ from what roles/proxmox_vm would send it: ``{hardware: [...], cloud_init: [...]}``.
+    """How a VM's settings differ from what the proxmox_vm role sent: ``{hardware: [...], cloud_init: [...]}``.
 
     ``config`` is the VM's config as /nodes/<node>/qemu/<vmid>/config gives it; ``wanted`` what the role sends, from
     its own variables. Deploy applies these only to a new VM or under
-    proxmox_vm_force_update, so an edited vm_cores never reaches an existing VM by itself: this is how `just status`
+    proxmox_vm_force_update, so an edited vm_cores never reaches an existing VM by itself: this is how aw status
     sees it. Hardware differences are ``{setting, wanted, has}``, the disk's size in bytes and only when it is
     smaller than asked, since the role grows a disk and never shrinks one; the cloud-init settings that differ are
     named. A config not read gives no difference at all. A VM sized when it was created (``wanted["sized"]``, its
@@ -582,23 +409,15 @@ def proxmox_vm_drift(config: Json, wanted: Json) -> Drift:
     return {"hardware": hardware, "cloud_init": cloud_init}
 
 
-# What roles/proxmox_template records in a template's notes when it builds one: the version of its build steps and
+# What a template's build records in its notes (pve/template.py): the version of its build steps and
 # what went into the disk, none of which the template's config shows. One line, so that `qm config` prints it as one,
 # found by this marker wherever it is among the notes a person may have added. A full clone copies its template's
 # notes, so each VM keeps the line too, which reads true of it as well: what it was built from.
 TEMPLATE_RECORD = "Built by agent-warehouse:"
-# The same, as 1.x's builds wrote it in the notes of every template they made: read as the record too, so that 2.0
-# rebuilds none for the record's name alone, and written as TEMPLATE_RECORD by the next build.
-TEMPLATE_RECORD_1X = "Built by claude-on-proxmox:"
-_TEMPLATE_RECORD_RE = re.compile(
-    "(?:" + re.escape(TEMPLATE_RECORD) + "|" + re.escape(TEMPLATE_RECORD_1X) + r")\s*(.*)\Z"
-)
+_TEMPLATE_RECORD_RE = re.compile(re.escape(TEMPLATE_RECORD) + r"\s*(.*)\Z")
 # What the record holds, in its order: the build steps' version, the image's URL, the packages put into it (empty
 # when none were), and the image's SHA-256, kept to say which image it was but never compared.
 TEMPLATE_RECORD_KEYS = ("build", "image", "packages", "sha256")
-# What proxmox_template_drift says of a template whose notes keep no record of its build, which a deploy refuses to
-# rebuild (roles/proxmox_template/tasks/main.yml).
-NO_TEMPLATE_RECORD = "no record of how it was built, so it was built by an earlier version of this project"
 # What a template is compared on, in the order its differences are said: the settings every clone inherits from it,
 # then the record. Not cores or memory, which each VM sets for itself.
 TEMPLATE_FIELDS = (
@@ -616,7 +435,7 @@ TEMPLATE_FIELDS = (
 )
 
 
-# What just deploy --repos records in a VM's notes: the repositories that VM clones, in place of the fleet's list. One
+# What aw deploy --repos records in a VM's notes: the repositories that VM clones, in place of the fleet's list. One
 # line beside the build record, found by this marker wherever it is among the notes a person may have added, and in
 # Proxmox, where the VM cannot change it: what is cloned onto a VM is never the VM's to say.
 VM_REPOS_RECORD = "agent-warehouse repositories:"
@@ -641,17 +460,6 @@ def proxmox_notes_repos(notes: object, given: Iterable[str] | None = ()) -> Repo
     if recorded is None and not given:
         return {"own": False, "names": []}
     return {"own": True, "names": list(dict.fromkeys([*(recorded or []), *(given or [])]))}
-
-
-def proxmox_notes_with_repos(notes: object, given: Iterable[str] | None) -> str:
-    """``notes`` with the line of repositories holding what it held and ``given``: the line replaced where it is, or
-    added last, and every other line as it was."""
-    line = f"{VM_REPOS_RECORD} {','.join(proxmox_notes_repos(notes, given)['names'])}"
-    lines = str(notes or "").splitlines()
-    at = next((i for i, each in enumerate(lines) if each.strip().startswith(VM_REPOS_RECORD)), None)
-    if at is None:
-        return "\n".join([*lines, line])
-    return "\n".join([*lines[:at], line, *lines[at + 1 :]])
 
 
 def qm_config(text: object) -> dict[str, str]:
@@ -698,9 +506,9 @@ def _template_record(config: Json) -> dict[str, str] | None:
 
 
 def proxmox_template_drift(config: Json, wanted: Json) -> list[str]:
-    """How a template differs from what roles/proxmox_template would build: a line for each difference, "<field>
-    <has> → <wanted>" in TEMPLATE_FIELDS' order; one line alone when its notes keep no record of how it was built;
-    [] when it is what the role would build.
+    """How a template differs from what a build makes (pve/template.py): a line for each difference, "<field> <has>
+    → <wanted>" in TEMPLATE_FIELDS' order, the record's fields unset where its notes keep none; [] when it is what
+    the role would build.
 
     ``config`` is the template's config, as /nodes/<node>/qemu/<vmid>/config gives it or as ``qm config`` prints it
     (through qm_config); ``wanted`` has TEMPLATE_FIELDS, as the role's own variables make them (vars/main.yml). The
@@ -709,9 +517,7 @@ def proxmox_template_drift(config: Json, wanted: Json) -> list[str]:
     """
     if not isinstance(config, dict) or not isinstance(wanted, dict):
         raise ValueError("proxmox_template_drift expects the template's config and what is wanted, as dicts")
-    record = _template_record(config)
-    if record is None:
-        return [NO_TEMPLATE_RECORD]
+    record = _template_record(config) or {}
     has = {
         "cpu": _option(config.get("cpu"), "cputype"),
         "ostype": str(config.get("ostype") or ""),
@@ -730,30 +536,39 @@ def proxmox_template_drift(config: Json, wanted: Json) -> list[str]:
     ]
 
 
-# The role just init's offer makes for the API token's user (tools/proxmox-access.sh).
-ACCESS_ROLE = "AnsibleVM"
+# What aw init makes for status's token (engine/access.py's ROLE, which status may not import): the engine's role,
+# which holds Sys.Audit and which init grants on its node to the user and to the token. Held equal by
+# tests/unit/test_aw_status_pool.py's test_the_grant_lines_name_the_role_the_user_and_the_token_aw_init_makes.
+ACCESS_ROLE = "AgentWarehouse"
 
 
-def proxmox_read_grant(node: object, user: object, on: str = "", cluster: bool = False, init: str = "") -> list[str]:
-    """How the API token comes to read a node's CPU threads and memory: Sys.Audit, read only, in the role just init's
-    offer makes, granted on the node, where Proxmox looks for it - the role alone is not enough where it is granted
-    elsewhere. The lines just status prints under the node, and an agent reads in its JSON. On a host of one node,
-    just init at a terminal offers both, by tools/proxmox-access.sh over root SSH, which adds to the role what it lacks
-    and grants it on the node it runs on: the lines name that run, ``on`` (" --host <name>", or "") ending it as every
-    just line ends, so it reaches this host whichever is current. In a cluster that node may be another, so the lines
-    are the two commands, which hold for any node (docs/getting-started/proxmox-access.md). init is that run's line
-    where the caller printed it whole (aw status's), else just init's."""
-    user = user or "ansible@pve"
+def proxmox_read_grant(
+    node: object, user: object, token: object, on: str = "", cluster: bool = False, init: str = ""
+) -> list[str]:
+    """How the API token comes to read a node's CPU threads and memory: Sys.Audit on the node, where Proxmox looks for
+    it, in the engine's role, granted there to the token's user and to the token, since a token with privilege
+    separation holds only what both hold. The lines aw status prints under the node, and an agent reads in its JSON.
+    On a host of one node, aw init at a terminal offers both, by its access script over root SSH, which adds to the
+    role what it lacks and grants it on the node it runs on: the lines name that run, ``on`` (" --host <name>", or "")
+    ending it as every aw line ends, so it reaches this host whichever is current. In a cluster that node may be
+    another, so the lines are the two commands, which hold for any node (docs/guides/vms.md, CAPACITY),
+    each word quoted for a shell: a token's ID holds a !. user and token are the host file's token_user and token_id;
+    init is that run's line where the caller printed it whole (aw status's), else aw init's."""
+    user = str(user)
+    full_id = f"{user}!{token}"
     if cluster:
         return [
-            f"to read them, {user} needs Sys.Audit on /nodes/{node}, read-only; as root on a node of the cluster:",
-            f"pveum role modify {ACCESS_ROLE} --append 1 --privs Sys.Audit",
-            f"pveum acl modify /nodes/{node} --users {user} --roles {ACCESS_ROLE}",
+            f"to read them, the token {full_id} needs Sys.Audit on /nodes/{node}; as root on a node of the cluster:",
+            shlex.join(["pveum", "role", "modify", ACCESS_ROLE, "--append", "1", "--privs", "Sys.Audit"]),
+            shlex.join(
+                ["pveum", "acl", "modify", f"/nodes/{node}", "--users", user, "--tokens", full_id]
+                + ["--roles", ACCESS_ROLE]
+            ),
         ]
     return [
-        f"to read them, {user} needs Sys.Audit on /nodes/{node}, read-only:",
-        f"{init or 'just init' + on}, at a terminal and with root SSH to the host, offers to add it to the role"
-        f" {ACCESS_ROLE} and grant it there",
+        f"to read them, the token {full_id} needs Sys.Audit on /nodes/{node}:",
+        f"{init or 'aw init' + on}, at a terminal and with root SSH to the host, offers to add it to the role"
+        f" {ACCESS_ROLE} and grant that role there to {user} and its token",
     ]
 
 
@@ -1022,48 +837,9 @@ def golden_targets(choices: Json) -> dict[str, Json]:
     }
 
 
-def build_vms(listing: Json, node: object, prefixes: Iterable[str]) -> list[dict[str, Json]]:
-    """The VMs that may be left over from a build, by their names in the listing: on the node, named with one of
-    prefixes, never a template. build_leftovers then holds each to its own config, and nothing else here deletes one."""
-    return [
-        {"node": entry["node"], "vmid": str(entry["vmid"]), "name": entry.get("name", "")}
-        for entry in listing or []
-        if entry.get("type") == "qemu"
-        and not int(entry.get("template") or 0)
-        and entry.get("node") == node
-        and str(entry.get("name", "")).startswith(tuple(prefixes))
-    ]
-
-
-def build_vm_ours(config: Json, prefixes: Iterable[str]) -> bool:
-    """Whether the VM a run cloned for a build is one its rescue may delete, from the VM's own config: never a template,
-    and named with one of prefixes, for a build or, once golden_template has renamed it, as a golden. Its tag cannot
-    say: the clone has none yet, and golden_template deletes it."""
-    return (
-        isinstance(config, dict)
-        and not int(config.get("template") or 0)
-        and str(config.get("name", "")).startswith(tuple(prefixes))
-    )
-
-
-def golden_templates(listing: Json, node: object, prefix: str) -> list[dict[str, Json]]:
-    """The goldens on the node, by name prefix, as [{node, vmid, name}]: golden_collectable then holds each to its
-    record."""
-    return [
-        {"node": e["node"], "vmid": str(e["vmid"]), "name": e.get("name", "")}
-        for e in _templates(listing, node, prefix=prefix)
-    ]
-
-
 def not_templates(guests: Json) -> list[Json]:
     """The entries of a listing that are no template: one carrying the ownership tag is never a VM of the fleet."""
     return [guest for guest in guests or [] if not int(guest.get("template") or 0)]
-
-
-def template_recorded(config: Json) -> bool:
-    """Whether a template's notes keep the record this project's builds leave: one with none was not built by it, or
-    so long ago that nothing says so, and is never rebuilt, which would destroy it."""
-    return isinstance(config, dict) and _template_record(config) is not None
 
 
 def os_release_debian(text: object) -> bool:

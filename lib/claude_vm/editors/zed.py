@@ -1,4 +1,4 @@
-"""Zed's family: a window over the alias, Claude a task just code writes where the window lists it. A module of free
+"""Zed's family: a window over the alias, Claude a task aw code writes where the window lists it. A module of free
 functions, never a class (docs/architecture/decisions.md §15.4)."""
 
 from __future__ import annotations
@@ -93,9 +93,9 @@ def plan_open(editor: Editor, inputs: OpenInputs) -> OpenPlan:
     # Zed joins a task's args into one bash -i -c command on the VM: the helper's path goes in only as a plain path,
     # whatever the inputs say, or no task is written at all.
     written = inputs.task_written and bool(common.HELPER_PATH.fullmatch(helper))
-    # A tasks file there is just code's only where its first line is the marker: one without it is someone else's.
+    # A tasks file there is aw code's only where its first line is the marker: one without it is someone else's.
     head = inputs.probe.tasks_head
-    foreign = head is not None and head not in (common.MARKER, common.MARKER_1X)
+    foreign = head is not None and head != common.MARKER
     there = written and not foreign
     listed = there and common.below(inputs.files_dir, inputs.target)
     writes: tuple[VmWrite, ...] = ()
@@ -108,7 +108,6 @@ def plan_open(editor: Editor, inputs: OpenInputs) -> OpenPlan:
                 "label": f"Claude ({common.program(inputs)} code)",
                 "command": "bash",
                 "args": [helper],
-                **({"env": {common.PROGRAM_ENV: inputs.program}} if inputs.program else {}),
                 "allow_concurrent_runs": True,
                 "use_new_terminal": True,
                 "show_command": False,

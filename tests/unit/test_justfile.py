@@ -10,12 +10,7 @@ encrypted, LOG_DIR into tmp_path. Nothing could reach a real ansible-playbook
 even if a guard regressed.
 
 - just holds each argument to its [arg] pattern before anything runs, so a
-  quote, a space, a shell metacharacter or a newline never reaches a script;
-  the script checks what goes into JSON again (tools/check names, project).
-  The one free-text value is what just settings --value writes, refused only
-  for a control character: it reaches the script as a positional argument
-  and is run by nothing (a test passes it $(...) and backticks), and
-  tools/settings holds it to the setting's type.
+  quote, a space, a shell metacharacter or a newline never reaches a script.
 - The names reach Ansible as one JSON extra-var. `-e vm_name=...` splits on
   whitespace and once silently provisioned half a fleet.
 - The rules - --tags beside names, --check with --only, a stage as a VM name
@@ -30,6 +25,7 @@ from __future__ import annotations
 
 import atexit
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -541,50 +537,10 @@ def test_the_checks_hold_with_dependencies_switched_off(tmp_path: Path) -> None:
     assert "just vagrant takes one part, destroy" in _output(result)
 
 
-# Restored from 2.x (review 393, L5): checks of tools/check and configure.yml that ran no recipe of the product.
-def test_the_names_check_holds_the_json_whatever_reaches_it() -> None:
-    # The script's own check, behind the pattern: tools/check names.
-    for name in ('a"b', "a b", "a\\b", "", "-x", ",a"):
-        result = subprocess.run(
-            [str(REPO / "tools" / "check"), "names", name], capture_output=True, text=True, check=False
-        )
-        assert result.returncode != 0 and "VM names start with a letter or a digit" in result.stderr, name
-    assert subprocess.run([str(REPO / "tools" / "check"), "names", "alpha", "b-2.c-d,e"], check=False).returncode == 0
-
-
-SESSION_ID = "0a608ad8-1b2c-4d3e-8f90-123456789abc"
-SESSION_ERROR = "--session is a Claude Code session ID"
-BAD_SESSIONS = [
-    pytest.param(SESSION_ID.upper(), id="uppercase"),
-    pytest.param(SESSION_ID + "0", id="too-long"),
-    pytest.param(SESSION_ID[:-1], id="too-short"),
-    pytest.param("../" + SESSION_ID, id="path"),
-    pytest.param(SESSION_ID + "' -e 'x=1", id="quote"),
-    pytest.param(SESSION_ID + '"}', id="json"),
-    pytest.param("$(x)", id="command-substitution"),
-    pytest.param(SESSION_ID + "\nother", id="newline"),
-    pytest.param("-" * 36, id="dashes"),
-]
-
-
-@pytest.mark.parametrize("value", BAD_SESSIONS)
-def test_the_session_check_holds_the_json_whatever_reaches_it(value: str) -> None:
-    # The script's own check, behind the pattern: tools/check session.
-    result = subprocess.run(
-        [str(REPO / "tools" / "check"), "session", value], capture_output=True, text=True, check=False
-    )
-    assert result.returncode != 0 and SESSION_ERROR in result.stderr, value
-
-
-@pytest.mark.parametrize("value", [SESSION_ID, ""])
-def test_the_session_check_takes_a_session_id_or_none(value: str) -> None:
-    assert subprocess.run([str(REPO / "tools" / "check"), "session", value], check=False).returncode == 0
-
-
-def test_the_tags_are_configure_s_own() -> None:
-    configure = (REPO / "playbooks" / "configure.yml").read_text()
-    used = set(re.findall(r"tags: \[(\w+)\]", configure)) - {"always"}
-    assert used == set(_evaluate("configure_roles").split())
+def test_the_roles_with_a_scenario_are_the_parts_the_system_play_tags() -> None:
+    play = (REPO / "playbooks" / "system.yml").read_text()
+    used = set(re.findall(r"tags: \[(\w+)\]", play)) - {"always"}
+    assert used == set(_evaluate("scenario_roles").split())
 
 
 # ---------------------------------------------------------------- where just was started ----
@@ -756,8 +712,9 @@ OLD_ENGINE = {
 def test_no_task_runs_a_playbook_or_a_product_verb_s_tool_but_lint_s_syntax_part_and_vagrant() -> None:
     bodies = {name: json.dumps(recipe["body"]) for name, recipe in _json()["recipes"].items()}
     for name, body in bodies.items():
-        for tool in ("tools/settings", "tools/host", "tools/status"):
-            assert tool not in body, (name, tool)
+        # Every tool a task names is one the checkout has: 2.x's settings, host and status tools went with K27.
+        for tool in re.findall(r"tools/[\w-]+(?:\.py)?", body):
+            assert (REPO / tool).is_file(), (name, tool)
     assert {name for name, body in bodies.items() if "ansible-playbook" in body} == set(OLD_ENGINE)
     for name, (tool, allowed) in OLD_ENGINE.items():
         assert bodies[name].count(tool) == bodies[name].count(allowed) > 0, (name, bodies[name])
@@ -913,13 +870,264 @@ def test_clean_logs_deletes_only_run_logs(tmp_path: Path) -> None:
 
 
 def test_clean_never_touches_the_python_environment() -> None:
-    # Never one of yours; this checkout's own only as just clean env, the folder tools/env-run names.
+    # Never one of yours; this checkout's own only as just clean env, the folder tools/env-run names. The environment's
+    # Python runs the state folder's part, and nothing removes what it is in.
     body = json.dumps(_json()["recipes"]["clean"]["body"])
-    assert ".venv" not in body and "PYTHON" not in body and "bin" not in body
+    text = (REPO / "justfile").read_text()
+    recipe = text[text.index("\nclean *PART:") :].split("\n\n")[0]
+    removed = re.findall(r"\brm -[a-z]+ (.+)", recipe)
+    assert removed == [
+        '"$legacy"',
+        '"$data"',
+        '"$@"',
+        ".cache .pytest_cache .ruff_cache .ansible .molecule site",
+        "{} +",
+    ]
+    assert ".venv" not in body and "find . -name .aw -prune -o -name __pycache__" in recipe
+    assert '"$bin/python" -I tools/clean_state.py' in recipe
     assert 'rm -rf \\"$data\\"' in body and "tools/env-run --data" in body and "*/agent-warehouse/checkouts/?*" in body
     # And the same folder by its name through 1.x, which a checkout not installed again since may still have.
     assert 'rm -rf \\"$legacy\\"' in body and "tools/env-run --legacy-data" in body
     assert "*/claude-on-proxmox/checkouts/?*" in body
+
+
+# A stand-in run in a process of its own, for a state folder: "fleet" holds the fleet's lock exclusively, as one write
+# of a verb does, and says "held", or "refused" where another holds it; "lives" makes a job whose own lock it holds, as
+# a run that lives does, and "ended" one it lets go at its end, as a run that ended leaves it, each saying its ID. The
+# two that hold wait for their stdin to close.
+HOLDER = """
+import sys
+from pathlib import Path
+from claude_vm.runs import job as jobs, locks
+kind, state = sys.argv[1], Path(sys.argv[2])
+if kind == "fleet":
+    try:
+        with locks.exclusive(state, "aw host other"):
+            print("held", flush=True)
+            sys.stdin.read()
+    except locks.Held:
+        print("refused", flush=True)
+        sys.exit(3)
+else:
+    made = jobs.create(state / "jobs", "deploy", "aw deploy alpha --check", None, [], {"kind": "terminal"}, True)
+    print(made.id, flush=True)
+    if kind == "lives":
+        sys.stdin.read()
+"""
+
+
+def _holder(kind: str, state: Path) -> tuple[subprocess.Popen[str], str]:
+    """HOLDER started for kind over state, and what it said first."""
+    process = subprocess.Popen(
+        [sys.executable, "-c", HOLDER, kind, str(state)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        env=_env({"PYTHONPATH": str(REPO / "lib")}),
+    )
+    assert process.stdout is not None
+    return process, process.stdout.readline().strip()
+
+
+def _let_go(process: subprocess.Popen[str]) -> int:
+    """Its stdin closed, and its exit once it ends."""
+    assert process.stdin is not None and process.stdout is not None
+    process.stdin.close()
+    returncode = process.wait(timeout=30)
+    process.stdout.close()
+    return returncode
+
+
+def _checkout_of_its_own(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    """A checkout the test makes, git's, with the justfile, the tools clean runs and lib/ (a link to this one's), and
+    an environment whose home, configuration, state and data folders are the test's own: the checkout and it."""
+    checkout = tmp_path / "checkout"
+    (checkout / "tools").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(checkout)], check=True, env=_git_env())
+    shutil.copy2(JUSTFILE, checkout / "justfile")
+    for tool in ("check", "env-run", "clean_state.py"):
+        shutil.copy2(REPO / "tools" / tool, checkout / "tools" / tool)
+    (checkout / "lib").symlink_to(REPO / "lib")
+    folders = {"HOME": "home", "XDG_CONFIG_HOME": "config", "XDG_STATE_HOME": "state", "XDG_DATA_HOME": "data"}
+    for folder in folders.values():
+        (tmp_path / folder).mkdir()
+    return checkout, {name: str(tmp_path / folder) for name, folder in folders.items()}
+
+
+def _written(path: Path, text: str = "x") -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+def test_clean_removes_what_can_be_made_again_and_never_the_key_files_client_yml_or_the_fleet(tmp_path: Path) -> None:
+    """The ruling V2-2: the key file is neither published nor disposable, and no cleanup removes it, nor client.yml or
+    the fleet's folder, which cannot be made again. Under the fleet's lock, so a run that holds it refuses the whole of
+    clean; and the lock files kept as they are, the same files, since a lock file unlinked under its holder lets a
+    second run take its lock beside the first (§16.8)."""
+    checkout, env = _checkout_of_its_own(tmp_path)
+    aw, data = checkout / ".aw", tmp_path / "data" / "agent-warehouse"
+    state = aw / "state"
+    _written(aw / "fleet" / "settings.yml", "vm_cores: 4\n")
+    _written(aw / "fleet" / "hosts" / "pve" / "host.yml", "address: pve.example\n")
+    # In the fleet's folder, where a pattern for the caches would reach it.
+    _written(aw / "fleet" / "__pycache__" / "kept.pyc")
+    keys = [
+        _written(aw / "client.yml", "current_host: pve\n"),
+        _written(aw / "vault-key", "AGE-SECRET-KEY-1CHECKOUT\n"),
+        _written(data / "vault-key", "AGE-SECRET-KEY-1INSTALLED\n"),
+        # Another checkout's fleet, as a worktree's .aw lies below the main checkout's top.
+        _written(checkout / "worktree" / ".aw" / "fleet" / "__pycache__" / "kept.pyc"),
+    ]
+
+    def kept() -> dict[str, bytes]:
+        files = [path for path in sorted((aw / "fleet").rglob("*")) if path.is_file()]
+        return {str(path): path.read_bytes() for path in [*files, *keys]}
+
+    before = kept()
+    found = subprocess.run(
+        [checkout / "tools" / "env-run", "--data"], cwd=checkout, env=_env(env), capture_output=True, text=True
+    )
+    own = _written(Path(found.stdout.strip()) / "venv" / "bin" / "python").parents[2]
+    status = _written(state / "status" / "pve")
+    caches = [_written(checkout / name / "x") for name in (".cache", ".pytest_cache", "site")]
+    caches.append(_written(checkout / "lib-like" / "__pycache__" / "x.pyc"))
+    settings = [f"BIN={Path(sys.executable).parent}", f"LOG_DIR={tmp_path / 'logs'}"]
+
+    fleet, said = _holder("fleet", state)
+    try:
+        assert said == "held"
+        refused = _just("clean", settings=settings, env=env, cwd=checkout)
+    finally:
+        assert _let_go(fleet) == 0
+    assert refused.returncode == 1, _output(refused)
+    assert "error: the fleet's state folder is left as it is:" in refused.stderr
+    assert status.exists() and all(cache.exists() for cache in caches)
+
+    ended, ended_id = _holder("ended", state)
+    assert _let_go(ended) == 0
+    # Past clean's floor, as a job that ended a while ago is (prune.FLOOR).
+    then = time.time() - 120
+    os.utime(state / "jobs" / ended_id, (then, then))
+    lives, lives_id = _holder("lives", state)
+    try:
+        locks = {path.name: path.stat().st_ino for path in (state / "locks").iterdir()}
+        assert "fleet" in locks
+        cleaned = _just("clean", settings=settings, env=env, cwd=checkout)
+        assert cleaned.returncode == 0, _output(cleaned)
+        assert sorted(path.name for path in (state / "jobs").iterdir()) == [lives_id] != [ended_id]
+        assert not status.parent.exists() and not any(cache.exists() for cache in caches)
+        assert {path.name: path.stat().st_ino for path in (state / "locks").iterdir()} == locks
+        assert kept() == before
+        for part in ("logs", "env"):
+            again = _just("clean", part, settings=settings, env=env, cwd=checkout)
+            assert again.returncode == 0, _output(again)
+            assert kept() == before, part
+        assert not own.exists() and (state / "jobs" / lives_id).is_dir()
+    finally:
+        assert _let_go(lives) == 0
+    # With no Python environment, as just clean env leaves it: the rest cleaned, and the state folder said left.
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    _not_a_virtualenv(plain)
+    status, cache = _written(state / "status" / "pve"), _written(checkout / ".cache" / "x")
+    without = {**env, "PATH": f"{plain}{os.pathsep}{_env()['PATH']}"}
+    bare = _just("clean", settings=settings[1:], env=without, cwd=checkout)
+    assert bare.returncode == 0, _output(bare)
+    assert "warning: no Python environment yet, so the fleet's state folder is left as it is" in bare.stderr
+    assert status.exists() and not cache.exists() and kept() == before
+
+
+def test_a_run_started_while_clean_removes_the_jobs_is_refused(tmp_path: Path, monkeypatch) -> None:
+    from claude_vm.runs import prune
+
+    checkout, env = _checkout_of_its_own(tmp_path)
+    state = checkout / ".aw" / "state"
+    _written(state / "status" / "pve")
+    tried = []
+    removing = prune._jobs
+
+    def during(*args) -> None:
+        tried.append(_holder("fleet", state))
+        removing(*args)
+
+    monkeypatch.setattr(prune, "_jobs", during)
+    cleaned = prune.clean(checkout, "just clean", environ=env)
+    ((refused, said),) = tried
+    assert (said, _let_go(refused)) == ("refused", 3)
+    assert cleaned.directories == [state / "status"] and not (state / "status").exists()
+    after, said = _holder("fleet", state)
+    assert (said, _let_go(after)) == ("held", 0)
+
+
+def _tree(folder: Path) -> dict[str, bytes | None]:
+    """Every path below folder, by its path from folder: a file's bytes, None for a folder or a link."""
+    return {
+        str(path.relative_to(folder)): path.read_bytes() if path.is_file() and not path.is_symlink() else None
+        for path in sorted(folder.rglob("*"))
+    }
+
+
+# Each case of a state folder clean meets, by what is linked into the fleet's folder or how lately a job was made: the
+# exit, the first line said, and the jobs left (None: none of the state folder's own). A link at or below .aw/state is
+# never walked (review 429's M1), and a free job's folder made a moment ago, as another run's create makes one before
+# its lock, is kept (M2).
+OLD, NEW = "0123456789abcdef", "fedcba9876543210"
+CLEAN_CASES = {
+    "jobs": (0, "warning: the jobs folder", None),
+    "state": (0, "warning: the state folder", None),
+    "locks": (1, "error: the fleet's state folder is left as it is:", [OLD, NEW]),
+    "made a moment ago": (0, "", [NEW]),
+}
+
+
+@pytest.mark.parametrize("case", list(CLEAN_CASES))
+def test_clean_walks_no_link_below_the_state_folder_and_keeps_a_job_made_a_moment_ago(
+    tmp_path: Path, monkeypatch, capsys, case: str
+) -> None:
+    """In this process, by tools/clean_state.py's main over a checkout of the test's own (a justfile and a .git): the
+    fleet's folder, where a link leads, kept byte for byte with its folders named as a job's ID and older than the
+    floor; a free job of the state folder's own made a moment ago kept, one past the floor removed; one line said."""
+    from claude_vm.fleet import paths
+
+    spec = importlib.util.spec_from_file_location("clean_state", REPO / "tools" / "clean_state.py")
+    assert spec is not None and spec.loader is not None
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    checkout = tmp_path / "checkout"
+    (checkout / ".git").mkdir(parents=True)
+    (checkout / "justfile").write_text("")
+    monkeypatch.setattr(tool, "ROOT", checkout)
+    monkeypatch.delenv(paths.VARIABLE, raising=False)
+    for name in ("HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME"):
+        monkeypatch.setenv(name, str(tmp_path / name.lower()))
+    then = time.time() - 120
+    fleet, state = checkout / ".aw" / "fleet", checkout / ".aw" / "state"
+    for folder in (fleet, fleet / "jobs", fleet / "status"):
+        _written(folder / OLD / "host.yml", "address: pve.example\n")
+        os.utime(folder / OLD, (then, then))
+    if case == "state":
+        state.symlink_to(fleet, target_is_directory=True)
+    else:
+        _written(state / "status" / "pve")
+    if case == "jobs":
+        (state / "jobs").symlink_to(fleet, target_is_directory=True)
+    elif case != "state":
+        for job in (OLD, NEW):
+            _written(state / "jobs" / job / "x")
+        os.utime(state / "jobs" / OLD, (then, then))
+    if case == "locks":
+        (state / "locks").symlink_to(fleet, target_is_directory=True)
+    before = _tree(fleet)
+    returncode, first, left = CLEAN_CASES[case]
+    assert tool.main() == returncode
+    said = capsys.readouterr().err
+    assert _tree(fleet) == before
+    assert said.startswith(first) and said.count("\n") == (1 if first else 0), said
+    if left is not None:
+        assert sorted(path.name for path in (state / "jobs").iterdir()) == left
+    if case != "state":
+        assert (state / "status").exists() == (case == "locks")
 
 
 # ---------------------------------------------------------------- install ----
@@ -1398,11 +1606,30 @@ def test_the_vagrantfile_never_falls_back_to_path_s_ansible_playbook() -> None:
     assert 'ENV.fetch("ANSIBLE_PLAYBOOK", "ansible-playbook")' not in text
 
 
+def test_the_vagrantfile_provisions_the_system_play_through_an_inventory_of_the_engine_s_form() -> None:
+    # The system play reads its inventory back as JSON and holds every connection variable in effect to it, so Vagrant's
+    # own INI inventory is replaced by one of the forwarded port it pins and Vagrant's key, and nothing else of the
+    # connection is passed beside it (an extra variable would fail the play's check). The one play it provisions.
+    text = (REPO / "Vagrantfile").read_text()
+    assert re.findall(r'ansible\.playbook = "([^"]+)"', text) == ["playbooks/system.yml"]
+    assert "ansible.inventory_path = INVENTORY" in text and "ansible.groups" not in text
+    forward = r'config\.vm\.network "forwarded_port", id: "ssh", guest: 22, host: SSH_PORT, host_ip: "127\.0\.0\.1"'
+    assert re.search(rf"^\s*{forward}, auto_correct: false$", text, flags=re.M)
+    connection = set(re.findall(r'^\s*"(ansible_\w+)" =>', text, flags=re.M))
+    assert connection == {"ansible_host", "ansible_port", "ansible_user", "ansible_ssh_private_key_file"}, connection
+    start = text.index("ansible.extra_vars = {")
+    extra = text[start : text.index("\n    }", start)]
+    assert not re.search(r"\bansible_\w+\s*:", extra), extra
+
+
 def test_the_vagrant_vm_gets_no_share_of_the_checkout_and_a_pinned_box() -> None:
     text = (REPO / "Vagrantfile").read_text()
     # Vagrant's default share would hand the VM .vault_pass and the vault, read-write.
     assert re.search(r'^\s*config\.vm\.synced_folder "\.", "/vagrant", disabled: true$', text, flags=re.M)
     assert re.search(r'^\s*config\.vm\.box_version = "[0-9]+\.[0-9]+\.[0-9]+"$', text, flags=re.M)
+    # Nothing of the developer's is read (review 429's low 11): the placeholder key, unless SSH_PUBLIC_KEY is set.
+    assert 'SSH_PUBLIC_KEY = ENV.fetch("SSH_PUBLIC_KEY", "ssh-ed25519 ' in text
+    assert not re.search(r"~/|\.ssh|File\.read|expand_path|Dir\.home|ENV\[.HOME", text)
 
 
 @pytest.mark.parametrize(("args", "command"), [([], ["up", "--provision"]), (["destroy"], ["destroy", "-f"])])
@@ -1435,7 +1662,7 @@ LINTERS = {
     "python": ("ruff", ["format", "--check", "."]),
     "types": ("pyrefly", ["check"]),
     "comments": ("python", ["-I", "tools/comments"]),
-    "syntax": ("ansible-playbook", ["--syntax-check", "deploy.yml"]),
+    "syntax": ("ansible-playbook", ["--syntax-check", "playbooks/system.yml"]),
     "hooks": ("pre-commit", ["run", "--all-files"]),
 }
 
@@ -1554,8 +1781,6 @@ def _molecule(tmp_path: Path) -> dict[str, list]:
     runs = _runs(tmp_path, "molecule")
     return {
         "role": [Path(d).name for d, run in zip(dirs, runs, strict=True) if run == ["test"]],
-        "integration": [run for run in runs if run in (["test", "-s", "configure"], ["test", "-s", "image"])],
-        "provision": [run for run in runs if run == ["test", "-s", "provision"]],
         "system": [run for run in runs if run == ["test", "-s", "system"]],
     }
 
@@ -1563,14 +1788,12 @@ def _molecule(tmp_path: Path) -> dict[str, list]:
 @pytest.mark.parametrize(
     ("args", "runs"),
     [
-        ([], ["lint", "unit", "role", "integration", "provision", "system"]),
+        ([], ["lint", "unit", "role", "system"]),
         (["unit"], ["unit"]),
-        (["molecule"], ["role", "integration", "provision", "system"]),
+        (["molecule"], ["role", "system"]),
         (["role"], ["role"]),
-        (["integration"], ["integration"]),
-        (["provision"], ["provision"]),
         (["system"], ["system"]),
-        (["unit", "provision"], ["unit", "provision"]),
+        (["unit", "system"], ["unit", "system"]),
         (["--role", "common"], ["role"]),
     ],
 )
@@ -1581,7 +1804,7 @@ def test_test_runs_lint_and_every_test_or_the_parts_named(tmp_path: Path, args: 
     assert bool(_runs(tmp_path, "yamllint")) == ("lint" in runs)
     assert bool(_runs(tmp_path, "pytest")) == ("unit" in runs)
     molecule = _molecule(tmp_path)
-    for part in ("role", "integration", "provision", "system"):
+    for part in ("role", "system"):
         assert bool(molecule[part]) == (part in runs), (part, molecule)
 
 
@@ -1591,12 +1814,10 @@ def test_test_runs_lint_and_every_test_or_the_parts_named(tmp_path: Path, args: 
         ([], "yamllint"),
         (["unit"], "pytest"),
         (["role"], "molecule"),
-        (["integration"], "molecule"),
-        (["provision"], "molecule"),
         (["engine"], "pytest"),
         (["system"], "molecule"),
     ],
-    ids=["lint", "unit", "role", "integration", "provision", "engine", "system"],
+    ids=["lint", "unit", "role", "engine", "system"],
 )
 def test_a_part_that_fails_fails_test(tmp_path: Path, args: list[str], tool: str) -> None:
     settings = _testing(tmp_path)
@@ -1613,9 +1834,7 @@ def test_every_role_scenario_runs_one_after_another(tmp_path: Path) -> None:
     assert _molecule(tmp_path)["role"] == _evaluate("scenario_roles").split()
 
 
-@pytest.mark.parametrize(
-    ("roles", "expect"), [("common", ["common"]), ("common,claude_code", ["common", "claude_code"])]
-)
+@pytest.mark.parametrize(("roles", "expect"), [("common", ["common"]), ("common,tailscale", ["common", "tailscale"])])
 def test_role_narrows_the_role_scenarios(tmp_path: Path, roles: str, expect: list[str]) -> None:
     result = _just("test", "--role", roles, settings=_testing(tmp_path))
     assert result.returncode == 0, _output(result)
@@ -1652,27 +1871,25 @@ def _lanes_ran(tmp_path: Path) -> dict[str, str]:
 
 def test_molecule_order_names_every_scenario_once() -> None:
     order = _evaluate("molecule_order").split()
-    assert sorted(order) == sorted(
-        [*_evaluate("scenario_roles").split(), "configure", "image", "provision", "system"]
-    ), order
-    assert order[:2] == ["provision", "configure"], order
+    assert sorted(order) == sorted([*_evaluate("scenario_roles").split(), "system"]), order
+    assert order[0] == "system", order
 
 
 def test_jobs_runs_the_scenarios_side_by_side_each_in_a_log_of_its_own(tmp_path: Path) -> None:
     result = _just("test", "molecule", "--jobs", "3", settings=[*_lanes(tmp_path), "stamp=20261106-120000"])
     assert result.returncode == 0, _output(result)
-    scenarios = [*_evaluate("scenario_roles").split(), "configure", "image", "provision", "system"]
+    scenarios = [*_evaluate("scenario_roles").split(), "system"]
     ran = _lanes_ran(tmp_path)
     assert sorted(ran) == sorted(scenarios), ran
     # Each with neither the run's log nor colour: every scenario's Ansible would write into that one file.
     assert all("log= color=1" in said for said in ran.values()), ran
-    assert ran["configure"].startswith("test -s configure") and ran["common"].startswith("test log=")
+    assert ran["system"].startswith("test -s system") and ran["common"].startswith("test log=")
     said = _output(result)
     assert f"{len(scenarios)} Molecule scenarios, 3 at a time" in said and f"{len(scenarios)} scenarios passed" in said
     for scenario in scenarios:
         assert re.search(rf"^{scenario} passed in \d+ s$", said, flags=re.M), (scenario, said)
         log = tmp_path / "logs" / f"20261106-120000-test-{scenario}.log"
-        folder = scenario if scenario not in ("configure", "image", "provision", "system") else REPO.name
+        folder = scenario if scenario != "system" else REPO.name
         assert log.read_text() == f"molecule ran in {folder}\n", scenario
     # Never one after another as well.
     assert "===== molecule:" not in said
@@ -1758,7 +1975,7 @@ def test_the_gate_runs_the_new_engine_s_tests_once_in_the_unit_part(tmp_path: Pa
     assert _runs(tmp_path, "pytest") == [UNIT]
 
 
-# The short set's one run, after lint: the new engine's tests and today's that read the tree (conftest.py's TREE), on
+# The short set's one run, after lint: the engine's tests and the others that read the tree (conftest.py's TREE), on
 # the unit part's workers and groups.
 SHORT = ["-p", "live_pytest", "tests/unit", "-m", "engine or tree", "-n", "auto", "--dist", "loadgroup"]
 
@@ -1944,10 +2161,10 @@ def test_the_short_set_names_every_file_of_main_s_a_change_touches(tmp_path: Pat
     ]
 
 
-# A new file in a folder today's product reads whole, which today's guards of that folder would read, none of them in
+# A new file in a folder Ansible reads whole, which the guards of that folder would read, none of them in
 # the short set: review 18's three plants (a playbook's task file, a helper of playbooks/files/, a role's task file),
 # then one in each other such folder.
-NEW_IN_TODAYS = "new in a folder today's product reads whole, whose guards the short set does not run"
+NEW_IN_ANSIBLE_S = "new in a folder Ansible reads whole, whose guards the short set does not run"
 
 
 @pytest.mark.parametrize(
@@ -1955,12 +2172,11 @@ NEW_IN_TODAYS = "new in a folder today's product reads whole, whose guards the s
     [
         "playbooks/tasks/aw_probe.yml",
         "playbooks/files/aw-probe.txt",
-        "roles/github_projects/tasks/aw_probe.yml",
+        "roles/tailscale/tasks/aw_probe.yml",
         "roles/common/molecule/default/aw_probe.yml",
-        "filter_plugins/aw_probe.py",
         "callback_plugins/aw_probe.py",
         "inventory/group_vars/all/aw_probe.yml",
-        "molecule/configure/aw_probe.yml",
+        "molecule/system/aw_probe.yml",
         "tests/molecule/aw_probe.py",
     ],
 )
@@ -1977,7 +2193,7 @@ def test_the_short_set_refuses_a_new_file_in_a_folder_today_s_product_reads_whol
         _git(work, env, "commit", "-q", "-m", "the card")
     check = _short_check(tmp_path, env)
     assert check.returncode == 1, check.stdout + check.stderr
-    assert check.stderr.splitlines()[1:-1] == [f"  {path}, {NEW_IN_TODAYS}"], check.stderr
+    assert check.stderr.splitlines()[1:-1] == [f"  {path}, {NEW_IN_ANSIBLE_S}"], check.stderr
     assert check.stdout == ""
 
 
@@ -1988,7 +2204,7 @@ QUOTED = [
     ("tests/unit/test_t\tx.py", f"tests/unit/test_t?x.py, {NOT_RUN}"),
     ('tests/unit/test_q"x.py', f'tests/unit/test_q"x.py, {NOT_RUN}'),
     ("tests/unit/test_b\\x.py", f"tests/unit/test_b\\x.py, {NOT_RUN}"),
-    ("playbooks/tasks/aw\nprobe.yml", f"playbooks/tasks/aw?probe.yml, {NEW_IN_TODAYS}"),
+    ("playbooks/tasks/aw\nprobe.yml", f"playbooks/tasks/aw?probe.yml, {NEW_IN_ANSIBLE_S}"),
 ]
 
 

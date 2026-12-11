@@ -186,7 +186,11 @@ in as each value is read; piped, only the finished report appears.
 - **CAPACITY** - each node's CPU threads, how busy it is, and its memory in use and free; then what the VMs on it
   hold, every VM's and not only this project's: the running ones' vCPUs and memory, and what the stopped ones would
   take started. What a new VM's size is weighed against ([Size](#size)). With `proxmox_audit_scope: pool`, the token
-  reads no VM outside the pool, and status says the others are not read.
+  reads no VM outside the pool, and status says the others are not read. A node whose figures the token cannot read
+  is said with how it comes to: on a host of one node, `aw init` at a terminal offers to grant it; in a cluster, the
+  two `pveum` commands to run as root that give the engine's role `Sys.Audit` and grant it on that node to the
+  token's user and to the token. A command too long for the report's width goes on over lines that end in ` \`,
+  which paste as the one command; `--json` gives each whole.
 - **ACCESS** - each VM's LAN address, whether it has its SSH alias, and its tailnet name and address, then the
   `aw code` line, named for the editor you set (`editor`).
 - **SIGN-INS** - Claude Code's version and whether it is signed in, Remote Control, gh's GitHub account,

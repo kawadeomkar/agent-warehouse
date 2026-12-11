@@ -8,8 +8,7 @@ import re
 from dataclasses import dataclass
 from typing import Final, Literal, override
 
-from ..catalogue import rows_from
-from ..records import Checked, plain
+from ..records import Checked
 from ..refs import NAME, NextStep, VmRef
 
 FamilyName = Literal["tailscale"]  # one value per family module
@@ -27,7 +26,7 @@ class Vpn(Checked):
     name: str
     family: FamilyName
     role: str  # the role that runs it on each VM
-    sign_in: bool  # a sign-in of its own, a stage of just login and just deploy
+    sign_in: bool  # a sign-in of its own, a stage of aw login and aw deploy
 
     @override
     def validate(self) -> None:
@@ -105,15 +104,3 @@ class MemberPlan(Checked):
     marks: tuple[MarkChange, ...] = ()
     report: tuple[Said, ...] = ()
     next_steps: tuple[NextStep, ...] = ()
-
-
-def vpns_from(raw: object) -> dict[str, Vpn]:
-    """The inventory defaults' claude_vpns, as tools/settings reads it: parsed on every call."""
-    return rows_from(raw, "claude_vpns", lambda key, row: Vpn(key=key, **row))
-
-
-def inputs_from(raw: object) -> MemberInputs:
-    """members.yml's inputs, copied out of Ansible."""
-    fields = plain(raw, "inputs")
-    members = tuple(Member(**(member | {"vm": VmRef(**member["vm"])})) for member in fields.get("members", ()))
-    return MemberInputs(**(fields | {"members": members}))

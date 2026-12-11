@@ -1,13 +1,13 @@
-"""A playbook run as a person reads it: its stages, steps and tasks, from the plays it will run and Ansible's events,
+"""A run as a person reads it: its stages, steps and tasks, from the plays or the parts it will run and their events,
 every drawn recipe's.
 
-The model reads and draws nothing. The engine (claude_vm.ansible.engine) feeds it the playbook's plays and
-Ansible's events, with the time passed in, and claude_vm.tui.run draws it, so every frame is a unit test
-(tests/unit/test_run_view.py); docs/architecture/custom-code.md §7.5 says how this works, §7.10 where it lives.
+The model reads and draws nothing. A run in parts (claude_vm.run.parts) feeds it its parts and their events, with
+the time passed in, and claude_vm.tui.run draws it, so every frame is a unit test (tests/unit/test_run_view.py);
+docs/architecture/custom-code.md §7.5 says how this works, §7.10 where it lives.
 
 What a run is made of is its recipe's declaration in lib/claude_vm/run/recipes.py, which the title's first word
 names; nothing here names a command. A play's stage is the first stage that names it - its file and play name, else
-its file; a play no stage names (discover.yml, which configure and each sign-in import, deploy.yml's first) takes the
+its file; a play no stage names takes the
 stage of the play after it, else of the one before. Within a stage, a task's step is the declared step its play's
 file names, else its role; tasks outside any role are the stage's own. A quiet stage - a last play that only raises
 again what failed earlier - is counted and never drawn, unless one of its tasks failed. A playbook in the
@@ -81,7 +81,7 @@ FAILURE_LINES = 20
 def stages_for(plays, recipe=None):
     """Each play's (stage, step), from its file and name, (file, play name) each; one the declaration does not name
     takes a neighbour's."""
-    recipe = recipe or recipes.RECIPES["deploy"]
+    recipe = recipe or recipes.recipe("")
     files, named = stage_files(recipe), _play_table(recipe)
     known = []
     for path, name in plays:

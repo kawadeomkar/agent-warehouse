@@ -17,8 +17,8 @@ from pathlib import Path
 
 NEW = ("schema", "cli", "engine", "pve", "ssh", "vendors", "runs", "fleet", "guest", "control")
 NEW_FILES = ("secret.py", "tui/typed.py")
-TODAY = ("playbooks/", "roles/", "lib/", "filter_plugins/", "callback_plugins/", "inventory/", "tools/")
-EXEMPT = re.compile(r"(?:.*\.example|(?:.*/)?(?:defaults/main|vars/main|argument_specs)\.yml)\Z")
+ANSIBLE_SIDE = ("playbooks/", "roles/", "lib/", "tools/")
+EXEMPT = re.compile(r"(?:.*/)?(?:defaults/main|vars/main|argument_specs)\.yml\Z")
 COUNTS = "tests/unit/comments.json"
 CAP = 5
 
@@ -65,9 +65,10 @@ def is_new(path: str) -> bool:
 
 
 def is_read(path: str, text: str) -> bool:
-    """Whether the check reads a file: Python of the new engine's or of today's product, not a wiki source."""
+    """Whether the check reads a file: Python of the new engine's, or of the Ansible side and the rest of lib/, not a
+    wiki source."""
     python = path.endswith(".py") or (text.startswith("#!") and "python" in text.split("\n", 1)[0])
-    return python and not EXEMPT.fullmatch(path) and (is_new(path) or path.startswith(TODAY))
+    return python and not EXEMPT.fullmatch(path) and (is_new(path) or path.startswith(ANSIBLE_SIDE))
 
 
 def sections(root: Path) -> dict[str, Path]:

@@ -1,14 +1,15 @@
-"""just status across the checkout's hosts: one child process per host - today's engine, reading that host alone - and
+"""aw status across the fleet's hosts: one child process per host - the status engine, reading that host alone - and
 one screen, which draws what each child sends as it lands (docs/architecture/lifecycle.md §4.6).
 
 The engine is not safe to run twice in one process: reach ends every probe at one host's refusal (its _over), and
 route.py every ssh of the hop's at a failure or a Ctrl-C (route._OVER), each starting none after for the rest of the
-process; and Ansible's GlobalCLIArgs is one per process. So each host's read is a process of its own, run with --emit,
+process. So each host's read is a process of its own, run with --emit,
 which writes what it lands as JSON lines on its standard output and draws nothing; this process holds what each host
 found and draws it by the same model, all through the one live region, every VM filling in as its host's child reads it.
 A host that does not answer costs no more than its own timeout, the others drawn meanwhile.
 
-A caller may give run how a host's read is started and the program's name: its hosts are drawn and merged the same way.
+The caller gives run how a host's read is started (aw status's, a child of the program for each) and the program's
+name.
 
 After every child has ended, what only the whole checkout shows: an alias recorded for a host whose listing has no
 such VM (the prune against that host clears it), and a VM name two hosts each have. Read-only, as every child is.
@@ -28,7 +29,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from .. import proc
 from ..proxmox import ssh_config_blocks
@@ -39,16 +40,7 @@ from .engine import Display, _color_on
 from .model import Part, Record
 
 if TYPE_CHECKING:
-    from .settings import Opts
-
-    class HostsOpts(Opts, Protocol):
-        """tools/status's options, as a run across hosts reads them: --taken too."""
-
-        @property
-        def taken(self) -> bool: ...
-
-
-STATUS = Path(__file__).resolve().parents[3] / "tools" / "status"
+    from .inputs import Opts
 
 # How a run starts a host's read, given the host: its standard output and error each a pipe, in a session of its own.
 type Start = Callable[[Part], subprocess.Popen[Any]]
@@ -68,35 +60,6 @@ class Child:
         self.reader: threading.Thread | None = None
 
 
-def command(opts: Opts, host: Part) -> list[str]:
-    """The child's command: this tool, emitting, with the host's sources, vaults and folder for what it keeps."""
-    argv = [sys.executable, str(STATUS), "--emit"]
-    if opts.names:
-        argv += ["--names", opts.names]
-    if opts.only:
-        argv += ["--only", opts.only]
-    if opts.cache:
-        argv += ["--cache", str(Path(opts.cache) / host["name"])]
-    for vault in host["vault_files"]:
-        argv += ["--vault-file", vault]
-    if opts.vault_password_file:
-        argv += ["--vault-password-file", opts.vault_password_file]
-    if host.get("extra"):
-        argv += ["--host-extra", json.dumps(host["extra"])]
-    for source in host["sources"]:
-        argv += ["-i", source]
-    for extra in opts.extra:
-        argv += ["-e", extra]
-    if opts.private_key:
-        argv += ["--private-key", opts.private_key]
-    return argv
-
-
-def _environment() -> dict[str, str]:
-    """The child's: this run's, but its inventory, which -i gives it, and its log, which this process keeps whole."""
-    return {k: v for k, v in os.environ.items() if k not in ("ANSIBLE_INVENTORY", "ANSIBLE_LOG_PATH")}
-
-
 class HostsScreen:
     """Every host's report as it fills, one block each, under one title."""
 
@@ -106,7 +69,6 @@ class HostsScreen:
         hosts: Mapping[str, Part],
         sections: list[str],
         quiet: bool,
-        log_path: str,
         draw: bool = True,
         commands: int = model.FIELD_LIMIT,
         note: str = "",
@@ -120,7 +82,7 @@ class HostsScreen:
         self.commands = commands
         self.note = note
         self.started = time.monotonic()
-        self.display = Display(log_path)
+        self.display = Display()
         self.lock = threading.RLock()
         drawing = draw and live.can_draw() and not quiet
         more = "⋮ {} more lines, shown when the run ends"
@@ -160,7 +122,7 @@ class HostsScreen:
             return status_view.skeleton_text(title, self.sections, color, glyph=glyph, cols=cols)
         titled = {**report, "title": _titled(report, name, current)}
         child = self.child(name)
-        lines = child.settings.get("lines") if child is not None else None
+        lines = child.settings["lines"] if child is not None else {}
         return status_view.status_text(titled, color, glyph=glyph, cols=cols, lines=lines)
 
     def live_reports(self) -> dict[str, Record | None]:
@@ -205,12 +167,11 @@ class HostsScreen:
     def finish(self, reports: Mapping[str, Part | None]) -> None:
         self.out.title("status · done")
         self.out.finish()
-        plain = self.text(reports, False)
         if self.quiet:
-            # Under --json the screen gets the JSON alone; the run log still gets the report.
-            self.display.display(plain, log_only=True)
-        else:
-            self.out.print([(self.text(reports, True) if self.color else plain, plain)])
+            # Under --json the screen gets the JSON alone.
+            return
+        plain = self.text(reports, False)
+        self.out.print([(self.text(reports, True) if self.color else plain, plain)])
 
 
 def _said(line: str, cols: int | None) -> str:
@@ -319,7 +280,7 @@ def reconcile(
 
 def combined(reports: Mapping[str, Part | None], problems: Mapping[str, Part], failed: Mapping[str, str]) -> Record:
     """The JSON: the current host's report, every key 1.0 promised where it was, and every host's rows with their
-    host's name as host; each host whole under hosts, its row naming it name, as just host --json's rows do. The exit
+    host's name as host; each host whole under hosts, its row naming it name, as aw host --json's rows do. The exit
     is the highest of the hosts', a host that did not answer counting only where it is the current one (decided: plan
     D4), or with none current where no host answered."""
     current = next((name for name, one in problems.items() if one.get("current")), None)
@@ -352,38 +313,23 @@ def combined(reports: Mapping[str, Part | None], problems: Mapping[str, Part], f
     return out
 
 
-def run(opts: HostsOpts, hosts: list[Record], start: Start | None = None, program: str = "just", note: str = "") -> int:
-    """Every host's read at once, drawn as one report; its exit code. With --taken, nothing drawn: a line for each of
-    the names a host has a VM of (taken <name> <host>), and one for each host that did not answer (unread <host>).
-    ``start`` starts a host's read, tools/status's unless given, ``program`` is the name the run's own lines say, and
-    ``note`` a line under the report's title."""
-    from . import settings
+def run(opts: Opts, hosts: list[Record], start: Start, program: str, note: str = "") -> int:
+    """Every host's read at once, drawn as one report; its exit code. ``start`` starts a host's read, ``program`` is
+    the name the run's own lines say, and ``note`` a line under the report's title."""
+    from . import inputs
 
-    if opts.inventory:
-        print(
-            "just status: -i names one inventory, and this run reads every host's: give --host <name>", file=sys.stderr
-        )
-        return 3
     try:
-        sections = settings.sections(opts.only)
+        sections = inputs.sections(opts.only)
     except ValueError as error:
-        print(f"just status: {error}", file=sys.stderr)
+        print(f"{program} status: {error}", file=sys.stderr)
         return 3
     problems = {host["name"]: host for host in hosts}
     children = [Child(host) for host in hosts if not host.get("problem")]
-    log = "" if opts.taken else os.environ.get("ANSIBLE_LOG_PATH", "")
-    # A vault password script may ask at the terminal: then each host's read runs in turn, the terminal its own while
-    # it asks, and the report is drawn once they have all ended.
-    asks = start is None and settings.may_ask(opts)
-    commands = model.FIELD_LIMIT if start is None else model.LINE_LIMIT
-    quiet = opts.json or opts.taken
     made: list[HostsScreen] = []
-    make = functools.partial(
-        HostsScreen, children, problems, sections, quiet, log, draw=not asks, commands=commands, note=note
-    )
+    make = functools.partial(HostsScreen, children, problems, sections, opts.json, commands=model.LINE_LIMIT, note=note)
     try:
         proc._held_off(functools.partial(_made, made, make))
-        _ran(opts, children, made[0], asks, start)
+        _ran(children, made[0], start)
         return _merged(opts, children, problems, made[0])
     except Exception:
         _ended_and_finished(children, made)
@@ -410,7 +356,7 @@ def _made(made: list[HostsScreen], make: Callable[[], HostsScreen]) -> None:
     made.append(make())
 
 
-def _merged(opts: HostsOpts, children: list[Child], problems: Mapping[str, Record], screen: HostsScreen) -> int:
+def _merged(opts: Opts, children: list[Child], problems: Mapping[str, Record], screen: HostsScreen) -> int:
     """What every read sent, merged and drawn once all have ended; the run's exit code. A function of its own, as _ran
     is, called inside run's try, so that an interrupt in it finishes the region before it is said."""
     reports: dict[str, Record | None] = {}
@@ -429,16 +375,6 @@ def _merged(opts: HostsOpts, children: list[Child], problems: Mapping[str, Recor
             continue
         assert child.end is not None
         reports[name] = child.end["report"]
-    if opts.taken:
-        wanted = [name for name in opts.names.split(",") if name]
-        for name, report in reports.items():
-            if report is None or report["proxmox"].get("unread"):
-                print(f"unread {name}")
-                continue
-            for vm in report["vms"]:
-                if vm.get("name") in wanted:
-                    print(f"taken {vm['name']} {name}")
-        return 0
     blocks = _blocks(next((child.settings for child in children if child.settings), {}))
     lines = {child.name: child.settings["lines"] for child in children if child.settings.get("lines")}
     reconcile(reports, blocks, next((name for name, one in problems.items() if one.get("current")), None), lines)
@@ -454,41 +390,26 @@ def _merged(opts: HostsOpts, children: list[Child], problems: Mapping[str, Recor
     return report["exit"] if report["exit"] in (0, 1, 2) else 3
 
 
-def _ran(opts: Opts, children: list[Child], screen: HostsScreen, asks: bool, start: Start | None) -> None:
+def _ran(children: list[Child], screen: HostsScreen, start: Start) -> None:
     """Each host's child started, and every one waited for. Its loops are a function of their own, never in run's try,
     whose back edge CPython 3.14 can leave outside the try's exception table: a Ctrl-C there would pass run's handler
     by, the children left running (tests/unit/test_aw_back_edges.py)."""
     for child in children:
-        proc._held_off(functools.partial(_started, opts, child, screen, asks, start))
-        if asks:
-            assert child.process is not None and child.reader is not None
-            child.process.wait()
-            child.reader.join()
+        proc._held_off(functools.partial(_started, child, screen, start))
     for child in children:
         process, reader = child.process, child.reader
         assert process is not None and reader is not None
-        said = b"" if asks or process.stderr is None else process.stderr.read()
+        said = b"" if process.stderr is None else process.stderr.read()
         child.stderr = said.decode(errors="replace")
         process.wait()
         reader.join()
 
 
-def _started(opts: Opts, child: Child, screen: HostsScreen, asks: bool, start: Start | None) -> None:
+def _started(child: Child, screen: HostsScreen, start: Start) -> None:
     """child's read started and stored, and its reader with it, in one step inside proc.py's hold (_ran): a Ctrl-C
     waits for the store, and _ended finds the child. The reader takes the hold's mask from its maker and keeps it, so
     that a Ctrl-C reaches no reader while _ended holds the interrupts off; the child takes them unblocked."""
-    if start is not None:
-        child.process = start(child.host)
-    else:
-        child.process = subprocess.Popen(
-            command(opts, child.host),
-            stdin=None if asks else subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=None if asks else subprocess.PIPE,
-            env=_environment(),
-            start_new_session=not asks,
-            preexec_fn=proc.unheld,
-        )
+    child.process = start(child.host)
     child.reader = threading.Thread(target=_read, args=(child, screen), daemon=True)
     child.reader.start()
 
@@ -497,10 +418,10 @@ def _blocks(found_settings: Part) -> list[Record]:
     """The managed SSH config's blocks, each with the host it records: where the children's settings say it is."""
     if not found_settings.get("ssh_config"):
         return []
-    for path in (found_settings.get("ssh_config_file"), found_settings.get("ssh_config_legacy")):
-        if path and os.path.isfile(os.path.expanduser(path)):
-            try:
-                return ssh_config_blocks(Path(os.path.expanduser(path)).read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                return []
+    path = found_settings.get("ssh_config_file")
+    if path and os.path.isfile(os.path.expanduser(path)):
+        try:
+            return ssh_config_blocks(Path(os.path.expanduser(path)).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
     return []

@@ -3,24 +3,22 @@
 
 `read(job, target, parts, settings=..., ...)` runs the helper's `probe` on the machine (guest/remote.py) for the parts
 asked - `system`, `claude`, `github`, `work`, `tailscale`, by the names each has in the probe's answer - and returns
-what today's `lib/claude_vm/status/found.py` makes of it (`ssh_found`), the parts not asked left out: so that a
-layer-2 step and status say each state by one definition, today's, which `tests/unit/test_status_vms.py` holds equal
-to the roles' own tasks, but for one: GitHub's refusal, which layer 2 and the sign-in take from `HTTP 401` alone
-(guest/layer2/github.py's REFUSED), while status still reads today's rule, `HTTP 40[13]` (found.py's `unchecked`),
-until the cutover (card K28). `settings` is one machine's, in the shape status keeps (status/settings.py's `VM`, the
-probe's ask under `asked`).
+what `lib/claude_vm/status/found.py` makes of it (`ssh_found`), the parts not asked left out: so that a layer-2 step and
+status say each state by one definition, which `tests/unit/test_aw_status_roles.py` holds equal to the 2.x roles'
+answers, frozen (`tests/unit/status_roles.json`), GitHub's refusal `HTTP 401` alone for both (status/lines.py's
+REFUSED). `settings` is one machine's, in the shape status keeps (cli/status_inputs.py's per-VM `vm`, the probe's ask
+under `asked`).
 
 The probe runs as root only where a part root reads is asked (Tailscale's): then through `sudo`, by remote.py's rule,
-and where `sudo` refuses, as the machine's user once more, the root part said not read, as today's `just status` does,
+and where `sudo` refuses, as the machine's user once more, the root part said not read, as aw status does,
 within what is left of `limits.seconds`, the whole read's time. Every other read is the user's, with no `sudo` at all.
 `password` is the run's (remote.Password), handed to each read of the run. `document` gives the probe's document in
-today's shape (status/reach.py's `read`): its reads, `{"unreachable": True, "msg": ...}` or
+status's shape (status/reach.py's `read`): its reads, `{"unreachable": True, "msg": ...}` or
 `{"failed": True, "msg": ...}`, and a verb out of its time keeps the reads it sent before apt's simulation, the
 upgrades said not read.
 
-found.py is reused as it stands, a name taken from it and never the module: today's `status` makes a TLS context
-elsewhere, so this module is one tests/unit/test_aw_vendor_trust.py's CONTEXTS names, with why. Standard library and
-found.py only; nothing of Ansible is loaded, now or when a machine is read.
+found.py is reused as it stands, a name taken from it and never the module. Standard library and found.py only;
+nothing of Ansible is loaded, now or when a machine is read.
 """
 
 from __future__ import annotations
@@ -45,7 +43,7 @@ AS_ROOT = frozenset({"tailscale"})
 ALWAYS = ("user", "limit")
 # The view of status's (found.parts_wanted) that asks for each part: ssh_found reads the parts its sections want.
 SECTIONS = {"system": "system", "work": "work", "claude": "sign-ins", "github": "sign-ins", "tailscale": "access"}
-# The marker the github_projects role writes on a machine where gh's login is its own, holding the token's digest: the
+# The marker layer 2's github-auth writes on a machine where gh's login is its own, holding the token's digest: the
 # probe's github part reads it (status's ask, github's marker) to tell that login from one made by hand.
 GITHUB_MARKER = paths.ON_A_MACHINE + "/gh-login"
 GITHUB_DEVICE_MARKER = paths.ON_A_MACHINE + "/gh-device-login"
@@ -69,7 +67,7 @@ def asked(ask: Mapping[str, object], parts: Iterable[str]) -> dict[str, object]:
 
 
 def _document(outcome: remote.Outcome) -> dict[str, object]:
-    """The probe's answer in today's shape (status/reach.py's read): its last whole document; or, where it ended
+    """The probe's answer in status's shape (status/reach.py's read): its last whole document; or, where it ended
     without one, the reads it sent before apt's simulation with the upgrades said not read; or why not."""
     if isinstance(outcome, remote.NotAnswered) and not outcome.reached:
         return {"unreachable": True, "msg": outcome.why}
@@ -109,7 +107,7 @@ async def document(
 ) -> dict[str, object]:
     """What the probe read on target for ask, the probe's ask (asked's): as root where a part of AS_ROOT is asked,
     and where sudo refuses that, as the user once more within what is left of limits.seconds, root's part said not
-    read; in today's shape."""
+    read; in status's shape."""
     if not isinstance(limits, runner.Limits):
         raise runner.Refused("limits is a Limits")
     until = time.monotonic() + limits.seconds

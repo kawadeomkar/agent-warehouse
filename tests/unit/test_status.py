@@ -1,13 +1,14 @@
-"""`just status`: read-only information that must never change anything (tools/status, lib/claude_vm/status/).
+"""`aw status`: read-only information that must never change anything (lib/claude_vm/status/), in this process.
 
 - The model (lib/claude_vm/status/model.py and tui/status.py, one_line in text.py, proxmox_vm_drift in proxmox.py), on
   canned reads: every value a VM supplies is one line of plain text before anything keeps it, the report ranks what
   it found, and every line of it fits 100 columns.
-- The engine, run against the fake Proxmox (tests/molecule/fake_pve_api.py): what it reads, and what it says when
-  Proxmox does not answer, refuses the token, or a name matches no VM.
-- What the engine can do held to reads: GETs alone, the fixed programs of the probe's ALLOWED, files opened to read.
+- What the engine can do held to reads: GETs alone, following no redirect.
 - The screen (claude_vm.status.engine.Screen), driven in this process with a stand-in terminal: what it writes, and
-  what it never does. test_status_live.py runs the engine at a pseudo-terminal.
+  what it never does.
+
+aw status itself, run over a fleet folder against the fake Proxmox, is tests/unit/test_aw_status_read.py's,
+test_aw_status_roles.py's, test_aw_status_route.py's, test_aw_status_live.py's and test_aw_status_pool.py's.
 """
 
 from __future__ import annotations
@@ -15,40 +16,34 @@ from __future__ import annotations
 import ast
 import inspect
 import io
+import itertools
 import json
 import re
+import shlex
 import signal
-import subprocess
 import sys
-import time
-from pathlib import Path
-from urllib.parse import quote
 
 import pytest
-import yaml
-from harness import (
-    PVE_SECRET,
-    REPO,
-    _env,
-    _executable,
-    _fail_if_the_desktop_was_reached,
-    _inventory,
-    _pve,
-    _pve_requests,
-    _pve_vars,
-    _pve_vm,
-    fake_fleet,
-)
+from harness import REPO
 
 from claude_vm import proxmox as proxmox_filters
 from claude_vm import text as text_filters
+from claude_vm.cli import status_inputs
 from claude_vm.status import engine
 from claude_vm.status import model as S
 from claude_vm.tui import screen
 from claude_vm.tui import status as T
 
-STATUS = REPO / "tools" / "status"
-# The keys of `just status --json` that 1.x promises (CONTRIBUTING.md, Releasing): a release may add keys, never take
+# The lines a report names, printed whole as aw status's settings give them (cli/status_inputs.py's LINES).
+AW_LINES = status_inputs.lines("")
+
+
+def _lined(model: dict) -> dict:
+    """model as status_lines hands it to each section: with the lines it names (tui/status.py's LINES)."""
+    return {**model, T.LINES: AW_LINES}
+
+
+# The keys of `aw status --json` that 1.x promised (CONTRIBUTING.md, Releasing): a release may add keys, never take
 # one away or rename it. Each is held where the report has it.
 PROMISED_KEYS = {
     "report": {
@@ -169,7 +164,7 @@ def test_status_clean_cuts_a_roles_line_longer_than_a_field() -> None:
     assert len(cleaned["claude"]["line"]) == S.LINE_LIMIT
     assert len(cleaned["claude"]["version"]) == S.FIELD_LIMIT
     assert cleaned["claude"]["n"] == 3 and cleaned["claude"]["on"] is True
-    # A node's grant lines carry a command too - just init's, ending with the host's --host - and are kept as long.
+    # A node's grant lines carry a command too - aw init's, ending with the host's --host - and are kept as long.
     (node,) = S.status_clean({"capacity": [{"node": "n" * 1000, "grant": ["g" * 1000]}]})["capacity"]
     assert len(node["grant"][0]) == S.LINE_LIMIT and len(node["node"]) == S.FIELD_LIMIT
 
@@ -184,16 +179,12 @@ def test_sections_are_all_of_them_or_the_ones_asked_for_in_report_order() -> Non
         S.status_sections("vms,bogus")
 
 
-def test_the_recipe_and_the_filter_know_the_same_sections() -> None:
-    # The command's --only is aw status's since the flip (K14), held to the sections pattern of the one table's.
+def test_the_table_s_pattern_and_the_model_know_the_same_sections() -> None:
+    # The command's --only is aw status's, held to the sections pattern of the one table's.
     from claude_vm.schema.patterns import PATTERNS
 
     pattern = re.match(r"\(\(([a-z|-]+)\)", PATTERNS["sections"].text).group(1)
     assert pattern.split("|") == list(S.SECTIONS)
-    check = (REPO / "tools" / "check").read_text()
-    assert re.search(r"\n    ([a-z| -]+)\) ;;\n    \*\)\n      echo \"error: the report has no section", check).group(
-        1
-    ).split(" | ") == list(S.SECTIONS)
 
 
 # ---------------------------------------------------------------------------------------- settings drift ----
@@ -268,7 +259,7 @@ def test_a_fixed_allocation_says_its_memory_once_and_force_update_says_what_else
     }
     item = S._drift_item(vm, drift, {})
     assert item["text"] == "the settings ask for 8.0 GiB of memory; alpha has 4.0 GiB"
-    assert "proxmox_vm_force_update=true' deploy alpha --only provision" in item["command"]
+    assert "aw deploy alpha --only provision --set proxmox_vm_force_update=true" in item["command"]
     assert "resets alpha's tags" in item["command"] and "cloud-init" not in item["command"]
     cloud = S._drift_item(vm, {"hardware": [], "cloud_init": ["SSH keys"]}, {})
     assert "regenerates its SSH host keys" in cloud["command"]
@@ -341,7 +332,7 @@ LISTING = [
         "node": "pve",
         "type": "qemu",
         "status": "stopped",
-        "tags": "agent-warehouse;agent-warehouse-unfinished",
+        "tags": "agent-warehouse",
         "maxcpu": 2,
         "maxmem": 4 * 1024**3,
     },
@@ -391,9 +382,13 @@ def _tagged(listing=LISTING):
 def _fleet(names=(), **kw):
     tagged = _tagged()
     requested = [e for e in tagged if not names or e.get("name") in names]
-    return S.status_fleet(
+    fleet = S.status_fleet(
         LISTING, tagged=tagged, requested=requested, settings={**SETTINGS, "names": list(names)}, **kw
     )
+    # beta's record says its deploy never finished, as the pool's reader gives it (cli/status_pool.py's Pool.fleet).
+    for vm in fleet["vms"]:
+        vm["unfinished"] = vm["vmid"] == 101
+    return fleet
 
 
 def test_golden_templates_and_build_vms_are_counted_from_the_listing() -> None:
@@ -412,50 +407,6 @@ def test_golden_templates_and_build_vms_are_counted_from_the_listing() -> None:
     assert fleet["goldens"] == {"count": 1, "building": ["agent-warehouse-build-bbbb"]}
 
 
-def test_with_a_pool_each_guest_of_the_fleet_outside_it_is_a_thing_to_do_with_the_line_that_moves_it() -> None:
-    def vm(vmid, name, **more):
-        return {"vmid": vmid, "name": name, "type": "qemu", "node": "pve", "status": "stopped", **more}
-
-    listing = [
-        vm(100, "alpha", tags="agent-warehouse", pool="agent-warehouse"),
-        vm(101, "beta", tags="agent-warehouse"),
-        vm(102, "gamma", tags="agent-warehouse", pool="bob"),
-        vm(9000, "ubuntu-24.04-cloudinit", template=1),
-        vm(150, "agent-warehouse-golden-aaaa", template=1, pool="agent-warehouse"),
-        vm(151, "agent-warehouse-golden-bbbb", template=1),
-    ]
-    tagged = _tagged(listing)
-    settings = {**SETTINGS, "pool": "agent-warehouse", "names": []}
-    # The pools the token may read the members of, Pool.Audit's: without which Proxmox names no guest's pool.
-    pools = [{"item": "cluster/resources?type=pool", "status": 200, "json": {"data": [{"pool": "agent-warehouse"}]}}]
-    fleet = S.status_fleet(listing, tagged=tagged, requested=tagged, settings=settings, lists=pools)
-    model = S.status_report({"localhost": {"fleet": fleet}}, "now", 1_800_000_000)
-    said = {it["vm"]: (it["text"], it["command"]) for it in model["attention"] if "member of pool" in it["text"]}
-    assert set(said) == {"beta", "gamma", "template"}, said
-    assert said["beta"] == (
-        "it is no member of pool agent-warehouse, so a token granted the role on the pool alone never sees it",
-        "as root on the Proxmox host: pveum pool modify agent-warehouse --vms 101",
-    )
-    assert "(it is in bob)" in said["gamma"][0] and said["gamma"][1].endswith("--vms 102 --allow-move 1")
-    texts = [it["text"] for it in model["attention"] if it["vm"] == "template"]
-    assert any("the template ubuntu-24.04-cloudinit is no member" in t for t in texts), texts
-    assert any(t.startswith("1 golden template is no member of pool") for t in texts), texts
-    # A token that may not read the pool's members: none is called outside, and that is said once, with its fix.
-    blind = S.status_fleet(listing, tagged=tagged, requested=tagged, settings=settings)
-    said = [it for it in S.status_report({"localhost": {"fleet": blind}}, "now", 1_800_000_000)["attention"]]
-    assert not [it for it in said if "member of pool" in it["text"] and "may not read" not in it["text"]]
-    assert [
-        it["vm"] for it in said if "may not read which guests are members of pool agent-warehouse" in it["text"]
-    ] == ["proxmox"]
-    # No pool set, or one that is no pool's name: nothing about pools is said.
-    for pool in ("", "a pool"):
-        plain = S.status_fleet(
-            listing, tagged=tagged, requested=tagged, settings={**settings, "pool": pool}, lists=pools
-        )
-        report = S.status_report({"localhost": {"fleet": plain}}, "now", 1_800_000_000)
-        assert not [it for it in report["attention"] if "member of pool" in it["text"]]
-
-
 def test_the_fleet_is_this_projects_vms_and_the_rest_as_totals() -> None:
     fleet = _fleet()
     assert [vm["vmid"] for vm in fleet["vms"]] == [100, 101, 102, 103, 104]
@@ -465,18 +416,6 @@ def test_the_fleet_is_this_projects_vms_and_the_rest_as_totals() -> None:
     assert by[100]["read"] and by[101]["read"]
     assert by[102]["skipped"] == by[103]["skipped"] == "duplicate"
     assert by[104]["skipped"] == "node"
-    assert by[101]["unfinished"]
-
-
-def test_a_vm_1x_left_unfinished_is_shown_so_while_its_tag_is_owned() -> None:
-    # The listing's tagged VMs come from claude_vm_tag_pattern, which owns the 1.x tag too (test_tailscale.py).
-    vm = {"vmid": 105, "name": "half-by-1x", "node": "pve", "type": "qemu", "status": "stopped"}
-    vm["tags"] = "claude-on-proxmox;claude-on-proxmox-unfinished"
-    owned = {**SETTINGS, "names": [], "tags_owned": ["agent-warehouse", "claude-on-proxmox"]}
-    assert S.status_fleet([vm], tagged=[vm], requested=[vm], settings=owned)["vms"][0]["unfinished"]
-    # Read under the one tag given, as a tag of one's own is: not this tag's unfinished VM.
-    alone = {**SETTINGS, "names": []}
-    assert not S.status_fleet([vm], tagged=[vm], requested=[vm], settings=alone)["vms"][0]["unfinished"]
 
 
 def test_a_name_given_that_matches_nothing_is_said_with_the_nameless_vms_it_may_be() -> None:
@@ -489,13 +428,6 @@ def test_a_name_given_that_matches_nothing_is_said_with_the_nameless_vms_it_may_
     assert model["exit"] == 2
 
 
-def test_discovery_off_reads_the_inventorys_vms_and_says_so() -> None:
-    fleet = S.status_fleet([], settings={**SETTINGS, "discovery": False})
-    model = S.status_report({"localhost": {"fleet": fleet}, "claude-dev": {"x": 1}}, "now")
-    assert [vm["name"] for vm in model["vms"]] == ["claude-dev"]
-    assert "claude_vm_discovery is off" in model["title"]
-
-
 def test_proxmox_not_answering_is_one_unread_item_with_the_hint() -> None:
     fleet = S.status_fleet(
         None, settings={**SETTINGS, "proxmox_hint": "check proxmox_api_host"}, unread="Could not list the VMs"
@@ -505,6 +437,42 @@ def test_proxmox_not_answering_is_one_unread_item_with_the_hint() -> None:
     assert [(it["level"], it["text"], it["command"]) for it in model["attention"]] == [
         ("unread", "Could not list the VMs", "check proxmox_api_host")
     ]
+
+
+def _commands_drawn(drawn: list[str]) -> list[str]:
+    """Each command in drawn lines, as a shell joins its lines: a backslash that ends a line, and the newline, gone."""
+    joined = "\n".join(line.strip() for line in drawn).replace("\\\n", "")
+    return [line for line in joined.split("\n") if line.startswith("pveum ")]
+
+
+def test_a_cluster_node_s_grant_commands_name_the_host_s_token_and_draw_within_the_report_as_the_commands() -> None:
+    # Two nodes the token cannot read, one's name as long as Proxmox lets one be; the host's file names a token of its
+    # own, which aw status's settings pass on (cli/status_inputs.py).
+    long = "node-" + "x" * 58
+    listed = {"status": 200, "json": {"data": [{"node": "pve"}, {"node": long}]}}
+    lists = [{"item": "cluster/resources?type=node", **listed}]
+    settings = {**SETTINGS, "api_user": "ops@pve", "api_token": "t1"}
+    fleet = S.status_fleet([], tagged=[], requested=[], lists=lists, settings=settings)
+    assert [(node["node"], node["read"]) for node in fleet["capacity"]] == [(long, False), ("pve", False)]
+    role = proxmox_filters.ACCESS_ROLE
+    for node in fleet["capacity"]:
+        acl = ["pveum", "acl", "modify", f"/nodes/{node['node']}", "--users", "ops@pve", "--tokens", "ops@pve!t1"]
+        assert node["grant"][1:] == [
+            shlex.join(["pveum", "role", "modify", role, "--append", "1", "--privs", "Sys.Audit"]),
+            shlex.join([*acl, "--roles", role]),
+        ]
+        # The token's ! quoted, so that an interactive bash, root's, takes no history expansion from it.
+        assert " --tokens 'ops@pve!t1' " in node["grant"][2] and node["grant"][2].count("!") == 1
+    drawn = [screen.plain(line) for line in T._capacity_lines({"capacity": S.status_clean(fleet)["capacity"]})]
+    assert max(len(line) for line in drawn) <= T.WIDTH
+    assert _commands_drawn(drawn) == [command for node in fleet["capacity"] for command in node["grant"][1:]]
+    # The commands are broken between words alone, each line after a continuation indented under its command; the
+    # long node's acl command takes three lines.
+    went_on = [after for before, after in itertools.pairwise(drawn) if before.endswith(" \\")]
+    assert went_on and all(line.startswith(f"{'':14}") and line[14] != " " for line in went_on)
+    acl = drawn.index(f"{'':12}pveum acl modify \\")
+    assert drawn[acl + 1] == f"{'':14}/nodes/{long} \\"
+    assert not drawn[acl + 2].endswith("\\")
 
 
 # ----------------------------------------------------------------------------------------------- report ----
@@ -559,30 +527,31 @@ def test_a_template_the_next_deploy_rebuilds_is_a_thing_to_do_and_said_on_its_li
     assert fleet["template"]["drift"] == drift and fleet["template"]["rebuild"] is True
     model = S.status_report({"localhost": {"fleet": fleet}}, "now", 1_800_000_000)
     (item,) = [it for it in model["attention"] if it["vm"] == "template"]
-    assert item["level"] == "todo" and item["command"] == "just deploy --only template rebuilds it now"
+    assert item["level"] == "todo" and item["command"] == "aw deploy --only template rebuilds it now"
     assert item["text"] == (
         "the template ubuntu-24.04-cloudinit differs from its settings (bridge vmbr0 → vmbr1;"
-        " cpu host → x86-64-v2-AES), so the next just deploy rebuilds it, over root SSH"
+        " cpu host → x86-64-v2-AES), so the next aw deploy rebuilds it, over root SSH"
     )
-    said = "\n".join(screen.plain(line) for line in T._storage_lines(model))
+    said = "\n".join(screen.plain(line) for line in T._storage_lines(_lined(model)))
     assert "ubuntu-24.04-cloudinit (9000) · next deploy rebuilds it" in said, said
 
 
-def test_a_template_with_no_record_is_said_to_be_refused_never_rebuilt() -> None:
-    fleet = _fleet(template_drift=[proxmox_filters.NO_TEMPLATE_RECORD])
-    model = S.status_report({"localhost": {"fleet": fleet}}, "now", 1_800_000_000)
-    (item,) = [it for it in model["attention"] if it["vm"] == "template"]
-    assert "refuses it" in item["text"] and "proxmox_template_rebuild" in item["command"]
-    said = "\n".join(screen.plain(line) for line in T._storage_lines(model))
-    assert "no record, next deploy refuses it" in said and "rebuilds" not in said, said
+def test_the_template_is_the_guest_at_its_id_alone_whatever_another_of_its_name_is() -> None:
+    # A template with no record of this engine's is refused by pve/template.py's judge, which cli/status_pool.py's
+    # _template says (test_aw_status_pool.py's AW_ALONE); here, which guest that is: the one at the base's ID.
+    named = {"vmid": 9000, "name": "ubuntu-24.04-cloudinit", "type": "qemu", "template": 1}
+    at = {"vmid": 9100, "name": "other", "type": "qemu", "template": 0}
+    settings = {**SETTINGS, "template_vmid": 9100}
+    assert S.base_template([named, at], settings) == at and S.base_template([named], settings) == {}
+    assert S.base_template([at, named], {**SETTINGS, "template_vmid": None}) == named
 
 
 def test_a_missing_template_of_your_own_is_not_promised_a_build() -> None:
     fleet = _fleet()
     fleet["template"] = {"name": "mine", "missing": True, "custom": True}
     model = S.status_report({"localhost": {"fleet": fleet}}, "now", 1_800_000_000)
-    said = "\n".join(screen.plain(line) for line in T._storage_lines(model))
-    assert "mine: not on Proxmox; just deploy refuses" in said and "builds it" not in said, said
+    said = "\n".join(screen.plain(line) for line in T._storage_lines(_lined(model)))
+    assert "mine: not on Proxmox; aw deploy refuses" in said and "builds it" not in said, said
 
 
 def test_a_template_kept_as_it_is_is_no_thing_to_do() -> None:
@@ -592,7 +561,7 @@ def test_a_template_kept_as_it_is_is_no_thing_to_do() -> None:
     )
     model = S.status_report({"localhost": {"fleet": fleet}}, "now", 1_800_000_000)
     assert not [it for it in model["attention"] if it["vm"] == "template"]
-    said = "\n".join(screen.plain(line) for line in T._storage_lines(model))
+    said = "\n".join(screen.plain(line) for line in T._storage_lines(_lined(model)))
     assert "ubuntu-24.04-cloudinit (9000) · differs, kept" in said, said
 
 
@@ -601,7 +570,7 @@ def test_every_line_of_the_report_fits_100_columns() -> None:
     for vm in fleet["vms"]:
         vm["name"] = (vm["name"] or "n") + "-with-a-very-long-name-indeed"
     model = S.status_report({"localhost": {"fleet": fleet}}, "2026-10-25 14:32 PDT", 1_800_000_000)
-    lines = T.status_text(model, reading="read in 8.2 s · proxmox 0.9 s").split("\n")
+    lines = T.status_text(model, reading="read in 8.2 s · proxmox 0.9 s", lines=AW_LINES).split("\n")
     assert max(len(line) for line in lines) <= T.WIDTH, max(lines, key=len)
 
 
@@ -629,7 +598,7 @@ def test_the_access_columns_line_up_whatever_the_names() -> None:
         ],
         "settings": {"aliases_enabled": True, "tailscale_enabled": True, "editor_name": "VS Code"},
     }
-    lines = [screen.plain(line) for line in T._access_lines(model)]
+    lines = [screen.plain(line) for line in T._access_lines(_lined(model))]
     column = lines[0].index("TAILNET")
     for line in lines[1:-1]:
         assert line[column - 2 : column] == "  " and line[column] != " ", line
@@ -655,7 +624,7 @@ def test_a_vm_left_on_the_tailnet_under_none_shows_there_unmanaged_and_one_off_s
         "vms": [vm("alpha", unmanaged), vm("beta", {"case": "off"})],
         "settings": {"aliases_enabled": False, "vpn": "none", "tailscale_off": "vpn is none", "editor_name": "VS Code"},
     }
-    lines = [screen.plain(line) for line in T._access_lines(model)]
+    lines = [screen.plain(line) for line in T._access_lines(_lined(model))]
     assert lines[1].rstrip().endswith("alpha.tail0000.ts.net  100.64.0.1  unmanaged"), lines
     assert lines[2].rstrip().endswith("off: vpn is none"), lines
     assert max(len(line) for line in lines) <= T.WIDTH
@@ -675,17 +644,17 @@ def test_the_access_line_names_the_editor_just_code_opens() -> None:
             fleet["settings"]["editor"],
             fleet["settings"]["editor_name"],
         )
-        return [line for line in T.status_text(model).split("\n") if "just code <name>" in line]
+        return [line for line in T.status_text(model, lines=AW_LINES).split("\n") if "code <name>" in line]
 
     assert said({"editor": "zed", "editor_name": "Zed"}) == [
-        " Zed: just code <name> [--project <repo>] [--session <id>]"
+        " Zed: aw code <name> --project <project> --session <session>"
     ]
-    assert said({}) == [" VS Code: just code <name> [--project <repo>] [--session <id>]"]
+    assert said({}) == [" VS Code: aw code <name> --project <project> --session <session>"]
 
 
 @pytest.mark.parametrize("name", [None, ""])
 def test_a_fleet_whose_settings_name_no_editor_fails_the_report(name: str | None) -> None:
-    # A .get would put None in the model and draw "None: just code" rather than fail a test.
+    # A .get would put None in the model and draw "None: aw code" rather than fail a test.
     fleet = _fleet()
     del fleet["settings"]["editor_name"]
     if name is not None:
@@ -720,7 +689,7 @@ def test_a_name_too_long_for_its_column_ends_in_an_ellipsis_in_every_section() -
         "now": 1_800_000_000,
     }
     for section in (T._vms_lines, T._access_lines, T._signins_lines, T._system_lines, T._work_lines):
-        rows = [screen.plain(line) for line in section(model) if name[:10] in screen.plain(line)]
+        rows = [screen.plain(line) for line in section(_lined(model)) if name[:10] in screen.plain(line)]
         assert rows and all(f" {name[:12]}… " in row and name[:13] not in row for row in rows), (section, rows)
     rows = [screen.plain(line) for line in T._attention_lines(model) if name[:10] in screen.plain(line)]
     assert rows and all(f" {name[:10]}… " in row and name[:11] not in row for row in rows), rows
@@ -740,7 +709,7 @@ def test_a_hostile_value_never_starts_a_line_of_its_own() -> None:
             }
         }
     model = S.status_report(found, HOSTILE[2], 1_800_000_000)
-    rendered = T.status_text(model, color=False)
+    rendered = T.status_text(model, color=False, lines=AW_LINES)
     assert not any(line.startswith(" ● evil") for line in rendered.split("\n"))
     assert "\x1b" not in rendered and "‮" not in rendered and "\r" not in rendered
     # And --json, built from the same cleaned model, holds none of it either.
@@ -750,600 +719,126 @@ def test_a_hostile_value_never_starts_a_line_of_its_own() -> None:
 
 def test_a_live_frame_draws_a_spinner_where_a_value_is_pending_and_the_final_one_none() -> None:
     model = _model(live=True)
-    frame = T.status_text(model, glyph="⠼")
+    frame = T.status_text(model, glyph="⠼", lines=AW_LINES)
     assert "⠼" in frame and "ranked once every VM is read" in frame
-    final = T.status_text(_model())
+    final = T.status_text(_model(), lines=AW_LINES)
     assert T.PENDING not in final and "⠼" not in final and final.split("\n")[-1].startswith("exit ")
 
 
 # ------------------------------------------------------------------------------------- the engine, faked ----
 
 
-@pytest.fixture
-def fake_pve(tmp_path):
-    yield from fake_fleet(tmp_path)
-
-
-# The ssh every status run in a test is given: it records how it was called, one JSON line each, and refuses with
-# what ssh-says holds (ssh's own words for a refused connection, unless a test says otherwise). No test reaches a
-# real VM, or this machine's ssh. Asked -G - through the Proxmox host, which proxy a probe's line takes - it shows the
-# first proxy among its words, as ssh does, none for a none, refuses a -J after a ProxyCommand as ssh does, and records
-# that apart, in ssh-G.log.
-SSH = """#!/bin/sh
-here=$(dirname "$0")
-if [ "$1" = -G ]; then
-  "$here/python" -c 'import json, sys; print(json.dumps(sys.argv[1:]))' "$@" >> "$here/ssh-G.log"
-  exec "$here/python" -c '
-import sys
-words = sys.argv[1:]
-shown = ""
-for at, word in enumerate(words):
-    if word == "-J" and at + 1 < len(words):
-        if shown.startswith("proxycommand"):
-            sys.exit("Cannot specify -J with ProxyCommand")
-        shown = shown or "proxyjump " + words[at + 1]
-    found = [key for key in ("ProxyCommand=", "ProxyJump=") if word.startswith(key)]
-    if found and not shown:
-        value = word[len(found[0]):]
-        shown = found[0][:-1].lower() + " " + value if value.lower() != "none" else "none"
-if shown and shown != "none":
-    print(shown)
-' "$@"
-fi
-"$here/python" -c 'import json, sys; print(json.dumps(sys.argv[1:]))' "$@" >> "$here/ssh.log"
-# Held while ssh-holds exists, for a minute at most: a live test acts on a frame while the run waits here.
-n=0
-while [ -f "$here/ssh-holds" ] && [ "$n" -lt 1200 ]; do sleep 0.05; n=$((n + 1)); done
-if [ -f "$here/ssh-says" ]; then
-  cat "$here/ssh-says" >&2
-else
-  echo "ssh: connect to host stand-in port 22: Connection refused" >&2
-fi
-exit 255
-"""
-
-
-def status_root(tmp_path: Path, base: str, settings: dict | None = None) -> Path:
-    """A run directory for tools/status against the fake at base, with settings on top."""
-    root = tmp_path / "run"
-    _pve_vars(
-        root,
-        base,
-        {
-            "vm_ssh_public_keys": [],
-            # Never the developer's ~/.ssh: the managed file is the test's own.
-            "claude_ssh_config_file": str(tmp_path / "ssh.conf"),
-            # Never a real ssh: the stand-in refuses as an unreachable VM does.
-            "ansible_ssh_executable": str(root / "ssh"),
-            "ansible_control_path_dir": str(root / "cp"),
-            # apt's simulation is the VM's: this machine has none.
-            "status_read_upgrades": False,
-            **(settings or {}),
-        },
-    )
-    _executable(root / "ssh", SSH)
-    if not (root / "python").exists():
-        (root / "python").symlink_to(sys.executable)
-    return root
-
-
-def status_command(root: Path, hosts: dict | None, *extra: str) -> list[str]:
-    """tools/status for a run directory, keeping nothing: test_status_settings.py is what asks it to keep."""
-    return [sys.executable, str(STATUS), "-i", str(_inventory(root, hosts or {}, False)), *extra]
-
-
-def _status_run(tmp_path, base, *extra, settings=None, hosts=None, timeout=180, cache=""):
-    """tools/status from a run directory of its own, against the fake at base, with hosts in its inventory; returns
-    what it did and the report's model. ``rc`` is 0 for a run that gave a report, whatever the report's code."""
-    root = status_root(tmp_path, base, settings)
-    argv = [*status_command(root, hosts, "--json", *extra), *(("--cache", cache) if cache else ())]
-    done = subprocess.run(
-        argv,
-        cwd=root,
-        env=_env(root),
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        check=False,
-    )
-    _fail_if_the_desktop_was_reached(root)
-    report = {"rc": 0 if done.returncode in (0, 1, 2) else done.returncode, "exit": done.returncode}
-    report.update(stdout=done.stdout, stderr=done.stderr)
-    return report, json.loads(done.stdout) if report["rc"] == 0 else None
-
-
-def test_status_reads_the_aliases_of_the_managed_file_by_its_1x_name_and_moves_nothing(tmp_path, fake_pve) -> None:
-    # Before the first alias write of 2.0 moves it, the aliases are in the 1.x file, beside the new name.
-    legacy = tmp_path / "claude-on-proxmox.conf"
-    legacy.write_text(
-        "# BEGIN claude-on-proxmox: alpha\nHost alpha\n  HostName 192.0.2.60\n# END claude-on-proxmox: alpha\n"
-    )
-    before = legacy.read_bytes()
-    settings = {"claude_ssh_config_file": str(tmp_path / "agent-warehouse.conf")}
-    report, model = _status_run(tmp_path, fake_pve, settings=settings)
-    assert report["rc"] == 0, report["stderr"][-2000:]
-    assert model["vms"][0]["name"] == "alpha" and model["vms"][0]["alias"] is True
-    assert legacy.read_bytes() == before and not (tmp_path / "agent-warehouse.conf").exists()
-
-
-def test_status_reads_the_fleet_from_the_api_and_changes_nothing(tmp_path, fake_pve) -> None:
-    (tmp_path / "ssh.conf").write_text(
-        "# BEGIN agent-warehouse: alpha\nHost alpha\n  HostName 192.0.2.60\n# END agent-warehouse: alpha\n"
-    )
-    report, model = _status_run(tmp_path, fake_pve)
-    assert report["rc"] == 0, report["stderr"][-2000:]
-    names = [vm["name"] for vm in model["vms"]]
-    assert names[:3] == ["alpha", "beta", "gamma"]
-    alpha = model["vms"][0]
-    assert alpha["address"] == "192.0.2.60" and alpha["alias"] is True
-    assert model["vms"][1]["alias"] is False
-    assert (
-        alpha["api"]["read"]
-        and alpha["root"]["total"] == 31 * 1024**3
-        and alpha["os"]["pretty"] == "Ubuntu 24.04.3 LTS"
-    )
-    assert len([v for v in alpha["api"]["cpu_24h"] if v is not None]) == 12
-    # beta was made just now: the fake's day of history for its VMID is another VM's, and none of it is drawn.
-    assert len([v for v in model["vms"][1]["api"]["cpu_24h"] if v is not None]) <= 1
-    assert alpha["created_ago"] == "2 d ago" and model["vms"][1]["created_ago"] in ("just now", "1 m ago")
-    assert model["proxmox"]["version"] == "9.2.21" and model["template"]["name"] == "ubuntu-24.04-cloudinit"
-    # The editor setting's default, by its key and its name, and the line under ACCESS.
-    assert (model["settings"]["editor"], model["settings"]["editor_name"]) == ("vscode", "VS Code")
-    assert " VS Code: just code <name> [--project <repo>] [--session <id>]" in T.status_text(model).split("\n")
-    # What --json prints is this model, whole: every key 1.x promises is still there.
-    held = {
-        "report": model,
-        "attention": model["attention"][0],
-        "proxmox": model["proxmox"],
-        "template": model["template"],
-        "settings": model["settings"],
-    }
-    # Every VM, running or stopped, read or not.
-    held |= {f"vm {vm['name']}": vm for vm in model["vms"]}
-    missing = {part: sorted(PROMISED_KEYS[part.split()[0]] - set(keys)) for part, keys in held.items()}
-    assert {part: keys for part, keys in missing.items() if keys} == {}
-    # Read only: GETs, every one of them, and not one write.
-    calls = _pve_requests(tmp_path)
-    after_fixture = calls[[c["path"] for c in calls].index("/api2/json/cluster/resources") :]
-    assert {c["method"] for c in after_fixture} == {"GET"}, {
-        (c["method"], c["path"]) for c in after_fixture if c["method"] != "GET"
-    }
-    # The host key held: status's ssh options reach ssh first, whatever Ansible adds after them, as the stand-in ssh
-    # recorded each call; ssh keeps the first value it is given, and test_status_vms has ssh -G resolve them.
-    ssh_calls = [json.loads(line) for line in (tmp_path / "run" / "ssh.log").read_text().splitlines()]
-    assert ssh_calls, "status never called ssh"
-    for argv in ssh_calls:
-        options = [argv[i + 1] for i, arg in enumerate(argv) if arg == "-o"]
-        # Given none, no port and no key: ssh's own, and whatever the user's config says of the host.
-        assert "-p" not in argv and "-i" not in argv, argv
-        for name, value in (
-            ("stricthostkeychecking", "StrictHostKeyChecking=yes"),
-            ("updatehostkeys", "UpdateHostKeys=no"),
-        ):
-            given = [option for option in options if option.lower().startswith(name + "=")]
-            assert given and given[0] == value, argv
-
-
-@pytest.mark.parametrize(("editor", "name"), [("zed", "Zed"), ("", "VS Code")])
-def test_the_access_line_names_the_editor_set(tmp_path, fake_pve, editor: str, name: str) -> None:
-    # The setting as local.yml holds it, through the engine's settings and status_report's model into the text; an
-    # empty one is the default's, as code.yml resolves it, and never "" in --json.
-    report, model = _status_run(tmp_path, fake_pve, settings={"editor": editor})
-    assert report["rc"] == 0, report["stderr"][-2000:]
-    assert (model["settings"]["editor"], model["settings"]["editor_name"]) == (editor or "vscode", name)
-    assert f" {name}: just code <name> [--project <repo>] [--session <id>]" in T.status_text(model).split("\n")
-
-
-def test_a_template_carrying_the_ownership_tag_is_no_vm_of_the_report(tmp_path, fake_pve) -> None:
-    # A VM of the fleet made a template by hand, as one cloned in place of the base may be: no VM of the fleet, as
-    # claude_vm_tagged has it for every playbook.
-    _pve_vm(fake_pve, 9013, "made-a-template", tags="agent-warehouse")
-    _pve(fake_pve, "POST", "nodes/pve/qemu/9013/template")
-    report, model = _status_run(tmp_path, fake_pve, "--only", "vms")
-    assert report["rc"] == 0, report["stderr"][-2000:]
-    # The fake's nameless VM on its node that is down comes after these three.
-    names = [vm["name"] for vm in model["vms"]]
-    assert names[:3] == ["alpha", "beta", "gamma"] and "made-a-template" not in names, names
-    # Nor read: nothing of it is asked of Proxmox after the listing.
-    calls = _pve_requests(tmp_path)
-    after = calls[[c["path"] for c in calls].index("/api2/json/cluster/resources") :]
-    assert not [c["path"] for c in after if "/qemu/9013/" in c["path"]], after
-
-
-@pytest.mark.parametrize("custom", ["", "ubuntu-24.04-cloudinit"])
-def test_a_template_of_your_own_is_compared_with_nothing(tmp_path, fake_pve, custom: str) -> None:
-    # The fake's template is on vmbr0, which the settings no longer ask for: the project's own is to be rebuilt, and
-    # one named as yours (proxmox_template_custom) is left as it is, as deploy leaves it.
-    settings = {"proxmox_bridge": "vmbr9", "proxmox_template_custom": custom}
-    report, model = _status_run(tmp_path, fake_pve, "--only", "storage", settings=settings)
-    assert report["rc"] == 0, report["stderr"][-2000:]
-    assert model["template"]["name"] == "ubuntu-24.04-cloudinit" and model["template"].get("vmid") == 9000
-    assert bool(model["template"]["drift"]) == (not custom), model["template"]
-
-
 ED25519 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI"
-
-
-@pytest.mark.parametrize(
-    "keys",
-    [
-        [f"{ED25519}{'a' * 43} dev@mac", f"{ED25519}{'b' * 43} dev@laptop"],
-        [f"ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQ{'c' * 500} dev@mac"],
-        [f"{ED25519}{'a' * 43} dev@mac\n{ED25519}{'b' * 43} dev@laptop"],
-    ],
-    ids=["two-ed25519", "rsa", "two-in-one-entry"],
-)
-def test_ssh_keys_longer_than_a_field_are_compared_whole(tmp_path, fake_pve, keys: list[str]) -> None:
-    # Proxmox keeps them percent-encoded, past the 120 characters the report keeps of a value: alpha has the settings'
-    # own, and beta's differ in the last key's last character alone.
-    assert len(quote("\n".join(keys), safe="")) > S.FIELD_LIMIT
-    for vmid, has in ((9010, keys), (9011, [*keys[:-1], f"{keys[-1]}2"])):
-        _pve(fake_pve, "PUT", f"nodes/pve/qemu/{vmid}/config", sshkeys=quote("\n".join(has), safe=""))
-    report, model = _status_run(tmp_path, fake_pve, "--only", "vms", settings={"vm_ssh_public_keys": keys})
-    assert report["rc"] == 0, report["stderr"][-2000:]
-    alpha, beta = model["vms"][:2]
-    assert alpha["drift"]["cloud_init"] == [] and beta["drift"]["cloud_init"] == ["SSH keys"]
-    said = [item["vm"] for item in model["attention"] if "cloud-init SSH keys differ" in item["text"]]
-    assert "alpha" not in said and "beta" in said
-
-
-def test_a_size_tag_past_what_the_report_keeps_of_the_tags_still_counts(tmp_path, fake_pve) -> None:
-    tags = ["agent-warehouse", *(f"a-tag-of-a-person-{each}" for each in range(8))]
-    sized = ";".join([*tags, "agent-warehouse-sized"])
-    assert len(";".join(tags)) > S.FIELD_LIMIT
-    for vmid, has in ((9010, sized), (9011, ";".join(tags))):
-        _pve(fake_pve, "PUT", f"nodes/pve/qemu/{vmid}/config", tags=has, cores="7")
-    report, model = _status_run(tmp_path, fake_pve, "--only", "vms")
-    assert report["rc"] == 0, report["stderr"][-2000:]
-    alpha, beta = model["vms"][:2]
-    assert alpha["drift"]["hardware"] == [] and "cores" in [one["setting"] for one in beta["drift"]["hardware"]]
-
-
-def test_a_proxmox_that_refuses_the_token_is_said_not_failed(tmp_path, fake_pve) -> None:
-    report, model = _status_run(tmp_path, fake_pve, settings={"vault_proxmox_api_token_secret": "wrong"})
-    assert report["rc"] == 0, report["stderr"][-2000:]
-    assert model["exit"] == 2
-    item = model["attention"][0]
-    assert item["level"] == "unread" and item["text"].startswith("Proxmox refused the token: ")
-    assert "proxmox_api_token_id" in item["command"]
-
-
-def test_a_token_refused_a_vm_s_address_names_the_privileges_and_reaches_no_vm(tmp_path, fake_pve) -> None:
-    # The fake's "noagent" token may read everything but the guest agent, as one made without its privilege.
-    report, model = _status_run(tmp_path, fake_pve, settings={"proxmox_api_token_id": "noagent"}, timeout=60)
-    assert report["rc"] == 0, report["stderr"][-2000:]
-    item = model["attention"][0]
-    assert model["exit"] == 2 and item["level"] == "unread"
-    assert item["text"].startswith('Proxmox refused the API token for VM "') and "VM.GuestAgent.Audit" in item["text"]
-    assert "privileges" in item["command"] and "proxmox_api_host" not in item["command"]
-    assert not (tmp_path / "run" / "ssh.log").exists()
-
-
-def test_a_vm_of_the_listing_is_reached_with_the_inventory_s_ssh_options_port_and_key(tmp_path, fake_pve) -> None:
-    # A jump host, a port and a key every host is given, and a VM's own host_vars file, reach the VMs as deploy's and
-    # login's runs reach them - after status's own host key options, which ssh keeps since they come first.
-    host_vars = tmp_path / "run" / "host_vars"
-    host_vars.mkdir(parents=True)
-    (host_vars / "beta.yml").write_text("ansible_port: 2200\n")
-    pinned = {
-        "ansible_ssh_common_args": "-o ProxyJump=jump.invalid",
-        "ansible_port": 2222,
-        "ansible_ssh_private_key_file": "/nonexistent/key",
-    }
-    report, _ = _status_run(tmp_path, fake_pve, settings=pinned)
-    assert report["rc"] == 0, report["stderr"][-2000:]
-    calls = [json.loads(line) for line in (tmp_path / "run" / "ssh.log").read_text().splitlines()]
-    ports = {}
-    for argv in calls:
-        options = [argv[i + 1] for i, arg in enumerate(argv) if arg == "-o"]
-        assert options.index("StrictHostKeyChecking=yes") < options.index("ProxyJump=jump.invalid"), argv
-        assert argv[argv.index("-i") + 1] == "/nonexistent/key", argv
-        ports[argv[-2]] = argv[argv.index("-p") + 1]
-    assert ports.pop("192.0.2.60") == "2222" and set(ports.values()) == {"2200"}, calls
-
-
-def test_what_ansible_s_configuration_or_environment_gives_every_host_reaches_the_vms(tmp_path, fake_pve) -> None:
-    # The same settings a run of any other recipe takes from there, where the inventory says nothing.
-    root = status_root(tmp_path, fake_pve)
-    env = _env(
-        root,
-        ANSIBLE_SSH_COMMON_ARGS="-o ProxyJump=jump.invalid",
-        ANSIBLE_PRIVATE_KEY_FILE="/nonexistent/key",
-        ANSIBLE_REMOTE_PORT="2222",
-    )
-    done = subprocess.run(
-        status_command(root, {}, "--json"),
-        cwd=root,
-        env=env,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
-    assert done.returncode in (0, 1, 2), done.stderr[-2000:]
-    calls = [json.loads(line) for line in (root / "ssh.log").read_text().splitlines()]
-    assert calls
-    for argv in calls:
-        options = [argv[i + 1] for i, arg in enumerate(argv) if arg == "-o"]
-        assert options.index("StrictHostKeyChecking=yes") < options.index("ProxyJump=jump.invalid"), argv
-        assert argv[argv.index("-i") + 1] == "/nonexistent/key" and argv[argv.index("-p") + 1] == "2222", argv
-
-
-def test_a_key_given_on_the_command_line_reaches_the_vms_as_ansible_ranks_it(tmp_path, fake_pve) -> None:
-    # Over ansible.cfg's and the environment's, as ansible-playbook takes it; under the inventory's own.
-    root = status_root(tmp_path, fake_pve)
-    done = subprocess.run(
-        status_command(root, {}, "--json", "--private-key", "/nonexistent/given"),
-        cwd=root,
-        env=_env(root, ANSIBLE_PRIVATE_KEY_FILE="/nonexistent/environment"),
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
-    assert done.returncode in (0, 1, 2) and "ignoring" not in done.stderr, done.stderr[-2000:]
-    calls = [json.loads(line) for line in (root / "ssh.log").read_text().splitlines()]
-    assert calls and {argv[argv.index("-i") + 1] for argv in calls} == {"/nonexistent/given"}
-    pinned = {"ansible_ssh_private_key_file": "/nonexistent/inventory"}
-    other = tmp_path / "inventory-names-one"
-    report, _ = _status_run(other, fake_pve, "--private-key", "/nonexistent/given", settings=pinned)
-    assert report["rc"] == 0, report["stderr"][-2000:]
-    calls = [json.loads(line) for line in (other / "run" / "ssh.log").read_text().splitlines()]
-    assert calls and {argv[argv.index("-i") + 1] for argv in calls} == {"/nonexistent/inventory"}
-
-
-def test_the_proxmox_host_s_address_may_be_in_a_host_vars_file_of_its_own(tmp_path, fake_pve) -> None:
-    # proxmox_api_host reads hostvars as a play sees them. From the inventory file's text alone, the host's bare name
-    # would be asked for instead, with the API token.
-    root = status_root(tmp_path, fake_pve)
-    fake_api = root / "group_vars" / "all" / "fake_api.yml"
-    pinned = yaml.safe_load(fake_api.read_text())
-    del pinned["proxmox_api_host"]
-    fake_api.write_text(yaml.safe_dump(pinned))
-    inventory = root / "hosts.yml"
-    inventory.write_text(
-        yaml.safe_dump({"proxmox": {"hosts": {"pve": None}}, "claude_vms": {"vars": {"vm_user": "dev"}}})
-    )
-    (root / "host_vars").mkdir()
-    (root / "host_vars" / "pve.yml").write_text("ansible_host: 127.0.0.1\n")
-    done = subprocess.run(
-        [sys.executable, str(STATUS), "-i", str(inventory), "--json"],
-        cwd=root,
-        env=_env(root),
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
-    assert done.returncode in (0, 1, 2), done.stderr[-2000:]
-    assert json.loads(done.stdout)["vms"][0]["api"]["read"]
-
-
-def test_a_log_it_cannot_write_is_said_and_the_run_goes_on(tmp_path, fake_pve) -> None:
-    # A traceback here would exit 1, which the report's codes keep for a problem found on a VM.
-    root = status_root(tmp_path, fake_pve)
-    done = subprocess.run(
-        status_command(root, {}, "--json"),
-        cwd=root,
-        env=_env(root, ANSIBLE_LOG_PATH=str(tmp_path / "no" / "such" / "folder" / "status.log")),
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
-    assert done.returncode in (0, 1, 2) and json.loads(done.stdout)["vms"], done.stderr[-2000:]
-    assert "just status cannot write its log" in done.stderr
-
-
-def test_sigterm_ends_a_run_whose_sigint_was_inherited_ignored(tmp_path, fake_pve) -> None:
-    # A run started with & in a script has SIGINT ignored: SIGTERM, taken as a Ctrl-C, must not be ignored with it.
-    root = status_root(tmp_path, fake_pve)
-    (root / "ssh-holds").touch()
-
-    def ignored():
-        signal.signal(signal.SIGINT, signal.SIG_IGN)
-        signal.signal(signal.SIGTERM, signal.SIG_DFL)
-
-    process = subprocess.Popen(
-        status_command(root, {}, "--json"),
-        cwd=root,
-        env=_env(root),
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        preexec_fn=ignored,
-    )
-    try:
-        deadline = time.monotonic() + 60
-        while not (root / "ssh.log").exists():
-            assert process.poll() is None and time.monotonic() < deadline, "no probe started"
-            time.sleep(0.05)
-        process.send_signal(signal.SIGTERM)
-        _, said = process.communicate(timeout=20)
-    finally:
-        (root / "ssh-holds").unlink()
-        if process.poll() is None:
-            process.kill()
-            process.communicate()
-    # A cancelled status exits 130, as every cancelled run does, since the flip (K14; decision 9).
-    assert process.returncode == 130 and "interrupted" in said, said[-2000:]
-
-
-# Runs tools/status with the model's reading of a VM's Proxmox reads failing, as a bug or an answer nobody expected
-# would: what the run does when it fails part way.
-FAILING = """
-import runpy, sys
-sys.path.insert(0, {lib!r})
-from claude_vm.status import model
-
-
-def failing(*args, **kwargs):
-    raise RuntimeError("a read nobody expected")
-
-
-model.status_vm_api = failing
-sys.argv = [{status!r}, *sys.argv[1:]]
-runpy.run_path({status!r}, run_name="__main__")
-"""
-
-
-def test_a_run_that_fails_part_way_ends_its_probes_and_exits_at_once(tmp_path, fake_pve) -> None:
-    root = status_root(tmp_path, fake_pve)
-    # Every probe held, as a VM still being read: the run must not wait for one.
-    (root / "ssh-holds").touch()
-    script = tmp_path / "failing.py"
-    script.write_text(FAILING.format(lib=str(REPO / "lib"), status=str(STATUS)))
-    argv = [sys.executable, str(script), *status_command(root, {}, "--json")[2:]]
-    started = time.monotonic()
-    try:
-        done = subprocess.run(
-            argv,
-            cwd=root,
-            env=_env(root),
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=90,
-            check=False,
-        )
-    finally:
-        (root / "ssh-holds").unlink()
-    assert done.returncode == 3, done.stderr[-2000:]
-    assert "the run failed: a read nobody expected" in done.stderr
-    assert time.monotonic() - started < 45
-
-
-@pytest.mark.parametrize("flag", ["--ask-vault-pass", "--ask-vault-password", "-J"])
-def test_asking_for_the_vault_s_password_is_refused_by_name_before_anything_runs(tmp_path, flag: str) -> None:
-    # Warned of and ignored like other options, the run would end later in Ansible's own words for a vault it cannot
-    # open. Status draws at once and asks nothing, so it says where the password goes instead.
-    root = status_root(tmp_path, "https://127.0.0.1:9")
-    done = subprocess.run(
-        status_command(root, {}, flag),
-        cwd=root,
-        env=_env(root),
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    assert done.returncode == 3 and done.stdout == "", done.stderr[-2000:]
-    assert ".vault_pass" in done.stderr and "ANSIBLE_VAULT_PASSWORD_FILE" in done.stderr
-    assert "refused" in done.stderr and "ignoring" not in done.stderr
-    assert not (root / "ssh.log").exists()
-
-
-def test_a_token_secret_ending_in_a_newline_is_sent_without_it_and_never_said(tmp_path, fake_pve) -> None:
-    # A vault edited by hand: both HTTP clients refuse a header with a newline, quoting it whole - escaped, so
-    # no_log's masking missed the secret in it.
-    report, model = _status_run(tmp_path, fake_pve, settings={"vault_proxmox_api_token_secret": PVE_SECRET + "\n"})
-    assert report["rc"] == 0, report["stderr"][-2000:]
-    assert model["vms"][0]["api"]["read"]
-    assert PVE_SECRET not in json.dumps(report)
-
-
-def test_a_proxmox_that_does_not_answer_is_said_not_failed(tmp_path) -> None:
-    report, model = _status_run(tmp_path, "https://127.0.0.1:9", settings={"status_api_timeout": 2})
-    assert report["rc"] == 0, report["stderr"][-2000:]
-    item = model["attention"][0]
-    assert model["exit"] == 2 and item["vm"] == "proxmox" and item["text"].startswith("Proxmox did not answer: ")
-    assert "proxmox_api_host" in item["command"]
-
-
-def test_a_name_that_matches_no_vm_is_not_read(tmp_path, fake_pve) -> None:
-    report, model = _status_run(tmp_path, fake_pve, "-e", json.dumps({"vm_name": "alpha,gama"}))
-    assert report["rc"] == 0, report["stderr"][-2000:]
-    assert [vm["name"] for vm in model["vms"]] == ["alpha"]
-    assert any(it["vm"] == "gama" and it["level"] == "unread" for it in model["attention"])
-
-
-def test_proxmox_ve_8_reads_as_9_does_without_what_8_has_not(tmp_path) -> None:
-    # Proxmox VE 8 keeps a point every twenty minutes, and neither memhost nor pressure.
-    for base in fake_fleet(tmp_path, version="8.2.4"):
-        report, model = _status_run(tmp_path, base)
-        assert report["rc"] == 0, report["stderr"][-2000:]
-        alpha = model["vms"][0]
-        assert model["proxmox"]["version"] == "8.2.4"
-        assert alpha["api"]["read"] and alpha["api"]["pressure_1h"] is None
-        assert len([v for v in alpha["api"]["cpu_24h"] if v is not None]) == 12
-
-
-def test_settings_that_differ_from_the_vm_are_a_thing_to_do(tmp_path, fake_pve) -> None:
-    report, model = _status_run(tmp_path, fake_pve, settings={"vm_cores": 4})
-    assert report["rc"] == 0, report["stderr"][-2000:]
-    items = [it for it in model["attention"] if it["vm"] == "alpha" and "the settings ask for 4 cores" in it["text"]]
-    assert items and "proxmox_vm_force_update" in items[0]["command"]
 
 
 # ------------------------------------------------------------------------------------ what it can do ----
 
 
-def test_the_engine_sends_nothing_but_gets_and_follows_no_redirect() -> None:
-    # The token is in the header of every request: never carried to an address a redirect names.
-    source = inspect.getsource(engine)
-    assert source.count("urllib.request.Request(") == 1 and 'method="GET"' in source
-    assert "data=" not in source
-    tree = ast.parse(source)
-    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "Request"]
-    assert [k.value.value for call in calls for k in call.keywords if k.arg == "method"] == ["GET"]
-    assert "_NoRedirect" in source and "def redirect_request" in source
+# The kit's runs of aw, and what the status tests run it through: a run's home is the test's own directory, and its
+# ssh is what first_on_path puts first, an ssh stand-in (tests/unit/aw_machine.py's) the test names.
+RUNS = {"run_aw", "run_launcher", "aw_at_a_terminal"}
+# The launcher's own tests, whose checkouts' tools/aw is a stand-in, or refuses the Python it is given, and reads no
+# fleet.
+LAUNCHER_ONLY = {"test_aw_cli_parse.py", "test_aw_install_checkout.py"}
+# What starts a program of its own: subprocess's, os's exec and spawn, asyncio's.
+SPAWNS = {"run", "Popen", "check_output", "check_call", "call", "create_subprocess_exec", "create_subprocess_shell"}
+# The program, or status's handler, in a program's words or a -c source: tools/aw, the module, its main.
+NAMES_STATUS = re.compile(r"(?<![\w-])tools/aw(?![\w.-])|\bcli\.status\b|\bcli import status\b|\bstatus\.main\b")
 
 
-def test_no_token_is_written_into_what_is_kept_or_said(tmp_path, fake_pve) -> None:
-    report, _ = _status_run(tmp_path, fake_pve)
-    assert report["rc"] == 0, report["stderr"][-2000:]
-    assert PVE_SECRET not in report["stdout"] and PVE_SECRET not in report["stderr"]
-    assert not list(tmp_path.glob("run/**/settings.json"))
+def _status_runs(tree: ast.AST) -> list[ast.Call]:
+    """The kit's runs of aw status in a test file: a kit's name called bare or as an attribute (aw_kit.run_aw), its
+    first word "status", given as itself or first of a literal *words."""
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not node.args:
+            continue
+        if getattr(node.func, "id", getattr(node.func, "attr", "")) not in RUNS:
+            continue
+        first = node.args[0]
+        if isinstance(first, ast.Starred) and isinstance(first.value, (ast.Tuple, ast.List)) and first.value.elts:
+            first = first.value.elts[0]
+        if isinstance(first, ast.Constant) and first.value == "status":
+            found.append(node)
+    return found
 
 
-def test_the_roles_lines_are_the_ones_configure_gives() -> None:
-    # status shows the line a role's own report gives and records for NEXT STEPS, one function both call, never one
-    # of its own making.
-    assert "github_projects_login_report.line" in (REPO / "roles/github_projects/tasks/login_report.yml").read_text()
-    assert "tailscale_report_result.line" in (REPO / "roles/tailscale/tasks/report.yml").read_text()
-    found = (REPO / "lib/claude_vm/status/found.py").read_text()
-    assert "github_login_report(" in found and "tailscale_report(" in found
-    login = yaml.safe_load((REPO / "roles" / "github_projects" / "tasks" / "login.yml").read_text())
-    assert [t.get("ansible.builtin.include_tasks") for t in login if "ansible.builtin.include_tasks" in t][-1] == (
-        "login_report.yml"
-    )
+def _own_starts(tree: ast.AST) -> list[ast.Call]:
+    """The programs a test file starts of its own, outside the kit, that name the launcher (REPO / "aw"), tools/aw,
+    cli.status or status.main in their words or a -c source: given there, or by a name the file binds to a string."""
+    bound = {
+        target.id: node.value.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+    found = []
+    for node in ast.walk(tree):
+        callee = getattr(node.func, "id", getattr(node.func, "attr", "")) if isinstance(node, ast.Call) else ""
+        if not callee or not (callee in SPAWNS or callee.startswith(("exec", "spawn"))):
+            continue
+        for part in (one for given in [*node.args, *(k.value for k in node.keywords)] for one in ast.walk(given)):
+            launcher = (
+                isinstance(part, ast.BinOp)
+                and isinstance(part.op, ast.Div)
+                and isinstance(part.right, ast.Constant)
+                and part.right.value == "aw"
+            )
+            text = part.value if isinstance(part, ast.Constant) else bound.get(getattr(part, "id", ""), "")
+            if launcher or (isinstance(text, str) and NAMES_STATUS.search(text)):
+                found.append(node)
+                break
+    return found
 
 
 def test_every_status_run_in_a_test_writes_into_its_own_directory() -> None:
-    # Never the developer's ~/.ssh, and no ssh of this machine's: the unit runs go through status_root, and a run
-    # with no --cache keeps nothing anywhere. Every run in a scenario goes through the one task file.
-    source = inspect.getsource(status_root)
-    assert '"claude_ssh_config_file": str(tmp_path' in source
-    assert '"ansible_ssh_executable": str(root / "ssh")' in source and '"ansible_control_path_dir"' in source
-    assert "--cache" not in inspect.getsource(status_command)
-    for path in (REPO / "tests" / "unit").glob("test_*.py"):
-        text = path.read_text()
-        # test_ratchets.py names the file a table counts lines of, and test_controller_writes.py one that only reads the
-        # SSH config; neither runs anything. test_hosts.py names it as what its stand-in python answers, in its place.
-        skipped = (
-            "test_status.py",
-            "test_justfile.py",
-            "test_commands.py",
-            "test_ratchets.py",
-            "test_controller_writes.py",
-            "test_hosts.py",
-        )
-        if path.name not in skipped and "tools/status" in text:
-            assert "status_root" in text, path.name
-    uses = 0
-    for path in (REPO / "molecule").glob("*/*.yml"):
-        for play in yaml.safe_load(path.read_text()) or []:
-            for task in (play.get("tasks") or []) if isinstance(play, dict) else []:
-                if str(task.get("ansible.builtin.include_tasks", "")).endswith("status_report.yml"):
-                    uses += 1
-    assert uses == 4
+    # Never the developer's ~/.ssh, and no ssh of this machine's: every run of aw status in a test goes through the
+    # kit, whose home is the test's own, with an ssh stand-in first on its PATH. An engine file's (test_aw_*.py) own
+    # subprocess is held by engine_guard (conftest.py), which guards its process as a run is; any other file's would
+    # inherit this machine's HOME and PATH, so none starts the launcher or status of its own.
+    from test_aw_status_pool import _aw
+
+    assert "first_on_path=on_path" in inspect.getsource(_aw)
+    found = []
+    for path in sorted((REPO / "tests" / "unit").glob("test_*.py")):
+        tree = ast.parse(path.read_text())
+        for node in _status_runs(tree):
+            found.append(path.name)
+            # A run given its words as a mapping (**words) names them where the mapping is made.
+            given = {keyword.arg for keyword in node.keywords}
+            assert {"first_on_path", None} & given or path.name in LAUNCHER_ONLY, (
+                f"{path.name}:{node.lineno} runs aw status with no ssh stand-in first on its PATH"
+            )
+        if not path.name.startswith("test_aw_"):
+            started = [node.lineno for node in _own_starts(tree)]
+            assert not started, f"{path.name}:{started} starts aw or status of its own, outside the kit"
+    assert {"test_aw_status_hosts.py", "test_aw_status_live.py"} <= set(found), found
+
+
+def test_the_scan_finds_a_status_run_by_every_road_a_test_could_take() -> None:
+    # Review 425's four: the kit's run by its module, by a literal *words, and the launcher or the handler started
+    # by a test's own subprocess.
+    planted = ast.parse(
+        "aw_kit.run_aw('status', home=home)\n"
+        "run_aw(*('status', '--json'), home=home)\n"
+        "subprocess.run([str(REPO / 'aw'), 'status', '--json'])\n"
+        "subprocess.run([sys.executable, '-I', '-c', 'from claude_vm.cli import status; status.main(None)'])\n"
+        "SOURCE = 'import claude_vm.cli.status'\n"
+        "subprocess.run([sys.executable, '-c', SOURCE])\n"
+        "subprocess.run(['git', 'status'])\n"
+    )
+    assert [node.lineno for node in _status_runs(planted)] == [1, 2]
+    assert [node.lineno for node in _own_starts(planted)] == [3, 4, 6]
+
+
+def test_the_sign_ins_lines_are_the_ones_layer_2_gives() -> None:
+    # status shows the line layer 2's sign-ins give and record for NEXT STEPS, one function both call, never one of
+    # its own making.
+    found = (REPO / "lib/claude_vm/status/found.py").read_text()
+    assert "github_login_report(" in found and "tailscale_report(" in found
+    assert "github_login_report(" in (REPO / "lib/claude_vm/guest/layer2/github.py").read_text()
+    assert "tailscale_report(" in (REPO / "lib/claude_vm/guest/layer2/tailscale.py").read_text()
 
 
 # ------------------------------------------------------------------------------------------------- the screen ----
@@ -1367,13 +862,14 @@ def drawn(monkeypatch):
     monkeypatch.setattr(engine.live.Output, "spin", lambda self: None)
     handler = signal.getsignal(signal.SIGWINCH)
 
-    def make(quiet=False, log=""):
+    def make(quiet=False):
         monkeypatch.setenv("TERM", "xterm-256color")
         monkeypatch.delenv("NO_COLOR", raising=False)
         monkeypatch.setenv("ANSIBLE_NOCOLOR", "1")
         terminal = _Terminal()
         monkeypatch.setattr(sys, "stdout", terminal)
-        drew = engine.Screen(list(S.SECTIONS), quiet, log)
+        drew = engine.Screen(list(S.SECTIONS), quiet)
+        drew.lines = AW_LINES
         if drew.out.live:
             drew.out.region._terminal_size = lambda: (100, 60)
         drew.out.redraw()
@@ -1397,7 +893,7 @@ def test_the_outline_is_drawn_before_anything_has_been_read(monkeypatch) -> None
     terminal = _Terminal()
     monkeypatch.setattr(sys, "stdout", terminal)
     handler = signal.getsignal(signal.SIGWINCH)
-    drew = engine.Screen(list(S.SECTIONS), False, "")
+    drew = engine.Screen(list(S.SECTIONS), False)
     drew.out.region._terminal_size = lambda: (100, 60)
     drew.out.redraw()
     said = terminal.getvalue()
@@ -1479,16 +975,14 @@ def test_the_screen_writes_no_other_escape_than_its_own(drawn) -> None:
     }
 
 
-def test_under_json_nothing_is_drawn_and_the_report_goes_to_the_log_alone(drawn, tmp_path) -> None:
-    # The log of a just status --json was an empty file, which read as a run that failed before it began.
-    log = tmp_path / "run.log"
-    drew, terminal = drawn(quiet=True, log=str(log))
+def test_under_json_nothing_is_drawn_and_nothing_is_kept(drawn, tmp_path, monkeypatch) -> None:
+    # Status keeps no log: the report under --json is the JSON alone, and nothing is written here.
+    monkeypatch.chdir(tmp_path)
+    drew, terminal = drawn(quiet=True)
     fleet = _fleet()
     drew.land("localhost", {"fleet": fleet})
     drew.finish(S.status_report({"localhost": {"fleet": fleet}}, "now"))
-    assert terminal.getvalue() == ""
-    said = log.read_text()
-    assert "| agent-warehouse" in said and "VMS" in said
+    assert terminal.getvalue() == "" and list(tmp_path.iterdir()) == []
 
 
 # ------------------------------------------------------------------------------------- every state at once ----
@@ -1513,7 +1007,7 @@ def _claude(**kw):
         "remote_control_wanted": True,
         "service": RUNNING_RC,
         "path_unit": {},
-        "login_command": "just login x --only claude",
+        "login_command": "aw login x --only claude",
         "unit": "claude-remote-control",
         **kw,
     }
@@ -1554,7 +1048,7 @@ GITHUB = {
     "unchecked": False,
     "account": "",
     "managed": True,
-    "line": "not signed in to GitHub, so only public repositories are cloned and git push fails there. Run just login"
+    "line": "not signed in to GitHub, so only public repositories are cloned and git push fails there. Run aw login"
     " x --only github to sign in by the device flow; that run clones the private repositories too.",
     "left": True,
 }
@@ -1612,7 +1106,7 @@ SSH_STATES = {
             dns_name="",
             left=True,
             line="not signed in to Tailscale yet - the page stays valid for 7 days and x joins by itself"
-            " once you approve it; just login x --only tailscale gives a fresh page.",
+            " once you approve it; aw login x --only tailscale gives a fresh page.",
         )
     },
     "unread": {"unread": {"system": "x", "claude": "y", "github": "z", "tailscale": "w", "work": "v"}},
@@ -1707,7 +1201,7 @@ def _every_state():
 
 def test_every_line_of_a_report_of_every_state_fits_100_columns() -> None:
     model = _every_state()
-    text = T.status_text(model, reading="read in 8.2 s · proxmox 0.9 s · vms 20 of 20 6.4 s")
+    text = T.status_text(model, reading="read in 8.2 s · proxmox 0.9 s · vms 20 of 20 6.4 s", lines=AW_LINES)
     widest = max(text.splitlines(), key=len)
     assert len(widest) <= T.WIDTH, widest
     # And every kind of item is there: a test of the states, not only of the width.
@@ -1750,8 +1244,8 @@ def test_the_longest_footer_and_kernel_fit_100_columns() -> None:
     model["counts"] = {"unread": 0, "problem": 0, "todo": 12}
     model["exit"] = 0
     model["proxmox"]["unread"] = ""
-    footer = T.status_text(model).splitlines()[-1]
-    assert footer == "exit 0 · nothing is wrong; 12 things wait for you · --only, --json: just help status"
+    footer = T.status_text(model, lines=AW_LINES).splitlines()[-1]
+    assert footer == "exit 0 · nothing is wrong; 12 things wait for you · --only, --json: aw help status"
     system = T._system_lines({**model, "vms": [{"name": "alpha", "needs_ssh": True, "ssh": {"system": SYSTEM}}]})
     kernel = screen.plain(system[1])
     assert "6.8.0-142 · 6.8.0-147 waits" in kernel and len(kernel) <= T.WIDTH, kernel
@@ -1850,7 +1344,7 @@ def test_memory_is_the_vms_own_count_where_it_was_read_over_ssh() -> None:
     model = S.status_report(found, "now", 1_800_000_000)
     vm = model["vms"][0]
     assert (vm["mem_source"], round(vm["mem_used"] / G, 2)) == ("guest", 1.69)
-    row = next(line for line in T.status_text(model).splitlines() if "● alpha" in line)
+    row = next(line for line in T.status_text(model, lines=AW_LINES).splitlines() if "● alpha" in line)
     assert " 1.7 / 3.8 " in row, row
     # API alone, Proxmox's figure.
     fleet["settings"]["sections"] = "vms,storage"

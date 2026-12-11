@@ -18,7 +18,7 @@ connection (F30's layer1_host), which the test alone hands layer 1 (the real rol
 molecule/system/ scenario, never here): a VM left by G3 has its three parts run and, layer 2's steps none, becomes
 finished, its digest recorded, its user's home and workspace read, every connection to it by its
 identity, its key checked strictly and the person's vm_ssh_options given; --tags common runs that part alone and --tags
-with no names finds every VM (tests/unit/test_configure_tags.py's case); a failed task fails the VM naming the task,
+with no names finds every VM (2.x's test_configure_tags.py's case); a failed task fails the VM naming the task,
 cloud-init's in this engine's lines; a callback of the product's name beside the play, which ran in its place, refused;
 every secret the run holds struck from what layer 1 says; a stopped VM started where the plan says, and a stop during
 its agent's wait ending it stopped; a task that failed as the stop came still the VM's failure, drawn failed (review
@@ -619,16 +619,16 @@ def test_a_failed_task_fails_the_vm_naming_the_task_and_cloud_init_s_in_this_eng
     assert _fed(heard).outcomes[machine.identity].outcome == "failed"
     # The run's line on it and its clearing alone (card G22: tests/unit/test_aw_claims.py).
     assert len(made.writes(sent)) == 2 and made.record(vmid).job == "" and made.record(vmid).stage != "finished"
-    # cloud-init's failure, in this engine's lines: no just, no ANSIBLE_ARGS.
+    # cloud-init's failure, in this engine's lines: never the play's own.
     heard.clear()
     swapped.write(
-        [{"name": configure.CLOUD_INIT_TASK, "ansible.builtin.fail": {"msg": "just destroy x"}, "tags": ["always"]}]
+        [{"name": configure.CLOUD_INIT_TASK, "ansible.builtin.fail": {"msg": "the play's own"}, "tags": ["always"]}]
     )
     [done] = _configured(("delta",), configure.Plan.read(), job)
     [(_, why, outcome)] = _ends(heard)
     assert outcome == "failed" and "cloud-init's first boot ended in an error" in why, why
     assert "aw destroy delta, then aw deploy delta --only provision and aw deploy delta --only configure" in why
-    assert "--set configure_wait_for_cloud_init=false" in why and "just" not in why and "ANSIBLE_ARGS" not in why
+    assert "--set configure_wait_for_cloud_init=false" in why and "the play's own" not in why
 
 
 # X42's error at a new cloud-init instance of a configured VM (its snapd masked), as `cloud-init status --long` showed

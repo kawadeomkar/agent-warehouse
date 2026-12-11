@@ -7,7 +7,7 @@ pve/record.py's, the one definition, which its parse holds too, so that status's
 (card G28): the kind and the stage to the format's words, the UUID to the form Proxmox gives a VM's (lower case,
 8-4-4-4-12), a name, the size and the repositories to the command line's patterns (schema/patterns.py), the digests to
 SHA-256's hex, a template's build to a whole number, its image's URL to an http or https URL and its packages to
-Debian's names, the VPNs to today's mark of one (vpn/model.py), and every text to one line of plain text. A VM's record
+Debian's names, the VPNs to vpn/model.py's mark of one, and every text to one line of plain text. A VM's record
 names its stage, and every record but a VM's first form, which its clone carries before its UUID can be read, names
 the UUID it is written for: the rules across fields, held here. A record that is not this engine's is no record here:
 `read(config)` gives None for notes with no block of the engine's, whatever else they hold, and `Unreadable` for a
@@ -116,7 +116,7 @@ class Record:
 
     @property
     def sized(self) -> bool:
-        """Whether the VM was created with a size of its own: today's sized tag."""
+        """Whether the VM was created with a size of its own."""
         return self.cores is not None or bool(self.memory) or bool(self.disk)
 
     def fields(self) -> dict[str, str | tuple[str, ...] | None]:

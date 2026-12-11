@@ -1,6 +1,6 @@
-"""Carrying a local git repository to its checkout on a VM: the filters of filter_plugins/repo_sync.py.
+"""Carrying a local git repository to its checkout on a VM.
 
-playbooks/tasks/repo_read.yml reads both ends with git_sync_info and decides here, from what it read: whether to sync
+aw code's window reads both ends with git_sync_info and decides here, from what it read: whether to sync
 at all - the checkout just was started in and the VM's checkout of the project must name the same repository by their
 git origins, never by a folder's name - what to send and within which bound, what is left here and why, and the
 report's words (docs/architecture/lifecycle.md §4.9). What only the VM can decide, after a send - a branch's row, the
@@ -18,7 +18,7 @@ from claude_vm.sessions import git_repository, github_repository
 from claude_vm.text import and_list, one_line, plain_text, plural
 
 # Where a send delivers, in the VM checkout's .git: never a branch of its own, which the apply alone moves. The apply's
-# too (playbooks/module_utils/git_sync.py), on the VM: tests/unit/test_repo_sync.py holds the two equal.
+# too (lib/claude_vm/guest/helper/git_sync.py), on the VM: tests/unit/test_repo_sync.py holds the two equal.
 SENT = "refs/agent-warehouse/sent/"
 # A ref's short name a send carries: what git's own names take, with nothing a line of send-pack's input or a word of a
 # command could be read otherwise by.
@@ -55,7 +55,7 @@ def repo_sync_match(here, there, project, vm, target, elsewhere=False):
     """Whether the checkout just was started in (``here``, git_sync_info's) is the repository of ``project`` on ``vm``
     (``there``, its checkout at ``target``), by their origins: here any origin names one (git_repository), since a
     clone here may reach GitHub through an SSH alias of the user's own; on the VM only a GitHub one
-    (github_repository), as just deploy clones it.
+    (github_repository), as aw deploy clones it.
 
     Returns ``sync``, the repository (``owner/repo``), the source (here's top level), and ``said``: the one line why
     not, said only when just was started in another repository than this one (``elsewhere``) - from this checkout,
@@ -346,7 +346,7 @@ def repo_sync_next(plan, vm, project, applied=None, flag="", again=""):
     """What NEXT STEPS keeps of a sync: "" while nothing the person must deal with stopped it, else the line - a branch
     with commits of its own there, one whose commits not here are its upstream's there, which this machine has not
     fetched, or a checkout with changes of its own - what to do, and the command that carries it again: ``again``,
-    the new engine's line, or just code's with ``flag``."""
+    the new engine's line, or aw code's with ``flag``."""
     plan, applied = plan or {}, applied or {}
     if not plan.get("sync") or not applied:
         return ""
@@ -368,5 +368,5 @@ def repo_sync_next(plan, vm, project, applied=None, flag="", again=""):
     todo = and_list(todo)
     return (
         f"{project} on {vm}: {and_list(held)}, so the sync left {'them as they are' if many else 'it as it is'}."
-        f" {todo[0].upper()}{todo[1:]}, then: {again or f'just code {vm} --project {project}{flag}'}"
+        f" {todo[0].upper()}{todo[1:]}, then: {again or f'aw code {vm} --project {project}{flag}'}"
     )

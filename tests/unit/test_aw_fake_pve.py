@@ -20,7 +20,7 @@ state afterwards, what Proxmox refuses refused in Proxmox's words with nothing c
 changing nothing. What it prints is what Proxmox prints: pveum's answer a table unless JSON is asked for. Two users'
 tokens of one name stay apart; a user's and a token's ID are held to Proxmox's patterns, and an ACL entry's path is
 normalised; an option is read as Proxmox's command line reads one; and calls at once lose no write and meet no half a
-state. Today's script against it is tests/unit/test_proxmox_access.py's.
+state. The access script against it is tests/unit/test_aw_access_script.py's.
 """
 
 from __future__ import annotations
@@ -214,6 +214,7 @@ def test_a_guest_of_another_pool_moves_only_with_allow_move_and_a_refusal_writes
         ("POST", "access/users", {"userid": "engine@pve"}, "create user failed: user 'engine@pve' already exists"),
         ("POST", "access/users", {"userid": "x@pve", "groups": "admins"}, "create user failed: no such group 'admins'"),
         ("POST", "access/roles", {"roleid": "Engine"}, "create role failed: role 'Engine' already exists"),
+        ("PUT", "access/roles/Absent", {"privs": "Sys.Audit"}, "update role failed: role 'Absent' does not exist"),
         (
             "PUT",
             "access/acl",
@@ -251,6 +252,23 @@ def test_a_refusal_says_what_proxmox_says(fleet: str, method: str, endpoint: str
     _token(fleet, "engine@pve", "made")
     status, reason = _call(fleet, method, endpoint, **params)
     assert (status, reason) == (400 if said.startswith("Parameter") else 500, said)
+
+
+@pytest.mark.parametrize(
+    ("append", "held"),
+    [({"append": 1}, {"VM.Audit": 1, "Sys.Audit": 1}), ({}, {"Sys.Audit": 1}), ({"append": 0}, {"Sys.Audit": 1})],
+    ids=["append=1 adds", "no append replaces", "append=0 replaces"],
+)
+def test_a_role_s_update_adds_its_privileges_with_append_and_replaces_them_without(
+    fleet: str, append: dict, held: dict
+) -> None:
+    # As pveum role modify sends it (tests/unit/test_aw_status_pool.py's grant lines run as root).
+    _ok(fleet, "POST", "access/users", userid="engine@pve")
+    _ok(fleet, "POST", "access/roles", roleid="Engine", privs="VM.Audit")
+    _ok(fleet, "PUT", "access/acl", path="/", roles="Engine", users="engine@pve")
+    token = _token(fleet, "engine@pve", "whole", privsep=0)
+    _ok(fleet, "PUT", "access/roles/Engine", privs="Sys.Audit", **append)
+    assert _permissions(fleet, token, "/") == {"/": held}
 
 
 # ---------------------------------------------------------------------------------- users and tokens ---
@@ -1622,8 +1640,8 @@ def test_a_listing_of_a_type_proxmox_s_schema_refuses_is_a_400_to_a_made_token_a
 ) -> None:
     """The cluster's listing takes vm, storage, node and sdn for its type (pve-manager's PVE/API2/Cluster.pm): pool is a
     type its answer names, never one a request may ask for, and Proxmox's schema refuses it before anything else
-    (pve-common's PVE/JSONSchema.pm). So does the fake to a token made through /access, enforcement on or off; today's
-    tokens keep today's answer, the pools listed, which today's just status reads."""
+    (pve-common's PVE/JSONSchema.pm). So does the fake to a token made through /access, enforcement on or off; the
+    fake's own tokens keep the plain answer, the pools listed, which aw status reads."""
     base, token = enforced
     why = SAID["ENUM_REFUSED"].format(value="pool", values="vm, storage, node, sdn")
     for on in (1, 0):
@@ -1832,7 +1850,7 @@ def test_today_s_tokens_and_a_made_token_with_enforcement_off_are_answered_as_be
 # ------------------------------------------------------------------- the stand-in pveum and pvesh, for init ---
 # tests/molecule/fake_pve_cli.py, the commands init's script runs over root SSH, as Proxmox VE 9 answers them: a pool
 # with its comment, an ACL entry for a token, a token with privilege separation and its secret made again, and the
-# reads that say who made each. Today's script against it is tests/unit/test_proxmox_access.py's.
+# reads that say who made each. The access script against it is tests/unit/test_aw_access_script.py's.
 
 CLI_SECRET = "11111111-2222-3333-4444-555555555555"
 FLEET, CLI_ROLE, CLI_USER, CLI_TOKEN = ENGINE_POOL, ENGINE_ROLE, ENGINE_USER, f"{ENGINE_USER}!{ENGINE_TOKEN}"

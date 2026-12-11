@@ -15,7 +15,9 @@ from typing import Literal
 import pytest
 from harness import repo_files
 
-from claude_vm import plugin, wire
+import claude_vm
+from claude_vm import wire
+from claude_vm.guest import bundle
 from claude_vm.records import Checked, plain
 from claude_vm.refs import Action, NextStep, VmRef, command_line
 
@@ -23,13 +25,21 @@ REPO = Path(__file__).resolve().parents[2]
 LIB = REPO / "lib"
 # Loaded only inside the function that needs one: each is milliseconds a client that is not Ansible would pay.
 NEVER_AT_IMPORT = ("ansible", "yaml", "asyncio", "subprocess")
-# What a module may load when imported all the same: the process table is what proc.py is for, and a child per host
-# what status/hosts.py is for, which just status's engine imports only for --hosts. The MCP server's modules, which
-# tools/mcp alone imports, are a process of its own whose work is to run just, over asyncio.
-AT_IMPORT = {"claude_vm.proc": {"subprocess"}, "claude_vm.status.hosts": {"subprocess"}}
+# What a module may load when imported all the same: the process table is what proc.py is for, and a child per host what
+# status/hosts.py is for, which the status engine imports only for --hosts; a run in parts, tools/live's, draws
+# ansible-lint's and Molecule's output with Ansible's own display, which loads yaml, and runs each part as a child (Open
+# point 10). The MCP server's modules, which tools/mcp alone imports, are a process of its own whose work is to run
+# just, over asyncio.
+AT_IMPORT = {
+    "claude_vm.proc": {"subprocess"},
+    "claude_vm.status.hosts": {"subprocess"},
+    "claude_vm.run.parts": {"ansible", "subprocess", "yaml"},
+}
 MCP_AT_IMPORT = {"asyncio", "subprocess"}
 # The new engine's helper: files a machine runs from the script guest/bundle.py sends it, never the engine.
 GUEST_HELPER = "lib/claude_vm/guest/helper"
+# The helper's files the bundle packs under Ansible's names, which import ansible.module_utils as a machine defines it.
+PACKED = {*bundle.PROBE, *(name for names in bundle.MODULES.values() for name in names), *bundle.MODULES}
 
 
 def _python(script: str) -> str:
@@ -46,8 +56,10 @@ def _core_modules() -> list[str]:
     names = []
     for path in sorted((LIB / "claude_vm").rglob("*.py")):
         parts = path.relative_to(LIB).with_suffix("").parts
-        if "ansible" in parts[1:-1] or parts[1:2] == ("ansible",):
-            continue  # the one subpackage that may import ansible
+        if "ansible" in parts[1:-1]:
+            continue  # the guest's plugins, which Ansible loads
+        if parts[1:3] == ("guest", "helper") and parts[-1] in PACKED:
+            continue
         names.append(".".join(parts[:-1] if parts[-1] == "__init__" else parts))
     return names
 
@@ -59,16 +71,12 @@ def test_lib_holds_the_one_package_claude_vm() -> None:
 
 
 def test_what_runs_on_a_vm_never_imports_the_package() -> None:
-    # A module goes to the VM with only what it imports from module_utils, and a helper runs there as plain python3 -I:
-    # an import of claude_vm works here, where lib/ is on the path, and fails on every VM. They are handed data. The new
-    # engine's helper (lib/claude_vm/guest/helper/) is sent to a machine and run there the same way.
+    # The helper (lib/claude_vm/guest/helper/), aw code's modules among its files, goes to a machine with only what the
+    # bundle packs and runs there as plain python3 -I: an import of claude_vm works here, where lib/ is on the path, and
+    # fails on every VM. They are handed data.
     vm_side = [
         path
-        for path in _tracked("playbooks/library")
-        + _tracked("playbooks/module_utils")
-        + _tracked("playbooks/files")
-        + _tracked("roles")
-        + _tracked(GUEST_HELPER)
+        for path in _tracked("playbooks/files") + _tracked("roles") + _tracked(GUEST_HELPER)
         if path.startswith(("playbooks/", GUEST_HELPER)) or "/library/" in path
     ]
     assert len(vm_side) >= 9, vm_side
@@ -91,11 +99,10 @@ print(json.dumps(sorted(m for m in {NEVER_AT_IMPORT!r} if m in loaded)))
     assert set(json.loads(_python(script))) <= AT_IMPORT.get(name, allowed)
 
 
-# Modules that read without Ansible anywhere, not only when imported: the vault opened natively, which the hosts' check
-# and just status's snapshot read through, would otherwise pay Ansible's import (159 ms on a homelab runner), and the
-# hosts core, which tools/host runs before every recipe that has more than one host.
+# Modules that read without Ansible anywhere, not only when imported: the hosts core, which aw reads a host's records
+# through, would otherwise pay Ansible's import (159 ms on a homelab runner).
 HOSTS_CORE = sorted(str(path.relative_to(LIB)) for path in (LIB / "claude_vm" / "hosts").glob("*.py"))
-NO_ANSIBLE = ("claude_vm/vault.py", *HOSTS_CORE)
+NO_ANSIBLE = tuple(HOSTS_CORE)
 # What a module would call to write, rename or delete a file, or make a folder.
 WRITES = re.compile(
     r"\.(write_text|write_bytes|mkdir|unlink|rmdir|touch|chmod)\(|\bos\.(replace|rename|remove|open|makedirs|chmod)\("
@@ -124,12 +131,12 @@ def test_a_module_that_reads_without_ansible_imports_none_of_it_anywhere(path) -
 
 @pytest.mark.parametrize("path", HOSTS_CORE)
 def test_the_hosts_core_decides_and_writes_nothing(path) -> None:
-    # tools/host, its one adapter, performs every write the core plans: hosts/current, .checked.json, a host's files.
+    # The core's records and choices are data: the fleet's own modules (fleet/hosts.py) perform every write.
     assert [line for line in (LIB / path).read_text().splitlines() if WRITES.search(line)] == []
 
 
 def test_the_mcp_server_imports_nothing_of_the_hosts() -> None:
-    # A long-lived process, whose restart notice a pull that changes only lib/ may not trip: it asks just host --json.
+    # A long-lived process, whose restart notice a pull that changes only lib/ may not trip: it asks aw host --json.
     mcp = sorted((LIB / "claude_vm" / "mcp").glob("*.py"))
     assert (
         mcp
@@ -209,7 +216,7 @@ def test_a_vm_ref_refuses_a_name_just_would_not_take_or_an_id_proxmox_would_not_
 
 def test_an_action_is_one_line_as_a_person_types_it() -> None:
     action = Action(recipe="code", args=("alpha", "--project", "my repo"))
-    assert action.line == command_line(action) == "just code alpha --project 'my repo'"
+    assert action.line == command_line(action) == "aw code alpha --project 'my repo'"
     with pytest.raises(ValueError):
         Action(recipe="code", args=("alpha\n--x",))
     with pytest.raises(ValueError):
@@ -225,14 +232,14 @@ def test_to_wire_puts_format_version_and_kind_first_and_derived_values_after_the
         "kind": "next_step",
         "vm": {"name": "alpha", "vmid": 4013},
         "matter": "editor",
-        "action": {"recipe": "code", "args": ["alpha"], "line": "just code alpha"},
+        "action": {"recipe": "code", "args": ["alpha"], "line": "aw code alpha"},
         "text": "",
     }
     assert wire.to_wire(NextStep(vm=step.vm, matter="vm", action=None))["action"] is None
 
 
 def test_a_model_imports_nothing_of_its_drawing() -> None:
-    # The run's and just status's models are data; tui/ draws them, from public names. A second renderer (the events
+    # The run's and aw status's models are data; tui/ draws them, from public names. A second renderer (the events
     # of phase 3) then needs the model alone.
     lib = REPO / "lib" / "claude_vm"
     for model in ("run/model.py", "status/model.py"):
@@ -262,8 +269,8 @@ def test_an_adapter_s_filter_imports_its_module_only_when_called() -> None:
     script = f"""
 import sys
 sys.path.insert(0, {str(LIB)!r})
-from claude_vm import plugin
-made = plugin.filters({str(LIB)!r}, "wire", ["to_wire"])
+import claude_vm
+made = claude_vm.filters({str(LIB)!r}, "wire", ["to_wire"])
 before = "claude_vm.wire" in sys.modules
 from claude_vm.refs import VmRef
 made["to_wire"](VmRef(name="alpha", vmid=4013))
@@ -276,30 +283,30 @@ def test_an_adapter_refuses_another_checkout_s_claude_vm(tmp_path) -> None:
     other = tmp_path / "lib"
     other.mkdir()
     with pytest.raises(ImportError, match="not this checkout's"):
-        plugin.filters(str(other), "wire", ["to_wire"])["to_wire"](VmRef(name="alpha", vmid=4013))
+        claude_vm.filters(str(other), "wire", ["to_wire"])["to_wire"](VmRef(name="alpha", vmid=4013))
 
 
 def test_an_adapter_knows_its_own_lib_by_file_not_by_spelling(tmp_path) -> None:
     link = tmp_path / "lib"
     os.symlink(LIB, link)
-    plugin.own(str(link))  # the same directory, spelled another way
+    claude_vm.own(str(link))  # the same directory, spelled another way
 
 
-ADAPTERS = sorted((REPO / "filter_plugins").glob("*.py"))
+ADAPTERS = sorted((REPO / "lib" / "claude_vm" / "guest" / "ansible" / "filter_plugins").glob("*.py"))
 
 
 @pytest.mark.parametrize("path", ADAPTERS, ids=lambda path: path.name)
 def test_every_adapter_loads_no_core_module_and_each_filter_is_the_core_s_of_its_name(path) -> None:
-    # Every worker executes every file in filter_plugins/ at its first filter lookup: an adapter loads nothing of the
+    # Every worker executes every file of the filter folder at its first filter lookup: an adapter loads nothing of the
     # core there, and each filter it names calls the core's function of that name when it is called.
     script = f"""
 import importlib, importlib.util, inspect, json, sys
 spec = importlib.util.spec_from_file_location("adapter", {str(path)!r})
 adapter = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(adapter)
-# After filters() too, which a worker calls at its first lookup: the plugin module it uses, and nothing of the core.
+# After filters() too, which a worker calls at its first lookup: the package itself, and nothing of the core.
 filters = adapter.FilterModule().filters()
-loaded = sorted(m for m in sys.modules if m.split(".")[0] == "claude_vm" and m not in ("claude_vm", "claude_vm.plugin"))
+loaded = sorted(m for m in sys.modules if m.split(".")[0] == "claude_vm" and m != "claude_vm")
 found = {{}}
 for name, call in filters.items():
     where = inspect.getclosurevars(call).nonlocals
@@ -310,25 +317,6 @@ print(json.dumps({{"loaded": loaded, "found": found}}))
     said = json.loads(_python(script))
     assert said["loaded"] == []
     assert said["found"] and all(made == [name, name, True] for name, made in said["found"].items()), said["found"]
-
-
-def test_two_writers_through_the_store_lose_none_of_each_other_s_changes(tmp_path) -> None:
-    # Read, change, replace, 300 times in each of two processes at once, as tools/settings writes local.yml:
-    # unlocked, about half were lost.
-    counter = tmp_path / "counter"
-    counter.write_text("0")
-    script = f"""
-import sys
-sys.path.insert(0, {str(LIB)!r})
-from pathlib import Path
-from claude_vm import store
-for _ in range(300):
-    with store.locked({str(counter)!r}):
-        store.replace({str(counter)!r}, str(int(Path({str(counter)!r}).read_text()) + 1))
-"""
-    writers = [subprocess.Popen([sys.executable, "-I", "-c", script]) for _ in range(2)]
-    assert [writer.wait(timeout=120) for writer in writers] == [0, 0]
-    assert counter.read_text() == "600"
 
 
 def test_a_replace_keeps_the_file_s_mode_and_leaves_no_scratch_file(tmp_path) -> None:

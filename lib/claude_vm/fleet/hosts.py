@@ -1,5 +1,5 @@
-"""The hosts, a folder each, the first included: a second layout beside today's hosts/layout.py, read by today's core,
-hosts/choose.py and hosts/model.py, as they stand (docs/architecture/engine/9-fleet.md §16.9).
+"""The hosts, a folder each, the first included: the fleet's layout, read by the core, hosts/choose.py and
+hosts/model.py, as they stand (docs/architecture/engine/9-fleet.md §16.9).
 
 A host is a folder of the fleet's files, `fleet/hosts/<name>/`, named as any host is (hosts/model.py's `name_refusal`).
 It holds:
@@ -27,21 +27,21 @@ read, nor is an anchor ever there with no kind (`_commit`).
 The current host is this computer's, `current_host` in client.yml, which never travels: `Layout.current_name` reads
 it, and `make_current` writes it through fleet/overrides.py's one writer. With one host and none current, a run reaches
 that host; with several and none current, which one is this computer's to choose, and a run that names none is refused.
-A VM's host is the one its alias records in the managed SSH config, `# origin: <host>`, as today, read from that file,
+A VM's host is the one its alias records in the managed SSH config, `# origin: <host>`, read from that file,
 which is this computer's and not moved.
 
 `reach` decides which host a run is against with hosts/choose.py's rules - `--host`, the host the VMs named are on,
-the current host, the fleet's one host - and keeps the refusals of today's hosts/resolve.py that still have a meaning
+the current host, the fleet's one host - and keeps the refusals of 2.x's hosts/resolve.py that still have a meaning
 here: a host whose files cannot be used, and one that lacks a setting each host sets for itself (FLEET_KINDS' `always`,
 in its own settings.yml). A setting the fleet's file may not supply for a host is refused by the overrides' reader, in
-the fleet's file. The checks about Ansible's inventory and today's two vaults have nothing to act on here. What a host's
+the fleet's file. The checks about Ansible's inventory and two vaults have nothing to act on here. What a host's
 files say is that host's problem, said in its place, and a run against another goes on.
 
-A Host record of this layout never names today's inventory files: its `local_file`, `vault_file`, `hosts_file` and
-`sources` are today's and are read by nothing of the new engine (tests/unit/test_aw_fleet_hosts.py holds it). Its
+A Host record of this layout never names an inventory's files: its `local_file`, `vault_file`, `hosts_file` and
+`sources` are hosts/'s and are read by nothing of the new engine (tests/unit/test_aw_fleet_hosts.py holds it). Its
 `local` is the host's resolved settings, the rows of scope `host`; its `first` marks the fleet's one host.
 
-Standard library, the table and today's hosts core at import; the YAML reader is the overrides', imported by the
+Standard library, the table and hosts/ at import; the YAML reader is the overrides', imported by the
 functions that read or write a file.
 """
 
@@ -124,7 +124,7 @@ FORMS_SAID = (
 )
 # The managed SSH config, under the user's home, where each VM's alias records its host: this computer's own.
 ALIASES = (".ssh", "agent-warehouse.conf")
-# hosts/choose.py says where a name came from in today's words: the one for the current host, said as this layout
+# hosts/choose.py says where a name came from in its words: the one for the current host, said as this layout
 # keeps it.
 WHERE_FROM = {f"{HOSTS_REL}/current names": "client.yml's current_host names"}
 
@@ -374,7 +374,7 @@ HELD: dict[str, Callable[[object], object]] = {
 
 
 class Layout:
-    """The hosts of the fleet at home, each a folder of fleet/hosts/: every method and attribute of today's
+    """The hosts of the fleet at home, each a folder of fleet/hosts/: every method and attribute of hosts/'s
     hosts/layout.Layout that hosts/choose.py uses, over the new folders. environ is where ~ and client.yml's paths are
     read from, this process's where it is None."""
 
@@ -644,7 +644,7 @@ class Layout:
 
 def reach(layout: Layout, request: model.Request) -> Reached:
     """The host a run is against, by hosts/choose.py's rules - --host, the host the VMs named are on as their aliases
-    record, client.yml's current_host, the fleet's one host - and the refusals of today's resolver that still have a
+    record, client.yml's current_host, the fleet's one host - and the refusals of the resolver that still have a
     meaning: a host whose files cannot be used, and one that lacks a setting each host sets for itself, but for a
     lenient request (settings and vault), which may put that right. Another host's files refuse nothing. Refused, with
     the notes said before it."""

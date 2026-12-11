@@ -1,13 +1,12 @@
-"""What the new engine writes on the person's computer outside the checkout: one row a place, in the form of today's
-playbooks/vars/controller_writes.yml (card G8; docs/architecture/engine/4-engine.md §16.4).
+"""What the new engine writes on the person's computer outside the checkout: one row a place, in the form of 2.x's list,
+which K26 deleted (card G8; docs/architecture/engine/4-engine.md §16.4).
 
 Each row says where (`path`, as a person reads it, `~/...`, or by the function of fleet/paths.py that gives it:
 `where`), what is there, who writes it, when, what takes it out, and its sources: the files of the new engine that make
 the write. A row whose write no card has built yet names its card (`card`) and no source.
 tests/unit/test_aw_controller_writes.py finds each row's write where the engine makes it, and fails on a file of the new
 engine that writes and is the source of no row; a card that adds a write on the computer outside the checkout adds its
-row here in the same commit. Today's list and its test hold today's product until the cutover; K13 writes the security
-model's table from this one at the flip.
+row here in the same commit. The security model's table and the session notes are written from this one.
 
 Data alone: nothing is read or written here.
 """
@@ -24,8 +23,9 @@ from ..fleet import paths
 class Row:
     """One place the engine writes on the computer: its id, where it is, what it holds, who writes it, when, what takes
     it out, the files of the new engine that write it (by their path in the checkout), the function of fleet/paths.py
-    that gives the place where one does, the setting that moves or turns it off where one does, and the card that
-    builds a write not built yet."""
+    that gives the place where one does, the setting that moves or turns it off where one does, the editor family whose
+    own row it is where it is one family's (aw code installs by the family: engine/code.py's SETTINGS_FAMILY), and the
+    card that builds a write not built yet."""
 
     id: str
     path: str
@@ -36,6 +36,7 @@ class Row:
     sources: tuple[str, ...] = ()
     where: Callable[..., object] | None = dataclasses.field(default=None, compare=False)
     setting: str = ""
+    editor: str = ""
     card: str = ""
 
 
@@ -117,6 +118,7 @@ ROWS: tuple[Row, ...] = (
         when="`editor: vscode`",
         removed_by="VS Code",
         sources=(f"{ENGINE}code.py",),
+        editor="vscode",
     ),
     Row(
         id="editor_records",
@@ -278,7 +280,7 @@ ROWS: tuple[Row, ...] = (
         path="Ansible's own `~/.ansible/cp`",
         what=(
             "the SSH connection sockets a run shares, the one through the Proxmox host among them where the VMs are"
-            " reached through it: Ansible's own folder, which today's runs write already"
+            " reached through it: Ansible's own folder, which layer 1's runs write too"
         ),
         writer="every run that reaches a machine (ssh/connections.py)",
         when="every run that reaches a machine",

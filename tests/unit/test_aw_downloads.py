@@ -34,14 +34,14 @@ from pathlib import Path
 
 import certifi
 import pytest
-import yaml
 from harness import FAKES, REPO, _lines, _start, _stop
 from pki import proxmox_pki
 from signing import Signer, armor, packet
-from test_aw_layout import _imported, _package, _within
+from test_aw_packages import _imported, _package, _within
 from test_aw_transport import _new_engine, _rel, _Tunnel
 
 from claude_vm import openpgp
+from claude_vm.fleet import registry
 from claude_vm.vendors import downloads, keys
 from claude_vm.vendors.downloads import (
     DOCUMENT_MOST,
@@ -65,10 +65,6 @@ from claude_vm.vendors.transport import Unreachable, Untrusted
 EACH_WORKER = {"pki", "other_pki", "signer", "stranger"}
 FAKE = FAKES / "fake_downloads.py"
 FIXTURES = Path(__file__).resolve().parent / "openpgp"
-CLAUDE_VARS = REPO / "roles" / "claude_code" / "vars" / "main.yml"
-INSTALL_NATIVE = REPO / "roles" / "claude_code" / "tasks" / "install_native.yml"
-TEMPLATE_DEFAULTS = REPO / "roles" / "proxmox_template" / "defaults" / "main.yml"
-IMAGE_SIGNATURE = REPO / "roles" / "proxmox_template" / "tasks" / "image_signature.yml"
 RELEASE = "2.1.400"
 DIGEST = hashlib.sha256(b"a binary of Claude Code").hexdigest()
 IMAGE = "noble-minimal-cloudimg-amd64.img"
@@ -734,39 +730,24 @@ def test_a_refusal_of_openpgp_s_with_no_words_is_a_refusal(vendor, stranger, mon
             call()
 
 
-# ------------------------------------------------------------------------ held equal to today's roles ----
+# ------------------------------------------------------------------------ held equal to the template's rows ----
 
 
-def test_the_release_s_pattern_and_the_first_signed_release_are_the_role_s() -> None:
-    held = yaml.safe_load(CLAUDE_VARS.read_text())
-    assert f"^{downloads.RELEASE.pattern}\\Z" == held["claude_code_release_pattern"]
-    assert downloads.SIGNED_SINCE == str(held["claude_code_signed_since"])
-    assert keys.CLAUDE_CODE.fingerprint == held["claude_code_release_fingerprint"]
-
-
-def test_the_caps_and_the_files_are_the_install_s() -> None:
-    text = INSTALL_NATIVE.read_text()
-    # The channel's answer under 256 characters; the manifest and its signature under 1 MiB.
-    assert re.findall(r"\| length < ([0-9]+)", text) == [str(POINTER_MOST + 1)]
-    assert re.findall(r"\| max < ([0-9]+)", text) == [str(DOCUMENT_MOST + 1)]
-    assert "loop: [manifest.json, manifest.json.sig]" in text
-    assert (downloads.MANIFEST, downloads.MANIFEST_SIGNATURE) == ("manifest.json", "manifest.json.sig")
-    assert set(downloads.CHANNELS) == {"stable", "latest"} and "claude_code_version in ['stable', 'latest']" in text
-
-
-def test_the_list_and_its_signature_are_the_template_s() -> None:
-    # Today's settings give the list and its signature as two URLs, which signed_digest takes as they are: the list's
+def test_the_list_and_its_signature_are_the_template_s_rows() -> None:
+    # The settings give the list and its signature as two URLs, which signed_digest takes as they are: the list's
     # (sha256:<its URL>), and the signature's, <the list's URL>.gpg by default for Ubuntu's own.
-    defaults = yaml.safe_load(TEMPLATE_DEFAULTS.read_text())
-    listed = defaults["proxmox_template_image_checksum"].removeprefix("sha256:")
+    checksum = str(registry.row("proxmox_template_image_checksum").default)
+    listed = checksum.removeprefix("sha256:")
     assert downloads._split(listed, "checksum list") == (
         "https://cloud-images.ubuntu.com",
         "/minimal/releases/noble/release/SHA256SUMS",
     )
-    assert "~ '.gpg'" in defaults["proxmox_template_image_signature"]
-    assert keys.UBUNTU_CLOUD_IMAGE.fingerprint == defaults["proxmox_template_image_fingerprint"]
-    # The line today's role reads the digest from, by its own pattern.
-    assert "regex_findall('(?m)^([0-9a-f]{64}) [ *]' ~" in IMAGE_SIGNATURE.read_text()
+    assert registry.row("proxmox_template_image_signature").default(proxmox_template_image_checksum=checksum) == (
+        f"{listed}.gpg"
+    )
+    # No fingerprint and no key given: the vendored key's own.
+    assert registry.row("proxmox_template_image_key").default == ""
+    assert registry.row("proxmox_template_image_fingerprint").default == ""
 
 
 def _today_s_digests(listing: bytes, name: str) -> list[str]:
@@ -853,8 +834,14 @@ def test_the_scan_sees_each_way_to_openpgp(source) -> None:
     )
 
 
-def test_every_vendored_key_is_read_from_where_today_s_role_keeps_it() -> None:
+def test_every_vendored_key_is_read_from_where_its_one_reader_keeps_it() -> None:
+    # Each beside the engine's vendors, since the roles that kept them went (K25, K28).
+    kept = {
+        "claude-code": REPO / "lib" / "claude_vm" / "vendors",
+        "ubuntu-cloud-image": REPO / "lib" / "claude_vm" / "vendors",
+    }
+    assert set(keys.KEYS) == set(kept)
     for name, key in keys.KEYS.items():
-        assert key.file.is_relative_to(REPO / "roles") and key.file.parent.name == "files", name
+        assert key.file.parent == kept[name], name
         assert key.armored().startswith("-----BEGIN PGP PUBLIC KEY BLOCK-----"), name
         assert re.fullmatch(r"[0-9A-F]{40}", key.fingerprint), name

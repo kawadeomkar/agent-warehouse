@@ -16,7 +16,7 @@ Where the column says `words`, the kind is worked out from the words given, by t
 verb's name, from the verb's values as the dispatch hands them (only what was given):
 
 - `deploy`: `--check`, a dry run of configuration, takes none; any other run `machines`. So `deploy --only template`,
-  which names no machine, takes the fleet's lock exclusively and is refused while any run lives, as today's one lock
+  which names no machine, takes the fleet's lock exclusively and is refused while any run lives, as one lock
   refuses it; a `deploy <name>` that finds while it runs that it must rebuild the template takes no more lock of a run
   for it, and waits in the template's section instead.
 - `host`: a name (a switch, `host <name>`, or a removal, `host <name> --remove`) takes `fleet`; none (the list, its
@@ -42,9 +42,9 @@ go one after the other where either is exclusive, and side by side where both ar
 waits inside `nextid` for another clone of its run. A task that enters a section it already holds counts in where both
 entries are shared, and otherwise waits on itself, with no limit but the run's stop. The others are each write of the
 managed SSH config and of the known-hosts file, of the overrides and of the vault, under its short lock (locks.short),
-taken by its owner, which is why `settings` and a vault's put take no lock of a run, as today. There is no desk: two
+taken by its owner, which is why `settings` and a vault's put take no lock of a run. There is no desk: two
 runs that sign in at once go side by side, since a port held by another run makes Claude's forward fall back to the
-paste, as today, two pages open in two tabs, and a device code copied over another is also printed at the terminal.
+paste, two pages open in two tabs, and a device code copied over another is also printed at the terminal.
 
 Standard library only, with the table and the patterns: it reads no file and imports nothing of a run.
 """

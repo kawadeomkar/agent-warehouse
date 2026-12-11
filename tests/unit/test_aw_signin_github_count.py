@@ -28,13 +28,14 @@ import pytest
 import test_aw_signin_github
 from aw_machine import target
 from harness import REPO
-from test_aw_signin_github import SIGNED_IN, _ctx, _heard, _logins, _reports, _Run, _settings, _waits
+from test_aw_signin_github import SIGNED_IN, _ctx, _gh, _heard, _logins, _reports, _Run, _settings, _waits
 
 from claude_vm.fleet import paths
 from claude_vm.guest.layer2 import github, step
 from claude_vm.guest.signin import github as signin
 from claude_vm.runs import ask
 from claude_vm.runs import job as jobs
+from claude_vm.ssh import runner
 from claude_vm.tui import choose
 
 job = test_aw_signin_github.job
@@ -165,7 +166,8 @@ def test_a_fresh_go_on_another_machine_is_a_sign_in_under_way_so_two_windows_nev
     """Card K14b, review 404's finding 2: aw code gives delta's window its go under ten, and the flow runs later, in
     the window; echo's count, made next, takes delta's go, under its fifteen minutes by delta's own clock, for the
     login it will make, so the two windows never make an eleventh unasked, and so it takes the flow's mark the go
-    becomes. A mark past its time, or none, counts nothing. The count looks only on a machine whose gh is signed out."""
+    becomes. A mark past its time, or none, counts nothing. The count reads every machine's marks, and counts them only
+    where its gh is signed out."""
     delta = reach("delta")
     machines = {**_fleet(reach, 9), "delta": target(delta)}
     go = signin.go_file({})
@@ -194,8 +196,9 @@ def test_aw_login_s_flow_under_way_on_delta_is_counted_by_echo_s_window_so_no_el
     """Review 410's finding 1: while delta's aw login waits for its code, its mark (FLOW_MARK, written before its own
     count, and again as its flow starts: review 412's finding 3, here its count's mark aged past WAIT) makes echo's
     count, aw code's, read delta as a sign-in under way, so echo's window is held at the eleventh; the mark is gone
-    once delta's flow ends, and the fleet then holds the login it made."""
-    delta = reach("delta", **{"fake-approve-after": "4"})
+    once delta's flow ends, and the fleet then holds the login it made. GitHub approves delta's code only once echo's
+    count has returned, so the flow is under way for all of that count on any runner (card K29c)."""
+    delta = reach("delta", **{"fake-approve-held": "", "fake-approve-after": "0"})
     others = {**_fleet(reach, 9), "echo": target(reach("echo"))}
     machines = {**others, "delta": target(delta)}
     go, mark, shown, count = signin.go_file({}), delta.home / signin.FLOW_MARK, [], signin.count
@@ -217,6 +220,7 @@ def test_aw_login_s_flow_under_way_on_delta_is_counted_by_echo_s_window_so_no_el
             await asyncio.sleep(0.05)
         assert shown and mark.is_file(), shown
         during = await count(job, machines, env=dict(os.environ), own=("echo",), go=go)
+        (_gh(delta) / "fake-approve-held").unlink()
         return during, await attending
 
     during, signed = asyncio.run(both())
@@ -224,6 +228,71 @@ def test_aw_login_s_flow_under_way_on_delta_is_counted_by_echo_s_window_so_no_el
     assert signed is not None and signed.state == "signed_in" and not mark.exists()
     after = asyncio.run(count(job, machines, env=dict(os.environ), own=("echo",), go=go))
     assert (after.number, after.pending, after.logins) == (11, (), 10)
+
+
+@pytest.mark.parametrize("read_first", [False, True], ids=["ended-before-the-marks-read", "ended-after-it"])
+def test_a_flow_that_ends_mid_count_is_counted_once_as_its_login(job, reach, monkeypatch, read_first):
+    """Card K29c, review 430's finding 1: echo's count reads delta while delta's aw login waits for its code, and the
+    flow is approved and ends, its mark removed, just before or just after the count reads delta's marks. The count
+    reads each machine's marks first and its gh after, never both at once, so the login is counted once, as made: 10
+    with nothing pending, the eleventh made unasked, was CI's macOS reading of gh read first."""
+    delta = reach("delta", **{"fake-approve-held": "", "fake-approve-after": "0"})
+    others = {**_fleet(reach, 9), "echo": target(reach("echo"))}
+    machines = {**others, "delta": target(delta)}
+    held, mark, going = _gh(delta) / "fake-approve-held", delta.home / signin.FLOW_MARK, signin._going
+    shown, read = [], []
+
+    async def both() -> tuple[signin.Count, signin.Signin | None]:
+        attending = asyncio.ensure_future(
+            signin.attend(_ctx(job, delta), fleet=others, run=_Run(job), show=shown.append)
+        )
+
+        async def ends_around(job, each, env, go) -> str | None:
+            if each is not machines["delta"]:
+                return await going(job, each, env, go)
+            if read_first:
+                read.append(await going(job, each, env, go))
+            held.unlink()
+            await asyncio.wait([attending], timeout=30)
+            if not read_first:
+                read.append(await going(job, each, env, go))
+            return read[0]
+
+        for _ in range(600):
+            if shown or attending.done():
+                break
+            await asyncio.sleep(0.05)
+        assert shown and mark.is_file(), shown
+        monkeypatch.setattr(signin, "_going", ends_around)
+        during = await signin.count(job, machines, env=dict(os.environ), own=("echo",), go=signin.go_file({}))
+        held.unlink(missing_ok=True)
+        return during, await attending
+
+    during, signed = asyncio.run(both())
+    assert signed is not None and signed.state == "signed_in" and not mark.exists()
+    assert read == [signin.PENDING if read_first else "none"]
+    assert (during.number, during.pending, during.logins) == (11, (), 10)
+
+
+@pytest.mark.parametrize(
+    "result", [runner.Unreachable("ssh: connect: Connection timed out"), runner.Silent(""), runner.TimedOut((), "")]
+)
+def test_a_machine_whose_marks_are_not_reached_is_unread_at_once(job, reach, monkeypatch, result):
+    """Review 430's finding 3: where the read of a machine's marks never reached it (ssh's own 255, or no answer in
+    time), the count names it unread, counted as a login, and waits on no second read of its gh."""
+    documents = []
+
+    async def ran(*args, **values) -> object:
+        return result
+
+    async def document(*args, **values) -> dict:
+        documents.append(args)
+        return {}
+
+    monkeypatch.setattr(signin.runner, "run", ran)
+    monkeypatch.setattr(signin.states, "document", document)
+    found = asyncio.run(signin.count(job, {"delta": target(reach("delta"))}, env=dict(os.environ), go="h/g"))
+    assert (found.number, found.unread, documents) == (2, ("delta",), [])
 
 
 def test_attend_s_mark_is_removed_where_its_count_fails_and_never_written_through_a_link_or_into_a_folder(

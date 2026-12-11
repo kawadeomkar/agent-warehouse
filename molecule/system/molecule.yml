@@ -12,7 +12,3 @@ platforms:
     cgroupns_mode: host
     volumes:
       - /sys/fs/cgroup:/sys/fs/cgroup:rw
-provisioner:
-  inventory:
-    links:
-      group_vars: group_vars

@@ -3,7 +3,7 @@
 `names(answer, given)` is the one validator a confirmation by names passes, in the command's own process: destroy's
 `--confirm=<names>`, which schema/rules.py's destroy.2 has refused already where it differs, held to the VMs given
 again here, where the run is made; and the names typed at destroy's question under `destroy_confirm: names`. Both
-sides are taken as today's recipe takes them: a set, each name with - for _, split at the commas (and, typed at a
+sides are taken: a set, each name with - for _, split at the commas (and, typed at a
 question, at the spaces too), an empty part dropped. It gives "" where the answer names
 exactly the VMs given, and otherwise the words that say which name differs: those the answer names that are not among
 the VMs given, and those it leaves out. A name it says back is made one line of plain text and cut, since a typed one is

@@ -4,7 +4,7 @@
 `prune(log_dir, jobs_dir, retention)` deletes three kinds of thing and nothing else, each older than the retention as
 `find -mtime +<days>` counts it (whole days past, so 0 keeps a day):
 
-- a log file in LOG_DIR named as runs/textlog.py and tools/run-logged name one (`LOG_NAME`, today's `[0-9]*-*.log`),
+- a log file in LOG_DIR named as runs/textlog.py and tools/run-logged name one (`LOG_NAME`, `[0-9]*-*.log`),
   at its top, a file and never a link, as tools/run-logged prunes them, and only where LOG_DIR is itself a folder,
   never a link: a LOG_DIR that is a link is said and nothing in it is pruned;
 - a job's folder in the jobs folder, named by a job's ID, a directory and never a link, whose lock is free (job.py's
@@ -16,8 +16,17 @@
 - that job's short-lived directory (runs/rundir.py), which a killed run leaves and nothing else removes: only where
   the record names one of its form, `aw-run-<that job's ID>-…`, a directory and never a link, this account's own.
 
+`clean(program_root, command)` is `just clean`'s part of the state folder: under the fleet's lock, held exclusively for
+its command (locks.exclusive), every job whose lock is free and whose folder last changed FLOOR seconds ago or more,
+whatever its end, with its run's directory, and the status cache; `locks/` and the rest of the state folder kept, and
+nothing at all where a run holds the fleet's lock. The floor is the prune's age guard for a clean that reads no age
+of days: a folder another run's `create` is making has just changed, and is never asked for its lock. So a run that
+starts meanwhile keeps its folder: one that locks is refused at the fleet's lock, and a `deploy --check`, which takes
+none, is kept by its own job's lock once the floor is past.
+
 Each path is held, before it goes, to be what it is said to be: a log read and removed through a descriptor of
-LOG_DIR's folder, never by its path, a job's folder inside the jobs folder by its real path (`_inside`), and a run's
+LOG_DIR's folder, never by its path, the jobs folder, the status cache and a job's folder each a folder of its own,
+never a link, inside its parent by its real path (`_inside`: nothing is walked or removed through a link), and a run's
 directory by its job's name and this account's ownership. So the vault's key file, client.yml and the fleet's folder,
 which lie outside every one of them, are never reached, whatever a record says. A job whose lock cannot be read (a
 descriptor limit, a folder's mode, a disk's error) is said, by its ID, and kept: never read as free, never as lost.
@@ -33,6 +42,7 @@ import re
 import shutil
 import stat
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -48,6 +58,8 @@ LOG_NAME = re.compile(r"[0-9][^/]*-[^/]*\.log")
 RUN_DIRECTORY = re.compile(r"[A-Za-z0-9_]+")
 # §16.8
 HOLDING = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+# clean's floor, in seconds: a job's folder that changed later than this is never asked for its lock (§16.8).
+FLOOR = 60
 
 
 @dataclass
@@ -72,9 +84,9 @@ def _older(when: float, days: int, now: float) -> bool:
 
 
 def _inside(path: Path, folder: Path) -> bool:
-    """Whether path, by its own real path, is an entry at the top of folder's real path: a link, or a path a link above
-    it leads elsewhere, is not."""
-    return os.path.dirname(os.path.realpath(path)) == os.path.realpath(folder)
+    """Whether path is a folder of its own at the top of folder's real path: by lstat a directory, never a link, and by
+    its real path an entry of folder's. A link, a file, or a path a link above it leads elsewhere, is not."""
+    return stat.S_ISDIR(_mode(path)) and os.path.dirname(os.path.realpath(path)) == os.path.realpath(folder)
 
 
 def _entries(folder: Path | int) -> list[os.DirEntry[str]]:
@@ -153,21 +165,30 @@ def _run_directory(job: jobs.Job, named: object) -> Path | None:
     return path
 
 
-def _jobs(jobs_dir: Path, days: int, now: float, pruned: Pruned) -> None:
+def _jobs(jobs_dir: Path, days: int | None, now: float, pruned: Pruned, floor: float = 0) -> None:
+    """The free jobs of jobs_dir older than days (None: of any age), each only where its folder last changed floor
+    seconds ago or more, deleted with their runs' directories. The ages first, which need no lock: a job too young is
+    never asked for its lock. Nothing where jobs_dir is not a folder of its own inside its parent (`_inside`)."""
+    if not _inside(jobs_dir, jobs_dir.parent):
+        if os.path.lexists(jobs_dir):
+            said = plain_text(str(jobs_dir))
+            pruned.said.append(f"warning: the jobs folder {said} is a link or no folder: no job is removed through it")
+        return
     for entry in _entries(jobs_dir):
         if not jobs._is_id(entry.name):
             continue
         path = jobs_dir / entry.name
+        if not _inside(path, jobs_dir):
+            continue
         try:
             folder = os.lstat(path)
         except OSError:
             continue
-        if not stat.S_ISDIR(folder.st_mode) or not _inside(path, jobs_dir):
-            continue
         job = jobs.Job(path)
-        # The age first, which needs no lock: a job too young is never asked for its lock.
         record = job.read()
-        if not _older(_age(job, record, folder), days, now):
+        if days is not None and not _older(_age(job, record, folder), days, now):
+            continue
+        if now - folder.st_mtime < floor:
             continue
         try:
             if jobs.lock_held(job):
@@ -204,3 +225,41 @@ def prune(
         _logs(Path(log_dir), days, when, pruned)
     _jobs(Path(jobs_dir), days, when, pruned)
     return pruned
+
+
+def clean(program_root: str | os.PathLike[str], command: str, environ: Mapping[str, str] | None = None) -> Pruned:
+    """The state folder of the fleet's home for the program at program_root, under the fleet's lock held for command:
+    every job whose lock is free and whose folder last changed FLOOR seconds ago or more deleted, with its run's
+    directory, and the status cache; nothing where the state folder is not a folder of its own, or not there. Raises
+    paths.Refused where the home is not known, locks.Held where the fleet's lock is held, and fleet.files.Unsafe where
+    the locks' folder is a link or no folder."""
+    from claude_vm.fleet import paths
+    from claude_vm.runs import locks
+
+    where = paths.home(program_root, os.environ if environ is None else environ)
+    pruned = Pruned()
+    state = paths.state(where)
+    if not stat.S_ISDIR(_mode(state)):
+        if os.path.lexists(state):
+            said = plain_text(str(state))
+            pruned.said.append(f"warning: the state folder {said} is a link or no folder: nothing in it is removed")
+        return pruned
+    with locks.exclusive(state, command):
+        _jobs(paths.jobs_dir(where), None, time.time(), pruned, FLOOR)
+        status = paths.status_cache(where)
+        if _inside(status, state):
+            shutil.rmtree(status, ignore_errors=True)
+            if not os.path.lexists(status):
+                pruned.directories.append(status)
+        elif os.path.lexists(status):
+            said = plain_text(str(status))
+            pruned.said.append(f"warning: the status cache {said} is a link or no folder: it is not removed")
+    return pruned
+
+
+def _mode(path: Path) -> int:
+    """path's own mode, a link's and not its target's: 0 where nothing is there."""
+    try:
+        return os.lstat(path).st_mode
+    except OSError:
+        return 0

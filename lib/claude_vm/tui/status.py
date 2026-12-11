@@ -1,4 +1,4 @@
-"""`just status`'s report, drawn from its model (claude_vm.status.model): a section of lines each, every line within
+"""`aw status`'s report, drawn from its model (claude_vm.status.model): a section of lines each, every line within
 WIDTH, the same functions finished and live (docs/architecture/lifecycle.md §4.6).
 
 The report is drawn as every live output is: lines of styled segments (screen.py).
@@ -7,11 +7,11 @@ The report is drawn as every live output is: lines of styled segments (screen.py
 from __future__ import annotations
 
 import re
+import shlex
 import textwrap
 import time
 from collections.abc import Iterable, Mapping, Sequence
 
-from ..proxmox import NO_TEMPLATE_RECORD
 from ..status.model import Part, fmt_gib, printed_line, remote_control, short_kernel, uptime_said, work_said
 from .screen import PENDING, Line, Segment, bar, cut, plural, render, seg, spark
 
@@ -142,7 +142,7 @@ def _storage_lines(model: Part) -> list[Line]:
         if s.get("counted"):
             lines.append([seg(f"{'':12}{s['counted']}", "d")])
     template = model.get("template") or {}
-    deploy = printed_line(_lines(model), "deploy_all", "just deploy")
+    deploy = _printed(model, "deploy_all")
     if template.get("missing"):
         said = (
             f"not on Proxmox; {deploy} refuses"
@@ -158,11 +158,7 @@ def _storage_lines(model: Part) -> list[Line]:
         if template.get("drift"):
             line += [
                 seg(" · "),
-                seg("differs, kept", "d")
-                if not template.get("rebuild", True)
-                else seg("no record, next deploy refuses it", "y")
-                if NO_TEMPLATE_RECORD in template["drift"]
-                else seg("next deploy rebuilds it", "y"),
+                seg("differs, kept", "d") if not template.get("rebuild", True) else seg("next deploy rebuilds it", "y"),
             ]
         lines.append(line)
     goldens = model.get("goldens") or {}
@@ -220,11 +216,39 @@ def _capacity_lines(model: Part) -> list[Line]:
             more = f"its stopped {_guests(stopped)} would take {plural(stopped['vcpus'], 'vCPU')}"
             more += f" and {fmt_gib(stopped['memory'])} GiB more"
             lines.append([seg(f"{'':12}{more}", "d")])
-        # Wrapped to the report's width: just init's line ends with the host's name, which may be a long one.
         for said in node.get("grant") or []:
-            for line in textwrap.wrap(said, WIDTH - 13, break_on_hyphens=False, subsequent_indent="  ") or [""]:
-                lines.append([seg(f"{'':12}{line}", "d")])
+            lines.extend([seg(f"{'':12}{line}", "d")] for line in _grant_drawn(said, WIDTH - 13))
     return lines
+
+
+def _grant_drawn(said: str, width: int) -> list[str]:
+    """A node's grant line drawn within width columns, as the report's lines are: aw init's line, which ends with the
+    host's name, wrapped at its spaces; a command (one starting ``pveum``, its words quoted for a shell) broken before
+    an option, which keeps its value beside it, with a shell's `` \\`` continuation, so that the lines as drawn,
+    pasted at a shell, run the command whole (tests/unit/test_status.py)."""
+    words: list[str] = []
+    if said.startswith("pveum "):
+        try:
+            words = [shlex.quote(word) for word in shlex.split(said)]
+        except ValueError:
+            words = []
+    if not words:
+        return textwrap.wrap(said, width, break_on_hyphens=False, subsequent_indent="  ") or [""]
+    units: list[str] = []
+    for word in words:
+        if units and units[-1].startswith("--") and " " not in units[-1] and not word.startswith("--"):
+            units[-1] += f" {word}"
+        else:
+            units.append(word)
+    drawn: list[str] = []
+    line = units[0]
+    for unit in units[1:]:
+        if len(line) + len(unit) + 3 > width:
+            drawn.append(f"{line} \\")
+            line = f"  {unit}"
+        else:
+            line = f"{line} {unit}"
+    return [*drawn, line]
 
 
 def _ssh_vms(model: Part) -> list[Part]:
@@ -294,7 +318,7 @@ def _access_lines(model: Part) -> list[Line]:
             row += _tailnet_cells(vm, model, dns_width)
         lines.append(row)
     editor = model["settings"]["editor_name"]
-    code = printed_line(_lines(model), "code_form", "just code <name> [--project <repo>] [--session <id>]")
+    code = _printed(model, "code_form")
     lines.append([seg(f" {editor}: {code}", "d")])
     return lines
 
@@ -555,7 +579,7 @@ def _footer(model: Part, reading: str) -> list[Line]:
         )
     line = [seg(f"exit {code}", "r" if code else "g"), seg(f" · {said}")]
     if model["vms"]:
-        helped = printed_line(_lines(model), "help_status", "just help status")
+        helped = _printed(model, "help_status")
         line += [seg(" · "), seg(f"--only, --json: {helped}", "d")]
     lines.append(line)
     return lines
@@ -572,10 +596,11 @@ SECTION_LINES = {
 }
 
 
-def _lines(model: Part) -> dict[str, object]:
-    """The lines status_lines was given printed whole, by key, as status/model.py's printed_line takes them: {} for
-    today's."""
-    return {"lines": model.get(LINES) or {}}
+def _printed(model: Part, key: str, name: object = "") -> str:
+    """The line key names, of those status_lines was given printed whole (aw status's, cli/status_inputs.py's
+    LINES), the VM called name put in for its placeholder."""
+    lines: Mapping[str, object] = model[LINES]
+    return printed_line({"lines": lines}, key, str(lines[key]), name)
 
 
 # The key of the model status_lines draws from under which it carries the lines it was given to each section's: the
@@ -583,20 +608,17 @@ def _lines(model: Part) -> dict[str, object]:
 LINES = "_lines"
 
 
-def status_lines(model: Part, reading: str = "", lines: Mapping[str, object] | None = None) -> list[Line]:
+def status_lines(model: Part, reading: str = "", *, lines: Mapping[str, object]) -> list[Line]:
     """The report as lines of (text, style) pieces; PENDING marks where a value is still being read. lines are the
-    commands it names printed whole by key (aw status's, cli/status_inputs.py's LINES), None for today's, as just
-    status says them."""
-    model = {**model, LINES: lines or {}}
+    commands it names printed whole by key (aw status's, cli/status_inputs.py's LINES)."""
+    model = {**model, LINES: lines}
     out: list[Line] = [[seg(model["title"], "b")], []]
     proxmox = model["proxmox"]
     settings = model.get("settings") or {}
-    if not model["vms"] and not proxmox.get("unread") and not proxmox.get("off") and not settings.get("names"):
+    if not model["vms"] and not proxmox.get("unread") and not settings.get("names"):
         nodes = ", ".join(proxmox.get("nodes") or []) or "the cluster"
-        tag = settings.get("tag") or "agent-warehouse"
-        ours = f"carries the {tag} tag" if not lines else "is this fleet's"
-        create = printed_line(_lines(model), "deploy", "just deploy alpha", "alpha")
-        out += [[seg(f"No VM on {nodes} {ours}. Create one with: {create}")], []]
+        create = _printed(model, "deploy", "alpha")
+        out += [[seg(f"No VM on {nodes} is this fleet's. Create one with: {create}")], []]
     # Without the API there is nothing to show but why.
     for section in [] if proxmox.get("unread") else model["sections"]:
         body = SECTION_LINES[section](model)
@@ -650,8 +672,11 @@ def status_text(
     reading: str = "",
     glyph: str | None = None,
     cols: int | None = None,
-    lines: Mapping[str, object] | None = None,
+    *,
+    lines: Mapping[str, object],
 ) -> str:
     """The report as text: the finished report, or with ``glyph`` a live frame, each line cut to ``cols``; lines, the
     commands it names printed whole (status_lines)."""
-    return "\n".join(render(cut(line, cols or WIDTH), color, glyph) for line in status_lines(model, reading, lines))
+    return "\n".join(
+        render(cut(line, cols or WIDTH), color, glyph) for line in status_lines(model, reading, lines=lines)
+    )

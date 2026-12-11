@@ -21,12 +21,3 @@ otherwise under its own name in the fleet's `settings.yml`, held to its specific
 Every role documents its full interface in `roles/<name>/meta/argument_specs.yml`, and Ansible validates role
 arguments against it at runtime. How the two layers split a VM's configuration is
 [Architecture § 5](../../architecture/roles.md).
-
-## Until 3.0.0: the 2.x engine's roles
-
-These roles are still in the tree, reached by nothing but their own tests, until the changes before 3.0.0 remove them
-with their pages: [`github_projects`](github_projects.md), whose work is layer 2's
-([§5.6](../../architecture/roles.md#56-github_projects--sign-in-to-github-clone-an-accounts-repositories)), and
-[`proxmox_vm`](proxmox_vm.md) and [`proxmox_template`](proxmox_template.md), whose work is the engine's over the Proxmox
-API and root SSH ([§5.1](../../architecture/roles.md#51-proxmox_template--build-the-golden-image),
-[§5.2](../../architecture/roles.md#52-proxmox_vm--the-core-role)).

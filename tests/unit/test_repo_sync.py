@@ -1,9 +1,10 @@
 """The pieces of the repository sync: lib/claude_vm/repo_sync.py, the modules git_sync_info and git_sync_apply in
-playbooks/library/, and what they share, playbooks/module_utils/git_sync.py.
+lib/claude_vm/guest/helper/, and what they share, git_sync.py beside them.
 
 Which files may go, what a send carries and within which bound, and what is said. Every repository here is built for
 the test in its own directory with git's config of the developer's switched off; nothing reads the developer's
-checkouts. The window step that runs these (playbooks/tasks/repo_read.yml) is run in test_code_session.py.
+checkouts. aw code's window runs them through the helper (test_aw_repo_sync.py); the 2.x window step that ran them
+went with K24.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from harness import load_module
 from claude_vm import repo_sync as core
 
 REPO = Path(__file__).resolve().parents[2]
-info = load_module("playbooks/library/git_sync_info.py")
+info = load_module("lib/claude_vm/guest/helper/git_sync_info.py")
 
 A = "a" * 40
 B = "b" * 40
@@ -97,7 +98,7 @@ def test_one_repository_by_its_origins_is_synced_whatever_the_folders_are_called
         pytest.param({**HERE, "origin": ""}, THERE, "/Users/me/code/demo has no origin to match it by", id="no-origin"),
         pytest.param(HERE, {**THERE, "at_top": False}, "on alpha is not a git checkout", id="inside-another"),
         pytest.param(HERE, {"git": False}, "on alpha is not a git checkout", id="no-checkout"),
-        # On the VM only a GitHub origin names a repository, as just deploy clones it.
+        # On the VM only a GitHub origin names a repository, as aw deploy clones it.
         pytest.param(HERE, {**THERE, "origin": "/srv/demo.git"}, "on alpha has no GitHub origin", id="not-github"),
     ],
 )
@@ -401,7 +402,7 @@ def test_never_is_the_tracked_file_guard_less_docs_env_and_logs_with_all_of_cach
         "hosts/current", "inventory/proxmox-trust.pem", ".sessions/a/b.jsonl", "sub/.sessions/x", ".logs/run.txt",
         "sub/.logs/x.txt", ".cache/status/x.json", ".cache/live/s", ".cache/run.lock", ".cache/mcp/jobs/1/out",
         ".cache/init/c.pem", ".cache/golden/k", "hosts.json", "sub/hosts.ini", ".env", "sub/.env.local", "run.log",
-        "docs/plan-x.md", "src/local_settings.py", "locale.yml", "inventory/group_vars/all/defaults.yml",
+        "docs/plan-x.md", "src/local_settings.py", "locale.yml", "roles/common/defaults/main.yml",
         ".cache/other/file", ".aw/fleet/x", "sub/.aw/y", "tests/unit/pve_schema.json",
         ".claude/settings.local.json", "sub/.claude/worktrees/a/file", ".claude/settings.json",
     ]  # fmt: skip
@@ -433,7 +434,7 @@ def test_the_guard_s_patterns_each_have_a_counterpart_on_the_never_list():
     text = (REPO / "tests" / "check_no_local_files.sh").read_text()
     patterns = text.split("patterns=(", 1)[1].split("\n)", 1)[0]
     rules = [line.strip() for line in patterns.splitlines() if line.strip().startswith("'")]
-    assert len(rules) == 26, f"{len(rules)} patterns: give NEVER in playbooks/module_utils/git_sync.py the new one too"
+    assert len(rules) == 26, f"{len(rules)} patterns: give NEVER in guest/helper/git_sync.py the new one too"
 
 
 def test_the_new_engine_s_key_and_age_files_are_never_carried_by_name_and_the_guard_refuses_them(tmp_path):
@@ -663,7 +664,7 @@ def test_the_estimate_refuses_a_ref_no_send_would_carry(tmp_path, patch_module, 
 
 
 # ------------------------------------------------------------------------------------- the send and the apply ---
-apply = load_module("playbooks/library/git_sync_apply.py")
+apply = load_module("lib/claude_vm/guest/helper/git_sync_apply.py")
 IDENTITY = ["-c", "user.name=Dev", "-c", "user.email=dev@example.com"]
 
 
@@ -838,7 +839,7 @@ def test_a_branch_the_vm_is_ahead_on_or_committed_to_aside_is_left(tmp_path, pat
     assert "Ahead there, by a pull or a commit: pulled." in said
     line = core.repo_sync_next(core.repo_sync_plan(_selected(), MATCH), "alpha", "demo", applied, " --host nuc")
     assert line.startswith("demo on alpha: aside there has commits of its own, so the sync left it as it is.")
-    assert line.endswith("just code alpha --project demo --host nuc")
+    assert line.endswith("aw code alpha --project demo --host nuc")
 
 
 def test_the_vm_on_main_with_feat_here_ends_on_feat_with_main_moved_in_the_same_run(tmp_path, patch_module):
@@ -1017,7 +1018,7 @@ APPLY_READS = {
 
 def test_the_apply_writes_with_its_fixed_verbs_alone():
     # Never push, fetch, rebase, stash, clean, gc or reset --hard; update-ref only under refs/agent-warehouse/.
-    source = (REPO / "playbooks" / "library" / "git_sync_apply.py").read_text()
+    source = (REPO / "lib" / "claude_vm" / "guest" / "helper" / "git_sync_apply.py").read_text()
     for word in ('"push"', '"fetch"', '"rebase"', '"stash"', '"gc"', '"--hard"'):
         assert word not in source, word
     reads = re.findall(r"\b(?:git|text)\(\s*(?:self\.)?module,\s*(?:self\.)?top,\s*\"([a-z-]+)\"", source)
@@ -1568,7 +1569,7 @@ def test_a_branch_whose_commits_not_here_are_its_upstream_s_is_said_so_with_a_pu
     assert line == (
         "demo on alpha: side there has commits of its own and main there has commits of its upstream's that this"
         " machine has not fetched, so the sync left them as they are. Pull those commits here and push or drop that"
-        " work there, then: just code alpha --project demo --editor zed"
+        " work there, then: aw code alpha --project demo --editor zed"
     ), line
 
 
@@ -1578,12 +1579,12 @@ def test_a_branch_whose_commits_not_here_are_its_upstream_s_is_said_so_with_a_pu
         (
             {"upstream": ["main"]},
             "demo on alpha: main there has commits of its upstream's that this machine has not fetched, so the sync"
-            " left it as it is. Pull those commits here, then: just code alpha --project demo",
+            " left it as it is. Pull those commits here, then: aw code alpha --project demo",
         ),
         (
             {"own": ["a", "b"]},
             "demo on alpha: a and b there have commits of their own, so the sync left them as they are. Push or drop"
-            " that work there, then: just code alpha --project demo",
+            " that work there, then: aw code alpha --project demo",
         ),
     ],
     ids=["one branch behind its upstream", "two branches of their own"],
@@ -1737,10 +1738,3 @@ def test_a_copy_the_other_machine_no_longer_ignores_stays_and_leaves_the_block(t
     assert (vm / "draft.md").read_text() == "draft\n", applied
     assert "draft.md" not in json.loads((tmp_path / "manifest.json").read_text())["ignored"]
     assert _git(vm, "status", "--porcelain") == "?? draft.md"
-
-
-def test_next_steps_names_the_editor_as_every_other_just_code_line_does():
-    # V7: the line is given code_editor_flag, which holds --editor and the host's flag, as code.yml's own lines are.
-    text = (REPO / "playbooks" / "tasks" / "repo_write.yml").read_text()
-    task = text.split("- name: repo_write | Keep what is left to do for the end of the run", 1)[1].split("\n- ", 1)[0]
-    assert "code_editor_flag" in task and "claude_host_flag" not in task, task

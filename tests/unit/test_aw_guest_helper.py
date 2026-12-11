@@ -2,8 +2,8 @@
 docs/architecture/engine/10-guest.md §16.10).
 
 - Its sources: each parses as Python 3.10 and imports nothing but the standard library and the script's own modules;
-  `sources()` reads today's three files of the probe where they are, whatever the working directory, and is the one
-  function of lib/claude_vm/ outside status/ that names playbooks/module_utils (a scan, with its samples).
+  `sources()` reads the probe's three files from guest/helper/, whatever the working directory, and no function of
+  lib/claude_vm/ names a module_utils folder (a scan, with its samples).
 - The script: one text under 200 KB, itself Python 3.10, behind its mark's line with its length. Run by `python3 -I -B
   -c <bootstrap>` against today's stand-in VMs (tests/unit/test_status_vms.py's), it prints the bootstrap's first line,
   then byte for byte the document today's `reach.probe_script` prints for the same ask, and changes nothing there; sent
@@ -15,7 +15,7 @@ docs/architecture/engine/10-guest.md §16.10).
   python3.10, or `python:3.10-slim` under docker where it is pulled (a lane), the test skipped and saying so where
   neither is - which parses every carried file with its own parser and finds every import in its own standard library;
   and ruff's rules that would write past 3.10 kept off the helper's folder.
-- The invariant with a test of its own: the rule `just status` rests on holds over the whole bundle. At run time, the
+- The invariant with a test of its own: the rule aw status rests on holds over the whole bundle. At run time, the
   script started by a test-only bootstrap that first sets an audit hook (PEP 578) recording every program started,
   every file opened, every file-system write, every socket and every signal sent of the machine's Python: each program
   one of `ALLOWED`'s reads or git_checkouts.py's, each open without a flag that writes, no write, no socket, no signal.
@@ -57,7 +57,7 @@ from claude_vm.ssh import runner
 from claude_vm.status import reach
 
 LIB = REPO / "lib" / "claude_vm"
-UTILS = REPO / "playbooks" / "module_utils"
+HELPER = LIB / "guest" / "helper"
 PROBE = "ansible.module_utils.status_probe"
 # The bound the card sets on the script's size.
 MOST = 200 * 1024
@@ -145,7 +145,7 @@ REACHING_FUNCTIONS = {
 NEVER_REACHED = {
     ("ansible.module_utils.agent_warehouse", "process_argv"): "ps, for running_claude",
     ("ansible.module_utils.agent_warehouse", "running_claude"): "whether a pid is a claude, for the session modules",
-    ("ansible.module_utils.git_checkouts", "overwrites"): "git diff, for just code's fast-forward: the probe asks no"
+    ("ansible.module_utils.git_checkouts", "overwrites"): "git diff, for aw code's fast-forward: the probe asks no"
     " target",
 }
 # git's reads as git_checkouts.py makes them for the probe, by subcommand, with the words a subcommand that also writes
@@ -161,7 +161,7 @@ GIT_READS: dict[str, tuple[str, ...] | None] = {
     "stash": ("list",),
     "worktree": ("list",),
 }
-NOT_THE_PROBES = {"diff": "overwrites', for just code's fast-forward"}
+NOT_THE_PROBES = {"diff": "overwrites', for aw code's fast-forward"}
 # The audit events the test's bootstrap records (PEP 578): each way a Python starts a program, opens a file, or writes
 # to the file system.
 STARTING = (
@@ -229,25 +229,20 @@ def job(home: Path) -> Iterator[jobs.Job]:
 
 
 def _asked(home: Path, system: Path) -> dict:
-    """What today's just status asks a VM's probe for, in status/settings.py's ASKED shape, for a stand-in whose home
-    and system files are home and system: every read, but apt's simulation, which would run this computer's apt."""
+    """What aw status asks a VM's probe for, in the shape cli/status_inputs.py's load gives it, for a stand-in whose
+    home and system files are home and system: every read, but apt's simulation, which would run this computer's apt."""
     return {
         "user": pwd.getpwuid(os.getuid()).pw_name,
         "limit": 25,
         "system": {"root": str(system), "upgrades": False, "timeout": 5, "editors": EDITORS, "known": {}},
         "claude": {"unit": "claude-remote-control"},
-        "github": {
-            "marker": str(home / ".config" / "agent-warehouse" / "gh-login"),
-            "marker_1x": str(home / ".config" / "claude-on-proxmox" / "gh-login"),
-        },
+        "github": {"marker": str(home / ".config" / "agent-warehouse" / "gh-login")},
         "work": {"dir": str(home / "projects")},
         "tailscale": {
             "wanted": True,
             "foreign": [str(home / "foreign" / "tailscaled")],
             "marker": str(home / "markers" / "tailscale-installed"),
-            "marker_1x": "",
             "joined": str(home / "markers" / "tailscale-joined"),
-            "joined_1x": "",
         },
     }
 
@@ -260,7 +255,7 @@ def _ran(argv: list[str], text: str | bytes, env: dict[str, str] | None = None) 
 
 
 def _today(python: str) -> list[str]:
-    """How today's just status runs its probe on a VM: reach.py's own words."""
+    """How status's engine runs its probe on a VM: reach.py's own words."""
     return [python, "-I", "-B", "-c", reach.BOOTSTRAP]
 
 
@@ -387,10 +382,10 @@ def test_the_probe_s_sources_are_today_s_files_read_where_they_are_whatever_the_
     monkeypatch.chdir(tmp_path)
     packed = bundle.sources()
     for name in bundle.PROBE:
-        assert packed[f"ansible.module_utils.{name}"] == (UTILS / f"{name}.py").read_text(encoding="utf-8")
+        assert packed[f"ansible.module_utils.{name}"] == (HELPER / f"{name}.py").read_text(encoding="utf-8")
         assert packed[f"ansible.module_utils.{name}"] == (reach.UTILS / f"{name}.py").read_text(encoding="utf-8")
-    assert packed[bundle.DISPATCHER] == (LIB / "guest" / "helper" / "main.py").read_text(encoding="utf-8")
-    assert bundle.CHECKOUT == REPO.resolve()
+    assert packed[bundle.DISPATCHER] == (HELPER / "main.py").read_text(encoding="utf-8")
+    assert bundle.HELPER == HELPER.resolve()
 
 
 def _module_utils_named(source: str) -> list[str]:
@@ -415,16 +410,14 @@ def _module_utils_named(source: str) -> list[str]:
     return found
 
 
-def test_sources_is_the_one_function_outside_status_that_names_playbooks_module_utils() -> None:
+def test_no_function_of_the_package_names_a_module_utils_folder() -> None:
     naming: dict[str, set[str]] = {}
     for path in sorted(LIB.rglob("*.py")):
         where = path.relative_to(REPO).as_posix()
-        if where.startswith("lib/claude_vm/status/"):
-            continue
         for function in _module_utils_named(path.read_text()):
             naming.setdefault(where, set()).add(function)
-    # Beside sources, layer1.py names Ansible's setting module_utils once, a key of its configuration's plugin folders
-    # (PLUGIN_FOLDERS), which it points at an empty folder of the run's own: a key, never the folder.
+    # layer1.py names Ansible's setting module_utils once, a key of its configuration's plugin folders (PLUGIN_FOLDERS),
+    # which it points at an empty folder of the run's own: a key, never the folder.
     layer1 = ast.parse((LIB / "guest" / "layer1.py").read_text())
     keys = [
         node.value
@@ -434,16 +427,14 @@ def test_sources_is_the_one_function_outside_status_that_names_playbooks_module_
         and "module_utils" in node.value.replace(os.sep, "/").split("/")
     ]
     assert keys == ["module_utils"]
-    assert naming == {"lib/claude_vm/guest/bundle.py": {"sources"}, "lib/claude_vm/guest/layer1.py": {""}}
-    # status/ is today's: reach.py's bundler, which this one stands beside until the cutover.
-    assert _module_utils_named((LIB / "status" / "reach.py").read_text()) == [""]
+    assert naming == {"lib/claude_vm/guest/layer1.py": {""}}
 
 
 @pytest.mark.parametrize(
     ("source", "found"),
     [
         ('UTILS = ROOT / "playbooks" / "module_utils"', [""]),
-        ('def f():\n    return "playbooks/module_utils/status_probe.py"', ["f"]),
+        ('def f():\n    return "playbooks/module_utils/probe.py"', ["f"]),
         ('def g(top):\n    return f"{top}/module_utils/x.py"', ["g"]),
         ('class C:\n    def h(self):\n        return Path("module_utils")', ["h"]),
         ('NAME = "ansible.module_utils.status_probe"', []),
@@ -972,7 +963,7 @@ def test_today_s_rule_holds_the_probe_s_literal_reads_and_git_s_by_subcommand() 
     carried = _carried(bundle.script(["probe"], {}))
     source = carried[PROBE]
     # The copy is today's file, which test_status_vms.py and test_status_work.py hold; and today's rule, run over it.
-    assert source == (UTILS / "status_probe.py").read_text(encoding="utf-8")
+    assert source == (HELPER / "status_probe.py").read_text(encoding="utf-8")
     probe = _carried_probe()
     allowed = {tuple(one) for one in probe.ALLOWED}
     literal, built = [], []
