@@ -26,6 +26,10 @@ test_remote_control_unit.py holds the units' templates, which remote_control.ren
   name what would change, settings by their names alone, and change nothing.
 - The settings: the options each step reads are claude_code's passed through, with the role's own defaults; whether
   Remote Control is wanted is decided in one place, which aw status reads too.
+- The pin (card F52, X22's case i): an exact claude_code_version turns Claude Code's own updater off
+  (env.DISABLE_AUTOUPDATER) from the first run, under either install method; a channel writes the bytes it wrote
+  before; a machine moved either way ends as one made with the new setting, the key and the updater's name each
+  removed by its own name alone; claude_code_settings' own updater setting and channel are kept.
 - The invariant with a test of its own: the path unit watches with PathChanged=, never PathExists=.
 """
 
@@ -489,7 +493,112 @@ def test_an_env_that_is_neither_null_nor_a_mapping_is_refused_before_anything_is
     with pytest.raises(step.Failed, match="^claude_code_settings' env is a mapping of environment variables"):
         claude_settings.managed(SimpleNamespace(settings={"claude_code_settings": {"env": env, "theme": "dark"}}))
     held = {"claude_code_settings": {"env": None, "theme": "dark"}, "claude_code_version": "2.1.0"}
-    assert claude_settings.managed(SimpleNamespace(settings=held)) == {"env": None, "theme": "dark"}
+    assert claude_settings.managed(SimpleNamespace(settings=held)) == {"env": {UPDATER: "1"}, "theme": "dark"}
+
+
+# ---------------------------------------------------------------------------------------------- the pin ---
+UPDATER = "DISABLE_AUTOUPDATER"
+PIN = "2.1.332"
+
+
+def _through(job: jobs.Job, made: Machine, **settings: object) -> step.Difference | None:
+    """claude-settings' probe and apply on made with the run's settings over this file's: the difference it found."""
+    ctx = _ctx(job, made, _settings(**settings))
+    found = asyncio.run(ClaudeSettings().probe(ctx))
+    difference = ClaudeSettings().difference(found)
+    assert asyncio.run(ClaudeSettings().apply(ctx, found)) is (difference is not None)
+    return difference
+
+
+def _again(job: jobs.Job, made: Machine, **settings: object) -> None:
+    """A second run writes nothing and has no difference."""
+    path = made.home / ".claude" / "settings.json"
+    before = path.read_bytes() if path.exists() else None
+    assert _through(job, made, **settings) is None
+    assert (path.read_bytes() if path.exists() else None) == before
+
+
+def _changed(*names: str) -> step.Difference:
+    return step.Difference("~/.claude/settings.json", "present", ", ".join(names))
+
+
+def test_an_exact_version_turns_the_updater_off_from_the_first_run(job, signed_in):
+    """X22's case i: 2.1.332 installed alone moved itself to 2.1.345 at its first interactive start."""
+    path = signed_in.home / ".claude" / "settings.json"
+    for method in ("native", "npm"):
+        path.unlink(missing_ok=True)
+        pinned = {"claude_code_version": PIN, "claude_code_install_method": method}
+        said = _through(job, signed_in, **pinned)
+        assert said == step.Difference("~/.claude/settings.json", "absent", f"env.{UPDATER} set"), method
+        assert _settings_json(signed_in) == {"env": {UPDATER: "1"}}, method
+        _again(job, signed_in, **pinned)
+    # Under npm on a channel nothing else is managed: the file is read for the stale name all the same.
+    assert _through(job, signed_in, claude_code_install_method="npm") == _changed("env removed")
+    assert path.read_text() == "{}\n"
+    _again(job, signed_in, claude_code_install_method="npm")
+
+
+def test_a_channel_writes_the_bytes_it_wrote_before(job, signed_in):
+    path = signed_in.home / ".claude" / "settings.json"
+    keyed = f'  "env": {{\n    "ANTHROPIC_API_KEY": "{API_KEY}"\n  }}\n'
+    for channel in ("stable", "latest"):
+        for method, key, wrote in (
+            ("native", False, f'{{\n  "autoUpdatesChannel": "{channel}"\n}}\n'),
+            ("native", True, f'{{\n  "autoUpdatesChannel": "{channel}",\n{keyed}}}\n'),
+            ("npm", False, None),
+            ("npm", True, f"{{\n{keyed}}}\n"),
+        ):
+            path.unlink(missing_ok=True)
+            given = {"claude_code_version": channel, "claude_code_install_method": method}
+            if key:
+                given["anthropic_api_key"] = Secret(API_KEY)
+            _through(job, signed_in, **given)
+            assert (path.read_text() if path.exists() else None) == wrote, (channel, method, key)
+            _again(job, signed_in, **given)
+
+
+@pytest.mark.parametrize("env", ["the key", "nothing else", "a name of the person's own"])
+def test_a_machine_moved_between_a_channel_and_an_exact_version_ends_as_one_made_with_it(job, signed_in, env):
+    path = signed_in.home / ".claude" / "settings.json"
+    given: dict[str, object] = {"anthropic_api_key": Secret(API_KEY)} if env == "the key" else {}
+    kept = {"the key": {"ANTHROPIC_API_KEY": API_KEY}, "nothing else": {}, "a name of the person's own": {"MINE": "x"}}
+    if kept[env] and env != "the key":
+        path.write_text(json.dumps({"env": kept[env]}))
+    _through(job, signed_in, **given)
+    channel = {"autoUpdatesChannel": "stable", **({"env": kept[env]} if kept[env] else {})}
+    assert _settings_json(signed_in) == channel
+    assert _through(job, signed_in, claude_code_version=PIN, **given) == _changed(
+        "autoUpdatesChannel removed", f"env.{UPDATER} set"
+    )
+    assert _settings_json(signed_in) == {"env": {**kept[env], UPDATER: "1"}}
+    _again(job, signed_in, claude_code_version=PIN, **given)
+    back = "env removed" if not kept[env] else f"env.{UPDATER} removed"
+    assert _through(job, signed_in, **given) == _changed("autoUpdatesChannel set", back)
+    assert _settings_json(signed_in) == channel
+    _again(job, signed_in, **given)
+
+
+def test_claude_code_settings_own_updater_setting_and_channel_are_kept(job, signed_in):
+    own = {"claude_code_settings": {"env": {UPDATER: "1"}}}
+    _through(job, signed_in, **own)
+    assert _settings_json(signed_in) == {"autoUpdatesChannel": "stable", "env": {UPDATER: "1"}}
+    _again(job, signed_in, **own)
+    own = {"claude_code_settings": {"autoUpdatesChannel": "latest"}, "claude_code_version": PIN}
+    assert _through(job, signed_in, **own) == _changed("autoUpdatesChannel changed")
+    assert _settings_json(signed_in) == {"autoUpdatesChannel": "latest", "env": {UPDATER: "1"}}
+    _again(job, signed_in, **own)
+    # Merged over what the step would write, as the key's env is: a value of its own wins.
+    given = {"claude_code_settings": {"env": {UPDATER: "0"}}, "claude_code_version": PIN}
+    assert claude_settings.managed(SimpleNamespace(settings=given)) == {"env": {UPDATER: "0"}}
+
+
+def test_an_exact_version_with_the_key_taken_out_removes_the_key_and_keeps_the_name(job, signed_in):
+    keyed = {"claude_code_version": PIN, "anthropic_api_key": Secret(API_KEY)}
+    _through(job, signed_in, **keyed)
+    assert _settings_json(signed_in) == {"env": {"ANTHROPIC_API_KEY": API_KEY, UPDATER: "1"}}
+    assert _through(job, signed_in, claude_code_version=PIN) == _changed("env.ANTHROPIC_API_KEY removed")
+    assert _settings_json(signed_in) == {"env": {UPDATER: "1"}}
+    _again(job, signed_in, claude_code_version=PIN)
 
 
 @pytest.mark.parametrize("why", ["console", "blocker"])
