@@ -13,7 +13,8 @@
 #
 # install_env is install's one home: the environment, from uv.lock, and git's pre-commit hook; just install calls aw
 # install. It runs in three cases and no other: by itself, once, where the checkout's own
-# environment does not exist yet, which no run can be under way from (said on standard error, before the program, with
+# environment does not exist yet, but for a first install (install --from), which runs on uv's own Python and makes
+# none (first_python), which no run can be under way from (said on standard error, before the program, with
 # the folder it has one in where only XDG_DATA_HOME moved it), where for aw install the step syncs it no second time
 # (AGENT_WAREHOUSE_ENV_MADE, which the launcher alone sets);
 # for aw install --lock, which writes uv.lock and needs no environment, handing uv lock the Python pick chose, else one
@@ -146,6 +147,33 @@ elsewhere() {
   elsewhere | unread) return 0 ;;
   esac
   return 1
+}
+
+# §16.3
+first_install() {
+  verb=
+  from=
+  for word in "$@"; do
+    case $word in
+    --from | --from=*) from=1 ;;
+    -*) ;;
+    *) [ -n "$verb" ] || verb=$word ;;
+    esac
+  done
+  [ "$verb" = install ] && [ -n "$from" ]
+}
+
+# §16.3
+first_python() {
+  command -v "$uv" >/dev/null 2>&1 || {
+    printf '%s\n' "error: no $uv: install uv (https://docs.astral.sh/uv/getting-started/installation/), or name it with UV=" >&2
+    exit 1
+  }
+  unset UV_PYTHON UV_INTERNAL__PARENT_INTERPRETER
+  if ! python=$(UV_PYTHON_DOWNLOADS=never "$uv" python find --managed-python "$managed_python" 2>/dev/null); then
+    UV_PYTHON_DOWNLOADS=automatic "$uv" python install "$managed_python" >&2
+    python=$(UV_PYTHON_DOWNLOADS=never "$uv" python find --managed-python "$managed_python")
+  fi
 }
 
 # Which environment the checkout runs, asked from the checkout's own folder - a version manager picks python3 by the
@@ -348,7 +376,9 @@ managed)
     printf '%s\n' "error: this checkout has no Python environment yet, and aw was started in another repository, so python3 on PATH, which may be that project's virtualenv, is not taken: set PYTHON to a virtualenv of this project's, or run $(program) install, which makes this checkout's own" >&2
     exit 1
   fi
-  if ! [ -x "$python" ]; then
+  if ! [ -x "$python" ] && first_install "$@"; then
+    first_python
+  elif ! [ -x "$python" ]; then
     # The one the checkout has where XDG_DATA_HOME is unset, which a moved XDG_DATA_HOME leaves behind: said with both
     # folders, before another is made.
     kept=

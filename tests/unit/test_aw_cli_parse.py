@@ -796,6 +796,11 @@ def test_a_python_that_is_no_virtualenv_s_is_refused_for_every_verb_before_anyth
         sentence = refused.value.sentence
         assert sentence == dispatch.NO_VIRTUALENV.format(python=sys.executable), verb.name
     assert "PYTHON" in sentence and "aw install" not in sentence
+    # A first install, install --from, runs on the standard library alone, on uv's own Python (card H47).
+    ran = []
+    monkeypatch.setattr(dispatch, "_load", lambda handler: lambda run, **values: ran.append((handler, values)))
+    assert dispatch.dispatch(REPO, VERBS["install"], before.RunWords(), {"from_": "."}) == EXITS["done"]
+    assert ran == [("cli.install:install", {"from_": "."})]
 
 
 def test_main_exits_1_on_a_refusal_and_says_the_habit_first(monkeypatch, capsys) -> None:

@@ -46,7 +46,7 @@ import pytest
 from aw_kit import LAUNCHER, environment, on_path, run_launcher
 from harness import GIT_ENV, REPO
 from test_aw_cli_help import THIS_CHECKOUT, TODAYS_FILES
-from test_aw_install_checkout import compile_error, uncompiled
+from test_aw_install_checkout import NO_VIRTUALENV, compile_error, uncompiled
 
 from claude_vm import proc
 from claude_vm.cli import help as helps
@@ -377,6 +377,49 @@ def test_a_first_install_from_a_clone_of_a_tag_makes_the_release_its_environment
     # The person's clone is left a checkout, with no release.json: the release is a fresh clone under releases/.
     assert not (world.top / "clone" / "release.json").exists()
     assert paths.kind(world.top / "clone") == "checkout"
+
+
+@pytest.mark.parametrize("without", [(), ("--without", "mcp")])
+def test_a_first_install_from_a_clone_with_no_environment_makes_neither_the_clone_s_environment_nor_its_hook(
+    world, without
+) -> None:
+    """X47's finding 1 (card H47): from a clone with no environment of its own, PYTHON unset and python3 no
+    virtualenv's, the launcher made the clone's whole checkout environment, dev and docs among it, and its git hook,
+    before the release's. A first install runs on uv's own Python 3.14, which the launcher asks uv for, and syncs the
+    release's environment alone, with the mcp group or without it; the release then runs."""
+    clone = world.top / "clone"
+    _git(world.top, "clone", "-q", "--branch", "v1.0.0", str(world.source), str(clone))
+    no_virtualenv = world.top / "no-virtualenv"
+    no_virtualenv.mkdir()
+    (no_virtualenv / "python3").write_text(NO_VIRTUALENV)
+    (no_virtualenv / "python3").chmod(0o755)
+    data = subprocess.check_output([clone / "tools" / "env-run", "--data"], env=environment(world.home), text=True)
+    uvs_own = Path(sys.base_prefix) / "bin" / "python3"
+    env = {"PYTHON": "", "UV_STAND_IN_FIND": str(uvs_own)}
+    before = _outside(world)
+    result = run_launcher(
+        "install",
+        "--from",
+        ".",
+        *without,
+        home=world.home,
+        launcher=clone / "aw",
+        cwd=clone,
+        env=env,
+        first_on_path=(world.uv, no_virtualenv),
+    )
+    # The clone's hook would show here, under clone/.git/hooks.
+    _unchanged_outside(world, before)
+    assert result.returncode == EXITS["done"], result.stderr
+    assert "no Python environment yet" not in result.stderr, result.stderr
+    assert not (Path(data.strip()) / "venv").exists()
+    assert _uv_runs(world) == [[*SYNC, *([] if without else ["--group", "mcp"])]]
+    assert _uv_python(world) == [["python", "find", "--managed-python", "3.14"], ["python", "upgrade", "3.14"]]
+    assert _current(world) == "releases/v1.0.0"
+    version = _installed(world, "--version")
+    assert version.stdout.startswith("aw v1.0.0, installed in "), version.stderr
+    logs = _installed(world, "logs")
+    assert logs.returncode == EXITS["done"], logs.stderr
 
 
 @pytest.mark.parametrize("words", [(), ("init",), ("install",), ("settings",), ("logs",), ("mcp",)])

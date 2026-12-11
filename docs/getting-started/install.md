@@ -107,15 +107,11 @@ In the clone, where step 4 left you once its `checked:` line was printed:
 ./aw install --from .
 ```
 
-The clone is a checkout, so its launcher first makes the clone's own environment, saying `This checkout has no Python
-environment yet: it is made first, from uv.lock, as ./aw install makes it.`: uv downloads Python 3.14 and the lock's
-packages, the repository's own tools among them (about 300 MB, in `~/.local/share/agent-warehouse/checkouts/`), with
-a line for each. The installed program never uses that environment. That part ends with the checkout's own advice,
-`To run aw from any folder, link it into ~/.local/bin and have that folder on your PATH: mkdir -p ~/.local/bin && ln -s
-…/aw ~/.local/bin/aw`: it is for running the clone as a checkout, and the install writes `~/.local/bin/aw` itself, so
-leave that line unrun.
+The clone's launcher runs the install on uv's own Python 3.14, which uv downloads first where it has none (it says
+`Installed Python 3.14.…`), and makes no environment for the clone and no git hook in it: the release's environment is
+the one the install makes.
 
-Then the install itself, in its own folder, `~/.local/share/agent-warehouse/releases/v3.0.0-rc.3/`: it clones the
+The install works in its own folder, `~/.local/share/agent-warehouse/releases/v3.0.0-rc.3/`: it clones the
 tag the clone is at from the clone, checks its signature again against the clone's `release_signers` (the file step 4
 showed you can trust), makes the release's own environment with the packages the program runs on (about 40), writes
 the launcher `~/.local/bin/aw`, and records the clone's `origin`, this repository, as where later installs fetch from.
@@ -128,8 +124,7 @@ Nothing removes a release's folder yet: remove one you no longer need from ~/.lo
 Python 3.14 is on the newest patch this uv knows.
 ```
 
-The installed program needs nothing of the clone after this: keep it to read the release's files, or remove it with
-its environment under `~/.local/share/agent-warehouse/checkouts/`. Where a newer release is installed already,
+The installed program needs nothing of the clone after this: keep it to read the release's files, or remove it. Where a newer release is installed already,
 `--from` refuses; where `~/.local/bin/aw` is the installed program's launcher, it names it and its `aw install
 --version v3.0.0-rc.3`, which goes back to this one. An installed `aw` is updated with `aw install`
 ([Later installs](#later-installs)).

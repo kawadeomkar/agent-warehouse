@@ -95,7 +95,8 @@ is the exit status. An option that is a verb of its own has its handler in `BY_O
 the option is given at all: `init --export`'s, `fleet/export.py`'s, and `init --import`'s, `engine/init_import.py`'s
 ([§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)), so `engine/init.py`
 never sees either; given empty, it is refused in one sentence (`EMPTY`), and no handler runs. Before it, in this order: a Python that is no virtualenv's (`sys.prefix` is its base's) is refused
-for every verb, in a sentence that names `PYTHON`, since the project runs only from a virtualenv and the launcher runs
+for every verb but a first install (`install --from`, `dispatch.py`'s `first_install`), which runs on the standard
+library alone, in a sentence that names `PYTHON`, since the project runs only from a virtualenv and the launcher runs
 whatever `PYTHON` names; an environment that lacks the packages the engine needs (`NEEDS`: `ansible`, `pyrage` and
 `certifi`, each found by its spec, never imported) is refused, naming `aw install`, for every verb but `install` and
 `help`; a verb no card has built yet is refused naming the card that builds it; and a verb whose run
@@ -203,7 +204,7 @@ nothing of 1.x. A virtualenv of the person's own
 below Python 3.13, `pyproject.toml`'s floor, is refused before `uv` starts, as the Python named says its version, in
 `just install`'s sentence, before `tools/env-run --bin` refuses it in the words of `just install`, and `tools/aw` refuses
 an interpreter below it before it imports anything of the checkout's, in the same sentence. It runs in three cases and no other: by itself, once, where the checkout's own environment does
-not exist yet, saying so on standard error before it runs the program (where `XDG_DATA_HOME` alone moved the folder
+not exist yet, but for a first install (`install --from`, below), saying so on standard error before it runs the program (where `XDG_DATA_HOME` alone moved the folder
 away from the one the checkout has, it names both folders, in one sentence, before it makes another); for `aw install --lock`, which writes `uv.lock`
 and needs no environment, handing `uv lock` its Python, never leaving uv to find one, since `uv lock` left to it
 starts each `python3` on `PATH` it meets, another project's virtualenv among them, wherever uv has no Python of its
@@ -337,7 +338,10 @@ trust in a release tree's `.git/config` rests on git having written it: this run
 install the person's clone, whose `origin` alone is read. **A first install** has no release before it: the person
 clones the tag, checks it with `git verify-tag` and the one signers line
 [Installing aw](../../getting-started/install.md#2-write-the-signers-line) gives, and runs that clone's
-own `./aw install --from .`, which does the steps above from the fetch on, cloning the tag `HEAD` is at (one release's;
+own `./aw install --from .`, which does the steps above from the fetch on (where the clone has no environment and
+`PYTHON` is unset, the launcher makes none and puts no git hook in the clone: it runs the program on uv's own Python
+3.14, which `uv python find --managed-python 3.14` names, installing it first where uv has none, so that the release's
+environment, its runtime groups alone, is the one environment the install makes), cloning the tag `HEAD` is at (one release's;
 where several name it, the one final release among them, which it says) from the clone itself and checking it against
 the clone's `release_signers`, and records the clone's `origin` as the repository later installs fetch from; the clone
 is left a checkout. An `origin` that names a user or a password (an SSH address's user alone excepted) is refused, in a
