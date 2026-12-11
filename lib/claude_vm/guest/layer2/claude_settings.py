@@ -15,10 +15,10 @@ set. What the run writes is 2.x's, decided as its settings.yml decided it:
   where something is managed or its text names the key or the updater's name: empty or blank is `{}`, anything but a
   JSON object fails, naming the file. A key or an updater's name an earlier run wrote there, and that no setting
   manages now, is stale: removed, each by its own name, with the `env` block where nothing else is left in it.
-- Where something is managed or a key is stale, the file is the settings on the machine with the managed ones merged
-  over them, written as Ansible's `to_nice_json(indent=2)` writes it with a newline after, mode 0600, as the account:
-  its content on the call's standard input, into a file beside it that is then renamed into place. It is written only
-  where its bytes or its mode are other than those.
+- Where something is managed, or the key, the updater's name or the channel is stale, the file is the settings on the
+  machine with the managed ones merged over them, written as Ansible's `to_nice_json(indent=2)` writes it with a
+  newline after, mode 0600, as the account: its content on the call's standard input, into a file beside it that is
+  then renamed into place. It is written only where its bytes or its mode are other than those.
 - `~/.claude/CLAUDE.md` is `claude_code_global_instructions`, as it is (it may hold `{{` and tabs: no template ever
   reads it), mode 0644, written only where the instructions are set and the file is other than they are; empty writes
   nothing and leaves a file already there.
@@ -250,12 +250,10 @@ def _due(now: File, wanted: str | None) -> bool:
     return wanted is not None and not (now.there and now.content == wanted and now.mode_held)
 
 
-def planned(
-    file: File, wanted: Mapping[str, object], dropped: tuple[str, ...] = ()
-) -> tuple[str | None, tuple[str, ...]]:
+def planned(file: File, wanted: Mapping[str, object], unmanaged: tuple[str, ...]) -> tuple[str | None, tuple[str, ...]]:
     """settings.json's text as the run writes it (None where it writes nothing) and the settings that change; each of
-    dropped that wanted does not give is removed."""
-    named = file.there and any(name in file.content for name in (KEY, UPDATER, *dropped))
+    unmanaged that wanted does not give is removed."""
+    named = file.there and any(name in file.content for name in (KEY, UPDATER))
     if "env" in wanted and wanted["env"] is None:
         # An env of null is no env: what the file's env holds is kept, and the key no setting manages still goes.
         wanted = {name: value for name, value in wanted.items() if name != "env"}
@@ -282,8 +280,8 @@ def planned(
         and isinstance(env, Mapping)
         and name in env
     ]
-    gone = [name for name in dropped if name not in wanted and name in on_disk]
-    if not wanted and not stale and not gone:
+    gone = [name for name in unmanaged if name not in wanted and name in on_disk]
+    if not wanted and not stale:
         return None, ()
     merged = {name: value for name, value in combined(on_disk, wanted).items() if name not in gone}
     if stale:
