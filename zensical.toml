@@ -36,6 +36,7 @@ nav = [
   { "Home" = "README.md" },
   { "Getting started" = [
     { "Requirements" = "getting-started/requirements.md" },
+    { "Installing aw" = "getting-started/install.md" },
     { "Proxmox access" = "getting-started/proxmox-access.md" },
     { "Your first deploy" = "getting-started/first-deploy.md" },
   ] },

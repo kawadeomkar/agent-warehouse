@@ -215,16 +215,28 @@ tools are not part of it, and may change in any release. A release that removes 
 changes what an existing setup does, takes a new major version; one that only adds, a minor version; one that only
 fixes, a patch. A hyphen makes a prerelease, which GitHub never marks the latest release: `v3.0.0-rc.1`.
 
-Once CI has passed on the `main` commit you are releasing, tag it, signed, and push the tag:
+Once CI has passed on the `main` commit you are releasing, tag it, signed, check the signature as the release
+workflow and `aw install` check it, and push the tag:
 
 ```bash
 git switch main && git pull --ff-only
 git tag -s v3.1.0 -m "A summary of the release, above its notes"
+git -c gpg.format=ssh -c gpg.ssh.program=ssh-keygen -c gpg.ssh.allowedSignersFile="$PWD/release_signers" \
+  -c gpg.program=/usr/bin/false -c gpg.openpgp.program=/usr/bin/false -c gpg.x509.program=/usr/bin/false \
+  verify-tag v3.1.0
 git push origin v3.1.0
 ```
 
 `git tag -s` signs with the key git's `user.signingkey` names under `gpg.format=ssh`, which must be one of
-`release_signers`' lines. `.github/workflows/release.yml` then publishes the release: the tag's message first, then the
-PRs merged since the previous release, in the sections `.github/release.yml` makes of their labels. It refuses a
-lightweight tag, a name that is not a version, and a commit `main` does not have, before it publishes anything; delete
-such a tag (`git push origin :refs/tags/<tag>`, then `git tag -d <tag>`) and tag again.
+`release_signers`' lines; `git verify-tag`, run from the checkout's top, says
+`Good "git" signature for releases@agent-warehouse` where it is, and exits 1 where it is not: then delete the tag
+(`git tag -d <tag>`) and sign it again with that key. [Installing aw](docs/getting-started/install.md) writes the
+signers line out for a first install, which a person takes from the page and never from the tag: a key added to or
+taken out of `release_signers` changes the page in the same commit (`tests/unit/test_docs.py` holds the two equal),
+and the release a first install takes, the page's `tag=` line and the lines it shows, is changed to the new tag on
+`main` before it is tagged. `.github/workflows/release.yml` then publishes the release: the tag's message first, then
+the PRs merged since the previous release, in the sections `.github/release.yml` makes of their labels. It refuses a
+lightweight tag, a name that is not a version, a commit `main` does not have, a tag whose last armoured block is not
+an SSH signature, a tag `git verify-tag` does not take against `release_signers` at the tagged commit, and a signed
+tag whose own object names another tag (an older release pushed under a new version's name), before it publishes
+anything; delete such a tag (`git push origin :refs/tags/<tag>`, then `git tag -d <tag>`) and tag again.

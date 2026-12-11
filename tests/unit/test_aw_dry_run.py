@@ -242,8 +242,11 @@ def _files(*folders: Path) -> dict[str, bytes]:
     }
 
 
+@pytest.mark.parametrize(
+    ("version", "line"), [("stable", "autoUpdatesChannel set"), ("2.1.332", "env.DISABLE_AUTOUPDATER set")]
+)
 def test_layer_2_s_differences_on_a_machine_with_no_claude_login_are_said_and_nothing_is_written(
-    job, tmp_path, engine_guard, monkeypatch
+    job, tmp_path, engine_guard, monkeypatch, version, line
 ) -> None:
     alpha = _reached(tmp_path, engine_guard, login=False)
     heard: list[jobs.Event] = []
@@ -253,14 +256,15 @@ def test_layer_2_s_differences_on_a_machine_with_no_claude_login_are_said_and_no
     plan = configure.Plan.read("claude_code")
     host = SimpleNamespace(host_flag="")
     checking = dry_run.Checking(ctx, host, None, plan, aim, configure.Failures())  # type: ignore[arg-type]
-    monkeypatch.setattr(configure.Configuring, "context", lambda self, reached: _ctx(job, alpha, _settings()))
+    settings = _settings(claude_code_version=version)
+    monkeypatch.setattr(configure.Configuring, "context", lambda self, reached: _ctx(job, alpha, settings))
     monkeypatch.setattr(configure, "layer_2", lambda part: _steps(alpha))
     before = _files(alpha.home, alpha.system)
     found = asyncio.run(checking._steps_found(None))  # type: ignore[arg-type]
     said, signed_out = [event.text for event in heard if event.kind == "report"]
     assert [each.verdict for each in found] == ["would change", "would change"], said
     assert said.startswith("alpha: what runs after it: 2 would change.\nwould change: "), said
-    assert "~/.claude/settings.json\n  absent -> autoUpdatesChannel set" in said, said
+    assert f"~/.claude/settings.json\n  absent -> {line}" in said, said
     assert said.endswith("claude-remote-control.path enabled and started"), said
     assert signed_out == "alpha: Claude Code is not signed in."
     assert _files(alpha.home, alpha.system) == before

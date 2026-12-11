@@ -4,7 +4,9 @@ name: Release
 # A release is a tag: an annotated vMAJOR.MINOR.PATCH tag (Semantic Versioning; v1.0.0-rc.1 and the like for a
 # prerelease) on a commit of main, which CI gated on its way there. Pushing one publishes a GitHub release: the tag's
 # message first, then the pull requests merged since the previous release, grouped as .github/release.yml says.
-# CONTRIBUTING.md says how to cut one.
+# The tag is signed by a key release_signers names at its commit, its last armoured block that SSH signature, and its
+# own object names it, as aw install checks before it installs a release: any other tag is refused before anything is
+# published. CONTRIBUTING.md says how to cut one.
 "on":
   push:
     tags: ["v*"]
@@ -43,6 +45,30 @@ jobs:
           fi
           if ! git merge-base --is-ancestor "$(git rev-parse "refs/tags/$TAG^{commit}")" origin/main; then
             echo "::error::$TAG is on a commit main does not have: tag a commit of main, which CI gated"
+            exit 1
+          fi
+          # Signed by a key release_signers names at the tagged commit, checked as aw install checks it: SSH's verifier
+          # pinned to ssh-keygen, every other format's to one that refuses (lib/claude_vm/cli/release.py).
+          # The last line of the tag's object that opens an armoured block, as aw install reads it (release.py's _block).
+          if [ "$(git cat-file tag "refs/tags/$TAG" | grep -a -- '^-----BEGIN ' | tail -n 1)" != '-----BEGIN SSH SIGNATURE-----' ]; then
+            echo "::error::$TAG carries no SSH signature as its last armoured block: delete the tag and sign it again (git tag -s)"
+            exit 1
+          fi
+          signers="$RUNNER_TEMP/release_signers"
+          if ! git show "refs/tags/$TAG^{commit}:release_signers" > "$signers" ||
+            ! git -c gpg.format=ssh -c gpg.ssh.program=ssh-keygen -c "gpg.ssh.allowedSignersFile=$signers" \
+              -c gpg.program=/usr/bin/false -c gpg.openpgp.program=/usr/bin/false -c gpg.x509.program=/usr/bin/false \
+              verify-tag "refs/tags/$TAG"; then
+            echo "::error::$TAG is not signed by a key release_signers names at its commit: delete the tag and sign it again with that key"
+            exit 1
+          fi
+          # The name the tag's own object gives it, its header's tag line, as aw install reads it (release.py's _named).
+          named=
+          while IFS= read -r line && [ -n "$line" ]; do
+            case $line in "tag "*) named=${line#tag }; break ;; esac
+          done <<< "$(git cat-file tag "refs/tags/$TAG")"
+          if [ "$named" != "$TAG" ]; then
+            echo "::error::$TAG is a signed tag named ${named:-nothing}: delete the tag and sign the release again under its own name"
             exit 1
           fi
           # The tag's message, without its signature if it is signed, then the generated notes after it.
