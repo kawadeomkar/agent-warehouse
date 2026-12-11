@@ -140,6 +140,11 @@ def _item(level: str, vm: str, text: str, command: str = "") -> dict[str, str]:
     return {"level": level, "vm": vm, "source": "status", "subject": vm, "text": text, "command": command}
 
 
+def _unsent(path: str) -> dict[str, Any]:
+    """Hostless' GET, never sent: a run that reads no Proxmox host reads no path of one."""
+    return {"status": -1, "msg": "", "unread": "this run reads no Proxmox host", "way": ""}
+
+
 def _behind(comment: str, ours: FleetRecord) -> str | None:
     """mode.behind's line for the pool's comment, where this computer's record is behind its mark; None where it is
     not, or where the comment cannot be read, which mark.refusal says."""
@@ -271,8 +276,10 @@ class Hostless:
     def __init__(self, listed: Listed) -> None:
         self.machines_yml = listed
 
-    def sends(self) -> None:
-        return None
+    def sends(self) -> Callable[[str], dict[str, Any]]:
+        """The GET the engine asks every reader for, which it never sends here (reads_proxmox false, no Proxmox made):
+        every path unread."""
+        return _unsent
 
     def members(self, run: Any, api: Any, data: Sequence[Any], waited: Any) -> None:
         return None

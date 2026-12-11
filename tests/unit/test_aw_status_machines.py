@@ -294,6 +294,19 @@ def test_with_no_host_read_nothing_is_sent_to_proxmox_and_the_exit_is_today_s(ma
 # ------------------------------------------------------------------------------------------- in process ----
 
 
+def test_a_read_of_the_machines_alone_is_a_reader_whose_sends_reads_no_proxmox(home) -> None:
+    """Hostless gives the GET every reader gives (status/engine.py's Proxmox takes one, never None), and a run that
+    reads no Proxmox host never asks it: each path it is handed is said unread, with why."""
+    reader = status_pool.Hostless(_given(home))
+    assert not reader.reads_proxmox()
+    assert reader.sends()("/cluster/resources?type=vm") == {
+        "status": -1,
+        "msg": "",
+        "unread": "this run reads no Proxmox host",
+        "way": "",
+    }
+
+
 def _given(home: Path, names=("pi",)) -> status_pool.Listed:
     rows = [
         {
