@@ -1019,9 +1019,9 @@ stand-in for the download server over TLS.
 ## 7.16 `lib/claude_vm/trust.py` — the certificate the Proxmox API is checked against
 
 `aw init` keeps the certificate that makes the API's verify, before the token is sent anywhere
-([§4.13](lifecycle.md#413-aw-init---check-and-the-apis-certificate)), and every request reads it after
-(`proxmox_api_validate` and `proxmox_api_ca_path` in the inventory defaults). Which certificate that is depends on
-the host, so it is tried, never assumed: every Python the project runs on (3.13 or later) verifies with
+([§4.13](lifecycle.md#413-aw-init---check-and-the-apis-certificate)), and every request reads it after, as the host's
+anchor of the engine's Proxmox client (`lib/claude_vm/pve/pin.py`), which has no unchecked mode. Which certificate
+that is depends on the host, so it is tried, never assumed: every Python the project runs on (3.13 or later) verifies with
 `VERIFY_X509_STRICT`, which refuses a CA without `keyUsage` - every Proxmox VE 8 host's, and every 9 host's made before
 pve-cluster 9.1.2 and not issued again by 9.1.8 - and with `VERIFY_X509_PARTIAL_CHAIN`, which takes the node's own
 certificate as an anchor. No probe here sends the token: each that asks whether a certificate verifies is a `HEAD
@@ -1058,10 +1058,7 @@ Never a `GET`: Proxmox holds the 401 of one with no token back three seconds, wh
   as it is made, unless Python ignores the environment, and the client that carries the token logs no session's keys.
 
 Only `-----BEGIN CERTIFICATE-----` blocks of what was read from the host are ever kept or tried (`pem_certificates`),
-and a file larger than a certificate file is none. A trust file there turns checking on, whatever
-`proxmox_validate_certs` says - another host's `local.yml` holds the value its first run wrote - and `aw init` writes
-`proxmox_validate_certs: true` beside a file it keeps where `local.yml` sets none, so that a copy of the checkout
-without the file refuses rather than sends the token unchecked. A certificate that changed is `Unverified` in the
+and a file larger than a certificate file is none. A certificate that changed is `Unverified` in the
 engine's Proxmox client, which `aw status` says by its way (`CERTIFICATE_WAYS` in `lib/claude_vm/cli/status_pool.py`),
 never retried without checking. Covered by `tests/unit/test_proxmox_trust.py`, against a local TLS server serving a node's
 certificate under a CA made as Proxmox makes one (`tests/unit/pki.py`), and `tests/unit/test_aw_engine_certificate.py`,

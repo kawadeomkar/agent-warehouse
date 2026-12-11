@@ -106,8 +106,7 @@ ACCEPT_NEW = "accept-new"
 STRICT = "yes"
 
 # The limits on a connection to a VM, as status/reach.py has them (tests/unit/test_aw_ssh_runner.py holds them
-# equal, since the new engine imports nothing of status/, which makes TLS contexts): a line of 16 MiB, 45 s in all,
-# 10 s to connect, 20 s to say a first word.
+# equal): a line of 16 MiB, 45 s in all, 10 s to connect, 20 s to say a first word.
 LINE_BYTES = 16 * 1024 * 1024
 SECONDS = 45
 CONNECT_SECONDS = 10

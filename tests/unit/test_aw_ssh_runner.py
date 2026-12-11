@@ -450,7 +450,7 @@ def test_the_identity_file_then_the_hop_then_the_person_s_options_follow_the_pro
 
 
 def test_the_default_limits_are_today_s() -> None:
-    # status/reach.py's, which the runner may not import: status/ makes TLS contexts (test_aw_vendor_trust.py).
+    # status/reach.py's, which the runner keeps a copy of.
     from claude_vm.status import reach
 
     assert (runner.LINE_BYTES, runner.SECONDS, runner.CONNECT_SECONDS, runner.START_SECONDS) == (

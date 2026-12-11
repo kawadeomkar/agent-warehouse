@@ -498,7 +498,8 @@ VMS = {
             "net0": "virtio=BC:24:11:00:23:28,bridge=vmbr0",
             # Every VM's own, as Proxmox gives one to each VM it creates: what a VM's SSH host key is filed under.
             "smbios1": "uuid=9a0e1c2d-3b4f-4a5b-8c6d-7e8f90a1b2c3",
-            # The record a build leaves in its notes (proxmox.py's TEMPLATE_RECORD), as proxmox_template_drift reads it.
+            # 2.x's record line (proxmox.py's TEMPLATE_RECORD), which no build of 3.0's writes: a person's text to the
+            # engine, which reads its record block (pve/record.py); test_filters.py's drift of this template reads it.
             "description": "Built by agent-warehouse: build=1;"
             " image=https://cloud-images.ubuntu.com/minimal/releases/noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img;"
             " packages=qemu-guest-agent; sha256=0000000000000000000000000000000000000000000000000000000000000000",

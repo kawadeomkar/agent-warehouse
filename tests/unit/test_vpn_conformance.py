@@ -85,7 +85,7 @@ def test_tailscale_marks_each_vm_that_has_had_a_login_and_has_no_record_yet():
     assert mark["vm"] == ALPHA and mark["add"] == ["tailscale"] and mark["remove"] == []
     assert mark["matter"] == "tailscale_record"
     assert mark["unwritten"] == (
-        "alpha: Proxmox could not record that it joined Tailscale ({reason}), so vault_tailscale_auth_key could be"
+        "alpha: Proxmox could not record that it joined Tailscale ({reason}), so tailscale_auth_key could be"
         " sent to it again if it is logged out. The next aw deploy alpha --only configure records it."
     )
     assert not any(plan[name] for name in ("report", "next_steps"))
